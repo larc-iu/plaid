@@ -593,3 +593,28 @@ def test_a_model_folder_written_before_the_move_loads_from_its_place_in_the_home
     assert (model.use_spaces, model.use_transcript, model.use_translation) == (True, True, True)
     assert model.describe() == {'model': 'cwomp@f095281', 'trainedAt': '2026-12-12T03:12:09+00:00'}
     assert str(p.repo / 'src') in sys.path
+
+
+def test_held_out_scores_give_the_report_rows():
+    class Model:
+        def query(self, w, t, l):
+            return w
+
+        def encode_queries(self, qs):
+            return qs
+
+        def analyze(self, emb):
+            return {'geliyor': [('gel', 'come', 0.9), ('iyor', 'PROG', 0.9)],
+                    'ev': [('ev', 'home', 0.9)]}.get(emb, [])
+
+    recs = [{'id': 's1', 't': 'ev geliyor su', 'm': 'ev gel-iyor su', 'g': 'house come-PROG water', 'l': ''}]
+    out = cwomp.held_out_scores(Model(), recs)
+    assert (out['words'], out['correct']) == (3, 1)
+    [row] = out['sentences']
+    assert row['id'] == 's1'
+    assert row['words'] == [
+        {'form': 'ev', 'expected': {'morphemes': 'ev', 'glosses': 'house'},
+         'predicted': {'morphemes': 'ev', 'glosses': 'home'}, 'correct': False},
+        {'form': 'geliyor', 'expected': {'morphemes': 'gel-iyor', 'glosses': 'come-PROG'},
+         'predicted': {'morphemes': 'gel-iyor', 'glosses': 'come-PROG'}, 'correct': True},
+        {'form': 'su', 'expected': {'morphemes': 'su', 'glosses': 'water'}, 'predicted': None, 'correct': False}]

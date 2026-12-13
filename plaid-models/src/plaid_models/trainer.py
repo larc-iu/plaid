@@ -23,10 +23,11 @@ from . import planner
 from .home import Home, is_safe_id, safe_id
 from .planner import Active, Decision
 from .plugins import FieldContext, Plugins
-from .project import Field, IgtShape, igt_shape, is_igt, models_enabled
+from .project import Field, IgtShape, igt_shape, is_igt, models_enabled, read_overrides
 from .records import now_iso
-from .split import DOCUMENT, Split, split
-from .status import build_status, publish, shown_run
+from .reports import build_report, write_report
+from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, project_split, split
+from .status import HISTORY_LIMIT, compared_on, project_status, publish
 
 # Field states
 NOT_ENOUGH_DATA = 'not-enough-data'
@@ -109,7 +110,8 @@ class ExampleCache:
 
 class Trainer:
     def __init__(self, client, home: Home, plugins: Plugins, plugin_name: str, *,
-                 dry_run: bool = False, retry_failed: bool = False, log: Callable[[str], None] = print):
+                 dry_run: bool = False, retry_failed: bool = False, force: bool = False,
+                 log: Callable[[str], None] = print):
         self.client = client
         self.home = home
         self.records = home.records
@@ -119,6 +121,9 @@ class Trainer:
         #: Train a field again even on the data its last run failed on (a
         #: failure of the machine rather than of the data, fixed since).
         self.retry_failed = retry_failed
+        #: A maintainer's Train now: train every field that has enough data,
+        #: without the growth wait and even on data its last run failed on.
+        self.force = force
         self.log = log
         #: Per project id, per field id, what the pass decided (for a caller or a test).
         self.decisions: Dict[str, Dict[str, Decision]] = {}
@@ -219,6 +224,7 @@ class Trainer:
                 shutil.rmtree(self.home.work_dir(run['id']), ignore_errors=True)
             shutil.rmtree(self.home.cache_dir(pid), ignore_errors=True)
             shutil.rmtree(self.home.project_models_dir(pid), ignore_errors=True)
+            shutil.rmtree(self.home.reports_dir(pid), ignore_errors=True)
             self.records.close(pid)
             self.log(f'Project {pid} is no longer on the server: its cache, models and records are closed.')
 
@@ -246,10 +252,35 @@ class Trainer:
                                        shape.translation.name if shape.translation else None, entry_types)
                     for f in shape.gloss_fields}
         by_field, versions = self._examples(project, shape, contexts, entry_types)
+        overrides = read_overrides(project.get('config'))
+        documents = sorted({d for by_doc in by_field.values() for d, exs in by_doc.items() if exs})
+        splits = {f.id: split(by_field[f.id], overrides, documents) for f in shape.gloss_fields}
+        if not self.dry_run:
+            self._record_split(project_id, documents, overrides, by_field, splits)
         self.decisions[project_id] = {}
         for f in shape.gloss_fields:
-            self._field_pass(project, shape, f, contexts[f.id], by_field[f.id], versions)
+            self._field_pass(project, shape, f, contexts[f.id], by_field[f.id], versions, splits[f.id])
         self._publish(project, shape)
+
+    def _record_split(self, project_id, documents, overrides, by_field, splits) -> None:
+        """Keep the project's split and each document's facts, as of this
+        pass, for the status and the server's documents request."""
+        unit, held_docs = project_split(documents, overrides)
+        held_set = set(held_docs)
+        held_sentences = {fid: {e['id'] for e in sp.held_out} for fid, sp in splits.items()}
+        facts = {}
+        for d in documents:
+            override = overrides.get(d)
+            if unit == DOCUMENT:
+                side = HELD_OUT if d in held_set else TRAIN
+            else:
+                side = override or SENTENCE
+            facts[d] = {
+                'eligibleSentences': {fid: len(by_doc.get(d) or []) for fid, by_doc in by_field.items()},
+                'heldOutSentences': {fid: sum(1 for e in by_field[fid].get(d) or [] if e['id'] in held_sentences[fid])
+                                     for fid in by_field},
+                'side': side, 'override': override}
+        self.records.set_project_split(project_id, unit, held_docs, facts)
 
     def _forget_gone_fields(self, project_id: str, shape: IgtShape) -> None:
         """Close the fields of a project read whole that are gone or lost
@@ -264,6 +295,7 @@ class Trainer:
                 continue
             self.log(f'Field {fid} is no longer a gloss field of project {project_id}: its models are deleted.')
             shutil.rmtree(self.home.field_models_dir(project_id, fid), ignore_errors=True)
+            shutil.rmtree(self.home.reports_dir(project_id, fid), ignore_errors=True)
             self.records.close(project_id, fid)
 
     def _examples(self, project, shape, contexts, entry_types):
@@ -307,25 +339,22 @@ class Trainer:
         # a later candidate's that lost to it. Otherwise a candidate that
         # lost on growth or a new held-out set would be trained again every
         # night on the same data.
-        last = self.records.last_run(project_id, field_id, status='trained')
-        basis = (last if last and last.get('decision') == planner.KEEP
-                 and last.get('incumbent_run_id') == run['id'] else run)
+        basis = compared_on(self.records, project_id, field_id, run)
         sp = basis.get('split') or {}
         return Active(run['plugin'], basis.get('eligible') or 0, sp.get('unit'),
                       tuple(sp.get('held_out_ids') or ())), run
 
-    def _field_pass(self, project, shape, f: Field, ctx: FieldContext, by_doc, versions) -> None:
+    def _field_pass(self, project, shape, f: Field, ctx: FieldContext, by_doc, versions, sp: Split) -> None:
         pid = project['id']
         examples = [e for exs in by_doc.values() for e in exs]
         eligible = len(examples)
-        sp = split(by_doc)
         active, active_run = self._active(pid, f.id)
         used = {d: versions.get(d) for d, exs in by_doc.items() if exs}
         digest = data_digest(f.id, self.plugin.name, self.plugin.version, used)
         last = self.records.last_run(pid, f.id)
         failed_digest = (last['digest'] if last and last['status'] == 'failed' and not self.retry_failed
                          else None)
-        decision = planner.plan(eligible, sp, self.plugin.name, active, failed_digest, digest)
+        decision = planner.plan(eligible, sp, self.plugin.name, active, failed_digest, digest, force=self.force)
         can_train = getattr(self.plugin, 'can_train', None)
         if decision.action == planner.TRAIN and can_train and not can_train(list(sp.train)):
             decision = planner.Decision(planner.NOT_ENOUGH_DATA, planner.NOTHING_TO_SCORE)
@@ -354,19 +383,20 @@ class Trainer:
                 self.log('    Its last run failed on this data: pass --retry-failed to try it again.')
                 self.records.set_state(pid, f.id, FAILED, TRAINING_FAILED, eligible)
             return
-        self.train_field(project, shape, f, ctx, by_doc, sp, eligible, digest, used, active_run)
+        self.train_field(project, shape, f, ctx, by_doc, sp, eligible, digest, used, active_run,
+                         trigger=decision.reason)
 
     # --- one training run ---------------------------------------------------------
 
     def train_field(self, project, shape, f: Field, ctx: FieldContext, by_doc, sp: Split, eligible: int,
-                    digest: str, used: dict, active_run: Optional[dict]) -> str:
+                    digest: str, used: dict, active_run: Optional[dict], trigger: Optional[str] = None) -> str:
         pid = project['id']
         plugin = self.plugin
         run_id = self.records.add_run(
             project_id=pid, field_id=f.id, field_name=f.name, plugin=plugin.name, plugin_version=plugin.version,
             status=TRAINING, eligible=eligible, digest=digest, split=sp.manifest(),
-            snapshot={'documents': used, 'counts': {'eligible': eligible, 'train': len(sp.train),
-                                                    'held_out': len(sp.held_out)}},
+            snapshot={'documents': used, 'trigger': trigger,
+                      'counts': {'eligible': eligible, 'train': len(sp.train), 'held_out': len(sp.held_out)}},
             trained_on=trained_on(sp, by_doc), incumbent_run_id=active_run['id'] if active_run else None)
         self.records.set_state(pid, f.id, TRAINING, None, eligible)
         self._publish(project, shape)
@@ -378,7 +408,11 @@ class Trainer:
             final.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(made), str(final))
             self.records.update_run(run_id, artifact_path=str(final))
-            scores = plugin.score(final, list(sp.held_out), self.log)
+            scores = dict(plugin.score(final, list(sp.held_out), self.log))
+            rows = scores.pop('sentences', None)
+            if rows is not None:
+                document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
+                write_report(self.home.report_path(pid, f.id, run_id), build_report(run_id, rows, document_of))
             inc_scores, comparable = self._score_incumbent(active_run, sp)
             choice = planner.choose(scores, inc_scores, comparable)
             # Recorded before the switch: a pass killed between the two
@@ -418,13 +452,22 @@ class Trainer:
         if not path or active_run.get('artifact_deleted') or not Path(path).is_dir():
             return None, True
         try:
-            return self.plugins.get(active_run['plugin']).score(Path(path), list(sp.held_out), self.log), True
+            scores = dict(self.plugins.get(active_run['plugin']).score(Path(path), list(sp.held_out), self.log))
+            scores.pop('sentences', None)
+            return scores, True
         except Exception:  # noqa: BLE001 - an incumbent that cannot be scored is no comparison
             self.log(f'  The model in use could not be scored:\n{traceback.format_exc()}')
             return None, True
 
     def _retain(self, project_id: str, field_id: str) -> None:
-        """Delete the model folders of a field but the one in use and the one before."""
+        """Delete the model folders of a field but the one in use and the one
+        before, and the reports of runs its history no longer shows."""
+        shown = {r['id'] for r in self.records.history(project_id, field_id, HISTORY_LIMIT)}
+        folder = self.home.reports_dir(project_id, field_id)
+        if folder.is_dir():
+            for p in folder.glob('*.json'):
+                if p.stem not in shown:
+                    p.unlink(missing_ok=True)
         a = self.records.active(project_id, field_id)
         runs = {r['id']: r for r in self.records.runs(project_id, field_id)
                 if r.get('artifact_path') and not r.get('artifact_deleted')}
@@ -433,15 +476,10 @@ class Trainer:
             self.records.update_run(run_id, artifact_deleted=1)
 
     def _publish(self, project: dict, shape: IgtShape) -> None:
-        pid = project['id']
-        fids = [f.id for f in shape.gloss_fields]
-        actives = {}
-        for fid in fids:
-            a = self.records.active(pid, fid)
-            actives[fid] = shown_run(self.records, pid, fid, self.records.run(a.run_id) if a else None)
-        status = build_status(fids, self.records.states(pid), actives)
         if self.dry_run:
             return
+        fids = [f.id for f in shape.gloss_fields]
+        status = project_status(self.home, project['id'], fids)
         if publish(self.client, project, status, checked_at=now_iso()):
             self.log(f'  Published the status of {len(fids)} field(s).')
 

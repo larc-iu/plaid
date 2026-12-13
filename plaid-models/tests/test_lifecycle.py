@@ -38,8 +38,8 @@ def test_a_training_that_exits_ends_failed_not_training(tmp_path):
     exits_trainer(client, home, Exits()).run()
     [run] = home.records.runs()
     assert run['status'] == 'failed' and 'train_retrieval.py failed' in run['reason']
-    assert status_of(client)['fields'][F.GLOSS]['state'] == 'failed'
-    assert status_of(client)['fields'][F.GLOSS]['reason'] == 'training-failed'
+    assert status_of(client)['units'][F.GLOSS]['state'] == 'failed'
+    assert status_of(client)['units'][F.GLOSS]['reason'] == 'training-failed'
     assert not (tmp_path / 'work').exists() or not any((tmp_path / 'work').iterdir())
 
 
@@ -55,7 +55,7 @@ def test_a_failure_leaves_the_model_in_use_serving(tmp_path):
     exits_trainer(client, home, p).run()
     assert home.records.active(F.PID, F.GLOSS).run_id == first
     assert home.records.last_run(F.PID, F.GLOSS)['status'] == 'failed'
-    st = status_of(client)['fields'][F.GLOSS]
+    st = status_of(client)['units'][F.GLOSS]
     assert st['state'] == 'ready' and st['reason'] == 'last-run-failed' and st['model']
 
 
@@ -76,13 +76,15 @@ def test_a_run_a_killed_pass_left_training_ends_failed_and_waits_like_a_failed_o
     assert not home.model_dir(F.PID, F.GLOSS, run_id).exists()
     # The same data waits, as after a failure, so it cannot kill every pass.
     assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.FAILED_ON_THIS_DATA)
-    assert status_of(client)['fields'][F.GLOSS] == {
-        'state': 'failed', 'reason': 'training-failed', 'eligibleSentences': 24, 'minimumSentences': 10}
+    entry = status_of(client)['units'][F.GLOSS]
+    assert [h['outcome'] for h in entry.pop('history')] == ['failed']
+    assert entry == {'task': 'gloss', 'layerId': F.GLOSS, 'state': 'failed', 'reason': 'training-failed',
+                     'eligibleSentences': 24, 'minimumSentences': 10, 'nextTrainingSentences': 10}
     # Changed data, or --retry-failed, tries it again.
     t = trainer(client, home, retry_failed=True)
     t.run()
     assert t.decisions[F.PID][F.GLOSS].action == planner.TRAIN
-    assert status_of(client)['fields'][F.GLOSS]['state'] == 'ready'
+    assert status_of(client)['units'][F.GLOSS]['state'] == 'ready'
     client2 = F.FakeClient(F.project(), docs(12))
     home2 = Home(tmp_path / 'other')
     home2.records.add_run(project_id=F.PID, field_id=F.GLOSS, field_name='Gloss', plugin='lookup',
@@ -187,8 +189,8 @@ def test_a_kept_incumbent_shows_its_score_on_the_held_out_set_shown(tmp_path):
     last = home.records.last_run(F.PID, F.GLOSS)
     assert last['decision'] == 'kept-incumbent' and home.records.active(F.PID, F.GLOSS).run_id == first
     assert last['split']['held_out_ids'] != first_run['split']['held_out_ids']
-    m = status_of(client)['fields'][F.GLOSS]['model']
-    assert m['heldOutDocuments'] == last['split']['held_out_ids']
+    m = status_of(client)['units'][F.GLOSS]['model']
+    assert status_of(client)['split']['heldOutDocuments'] == last['split']['held_out_ids']
     assert m['wordAccuracy'] == 0.9 and m['heldOutWords'] == last['incumbent_scores']['words']
     assert m['heldOutSentences'] == last['split']['held_out']
     assert m['trainSentences'] == first_run['split']['train'] and m['trainedAt'] == first_run['finished_at']

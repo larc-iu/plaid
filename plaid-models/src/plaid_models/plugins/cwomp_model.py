@@ -557,11 +557,13 @@ def held_out_scores(model: CwompModel, dev_records: List[dict]) -> dict:
     over the gold count, clipped at 1, averaged over sentences. With the
     trained lexicon only, the paper's train-lexicon setting."""
     mers, words, right = [], 0, 0
+    sentences = []
     for r in dev_records:
         tw, sw, gw = r['t'].split(), r['m'].split(), r['g'].split()
         embs = model.encode_queries([model.query(w, r['t'], r['l']) for w in tw])
         pred, gold = [], []
-        for emb, seg, gloss in zip(embs, sw, gw):
+        row = []
+        for form, emb, seg, gloss in zip(tw, embs, sw, gw):
             picked = model.analyze(emb)
             p = [(f, g) for f, g, _ in picked]
             t = list(zip(seg.split('-'), gloss.split('-')))
@@ -569,10 +571,16 @@ def held_out_scores(model: CwompModel, dev_records: List[dict]) -> dict:
             right += p == t
             pred += [g for _, g in p]
             gold += [g for _, g in t]
+            row.append({'form': form, 'expected': {'morphemes': seg, 'glosses': gloss},
+                        'predicted': ({'morphemes': '-'.join(f for f, _ in p), 'glosses': '-'.join(g for _, g in p)}
+                                      if p else None),
+                        'correct': p == t})
+        sentences.append({'id': r.get('id'), 'words': row})
         if gold:
             mers.append(min(1.0, edit_distance(pred, gold) / len(gold)))
     return {'mer': sum(mers) / len(mers) if mers else None,
-            'word_accuracy': right / words if words else None, 'words': words, 'correct': right}
+            'word_accuracy': right / words if words else None, 'words': words, 'correct': right,
+            'sentences': sentences}
 
 
 def split_records(records: List[dict]) -> Tuple[List[dict], List[dict]]:

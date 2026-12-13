@@ -2,55 +2,56 @@
 ``config.igt.trainedModelsStatus``, for the app to show. Every member can
 read project config, and only a maintainer (or an admin) can write it.
 
-Its shape, version 1::
+Its shape, version 2::
 
-    {"version": 1,
+    {"version": 2,
      "checkedAt": "2026-12-12T03:20:41Z",   # when the trainer last wrote this status
-     "fields": {
-       "<gloss field's span layer id>": {
-         "state": "ready",            # not-enough-data | training | ready | failed | off
-         "reason": "kept-incumbent",  # optional, a code, never prose: kept-incumbent,
-                                      # last-run-failed (ready), training-failed (failed)
-         "eligibleSentences": 132,    # sentences a person analyzed or verified in every word
-         "minimumSentences": 10,      # eligible sentences needed before training is tried
-         "model": {                   # the model in use, when there is one
-           "serviceId": "trained-<field id>",
-           "plugin": "cwomp",
-           "trainedAt": "2026-12-12T03:12:09Z",
-           "trainSentences": 118,
-           "heldOutSentences": 14,
-           "wordAccuracy": 0.8125,    # on the held-out sentences shown here, when scored
-           "heldOutWords": 96,        # what wordAccuracy is over
-           "heldOutCorrectWords": 78, # of heldOutWords, the ones analyzed correctly
-           "split": "document",       # or "sentence"
-           "heldOutDocuments": ["<document id>", ...]   # with split "document" only
-         }}}}
+     "serviceId": "trained-models",         # the project's control service (serve.py)
+     "split": {                             # as of the last pass with training on
+       "unit": "document",                  # or "sentence"
+       "heldOutDocuments": ["<document id>", ...]},  # by sentence: the ones held out whole
+     "units": {
+       "<unit id>": {                       # for task gloss, the field's span layer id
+         "task": "gloss",                   # a stable code: what the model does
+         "layerId": "<span layer id>",      # the layer the unit works on, when it has one
+         "state": "ready",                  # not-enough-data | training | ready | failed | off
+         "reason": "kept-incumbent",        # optional, a code, never prose
+         "eligibleSentences": 132,
+         "minimumSentences": 10,
+         "nextTrainingSentences": 159,      # eligible sentences at which it retrains for growth
+         "model": {...},                    # the model in use, when there is one (model_status)
+         "history": [...]}}}                # its last trainings, newest first (history_entry)
 
-When a later candidate lost to the model in use, the held-out set, its
-counts and the score are that comparison's: the score shown is always over
-the held-out set shown. A project with no gloss field has no status key.
+A later task whose unit is not a gloss field is one more entry in
+``units`` with its own ``task`` code and unit id: a project-wide unit has no
+``layerId``, and one on a text layer names that layer.
+
+When a later candidate lost to the model in use, the model block's
+held-out counts and score are that comparison's: the score shown is always
+over the held-out set shown. A project with no gloss field has no status key.
 
 ``checkedAt`` is not written on its own: a nightly pass that changes
 nothing else writes nothing, to keep the audit log quiet. So it reads "as
-of the last change": the status was true then and has not changed since,
-and it is not the time of the last pass. A field that is off keeps its
-``model`` block, the last model in use.
-
-It changes only when a state or the model in use does, so a nightly pass
-that changes nothing writes nothing (core leaves no audit row for a value
-the key already holds, and the trainer does not send one).
+of the last change". A unit that is off keeps its ``model`` block, the
+last model in use.
 """
 
 from typing import Dict, Iterable, Optional
 
 from plaid_client.workflows.igt.config import read_igt, read_igt_namespace
 
-from .planner import KEEP, MIN_SENTENCES
+from .planner import KEEP, MIN_SENTENCES, next_training_at
 from .project import STATUS_KEY
-from .split import DOCUMENT
 
-STATUS_VERSION = 1
+STATUS_VERSION = 2
 SERVICE_PREFIX = 'trained-'
+#: The service id of every project's control channel (serve.py). A field's
+#: span layer id is a UUID, so it never collides with a model's channel id.
+CONTROL_SERVICE_ID = SERVICE_PREFIX + 'models'
+#: The task code of a model over a gloss field.
+GLOSS_TASK = 'gloss'
+#: The trainings a unit's history shows, and keeps a report for.
+HISTORY_LIMIT = 10
 
 
 def service_id_for(field_id: str) -> str:
@@ -76,42 +77,105 @@ def shown_run(records, project_id: str, field_id: str, active_run: Optional[dict
     return active_run
 
 
+def compared_on(records, project_id: str, field_id: str, active_run: Optional[dict]) -> Optional[dict]:
+    """The run whose data the model in use was last compared on: its own
+    run's, or a later candidate's that lost to it. Its eligible count is
+    what growth is measured from."""
+    if not active_run:
+        return None
+    last = records.last_run(project_id, field_id, status='trained')
+    if last and last.get('decision') == KEEP and last.get('incumbent_run_id') == active_run['id']:
+        return last
+    return active_run
+
+
+def _scores(scores: Optional[dict]) -> dict:
+    scores = scores or {}
+    return {'wordAccuracy': scores.get('word_accuracy'), 'heldOutWords': scores.get('words'),
+            'heldOutCorrectWords': scores.get('correct')}
+
+
 def model_status(run: dict) -> dict:
     split = run.get('split') or {}
-    scores = run.get('scores') or {}
-    out = {
-        'serviceId': service_id_for(run['field_id']),
-        'plugin': run['plugin'],
-        'trainedAt': run.get('finished_at'),
-        'trainSentences': split.get('train'),
-        'heldOutSentences': split.get('held_out'),
-        'wordAccuracy': scores.get('word_accuracy'),
-        'heldOutWords': scores.get('words'),
-        'heldOutCorrectWords': scores.get('correct'),
-        'split': split.get('unit'),
-    }
-    if split.get('unit') == DOCUMENT:
-        out['heldOutDocuments'] = list(split.get('held_out_ids') or [])
+    return {'runId': run['id'], 'serviceId': service_id_for(run['field_id']), 'plugin': run['plugin'],
+            'trainedAt': run.get('finished_at'), 'trainSentences': split.get('train'),
+            'heldOutSentences': split.get('held_out'), **_scores(run.get('scores')), 'split': split.get('unit')}
+
+
+def history_entry(run: dict, active_id: Optional[str], previous_id: Optional[str], has_report: bool) -> dict:
+    """One training of a unit as its history shows it, with the run's own
+    held-out set and scores (and the incumbent's on the same set, when it
+    was compared)."""
+    split = run.get('split') or {}
+    if run['status'] == 'failed':
+        outcome = 'failed'
+    else:
+        outcome = run.get('decision') or 'promoted'
+    out = {'runId': run['id'], 'plugin': run['plugin'], 'startedAt': run.get('started_at'),
+           'finishedAt': run.get('finished_at'), 'trigger': (run.get('snapshot') or {}).get('trigger'),
+           'outcome': outcome, 'eligibleSentences': run.get('eligible'), 'split': split.get('unit'),
+           'trainSentences': split.get('train'), 'heldOutSentences': split.get('held_out')}
+    if outcome != 'failed':
+        out.update(_scores(run.get('scores')))
+        if run.get('incumbent_run_id'):
+            out['incumbent'] = {'runId': run['incumbent_run_id'], **_scores(run.get('incumbent_scores'))}
+    out['inUse'] = run['id'] == active_id
+    out['previous'] = run['id'] == previous_id
+    out['report'] = has_report
     return out
 
 
-def build_status(field_ids: Iterable[str], states: Dict[str, dict], active_runs: Dict[str, Optional[dict]]) -> dict:
-    """The status of a project's gloss fields: ``states`` is the records'
-    field state by field id, ``active_runs`` the run of the model in use."""
-    fields = {}
-    for fid in field_ids:
-        st = states.get(fid) or {}
-        entry = {'state': st.get('state') or 'not-enough-data'}
+def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dict[str, Optional[dict]],
+                 *, next_at: Optional[Dict[str, int]] = None, histories: Optional[Dict[str, list]] = None,
+                 split: Optional[dict] = None, tasks: Optional[Dict[str, str]] = None,
+                 layers: Optional[Dict[str, str]] = None) -> dict:
+    """The status of a project's units: ``states`` is the records' state by
+    unit id, ``active_runs`` the run whose model block is shown, ``next_at``
+    the eligible count of the next training, ``histories`` the entries of
+    each unit's history, ``split`` the project's ``{unit, held_out_documents}``.
+    A unit's task defaults to gloss and its layer to its own id."""
+    out_units = {}
+    for uid in units:
+        st = states.get(uid) or {}
+        entry = {'task': (tasks or {}).get(uid, GLOSS_TASK), 'layerId': (layers or {}).get(uid, uid),
+                 'state': st.get('state') or 'not-enough-data'}
         if st.get('reason'):
             entry['reason'] = st['reason']
         if st.get('eligible') is not None:
             entry['eligibleSentences'] = st['eligible']
         entry['minimumSentences'] = MIN_SENTENCES
-        run = active_runs.get(fid)
+        entry['nextTrainingSentences'] = (next_at or {}).get(uid, MIN_SENTENCES)
+        run = active_runs.get(uid)
         if run:
             entry['model'] = model_status(run)
-        fields[fid] = entry
-    return {'version': STATUS_VERSION, 'fields': fields}
+        entry['history'] = list((histories or {}).get(uid) or [])
+        out_units[uid] = entry
+    status = {'version': STATUS_VERSION, 'serviceId': CONTROL_SERVICE_ID}
+    if split:
+        status['split'] = {'unit': split['unit'], 'heldOutDocuments': list(split['held_out_documents'])}
+    status['units'] = out_units
+    return status
+
+
+def project_status(home, project_id: str, field_ids: Iterable[str]) -> dict:
+    """The status of a project's gloss fields from the records and the
+    reports in ``home``."""
+    records = home.records
+    field_ids = list(field_ids)
+    actives, next_at, histories = {}, {}, {}
+    for fid in field_ids:
+        a = records.active(project_id, fid)
+        run = records.run(a.run_id) if a else None
+        actives[fid] = shown_run(records, project_id, fid, run)
+        basis = compared_on(records, project_id, fid, run)
+        if basis:
+            next_at[fid] = next_training_at(basis.get('eligible') or 0)
+        histories[fid] = [history_entry(r, a.run_id if a else None, a.previous_run_id if a else None,
+                                        home.report_path(project_id, fid, r['id']).is_file())
+                          for r in records.history(project_id, fid, HISTORY_LIMIT)]
+    split = records.project_split(project_id)
+    return build_status(field_ids, records.states(project_id), actives, next_at=next_at, histories=histories,
+                        split=split)
 
 
 def published_status(project: dict) -> Optional[dict]:
@@ -126,7 +190,7 @@ def publish(client, project: dict, status: dict, checked_at: Optional[str] = Non
     as ``checkedAt`` with a write and is not compared (see above). Returns
     whether it wrote.
     ``project['config']`` is kept current."""
-    if not status.get('fields'):
+    if not status.get('units'):
         if published_status(project) is None:
             return False
         client.projects.delete_config(project['id'], 'igt', STATUS_KEY, audit_message='Trained models: status')

@@ -5,12 +5,25 @@ falls under ``HELD_OUT_SHARE``, so its role never changes as the project
 grows: a new document is added to one side and nothing else moves.
 
 A project with fewer than ``MIN_DOCUMENTS`` documents holding eligible
-sentences, or whose documents all hash to one side, is split by sentence
+sentences, or whose documents all fall on one side, is split by sentence
 instead, with the same hash of the sentence id (CWoMP's own rule). When no
 sentence hashes under the share, the one with the smallest hash is held
 out, so the choice is still fixed by the ids alone. A project that crosses
 ``MIN_DOCUMENTS`` changes unit once, and its next pass retrains, since the
 held-out set changed.
+
+A maintainer may put a document on one side for good
+(``config.igt.trainedModelsSplit``, ``{document id: "train" | "held-out"}``).
+By document, an override replaces the hash for that document. By sentence,
+an override puts every sentence of that document on its side, and the
+other documents' sentences go by their hash as before. The unit is decided
+first, by the hash rule with the overrides applied, and an override never
+changes it otherwise. An override for a document with no eligible sentence,
+or one that no longer exists, takes no part.
+
+One split serves every field of a project: the unit and the held-out
+documents are decided over the documents with an eligible sentence in any
+field (``documents``), and each field's examples are then placed by them.
 
 Nothing of a held-out document reaches ``train``: the trainer hands a
 plug-in the train side only, and scores on the held-out side.
@@ -18,13 +31,18 @@ plug-in the train side only, and scores on the held-out side.
 
 import hashlib
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Dict, Iterable, List, Optional, Tuple
 
 HELD_OUT_SHARE = 0.1
 MIN_DOCUMENTS = 10
 
 DOCUMENT = 'document'
 SENTENCE = 'sentence'
+
+#: The two values an override may hold.
+TRAIN = 'train'
+HELD_OUT = 'held-out'
+SIDES = (TRAIN, HELD_OUT)
 
 
 def hash_fraction(id_: str) -> float:
@@ -55,21 +73,52 @@ class Split:
                 'train': len(self.train), 'held_out': len(self.held_out)}
 
 
-def split(examples_by_document: Dict[str, List[dict]]) -> Split:
+def clean_overrides(raw) -> Dict[str, str]:
+    """The overrides a config value holds: entries whose value is one of
+    ``SIDES``. Anything else is no override."""
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): v for k, v in raw.items() if v in SIDES}
+
+
+def project_split(documents: Iterable[str], overrides: Optional[Dict[str, str]] = None) -> Tuple[str, List[str]]:
+    """-> (unit, held-out documents), sorted, for a project whose documents
+    with an eligible sentence are ``documents``. By sentence, the held-out
+    documents are the ones an override holds out whole."""
+    overrides = overrides or {}
+    docs = sorted(set(documents))
+
+    def held(d):
+        side = overrides.get(d)
+        return side == HELD_OUT if side else held_out_by_hash(d)
+    held_docs = [d for d in docs if held(d)]
+    if len(docs) >= MIN_DOCUMENTS and held_docs and len(held_docs) < len(docs):
+        return DOCUMENT, held_docs
+    return SENTENCE, [d for d in docs if overrides.get(d) == HELD_OUT]
+
+
+def split(examples_by_document: Dict[str, List[dict]], overrides: Optional[Dict[str, str]] = None,
+          documents: Optional[Iterable[str]] = None) -> Split:
     """Split the eligible examples, each a dict with the sentence id as
     ``id``, keyed by their document's id. Documents with no example take no
-    part."""
+    part. ``documents`` are the project's documents with an eligible
+    sentence in any field, which decide the unit (by default the ones here
+    with an example)."""
+    overrides = clean_overrides(overrides)
     docs = sorted(d for d, exs in examples_by_document.items() if exs)
-    held_docs = [d for d in docs if held_out_by_hash(d)]
-    if len(docs) >= MIN_DOCUMENTS and held_docs and len(held_docs) < len(docs):
+    unit, held_docs = project_split(docs if documents is None else documents, overrides)
+    if unit == DOCUMENT:
         held = set(held_docs)
-        return Split(DOCUMENT, held_docs,
+        return Split(DOCUMENT, [d for d in held_docs if examples_by_document.get(d)],
                      train=[e for d in docs if d not in held for e in examples_by_document[d]],
-                     held_out=[e for d in held_docs for e in examples_by_document[d]])
+                     held_out=[e for d in docs if d in held for e in examples_by_document[d]])
+    forced = {d: overrides[d] for d in docs if d in overrides}
+    free = [e for d in docs if d not in forced for e in examples_by_document[d]]
+    held_ids = {e['id'] for d in docs if forced.get(d) == HELD_OUT for e in examples_by_document[d]}
+    held_ids |= {e['id'] for e in free if held_out_by_hash(e['id'])}
+    if not held_ids and len(free) > 1:
+        held_ids = {min((e['id'] for e in free), key=hash_fraction)}
     examples = [e for d in docs for e in examples_by_document[d]]
-    held_ids = {e['id'] for e in examples if held_out_by_hash(e['id'])}
-    if not held_ids and len(examples) > 1:
-        held_ids = {min((e['id'] for e in examples), key=hash_fraction)}
     return Split(SENTENCE, sorted(held_ids),
                  train=[e for e in examples if e['id'] not in held_ids],
                  held_out=[e for e in examples if e['id'] in held_ids])

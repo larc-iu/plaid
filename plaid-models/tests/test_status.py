@@ -1,7 +1,7 @@
 """The status object published into a project's config, in the exact shape
 the app will read."""
 
-from plaid_models.status import build_status, publish, service_id_for
+from plaid_models.status import build_status, history_entry, publish, service_id_for
 
 
 def test_the_status_of_a_ready_field_and_one_without_data():
@@ -10,29 +10,52 @@ def test_the_status_of_a_ready_field_and_one_without_data():
            'scores': {'word_accuracy': 0.8125, 'words': 96, 'correct': 78, 'mer': 0.2}}
     states = {'f1': {'state': 'ready', 'reason': None, 'eligible': 132},
               'f2': {'state': 'not-enough-data', 'reason': 'too-few-sentences', 'eligible': 4}}
-    assert build_status(['f1', 'f2'], states, {'f1': run, 'f2': None}) == {
-        'version': 1,
-        'fields': {
-            'f1': {'state': 'ready', 'eligibleSentences': 132, 'minimumSentences': 10, 'model': {
-                'serviceId': 'trained-f1', 'plugin': 'cwomp', 'trainedAt': '2026-12-12T03:12:09Z',
-                'trainSentences': 118, 'heldOutSentences': 14, 'wordAccuracy': 0.8125, 'heldOutWords': 96,
-                'heldOutCorrectWords': 78, 'split': 'document', 'heldOutDocuments': ['d3']}},
-            'f2': {'state': 'not-enough-data', 'reason': 'too-few-sentences', 'eligibleSentences': 4,
-                   'minimumSentences': 10},
+    assert build_status(['f1', 'f2'], states, {'f1': run, 'f2': None}, next_at={'f1': 159},
+                        split={'unit': 'document', 'held_out_documents': ['d3']}) == {
+        'version': 2,
+        'serviceId': 'trained-models',
+        'split': {'unit': 'document', 'heldOutDocuments': ['d3']},
+        'units': {
+            'f1': {'task': 'gloss', 'layerId': 'f1', 'state': 'ready', 'eligibleSentences': 132,
+                   'minimumSentences': 10, 'nextTrainingSentences': 159, 'model': {
+                       'runId': 'r1', 'serviceId': 'trained-f1', 'plugin': 'cwomp',
+                       'trainedAt': '2026-12-12T03:12:09Z', 'trainSentences': 118, 'heldOutSentences': 14,
+                       'wordAccuracy': 0.8125, 'heldOutWords': 96, 'heldOutCorrectWords': 78,
+                       'split': 'document'},
+                   'history': []},
+            'f2': {'task': 'gloss', 'layerId': 'f2', 'state': 'not-enough-data', 'reason': 'too-few-sentences',
+                   'eligibleSentences': 4, 'minimumSentences': 10, 'nextTrainingSentences': 10, 'history': []},
         }}
 
 
-def test_a_sentence_split_names_no_sentences():
-    run = {'id': 'r1', 'field_id': 'f1', 'plugin': 'lookup', 'finished_at': 't',
-           'split': {'unit': 'sentence', 'held_out_ids': ['s1', 's2'], 'train': 9, 'held_out': 2},
-           'scores': {'word_accuracy': 0.5, 'words': 6}}
-    model = build_status(['f1'], {'f1': {'state': 'off'}}, {'f1': run})['fields']['f1']['model']
-    assert model['split'] == 'sentence' and 'heldOutDocuments' not in model
+def test_a_status_before_any_pass_has_no_split():
+    assert 'split' not in build_status(['f1'], {'f1': {'state': 'off'}}, {})
 
 
 def test_a_field_nothing_is_known_of_reads_not_enough_data():
-    assert build_status(['f9'], {}, {}) == {'version': 1, 'fields': {
-        'f9': {'state': 'not-enough-data', 'minimumSentences': 10}}}
+    assert build_status(['f9'], {}, {}) == {'version': 2, 'serviceId': 'trained-models', 'units': {
+        'f9': {'task': 'gloss', 'layerId': 'f9', 'state': 'not-enough-data', 'minimumSentences': 10,
+               'nextTrainingSentences': 10, 'history': []}}}
+
+
+def test_a_history_entry_of_a_kept_run_a_failed_one_and_the_one_in_use():
+    kept = {'id': 'r2', 'plugin': 'lookup', 'status': 'trained', 'started_at': 'a', 'finished_at': 'b',
+            'eligible': 30, 'decision': 'kept-incumbent', 'incumbent_run_id': 'r1',
+            'snapshot': {'trigger': 'grew'},
+            'split': {'unit': 'document', 'train': 25, 'held_out': 5},
+            'scores': {'word_accuracy': 0.5, 'words': 10, 'correct': 5},
+            'incumbent_scores': {'word_accuracy': 0.7, 'words': 10, 'correct': 7}}
+    assert history_entry(kept, 'r1', None, True) == {
+        'runId': 'r2', 'plugin': 'lookup', 'startedAt': 'a', 'finishedAt': 'b', 'trigger': 'grew',
+        'outcome': 'kept-incumbent', 'eligibleSentences': 30, 'split': 'document', 'trainSentences': 25,
+        'heldOutSentences': 5, 'wordAccuracy': 0.5, 'heldOutWords': 10, 'heldOutCorrectWords': 5,
+        'incumbent': {'runId': 'r1', 'wordAccuracy': 0.7, 'heldOutWords': 10, 'heldOutCorrectWords': 7},
+        'inUse': False, 'previous': False, 'report': True}
+    failed = {'id': 'r3', 'plugin': 'lookup', 'status': 'failed', 'split': {'unit': 'sentence', 'train': 9,
+                                                                           'held_out': 1}}
+    entry = history_entry(failed, 'r3', 'r1', False)
+    assert entry['outcome'] == 'failed' and 'wordAccuracy' not in entry and entry['report'] is False
+    assert entry['inUse'] is True and entry['trigger'] is None
 
 
 def test_publish_writes_only_a_change():

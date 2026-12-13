@@ -4,6 +4,7 @@
     <home>/models/<project>/<field>/<run>/      one model per training run
     <home>/work/<run>/                          a run's scratch, deleted after
     <home>/cache/<project>/<document>.json      the examples read from a document
+    <home>/reports/<project>/<field>/<run>.json a run's held-out report (reports.py)
 
 A model's folder is written once, under its run's id, and never changed,
 so the server can load whichever the records name.
@@ -11,6 +12,7 @@ so the server can load whichever the records name.
 
 import re
 from pathlib import Path
+from typing import Optional
 
 from .records import Records
 
@@ -53,10 +55,17 @@ class Home:
     def field_models_dir(self, project_id: str, field_id: str) -> Path:
         return self.project_models_dir(project_id) / safe_id(field_id)
 
+    def report_path(self, project_id: str, field_id: str, run_id: str) -> Path:
+        return self.reports_dir(project_id, field_id) / f'{safe_id(run_id)}.json'
+
+    def reports_dir(self, project_id: str, field_id: Optional[str] = None) -> Path:
+        d = self.path / 'reports' / safe_id(project_id)
+        return d / safe_id(field_id) if field_id is not None else d
+
     def known_project_dirs(self) -> set:
-        """The project ids with a cache or model folder here."""
+        """The project ids with a cache, model or report folder here."""
         out = set()
-        for sub in ('cache', 'models'):
+        for sub in ('cache', 'models', 'reports'):
             d = self.path / sub
             if d.is_dir():
                 out |= {p.name for p in d.iterdir() if p.is_dir() and not p.is_symlink() and is_safe_id(p.name)}

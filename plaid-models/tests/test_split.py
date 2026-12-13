@@ -69,3 +69,53 @@ def test_the_hash_is_cwomps():
     import hashlib
     h = int(hashlib.sha256(b'abc').hexdigest()[:8], 16) / 0xFFFFFFFF
     assert S.hash_fraction('abc') == h
+
+
+# --- a maintainer's overrides ---------------------------------------------------
+
+def test_an_override_replaces_the_hash_of_its_document():
+    data = corpus(40)
+    auto = S.split(data)
+    trained = auto.held_out_ids[0]
+    held = next(d for d in sorted(data) if d not in auto.held_out_ids)
+    sp = S.split(data, {trained: 'train', held: 'held-out'})
+    assert sp.unit == S.DOCUMENT
+    assert held in sp.held_out_ids and trained not in sp.held_out_ids
+    assert {e['id'] for e in data[held]} <= {e['id'] for e in sp.held_out}
+    assert not {e['id'] for e in data[held]} & {e['id'] for e in sp.train}
+
+
+def test_by_sentence_an_override_puts_its_whole_document_on_its_side():
+    data = corpus(S.MIN_DOCUMENTS - 1, per_doc=20)
+    sp = S.split(data, {'doc0': 'held-out', 'doc1': 'train'})
+    assert sp.unit == S.SENTENCE
+    held = {e['id'] for e in sp.held_out}
+    assert {e['id'] for e in data['doc0']} <= held
+    assert not {e['id'] for e in data['doc1']} & held
+    assert not held & {e['id'] for e in sp.train}
+    # The other documents' sentences go by their hash, as without overrides.
+    rest = {i for i in held if not i.startswith(('doc0-', 'doc1-'))}
+    assert rest == {i for i in S.split(data).held_out_ids if not i.startswith(('doc0-', 'doc1-'))}
+
+
+def test_overrides_of_unknown_documents_and_other_values_take_no_part():
+    data = corpus(40)
+    assert S.split(data, {'gone': 'held-out', 'doc3': 'maybe', 'doc4': None}).held_out_ids == \
+        S.split(data).held_out_ids
+    assert S.clean_overrides(['doc1']) == {}
+
+
+def test_the_projects_documents_decide_the_unit_for_every_field():
+    data = corpus(S.MIN_DOCUMENTS - 1)
+    others = sorted(corpus(40))
+    assert S.split(data).unit == S.SENTENCE
+    sp = S.split(data, documents=others)
+    assert sp.unit == S.DOCUMENT
+    assert all(d in data for d in sp.held_out_ids)
+
+
+def test_an_override_that_holds_out_every_document_splits_by_sentence():
+    data = corpus(S.MIN_DOCUMENTS)
+    sp = S.split(data, {d: 'held-out' for d in data})
+    assert sp.unit == S.SENTENCE and not sp.train
+    assert not sp.scorable

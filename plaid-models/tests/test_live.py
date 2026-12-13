@@ -166,10 +166,10 @@ def test_train_serve_request_and_switch_off(core, tmp_path):
         assert run['status'] == 'trained' and run['decision'] == 'promoted'
         assert run['split']['unit'] == 'document' and run['eligible'] == 24
         status = admin.projects.get(pid)['config']['igt']['trainedModelsStatus']
-        field = status['fields'][gloss]
+        field = status['units'][gloss]
         assert field['state'] == 'ready' and field['eligibleSentences'] == 24
         assert field['model']['serviceId'] == f'trained-{gloss}'
-        assert field['model']['heldOutDocuments'] == run['split']['held_out_ids']
+        assert status['split']['heldOutDocuments'] == run['split']['held_out_ids']
         assert field['model']['wordAccuracy'] == run['scores']['word_accuracy']
 
         # A second pass reads nothing again and writes no status.
@@ -228,7 +228,7 @@ def test_train_serve_request_and_switch_off(core, tmp_path):
             cli.main(['train', '--url', url, '--token-file', str(token_file), '--home', str(home_dir),
                       '--plugin', 'lookup', '--project', pid])
             status = admin.projects.get(pid)['config']['igt']['trainedModelsStatus']
-            assert status['fields'][gloss]['state'] == 'off'
+            assert status['units'][gloss]['state'] == 'off'
         finally:
             host.stop()
     finally:

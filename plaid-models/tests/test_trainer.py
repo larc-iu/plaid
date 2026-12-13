@@ -72,13 +72,13 @@ def test_a_first_pass_trains_records_and_publishes(tmp_path):
     assert run['scores']['words'] > 0 and run['scores']['word_accuracy'] == 1.0
     assert home.records.active(F.PID, F.GLOSS).run_id == run['id']
     st = status_of(client)
-    assert st['fields'][F.GLOSS]['state'] == 'ready'
-    m = st['fields'][F.GLOSS]['model']
-    assert m['serviceId'] == f'trained-{F.GLOSS}' and m['heldOutDocuments'] == run['split']['held_out_ids']
+    assert st['units'][F.GLOSS]['state'] == 'ready'
+    m = st['units'][F.GLOSS]['model']
+    assert m['serviceId'] == f'trained-{F.GLOSS}' and st['split']['heldOutDocuments'] == run['split']['held_out_ids']
     assert m['heldOutCorrectWords'] == m['heldOutWords'] == run['scores']['words']
-    assert st['fields'][F.GLOSS]['minimumSentences'] == 10 and st['checkedAt'].endswith('Z')
+    assert st['units'][F.GLOSS]['minimumSentences'] == 10 and st['checkedAt'].endswith('Z')
     # The note field holds no gloss role: not a gloss field, never trained.
-    assert set(st['fields']) == {F.GLOSS}
+    assert set(st['units']) == {F.GLOSS}
 
 
 def test_a_second_pass_with_nothing_new_reads_no_document_and_writes_nothing(tmp_path):
@@ -123,7 +123,7 @@ def test_growth_by_a_fifth_retrains_and_keeps_the_better(tmp_path):
     assert home.records.active(F.PID, F.GLOSS).run_id == first
     # A losing candidate's files go.
     assert last['artifact_deleted'] == 1 and not Path(last['artifact_path']).exists()
-    assert status_of(client)['fields'][F.GLOSS]['reason'] == 'kept-incumbent'
+    assert status_of(client)['units'][F.GLOSS]['reason'] == 'kept-incumbent'
     # The incumbent and the candidate were scored on the same held-out sentences.
     assert spy.scored[-1][1] == spy.scored[-2][1]
 
@@ -176,9 +176,9 @@ def test_too_few_sentences_is_not_enough_data_once(tmp_path):
     trainer(client, home).run()
     runs = home.records.runs(F.PID, F.GLOSS)
     assert [r['status'] for r in runs] == ['not-enough-data']
-    assert status_of(client)['fields'][F.GLOSS] == {
-        'state': 'not-enough-data', 'reason': 'too-few-sentences', 'eligibleSentences': 4,
-        'minimumSentences': 10}
+    assert status_of(client)['units'][F.GLOSS] == {
+        'task': 'gloss', 'layerId': F.GLOSS, 'state': 'not-enough-data', 'reason': 'too-few-sentences',
+        'eligibleSentences': 4, 'minimumSentences': 10, 'nextTrainingSentences': 10, 'history': []}
 
 
 def test_machine_values_never_train(tmp_path):
@@ -186,7 +186,7 @@ def test_machine_values_never_train(tmp_path):
     client = F.FakeClient(F.project(), [F.document('d0', sents)])
     home = Home(tmp_path)
     trainer(client, home).run()
-    assert status_of(client)['fields'][F.GLOSS]['eligibleSentences'] == 0
+    assert status_of(client)['units'][F.GLOSS]['eligibleSentences'] == 0
 
 
 def test_the_off_switch_marks_every_field_off_and_trains_nothing(tmp_path):
@@ -194,7 +194,7 @@ def test_the_off_switch_marks_every_field_off_and_trains_nothing(tmp_path):
     home = Home(tmp_path)
     trainer(client, home).run()
     assert home.records.runs() == []
-    assert {f: s['state'] for f, s in status_of(client)['fields'].items()} == {F.GLOSS: 'off', F.GLOSS2: 'off'}
+    assert {f: s['state'] for f, s in status_of(client)['units'].items()} == {F.GLOSS: 'off', F.GLOSS2: 'off'}
 
 
 def test_a_project_that_never_set_the_switch_is_off(tmp_path):
@@ -204,17 +204,17 @@ def test_a_project_that_never_set_the_switch_is_off(tmp_path):
     home = Home(tmp_path)
     trainer(client, home).run()
     assert home.records.runs() == []
-    assert {f: s['state'] for f, s in status_of(client)['fields'].items()} == {F.GLOSS: 'off', F.GLOSS2: 'off'}
+    assert {f: s['state'] for f, s in status_of(client)['units'].items()} == {F.GLOSS: 'off', F.GLOSS2: 'off'}
 
 
 def test_a_field_switched_off_keeps_its_last_models_block(tmp_path):
     client = F.FakeClient(F.project(), docs(12))
     home = Home(tmp_path)
     trainer(client, home).run()
-    model = status_of(client)['fields'][F.GLOSS]['model']
+    model = status_of(client)['units'][F.GLOSS]['model']
     client.project['config']['igt']['trainedModels'] = {'enabled': False}
     trainer(client, home).run()
-    field = status_of(client)['fields'][F.GLOSS]
+    field = status_of(client)['units'][F.GLOSS]
     assert field['state'] == 'off' and field['model'] == model
 
 
@@ -222,7 +222,7 @@ def test_each_gloss_field_is_its_own_model(tmp_path):
     client = F.FakeClient(F.project(second_gloss=True), docs(12))
     home = Home(tmp_path)
     trainer(client, home).run()
-    st = status_of(client)['fields']
+    st = status_of(client)['units']
     assert st[F.GLOSS]['state'] == 'ready'
     # The documents have no French glosses: nothing to train on.
     assert st[F.GLOSS2]['state'] == 'not-enough-data'
@@ -267,8 +267,11 @@ def test_a_failed_run_is_recorded_and_not_tried_again_on_the_same_data(tmp_path)
     [run] = home.records.runs()
     assert run['status'] == 'failed' and run['reason'] == 'out of memory'
     # The status says a code, never the exception's text.
-    assert status_of(client)['fields'][F.GLOSS] == {'state': 'failed', 'reason': 'training-failed',
-                                                     'eligibleSentences': 24, 'minimumSentences': 10}
+    entry = status_of(client)['units'][F.GLOSS]
+    [failed] = entry.pop('history')
+    assert entry == {'task': 'gloss', 'layerId': F.GLOSS, 'state': 'failed', 'reason': 'training-failed',
+                     'eligibleSentences': 24, 'minimumSentences': 10, 'nextTrainingSentences': 10}
+    assert failed['outcome'] == 'failed' and failed['report'] is False and 'wordAccuracy' not in failed
     t.run()
     assert t.decisions[F.PID][F.GLOSS].reason == planner.FAILED_ON_THIS_DATA
     assert len(home.records.runs()) == 1
@@ -285,7 +288,8 @@ def test_a_small_project_splits_by_sentence(tmp_path, n):
     trainer(client, home).run()
     run = home.records.last_run(F.PID, F.GLOSS)
     assert run['split']['unit'] == 'sentence'
-    assert 'heldOutDocuments' not in status_of(client)['fields'][F.GLOSS]['model']
+    assert status_of(client)['split'] == {'unit': 'sentence', 'heldOutDocuments': []}
+    assert status_of(client)['units'][F.GLOSS]['model']['split'] == 'sentence'
 
 
 def test_a_kept_incumbent_is_not_trained_again_on_the_same_data(tmp_path):
@@ -346,9 +350,99 @@ def test_a_field_the_plugin_cannot_train_ends_with_nothing_to_score(tmp_path):
     assert spy.trained == []
     [run] = home.records.runs(F.PID, F.GLOSS)
     assert run['status'] == 'not-enough-data' and run['reason'] == 'nothing-to-score'
-    f = status_of(client)['fields'][F.GLOSS]
+    f = status_of(client)['units'][F.GLOSS]
     assert (f['state'], f['reason']) == ('not-enough-data', 'nothing-to-score')
     # Once it can, it trains.
     spy.can_train = lambda examples: True
     trainer(client, home, 'spy', spy).run()
     assert len(spy.trained) == 1
+
+
+# --- overrides, the published split, reports, history, Train now -----------------
+
+def test_a_document_held_out_by_an_override_never_reaches_the_train_side(tmp_path):
+    spy = Spy()
+    data = docs(12)
+    auto_train = [d['id'] for d in data if hash_fraction(d['id']) >= 0.1]
+    forced = auto_train[0]
+    client = F.FakeClient(F.project({'igt': {'trainedModelsSplit': {forced: 'held-out', 'gone-doc': 'train'}}}),
+                          data)
+    home = Home(tmp_path)
+    trainer(client, home, 'spy', spy).run()
+    forced_sentences = {f'{forced}-s{k}' for k in range(2)}
+    [trained] = spy.trained
+    assert not forced_sentences & set(trained)
+    assert forced_sentences <= set(spy.scored[0][1])
+    st = status_of(client)
+    assert forced in st['split']['heldOutDocuments'] and 'gone-doc' not in st['split']['heldOutDocuments']
+    facts = home.records.project_split(F.PID)['documents']
+    assert facts[forced] == {'eligibleSentences': {F.GLOSS: 2}, 'heldOutSentences': {F.GLOSS: 2},
+                             'side': 'held-out', 'override': 'held-out'}
+    assert set(facts) == {d['id'] for d in data}
+
+
+def test_a_changed_override_retrains_on_the_new_held_out_set(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    held = status_of(client)['split']['heldOutDocuments']
+    client.project['config']['igt']['trainedModelsSplit'] = {held[0]: 'train', 'd5': 'held-out'} \
+        if held[0] != 'd5' else {held[0]: 'train', 'd6': 'held-out'}
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS].reason == planner.HELD_OUT_CHANGED
+    assert held[0] not in status_of(client)['split']['heldOutDocuments']
+
+
+def test_a_run_keeps_its_report_with_document_ids_and_mix_ups(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    [run] = home.records.runs(F.PID, F.GLOSS)
+    report = json.loads(home.report_path(F.PID, F.GLOSS, run['id']).read_text())
+    held_docs = set(run['split']['held_out_ids'])
+    assert {s['documentId'] for s in report['sentences']} == held_docs
+    assert report['heldOutWords'] == run['scores']['words'] and report['mixUps'] == []
+    w = report['sentences'][0]['words'][0]
+    assert set(w) == {'form', 'expected', 'predicted', 'correct'} and w['correct'] is True
+    assert 'sentences' not in run['scores']
+    [entry] = status_of(client)['units'][F.GLOSS]['history']
+    assert entry['runId'] == run['id'] and entry['report'] is True and entry['inUse'] is True
+    assert entry['trigger'] == planner.NO_MODEL and entry['outcome'] == 'promoted'
+
+
+def test_reports_of_runs_off_the_history_are_deleted(tmp_path, monkeypatch):
+    import plaid_models.status as status_module
+    import plaid_models.trainer as trainer_module
+    monkeypatch.setattr(trainer_module, 'HISTORY_LIMIT', 2)
+    monkeypatch.setattr(status_module, 'HISTORY_LIMIT', 2)
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    for _ in range(3):
+        trainer(client, home, force=True).run()
+    runs = home.records.runs(F.PID, F.GLOSS)
+    assert len(runs) == 3
+    kept = sorted(p.stem for p in home.reports_dir(F.PID, F.GLOSS).glob('*.json'))
+    assert kept == sorted(r['id'] for r in runs[1:])
+    assert [h['runId'] for h in status_of(client)['units'][F.GLOSS]['history']] == [r['id'] for r in runs[:0:-1]]
+
+
+def test_train_now_trains_an_unchanged_field_and_the_next_training_is_shown(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    assert status_of(client)['units'][F.GLOSS]['nextTrainingSentences'] == 29  # 24 eligible, a fifth more
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS].action == planner.SKIP
+    t = trainer(client, home, force=True)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.ASKED)
+    assert status_of(client)['units'][F.GLOSS]['history'][0]['trigger'] == 'asked'
+
+
+def test_train_now_does_not_train_under_the_minimum(tmp_path):
+    client = F.FakeClient(F.project(), docs(2))
+    t = trainer(client, Home(tmp_path), force=True)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS].action == planner.NOT_ENOUGH_DATA

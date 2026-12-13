@@ -22,6 +22,10 @@ SWITCH_KEY = 'trainedModels'
 #: A key of its own, so the app's write of the switch and the trainer's write
 #: of the status never replace each other (a config write sets one whole key).
 STATUS_KEY = 'trainedModelsStatus'
+#: ``config.igt.trainedModelsSplit``: a maintainer's overrides of the split,
+#: ``{document id: "train" | "held-out"}``, written by the app. A key of its
+#: own, for the same reason.
+SPLIT_KEY = 'trainedModelsSplit'
 
 GLOSS_ROLE = 'gloss'
 TRANSLATION_ROLE = 'translation'
@@ -37,6 +41,12 @@ def models_enabled(config) -> bool:
     ``config.igt.trainedModels.enabled`` is exactly true."""
     switch = read_igt(config, SWITCH_KEY)
     return isinstance(switch, dict) and switch.get('enabled') is True
+
+
+def read_overrides(config) -> Dict[str, str]:
+    """The split overrides a project's config holds (split.clean_overrides)."""
+    from .split import clean_overrides
+    return clean_overrides(read_igt(config, SPLIT_KEY))
 
 
 def entry_roles_by_key(vocabs) -> Dict[str, str]:

@@ -72,3 +72,21 @@ def test_only_the_model_in_use_and_the_one_before_are_kept():
     assert P.artifacts_to_delete(['r1', 'r2', 'r3', 'r4'], 'r4', 'r2') == ['r1', 'r3']
     assert P.artifacts_to_delete(['r1'], 'r1', None) == []
     assert P.artifacts_to_delete(['r1', 'r2'], None, None) == ['r1', 'r2']
+
+
+def test_the_next_training_is_a_fifth_above_exactly():
+    assert P.next_training_at(10) == 12
+    assert P.next_training_at(100) == 120
+    assert P.next_training_at(101) == 122
+    assert P.next_training_at(0) == P.MIN_SENTENCES
+    a = active(eligible=10)
+    assert P.plan(12, sp(), 'cwomp', a) == P.Decision(P.TRAIN, P.GREW)
+
+
+def test_train_now_skips_the_growth_wait_and_a_failed_digest_but_not_the_minimum():
+    a = active(eligible=100)
+    assert P.plan(100, sp(), 'cwomp', a, force=True) == P.Decision(P.TRAIN, P.ASKED)
+    assert P.plan(100, sp(held=('d9',)), 'cwomp', a, 'x', 'x', force=True) == \
+        P.Decision(P.TRAIN, P.HELD_OUT_CHANGED)
+    assert P.plan(9, sp(), 'cwomp', None, force=True).action == P.NOT_ENOUGH_DATA
+    assert P.plan(12, sp(held_out=0), 'cwomp', a, force=True).action == P.NOT_ENOUGH_DATA

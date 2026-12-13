@@ -1,7 +1,7 @@
 """The records file: one SQLite database under the home folder that the
 trainer writes and the server reads. It holds every training run, the
-model in use per field (and the one before it), and each field's last
-known state. Core holds none of it.
+model in use per field (and the one before it), each field's last known
+state, and each project's split as of its last pass. Core holds none of it.
 
 The switch to a new model is one row update, in one transaction, so the
 server reads either the old model or the new one.
@@ -59,6 +59,13 @@ CREATE TABLE IF NOT EXISTS field_state (
     eligible INTEGER,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (project_id, field_id)
+);
+CREATE TABLE IF NOT EXISTS project_split (
+    project_id TEXT PRIMARY KEY,
+    updated_at TEXT NOT NULL,
+    unit TEXT NOT NULL,            -- document | sentence
+    held_out_documents TEXT NOT NULL,  -- JSON [document id], sorted
+    documents TEXT NOT NULL        -- JSON {document id: {eligible: {field: n}, held_out: {field: n}, side, override}}
 );
 """
 
@@ -253,15 +260,49 @@ class Records:
             c.execute('BEGIN IMMEDIATE')
             c.execute(f'DELETE FROM active WHERE {where}', args)
             c.execute(f'DELETE FROM field_state WHERE {where}', args)
+            if field_id is None:
+                c.execute('DELETE FROM project_split WHERE project_id = ?', (project_id,))
             c.execute(f'UPDATE runs SET artifact_deleted = 1, closed_at = COALESCE(closed_at, ?) WHERE {where}',
                       [now_iso(), *args])
             c.execute('COMMIT')
+
+    # --- each project's split -----------------------------------------------------
+
+    def set_project_split(self, project_id: str, unit: str, held_out_documents: List[str],
+                          documents: Dict[str, Any]) -> None:
+        """Record the split a pass made for a project, with each document's facts."""
+        with self._conn() as c:
+            c.execute('INSERT INTO project_split (project_id, updated_at, unit, held_out_documents, documents) '
+                      'VALUES (?, ?, ?, ?, ?) ON CONFLICT (project_id) DO UPDATE SET '
+                      'updated_at = excluded.updated_at, unit = excluded.unit, '
+                      'held_out_documents = excluded.held_out_documents, documents = excluded.documents',
+                      (project_id, now_iso(), unit, json.dumps(held_out_documents), json.dumps(documents)))
+
+    def project_split(self, project_id: str) -> Optional[Dict[str, Any]]:
+        """``{updated_at, unit, held_out_documents, documents}`` or None."""
+        with self._conn() as c:
+            row = c.execute('SELECT * FROM project_split WHERE project_id = ?', (project_id,)).fetchone()
+        if row is None:
+            return None
+        return {'updated_at': row['updated_at'], 'unit': row['unit'],
+                'held_out_documents': json.loads(row['held_out_documents']),
+                'documents': json.loads(row['documents'])}
+
+    def history(self, project_id: str, field_id: str, limit: int) -> List[Dict[str, Any]]:
+        """A field's last ``limit`` runs that trained or failed, newest first."""
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM runs WHERE project_id = ? AND field_id = ? "
+                             "AND status IN ('trained', 'failed') AND closed_at IS NULL "
+                             "ORDER BY started_at DESC, rowid DESC LIMIT ?",
+                             (project_id, field_id, limit)).fetchall()
+        return [self._run(r) for r in rows]
 
     def project_ids(self) -> List[str]:
         """Every project the records know, closed ones aside."""
         with self._conn() as c:
             rows = c.execute('SELECT project_id FROM runs WHERE closed_at IS NULL UNION '
-                             'SELECT project_id FROM active UNION SELECT project_id FROM field_state').fetchall()
+                             'SELECT project_id FROM active UNION SELECT project_id FROM field_state UNION '
+                             'SELECT project_id FROM project_split').fetchall()
         return sorted(r[0] for r in rows)
 
     def field_ids(self, project_id: str) -> List[str]:

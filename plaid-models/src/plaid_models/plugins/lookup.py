@@ -54,6 +54,17 @@ def trusted_word(w, gloss_layer_id, entry_types) -> Optional[dict]:
     return {'form': w['surface'], 'segments': segments, 'glosses': glosses, 'joiners': joiners_for(types)}
 
 
+def as_text(a: dict) -> dict:
+    """An analysis as a report shows it: morphemes and glosses, each joined
+    by the analysis's own joiners."""
+    def joined(parts):
+        out = parts[0] if parts else ''
+        for j, p in zip(a['joiners'], parts[1:]):
+            out += j + p
+        return out
+    return {'morphemes': joined(a['segments']), 'glosses': joined(a['glosses'])}
+
+
 def key_of(word: dict) -> str:
     return json.dumps([word['segments'], word['glosses'], word['joiners']], ensure_ascii=False)
 
@@ -114,12 +125,19 @@ class LookupPlugin:
     def score(self, artifact: Path, examples, log) -> dict:
         model = self.load(artifact)
         words = right = 0
+        sentences = []
         for ex in examples:
+            row = []
             for w in ex['words']:
                 words += 1
                 got = model.get(w['form'])
-                right += bool(got) and key_of(got[0]) == key_of(w)
-        return {'word_accuracy': right / words if words else None, 'words': words, 'correct': right}
+                ok = bool(got) and key_of(got[0]) == key_of(w)
+                right += ok
+                row.append({'form': w['form'], 'expected': as_text(w),
+                            'predicted': as_text(got[0]) if got else None, 'correct': ok})
+            sentences.append({'id': ex['id'], 'words': row})
+        return {'word_accuracy': right / words if words else None, 'words': words, 'correct': right,
+                'sentences': sentences}
 
     def handle(self, model, request_data: dict, response_helper, ctx: RequestContext) -> None:
         client = ctx.client

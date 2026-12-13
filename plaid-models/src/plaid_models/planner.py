@@ -10,8 +10,10 @@ from .split import Split
 
 #: CWoMP's own floor: below this many eligible sentences nothing trains.
 MIN_SENTENCES = 10
-#: Retrain once the eligible sentences grew by this share since the model in use.
-GROWTH = 0.2
+#: Retrain once the eligible sentences grew by this many percent since the
+#: model in use. Whole percent, so the threshold is exact integer arithmetic.
+GROWTH_PERCENT = 20
+GROWTH = GROWTH_PERCENT / 100
 #: The score a model is judged by. Higher is better.
 METRIC = 'word_accuracy'
 
@@ -22,6 +24,7 @@ NOT_ENOUGH_DATA = 'not-enough-data'
 
 # Reasons
 NO_MODEL = 'no-model'
+ASKED = 'asked'
 GREW = 'grew'
 HELD_OUT_CHANGED = 'held-out-changed'
 PLUGIN_CHANGED = 'plugin-changed'
@@ -46,13 +49,22 @@ class Decision:
     reason: str
 
 
+def next_training_at(basis_eligible: int) -> int:
+    """The eligible sentences at which a field with a model retrains for
+    growth: the smallest count at least ``GROWTH_PERCENT`` above the count
+    the model in use was last compared on, and never below the minimum."""
+    return max(MIN_SENTENCES, -(-basis_eligible * (100 + GROWTH_PERCENT) // 100))
+
+
 def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
-         failed_digest: Optional[str] = None, digest: Optional[str] = None) -> Decision:
+         failed_digest: Optional[str] = None, digest: Optional[str] = None, force: bool = False) -> Decision:
     """Whether to train a field now. ``eligible`` counts its eligible
     sentences, ``split`` is the split they make today, ``active`` the model
     in use (None for none). ``failed_digest`` is the data digest of the last
     run that failed, and ``digest`` today's: the same data is not tried again
-    until it changes."""
+    until it changes. ``force`` is a maintainer's Train now: it trains
+    without the growth wait and on data a run failed on, but never under
+    the minimum or with nothing to score."""
     if eligible < MIN_SENTENCES:
         return Decision(NOT_ENOUGH_DATA, TOO_FEW_SENTENCES)
     if not split.scorable:
@@ -63,11 +75,13 @@ def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
         reason = PLUGIN_CHANGED
     elif active.split_unit != split.unit or tuple(active.held_out_ids) != tuple(split.held_out_ids):
         reason = HELD_OUT_CHANGED
-    elif eligible >= active.eligible * (1 + GROWTH):
+    elif eligible >= next_training_at(active.eligible):
         reason = GREW
+    elif force:
+        return Decision(TRAIN, ASKED)
     else:
         return Decision(SKIP, UNCHANGED)
-    if failed_digest is not None and failed_digest == digest:
+    if failed_digest is not None and failed_digest == digest and not force:
         return Decision(SKIP, FAILED_ON_THIS_DATA)
     return Decision(TRAIN, reason)
 
