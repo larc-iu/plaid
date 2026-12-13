@@ -855,7 +855,6 @@ Spans come in the order of the span layers named and then by id, links by id.
 A surface matches a value as `in` does, canonically equivalent spellings comparing equal, and a row carries the surface as stored.
 `exclude_documents` leaves documents out.
 
-It reads each text once and cuts the surfaces from it, so it does not slice every token as a query reading `?t.value` does.
 Rows are ordered by surface and then profile, at most 100,000 of them, and `truncated: true` says some were left out.
 It has a query's 30 seconds, and like an aggregate it may be refused with 503 when the server is busy.
 A reader of the project may ask, and a layer named that is not of the project is an error (400).
