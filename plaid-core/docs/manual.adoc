@@ -2781,6 +2781,7 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
 A pass looks only at projects whose maintainer turned training on, on the project's **Models** tab.
 In those it trains a gloss field when it has no model yet, when its checked sentences grew by a fifth (20 checked sentences train again at 24), or when its held-out set changed.
 It keeps the better of the new model and the one in use, and a pass with nothing new to learn changes nothing.
+A release that changes how a model trains trains every field once more at its next pass.
 Run it from a timer at night, when the GPU is free.
 A pass that finds another one running, such as a Train now, waits for it to end, for up to 12 hours, and then gives up.
 `--dry-run` says what a pass would train, and trains and writes nothing.

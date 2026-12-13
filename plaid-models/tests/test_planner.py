@@ -90,3 +90,10 @@ def test_train_now_skips_the_growth_wait_and_a_failed_digest_but_not_the_minimum
         P.Decision(P.TRAIN, P.HELD_OUT_CHANGED)
     assert P.plan(9, sp(), 'cwomp', None, force=True).action == P.NOT_ENOUGH_DATA
     assert P.plan(12, sp(held_out=0), 'cwomp', a, force=True).action == P.NOT_ENOUGH_DATA
+
+
+def test_a_new_training_version_trains_again():
+    old = P.Active('cwomp', 20, 'document', ('d1',), None)
+    assert P.plan(20, sp(), 'cwomp', old, training_version='2') == P.Decision(P.TRAIN, P.PLUGIN_CHANGED)
+    same = P.Active('cwomp', 20, 'document', ('d1',), '2')
+    assert P.plan(20, sp(), 'cwomp', same, training_version='2') == P.Decision(P.SKIP, P.UNCHANGED)

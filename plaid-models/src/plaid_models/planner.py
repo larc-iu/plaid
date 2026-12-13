@@ -41,6 +41,8 @@ class Active:
     eligible: int
     split_unit: str
     held_out_ids: tuple
+    #: The plug-in's training version its comparison basis was trained with.
+    training_version: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -57,21 +59,23 @@ def next_training_at(basis_eligible: int) -> int:
 
 
 def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
-         failed_digest: Optional[str] = None, digest: Optional[str] = None, force: bool = False) -> Decision:
+         failed_digest: Optional[str] = None, digest: Optional[str] = None, force: bool = False,
+         training_version: Optional[str] = None) -> Decision:
     """Whether to train a field now. ``eligible`` counts its eligible
     sentences, ``split`` is the split they make today, ``active`` the model
     in use (None for none). ``failed_digest`` is the data digest of the last
     run that failed, and ``digest`` today's: the same data is not tried again
     until it changes. ``force`` is a maintainer's Train now: it trains
     without the growth wait and on data a run failed on, but never under
-    the minimum or with nothing to score."""
+    the minimum or with nothing to score. ``training_version`` is the
+    plug-in's: a model whose basis was trained with another trains again."""
     if eligible < MIN_SENTENCES:
         return Decision(NOT_ENOUGH_DATA, TOO_FEW_SENTENCES)
     if not split.scorable:
         return Decision(NOT_ENOUGH_DATA, NOTHING_TO_SCORE)
     if active is None:
         reason = NO_MODEL
-    elif active.plugin != plugin:
+    elif active.plugin != plugin or active.training_version != training_version:
         reason = PLUGIN_CHANGED
     elif active.split_unit != split.unit or tuple(active.held_out_ids) != tuple(split.held_out_ids):
         reason = HELD_OUT_CHANGED

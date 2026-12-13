@@ -111,6 +111,8 @@ def missing_libraries() -> List[str]:
 class CwompPlugin:
     name = 'cwomp'
     examples_version = '2'
+    # 2: the calibration set apart from the held-out one (round 2026-12-13).
+    training_version = '2'
     display_name = 'CWoMP'
     tasks = [TASKS.ANALYZE]
     version = VERSION

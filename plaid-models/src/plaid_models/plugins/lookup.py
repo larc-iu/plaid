@@ -74,6 +74,7 @@ class LookupPlugin:
     name = 'lookup'
     version = '1'
     examples_version = '1'
+    training_version = '1'
     display_name = 'Lookup'
     tasks = [TASKS.ANALYZE]
 

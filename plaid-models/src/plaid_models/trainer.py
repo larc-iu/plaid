@@ -427,7 +427,8 @@ class Trainer:
         basis = compared_on(self.records, project_id, field_id, run)
         sp = basis.get('split') or {}
         return Active(run['plugin'], basis.get('eligible') or 0, sp.get('unit'),
-                      tuple(sp.get('held_out_ids') or ())), run
+                      tuple(sp.get('held_out_ids') or ()),
+                      (basis.get('snapshot') or {}).get('training_version')), run
 
     def _field_pass(self, project, shape, f: Field, ctx: FieldContext, by_doc, versions, sp: Split) -> None:
         pid = project['id']
@@ -439,7 +440,8 @@ class Trainer:
         last = self.records.last_run(pid, f.id)
         failed_digest = (last['digest'] if last and last['status'] == 'failed' and not self.retry_failed
                          else None)
-        decision = planner.plan(eligible, sp, self.plugin.name, active, failed_digest, digest, force=self.force)
+        decision = planner.plan(eligible, sp, self.plugin.name, active, failed_digest, digest, force=self.force,
+                                training_version=getattr(self.plugin, 'training_version', None))
         can_train = getattr(self.plugin, 'can_train', None)
         if decision.action == planner.TRAIN and can_train and not can_train(list(sp.train)):
             decision = planner.Decision(planner.NOT_ENOUGH_DATA, planner.NOTHING_TO_SCORE)
@@ -481,6 +483,7 @@ class Trainer:
             project_id=pid, field_id=f.id, field_name=f.name, plugin=plugin.name, plugin_version=plugin.version,
             status=TRAINING, eligible=eligible, digest=digest, split=sp.manifest(),
             snapshot={'documents': used, 'trigger': trigger,
+                      'training_version': getattr(plugin, 'training_version', None),
                       'counts': {'eligible': eligible, 'train': len(sp.train), 'held_out': len(sp.held_out)}},
             trained_on=trained_on(sp, by_doc), incumbent_run_id=active_run['id'] if active_run else None)
         self.records.set_state(pid, f.id, TRAINING, None, eligible)

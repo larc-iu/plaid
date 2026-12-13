@@ -69,6 +69,10 @@ class ModelPlugin(Protocol):
     version: str
     #: Bumped when ``examples`` reads documents differently, which empties the cache.
     examples_version: str
+    #: Bumped by hand when a change to training makes every model of the
+    #: plug-in worth training again: each field then trains at its next pass
+    #: (``plugin-changed``). ``version`` changes with any edit and retrains nothing.
+    training_version: str
     #: How the service is named in the app ("CWoMP").
     display_name: str
     #: The tasks its channels declare (``plaid_client.TASKS``).

@@ -530,3 +530,18 @@ def test_the_rescore_command_takes_the_train_connection_and_plugin_options():
     args = parser().parse_args(['rescore', '--url', 'http://x', '--token-file', 't', '--project', 'p1',
                                 '--plugin', 'lookup'])
     assert (args.command, args.project, args.plugin) == ('rescore', ['p1'], 'lookup')
+
+
+def test_a_model_trained_before_the_plugins_training_version_trains_once_more(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    run_id = home.records.active(F.PID, F.GLOSS).run_id
+    snapshot = home.records.run(run_id)['snapshot']
+    assert snapshot['training_version'] == LookupPlugin.training_version
+    home.records.update_run(run_id, snapshot={k: v for k, v in snapshot.items() if k != 'training_version'})
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.PLUGIN_CHANGED)
+    t.run()  # compared once, kept or not, it waits again
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
