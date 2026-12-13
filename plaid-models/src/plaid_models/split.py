@@ -46,8 +46,8 @@ SIDES = (TRAIN, HELD_OUT)
 
 
 def hash_fraction(id_: str) -> float:
-    """Where ``id_`` falls in [0, 1]: the first 8 hex digits of its SHA-256,
-    as CWoMP's ``is_dev`` reads them."""
+    """Where ``id_`` falls in [0, 1]: the first 8 hex digits of its SHA-256.
+    CWoMP's calibration set reads it with a salt, so it is not this split."""
     return int(hashlib.sha256(id_.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
 
 

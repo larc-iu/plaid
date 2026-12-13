@@ -491,6 +491,74 @@ def test_entries_are_read_as_cwomps_scripts_read_them():
     assert cwomp._entries(rec) == [[('ev', 'house'), (enc, 'LOC')], [(cwomp.encode_piece('self-made'), 'make')]]
 
 
+# --- the calibration set, apart from the held-out one (round 2026-12-13) ----------
+
+def test_the_calibration_set_is_a_tenth_of_the_train_side_rounded_up_even_split_by_sentence():
+    """Split by sentence, the train side holds no sentence the held-out hash
+    picks. The calibration set is chosen by a salted hash, so it still gets
+    its tenth. Before, it got one moved sentence."""
+    from plaid_models.split import held_out_by_hash
+    ids = [f'd{i // 7}-s{i % 7}' for i in range(400)]
+    train_side = [_rec(0, 'a', 'a', 'A') | {'id': i} for i in ids if not held_out_by_hash(i)]
+    trn, dev = cwomp.split_records(train_side[:109])
+    assert len(dev) == 11 and len(trn) == 98
+    assert {r['id'] for r in trn} | {r['id'] for r in dev} == {r['id'] for r in train_side[:109]}
+    for n, want in ((1, 0), (2, 1), (10, 1), (11, 2), (20, 2)):
+        assert len(cwomp.split_records(train_side[:n])[1]) == want, n
+
+
+def test_the_calibration_set_is_fixed_by_the_ids_alone():
+    recs = [_rec(i, 'a', 'a', 'A') for i in range(50)]
+    _, dev = cwomp.split_records(recs)
+    _, again = cwomp.split_records(list(reversed(recs)))
+    assert {r['id'] for r in dev} == {r['id'] for r in again}
+    assert [r['id'] for r in dev] == [r['id'] for r in recs if r in dev]  # in the records' order
+    assert {r['id'] for r in dev} == {r['id'] for r in sorted(recs, key=lambda r: cwomp.calibration_rank(r['id']))[:5]}
+
+
+def test_validation_leaves_out_words_an_empty_guess_would_score_right():
+    """CWoMP's pointer validation drops a gold pair missing from the train
+    lexicon. A word with no known pair then has an empty gold, and a model
+    that predicts nothing scores it 1.0."""
+    trn = [_rec(1, 'evler su', 'ev-ler su', 'house-PL water')]
+    dev = [_rec(2, 'kediler kedi ev', 'kedi-ler kedi ev', 'cat-PL cat house'),  # kedi: no known pair
+           _rec(3, 'kedi', 'kedi', 'cat'),                                     # nothing left
+           _rec(4, 'a b', 'a', 'A')]                                           # misaligned
+    assert cwomp.validation_records(trn, dev) == [_rec(2, 'kediler ev', 'kedi-ler ev', 'cat-PL house')]
+
+
+def test_train_model_writes_the_validation_file_and_keeps_the_last_decoder_when_none_was_best(tmp_path, monkeypatch):
+    repo = tmp_path / 'repo'
+    (repo / 'src').mkdir(parents=True)
+    (repo / 'config').mkdir()
+    work, staged, logs = tmp_path / 'work', tmp_path / 'staged', []
+
+    def run_step(python, script, args, cwd, log):
+        if script == 'make_lexicons.py':
+            lex = cwd / 'outputs' / 'lexicons' / cwomp.LANGUAGE
+            lex.mkdir(parents=True)
+            (lex / 'morpheme_lexicon_train.csv').write_text('')
+        elif script == 'train_retrieval.py':
+            (cwd / 'outputs' / 'retrieval' / f'retrieval_{cwomp.LANGUAGE}').mkdir(parents=True)
+            (cwd / 'outputs' / 'retrieval' / f'retrieval_{cwomp.LANGUAGE}' / 'modules.json').write_text('{}')
+        else:
+            pointer = cwd / 'outputs' / 'retrieval' / f'pointer_{cwomp.LANGUAGE}'
+            pointer.mkdir(parents=True)
+            (pointer / 'final_model.pt').write_text('last')
+    seen = {}
+    monkeypatch.setattr(cwomp, 'run_step', run_step)
+    monkeypatch.setattr(cwomp, 'CwompModel', lambda staged, repo, device=None: 'model')
+    monkeypatch.setattr(cwomp, 'calibrate', lambda m, dev, log: seen.setdefault('calibrated', dev) and {'temperature': None})
+    trn = [_rec(1, 'evler', 'ev-ler', 'house-PL')]
+    dev = [_rec(2, 'kedi ev', 'kedi ev', 'cat house')]
+    cwomp.train_model(work, staged, trn, dev, repo=repo, epochs=1, manifest={}, log=logs.append)
+    written = (work / 'data' / 'new_languages' / cwomp.LANGUAGE / 'parsed' / f'{cwomp.LANGUAGE_CODE}-dev').read_text()
+    assert 'kedi' not in written and 'house' in written
+    assert seen['calibrated'] == dev  # calibration reads the whole dev set
+    assert (staged / 'decoder.pt').read_text() == 'last'
+    assert any('last epoch' in m for m in logs)
+
+
 # --- a model folder trained before the code moved loads as it did ----------------
 
 #: model.json exactly as plaid-models wrote it at 6e9da6918, when the model

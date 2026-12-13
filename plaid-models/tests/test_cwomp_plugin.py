@@ -70,7 +70,8 @@ def test_training_gets_the_train_side_only_and_calibrates_on_a_part_of_it(tmp_pa
     out = p.train(examples, tmp_path / 'w', ctx(), lambda m: None)
     assert out == tmp_path / 'w' / 'model' and (out / 'model.json').exists()
     assert sorted(seen['trn'] + seen['dev']) == sorted(e['id'] for e in examples)
-    assert seen['dev'] == [e['id'] for e in examples if cw.is_dev(e['id'])] and seen['dev']
+    assert seen['dev'] == [e['id'] for e in examples if e['id'] in {r['id'] for r in cw.split_records(examples)[1]}]
+    assert len(seen['dev']) == 4
     assert seen['manifest']['gloss_field_id'] == F.GLOSS
     assert not seen['work'].exists()  # the scratch goes, the model stays
 

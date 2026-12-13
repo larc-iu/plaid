@@ -78,7 +78,10 @@ from ..split import hash_fraction
 CWOMP_COMMIT = 'f095281'
 LANGUAGE = 'Project'  # the language name CWoMP's scripts are run with
 LANGUAGE_CODE = 'prj'
-DEV_SHARE = 0.1
+# The calibration set: a tenth of the train side, rounded up, the sentences
+# lowest in ``calibration_rank``.
+DEV_SHARE_DIVISOR = 10
+CALIBRATION_SALT = 'cwomp-calibration:'
 # Below this many held-out decisions one temperature is noise, and the model
 # writes no probabilities rather than uncalibrated ones.
 MIN_CALIBRATION_STEPS = 50
@@ -257,8 +260,11 @@ def sentence_record(s, gloss_layer_id, entry_types=None) -> Optional[dict]:
             'l': ' '.join((s['translation'] or '').split())}
 
 
-def is_dev(sentence_id: str) -> bool:
-    return hash_fraction(sentence_id) < DEV_SHARE
+def calibration_rank(sentence_id: str) -> float:
+    """Where a sentence stands for the calibration set: the hash of its id
+    with a salt, so that the choice has nothing to do with the held-out
+    one (``split.held_out_by_hash``, the same hash unsalted)."""
+    return hash_fraction(CALIBRATION_SALT + sentence_id)
 
 
 def document_records(doc, layers, gloss_field, translation_field, entry_types=None,
@@ -621,13 +627,14 @@ def held_out_scores(model: CwompModel, dev_records: List[dict]) -> dict:
 
 
 def split_records(records: List[dict]) -> Tuple[List[dict], List[dict]]:
-    """-> (train, dev): a sentence is dev by the hash of its id (`is_dev`),
-    and with no dev sentence the last training one moves over."""
-    dev = [r for r in records if is_dev(r['id'])]
-    trn = [r for r in records if not is_dev(r['id'])]
-    if not dev and len(trn) > 1:
-        dev = [trn.pop()]
-    return trn, dev
+    """-> (train, dev): the dev (calibration) set is a tenth of the
+    sentences, rounded up, those lowest in ``calibration_rank``. None with
+    fewer than two sentences. Both keep the records' order."""
+    if len(records) < 2:
+        return list(records), []
+    count = -(-len(records) // DEV_SHARE_DIVISOR)
+    chosen = {r['id'] for r in sorted(records, key=lambda r: (calibration_rank(r['id']), r['id']))[:count]}
+    return ([r for r in records if r['id'] not in chosen], [r for r in records if r['id'] in chosen])
 
 
 def _entries(record: dict):
@@ -660,6 +667,29 @@ def dev_has_queries(trn: List[dict], dev: List[dict]) -> bool:
     return any(p in lexicon for r in dev for word in _entries(r) if word for p in word)
 
 
+def validation_records(trn: List[dict], dev: List[dict]) -> List[dict]:
+    """The dev sentences as CWoMP's own training reads them for validation
+    (``prj-dev``), less every word with no (morpheme, gloss) pair in the
+    train side's lexicon. Its pointer validation drops such pairs from the
+    gold, so a word with none has an empty gold, an empty guess scores it
+    1.0, and the best model by that F1 could be one that predicts nothing.
+    Without such words an empty guess scores 0. A sentence left with no
+    word goes. Calibration still reads the whole dev set."""
+    lexicon = {p for r in trn for word in _entries(r) if word for p in word}
+    out = []
+    for r in dev:
+        entries = _entries(r)
+        if not entries:
+            continue
+        keep = [i for i, word in enumerate(entries) if word and any(p in lexicon for p in word)]
+        if not keep:
+            continue
+        t, m, g = r['t'].split(), r['m'].split(), r['g'].split()
+        out.append(dict(r, t=' '.join(t[i] for i in keep), m=' '.join(m[i] for i in keep),
+                        g=' '.join(g[i] for i in keep)))
+    return out
+
+
 def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, repo: Path,
                 epochs: Optional[int], device=None, manifest: dict, log=print) -> 'CwompModel':
     """Train CWoMP on `trn` in `work`, leave what serving needs in `staged`,
@@ -676,7 +706,7 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     data = work / 'data' / 'new_languages' / LANGUAGE / 'parsed'
     data.mkdir(parents=True)
     write_split(data / f'{LANGUAGE_CODE}-train', trn)
-    write_split(data / f'{LANGUAGE_CODE}-dev', dev)
+    write_split(data / f'{LANGUAGE_CODE}-dev', validation_records(trn, dev))
 
     epochs = epochs or (1000 if len(trn) < TINY_CORPUS else 100)
     python = sys.executable
@@ -689,7 +719,13 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     run_step(python, 'train_pointer.py', [
         f'language={LANGUAGE}', f'retrieval_model_path={encoder}', 'batch_size=32',
         f'num_epochs={epochs}', 'learning_rate=1e-4'], work, log)
-    decoder = work / 'outputs' / 'retrieval' / f'pointer_{LANGUAGE}' / 'best_model.pt'
+    # The best model by validation F1, which train_pointer saves only when an
+    # epoch scores above 0, else the last epoch's.
+    pointer = work / 'outputs' / 'retrieval' / f'pointer_{LANGUAGE}'
+    decoder = pointer / 'best_model.pt'
+    if not decoder.exists():
+        log('No epoch scored above 0 on validation: the last epoch\'s decoder is kept.')
+        decoder = pointer / 'final_model.pt'
 
     # The model directory keeps what serving needs and nothing of the run.
     if staged.exists():
