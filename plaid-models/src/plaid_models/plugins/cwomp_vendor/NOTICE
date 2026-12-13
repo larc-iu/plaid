@@ -7,8 +7,6 @@ Morris Alper, Enora Rice, Bhargav Shandilya, Alexis Palmer and Lori Levin
 Upstream: https://github.com/morrisalp/CWoMP
 Commit: f0952813e7c7d168493836501b86173a1e93a803 (f095281)
 
-License: MIT, by the authors' permission to the Plaid maintainer.
-
 Every file here is copied from that commit unmodified, at the path it has
 there, so that a diff against upstream stays trivial: the three training
 scripts plaid-models runs (src/make_lexicons.py, src/train_retrieval.py,
