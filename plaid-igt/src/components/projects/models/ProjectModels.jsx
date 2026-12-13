@@ -155,7 +155,10 @@ export const ProjectModels = ({
     return (
       <div className={FORM_PAGE_WIDTH}>
         {header}
+        {/* One page per training: another training's page is a new one, with
+            nothing of this one's open recipe or loaded report. */}
         <TrainingPage
+          key={runId}
           runId={runId}
           found={found}
           server={server}

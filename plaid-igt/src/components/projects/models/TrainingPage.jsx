@@ -67,7 +67,6 @@ export const TrainingPage = ({
       <h3 className={TYPE.section}>{date ? t('Training of {date}', { date }) : t('Training')}</h3>
       {entry && <TrainingFacts entry={entry} />}
       <RecipeSection
-        key={runId}
         runId={runId}
         recorded={entry ? entry.recipe : null}
         server={server}
@@ -79,7 +78,6 @@ export const TrainingPage = ({
         </p>
       ) : server.live === true ? (
         <Report
-          key={runId}
           runId={runId}
           request={server.request}
           projectId={projectId}

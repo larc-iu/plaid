@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { renderComponent, all, texts, byText } from '@ui/test/renderComponent.jsx';
 import { ConfirmProvider } from '@ui/components/shared/ConfirmProvider';
 
@@ -226,7 +226,7 @@ const fakeClient = ({ live = true, answer = () => ({}) } = {}) => ({
 
 const mount = (
   p,
-  { path = '/projects/p1?tab=models&models=gloss', canManage = true, client, update } = {},
+  { path = '/projects/p1?tab=models&models=gloss', canManage = true, client, update, extra } = {},
 ) =>
   renderComponent(
     <ConfirmProvider>
@@ -235,14 +235,17 @@ const mount = (
           <Route
             path="/projects/:projectId"
             element={
-              <ProjectModels
-                project={p}
-                projectId="p1"
-                client={client ?? fakeClient()}
-                documents={DOCS}
-                canManage={canManage}
-                onProjectUpdate={update}
-              />
+              <>
+                <ProjectModels
+                  project={p}
+                  projectId="p1"
+                  client={client ?? fakeClient()}
+                  documents={DOCS}
+                  canManage={canManage}
+                  onProjectUpdate={update}
+                />
+                {extra}
+              </>
             }
           />
         </Routes>
@@ -879,6 +882,40 @@ describe("a training's page", () => {
       [['Stage train retrieval'], ['Learning rate', '0.00002']],
       [['Split overrides'], ['Pear story', 'held-out'], ['x-9f2c', 'train']],
     ]);
+  });
+
+  it("opens another training's page in the same tab with nothing of the first's", async () => {
+    // A button that goes where a browser's Back or Forward would, in place.
+    const Go = ({ to }) => {
+      const navigate = useNavigate();
+      return (
+        <button type="button" data-testid="go" onClick={() => navigate(to)}>
+          go
+        </button>
+      );
+    };
+    const client = fakeClient({
+      answer: (d) =>
+        d.action === 'recipe'
+          ? { unitId: 'g1', runId: 'r3', rows: [{ group: 'run', key: 'status', value: 'trained' }] }
+          : reportAnswer(REPORT_SENTENCES(2))(d),
+    });
+    const v = await mount(project(status({ g1: unit() })), {
+      path: at,
+      client,
+      extra: <Go to="/projects/p1?tab=models&training=r1" />,
+    });
+    await settle(v);
+    await v.step(async () => byText(v.container, 'button', 'Recipe').click());
+    await settle(v);
+    expect(v.container.querySelector('[data-testid="recipe"]')).not.toBe(null);
+    await v.step(async () => v.container.querySelector('[data-testid="go"]').click());
+    await settle(v);
+    const recipes = all(v.container, 'button').filter((b) => b.textContent === 'Recipe');
+    expect(recipes).toHaveLength(1);
+    expect(recipes[0].getAttribute('aria-expanded')).toBe('false');
+    expect(v.container.querySelector('[data-testid="recipe"]')).toBe(null);
+    expect(v.container.querySelector('[data-testid="report-sentences"]')).toBe(null);
   });
 
   it('says no recipe was recorded without asking for one', async () => {
