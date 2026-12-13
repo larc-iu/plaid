@@ -2904,7 +2904,7 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
 ----
 
 MMS needs PyTorch and Transformers, the `mms` extra of plaid-models, and the `ffmpeg` program, which decodes the recordings.
-`train` and `serve` look for `ffmpeg` on the `PATH` and refuse to start without it.
+`train` looks for `ffmpeg` on the `PATH` and refuses to start without it, and so does `serve` once a speech-to-text model is in use.
 The `ffmpeg` key of the settings file may name it by its absolute path instead.
 MMS trains on the GPU it sees, or on the one `--mms-device` names.
 
