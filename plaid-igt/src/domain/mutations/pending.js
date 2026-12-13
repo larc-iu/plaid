@@ -53,14 +53,28 @@ export const pendingMutations = {
   _planMorphemes(idsIn, metadataFor = () => undefined, { stamp = this.createStamp } = {}) {
     const info = this.layerInfo;
     const words = new Map((info.primaryTokenLayer?.tokens || []).map((t) => [t.id, t]));
+    // _currentMorphemeId over an index built once, not a scan of the
+    // morphemes per id: a whole document's links are planned here at once
+    // ("Accept suggestions"). The first morpheme of a word's extent, as there.
+    let byExtent = null;
+    const currentOf = (word) => {
+      if (!byExtent) {
+        byExtent = new Map();
+        for (const m of info.morphemeTokenLayer?.tokens || []) {
+          const key = `${m.begin}:${m.end}`;
+          if (!byExtent.has(key)) byExtent.set(key, m.id);
+        }
+      }
+      return byExtent.get(`${word.begin}:${word.end}`) ?? null;
+    };
     const creates = [];
     const planned = new Map();
     const ids = idsIn.map((id) => {
       if (!isVirtualMorphemeId(id)) return id == null ? null : settledId(id);
-      const current = this._currentMorphemeId(id);
+      const word = words.get(settledId(virtualMorphemeWordId(id)));
+      const current = word ? currentOf(word) : null;
       if (current) return current;
       if (planned.has(id)) return planned.get(id);
-      const word = words.get(settledId(virtualMorphemeWordId(id)));
       if (!word || !info.morphemeTokenLayer?.id) return null;
       const meta = metadataFor(id);
       const create = {

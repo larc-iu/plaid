@@ -67,6 +67,23 @@ const findVocabForItem = (vocabularies, vocabItemId) => {
   return { vocab: null, item: null };
 };
 
+// The two lookups above for many tokens at once: `linked`, the tokens with a
+// single-token link, and `itemOf`, item id -> { vocab, item }, the first
+// vocabulary holding it as findVocabForItem finds it.
+const vocabIndex = (vocabularies) => {
+  const linked = new Set();
+  const itemOf = new Map();
+  for (const vocab of Object.values(vocabularies || {})) {
+    for (const l of vocab.vocabLinks || []) {
+      if (Array.isArray(l.tokens) && l.tokens.length === 1) linked.add(l.tokens[0]);
+    }
+    for (const item of vocab.items || []) {
+      if (!itemOf.has(item.id)) itemOf.set(item.id, { vocab, item });
+    }
+  }
+  return { linked, itemOf };
+};
+
 // R2: a linked morpheme stores no type of its own and goes by its entry's.
 // A link takes a stored type off the morpheme it links, in the link's batch,
 // when the entry goes by a type (the stored one would be a hidden copy, as an
@@ -137,9 +154,8 @@ export const vocabMutations = {
   // (false on failure). `kind` and `ref` are the write's operation.
   async bulkLinkVocab(proposals, provSource, { detail, kind, ref } = {}) {
     const metadata = stampInferred(provSource, { detail });
-    const wanted = (proposals || []).filter(
-      (p) => findVocabForItem(this._vocabularies, p.vocabItemId).item,
-    );
+    const { itemOf } = vocabIndex(this._vocabularies);
+    const wanted = (proposals || []).filter((p) => itemOf.has(p.vocabItemId));
     if (!wanted.length) return 0;
     const label = msg('Failed to link to the lexicon');
     if (!this._canWrite(label)) return false;
@@ -181,15 +197,22 @@ export const vocabMutations = {
   // it (null for one that is gone), and `creates` what that planned. A token
   // already linked, named twice, or whose entry is gone takes none, and only
   // the morphemes a link goes on are kept.
+  //
+  // Every lookup goes through indexes built once per call, never a scan of
+  // the links, entries or morphemes per token: "Accept suggestions" plans a
+  // whole document here before anything shows, and per-token scans froze a
+  // 20,000-word document for seconds.
   _planLinks(links, creates = []) {
+    const { linked, itemOf } = vocabIndex(this._vocabularies);
+    const typeOf = new Map(); // vocab id -> item id -> the type it goes by
+    const byType = new Map(); // entry type -> token ids a link to it goes on
     const seen = new Set();
     const planned = [];
-    const untype = [];
     for (const { tokenId, vocabItemId, metadata } of links) {
-      if (!tokenId || seen.has(tokenId)) continue;
-      if (findPriorLink(this._vocabularies, tokenId).link) continue;
-      const { vocab, item } = findVocabForItem(this._vocabularies, vocabItemId);
-      if (!item) continue;
+      if (!tokenId || seen.has(tokenId) || linked.has(tokenId)) continue;
+      const found = itemOf.get(vocabItemId);
+      if (!found) continue;
+      const { vocab, item } = found;
       seen.add(tokenId);
       planned.push({
         id: pendingId(),
@@ -198,8 +221,12 @@ export const vocabMutations = {
         item: { id: item.id, layer: vocab.id, form: item.form },
         metadata: metadata || this.createStamp || undefined,
       });
-      untype.push(...this._typedMorphemes([tokenId], entryTypeOf(vocab, item)));
+      if (!typeOf.has(vocab.id)) typeOf.set(vocab.id, entryMorphTypesOf(vocab.items || []));
+      const type = typeOf.get(vocab.id).get(item.id) ?? item.metadata?.morphType ?? null;
+      if (!byType.has(type)) byType.set(type, []);
+      byType.get(type).push(tokenId);
     }
+    const untype = [...byType].flatMap(([type, ids]) => this._typedMorphemes(ids, type));
     return { links: planned, untype, creates: creates.filter((c) => seen.has(c.id)) };
   },
 

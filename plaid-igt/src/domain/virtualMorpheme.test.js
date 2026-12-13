@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { buildRawDoc, makeFakeClient, resetIds, makeIgtDoc } from './test-helpers.js';
 import {
   isVirtualMorphemeId,
@@ -242,6 +242,66 @@ describe('bulkLinkVocab over unanalyzed words', () => {
     });
   const kindsOf = (client) =>
     client.calls.map((c) => c.kind).filter((k) => !/Operation|operationGroups/.test(k));
+
+  // "Accept suggestions" plans a whole document at once, before anything
+  // shows: a scan of the morphemes per token froze a 20,000-word document
+  // for seconds (REV-GRAY). One look per entry type, none per token.
+  it('plans many links without a scan of the morphemes per token', async () => {
+    const client = makeFakeClient();
+    const doc = linkDoc(client);
+    const scans = vi.spyOn(doc, '_currentMorphemeId');
+    expect(
+      await doc.bulkLinkVocab(
+        [
+          { tokenId: 'virtual:w-1', vocabItemId: 'i-1' },
+          { tokenId: 'virtual:w-2', vocabItemId: 'i-1' },
+        ],
+        'rule:test',
+      ),
+    ).toBe(2);
+    expect(scans).not.toHaveBeenCalled();
+
+    // Stored morphemes with a type of their own: one look for the entry's
+    // type, and both lose theirs in one bulk update.
+    const typed = makeIgtDoc({
+      raw: buildRawDoc({
+        morphemes: [
+          {
+            id: 'm-1',
+            text: 'text-1',
+            begin: 0,
+            end: 3,
+            precedence: 1,
+            metadata: { morphType: 'root' },
+          },
+          {
+            id: 'm-2',
+            text: 'text-1',
+            begin: 4,
+            end: 7,
+            precedence: 1,
+            metadata: { morphType: 'root' },
+          },
+        ],
+      }),
+      project: { id: 'proj-1', vocabs: [], config: {} },
+      vocabularies: vocabularies(),
+      client: makeFakeClient(),
+    });
+    const looks = vi.spyOn(typed, '_typedMorphemes');
+    expect(
+      await typed.bulkLinkVocab(
+        [
+          { tokenId: 'm-1', vocabItemId: 'i-1' },
+          { tokenId: 'm-2', vocabItemId: 'i-1' },
+        ],
+        'rule:test',
+      ),
+    ).toBe(2);
+    expect(looks).toHaveBeenCalledTimes(1);
+    const update = callsOf(typed.client, 'tokens.bulkUpdate')[0].args[0];
+    expect(update.map((u) => u.id).sort()).toEqual(['m-1', 'm-2']);
+  });
 
   it('makes the morphemes and their links in one batch, the links naming them by ref', async () => {
     const client = makeFakeClient();
