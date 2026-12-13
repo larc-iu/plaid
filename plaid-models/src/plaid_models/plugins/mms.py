@@ -495,6 +495,9 @@ class MmsPlugin:
         if len(usable) < len(examples):
             log(f'{len(examples) - len(usable)} segments have under {sp.SHORTEST_SEGMENT_S} s of audio in their '
                 'recording, and are left out.')
+        if len(usable) < 2:
+            raise RuntimeError('Fewer than two segments have audio in their recordings: nothing to train and '
+                               'calibrate on.')
         trn, cal = calibration_split(usable, s.calibration_share, CALIBRATION_SALT)
         device = self._device_name()
         log(f'{len(trn)} segments to train on, {len(cal)} set aside for calibration, {len(vocab)} vocabulary '

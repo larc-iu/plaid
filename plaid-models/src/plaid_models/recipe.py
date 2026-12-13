@@ -13,6 +13,7 @@ server's URL and token are never read here.
 """
 
 import json
+import os
 import platform
 import subprocess
 from dataclasses import fields
@@ -65,10 +66,16 @@ def library_version(name: str) -> Optional[str]:
         return None
 
 
+#: Settings that may name a program by its path: a recipe records the file
+#: name alone, since it holds no path.
+PROGRAM_SETTINGS = ('ffmpeg',)
+
+
 def settings_rows(s: Optional[settings.Settings] = None) -> List[Row]:
     """Every setting as used, defaults included, named as in settings.toml."""
     s = s or settings.current()
-    rows = [('settings', f.name, getattr(s, f.name)) for f in fields(s) if f.name not in settings.TABLES]
+    rows = [('settings', f.name, os.path.basename(getattr(s, f.name)) if f.name in PROGRAM_SETTINGS
+             else getattr(s, f.name)) for f in fields(s) if f.name not in settings.TABLES]
     for table in settings.TABLES:
         own = getattr(s, table)
         rows += [('settings', f'{table}.{f.name}', getattr(own, f.name)) for f in fields(own)]

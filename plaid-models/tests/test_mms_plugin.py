@@ -389,6 +389,13 @@ def test_recipe_rows_hold_no_path(tmp_path):
     assert not any(isinstance(v, str) and str(tmp_path) in v for v in rows.values())
 
 
+def test_a_recipe_names_ffmpeg_by_its_file_name_alone():
+    from plaid_models.recipe import settings_rows
+    rows = dict(((g, k), v) for g, k, v in settings_rows(settings.Settings(ffmpeg='/opt/media/bin/ffmpeg')))
+    assert rows[('settings', 'ffmpeg')] == 'ffmpeg'
+    assert rows[('settings', 'mms.learning_rate')] == 1e-3
+
+
 def test_settings_have_an_mms_table_and_an_ffmpeg_string(tmp_path):
     path = tmp_path / 'settings.toml'
     path.write_text('ffmpeg = "/opt/bin/ffmpeg"\nspeech_minimum_segments = 50\n'
