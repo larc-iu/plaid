@@ -206,6 +206,64 @@ describe('a gray link suggestion', () => {
     expect(linkOf(doc, 'm-1').metadata.provSource).toBe(AUTO_LINK_SOURCE);
   });
 
+  it('Ctrl+Enter on an unanalyzed word makes one morpheme for its guessed gloss and its link', async () => {
+    // "kai kai": the second analyzed by a person (gloss "go", linked to kai),
+    // the first unanalyzed, so its morpheme is the one derive synthesizes.
+    const raw = buildRawDoc({
+      body: 'kai kai',
+      words: [
+        { id: 'w-1', begin: 0, end: 3 },
+        { id: 'w-2', begin: 4, end: 7 },
+      ],
+      morphemes: [{ id: 'm-2', text: 'text-1', begin: 4, end: 7, precedence: 1, metadata: {} }],
+    });
+    raw.textLayers[0].tokenLayers[2].spanLayers[0].spans = [
+      { id: 'sp-1', tokens: ['m-2'], value: 'go', metadata: {} },
+    ];
+    const vocabularies = {
+      v1: {
+        id: 'v1',
+        name: 'Lex',
+        items: ITEMS,
+        vocabLinks: [{ id: 'l-2', tokens: ['m-2'], vocabItem: { id: 'i-kai', form: 'kai' } }],
+      },
+    };
+    const client = makeFakeClient({ vocabularies: structuredClone(vocabularies) });
+    client.baseUrl = 'http://core';
+    client.token = `suggest-${++logins}`;
+    client.query = async () => ({ results: [] });
+    const doc = makeIgtDoc({
+      raw,
+      project: { id: 'proj-s', vocabs: [{ id: 'v1' }], config: { plaid: {} } },
+      projectId: 'proj-s',
+      vocabularies,
+      client,
+    });
+    client.documents.get = async () => doc.raw;
+    ({ host, editor } = mountIsland(doc, { canAutoAnalyze: true }));
+    await settle(4);
+    expect(gray()).toEqual(['virtual:w-1']);
+    const cell = host.querySelector('[data-word-col="w-1"] .igt-field[data-guess-value="go"]');
+    expect(cell).toBeTruthy();
+    cell.focus();
+    key(cell, 'Enter', { ctrlKey: true });
+    await settle(6);
+    expect(client.calls.filter((c) => c.kind === 'tokens.create')).toHaveLength(1);
+    const made = doc.sentences[0].tokens[0].morphemes;
+    expect(made).toHaveLength(1);
+    expect(made[0].virtual).toBeFalsy();
+    expect(made[0].vocabItem?.id).toBe('i-kai');
+    // Stamped as an adopted guess, as the gloss beside it.
+    expect(linkOf(doc, made[0].id).metadata).toMatchObject({
+      provSource: AUTO_LINK_SOURCE,
+      provConfirmed: true,
+    });
+    const glossed = doc.layerInfo.spanLayers.morpheme[0].spans.find(
+      (sp) => sp.value === 'go' && sp.id !== 'sp-1',
+    );
+    expect(glossed?.tokens).toEqual([made[0].id]);
+  });
+
   it('lists the suggested entry first in the popover, picked', async () => {
     mount({
       linkRows: [['i-kei2', null, 'kei', 'morpheme', null, null, null, 1]],
