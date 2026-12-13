@@ -102,14 +102,18 @@ export const UnitBlock = ({
   // A reason with words of its own: a translation field's missing or
   // unsupported language.
   const reasonLine = REASON_LINES[reason] ? t(REASON_LINES[reason]) : null;
-  // The status names the language as read at the last pass. A translation
-  // model is served only for the language it was trained for, so once a
-  // person changes or removes it the model in use waits for a new training.
+  // The model block names the language its model was trained for, which the
+  // unit's own `language` (the field's, as read at the last publish) need not
+  // be. A translation model is served only while it is the field's language
+  // now, so after a person changes or removes it, or after a training for
+  // the new language failed, the model in use waits.
+  const modelLanguage =
+    typeof model?.language === 'string' && model.language ? model.language : null;
   const otherLanguageLine =
-    model && unit.task === 'translation' && unit.language && fieldLanguage !== unit.language
+    unit.task === 'translation' && modelLanguage && fieldLanguage !== modelLanguage
       ? t(
           "This model translates into {language}, which is no longer the field's language. It is not used until a model is trained for the field's language.",
-          { language: translationLanguageName(unit.language, uiLanguage()) },
+          { language: translationLanguageName(modelLanguage, uiLanguage()) },
         )
       : null;
 

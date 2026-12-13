@@ -101,6 +101,7 @@ const translationUnit = (unitId) => ({
     heldOutSentences: 6,
     split: 'document',
     scores: TR_SCORES,
+    language: 'en',
   },
   history: [
     {

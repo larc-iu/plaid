@@ -158,6 +158,7 @@ const trUnit = (extra = {}) => ({
     heldOutSentences: 6,
     split: 'document',
     scores: TR_SCORES,
+    language: 'en',
   },
   history: TR_HISTORY,
   ...extra,
@@ -1230,6 +1231,24 @@ describe('the translation section', () => {
     const w = await mount(project(status({ tr: trUnit() }), ON, { language: null }), { path: at });
     expect(block(w.container, 'tr').querySelector('[data-testid="other-language"]')).not.toBe(null);
     const x = await mount(project(status({ tr: trUnit() })), { path: at });
+    expect(block(x.container, 'tr').querySelector('[data-testid="other-language"]')).toBe(null);
+  });
+
+  it('reads the model’s language from its model block, not from the unit', async () => {
+    // A pass for French failed: the unit names the field's French, and the
+    // model in use is still the English one, which is not served.
+    const failed = trUnit({ language: 'fr', reason: 'training-failed' });
+    const v = await mount(project(status({ tr: failed }), ON, { language: 'fr' }), { path: at });
+    expect(
+      block(v.container, 'tr').querySelector('[data-testid="other-language"]').textContent,
+    ).toMatch(/^This model translates into English,/);
+    // Right after a pass for French that went in: nothing to say.
+    const fresh = trUnit({ language: 'fr', model: { ...trUnit().model, language: 'fr' } });
+    const w = await mount(project(status({ tr: fresh }), ON, { language: 'fr' }), { path: at });
+    expect(block(w.container, 'tr').querySelector('[data-testid="other-language"]')).toBe(null);
+    // A model block that names no language says nothing.
+    const bare = trUnit({ model: { ...trUnit().model, language: undefined } });
+    const x = await mount(project(status({ tr: bare }), ON, { language: 'fr' }), { path: at });
     expect(block(x.container, 'tr').querySelector('[data-testid="other-language"]')).toBe(null);
   });
 
