@@ -1752,17 +1752,42 @@ Morphemes the project confirms after training are used without training it again
 A trained model is offered in **Auto-analyze** like any other analysis service (see <<_auto_analyze>>).
 Where the project sets no default for analysis under **Settings → Services**, and you have not picked a method yourself, the dialog starts on it.
 
-The project's **Models** tab, under **More**, shows every member each gloss field's model.
-It says whether the model is ready, waiting for enough checked sentences, or training, when it was trained and on how many sentences, and how many words of the held-out sentences it analyzes correctly.
-When a training fails, the model trained before it stays in use.
-The tab appears only on a server that trains models.
+=== The Models tab
 
+The project's **Models** tab, under **More**, is open to every member.
+It has a tab for each task a model is trained for, today **Morphological analysis**, and a **Documents** tab.
+On **Morphological analysis** each gloss field has a block with its model's state: ready, waiting for enough checked sentences, training, or off.
+The block says when the model in use was trained and on how many sentences, and how many words of the held-out sentences it analyzes correctly.
+It also says how many more checked sentences the next training waits for.
+
+When a training fails, or does not beat the model in use, the model in use stays.
+Under the block, **Trainings** lists the field's last ten trainings with their date, size, score, result and the reason each one ran.
+A result is **In use**, **Replaced** (it was in use once), **Not kept** (it lost to the model then in use) or **Failed**.
+The reason **New held-out sentences** marks a training scored on a different set of sentences from the ones before it, so its score does not compare directly with earlier rows.
+
+=== Training reports
+
+A training with a report opens its own page from its row.
+The page gives its sizes and score, and the score of the model then in use on the same sentences when the two were compared.
+Where the server gives them, **Scores** adds the words segmented right, the words also glossed right, the gloss morpheme error rate and the segmentation F1, each with a one-line definition.
+
+**Most frequent mix-ups** lists the checked analyses the model most often got wrong and what it proposed instead.
+Below it are the held-out sentences with a wrong word, fifty at a time, or all of them with **All**.
+Each sentence shows the checked analysis over the model's, with the model's wrong words in red, and its document name opens the sentence there.
+**Copy** puts every sentence of the list on the clipboard as tab-separated text, one line per word, for a spreadsheet.
+
+[[_held_out_documents]]
 === Held-out documents
 
 Each model is scored on documents it does not learn from, its **held-out** documents.
-About one document in ten is held out, unless the server's operator chose another share, and the **Models** tab links to them.
-They are marked **Held out** in the document list.
-A project with few documents holds out single sentences from across the project instead.
+About one document in ten is held out, and they are marked **Held out** in the document list.
+A project with fewer than ten documents of checked sentences holds out single sentences from across the project instead.
+One split serves every task.
+
+The **Documents** tab lists every document with its side, whether it was placed automatically or by hand, and its checked sentences.
+A maintainer sets a document to **Automatic**, **Training** or **Held out**.
+A change takes effect at the next training, and until then the row says so.
+A document with no checked sentence yet is decided at the next training.
 
 === Turning training on
 
@@ -1770,6 +1795,11 @@ Training starts off.
 A maintainer turns it on for the project with **Train models on this project** on the **Models** tab, and off again the same way.
 The change takes effect at the next training.
 While training is off, the project's trained models are not offered.
+
+Trainings normally run at night.
+**Train now** starts one at once for every field with enough checked sentences, and the tab follows it.
+**Go back to previous model** puts the model in use before the current one back in use, after a confirmation.
+Both need the server's model service, and the tab says so when it is not running.
 
 == Services of your own
 
