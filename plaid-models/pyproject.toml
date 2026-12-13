@@ -28,6 +28,15 @@ cwomp = [
     "tensorboard>=2.20.0",
     "numpy>=2.3.2",
 ]
+# What the nllb plug-in imports. transformers from 4.38, which saves
+# safetensors by default and reads NLLB's fast tokenizer with src_lang and
+# tgt_lang. peft for the default method, LoRA. sacrebleu is not needed:
+# plaid_models.metrics computes chrF and BLEU itself.
+nllb = [
+    "torch>=2.0.0",
+    "transformers>=4.38",
+    "peft>=0.10",
+]
 
 [project.scripts]
 plaid-models = "plaid_models.cli:main"

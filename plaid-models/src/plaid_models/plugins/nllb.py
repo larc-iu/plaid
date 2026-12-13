@@ -18,19 +18,30 @@ the project's object language, which NLLB does not know, so every project's
 source reads as the one fixed code ``SOURCE_LANGUAGE``. Fine-tuning teaches
 the model what that code stands for in the project.
 
+Methods. By default (``method = "lora"``) a training adds a LoRA adapter
+to the base model's attention projections and trains only the adapter. A
+model folder then holds the adapter alone, tens of megabytes, and loading it
+reads the base model from the home again. The manifest records the base
+model's name and a digest of its config and tokenizer, and a model refuses
+to load on a base model other than the one it was trained on. With
+``method = "full"`` every weight is trained, and a model folder is a whole
+copy of the model, about 2.5 GB.
+
 Training. A tenth of the train side, rounded up, is set aside as the
 calibration set by CWoMP's rule and salt (``split.calibration_split``), so
 it has nothing to do with the held-out set. After each epoch the model
 translates the calibration set, and the epoch with the best corpus chrF is
-kept. Training stops after ``patience`` epochs without a better one, or at
-``epochs``. Every number is in ``[nllb]`` of the settings file.
+kept, held in memory, and written once at the end. Training stops after
+``patience`` epochs without a better one, or at ``epochs``. The learning
+rate rises in a straight line over the first ``warmup_epochs``. Every
+number is in ``[nllb]`` of the settings file.
 """
 
+import gc
 import hashlib
 import importlib.util
 import json
 import random
-import shutil
 from pathlib import Path
 from typing import List, Optional
 
@@ -58,6 +69,10 @@ WEIGHT_FILES = ('model.safetensors', 'pytorch_model.bin')
 SOURCE_LANGUAGE = 'fur_Latn'
 MANIFEST = 'plaid-nllb.json'
 LIBRARIES = ('torch', 'transformers')
+#: What LoRA needs besides.
+LORA_LIBRARIES = ('peft',)
+LORA = 'lora'
+FULL = 'full'
 
 #: A BCP 47 primary language subtag (lowercase) -> its NLLB code. Two-letter
 #: subtags where ISO 639-1 has one, as BCP 47 requires, and three-letter
@@ -85,7 +100,9 @@ LANGUAGES = {
     'th': 'tha_Thai', 'tk': 'tuk_Latn', 'tl': 'tgl_Latn', 'tr': 'tur_Latn', 'tt': 'tat_Cyrl',
     'ug': 'uig_Arab', 'uk': 'ukr_Cyrl', 'ur': 'urd_Arab', 'uz': 'uzn_Latn', 'vi': 'vie_Latn',
     'wo': 'wol_Latn', 'xh': 'xho_Latn', 'yo': 'yor_Latn', 'zh': 'zho_Hans', 'zu': 'zul_Latn',
-    'fil': 'tgl_Latn', 'mni': 'mni_Beng', 'tpi': 'tpi_Latn',
+    'or': 'ory_Orya', 'ku': 'kmr_Latn', 'ti': 'tir_Ethi', 'om': 'gaz_Latn', 'sa': 'san_Deva',
+    'ceb': 'ceb_Latn', 'ckb': 'ckb_Arab', 'fil': 'tgl_Latn', 'mni': 'mni_Beng', 'tpi': 'tpi_Latn',
+    'yue': 'yue_Hant',
 }
 #: (primary subtag, script subtag) -> NLLB code, where NLLB has another
 #: script for the language than the table's.
@@ -99,11 +116,15 @@ NOT_SUPPORTED = 'language-not-supported'
 
 
 def parse_tag(tag: str):
-    """-> (primary language, script or None, region or None) of a BCP 47 tag."""
+    """-> (language, script or None, region or None) of a BCP 47 tag. An
+    extended language subtag is the language: ``zh-yue`` is Cantonese
+    (``yue``), never Chinese at large."""
     parts = [p for p in str(tag).replace('_', '-').split('-') if p]
     if not parts:
         return None, None, None
     script = region = None
+    if len(parts) > 1 and len(parts[1]) == 3 and parts[1].isalpha():
+        parts = parts[1:]
     for p in parts[1:]:
         if len(p) == 4 and p.isalpha() and script is None and region is None:
             script = p.title()
@@ -157,8 +178,46 @@ def base_digest(folder: Path) -> Optional[str]:
     return h.hexdigest()[:16]
 
 
-def missing_libraries() -> List[str]:
-    return [m for m in LIBRARIES if importlib.util.find_spec(m) is None]
+def missing_libraries(method: str = FULL) -> List[str]:
+    wanted = LIBRARIES + (LORA_LIBRARIES if method == LORA else ())
+    return [m for m in wanted if importlib.util.find_spec(m) is None]
+
+
+def base_mismatch(manifest: dict, folder: Path) -> Optional[str]:
+    """Why a LoRA model cannot load on the base model in ``folder``, or None.
+    A full model holds every weight and needs no base model."""
+    if manifest.get('method', FULL) != LORA:
+        return None
+    if manifest.get('base_model') != BASE_MODEL:
+        return f'This model was trained on {manifest.get("base_model")}, not {BASE_MODEL}.'
+    have = base_digest(folder)
+    if have is None:
+        return f'This model needs its base model, {BASE_MODEL}, in {folder}, and it is not there.'
+    if have != manifest.get('base_digest'):
+        return (f'This model was trained on another copy of {BASE_MODEL} than the one in {folder} '
+                f'(digest {manifest.get("base_digest")}, here {have}). Train it again.')
+    return None
+
+
+def warmup_factor(step: int, warmup_steps: int) -> float:
+    """The share of the learning rate at optimizer step ``step`` (from 0):
+    rising in a straight line to the whole over ``warmup_steps``."""
+    if warmup_steps <= 0:
+        return 1.0
+    return min(1.0, (step + 1) / warmup_steps)
+
+
+def manifest_of(*, method: str, language: str, target: str, base: Optional[str], gloss_field_id,
+                best_epoch, calibration_chrf, epochs, device: str) -> dict:
+    """What a model folder records of itself (``MANIFEST``)."""
+    out = {'method': method, 'base_model': BASE_MODEL, 'base_digest': base, 'language': language,
+           'target': target, 'source': SOURCE_LANGUAGE, 'gloss_field_id': gloss_field_id,
+           'best_epoch': best_epoch, 'calibration_chrf': calibration_chrf, 'device': device, 'epochs': epochs}
+    if method == LORA:
+        s = settings.current().nllb
+        out['lora'] = {'rank': s.lora_rank, 'alpha': s.lora_alpha, 'dropout': s.lora_dropout,
+                       'target_modules': list(s.lora_target_modules)}
+    return out
 
 
 #: Recorded with every run and declared by every channel.
@@ -214,9 +273,11 @@ class NllbPlugin:
     # --- checks -------------------------------------------------------------------
 
     def check_installed(self) -> None:
-        missing = missing_libraries()
+        method = settings.current().nllb.method
+        missing = missing_libraries(method)
         if missing:
-            raise SystemExit(f'NLLB needs torch and transformers, which this Python lacks ({", ".join(missing)}). '
+            needs = 'torch, transformers and peft' if method == LORA else 'torch and transformers'
+            raise SystemExit(f'NLLB ({method}) needs {needs}, which this Python lacks ({", ".join(missing)}). '
                              'Run plaid-models with a Python that has them, such as the one CWoMP runs under.')
 
     def preflight(self) -> None:
@@ -245,10 +306,12 @@ class NllbPlugin:
     def examples(self, doc, ctx) -> List[dict]:
         return tr.translation_examples(doc, ctx)
 
-    def _device_kind(self) -> str:
+    def _device_name(self) -> str:
+        """Where NLLB runs: --nllb-device, else cuda when a GPU is visible,
+        else cpu. The recipe records it and training and loading use it."""
         if self.device:
-            return 'cpu' if self.device == 'cpu' else 'gpu'
-        return 'gpu' if visible_gpu_count() > 0 else 'cpu'
+            return self.device
+        return 'cuda' if visible_gpu_count() > 0 else 'cpu'
 
     def recipe(self, examples, language) -> List[tuple]:
         s = settings.current().nllb
@@ -263,25 +326,34 @@ class NllbPlugin:
                 ('model', 'calibrationSalt', CALIBRATION_SALT),
                 ('model', 'trainingPairs', len(tr.training_pairs(trn))),
                 ('model', 'glossSeparator', tr.GLOSS_SEPARATOR),
+                ('training', 'method', s.method),
+                ('training', 'learningRate', self._learning_rate()),
+                ('training', 'warmupEpochs', s.warmup_epochs),
                 ('training', 'optimizer', 'AdamW'),
                 ('training', 'gradientClipping', 1.0),
                 ('training', 'seed', 0),
                 ('training', 'bestEpochBy', 'calibration chrF'),
-                ('environment', 'device', self._device_kind())]
-        rows += [('libraries', name, library_version(name)) for name in ('torch', 'transformers', 'tokenizers')]
+                ('environment', 'device', self._device_name())]
+        if s.method == LORA:
+            rows += [('lora', 'rank', s.lora_rank), ('lora', 'alpha', s.lora_alpha),
+                     ('lora', 'dropout', s.lora_dropout), ('lora', 'targetModules', ','.join(s.lora_target_modules))]
+        libraries = ('torch', 'transformers', 'tokenizers') + (('peft',) if s.method == LORA else ())
+        rows += [('libraries', name, library_version(name)) for name in libraries]
         return rows
+
+    @staticmethod
+    def _learning_rate() -> float:
+        s = settings.current().nllb
+        return s.lora_learning_rate if s.method == LORA else s.learning_rate
 
     # --- the model ----------------------------------------------------------------------
 
-    def _torch_device(self, torch) -> str:
-        if self.device:
-            return self.device
-        return 'cuda' if torch.cuda.is_available() else 'cpu'
-
     def _open(self, folder: Path, target: str):
+        """The model in ``folder`` and the tokenizer beside it (a full model's
+        own, or the base model's)."""
         from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
-        tokenizer = AutoTokenizer.from_pretrained(str(folder), src_lang=SOURCE_LANGUAGE, tgt_lang=target,
-                                                  use_fast=True, local_files_only=True)
+        tokenizer = AutoTokenizer.from_pretrained(str(folder), src_lang=SOURCE_LANGUAGE,
+                                                  tgt_lang=target, use_fast=True, local_files_only=True)
         model = AutoModelForSeq2SeqLM.from_pretrained(str(folder), local_files_only=True)
         return model, tokenizer
 
@@ -309,21 +381,30 @@ class NllbPlugin:
             raise RuntimeError(f'No NLLB code for the language {ctx.language!r}.')
         trn, cal = calibration_split(list(examples), s.calibration_share, CALIBRATION_SALT)
         pairs = tr.training_pairs(trn)
+        device = self._device_name()
         log(f'{len(trn)} sentences to train on ({len(pairs)} pairs), {len(cal)} set aside for calibration. '
-            f'Into {target}.')
-        device = self._torch_device(torch)
+            f'Into {target}, by {s.method}, on {device}.')
         torch.manual_seed(0)
         rng = random.Random(0)
         model, tokenizer = self._open(self.base_folder, target)
         if target not in tokenizer_codes(self.base_folder):
             raise RuntimeError(f'The base tokenizer has no language code {target}.')
+        if s.method == LORA:
+            from peft import LoraConfig, TaskType, get_peft_model
+            model = get_peft_model(model, LoraConfig(
+                task_type=TaskType.SEQ_2_SEQ_LM, r=s.lora_rank, lora_alpha=s.lora_alpha,
+                lora_dropout=s.lora_dropout, target_modules=list(s.lora_target_modules)))
         model.to(device)
-        optimizer = torch.optim.AdamW(model.parameters(), lr=s.learning_rate)
+        trained = [p for p in model.parameters() if p.requires_grad]
+        optimizer = torch.optim.AdamW(trained, lr=self._learning_rate())
+        steps_per_epoch = -(-len(pairs) // s.batch_size)
+        warmup = round(s.warmup_epochs * steps_per_epoch)
+        scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: warmup_factor(step, warmup))
         bf16 = device.startswith('cuda') and torch.cuda.is_bf16_supported()
         cal_sources = [tr.source_text(e['words'], e.get('glosses')) for e in cal]
         cal_refs = [[e['translation']] for e in cal]
-        staged = Path(workdir) / 'model'
-        best, best_epoch, waited, epochs = -1.0, None, 0, []
+        best, best_epoch, best_state, waited, epochs = -1.0, None, None, 0, []
+        loss = enc = labels = None
         for epoch in range(1, s.epochs + 1):
             model.train()
             rng.shuffle(pairs)
@@ -338,39 +419,61 @@ class NllbPlugin:
                 with torch.autocast('cuda', dtype=torch.bfloat16, enabled=bf16):
                     loss = model(**enc, labels=labels.to(device)).loss
                 loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                torch.nn.utils.clip_grad_norm_(trained, 1.0)
                 optimizer.step()
+                scheduler.step()
                 optimizer.zero_grad()
-                loss_sum += float(loss) * len(batch)
+                loss_sum += loss.item() * len(batch)
             chrf = corpus_chrf(self._translate(model, tokenizer, cal_sources, target, device), cal_refs) or 0.0
             epochs.append({'epoch': epoch, 'loss': loss_sum / max(1, len(pairs)), 'calibrationChrf': chrf})
             log(f'Epoch {epoch}: loss {epochs[-1]["loss"]:.4f}, calibration chrF {chrf:.2f}.')
             if chrf > best:
+                # The trained weights only, copied to the CPU: the adapter's
+                # for LoRA, every weight for full fine-tuning.
                 best, best_epoch, waited = chrf, epoch, 0
-                shutil.rmtree(staged, ignore_errors=True)
-                model.save_pretrained(str(staged), safe_serialization=True)
-                tokenizer.save_pretrained(str(staged))
+                best_state = {k: v.detach().to('cpu', copy=True)
+                              for k, v in model.named_parameters() if v.requires_grad}
             else:
                 waited += 1
                 if waited >= s.patience:
                     log(f'No better calibration chrF in {waited} epochs: stopped.')
                     break
+        staged = Path(workdir) / 'model'
+        with torch.no_grad():
+            named = dict(model.named_parameters())
+            for k, v in best_state.items():
+                named[k].copy_(v)
+        # A LoRA model saves its adapter alone, and its tokenizer is the base
+        # model's. A full one saves every weight and its tokenizer with them.
+        model.save_pretrained(str(staged))
+        if s.method == FULL:
+            tokenizer.save_pretrained(str(staged))
         g = tr.gloss_field_of(ctx.shape)
-        (staged / MANIFEST).write_text(json.dumps({
-            'base_model': BASE_MODEL, 'language': ctx.language, 'target': target, 'source': SOURCE_LANGUAGE,
-            'gloss_field_id': g.id if g else None, 'best_epoch': best_epoch, 'calibration_chrf': best,
-            'epochs': epochs}, indent=1), encoding='utf-8')
+        (staged / MANIFEST).write_text(json.dumps(manifest_of(
+            method=s.method, language=ctx.language, target=target, base=base_digest(self.base_folder),
+            gloss_field_id=g.id if g else None, best_epoch=best_epoch, calibration_chrf=best, epochs=epochs,
+            device=device), indent=1), encoding='utf-8')
         log(f'Kept epoch {best_epoch}, calibration chrF {best:.2f}.')
-        del model, optimizer
+        del loss, enc, labels, model, optimizer, scheduler, trained, best_state, named
+        gc.collect()
         if device.startswith('cuda'):
             torch.cuda.empty_cache()
         return staged
 
     def load(self, artifact: Path) -> NllbModel:
-        import torch
-        manifest = json.loads((Path(artifact) / MANIFEST).read_text(encoding='utf-8'))
-        model, tokenizer = self._open(Path(artifact), manifest['target'])
-        device = self._torch_device(torch)
+        artifact = Path(artifact)
+        manifest = json.loads((artifact / MANIFEST).read_text(encoding='utf-8'))
+        problem = base_mismatch(manifest, self.base_folder)
+        if problem:
+            raise RuntimeError(problem)
+        if manifest.get('method', FULL) == LORA:
+            from peft import PeftModel
+            base, tokenizer = self._open(self.base_folder, manifest['target'])
+            # Merged into the base weights: as fast to translate with as a full model.
+            model = PeftModel.from_pretrained(base, str(artifact)).merge_and_unload()
+        else:
+            model, tokenizer = self._open(artifact, manifest['target'])
+        device = self._device_name()
         model.to(device)
         return NllbModel(model, tokenizer, manifest, device)
 

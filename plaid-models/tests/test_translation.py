@@ -4,7 +4,6 @@ that predicts nothing, the status and the report, the per-field switch, and
 a served model's write contract. All with the memory plug-in or a stub,
 on a CPU, without torch."""
 
-from pathlib import Path
 
 from plaid_client import testing as servicetest
 

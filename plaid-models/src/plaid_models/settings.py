@@ -50,7 +50,24 @@ class NllbSettings:
     epochs: int = 30
     #: Epochs without a better calibration chrF before the training stops.
     patience: int = 3
+    #: "lora" trains a small adapter beside the base model, which stays as it
+    #: is. "full" trains every weight of a copy of the base model.
+    method: str = 'lora'
+    #: The learning rate of full fine-tuning.
     learning_rate: float = 1e-4
+    #: The learning rate of LoRA, which trains far fewer weights and wants a
+    #: higher one.
+    lora_learning_rate: float = 5e-4
+    #: The adapter's rank, its scaling (alpha), the dropout on its input, and
+    #: the layers it is added to: by default every attention projection of
+    #: the encoder and the decoder.
+    lora_rank: int = 16
+    lora_alpha: int = 32
+    lora_dropout: float = 0.05
+    lora_target_modules: Tuple[str, ...] = ('q_proj', 'v_proj', 'k_proj', 'out_proj')
+    #: The training's first epochs over which the learning rate rises from
+    #: zero to its value, in a straight line. 0 starts at the full rate.
+    warmup_epochs: float = 1.0
     #: Sentence pairs per training step, and sentences per translation batch.
     batch_size: int = 8
     #: Tokens kept of a source (words and glosses) and of a translation.
@@ -88,6 +105,9 @@ TABLES = ('cwomp', 'nllb')
 
 #: Each key's range: (lowest, whether the lowest is allowed, highest, whether
 #: the highest is allowed). None is no bound.
+#: The values a text setting may take.
+CHOICES = {'nllb.method': ('lora', 'full')}
+
 RANGES = {
     'other_models_kept': (0, True, None, False),
     'history_length': (1, True, None, False),
@@ -107,6 +127,11 @@ RANGES = {
     'nllb.epochs': (1, True, None, False),
     'nllb.patience': (1, True, None, False),
     'nllb.learning_rate': (0, False, None, False),
+    'nllb.lora_learning_rate': (0, False, None, False),
+    'nllb.lora_rank': (1, True, None, False),
+    'nllb.lora_alpha': (1, True, None, False),
+    'nllb.lora_dropout': (0, True, 1, False),
+    'nllb.warmup_epochs': (0, True, None, False),
     'nllb.batch_size': (1, True, None, False),
     'nllb.max_source_tokens': (8, True, None, False),
     'nllb.max_target_tokens': (8, True, None, False),
@@ -141,6 +166,14 @@ def _range_text(lo, lo_in, hi, hi_in) -> str:
 
 
 def _value(path: Path, key: str, value, default):
+    if isinstance(default, str):
+        if value not in CHOICES[key]:
+            raise SystemExit(f'{path}: {key} must be one of {", ".join(map(repr, CHOICES[key]))}, not {value!r}.')
+        return value
+    if isinstance(default, tuple):
+        if not (isinstance(value, list) and value and all(isinstance(v, str) and v for v in value)):
+            raise SystemExit(f'{path}: {key} must be a list of names, not {value!r}.')
+        return tuple(value)
     wants_int = isinstance(default, int)
     ok = (isinstance(value, int) if wants_int else isinstance(value, (int, float))) and not isinstance(value, bool)
     if not ok:

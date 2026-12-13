@@ -2,10 +2,13 @@
 input, its settings, its recipe rows, its checks, and that importing it
 loads neither torch nor transformers."""
 
+import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -25,6 +28,22 @@ def test_tags_map_by_primary_language_and_script():
     # A script NLLB does not have for the language, or a language it lacks.
     assert nllb_code('sr-Latn') is None and nllb_code('tlh') is None and nllb_code('') is None
     assert parse_tag('pt_br') == ('pt', None, 'BR')
+
+
+def test_an_extended_language_subtag_is_the_language():
+    # Cantonese is never Mandarin, however it is tagged.
+    assert parse_tag('zh-yue-HK') == ('yue', None, 'HK')
+    assert nllb_code('zh-yue') == 'yue_Hant' == nllb_code('yue') == nllb_code('yue-HK')
+    assert nllb_code('yue-Hans') is None
+    # An extended subtag the table lacks is not supported, never its macrolanguage.
+    assert nllb_code('ar-arz') is None and nllb_code('zh-hak') is None
+    assert nllb_code('ar') == 'arb_Arab'
+
+
+def test_the_added_languages():
+    assert {t: nllb_code(t) for t in ('or', 'ku', 'ckb', 'ti', 'om', 'ceb', 'sa', 'yue')} == {
+        'or': 'ory_Orya', 'ku': 'kmr_Latn', 'ckb': 'ckb_Arab', 'ti': 'tir_Ethi', 'om': 'gaz_Latn',
+        'ceb': 'ceb_Latn', 'sa': 'san_Deva', 'yue': 'yue_Hant'}
 
 
 def test_the_plugin_owns_the_language_check():
@@ -105,9 +124,99 @@ def test_preflight_refuses_another_tokenizer(tmp_path):
 
 
 def test_check_installed_names_the_missing_libraries(monkeypatch):
-    monkeypatch.setattr(nllb, 'missing_libraries', lambda: ['transformers'])
+    monkeypatch.setattr(nllb, 'missing_libraries', lambda method: ['transformers'])
     with pytest.raises(SystemExit, match=r'lacks \(transformers\)'):
         NllbPlugin().check_installed()
+
+
+def test_lora_needs_peft_and_full_does_not(monkeypatch):
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, 'find_spec', lambda m: None if m == 'peft' else real('json'))
+    assert nllb.missing_libraries('lora') == ['peft'] and nllb.missing_libraries('full') == []
+    with pytest.raises(SystemExit, match=r'NLLB \(lora\) needs torch, transformers and peft.*\(peft\)'):
+        NllbPlugin().check_installed()
+    settings.use(replace(settings.DEFAULTS, nllb=replace(settings.DEFAULTS.nllb, method='full')))
+    try:
+        NllbPlugin().check_installed()
+    finally:
+        settings.use(settings.DEFAULTS)
+
+
+# --- LoRA and the methods --------------------------------------------------------------
+
+def with_nllb(**kw):
+    settings.use(replace(settings.DEFAULTS, nllb=replace(settings.DEFAULTS.nllb, **kw)))
+
+
+def test_lora_is_the_default_and_its_settings_read(tmp_path):
+    d = settings.DEFAULTS.nllb
+    assert (d.method, d.lora_rank, d.lora_alpha, d.lora_dropout) == ('lora', 16, 32, 0.05)
+    assert d.lora_target_modules == ('q_proj', 'v_proj', 'k_proj', 'out_proj')
+    assert (d.learning_rate, d.lora_learning_rate, d.warmup_epochs) == (1e-4, 5e-4, 1.0)
+    path = tmp_path / 'settings.toml'
+    path.write_text('[nllb]\nmethod = "full"\nlora_rank = 8\nlora_target_modules = ["q_proj", "v_proj"]\n'
+                    'warmup_epochs = 0\n', encoding='utf-8')
+    s = settings.load(path).nllb
+    assert (s.method, s.lora_rank, s.lora_target_modules, s.warmup_epochs) == ('full', 8, ('q_proj', 'v_proj'), 0)
+    for text, message in (('method = "half"', "nllb.method must be one of 'lora', 'full'"),
+                          ('lora_target_modules = []', 'nllb.lora_target_modules must be a list of names'),
+                          ('lora_target_modules = "q_proj"', 'must be a list of names'),
+                          ('lora_dropout = 1', 'nllb.lora_dropout must be at least 0 and below 1'),
+                          ('lora_rank = 0', 'nllb.lora_rank must be at least 1')):
+        path.write_text(f'[nllb]\n{text}\n', encoding='utf-8')
+        with pytest.raises(SystemExit, match=re.escape(message)):
+            settings.load(path)
+
+
+def test_the_recipe_records_the_method_and_lora_settings(tmp_path):
+    got = {(g, k): v for g, k, v in NllbPlugin(home=tmp_path, device='cuda:1').recipe(examples(20), 'en')}
+    assert got[('training', 'method')] == 'lora' and got[('training', 'learningRate')] == 5e-4
+    assert (got[('lora', 'rank')], got[('lora', 'alpha')], got[('lora', 'dropout')]) == (16, 32, 0.05)
+    assert got[('lora', 'targetModules')] == 'q_proj,v_proj,k_proj,out_proj'
+    assert got[('environment', 'device')] == 'cuda:1' and ('libraries', 'peft') in got
+    with_nllb(method='full')
+    try:
+        got = {(g, k): v for g, k, v in NllbPlugin(home=tmp_path).recipe(examples(20), 'en')}
+    finally:
+        settings.use(settings.DEFAULTS)
+    assert got[('training', 'method')] == 'full' and got[('training', 'learningRate')] == 1e-4
+    assert not any(g == 'lora' for g, _k in got) and ('libraries', 'peft') not in got
+
+
+def test_the_manifest_records_the_method_base_and_adapter(tmp_path):
+    m = nllb.manifest_of(method='lora', language='en', target='eng_Latn', base='abc', gloss_field_id=None,
+                         best_epoch=2, calibration_chrf=40.0, epochs=[], device='cpu')
+    assert (m['method'], m['base_model'], m['base_digest']) == ('lora', nllb.BASE_MODEL, 'abc')
+    assert m['lora'] == {'rank': 16, 'alpha': 32, 'dropout': 0.05,
+                         'target_modules': ['q_proj', 'v_proj', 'k_proj', 'out_proj']}
+    full = nllb.manifest_of(method='full', language='en', target='eng_Latn', base='abc', gloss_field_id=None,
+                            best_epoch=2, calibration_chrf=40.0, epochs=[], device='cpu')
+    assert 'lora' not in full
+
+
+def test_a_lora_model_refuses_another_base_model(tmp_path):
+    p = NllbPlugin(home=tmp_path)
+    m = {'method': 'lora', 'base_model': nllb.BASE_MODEL, 'base_digest': None}
+    assert 'not there' in nllb.base_mismatch(m, p.base_folder)
+    base_model(p.base_folder)
+    here = nllb.base_digest(p.base_folder)
+    assert nllb.base_mismatch({**m, 'base_digest': here}, p.base_folder) is None
+    assert 'another copy' in nllb.base_mismatch({**m, 'base_digest': '0' * 16}, p.base_folder)
+    assert nllb.base_mismatch({**m, 'base_model': 'x/y'}, p.base_folder).startswith('This model was trained on x/y')
+    # A full model holds every weight and needs no base model.
+    assert nllb.base_mismatch({'method': 'full', 'base_digest': '0' * 16}, p.base_folder) is None
+    # load refuses before any library is imported.
+    art = tmp_path / 'model'
+    art.mkdir()
+    (art / nllb.MANIFEST).write_text(json.dumps({**m, 'base_digest': '0' * 16, 'target': 'eng_Latn'}),
+                                     encoding='utf-8')
+    with pytest.raises(RuntimeError, match='Train it again'):
+        p.load(art)
+
+
+def test_warmup_rises_in_a_straight_line():
+    assert [nllb.warmup_factor(i, 4) for i in range(6)] == [0.25, 0.5, 0.75, 1.0, 1.0, 1.0]
+    assert nllb.warmup_factor(0, 0) == 1.0
 
 
 def test_the_plugin_is_made_from_the_command_line(tmp_path):
@@ -125,7 +234,7 @@ def test_importing_the_plugin_loads_no_model_library():
     env = {**os.environ, 'PYTHONPATH': f'{repo}/plaid-client-py/src:{repo}/plaid-models/src'}
     code = ('import sys, plaid_models.cli, plaid_models.plugins.nllb as n; '
             'n.NllbPlugin().recipe([{"id": "a", "words": ["x"], "glosses": None, "translation": "y"}] * 3, "en"); '
-            'print(sorted(m for m in ("torch", "transformers") if m in sys.modules))')
+            'print(sorted(m for m in ("torch", "transformers", "peft") if m in sys.modules))')
     out = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == '[]'
