@@ -107,10 +107,10 @@ test('B15-01/02/03: the Auto-analyze dialog cancels cleanly, and Accept suggesti
     return dialog;
   };
   const dialog = await openDialog();
-  // Three step lines (translate, copy unambiguous analyses, segment and
-  // gloss): with no linking service online, linking is no step. No
-  // translation or analysis service is online, so those steps are disabled.
-  await expect(dialog.getByRole('checkbox')).toHaveCount(3);
+  // Two step lines (translate, segment and gloss): with no linking service
+  // online, linking is no step. No translation or analysis service is
+  // online, so both are disabled.
+  await expect(dialog.getByRole('checkbox')).toHaveCount(2);
   await expect(dialog.getByRole('group', { name: /to lexicon entries$/ })).toHaveCount(0);
   // The footer dismiss; the corner X carries the same accessible name.
   await dialog.getByRole('button', { name: 'Close' }).first().click();
