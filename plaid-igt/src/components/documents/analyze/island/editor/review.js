@@ -102,8 +102,11 @@ export const review = {
     if (!wordId || this.readOnly) return false;
     e.preventDefault();
     // A word with an analysis suggestion holds nothing else to accept: the
-    // analysis is written whole (analysisSuggestions.js).
-    if (this._acceptSuggestedAnalysis(wordId, e.target)) return true;
+    // analysis is written whole (analysisSuggestions.js). Not over a cell
+    // typed into: what was typed is the person's, and the suggestion's value
+    // for that cell would be written under it and then replaced by it.
+    const typed = (e.target.value ?? '') !== (e.target.dataset.orig ?? e.target.value ?? '');
+    if (!typed && this._acceptSuggestedAnalysis(wordId, e.target)) return true;
     const adoptions = this._wordGuessAdoptions(wordId);
     const links = this._wordLinkAdoptions(wordId);
     if (!adoptions.length && !links.length && !this._wordHasUnverified(wordId)) {

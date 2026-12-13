@@ -237,6 +237,23 @@ describe('an analysis suggestion', () => {
     expect(host.querySelector('[data-word-col="w-3"] .igt-field--guess')).toBe(null);
   });
 
+  it('Ctrl+Enter over a cell typed into writes no suggestion under what was typed', async () => {
+    const { doc } = mount({ local: false, remote: remoteDoc() });
+    await settle(6);
+    const gloss = cell('ma:m-1:Gloss');
+    gloss.focus();
+    gloss.value = 'hound';
+    gloss.dispatchEvent(new Event('input', { bubbles: true }));
+    key(gloss, 'Enter', { ctrlKey: true });
+    await settle(10);
+    gloss.blur();
+    await settle(10);
+    const word = doc.sentences[0].tokens[0];
+    expect(word.morphemes).toHaveLength(1);
+    expect(glosses(word)).toEqual(['hound']);
+    expect(word.morphemes[0].vocabItem).toBeFalsy();
+  });
+
   it('comes from another document of the project', async () => {
     mount({ local: false, remote: remoteDoc() });
     await settle(6);
