@@ -177,8 +177,7 @@ export function tokenLayersApi(client) {
      * (token layers of the same text layer) lying inside it, in token order,
      * each with its own spans and links. Every entity carries only the
      * `metadataKeys` named. Canonically equivalent spellings match, and a row
-     * carries the surface as stored. Each text is read once, so it does not
-     * slice every token as a query would. Rows are ordered by value, then
+     * carries the surface as stored. Rows are ordered by value, then
      * profile, at most 100,000 of them (`truncated` is then true).
      * @param {string} tokenLayerId - The token layer ID
      * @param {string[]} values - The surfaces to read

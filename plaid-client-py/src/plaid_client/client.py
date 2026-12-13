@@ -1966,8 +1966,7 @@ class TokenLayersResource(_ConfigMethods, _LayerMethods, _ConstraintMethods, _Re
         (token layers of the same text layer) lying inside it, in token order,
         each with its own spans and links. Every entity carries only the
         ``metadata_keys`` named. Canonically equivalent spellings match, and a
-        row carries the surface as stored. Each text is read once, so it does
-        not slice every token as a query would. Rows are ordered by value, then
+        row carries the surface as stored. Rows are ordered by value, then
         profile, at most 100,000 of them (``truncated`` is then true).
 
         Args:
