@@ -21,7 +21,8 @@ import { TASK_LABELS } from './labels.js';
  *
  * A flip shows at once and writes the project's whole `trainedModels` key,
  * one write at a time, a quick run of flips on one field sending only the
- * last. A translation field with no language cannot be switched on: its row
+ * last. Each write expects the value the page read, and one made over a
+ * newer value is refused and the page read again. A translation field with no language cannot be switched on: its row
  * links to the field settings, where the language is set.
  */
 export const FieldSwitches = ({
@@ -58,11 +59,22 @@ export const FieldSwitches = ({
       if (pendingRef.current.get(id)?.mark !== mark) return;
       const sent = new Map(pendingRef.current);
       try {
+        const read = configRef.current?.[IGT_NAMESPACE]?.[TRAINED_MODELS_KEY] ?? null;
         const value = fieldSwitchesValue(
           fieldsSwitchedOn(configRef.current),
           [...sent].map(([field, e]) => [field, e.on]),
         );
-        await client.projects.setConfig(projectId, IGT_NAMESPACE, TRAINED_MODELS_KEY, value);
+        // The whole key is rewritten, so a write over a value this page did
+        // not read (another maintainer's switch, or another tab's) is refused
+        // rather than turning that switch back.
+        await client.projects.setConfig(
+          projectId,
+          IGT_NAMESPACE,
+          TRAINED_MODELS_KEY,
+          value,
+          undefined,
+          { expected: read },
+        );
         // What was just stored, should the read after it fail.
         const base = configRef.current ?? {};
         configRef.current = {
@@ -74,6 +86,14 @@ export const FieldSwitches = ({
       } catch (err) {
         console.error('Failed to switch model training:', err);
         notifyError(humanizeError(err, t('Failed to switch model training.')));
+        // Read again, so the switches show what is stored and the next flip
+        // builds on it.
+        try {
+          const fresh = await onProjectUpdate?.();
+          if (fresh?.config) configRef.current = fresh.config;
+        } catch {
+          // The page keeps what it had.
+        }
       }
       const left = new Map(pendingRef.current);
       for (const [field, e] of sent) if (left.get(field)?.mark === e.mark) left.delete(field);

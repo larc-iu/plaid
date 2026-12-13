@@ -556,17 +556,28 @@ describe('the General section', () => {
     await v.step(() => switchOf(v.container, 'g1').click());
     expect(switchOf(v.container, 'g1').getAttribute('aria-checked')).toBe('false');
     await settle(v);
-    expect(client.projects.setConfig).toHaveBeenCalledWith('p1', 'igt', 'trainedModels', {
-      fields: { tr: true },
-    });
+    expect(client.projects.setConfig).toHaveBeenCalledWith(
+      'p1',
+      'igt',
+      'trainedModels',
+      { fields: { tr: true } },
+      undefined,
+      // The value read, so a write over another maintainer's is refused.
+      { expected: { fields: { g1: true, tr: true } } },
+    );
     // A second flip waits for the first write, then builds on it.
     await v.step(() => switchOf(v.container, 'g2').click());
     expect(client.projects.setConfig).toHaveBeenCalledTimes(1);
     await v.step(async () => answer());
     await settle(v);
-    expect(client.projects.setConfig).toHaveBeenLastCalledWith('p1', 'igt', 'trainedModels', {
-      fields: { g2: true, tr: true },
-    });
+    expect(client.projects.setConfig).toHaveBeenLastCalledWith(
+      'p1',
+      'igt',
+      'trainedModels',
+      { fields: { g2: true, tr: true } },
+      undefined,
+      { expected: { fields: { tr: true } } },
+    );
     await v.step(async () => answer());
     await settle(v);
     expect(update).toHaveBeenCalledTimes(2);
@@ -600,6 +611,37 @@ describe('the General section', () => {
     expect(
       all(v.container, '[role="switch"]').map((sw) => sw.getAttribute('aria-checked')),
     ).toEqual(['false', 'false', 'false']);
+  });
+
+  it('expects nothing stored on a project with no switch yet', async () => {
+    const client = fakeClient();
+    const v = await mount(both({}), { client, update: vi.fn(async () => null), path: at });
+    await v.step(() => switchOf(v.container, 'g1').click());
+    await settle(v);
+    expect(client.projects.setConfig.mock.calls[0][5]).toEqual({ expected: null });
+  });
+
+  it('reads the project again when a write is refused, and builds the next on what it read', async () => {
+    const client = fakeClient();
+    client.projects.setConfig.mockImplementationOnce(async () =>
+      Promise.reject(Object.assign(new Error('Changed elsewhere'), { status: 409 })),
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Another maintainer switched g2 on since the page read the project.
+    const newer = both({ trainedModels: { fields: { g2: true } } });
+    const update = vi.fn(async () => newer);
+    const v = await mount(both({}), { client, update, path: at });
+    await v.step(() => switchOf(v.container, 'g1').click());
+    await settle(v);
+    expect(notifyError).toHaveBeenCalled();
+    expect(update).toHaveBeenCalledTimes(1);
+    await v.step(() => switchOf(v.container, 'g1').click());
+    await settle(v);
+    expect(client.projects.setConfig.mock.calls[1].slice(3)).toEqual([
+      { fields: { g1: true, g2: true } },
+      undefined,
+      { expected: { fields: { g2: true } } },
+    ]);
   });
 
   it('puts the switch back and says so when the write fails', async () => {
