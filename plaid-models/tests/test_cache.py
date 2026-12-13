@@ -318,3 +318,70 @@ def test_a_model_over_the_cap_loads_alone_and_says_so():
     use(c, 'huge', lambda: Model(gpu, 2500))
     assert c.loaded() == ['huge'] and c.drops == [('small', 'room')]
     assert any('huge needs 2500 MB, over the cap of 1000 MB' in line for line in logged)
+
+
+def test_a_sync_drops_and_frees_nothing_while_a_load_is_measured():
+    """Another model's memory given back during a load would be counted
+    against the load: its cost would read as less than it is."""
+    gpu, clock = Gpu(), Clock()
+    freed = []
+    c = ModelCache(on_free=lambda: freed.append(1), probe=gpu.probe, clock=clock, idle_seconds=60,
+                   memory_mb=10000)
+    use(c, 'old', lambda: Model(gpu, 1000))
+    clock.now = 120
+
+    def load():
+        # A sync tick arrives while the new model loads.
+        c.drop_idle()
+        c.discard(lambda k: False)
+        c.free_pending()
+        return Model(gpu, 500)
+    use(c, 'new', load)
+    assert c.loaded() == ['old', 'new'] and c._cost['new'] == 500 * MB and freed == []
+    c.drop_idle()
+    c.free_pending()
+    assert c.loaded() == ['new'] and freed == [1]
+
+
+def test_a_load_that_fails_leaves_the_sync_free_to_drop():
+    gpu, clock = Gpu(), Clock()
+    c, _ = cache(gpu, clock, idle_seconds=60)
+    use(c, 'old', lambda: Model(gpu, 100))
+
+    def broken():
+        raise OSError('no such file')
+    with pytest.raises(OSError):
+        use(c, 'new', broken)
+    clock.now = 120
+    c.drop_idle()
+    assert c.loaded() == [] and c._pins == {}
+
+
+def test_a_long_request_leaves_its_model_used_at_its_end():
+    gpu, clock = Gpu(), Clock()
+    c, _ = cache(gpu, clock, idle_seconds=15 * 60)
+    with c.using('a', lambda: Model(gpu, 100)):
+        clock.now = 20 * 60  # a 20-minute request
+    clock.now += 30  # the next sync
+    c.drop_idle()
+    assert c.loaded() == ['a']
+
+
+def test_a_model_dropped_for_idling_is_freed_at_the_same_sync(tmp_path):
+    import igt_fake as F
+    from test_serve import SyncClient, trained_home
+    from plaid_models.plugins import Plugins
+    from plaid_models.serve import Host
+    home = trained_home(tmp_path)
+    host = Host(None, home, Plugins(), sync_client=SyncClient(F.project()), idle_minutes=1, log=lambda m: None)
+    freed = []
+    host.cache._on_free = lambda: freed.append(1)
+    now = [0.0]
+    host.cache._clock = lambda: now[0]
+    host.sync()
+    [spec] = [s for s, _r, _s in host.channels.values()]
+    with host.cache.using(spec.run_id, lambda: object()):
+        pass
+    now[0] = 61
+    host.sync()
+    assert host.cache.loaded() == [] and freed == [1]

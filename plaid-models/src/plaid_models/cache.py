@@ -94,6 +94,9 @@ class ModelCache:
         self._clock = clock
         self._log = log
         self._pending = False
+        #: Loads under way. The sync's drops and its freeing wait for none,
+        #: so that a load's measured growth is its own.
+        self._loading = 0
         self._used: Dict[Hashable, float] = {}
         #: The last measured cost of each model, and of each shared base, in
         #: bytes. Kept after a drop, for the next load's room.
@@ -129,11 +132,16 @@ class ModelCache:
                 self.free_pending()
                 with self._lock:
                     bases_before = self._bases()
+                    self._loading += 1
                 # Loaded outside the lock: a load takes long, and only one
                 # request runs at a time anyway.
-                before = self._probe()
-                model = load()
-                grew = max(0, self._probe() - before)
+                try:
+                    before = self._probe()
+                    model = load()
+                    grew = max(0, self._probe() - before)
+                finally:
+                    with self._lock:
+                        self._loading -= 1
                 with self._lock:
                     self._measured(key, model, grew, bases_before)
                     self._models[key] = model
@@ -225,8 +233,11 @@ class ModelCache:
     # --- dropping on purpose ---------------------------------------------------------
 
     def free_pending(self) -> None:
-        """Give back the memory of the models dropped since the last call."""
+        """Give back the memory of the models dropped since the last call.
+        Not while a load is measured: the next call gives it back."""
         with self._lock:
+            if self._loading:
+                return
             pending, self._pending = self._pending, False
         if pending:
             self._on_free()
@@ -235,6 +246,8 @@ class ModelCache:
         """Drop every idle model ``keep`` says no to (a model no channel serves now)."""
         gone = []
         with self._lock:
+            if self._loading:
+                return  # at the next sync: a load is being measured
             for k in [k for k in self._models if k not in self._pins and not keep(k)]:
                 gone.append(self._drop(k, 'unserved'))
         _close(gone)
@@ -245,6 +258,8 @@ class ModelCache:
             return
         gone = []
         with self._lock:
+            if self._loading:
+                return  # at the next sync: a load is being measured
             now = self._clock()
             for k in [k for k in self._models
                       if k not in self._pins and now - self._used.get(k, now) >= self.idle_seconds]:
