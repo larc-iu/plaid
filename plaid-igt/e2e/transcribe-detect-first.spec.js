@@ -1,0 +1,179 @@
+import PlaidClient, { TASKS } from '@larc-iu/plaid-client';
+import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
+import { createScratchProject } from './fixtureProject.js';
+import { wavBytes } from './bugbash/harness.mjs';
+import { mediaFingerprint } from '../src/domain/media/mediaFingerprint.js';
+
+// Speech detection as Transcribe's first step. A transcription service this
+// spec serves declares `regions` and `detectSpeechFirst`, so the Transcribe
+// dialog offers "Detect speech first", on. The document keeps two proposals.
+// With the box off they are what the service is sent, and no detection runs.
+// With it on, a detection service served here proposes two other stretches,
+// and one Run detects, then sends the service those. The transcriber writes
+// nothing and says it heard no speech, so the proposals stay. A throwaway
+// project, deleted afterwards.
+
+const stamp = Date.now().toString(36);
+const TRANSCRIBER = {
+  serviceId: `e2e-detect-first-asr-${stamp}`,
+  serviceName: 'Detect-first probe',
+  description: 'Records what a transcription request carries.',
+};
+const DETECTOR = {
+  serviceId: `e2e-detect-first-vad-${stamp}`,
+  serviceName: 'Scripted detector',
+  description: 'Proposes two stretches.',
+};
+
+let client;
+let projectId;
+let documentId;
+const registrations = [];
+const heard = [];
+const asked = [];
+
+test.beforeAll(async () => {
+  client = new PlaidClient(CORE, readToken().token);
+  ({ projectId, documentId } = await createScratchProject({
+    name: `transcribe detect first ${Date.now()}`,
+    docName: 'detect first',
+    body: 'uno',
+  }));
+  await client.documents.uploadMedia(
+    documentId,
+    new File([wavBytes(8)], 'detect-first.wav', { type: 'audio/wav' }),
+  );
+  // The proposals name the recording by its print, read from the bytes the
+  // server keeps, as the page reads them.
+  const media = await fetch(`${CORE}/api/v1/documents/${documentId}/media`, {
+    headers: { Authorization: `Bearer ${readToken().token}` },
+  });
+  expect(media.ok).toBe(true);
+  const before = (await client.documents.get(documentId)).metadata || {};
+  await client.documents.setMetadata(documentId, {
+    ...before,
+    speechDetection: {
+      media: await mediaFingerprint(await media.blob()),
+      method: 'builtin:silero',
+      regions: [0.5, 1.5, 3.0, 3.5],
+      dismissed: [],
+    },
+  });
+  registrations.push(
+    client.messages.serve(
+      projectId,
+      DETECTOR,
+      async (data, helper) => {
+        asked.push(data);
+        helper.complete({
+          segments: [
+            { timeBegin: 1, timeEnd: 2.5 },
+            { timeBegin: 4, timeEnd: 6 },
+          ],
+        });
+      },
+      { tasks: [TASKS.DETECT_SPEECH] },
+    ),
+    client.messages.serve(
+      projectId,
+      TRANSCRIBER,
+      async (data, helper) => {
+        heard.push(data);
+        helper.complete({
+          documentId,
+          status: 'success',
+          reason: 'no-speech',
+          segmentsTranscribed: 0,
+          segmentsAdded: 0,
+          segmentsSkipped: 0,
+          segmentsEmpty: 2,
+        });
+      },
+      { tasks: [TASKS.TRANSCRIBE], regions: true, detectSpeechFirst: true },
+    ),
+  );
+  await expect
+    .poll(
+      async () =>
+        (await client.messages.discoverServices(projectId)).filter((s) => s.online).length,
+      { timeout: 15000 },
+    )
+    .toBe(2);
+});
+
+test.afterAll(async () => {
+  for (const r of registrations) r.stop();
+  for (const { serviceId } of [TRANSCRIBER, DETECTOR]) {
+    await expect
+      .poll(
+        () =>
+          client.messages.releaseService(projectId, serviceId).then(
+            () => 'released',
+            (e) => (e.status === 409 ? 'connected' : 'none held'),
+          ),
+        { timeout: 15000 },
+      )
+      .not.toBe('connected');
+  }
+  if (projectId) await client.projects.delete(projectId).catch(() => {});
+});
+
+test('with the box off, Transcribe sends the proposals on screen and runs no detection', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
+  const before = { heard: heard.length, asked: asked.length };
+  await page.getByRole('button', { name: 'Transcribe' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Transcribe' });
+  await dialog.getByRole('checkbox', { name: 'Detect speech first' }).uncheck();
+  await expect(dialog).toContainText('Text is written into the 2 proposed segments.');
+  await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
+  await expect.poll(() => heard.length, { timeout: 15000 }).toBe(before.heard + 1);
+  expect(asked.length).toBe(before.asked);
+  expect(heard.at(-1).regions).toEqual([
+    { timeBegin: 0.5, timeEnd: 1.5 },
+    { timeBegin: 3, timeEnd: 3.5 },
+  ]);
+  await expect(page.getByText('No speech found in the proposed segments.')).toBeVisible({
+    timeout: 15000,
+  });
+});
+
+test('Transcribe detects speech first when the service asks, then fills what detection proposed', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
+  // One opener on the player row, where there were two.
+  await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
+  await expect(page.getByRole('button', { name: 'Detect speech' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Transcribe' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Transcribe' });
+  await expect(dialog).toContainText(TRANSCRIBER.serviceName);
+  const first = dialog.getByRole('checkbox', { name: 'Detect speech first' });
+  await expect(first).toBeChecked();
+  await expect(dialog).toContainText(
+    'Text is written into the segments speech detection proposes.',
+  );
+  // Detection's own method, under the box: the scripted detector.
+  await dialog.getByRole('combobox').nth(1).click();
+  await page.getByRole('option', { name: DETECTOR.serviceName }).click();
+  await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 15000 });
+
+  await expect.poll(() => heard.length, { timeout: 15000 }).toBe(2);
+  expect(asked).toHaveLength(1);
+  expect(heard[1].regions).toEqual([
+    { timeBegin: 1, timeEnd: 2.5 },
+    { timeBegin: 4, timeEnd: 6 },
+  ]);
+  await expect(page.getByText('No speech found in the proposed segments.')).toBeVisible({
+    timeout: 15000,
+  });
+  // Nothing was written, so detection's proposals are on the transcript.
+  await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2);
+  await expect(page.locator('[data-run-banner]')).toHaveCount(0);
+});

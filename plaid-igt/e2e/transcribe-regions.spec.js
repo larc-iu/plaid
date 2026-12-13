@@ -235,8 +235,11 @@ test('speech detection loads its model on the banner, and Stop ends a model that
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=media`);
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
-  await page.getByRole('button', { name: 'Detect speech' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Speech detection' });
+  await page.getByRole('button', { name: 'Transcribe' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Transcribe' });
+  // The service is chosen first. Speech detection alone is the last method.
+  await dialog.getByRole('combobox').first().click();
+  await page.getByRole('option', { name: 'Proposed segments only' }).click();
   await dialog.getByRole('button', { name: 'Detect', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   const banner = page.locator('[data-run-banner]');

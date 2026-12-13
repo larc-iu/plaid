@@ -12,7 +12,6 @@ import { cn } from '@ui/lib/utils';
 import { Play, Pause, Rewind, FastForward, Volume2, Trash2, Repeat } from 'lucide-react';
 import { formatTime } from './formatTime.js';
 import { MediaHelpPopover } from './MediaHelp.jsx';
-import { VadDetection } from './VadDetection.jsx';
 import { ChannelList } from './ChannelList.jsx';
 import { PLAYBACK_RATE_MIN, PLAYBACK_RATE_MAX, PLAYBACK_RATE_STEP } from './useMediaOperations.js';
 import { useClockTime, useRunningTime } from './playbackClock.js';
@@ -61,11 +60,10 @@ const RunningTime = ({ clock, playing }) => {
 // `past`: the document is shown as of an earlier time. History keeps no
 // recording, so the one drawn and played here is the one the document has now.
 // `videoSlot`: where a picture goes (see below). `actions`: openers of runs on
-// the recording that the tab supplies, shown beside speech detection.
+// the recording that the tab supplies, at the end of the row.
 export const MediaPlayer = memo(function MediaPlayer({
   mediaOps,
   readOnly = false,
-  canWrite = false,
   past = false,
   videoSlot,
   actions = null,
@@ -375,13 +373,6 @@ export const MediaPlayer = memo(function MediaPlayer({
 
         {mediaUrl && (
           <div className="ml-auto flex shrink-0 items-center gap-1 pl-2">
-            {/* Detection writes nothing, so it stays available even while
-                another run holds the document's write lock. */}
-            <VadDetection
-              mediaOps={mediaOps}
-              readOnly={!canWrite}
-              disabled={mediaOps.isLoadingMedia || !mediaOps.authenticatedMediaUrl}
-            />
             {actions}
             <MediaHelpPopover />
             <Tooltip>

@@ -6,7 +6,7 @@ import {
   fakeWriteLock,
 } from '@/test/mountDocumentHook.jsx';
 import { fakeRaf } from '@/test/fakeRaf.js';
-import { notifyError, notifyInfo, notifyWarning } from '@/utils/feedback';
+import { notifyError, notifyInfo, notifySuccess, notifyWarning } from '@/utils/feedback';
 import { useMediaOperations } from './useMediaOperations.js';
 import { createRunSlot } from '@ui/domain/runSlot.js';
 import { settle } from '@/domain/test-helpers.js';
@@ -17,6 +17,7 @@ vi.mock('@/utils/feedback', async (importOriginal) => ({
   ...(await importOriginal()),
   notifyError: vi.fn(),
   notifyInfo: vi.fn(),
+  notifySuccess: vi.fn(),
   notifyWarning: vi.fn(),
 }));
 // The silent element that reads ahead (readAhead.js), seen from the hook.
@@ -132,6 +133,7 @@ beforeEach(() => {
   mediaLink.mockClear();
   localStorage.clear();
   notifyInfo.mockClear();
+  notifySuccess.mockClear();
   notifyWarning.mockClear();
   vi.stubGlobal(
     'fetch',
@@ -1088,6 +1090,60 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
       expect(h.doc.reload).toHaveBeenCalledTimes(reloads);
       await h.unmount();
     }
+  });
+
+  // Detection as Transcribe's first step: one run, holding the document from
+  // the start, its banner listing the two steps, and the service sent what
+  // detection proposed. Detection's own success toast is not said.
+  it("detects speech first when asked, on the run's own banner, and sends what it proposes", async () => {
+    const found = [
+      { timeBegin: 1, timeEnd: 3 },
+      { timeBegin: 4, timeEnd: 6 },
+    ];
+    // Each request is taken by its service, as the server says.
+    const client = fakeClient({
+      messages: {
+        discoverServices: vi.fn(async () => WITH_REGIONS),
+        requestService: vi.fn(async (...args) => {
+          args[6]?.onAccepted?.(`req-${args[1]}`);
+          return args[1] === 'det-1' ? { segments: found } : { segmentsAdded: 2 };
+        }),
+      },
+    });
+    const h = await mountMedia({ client });
+    await h.step(() => h.api.detectSpot.choose('service:det-1'));
+    await h.step(async () => {
+      expect(await h.api.handleTranscribe({ detectFirst: true })).toBeNull();
+      await settle();
+    });
+    const calls = client.messages.requestService.mock.calls.map((c) => c[1]);
+    expect(calls).toEqual(['det-1', 'asr-r']);
+    expect(transcriptions(client)[0].regions).toEqual([
+      { timeBegin: 1, timeEnd: 3 },
+      { timeBegin: 4, timeEnd: 6 },
+    ]);
+    const [lock] = h.locks.state.granted;
+    expect(h.locks.acquire).toHaveBeenCalledTimes(1);
+    expect(lock.options.steps).toEqual(['Detect speech', 'Transcribe']);
+    expect(lock.step.mock.calls.map((c) => c[0])).toEqual([0, 1]);
+    expect(lock.shown).toBe(true);
+    expect(lock.release).toHaveBeenCalled();
+    expect(notifySuccess).not.toHaveBeenCalledWith(expect.anything(), 'Speech detection complete');
+    await h.unmount();
+  });
+
+  it('ends the run with nothing sent when detection first proposes nothing, and says so', async () => {
+    const client = serving(WITH_REGIONS, []);
+    const h = await mountMedia({ client });
+    await h.step(() => h.api.detectSpot.choose('service:det-1'));
+    await h.step(async () => {
+      await h.api.handleTranscribe({ detectFirst: true });
+      await settle();
+    });
+    expect(transcriptions(client)).toEqual([]);
+    expect(notifyWarning).toHaveBeenCalledWith('No speech found', 'Speech detection');
+    expect(h.locks.state.held).toBeNull();
+    await h.unmount();
   });
 
   it("sends each channel's run that channel's proposals, and none to a channel without", async () => {
@@ -2649,6 +2705,51 @@ describe('useMediaOperations: a speech detection run', () => {
       'Speech detection',
     );
     expect(h.api.vad.status).toBe('idle');
+    await h.unmount();
+  });
+
+  // As Transcribe's first step: the model loads on Transcribe's banner, not a
+  // banner of its own, and Stop there stops the detection and the run, so no
+  // transcription is asked for.
+  it("as Transcribe's first step it reports on that run's banner, and its Stop ends the run", async () => {
+    const client = fakeClient({
+      documents: { mediaLink },
+      messages: {
+        discoverServices: vi.fn(async () => [
+          {
+            serviceId: 'asr-r',
+            serviceName: 'Regional',
+            online: true,
+            extras: { tasks: ['transcribe'], regions: true, detectSpeechFirst: true },
+          },
+        ]),
+        requestService: vi.fn(async () => ({ segmentsAdded: 0 })),
+      },
+    });
+    const h = await mountLoaded({ client });
+    let launched = 'waiting';
+    await h.step(async () => {
+      h.api.handleTranscribe({ detectFirst: true }).then((r) => {
+        launched = r;
+      });
+      await settle();
+    });
+    expect(launched).toBeNull();
+    expect(h.runSlot.get()).toBeNull();
+    const lock = h.locks.state.held;
+    expect(lock.shown).toBe(true);
+    expect(lock.status).toBe('Loading the speech model…');
+    await h.step(async () => {
+      await lock.options.onCancel();
+      await settle();
+      await settle();
+    });
+    expect(client.messages.requestService).not.toHaveBeenCalled();
+    expect(h.locks.state.held).toBeNull();
+    expect(notifyInfo).toHaveBeenCalledWith(
+      'Stopped. The proposals on the document are unchanged.',
+      'Speech detection',
+    );
     await h.unmount();
   });
 

@@ -270,7 +270,6 @@
   "{up} {down} the row above or below, from the start or end of the text": "{up} {down} la ligne au-dessus ou en dessous, depuis le début ou la fin du texte",
   "{up} {down} to step the box (milliseconds by 10, {shift}+ by 100)": "{up} {down} pour faire varier la case (millisecondes par 10, {shift}+ par 100)",
   "{x} or {keys} to discard it": "{x} ou {keys} pour l’abandonner",
-  "Looking for a transcription service.": "Recherche d’un service de transcription.",
   "No transcription service is online for this project.": "Aucun service de transcription n’est en ligne pour ce projet.",
   "{n, plural, one {The text of a transcript line} other {The text of {n} transcript lines}}": "{n, plural, one {Le texte d’une ligne de transcription} other {Le texte de {n} lignes de transcription}}",
   "Text is written into the {n, plural, one {# proposed segment} other {# proposed segments}}.": "Le texte est écrit dans {n, plural, one {# segment proposé} other {# segments proposés}}.",
@@ -316,5 +315,9 @@
   "{n, plural, one {Delete {n} segment} other {Delete {n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}": "{n, plural, one {Supprimer {n} segment} other {Supprimer {n} segments}} et {p, plural, one {{p} segment proposé} other {{p} segments proposés}}",
   "{p, plural, one {Deleted {p} proposed segment} other {Deleted {p} proposed segments}}": "{p, plural, one {{p} segment proposé supprimé} other {{p} segments proposés supprimés}}",
   "{n, plural, one {Deleted {n} segment} other {Deleted {n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}": "{n, plural, one {{n} segment supprimé} other {{n} segments supprimés}} et {p, plural, one {{p} segment proposé} other {{p} segments proposés}}",
-  "plain: a person's or checked": "sans marque : fait par une personne ou vérifié"
+  "plain: a person's or checked": "sans marque : fait par une personne ou vérifié",
+  "Text is written into the segments speech detection proposes.": "Le texte est écrit dans les segments que propose la détection de la parole.",
+  "Detect speech first": "Détecter d’abord la parole",
+  "Proposed segments only": "Segments proposés seulement",
+  "Speech detection proposes segments, with no text.": "La détection de la parole propose des segments, sans texte."
 }

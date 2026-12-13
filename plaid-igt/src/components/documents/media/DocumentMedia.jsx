@@ -72,9 +72,11 @@ export function DocumentMedia() {
   const proposalCount = mediaOps.vad?.proposals?.length ?? 0;
   const playerActions = React.useMemo(
     () =>
-      // canWrite, not readOnly: Transcribe carries its own run's progress.
-      !canWrite ? null : <TranscribeDialog mediaOps={mediaOps} readOnly={readOnly} />,
-    [canWrite, mediaOps, readOnly],
+      // canWrite, not readOnly: the opener survives the lock its own run
+      // takes, and speech detection alone runs while another run holds the
+      // document.
+      !canWrite ? null : <TranscribeDialog mediaOps={mediaOps} />,
+    [canWrite, mediaOps],
   );
   const headerActions = React.useMemo(
     () =>
@@ -123,16 +125,15 @@ export function DocumentMedia() {
     <div ref={fill} className={LAYOUT} data-media-keys="" onMouseDown={keepFocusOnPress}>
       <div ref={setVideoSlot} data-media-video="" className={VIDEO_SLOT} />
 
-      {/* The player: one row of controls. Speech detection and Transcribe
-          sit at its end: they act on the recording, and what they make
-          shows on the timeline and in the transcript. The row is pinned:
+      {/* The player: one row of controls. Transcribe sits at its end: it
+          acts on the recording, and what it makes shows on the timeline
+          and in the transcript. The row is pinned:
           in a window too short for the tab the page scrolls, and the row
           stays at the window's top over what scrolls under it. */}
       <div data-media-player="" className="sticky top-0 z-20 bg-background pb-2 [grid-area:player]">
         <MediaPlayer
           mediaOps={mediaOps}
           readOnly={readOnly}
-          canWrite={canWrite}
           past={!!asOf}
           videoSlot={videoSlot}
           actions={playerActions}

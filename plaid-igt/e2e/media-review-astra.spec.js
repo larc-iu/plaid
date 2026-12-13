@@ -235,8 +235,11 @@ test("a detection service's proposals on a small recording are kept", async ({ p
   await seedAuth(page);
   await openMedia(page, projectId, documentId);
   await ready(page);
-  await page.getByRole('button', { name: 'Detect speech' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Speech detection' });
+  // No transcription service here: the Method is proposed segments only, and
+  // the one list is detection's.
+  await page.getByRole('button', { name: 'Transcribe' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Transcribe' });
+  await expect(dialog).toContainText('Proposed segments only');
   await dialog.getByRole('combobox').click();
   await page.getByRole('option', { name: service.serviceName }).click();
   await dialog.getByRole('button', { name: 'Detect', exact: true }).click();

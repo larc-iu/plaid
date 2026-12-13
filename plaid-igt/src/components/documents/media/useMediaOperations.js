@@ -42,7 +42,11 @@ import {
   sameSelection,
 } from './selectionRow.js';
 import { detectionSummary } from './detectionSummary.js';
-import { DETECT_SPEECH_BUILTIN, detectSpeechBuiltin } from './detectSpeechBuiltin.js';
+import {
+  DETECT_SPEECH_BUILTIN,
+  detectSpeechBuiltin,
+  proposedSegmentsBuiltin,
+} from './detectSpeechBuiltin.js';
 import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
 import { reloadAfterRun } from '@ui/lib/runReload.js';
 import { keys } from '@/lib/keymap.js';
@@ -323,11 +327,18 @@ export const useMediaOperations = () => {
   } = useServiceRequest(client);
 
   // The two integration spots on this tab. Both offer whatever services are
-  // online for their task; speech detection also offers the in-browser model.
+  // online for their task. Transcription also offers proposed segments only,
+  // which runs speech detection alone, listed last and chosen first only when
+  // no transcription service is online. Speech detection offers the
+  // in-browser model. The tab's one dialog starts from the first, and shows
+  // the second when detection runs.
+  const transcribeBuiltins = useMemo(() => [proposedSegmentsBuiltin()], []);
   const transcribeSpot = useServiceSpot({
     task: TASKS.TRANSCRIBE,
     project,
     services: availableServices,
+    builtins: transcribeBuiltins,
+    builtinsLast: true,
     storageId: 'transcribe',
   });
   // In the interface's language, which holds for the page's life.
@@ -823,13 +834,20 @@ export const useMediaOperations = () => {
   // What a run of speech detection found, said once its proposals are drawn:
   // a run lands them in one update, and its count is what the transcript
   // shows. Nothing found, or nothing left to propose, warns.
+  // A detection run as Transcribe's first step (`landingRef`) is handed the
+  // proposals instead, and the run's own toast says how it went: only
+  // finding nothing is said here.
   const landedSeen = useRef(vad.landed);
+  const landingRef = useRef(null);
   useEffect(() => {
     if (vad.landed === landedSeen.current) return;
     landedSeen.current = vad.landed;
+    const landing = landingRef.current;
+    landingRef.current = null;
     const { found, text } = detectionSummary(vad, detectSpot.options);
-    if (found) notifySuccess(text, t('Speech detection complete'));
-    else notifyWarning(text, t('Speech detection'));
+    if (!found) notifyWarning(text, t('Speech detection'));
+    else if (!landing) notifySuccess(text, t('Speech detection complete'));
+    landing?.(vad.proposals);
   }, [vad, detectSpot.options]);
 
   // Media playback operations. This is the player's ref callback, so it runs
@@ -1260,6 +1278,8 @@ export const useMediaOperations = () => {
   // up when its dialog is closed meanwhile: the document is read-only from
   // the lock, and the banner says why and has the Stop.
   const transcribeShowRef = useRef(null);
+  // Speech detection, for Transcribe to run as its first step (defined below).
+  const detectSpeechRef = useRef(null);
   const showTranscribeRun = useCallback(() => transcribeShowRef.current?.(), []);
   const stopTranscribe = useCallback(async () => {
     const stop = transcribeStopRef.current;
@@ -1275,15 +1295,23 @@ export const useMediaOperations = () => {
   // the whole recording as it always did.
   // A service that takes regions is sent the run's proposals as `regions`
   // (transcribeRegions.js), and fills them at their own times.
+  //
+  // `detectFirst` runs speech detection as the run's first step, with the
+  // method and options chosen for it, over the same channels, and the
+  // service is sent what it proposes. The document is held from the start,
+  // and the banner lists the two steps. A detection that is stopped, fails
+  // or proposes nothing ends the run there, and says so itself.
   const proposals = vad.proposals;
   const handleTranscribe = useCallback(
-    ({ channels = null } = {}) => {
+    ({ channels = null, detectFirst = false } = {}) => {
       const service = transcribeSpot.service;
       if (!service)
         return Promise.resolve(t('No transcription service is online for this project.'));
       const runs = channels?.length ? channels : [null];
-      // Read once, as the run starts: the proposals it fills.
-      const regionsOf = (run) => regionsFor(service, proposals, run);
+      // Read once, as the run starts: the proposals it fills. Detection
+      // first puts its own in their place.
+      let filling = proposals;
+      const regionsOf = (run) => regionsFor(service, filling, run);
 
       const serviceId = service.serviceId;
       const documentId = doc.document.id;
@@ -1315,9 +1343,14 @@ export const useMediaOperations = () => {
       // The banner over the document shows the run, a step per channel, once
       // the service has taken it and the dialog has closed: up before then,
       // behind the open dialog, its Stop could not be reached.
+      const channelSteps = runs.length > 1 ? runs.map(channelName) : null;
+      // The step a channel's request is, after detection when it goes first.
+      const firstChannelStep = detectFirst ? 1 : 0;
       const lock = acquireWriteLock(t('Transcribe'), {
         onCancel: stopTranscribe,
-        steps: runs.length > 1 ? runs.map(channelName) : null,
+        steps: detectFirst
+          ? [t('Detect speech'), ...(channelSteps ?? [t('Transcribe')])]
+          : channelSteps,
         shown: false,
       });
       if (!lock) return Promise.resolve(t('Another service run is in progress.'));
@@ -1340,6 +1373,33 @@ export const useMediaOperations = () => {
           onStop();
         };
         try {
+          if (detectFirst) {
+            // Started once detection has: the dialog closes, and the banner
+            // shows the run. Not started, the dialog says why. Stop stops
+            // the detection, which says so.
+            lock.step(0);
+            transcribeStopRef.current = () => {
+              stopped = true;
+              onStop();
+              vad.cancel();
+            };
+            const found = await new Promise((resolve) => {
+              detectSpeechRef
+                .current({ channels, holder: lock, onEnded: resolve })
+                .then((reason) => launch.settle(reason));
+            });
+            transcribeStopRef.current = () => {
+              stopped = true;
+              onStop();
+            };
+            if (!found?.length) return;
+            if (stopped) {
+              notifyInfo(t('Stopped. The transcript is unchanged.'), t('Transcribe'));
+              return;
+            }
+            filling = found;
+            lock.step(firstChannelStep);
+          }
           // Every write the ASR service makes is ONE logical operation in the
           // audit log: the open operation propagates to the service via the
           // request.
@@ -1366,7 +1426,7 @@ export const useMediaOperations = () => {
 
               for (const [i, run] of runs.entries()) {
                 if (stopped) return;
-                if (runs.length > 1) lock.step(i);
+                if (runs.length > 1) lock.step(firstChannelStep + i);
                 // A channel's notice names its speaker, since each channel is a
                 // run of its own and says its own counts.
                 const notice = (result) => {
@@ -1420,7 +1480,9 @@ export const useMediaOperations = () => {
                       lock.show();
                       launch.settle();
                     },
-                    quiet: () => !accepted,
+                    // After detection the dialog has closed, so a refusal is
+                    // said here.
+                    quiet: () => !accepted && !detectFirst,
                     timeout: TRANSCRIBE_TIMEOUT_MS,
                     // The operation opened above, for this run.
                     inOperation: true,
@@ -1442,7 +1504,9 @@ export const useMediaOperations = () => {
                 }
                 // Refused by the request hook, which runs one request at a time.
                 if (!result && !accepted) {
-                  launch.settle(t('Another service run is in progress.'));
+                  if (detectFirst)
+                    notifyError(t('Another service run is in progress.'), t('Transcribe'));
+                  else launch.settle(t('Another service run is in progress.'));
                   asked = false;
                   return;
                 }
@@ -1453,7 +1517,7 @@ export const useMediaOperations = () => {
             { kind: 'service-run', ref: serviceSource(serviceId) },
           );
           if (!asked) {
-            if (launch.settled) return;
+            if (launch.settled && !(detectFirst && stopped)) return;
             launch.settle();
             notifyInfo(t('Stopped. The transcript is unchanged.'), t('Transcribe'));
             return;
@@ -1508,6 +1572,7 @@ export const useMediaOperations = () => {
       acquireWriteLock,
       stopTranscribe,
       proposals,
+      vad,
     ],
   );
 
@@ -1535,6 +1600,12 @@ export const useMediaOperations = () => {
   // goes with the tab, and a service's regions would have nowhere to land),
   // and when the document's kept proposals change under it (a History version
   // opened), since what it found would be dropped. Each says so.
+  //
+  // As Transcribe's first step it is given the run's lock as `holder`: its
+  // progress goes on Transcribe's banner, under that run's steps, and its
+  // stop is that run's Stop. `onEnded` is then handed the proposals it
+  // landed, once they are drawn, or null when it stopped, failed or did not
+  // start. Its stops and failures are said here as ever.
   const detection = useRef(null); // { holder, left, service } of the run going on
   const cancelRef = useRef(cancelRequest);
   cancelRef.current = cancelRequest;
@@ -1552,19 +1623,38 @@ export const useMediaOperations = () => {
     [],
   );
   const handleDetectSpeech = useCallback(
-    ({ channels = null } = {}) => {
+    ({ channels = null, holder = null, onEnded = null } = {}) => {
       const service = detectSpot.service;
       const runs = channels?.length ? channels : [null];
       const launch = launchOf();
       const run = { holder: null, left: false, service: !!service, ended: false };
-      // On the banner once started, with Stop, a step per channel.
+      // On the banner once started, with Stop, a step per channel. As a
+      // step of Transcribe, on that run's banner, whose steps are its own.
       const show = (onCancel, message) => {
-        run.holder = runSlot.show(t('Detect speech'), {
-          onCancel,
-          steps: runs.length > 1 ? runs.map(channelName) : null,
-        });
+        if (holder) {
+          run.holder = {
+            step: () => {},
+            report: holder.report,
+            onProgress: holder.onProgress,
+            end: () => {},
+          };
+          holder.show();
+        } else {
+          run.holder = runSlot.show(t('Detect speech'), {
+            onCancel,
+            steps: runs.length > 1 ? runs.map(channelName) : null,
+          });
+        }
         run.holder?.report({ message });
         launch.settle();
+      };
+      // What it landed is handed on by the effect on `vad.landed`, once
+      // drawn. Every other ending hands on nothing.
+      if (onEnded) landingRef.current = onEnded;
+      const handOnNothing = () => {
+        if (!onEnded) return;
+        if (landingRef.current === onEnded) landingRef.current = null;
+        onEnded(null);
       };
       const end = () => {
         run.ended = true;
@@ -1607,6 +1697,7 @@ export const useMediaOperations = () => {
             // Not started: the dialog says why, and nothing changed.
             if (!started) launch.settle(error ?? null);
             end();
+            if (outcome !== 'done' || run.left) handOnNothing();
             if (!started || run.left) return;
             if (outcome === 'stopped') stoppedNotice(reason);
             else if (outcome === 'failed') failed(error);
@@ -1615,15 +1706,20 @@ export const useMediaOperations = () => {
       }
 
       // One service run at a time, the same guard Transcribe carries.
-      if (isProcessing) return Promise.resolve(t('Another service run is in progress.'));
+      const refuse = (reason) => {
+        handOnNothing();
+        return Promise.resolve(reason);
+      };
+      if (isProcessing) return refuse(t('Another service run is in progress.'));
       const missing = Object.values(detectSpot.params.errors);
-      if (missing.length) return Promise.resolve(missing[0]);
+      if (missing.length) return refuse(missing[0]);
 
       detection.current = run;
       let accepted = false;
       // Why the run was stopped, once it was: the service is asked to stop,
       // and what it answers after is not taken.
       let stopReason = null;
+      let landing = false; // its regions were taken, to be handed on once drawn
       const ask = async () => {
         try {
           const regions = [];
@@ -1683,7 +1779,10 @@ export const useMediaOperations = () => {
               });
             }
           }
-          if (!run.left) vad.acceptServiceRegions(regions);
+          if (!run.left) {
+            landing = true;
+            vad.acceptServiceRegions(regions);
+          }
         } catch (error) {
           // Refused or lost before the service took it: nothing started, and
           // the dialog says why. A lost request is said as what the network
@@ -1713,6 +1812,7 @@ export const useMediaOperations = () => {
           else failed(said);
         } finally {
           end();
+          if (!landing) handOnNothing();
         }
       };
       ask();
@@ -1720,6 +1820,8 @@ export const useMediaOperations = () => {
     },
     [detectSpot, vad, runSlot, requestService, cancelRequest, isProcessing, project, doc],
   );
+  // Transcribe's first step, read when its run gets there.
+  detectSpeechRef.current = handleDetectSpeech;
 
   // Deleting a segment takes its text with it by default: a segment IS its
   // utterance, and the row asks first only when annotations are built on that

@@ -7,7 +7,6 @@ import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 // a codec, they raised a banner that nothing takes down, over a recording that
 // goes on playing.
 
-vi.mock('./VadDetection.jsx', () => ({ VadDetection: () => null }));
 vi.mock('./MediaHelp.jsx', () => ({ MediaHelpPopover: () => null }));
 
 const { MediaPlayer } = await import('./MediaPlayer.jsx');
@@ -41,7 +40,7 @@ const mediaOps = (over = {}) => ({
 const named = (error, name) => Object.assign(error, { name });
 
 const mountWith = async (rejection) => {
-  const view = await renderComponent(<MediaPlayer mediaOps={mediaOps()} canWrite />);
+  const view = await renderComponent(<MediaPlayer mediaOps={mediaOps()} />);
   const element = view.container.querySelector('video');
   await view.step(() => element.dispatchEvent(new Event('loadedmetadata')));
   element.play = vi.fn(() => Promise.reject(rejection));
@@ -103,12 +102,10 @@ describe('the transport before the recording has loaded', () => {
     container.querySelectorAll('[role="slider"]')[0].hasAttribute('data-disabled');
 
   it('is off until the element has the file, then on', async () => {
-    const view = await renderComponent(
-      <MediaPlayer mediaOps={mediaOps({ mediaReady: false })} canWrite />,
-    );
+    const view = await renderComponent(<MediaPlayer mediaOps={mediaOps({ mediaReady: false })} />);
     expect(states(view.container)).toEqual(TRANSPORT.map((l) => `${l}: off`));
     expect(seekOff(view.container)).toBe(true);
-    await view.rerender(<MediaPlayer mediaOps={mediaOps({ mediaReady: true })} canWrite />);
+    await view.rerender(<MediaPlayer mediaOps={mediaOps({ mediaReady: true })} />);
     expect(states(view.container)).toEqual(TRANSPORT.map((l) => `${l}: on`));
     expect(seekOff(view.container)).toBe(false);
     await view.unmount();
@@ -118,7 +115,7 @@ describe('the transport before the recording has loaded', () => {
   // transcript rows too). The player tells it, naming the file.
   it('tells the tab which file the element has read', async () => {
     const ops = mediaOps({ mediaReady: false });
-    const view = await renderComponent(<MediaPlayer mediaOps={ops} canWrite />);
+    const view = await renderComponent(<MediaPlayer mediaOps={ops} />);
     const element = view.container.querySelector('video');
     await view.step(() => element.dispatchEvent(new Event('loadedmetadata')));
     expect(ops.handleMediaLoaded.mock.calls).toEqual([['blob:rec']]);
@@ -131,7 +128,7 @@ describe('the transport before the recording has loaded', () => {
 // to the end. The timeline and the slider were stuck at 0:00.000 for good.
 describe('a recording whose length the header does not give', () => {
   const mount = async (ops) => {
-    const view = await renderComponent(<MediaPlayer mediaOps={ops} canWrite />);
+    const view = await renderComponent(<MediaPlayer mediaOps={ops} />);
     const element = view.container.querySelector('video');
     const seeks = [];
     let duration = Infinity;
@@ -188,7 +185,7 @@ describe('the element failing to read its link', () => {
 
   it('says nothing while a new link is on its way', async () => {
     const ops = mediaOps({ relinkMedia: vi.fn(() => true), retryMedia: vi.fn() });
-    const view = await renderComponent(<MediaPlayer mediaOps={ops} canWrite />);
+    const view = await renderComponent(<MediaPlayer mediaOps={ops} />);
     await failWith(view, 2);
     expect(ops.relinkMedia).toHaveBeenCalledWith(2);
     expect(banner(view.container)).toBe('none');
@@ -197,7 +194,7 @@ describe('the element failing to read its link', () => {
 
   it('offers Try again for a dropped connection, and clears for the new link', async () => {
     const ops = mediaOps({ relinkMedia: vi.fn(() => false), retryMedia: vi.fn() });
-    const view = await renderComponent(<MediaPlayer mediaOps={ops} canWrite />);
+    const view = await renderComponent(<MediaPlayer mediaOps={ops} />);
     await failWith(view, 2);
     expect(view.container.textContent).toContain('The recording stopped loading.');
     await view.step(() => tryAgain(view.container).click());
@@ -208,16 +205,14 @@ describe('the element failing to read its link', () => {
     expect(banner(view.container)).toBe('shown');
     expect(tryAgain(view.container)).toBeTruthy();
     // The new link arrives: the old link's error goes with it.
-    await view.rerender(
-      <MediaPlayer mediaOps={{ ...ops, authenticatedMediaUrl: 'blob:other' }} canWrite />,
-    );
+    await view.rerender(<MediaPlayer mediaOps={{ ...ops, authenticatedMediaUrl: 'blob:other' }} />);
     expect(banner(view.container)).toBe('none');
     await view.unmount();
   });
 
   it('offers nothing for a file that does not decode', async () => {
     const ops = mediaOps({ relinkMedia: vi.fn(() => false), retryMedia: vi.fn() });
-    const view = await renderComponent(<MediaPlayer mediaOps={ops} canWrite />);
+    const view = await renderComponent(<MediaPlayer mediaOps={ops} />);
     await failWith(view, 3);
     expect(banner(view.container)).toBe('shown');
     expect(tryAgain(view.container)).toBeUndefined();
@@ -236,7 +231,7 @@ describe('the element failing to read its link', () => {
       setChannelSpeaker: vi.fn(),
       doc: { knownSpeakers: ['Ana'] },
     };
-    const view = await renderComponent(<MediaPlayer mediaOps={mediaOps(channels)} canWrite />);
+    const view = await renderComponent(<MediaPlayer mediaOps={mediaOps(channels)} />);
     expect(view.container.querySelectorAll('[data-channel]')).toHaveLength(2);
     expect(view.container.querySelector('[aria-label="Ana speaker"]').value).toBe('Ana');
     expect(
@@ -244,9 +239,7 @@ describe('the element failing to read its link', () => {
     ).toBe('true');
     await view.step(() => view.container.querySelector('[aria-label="Mute Ana"]').click());
     expect(channels.toggleChannelMute).toHaveBeenCalledWith(0);
-    await view.rerender(
-      <MediaPlayer mediaOps={mediaOps({ ...channels, channelCount: 1 })} canWrite />,
-    );
+    await view.rerender(<MediaPlayer mediaOps={mediaOps({ ...channels, channelCount: 1 })} />);
     expect(view.container.querySelector('[data-channel-list]')).toBeNull();
     await view.unmount();
   });
@@ -260,15 +253,13 @@ describe('the element failing to read its link', () => {
       channelMix: { muted: new Set(), solo: new Set() },
       doc: { knownSpeakers: [] },
     };
-    const view = await renderComponent(<MediaPlayer mediaOps={mediaOps(ops)} canWrite />);
+    const view = await renderComponent(<MediaPlayer mediaOps={mediaOps(ops)} />);
     expect(view.container.querySelector('[data-channel-list]')).toBeNull();
     expect(view.container.textContent).not.toContain('per channel');
     expect(all(view.container, 'button').map((b) => b.getAttribute('aria-label'))).not.toContain(
       'Speakers per channel',
     );
-    await view.rerender(
-      <MediaPlayer mediaOps={mediaOps({ ...ops, channelSpeakers: ['', ''] })} canWrite />,
-    );
+    await view.rerender(<MediaPlayer mediaOps={mediaOps({ ...ops, channelSpeakers: ['', ''] })} />);
     expect(view.container.querySelectorAll('[data-channel]')).toHaveLength(2);
     await view.unmount();
   });
@@ -283,7 +274,7 @@ describe('a version from History', () => {
   });
 
   it('says nothing of it on the document as it is now', async () => {
-    const view = await renderComponent(<MediaPlayer mediaOps={mediaOps()} canWrite />);
+    const view = await renderComponent(<MediaPlayer mediaOps={mediaOps()} />);
     expect(view.container.textContent).not.toContain('current recording');
   });
 });
@@ -310,14 +301,10 @@ describe('the player row', () => {
     await view.unmount();
   });
 
-  // Run openers the tab supplies sit at the end of the row, after detection.
+  // Run openers the tab supplies sit at the end of the row.
   it('shows the actions it is given', async () => {
     const view = await renderComponent(
-      <MediaPlayer
-        mediaOps={mediaOps()}
-        canWrite
-        actions={<button type="button">Run it</button>}
-      />,
+      <MediaPlayer mediaOps={mediaOps()} actions={<button type="button">Run it</button>} />,
     );
     expect(all(view.container, 'button').some((b) => b.textContent === 'Run it')).toBe(true);
   });

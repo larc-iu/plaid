@@ -8,6 +8,8 @@
 export const BUILTIN_TOKENIZE_RULE_BASED = 'rule-based-punctuation';
 export const BUILTIN_LINK_PRECEDENT = 'precedent';
 export const BUILTIN_DETECT_SPEECH_SILERO = 'silero';
+// The Media tab's transcription spot: speech detection alone, no text.
+export const BUILTIN_PROPOSED_SEGMENTS = 'proposed-segments';
 // Not chosen in a spot: Auto-analyze's "Copy previous analyses" step, named
 // for the audit log and the provenance it stamps (builtinVersion.js).
 export const BUILTIN_ANALYSIS_COPY = 'analysis-copy';
