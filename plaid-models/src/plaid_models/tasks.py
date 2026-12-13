@@ -38,12 +38,15 @@ class Task:
     predicted: str
     #: Whether a higher main score is the better one.
     higher_is_better: bool = True
+    #: What the unit's examples are called in what a person reads.
+    items: str = 'sentences'
 
 
 TASKS = {
     GLOSS: Task(GLOSS, 'word_accuracy', 'words', 'predicted_words'),
     TRANSLATION: Task(TRANSLATION, 'chrf', 'sentence_count', 'predicted_sentences'),
-    SPEECH: Task(SPEECH, 'cer', 'segment_count', 'predicted_segments', higher_is_better=False),
+    SPEECH: Task(SPEECH, 'cer', 'segment_count', 'predicted_segments', higher_is_better=False,
+                 items='segments'),
 }
 
 

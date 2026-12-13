@@ -49,7 +49,7 @@ from .reports import PAGE_DEFAULT, read_report, report_page
 from .status import (CONTROL_SERVICE_ID, extra_scores, publish, published_abouts, score_list, shown_run,
                      shown_units, units_status)
 from .plugins.speech import require_regions
-from .tasks import GLOSS, SPEECH, TRANSLATION, language_problem, project_units, task_of
+from .tasks import GLOSS, SPEECH, TASKS, TRANSLATION, language_problem, project_units, task_of
 from .records import now_iso
 
 
@@ -497,11 +497,11 @@ class Host:
         if not units:
             raise Refusal(NOT_TRAINED_HERE)
         states = self.records.states(project_id)
-        known = [(states[u.id].get('eligible'), planner.minimum_sentences(u.task)) for u in units
-                 if u.id in states and states[u.id].get('eligible') is not None]
-        if len(known) == len(units) and all(n < m for n, m in known):
-            minimum = min(m for _, m in known)
-            raise Refusal(f'Not enough checked sentences yet: a training needs {minimum}.')
+        known = [(states[u.id].get('eligible'), planner.minimum_sentences(u.task), TASKS[u.task].items)
+                 for u in units if u.id in states and states[u.id].get('eligible') is not None]
+        if len(known) == len(units) and all(n < m for n, m, _ in known):
+            _, minimum, items = min(known, key=lambda k: k[1])
+            raise Refusal(f'Not enough checked {items} yet: a training needs {minimum}.')
         if self.train_command is None:
             raise Refusal('This server cannot start a training.')
         with self._train_lock:

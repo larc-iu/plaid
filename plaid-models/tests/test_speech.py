@@ -200,6 +200,33 @@ def test_speech_has_a_minimum_of_its_own(tmp_path):
     assert (u['state'], u['reason'], u['minimumSentences']) == ('not-enough-data', 'too-few-sentences', 100)
 
 
+def test_train_now_counts_a_speech_units_minimum_in_segments(tmp_path):
+    from plaid_models.serve import ControlService
+    settings.use(settings.DEFAULTS)
+    client = F.FakeClient(F.project(SPEECH_ON, alignment=True), sdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    client.project['config']['igt']['trainedModels'] = {'fields': {F.ALIGN: True}}
+    client.project['maintainers'] = ['keeper@x.com']
+
+    class Sync:
+        class projects:
+            @staticmethod
+            def get(pid):
+                return client.project
+
+        class users:
+            @staticmethod
+            def get(uid):
+                return {'id': uid, 'is_admin': False}
+    host = Host(None, home, Plugins(), sync_client=Sync(), log=lambda m: None, speaking=True,
+                train_command=lambda pid: ['train'])
+    helper = servicetest.Helper(project_id=F.PID)
+    helper.requester_id = 'keeper@x.com'
+    h = servicetest.run(ControlService(host, F.PID), {'action': 'train', 'requester_id': 'keeper@x.com'}, helper)
+    assert h.errors == ['Not enough checked segments yet: a training needs 100.']
+
+
 def test_keep_the_better_takes_the_lower_cer(tmp_path):
     client = F.FakeClient(F.project(SPEECH_ON, alignment=True), sdocs(20))
     home = Home(tmp_path)

@@ -306,7 +306,8 @@ class Trainer:
                 recorded = run.get('split') or {}
                 examples = held_out(recorded)
                 if not examples:
-                    self.log(f'  {u.name} ({u.id}), run {run["id"]}: its held-out sentences are gone. Kept as it was.')
+                    self.log(f'  {u.name} ({u.id}), run {run["id"]}: its held-out {TASKS[u.task].items} are gone. '
+                             'Kept as it was.')
                     continue
                 scores = dict(plugin.score(Path(run['artifact_path']), examples, self.log))
                 rows = scores.pop('sentences', None)
@@ -317,7 +318,7 @@ class Trainer:
                 # Its held-out count as scored now, so that its entry agrees with its report.
                 self.records.update_run(run['id'], scores=scores, split={**recorded, 'held_out': len(examples)})
                 self.log(f'  {u.name} ({u.id}), run {run["id"]}: held-out {_score(u.task, scores)} '
-                         f'on {len(examples)} sentences.')
+                         f'on {len(examples)} {TASKS[u.task].items}.')
             # The model block shows the model in use over the held-out set of
             # the later candidate that lost to it (status.shown_run): score it
             # again there too, as that candidate's incumbent scores.
@@ -600,7 +601,7 @@ class Trainer:
             if decision.action == planner.TRAIN and can_train and not can_train(list(sp.train)):
                 decision = planner.Decision(planner.NOT_ENOUGH_DATA, planner.NOTHING_TO_SCORE)
         self.decisions[pid][u.id] = decision
-        self.log(f'  {u.name} ({u.id}, {u.task}): {eligible} eligible sentences, split by {sp.unit} '
+        self.log(f'  {u.name} ({u.id}, {u.task}): {eligible} eligible {TASKS[u.task].items}, split by {sp.unit} '
                  f'({len(sp.train)} train, {len(sp.held_out)} held out): {decision.action}, {decision.reason}.')
         if self.dry_run:
             return
@@ -657,7 +658,7 @@ class Trainer:
                     overrides=overrides or {}, train_examples=sp.train, task=u.task, language=language))
             except Exception:  # noqa: BLE001 - a recipe is a record, never a reason to fail
                 self.log(f'  No recipe recorded for run {run_id}:\n{traceback.format_exc()}')
-            self.log(f'  Training {plugin.name} on {len(sp.train)} sentences (run {run_id})...')
+            self.log(f'  Training {plugin.name} on {len(sp.train)} {task.items} (run {run_id})...')
             made = plugin.train(list(sp.train), work, ctx, self.log)
             final.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(made), str(final))
