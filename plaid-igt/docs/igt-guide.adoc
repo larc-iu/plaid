@@ -1810,11 +1810,12 @@ A training from before recipes were recorded says so.
 
 **Most frequent mix-ups** lists the checked analyses the model most often got wrong and what it proposed instead.
 Below it are the held-out sentences with a wrong word, fifty at a time, or all of them with **All**.
-Each sentence shows the checked analysis over the model's, with the model's wrong words in red, and its document name opens the sentence there.
+Each sentence shows the correct analysis, marked **Correct**, over the model's, with the model's wrong words in red, and its document name opens the sentence there.
 **Copy** puts every sentence of the list on the clipboard as tab-separated text, one line per word, for a spreadsheet.
 
 A translation training's page has no mix-ups and no filter, since a translation is not simply right or wrong.
-It lists every held-out sentence, fifty at a time: the sentence, its glosses where it has them, the checked translation, the model's translation and the sentence's chrF.
+It lists every held-out sentence, fifty at a time: the sentence, the correct translation, the model's translation and the sentence's chrF.
+Each word of the sentence stands over its gloss where it has glosses for every word.
 Its document name and number open the sentence there.
 **Copy** puts them on the clipboard as tab-separated text, one line per sentence.
 
