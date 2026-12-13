@@ -955,7 +955,7 @@ The dialog lists the steps in the order they run:
 3. **Morphemes and glosses.** An analysis service, such as PolyGloss or a language model, proposes morphemes and glosses for every word a person has not analyzed. Needs a connected analysis service.
 4. **Lexicon links.** Words and morphemes no person has linked are linked to lexicon entries, by the built-in rule described below or by a service. It runs last so that it can link the stems step 3 produced. Needs the project to have a vocabulary.
 
-Each step is one line: its switch, its name and its method.
+Each step is one line: its checkbox, its name and its method.
 A method chosen from several is a list, and a step with one method states it.
 The information button at the end of a line says what the step does and what its method is.
 The dialog's title gives the number of sentences in the document, and **Run** the number of steps the run takes.
