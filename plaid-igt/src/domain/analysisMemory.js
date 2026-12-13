@@ -21,10 +21,12 @@
 // Pure functions only. Reading the other documents is analysisSuggest.js's,
 // writing an accepted analysis mutations/analysisCopy.js's.
 
-import { provState, PROV_STATES } from '@larc-iu/plaid-client';
+import { cpLength, provState, PROV, PROV_STATES } from '@larc-iu/plaid-client';
 import { isTokenIgnored } from './igtConfig.js';
 import { pickMajority } from './precedent.js';
-import { equalsRecords, EQUALS_BEFORE_KEY } from './mutations/equalsRule.js';
+import { equalsRecords, EQUALS_BEFORE_KEY, EQUALS_TYPE_KEY } from './mutations/equalsRule.js';
+import { entryMorphTypesOf, itemsById } from './vocabLookup.js';
+import { morphemeMorphType } from '@ui/domain/morphemes.js';
 import { liftShownLink } from './wordLink.js';
 
 const recordsOf = (metadata) => {
@@ -273,23 +275,16 @@ export function suggestedAnalysis(token, table, { ignoredCfg = null, morphemes =
   return analysis ? filterAnalysis(analysis, { morphemes }) : null;
 }
 
-// ---- project-wide source discovery -----------------------------------------
-// The QL can't project scalar fields outside group-by, so (matching the
-// concordance pattern) the server is asked which documents hold the most of
-// the open document's forms, one row per document, and the best of those are
-// read and their analyses harvested locally with the same derivation the
-// editor uses.
+// ---- the project's other documents ------------------------------------------
+// The server counts how the project's words with one of the open document's
+// unanalyzed forms are analyzed (core's token profiles: one row per distinct
+// spelling and analysis, with how many words have it), and each row is
+// tallied here as the word derive.js would show, so the rule reads the
+// project as it reads a document.
 
-// Forms per ranking query: the list rides in one SQL IN, which SQLite caps at
-// 32,766 bound values, and canonically equivalent spellings may double it.
-const MATCH_CHUNK = 2000;
-
-// The spellings a source token must have to count for a document's rank:
-// each target form and its lowercase. resolveAnalysisForForm looks a word up
-// by its exact form, then by its lowercase, so these are the only source
-// spellings that can give a suggestion. A source token in another casing
-// ("PERROS" for "perros") does not count toward the rank, as it never could
-// supply the analysis.
+// The spellings a source word must have to give a suggestion: each target
+// form and its lowercase. resolveAnalysisForForm looks a word up by its exact
+// form, then by its lowercase, so no other source spelling can give one.
 export function matchSpellings(targetForms) {
   const out = new Set();
   for (const f of targetForms) {
@@ -299,57 +294,107 @@ export function matchSpellings(targetForms) {
   return [...out];
 }
 
-// The ranking queries: per document, how many of its word tokens have one of
-// `spellings`. One row per document whatever the project's size, the list cut
-// in chunks whose counts add up (the chunks hold different spellings).
-export const sourceMatchQueries = (wordTokenLayerId, spellings) => {
-  const out = [];
-  for (let i = 0; i < spellings.length; i += MATCH_CHUNK) {
-    out.push({
-      where: [
-        ['token', '?t', { layer: wordTokenLayerId, doc: { var: '?d' } }],
-        ['in', '?t.value', spellings.slice(i, i + MATCH_CHUNK)],
-      ],
-      return: { group: ['?d'], aggregates: [['count']] },
-    });
-  }
-  return out;
-};
+// What the rule reads of a token's, a span's and a link's metadata:
+// provenance (provState), a morpheme's form and type, and the "=" records.
+const PROFILE_METADATA_KEYS = Object.freeze([
+  PROV.key,
+  PROV.confirmedKey,
+  'form',
+  'morphType',
+  EQUALS_BEFORE_KEY,
+  EQUALS_TYPE_KEY,
+]);
 
-// Every document's length in words, one row per document. It reads no
-// surface, so it is quick.
-export const sourceLengthQuery = (wordTokenLayerId) => ({
-  where: [['token', '?t', { layer: wordTokenLayerId, doc: { var: '?d' } }]],
-  return: { group: ['?d'], aggregates: [['count']] },
-});
-
-// A source document longer than this many words is read only when there are
-// not enough shorter ones (SCL3-3): by the count of matches alone, the
-// longest document in the project led for any common form and was read whole
-// on every run.
-const LONG_SOURCE_WORDS = 10_000;
-
-// Pick the documents worth fetching from the ranking queries' results
-// (`matches`, one per chunk) and the lengths query's: ranked by matching-token
-// count, with documents over LONG_SOURCE_WORDS words after all others,
-// capped. Returns { docIds, truncated }.
-export function rankSourceDocs(
-  { matches = [], lengths = null },
-  { excludeDocId = null, maxDocs = 25 } = {},
-) {
-  const counts = new Map();
-  for (const result of matches) {
-    for (const [docId, n] of result?.results || []) {
-      const d = String(docId);
-      if (excludeDocId != null && d === String(excludeDocId)) continue;
-      counts.set(d, (counts.get(d) || 0) + n);
-    }
-  }
-  const len = new Map((lengths?.results || []).map(([d, n]) => [String(d), n]));
-  const long = ([d]) => ((len.get(d) || 0) > LONG_SOURCE_WORDS ? 1 : 0);
-  const ranked = [...counts.entries()].sort((a, b) => long(a) - long(b) || b[1] - a[1]);
+// What the profiles read asks for, for the word layer of `layerInfo`: the
+// word and morpheme fields, the morphemes with their own, and the links.
+export function profilesRequest(layerInfo, spellings, excludeDocId) {
+  const fields = layerInfo.spanLayers || {};
   return {
-    docIds: ranked.slice(0, maxDocs).map(([d]) => d),
-    truncated: ranked.length > maxDocs,
+    tokenLayerId: layerInfo.primaryTokenLayer.id,
+    values: spellings,
+    options: {
+      spanLayers: [...(fields.word || []), ...(fields.morpheme || [])].map((l) => l.id),
+      childLayers: [layerInfo.morphemeTokenLayer.id],
+      metadataKeys: [...PROFILE_METADATA_KEYS],
+      vocabLinks: true,
+      excludeDocuments: excludeDocId != null ? [excludeDocId] : [],
+    },
   };
+}
+
+// Accumulate the profiles read's rows into a tally (tallyAnalyses' shape),
+// each row's count at once. A row is read as derive.js reads a document
+// with `vocabularies`: a field's first span, the link of the last vocabulary
+// and its last link, the morphemes of the word's whole extent in order (a
+// word with none gets the virtual one), a linked morpheme going by its
+// entry's type.
+export function tallyProfiles(tally, rows, { layerInfo, vocabularies, ignoredCfg = null }) {
+  const morphLayer = layerInfo.morphemeTokenLayer?.id ?? null;
+  const wordFields = layerInfo.spanLayers?.word || [];
+  const morphFields = layerInfo.spanLayers?.morpheme || [];
+  const vocabs = Object.values(vocabularies || {});
+  const rank = new Map(vocabs.map((v, i) => [v.id, i]));
+  const lexicons = new Map(
+    vocabs.map((v) => [v.id, { byId: itemsById(v), types: entryMorphTypesOf(v.items) }]),
+  );
+  const annotationsOf = (spans, fields) => {
+    const out = {};
+    for (const f of fields) out[f.name] = (spans || []).find((sp) => sp.layer === f.id) ?? null;
+    return out;
+  };
+  const linkOf = (links) => {
+    let best = null;
+    let bestRank = -1;
+    for (const l of links || []) {
+      const r = rank.get(l.vocab) ?? vocabs.length;
+      if (r >= bestRank) [best, bestRank] = [l, r];
+    }
+    if (!best) return null;
+    const lexicon = lexicons.get(best.vocab);
+    const type = lexicon?.types.get(best.item) ?? lexicon?.byId.get(best.item)?.metadata?.morphType;
+    return {
+      id: best.item,
+      prov: provState(best.metadata),
+      entryType: typeof type === 'string' && type !== '' ? type : null,
+    };
+  };
+  for (const { value, count, profile } of rows || []) {
+    if (!value || isTokenIgnored(value, ignoredCfg)) continue;
+    const length = cpLength(value);
+    const morphemes = (profile.children || [])
+      .filter((c) => c.layer === morphLayer && c.begin === 0 && c.end === length)
+      .map((c) => {
+        const vocabItem = linkOf(c.links);
+        return {
+          content: value,
+          metadata: c.metadata || {},
+          annotations: annotationsOf(c.spans, morphFields),
+          vocabItem,
+          morphType: morphemeMorphType(c.metadata, vocabItem?.entryType ?? null),
+        };
+      });
+    if (!morphemes.length && morphLayer) {
+      morphemes.push({
+        content: value,
+        metadata: {},
+        annotations: annotationsOf([], morphFields),
+        vocabItem: null,
+        morphType: null,
+      });
+    }
+    const analysis = extractAnalysis({
+      content: value,
+      annotations: annotationsOf(profile.spans, wordFields),
+      vocabItem: linkOf(profile.links),
+      morphemes,
+    });
+    if (!analysis) continue;
+    let bySig = tally.get(value);
+    if (!bySig) tally.set(value, (bySig = new Map()));
+    const sig = analysisSignature(analysis);
+    const entry = bySig.get(sig);
+    if (entry) entry.count += count;
+    else bySig.set(sig, { count, analysis });
+  }
+  return tally;
 }

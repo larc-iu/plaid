@@ -161,7 +161,9 @@ const hovered = (key) => {
 };
 const morph = (doc, w = 1) => doc.sentences[0].tokens[w].morphemes[0];
 const kinds = (client) =>
-  client.calls.map((c) => c.kind).filter((k) => !/Operation|operationGroups|query/.test(k));
+  client.calls
+    .map((c) => c.kind)
+    .filter((k) => !/Operation|operationGroups|query|tokenLayers\.profiles/.test(k));
 const key = (el, k, init = {}) =>
   el.dispatchEvent(
     new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }),

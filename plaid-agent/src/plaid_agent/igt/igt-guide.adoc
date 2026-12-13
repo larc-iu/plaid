@@ -2839,11 +2839,10 @@ An entry in a vocabulary linked to a UMR project also has a **UMR** band, below 
 
 === Suggested analyses
 
-When a document opens, Plaid IGT reads, once, up to 25 other documents of the project, those with the most words spelled as one of its unanalyzed words or that word in lowercase.
-A document of more than 10,000 words is read only when there are not 25 shorter ones.
+When a document opens, Plaid IGT asks the server, once, how the words of every other document of the project are analyzed where they are spelled as one of its unanalyzed words or that word in lowercase.
 Work saved in other documents after that shows the next time the document is opened, and the open document's own work counts at once.
-While these documents are read, no analysis or link is suggested.
-If any of them cannot be read, no analysis is suggested at all.
+While the answer is read, no analysis or link is suggested.
+If it cannot be read, or the project has more of these analyses than the server counts at once, no analysis is suggested at all.
 
 === Linking to the lexicon
 

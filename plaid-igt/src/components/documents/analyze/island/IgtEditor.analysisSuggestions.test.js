@@ -60,8 +60,8 @@ const analyzed = (raw, wordId, begin, end) => {
 };
 
 // "dogs kai dogs": w-1 analyzed dog-s, w-3 not, kai the only entry of its
-// form. `remote`: another document's raw the ranking lists instead of w-1's
-// analysis. `failRead`: reading that document fails.
+// form. `remote`: the rows the project's other documents give (the profiles
+// read) instead of w-1's analysis. `failRead`: that read fails.
 // `hold`: the read waits until the returned release is called. `tagset`: the
 // gloss field's list. `marked`: w-1's suffix is glossed "-PL", with its own
 // boundary mark.
@@ -91,12 +91,10 @@ function mount({
   client.token = `analysis-${++logins}`;
   let release = () => {};
   const gate = hold ? new Promise((r) => (release = r)) : null;
-  client.query = async (q) => {
-    // The source ranking: one row per document, grouped by it alone.
-    const isRanking = JSON.stringify(q.return?.group) === '["?d"]';
-    if (!isRanking) return { results: [] };
+  client.tokenLayers.profiles = async () => {
     if (gate) await gate;
-    return { results: remote ? [['d-src', 1]] : [] };
+    if (failRead) throw new Error('gone');
+    return { profiles: remote ?? [], truncated: false };
   };
   const doc = makeIgtDoc({
     raw,
@@ -109,34 +107,36 @@ function mount({
     vocabularies,
     client,
   });
-  client.documents.get = async (id) => {
-    if (id === 'd-src') {
-      if (failRead) throw new Error('gone');
-      return remote;
-    }
-    return doc.raw;
-  };
+  client.documents.get = async () => doc.raw;
   ({ host, editor } = mountIsland(doc, { canAutoAnalyze: true }));
   return { doc, client, release };
 }
 
-// Another document "dogs", analyzed dog-s.
-const remoteDoc = () => {
-  const raw = buildRawDoc({ body: 'dogs', words: [{ id: 'r-1', begin: 0, end: 4 }] });
-  raw.id = 'd-src';
-  analyzed(raw, 'r-1', 0, 4);
-  return raw;
-};
+// A morpheme of a word `length` long in a profiles row, glossed `gloss`.
+const child = (length, metadata, gloss) => ({
+  layer: 'morphL',
+  begin: 0,
+  end: length,
+  metadata,
+  spans: [{ layer: 'msl-0', value: gloss, metadata: {} }],
+  links: [],
+});
+const row = (value, children) => ({
+  value,
+  count: 1,
+  profile: { metadata: {}, spans: [], links: [], children },
+});
 
-// Another document "kai", glossed KAI by a person and nothing else.
-const remoteKai = () => {
-  const raw = buildRawDoc({ body: 'kai', words: [{ id: 'r-1', begin: 0, end: 3 }] });
-  raw.id = 'd-src';
-  raw.textLayers[0].tokenLayers
-    .find((l) => l.id === 'morphL')
-    .spanLayers[0].spans.push({ id: 'r-g', tokens: ['m-1'], value: 'KAI', metadata: {} });
-  return raw;
-};
+// Another document's "dogs", analyzed dog-s.
+const remoteDoc = () => [
+  row('dogs', [
+    child(4, { form: 'dog' }, 'DOG'),
+    child(4, { form: 's', morphType: 'suffix' }, 'PL'),
+  ]),
+];
+
+// Another document's "kai", glossed KAI by a person and nothing else.
+const remoteKai = () => [row('kai', [child(3, {}, 'KAI')])];
 
 const cell = (key) => host.querySelector(`[data-cell-key="${key}"]`);
 const chip = (id) => host.querySelector(`[data-vocab-opener="${id}"]`);
