@@ -599,7 +599,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       title={t('Auto-analyze')}
       scope={t('{n, plural, one {# sentence} other {# sentences}}', { n: nSentences })}
       icon={Sparkles}
-      className="max-w-2xl"
+      className="max-w-3xl"
       runLabel={
         plan.length
           ? t('Run {n, plural, one {# step} other {# steps}}', { n: plan.length })
@@ -609,7 +609,9 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       notice={runHeldNotice(writeLock)}
       runDisabled={nothingToRun || blockingErrors.length > 0 || !!writeLock}
     >
-      <div className="flex flex-col gap-1">
+      {/* One grid for every line, each line a subgrid of it, so the names'
+          column is as wide as the longest name and no name wraps. */}
+      <div className="grid grid-cols-[max-content_minmax(0,1fr)_auto_auto] gap-x-3 gap-y-1">
         {stepLines.map((line) => (
           <StepLine
             key={line.stepKey}
@@ -680,11 +682,7 @@ const StepLine = (line) => {
       <ServiceMethodChoice spot={spot} disabled={!on} compact ariaLabel={t('Method')} />
     );
   return (
-    <div
-      role="group"
-      aria-label={label}
-      className="grid grid-cols-[minmax(7rem,12rem)_minmax(0,1fr)_auto_auto] items-center gap-x-3"
-    >
+    <div role="group" aria-label={label} className="col-span-4 grid grid-cols-subgrid items-center">
       <label htmlFor={id} className="flex min-h-9 items-center gap-2 text-sm font-medium">
         <input
           id={id}
