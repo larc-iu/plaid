@@ -154,8 +154,9 @@
 
 (defn- children!
   "Into `out` (parent id -> its children as `[layer-index begin precedence
-  end id]`) the tokens of `child-layer` lying inside the tokens `by-text`
-  holds (text id -> `[begin end id]`), whatever their layer's overlap mode."
+  end id begin-in-parent end-in-parent]`) the tokens of `child-layer` lying
+  inside the tokens `by-text` holds (text id -> `[begin end id]`), whatever
+  their layer's overlap mode."
   [conn ^HashMap out layer-index child-layer ^HashMap by-text]
   (let [index (HashMap.)]
     ;; per text: the parents by begin (as read), and the largest end of any
@@ -183,11 +184,12 @@
                              (let [mid (quot (+ lo hi) 2)]
                                (if (<= (aget begins mid) b) (recur (inc mid) hi) (recur lo mid)))
                              (dec lo)))
-                       child [layer-index b (when-not (= "" p) (Long/parseLong p)) e id]]
+                       p (when-not (= "" p) (Long/parseLong p))]
                    (loop [i i]
                      (when (and (>= i 0) (>= (aget reach i) e))
-                       (let [[_ pe pid] (sorted i)]
-                         (when (<= e (long pe)) (add! out pid child)))
+                       (let [[pb pe pid] (sorted i)]
+                         (when (<= e (long pe))
+                           (add! out pid [layer-index b p e id (- b (long pb)) (- e (long pb))])))
                        (recur (dec i))))))))))
 
 (defn- sorted-deep [v]
@@ -334,8 +336,10 @@
                 (.setLength sb 0)
                 (.append sb "{") (entity! id) (.append sb ",\"children\":[")
                 (each! child-order (.get children id)
-                       (fn [[layer-index _ _ _ cid]]
-                         (.append sb "{\"layer\":\"") (.append sb ^String (child-ids layer-index)) (.append sb "\",")
+                       (fn [[layer-index _ _ _ cid rb re]]
+                         (.append sb "{\"layer\":\"") (.append sb ^String (child-ids layer-index))
+                         (.append sb "\",\"begin\":") (.append sb (long rb))
+                         (.append sb ",\"end\":") (.append sb (long re)) (.append sb ",")
                          (entity! cid) (.append sb "}")))
                 (.append sb "]}")
                 (let [k [surface (.toString sb)]]

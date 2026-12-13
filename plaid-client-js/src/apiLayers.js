@@ -190,7 +190,8 @@ export function tokenLayersApi(client) {
      * @param {string[]} [opts.excludeDocuments] - Documents left out
      * @returns {Promise<{profiles: Array<{value: string, count: number, profile: object}>, truncated: boolean}>}
      *   Each profile is `{metadata, spans: [{layer, value, metadata}], links:
-     *   [{item, vocab, metadata}], children: [{layer, metadata, spans, links}]}`.
+     *   [{item, vocab, metadata}], children: [{layer, begin, end, metadata,
+     *   spans, links}]}`, a child's `begin` and `end` counted from its token's.
      */
     profiles: (
       tokenLayerId,

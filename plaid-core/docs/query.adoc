@@ -838,10 +838,10 @@ client.token_layers.profiles(
 #       {"value": "perros", "count": 2,
 #        "profile": {"metadata": {}, "spans": [], "links": [],
 #                    "children": [
-#                      {"layer": "<morphemes>", "metadata": {"form": "perro"},
+#                      {"layer": "<morphemes>", "begin": 0, "end": 6, "metadata": {"form": "perro"},
 #                       "spans": [{"layer": "<gloss>", "value": "dog", "metadata": {}}],
 #                       "links": [{"item": "<entry>", "vocab": "<lexicon>", "metadata": {}}]},
-#                      {"layer": "<morphemes>", "metadata": {"form": "s"},
+#                      {"layer": "<morphemes>", "begin": 0, "end": 6, "metadata": {"form": "s"},
 #                       "spans": [{"layer": "<gloss>", "value": "PL", "metadata": {}}],
 #                       "links": []}]}},
 #       {"value": "perros", "count": 1,
@@ -849,7 +849,7 @@ client.token_layers.profiles(
 #     "truncated": false}
 ----
 
-A token's profile is its spans on the span layers named (of the token's layer or of a child layer), its vocabulary links over that token alone when `vocab_links` is true (of the vocabularies the project uses), and the tokens of the child layers named whose extent lies inside it, in token order, each with its own spans and links.
+A token's profile is its spans on the span layers named (of the token's layer or of a child layer), its vocabulary links over that token alone when `vocab_links` is true (of the vocabularies the project uses), and the tokens of the child layers named whose extent lies inside it, in token order, each with its own spans and links and its `begin` and `end` counted in code points from the token's `begin`.
 Every entity carries only the metadata keys named, a key stored as null included.
 Spans come in the order of the span layers named and then by id, links by id.
 A surface matches a value as `in` does, canonically equivalent spellings comparing equal, and a row carries the surface as stored.

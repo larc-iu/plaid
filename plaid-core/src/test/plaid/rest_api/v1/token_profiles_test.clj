@@ -58,10 +58,10 @@
 (def ^:private analyzed
   (fn [{:keys [morphs mg]} item vocab]
     {"metadata" {} "spans" [] "links" []
-     "children" [{"layer" morphs "metadata" {"form" "perro"}
+     "children" [{"layer" morphs "begin" 0 "end" 6 "metadata" {"form" "perro"}
                   "spans" [{"layer" mg "value" "dog" "metadata" {"prov" "inferred" "provConfirmed" true}}]
                   "links" [{"item" item "vocab" vocab "metadata" {"prov" "inferred"}}]}
-                 {"layer" morphs "metadata" {"form" "s" "morphType" "suffix" "prov" "inferred"}
+                 {"layer" morphs "begin" 0 "end" 6 "metadata" {"form" "s" "morphType" "suffix" "prov" "inferred"}
                   "spans" [{"layer" mg "value" "PL" "metadata" {}}]
                   "links" []}]}))
 
@@ -97,7 +97,7 @@
         (is (false? (-> resp :body :truncated)))
         (is (= [["gato" 1 {"metadata" {} "links" []
                            "spans" [{"layer" (:wg p) "value" "cat" "metadata" {}}]
-                           "children" [{"layer" (:morphs p) "metadata" {"form" nil} "spans" [] "links" []}]}]
+                           "children" [{"layer" (:morphs p) "begin" 0 "end" 4 "metadata" {"form" nil} "spans" [] "links" []}]}]
                 ["perros" 1 bare]
                 ["perros" 3 (analyzed p item (:vocab p))]
                 ["𝒙" 1 bare]]
@@ -111,8 +111,8 @@
       (is (= [["perros" 4 bare]]
              (rows-of (ask admin-request (:words p) {:values ["perros"]}))))
       (is (= [["perros" 1 bare]
-              ["perros" 3 (assoc bare "children" [{"layer" (:morphs p) "metadata" {} "spans" [] "links" []}
-                                                  {"layer" (:morphs p) "metadata" {} "spans" [] "links" []}])]]
+              ["perros" 3 (let [m {"layer" (:morphs p) "begin" 0 "end" 6 "metadata" {} "spans" [] "links" []}]
+                            (assoc bare "children" [m m]))]]
              (rows-of (ask admin-request (:words p) {:values ["perros"] :child-layers [(:morphs p)]})))))
     (testing "no values, no rows"
       (is (= [] (rows-of (ask admin-request (:words p) (body-of p []))))))
@@ -179,7 +179,8 @@
         text (id (h/create-text admin-request txtl doc "abcdefghij"))]
     (doseq [[b e] [[0 5] [2 8]]] (h/create-token admin-request outer text b e))
     (doseq [[b e] [[3 5] [6 8] [8 10]]] (h/create-token admin-request inner text b e))
-    (let [child {"layer" inner "metadata" {} "spans" [] "links" []}]
-      (is (= [["abcde" 1 (assoc bare "children" [child])]
-              ["cdefgh" 1 (assoc bare "children" [child child])]]
+    (let [child (fn [b e] {"layer" inner "begin" b "end" e "metadata" {} "spans" [] "links" []})]
+      ;; each child's offsets are within its parent
+      (is (= [["abcde" 1 (assoc bare "children" [(child 3 5)])]
+              ["cdefgh" 1 (assoc bare "children" [(child 1 3) (child 4 6)])]]
              (rows-of (ask admin-request outer {:values ["abcde" "cdefgh"] :child-layers [inner]})))))))

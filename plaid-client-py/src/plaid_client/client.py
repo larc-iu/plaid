@@ -1985,7 +1985,9 @@ class TokenLayersResource(_ConfigMethods, _LayerMethods, _ConstraintMethods, _Re
             ``{'profiles': [{'value', 'count', 'profile'}], 'truncated': bool}``,
             each profile ``{'metadata', 'spans': [{'layer', 'value',
             'metadata'}], 'links': [{'item', 'vocab', 'metadata'}],
-            'children': [{'layer', 'metadata', 'spans', 'links'}]}``.
+            'children': [{'layer', 'begin', 'end', 'metadata', 'spans',
+            'links'}]}``, a child's ``begin`` and ``end`` counted from its
+            token's.
         """
         # A read that travels as a POST, timed as a query is (see query).
         body = _body_of(values=values,
