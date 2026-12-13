@@ -112,9 +112,10 @@
     :name-key    the namespaced name attribute, e.g. :span-layer/name
     :delete-fn   `(fn [db id user-id])`   -> the operation result
     :shift-fn    `(fn [db id up? user-id])` -> the operation result
-    :shift-summary  the shift route's summary (text layer's names the project)"
+    :shift-summary  the shift route's summary (text layer's names the project)
+    :extra       optional routes of this kind alone, under the one layer's path"
   [{:keys [path id-key table noun project-fn post
-           get-fn merge-fn name-key delete-fn shift-fn shift-summary]}]
+           get-fn merge-fn name-key delete-fn shift-fn shift-summary extra]}]
   (let [Noun (str/capitalize noun)
         maintainer [[pra/wrap-maintainer-required project-fn]]
         id-of (fn [request] (get-in request [:parameters :path id-key]))
@@ -169,4 +170,6 @@
 
       ;; Text layers carry no constraints: nothing on them to constrain.
       (when-let [kind ({:token_layers :token :span_layers :span :relation_layers :relation} table)]
-        (lcr/constraint-routes kind id-key project-fn))]]))
+        (lcr/constraint-routes kind id-key project-fn))
+
+      extra]]))

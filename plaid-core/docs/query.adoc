@@ -819,6 +819,47 @@ Be careful what else the pattern binds.
 Each match is counted once, so adding `["covers", "?s", "?t"]` counts a span once per token it covers, which inflates `count`, `sum` and `avg`.
 Keep the pattern to the entity you are measuring and the filters on it.
 
+=== Token profiles
+
+An aggregate has one level of grouping, so it cannot count how whole tokens are annotated: a word with its morphemes, each with its own gloss and link.
+For that there is a read beside the query language, `token_layers.profiles` in Python (`tokenLayers.profiles` in JavaScript, `POST /api/v1/token-layers/:id/profiles`).
+It takes the surfaces to read, and it returns one row per distinct surface and profile with how many tokens of the layer have it:
+
+[,python]
+----
+client.token_layers.profiles(
+    words_layer_id, ["perros", "Perros"],
+    span_layers=[word_gloss_id, morpheme_gloss_id],
+    child_layers=[morphemes_layer_id],
+    metadata_keys=["form", "prov", "provConfirmed"],
+    vocab_links=True,
+)
+# -> {"profiles": [
+#       {"value": "perros", "count": 2,
+#        "profile": {"metadata": {}, "spans": [], "links": [],
+#                    "children": [
+#                      {"layer": "<morphemes>", "metadata": {"form": "perro"},
+#                       "spans": [{"layer": "<gloss>", "value": "dog", "metadata": {}}],
+#                       "links": [{"item": "<entry>", "vocab": "<lexicon>", "metadata": {}}]},
+#                      {"layer": "<morphemes>", "metadata": {"form": "s"},
+#                       "spans": [{"layer": "<gloss>", "value": "PL", "metadata": {}}],
+#                       "links": []}]}},
+#       {"value": "perros", "count": 1,
+#        "profile": {"metadata": {}, "spans": [], "links": [], "children": []}}],
+#     "truncated": false}
+----
+
+A token's profile is its spans on the span layers named (of the token's layer or of a child layer), its vocabulary links over that token alone when `vocab_links` is true (of the vocabularies the project uses), and the tokens of the child layers named whose extent lies inside it, in token order, each with its own spans and links.
+Every entity carries only the metadata keys named, a key stored as null included.
+Spans come in the order of the span layers named and then by id, links by id.
+A surface matches a value as `in` does, canonically equivalent spellings comparing equal, and a row carries the surface as stored.
+`exclude_documents` leaves documents out.
+
+It reads each text once and cuts the surfaces from it, so it does not slice every token as a query reading `?t.value` does.
+Rows are ordered by surface and then profile, at most 100,000 of them, and `truncated: true` says some were left out.
+It has a query's 30 seconds, and like an aggregate it may be refused with 503 when the server is busy.
+A reader of the project may ask, and a layer named that is not of the project is an error (400).
+
 == Result-size guardrails
 
 A query returns at most 1000 rows unless you set `limit`, which goes up to 100,000.

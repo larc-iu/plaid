@@ -1,9 +1,12 @@
 (ns plaid.rest-api.v1.token-layer
-  (:require [plaid.rest-api.v1.layer :refer [layer-routes]]
+  (:require [taoensso.timbre :as log]
+            [plaid.rest-api.v1.auth :as pra]
+            [plaid.rest-api.v1.layer :refer [layer-routes]]
             [plaid.rest-api.v1.middleware :as prm]
             [reitit.coercion.malli]
             [plaid.sql.text-layer :as txtl]
-            [plaid.sql.token-layer :as tokl]))
+            [plaid.sql.token-layer :as tokl]
+            [plaid.sql.token-profiles :as profiles]))
 
 (defn get-project-id
   "The project of the token layer the path names, or on the create (no layer
@@ -13,6 +16,38 @@
   (if-let [tokl-id (-> params :path :token-layer-id)]
     (tokl/project-id db tokl-id)
     (some->> (-> params :body :text-layer-id) (txtl/project-id db))))
+
+(def ^:private profiles-route
+  ["/profiles"
+   {:post {:summary (str "Count how the tokens of this layer are annotated, for the tokens whose surface is one of <body>values</body> "
+                         "(canonically equivalent spellings compare equal, as in a query). A token's profile is its spans on "
+                         "<body>span-layers</body> (of this layer or of a child layer), its vocabulary links over that token alone "
+                         "when <body>vocab-links</body> is true (of the vocabularies the project uses), and the tokens of "
+                         "<body>child-layers</body> (token layers of the same text layer) whose extent lies inside it, each "
+                         "with its own spans and links, in token order. Every entity carries only the <body>metadata-keys</body> named. "
+                         "<body>exclude-documents</body> leaves documents out. Answers {profiles, truncated}: one {value, count, profile} "
+                         "per distinct surface and profile, ordered by value and then profile, at most "
+                         profiles/row-cap " of them (truncated is then true). Spans come in the order of span-layers and then "
+                         "by id, links by id. It runs within a query's time limit and waits for a turn among the large queries, "
+                         "as a counting query does. It writes nothing, and a reader may ask.")
+           :plaid/idempotency :read
+           :middleware [[pra/wrap-reader-required get-project-id]]
+           :parameters {:body [:map
+                               [:values [:vector :string]]
+                               [:span-layers {:optional true} [:vector :uuid]]
+                               [:child-layers {:optional true} [:vector :uuid]]
+                               [:metadata-keys {:optional true} [:vector :string]]
+                               [:vocab-links {:optional true} :boolean]
+                               [:exclude-documents {:optional true} [:vector :uuid]]]}
+           :handler (fn [{{{:keys [token-layer-id]} :path body :body} :parameters db :db}]
+                      (try
+                        {:status 200 :body (profiles/profiles db token-layer-id body)}
+                        (catch clojure.lang.ExceptionInfo e
+                          (let [{:keys [code error-code]} (ex-data e)]
+                            (if (#{400 404 422 503} code)
+                              {:status code :body (cond-> {:error (ex-message e)} error-code (assoc :code error-code))}
+                              (do (log/error e "Token profiles failed")
+                                  {:status 500 :body {:error "Internal error"}}))))))}}])
 
 (def token-layer-routes
   (layer-routes
@@ -27,6 +62,7 @@
     :delete-fn tokl/delete
     :shift-fn tokl/shift
     :shift-summary "Shift a token layer's order."
+    :extra profiles-route
     :post {:summary (str "Create a new token layer. The optional <body>overlap-mode</body> sets a per-layer "
                          "invariant on the layer's tokens and is immutable after creation:"
                          "\n<body>any</body> (default): tokens may overlap each other and leave gaps."

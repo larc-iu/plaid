@@ -378,7 +378,7 @@
   Dynamic so tests can shorten it."
   30000)
 
-(defn- run-heavy
+(defn run-heavy
   "`run-bounded`, after waiting for one of the `heavy-query-permits`. A query
   that does not get one within `*heavy-query-wait-ms*`, or before its
   `deadline`, is refused with 503. The clients do not retry a query's 503: the
