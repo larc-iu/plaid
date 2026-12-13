@@ -99,9 +99,11 @@ const stepTitles = (view) =>
     (e) => e.textContent,
   );
 
-// What a step's help popover says, opened by its button.
-const helpOf = async (view, name) => {
-  const button = view.container.querySelector(`button[aria-label="${name}"]`);
+// What a step's help popover says, opened by the button on the step's line.
+const helpOf = async (view, step) => {
+  const button = view.container.querySelector(
+    `[role="group"][aria-label="${step}"] button[aria-label="About this step"]`,
+  );
   await view.step(() => button.click());
   const text = document.querySelector('[data-radix-popper-content-wrapper]')?.textContent ?? '';
   await view.step(() => button.click());
@@ -136,14 +138,20 @@ describe('Auto-analyze with morphemes off', () => {
       .mockResolvedValueOnce({ ok: true, copied: 0, copiedWordIds: [] })
       .mockResolvedValueOnce({ ok: true, linked: 4, unranked: 2 });
     const { view, lockSteps } = await mount({ hidden: true });
-    expect(stepTitles(view)).toEqual(['Translations', 'Previous analyses', 'Lexicon links']);
-    expect(await helpOf(view, 'About lexicon links')).toContain('Links words to lexicon entries.');
-    const copyHelp = await helpOf(view, 'About previous analyses');
+    expect(stepTitles(view)).toEqual([
+      'Translate',
+      'Copy unambiguous analyses',
+      'Link words to lexicon entries',
+    ]);
+    expect(await helpOf(view, 'Link words to lexicon entries')).toContain(
+      'Links words to lexicon entries.',
+    );
+    const copyHelp = await helpOf(view, 'Copy unambiguous analyses');
     expect(copyHelp).toContain('get it copied: links and field values.');
     expect(copyHelp).not.toContain('segmentation');
     expect(view.container.textContent).not.toContain('segmentation');
     await run(view);
-    expect(lockSteps).toEqual(['Copy previous analyses', 'Link to the lexicon']);
+    expect(lockSteps).toEqual(['Copy unambiguous analyses', 'Link words to lexicon entries']);
     expect(runBuiltinAnalysis).toHaveBeenCalledTimes(2);
     expect(runBuiltinAnalysis.mock.calls[0][1]).toMatchObject({ copy: true, morphemes: false });
     expect(runBuiltinAnalysis.mock.calls[1][1]).toMatchObject({ link: true, morphemes: false });
@@ -166,9 +174,9 @@ describe('Auto-analyze with morphemes off', () => {
     const { view, lockSteps } = await mount({ hidden: true });
     await run(view);
     expect(lockSteps).toEqual([
-      'Propose translations',
-      'Copy previous analyses',
-      'Link to the lexicon',
+      'Translate',
+      'Copy unambiguous analyses',
+      'Link words to lexicon entries',
     ]);
     expect(requestService.mock.calls.map((c) => c[2])).toEqual(['translator', 'linker']);
     expect(requestService.mock.calls[0][3]).toMatchObject({ morphemeTokenLayerId: 'ml' });
@@ -187,12 +195,12 @@ describe('Auto-analyze with morphemes on', () => {
       .mockResolvedValueOnce({ ok: true, linked: 4 });
     const { view } = await mount({ hidden: false });
     expect(stepTitles(view)).toEqual([
-      'Translations',
-      'Previous analyses',
-      'Morphemes and glosses',
-      'Lexicon links',
+      'Translate',
+      'Copy unambiguous analyses',
+      'Segment and gloss',
+      'Link to lexicon entries',
     ]);
-    expect(await helpOf(view, 'About previous analyses')).toContain(
+    expect(await helpOf(view, 'Copy unambiguous analyses')).toContain(
       'get it copied: segmentation, links, and field values.',
     );
     await run(view);
@@ -210,9 +218,9 @@ describe('Auto-analyze with morphemes on', () => {
     const { view, lockSteps } = await mount({ hidden: false });
     await run(view);
     expect(lockSteps).toEqual([
-      'Copy previous analyses',
-      'Propose segmentation and glosses',
-      'Link to the lexicon',
+      'Copy unambiguous analyses',
+      'Segment and gloss',
+      'Link to lexicon entries',
     ]);
     expect(requestService.mock.calls.map((c) => c[2])).toEqual(['seg', 'linker']);
     for (const c of requestService.mock.calls) {

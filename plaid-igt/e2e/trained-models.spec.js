@@ -718,10 +718,10 @@ test('Auto-analyze starts on the service that asks to be preferred', async ({ pa
   await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
   await page.getByRole('button', { name: /Auto-analyze/ }).click();
   const dialog = page.getByRole('dialog', { name: /Auto-analyze/ });
-  const step = dialog.getByRole('checkbox', { name: 'Morphemes and glosses' });
+  const step = dialog.getByRole('checkbox', { name: 'Segment and gloss' });
   await expect(step).toBeEnabled({ timeout: 15000 });
   await step.setChecked(true);
-  const line = dialog.getByRole('group', { name: 'Morphemes and glosses' });
+  const line = dialog.getByRole('group', { name: 'Segment and gloss' });
   await expect(line.getByRole('combobox', { name: 'Method' })).toHaveText(
     'Trained on this project',
   );

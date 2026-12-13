@@ -160,10 +160,7 @@ test('the banner shows the run, its dialog closes on Run and its opener turns', 
   await expect(banner(page)).toHaveAttribute('data-tone', 'info');
   await expect(banner(page)).toContainText('Auto-analyze');
   await expect(banner(page)).toContainText('Editing paused.');
-  await expect(banner(page).locator('ol li')).toHaveText([
-    'Propose translations',
-    'Link to the lexicon',
-  ]);
+  await expect(banner(page).locator('ol li')).toHaveText(['Translate', 'Link to lexicon entries']);
   await expect(banner(page).getByRole('status')).toHaveText(
     'Step 1 of 2. Translating sentence 1 of 1',
   );
@@ -197,7 +194,7 @@ test('leaving the document stops Auto-analyze after the step in flight, and comi
   answer();
   await expect(banner(page)).toHaveCount(0, { timeout: 15000 });
   await expect(
-    page.locator('[data-sonner-toast]', { hasText: 'Link to the lexicon did not run.' }),
+    page.locator('[data-sonner-toast]', { hasText: 'Link to lexicon entries did not run.' }),
   ).toBeVisible();
   // Said once: the page that was left says nothing of the step (REV-RUN-1).
   await page.waitForTimeout(1000);
@@ -220,7 +217,9 @@ test('a step that answers while the document is away is said once, on coming bac
   expect(await toastsOver(page, 3000)).toEqual([]);
 
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
-  await expect(toasts(page).filter({ hasText: 'Link to the lexicon did not run.' })).toBeVisible({
+  await expect(
+    toasts(page).filter({ hasText: 'Link to lexicon entries did not run.' }),
+  ).toBeVisible({
     timeout: 15000,
   });
   await expect(banner(page)).toHaveCount(0, { timeout: 15000 });
@@ -242,7 +241,7 @@ test('a step that fails while the document is away is said once, as a failure, o
 
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
   await expect(toasts(page)).toHaveText(
-    [/Propose translations failed: The model is not loaded\. Link to the lexicon did not run\./],
+    [/Translate failed: The model is not loaded\. Link to lexicon entries did not run\./],
     { timeout: 15000 },
   );
   await expect(banner(page)).toHaveCount(0, { timeout: 15000 });
@@ -265,7 +264,7 @@ test('a built-in step left in flight says nothing away, and coming back names th
   });
   await opener(page).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Run 2 steps', exact: true }).click();
-  await expect(banner(page)).toContainText('Copy previous analyses');
+  await expect(banner(page)).toContainText('Copy unambiguous analyses');
   await waitFor(() => reads > 0, "the copy step's read");
 
   await page.goto(`/#/projects/${projectId}`);
@@ -274,9 +273,12 @@ test('a built-in step left in flight says nothing away, and coming back names th
   expect(await toastsOver(page, 3000)).toEqual([]);
 
   await page.goto(`/#/projects/${projectId}/documents/${documentId}?tab=analyze`);
-  await expect(toasts(page)).toHaveText([/^Auto-analyze\s*Link to the lexicon did not run\.$/], {
-    timeout: 15000,
-  });
+  await expect(toasts(page)).toHaveText(
+    [/^Auto-analyze\s*Link to lexicon entries did not run\.$/],
+    {
+      timeout: 15000,
+    },
+  );
   await expect(banner(page)).toHaveCount(0);
 });
 

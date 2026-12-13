@@ -88,20 +88,20 @@ async function openBubble(page) {
   await page.getByRole('button', { name: /Auto-analyze/ }).click();
   const dialog = page.getByRole('dialog', { name: /Auto-analyze/ });
   await expect(dialog).toBeVisible();
-  const step = dialog.getByRole('checkbox', { name: 'Morphemes and glosses' });
+  const step = dialog.getByRole('checkbox', { name: 'Segment and gloss' });
   // Off and disabled until the dialog has found the probe: the step then turns
   // on by itself from the stored steps, so it is read only once it is enabled
   // (FLK3-3). A click on a box that ticked itself would untick it.
   await expect(step).toBeEnabled({ timeout: 15000 });
   await step.setChecked(true);
   // Another analysis service may be online too: pick the probe.
-  const line = dialog.getByRole('group', { name: 'Morphemes and glosses' });
+  const line = dialog.getByRole('group', { name: 'Segment and gloss' });
   const method = line.getByRole('combobox', { name: 'Method' });
   if (await method.count()) {
     await method.click();
     await page.getByRole('option', { name: PROBE.serviceName }).click();
   }
-  const info = line.getByRole('button', { name: 'About morphemes and glosses' });
+  const info = line.getByRole('button', { name: 'About this step' });
   await info.click();
   const bubble = page.locator('[data-radix-popper-content-wrapper] > *', {
     hasText: 'The last paragraph.',
@@ -157,7 +157,7 @@ test('the bubble scrolls by keyboard, and closes as before', async ({ page }) =>
   // A click elsewhere in the dialog closes it too.
   await info.click();
   await expect(bubble).toBeVisible();
-  await dialog.getByText('Morphemes and glosses', { exact: true }).click();
+  await dialog.getByText('Segment and gloss', { exact: true }).click();
   await expect(bubble).toHaveCount(0);
   await expect(dialog).toBeVisible();
 });
@@ -209,7 +209,7 @@ test("a parameter's Select list in the dialog scrolls under the wheel", async ({
   const { dialog } = await openBubble(page);
   await page.keyboard.press('Escape');
   await dialog
-    .getByRole('group', { name: 'Morphemes and glosses' })
+    .getByRole('group', { name: 'Segment and gloss' })
     .getByRole('button', { name: 'Options', exact: true })
     .click();
   await dialog.getByRole('combobox').filter({ hasText: 'Variety 1' }).click();

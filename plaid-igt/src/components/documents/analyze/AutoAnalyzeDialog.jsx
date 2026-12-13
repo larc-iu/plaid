@@ -165,16 +165,23 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   const linkOn = steps.link && hasVocabs;
   const nothingToRun = !translateOn && !steps.copy && !analyzeOn && !linkOn;
 
+  // Each step's one name, a verb: its line in the dialog, the banner's list
+  // and the messages that name a step that did not run.
+  const stepName = {
+    translate: t('Translate'),
+    copy: t('Copy unambiguous analyses'),
+    analyze: t('Segment and gloss'),
+    link: morphemes ? t('Link to lexicon entries') : t('Link words to lexicon entries'),
+  };
+
   // The steps this Run will actually take, in order: the same list the banner
   // ticks through, so what is promised and what is reported cannot drift.
-  const plan = useMemo(() => {
-    const out = [];
-    if (translateOn) out.push({ key: 'translate', label: t('Propose translations') });
-    if (steps.copy) out.push({ key: 'copy', label: t('Copy previous analyses') });
-    if (analyzeOn) out.push({ key: 'analyze', label: t('Propose segmentation and glosses') });
-    if (linkOn) out.push({ key: 'link', label: t('Link to the lexicon') });
-    return out;
-  }, [translateOn, steps.copy, analyzeOn, linkOn]);
+  const plan = [
+    translateOn && { key: 'translate', label: stepName.translate },
+    steps.copy && { key: 'copy', label: stepName.copy },
+    analyzeOn && { key: 'analyze', label: stepName.analyze },
+    linkOn && { key: 'link', label: stepName.link },
+  ].filter(Boolean);
 
   const blockingErrors = useMemo(() => {
     const out = [];
@@ -530,7 +537,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   const stepLines = [
     {
       stepKey: 'translate',
-      label: t('Translations'),
+      label: stepName.translate,
       on: translateOn,
       disabled: !translateSpot.service,
       spot: translateSpot,
@@ -538,15 +545,14 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       help: t(
         'A model drafts a free translation for every sentence, from the words and any glosses. Translations a person wrote are left alone. Earlier machine drafts are refreshed.',
       ),
-      helpLabel: t('About translations'),
       replace: t('Replace translations a person wrote or verified'),
       replaces: t('Replaces translations a person wrote or verified.'),
     },
     {
       stepKey: 'copy',
-      label: t('Previous analyses'),
+      label: stepName.copy,
       on: steps.copy,
-      method: t('Copied from this project'),
+      method: t('From this project'),
       help: morphemes
         ? t(
             'Words with an uncontested analysis elsewhere in the project get it copied: segmentation, links, and field values. Only words with no analysis at all are touched.',
@@ -554,11 +560,10 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         : t(
             'Words with an uncontested analysis elsewhere in the project get it copied: links and field values. Only words with no analysis at all are touched.',
           ),
-      helpLabel: t('About previous analyses'),
     },
     morphemes && {
       stepKey: 'analyze',
-      label: t('Morphemes and glosses'),
+      label: stepName.analyze,
       on: analyzeOn,
       disabled: !analyzeSpot.service,
       spot: analyzeSpot,
@@ -566,13 +571,12 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       help: t(
         'A model analyzes every sentence. Words a person analyzed are left alone. Earlier machine proposals are refreshed.',
       ),
-      helpLabel: t('About morphemes and glosses'),
       replace: t('Replace analyses a person made, verified or copied'),
       replaces: t('Replaces analyses a person made, verified or copied.'),
     },
     {
       stepKey: 'link',
-      label: t('Lexicon links'),
+      label: stepName.link,
       on: linkOn,
       disabled: !hasVocabs,
       spot: linkSpot,
@@ -582,7 +586,6 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
             'Links words and morphemes to lexicon entries. Replaces only its own unconfirmed links.',
           )
         : t('Links words to lexicon entries. Replaces only its own unconfirmed links.'),
-      helpLabel: t('About lexicon links'),
       replace: t('Replace links a person made or verified'),
       replaces: t('Replaces links a person made or verified.'),
     },
@@ -659,7 +662,6 @@ const StepLine = (line) => {
     method = null,
     unavailable = null,
     help,
-    helpLabel,
     replace,
     optionsOpen,
     onOptions,
@@ -714,7 +716,7 @@ const StepLine = (line) => {
           </button>
         )}
       </div>
-      <StepHelp label={helpLabel} text={help} spot={unavailable ? null : spot} />
+      <StepHelp label={t('About this step')} text={help} spot={unavailable ? null : spot} />
       {fact && (
         <p
           className={`col-start-2 col-end-5 pb-1 text-xs font-medium ${fact.error ? 'text-destructive' : 'text-foreground'}`}

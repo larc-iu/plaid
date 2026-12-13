@@ -122,18 +122,18 @@ describe('the Auto-analyze lines', () => {
       (e) => e.textContent,
     );
     expect(names).toEqual([
-      'Translations',
-      'Previous analyses',
-      'Morphemes and glosses',
-      'Lexicon links',
+      'Translate',
+      'Copy unambiguous analyses',
+      'Segment and gloss',
+      'Link to lexicon entries',
     ]);
     expect(dialog().textContent).toContain('6 sentences');
     expect(button('Run 4 steps')).toBeTruthy();
-    await view.step(() => box('Translations').click());
-    await view.step(() => box('Lexicon links').click());
-    await view.step(() => box('Morphemes and glosses').click());
+    await view.step(() => box('Translate').click());
+    await view.step(() => box('Link to lexicon entries').click());
+    await view.step(() => box('Segment and gloss').click());
     expect(button('Run 1 step')).toBeTruthy();
-    await view.step(() => box('Previous analyses').click());
+    await view.step(() => box('Copy unambiguous analyses').click());
     expect(button('Run').disabled).toBe(true);
     await view.unmount();
   });
@@ -141,65 +141,63 @@ describe('the Auto-analyze lines', () => {
   it("opens one step's options at a time, under that step, and none on opening", async () => {
     const view = await mount();
     expect(dialog().textContent).not.toContain('Replace translations');
-    // Lexicon links runs the built-in, which has no options.
-    expect(optionsOf('Lexicon links')).toBeFalsy();
-    await view.step(() => optionsOf('Translations').click());
-    expect(line('Translations').textContent).toContain(
+    // Linking runs the built-in, which has no options.
+    expect(optionsOf('Link to lexicon entries')).toBeFalsy();
+    await view.step(() => optionsOf('Translate').click());
+    expect(line('Translate').textContent).toContain(
       'Replace translations a person wrote or verified',
     );
-    expect(optionsOf('Translations').getAttribute('aria-expanded')).toBe('true');
+    expect(optionsOf('Translate').getAttribute('aria-expanded')).toBe('true');
     expect(dialog().textContent).not.toContain('Replace analyses');
     // The method's own options, but not its Overwrite twice.
-    expect(line('Translations').querySelectorAll('#auto-analyze-translate-variety')).toHaveLength(
-      1,
-    );
+    expect(line('Translate').querySelectorAll('#auto-analyze-translate-variety')).toHaveLength(1);
     expect(dialog().textContent).not.toContain('Overwrite');
     // Opening another closes the first.
-    await view.step(() => optionsOf('Morphemes and glosses').click());
-    expect(line('Morphemes and glosses').textContent).toContain(
+    await view.step(() => optionsOf('Segment and gloss').click());
+    expect(line('Segment and gloss').textContent).toContain(
       'Replace analyses a person made, verified or copied',
     );
     expect(dialog().textContent).not.toContain('Replace translations');
-    expect(optionsOf('Translations').getAttribute('aria-expanded')).toBe('false');
-    await view.step(() => optionsOf('Morphemes and glosses').click());
+    expect(optionsOf('Translate').getAttribute('aria-expanded')).toBe('false');
+    await view.step(() => optionsOf('Segment and gloss').click());
     expect(dialog().textContent).not.toContain('Replace analyses');
     await view.unmount();
   });
 
   it('keeps a step open through a change of method, and drops it when the new one has none', async () => {
     const view = await mount();
-    await view.step(() => optionsOf('Translations').click());
+    await view.step(() => optionsOf('Translate').click());
     schemas = { translate: [VARIETY] };
     // Any render reads the spot again, as choosing a method does.
-    await view.step(() => box('Lexicon links').click());
-    expect(line('Translations').querySelector('#auto-analyze-translate-variety')).toBeTruthy();
+    await view.step(() => box('Link to lexicon entries').click());
+    expect(line('Translate').querySelector('#auto-analyze-translate-variety')).toBeTruthy();
     expect(dialog().textContent).not.toContain('Replace translations');
     schemas = { translate: [] };
-    await view.step(() => box('Lexicon links').click());
-    expect(optionsOf('Translations')).toBeFalsy();
-    expect(line('Translations').querySelector('#auto-analyze-translate-variety')).toBe(null);
+    await view.step(() => box('Link to lexicon entries').click());
+    expect(optionsOf('Translate')).toBeFalsy();
+    expect(line('Translate').querySelector('#auto-analyze-translate-variety')).toBe(null);
     await view.unmount();
   });
 
   it('shows no Options for a step that is off', async () => {
     const view = await mount();
-    await view.step(() => box('Translations').click());
-    expect(optionsOf('Translations')).toBeFalsy();
+    await view.step(() => box('Translate').click());
+    expect(optionsOf('Translate')).toBeFalsy();
     await view.unmount();
   });
 
   it("says a replace switch that is on under its step while the step's options are closed", async () => {
     values = { translate: true };
     const view = await mount();
-    expect(line('Translations').textContent).toContain(
+    expect(line('Translate').textContent).toContain(
       'Replaces translations a person wrote or verified.',
     );
     expect(dialog().textContent).not.toContain('Replaces analyses');
-    await view.step(() => optionsOf('Translations').click());
+    await view.step(() => optionsOf('Translate').click());
     expect(dialog().textContent).not.toContain('Replaces translations');
     // Another step's options open, this one's are closed again and say it.
-    await view.step(() => optionsOf('Morphemes and glosses').click());
-    expect(line('Translations').textContent).toContain('Replaces translations');
+    await view.step(() => optionsOf('Segment and gloss').click());
+    expect(line('Translate').textContent).toContain('Replaces translations');
     await view.unmount();
   });
 
@@ -207,20 +205,20 @@ describe('the Auto-analyze lines', () => {
     errors = { translate: { variety: 'Choose a variety.' } };
     values = { translate: true };
     const view = await mount();
-    expect(line('Translations').textContent).toContain('Choose a variety.');
+    expect(line('Translate').textContent).toContain('Choose a variety.');
     // The error, not the replace switch, is what the line says.
-    expect(line('Translations').textContent).not.toContain('Replaces translations');
+    expect(line('Translate').textContent).not.toContain('Replaces translations');
     expect(button('Run 4 steps').disabled).toBe(true);
-    await view.step(() => optionsOf('Translations').click());
-    expect(line('Translations').querySelector('p.text-destructive.font-medium')).toBe(null);
+    await view.step(() => optionsOf('Translate').click());
+    expect(line('Translate').querySelector('p.text-destructive.font-medium')).toBe(null);
     await view.unmount();
   });
 
   it("resets only the open step's options", async () => {
     dirty = { translate: true, analyze: true };
     const view = await mount();
-    await view.step(() => optionsOf('Morphemes and glosses').click());
-    const reset = [...line('Morphemes and glosses').querySelectorAll('button')].find(
+    await view.step(() => optionsOf('Segment and gloss').click());
+    const reset = [...line('Segment and gloss').querySelectorAll('button')].find(
       (b) => b.textContent.trim() === 'Reset options',
     );
     // One Reset on screen, the open step's.

@@ -64,11 +64,11 @@ async function openAutoAnalyze(page) {
   await page.getByRole('button', { name: /Auto-analyze/ }).click();
   const dialog = page.getByRole('dialog', { name: /Auto-analyze/ });
   await expect(dialog).toBeVisible();
-  const step = dialog.getByRole('checkbox', { name: 'Morphemes and glosses' });
+  const step = dialog.getByRole('checkbox', { name: 'Segment and gloss' });
   await expect(step).toBeEnabled({ timeout: 15000 });
   await step.setChecked(true);
   await dialog
-    .getByRole('group', { name: 'Morphemes and glosses' })
+    .getByRole('group', { name: 'Segment and gloss' })
     .getByRole('button', { name: 'Options', exact: true })
     .click();
   return dialog;
@@ -89,10 +89,10 @@ test('Overwrite in Auto-analyze is off again each time the dialog opens', async 
   const fact = 'Replaces analyses a person made, verified or copied.';
   await expect(dialog).not.toContainText(fact);
   await dialog
-    .getByRole('group', { name: 'Morphemes and glosses' })
+    .getByRole('group', { name: 'Segment and gloss' })
     .getByRole('button', { name: 'Options', exact: true })
     .click();
-  await expect(dialog.getByRole('group', { name: 'Morphemes and glosses' })).toContainText(fact);
+  await expect(dialog.getByRole('group', { name: 'Segment and gloss' })).toContainText(fact);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(dialog).toHaveCount(0);
 

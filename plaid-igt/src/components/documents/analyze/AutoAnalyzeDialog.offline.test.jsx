@@ -87,12 +87,12 @@ describe('an Auto-analyze step that cannot run', () => {
   it('shows unchecked though it was chosen last time', async () => {
     const view = await mount();
     const box = (label) => view.container.querySelector(`input[aria-label="${label}"]`);
-    expect(box('Translations').checked).toBe(false);
-    expect(box('Translations').disabled).toBe(true);
+    expect(box('Translate').checked).toBe(false);
+    expect(box('Translate').disabled).toBe(true);
     expect(view.container.textContent).toContain('No translation service is online.');
-    expect(box('Lexicon links').checked).toBe(false);
+    expect(box('Link to lexicon entries').checked).toBe(false);
     expect(view.container.textContent).toContain('This project has no lexicon.');
-    expect(box('Previous analyses').checked).toBe(true);
+    expect(box('Copy unambiguous analyses').checked).toBe(true);
     await view.unmount();
   });
 });

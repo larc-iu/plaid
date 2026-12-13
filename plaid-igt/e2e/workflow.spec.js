@@ -105,13 +105,15 @@ test('B15-01/02/03: the Auto-analyze dialog cancels cleanly and links on Run', a
     return dialog;
   };
   let dialog = await openDialog();
-  // Four step lines (previous analyses, morphemes and glosses, lexicon
-  // links, translations), each with its method. The project has a lexicon
+  // Four step lines (translate, copy unambiguous analyses, segment and
+  // gloss, link to lexicon entries), each with its method. The project has a lexicon
   // and no translation or analysis service online, so those steps are
   // disabled. With only the built-in linker available the method is stated
   // rather than offered as a one-item dropdown.
   await expect(dialog.getByRole('checkbox')).toHaveCount(4);
-  await expect(dialog.getByRole('group', { name: 'Lexicon links' })).toContainText('Built-in');
+  await expect(dialog.getByRole('group', { name: /to lexicon entries$/ })).toContainText(
+    'Built-in',
+  );
   // The footer dismiss; the corner X carries the same accessible name.
   await dialog.getByRole('button', { name: 'Close' }).first().click();
   await expect(page.getByRole('dialog')).toHaveCount(0);

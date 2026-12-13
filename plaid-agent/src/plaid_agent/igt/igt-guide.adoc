@@ -950,10 +950,10 @@ Everything it produces shows in violet until you accept or discard it (see <<_pr
 
 The dialog lists the steps in the order they run:
 
-1. **Translations.** A translation service drafts a free translation for every sentence. It runs first because the later steps read the translation. Needs a connected translation service.
-2. **Previous analyses.** Every word that has not been analyzed at all is given the analysis the same word form has most often had elsewhere in the project. This is built in and needs no service (see <<_copying_previous_analyses>>).
-3. **Morphemes and glosses.** An analysis service, such as PolyGloss or a language model, proposes morphemes and glosses for every word a person has not analyzed. Needs a connected analysis service.
-4. **Lexicon links.** Words and morphemes no person has linked are linked to lexicon entries, by the built-in rule described below or by a service. It runs last so that it can link the stems step 3 produced. Needs the project to have a vocabulary.
+1. **Translate.** A translation service drafts a free translation for every sentence. It runs first because the later steps read the translation. Needs a connected translation service.
+2. **Copy unambiguous analyses.** Every word that has not been analyzed at all is given the analysis the same word form has most often had elsewhere in the project. This is built in and needs no service (see <<_copying_previous_analyses>>).
+3. **Segment and gloss.** An analysis service, such as PolyGloss or a language model, proposes morphemes and glosses for every word a person has not analyzed. Needs a connected analysis service.
+4. **Link to lexicon entries** (**Link words to lexicon entries** in a project without morphemes). Words and morphemes no person has linked are linked to lexicon entries, by the built-in rule described below or by a service. It runs last so that it can link the stems step 3 produced. Needs the project to have a vocabulary.
 
 Each step is one line: its checkbox, its name and its method.
 A method chosen from several is a list, and a step with one method states it.
@@ -972,8 +972,8 @@ It opens them under that step, and one step's options are open at a time.
 All are closed when the dialog opens, and choosing another method shows that method's options in their place.
 Besides a method's own options, three steps have a replace option:
 
-* **Replace translations a person wrote or verified**, for **Translations**.
-* **Replace analyses a person made, verified or copied**, for **Morphemes and glosses**.
+* **Replace translations a person wrote or verified**, for **Translate**.
+* **Replace analyses a person made, verified or copied**, for **Segment and gloss**.
 * **Replace links a person made or verified**, for a linking service that offers it.
 
 A replace option covers one run.
@@ -997,7 +997,7 @@ Then review the result with the review keys (see <<_reviewing_marked_values>>).
 
 == Copying previous analyses
 
-The **Previous analyses** step reuses your own work, in the manner of FieldWorks' guesses from previous analyses.
+The **Copy unambiguous analyses** step reuses your own work, in the manner of FieldWorks' guesses from previous analyses.
 A word receives a copy only when it is **unanalyzed**: still a single morpheme identical to the word, with no annotation values and no lexicon link.
 A word you have segmented, glossed, or linked, even partly, is never touched.
 
@@ -1010,7 +1010,7 @@ What a copy carries is set per project under **Settings → Services** (see <<_s
 
 == Linking to the lexicon
 
-The built-in linking rule of the **Lexicon links** step works word by word and morpheme by morpheme:
+The built-in linking rule of the **Link to lexicon entries** step works word by word and morpheme by morpheme:
 
 * A form that has been linked before follows **precedent**: the entry that form has most often been linked to in the project, counting only the links a person made or confirmed.
 * A form never linked before is linked to the lexicon entry with the same form, if there is one.
@@ -1748,15 +1748,15 @@ There are six integration points:
 | Proposes where the utterances are in a recording. The built-in runs in your browser (see <<_speech_detection>>).
 
 | **Translation**
-| **Auto-analyze**, **Translations**
+| **Auto-analyze**, **Translate**
 | Proposes a free translation for each sentence. The bundled example uses a language model. A server can also train a model on the project itself (see <<_trained_models>>).
 
 | **Analysis**
-| **Auto-analyze**, **Morphemes and glosses**
+| **Auto-analyze**, **Segment and gloss**
 | Proposes a morpheme segmentation and glosses for every word. There is no built-in. Two examples are bundled: PolyGloss, and a language model given the project's own analyses as examples. A server can also train models on the project itself (see <<_trained_models>>).
 
 | **Auto-link vocabulary**
-| **Auto-analyze**, **Lexicon links**
+| **Auto-analyze**, **Link to lexicon entries**
 | Proposes vocabulary links for unlinked words and morphemes. The built-in rule follows your project's own precedent.
 |===
 
@@ -2278,7 +2278,7 @@ A default can carry default options too, and people can still switch per use.
 Each task also has **default fields**, the fields a service writes into or reads, such as the gloss field an analysis service fills and the translation it reads.
 Setup sets them from the fields it makes.
 
-The **Copy previous analyses** card says whether Auto-analyze ticks its **Previous analyses** step by default.
+The **Copy previous analyses** card says whether Auto-analyze ticks its **Copy unambiguous analyses** step by default.
 It also says what a copy takes from a word's previous analyses: its segmentation, its links, its field values, or any combination.
 
 = Sharing and Permissions
@@ -2799,7 +2799,7 @@ An entry in a vocabulary linked to a UMR project also has a **UMR** band, below 
 
 === Copying previous analyses
 
-Besides the open document, the **Previous analyses** step reads up to 25 other documents of the project, those with the most words it is looking for.
+Besides the open document, the **Copy unambiguous analyses** step reads up to 25 other documents of the project, those with the most words it is looking for.
 A document of more than 10,000 words is read only when there are not 25 shorter ones.
 
 === Linking to the lexicon
@@ -2810,7 +2810,7 @@ The built-in rule replaces only links nobody has confirmed:
 * links copied with an earlier analysis,
 * links to an entry that no longer has the word's or morpheme's form.
 
-On a word the **Previous analyses** step copied, the rule keeps the links the copy brought and links only what has none.
+On a word the **Copy unambiguous analyses** step copied, the rule keeps the links the copy brought and links only what has none.
 
 In a project with more links than the server counts at once, the rule links a word or morpheme only when the lexicon has exactly one entry of its form, and Auto-analyze says how many it did not link.
 The entries in the **Alt+↓** list are then ordered by the open document's links alone.

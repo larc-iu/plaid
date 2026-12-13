@@ -131,7 +131,7 @@ describe('Auto-analyze when its document is left', () => {
     const record = readRunRecord('d1');
     expect(record).toMatchObject({
       label: 'Auto-analyze',
-      stepsAfter: ['Propose segmentation and glosses'],
+      stepsAfter: ['Segment and gloss'],
     });
     expect(record.requestId ?? null).toBe(null);
   });
@@ -147,7 +147,7 @@ describe('Auto-analyze when its document is left', () => {
     const view = await renderComponent(<Page />);
     await view.step(() => view.container.querySelector('[data-run]').click());
     expect(readRunRecord('d1')).toMatchObject({
-      stepsAfter: ['Propose segmentation and glosses'],
+      stepsAfter: ['Segment and gloss'],
     });
     gate.resolve();
     await view.step(tick);
@@ -179,7 +179,7 @@ describe('Auto-analyze when its document is left', () => {
     // to say is what did not run.
     const record = readRunRecord('d1');
     expect(record).toMatchObject({
-      stepsAfter: ['Copy previous analyses', 'Propose segmentation and glosses'],
+      stepsAfter: ['Copy unambiguous analyses', 'Segment and gloss'],
     });
     expect(record.requestId ?? null).toBe(null);
     const feedback = await import('@/utils/feedback');
@@ -212,7 +212,7 @@ describe('Auto-analyze when its document is left', () => {
     expect(readRunRecord('d1')).toMatchObject({
       requestId: 'req-1',
       label: 'Auto-analyze',
-      stepsAfter: ['Copy previous analyses'],
+      stepsAfter: ['Copy unambiguous analyses'],
     });
   });
 
@@ -250,8 +250,8 @@ describe('Auto-analyze when its document is left', () => {
     // The page that comes back says it, by the step's name.
     expect(readRunRecord('d1')).toMatchObject({
       requestId: 'req-1',
-      step: 'Propose translations',
-      stepsAfter: ['Copy previous analyses'],
+      step: 'Translate',
+      stepsAfter: ['Copy unambiguous analyses'],
     });
   });
 
