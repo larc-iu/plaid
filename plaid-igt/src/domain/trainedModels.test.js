@@ -22,8 +22,14 @@ import {
   reportTsv,
   scoreMetrics,
   serviceLive,
-  trainingEnabled,
-  trainingSwitchValue,
+  entryScores,
+  fieldLanguage,
+  fieldSwitchesValue,
+  fieldsSwitchedOn,
+  isTranslationReport,
+  scoreOf,
+  translationSentences,
+  translationTsv,
 } from './trainedModels.js';
 
 // The trainer's status, version 2, as project config carries it.
@@ -52,12 +58,46 @@ describe('the status, version 2 only', () => {
     expect(controlServiceId({ serviceId: 7 })).toBe(null);
   });
 
-  it('reads training as on only for enabled: true', () => {
-    expect(trainingEnabled({})).toBe(false);
-    expect(trainingEnabled({ igt: { trainedModels: { enabled: true } } })).toBe(true);
-    expect(trainingEnabled({ igt: { trainedModels: { enabled: 'yes' } } })).toBe(false);
-    expect(trainingSwitchValue(false)).toEqual({ enabled: false });
-    expect(trainingSwitchValue(true)).toEqual({ enabled: true });
+  it('reads a field as on only when its id maps to exactly true, and the old switch as all off', () => {
+    const on = (v) => [...fieldsSwitchedOn({ igt: { trainedModels: v } })];
+    expect(on({ fields: { g: true, h: false, t: 'yes', u: 1 } })).toEqual(['g']);
+    expect(on({ enabled: true })).toEqual([]);
+    expect(on({ fields: ['g'] })).toEqual([]);
+    expect([...fieldsSwitchedOn({})]).toEqual([]);
+  });
+
+  it('writes the whole key, sorted, the fields switched off left out', () => {
+    expect(
+      fieldSwitchesValue(new Set(['t', 'g']), [
+        ['g', false],
+        ['a', true],
+      ]),
+    ).toEqual({ fields: { a: true, t: true } });
+    expect(fieldSwitchesValue(new Set(['g']), [['g', false]])).toEqual({ fields: {} });
+  });
+
+  it("reads a field's confirmed language from its layer as the project reads now", () => {
+    const p = {
+      textLayers: [
+        {
+          tokenLayers: [
+            {
+              spanLayers: [
+                { id: 'tr', config: { igt: { language: 'pt-BR' } } },
+                { id: 'x', config: { igt: { language: '' } } },
+                { id: 'y', config: { igt: { language: 7 } } },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    expect(['tr', 'x', 'y', 'none'].map((id) => fieldLanguage(p, id))).toEqual([
+      'pt-BR',
+      null,
+      null,
+      null,
+    ]);
   });
 
   it('reads the split, and the held-out documents for the mark, from the top level', () => {
@@ -87,6 +127,105 @@ describe('the status, version 2 only', () => {
       null,
     ])
       expect(modelScore(bad)).toBe(null);
+  });
+});
+
+describe('translation', () => {
+  const p = (units) => ({
+    config: config(v2(units)),
+    textLayers: [
+      {
+        config: { plaid: { role: 'baseline' } },
+        tokenLayers: [
+          { spanLayers: [field('g', 'Gloss')] },
+          {
+            spanLayers: [{ id: 't', name: 'Translation', config: { igt: { scope: 'Sentence' } } }],
+          },
+        ],
+      },
+    ],
+  });
+
+  it('puts translation before gloss, with its main score and language', () => {
+    const tasks = modelTasks(
+      p({
+        g: { task: 'gloss', layerId: 'g', state: 'ready', history: [] },
+        t: {
+          task: 'translation',
+          layerId: 't',
+          state: 'ready',
+          mainScore: 'chrf',
+          language: 'en',
+          history: [{ runId: 'r', trigger: 'language-changed', scores: [] }],
+        },
+        gone: { task: 'translation', layerId: 'nope', state: 'ready', history: [] },
+      }),
+    );
+    expect(tasks.map((g) => g.task)).toEqual(['translation', 'gloss']);
+    expect(tasks[0].units.map((u) => [u.unitId, u.name, u.mainScore, u.language])).toEqual([
+      ['t', 'Translation', 'chrf', 'en'],
+    ]);
+    expect(tasks[0].units[0].history[0].trigger).toBe('language-changed');
+    expect(tasks[1].units[0].mainScore).toBe(null);
+  });
+
+  it('reads a list of scores in order, dropping what is not a score', () => {
+    const entry = {
+      scores: [
+        { key: 'chrf', value: 41.37 },
+        { key: 'bleu', value: null },
+        { key: 'new', value: 3 },
+        { key: '', value: 1 },
+        { value: 2 },
+        { key: 'inf', value: Infinity },
+        'x',
+      ],
+    };
+    expect(entryScores(entry)).toEqual([
+      { key: 'chrf', value: 41.37 },
+      { key: 'new', value: 3 },
+    ]);
+    expect(scoreOf(entry, 'chrf')).toEqual({ key: 'chrf', value: 41.37 });
+    expect(scoreOf(entry, 'bleu')).toBe(null);
+    expect(entryScores({ scores: 'x' })).toEqual([]);
+  });
+
+  it('reads a translation report and copies it as tab-separated text', () => {
+    const page = {
+      task: 'translation',
+      sentences: [
+        {
+          documentId: 'd',
+          sentenceId: 's',
+          position: 2,
+          source: 'ev\tgeliyor',
+          glosses: 'house come',
+          reference: 'it comes home',
+          prediction: 'he comes home',
+          chrf: 63.25,
+        },
+        { documentId: 'd', position: 0, source: 5, glosses: '', prediction: null, chrf: 'x' },
+      ],
+    };
+    expect(isTranslationReport(page)).toBe(true);
+    expect(isTranslationReport({})).toBe(false);
+    const rows = translationSentences(page);
+    expect(rows[1]).toEqual({
+      documentId: 'd',
+      sentenceId: null,
+      position: null,
+      source: '',
+      glosses: null,
+      reference: '',
+      prediction: '',
+      chrf: null,
+    });
+    expect(translationTsv(rows, (id) => `Doc ${id}`).split('\n')).toEqual([
+      'document\tsentence\tsource\tglosses\tchecked translation\tmodel translation\tchrF',
+      'Doc d\t2\tev geliyor\thouse come\tit comes home\the comes home\t63.3',
+      'Doc d\t\t\t\t\t\t',
+      '',
+    ]);
   });
 });
 

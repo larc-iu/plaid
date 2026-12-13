@@ -1,16 +1,18 @@
 // Trained models: what a program outside the app tells a project about the
-// models it trains on the project's own analyses, the project's switch for it,
-// and a maintainer's overrides of which documents are held out. All three live
-// in project config, which every member reads. The contract is
-// docs/round-2026-12-13/MODELS2-CONTRACT.md.
+// models it trains on the project's own analyses, the switch for each field it
+// may train for, and a maintainer's overrides of which documents are held out.
+// All three live in project config, which every member reads. The contract is
+// docs/round-2026-12-13/MODELS2-CONTRACT.md, its eighth revision above all.
 //
 //   config.igt.trainedModelsStatus  written by the trainer, version 2:
 //     {version: 2, checkedAt, serviceId,
 //      split?: {unit: 'document' | 'sentence', heldOutDocuments: [document id]},
 //      units: {<unit id>: {task, layerId?, state, reason?, eligibleSentences?,
-//        minimumSentences, nextTrainingSentences, model?, history: [...]}}}
-//   config.igt.trainedModels        the switch: {enabled: true} is on,
-//                                    anything else is off.
+//        minimumSentences, nextTrainingSentences, model?, history: [...],
+//        mainScore?, language?, about?}}}
+//   config.igt.trainedModels        the switches: {fields: {<layer id>: true}},
+//                                    a field trains only when its id maps to
+//                                    exactly true.
 //   config.igt.trainedModelsSplit   {<document id>: 'train' | 'held-out'}, a
 //                                    document not in it is automatic.
 //
@@ -25,7 +27,7 @@
 //
 // Pure.
 
-import { IGT_NAMESPACE } from './igtConfig.js';
+import { IGT_NAMESPACE, readTranslationLanguage } from './igtConfig.js';
 import { existingFields } from './fieldInventory.js';
 
 export const TRAINED_MODELS_KEY = 'trainedModels';
@@ -34,7 +36,14 @@ const TRAINED_MODELS_STATUS_KEY = 'trainedModelsStatus';
 
 const MODEL_STATES = ['not-enough-data', 'training', 'ready', 'failed', 'off'];
 const OUTCOMES = ['promoted', 'kept-incumbent', 'failed'];
-const TRIGGERS = ['no-model', 'grew', 'held-out-changed', 'plugin-changed', 'asked'];
+const TRIGGERS = [
+  'no-model',
+  'grew',
+  'held-out-changed',
+  'plugin-changed',
+  'language-changed',
+  'asked',
+];
 const SIDES = ['train', 'held-out'];
 
 /**
@@ -43,7 +52,7 @@ const SIDES = ['train', 'held-out'];
  * task takes its place in that order. A unit whose task is
  * not here is skipped, so a newer trainer never breaks an older app.
  */
-const TASKS = ['gloss'];
+const TASKS = ['translation', 'gloss'];
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const list = (v) => (Array.isArray(v) ? v : []);
@@ -60,12 +69,37 @@ export const readTrainedModelsStatus = (config) => {
 /** Whether the project has anything for the Models page to show. */
 export const hasTrainedModels = (config) => readTrainedModelsStatus(config) !== null;
 
-/** Whether training is switched on: only `{enabled: true}` is on. */
-export const trainingEnabled = (config) =>
-  config?.[IGT_NAMESPACE]?.[TRAINED_MODELS_KEY]?.enabled === true;
+/** The layer ids of the fields switched on: each that maps to exactly `true`. */
+export const fieldsSwitchedOn = (config) => {
+  const fields = config?.[IGT_NAMESPACE]?.[TRAINED_MODELS_KEY]?.fields;
+  if (!isObject(fields)) return new Set();
+  return new Set(Object.keys(fields).filter((id) => fields[id] === true));
+};
 
-/** The stored value for the switch. */
-export const trainingSwitchValue = (on) => ({ enabled: !!on });
+/**
+ * The whole key's value with some fields switched: `changes` is an iterable
+ * of `[layer id, on]`. A field switched off is left out.
+ */
+export const fieldSwitchesValue = (on, changes) => {
+  const next = new Set(on);
+  for (const [id, value] of changes) {
+    if (value) next.add(id);
+    else next.delete(id);
+  }
+  return { fields: Object.fromEntries([...next].sort().map((id) => [id, true])) };
+};
+
+/**
+ * The language a person confirmed for the field of `layerId`, as the project
+ * reads now (the status's `language` is as of the last pass), or null.
+ */
+export const fieldLanguage = (project, layerId) => {
+  for (const tl of list(project?.textLayers))
+    for (const tok of list(tl?.tokenLayers))
+      for (const sl of list(tok?.spanLayers))
+        if (sl?.id === layerId) return readTranslationLanguage(sl.config);
+  return null;
+};
 
 /** The project's control service id, as the status names it, or null. */
 export const controlServiceId = (status) => str(status?.serviceId);
@@ -100,6 +134,21 @@ export const modelScore = (entry) => {
   if (right === null || !words || right > words) return null;
   return { right, words, share: right / words };
 };
+
+/**
+ * A translation entry's scores (a history entry, its incumbent, a model
+ * block, a report page): `[{key, value}]` in the order given, the main score
+ * first, each a number. A score the run lacks, a null, or a malformed entry
+ * is left out. Nothing here knows any key.
+ */
+export const entryScores = (entry) =>
+  list(entry?.scores)
+    .filter((s) => isObject(s) && str(s.key) && typeof s.value === 'number')
+    .filter((s) => Number.isFinite(s.value))
+    .map((s) => ({ key: s.key, value: s.value }));
+
+/** The score of `key` among an entry's scores, or null. */
+export const scoreOf = (entry, key) => entryScores(entry).find((s) => s.key === key) ?? null;
 
 /** One history entry, read: every field checked, unknown codes as null. */
 const historyEntry = (e) => ({
@@ -154,10 +203,13 @@ export const taskModels = (units) => {
 
 /**
  * The units the page shows, grouped by task in the page's task order:
- * `[{task, units: [row]}]`, a task only when some unit has it. A gloss unit is
+ * `[{task, units: [row]}]`, a task only when some unit has it. A unit is
  * shown only for a field the project still has, named by that field, in the
  * project's field order. A row is `{unitId, task, name, state, reason,
- * eligibleSentences, minimumSentences, nextTrainingSentences, model, history}`.
+ * eligibleSentences, minimumSentences, nextTrainingSentences, model, history,
+ * layerId, about, mainScore, language}`. `mainScore` is the key of the score
+ * to headline, on a unit whose task gives a list of scores (translation),
+ * else null.
  */
 export const modelTasks = (project) => {
   const status = readTrainedModelsStatus(project?.config);
@@ -167,7 +219,7 @@ export const modelTasks = (project) => {
   const names = new Map(fields.map((f) => [f.id, f.name]));
   const rows = Object.entries(status.units)
     .filter(([, u]) => isObject(u) && TASKS.includes(u.task))
-    .filter(([, u]) => u.task !== 'gloss' || names.has(u.layerId))
+    .filter(([, u]) => names.has(u.layerId))
     .map(([unitId, u]) => ({
       unitId,
       task: u.task,
@@ -181,6 +233,8 @@ export const modelTasks = (project) => {
       history: historyRows(u),
       layerId: str(u.layerId),
       about: aboutModel(u.about),
+      mainScore: str(u.mainScore),
+      language: str(u.language),
     }))
     .sort((a, b) => (order.get(a.layerId) ?? 0) - (order.get(b.layerId) ?? 0));
   return TASKS.map((task) => ({ task, units: rows.filter((r) => r.task === task) })).filter(
@@ -391,6 +445,67 @@ export const reportTsv = (sentences, documentName) => {
           .join('\t'),
       );
   });
+  return `${lines.join('\n')}\n`;
+};
+
+/** Whether a report page is a translation's (the channel says so by `task`). */
+export const isTranslationReport = (page) => page?.task === 'translation';
+
+const sentenceScore = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/**
+ * A translation report page's sentences, read: `{documentId, sentenceId,
+ * position, source, glosses, reference, prediction, chrf}`. `glosses` is null
+ * for a sentence with no gloss line, `prediction` '' where the model gave
+ * nothing, `position` the sentence's number in its document or null.
+ */
+export const translationSentences = (page) =>
+  list(page?.sentences)
+    .filter(isObject)
+    .map((s) => ({
+      documentId: str(s.documentId),
+      sentenceId: str(s.sentenceId),
+      position: Number.isInteger(s.position) && s.position > 0 ? s.position : null,
+      source: text(s.source),
+      glosses: str(s.glosses),
+      reference: text(s.reference),
+      prediction: text(s.prediction),
+      chrf: sentenceScore(s.chrf),
+    }));
+
+/**
+ * The tab-separated copy of a translation report's sentences, one line per
+ * sentence after a header row: document name, the sentence's number in its
+ * document, source, glosses, the checked translation, the model's, and the
+ * sentence's chrF to one decimal place. The header stays English, as every
+ * file the app writes does.
+ */
+const TRANSLATION_TSV_HEADER = [
+  'document',
+  'sentence',
+  'source',
+  'glosses',
+  'checked translation',
+  'model translation',
+  'chrF',
+];
+
+export const translationTsv = (sentences, documentName) => {
+  const lines = [TRANSLATION_TSV_HEADER.join('\t')];
+  for (const s of sentences)
+    lines.push(
+      [
+        documentName(s.documentId),
+        s.position,
+        s.source,
+        s.glosses,
+        s.reference,
+        s.prediction,
+        s.chrf === null ? '' : s.chrf.toFixed(1),
+      ]
+        .map(cell)
+        .join('\t'),
+    );
   return `${lines.join('\n')}\n`;
 };
 

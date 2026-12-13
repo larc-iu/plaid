@@ -2,32 +2,28 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { SectionHeader } from '@ui/components/shared/SectionHeader.jsx';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
-import { Switch } from '@ui/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@ui/components/ui/tabs';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { dateTime } from '@ui/lib/formatTime.js';
-import { notifyError, notifyInfo, notifySuccess } from '@ui/lib/notify.js';
-import { humanizeError } from '@ui/lib/errors.js';
+import { notifyInfo, notifySuccess } from '@ui/lib/notify.js';
 import { t } from '@ui/lib/i18n.js';
-import { IGT_NAMESPACE } from '@/domain/igtConfig';
 import {
-  TRAINED_MODELS_KEY,
   anyTraining,
   controlServiceId,
+  fieldsSwitchedOn,
   findTraining,
   modelTasks,
   readTrainedModelsStatus,
   taskModels,
-  trainingEnabled,
-  trainingSwitchValue,
 } from '@/domain/trainedModels';
 import { TASK_INTROS, TASK_LABELS, notRunningLine } from './labels.js';
 import { useModelServer } from './useModelServer.js';
 import { UnitBlock } from './UnitBlock.jsx';
 import { TrainingPage } from './TrainingPage.jsx';
 import { ModelDocuments } from './ModelDocuments.jsx';
+import { FieldSwitches } from './FieldSwitches.jsx';
 
 // The project is read again this often while something trains, or for a
 // while after Train now (a pass reads the documents before any unit shows
@@ -43,10 +39,11 @@ const SIDE_ENTRY =
   'justify-start whitespace-normal rounded-md border-b-0 py-1.5 text-start data-[state=active]:bg-muted';
 
 /**
- * The project's Models tab, for every member: the switch for training (a
- * maintainer's to flip, the rest read it), then one tab per task the trainer
- * reports on and a Documents tab. A task's tab shows one block per unit. A
- * training's page opens from its row (`?training=`), in place of the tabs.
+ * The project's Models tab, for every member: General, with a switch for each
+ * field a model may be trained for (a maintainer's to flip, the rest read
+ * them), Documents, then one section per task the trainer reports on, which
+ * shows one block per unit. A training's page opens from its row
+ * (`?training=`), in place of the sections.
  *
  * Everything but the reports and the per-document facts comes from project
  * config, already loaded with the project. Train now, Go back, the reports and
@@ -63,6 +60,7 @@ export const ProjectModels = ({
   const confirm = useConfirm();
   const tasks = useMemo(() => modelTasks(project), [project]);
   const status = readTrainedModelsStatus(project?.config);
+  const switchedOn = fieldsSwitchedOn(project?.config);
   const [params] = useSearchParams();
   const runId = params.get('training');
   const views = useMemo(() => ['general', 'documents', ...tasks.map((g) => g.task)], [tasks]);
@@ -212,10 +210,11 @@ export const ProjectModels = ({
         </TabsList>
         <TabsContent value={view} className="mt-0 min-w-0 flex-1 self-stretch" data-view={view}>
           {view === 'general' ? (
-            <TrainingSwitch
+            <FieldSwitches
               project={project}
               projectId={projectId}
               client={client}
+              tasks={tasks}
               canManage={canManage}
               onProjectUpdate={onProjectUpdate}
             />
@@ -246,7 +245,8 @@ export const ProjectModels = ({
                   key={unit.unitId}
                   unit={unit}
                   scope={`${projectId}:${unit.unitId}`}
-                  enabled={trainingEnabled(project?.config)}
+                  enabled={switchedOn.has(unit.layerId)}
+                  settingsHref={`/projects/${projectId}/annotation`}
                   canManage={canManage}
                   server={server}
                   busy={busy}
@@ -295,54 +295,3 @@ const ModelAbout = ({ model }) => (
     )}
   </section>
 );
-
-const TrainingSwitch = ({ project, projectId, client, canManage, onProjectUpdate }) => {
-  const stored = trainingEnabled(project?.config);
-  // The position last flipped to, until the project is read again with it.
-  const [shown, setShown] = useState(null);
-  const clicks = useRef(0);
-  const tail = useRef(Promise.resolve());
-  const on = shown ?? stored;
-
-  if (!canManage) {
-    return (
-      <p className="text-sm text-muted-foreground" data-testid="training-state">
-        {on ? t('Models are trained on this project.') : t('Model training is off.')}
-      </p>
-    );
-  }
-
-  // Flips go out one at a time, and only the last of a quick run is sent.
-  const flip = (next) => {
-    setShown(next);
-    const mark = ++clicks.current;
-    tail.current = tail.current.then(async () => {
-      if (clicks.current !== mark) return;
-      try {
-        await client.projects.setConfig(
-          projectId,
-          IGT_NAMESPACE,
-          TRAINED_MODELS_KEY,
-          trainingSwitchValue(next),
-        );
-        await onProjectUpdate?.();
-      } catch (err) {
-        console.error('Failed to switch model training:', err);
-        notifyError(humanizeError(err, t('Failed to switch model training.')));
-      }
-      if (clicks.current === mark) setShown(null);
-    });
-  };
-
-  return (
-    <label className="flex cursor-pointer items-center justify-between gap-4 rounded-md border bg-card px-4 py-3 text-sm">
-      <span className="min-w-0">
-        <span className="font-medium">{t('Train models on this project')}</span>
-        <span className="block text-xs text-muted-foreground">
-          {t('Takes effect at the next training.')}
-        </span>
-      </span>
-      <Switch checked={on} onCheckedChange={flip} />
-    </label>
-  );
-};

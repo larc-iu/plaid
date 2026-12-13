@@ -4,20 +4,22 @@ import { Button } from '@ui/components/ui/button';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
 import { t } from '@ui/lib/i18n.js';
-import { modelScore, nextTraining } from '@/domain/trainedModels';
-import { STATE_LABELS, UNIT_LABELS, notRunningLine } from './labels.js';
+import { entryScores, modelScore, nextTraining } from '@/domain/trainedModels';
+import { REASON_LINES, STATE_LABELS, UNIT_LABELS, notRunningLine, scoresList } from './labels.js';
 import { TrainingsTable } from './TrainingsTable.jsx';
 
 // The reasons that say the latest training failed while a model is in use.
 const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
 
 /**
- * One unit (one gloss field) on its task's tab: its state, the model in use
- * and its score, what the next training waits for, a maintainer's Train now,
- * and the unit's trainings, where a maintainer puts a kept model in use.
+ * One unit (one gloss field, or the translation field) in its task's section:
+ * its state, the model in use and its score, what the next training waits
+ * for, a maintainer's Train now, and the unit's trainings, where a maintainer
+ * puts a kept model in use. A gloss model's score is its words analyzed
+ * right. A translation model's is its list of scores, the main one first.
  *
- * `enabled` is the project's switch: with training off both buttons wait
- * with one line saying so, since the service is closed then anyway.
+ * `enabled` is the field's switch: with it off both buttons wait with one
+ * line saying so. `settingsHref` is where a field's language is set.
  * `server` is `{live}` (null while unknown). `onTrain` and `onUse(unit,
  * entry)` do the asking. `busy` holds every button while a request is out.
  * `trainingHref(runId)` is a training's page.
@@ -26,6 +28,7 @@ export const UnitBlock = ({
   unit,
   scope,
   enabled,
+  settingsHref,
   canManage,
   server,
   busy,
@@ -57,8 +60,16 @@ export const UnitBlock = ({
             n: model.trainSentences,
           })
       : null;
-  const scoreLine =
-    score && Number.isInteger(model.heldOutSentences) && model.heldOutSentences > 0
+  const scores = unit.mainScore ? entryScores(model) : [];
+  const held = model && Number.isInteger(model.heldOutSentences) ? model.heldOutSentences : 0;
+  const scoreLine = unit.mainScore
+    ? scores.length && held > 0
+      ? t('{scores} on {held, plural, one {# held-out sentence} other {# held-out sentences}}.', {
+          scores: scoresList(scores),
+          held,
+        })
+      : null
+    : score && held > 0
       ? t(
           'On {held, plural, one {# held-out sentence} other {# held-out sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
           {
@@ -85,6 +96,9 @@ export const UnitBlock = ({
             )
           : t('Enough checked sentences for the next training.');
   const disabled = !enabled || server.live !== true || busy;
+  // A reason with words of its own: a translation field's missing or
+  // unsupported language.
+  const reasonLine = REASON_LINES[reason] ? t(REASON_LINES[reason]) : null;
 
   return (
     <section className="rounded-md border bg-card px-4 py-3 text-sm" data-unit-id={unit.unitId}>
@@ -129,7 +143,20 @@ export const UnitBlock = ({
           </p>
         )}
         {failedLine && <p className="text-muted-foreground">{failedLine}</p>}
-        {nextLine && <p data-testid="next-training">{nextLine}</p>}
+        {reasonLine && (
+          <p data-testid="unit-reason">
+            {reasonLine}
+            {reason === 'no-language' && canManage && (
+              <>
+                {' '}
+                <Link to={settingsHref} className="underline underline-offset-2">
+                  {t('Set language')}
+                </Link>
+              </>
+            )}
+          </p>
+        )}
+        {nextLine && !reasonLine && <p data-testid="next-training">{nextLine}</p>}
       </div>
       {canManage && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -138,7 +165,7 @@ export const UnitBlock = ({
           </Button>
           {!enabled ? (
             <span className="text-muted-foreground" data-testid="training-off">
-              {t('Model training is off.')}
+              {t('Training is off for this field.')}
             </span>
           ) : (
             server.live === false && (

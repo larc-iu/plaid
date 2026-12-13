@@ -19,7 +19,7 @@ const { dateTime } = await import('@ui/lib/formatTime.js');
 // its scores, recipe and held-out report, and the Documents table with each
 // document's side.
 
-const ON = { trainedModels: { enabled: true } };
+const ON = { trainedModels: { fields: { g1: true, g2: true, tr: true } } };
 const MODEL = {
   runId: 'r3',
   serviceId: 'trained-g1',
@@ -96,6 +96,72 @@ const unit = (extra = {}) => ({
   history: HISTORY,
   ...extra,
 });
+// A translation unit, the eighth revision's shape: a list of scores in
+// place of the gloss counts.
+const TR_SCORES = [
+  { key: 'chrf', value: 41.37 },
+  { key: 'bleu', value: 17.02 },
+];
+const TR_HISTORY = [
+  {
+    runId: 't2',
+    plugin: 'nllb',
+    startedAt: '2026-12-13T04:00:00Z',
+    finishedAt: '2026-12-13T04:40:00Z',
+    trigger: 'language-changed',
+    outcome: 'promoted',
+    eligibleSentences: 64,
+    split: 'document',
+    trainSentences: 58,
+    heldOutSentences: 6,
+    scores: [...TR_SCORES, { key: 'ter', value: 55.5 }],
+    incumbent: { runId: 't1', scores: [{ key: 'chrf', value: 30.04 }] },
+    inUse: true,
+    canUse: false,
+    report: true,
+    recipe: true,
+  },
+  {
+    runId: 't1',
+    plugin: 'nllb',
+    startedAt: '2026-12-06T04:00:00Z',
+    finishedAt: '2026-12-06T04:30:00Z',
+    trigger: 'no-model',
+    outcome: 'promoted',
+    eligibleSentences: 40,
+    split: 'document',
+    trainSentences: 36,
+    heldOutSentences: 4,
+    scores: [{ key: 'chrf', value: 30.04 }],
+    inUse: false,
+    canUse: true,
+    report: true,
+    recipe: false,
+  },
+];
+const trUnit = (extra = {}) => ({
+  task: 'translation',
+  layerId: 'tr',
+  state: 'ready',
+  mainScore: 'chrf',
+  language: 'en',
+  eligibleSentences: 64,
+  minimumSentences: 10,
+  nextTrainingSentences: 77,
+  about: { name: 'NLLB', description: 'Translates between 200 languages.' },
+  model: {
+    runId: 't2',
+    serviceId: 'trained-tr',
+    plugin: 'nllb',
+    trainedAt: '2026-12-13T04:40:00Z',
+    trainSentences: 58,
+    heldOutSentences: 6,
+    split: 'document',
+    scores: TR_SCORES,
+  },
+  history: TR_HISTORY,
+  ...extra,
+});
 const status = (units, extra = {}) => ({
   version: 2,
   checkedAt: '2026-12-13T03:30:00Z',
@@ -104,7 +170,7 @@ const status = (units, extra = {}) => ({
   units,
   ...extra,
 });
-const project = (st, igt = ON) => ({
+const project = (st, igt = ON, { language = 'en' } = {}) => ({
   id: 'p1',
   name: 'P',
   config: { igt: { trainedModelsStatus: st, ...igt } },
@@ -113,6 +179,23 @@ const project = (st, igt = ON) => ({
       id: 'tl',
       config: { plaid: { role: 'baseline' } },
       tokenLayers: [
+        {
+          id: 's',
+          config: { plaid: { role: 'sentence' } },
+          spanLayers: [
+            {
+              id: 'tr',
+              name: 'Free translation',
+              config: {
+                igt: {
+                  scope: 'Sentence',
+                  sentenceRole: 'translation',
+                  ...(language ? { language } : {}),
+                },
+              },
+            },
+          ],
+        },
         {
           id: 'm',
           config: { plaid: { role: 'morpheme' } },
@@ -377,7 +460,7 @@ describe('a unit block', () => {
     expect(button(b, 'Train now').disabled).toBe(true);
     expect(button(b, 'Use this model').disabled).toBe(true);
     expect(b.querySelector('[data-testid="training-off"]').textContent).toBe(
-      'Model training is off.',
+      'Training is off for this field.',
     );
     expect(b.querySelector('[data-testid="next-training"]')).toBe(null);
   });
@@ -392,9 +475,7 @@ describe('a unit block', () => {
     });
     await settle(g);
     expect(g.container.querySelector('[role="switch"]')).toBe(null);
-    expect(g.container.querySelector('[data-testid="training-state"]').textContent).toBe(
-      'Models are trained on this project.',
-    );
+    expect(texts(g.container, '[data-testid="field-state"]')).toEqual(['On']);
   });
 });
 
@@ -432,8 +513,31 @@ describe('the model block', () => {
   });
 });
 
-describe('the switch', () => {
-  it('shows the flip at once and stores it', async () => {
+describe('the General section', () => {
+  const at = '/projects/p1?tab=models&models=general';
+  const both = (igt = ON, opts) =>
+    project(status({ g1: unit(), g2: unit({ layerId: 'g2' }), tr: trUnit() }), igt, opts);
+  const switchOf = (root, id) => root.querySelector(`[data-field="${id}"] [role="switch"]`);
+
+  it('lists every field a model may be trained for, by task in the order of analysis', async () => {
+    const v = await mount(both({ trainedModels: { fields: { g2: true, tr: true } } }), {
+      path: at,
+    });
+    expect(texts(v.container, '[data-task] h3')).toEqual(['Translation', 'Morphological analysis']);
+    expect(
+      all(v.container, '[data-field]').map((r) => [
+        r.getAttribute('data-field'),
+        switchOf(v.container, r.getAttribute('data-field')).getAttribute('aria-checked'),
+      ]),
+    ).toEqual([
+      ['tr', 'true'],
+      ['g1', 'false'],
+      ['g2', 'true'],
+    ]);
+    expect(switchOf(v.container, 'g1').getAttribute('aria-label')).toBe('Train a model for Gloss');
+  });
+
+  it('shows a flip at once and writes the whole key, the fields that are off left out', async () => {
     let answer;
     const client = fakeClient();
     client.projects.setConfig.mockImplementation(
@@ -442,36 +546,98 @@ describe('the switch', () => {
           answer = resolve;
         }),
     );
-    const update = vi.fn(async () => {});
-    const v = await mount(project(status({ g1: unit() })), {
+    const update = vi.fn(async () => null);
+    const v = await mount(both({ trainedModels: { fields: { g1: true, tr: true } } }), {
       client,
       update,
-      path: '/projects/p1?tab=models&models=general',
+      path: at,
     });
-    const sw = v.container.querySelector('[role="switch"]');
-    expect(v.container.textContent).toContain('Train models on this project');
-    expect(sw.getAttribute('aria-checked')).toBe('true');
-    await v.step(() => sw.click());
-    expect(sw.getAttribute('aria-checked')).toBe('false');
+    await v.step(() => switchOf(v.container, 'g1').click());
+    expect(switchOf(v.container, 'g1').getAttribute('aria-checked')).toBe('false');
+    await settle(v);
     expect(client.projects.setConfig).toHaveBeenCalledWith('p1', 'igt', 'trainedModels', {
-      enabled: false,
+      fields: { tr: true },
+    });
+    // A second flip waits for the first write, then builds on it.
+    await v.step(() => switchOf(v.container, 'g2').click());
+    expect(client.projects.setConfig).toHaveBeenCalledTimes(1);
+    await v.step(async () => answer());
+    await settle(v);
+    expect(client.projects.setConfig).toHaveBeenLastCalledWith('p1', 'igt', 'trainedModels', {
+      fields: { g2: true, tr: true },
     });
     await v.step(async () => answer());
-    expect(update).toHaveBeenCalled();
+    await settle(v);
+    expect(update).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends only the last of a quick run of flips on one field', async () => {
+    let answer;
+    const client = fakeClient();
+    client.projects.setConfig.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const v = await mount(both({}), { client, update: vi.fn(async () => null), path: at });
+    await v.step(() => switchOf(v.container, 'g2').click());
+    await settle(v);
+    await v.step(() => switchOf(v.container, 'g1').click());
+    await v.step(() => switchOf(v.container, 'g1').click());
+    await v.step(() => switchOf(v.container, 'g1').click());
+    await v.step(async () => answer());
+    await settle(v);
+    expect(client.projects.setConfig.mock.calls.map((c) => c[3])).toEqual([
+      { fields: { g2: true } },
+      { fields: { g1: true, g2: true } },
+    ]);
+  });
+
+  it('reads the old project-wide switch as every field off', async () => {
+    const v = await mount(both({ trainedModels: { enabled: true } }), { path: at });
+    expect(
+      all(v.container, '[role="switch"]').map((sw) => sw.getAttribute('aria-checked')),
+    ).toEqual(['false', 'false', 'false']);
   });
 
   it('puts the switch back and says so when the write fails', async () => {
     const client = fakeClient();
     client.projects.setConfig.mockImplementation(async () => Promise.reject(new Error('nope')));
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const v = await mount(project(status({ g1: unit() })), {
-      client,
-      path: '/projects/p1?tab=models&models=general',
-    });
-    const sw = v.container.querySelector('[role="switch"]');
-    await v.step(() => sw.click());
-    expect(sw.getAttribute('aria-checked')).toBe('true');
+    const v = await mount(both(), { client, path: at });
+    await v.step(() => switchOf(v.container, 'g1').click());
+    await settle(v);
+    expect(switchOf(v.container, 'g1').getAttribute('aria-checked')).toBe('true');
     expect(notifyError).toHaveBeenCalled();
+  });
+
+  it('holds a translation field off until its language is set, with a link to set it', async () => {
+    const v = await mount(both({}, { language: null }), { path: at });
+    const sw = switchOf(v.container, 'tr');
+    expect(sw.disabled).toBe(true);
+    const link = v.container.querySelector('[data-field="tr"] [data-testid="set-language"]');
+    expect([link.tagName, link.textContent, link.getAttribute('href')]).toEqual([
+      'A',
+      "Set this field's language to train a model",
+      '/projects/p1/annotation',
+    ]);
+    expect(switchOf(v.container, 'g1').disabled).toBe(false);
+    // One already on can still be switched off.
+    const w = await mount(both(undefined, { language: null }), { path: at });
+    expect(switchOf(w.container, 'tr').disabled).toBe(false);
+  });
+
+  it("gives other members each field's state as text", async () => {
+    const v = await mount(both({ trainedModels: { fields: { g1: true } } }, { language: null }), {
+      path: at,
+      canManage: false,
+    });
+    expect(v.container.querySelector('[role="switch"]')).toBe(null);
+    expect(texts(v.container, '[data-testid="field-state"]')).toEqual(['Off', 'On', 'Off']);
+    expect(
+      v.container.querySelector('[data-field="tr"] [data-testid="set-language"]').tagName,
+    ).toBe('SPAN');
   });
 });
 
@@ -975,5 +1141,240 @@ describe('the Documents tab', () => {
     expect(
       all(control(), 'button').find((b) => b.getAttribute('aria-pressed') === 'true').textContent,
     ).toBe('Automatic');
+  });
+});
+
+describe('the translation section', () => {
+  const at = '/projects/p1?tab=models&models=translation';
+
+  it('comes before Morphological analysis, with its intro, its model and one card', async () => {
+    const v = await mount(project(status({ g1: unit(), tr: trUnit() })), { path: at });
+    await settle(v);
+    expect(all(v.container, '[role="tab"]').map((t) => t.textContent)).toEqual([
+      'General',
+      'Documents',
+      'Translation',
+      'Morphological analysis',
+    ]);
+    expect(v.container.querySelector('[data-testid="task-intro"]').textContent).toBe(
+      'A model translates each sentence from its words and glosses. One model is trained for the translation field.',
+    );
+    expect(v.container.querySelector('[data-testid="model-about"] h3').textContent).toBe('NLLB');
+    const b = block(v.container, 'tr');
+    expect(b.firstChild.textContent).toContain('Translation field');
+    expect(b.querySelector('h3').textContent).toBe('Free translation');
+    expect(b.querySelector('[data-testid="model-in-use"]').textContent).toBe(
+      'Current model: trained Dec 13, 2026 on 58 sentences. chrF 41.4 and BLEU 17.0 on 6 held-out sentences.',
+    );
+    expect(b.querySelector('[data-testid="next-training"]').textContent).toBe(
+      '13 more checked sentences until the next training.',
+    );
+  });
+
+  it('lists the trainings with the main score under its name, and a new language as the reason', async () => {
+    const v = await mount(project(status({ tr: trUnit() })), { path: at, canManage: false });
+    const b = block(v.container, 'tr');
+    expect(texts(b, 'thead th')).toEqual([
+      'Date',
+      'Sentences',
+      'Held out',
+      'chrF',
+      'Result',
+      'Reason',
+    ]);
+    expect(all(b, 'tbody tr').map((r) => texts(r, 'td'))).toEqual([
+      [
+        dateTime('2026-12-13T04:40:00Z'),
+        '58',
+        '6',
+        '41.4',
+        'Success · Current model',
+        'New language',
+      ],
+      [dateTime('2026-12-06T04:30:00Z'), '36', '4', '30.0', 'Success', 'First model'],
+    ]);
+  });
+
+  it('says plainly when the language is missing or not supported, the missing one with a link', async () => {
+    const v = await mount(
+      project(
+        status({
+          tr: trUnit({ state: 'not-enough-data', reason: 'no-language', model: null, history: [] }),
+        }),
+      ),
+      { path: at },
+    );
+    const line = block(v.container, 'tr').querySelector('[data-testid="unit-reason"]');
+    expect(line.textContent).toBe("This field's language is not set. Set language");
+    expect(line.querySelector('a').getAttribute('href')).toBe('/projects/p1/annotation');
+    expect(block(v.container, 'tr').querySelector('[data-testid="next-training"]')).toBe(null);
+    const w = await mount(
+      project(status({ tr: trUnit({ reason: 'language-not-supported', language: 'tlh' }) })),
+      { path: at, canManage: false },
+    );
+    expect(block(w.container, 'tr').querySelector('[data-testid="unit-reason"]').textContent).toBe(
+      "The model cannot translate into this field's language.",
+    );
+  });
+
+  it('holds Train now for a translation field that is off', async () => {
+    const v = await mount(
+      project(status({ g1: unit(), tr: trUnit({ state: 'off' }) }), {
+        trainedModels: { fields: { g1: true } },
+      }),
+      { path: at },
+    );
+    await settle(v);
+    expect(button(block(v.container, 'tr'), 'Train now').disabled).toBe(true);
+    expect(block(v.container, 'tr').querySelector('[data-testid="training-off"]').textContent).toBe(
+      'Training is off for this field.',
+    );
+  });
+
+  it('shows no translation section where the project has no such field', async () => {
+    const p = project(status({ g1: unit(), tr: trUnit() }));
+    p.textLayers[0].tokenLayers.shift();
+    const v = await mount(p, { path: at });
+    expect(all(v.container, '[role="tab"]').map((t) => t.textContent)).toEqual([
+      'General',
+      'Documents',
+      'Morphological analysis',
+    ]);
+  });
+});
+
+// A translation report of `n` sentences, the second of each pair with no
+// glosses and no prediction.
+const TR_SENTENCES = (n) =>
+  Array.from({ length: n }, (_, i) => ({
+    documentId: 'd2',
+    sentenceId: `ts${i}`,
+    position: i + 1,
+    source: `ev ${i}`,
+    glosses: i % 2 ? null : `house ${i}`,
+    reference: `it comes home ${i}`,
+    prediction: i % 2 ? '' : `he comes home ${i}`,
+    chrf: i % 2 ? 0 : 63.25,
+  }));
+const trReportAnswer =
+  (sentences) =>
+  ({ offset = 0, limit = 50 }) => {
+    const page = sentences.slice(offset, offset + limit);
+    const end = offset + page.length;
+    return {
+      unitId: 'tr',
+      runId: 't2',
+      task: 'translation',
+      heldOutSentences: sentences.length,
+      scores: TR_SCORES,
+      total: sentences.length,
+      offset,
+      nextOffset: end < sentences.length ? end : null,
+      sentences: page,
+    };
+  };
+
+describe("a translation training's page", () => {
+  const at = '/projects/p1?tab=models&training=t2';
+
+  it('shows the facts, every score with the model then in use, and an unknown score by its key', async () => {
+    const client = fakeClient({ answer: trReportAnswer(TR_SENTENCES(2)) });
+    const v = await mount(project(status({ tr: trUnit() })), { path: at, client });
+    await settle(v);
+    expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
+      'Success · Current model · New language',
+      'Trained on 58 sentences, scored on 6 held-out sentences.',
+    ]);
+    const scores = v.container.querySelector('[data-testid="scores"]');
+    expect(all(scores, 'tbody tr').map((r) => texts(r, 'td'))).toEqual([
+      [
+        'chrF',
+        '41.4',
+        '30.0',
+        'Character overlap with the checked translations, from 0 to 100. Higher is better.',
+      ],
+      [
+        'BLEU',
+        '17.0',
+        '',
+        'Word overlap with the checked translations, from 0 to 100. Higher is better.',
+      ],
+      ['ter', '55.5', '', ''],
+    ]);
+    expect(
+      v.container.querySelector('a[href="/projects/p1?tab=models&models=translation"]').textContent,
+    ).toContain('Translation');
+  });
+
+  it('lists every held-out sentence with no filter and no mix-ups, and never in red', async () => {
+    const client = fakeClient({ answer: trReportAnswer(TR_SENTENCES(70)) });
+    const v = await mount(project(status({ tr: trUnit() })), { path: at, client });
+    await settle(v);
+    expect(client.messages.requestService.mock.calls[0][2]).toEqual({
+      action: 'report',
+      runId: 't2',
+      offset: 0,
+      limit: 50,
+      wrongOnly: false,
+    });
+    expect(byText(v.container, 'button', 'All')).toBe(null);
+    expect(v.container.querySelector('[data-testid="mix-ups"]')).toBe(null);
+    expect(all(v.container, '[data-sentence]')).toHaveLength(50);
+    const first = v.container.querySelector('[data-sentence="1"]');
+    expect(first.querySelector('a').textContent).toBe('Pear story, sentence 1');
+    expect(first.querySelector('a').getAttribute('href')).toBe(
+      '/projects/p1/documents/d2?tab=analyze&focusSentence=ts0',
+    );
+    expect(first.querySelector('[data-testid="sentence-chrf"]').textContent).toBe('chrF 63.3');
+    expect(all(first, '[data-part]').map((p) => texts(p, 'dt, dd'))).toEqual([
+      ['Sentence', 'ev 0'],
+      ['Glosses', 'house 0'],
+      ['Checked', 'it comes home 0'],
+      ['Model', 'he comes home 0'],
+    ]);
+    const second = v.container.querySelector('[data-sentence="2"]');
+    expect(all(second, '[data-part]').map((p) => texts(p, 'dt, dd'))).toEqual([
+      ['Sentence', 'ev 1'],
+      ['Checked', 'it comes home 1'],
+      ['Model', 'No translation'],
+    ]);
+    expect(v.container.querySelector('[data-testid="report-sentences"] .text-destructive')).toBe(
+      null,
+    );
+    await v.step(async () => button(v.container, 'Show more').click());
+    await settle(v);
+    expect(all(v.container, '[data-sentence]')).toHaveLength(70);
+  });
+
+  it('copies every sentence as tab-separated text', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const client = fakeClient({ answer: trReportAnswer(TR_SENTENCES(250)) });
+    const v = await mount(project(status({ tr: trUnit() })), { path: at, client });
+    await settle(v);
+    await v.step(async () => button(v.container, 'Copy').click());
+    await settle(v);
+    const lines = writeText.mock.calls[0][0].split('\n');
+    expect(lines[0]).toBe(
+      'document\tsentence\tsource\tglosses\tchecked translation\tmodel translation\tchrF',
+    );
+    expect(lines[1]).toBe('Pear story\t1\tev 0\thouse 0\tit comes home 0\the comes home 0\t63.3');
+    expect(lines[2]).toBe('Pear story\t2\tev 1\t\tit comes home 1\t\t0.0');
+    expect(lines).toHaveLength(1 + 250 + 1);
+    expect(notifySuccess).toHaveBeenCalledWith('Copied 250 sentences.');
+  });
+
+  it('reads a run the status no longer lists by its report', async () => {
+    const client = fakeClient({ answer: trReportAnswer(TR_SENTENCES(3)) });
+    const v = await mount(project(status({ tr: trUnit() })), {
+      path: '/projects/p1?tab=models&training=gone',
+      client,
+    });
+    await settle(v);
+    expect(byText(v.container, 'button', 'All')).toBe(null);
+    expect(all(v.container, '[data-sentence]')).toHaveLength(3);
+    expect(
+      all(v.container, '[data-testid="scores"] tbody tr').map((r) => texts(r, 'td')[0]),
+    ).toEqual(['chrF', 'BLEU']);
   });
 });

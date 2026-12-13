@@ -1,6 +1,6 @@
 import { t } from '@ui/lib/i18n.js';
-import { scoreMetrics } from '@/domain/trainedModels';
-import { METRIC_LABELS } from './labels.js';
+import { entryScores, scoreMetrics, scoreOf } from '@/domain/trainedModels';
+import { METRIC_LABELS, scoreDefinition, scoreName, scoreValue } from './labels.js';
 
 // A score as shown: a count out of its whole with its share, a rate or share
 // to two places.
@@ -13,14 +13,44 @@ const shown = (kind, { value, of }) =>
       })
     : t('{value, number}', { value: Math.round(value * 100) / 100 });
 
+// The rows of an entry with a list of scores (a translation's): each in the
+// order given, named by the app's table or by its key, to one decimal place.
+const listedRows = (entry, incumbent) =>
+  entryScores(entry).map((s) => {
+    const then = incumbent ? scoreOf(incumbent, s.key) : null;
+    return {
+      key: s.key,
+      name: scoreName(s.key),
+      value: scoreValue(s.value),
+      incumbent: then ? scoreValue(then.value) : null,
+      definition: scoreDefinition(s.key),
+    };
+  });
+
+// The rows of a gloss entry: the scores the app knows, the whole-word count
+// first.
+const glossRows = (entry, incumbent) =>
+  scoreMetrics(entry, incumbent)
+    .filter((m) => METRIC_LABELS[m.key])
+    .map((m) => ({
+      key: m.key,
+      name: t(METRIC_LABELS[m.key].name),
+      value: shown(m.kind, m),
+      incumbent: m.incumbent ? shown(m.kind, m.incumbent) : null,
+      definition: t(METRIC_LABELS[m.key].definition),
+    }));
+
 /**
  * A training's scores as a table for scanning: one row per score the entry
- * carries, the whole-word count first, with this training's value, the model
- * then in use's where the two were compared, and a one-line definition.
- * Nothing at all when it carries none.
+ * carries, with this training's value, the model then in use's where the two
+ * were compared, and a one-line definition. A gloss entry shows the scores
+ * the app knows, the whole-word count first. An entry with a list of scores
+ * (a translation's) shows each in its order, a key the app does not know by
+ * the key. Nothing at all when it carries none.
  */
 export const ScoresTable = ({ entry, incumbent }) => {
-  const rows = scoreMetrics(entry, incumbent).filter((m) => METRIC_LABELS[m.key]);
+  const listed = listedRows(entry, incumbent);
+  const rows = listed.length ? listed : glossRows(entry, incumbent);
   if (!rows.length) return null;
   const compared = !!incumbent;
   return (
@@ -41,20 +71,14 @@ export const ScoresTable = ({ entry, incumbent }) => {
           <tbody>
             {rows.map((m) => (
               <tr key={m.key} className="border-b last:border-b-0" data-metric={m.key}>
-                <td className="whitespace-nowrap px-3 py-1.5 font-medium">
-                  {t(METRIC_LABELS[m.key].name)}
-                </td>
-                <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">
-                  {shown(m.kind, m)}
-                </td>
+                <td className="whitespace-nowrap px-3 py-1.5 font-medium">{m.name}</td>
+                <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{m.value}</td>
                 {compared && (
                   <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-muted-foreground">
-                    {m.incumbent ? shown(m.kind, m.incumbent) : ''}
+                    {m.incumbent ?? ''}
                   </td>
                 )}
-                <td className="px-3 py-1.5 text-xs text-muted-foreground">
-                  {t(METRIC_LABELS[m.key].definition)}
-                </td>
+                <td className="px-3 py-1.5 text-xs text-muted-foreground">{m.definition}</td>
               </tr>
             ))}
           </tbody>

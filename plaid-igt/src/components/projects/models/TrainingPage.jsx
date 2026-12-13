@@ -10,8 +10,15 @@ import { detectDirection } from '@ui/domain/textDirection.js';
 import { cn } from '@ui/lib/utils.js';
 import { t, tc } from '@ui/lib/i18n.js';
 import { APP_ROUTES } from '@/appRoutes';
-import { reportMixUps, reportSentences, reportTsv } from '@/domain/trainedModels';
-import { notRunningLine, resultLabel, triggerLabel } from './labels.js';
+import {
+  isTranslationReport,
+  reportMixUps,
+  reportSentences,
+  reportTsv,
+  translationSentences,
+  translationTsv,
+} from '@/domain/trainedModels';
+import { notRunningLine, resultLabel, scoreName, scoreValue, triggerLabel } from './labels.js';
 import { ScoresTable } from './ScoresTable.jsx';
 import { RecipeSection } from './RecipeSection.jsx';
 import { packLines } from './packLines.js';
@@ -22,9 +29,12 @@ const COPY_PAGE = 200;
 
 /**
  * One training's page: what it trained on and its score, the comparison with
- * the model then in use, then its held-out report from the control service:
- * the most frequent mix-ups, and the held-out sentences it got wrong (or all
- * of them), fifty at a time, with a Copy of every one as tab-separated text.
+ * the model then in use, then its held-out report from the control service.
+ * A gloss model's report gives the most frequent mix-ups and the held-out
+ * sentences it got wrong (or all of them). A translation model's gives every
+ * held-out sentence with the model's translation beside the checked one and
+ * its chrF, with no filter, since no translation is simply right or wrong.
+ * Both come fifty at a time, with a Copy of every one as tab-separated text.
  *
  * `found` is `{unit, entry}` from the status, `entry` null for the model in
  * use when its training is older than the unit's history, or null for a run
@@ -75,6 +85,7 @@ export const TrainingPage = ({
           projectId={projectId}
           names={names}
           entry={entry}
+          translation={found?.unit.task === 'translation'}
         />
       ) : null}
     </div>
@@ -114,10 +125,14 @@ const Analysis = ({ a, part, wrong = false }) =>
     </span>
   ) : null;
 
-const Report = ({ runId, request, projectId, names, entry }) => {
-  const [wrongOnly, setWrongOnly] = useState(true);
+// `translation` says the run is a translation model's, when the status knows
+// the run. A run it does not know shows as its report's `task` says.
+const Report = ({ runId, request, projectId, names, entry, translation: known }) => {
+  // No filter for a translation: the service gives every sentence anyway.
+  const [wrongOnly, setWrongOnly] = useState(!known);
   // `{head, sentences, nextOffset}`: `head` is the counts and mix-ups every
-  // page carries, from the latest page read.
+  // page carries, from the latest page read. `sentences` are the pages' rows
+  // as they came, read at render by the report's kind.
   const [state, setState] = useState(null);
   const [failed, setFailed] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -141,7 +156,10 @@ const Report = ({ runId, request, projectId, names, entry }) => {
         setFailed(null);
         setState((prev) => ({
           head: page,
-          sentences: [...(keep ? prev?.sentences || [] : []), ...reportSentences(page)],
+          sentences: [
+            ...(keep ? prev?.sentences || [] : []),
+            ...(Array.isArray(page?.sentences) ? page.sentences : []),
+          ],
           nextOffset: Number.isInteger(page?.nextOffset) ? page.nextOffset : null,
         }));
       } catch (err) {
@@ -170,6 +188,7 @@ const Report = ({ runId, request, projectId, names, entry }) => {
   const copy = async () => {
     setCopying(true);
     const all = [];
+    let translated = known;
     try {
       let offset = 0;
       while (offset !== null) {
@@ -180,7 +199,8 @@ const Report = ({ runId, request, projectId, names, entry }) => {
           limit: COPY_PAGE,
           wrongOnly,
         });
-        all.push(...reportSentences(page));
+        translated = translated || isTranslationReport(page);
+        if (Array.isArray(page?.sentences)) all.push(...page.sentences);
         offset =
           Number.isInteger(page?.nextOffset) && page.nextOffset > offset ? page.nextOffset : null;
       }
@@ -191,9 +211,18 @@ const Report = ({ runId, request, projectId, names, entry }) => {
       return;
     }
     try {
-      await navigator.clipboard.writeText(reportTsv(all, docName));
-      const words = all.reduce((n, s) => n + s.words.length, 0);
-      notifySuccess(t('Copied {n, plural, one {# word} other {# words}}.', { n: words }));
+      if (translated) {
+        const rows = translationSentences({ sentences: all });
+        await navigator.clipboard.writeText(translationTsv(rows, docName));
+        notifySuccess(
+          t('Copied {n, plural, one {# sentence} other {# sentences}}.', { n: rows.length }),
+        );
+      } else {
+        const rows = reportSentences({ sentences: all });
+        await navigator.clipboard.writeText(reportTsv(rows, docName));
+        const words = rows.reduce((n, s) => n + s.words.length, 0);
+        notifySuccess(t('Copied {n, plural, one {# word} other {# words}}.', { n: words }));
+      }
     } catch (err) {
       notifyError(err, t('Failed to copy'));
     } finally {
@@ -209,8 +238,12 @@ const Report = ({ runId, request, projectId, names, entry }) => {
     );
   }
   if (!state) return null;
-  const { head, sentences, nextOffset } = state;
-  const mixUps = reportMixUps(head);
+  const { head, nextOffset } = state;
+  const translation = known || isTranslationReport(head);
+  const sentences = translation
+    ? translationSentences({ sentences: state.sentences })
+    : reportSentences({ sentences: state.sentences });
+  const mixUps = translation ? [] : reportMixUps(head);
   const held = Number.isInteger(head?.heldOutSentences) ? head.heldOutSentences : null;
   const wrong = Number.isInteger(head?.wrongSentences) ? head.wrongSentences : null;
 
@@ -259,15 +292,17 @@ const Report = ({ runId, request, projectId, names, entry }) => {
       <section>
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <h4 className="text-sm font-semibold">{t('Held-out sentences')}</h4>
-          <SegmentedControl
-            label={t('Held-out sentences')}
-            value={wrongOnly ? 'wrong' : 'all'}
-            onChange={(v) => setWrongOnly(v === 'wrong')}
-            options={[
-              { value: 'wrong', label: t('With a wrong word'), count: wrong ?? undefined },
-              { value: 'all', label: tc('sentences', 'All'), count: held ?? undefined },
-            ]}
-          />
+          {!translation && (
+            <SegmentedControl
+              label={t('Held-out sentences')}
+              value={wrongOnly ? 'wrong' : 'all'}
+              onChange={(v) => setWrongOnly(v === 'wrong')}
+              options={[
+                { value: 'wrong', label: t('With a wrong word'), count: wrong ?? undefined },
+                { value: 'all', label: tc('sentences', 'All'), count: held ?? undefined },
+              ]}
+            />
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -281,8 +316,22 @@ const Report = ({ runId, request, projectId, names, entry }) => {
         {failed && <p className="mb-2 text-sm text-muted-foreground">{failed}</p>}
         {sentences.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            {wrongOnly ? t('No sentence has a wrong word.') : t('No held-out sentences.')}
+            {wrongOnly && !translation
+              ? t('No sentence has a wrong word.')
+              : t('No held-out sentences.')}
           </p>
+        ) : translation ? (
+          <ol className="flex flex-col gap-3" data-testid="report-sentences">
+            {sentences.map((s, i) => (
+              <TranslationSentence
+                key={`${s.sentenceId ?? ''}:${i}`}
+                n={i + 1}
+                sentence={s}
+                projectId={projectId}
+                docName={docName(s.documentId)}
+              />
+            ))}
+          </ol>
         ) : (
           <ol ref={listRef} className="flex flex-col gap-3" data-testid="report-sentences">
             {sentences.map((s, i) => (
@@ -315,6 +364,65 @@ const Report = ({ runId, request, projectId, names, entry }) => {
 
 // Without the training's history entry, its scores from the report itself.
 const ReportScore = ({ head }) => <ScoresTable entry={head} />;
+
+// One held-out sentence of a translation report: its place in the list, its
+// document and number there (a link to the sentence), then the sentence as
+// the model read it, its glosses, the checked translation, the model's and
+// the sentence's chrF. No colour: a translation is not simply right or wrong.
+const TranslationSentence = ({ n, sentence, projectId, docName }) => {
+  const rows = [
+    [t('Sentence'), sentence.source, 'source'],
+    ...(sentence.glosses ? [[t('Glosses'), sentence.glosses, 'glosses']] : []),
+    [t('Checked'), sentence.reference, 'reference'],
+  ];
+  return (
+    <li className="rounded-md border bg-card px-3 py-2 text-sm" data-sentence={n}>
+      <div className="mb-1 flex items-baseline gap-2 text-xs">
+        <span className="tabular-nums text-muted-foreground">{n}</span>
+        {sentence.documentId && (
+          <Link
+            to={APP_ROUTES.sentence(projectId, sentence.documentId, sentence.sentenceId)}
+            className="underline underline-offset-2"
+            dir="auto"
+          >
+            {sentence.position
+              ? t('{document}, sentence {n, number}', {
+                  document: docName || t('Document'),
+                  n: sentence.position,
+                })
+              : docName || t('Document')}
+          </Link>
+        )}
+        {sentence.chrf !== null && (
+          <span className="ms-auto tabular-nums text-muted-foreground" data-testid="sentence-chrf">
+            {scoreName('chrf')} {scoreValue(sentence.chrf)}
+          </span>
+        )}
+      </div>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5">
+        {rows.map(([label, value, part]) => (
+          <div key={part} className="contents" data-part={part}>
+            <dt className="text-xs leading-5 text-muted-foreground">{label}</dt>
+            <dd
+              className={cn('font-text', part === 'glosses' && 'text-muted-foreground')}
+              dir="auto"
+            >
+              {value}
+            </dd>
+          </div>
+        ))}
+        <div className="contents" data-part="prediction">
+          <dt className="text-xs leading-5 text-muted-foreground">{t('Model')}</dt>
+          <dd className="font-text" dir="auto">
+            {sentence.prediction || (
+              <span className="italic text-muted-foreground">{t('No translation')}</span>
+            )}
+          </dd>
+        </div>
+      </dl>
+    </li>
+  );
+};
 
 const ROW = 'block h-5 whitespace-nowrap leading-5';
 
