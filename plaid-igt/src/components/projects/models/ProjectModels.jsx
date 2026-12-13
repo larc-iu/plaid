@@ -245,6 +245,7 @@ export const ProjectModels = ({
                   onTrain={train}
                   onUse={use}
                   trainingHref={trainingHref}
+                  checkedAt={status?.checkedAt}
                 />
               ))}
               {canManage && (

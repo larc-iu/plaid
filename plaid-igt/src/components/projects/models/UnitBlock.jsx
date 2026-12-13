@@ -3,7 +3,7 @@ import { Badge } from '@ui/components/ui/badge';
 import { Button } from '@ui/components/ui/button';
 import { Switch } from '@ui/components/ui/switch';
 import { TYPE } from '@ui/lib/typeScale.js';
-import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
+import { dateTime, fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
 import { language as uiLanguage, t } from '@ui/lib/i18n.js';
 import { translationLanguageName } from '@/domain/translationLanguages';
 import { SPEECH_TASK, entryScores, modelScore, nextTraining } from '@/domain/trainedModels';
@@ -38,7 +38,8 @@ const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
  * `fieldLanguage` is the field's confirmed language now, or null.
  * `server` is `{live}` (null while unknown). `onTrain` and `onUse(unit,
  * entry)` do the asking. `busy` holds every button while a request is out.
- * `trainingHref(runId)` is a training's page.
+ * `trainingHref(runId)` is a training's page. `checkedAt` is when the status
+ * was last published.
  */
 export const UnitBlock = ({
   unit,
@@ -53,6 +54,7 @@ export const UnitBlock = ({
   onTrain,
   onUse,
   trainingHref,
+  checkedAt,
 }) => {
   const { state, reason, model } = unit;
   const name = unitName(unit);
@@ -183,7 +185,7 @@ export const UnitBlock = ({
           </h3>
         </div>
         <div className="flex items-center gap-3">
-          {enabled && STATE_BADGES[state] && (
+          {enabled && STATE_BADGES[state] && !(state === 'training' && server.live === false) && (
             <Badge variant="outline" className="font-normal" data-unit-state={state}>
               {t(STATE_BADGES[state])}
             </Badge>
@@ -221,6 +223,20 @@ export const UnitBlock = ({
       ) : (
         <>
           <div className="mt-1 flex flex-col gap-1">
+            {/* Training when last heard of, with the server out of reach: what
+                is known, never a badge that says it is training now. */}
+            {state === 'training' && server.live === false && (
+              <p data-testid="training-unknown">
+                {dateTime(checkedAt)
+                  ? t(
+                      'A training was under way at {time}, when the model server last reported. The server cannot be reached, so its progress is unknown.',
+                      { time: dateTime(checkedAt) },
+                    )
+                  : t(
+                      'A training was under way when the model server last reported. The server cannot be reached, so its progress is unknown.',
+                    )}
+              </p>
+            )}
             {(inUse || scoreLine) && (
               <p data-testid="model-in-use">
                 {/* Its training's page, which the trainings may no longer list. */}

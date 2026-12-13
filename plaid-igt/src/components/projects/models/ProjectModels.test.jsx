@@ -366,6 +366,18 @@ describe('a unit block', () => {
     expect(block(x.container).querySelector('[data-testid="next-training"]')).toBe(null);
   });
 
+  it('says what is known of a training when the model server cannot be reached', async () => {
+    const v = await mount(project(status({ g1: unit({ state: 'training' }) })), {
+      client: fakeClient({ live: false }),
+    });
+    await settle(v);
+    const b = block(v.container);
+    expect(b.querySelector('[data-unit-state]')).toBe(null);
+    expect(b.querySelector('[data-testid="training-unknown"]').textContent).toBe(
+      `A training was under way at ${dateTime('2026-12-13T03:30:00Z')}, when the model server last reported. The server cannot be reached, so its progress is unknown.`,
+    );
+  });
+
   it('gives a maintainer Train now, which says Training started', async () => {
     const client = fakeClient({ answer: () => ({ started: true }) });
     const v = await mount(project(status({ g1: unit() })), { client });
@@ -910,6 +922,67 @@ describe("a training's page", () => {
     expect(v.container.textContent).not.toContain('History length');
     expect(v.container.textContent).not.toContain('nllb');
     expect(byText(v.container, 'button', 'Copy the full record')).not.toBe(null);
+  });
+
+  it('says a failed training failed with no scores, and why, or that no cause was recorded', async () => {
+    const v = await mount(project(status({ g1: unit() })), {
+      path: '/projects/p1?tab=models&training=r1',
+    });
+    await settle(v);
+    expect(texts(v.container, '[data-testid="training-facts"] > p').slice(1)).toEqual([
+      'This training failed and produced no scores.',
+      'No cause was recorded.',
+    ]);
+    expect(v.container.querySelector('[data-testid="scores"]')).toBe(null);
+    const failed = {
+      ...HISTORY[2],
+      failure: 'predicts-nothing',
+      trainSentences: 102,
+      heldOutSentences: 29,
+    };
+    const w = await mount(project(status({ g1: unit({ history: [failed] }) })), {
+      path: '/projects/p1?tab=models&training=r1',
+    });
+    await settle(w);
+    expect(texts(w.container, '[data-testid="training-facts"] > p').slice(1)).toEqual([
+      'This training failed and produced no scores.',
+      'Its model proposed no analysis, so it was not used.',
+      'It had 102 sentences to train on and 29 test sentences.',
+    ]);
+  });
+
+  it("opens another training's page in the same tab with nothing of the first's", async () => {
+    // A button that goes where a browser's Back or Forward would, in place.
+    const Go = ({ to }) => {
+      const navigate = useNavigate();
+      return (
+        <button type="button" data-testid="go" onClick={() => navigate(to)}>
+          go
+        </button>
+      );
+    };
+    const client = fakeClient({
+      answer: (d) =>
+        d.action === 'recipe'
+          ? { unitId: 'g1', runId: 'r3', rows: [{ group: 'run', key: 'status', value: 'trained' }] }
+          : reportAnswer(REPORT_SENTENCES(2))(d),
+    });
+    const v = await mount(project(status({ g1: unit() })), {
+      path: at,
+      client,
+      extra: <Go to="/projects/p1?tab=models&training=r1" />,
+    });
+    await settle(v);
+    await v.step(async () => byText(v.container, 'button', 'Training details').click());
+    await settle(v);
+    expect(v.container.querySelector('[data-testid="recipe"]')).not.toBe(null);
+    await v.step(async () => v.container.querySelector('[data-testid="go"]').click());
+    await settle(v);
+    const recipes = all(v.container, 'button').filter((b) => b.textContent === 'Training details');
+    expect(recipes).toHaveLength(1);
+    expect(recipes[0].getAttribute('aria-expanded')).toBe('false');
+    expect(v.container.querySelector('[data-testid="recipe"]')).toBe(null);
+    expect(v.container.querySelector('[data-testid="report-sentences"]')).toBe(null);
   });
 
   it('says no details were recorded without asking for them', async () => {
