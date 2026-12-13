@@ -254,9 +254,13 @@ export const suggestions = {
   // document, written as unconfirmed machine links naming the rule and its
   // version, in one operation, which is what Auto-analyze's link step wrote.
   async _acceptAllSuggestions() {
+    if (!this._documentLinkSuggestions().length) return;
+    // The rule's version hashes its sources, read the first time it is asked
+    // for. The list is worked out after that wait, from the document as it
+    // is then: a morpheme resegmented meanwhile is never written to.
+    const detail = await builtinDetail(BUILTIN_LINK_PRECEDENT);
     const proposals = this._documentLinkSuggestions();
     if (!proposals.length) return;
-    const detail = await builtinDetail(BUILTIN_LINK_PRECEDENT);
     const n = await this.doc.bulkLinkVocab(proposals, AUTO_LINK_SOURCE, {
       detail,
       ...builtinRun(BUILTIN_LINK_PRECEDENT),

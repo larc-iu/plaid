@@ -303,6 +303,23 @@ describe('Accept suggestions', () => {
     expect(acceptButton().disabled).toBe(true);
   });
 
+  it('works out what to write when it writes, not before the rule’s version is read', async () => {
+    const { doc, client } = mount();
+    await settle(4);
+    expect(gray()).toEqual(['m-1']);
+    acceptButton().click();
+    // kai is split before the version hash lands: m-1 is gone, its pieces
+    // are no form with an entry, and the word, now of two morphemes, is
+    // suggested kai itself.
+    doc.splitMorpheme('m-1', 'k', 'ai');
+    await settle(10);
+    const sent = client.calls
+      .filter((c) => c.kind === 'vocabLinks.bulkCreate')
+      .flatMap((c) => c.args[0]);
+    expect(sent.some((l) => JSON.stringify(l.tokens ?? []).includes('"m-1"'))).toBe(false);
+    expect(links(doc)).toEqual([['w-1', 'i-kai']]);
+  });
+
   it('is not there for a person who cannot run Auto-analyze', async () => {
     mount();
     editor.setCanAutoAnalyze(false);
