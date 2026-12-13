@@ -706,13 +706,16 @@ STAGES = ('make_lexicons', 'train_retrieval', 'train_pointer')
 
 def stage_overrides(epochs: int, encoder_epochs: Optional[int] = None) -> Dict[str, List[str]]:
     """The Hydra overrides each stage's script is run with, ``key=value``,
-    the paper's settings (appendix A.1: encoder batch 128, decoder batch
-    32). The pointer stage also gets the trained encoder's path."""
+    the paper's settings (appendix A.1), with the two batch sizes from the
+    settings (the paper's 128 and 32 unless the operator lowered them). The
+    pointer stage also gets the trained encoder's path."""
+    cs = settings.current().cwomp
     return {
         'make_lexicons': [f'language={LANGUAGE}'],
-        'train_retrieval': [f'language={LANGUAGE}', 'batch_size=128', f'num_epochs={encoder_epochs or epochs}',
-                            'learning_rate=2e-5', 'warmup_steps=100'],
-        'train_pointer': [f'language={LANGUAGE}', 'batch_size=32', f'num_epochs={epochs}', 'learning_rate=1e-4'],
+        'train_retrieval': [f'language={LANGUAGE}', f'batch_size={cs.retrieval_batch_size}',
+                            f'num_epochs={encoder_epochs or epochs}', 'learning_rate=2e-5', 'warmup_steps=100'],
+        'train_pointer': [f'language={LANGUAGE}', f'batch_size={cs.pointer_batch_size}', f'num_epochs={epochs}',
+                          'learning_rate=1e-4'],
     }
 
 

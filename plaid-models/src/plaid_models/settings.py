@@ -39,6 +39,12 @@ class CwompSettings:
     retrieval_epochs: int = 30
     small_corpus_epochs: int = 1000
     small_corpus_sentences: int = 100
+    #: Examples per training step of the first training (the encoder's) and
+    #: of the second (the pointer's): the paper's 128 and 32. Memory grows
+    #: with each, so a project of long sentences on a shared card wants the
+    #: first lower. Lowering it gives the encoder fewer contrasts per step.
+    retrieval_batch_size: int = 128
+    pointer_batch_size: int = 32
 
 
 @dataclass(frozen=True)
@@ -162,6 +168,8 @@ RANGES = {
     'cwomp.retrieval_epochs': (1, True, None, False),
     'cwomp.small_corpus_epochs': (1, True, None, False),
     'cwomp.small_corpus_sentences': (0, True, None, False),
+    'cwomp.retrieval_batch_size': (1, True, None, False),
+    'cwomp.pointer_batch_size': (1, True, None, False),
     'nllb.calibration_share': (0, False, 1, False),
     'nllb.epochs': (1, True, None, False),
     'nllb.patience': (1, True, None, False),

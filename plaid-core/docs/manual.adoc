@@ -3014,6 +3014,8 @@ epochs = 100                     # epochs of CWoMP's second training, the decode
 retrieval_epochs = 30            # epochs of its first training, the encoder's, which is most of the time, at least 1
 small_corpus_epochs = 1000       # the epochs for a train side under small_corpus_sentences, at least 1
 small_corpus_sentences = 100     # at least 0
+retrieval_batch_size = 128       # examples per step of the first training. Lower it when a project of long sentences runs out of GPU memory, at least 1
+pointer_batch_size = 32          # examples per step of the second training, at least 1
 
 [nllb]
 calibration_share = 0.1    # share of the train side set aside to pick the best epoch, above 0 and below 1

@@ -131,6 +131,19 @@ def test_cwomps_recipe_is_what_train_passes():
         'language=Project', 'batch_size=128', 'num_epochs=1000', 'learning_rate=2e-5', 'warmup_steps=100']
 
 
+def test_the_stage_batch_sizes_come_from_the_settings():
+    from dataclasses import replace
+    from plaid_models import settings
+    before = settings.current()
+    try:
+        settings.use(replace(before, cwomp=replace(before.cwomp, retrieval_batch_size=48, pointer_batch_size=16)))
+        steps = cw.stage_overrides(100, 30)
+        assert 'batch_size=48' in steps['train_retrieval'] and 'batch_size=16' in steps['train_pointer']
+    finally:
+        settings.use(before)
+    assert 'batch_size=128' in cw.stage_overrides(100, 30)['train_retrieval']
+
+
 def test_a_report_joins_morphemes_without_doubling_their_own_boundary_marks():
     from plaid_models.reports import join_morphemes
     assert join_morphemes(['gel', 'iyor'], ['-']) == 'gel-iyor'
