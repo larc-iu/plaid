@@ -88,6 +88,8 @@ export const ProjectModels = ({
   useEffect(() => {
     if (!polling) return undefined;
     const timer = setInterval(() => {
+      // Nobody is looking: a training can run for hours.
+      if (document.hidden) return;
       update.current?.();
       setTick((n) => n + 1);
       setWatch((w) => (w && Date.now() - w.at > WATCH_MS ? null : w));
