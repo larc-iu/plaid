@@ -2801,11 +2801,12 @@ $ python -m plaid_models serve --url https://plaid.example.org --token-file ~/pl
 `serve` runs until it is stopped, so a systemd unit like Plaid's own suits it (see <<Running it as a service>>).
 
 `serve` loads a model at its first request, and the request shows "Loading the model…" while it does.
-A model nobody used for 15 minutes (`idle_minutes`) is dropped at the next sync, and a base model shared by several projects' models goes with the last of them, so an idle server holds no GPU memory.
+A model nobody used for 15 minutes (`idle_minutes`) is dropped at the next sync, and a base model shared by several projects' models goes with the last of them, so an idle server holds no model in GPU memory (CUDA itself keeps a few hundred MB per card once a model has run).
 By default at most two models stay loaded at once (`--max-loaded`), and loading a third drops the one used least recently.
-With `gpu_memory_mb` set, the models stay under that many MB of GPU memory instead, each measured as it loads, and a shared base model counts once.
+With `gpu_memory_mb` set, the models stay under that many MB of GPU memory instead, summed over every GPU the server uses, each measured as it loads, and a shared base model counts once.
 A model in use is never dropped, and a model larger than the cap still loads, alone, with a line in the log.
 
+A model's first load makes no room beforehand, since its cost is not known yet, so the others go only once it has loaded and the card holds both for that while.
 The cap does not count the memory a model works in while it runs, so set it some way below the card's real limit.
 Each sync where something changed logs one line, such as `Models loaded: 2, 3120 MB held, cap 8000 MB.`, and each drop logs its reason: room, idle, or unserved for a model no longer offered.
 It follows the records in the home folder, so a model the nightly pass trains is offered without a restart.
