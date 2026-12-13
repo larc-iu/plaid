@@ -59,14 +59,17 @@ const RESULT_LABELS = {
   failed: msg('Failed'),
 };
 
-/** Why a training ran. A speech-to-text unit counts segments (SEGMENT_TRIGGER_LABELS). */
+/**
+ * What started a training, under "Started by". A speech-to-text unit counts
+ * segments (SEGMENT_TRIGGER_LABELS).
+ */
 const TRIGGER_LABELS = {
-  'no-model': msg('First model'),
+  'no-model': msg('First training'),
   grew: msg('More checked sentences'),
-  'held-out-changed': msg('New held-out sentences'),
-  'plugin-changed': msg('New kind of model'),
-  'language-changed': msg('New language'),
-  asked: msg('Started by hand'),
+  'held-out-changed': msg('Test set changed'),
+  'plugin-changed': msg('Method changed'),
+  'language-changed': msg('Language changed'),
+  asked: msg('By hand'),
 };
 
 /** A history entry's result, or '' for an outcome the app does not know. */
@@ -80,7 +83,6 @@ export const resultLabel = (entry) => {
 
 const SEGMENT_TRIGGER_LABELS = {
   grew: msg('More checked segments'),
-  'held-out-changed': msg('New held-out segments'),
 };
 
 /** A history entry's reason, or '', in the words of the unit's `task`. */

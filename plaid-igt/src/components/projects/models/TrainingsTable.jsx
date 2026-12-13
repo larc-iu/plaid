@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/ui/button';
 import { DataTable } from '@ui/components/shared/data-table.jsx';
 import { dateTime, fullTimestamp } from '@ui/lib/formatTime.js';
-import { t } from '@ui/lib/i18n.js';
+import { t, tc } from '@ui/lib/i18n.js';
 import { SPEECH_TASK, scoreOf } from '@/domain/trainedModels';
 import { resultLabel, scoreName, scoreValue, triggerLabel } from './labels.js';
 
@@ -11,7 +11,7 @@ const when = (e) => e.finishedAt ?? e.startedAt;
 /**
  * A unit's last trainings, newest first: when, on how many sentences (a
  * speech-to-text unit's segments), how many held out, the score, what became
- * of it and why it ran. A gloss unit's score is its share of words right,
+ * of it and what started it. A gloss unit's score is its share of words right,
  * any other unit's its main score (`unit.mainScore`), under that score's name. A training with
  * a report or a recipe opens its page from every cell of its row
  * (`href(runId)`), and its date is drawn as a link. `onUse(entry)`, for a
@@ -91,7 +91,7 @@ export const TrainingsTable = ({ unit, scope, href, onUse, disabled }) => {
     },
     {
       key: 'reason',
-      label: t('Reason'),
+      label: tc('training', 'Started by'),
       sort: (e) => triggerLabel(e, unit.task),
       className: 'p-0 text-muted-foreground',
       render: linked((e) => triggerLabel(e, unit.task)),

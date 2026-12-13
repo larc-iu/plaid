@@ -735,7 +735,7 @@ describe('the trainings table', () => {
         'Success · Current model',
         'More checked sentences',
       ],
-      [dateTime('2026-12-06T03:10:00Z'), '338', '18', '77%', 'Success', 'New held-out sentences'],
+      [dateTime('2026-12-06T03:10:00Z'), '338', '18', '77%', 'Success', 'Test set changed'],
       [dateTime('2026-11-29T03:00:00Z'), '', '', '', 'Failed', ''],
     ]);
     expect(rows[1].querySelector('a').getAttribute('href')).toBe(
@@ -1137,7 +1137,12 @@ describe('the Documents tab', () => {
       { path: at, client, canManage: false },
     );
     await settle(v);
-    expect(texts(v.container, 'thead th')).toEqual(['Name', 'Used for', 'Assignment', 'Checked sentences']);
+    expect(texts(v.container, 'thead th')).toEqual([
+      'Name',
+      'Used for',
+      'Assignment',
+      'Checked sentences',
+    ]);
     expect(texts(rowOf(v, 'Frog'), 'td')).toEqual(['Frog story', 'Training', 'Automatic', '40']);
     expect(texts(rowOf(v, 'Pear'), 'td')).toEqual([
       'Pear story',
@@ -1284,7 +1289,7 @@ describe('the translation section', () => {
       'Test',
       'chrF',
       'Result',
-      'Reason',
+      'Started by',
     ]);
     expect(all(b, 'tbody tr').map((r) => texts(r, 'td'))).toEqual([
       [
@@ -1295,7 +1300,7 @@ describe('the translation section', () => {
         'Success · Current model',
         'More checked sentences',
       ],
-      [dateTime('2026-12-06T04:30:00Z'), '36', '4', '30.0', 'Success', 'First model'],
+      [dateTime('2026-12-06T04:30:00Z'), '36', '4', '30.0', 'Success', 'First training'],
     ]);
   });
 
@@ -1315,7 +1320,7 @@ describe('the translation section', () => {
     });
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p')[0]).toBe(
-      'Success · Current model · New language',
+      'Success · Current model · Language changed',
     );
     const scores = v.container.querySelector('[data-testid="scores"]');
     expect(all(scores, 'tbody tr').map((r) => texts(r, 'td'))[0]).toEqual([

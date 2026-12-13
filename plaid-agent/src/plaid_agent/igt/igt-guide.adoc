@@ -1825,10 +1825,10 @@ The speech-to-text tab has one block, **Transcription**, for the project's segme
 Its counts, its trainings and its report count segments where the other blocks count sentences.
 
 When a training fails, or does not beat the model in use, the model in use stays.
-Under the block, **Trainings** lists the field's last trainings, ten by default, and any older model still kept, with their date, size, score, result and the reason each one ran.
+Under the block, **Trainings** lists the field's last trainings, ten by default, and any older model still kept, with their date, size, score, result and what started each one (**Started by**).
 A result is **Success** (it scored better than the model then in use, or was the first model), **No improvement** (it did not, and was not kept) or **Failed**.
 The training whose model the project uses now is marked **Current model**.
-The reason **New held-out sentences** marks a training scored on a different set of sentences from the ones before it, so its score does not compare directly with earlier rows.
+**Test set changed** marks a training scored on different test sentences from the ones before it, so its score does not compare directly with earlier rows.
 A maintainer puts a kept model back in use with **Use this model** on its row, after a confirmation.
 
 === Training reports
@@ -1883,7 +1883,7 @@ Its block then shows only its past trainings.
 A translation field needs its language before it can be turned on.
 A maintainer picks it under **Settings → Annotation**, in the field's **Language** column (see <<_annotation>>).
 Until then the field's block links there.
-Changing the language trains the field's model again at the next training, and **Trainings** gives the reason **New language**.
+Changing the language trains the field's model again at the next training, and **Trainings** says it was started by **Language changed**.
 Until then, and while a training for the new language fails, the model trained for the old language is not offered, and its block says so.
 
 Trainings normally run at night.
