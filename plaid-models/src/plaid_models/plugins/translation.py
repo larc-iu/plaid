@@ -34,6 +34,7 @@ from plaid_client.workflows.igt import NoGlossField, derive, field_layer_id, glo
 from plaid_client.workflows.requester import requester_of
 
 from ..metrics import sentence_chrf, translation_scores
+from ..reports import join_morphemes
 
 #: Between a sentence's words and its gloss line in a model's input.
 GLOSS_SEPARATOR = ' ||| '
@@ -62,7 +63,7 @@ def gloss_line(sentence, gloss_layer_id) -> Optional[str]:
             gloss = ((gloss_of(w, m, gloss_layer_id) or {}).get('value') or '').strip()
             any_gloss = any_gloss or bool(gloss)
             pieces.append(gloss or '?')
-        words.append('-'.join(pieces) if pieces else '?')
+        words.append(join_morphemes(pieces, ['-'] * (len(pieces) - 1)) if pieces else '?')
     return ' '.join(words) if any_gloss else None
 
 

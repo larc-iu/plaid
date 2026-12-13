@@ -64,6 +64,22 @@ def build_report(run_id: str, rows: List[dict], document_of: Dict[str, str]) -> 
 TRANSLATION = 'translation'
 
 
+#: The marks a morpheme may carry itself to say how it attaches.
+BOUNDARY_MARKS = ('-', '=')
+
+
+def join_morphemes(parts, joiners) -> str:
+    """A word's morphemes (or their glosses) as a report shows them: each
+    joined to the last by its joiner, except where either side already ends
+    or begins with a boundary mark of its own. Data that writes ``i=`` and
+    ``-preg`` reads ``i=preg`` and ``te-nmatun``, never ``i=-preg``."""
+    out = parts[0] if parts else ''
+    for j, p in zip(joiners, parts[1:]):
+        marked = out.endswith(BOUNDARY_MARKS) or p.startswith(BOUNDARY_MARKS)
+        out += p if marked else j + p
+    return out
+
+
 def one_line(text) -> str:
     """A text as one line of a tab-separated table: tabs and line breaks become spaces."""
     return ' '.join(str(text or '').replace('\t', ' ').splitlines())

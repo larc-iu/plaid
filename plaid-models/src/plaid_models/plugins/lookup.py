@@ -21,6 +21,7 @@ from plaid_client.workflows.igt.analyze import begin_analysis, finish_analysis, 
 from plaid_client.workflows.igt.glossing import is_clitic
 
 from ..metrics import analysis_scores
+from ..reports import join_morphemes
 from . import FieldContext, RequestContext
 
 ARTIFACT_FILE = 'lookup.json'
@@ -61,12 +62,8 @@ def trusted_word(w, gloss_layer_id, entry_types) -> Optional[dict]:
 def as_text(a: dict) -> dict:
     """An analysis as a report shows it: morphemes and glosses, each joined
     by the analysis's own joiners."""
-    def joined(parts):
-        out = parts[0] if parts else ''
-        for j, p in zip(a['joiners'], parts[1:]):
-            out += j + p
-        return out
-    return {'morphemes': joined(a['segments']), 'glosses': joined(a['glosses'])}
+    return {'morphemes': join_morphemes(a['segments'], a['joiners']),
+            'glosses': join_morphemes(a['glosses'], a['joiners'])}
 
 
 def key_of(word: dict) -> str:

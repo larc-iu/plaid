@@ -74,6 +74,7 @@ from plaid_client.workflows.igt.glossing import is_clitic
 
 from .. import settings
 from ..metrics import analysis_scores
+from ..reports import join_morphemes
 from ..split import hash_fraction
 
 CWOMP_COMMIT = 'f095281'
@@ -565,12 +566,8 @@ def readable(entries: List[Tuple[str, str]]) -> Tuple[List[str], List[str], dict
     glosses = [decode_piece(g) for _, g in entries]
     joiners = joiners_for([t for _, t in decoded])
 
-    def joined(parts):
-        out = parts[0] if parts else ''
-        for j, x in zip(joiners, parts[1:]):
-            out += j + x
-        return out
-    return forms, glosses, {'morphemes': joined(forms), 'glosses': joined(glosses)}
+    return forms, glosses, {'morphemes': join_morphemes(forms, joiners),
+                            'glosses': join_morphemes(glosses, joiners)}
 
 
 def held_out_scores(model: CwompModel, dev_records: List[dict]) -> dict:

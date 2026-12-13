@@ -129,3 +129,14 @@ def test_cwomps_recipe_is_what_train_passes():
     # The overrides are the ones train_model runs the stages with.
     assert cw.stage_overrides(1000)['train_retrieval'] == [
         'language=Project', 'batch_size=128', 'num_epochs=1000', 'learning_rate=2e-5', 'warmup_steps=100']
+
+
+def test_a_report_joins_morphemes_without_doubling_their_own_boundary_marks():
+    from plaid_models.reports import join_morphemes
+    assert join_morphemes(['gel', 'iyor'], ['-']) == 'gel-iyor'
+    assert join_morphemes(['ev', 'de'], ['=']) == 'ev=de'
+    # Data that marks its own boundaries (DoReCo writes i= and -preg) is not marked twice.
+    assert join_morphemes(['i=', 'preg'], ['-']) == 'i=preg'
+    assert join_morphemes(['te', '-nmatun'], ['-']) == 'te-nmatun'
+    assert join_morphemes(['3SG.RS=', 'make'], ['-']) == '3SG.RS=make'
+    assert join_morphemes([], []) == '' and join_morphemes(['kedi'], []) == 'kedi'
