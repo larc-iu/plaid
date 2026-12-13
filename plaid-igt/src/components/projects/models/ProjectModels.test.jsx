@@ -1036,6 +1036,26 @@ describe("a training's page", () => {
     expect(none.className).toContain('text-destructive');
   });
 
+  it('marks only the model tier that differs, with a dotted underline and words for a screen reader', async () => {
+    const words = [
+      {
+        form: 'sa',
+        expected: { morphemes: 'sa', glosses: '3SG' },
+        predicted: { morphemes: 'sa', glosses: 'then' },
+        correct: false,
+      },
+    ];
+    const client = fakeClient({
+      answer: reportAnswer([{ documentId: 'd2', sentenceId: 's0', wrongWords: 1, words }]),
+    });
+    const v = await mount(project(status({ g1: unit() })), { path: at, client });
+    await settle(v);
+    const word = v.container.querySelector('[data-wrong]');
+    const marked = all(word, '[data-differs]');
+    expect(marked.map((m) => m.textContent)).toEqual(['then (Differs from the correct analysis)']);
+    expect(marked[0].className).toContain('decoration-dotted');
+  });
+
   it('says a refusal during Copy in a plain toast', async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });

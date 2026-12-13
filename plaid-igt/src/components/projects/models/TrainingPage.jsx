@@ -706,8 +706,8 @@ const GlossedWords = ({ columns }) => (
 
 // One held-out sentence: its place in the list, its document (a link to the
 // sentence there), and its words in columns, the correct analysis over the
-// model's, labelled once (COLUMNS). A wrong word's model lines are red, the
-// one mark on the grid.
+// model's, labelled once (COLUMNS). Of a wrong word's model lines, the one
+// that differs from the correct line is marked, the one mark on the grid.
 const ReportSentence = ({ n, sentence, projectId, docName }) => {
   const dir = detectDirection(sentence.words.map((w) => w.form).join(' '));
   return (
@@ -739,7 +739,14 @@ const ReportSentence = ({ n, sentence, projectId, docName }) => {
         </div>
         {sentence.words.map((w, i) => {
           const wrong = !w.correct;
-          const model = wrong ? 'text-destructive' : 'text-muted-foreground';
+          // Only the tier that differs from the correct one is marked: red,
+          // dotted underline and words for a screen reader.
+          const differs = (part) =>
+            wrong && (!w.predicted || w.predicted[part] !== w.expected?.[part]);
+          const model = (part) =>
+            differs(part)
+              ? 'text-destructive underline decoration-dotted underline-offset-2'
+              : 'text-muted-foreground';
           return (
             <div key={i} className="font-text" data-wrong={wrong ? '' : undefined}>
               <span className={cn(ROW, 'font-semibold')} dir="auto">
@@ -752,12 +759,19 @@ const ReportSentence = ({ n, sentence, projectId, docName }) => {
               <span className={cn(ROW, 'text-muted-foreground')}>
                 <Analysis a={w.expected} part="glosses" />
               </span>
-              <span className={cn(ROW, model)}>
-                <Analysis a={w.predicted} part="morphemes" wrong={wrong} />
-              </span>
-              <span className={cn(ROW, model)}>
-                <Analysis a={w.predicted} part="glosses" wrong={wrong} />
-              </span>
+              {['morphemes', 'glosses'].map((part) => (
+                <span
+                  key={part}
+                  className={cn(ROW, model(part))}
+                  data-differs={differs(part) ? '' : undefined}
+                  title={differs(part) ? t('Differs from the correct analysis') : undefined}
+                >
+                  <Analysis a={w.predicted} part={part} wrong={differs(part)} />
+                  {differs(part) && (
+                    <span className="sr-only"> ({t('Differs from the correct analysis')})</span>
+                  )}
+                </span>
+              ))}
             </div>
           );
         })}
