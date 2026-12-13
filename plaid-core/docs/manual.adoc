@@ -2754,8 +2754,8 @@ The IGT guide's link:igt-guide.html#_sharing_and_permissions[Sharing and Permiss
 
 == Trained models
 
-The IGT app can offer each project models trained on its own checked analyses and translations (see the IGT guide's chapter on trained models).
-A model is trained for one field: a gloss field, for word analysis, or the project's translation field, for translation.
+The IGT app can offer each project models trained on its own checked analyses, translations and transcriptions (see the IGT guide's chapter on trained models).
+A model is trained for one layer: a gloss field, for word analysis, the project's translation field, for translation, or its time-alignment layer, for speech-to-text.
 Two commands of the `plaid-models` package do the work, on a machine with a GPU: `train`, one pass over the projects, run nightly, and `serve`, which offers the models in use as services.
 Both reach Plaid through its API with an administrator's named API token, kept in a file.
 
@@ -2785,7 +2785,7 @@ It trains such a field when it has no model yet, when its checked sentences grew
 These numbers, and the others below, are defaults that the home folder's settings file may change (see <<Trained model settings>>).
 It keeps the better of the new model and the one in use, and a pass with nothing new to learn changes nothing.
 A release that changes how a model trains trains every field once more at its next pass.
-Without `--translation-plugin` (see <<Translation models>>), a pass trains gloss fields only.
+Without `--translation-plugin` (see <<Translation models>>) and `--speech-plugin` (see <<Speech-to-text models>>), a pass trains gloss fields only.
 Run it from a timer at night, when the GPU is free.
 A pass that finds another one running, such as a Train now, waits for it to end, for up to 12 hours by default, and then gives up.
 `--dry-run` says what a pass would train, and trains and writes nothing.
@@ -2832,7 +2832,7 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
 ----
 
 `--now` trains each field that has enough checked sentences, without waiting for growth, and even on data a run failed on.
-`serve` starts it with its own `--url`, `--token-file`, `--home`, `--plugin`, `--translation-plugin` and plug-in options, so give `serve` the same plug-in options the nightly pass gets.
+`serve` starts it with its own `--url`, `--token-file`, `--home`, `--plugin`, `--translation-plugin`, `--speech-plugin` and plug-in options, so give `serve` the same plug-in options the nightly pass gets.
 Its output goes to `serve`'s log.
 While any pass holds the home folder, a Train now or a Use this model is refused with "A training is already running".
 A Train now that `serve` starts runs to its end even when `serve` is stopped from its terminal.
@@ -2889,11 +2889,58 @@ Each trained model takes a few tens of MB.
 In memory too, `serve` loads the base model once and attaches each project's adapter to it, and it translates for one request at a time.
 `--translation-plugin memory` is a small model for testing, which runs on a CPU in a moment and needs no download.
 
+=== Speech-to-text models
+
+A project's time-alignment layer, the segments of its recordings, may have a speech-to-text model of its own.
+It trains on the segments a person made or confirmed, in documents with a recording, each segment's recording heard against its text.
+A segment shorter than 0.3 seconds is never used, nor one longer than 30 seconds (by default).
+The plug-in for it is MMS, Meta's MMS 1B speech recognition model, adapted to each project.
+A pass trains speech-to-text only when it is given `--speech-plugin mms`, and `serve` needs the same option for Train now.
+
+[source,console]
+----
+$ python -m plaid_models train --url https://plaid.example.org --token-file ~/plaid-models.token \
+    --home ~/plaid-models --cwomp-device cuda:0 --speech-plugin mms --mms-device cuda:0
+----
+
+MMS needs PyTorch and Transformers, the `mms` extra of plaid-models, and the `ffmpeg` program, which decodes the recordings.
+`train` and `serve` look for `ffmpeg` on the `PATH` and refuse to start without it.
+The `ffmpeg` key of the settings file may name it by its absolute path instead.
+MMS trains on the GPU it sees, or on the one `--mms-device` names.
+
+The base model is not part of Plaid, and plaid-models never downloads it.
+Download it once into the home folder, at `base-models/mms-1b-all`, without its per-language adapter files, which no training reads:
+
+[source,console]
+----
+$ huggingface-cli download facebook/mms-1b-all config.json model.safetensors preprocessor_config.json \
+    tokenizer_config.json vocab.json --local-dir ~/plaid-models/base-models/mms-1b-all
+----
+
+IMPORTANT: MMS's weights are licensed CC-BY-NC 4.0, for non-commercial use only.
+By downloading them, the operator accepts that licence for the server.
+
+MMS has small adapter layers of its own, one in each layer of the model, and an output layer of characters.
+A training leaves the base model as it is and trains fresh adapter layers and an output layer for the characters of the project's checked segments, so no language needs to be named.
+A trained model holds those weights alone, a few MB, and it refuses to load on any other copy of the base model than the one it was trained on.
+A tenth of each training's segments (by default) is set aside to choose the best epoch by character error rate, and training stops after three epochs without a lower one.
+The time-alignment layer trains only from 100 checked segments (by default).
+
+A model is scored on its held-out segments by character error rate, the main score, and word error rate.
+Both are the edits that turn the model's text into the checked text, counted in characters or in words, over the checked text's length, so lower is better.
+Texts are compared after Unicode NFC normalisation and with runs of spaces made one, and case and punctuation count.
+
+The model is offered to the IGT app as a transcription service.
+It transcribes only inside segments that speech detection proposed, so the app runs speech detection first, and a request without proposed segments is refused.
+Like any transcription service, it replaces only the machine-made segments nobody checked, unless the person asks it to overwrite.
+The base model takes about 4 GB on disk, once for every project, and `serve` loads it once and transcribes for one request at a time.
+`--speech-plugin length` is a small model for testing, which gives each segment the text of the training segment nearest it in length, and needs no download, no `ffmpeg` and no GPU.
+
 === The split and its overrides
 
 Each project's documents are split once for all its fields: a tenth of them (by default) are held out by the hash of their id, and the models are scored on them.
 A project with fewer than ten documents (by default) holding checked sentences is split by sentence instead.
-A document counts when any gloss field or the translation field has a checked sentence in it, whichever plug-ins the server trains with and whichever fields are switched on.
+A document counts when any gloss field or the translation field has a checked sentence in it, or the time-alignment layer a checked segment, whichever plug-ins the server trains with and whichever fields are switched on.
 So the split depends on the project's data alone, and switching a field on or off changes nothing for the others.
 A maintainer may put a document on either side for good from the Models tab, which stores the choice in the project's settings.
 By sentence, such a choice moves the whole document to its side.
@@ -2937,6 +2984,9 @@ growth_share = 0.2         # growth of the checked sentences that trains again, 
 growth_sentences = 200     # or this many more checked sentences, whichever comes first, at least 1
 minimum_sentences = 10     # no gloss training below this many checked sentences, at least 2
 translation_minimum_sentences = 200  # no translation training below this many, at least 2
+speech_minimum_segments = 100   # no speech-to-text training below this many checked segments, at least 2
+speech_longest_segment_seconds = 30.0  # longer segments are no speech-to-text example, above 0.3
+ffmpeg = "ffmpeg"          # the program that decodes recordings, a name on PATH or an absolute path
 held_out_share = 0.1       # share of documents, or sentences, held out, above 0 and below 1
 minimum_documents = 10     # fewer documents with checked sentences split by sentence, at least 2
 report_mix_ups = 20        # mix-ups a held-out report lists, at least 0
@@ -2964,20 +3014,31 @@ batch_size = 8             # sentences per training step and per translation bat
 max_source_tokens = 256    # tokens kept of a sentence's words and glosses, at least 8
 max_target_tokens = 128    # tokens kept of a translation, at least 8
 num_beams = 4              # beams when translating, at least 1
+
+[mms]
+calibration_share = 0.1    # share of the train side set aside to pick the best epoch, above 0 and below 1
+epochs = 30                # the most epochs a training runs, at least 1
+patience = 3               # epochs without a lower calibration character error rate before training stops, at least 1
+learning_rate = 1e-3       # the learning rate of the adapter and output layers, above 0
+warmup_epochs = 1.0        # epochs over which the learning rate rises to its full value, at least 0
+batch_size = 4             # segments per training step and per transcription batch, at least 1
 ----
 
 What a change does at the next pass:
 
 * `held_out_share` and `minimum_documents` change the held-out set of most projects.
 Every field of those projects then trains again, and its new scores are not comparable with the history's older ones, which were taken on another held-out set.
-* `growth_share`, `growth_sentences`, `minimum_sentences` and `translation_minimum_sentences` change when a field next trains, and the Models tab shows the new counts.
-`minimum_sentences` is a gloss field's minimum and `translation_minimum_sentences` the translation field's, and a field that falls under its minimum keeps the model it has.
+* `growth_share`, `growth_sentences`, `minimum_sentences`, `translation_minimum_sentences` and `speech_minimum_segments` change when a field next trains, and the Models tab shows the new counts.
+`minimum_sentences` is a gloss field's minimum, `translation_minimum_sentences` the translation field's and `speech_minimum_segments` the time-alignment layer's, and a field that falls under its minimum keeps the model it has.
+For the time-alignment layer, the growth counts segments.
 A field trains again at whichever of `growth_share` and `growth_sentences` it reaches first.
 * `other_models_kept` and `history_length` change how many models and reports each field keeps.
 Lowering one deletes the extra models or reports at the field's next training.
 A kept model always has its entry in the history, even beyond `history_length`.
 * `report_mix_ups` applies to the reports of later trainings.
-* The `[cwomp]` and `[nllb]` keys apply to later trainings.
+* `speech_longest_segment_seconds` changes which segments are examples, and may so change the counts and the held-out set.
+* `ffmpeg` applies at the next start of `train` and `serve`.
+* The `[cwomp]`, `[nllb]` and `[mms]` keys apply to later trainings.
 `--cwomp-epochs` on the command line overrides every CWoMP epoch key.
 `num_beams` also applies to translations `serve` makes.
 The models in use keep their scores and train again only for the usual reasons.
