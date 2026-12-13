@@ -9,6 +9,7 @@ score and the incumbent's on the same held-out set, and the better of the
 two in use. The project's status is published after each state change.
 """
 
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -138,12 +139,13 @@ class Trainer:
 
     # --- the pass ---------------------------------------------------------------
 
-    def run(self, project_ids: Optional[List[str]] = None) -> None:
-        # One pass at a time per home: two would train the same field at
-        # once, and one's retention would delete the other's candidate.
-        # A pass that finds the lock held waits up to LOCK_WAIT_S for it, so
-        # that a Train now running when the nightly starts delays the nightly
-        # rather than skipping every project.
+    @contextlib.contextmanager
+    def _locked(self):
+        """One pass at a time per home: two would train the same field at
+        once, and one's retention would delete the other's candidate. A pass
+        that finds the lock held waits up to LOCK_WAIT_S for it, so that a
+        Train now running when the nightly starts delays the nightly rather
+        than skipping every project."""
         with open(self.home.path / 'train.lock', 'w') as lock:
             waited = 0.0
             while True:
@@ -158,6 +160,10 @@ class Trainer:
                         self.log(f'Another training pass is running on {self.home.path}: waiting for it.')
                     time.sleep(LOCK_POLL_S)
                     waited += LOCK_POLL_S
+            yield
+
+    def run(self, project_ids: Optional[List[str]] = None) -> None:
+        with self._locked():
             self._check_server()
             preflight = getattr(self.plugin, 'preflight', None)
             if preflight:
@@ -167,6 +173,65 @@ class Trainer:
                 shutil.rmtree(self.home.path / 'work', ignore_errors=True)
                 self._end_interrupted()
             self._run(project_ids)
+
+    # --- scoring the kept models again ------------------------------------------
+
+    def rescore(self, project_ids: Optional[List[str]] = None) -> None:
+        """Score each kept model of the plug-in (the one in use and the one
+        before) again on its own recorded held-out documents or sentences, as
+        they read today, store the scores and the report in place of the old
+        ones, and publish each project's status. Nothing is trained, and no
+        model changes use."""
+        wanted = set(project_ids or [])
+        with self._locked():
+            self._check_server()
+            for p in self.client.projects.list() or []:
+                if (wanted and p['id'] not in wanted) or not is_igt(p.get('config')):
+                    continue
+                try:
+                    self._rescore_project(p['id'])
+                except Exception:  # noqa: BLE001 - one project's failure is not the others'
+                    self.log(f'Project {p.get("name")} ({p["id"]}) failed:\n{traceback.format_exc()}')
+
+    def _rescore_project(self, project_id: str) -> None:
+        project = self.client.projects.get(project_id)
+        shape = igt_shape(project)
+        if shape is None or not shape.gloss_fields:
+            return
+        kept = {f.id: [r for r in self.records.runs(project_id, f.id)
+                       if r['status'] == 'trained' and r['plugin'] == self.plugin.name and r.get('artifact_path')
+                       and not r.get('artifact_deleted') and Path(r['artifact_path']).is_dir()]
+                for f in shape.gloss_fields}
+        if not any(kept.values()):
+            self.log(f'{project.get("name")} ({project_id}): no kept {self.plugin.name} model.')
+            return
+        entry_types = project_entry_types(self.client, project)
+        contexts = {f.id: FieldContext(self.client, project, shape, f.id, f.name,
+                                       shape.translation.name if shape.translation else None, entry_types)
+                    for f in shape.gloss_fields}
+        by_field, _ = self._examples(project, shape, contexts, entry_types)
+        for f in shape.gloss_fields:
+            by_doc = by_field[f.id]
+            for run in kept[f.id]:
+                recorded = run.get('split') or {}
+                held = set(recorded.get('held_out_ids') or [])
+                if recorded.get('unit') == DOCUMENT:
+                    examples = [e for d in sorted(by_doc) if d in held for e in by_doc[d]]
+                else:
+                    examples = [e for d in sorted(by_doc) for e in by_doc[d] if e['id'] in held]
+                if not examples:
+                    self.log(f'  {f.name} ({f.id}), run {run["id"]}: its held-out sentences are gone. Kept as it was.')
+                    continue
+                scores = dict(self.plugin.score(Path(run['artifact_path']), examples, self.log))
+                rows = scores.pop('sentences', None)
+                if rows is not None:
+                    document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
+                    write_report(self.home.report_path(project_id, f.id, run['id']),
+                                 build_report(run['id'], rows, document_of))
+                self.records.update_run(run['id'], scores=scores)
+                self.log(f'  {f.name} ({f.id}), run {run["id"]}: held-out word accuracy {_pct(scores)} '
+                         f'on {len(examples)} sentences.')
+        self._publish(project, shape)
 
     def _check_server(self) -> None:
         """A home folder serves one Plaid server, the one its first pass

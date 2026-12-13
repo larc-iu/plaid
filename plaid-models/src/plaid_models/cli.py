@@ -18,6 +18,11 @@ offered back to it as services.
       each project's Models page, and starts Train now with the plug-in
       ``--plugin`` names and its options.
 
+  python -m plaid_models rescore --url URL --token-file FILE [--project ID ...]
+      Scores each kept model (the one in use and the one before) again on
+      its own held-out set, as its documents read today, stores the scores
+      and the report, and publishes the status. Trains nothing.
+
   python -m plaid_models rollback --project ID --field ID
       Puts a field's previous model back in use.
 
@@ -76,6 +81,12 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument('--sync-interval', type=float, default=30.0, help='Seconds between syncs (default: 30)')
     s.add_argument('--plugin', default='cwomp', help='The model Train now trains (default: cwomp)')
     add_plugin_arguments(s)
+
+    rs = sub.add_parser('rescore', help='Score the kept models again on their held-out sets')
+    _common(rs)
+    rs.add_argument('--project', action='append', default=[], metavar='ID', help='Only this project (repeatable)')
+    rs.add_argument('--plugin', default='cwomp', help='The plug-in whose models to score (default: cwomp)')
+    add_plugin_arguments(rs)
 
     r = sub.add_parser('rollback', help='Put a field\'s previous model back in use')
     _common(r, connect=False)
@@ -141,6 +152,10 @@ def main(argv=None) -> None:
         from .trainer import Trainer
         Trainer(_client(args.url, args.token_file), home, Plugins(args), args.plugin,
                 dry_run=args.dry_run, retry_failed=args.retry_failed, force=args.now).run(args.project)
+    elif args.command == 'rescore':
+        check_installed(Plugins(args), [args.plugin])
+        from .trainer import Trainer
+        Trainer(_client(args.url, args.token_file), home, Plugins(args), args.plugin).rescore(args.project)
     elif args.command == 'serve':
         check_installed(Plugins(args), sorted(plugins_in_use(home)))
         from .serve import Host

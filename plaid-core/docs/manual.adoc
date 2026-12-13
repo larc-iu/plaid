@@ -2838,6 +2838,8 @@ A changed held-out set trains again at the next pass.
 Each training keeps its model's analysis of every held-out sentence beside the checked analysis, under `reports/` in the home folder.
 A field keeps the reports of its last ten trainings, the same ones its history on the Models tab shows, and those of the model in use and the previous model, and deletes the others.
 A report is read only through `serve`, and only by members of its project.
+`python -m plaid_models rescore`, with the options the nightly pass takes, scores the model in use and the previous one of each field again on their own held-out sets, as those documents read now.
+It replaces their scores and reports and publishes the status, and trains nothing.
 
 === The GPU
 

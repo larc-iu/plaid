@@ -486,3 +486,47 @@ def test_a_run_scored_before_the_new_scores_lacks_their_keys():
     run = {'id': 'r', 'field_id': 'f', 'plugin': 'cwomp', 'split': {}, 'scores': {'word_accuracy': 0.5}}
     assert not {'glossMer', 'segmentationF1', 'segmentationCorrectWords',
                 'glossCorrectAmongSegmentedWords'} & set(model_status(run))
+
+
+# --- rescore (round 2026-12-13) ---------------------------------------------------
+
+def test_rescore_scores_the_model_in_use_again_on_its_own_held_out_set(tmp_path):
+    """A run stored before the PolyGloss metrics gets them, its report is
+    written again, and the status is republished. Nothing trains."""
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    run_id = home.records.active(F.PID, F.GLOSS).run_id
+    old = home.records.run(run_id)
+    home.records.update_run(run_id, scores={k: old['scores'][k] for k in ('word_accuracy', 'words', 'correct')})
+    home.report_path(F.PID, F.GLOSS, run_id).unlink()
+    # A document added since does not join the run's held-out set.
+    client.docs.update({d['id']: d for d in docs(1, prefix='new')})
+    t = trainer(client, home)
+    t.rescore()
+    run = home.records.run(run_id)
+    assert run['scores'] == old['scores']
+    assert run['scores']['gloss_mer'] is not None
+    assert home.report_path(F.PID, F.GLOSS, run_id).exists()
+    assert status_of(client)['units'][F.GLOSS]['model']['glossMer'] == run['scores']['gloss_mer']
+    assert [r['id'] for r in home.records.runs()] == [run_id] and not t.decisions
+
+
+def test_rescore_leaves_a_run_whose_held_out_documents_are_gone(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    run_id = home.records.active(F.PID, F.GLOSS).run_id
+    scores = {'word_accuracy': 0.5, 'words': 2, 'correct': 1}
+    home.records.update_run(run_id, scores=scores)
+    for d in home.records.run(run_id)['split']['held_out_ids']:
+        del client.docs[d]
+    trainer(client, home).rescore()
+    assert home.records.run(run_id)['scores'] == scores
+
+
+def test_the_rescore_command_takes_the_train_connection_and_plugin_options():
+    from plaid_models.cli import parser
+    args = parser().parse_args(['rescore', '--url', 'http://x', '--token-file', 't', '--project', 'p1',
+                                '--plugin', 'lookup'])
+    assert (args.command, args.project, args.plugin) == ('rescore', ['p1'], 'lookup')
