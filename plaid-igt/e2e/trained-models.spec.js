@@ -27,7 +27,7 @@ const PLAIN = {
 };
 const PREFERRED = {
   serviceId: `e2e:zzz-trained-${STAMP}`,
-  serviceName: 'Trained here',
+  serviceName: 'Trained on this project',
   description: 'Proposes segmentation and glosses',
 };
 
@@ -722,7 +722,9 @@ test('Auto-analyze starts on the service that asks to be preferred', async ({ pa
   await expect(step).toBeEnabled({ timeout: 15000 });
   await step.setChecked(true);
   const line = dialog.getByRole('group', { name: 'Morphemes and glosses' });
-  await expect(line.getByRole('combobox', { name: 'Method' })).toHaveText('Trained here');
+  await expect(line.getByRole('combobox', { name: 'Method' })).toHaveText(
+    'Trained on this project',
+  );
 });
 
 test('a member reads the speech-to-text section and a training, then a maintainer switches it on', async ({
