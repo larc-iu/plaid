@@ -95,7 +95,7 @@
     null
   ],
   "project.trainedModelSplit": [
-    "This format has no place for the training or held-out side chosen for 3 documents.",
+    "This format has no place for the train or test side chosen for 3 documents.",
     null,
     null
   ],

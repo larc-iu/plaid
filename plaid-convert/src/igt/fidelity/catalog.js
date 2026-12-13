@@ -280,7 +280,7 @@ export const FEATURES = [
   },
   {
     key: 'project.trainedModelSplit',
-    what: 'a document a maintainer put on the training or held-out side for trained models',
+    what: 'a document a maintainer put on the train or test side for trained models',
     detect: (s) =>
       count(Object.values(igt(s).trainedModelsSplit || {}), (side) =>
         TRAINED_MODELS_SIDES.includes(side),

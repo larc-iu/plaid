@@ -337,7 +337,7 @@ export const FEATURE_COPY = {
     group: 'settings',
     unit: 'document',
     lost: msg(
-      'This format has no place for the training or held-out side chosen for {n, plural, one {# document} other {# documents}}.',
+      'This format has no place for the train or test side chosen for {n, plural, one {# document} other {# documents}}.',
     ),
   },
   'project.compose': {

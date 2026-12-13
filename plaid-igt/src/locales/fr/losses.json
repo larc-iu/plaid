@@ -73,7 +73,7 @@
   "This format has no place for the default settings of services.": "Ce format n’a pas de place pour les réglages par défaut des services.",
   "This format has no place for the automatic analysis settings.": "Ce format n’a pas de place pour les réglages de l’analyse automatique.",
   "This format has no place for the model training switch on {n, plural, one {# field} other {# fields}}.": "Ce format n’a pas de place pour l’entraînement de modèles activé sur {n, plural, one {# champ} other {# champs}}.",
-  "This format has no place for the training or held-out side chosen for {n, plural, one {# document} other {# documents}}.": "Ce format n’a pas de place pour le choix entre entraînement et mise de côté fait pour {n, plural, one {# document} other {# documents}}.",
+  "This format has no place for the train or test side chosen for {n, plural, one {# document} other {# documents}}.": "Ce format n’a pas de place pour le choix entre entraînement et test fait pour {n, plural, one {# document} other {# documents}}.",
   "This format has no place for {n, plural, one {# compose code} other {# compose codes}}.": "Ce format n’a pas de place pour {n, plural, one {# code de composition} other {# codes de composition}}.",
   "This format keeps only {kept, number} of {n, plural, one {# compose code} other {# compose codes}}.": "Ce format ne garde que {kept, number} sur {n, plural, one {# code de composition} other {# codes de composition}}.",
   "This format may not keep all of {n, plural, one {# compose code} other {# compose codes}}.": "Ce format ne garde peut-être pas {n, plural, one {# code de composition} other {# codes de composition}} dans tous les cas.",
