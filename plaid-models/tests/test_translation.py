@@ -581,3 +581,41 @@ def test_a_request_is_refused_once_the_language_changed(tmp_path):
     host.client = client
     helper = servicetest.run(ChannelService(host, spec, plugin), dict(REQUEST))
     assert helper.results == [] and client.payloads('spans.bulk_create') == []
+
+
+# --- review round: the model's language, and the split from the data alone ----------
+
+def test_the_model_block_names_the_language_its_model_was_trained_for(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    u = status_of(client)['units'][F.TRANS]
+    assert u['language'] == u['model']['language'] == 'en'
+    assert 'language' not in status_of(client)['units'][F.GLOSS]['model']
+    # The field's language removed: the unit names none, the model still its own.
+    set_language(client, None)
+    trainer(client, home).run()
+    u = status_of(client)['units'][F.TRANS]
+    assert 'language' not in u and u['model']['language'] == 'en' and u['reason'] == 'no-language'
+    # Another language: the model trained for it goes in, and says so.
+    set_language(client, 'fr')
+    trainer(client, home).run()
+    u = status_of(client)['units'][F.TRANS]
+    assert u['language'] == u['model']['language'] == 'fr'
+
+
+def split_with(tmp_path, name, gloss, translation, language='en'):
+    client = F.FakeClient(F.project(BOTH_ON, language=language), mixed_docs())
+    home = Home(tmp_path / name)
+    trainer(client, home, translation=translation, gloss=gloss).run()
+    sp = home.records.project_split(F.PID)
+    return sp['unit'], sp['held_out_documents']
+
+
+def test_no_plugin_choice_or_language_changes_the_split(tmp_path):
+    both = split_with(tmp_path, 'a', 'lookup', 'memory')
+    assert both[0] == 'document'
+    assert split_with(tmp_path, 'b', None, 'memory') == both
+    assert split_with(tmp_path, 'c', 'lookup', None) == both
+    assert split_with(tmp_path, 'd', 'lookup', 'memory', language=None) == both
+    assert split_with(tmp_path, 'e', 'lookup', 'memory', language='tlh') == both

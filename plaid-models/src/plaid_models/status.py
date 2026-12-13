@@ -33,7 +33,8 @@ translation unit) has no status key.
 
 A translation unit (task ``translation``, unit id and ``layerId`` the
 translation field's span layer id) also has ``mainScore: "chrf"``, the
-field's confirmed ``language`` when it has one, and in its model block,
+field's confirmed ``language`` when it has one, its model block the
+``language`` that model was trained for, and in its model block,
 history entries and their ``incumbent`` a ``scores`` list of ``{key, value}``
 (``chrf`` first, then ``bleu``) in place of the gloss keys.
 
@@ -134,10 +135,17 @@ def _scores(scores: Optional[dict], task: str = GLOSS) -> dict:
 
 def model_status(run: dict, task: str = GLOSS) -> dict:
     split = run.get('split') or {}
-    return {'runId': run['id'], 'serviceId': service_id_for(run['field_id']), 'plugin': run['plugin'],
-            'trainedAt': run.get('finished_at'), 'trainSentences': split.get('train'),
-            'heldOutSentences': split.get('held_out'), **_scores(run.get('scores'), task),
-            'split': split.get('unit')}
+    out = {'runId': run['id'], 'serviceId': service_id_for(run['field_id']), 'plugin': run['plugin'],
+           'trainedAt': run.get('finished_at'), 'trainSentences': split.get('train'),
+           'heldOutSentences': split.get('held_out'), **_scores(run.get('scores'), task),
+           'split': split.get('unit')}
+    # The language a translation model was trained for, which the unit's own
+    # ``language`` (the field's, as read at the publish) need not be: it is
+    # served only while the two agree.
+    language = (run.get('snapshot') or {}).get('language')
+    if task == TRANSLATION and language:
+        out['language'] = language
+    return out
 
 
 def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: bool,
