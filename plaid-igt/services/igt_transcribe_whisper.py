@@ -50,7 +50,9 @@ alone, and each segment it writes carries the channel's speaker.
 
 When the document has proposed segments (from speech detection), the app sends
 them, and this service hears each one on its own and writes its text there, at
-the proposal's own times. A proposal it hears nothing in stays a proposal, and
+the proposal's own times. It asks for speech detection to run first, so the
+app's "Detect speech first" starts on: given a whole recording, Whisper can
+invent text in its silences and noise. A proposal it hears nothing in stays a proposal, and
 so does one shorter than a second. With no language given, the language is
 detected once, from the first 30 seconds of the recording (or the channel),
 and every proposal is heard in it. Without proposals the whole recording is
@@ -188,8 +190,11 @@ class WhisperASRService(BaseService):
             description='Automatic speech recognition using OpenAI\'s Whisper',
             tasks=[TASKS.TRANSCRIBE],
             summary=SUMMARY,
-            # Takes the proposed segments a request names (see regions.py).
+            # Takes the proposed segments a request names (see regions.py),
+            # and asks for detection first: heard whole, a recording's
+            # silences and noise come back as invented text.
             regions=True,
+            detect_speech_first=True,
             parameters=[
                 Param.enum('model_size', 'Model size', WHISPER_MODEL_SIZES, default='base',
                            description='Larger models are more accurate but slower and use more memory.'),

@@ -89,6 +89,14 @@ def test_build_extras_declares_regions_only_when_asked():
     assert 'regions' not in build_extras(['transcribe'])
 
 
+def test_build_extras_asks_for_detection_first_only_beside_regions():
+    asked = build_extras(['transcribe'], regions=True, detect_speech_first=True)
+    assert asked['detect_speech_first'] is True
+    assert 'detect_speech_first' not in build_extras(['transcribe'], regions=True)
+    with pytest.raises(ValueError):
+        build_extras(['transcribe'], detect_speech_first=True)
+
+
 # --- the clip of each region -------------------------------------------------
 
 def test_a_wav_clip_is_the_regions_own_samples(tmp_path):

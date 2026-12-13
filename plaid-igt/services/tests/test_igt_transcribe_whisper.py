@@ -816,6 +816,12 @@ def test_the_service_declares_that_it_takes_regions():
     assert _service(module).extras['regions'] is True
 
 
+def test_the_service_asks_for_speech_detection_first():
+    pytest.importorskip('numpy')
+    module, _ = load_whisper()
+    assert _service(module).extras['detect_speech_first'] is True
+
+
 def test_each_proposal_gets_its_text_at_its_own_times(monkeypatch):
     pytest.importorskip('numpy')
     _media(monkeypatch)

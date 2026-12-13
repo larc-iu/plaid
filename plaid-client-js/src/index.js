@@ -143,6 +143,7 @@ export {
   TASKS,
   servesTask,
   takesRegions,
+  prefersDetectionFirst,
   prefersWhenNoDefault,
   filterServicesByTask,
   getParamSchema,

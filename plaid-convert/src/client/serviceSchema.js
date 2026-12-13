@@ -26,6 +26,7 @@
  *         scope?, role? }               // field: 'Sentence' | 'Word' | 'Morpheme'
  *     ],
  *     regions?: true,                   // transcribe: takes `regions` (below)
+ *     detectSpeechFirst?: true,         // transcribe: asks for speech detection first (below)
  *     preferWhenNoDefault?: true,       // chosen first where no default is set (below)
  *   }
  *
@@ -34,6 +35,13 @@
  * `{timeBegin, timeEnd, speaker?}` in seconds. It transcribes each on its own
  * and writes the text there, at those times, and without them it transcribes
  * the whole recording.
+ *
+ * Such a service declaring `detectSpeechFirst: true` as well asks for speech
+ * detection to run before it: an app offers a choice to detect speech first,
+ * on by default, and sends the regions detection proposed. A service that
+ * takes regions and declares nothing more has the choice offered off. A
+ * service that finds its own segments declares neither, and is offered no
+ * choice.
  *
  * A service declaring `preferWhenNoDefault: true` asks to be the one a
  * picker starts on where the project names no default for the task and the
@@ -208,6 +216,16 @@ export function servesTask(service, task) {
  */
 export function takesRegions(service) {
   return service?.extras?.regions === true;
+}
+
+/**
+ * Does `service` ask for speech detection to run before it, as its declared
+ * `extras.detectSpeechFirst` says? Only a service that takes regions can.
+ * @param {{extras?: {regions?: boolean, detectSpeechFirst?: boolean}}} service
+ * @returns {boolean}
+ */
+export function prefersDetectionFirst(service) {
+  return takesRegions(service) && service.extras.detectSpeechFirst === true;
 }
 
 /**

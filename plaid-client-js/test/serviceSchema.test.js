@@ -12,6 +12,7 @@ import {
   TASKS,
   servesTask,
   takesRegions,
+  prefersDetectionFirst,
   prefersWhenNoDefault,
   filterServicesByTask,
   getParamSchema,
@@ -49,6 +50,26 @@ test('takesRegions reads only a declared regions: true', () => {
   assert.equal(takesRegions(null), false);
   // Recased from what a Python service declares, unchanged.
   assert.equal(takesRegions({ extras: transformResponse({ regions: true }) }), true);
+});
+
+test('prefersDetectionFirst reads a declared detectSpeechFirst: true beside regions: true', () => {
+  const regions = { tasks: ['transcribe'], regions: true };
+  assert.equal(prefersDetectionFirst({ extras: { ...regions, detectSpeechFirst: true } }), true);
+  assert.equal(prefersDetectionFirst({ extras: { ...regions, detectSpeechFirst: 'yes' } }), false);
+  assert.equal(prefersDetectionFirst({ extras: regions }), false);
+  // Without regions there is nothing for detection to hand on.
+  assert.equal(
+    prefersDetectionFirst({ extras: { tasks: ['transcribe'], detectSpeechFirst: true } }),
+    false,
+  );
+  assert.equal(prefersDetectionFirst(null), false);
+  // A Python service declares detect_speech_first, recased on the way in.
+  assert.equal(
+    prefersDetectionFirst({
+      extras: transformResponse({ regions: true, 'detect-speech-first': true }),
+    }),
+    true,
+  );
 });
 
 test('prefersWhenNoDefault reads only a declared preferWhenNoDefault: true', () => {

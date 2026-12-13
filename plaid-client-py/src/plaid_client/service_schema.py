@@ -171,7 +171,7 @@ class Param:
 
 
 def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=False,
-                 regions=False):
+                 regions=False, detect_speech_first=False):
     """Assemble a standardized self-description ``extras`` dict.
 
     Args:
@@ -190,7 +190,14 @@ def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=Fa
             into a segment each at those times. An app with proposed segments
             sends them to such a service only. See
             ``plaid_client.workflows.asr.regions``.
+        detect_speech_first: With ``regions``, ask for speech detection to
+            run before the service: an app offers to detect speech first, on
+            by default, and sends the regions detection proposed. Without it
+            the choice is offered off. A service that finds its own segments
+            declares neither. Refused without ``regions``.
     """
+    if detect_speech_first and not regions:
+        raise ValueError('detect_speech_first needs regions: detection hands on regions')
     extras = {'schema_version': 1, 'tasks': list(tasks or [])}
     if summary is not None:
         extras['summary'] = summary
@@ -199,6 +206,8 @@ def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=Fa
         extras['delegation'] = True
     if regions:
         extras['regions'] = True
+    if detect_speech_first:
+        extras['detect_speech_first'] = True
     if extra:
         extras.update(extra)
     return extras
