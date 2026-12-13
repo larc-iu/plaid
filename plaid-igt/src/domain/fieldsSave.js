@@ -18,8 +18,10 @@ import {
   readFieldLang,
   readLexiconField,
   readSentenceRole,
+  readTranslationLanguage,
   LEXICON_FIELD_KEY,
   SENTENCE_ROLE_KEY,
+  TRANSLATION_LANGUAGE_KEY,
 } from './igtConfig.js';
 import { readTagsetName } from './tagsets.js';
 import { notSetUp } from '@ui/domain/setupGuard.js';
@@ -68,6 +70,7 @@ export const extractFields = (project) => {
     lang: readFieldLang(spanLayer.config),
     lexiconField: readLexiconField(spanLayer.config),
     sentenceRole: readSentenceRole(spanLayer.config),
+    language: readTranslationLanguage(spanLayer.config),
   }));
   if (fields.length === 0 && !ignoredTokensConfig) return null;
 
@@ -190,6 +193,31 @@ const queueRest = (b, data, change, { primary, managed }, layerIds, projectConfi
       next
         ? b.spanLayers.setConfig(id, IGT_NAMESPACE, SENTENCE_ROLE_KEY, next, undefined, options)
         : b.spanLayers.deleteConfig(id, IGT_NAMESPACE, SENTENCE_ROLE_KEY, undefined, options),
+  );
+  // A translation field's confirmed language, which a model trainer outside
+  // the app translates into.
+  sync(
+    change.language,
+    TRANSLATION_LANGUAGE_KEY,
+    readTranslationLanguage,
+    (f) => (f.scope === 'Sentence' && f.language) || null,
+    (id, next, options) =>
+      next
+        ? b.spanLayers.setConfig(
+            id,
+            IGT_NAMESPACE,
+            TRANSLATION_LANGUAGE_KEY,
+            next,
+            undefined,
+            options,
+          )
+        : b.spanLayers.deleteConfig(
+            id,
+            IGT_NAMESPACE,
+            TRANSLATION_LANGUAGE_KEY,
+            undefined,
+            options,
+          ),
   );
 
   // The rules of each field whose tagset this save sets, a new field's

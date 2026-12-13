@@ -17,6 +17,7 @@ import {
 import { notifySuccess, notifyError, notifyInfo } from '@/utils/feedback';
 import { lexiconFieldChoices } from '@/domain/lexiconField';
 import { SENTENCE_ROLE_CHOICES } from '@/domain/sentenceRole';
+import { TranslationLanguagePicker } from './TranslationLanguagePicker.jsx';
 import { fieldDisplayName } from '@/domain/vocabFieldLabels';
 import {
   IGNORED_TOKEN_MODES,
@@ -143,6 +144,7 @@ const fieldsKey = (list) =>
       f.lang ?? null,
       f.lexiconField ?? null,
       f.sentenceRole ?? null,
+      f.language ?? null,
     ]),
   );
 
@@ -459,6 +461,13 @@ export const FieldsManager = ({
   const handleSetSentenceRole = async (key, choice) => {
     const sentenceRole = choice === NO_ROLE ? null : choice;
     const updated = fields.map((f) => (fieldKey(f) === key ? { ...f, sentenceRole } : f));
+    await saveChanges(updated, ignoredTokens);
+  };
+
+  // The language a translation field is confirmed in, for trained models.
+  // Picked from a closed list, never typed.
+  const handleSetTranslationLanguage = async (key, tag) => {
+    const updated = fields.map((f) => (fieldKey(f) === key ? { ...f, language: tag } : f));
     await saveChanges(updated, ignoredTokens);
   };
 
@@ -817,6 +826,14 @@ export const FieldsManager = ({
                         </SelectContent>
                       </Select>
                     )}
+                    {record.scope === 'Sentence' &&
+                      record.sentenceRole === SENTENCE_ROLES.TRANSLATION && (
+                        <TranslationLanguagePicker
+                          value={record.language ?? null}
+                          field={fieldLabel(record.scope, record.name)}
+                          onChange={(tag) => handleSetTranslationLanguage(record.key, tag)}
+                        />
+                      )}
                   </td>
                   {tagsetNames.length > 0 && (
                     <td className="border-t px-3 py-2 align-middle">
