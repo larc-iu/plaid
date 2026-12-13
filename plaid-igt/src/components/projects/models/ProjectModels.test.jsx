@@ -1312,6 +1312,15 @@ describe('the translation section', () => {
     expect(block(x.container, 'tr').querySelector('[data-testid="other-language"]')).toBe(null);
   });
 
+  it('says the language is missing on a field switched on before the status knows it', async () => {
+    const v = await mount(project(status({ tr: trUnit() }), ON, { language: null }), { path: at });
+    const b = block(v.container, 'tr');
+    expect(b.querySelector('[data-testid="unit-reason"]').textContent).toBe(
+      "This field's language is not set. Set language",
+    );
+    expect(b.querySelector('[data-testid="next-training"]')).toBe(null);
+  });
+
   it('says plainly when the language is missing or not supported, the missing one with a link', async () => {
     const v = await mount(
       project(

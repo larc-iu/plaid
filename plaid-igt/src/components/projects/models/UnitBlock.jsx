@@ -217,7 +217,24 @@ export const UnitBlock = ({
                 )}
               </p>
             )}
-            {nextLine && !reasonLine && <p data-testid="next-training">{nextLine}</p>}
+            {/* On, with its language removed since the last pass: the status
+                does not say so yet, the field does. */}
+            {noLanguage && reason !== 'no-language' && (
+              <p data-testid="unit-reason">
+                {t("This field's language is not set.")}
+                {canManage && (
+                  <>
+                    {' '}
+                    <Link to={settingsHref} className="underline underline-offset-2">
+                      {t('Set language')}
+                    </Link>
+                  </>
+                )}
+              </p>
+            )}
+            {nextLine && !reasonLine && !noLanguage && (
+              <p data-testid="next-training">{nextLine}</p>
+            )}
           </div>
           {canManage && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
