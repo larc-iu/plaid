@@ -483,7 +483,7 @@ describe('trained models on the project page', () => {
     await view.step(async () => d.settleWith('A', withStatus()));
     await view.step(async () => {});
     const mark = view.container.querySelector('[data-doc="A-doc"] [data-held-out]');
-    expect(mark.textContent).toContain('Held out');
+    expect(mark.textContent).toContain('Test');
     expect(mark.textContent).toContain(
       'Models are scored on this document and do not learn from it.',
     );

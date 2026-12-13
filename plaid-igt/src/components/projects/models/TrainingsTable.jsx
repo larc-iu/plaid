@@ -54,7 +54,7 @@ export const TrainingsTable = ({ unit, scope, href, onUse, disabled }) => {
     },
     {
       key: 'heldOut',
-      label: t('Held out'),
+      label: t('Test'),
       sort: (e) => e.heldOutSentences,
       align: 'right',
       className: 'p-0 tabular-nums',

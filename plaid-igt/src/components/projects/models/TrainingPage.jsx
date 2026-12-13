@@ -111,11 +111,11 @@ const TrainingFacts = ({ entry, task }) => {
         <p>
           {task === SPEECH_TASK
             ? t(
-                'Trained on {n, plural, one {# segment} other {# segments}}, scored on {held, plural, one {# held-out segment} other {# held-out segments}}.',
+                'Trained on {n, plural, one {# segment} other {# segments}}, scored on {held, plural, one {# test segment} other {# test segments}}.',
                 { n: entry.trainSentences, held: entry.heldOutSentences },
               )
             : t(
-                'Trained on {n, plural, one {# sentence} other {# sentences}}, scored on {held, plural, one {# held-out sentence} other {# held-out sentences}}.',
+                'Trained on {n, plural, one {# sentence} other {# sentences}}, scored on {held, plural, one {# test sentence} other {# test sentences}}.',
                 { n: entry.trainSentences, held: entry.heldOutSentences },
               )}
         </p>
@@ -331,10 +331,10 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
       )}
       <section>
         <div className="mb-3 flex flex-wrap items-center gap-3">
-          <h4 className="text-sm font-semibold">{t('Held-out sentences')}</h4>
+          <h4 className="text-sm font-semibold">{t('Test sentences')}</h4>
           {!translation && (
             <SegmentedControl
-              label={t('Held-out sentences')}
+              label={t('Test sentences')}
               value={wrongOnly ? 'wrong' : 'all'}
               onChange={(v) => setWrongOnly(v === 'wrong')}
               options={[
@@ -358,7 +358,7 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
           <p className="text-sm text-muted-foreground">
             {wrongOnly && !translation
               ? t('No sentence has a wrong word.')
-              : t('No held-out sentences.')}
+              : t('No test sentences.')}
           </p>
         ) : translation ? (
           <ol className="flex flex-col gap-3" data-testid="report-sentences">
@@ -420,7 +420,7 @@ const SpeechReport = ({
     {!entry && <ReportScore head={head} />}
     <section>
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <h4 className="text-sm font-semibold">{t('Held-out segments')}</h4>
+        <h4 className="text-sm font-semibold">{t('Test segments')}</h4>
         <Button
           size="sm"
           variant="outline"
@@ -433,7 +433,7 @@ const SpeechReport = ({
       </div>
       {failed && <p className="mb-2 text-sm text-muted-foreground">{failed}</p>}
       {segments.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t('No held-out segments.')}</p>
+        <p className="text-sm text-muted-foreground">{t('No test segments.')}</p>
       ) : (
         <ol className="flex flex-col gap-3" data-testid="report-segments">
           {segments.map((s, i) => (

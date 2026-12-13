@@ -16,11 +16,13 @@ import {
 } from '@/domain/trainedModels';
 import { notRunningLine, unitName } from './labels.js';
 
+// What a document is used for, as of the last training: the "side" of the
+// split.
 const sideLabel = (side) =>
   side === 'train'
     ? tc('side', 'Training')
     : side === 'held-out'
-      ? t('Held out')
+      ? t('Testing')
       : side === 'sentence'
         ? t('Split by sentence')
         : t('Decided at the next training');
@@ -32,7 +34,7 @@ const AUTO = 'auto';
  * Every document of the project and which side of the split it is on: what
  * the last training placed it on, whether that was automatic or set by hand,
  * and its checked sentences per unit. A maintainer sets each document to
- * Automatic, Training or Held out, which writes the project's whole
+ * Automatic, Always train or Always test, which writes the project's whole
  * `trainedModelsSplit` key, optimistically, one write at a time.
  *
  * The sides and counts come from the control service as of its last pass.
@@ -149,7 +151,7 @@ export const ModelDocuments = ({
     },
     {
       key: 'side',
-      label: t('Side'),
+      label: t('Used for'),
       sort: (r) => sideLabel(r.side),
       render: (r) => (
         <>
@@ -164,22 +166,24 @@ export const ModelDocuments = ({
     },
     {
       key: 'set',
-      label: t('Set'),
+      label: t('Assignment'),
       sort: (r) => r.override ?? '',
       render: (r) =>
         canManage ? (
           <SegmentedControl
-            label={t('Side of {name}', { name: r.name })}
+            label={t('Assignment of {name}', { name: r.name })}
             value={r.override ?? AUTO}
             onChange={(v) => v !== (r.override ?? AUTO) && setSide(r.id, v)}
             options={[
               { value: AUTO, label: t('Automatic') },
-              { value: 'train', label: tc('side', 'Training') },
-              { value: 'held-out', label: t('Held out') },
+              { value: 'train', label: t('Always train') },
+              { value: 'held-out', label: t('Always test') },
             ]}
           />
-        ) : r.override ? (
-          t('By hand')
+        ) : r.override === 'train' ? (
+          t('Always train')
+        ) : r.override === 'held-out' ? (
+          t('Always test')
         ) : (
           t('Automatic')
         ),
@@ -208,9 +212,7 @@ export const ModelDocuments = ({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
-        {t(
-          'Models train on training documents and are scored on held-out ones. Every task holds out the same documents.',
-        )}
+        {t('All models use the same test documents, whose sentences are kept out of training.')}
       </p>
       {live === false && (
         <p className="text-sm text-muted-foreground" data-testid="server-down">

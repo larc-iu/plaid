@@ -306,7 +306,7 @@ describe('a unit block', () => {
     // A model ready says so in its Current model line, with no badge.
     expect(b.querySelector('[data-unit-state]')).toBe(null);
     expect(b.querySelector('[data-testid="model-in-use"]').textContent).toBe(
-      'Current model: trained Dec 13, 2026 on 403 sentences. On 21 held-out sentences it analyzes 78 of 96 words correctly (81%).',
+      'Current model: trained Dec 13, 2026 on 403 sentences. On 21 test sentences it analyzes 78 of 96 words correctly (81%).',
     );
     expect(b.querySelector('[data-testid="next-training"]').textContent).toBe(
       '84 more checked sentences until the next training.',
@@ -803,7 +803,7 @@ describe("a training's page", () => {
     );
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
       'Success · Current model · More checked sentences',
-      'Trained on 403 sentences, scored on 21 held-out sentences.',
+      'Trained on 403 sentences, scored on 21 test sentences.',
     ]);
     const scores = v.container.querySelector('[data-testid="scores"]');
     expect(texts(scores, 'thead th')).toEqual([
@@ -1137,12 +1137,12 @@ describe('the Documents tab', () => {
       { path: at, client, canManage: false },
     );
     await settle(v);
-    expect(texts(v.container, 'thead th')).toEqual(['Name', 'Side', 'Set', 'Checked sentences']);
+    expect(texts(v.container, 'thead th')).toEqual(['Name', 'Used for', 'Assignment', 'Checked sentences']);
     expect(texts(rowOf(v, 'Frog'), 'td')).toEqual(['Frog story', 'Training', 'Automatic', '40']);
     expect(texts(rowOf(v, 'Pear'), 'td')).toEqual([
       'Pear story',
-      'Held outChanges at the next training',
-      'By hand',
+      'TestingChanges at the next training',
+      'Always test',
       '12',
     ]);
     expect(texts(rowOf(v, 'New'), 'td')).toEqual([
@@ -1163,8 +1163,8 @@ describe('the Documents tab', () => {
       canManage: false,
     });
     await settle(v);
-    expect(texts(v.container, 'thead th')).toEqual(['Name', 'Side', 'Set']);
-    expect(texts(rowOf(v, 'Pear'), 'td')[1]).toBe('Held out');
+    expect(texts(v.container, 'thead th')).toEqual(['Name', 'Used for', 'Assignment']);
+    expect(texts(rowOf(v, 'Pear'), 'td')[1]).toBe('Testing');
     expect(texts(rowOf(v, 'Frog'), 'td')[1]).toBe('Decided at the next training');
     expect(v.container.querySelector('[data-testid="server-down"]')).not.toBe(null);
   });
@@ -1190,11 +1190,11 @@ describe('the Documents tab', () => {
     const pressed = (name) =>
       all(control(name), 'button').find((b) => b.getAttribute('aria-pressed') === 'true')
         .textContent;
-    expect(pressed('Pear')).toBe('Training');
+    expect(pressed('Pear')).toBe('Always train');
 
-    await v.step(async () => byText(control('Frog'), 'button', 'Held out').click());
+    await v.step(async () => byText(control('Frog'), 'button', 'Always test').click());
     // Optimistic: pressed before the write lands.
-    expect(pressed('Frog')).toBe('Held out');
+    expect(pressed('Frog')).toBe('Always test');
     await settle(v);
     expect(client.projects.setConfig).toHaveBeenCalledTimes(1);
     expect(client.projects.setConfig).toHaveBeenLastCalledWith('p1', 'igt', 'trainedModelsSplit', {
@@ -1224,9 +1224,9 @@ describe('the Documents tab', () => {
     const v = await mount(project(status({ g1: unit() })), { path: at, client, update });
     await settle(v);
     const control = (name) => rowOf(v, name).querySelector('[role="group"]');
-    await v.step(async () => byText(control('Frog'), 'button', 'Held out').click());
+    await v.step(async () => byText(control('Frog'), 'button', 'Always test').click());
     await settle(v);
-    await v.step(async () => byText(control('New'), 'button', 'Training').click());
+    await v.step(async () => byText(control('New'), 'button', 'Always train').click());
     await settle(v);
     expect(client.projects.setConfig).toHaveBeenLastCalledWith('p1', 'igt', 'trainedModelsSplit', {
       d1: 'held-out',
@@ -1240,7 +1240,7 @@ describe('the Documents tab', () => {
     const v = await mount(project(status({ g1: unit() })), { path: at, client, update: vi.fn() });
     await settle(v);
     const control = () => rowOf(v, 'Frog').querySelector('[role="group"]');
-    await v.step(async () => byText(control(), 'button', 'Held out').click());
+    await v.step(async () => byText(control(), 'button', 'Always test').click());
     await settle(v);
     expect(notifyError).toHaveBeenCalled();
     expect(
@@ -1268,7 +1268,7 @@ describe('the translation section', () => {
     expect(b.firstChild.textContent).toContain('Translation field');
     expect(b.querySelector('h3').textContent).toBe('Free translation');
     expect(b.querySelector('[data-testid="model-in-use"]').textContent).toBe(
-      'Current model: trained Dec 13, 2026 on 58 sentences. chrF 41.4 and BLEU 17.0 on 6 held-out sentences.',
+      'Current model: trained Dec 13, 2026 on 58 sentences. chrF 41.4 and BLEU 17.0 on 6 test sentences.',
     );
     expect(b.querySelector('[data-testid="next-training"]').textContent).toBe(
       '13 more checked sentences until the next training.',
@@ -1281,7 +1281,7 @@ describe('the translation section', () => {
     expect(texts(b, 'thead th')).toEqual([
       'Date',
       'Sentences',
-      'Held out',
+      'Test',
       'chrF',
       'Result',
       'Reason',
@@ -1451,7 +1451,7 @@ describe("a translation training's page", () => {
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
       'Success · Current model · More checked sentences',
-      'Trained on 58 sentences, scored on 6 held-out sentences.',
+      'Trained on 58 sentences, scored on 6 test sentences.',
     ]);
     const scores = v.container.querySelector('[data-testid="scores"]');
     expect(all(scores, 'tbody tr').map((r) => texts(r, 'td'))).toEqual([
@@ -1685,7 +1685,7 @@ describe('the speech-to-text section', () => {
     );
     expect(b.querySelector('[data-unit-state]')).toBe(null);
     expect(b.querySelector('[data-testid="model-in-use"]').textContent).toMatch(
-      / on 371 segments\. On 41 held-out segments: character error rate \(CER\) 18\.3% and word error rate \(WER\) 47\.2%\. Lower is better\.$/,
+      / on 371 segments\. On 41 test segments: character error rate \(CER\) 18\.3% and word error rate \(WER\) 47\.2%\. Lower is better\.$/,
     );
     expect(b.querySelector('[data-testid="model-in-use"] a').textContent).toMatch(
       /^Current model: trained .* on 371 segments\.$/,
@@ -1697,7 +1697,7 @@ describe('the speech-to-text section', () => {
       'The switch takes effect at the next training.',
     );
     const table = b.querySelector('table');
-    expect(texts(table, 'thead th').slice(1, 4)).toEqual(['Segments', 'Held out', 'CER']);
+    expect(texts(table, 'thead th').slice(1, 4)).toEqual(['Segments', 'Test', 'CER']);
     expect(texts(table, 'tbody tr td').slice(1, 6)).toEqual([
       '371',
       '41',
@@ -1775,7 +1775,7 @@ describe("a speech-to-text training's page", () => {
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
       'Success · Current model · More checked segments',
-      'Trained on 371 segments, scored on 41 held-out segments.',
+      'Trained on 371 segments, scored on 41 test segments.',
     ]);
     const scores = v.container.querySelector('[data-testid="scores"]');
     expect(all(scores, 'tbody tr').map((r) => texts(r, 'td').slice(0, 3))).toEqual([
