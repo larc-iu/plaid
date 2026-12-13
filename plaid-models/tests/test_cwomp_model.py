@@ -618,3 +618,78 @@ def test_held_out_scores_give_the_report_rows():
         {'form': 'geliyor', 'expected': {'morphemes': 'gel-iyor', 'glosses': 'come-PROG'},
          'predicted': {'morphemes': 'gel-iyor', 'glosses': 'come-PROG'}, 'correct': True},
         {'form': 'su', 'expected': {'morphemes': 'su', 'glosses': 'water'}, 'predicted': None, 'correct': False}]
+
+
+# --- the score compares what the lexicon holds (round 2026-12-13) ----------------
+
+def _vendor_lexicon_module(monkeypatch):
+    """CWoMP's own make_lexicons.py, imported with stand-ins for hydra,
+    omegaconf and torch, which it imports but its lexicon code never uses."""
+    import importlib
+    src = cwomp.cwomp_src(cwomp.Path(cwomp.__file__).parent / 'cwomp_vendor')
+    hydra = types.ModuleType('hydra')
+    hydra.main = lambda **kw: (lambda f: f)
+    omegaconf = types.ModuleType('omegaconf')
+    omegaconf.DictConfig, omegaconf.OmegaConf = dict, object
+    torch_data = types.ModuleType('torch.utils.data')
+    torch_data.DataLoader = object
+    for name, mod in {'hydra': hydra, 'omegaconf': omegaconf, 'torch': types.ModuleType('torch'),
+                      'torch.utils': types.ModuleType('torch.utils'), 'torch.utils.data': torch_data}.items():
+        monkeypatch.setitem(sys.modules, name, sys.modules.get(name) or mod)
+    for name in ('make_lexicons', 'data_utils'):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    assert str(src) in sys.path
+    return importlib.import_module('make_lexicons'), importlib.import_module('data_utils')
+
+
+def test_every_gold_pair_of_a_training_sentence_is_a_lexicon_entry_as_the_score_spells_it(tmp_path, monkeypatch):
+    make_lexicons, data_utils = _vendor_lexicon_module(monkeypatch)
+    decomposed = 'e' + chr(0x301) + 'v'  # an accent as a combining mark, kept as typed
+    words = [
+        _typed_word([None, 'e-de'], [None, 'enclitic']),                       # ev=de, a clitic
+        _word('Evler', [('Ev', {}), ('ler', {})], [('house', {}), ('PL', {})]),  # a capital
+        _word('a-b', [('a-b', {})], [('one-two', {})]),                          # hyphens inside pieces
+        _word('x', [('x y', {})], [('big  dog', {})]),                           # spaces inside pieces
+        _word(decomposed, [(decomposed, {})], [('3SG.NOM', {})]),
+        _word("ki'", [("ki'", {})], [('"Q"', {})]),                              # quotes and apostrophes
+    ]
+    rec = cwomp.sentence_record({'id': 's1', 'translation': 'tr', 'words': words}, 'glossL', {'e-de': 'enclitic'})
+    path = tmp_path / 'prj-train'
+    cwomp.write_split(path, [rec])
+    gen = object.__new__(make_lexicons.LexiconGenerator)
+    gen.output_dir = tmp_path / 'lex'
+    _, morphemes = gen.process_data(data_utils.DataFile(str(path)))
+    gen.generate_morpheme_lexicon_csv(morphemes, 'train')
+    lexicon = set(cwomp.read_lexicon(tmp_path / 'lex' / 'morpheme_lexicon_train.csv'))
+    gold = [pair for seg, gloss in zip(rec['m'].split(), rec['g'].split())
+            for pair in zip(seg.split('-'), gloss.split('-'))]
+    assert len(gold) == 8 and set(gold) == lexicon
+
+
+def test_an_empty_gloss_leaves_its_word_out_rather_than_misaligning_the_sentence():
+    blank = _word('ev', [('ev', {})], [('  ', {})])
+    assert cwomp.trusted_analysis(blank, 'glossL') is None
+    good = _word('su', [('su', {})], [('water', {})])
+    assert cwomp.sentence_record({'id': 's', 'translation': '', 'words': [blank, good]}, 'glossL') is None
+
+
+def test_held_out_scores_count_a_misaligned_sentence_wrong_and_score_clitics_readably():
+    class Model:
+        def query(self, w, t, l):
+            return w
+
+        def encode_queries(self, qs):
+            return qs
+
+        def analyze(self, emb):
+            return {'evde': [('ev', 'house', None), (TYPES_CLITIC, 'LOC', None)]}.get(emb, [])
+
+    recs = [{'id': 'bad', 't': 'a b', 'm': 'a', 'g': 'A', 'l': ''},
+            {'id': 'ok', 't': 'evde', 'm': f'ev-{TYPES_CLITIC}', 'g': 'house-LOC', 'l': ''}]
+    out = cwomp.held_out_scores(Model(), recs)
+    assert (out['words'], out['correct']) == (3, 1)
+    assert out['sentences'][0]['words'][1] == {'form': 'b', 'expected': None, 'predicted': None, 'correct': False}
+    word = out['sentences'][1]['words'][0]
+    assert word['expected'] == word['predicted'] == {'morphemes': 'ev=de', 'glosses': 'house=LOC'}
+    assert out['segmentation_correct_words'] == 1 and out['gloss_correct_among_segmented_words'] == 1
+    assert out['gloss_mer'] == 0.0 and out['segmentation_f1'] == 1.0

@@ -72,6 +72,7 @@ from plaid_client.workflows.igt.analyze import (AnalysisProgress, begin_analysis
                                                 read_analysis_request)
 from plaid_client.workflows.igt.glossing import is_clitic
 
+from ..metrics import analysis_scores
 from ..split import hash_fraction
 
 CWOMP_COMMIT = 'f095281'
@@ -165,8 +166,13 @@ def trusted_analysis(w, gloss_layer_id, entry_types=None) -> Optional[List[Tuple
         if sp is None or prov_state(sp.get('metadata')) not in (HUMAN, VERIFIED):
             return None
         form = meta.get('form') or w['surface']
-        out.append((encode_form(form, morph_type(w, m, entry_types)),
-                    encode_piece(sp['value'].strip())))
+        gloss = sp['value'].strip()
+        if not gloss:
+            # An empty gloss would leave the word no piece on the gloss line,
+            # and every later word of the sentence would align with the
+            # wrong one.
+            return None
+        out.append((encode_form(form, morph_type(w, m, entry_types)), encode_piece(gloss)))
     return out or None
 
 
@@ -550,19 +556,47 @@ def edit_distance(a, b) -> int:
     return prev[-1]
 
 
+def readable(entries: List[Tuple[str, str]]) -> Tuple[List[str], List[str], dict]:
+    """Lexicon entries as a person reads them: (forms, glosses, the report's
+    {morphemes, glosses} joined by - and =)."""
+    decoded = [decode_form(f) for f, _ in entries]
+    forms = [f for f, _ in decoded]
+    glosses = [decode_piece(g) for _, g in entries]
+    joiners = joiners_for([t for _, t in decoded])
+
+    def joined(parts):
+        out = parts[0] if parts else ''
+        for j, x in zip(joiners, parts[1:]):
+            out += j + x
+        return out
+    return forms, glosses, {'morphemes': joined(forms), 'glosses': joined(glosses)}
+
+
 def held_out_scores(model: CwompModel, dev_records: List[dict]) -> dict:
-    """The paper's morpheme error rate on the held-out sentences, every word
-    counted (a word whose morphemes the lexicon lacks included): per sentence,
-    the edit distance between the predicted and the gold glosses as units,
-    over the gold count, clipped at 1, averaged over sentences. With the
-    trained lexicon only, the paper's train-lexicon setting."""
+    """The held-out scores, every word counted (a word whose morphemes the
+    lexicon lacks included), with the trained lexicon only, the paper's
+    train-lexicon setting. A word is right when its predicted entries are
+    its checked ones, both spelled as the lexicon spells them (the entries
+    CWoMP's make_lexicons builds are the record's own pieces, unchanged:
+    see the tests). ``mer`` is the CWoMP paper's: per sentence, the edit
+    distance between the predicted and the gold glosses over the gold
+    count, clipped at 1, averaged over sentences. ``gloss_mer`` and the
+    segmentation scores are PolyGloss's (``plaid_models.metrics``). A
+    sentence whose three lines do not hold one piece per word (it cannot
+    happen with ``sentence_record``) counts its words wrong, and takes no part
+    in the other scores."""
     mers, words, right = [], 0, 0
-    sentences = []
+    sentences, analyses = [], []
     for r in dev_records:
         tw, sw, gw = r['t'].split(), r['m'].split(), r['g'].split()
+        if not len(tw) == len(sw) == len(gw):
+            words += len(tw)
+            sentences.append({'id': r.get('id'), 'words': [
+                {'form': decode_piece(w), 'expected': None, 'predicted': None, 'correct': False} for w in tw]})
+            continue
         embs = model.encode_queries([model.query(w, r['t'], r['l']) for w in tw])
         pred, gold = [], []
-        row = []
+        row, pairs = [], []
         for form, emb, seg, gloss in zip(tw, embs, sw, gw):
             picked = model.analyze(emb)
             p = [(f, g) for f, g, _ in picked]
@@ -571,16 +605,19 @@ def held_out_scores(model: CwompModel, dev_records: List[dict]) -> dict:
             right += p == t
             pred += [g for _, g in p]
             gold += [g for _, g in t]
-            row.append({'form': form, 'expected': {'morphemes': seg, 'glosses': gloss},
-                        'predicted': ({'morphemes': '-'.join(f for f, _ in p), 'glosses': '-'.join(g for _, g in p)}
-                                      if p else None),
+            t_forms, t_glosses, t_text = readable(t)
+            p_forms, p_glosses, p_text = readable(p)
+            row.append({'form': decode_piece(form), 'expected': t_text, 'predicted': p_text if p else None,
                         'correct': p == t})
+            pairs.append({'expected_segments': t_forms, 'expected_glosses': t_glosses,
+                          'predicted_segments': p_forms, 'predicted_glosses': p_glosses})
         sentences.append({'id': r.get('id'), 'words': row})
+        analyses.append(pairs)
         if gold:
             mers.append(min(1.0, edit_distance(pred, gold) / len(gold)))
     return {'mer': sum(mers) / len(mers) if mers else None,
             'word_accuracy': right / words if words else None, 'words': words, 'correct': right,
-            'sentences': sentences}
+            **analysis_scores(analyses), 'sentences': sentences}
 
 
 def split_records(records: List[dict]) -> Tuple[List[dict], List[dict]]:

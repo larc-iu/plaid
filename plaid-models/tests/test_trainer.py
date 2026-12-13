@@ -446,3 +446,19 @@ def test_train_now_does_not_train_under_the_minimum(tmp_path):
     t = trainer(client, Home(tmp_path), force=True)
     t.run()
     assert t.decisions[F.PID][F.GLOSS].action == planner.NOT_ENOUGH_DATA
+
+
+def test_the_polygloss_scores_and_the_plain_counts_are_published_per_run(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    trainer(client, Home(tmp_path)).run()
+    unit = status_of(client)['units'][F.GLOSS]
+    for block in (unit['model'], unit['history'][0]):
+        assert block['glossMer'] == 0.0 and block['segmentationF1'] == 1.0
+        assert block['segmentationCorrectWords'] == block['glossCorrectAmongSegmentedWords'] == block['heldOutWords']
+
+
+def test_a_run_scored_before_the_new_scores_lacks_their_keys():
+    from plaid_models.status import model_status
+    run = {'id': 'r', 'field_id': 'f', 'plugin': 'cwomp', 'split': {}, 'scores': {'word_accuracy': 0.5}}
+    assert not {'glossMer', 'segmentationF1', 'segmentationCorrectWords',
+                'glossCorrectAmongSegmentedWords'} & set(model_status(run))

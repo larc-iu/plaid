@@ -89,10 +89,23 @@ def compared_on(records, project_id: str, field_id: str, active_run: Optional[di
     return active_run
 
 
+#: The scores published beside the whole-word count when a run has them
+#: (runs scored before round 2026-12-13 do not): the record's key, and the
+#: status's. Definitions in ``plaid_models.metrics``.
+EXTRA_SCORES = (('gloss_mer', 'glossMer'), ('segmentation_f1', 'segmentationF1'),
+                ('segmentation_correct_words', 'segmentationCorrectWords'),
+                ('gloss_correct_among_segmented_words', 'glossCorrectAmongSegmentedWords'))
+
+
+def extra_scores(scores: Optional[dict]) -> dict:
+    scores = scores or {}
+    return {out: scores[key] for key, out in EXTRA_SCORES if key in scores}
+
+
 def _scores(scores: Optional[dict]) -> dict:
     scores = scores or {}
     return {'wordAccuracy': scores.get('word_accuracy'), 'heldOutWords': scores.get('words'),
-            'heldOutCorrectWords': scores.get('correct')}
+            'heldOutCorrectWords': scores.get('correct'), **extra_scores(scores)}
 
 
 def model_status(run: dict) -> dict:

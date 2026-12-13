@@ -43,7 +43,7 @@ from .planner import MIN_SENTENCES
 from .plugins import Plugins, RequestContext
 from .project import igt_shape, is_igt, models_enabled
 from .reports import PAGE_DEFAULT, read_report, report_page
-from .status import CONTROL_SERVICE_ID, project_status, publish, shown_run
+from .status import CONTROL_SERVICE_ID, extra_scores, project_status, publish, shown_run
 from .records import now_iso
 
 
@@ -369,7 +369,8 @@ class Host:
             offset, limit = int(offset), int(limit)
         except (TypeError, ValueError):
             raise Refusal('offset and limit must be whole numbers.') from None
-        return {'unitId': run['field_id'], **report_page(report, offset, limit, wrong_only)}
+        return {'unitId': run['field_id'], **report_page(report, offset, limit, wrong_only),
+                **extra_scores(run.get('scores'))}
 
     def is_maintainer(self, project_id: str, user_id: Optional[str]) -> bool:
         """Whether ``user_id`` maintains the project or is an admin, as the

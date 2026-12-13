@@ -20,6 +20,7 @@ from plaid_client.workflows.igt import clitic_types, derive, gloss_of, morph_typ
 from plaid_client.workflows.igt.analyze import begin_analysis, finish_analysis, read_analysis_request
 from plaid_client.workflows.igt.glossing import is_clitic
 
+from ..metrics import analysis_scores
 from . import FieldContext, RequestContext
 
 ARTIFACT_FILE = 'lookup.json'
@@ -125,9 +126,9 @@ class LookupPlugin:
     def score(self, artifact: Path, examples, log) -> dict:
         model = self.load(artifact)
         words = right = 0
-        sentences = []
+        sentences, analyses = [], []
         for ex in examples:
-            row = []
+            row, pairs = [], []
             for w in ex['words']:
                 words += 1
                 got = model.get(w['form'])
@@ -135,9 +136,13 @@ class LookupPlugin:
                 right += ok
                 row.append({'form': w['form'], 'expected': as_text(w),
                             'predicted': as_text(got[0]) if got else None, 'correct': ok})
+                pairs.append({'expected_segments': w['segments'], 'expected_glosses': w['glosses'],
+                              'predicted_segments': got[0]['segments'] if got else [],
+                              'predicted_glosses': got[0]['glosses'] if got else []})
             sentences.append({'id': ex['id'], 'words': row})
+            analyses.append(pairs)
         return {'word_accuracy': right / words if words else None, 'words': words, 'correct': right,
-                'sentences': sentences}
+                **analysis_scores(analyses), 'sentences': sentences}
 
     def handle(self, model, request_data: dict, response_helper, ctx: RequestContext) -> None:
         client = ctx.client

@@ -115,6 +115,8 @@ def test_a_report_comes_in_pages(tmp_path):
     h = ask(host, 'pa', {'action': 'report', 'run_id': run['id'], 'wrong_only': False, 'limit': 1}, WRITER)
     [page] = h.results
     assert page['unitId'] == F.GLOSS and page['runId'] == run['id']
+    assert page['glossMer'] == 0.0 and page['segmentationF1'] == 1.0
+    assert page['segmentationCorrectWords'] == page['glossCorrectAmongSegmentedWords'] == page['heldOutWords']
     assert page['heldOutSentences'] == run['split']['held_out'] and len(page['sentences']) == 1
     assert page['nextOffset'] == (1 if run['split']['held_out'] > 1 else None)
     assert page['sentences'][0]['documentId'] in run['split']['held_out_ids']

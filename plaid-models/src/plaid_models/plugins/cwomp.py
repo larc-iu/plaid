@@ -110,7 +110,7 @@ def missing_libraries() -> List[str]:
 
 class CwompPlugin:
     name = 'cwomp'
-    examples_version = '1'
+    examples_version = '2'
     display_name = 'CWoMP'
     tasks = [TASKS.ANALYZE]
     version = VERSION
