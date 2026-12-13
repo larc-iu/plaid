@@ -850,6 +850,7 @@ client.token_layers.profiles(
 ----
 
 A token's profile is its spans on the span layers named (of the token's layer or of a child layer), its vocabulary links over that token alone when `vocab_links` is true (of the vocabularies the project uses), and the tokens of the child layers named whose extent lies inside it, in token order, each with its own spans and links and its `begin` and `end` counted in code points from the token's `begin`.
+A span over several tokens is on each of them, and a link over several tokens is on none.
 Every entity carries only the metadata keys named, a key stored as null included.
 Spans come in the order of the span layers named and then by id, links by id.
 A surface matches a value as `in` does, canonically equivalent spellings comparing equal, and a row carries the surface as stored.
