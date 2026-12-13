@@ -1146,6 +1146,35 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     await h.unmount();
   });
 
+  // A detection service that has taken the request and does not answer the
+  // stop: Stop still ends the run and hands the document back at once.
+  it('lets the document go on Stop while a detection service has not answered', async () => {
+    const client = fakeClient({
+      messages: {
+        discoverServices: vi.fn(async () => WITH_REGIONS),
+        requestService: vi.fn((...args) => {
+          args[6]?.onAccepted?.(`req-${args[1]}`);
+          return new Promise(() => {});
+        }),
+      },
+    });
+    const h = await mountMedia({ client });
+    await h.step(() => h.api.detectSpot.choose('service:det-1'));
+    await h.step(async () => {
+      expect(await h.api.handleTranscribe({ detectFirst: true })).toBeNull();
+      await settle();
+    });
+    const lock = h.locks.state.held;
+    expect(lock.shown).toBe(true);
+    await h.step(async () => {
+      await lock.options.onCancel();
+      await settle();
+    });
+    expect(h.locks.state.held).toBeNull();
+    expect(transcriptions(client)).toEqual([]);
+    await h.unmount();
+  });
+
   it("sends each channel's run that channel's proposals, and none to a channel without", async () => {
     const client = serving(WITH_REGIONS, [
       { timeBegin: 1, timeEnd: 3, channel: 0 },

@@ -1383,11 +1383,18 @@ export const useMediaOperations = () => {
               onStop();
               vad.cancel();
             };
-            const found = await new Promise((resolve) => {
-              detectSpeechRef
-                .current({ channels, holder: lock, onEnded: resolve })
-                .then((reason) => launch.settle(reason));
-            });
+            // Stop ends the run at once, whether or not the detection has
+            // answered yet: a service slow to honour the stop, or a landing
+            // the tab went before drawing, must not keep the document held
+            // behind a Stop that does nothing.
+            const found = await Promise.race([
+              new Promise((resolve) => {
+                detectSpeechRef
+                  .current({ channels, holder: lock, onEnded: resolve })
+                  .then((reason) => launch.settle(reason));
+              }),
+              stopping.then(() => null),
+            ]);
             transcribeStopRef.current = () => {
               stopped = true;
               onStop();
@@ -1611,6 +1618,11 @@ export const useMediaOperations = () => {
   cancelRef.current = cancelRequest;
   useEffect(
     () => () => {
+      // A Transcribe waiting on proposals that landed but were never drawn
+      // (the tab went first) is handed none, so its run ends.
+      const landing = landingRef.current;
+      landingRef.current = null;
+      landing?.(null);
       const run = detection.current;
       if (!run) return;
       run.left = true;
