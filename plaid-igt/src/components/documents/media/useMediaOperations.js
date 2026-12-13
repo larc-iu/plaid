@@ -1406,6 +1406,8 @@ export const useMediaOperations = () => {
             }
             filling = found;
             lock.step(firstChannelStep);
+            // The banner is up, and a new step starts with a blank line.
+            lock.report({ message: t('Starting the service…') });
             // Its proposals are kept on the document now, not after their
             // usual delay: that write would land while the service holds
             // the document, and move the version its writes are checked
