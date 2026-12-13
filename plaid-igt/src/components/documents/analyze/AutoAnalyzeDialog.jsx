@@ -134,11 +134,12 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   // project's built-in-analysis settings, the model step defaults on whenever
   // a service is online, linking defaults on when the project has a lexicon.
   const [steps, setSteps] = useState({ translate: true, copy: true, analyze: true, link: true });
-  // Options starts closed each time the dialog opens.
-  const [optionsOpen, setOptionsOpen] = useState(false);
+  // The step whose options are open, one at a time, none when the dialog
+  // opens.
+  const [openOptions, setOpenOptions] = useState(null);
   useEffect(() => {
     if (!open) return;
-    setOptionsOpen(false);
+    setOpenOptions(null);
     const saved = readSteps();
     setSteps({
       translate: saved.translate ?? true,
@@ -522,45 +523,70 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   const serviceHint = (spot, absent) =>
     spot.service ? null : isDiscovering ? t('Discovering services…') : absent;
 
-  // The steps that run and whose method declares options, in run order. Their
-  // options sit in Options, collapsed, and a replace switch that is on is said
-  // on its step's line while Options is closed.
-  const optionSteps = [
-    translateOn && {
-      key: 'translate',
+  // The steps, in the order they run. Each is one line, and the dialog draws
+  // every line the same way from these, so a new step is a new entry here.
+  // `replace` labels the shared one-run opt-in `overwrite` by what the step
+  // replaces, `replaces` says it while its options are closed.
+  const stepLines = [
+    {
+      stepKey: 'translate',
       label: t('Translations'),
+      on: translateOn,
+      disabled: !translateSpot.service,
       spot: translateSpot,
+      unavailable: serviceHint(translateSpot, t('No translation service is online.')),
+      help: t(
+        'A model drafts a free translation for every sentence, from the words and any glosses. Translations a person wrote are left alone. Earlier machine drafts are refreshed.',
+      ),
+      helpLabel: t('About translations'),
       replace: t('Replace translations a person wrote or verified'),
       replaces: t('Replaces translations a person wrote or verified.'),
     },
-    analyzeOn && {
-      key: 'analyze',
+    {
+      stepKey: 'copy',
+      label: t('Previous analyses'),
+      on: steps.copy,
+      method: t('Copied from this project'),
+      help: morphemes
+        ? t(
+            'Words with an uncontested analysis elsewhere in the project get it copied: segmentation, links, and field values. Only words with no analysis at all are touched.',
+          )
+        : t(
+            'Words with an uncontested analysis elsewhere in the project get it copied: links and field values. Only words with no analysis at all are touched.',
+          ),
+      helpLabel: t('About previous analyses'),
+    },
+    morphemes && {
+      stepKey: 'analyze',
       label: t('Morphemes and glosses'),
+      on: analyzeOn,
+      disabled: !analyzeSpot.service,
       spot: analyzeSpot,
+      unavailable: serviceHint(analyzeSpot, t('No analysis service is online.')),
+      help: t(
+        'A model analyzes every sentence. Words a person analyzed are left alone. Earlier machine proposals are refreshed.',
+      ),
+      helpLabel: t('About morphemes and glosses'),
       replace: t('Replace analyses a person made, verified or copied'),
       replaces: t('Replaces analyses a person made, verified or copied.'),
     },
-    linkOn &&
-      linkSpot.service && {
-        key: 'link',
-        label: t('Lexicon links'),
-        spot: linkSpot,
-        replace: t('Replace links a person made or verified'),
-        replaces: t('Replaces links a person made or verified.'),
-      },
-  ].filter((o) => o && o.spot.params?.schema?.length > 0);
-  const optionsOf = Object.fromEntries(optionSteps.map((o) => [o.key, o]));
-  // What a step's line says about its options while Options is closed. An
-  // option that keeps Run disabled comes first: it is otherwise out of sight.
-  const optionsFact = (key) => {
-    const o = optionsOf[key];
-    if (!o || optionsOpen) return null;
-    const error = Object.values(o.spot.params.errors ?? {})[0];
-    if (error) return { text: error, error: true };
-    if (hasReplace(o.spot) && o.spot.params.values?.overwrite === true) return { text: o.replaces };
-    if (o.spot.params.isDirty) return { text: t('Options changed from the defaults.') };
-    return null;
-  };
+    {
+      stepKey: 'link',
+      label: t('Lexicon links'),
+      on: linkOn,
+      disabled: !hasVocabs,
+      spot: linkSpot,
+      unavailable: hasVocabs ? null : t('This project has no lexicon.'),
+      help: morphemes
+        ? t(
+            'Links words and morphemes to lexicon entries. Replaces only its own unconfirmed links.',
+          )
+        : t('Links words to lexicon entries. Replaces only its own unconfirmed links.'),
+      helpLabel: t('About lexicon links'),
+      replace: t('Replace links a person made or verified'),
+      replaces: t('Replaces links a person made or verified.'),
+    },
+  ].filter(Boolean);
 
   const nSentences = doc?.sentences?.length ?? 0;
   return (
@@ -570,7 +596,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       title={t('Auto-analyze')}
       scope={t('{n, plural, one {# sentence} other {# sentences}}', { n: nSentences })}
       icon={Sparkles}
-      className="max-w-xl"
+      className="max-w-2xl"
       runLabel={
         plan.length
           ? t('Run {n, plural, one {# step} other {# steps}}', { n: plan.length })
@@ -581,105 +607,35 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       runDisabled={nothingToRun || blockingErrors.length > 0 || !!writeLock}
     >
       <div className="flex flex-col gap-1">
-        <StepLine
-          stepKey="translate"
-          label={t('Translations')}
-          on={translateOn}
-          disabled={!translateSpot.service}
-          onToggle={toggleStep}
-          spot={translateSpot}
-          unavailable={serviceHint(translateSpot, t('No translation service is online.'))}
-          help={t(
-            'A model drafts a free translation for every sentence, from the words and any glosses. Translations a person wrote are left alone. Earlier machine drafts are refreshed.',
-          )}
-          helpLabel={t('About translations')}
-          fact={optionsFact('translate')}
-        />
-
-        <StepLine
-          stepKey="copy"
-          label={t('Previous analyses')}
-          on={steps.copy}
-          onToggle={toggleStep}
-          method={<p className="text-sm">{t('Copied from this project')}</p>}
-          help={
-            morphemes
-              ? t(
-                  'Words with an uncontested analysis elsewhere in the project get it copied: segmentation, links, and field values. Only words with no analysis at all are touched.',
-                )
-              : t(
-                  'Words with an uncontested analysis elsewhere in the project get it copied: links and field values. Only words with no analysis at all are touched.',
-                )
-          }
-          helpLabel={t('About previous analyses')}
-        />
-
-        {morphemes && (
+        {stepLines.map((line) => (
           <StepLine
-            stepKey="analyze"
-            label={t('Morphemes and glosses')}
-            on={analyzeOn}
-            disabled={!analyzeSpot.service}
+            key={line.stepKey}
+            {...line}
             onToggle={toggleStep}
-            spot={analyzeSpot}
-            unavailable={serviceHint(analyzeSpot, t('No analysis service is online.'))}
-            help={t(
-              'A model analyzes every sentence. Words a person analyzed are left alone. Earlier machine proposals are refreshed.',
-            )}
-            helpLabel={t('About morphemes and glosses')}
-            fact={optionsFact('analyze')}
+            optionsOpen={openOptions === line.stepKey}
+            onOptions={(show) => setOpenOptions(show ? line.stepKey : null)}
           />
-        )}
-
-        <StepLine
-          stepKey="link"
-          label={t('Lexicon links')}
-          on={linkOn}
-          disabled={!hasVocabs}
-          onToggle={toggleStep}
-          spot={linkSpot}
-          unavailable={hasVocabs ? null : t('This project has no lexicon.')}
-          help={
-            morphemes
-              ? t(
-                  'Links words and morphemes to lexicon entries. Replaces only its own unconfirmed links.',
-                )
-              : t('Links words to lexicon entries. Replaces only its own unconfirmed links.')
-          }
-          helpLabel={t('About lexicon links')}
-          fact={optionsFact('link')}
-        />
+        ))}
       </div>
-
-      {optionSteps.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <button
-            type="button"
-            className="flex items-center gap-1 self-start text-sm font-medium text-muted-foreground hover:text-foreground"
-            aria-expanded={optionsOpen}
-            onClick={() => setOptionsOpen((v) => !v)}
-          >
-            {optionsOpen ? (
-              <ChevronDown className="h-4 w-4" />
-            ) : (
-              <ChevronRight className="h-4 w-4 rtl:rotate-180" />
-            )}
-            {t('Options')}
-          </button>
-          {optionsOpen &&
-            optionSteps.map((o) => (
-              <StepOptions
-                key={o.key}
-                stepKey={o.key}
-                label={o.label}
-                spot={o.spot}
-                replace={o.replace}
-              />
-            ))}
-        </section>
-      )}
     </ServiceRunDialog>
   );
+};
+
+// Whether a step's chosen method has options to show: it runs, and its method
+// declares any.
+const hasOptions = ({ on, unavailable, spot }) =>
+  !!on && !unavailable && (spot?.params?.schema?.length ?? 0) > 0;
+
+// What a step's line says about its options while they are closed: an option
+// that keeps Run disabled (a required one not set), else a replace switch
+// that is on.
+const optionsFact = (line) => {
+  if (!hasOptions(line)) return null;
+  const { params } = line.spot;
+  const error = Object.values(params.errors ?? {})[0];
+  if (error) return { text: error, error: true };
+  if (hasReplace(line.spot) && params.values?.overwrite === true) return { text: line.replaces };
+  return null;
 };
 
 // Whether a method declares the shared one-run opt-in `overwrite` as a switch,
@@ -688,52 +644,91 @@ const hasReplace = (spot) =>
   !!spot?.params?.schema?.some((p) => p.key === 'overwrite' && p.type === 'boolean');
 
 // One step on one line: its checkbox and name, its method (a picker, or the
-// one method stated), and a help popover with what the step does and what its
-// method is. A step that cannot run says why in its method's place.
-const StepLine = ({
-  stepKey,
-  label,
-  on,
-  disabled = false,
-  onToggle,
-  spot = null,
-  method = null,
-  unavailable = null,
-  help,
-  helpLabel,
-  fact = null,
-}) => {
+// one method stated), its Options when the method has any, and a help popover
+// with what the step does and what its method is. A step that cannot run says
+// why in its method's place. Its options open under its method, inside its
+// own group, so they end before the next step.
+const StepLine = (line) => {
+  const {
+    stepKey,
+    label,
+    on,
+    disabled = false,
+    onToggle,
+    spot = null,
+    method = null,
+    unavailable = null,
+    help,
+    helpLabel,
+    replace,
+    optionsOpen,
+    onOptions,
+  } = line;
   // The one-run opt-ins go back to their defaults each time the dialog opens.
   useDisarmOnShow(spot);
   const id = `auto-analyze-step-${stepKey}`;
-  let shown = method;
-  if (unavailable) shown = <p className="text-sm text-muted-foreground">{unavailable}</p>;
+  const optionsId = `auto-analyze-options-${stepKey}`;
+  const withOptions = hasOptions(line);
+  const shown = optionsOpen && withOptions;
+  const fact = shown ? null : optionsFact(line);
+  let methodShown = method && <p className="text-sm">{method}</p>;
+  if (unavailable) methodShown = <p className="text-sm text-muted-foreground">{unavailable}</p>;
   else if (spot)
-    shown = <ServiceMethodChoice spot={spot} disabled={!on} compact ariaLabel={t('Method')} />;
+    methodShown = (
+      <ServiceMethodChoice spot={spot} disabled={!on} compact ariaLabel={t('Method')} />
+    );
   return (
-    <div role="group" aria-label={label} className="flex flex-col">
-      <div className="grid min-h-9 grid-cols-[minmax(7rem,12rem)_minmax(0,1fr)_auto] items-center gap-3">
-        <label htmlFor={id} className="flex items-center gap-2 text-sm font-medium">
-          <input
-            id={id}
-            type="checkbox"
-            className="h-4 w-4 accent-primary"
-            checked={on}
-            disabled={disabled}
-            onChange={(e) => onToggle(stepKey, e.target.checked)}
-            aria-label={label}
-          />
-          <span className={disabled ? 'text-muted-foreground' : undefined}>{label}</span>
-        </label>
-        <div className={`min-w-0 ${on || unavailable ? '' : 'opacity-60'}`}>{shown}</div>
-        <StepHelp label={helpLabel} text={help} spot={unavailable ? null : spot} />
+    <div
+      role="group"
+      aria-label={label}
+      className="grid grid-cols-[minmax(7rem,12rem)_minmax(0,1fr)_auto_auto] items-center gap-x-3"
+    >
+      <label htmlFor={id} className="flex min-h-9 items-center gap-2 text-sm font-medium">
+        <input
+          id={id}
+          type="checkbox"
+          className="h-4 w-4 accent-primary"
+          checked={on}
+          disabled={disabled}
+          onChange={(e) => onToggle(stepKey, e.target.checked)}
+          aria-label={label}
+        />
+        <span className={disabled ? 'text-muted-foreground' : undefined}>{label}</span>
+      </label>
+      <div className={`min-w-0 ${on || unavailable ? '' : 'opacity-60'}`}>{methodShown}</div>
+      <div>
+        {withOptions && (
+          <button
+            type="button"
+            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+            aria-expanded={shown}
+            aria-controls={shown ? optionsId : undefined}
+            onClick={() => onOptions(!shown)}
+          >
+            {shown ? (
+              <ChevronDown className="h-4 w-4" />
+            ) : (
+              <ChevronRight className="h-4 w-4 rtl:rotate-180" />
+            )}
+            {t('Options')}
+          </button>
+        )}
       </div>
+      <StepHelp label={helpLabel} text={help} spot={unavailable ? null : spot} />
       {fact && (
         <p
-          className={`ms-6 text-xs font-medium ${fact.error ? 'text-destructive' : 'text-foreground'}`}
+          className={`col-start-2 col-end-5 pb-1 text-xs font-medium ${fact.error ? 'text-destructive' : 'text-foreground'}`}
         >
           {fact.text}
         </p>
+      )}
+      {shown && (
+        <div
+          id={optionsId}
+          className="col-start-2 col-end-5 mb-2 mt-1 flex flex-col gap-2 border-s-2 ps-3"
+        >
+          <StepOptions stepKey={stepKey} spot={spot} replace={replace} />
+        </div>
       )}
     </div>
   );
@@ -785,12 +780,11 @@ const StepHelp = ({ label, text, spot }) => {
 };
 
 // One step's options: its replace switch, labelled by what it replaces, then
-// whatever else its method declares.
-const StepOptions = ({ stepKey, label, spot, replace }) => {
+// whatever else its method declares, and Reset for this step's alone.
+const StepOptions = ({ stepKey, spot, replace }) => {
   const switchId = `auto-analyze-${stepKey}-overwrite`;
   return (
-    <div className="flex flex-col gap-2 border-s ps-3">
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+    <>
       {hasReplace(spot) && (
         <div className="flex items-center gap-2">
           <Switch
@@ -803,7 +797,12 @@ const StepOptions = ({ stepKey, label, spot, replace }) => {
           </Label>
         </div>
       )}
-      <ServiceMethodOptions spot={spot} omit={['overwrite']} idPrefix={`auto-analyze-${stepKey}`} />
-    </div>
+      <ServiceMethodOptions
+        spot={spot}
+        omit={['overwrite']}
+        idPrefix={`auto-analyze-${stepKey}`}
+        inlineBooleans
+      />
+    </>
   );
 };

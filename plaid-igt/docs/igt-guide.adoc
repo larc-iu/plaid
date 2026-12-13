@@ -942,7 +942,7 @@ While that popover is open, Shift+click a word to add it to the expression or ta
 = Auto-analyze
 
 Most of the words in a running text are repeats, and much of the rest can be guessed at.
-**Auto-analyze**, a button on the Analyze tab's toolbar, makes that first pass over a whole document so that your time goes into checking rather than typing.
+**Auto-analyze**, a button at the right of the Analyze tab's toolbar, makes that first pass over a whole document so that your time goes into checking rather than typing.
 It runs up to four steps in order, each of which you can switch on or off.
 Everything it produces shows in violet until you accept or discard it (see <<_provenance>>), and nothing a person has written is changed unless a replace option is on (see <<_auto_analyze_options>>).
 
@@ -967,8 +967,10 @@ With no such field the dialog asks for one.
 [[_auto_analyze_options]]
 == Options
 
-**Options**, under the steps, is closed when the dialog opens.
-It holds the options of each step's method, and the replace options:
+A step whose method has options has **Options** on its line.
+It opens them under that step, and one step's options are open at a time.
+All are closed when the dialog opens, and choosing another method shows that method's options in their place.
+Besides a method's own options, three steps have a replace option:
 
 * **Replace translations a person wrote or verified**, for **Translations**.
 * **Replace analyses a person made, verified or copied**, for **Morphemes and glosses**.
@@ -976,7 +978,7 @@ It holds the options of each step's method, and the replace options:
 
 A replace option covers one run.
 It is off again the next time the dialog opens, unless the project's default for the service turns it on (see <<_settings_services>>).
-While **Options** is closed, the line of a step with a replace option on says so, and so does the line of a step whose options differ from the defaults.
+While a step's options are closed, its line says so when its replace option is on, or when a required option is not set.
 
 == A run
 

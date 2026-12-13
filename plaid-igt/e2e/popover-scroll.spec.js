@@ -208,7 +208,10 @@ for (const dir of ['ltr', 'rtl']) {
 test("a parameter's Select list in the dialog scrolls under the wheel", async ({ page }) => {
   const { dialog } = await openBubble(page);
   await page.keyboard.press('Escape');
-  await dialog.getByRole('button', { name: 'Options', exact: true }).click();
+  await dialog
+    .getByRole('group', { name: 'Morphemes and glosses' })
+    .getByRole('button', { name: 'Options', exact: true })
+    .click();
   await dialog.getByRole('combobox').filter({ hasText: 'Variety 1' }).click();
   const list = page.locator('[data-radix-select-viewport]');
   await expect(list).toBeVisible();
