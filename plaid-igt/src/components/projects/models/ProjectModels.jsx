@@ -12,6 +12,7 @@ import { t } from '@ui/lib/i18n.js';
 import {
   anyTraining,
   controlServiceId,
+  fieldLanguage,
   fieldsSwitchedOn,
   findTraining,
   modelTasks,
@@ -246,6 +247,7 @@ export const ProjectModels = ({
                   unit={unit}
                   scope={`${projectId}:${unit.unitId}`}
                   enabled={switchedOn.has(unit.layerId)}
+                  fieldLanguage={fieldLanguage(project, unit.layerId)}
                   settingsHref={`/projects/${projectId}/annotation`}
                   canManage={canManage}
                   server={server}

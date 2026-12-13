@@ -456,5 +456,6 @@
   "Character overlap with the checked translations, from 0 to 100. Higher is better.": "Recouvrement de caractères avec les traductions vérifiées, de 0 à 100. Plus c’est haut, mieux c’est.",
   "Word overlap with the checked translations, from 0 to 100. Higher is better.": "Recouvrement de mots avec les traductions vérifiées, de 0 à 100. Plus c’est haut, mieux c’est.",
   "The model cannot translate into this field's language.": "Le modèle ne sait pas traduire dans la langue de ce champ.",
-  "A field's switch takes effect at the next training.": "Le réglage d’un champ prend effet au prochain entraînement."
+  "A field's switch takes effect at the next training.": "Le réglage d’un champ prend effet au prochain entraînement.",
+  "This model translates into {language}, which is no longer the field's language. It is not used until a model is trained for the field's language.": "Ce modèle traduit vers {language}, qui n’est plus la langue du champ. Il n’est pas utilisé tant qu’aucun modèle n’est entraîné pour la langue du champ."
 }

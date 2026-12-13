@@ -3,7 +3,8 @@ import { Badge } from '@ui/components/ui/badge';
 import { Button } from '@ui/components/ui/button';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
-import { t } from '@ui/lib/i18n.js';
+import { language as uiLanguage, t } from '@ui/lib/i18n.js';
+import { translationLanguageName } from '@/domain/translationLanguages';
 import { entryScores, modelScore, nextTraining } from '@/domain/trainedModels';
 import { REASON_LINES, STATE_LABELS, UNIT_LABELS, notRunningLine, scoresList } from './labels.js';
 import { TrainingsTable } from './TrainingsTable.jsx';
@@ -20,6 +21,7 @@ const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
  *
  * `enabled` is the field's switch: with it off both buttons wait with one
  * line saying so. `settingsHref` is where a field's language is set.
+ * `fieldLanguage` is the field's confirmed language now, or null.
  * `server` is `{live}` (null while unknown). `onTrain` and `onUse(unit,
  * entry)` do the asking. `busy` holds every button while a request is out.
  * `trainingHref(runId)` is a training's page.
@@ -28,6 +30,7 @@ export const UnitBlock = ({
   unit,
   scope,
   enabled,
+  fieldLanguage,
   settingsHref,
   canManage,
   server,
@@ -99,6 +102,16 @@ export const UnitBlock = ({
   // A reason with words of its own: a translation field's missing or
   // unsupported language.
   const reasonLine = REASON_LINES[reason] ? t(REASON_LINES[reason]) : null;
+  // The status names the language as read at the last pass. A translation
+  // model is served only for the language it was trained for, so once a
+  // person changes or removes it the model in use waits for a new training.
+  const otherLanguageLine =
+    model && unit.task === 'translation' && unit.language && fieldLanguage !== unit.language
+      ? t(
+          "This model translates into {language}, which is no longer the field's language. It is not used until a model is trained for the field's language.",
+          { language: translationLanguageName(unit.language, uiLanguage()) },
+        )
+      : null;
 
   return (
     <section className="rounded-md border bg-card px-4 py-3 text-sm" data-unit-id={unit.unitId}>
@@ -143,6 +156,7 @@ export const UnitBlock = ({
           </p>
         )}
         {failedLine && <p className="text-muted-foreground">{failedLine}</p>}
+        {otherLanguageLine && <p data-testid="other-language">{otherLanguageLine}</p>}
         {reasonLine && (
           <p data-testid="unit-reason">
             {reasonLine}

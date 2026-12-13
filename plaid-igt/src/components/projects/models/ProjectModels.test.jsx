@@ -108,7 +108,7 @@ const TR_HISTORY = [
     plugin: 'nllb',
     startedAt: '2026-12-13T04:00:00Z',
     finishedAt: '2026-12-13T04:40:00Z',
-    trigger: 'language-changed',
+    trigger: 'grew',
     outcome: 'promoted',
     eligibleSentences: 64,
     split: 'document',
@@ -1171,7 +1171,7 @@ describe('the translation section', () => {
     );
   });
 
-  it('lists the trainings with the main score under its name, and a new language as the reason', async () => {
+  it('lists the trainings with the main score under its name and their reasons', async () => {
     const v = await mount(project(status({ tr: trUnit() })), { path: at, canManage: false });
     const b = block(v.container, 'tr');
     expect(texts(b, 'thead th')).toEqual([
@@ -1189,10 +1189,48 @@ describe('the translation section', () => {
         '6',
         '41.4',
         'Success · Current model',
-        'New language',
+        'More checked sentences',
       ],
       [dateTime('2026-12-06T04:30:00Z'), '36', '4', '30.0', 'Success', 'First model'],
     ]);
+  });
+
+  it('says a new language as the reason, with no model compared', async () => {
+    const changed = {
+      ...TR_HISTORY[0],
+      runId: 't3',
+      startedAt: '2026-12-14T04:00:00Z',
+      finishedAt: '2026-12-14T04:40:00Z',
+      trigger: 'language-changed',
+      incumbent: undefined,
+    };
+    const history = [changed, { ...TR_HISTORY[0], inUse: false }, TR_HISTORY[1]];
+    const v = await mount(project(status({ tr: trUnit({ history }) })), {
+      path: '/projects/p1?tab=models&training=t3',
+      client: fakeClient({ answer: trReportAnswer(TR_SENTENCES(1)) }),
+    });
+    await settle(v);
+    expect(texts(v.container, '[data-testid="training-facts"] > p')[0]).toBe(
+      'Success · Current model · New language',
+    );
+    const scores = v.container.querySelector('[data-testid="scores"]');
+    expect(all(scores, 'tbody tr').map((r) => texts(r, 'td'))[0]).toEqual([
+      'chrF',
+      '41.4',
+      'Character overlap with the checked translations, from 0 to 100. Higher is better.',
+    ]);
+  });
+
+  it('says when the model in use translates into a language the field no longer has', async () => {
+    const v = await mount(project(status({ tr: trUnit() }), ON, { language: 'fr' }), { path: at });
+    const b = block(v.container, 'tr');
+    expect(b.querySelector('[data-testid="other-language"]').textContent).toBe(
+      "This model translates into English, which is no longer the field's language. It is not used until a model is trained for the field's language.",
+    );
+    const w = await mount(project(status({ tr: trUnit() }), ON, { language: null }), { path: at });
+    expect(block(w.container, 'tr').querySelector('[data-testid="other-language"]')).not.toBe(null);
+    const x = await mount(project(status({ tr: trUnit() })), { path: at });
+    expect(block(x.container, 'tr').querySelector('[data-testid="other-language"]')).toBe(null);
   });
 
   it('says plainly when the language is missing or not supported, the missing one with a link', async () => {
@@ -1282,7 +1320,7 @@ describe("a translation training's page", () => {
     const v = await mount(project(status({ tr: trUnit() })), { path: at, client });
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
-      'Success · Current model · New language',
+      'Success · Current model · More checked sentences',
       'Trained on 58 sentences, scored on 6 held-out sentences.',
     ]);
     const scores = v.container.querySelector('[data-testid="scores"]');
