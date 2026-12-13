@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { filterServicesByTask, getParamSchema } from '@larc-iu/plaid-client';
 import {
   decodeSelection,
@@ -161,6 +161,17 @@ export function useServiceSpot({
     // Nothing can run: no built-in, and no service online for this task.
     empty: options.length === 0,
   };
+}
+
+// Turns a spot's destructive opt-ins off once per showing of the component
+// that calls it, not each time the form changes. A run dialog's method row
+// calls it (ServiceMethodRow), so a ticked Overwrite covers one run.
+export function useDisarmOnShow(spot) {
+  const disarm = spot?.params?.disarm;
+  useEffect(() => {
+    disarm?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 }
 
 const readStored = (key) => {

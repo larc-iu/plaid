@@ -21,6 +21,7 @@ import { t } from '../../lib/i18n.js';
 //   3. status: a `notice` saying why the run cannot start, an `error`, a
 //      `result`
 // Footer: a secondary action on the left, then Close and the run verb.
+// `scope`, beside the title, says what the run covers ("6 sentences").
 //
 // The dialog closes when the run has started, and the banner over the
 // document shows the run with its progress and Stop (RunBanner). The dialog
@@ -38,6 +39,7 @@ export function ServiceRunDialog({
   open,
   onOpenChange,
   title,
+  scope = null,
   icon: Icon,
   description,
   children,
@@ -98,6 +100,12 @@ export function ServiceRunDialog({
           <DialogTitle className="flex items-center gap-2">
             {Icon && <Icon className="h-4 w-4" />}
             {title}
+            {scope && (
+              <span className="text-sm font-normal text-muted-foreground">
+                <span aria-hidden="true">· </span>
+                {scope}
+              </span>
+            )}
           </DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </DialogHeader>

@@ -13,6 +13,7 @@ import { t } from '../../lib/i18n.js';
 //
 // `fields` ({scope: [field name]}) is the project's annotation fields, which a
 // `field` parameter is chosen from. Without it such a parameter is a text box.
+// `idPrefix` keeps two forms in one dialog from sharing control ids.
 export function ServiceParamForm({
   schema,
   values,
@@ -20,6 +21,7 @@ export function ServiceParamForm({
   errors = {},
   fields = null,
   disabled = false,
+  idPrefix = 'svc-param',
 }) {
   if (!schema || schema.length === 0) return null;
   return (
@@ -33,6 +35,7 @@ export function ServiceParamForm({
           onChange={(v) => onChange(param.key, v)}
           fields={fields}
           disabled={disabled}
+          idPrefix={idPrefix}
         />
       ))}
     </div>
@@ -41,8 +44,8 @@ export function ServiceParamForm({
 
 const FIELD_WIDTH = 260;
 
-function ParamField({ param, value, error, onChange, fields, disabled }) {
-  const id = `svc-param-${param.key}`;
+function ParamField({ param, value, error, onChange, fields, disabled, idPrefix }) {
+  const id = `${idPrefix}-${param.key}`;
   const names = param.type === 'field' ? fields?.[param.scope] : null;
   const control = Array.isArray(names)
     ? fieldControl(id, names, value, onChange, disabled)
