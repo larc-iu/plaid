@@ -1727,7 +1727,7 @@ There are six integration points:
 
 | **Translation**
 | **Auto-analyze**, step 1
-| Proposes a free translation for each sentence. The bundled example uses a language model.
+| Proposes a free translation for each sentence. The bundled example uses a language model. A server can also train a model on the project itself (see <<_trained_models>>).
 
 | **Analysis**
 | **Auto-analyze**, step 3
@@ -1760,23 +1760,34 @@ The messages a stopped run leaves are in the reference chapter, under <<_ref_ser
 
 == Trained models
 
-On a server that trains them, an IGT project gets **trained models**: one analysis model per gloss field, trained on the project's own checked analyses.
-A sentence counts as checked when a person made or confirmed the morphemes and glosses of every word in it.
+On a server that trains them, an IGT project gets **trained models**, trained on the project's own checked work.
+There is one analysis model per gloss field, and on a server that also trains translation, one translation model for the project's translation field.
 The models are trained again as the project grows, and each is used only in the project it was trained on.
+
+For analysis, a sentence counts as checked when a person made or confirmed the morphemes and glosses of every word in it.
 The model is CWoMP (Alper et al. 2026), which learns a lexicon of morphemes from the project's analyses and gives its confidence for every morpheme.
 Morphemes the project confirms after training are used without training it again.
 
-A trained model is offered in **Auto-analyze** like any other analysis service (see <<_auto_analyze>>).
-Where the project sets no default for analysis under **Settings → Services**, and you have not picked a method yourself, the dialog starts on it.
+For translation, a sentence counts when a person wrote or confirmed its translation.
+The model is NLLB (NLLB Team 2024), fine-tuned on the project's sentences, their glosses where they have them, and their translations.
+It translates into the language confirmed for the translation field (see <<_turning_training_on>>).
+A project with no translation field, or more than one, has no translation model.
+
+A trained model is offered in **Auto-analyze** like any other service: an analysis model for proposing segmentation and glosses, a translation model for translating (see <<_auto_analyze>>).
+Where the project sets no default for that step under **Settings → Services**, and you have not picked a method yourself, the dialog starts on it.
 
 === The Models tab
 
 The project's **Models** tab, under **More**, is open to every member.
-It opens on **General**, then has a **Documents** tab and a tab for each task a model is trained for, today **Morphological analysis**.
-**Morphological analysis** opens with the model's name, what it does and the work to cite, as the server gives them.
-Under that, each gloss field has a block with its model's state: ready, waiting for enough checked sentences, training, or off.
-The block says when the model in use was trained and on how many sentences, and how many words of the held-out sentences it analyzes correctly.
-It also says how many more checked sentences the next training waits for.
+It opens on **General**, then has a **Documents** tab and a tab for each task a model is trained for, in the order of analysis: **Translation**, then **Morphological analysis**.
+Each task's tab opens with the model's name, what it does and the work to cite, as the server gives them.
+Under that, each field has a block with its model's state: ready, waiting for enough checked sentences, training, or off.
+The block says when the model in use was trained and on how many sentences, and how many more checked sentences the next training waits for.
+
+The score in the block is the task's own.
+An analysis model gives how many words of the held-out sentences it analyzes correctly.
+A translation model gives its scores on the held-out sentences, chrF and BLEU, each from 0 to 100, higher being better.
+A translation field whose language is not set, or is one the model cannot translate into, says so in its block and trains nothing.
 
 When a training fails, or does not beat the model in use, the model in use stays.
 Under the block, **Trainings** lists the field's last trainings, ten by default, and any older model still kept, with their date, size, score, result and the reason each one ran.
@@ -1788,8 +1799,10 @@ A maintainer puts a kept model back in use with **Use this model** on its row, a
 === Training reports
 
 A training opens its own page from its date in **Trainings**.
-The page gives its sizes, then **Scores**, a table of the words analyzed right and, where the server gives them, the words segmented right, the words also glossed right, the gloss morpheme error rate and the segmentation F1.
-Each score has a one-line definition, and the scores of the model then in use stand beside them when the two were compared.
+The page gives its sizes, then **Scores**, a table of the training's scores.
+For analysis these are the words analyzed right and, where the server gives them, the words segmented right, the words also glossed right, the gloss morpheme error rate and the segmentation F1.
+For translation they are chrF and BLEU, and any score the server adds later, shown by its name.
+Each score the app knows has a one-line definition, and the scores of the model then in use stand beside them when the two were compared.
 **Recipe**, closed until you open it, lists everything the training was made with: its settings, the code and its versions, and the split.
 A training from before recipes were recorded says so.
 
@@ -1797,6 +1810,11 @@ A training from before recipes were recorded says so.
 Below it are the held-out sentences with a wrong word, fifty at a time, or all of them with **All**.
 Each sentence shows the checked analysis over the model's, with the model's wrong words in red, and its document name opens the sentence there.
 **Copy** puts every sentence of the list on the clipboard as tab-separated text, one line per word, for a spreadsheet.
+
+A translation training's page has no mix-ups and no filter, since a translation is not simply right or wrong.
+It lists every held-out sentence, fifty at a time: the sentence, its glosses where it has them, the checked translation, the model's translation and the sentence's chrF.
+Its document name and number open the sentence there.
+**Copy** puts them on the clipboard as tab-separated text, one line per sentence.
 
 [[_held_out_documents]]
 === Held-out documents
@@ -1811,15 +1829,22 @@ A maintainer sets a document to **Automatic**, **Training** or **Held out**.
 A change takes effect at the next training, and until then the row says so.
 A document with no checked sentence yet is decided at the next training.
 
+[[_turning_training_on]]
 === Turning training on
 
-Training starts off.
-A maintainer turns it on for the project with **Train models on this project**, under **General** on the **Models** tab, and off again the same way.
+Training starts off, field by field.
+**General** on the **Models** tab lists every field a model may be trained for, under its task, each with a switch.
+A maintainer turns a field on or off there, and other members see whether each is on.
 The change takes effect at the next training.
-While training is off, the project's trained models are not offered.
+While a field is off, its trained model is not offered, and is kept for when it is turned on again.
+
+A translation field needs its language before it can be turned on.
+A maintainer sets it under **Settings → Annotation**, beside the field's role, from the list of languages the model can translate into (see <<_annotation>>).
+Until then the field's row on **General** links there.
+Changing the language trains the field's model again at the next training, and **Trainings** gives the reason **New language**.
 
 Trainings normally run at night.
-**Train now** starts one at once for every field with enough checked sentences, and the tab follows it.
+**Train now** starts one at once for every field that is on and has enough checked sentences, and the tab follows it.
 **Train now** and **Use this model** need the server's model service, and the tab says so when it is not running.
 
 == Services of your own
@@ -2148,6 +2173,10 @@ Each field records a little about itself, which exports, guesses and services re
 | **Role**
 | Sentence fields
 | The translation, the literal translation, a note, or none. Exports read it to know which field is the free translation, and services write their translations into that field.
+
+| **Translation language**
+| The sentence field whose role is the translation
+| The language the translations are in, picked from a list. A trained translation model translates into it and is not trained without it (see <<_trained_models>>). Nothing fills it in for you.
 |===
 
 A field with no lexicon field takes nothing from the lexicon.
