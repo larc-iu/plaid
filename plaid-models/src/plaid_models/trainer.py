@@ -548,13 +548,13 @@ class Trainer:
 
     def _retain(self, project_id: str, field_id: str) -> None:
         """Delete the model folders of a field but the one in use and the
-        ``previous_models`` past ones Go back steps through, and the reports
+        ``other_models_kept`` most recently in use before it, and the reports
         of runs its history no longer shows, but the kept models' (the page
         opens the report of ``model.runId`` too, which may be older than the
         history shown)."""
         s = settings.current()
         a = self.records.active(project_id, field_id)
-        kept = ({a.run_id, *self.records.past_models(project_id, field_id, s.previous_models)} if a else set())
+        kept = ({a.run_id, *self.records.kept_models(project_id, field_id, s.other_models_kept)} if a else set())
         shown = {r['id'] for r in self.records.history(project_id, field_id, s.history_length)} | kept
         folder = self.home.reports_dir(project_id, field_id)
         if folder.is_dir():

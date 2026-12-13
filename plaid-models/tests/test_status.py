@@ -45,22 +45,25 @@ def test_a_history_entry_of_a_kept_run_a_failed_one_and_the_one_in_use():
             'split': {'unit': 'document', 'train': 25, 'held_out': 5},
             'scores': {'word_accuracy': 0.5, 'words': 10, 'correct': 5},
             'incumbent_scores': {'word_accuracy': 0.7, 'words': 10, 'correct': 7}}
-    assert history_entry(kept, 'r1', None, True) == {
+    assert history_entry(kept, 'r1', ['r1'], True) == {
         'runId': 'r2', 'plugin': 'lookup', 'startedAt': 'a', 'finishedAt': 'b', 'trigger': 'grew',
         'outcome': 'kept-incumbent', 'eligibleSentences': 30, 'split': 'document', 'trainSentences': 25,
         'heldOutSentences': 5, 'wordAccuracy': 0.5, 'heldOutWords': 10, 'heldOutCorrectWords': 5,
         'incumbent': {'runId': 'r1', 'wordAccuracy': 0.7, 'heldOutWords': 10, 'heldOutCorrectWords': 7},
-        'inUse': False, 'previous': False, 'report': True}
+        'inUse': False, 'canUse': False, 'report': True}
+    # A kept model other than the one in use may be put in use, the one in use not.
+    assert history_entry(kept, 'r1', ['r1', 'r2'], True)['canUse'] is True
+    assert history_entry(kept, 'r2', ['r2'], True)['canUse'] is False
     failed = {'id': 'r3', 'plugin': 'lookup', 'status': 'failed', 'split': {'unit': 'sentence', 'train': 9,
                                                                            'held_out': 1}}
-    entry = history_entry(failed, 'r3', 'r1', False)
+    entry = history_entry(failed, 'r3', ['r1'], False)
     assert entry['outcome'] == 'failed' and 'wordAccuracy' not in entry and entry['report'] is False
     assert entry['inUse'] is True and entry['trigger'] is None
     # A report a failed run left behind is not offered.
-    assert history_entry(failed, None, None, True)['report'] is False
+    assert history_entry(failed, None, [], True)['report'] is False
     # An incumbent that trained on part of the held-out set was not compared.
     unfair = {**kept, 'decision': 'promoted', 'incumbent_scores': None}
-    assert 'incumbent' not in history_entry(unfair, 'r2', 'r1', True)
+    assert 'incumbent' not in history_entry(unfair, 'r2', ['r1'], True)
 
 
 def test_publish_writes_only_a_change():

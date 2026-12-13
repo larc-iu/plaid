@@ -36,7 +36,7 @@ of the last change". A unit that is off keeps its ``model`` block, the
 last model in use.
 """
 
-from typing import Dict, Iterable, Optional
+from typing import Dict, Iterable, List, Optional
 
 from plaid_client.workflows.igt.config import read_igt, read_igt_namespace
 
@@ -114,7 +114,7 @@ def model_status(run: dict) -> dict:
             'heldOutSentences': split.get('held_out'), **_scores(run.get('scores')), 'split': split.get('unit')}
 
 
-def history_entry(run: dict, active_id: Optional[str], previous_id: Optional[str], has_report: bool) -> dict:
+def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: bool) -> dict:
     """One training of a unit as its history shows it, with the run's own
     held-out set and scores (and the incumbent's on the same set, when it
     was compared)."""
@@ -134,7 +134,8 @@ def history_entry(run: dict, active_id: Optional[str], previous_id: Optional[str
         if run.get('incumbent_run_id') and run.get('incumbent_scores'):
             out['incumbent'] = {'runId': run['incumbent_run_id'], **_scores(run.get('incumbent_scores'))}
     out['inUse'] = run['id'] == active_id
-    out['previous'] = run['id'] == previous_id
+    # A kept model other than the one in use, which a maintainer may put in use.
+    out['canUse'] = run['id'] in kept_ids and run['id'] != active_id
     out['report'] = has_report and outcome != 'failed'
     return out
 
@@ -174,6 +175,19 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
     return status
 
 
+def shown_history(records, project_id: str, field_id: str, kept: Iterable[str]) -> List[dict]:
+    """A unit's history as the status shows it, newest first: its last
+    ``history_length`` trainings, and every kept model's run besides, however
+    old, so that each model a maintainer may put in use has its entry."""
+    shown = records.history(project_id, field_id, settings.current().history_length)
+    ids = {r['id'] for r in shown}
+    if set(kept) <= ids:
+        return shown
+    # Beyond the last ones shown, so older than all of them: in the records' order.
+    older = [r for r in reversed(records.runs(project_id, field_id)) if r['id'] in kept and r['id'] not in ids]
+    return shown + older
+
+
 def project_status(home, project_id: str, field_ids: Iterable[str]) -> dict:
     """The status of a project's gloss fields from the records and the
     reports in ``home``."""
@@ -187,9 +201,11 @@ def project_status(home, project_id: str, field_ids: Iterable[str]) -> dict:
         basis = compared_on(records, project_id, fid, run)
         if basis:
             next_at[fid] = next_training_at(basis.get('eligible') or 0)
-        histories[fid] = [history_entry(r, a.run_id if a else None, a.previous_run_id if a else None,
+        kept = (records.kept_models(project_id, fid, settings.current().other_models_kept) + [a.run_id]
+                if a else [])
+        histories[fid] = [history_entry(r, a.run_id if a else None, kept,
                                         home.report_path(project_id, fid, r['id']).is_file())
-                          for r in records.history(project_id, fid, settings.current().history_length)]
+                          for r in shown_history(records, project_id, fid, kept)]
     split = records.project_split(project_id)
     return build_status(field_ids, records.states(project_id), actives, next_at=next_at, histories=histories,
                         split=split)

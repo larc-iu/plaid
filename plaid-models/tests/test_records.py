@@ -27,25 +27,26 @@ def _promoted(r, n):
     return ids
 
 
-def test_promote_keeps_the_one_before_and_rollback_steps_back(tmp_path):
+def test_the_kept_models_are_the_most_recently_in_use(tmp_path):
     r = Records(tmp_path / 'r.sqlite')
     r1, r2, r3 = _promoted(r, 3)
-    a = r.active('p', 'f')
-    assert (a.run_id, a.previous_run_id) == (r3, r2)
-    assert r.past_models('p', 'f', 1) == [r2]
-    assert r.past_models('p', 'f', 5) == [r2, r1]
-    assert r.rollback('p', 'f') == r2
-    a = r.active('p', 'f')
-    assert (a.run_id, a.previous_run_id) == (r2, r1)
-    assert r.past_models('p', 'f', 5) == [r1]  # r3, left, is not gone back to
-    r.update_run(r1, artifact_deleted=1)
-    r.promote('p', 'f', r3)
-    assert r.past_models('p', 'f', 5) == [r2]
-    assert r.rollback('p', 'f') == r2
-    assert r.active('p', 'f').previous_run_id is None  # r1's files are gone
-    assert r.rollback('p', 'f') is None
-    r.deactivate('p', 'f')
-    assert r.active('p', 'f') is None and r.rollback('p', 'f') is None
+    assert r.active('p', 'f').run_id == r3
+    assert r.kept_models('p', 'f', 1) == [r2]
+    assert r.kept_models('p', 'f', 5) == [r2, r1]
+    assert r.kept_models('p', 'f', 0) == []
+    # Putting r1 in use: r3, the one left, is now the most recently in use.
+    assert r.promote('p', 'f', r1) == r3
+    assert r.kept_models('p', 'f', 5) == [r3, r2]
+    assert r.promote('p', 'f', r3) == r1  # and undone the same way
+    assert r.kept_models('p', 'f', 5) == [r1, r2]
+    r.update_run(r2, artifact_deleted=1)
+    assert r.kept_models('p', 'f', 5) == [r1]
+    # A candidate that never went into use is not kept.
+    lost = r.add_run(project_id='p', field_id='f', field_name='G', plugin='lookup', plugin_version='1',
+                     status='trained', decision='kept-incumbent', artifact_path='/x')
+    assert lost not in r.kept_models('p', 'f', 5)
+    r.close('p', 'f')
+    assert r.kept_models('p', 'f', 5) == []
 
 
 def test_a_state_says_whether_it_changed(tmp_path):

@@ -123,5 +123,5 @@ def overlaps(trained_on: Iterable[str], held_out: Iterable[str]) -> bool:
 
 def artifacts_to_delete(runs_with_artifacts: Iterable[str], keep: Set[str]) -> List[str]:
     """The runs of one field whose model files go: all but ``keep``, the
-    model in use and the past ones kept for Go back."""
+    model in use and the other models kept (``Records.kept_models``)."""
     return sorted(r for r in runs_with_artifacts if r not in keep)

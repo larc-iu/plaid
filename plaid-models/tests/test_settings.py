@@ -18,7 +18,7 @@ from plaid_models.trainer import Trainer
 
 #: The manual's example, every key set to something other than its default.
 FULL = '''
-previous_models = 3
+other_models_kept = 3
 history_length = 20
 growth_share = 0.5
 minimum_sentences = 30
@@ -45,7 +45,7 @@ def write(tmp_path, text):
 def test_no_file_and_an_empty_file_are_the_defaults(tmp_path):
     assert load(tmp_path / 'settings.toml') == DEFAULTS
     assert load(write(tmp_path, '')) == DEFAULTS
-    assert DEFAULTS == Settings(previous_models=1, history_length=10, growth_share=0.2, minimum_sentences=10,
+    assert DEFAULTS == Settings(other_models_kept=1, history_length=10, growth_share=0.2, minimum_sentences=10,
                                 held_out_share=0.1, minimum_documents=10, report_mix_ups=20, lock_wait_hours=12.0,
                                 cwomp=CwompSettings(calibration_share=0.1, minimum_calibration_steps=50,
                                                     epochs=100, small_corpus_epochs=1000,
@@ -54,7 +54,7 @@ def test_no_file_and_an_empty_file_are_the_defaults(tmp_path):
 
 def test_the_full_example_sets_every_key(tmp_path):
     s = load(write(tmp_path, FULL))
-    assert s == Settings(previous_models=3, history_length=20, growth_share=0.5, minimum_sentences=30,
+    assert s == Settings(other_models_kept=3, history_length=20, growth_share=0.5, minimum_sentences=30,
                          held_out_share=0.2, minimum_documents=15, report_mix_ups=40, lock_wait_hours=6,
                          cwomp=CwompSettings(calibration_share=0.15, minimum_calibration_steps=100, epochs=50,
                                              small_corpus_epochs=500, small_corpus_sentences=200))
@@ -75,7 +75,7 @@ def test_a_key_left_out_keeps_its_default(tmp_path):
     ('history_length = true', 'history_length must be a whole number, not True'),
     ('growth_share = "0.2"', "growth_share must be a number, not '0.2'"),
     ('history_length = 0', 'history_length must be at least 1, not 0'),
-    ('previous_models = 0', 'previous_models must be at least 1, not 0'),
+    ('other_models_kept = -1', 'other_models_kept must be at least 0, not -1'),
     ('minimum_sentences = 1', 'minimum_sentences must be at least 2, not 1'),
     ('growth_share = 0', 'growth_share must be above 0, not 0'),
     ('held_out_share = 1', 'held_out_share must be above 0 and below 1, not 1'),
@@ -154,7 +154,7 @@ def test_the_minimum_reaches_the_status_and_the_planner(tmp_path):
     assert unit['minimumSentences'] == 30 and unit['nextTrainingSentences'] == 30
 
 
-def test_more_previous_models_are_kept_and_go_back_steps_through_them(tmp_path):
+def test_more_models_are_kept_the_most_recently_in_use(tmp_path):
     import shutil
     client = F.FakeClient(F.project(), _docs(12))
     home = Home(tmp_path)
@@ -168,14 +168,15 @@ def test_more_previous_models_are_kept_and_go_back_steps_through_them(tmp_path):
         run = {k: v for k, v in first.items() if k != 'id'} | {'artifact_path': str(folder)}
         promoted.append(home.records.add_run(**run))
         home.records.promote(F.PID, F.GLOSS, promoted[-1])
-    use(previous_models=2)
+    use(other_models_kept=2)
     t._retain(F.PID, F.GLOSS)
     kept = [r['id'] for r in home.records.runs() if not r.get('artifact_deleted')]
     assert kept == promoted[1:]
     assert not Path(first['artifact_path']).exists()
-    assert home.records.rollback(F.PID, F.GLOSS) == promoted[2]
-    assert home.records.rollback(F.PID, F.GLOSS) == promoted[1]
-    assert home.records.rollback(F.PID, F.GLOSS) is None
+    assert home.records.kept_models(F.PID, F.GLOSS, 2) == [promoted[2], promoted[1]]
+    use(other_models_kept=0)
+    t._retain(F.PID, F.GLOSS)
+    assert [r['id'] for r in home.records.runs() if not r.get('artifact_deleted')] == [promoted[3]]
 
 
 def test_a_lock_wait_of_zero_hours_gives_up_at_once(tmp_path, monkeypatch):

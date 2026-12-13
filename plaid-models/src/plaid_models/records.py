@@ -51,6 +51,16 @@ CREATE TABLE IF NOT EXISTS active (
     switched_at TEXT NOT NULL,
     PRIMARY KEY (project_id, field_id)
 );
+-- When each model of a field last left use: the most recent ones are kept
+-- on disk, so that a maintainer may put one in use again.
+CREATE TABLE IF NOT EXISTS left_use (
+    project_id TEXT NOT NULL,
+    field_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,          -- grows with every switch, newest highest
+    left_at TEXT NOT NULL,
+    PRIMARY KEY (project_id, field_id, run_id)
+);
 CREATE TABLE IF NOT EXISTS field_state (
     project_id TEXT NOT NULL,
     field_id TEXT NOT NULL,
@@ -188,13 +198,23 @@ class Records:
                     c.execute('SELECT * FROM active ORDER BY project_id, field_id').fetchall()]
 
     def promote(self, project_id: str, field_id: str, run_id: str) -> Optional[str]:
-        """Make ``run_id`` the field's model, the one in use until now its
-        previous. Returns that previous run id. One transaction."""
+        """Make ``run_id`` the field's model. The one in use until now is
+        recorded as having left use (``kept_models``) and as the previous.
+        Returns its run id. One transaction."""
         with self._conn() as c:
             c.execute('BEGIN IMMEDIATE')
             row = c.execute('SELECT run_id FROM active WHERE project_id = ? AND field_id = ?',
                             (project_id, field_id)).fetchone()
             previous = row['run_id'] if row else None
+            if previous == run_id:
+                c.execute('ROLLBACK')
+                return None
+            if previous:
+                c.execute('INSERT INTO left_use (project_id, field_id, run_id, seq, left_at) VALUES '
+                          '(?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM left_use), ?) '
+                          'ON CONFLICT (project_id, field_id, run_id) DO UPDATE SET '
+                          'seq = excluded.seq, left_at = excluded.left_at',
+                          (project_id, field_id, previous, now_iso()))
             c.execute('INSERT INTO active (project_id, field_id, run_id, previous_run_id, switched_at) '
                       'VALUES (?, ?, ?, ?, ?) ON CONFLICT (project_id, field_id) DO UPDATE SET '
                       'run_id = excluded.run_id, previous_run_id = excluded.previous_run_id, '
@@ -203,45 +223,20 @@ class Records:
             c.execute('COMMIT')
         return previous
 
-    @staticmethod
-    def _kept_before(c, project_id: str, field_id: str, run_id: str, limit: int) -> List[str]:
-        """Up to ``limit`` runs of the field promoted before ``run_id`` whose
-        model files are kept, newest first."""
-        return [r['id'] for r in c.execute(
-            'SELECT r.id FROM runs r, runs x WHERE x.id = ? AND r.project_id = ? AND r.field_id = ? '
-            "AND r.status = 'trained' AND r.decision = 'promoted' AND NOT COALESCE(r.artifact_deleted, 0) "
-            'AND (r.started_at, r.rowid) < (x.started_at, x.rowid) ORDER BY r.started_at DESC, r.rowid DESC LIMIT ?',
-            (run_id, project_id, field_id, limit)).fetchall()]
-
-    def past_models(self, project_id: str, field_id: str, limit: int) -> List[str]:
-        """The models Go back steps through, newest first, at most ``limit``:
-        the previous model, then the models promoted before it whose files
-        are kept. A model left by a Go back is not one of them."""
-        a = self.active(project_id, field_id)
-        if not a or not a.previous_run_id or limit < 1:
+    def kept_models(self, project_id: str, field_id: str, limit: int) -> List[str]:
+        """The field's models other than the one in use that a maintainer may
+        put in use: the ``limit`` most recently in use whose files are kept,
+        most recent first. A candidate that never went into use is none of
+        them."""
+        if limit < 1:
             return []
+        a = self.active(project_id, field_id)
         with self._conn() as c:
-            return [a.previous_run_id] + self._kept_before(c, project_id, field_id, a.previous_run_id, limit - 1)
-
-    def rollback(self, project_id: str, field_id: str) -> Optional[str]:
-        """Put the previous model back in use, one step back: the model
-        promoted before it, if its files are kept, becomes the previous. The
-        model replaced is left, and the next pass deletes its files. Returns
-        the run now in use, or None when there is no previous."""
-        with self._conn() as c:
-            c.execute('BEGIN IMMEDIATE')
-            row = c.execute('SELECT run_id, previous_run_id FROM active WHERE project_id = ? AND field_id = ?',
-                            (project_id, field_id)).fetchone()
-            if not row or not row['previous_run_id']:
-                c.execute('ROLLBACK')
-                return None
-            back = row['previous_run_id']
-            before = self._kept_before(c, project_id, field_id, back, 1)
-            c.execute('UPDATE active SET run_id = ?, previous_run_id = ?, switched_at = ? '
-                      'WHERE project_id = ? AND field_id = ?',
-                      (back, before[0] if before else None, now_iso(), project_id, field_id))
-            c.execute('COMMIT')
-            return back
+            return [r['run_id'] for r in c.execute(
+                'SELECT u.run_id FROM left_use u JOIN runs r ON r.id = u.run_id '
+                "WHERE u.project_id = ? AND u.field_id = ? AND r.status = 'trained' "
+                'AND NOT r.artifact_deleted AND r.closed_at IS NULL AND u.run_id IS NOT ? '
+                'ORDER BY u.seq DESC LIMIT ?', (project_id, field_id, a.run_id if a else None, limit)).fetchall()]
 
     def deactivate(self, project_id: str, field_id: str) -> None:
         with self._conn() as c:
@@ -283,6 +278,7 @@ class Records:
         with self._conn() as c:
             c.execute('BEGIN IMMEDIATE')
             c.execute(f'DELETE FROM active WHERE {where}', args)
+            c.execute(f'DELETE FROM left_use WHERE {where}', args)
             c.execute(f'DELETE FROM field_state WHERE {where}', args)
             if field_id is None:
                 c.execute('DELETE FROM project_split WHERE project_id = ?', (project_id,))

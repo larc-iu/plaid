@@ -1,6 +1,6 @@
 """The trainer's whole pass over a fake project, with the lookup plug-in and
 a spy: what trains, what is skipped and read again, the records, the
-published status, keep-the-better and rollback retention, and that nothing
+published status, keep-the-better and the kept models, and that nothing
 held out reaches training."""
 
 import json
@@ -130,7 +130,7 @@ def test_growth_by_a_fifth_retrains_and_keeps_the_better(tmp_path):
     assert spy.scored[-1][1] == spy.scored[-2][1]
 
 
-def test_promotion_keeps_one_previous_model_and_deletes_the_rest(tmp_path):
+def test_promotion_keeps_one_other_model_and_deletes_the_rest(tmp_path):
     client = F.FakeClient(F.project(), docs(12))
     home = Home(tmp_path)
     spy = Spy()
@@ -144,10 +144,28 @@ def test_promotion_keeps_one_previous_model_and_deletes_the_rest(tmp_path):
     assert len(set(paths)) == 3
     runs = {r['id']: r for r in home.records.runs(F.PID, F.GLOSS)}
     a = home.records.active(F.PID, F.GLOSS)
-    assert (a.run_id, a.previous_run_id) == (paths[2], paths[1])
+    assert a.run_id == paths[2] and home.records.kept_models(F.PID, F.GLOSS, 1) == [paths[1]]
     assert runs[paths[0]]['artifact_deleted'] == 1 and not Path(runs[paths[0]]['artifact_path']).exists()
     assert Path(runs[paths[1]]['artifact_path']).is_dir()
-    assert home.records.rollback(F.PID, F.GLOSS) == paths[1]
+    entries = {h['runId']: h for h in status_of(client)['units'][F.GLOSS]['history']}
+    assert [r for r, h in entries.items() if h['canUse']] == [paths[1]]
+
+
+def test_a_kept_model_older_than_the_history_shown_still_has_its_entry(tmp_path):
+    from dataclasses import replace
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    spy = Spy()
+    trainer(client, home, 'spy', spy).run()
+    first = home.records.active(F.PID, F.GLOSS).run_id
+    client.docs.update({d['id']: d for d in docs(12, prefix='g-')})
+    spy.accuracy = [0.99, 0.5]
+    trainer(client, home, 'spy', spy).run()
+    settings.use(replace(DEFAULTS, history_length=1))
+    trainer(client, home, 'spy', spy, force=True).run()  # a third run, which loses
+    history = status_of(client)['units'][F.GLOSS]['history']
+    assert len(history) == 3  # the newest, then the model in use and the kept one beyond the cap
+    assert [h['runId'] for h in history if h['canUse']] == [first]
 
 
 def test_nothing_held_out_reaches_training(tmp_path):
@@ -449,7 +467,8 @@ def test_reports_of_runs_off_the_history_are_deleted(tmp_path, monkeypatch):
     assert home.records.active(F.PID, F.GLOSS).run_id == runs[0]['id']
     kept = sorted(p.stem for p in home.reports_dir(F.PID, F.GLOSS).glob('*.json'))
     assert kept == sorted([runs[0]['id']] + [r['id'] for r in runs[2:]])
-    assert [h['runId'] for h in status_of(client)['units'][F.GLOSS]['history']] == [r['id'] for r in runs[:1:-1]]
+    # The history shows the last two, and the model in use beyond them.
+    assert [h['runId'] for h in status_of(client)['units'][F.GLOSS]['history']] == [runs[3]['id'], runs[2]['id'], runs[0]['id']]
 
 
 def test_train_now_trains_an_unchanged_field_and_the_next_training_is_shown(tmp_path):

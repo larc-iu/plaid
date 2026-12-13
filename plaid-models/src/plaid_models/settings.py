@@ -38,8 +38,9 @@ class CwompSettings:
 
 @dataclass(frozen=True)
 class Settings:
-    #: Past models kept per field, besides the one in use, for Go back.
-    previous_models: int = 1
+    #: Models kept per field besides the one in use, the most recently in
+    #: use, so that a maintainer may put one in use again.
+    other_models_kept: int = 1
     #: Trainings a field's history shows, each with its held-out report.
     history_length: int = 10
     #: How much the checked sentences must grow before a field trains again.
@@ -60,7 +61,7 @@ class Settings:
 #: Each key's range: (lowest, whether the lowest is allowed, highest, whether
 #: the highest is allowed). None is no bound.
 RANGES = {
-    'previous_models': (1, True, None, False),
+    'other_models_kept': (0, True, None, False),
     'history_length': (1, True, None, False),
     'growth_share': (0, False, None, False),
     'minimum_sentences': (2, True, None, False),

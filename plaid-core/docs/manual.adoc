@@ -2797,14 +2797,24 @@ $ python -m plaid_models serve --url https://plaid.example.org --token-file ~/pl
 
 `serve` runs until it is stopped, so a systemd unit like Plaid's own suits it (see <<Running it as a service>>).
 It follows the records in the home folder, so a model the nightly pass trains is offered without a restart.
-`python -m plaid_models rollback --project ID --field ID` puts a field's previous model back in use.
-Each Go back steps one model further back, as long as an older model is kept, and the model it leaves is deleted at the next pass.
-The project's Models tab shows the change after the next pass, or at once when a maintainer goes back from the tab.
+Besides the model in use, each field keeps the model most recently in use before it (see `other_models_kept` in <<Trained model settings>>).
+A model trained but never put in use is deleted.
+A maintainer may put a kept model in use with **Use this model** on the Models tab, or an operator with:
+
+[source,console]
+----
+$ python -m plaid_models use --url https://plaid.example.org --token-file ~/plaid-models.token \
+    --home ~/plaid-models --project ID --field ID --run RUN
+----
+
+`python -m plaid_models status` lists each field's model in use and its kept models by run.
+The model switched away from stays kept, so a switch is undone the same way.
+Either way the Models tab shows the change at once.
 
 `serve` also answers each project's Models tab, over a service of its own named Trained models, on every IGT project with training on.
 Through it, members read the project's documents with their sides and each training's held-out report, which stays in the home folder.
-A maintainer may also press **Train now** or **Go back to the previous model** there.
-Without `serve`, the tab still shows the status and the history, but no report, and neither button works.
+A maintainer may also press **Train now** there, or **Use this model** on a kept model.
+Without `serve`, the tab still shows the status and the history, but no report, and neither action works.
 The Trained models service declares no task, so the app never offers it as a way to analyze, tokenize or translate.
 
 === Training on request
@@ -2820,7 +2830,7 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
 `--now` trains each field that has enough checked sentences, without waiting for growth, and even on data a run failed on.
 `serve` starts it with its own `--url`, `--token-file`, `--home`, `--plugin` and plug-in options, so give `serve` the `--cwomp-device` the nightly pass uses.
 Its output goes to `serve`'s log.
-While any pass holds the home folder, a Train now or a Go back is refused with "A training is already running".
+While any pass holds the home folder, a Train now or a Use this model is refused with "A training is already running".
 A Train now that `serve` starts runs to its end even when `serve` is stopped from its terminal.
 
 NOTE: A systemd unit stops every process it started, by default, so stopping or restarting a `serve` unit also stops a Train now that is running.
@@ -2839,7 +2849,7 @@ A changed held-out set trains again at the next pass.
 === Held-out reports
 
 Each training keeps its model's analysis of every held-out sentence beside the checked analysis, under `reports/` in the home folder.
-A field keeps the reports of its last ten trainings (by default), the same ones its history on the Models tab shows, and those of the model in use and the previous model, and deletes the others.
+A field keeps the reports of its last ten trainings (by default), the same ones its history on the Models tab shows, and those of the kept models, and deletes the others.
 A report is read only through `serve`, and only by members of its project.
 `python -m plaid_models rescore`, with the options the nightly pass takes, scores the model in use and the previous one of each field again on their own held-out sets, as those documents read now.
 It replaces their scores and reports and publishes the status, and trains nothing.
@@ -2861,7 +2871,7 @@ This file sets every key to its default:
 
 [source,toml]
 ----
-previous_models = 1        # past models kept per field for Go back, at least 1
+other_models_kept = 1      # models kept per field besides the one in use, the most recently in use, at least 0
 history_length = 10        # trainings each field's history shows, with their reports, at least 1
 growth_share = 0.2         # growth of the checked sentences that trains again, above 0
 minimum_sentences = 10     # no training below this many checked sentences, at least 2
@@ -2883,9 +2893,9 @@ What a change does at the next pass:
 * `held_out_share` and `minimum_documents` change the held-out set of most projects.
 Every field of those projects then trains again, and its new scores are not comparable with the history's older ones, which were taken on another held-out set.
 * `growth_share` and `minimum_sentences` change when a field next trains, and the Models tab shows the new counts.
-* `previous_models` and `history_length` change how many models and reports each field keeps.
+* `other_models_kept` and `history_length` change how many models and reports each field keeps.
 Lowering one deletes the extra models or reports at the field's next training.
-Go back still steps one model at a time.
+A kept model always has its entry in the history, even beyond `history_length`.
 * `report_mix_ups` applies to the reports of later trainings.
 * The `[cwomp]` keys apply to later trainings.
 `--cwomp-epochs` on the command line overrides both epoch keys.

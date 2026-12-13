@@ -23,8 +23,9 @@ offered back to it as services.
       its own held-out set, as its documents read today, stores the scores
       and the report, and publishes the status. Trains nothing.
 
-  python -m plaid_models rollback --project ID --field ID
-      Puts a field's previous model back in use.
+  python -m plaid_models use --url URL --token-file FILE --project ID --field ID --run ID
+      Puts one of a field's kept models in use, as Use this model on the
+      Models page does, and publishes the status.
 
   python -m plaid_models status [--project ID]
       Prints the records' view of each field.
@@ -92,10 +93,11 @@ def parser() -> argparse.ArgumentParser:
     rs.add_argument('--plugin', default='cwomp', help='The plug-in whose models to score (default: cwomp)')
     add_plugin_arguments(rs)
 
-    r = sub.add_parser('rollback', help='Put a field\'s previous model back in use')
-    _common(r, connect=False)
-    r.add_argument('--project', required=True, metavar='ID')
-    r.add_argument('--field', required=True, metavar='ID', help='The gloss field\'s span layer id')
+    u = sub.add_parser('use', help='Put one of a field\'s kept models in use')
+    _common(u)
+    u.add_argument('--project', required=True, metavar='ID')
+    u.add_argument('--field', required=True, metavar='ID', help='The gloss field\'s span layer id')
+    u.add_argument('--run', required=True, metavar='ID', help='The run of the model, as `status` lists them')
 
     st = sub.add_parser('status', help='Print the records\' view of each field')
     _common(st, connect=False)
@@ -167,17 +169,32 @@ def main(argv=None) -> None:
         Host(_client(args.url, args.token_file), home, Plugins(args), capacity=args.max_loaded,
              sync_interval=args.sync_interval, sync_client=_client(args.url, args.token_file),
              train_command=lambda pid: train_argv(args, pid)).run_forever()
-    elif args.command == 'rollback':
-        now = home.records.rollback(args.project, args.field)
-        if now is None:
-            raise SystemExit('No previous model to go back to.')
-        print(f'Model {now} is in use again. A running server switches to it at its next sync.')
+    elif args.command == 'use':
+        from plaid_client.services import Refusal
+        from .project import igt_shape
+        from .records import now_iso
+        from .serve import ALREADY_RUNNING, check_use, pass_running
+        from .status import project_status, publish
+        try:
+            check_use(home.records, args.project, args.field, args.run)
+            if pass_running(home):
+                raise Refusal(ALREADY_RUNNING)
+        except Refusal as e:
+            raise SystemExit(str(e)) from None
+        home.records.promote(args.project, args.field, args.run)
+        client = _client(args.url, args.token_file)
+        project = client.projects.get(args.project)
+        shape = igt_shape(project)
+        if shape is not None:
+            publish(client, project, project_status(home, args.project, [f.id for f in shape.gloss_fields]),
+                    checked_at=now_iso())
+        print(f'Model {args.run} is in use. A running server switches to it at its next sync.')
     elif args.command == 'status':
         for a in home.records.all_active():
             if args.project and a.project_id != args.project:
                 continue
-            print(json.dumps({'project': a.project_id, 'field': a.field_id, 'model': a.run_id,
-                              'previous': a.previous_run_id}))
+            kept = home.records.kept_models(a.project_id, a.field_id, settings.current().other_models_kept)
+            print(json.dumps({'project': a.project_id, 'field': a.field_id, 'model': a.run_id, 'kept': kept}))
         projects = [args.project] if args.project else sorted({r['project_id'] for r in home.records.runs()})
         for pid in projects:
             for fid, st in sorted(home.records.states(pid).items()):

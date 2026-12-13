@@ -318,12 +318,15 @@ def test_the_control_channel_answers_documents_reports_train_now_and_go_back(cor
             unit = status['units'][gloss]
             assert unit['task'] == 'gloss' and [h['trigger'] for h in unit['history']] == ['held-out-changed', 'no-model']
 
-            # --- and goes back ---
-            back = admin.messages.request_service(pid, 'trained-models', {'action': 'rollback', 'unit_id': gloss},
-                                                  timeout=30)
+            # --- and puts the first model back in use ---
+            entries = {h['runId']: h for h in unit['history']}
+            assert entries[first['id']]['canUse'] is True
+            back = admin.messages.request_service(
+                pid, 'trained-models', {'action': 'use', 'unit_id': gloss, 'run_id': first['id']}, timeout=30)
             assert back == {'unitId': gloss, 'runId': first['id']}
             status = admin.projects.get(pid)['config']['igt']['trainedModelsStatus']
             assert status['units'][gloss]['model']['runId'] == first['id']
+            assert [h['runId'] for h in status['units'][gloss]['history'] if h['canUse']] == [runs[1]['id']]
         finally:
             host.stop()
     finally:

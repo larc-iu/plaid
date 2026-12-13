@@ -1,5 +1,5 @@
 """The control channel of a project: its documents, a training's held-out
-report in pages, Train now and Go back, who may ask for which, and that
+report in pages, Train now and Use this model, who may ask for which, and that
 nothing of another project is ever answered."""
 
 import copy
@@ -10,7 +10,8 @@ from plaid_client import testing as servicetest
 import igt_fake as F
 from plaid_models.home import Home
 from plaid_models.plugins import Plugins
-from plaid_models.serve import ALREADY_RUNNING, NO_REPORT, NOT_A_MAINTAINER, ControlService, Host, control_extras
+from plaid_models.serve import (ALREADY_IN_USE, ALREADY_RUNNING, NO_REPORT, NOT_A_MAINTAINER, NOT_KEPT,
+                                NOT_THIS_UNITS, ControlService, Host, control_extras)
 from plaid_models.trainer import Trainer
 
 MAINTAINER, WRITER, ADMIN = 'keeper@x.com', 'writer@x.com', 'root@x.com'
@@ -175,38 +176,45 @@ def test_train_now_refuses_off_too_few_and_a_server_that_cannot(tmp_path):
     assert started == [['train', '--project', 'pc']]
 
 
-def test_go_back_steps_back_and_publishes(tmp_path):
+def test_use_puts_a_kept_model_in_use_and_publishes(tmp_path):
     home, host, _ = setup(tmp_path)
     first = home.records.active('pa', F.GLOSS).run_id
-    assert ask(host, 'pa', {'action': 'rollback', 'unit_id': F.GLOSS}).errors == [
-        'There is no previous model to go back to.']
+    assert ask(host, 'pa', {'action': 'use', 'unit_id': F.GLOSS, 'run_id': first}).errors == [ALREADY_IN_USE]
     run = home.records.run(first)
     home.records.promote('pa', F.GLOSS, home.records.add_run(**{k: v for k, v in run.items() if k != 'id'}))
     second = home.records.active('pa', F.GLOSS).run_id
     assert second != first
-    assert ask(host, 'pa', {'action': 'rollback', 'unit_id': F.GLOSS}, WRITER).errors == [NOT_A_MAINTAINER]
-    [out] = ask(host, 'pa', {'action': 'rollback', 'unit_id': F.GLOSS}).results
+    use = {'action': 'use', 'unit_id': F.GLOSS, 'run_id': first}
+    assert ask(host, 'pa', use, WRITER).errors == [NOT_A_MAINTAINER]
+    [out] = ask(host, 'pa', use).results
     assert out == {'unitId': F.GLOSS, 'runId': first}
     assert home.records.active('pa', F.GLOSS).run_id == first
     status = host.sync_client.projects_by_id['pa']['config']['igt']['trainedModelsStatus']
     unit = status['units'][F.GLOSS]
     assert unit['model']['runId'] == first
     assert [h['runId'] for h in unit['history'] if h['inUse']] == [first]
-    # One step back: nothing older is kept, so there is no previous now, and
-    # the model left is not one to go back to.
-    assert [h['runId'] for h in unit['history'] if h['previous']] == []
-    assert ask(host, 'pa', {'action': 'rollback', 'unit_id': F.GLOSS}).errors == [
-        'There is no previous model to go back to.']
-    # Another project's field is not there to go back on.
-    assert ask(host, 'pb', {'action': 'rollback', 'unit_id': 'sl-other'}).errors == [
+    # The model left stays kept, so the switch is undone the same way.
+    assert [h['runId'] for h in unit['history'] if h['canUse']] == [second]
+    assert ask(host, 'pa', {**use, 'run_id': second}).results == [{'unitId': F.GLOSS, 'runId': second}]
+    # Refusals.
+    assert ask(host, 'pa', {**use, 'run_id': 'nope'}).errors == [NOT_THIS_UNITS]
+    assert ask(host, 'pa', {**use, 'run_id': None}).errors == [NOT_THIS_UNITS]
+    other = home.records.active('pb', F.GLOSS).run_id
+    assert ask(host, 'pa', {**use, 'run_id': other}).errors == [NOT_THIS_UNITS]
+    home.records.update_run(first, artifact_deleted=1)
+    assert ask(host, 'pa', use).errors == [NOT_KEPT]
+    assert ask(host, 'pb', {'action': 'use', 'unit_id': 'sl-other', 'run_id': first}).errors == [
         'This project has no model in use there.']
 
 
-def test_go_back_waits_for_no_training(tmp_path):
+def test_use_waits_for_no_training(tmp_path):
     home, host, _ = setup(tmp_path)
+    first = home.records.active('pa', F.GLOSS).run_id
+    run = home.records.run(first)
+    home.records.promote('pa', F.GLOSS, home.records.add_run(**{k: v for k, v in run.items() if k != 'id'}))
     with open(home.path / 'train.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        assert ask(host, 'pa', {'action': 'rollback', 'unit_id': F.GLOSS}).errors == [ALREADY_RUNNING]
+        assert ask(host, 'pa', {'action': 'use', 'unit_id': F.GLOSS, 'run_id': first}).errors == [ALREADY_RUNNING]
 
 
 def test_an_unknown_action_is_refused(tmp_path):

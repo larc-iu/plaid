@@ -16,7 +16,7 @@ channel was opened with.
 Every IGT project with trained models on also gets one control channel,
 ``trained-models`` (``status.CONTROL_SERVICE_ID``), which the Models page
 asks for a project's documents, a training's held-out report, a training
-now, or the previous model back (:class:`ControlService`). It declares no
+now, or a kept model put back in use (:class:`ControlService`). It declares no
 task, so no spot in the app offers it, and it declares delegation, so a
 member who only reads the project may ask it (core then requires reader,
 not writer). It answers from the records of its own project only.
@@ -116,6 +116,27 @@ NOT_A_MAINTAINER = 'Only a maintainer of this project may do this.'
 NO_REPORT = 'This training has no report.'
 
 
+NOT_THIS_UNITS = 'That model is not one of this field\'s.'
+ALREADY_IN_USE = 'That model is already in use.'
+NOT_KEPT = 'That model is no longer kept, so it cannot be put in use.'
+
+
+def check_use(records, project_id: str, unit_id, run_id) -> None:
+    """Refuse, with the sentence for the person, to put ``run_id`` in use on
+    the unit unless it is one of the unit's kept models other than the one
+    in use. Whether a pass runs is the caller's to check."""
+    active = records.active(project_id, unit_id) if isinstance(unit_id, str) else None
+    if active is None:
+        raise Refusal('This project has no model in use there.')
+    run = records.run(run_id) if isinstance(run_id, str) else None
+    if not run or run['project_id'] != project_id or run['field_id'] != unit_id:
+        raise Refusal(NOT_THIS_UNITS)
+    if run_id == active.run_id:
+        raise Refusal(ALREADY_IN_USE)
+    if run_id not in records.kept_models(project_id, unit_id, settings.current().other_models_kept):
+        raise Refusal(NOT_KEPT)
+
+
 def pass_running(home: Home) -> bool:
     """Whether a training pass holds the home's lock now."""
     path = home.path / 'train.lock'
@@ -132,7 +153,7 @@ def control_extras() -> dict:
     """No task, so no spot in the app offers the channel, and delegation, so
     a reader may ask it."""
     extras = build_extras(tasks=[], summary='Answers the Models page of this project: its documents, the '
-                          'held-out report of a training, Train now, and Go back to the previous model.',
+                          'held-out report of a training, Train now, and Use this model for a kept model.',
                           delegation=True)
     return extras
 
@@ -171,10 +192,10 @@ class ControlService(BaseService):
                                  request_data.get('wrong_only') is not False)
         elif action == 'train':
             result = host.train_now(pid, requester)
-        elif action == 'rollback':
-            result = host.rollback(pid, request_data.get('unit_id'), requester)
+        elif action == 'use':
+            result = host.use(pid, request_data.get('unit_id'), request_data.get('run_id'), requester)
         else:
-            raise Refusal(f'Unknown action {action!r}. One of: documents, report, train, rollback.')
+            raise Refusal(f'Unknown action {action!r}. One of: documents, report, train, use.')
         response_helper.complete(result)
 
 
@@ -422,19 +443,18 @@ class Host:
             self._trainings[project_id] = self.popen(argv, start_new_session=True)
         return {'started': True, 'startedAt': now_iso()}
 
-    def rollback(self, project_id: str, unit_id, requester: Optional[str]) -> dict:
-        """Put a unit's previous model back in use, and publish the status."""
+    def use(self, project_id: str, unit_id, run_id, requester: Optional[str]) -> dict:
+        """Put one of a unit's kept models in use, and publish the status."""
         if not self.is_maintainer(project_id, requester):
             raise Refusal(NOT_A_MAINTAINER)
-        if not isinstance(unit_id, str) or self.records.active(project_id, unit_id) is None:
-            raise Refusal('This project has no model in use there.')
+        check_use(self.records, project_id, unit_id, run_id)
         with self._train_lock:
             if any(p.poll() is None for p in self._trainings.values()) or pass_running(self.home):
                 raise Refusal(ALREADY_RUNNING)
-            now = self.records.rollback(project_id, unit_id)
-        if now is None:
-            raise Refusal('There is no previous model to go back to.')
-        self.log(f'Project {project_id}, field {unit_id}: model {now} is in use again, asked by {requester}.')
+            check_use(self.records, project_id, unit_id, run_id)  # again, under the lock
+            self.records.promote(project_id, unit_id, run_id)
+        now = run_id
+        self.log(f'Project {project_id}, field {unit_id}: model {now} is in use, asked by {requester}.')
         project = self.sync_client.projects.get(project_id)
         shape = igt_shape(project)
         if shape is not None:
