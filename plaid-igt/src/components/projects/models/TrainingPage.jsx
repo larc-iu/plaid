@@ -24,7 +24,14 @@ import {
   translationSentences,
   translationTsv,
 } from '@/domain/trainedModels';
-import { notRunningLine, resultLabel, scoreName, scoreValue, triggerLabel } from './labels.js';
+import {
+  notRunningLine,
+  resultLabel,
+  scoreName,
+  scoreValue,
+  trainingTime,
+  triggerLabel,
+} from './labels.js';
 import { ScoresTable } from './ScoresTable.jsx';
 import { TrainingDetails } from './TrainingDetails.jsx';
 
@@ -63,9 +70,9 @@ export const TrainingPage = ({
   onUse,
 }) => {
   const entry = found?.entry ?? null;
-  const date = dateTime(
-    entry ? (entry.finishedAt ?? entry.startedAt) : found?.unit.model?.trainedAt,
-  );
+  const date = entry
+    ? trainingTime(entry, found.unit.history)
+    : dateTime(found?.unit.model?.trainedAt);
   const names = new Map((documents || []).map((d) => [d.id, d.name]));
   // The model's name the service gives is its current method's, so it names
   // this training's method only when the model in use was made the same way.

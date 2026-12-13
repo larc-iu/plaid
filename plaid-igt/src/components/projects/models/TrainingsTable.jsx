@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom';
 import { DataTable } from '@ui/components/shared/data-table.jsx';
-import { dateTime, fullTimestamp } from '@ui/lib/formatTime.js';
+import { fullTimestamp } from '@ui/lib/formatTime.js';
 import { t, tc } from '@ui/lib/i18n.js';
 import { SPEECH_TASK, scoreOf } from '@/domain/trainedModels';
-import { resultLabel, scoreName, scoreValue, triggerLabel } from './labels.js';
+import { resultLabel, scoreName, scoreValue, trainingTime, triggerLabel } from './labels.js';
 
 const when = (e) => e.finishedAt ?? e.startedAt;
 
@@ -35,10 +35,12 @@ export const TrainingsTable = ({ unit, scope, href }) => {
       label: t('Date'),
       sort: when,
       className: 'p-0 whitespace-nowrap',
-      // With the time: two trainings on one day would read alike.
+      // With the time: two trainings on one day would read alike, and with
+      // the seconds where two share a minute (a failed one and the one asked
+      // for right after it).
       render: linked((e) => (
         <span title={fullTimestamp(when(e))} className="underline underline-offset-2">
-          {dateTime(when(e))}
+          {trainingTime(e, unit.history)}
         </span>
       )),
     },

@@ -761,6 +761,22 @@ describe("a field's switch", () => {
 });
 
 describe('the trainings table', () => {
+  it('gives the seconds of two trainings that share a minute, and only theirs', async () => {
+    const again = { ...HISTORY[0], runId: 'r4', finishedAt: '2026-12-13T03:12:41Z' };
+    const v = await mount(project(status({ g1: unit({ history: [again, ...HISTORY] }) })), {
+      canManage: false,
+    });
+    const dates = all(block(v.container), 'tbody tr').map((r) => r.querySelector('td').textContent);
+    const seconds = (iso) =>
+      new Date(iso).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'medium' });
+    expect(dates).toEqual([
+      seconds('2026-12-13T03:12:41Z'),
+      seconds('2026-12-13T03:12:09Z'),
+      dateTime('2026-12-06T03:10:00Z'),
+      dateTime('2026-11-29T03:00:00Z'),
+    ]);
+  });
+
   it('lists the trainings newest first, each row linking to its page', async () => {
     const v = await mount(project(status({ g1: unit() })), { canManage: false });
     const rows = all(block(v.container), 'tbody tr');
@@ -1523,7 +1539,9 @@ describe('the translation section', () => {
     );
     const line = block(v.container, 'tr').querySelector('[data-testid="unit-reason"]');
     expect(line.textContent).toBe("This field's language is not set. Set language");
-    expect(line.querySelector('a').getAttribute('href')).toBe('/projects/p1/annotation?language=Free%20translation');
+    expect(line.querySelector('a').getAttribute('href')).toBe(
+      '/projects/p1/annotation?language=Free%20translation',
+    );
     expect(block(v.container, 'tr').querySelector('[data-testid="next-training"]')).toBe(null);
     const w = await mount(
       project(status({ tr: trUnit({ reason: 'language-not-supported', language: 'tlh' }) })),

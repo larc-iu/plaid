@@ -1,3 +1,4 @@
+import { dateTime } from '@ui/lib/formatTime.js';
 import { language, listOf, msg, t } from '@ui/lib/i18n.js';
 
 // The words the Models page puts on its codes, in one place so the unit block,
@@ -230,4 +231,26 @@ export const scaleLine = (unit, keys = []) => {
 export const REASON_LINES = {
   'no-language': msg("This field's language is not set."),
   'language-not-supported': msg("The model cannot translate into this field's language."),
+};
+
+// The minute a time falls in, or null for none.
+const minuteOf = (iso) => {
+  const ms = iso ? new Date(iso).getTime() : NaN;
+  return Number.isNaN(ms) ? null : Math.floor(ms / 60000);
+};
+
+/**
+ * When a training ended (else began), as a date and time of day, with the
+ * seconds where another of `history` falls in the same minute (a failed one
+ * and the one asked for right after it), so the two never read alike.
+ */
+export const trainingTime = (entry, history = []) => {
+  const iso = entry?.finishedAt ?? entry?.startedAt;
+  const minute = minuteOf(iso);
+  const shared =
+    minute !== null &&
+    history.some((e) => e !== entry && minuteOf(e.finishedAt ?? e.startedAt) === minute);
+  return shared
+    ? new Date(iso).toLocaleString(language(), { dateStyle: 'medium', timeStyle: 'medium' })
+    : dateTime(iso);
 };
