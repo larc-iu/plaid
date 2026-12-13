@@ -2847,7 +2847,7 @@ Passes then leave that field alone until its documents or its held-out set chang
 A project's translation field may have a model of its own, trained on the sentences whose translation a person wrote or confirmed.
 The plug-in for it is NLLB, Meta's NLLB-200 translation model in its distilled 600M version, fine-tuned on each project.
 A pass trains translation only when it is given `--translation-plugin nllb`, and `serve` needs the same option for Train now.
-NLLB needs PyTorch and Transformers, which the `cwomp` extra already installs, and no other library.
+NLLB needs PyTorch, Transformers and PEFT, the `nllb` extra of plaid-models.
 It trains on the GPU it sees, or on the one `--nllb-device` names (`cuda:1`, say, or `cpu`).
 
 [source,console]
@@ -2870,19 +2870,31 @@ By downloading them, the operator accepts that licence for the server.
 
 A translation field trains only once a person has confirmed its language on the Models tab, since NLLB must be told the language it translates into.
 A language NLLB does not have shows as not supported, and the field does not train.
-A changed language trains the field again at the next pass.
+A changed language trains the field again at the next pass, and the new model goes into use whatever its scores, since the old one translates into another language.
+A model is offered to the IGT app only while the field's language is the one it was trained for, so between the change and that pass the field has no trained translation service.
+
 The object language is not one NLLB knows, so every project's source side goes by the same NLLB code, and fine-tuning teaches the model what it stands for.
 Each sentence is read as its words, with its glosses from the project's first gloss field when it has any.
 
+By default NLLB is fine-tuned with LoRA: a small adapter is trained beside the base model, which stays as it was.
+`method = "full"` in the `[nllb]` settings trains every weight of the model instead.
+A LoRA model loads on the base model in the home folder and refuses to load on any other copy, so a new download of the base model means training every translation field again.
 A tenth of each training's sentences (by default) is set aside to choose the best epoch by chrF, and training stops after three epochs without a better one.
-A model is scored on the held-out documents by chrF, the main score, and BLEU, both as sacreBLEU computes them by default.
-Each model takes about 2.5 GB in the home folder.
+
+A model is scored on its held-out sentences by chrF, the main score, and BLEU, both as sacreBLEU computes them by default.
+BLEU counts words between spaces, so it means little for a language written without them, such as Chinese, Japanese, Thai, Lao, Khmer or Burmese, and chrF is the score to read there.
+
+The base model takes about 2.5 GB in the home folder, once for every project.
+A LoRA model takes a few tens of MB.
+A fully fine-tuned model takes about 2.5 GB, and a field keeps up to three at once (the model in use, the one before it, and a candidate while it trains), so allow about 7.5 GB for each project trained this way.
 `--translation-plugin memory` is a small model for testing, which runs on a CPU in a moment and needs no download.
 
 === The split and its overrides
 
 Each project's documents are split once for all its fields: a tenth of them (by default) are held out by the hash of their id, and the models are scored on them.
 A project with fewer than ten documents (by default) holding checked sentences is split by sentence instead.
+A document counts when any gloss field or the translation field has a checked sentence in it, whichever plug-ins the server trains with and whichever fields are switched on.
+So the split depends on the project's data alone, and switching a field on or off changes nothing for the others.
 A maintainer may put a document on either side for good from the Models tab, which stores the choice in the project's settings.
 By sentence, such a choice moves the whole document to its side.
 A changed held-out set trains again at the next pass.
@@ -2940,7 +2952,14 @@ small_corpus_sentences = 100     # at least 0
 calibration_share = 0.1    # share of the train side set aside to pick the best epoch, above 0 and below 1
 epochs = 30                # the most epochs a training runs, at least 1
 patience = 3               # epochs without a better calibration chrF before training stops, at least 1
-learning_rate = 1e-4       # above 0
+method = "lora"            # "lora" trains an adapter beside the base model, "full" trains every weight
+learning_rate = 1e-4       # the learning rate of full fine-tuning, above 0
+lora_learning_rate = 5e-4  # the learning rate of LoRA, above 0
+lora_rank = 16             # the adapter's rank, at least 1
+lora_alpha = 32            # the adapter's scaling, at least 1
+lora_dropout = 0.05        # dropout on the adapter's input, at least 0 and below 1
+lora_target_modules = ["q_proj", "v_proj", "k_proj", "out_proj"]  # the layers that get an adapter
+warmup_epochs = 1.0        # epochs over which the learning rate rises from 0, at least 0
 batch_size = 8             # sentences per training step and per translation batch, at least 1
 max_source_tokens = 256    # tokens kept of a sentence's words and glosses, at least 8
 max_target_tokens = 128    # tokens kept of a translation, at least 8
