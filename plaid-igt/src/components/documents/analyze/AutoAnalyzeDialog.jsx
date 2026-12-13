@@ -550,12 +550,15 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       },
   ].filter((o) => o && o.spot.params?.schema?.length > 0);
   const optionsOf = Object.fromEntries(optionSteps.map((o) => [o.key, o]));
-  // What a step's line says about its options while Options is closed.
+  // What a step's line says about its options while Options is closed. An
+  // option that keeps Run disabled comes first: it is otherwise out of sight.
   const optionsFact = (key) => {
     const o = optionsOf[key];
     if (!o || optionsOpen) return null;
-    if (hasReplace(o.spot) && o.spot.params.values?.overwrite === true) return o.replaces;
-    if (o.spot.params.isDirty) return t('Options changed from the defaults.');
+    const error = Object.values(o.spot.params.errors ?? {})[0];
+    if (error) return { text: error, error: true };
+    if (hasReplace(o.spot) && o.spot.params.values?.overwrite === true) return { text: o.replaces };
+    if (o.spot.params.isDirty) return { text: t('Options changed from the defaults.') };
     return null;
   };
 
@@ -725,7 +728,13 @@ const StepLine = ({
         <div className={`min-w-0 ${on || unavailable ? '' : 'opacity-60'}`}>{shown}</div>
         <StepHelp label={helpLabel} text={help} spot={unavailable ? null : spot} />
       </div>
-      {fact && <p className="ms-6 text-xs font-medium text-foreground">{fact}</p>}
+      {fact && (
+        <p
+          className={`ms-6 text-xs font-medium ${fact.error ? 'text-destructive' : 'text-foreground'}`}
+        >
+          {fact.text}
+        </p>
+      )}
     </div>
   );
 };

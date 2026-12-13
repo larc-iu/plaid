@@ -20,6 +20,7 @@ vi.mock('@ui/hooks/useServiceRequest.js', () => ({
 const OVERWRITE = { key: 'overwrite', label: 'Overwrite', type: 'boolean', default: false };
 const VARIETY = { key: 'variety', label: 'Variety', type: 'string', default: '' };
 let values = {};
+let errors = {};
 const spotFor = (task, { overwrite = false } = {}) => {
   if (task === 'link-vocab') {
     return {
@@ -46,7 +47,7 @@ const spotFor = (task, { overwrite = false } = {}) => {
     params: {
       schema: [OVERWRITE, VARIETY],
       values: { overwrite: values[task] ?? overwrite, variety: '' },
-      errors: {},
+      errors: errors[task] ?? {},
       isDirty: false,
       setParam: (k, v) => {
         if (k === 'overwrite') values[task] = v;
@@ -96,6 +97,7 @@ const box = (label) => dialog().querySelector(`input[aria-label="${label}"]`);
 
 beforeEach(() => {
   values = {};
+  errors = {};
   localStorage.clear();
 });
 
@@ -141,6 +143,20 @@ describe('the Auto-analyze lines', () => {
     expect(dialog().textContent).not.toContain('Replaces analyses');
     await view.step(() => button('Options').click());
     expect(dialog().textContent).not.toContain('Replaces translations');
+    await view.unmount();
+  });
+
+  it('says an option that keeps Run disabled on its line while Options is closed', async () => {
+    errors = { translate: { variety: 'Choose a variety.' } };
+    values = { translate: true };
+    const view = await mount();
+    const line = dialog().querySelector('[role="group"][aria-label="Translations"]');
+    expect(line.textContent).toContain('Choose a variety.');
+    // The error, not the replace switch, is what the line says.
+    expect(line.textContent).not.toContain('Replaces translations');
+    expect(button('Run 4 steps').disabled).toBe(true);
+    await view.step(() => button('Options').click());
+    expect(line.textContent).not.toContain('Choose a variety.');
     await view.unmount();
   });
 });
