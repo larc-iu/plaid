@@ -237,26 +237,21 @@ describe('the project page header', () => {
     expect(crumb.textContent).not.toContain('Ayvale');
 
     const drawn = tabs(view.container);
-    expect(drawn.map((t) => t.name)).toEqual([
-      'Documents',
-      'Search',
-      'Guidelines',
-      'Jobs',
-      'Export',
-      'Settings',
-    ]);
+    expect(drawn.map((t) => t.name)).toEqual(['Documents', 'Search', 'Export', 'Settings']);
     expect(drawn.some((t) => t.icon)).toBe(false);
     expect(drawn.find((t) => t.active).name).toBe('Search');
     expect(drawn.find((t) => t.name === 'Settings').href).toBe('/projects/A/general');
     expect(drawn.find((t) => t.name === 'Export').href).toBe('/projects/A/export');
 
-    // A maintainer's occasional tabs wait under More, each a link.
+    // The occasional tabs wait under More, each a link.
     const more = view.container.querySelector('[data-testid="tab-row-more"]');
     await view.step(() =>
       more.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' })),
     );
     const items = [...document.body.querySelectorAll('[role="menuitem"]')];
     expect(items.map((i) => [i.textContent, i.getAttribute('href')])).toEqual([
+      ['Guidelines', '/projects/A?tab=guidelines'],
+      ['Jobs', '/projects/A?tab=jobs'],
       ['Bulk Edit', '/projects/A?tab=bulk'],
       ['Validation', '/projects/A?tab=validate'],
       ['Activity', '/projects/A?tab=activity'],
@@ -368,13 +363,7 @@ describe('the project page header', () => {
       await view.step(async () =>
         pendingReader(d, 'A', { maintainers: [], writers: [], readers: ['r'] }),
       );
-      expect(tabs(view.container).map((t) => t.name)).toEqual([
-        'Documents',
-        'Search',
-        'Guidelines',
-        'Jobs',
-        'Export',
-      ]);
+      expect(tabs(view.container).map((t) => t.name)).toEqual(['Documents', 'Search', 'Export']);
       await view.unmount();
     } finally {
       auth.user = { id: 'u', isAdmin: true };
@@ -431,16 +420,19 @@ describe('trained models on the project page', () => {
     ]);
   };
 
-  it('offers a maintainer Models under More', async () => {
+  it('offers a maintainer Models just before Settings', async () => {
     const d = deferred();
     auth.client = d.client;
     const view = await renderComponent(at('/projects/A'));
     await view.step(async () => d.settleWith('A', withStatus()));
-    expect(await menu(view)).toContainEqual(['Models', '/projects/A?tab=models']);
+    const drawn = tabs(view.container);
+    expect(drawn.map((t) => t.name).slice(-3)).toEqual(['Export', 'Models', 'Settings']);
+    expect(drawn.find((t) => t.name === 'Models').href).toBe('/projects/A?tab=models');
+    expect((await menu(view)).map(([name]) => name)).not.toContain('Models');
     await view.unmount();
   });
 
-  it('offers a reader Models under More too, and opens it from a link', async () => {
+  it('offers a reader Models as the last tab too, and opens it from a link', async () => {
     const d = deferred();
     auth.client = d.client;
     auth.user = { id: 'r', isAdmin: false };
@@ -449,7 +441,10 @@ describe('trained models on the project page', () => {
       await view.step(async () =>
         d.settleWith('A', withStatus({ maintainers: [], writers: [], readers: ['r'] })),
       );
-      expect(await menu(view)).toEqual([['Models', '/projects/A?tab=models']]);
+      expect(tabs(view.container).at(-1)).toMatchObject({
+        name: 'Models',
+        href: '/projects/A?tab=models',
+      });
       await view.unmount();
 
       const d2 = deferred();
@@ -510,6 +505,7 @@ describe('trained models on the project page', () => {
 const tabs = (container) =>
   [...container.querySelectorAll('[role="tab"]')].map((t) => ({
     name: t.textContent,
+    href: t.getAttribute('href'),
     active: t.getAttribute('data-state') === 'active',
   }));
 

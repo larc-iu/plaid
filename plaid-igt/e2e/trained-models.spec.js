@@ -465,14 +465,13 @@ const gloss = (page) => page.locator('[data-unit-id]').filter({ hasText: 'Gloss'
 test('a member reads the Models page, with no switch and no buttons', async ({ page }) => {
   await asReader(page);
   await page.goto(`/#/projects/${projectId}`);
-  await page.getByTestId('tab-row-more').click();
-  await page.getByRole('menuitem', { name: 'Models' }).click();
+  await page.getByRole('tab', { name: 'Models' }).click();
   await expect(page).toHaveURL(/\?tab=models/);
-  await expect(page.getByRole('tab', { name: 'Morphological analysis' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Word analysis' })).toBeVisible();
   await expect(
     page.getByRole('tablist', { name: 'Models' }).getByRole('tab', { name: 'Documents' }),
   ).toBeVisible();
-  await page.getByRole('tab', { name: 'Morphological analysis' }).click();
+  await page.getByRole('tab', { name: 'Word analysis' }).click();
 
   const block = gloss(page);
   await expect(block.locator('[data-unit-state]')).toHaveCount(0);
@@ -561,7 +560,7 @@ test('a member opens a training and reads its report', async ({ page, context })
   expect(lines).toHaveLength(121);
   expect(lines[2]).toBe('Pear story\t1\tgeliyor\tgel-iyor\tcome-PROG\tgel-di\tcome-PST\twrong');
 
-  await page.getByRole('link', { name: 'Morphological analysis' }).click();
+  await page.getByRole('link', { name: 'Word analysis' }).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?tab=models&models=gloss$`));
   await expect(gloss(page)).toBeVisible();
 });
@@ -574,12 +573,7 @@ test('a member reads the translation section and a translation training', async 
   await asReader(page);
   await page.goto(`/#/projects/${projectId}?tab=models`);
   const tabs = page.getByRole('tablist', { name: 'Models' }).getByRole('tab');
-  await expect(tabs).toHaveText([
-    'Documents',
-    'Speech-to-text',
-    'Translation',
-    'Morphological analysis',
-  ]);
+  await expect(tabs).toHaveText(['Documents', 'Speech-to-text', 'Translation', 'Word analysis']);
   await page.getByRole('tab', { name: 'Translation' }).click();
   await expect(page.getByTestId('model-about')).toContainText('NLLB');
   const block = page.locator(`[data-unit-id="${translationId}"]`);
@@ -700,7 +694,7 @@ test("a maintainer confirms the translation field's language, then switches each
   await expect(trSwitch).toBeChecked();
   await expect.poll(stored).toEqual({ fields: { [glossId]: true, [translationId]: true } });
 
-  await page.getByRole('tab', { name: 'Morphological analysis' }).click();
+  await page.getByRole('tab', { name: 'Word analysis' }).click();
   await glossSwitch.click();
   await expect(glossSwitch).not.toBeChecked();
   await expect.poll(stored).toEqual({ fields: { [translationId]: true } });

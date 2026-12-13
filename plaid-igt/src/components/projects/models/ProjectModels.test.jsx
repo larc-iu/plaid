@@ -276,7 +276,7 @@ describe('the task tabs', () => {
       all(v.container, '[role="tab"]').map((t) => [t.textContent, t.getAttribute('href')]),
     ).toEqual([
       ['Documents', '/projects/p1?tab=models'],
-      ['Morphological analysis', '/projects/p1?tab=models&models=gloss'],
+      ['Word analysis', '/projects/p1?tab=models&models=gloss'],
     ]);
   });
 
@@ -891,8 +891,8 @@ describe("a training's page", () => {
     const scores = v.container.querySelector('[data-testid="scores"]');
     expect(texts(scores, 'thead th')).toEqual([
       'Metric',
-      'This training',
-      'Model then in use',
+      'New model',
+      'Previous model',
       'Definition',
     ]);
     expect(all(scores, 'tbody tr').map((r) => texts(r, 'td').slice(0, 3))).toEqual([
@@ -907,7 +907,7 @@ describe("a training's page", () => {
     ).toBe(true);
     expect(
       v.container.querySelector('a[href="/projects/p1?tab=models&models=gloss"]').textContent,
-    ).toContain('Morphological analysis');
+    ).toContain('Word analysis');
     // Form, the two glosses and the count, the model's segmentation only
     // where it differs.
     expect(texts(v.container, '[data-testid="mix-ups"] th')).toEqual([
@@ -936,7 +936,7 @@ describe("a training's page", () => {
     });
     await settle(v);
     const scores = v.container.querySelector('[data-testid="scores"]');
-    expect(texts(scores, 'thead th')).toEqual(['Metric', 'This training', 'Definition']);
+    expect(texts(scores, 'thead th')).toEqual(['Metric', 'New model', 'Definition']);
     expect(all(scores, 'tbody tr').map((r) => texts(r, 'td').slice(0, 2))).toEqual([
       ['Whole words right', '69 of 90 (77%)'],
     ]);
@@ -1438,13 +1438,13 @@ describe('the Documents tab', () => {
 describe('the translation section', () => {
   const at = '/projects/p1?tab=models&models=translation';
 
-  it('comes before Morphological analysis, with its intro, its model and one card', async () => {
+  it('comes before Word analysis, with its intro, its model and one card', async () => {
     const v = await mount(project(status({ g1: unit(), tr: trUnit() })), { path: at });
     await settle(v);
     expect(all(v.container, '[role="tab"]').map((t) => t.textContent)).toEqual([
       'Documents',
       'Translation',
-      'Morphological analysis',
+      'Word analysis',
     ]);
     expect(v.container.querySelector('[data-testid="task-intro"]').textContent).toBe(
       'A model translates each sentence from its words and glosses. One model is trained for the translation field.',
@@ -1594,7 +1594,7 @@ describe('the translation section', () => {
     const v = await mount(p, { path: at });
     expect(all(v.container, '[role="tab"]').map((t) => t.textContent)).toEqual([
       'Documents',
-      'Morphological analysis',
+      'Word analysis',
     ]);
   });
 });
@@ -1842,7 +1842,7 @@ describe('the speech-to-text section', () => {
       'Documents',
       'Speech-to-text',
       'Translation',
-      'Morphological analysis',
+      'Word analysis',
     ]);
     expect(all(v.container, '[data-unit-id]').map((b) => b.getAttribute('data-unit-id'))).toEqual([
       'al',
@@ -1853,7 +1853,7 @@ describe('the speech-to-text section', () => {
     const p = project(status({ g1: unit(), al: spUnit() }), SP_ON);
     p.textLayers[0].tokenLayers = p.textLayers[0].tokenLayers.filter((l) => l.id !== 'al');
     const v = await mount(p, { path: at });
-    expect(texts(v.container, '[role="tab"]')).toEqual(['Documents', 'Morphological analysis']);
+    expect(texts(v.container, '[role="tab"]')).toEqual(['Documents', 'Word analysis']);
   });
 
   it('shows the model, the card in segments and its scores as percentages, lower better', async () => {

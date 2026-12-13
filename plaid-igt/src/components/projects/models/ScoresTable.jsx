@@ -69,9 +69,9 @@ export const ScoresTable = ({ entry, incumbent, task }) => {
           <thead>
             <tr className="border-b text-left text-xs text-muted-foreground">
               <th className="px-3 py-2 font-medium">{t('Metric')}</th>
-              <th className="px-3 py-2 text-right font-medium">{t('This training')}</th>
+              <th className="px-3 py-2 text-right font-medium">{t('New model')}</th>
               {compared && (
-                <th className="px-3 py-2 text-right font-medium">{t('Model then in use')}</th>
+                <th className="px-3 py-2 text-right font-medium">{t('Previous model')}</th>
               )}
               <th className="px-3 py-2 font-medium">{t('Definition')}</th>
             </tr>

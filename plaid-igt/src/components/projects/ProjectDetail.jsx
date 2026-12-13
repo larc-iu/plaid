@@ -149,7 +149,6 @@ const ProjectTabs = ({ projectId, project }) => {
   const tabs = [
     { value: 'documents', label: t('Documents'), to: tabHref(at, 'documents') },
     { value: 'search', label: tc('noun', 'Search'), to: tabHref(at, 'search') },
-    { value: 'guidelines', label: t('Guidelines'), to: tabHref(at, 'guidelines') },
     // Offered only when an assistant is online. The tab itself still renders
     // when it is the active one, so a link to a past conversation opens
     // whether or not one is running: this hides the invitation, not the
@@ -161,9 +160,10 @@ const ProjectTabs = ({ projectId, project }) => {
       show: assistantAvailable,
       alsoWhenActive: true,
     },
-    { value: 'jobs', label: t('Jobs'), to: tabHref(at, 'jobs') },
-    // The maintainers' occasional work waits under More, so the row keeps to
-    // what a reader opens every day.
+    // The occasional work waits under More, so the row keeps to what is
+    // opened every day.
+    { value: 'guidelines', label: t('Guidelines'), to: tabHref(at, 'guidelines'), more: true },
+    { value: 'jobs', label: t('Jobs'), to: tabHref(at, 'jobs'), more: true },
     {
       value: 'bulk',
       label: t('Bulk Edit'),
@@ -185,15 +185,9 @@ const ProjectTabs = ({ projectId, project }) => {
       show: canManage,
       more: true,
     },
-    // Every member's, where something trains models on the project.
-    {
-      value: 'models',
-      label: t('Models'),
-      to: tabHref(at, 'models'),
-      show: hasModels,
-      more: true,
-    },
     { value: 'export', label: tc('noun', 'Export'), to: `${at}/export` },
+    // Every member's, where something trains models on the project.
+    { value: 'models', label: t('Models'), to: tabHref(at, 'models'), show: hasModels },
     // Entered at its first section. The path drives the panel.
     { value: 'settings', label: t('Settings'), to: `${at}/general`, show: canManage },
   ];

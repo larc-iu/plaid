@@ -1198,7 +1198,7 @@ The rarer cases it reports, such as a tagset that is out of force on a field, ar
 
 = Guidelines
 
-The **Guidelines** tab is the project's own annotation manual: the conventions the people working on it have agreed to, written down where everyone can read them.
+The **Guidelines** tab, under **More**, is the project's own annotation manual: the conventions the people working on it have agreed to, written down where everyone can read them.
 Tagsets say which values a field takes.
 Guidelines are for what a list of values cannot say: that loanwords are not segmented, that a free translation is idiomatic rather than word-by-word, that this project follows Leipzig except for the ergative.
 Everyone who can open the project can read them, and anyone who can annotate can write them.
@@ -1594,7 +1594,7 @@ The variants of each plan line are in the reference chapter, under <<_ref_planni
 
 == Following a job
 
-The project's **Jobs** tab lists its jobs, newest first, with their state, instructions, number of documents, who started each, and when it was queued and ended.
+The project's **Jobs** tab, under **More**, lists its jobs, newest first, with their state, instructions, number of documents, who started each, and when it was queued and ended.
 Each opens to the job's page.
 
 A job's page has its state at the top, and under it a row of sections, each with its own address: **Overview**, **Documents** and **Setup** while the job waits or runs, and more once it has ended (see <<_the_report>>).
@@ -1833,8 +1833,8 @@ It transcribes inside proposed segments only, so it runs with **Detect speech fi
 
 === The Models tab
 
-The project's **Models** tab, under **More**, is open to every member.
-It opens on **Documents**, then has a tab for each task a model is trained for, in the order of analysis: **Speech-to-text**, **Translation**, then **Morphological analysis**.
+The project's **Models** tab is open to every member.
+It opens on **Documents**, then has a tab for each task a model is trained for, in the order of analysis: **Speech-to-text**, **Translation**, then **Word analysis**.
 Each task's tab opens with the model's name, what it does and the work to cite, as the server gives them.
 Under that, each field a model may be trained for has a block with its switch.
 The block says when the model in use was trained and on how many sentences, and how many more checked sentences the first or the next training waits for.

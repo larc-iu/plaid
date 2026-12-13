@@ -262,11 +262,11 @@ test('a reader sees the Jobs tab and a job, with no line on setting one up, no m
     const { token } = await PlaidClient.login(CORE, READER.email, READER.password);
     await seedAuth(page, { token, userId: READER.email, isAdmin: false });
     await page.goto(`/#/projects/${projectId}`);
-    await expect(page.getByRole('tab', { name: 'Jobs' })).toBeVisible();
     await expect(page.getByRole('row', { name: /Story A/ })).toBeVisible();
     await expect(page.getByRole('button', { name: 'New document' })).toHaveCount(0);
 
-    await page.getByRole('tab', { name: 'Jobs' }).click();
+    await page.getByTestId('tab-row-more').click();
+    await page.getByRole('menuitem', { name: 'Jobs' }).click();
     await expect(page.getByRole('row', { name: /Waiting/ })).toBeVisible();
     await expect(page.getByText('A job is set up by asking the assistant.')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'More job actions' })).toHaveCount(0);

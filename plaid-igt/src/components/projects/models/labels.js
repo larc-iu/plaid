@@ -8,7 +8,7 @@ import { language, listOf, msg, t } from '@ui/lib/i18n.js';
 export const TASK_LABELS = {
   'speech-to-text': msg('Speech-to-text'),
   translation: msg('Translation'),
-  gloss: msg('Morphological analysis'),
+  gloss: msg('Word analysis'),
 };
 
 /** What a task's models do and what each is trained for, above its cards. */
