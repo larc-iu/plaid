@@ -463,7 +463,7 @@
   "Test set changed": "Jeu de test modifié",
   "Method changed": "Méthode modifiée",
   "Language changed": "Langue modifiée",
-  "By hand": "À la demande",
+  "Request": "Demande",
   "Started by [training]": "Déclenché par",
   "Its model transcribed nothing, so it was not used.": "Son modèle n’a rien transcrit, il n’a donc pas été utilisé.",
   "Its model translated nothing, so it was not used.": "Son modèle n’a rien traduit, il n’a donc pas été utilisé.",

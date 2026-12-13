@@ -70,7 +70,7 @@ const TRIGGER_LABELS = {
   'held-out-changed': msg('Test set changed'),
   'plugin-changed': msg('Method changed'),
   'language-changed': msg('Language changed'),
-  asked: msg('By hand'),
+  asked: msg('Request'),
 };
 
 /** A history entry's result, or '' for an outcome the app does not know. */
