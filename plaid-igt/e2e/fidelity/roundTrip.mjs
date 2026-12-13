@@ -53,12 +53,24 @@ import { snapshotProject } from '../../src/fidelity/snapshot.js';
 import { formatMessage } from '../../../plaid-convert/src/messages.js';
 
 // A copy is the native round trip made in one step, so it keeps what the
-// archive keeps.
+// archive keeps, but for the training switches.
 const LISTS = {
   native: nativeList,
   cldf: cldfList,
   elan: elanList,
-  copy: { ...nativeList, name: 'Copy project' },
+  copy: {
+    ...nativeList,
+    name: 'Copy project',
+    features: {
+      ...nativeList.features,
+      'project.trainedModelFields': {
+        carried: false,
+        kind: 'ruled',
+        why: 'a copy starts with no field switched on, so it trains no models of its own',
+        ruling: 'Copy project, ruled 2026-12-13 (copyProject.js)',
+      },
+    },
+  },
 };
 
 const arg = (name) => {

@@ -2133,6 +2133,7 @@ Deleting a project deletes its vocabularies with it, and is refused while anothe
 
 **Copy project** makes a new project from this one, named in its dialog, as exporting the project as a Plaid IGT archive and importing that archive would make it: its texts, analyses, time alignment, media, comments, guidelines, settings and fields, and its vocabularies as vocabularies of the copy's own.
 History, assistant conversations, members and invitations are not copied, and whoever copies the project is the copy's maintainer.
+No field of a copy is turned on for trained models, so a copy trains none until a maintainer turns fields on.
 A copy that stops before it finishes is an unfinished import (see <<_unfinished_imports>>).
 
 Two languages are recorded: the **object language**, which the baseline text is in, and the **meta language**, which glosses and translations are written in.

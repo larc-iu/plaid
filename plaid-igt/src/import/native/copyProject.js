@@ -84,6 +84,11 @@ export async function readProjectArchive({
       files.filter((f) => typeof f.data === 'string').map((f) => [f.path, f.data]),
     ),
   );
+  // A copy starts with no field switched on for model training, so that it
+  // does not train models of its own (ruled 2026-12-13).
+  for (const fields of Object.values(archive.manifest.schema?.fields || {})) {
+    for (const field of fields || []) delete field.trainModel;
+  }
   for (const doc of archive.documents) {
     // An archive document's id is the id of the document it was read from.
     if (doc.mediaFile) {

@@ -20,8 +20,21 @@ const MANIFEST = {
   format: 'plaid-igt',
   formatVersion: 1,
   vocabularies: [],
+  schema: {
+    fields: {
+      sentence: [{ name: 'Translation', trainModel: true }],
+      word: [{ name: 'Gloss', trainModel: true }],
+      morpheme: [],
+    },
+  },
   documents: [
-    { id: 'd1', name: 'A', file: 'documents/A.json', mediaFile: 'media/A' },
+    {
+      id: 'd1',
+      name: 'A',
+      file: 'documents/A.json',
+      mediaFile: 'media/A',
+      trainModelSide: 'held-out',
+    },
     { id: 'd2', name: 'B', file: 'documents/B.json', mediaFile: null },
   ],
 };
@@ -55,6 +68,18 @@ describe('readProjectArchive', () => {
     expect(args.preset.format).toBe('plaid-igt-json');
     expect([...(await args.fetchMedia(client, 'orig-a')).bytes]).toEqual([]);
     expect(client.documents.getMedia).not.toHaveBeenCalled();
+  });
+
+  it('switches no field on for model training, and keeps the sides set by hand', async () => {
+    withFiles();
+    const client = { documents: { getMedia: vi.fn() } };
+    const { archive } = await readProjectArchive({ client, project: { vocabs: [] } });
+    const { fields } = archive.manifest.schema;
+    expect([...fields.sentence, ...fields.word].map((f) => f.trainModel)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(archive.documents[0].trainModelSide).toBe('held-out');
   });
 
   it("reads a recording from the original's document, named as the export names it", async () => {
