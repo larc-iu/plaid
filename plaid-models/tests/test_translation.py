@@ -414,3 +414,14 @@ def test_overwrite_replaces_a_persons_and_a_verified_translation(tmp_path):
     # The verified one loses its confirmation with its old stamp.
     patches = dict(client.patches('spans'))
     assert any(op.get('path') == '/provConfirmed' or 'provConfirmed' in str(op) for op in patches['q1-s3-t'])
+
+
+def test_rescore_scores_a_translation_model_again(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    run_id = home.records.active(F.PID, F.TRANS).run_id
+    report = home.report_path(F.PID, F.TRANS, run_id)
+    report.unlink()
+    Trainer(client, home, Plugins(), None, translation_plugin='memory', log=lambda m: None).rescore()
+    assert report.is_file() and home.records.run(run_id)['scores']['chrf'] > 0
