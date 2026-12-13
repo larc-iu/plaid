@@ -1,8 +1,8 @@
+import { html } from 'lit-html';
 import { t } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { keys } from '@/lib/keymap.js';
-import { shownMorphemeJoiner, equalsBefore } from '@/domain/affixMarkers';
-import { tagsetEnforces, validateValue } from '@/domain/tagsets';
+import { shownMorphemeJoiner, equalsBefore, joinerBetween } from '@/domain/affixMarkers';
 import {
   ANALYSIS_COPY_SOURCE,
   analysisSignature,
@@ -14,7 +14,9 @@ import {
   analysisTable,
   changedAnalysisForms,
   openAnalysisSources,
+  writableAnalysis,
 } from '@/domain/analysisSuggest.js';
+import { numHtml } from './shared.js';
 
 // Analysis suggestions (domain/analysisMemory.js, analysisSuggest.js): the
 // whole analysis an unanalyzed word's form has been given elsewhere, drawn
@@ -60,21 +62,31 @@ export const analysisSuggestions = {
     const table = this._analysisTable();
     if (!table) return null;
     const morphemes = this._morphemesShown();
+    const { layerInfo: info, project, vocabularies } = this.doc;
     const c = this._analysisCtxMemo;
-    if (c && c.table === table && c.morphemes === morphemes && c.info === this.doc.layerInfo) {
+    if (
+      c &&
+      c.table === table &&
+      c.morphemes === morphemes &&
+      c.info === info &&
+      c.project === project &&
+      c.vocabularies === vocabularies
+    ) {
       return c;
     }
     this._analysisCtxMemo = {
       table,
       morphemes,
-      info: this.doc.layerInfo,
+      info,
+      project,
+      vocabularies,
       byWord: new WeakMap(),
     };
     return this._analysisCtxMemo;
   },
 
-  // The analysis suggested for one derived word, or null. A value its field's
-  // closed list refuses is left out, so an accept is never refused whole.
+  // The analysis suggested for one derived word, as the document can write
+  // it (writableAnalysis), or null.
   _analysisSuggestionOf(word) {
     const ctx = this._analysisCtx();
     if (!ctx || !word) return null;
@@ -83,23 +95,9 @@ export const analysisSuggestions = {
       ignoredCfg: this._ignoredCfg,
       morphemes: ctx.morphemes,
     });
-    const out = found ? this._allowedAnalysis(found) : null;
+    const out = writableAnalysis(found, word.content ?? '', this.doc);
     ctx.byWord.set(word, out);
     return out;
-  },
-
-  _allowedAnalysis(analysis) {
-    const keep = (scope, fields) =>
-      Object.fromEntries(
-        Object.entries(fields || {}).filter(([name, value]) => {
-          const tagset = this._tagsetFor(scope, name);
-          return !(tagsetEnforces(tagset) && validateValue(value, tagset).length);
-        }),
-      );
-    return {
-      word: { ...analysis.word, fields: keep('word', analysis.word.fields) },
-      morphemes: analysis.morphemes.map((m) => ({ ...m, fields: keep('morpheme', m.fields) })),
-    };
   },
 
   // The forms whose suggestion changed since the table `before`, for the
@@ -129,9 +127,21 @@ export const analysisSuggestions = {
           )
         : '',
     );
-    const chain = (pick) => slots.map((m, i) => `${joiners[i]}${pick(m) ?? ''}`).join('');
-    const entry = (id) => (id ? this._entryLabel(this._entryOf(id)) : null);
-    const morphLinked = slots.some((m) => m.vocabItemId);
+    // A piece that carries a boundary mark of its own on the edge that meets
+    // the next ("-PL", "ni=") takes no second one (joinerBetween), as the
+    // exports and Copy as IGT join it.
+    const joint = (texts, i) =>
+      i && joinerBetween({ text: texts[i - 1] }, { text: texts[i] }) !== '' ? joiners[i] : '';
+    const chain = (pick) => {
+      const texts = slots.map((m) => pick(m) ?? '');
+      return texts.map((x, i) => `${joint(texts, i)}${x}`).join('');
+    };
+    // An entry as a link chip draws it, its number as a subscript.
+    const items = slots.map((m) => (m.vocabItemId ? this._entryOf(m.vocabItemId) : null));
+    const face = (item) => html`${item.form ?? ''}${numHtml(this._itemNumber(item), 'igt-vocab')}`;
+    const wordItem = analysis.word.vocabItemId ? this._entryOf(analysis.word.vocabItemId) : null;
+    const morphLinked = items.some(Boolean);
+    const forms = items.map((item) => item?.form ?? '');
     const ref = { wordTokenId: word.id, analysis };
     shown = {
       ref,
@@ -142,11 +152,9 @@ export const analysisSuggestions = {
         slots.some((m) => (m.fields?.[name] ?? '') !== '')
           ? chain((m) => m.fields?.[name] ?? '')
           : null,
-      wordChip: entry(analysis.word.vocabItemId),
+      wordChip: wordItem ? face(wordItem) : null,
       morphChip: morphLinked
-        ? joined
-          ? chain((m) => entry(m.vocabItemId) ?? '')
-          : entry(slots[0].vocabItemId)
+        ? html`${items.map((item, i) => html`${joint(forms, i)}${item ? face(item) : ''}`)}`
         : null,
       title: t(
         'Suggested analysis: {analysis}, {basis}. Enter to accept it, {key} to accept the whole word',
@@ -168,11 +176,6 @@ export const analysisSuggestions = {
       });
     }
     return shown;
-  },
-
-  // A cell value as a gray placeholder, the shape a gloss guess has.
-  _analysisGuess(value) {
-    return value != null && value !== '' ? { value, source: ANALYSIS_COPY_SOURCE } : null;
   },
 
   // Plain Enter in an empty cell, or on a chip, that draws part of a word's
@@ -244,7 +247,9 @@ export const analysisSuggestions = {
       ignoredCfg: this._ignoredCfg,
       table: ctx.table,
       morphemes: ctx.morphemes,
-    }).map((p) => ({ ...p, analysis: this._allowedAnalysis(p.analysis) }));
+    })
+      .map((p) => ({ ...p, analysis: writableAnalysis(p.analysis, p.form ?? '', this.doc) }))
+      .filter((p) => p.analysis);
   },
 };
 

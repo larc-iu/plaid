@@ -20,6 +20,7 @@
 
 import { IgtDocument, rebaseVocabLinks } from './IgtDocument.js';
 import { readIgnoredTokens } from './igtConfig.js';
+import { resolveTagset, tagsetEnforces, validateValue } from './tagsets.js';
 import {
   isUnanalyzedWord,
   computeAnalysisCopyProposals,
@@ -164,6 +165,83 @@ export function changedAnalysisForms(before, after) {
   return out;
 }
 
+// layerInfo -> { projectConfig, fields }: each word and morpheme field by
+// name, with the tagset that holds it, null for none.
+const fieldMemo = new WeakMap();
+const fieldsOf = (layerInfo, projectConfig) => {
+  const kept = fieldMemo.get(layerInfo);
+  if (kept && kept.projectConfig === projectConfig) return kept.fields;
+  const fields = {};
+  for (const scope of ['word', 'morpheme']) {
+    fields[scope] = new Map(
+      (layerInfo?.spanLayers?.[scope] || []).map((sl) => [
+        sl.name,
+        resolveTagset(sl.config, projectConfig),
+      ]),
+    );
+  }
+  fieldMemo.set(layerInfo, { projectConfig, fields });
+  return fields;
+};
+
+// vocabularies -> the ids of their entries.
+const entryMemo = new WeakMap();
+const entryIdsOf = (vocabularies) => {
+  let ids = entryMemo.get(vocabularies);
+  if (!ids) {
+    ids = new Set();
+    for (const v of Object.values(vocabularies || {}))
+      for (const item of v.items || []) ids.add(item.id);
+    entryMemo.set(vocabularies, ids);
+  }
+  return ids;
+};
+
+/**
+ * `analysis`, suggested for a word spelled `form`, as `doc` can write it, or
+ * null when nothing of it is left to write. A value its field's closed list
+ * refuses, a field the document no longer has and a link to an entry no
+ * loaded vocabulary holds are left out, so an accept is never refused whole.
+ * What is left suggests nothing when it is no more than the bare word, which
+ * an accept would leave as it is: such a word shows its gloss guesses and
+ * link suggestions, and a model analyzes it.
+ */
+export function writableAnalysis(analysis, form, doc) {
+  if (!analysis) return null;
+  const fields = fieldsOf(doc.layerInfo, doc.project?.config);
+  const entries = entryIdsOf(doc.vocabularies);
+  const keep = (scope, values) =>
+    Object.fromEntries(
+      Object.entries(values || {}).filter(([name, value]) => {
+        if (!fields[scope].has(name)) return false;
+        const tagset = fields[scope].get(name);
+        return !(tagsetEnforces(tagset) && validateValue(value, tagset).length);
+      }),
+    );
+  const link = (id) => (id && entries.has(id) ? id : null);
+  const word = {
+    ...analysis.word,
+    vocabItemId: link(analysis.word.vocabItemId),
+    fields: keep('word', analysis.word.fields),
+  };
+  const morphemes = (analysis.morphemes || []).map((m) => {
+    const vocabItemId = link(m.vocabItemId);
+    return {
+      ...m,
+      vocabItemId,
+      // Unlinked, a morpheme goes by the type it holds.
+      goesBy: vocabItemId ? m.goesBy : m.morphType,
+      fields: keep('morpheme', m.fields),
+    };
+  });
+  const holds = (x) => !!x.vocabItemId || Object.keys(x.fields).length > 0;
+  const contentful =
+    holds(word) ||
+    morphemes.length > 1 ||
+    morphemes.some((m) => holds(m) || m.morphType != null || (m.form != null && m.form !== form));
+  return contentful ? { word, morphemes } : null;
+}
+
 /**
  * The words of `doc` that show an analysis suggestion now, for Auto-analyze's
  * model step to leave alone (`skipWordIds`). Waits for the other documents
@@ -182,5 +260,7 @@ export async function suggestedWordIds(doc, { morphemes = true } = {}) {
     ignoredCfg,
     table,
     morphemes,
-  }).map((p) => p.wordTokenId);
+  })
+    .filter((p) => writableAnalysis(p.analysis, p.form ?? '', doc))
+    .map((p) => p.wordTokenId);
 }

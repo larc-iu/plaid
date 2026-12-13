@@ -8,6 +8,7 @@ import {
   mountIsland,
 } from '@/domain/test-helpers.js';
 import { ANALYSIS_COPY_SOURCE } from '@/domain/analysisMemory.js';
+import { suggestedWordIds } from '@/domain/analysisSuggest.js';
 
 // Analysis suggestions in the grid (editor/analysisSuggestions.js): the whole
 // analysis a word's form was given elsewhere, gray in the word's own cells,
@@ -57,10 +58,20 @@ const analyzed = (raw, wordId, begin, end) => {
 };
 
 // "dogs kai dogs": w-1 analyzed dog-s, w-3 not, kai the only entry of its
-// form. `remote`: another document's raw the index lists for "dogs" instead
-// of w-1's analysis. `failRead`: reading that document fails. `hold`: the
-// read waits until the returned release is called.
-function mount({ local = true, remote = null, failRead = false, hold = false } = {}) {
+// form. `remote`: another document's raw the index lists for `remoteForm`
+// instead of w-1's analysis. `failRead`: reading that document fails.
+// `hold`: the read waits until the returned release is called. `tagset`: the
+// gloss field's list. `marked`: w-1's suffix is glossed "-PL", with its own
+// boundary mark.
+function mount({
+  local = true,
+  remote = null,
+  remoteForm = 'dogs',
+  failRead = false,
+  hold = false,
+  tagset = null,
+  marked = false,
+} = {}) {
   const raw = buildRawDoc({
     body: 'dogs kai dogs',
     words: [
@@ -70,6 +81,9 @@ function mount({ local = true, remote = null, failRead = false, hold = false } =
     ],
   });
   const vocabLinks = local ? [analyzed(raw, 'w-1', 0, 4)] : [];
+  const gloss = raw.textLayers[0].tokenLayers.find((l) => l.id === 'morphL').spanLayers[0];
+  if (marked) gloss.spans.forEach((sp) => sp.value === 'PL' && (sp.value = '-PL'));
+  if (tagset) gloss.config.igt.tagset = 'T';
   const vocabularies = { v1: { id: 'v1', name: 'Lex', items: ITEMS, vocabLinks } };
   const client = makeFakeClient({ vocabularies: structuredClone(vocabularies) });
   client.baseUrl = 'http://core';
@@ -80,11 +94,15 @@ function mount({ local = true, remote = null, failRead = false, hold = false } =
     const isIndex = JSON.stringify(q.return?.group) === '["?d","?t.value"]';
     if (!isIndex) return { results: [] };
     if (gate) await gate;
-    return { results: remote ? [['d-src', 'dogs', 1]] : [] };
+    return { results: remote ? [['d-src', remoteForm, 1]] : [] };
   };
   const doc = makeIgtDoc({
     raw,
-    project: { id: 'proj-a', vocabs: [{ id: 'v1' }], config: { plaid: {} } },
+    project: {
+      id: 'proj-a',
+      vocabs: [{ id: 'v1' }],
+      config: { plaid: {}, ...(tagset ? { igt: { tagsets: { T: tagset } } } : {}) },
+    },
     projectId: 'proj-a',
     vocabularies,
     client,
@@ -105,6 +123,16 @@ const remoteDoc = () => {
   const raw = buildRawDoc({ body: 'dogs', words: [{ id: 'r-1', begin: 0, end: 4 }] });
   raw.id = 'd-src';
   analyzed(raw, 'r-1', 0, 4);
+  return raw;
+};
+
+// Another document "kai", glossed KAI by a person and nothing else.
+const remoteKai = () => {
+  const raw = buildRawDoc({ body: 'kai', words: [{ id: 'r-1', begin: 0, end: 3 }] });
+  raw.id = 'd-src';
+  raw.textLayers[0].tokenLayers
+    .find((l) => l.id === 'morphL')
+    .spanLayers[0].spans.push({ id: 'r-g', tokens: ['m-1'], value: 'KAI', metadata: {} });
   return raw;
 };
 
@@ -214,6 +242,29 @@ describe('an analysis suggestion', () => {
     await settle(6);
     expect(cell('mf:m-1').placeholder).toBe('dog-s');
     expect(cell('mf:m-3').placeholder).toBe('dog-s');
+  });
+
+  it('joins a piece that carries its own boundary mark without a second one', async () => {
+    mount({ marked: true });
+    await settle(6);
+    expect(cell('ma:m-3:Gloss').placeholder).toBe('DOG-PL');
+  });
+
+  it('is not suggested when nothing of it can be written, and the word shows what it would without it', async () => {
+    // kai's only analysis elsewhere is a gloss its field's closed list now
+    // refuses: an accept would write nothing, so kai shows its link
+    // suggestion, and the model step analyzes it.
+    const { doc } = mount({
+      local: false,
+      remote: remoteKai(),
+      remoteForm: 'kai',
+      tagset: { mode: 'closed', delimiters: '.', values: [{ value: 'PL' }] },
+    });
+    await settle(6);
+    expect(cell('ma:m-2:Gloss').placeholder).toBe('');
+    expect(chip('m-2').classList.contains('igt-vocab__hint--guess')).toBe(true);
+    expect(chip('m-2').textContent.trim()).toBe('kai');
+    expect(await suggestedWordIds(doc)).toEqual([]);
   });
 
   it('shows nothing until the other documents are read, nor when one cannot be', async () => {
