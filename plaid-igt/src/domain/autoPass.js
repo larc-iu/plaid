@@ -1,17 +1,13 @@
 // The built-in analysis pass, run ON DEMAND from the Auto-analyze dialog — NOT
-// automatically. Two built-in helpers over the open document:
-//   1. analysis copies (optional, opt-in per run): unanalyzed words whose form
-//      has an uncontested prior full analysis project-wide get that analysis
-//      copied onto them (analysisMemory.js + bulkApplyAnalyses);
-//   2. auto-linking: words/morphemes get the precedent-or-unique vocab link
-//      rule (autoLink.js), replacing only machine-unverified links; then runs
-//      of words that match a phrase entry, or an expression this document
-//      already has, are linked as multi-word expressions.
-// Everything applied is provenance-stamped and renders as unverified; humans
-// confirm by editing, the popover, or the confirm-word gesture.
+// automatically: analysis copies, where unanalyzed words whose form has an
+// uncontested prior full analysis project-wide get that analysis copied onto
+// them (analysisMemory.js + bulkApplyAnalyses). What it writes is
+// provenance-stamped and renders as unverified; humans confirm by editing, the
+// popover, or the confirm-word gesture. Linking to the lexicon is no step
+// here: the Analyze grid suggests links (autoLink.js) and writes them when a
+// person accepts.
 //
-// Built-in algorithms ONLY — service-backed linking is a separate path in the
-// dialog. Source documents for copy precedent are fetched lazily (the QL can't
+// Source documents for copy precedent are fetched lazily (the QL can't
 // project the full analysis structure, so — like the concordance — we ask which
 // documents contain the needed forms, fetch the busiest few, and harvest
 // locally) and only for the duration of this one run.
@@ -35,16 +31,9 @@ import {
   wordFormDocIndexQuery,
   rankSourceDocs,
 } from './analysisMemory.js';
-import {
-  AUTO_LINK_SOURCE,
-  MWE_LINK_SOURCE,
-  computeAutoLinkProposals,
-  computeMweProposals,
-} from './autoLink.js';
-import { linkPrecedentQueries, createTally, foldLinkRows } from './precedent.js';
 import { t } from '@ui/lib/i18n.js';
 import { builtinDetail, builtinRun } from './builtinVersion.js';
-import { BUILTIN_ANALYSIS_COPY, BUILTIN_LINK_PRECEDENT } from './serviceDefaults.js';
+import { BUILTIN_ANALYSIS_COPY } from './serviceDefaults.js';
 
 const MAX_SOURCE_DOCS = 25;
 const SOURCE_FETCHES_IN_FLIGHT = 4;
@@ -57,76 +46,35 @@ const checkpoint = (shouldStop) => {
   if (shouldStop()) throw new Stopped();
 };
 
-// Run the built-in analysis helpers once over `doc`. Options:
-//   link         — run the auto-linker (default true)
-//   copy         — run the analysis-copy phase (default false)
-//   copyContents — { segmentation, links, fields } for the copy phase
-//   onProgress   — ({percent, message}) as the phases advance
+// Run the built-in analysis copy once over `doc`. Options:
+//   copyContents — { segmentation, links, fields } for the copy
+//   onProgress   — ({percent, message}) as it advances
 //   shouldStop   — read at each checkpoint, true ends the run there
-//   leave        — words whose links (and their morphemes') the link phase
-//                  keeps, filling only what has none: the ones a copy phase
-//                  run before analyzed (H17-IGT-EDIT-2, H5-5)
 //   morphemes    — false where the project hides morphemes in Analyze
-//                  (morphemesEnabled): both phases write to words only
-// Returns { copied, copiedWordIds, linked, linkCut, unranked, ok, stopped }.
-// `linkCut` says the project's link count was cut at the server's cap, so the
-// link phase linked only forms with one entry, and `unranked` counts the words
-// and morphemes it left unlinked for having several (see linkPhase).
-// `copiedWordIds` names
-// the words the copy phase wrote, so the dialog can tell the model step to
-// leave them. Copy runs first so the linker doesn't
-// re-handle words a copy just analyzed; a phase that fails (the mutation
-// returns false, having already surfaced the error) short-circuits the rest
-// and sets ok=false.
+//                  (morphemesEnabled): it writes to words only
+// Returns { copied, copiedWordIds, ok, stopped }. `copiedWordIds` names the
+// words it wrote, so the dialog can tell the model step to leave them. A
+// failed write (the mutation returns false, having already surfaced the
+// error) sets ok=false.
 //
-// A stop is not a failure: ok stays true and whatever a completed phase wrote
-// stays written. The counts are what the completed phases reported, so a phase
-// stopped after one of its two writes reports nothing rather than a partial
-// figure. No caller shows a count for a run that was stopped.
+// A stop is not a failure: ok stays true and whatever was written stays
+// written. No caller shows a count for a run that was stopped.
 //
 // Reporting matters here rather than being a nicety: gathering precedent means
 // fetching other documents, which on a big project is the longest silence in
 // the whole Auto-analyze run.
 export async function runBuiltinAnalysis(
   doc,
-  {
-    link = true,
-    copy = false,
-    copyContents = {},
-    onProgress = () => {},
-    shouldStop = () => false,
-    leave = [],
-    morphemes = true,
-  } = {},
+  { copyContents = {}, onProgress = () => {}, shouldStop = () => false, morphemes = true } = {},
 ) {
-  let copied = 0;
-  let copiedWordIds = [];
-  let linked = 0;
-  let linkCut = false;
-  let unranked = 0;
   try {
-    if (copy) {
-      const res = await runCopyPhase(doc, { ...copyContents, morphemes }, onProgress, shouldStop);
-      if (res === false) return { copied, copiedWordIds, linked, ok: false, stopped: false };
-      ({ copied, copiedWordIds } = res);
-    }
-    checkpoint(shouldStop);
-    if (link) {
-      const res = await runLinkPhase(
-        doc,
-        onProgress,
-        shouldStop,
-        [...leave, ...copiedWordIds],
-        morphemes,
-      );
-      if (res === false) return { copied, copiedWordIds, linked, ok: false, stopped: false };
-      ({ linked, cut: linkCut, unranked } = res);
-    }
+    const res = await runCopyPhase(doc, { ...copyContents, morphemes }, onProgress, shouldStop);
+    if (res === false) return { copied: 0, copiedWordIds: [], ok: false, stopped: false };
+    return { ...res, ok: true, stopped: false };
   } catch (err) {
     if (!(err instanceof Stopped)) throw err;
-    return { copied, copiedWordIds, linked, linkCut, unranked, ok: true, stopped: true };
+    return { copied: 0, copiedWordIds: [], ok: true, stopped: true };
   }
-  return { copied, copiedWordIds, linked, linkCut, unranked, ok: true, stopped: false };
 }
 
 // { copied, copiedWordIds } (the count and the words it was proposed for), or
@@ -246,96 +194,4 @@ async function remoteTalliesFor(
     Array.from({ length: Math.min(SOURCE_FETCHES_IN_FLIGHT, docIds.length) }, worker),
   );
   return tallies.filter(Boolean);
-}
-
-// What each form has been linked to across the project, this document
-// included as it stands now: asked of the project when the run starts, which
-// after the copy phase already holds what that phase wrote. Not the editor's
-// shared read (precedentCache.js), which can be minutes old and would write
-// by links since changed or entries since deleted. A failed query fails the
-// run: linking without the project's precedent would link by smallest id.
-// Null when the server cut an answer at its cap (`truncated`): its rows are
-// in entry-id order, so the cut leaves out every entry past it, and linking
-// by what is left links a form to a rarer entry (SCL3-2).
-async function linkPrecedentFor(doc, vocabIds, ignoredCfg) {
-  const queries = linkPrecedentQueries(vocabIds, { projectId: doc.projectId });
-  const results = await Promise.all(queries.map((q) => doc.client.query(q)));
-  if (results.some((r) => r?.truncated)) return null;
-  return foldLinkRows(createTally(), results, ignoredCfg);
-}
-
-// The link phase's writes are one service run naming the rule, and each link
-// names the rule and its version. The run's operation is opened once the edits
-// made before it have landed: the client holds one open operation, and an
-// edit still saving holds one, which this run's would otherwise join.
-// `leave` is the words the copy phase just analyzed, whose links it keeps.
-async function runLinkPhase(doc, onProgress, shouldStop, leave = [], morphemes = true) {
-  await doc.whenSaved();
-  const run = builtinRun(BUILTIN_LINK_PRECEDENT);
-  return doc.client.withOperation(
-    'Link to the lexicon',
-    () => linkPhase(doc, onProgress, shouldStop, run, leave, morphemes),
-    run,
-  );
-}
-
-// { linked, cut, unranked }: the number of links written, whether the
-// project's link count was cut, and then how many words and morphemes were
-// left unlinked. On a cut count a form with one entry is linked and a form
-// with several is not, since nothing ranks them (computeAutoLinkProposals'
-// `soleOnly`), and the multi-word expressions, which need no project count,
-// are linked as always. False on mutation failure. Throws Stopped as the copy
-// phase does. The two writes below are each preceded by a checkpoint, so a
-// stop lands between them rather than inside one.
-async function linkPhase(
-  doc,
-  onProgress = () => {},
-  shouldStop = () => false,
-  run = {},
-  leave = [],
-  morphemes = true,
-) {
-  const vocabIds = Object.keys(doc.vocabularies || {});
-  if (!vocabIds.length) return { linked: 0, cut: false, unranked: 0 };
-  onProgress({ percent: null, message: t('Reading the lexicon…') });
-  const ignoredCfg = readIgnoredTokens(doc.layerInfo.primaryTokenLayer?.config);
-  const precedent = await linkPrecedentFor(doc, vocabIds, ignoredCfg);
-  const unranked = new Set();
-  const proposals = computeAutoLinkProposals({
-    sentences: doc.sentences,
-    vocabularies: doc.vocabularies,
-    precedent,
-    ignoredCfg,
-    leave,
-    soleOnly: !precedent,
-    unranked,
-    morphemes,
-  });
-  const stamp = { detail: await builtinDetail(BUILTIN_LINK_PRECEDENT), ...run };
-  let linked = 0;
-  if (proposals.length) {
-    checkpoint(shouldStop);
-    onProgress({
-      percent: null,
-      message: t('Linking {n, plural, one {# word} other {# words}}…', { n: proposals.length }),
-    });
-    const n = await doc.bulkLinkVocab(proposals, AUTO_LINK_SOURCE, stamp);
-    if (n === false) return false;
-    linked += n;
-  }
-  // Multi-word expressions second, over the reloaded document: runs of words
-  // matching a phrase entry, or an expression this document already has.
-  const mweProposals = computeMweProposals({
-    sentences: doc.sentences,
-    vocabularies: doc.vocabularies,
-    ignoredCfg,
-  });
-  if (mweProposals.length) {
-    checkpoint(shouldStop);
-    onProgress({ percent: null, message: t('Linking multi-word expressions…') });
-    const n = await doc.bulkLinkMwes(mweProposals, MWE_LINK_SOURCE, stamp);
-    if (n === false) return false;
-    linked += n;
-  }
-  return { linked, cut: !precedent, unranked: unranked.size };
 }

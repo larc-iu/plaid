@@ -7,7 +7,6 @@ import { sameConfig, storedConfig } from '@ui/domain/configCells.js';
 import { fieldIdsOf, fieldNamesOf, fieldRolesOf } from '@/domain/fieldInventory';
 import {
   BUILTIN_TOKENIZE_RULE_BASED,
-  BUILTIN_LINK_PRECEDENT,
   BUILTIN_DETECT_SPEECH_SILERO,
 } from '@/domain/serviceDefaults';
 import { t, msg } from '@ui/lib/i18n.js';
@@ -51,7 +50,7 @@ const SPOTS = [
     key: TASKS.LINK_VOCAB,
     label: msg('Auto-link vocabulary'),
     description: msg('Proposes vocabulary links for unlinked words/morphemes (Auto-analyze).'),
-    builtins: [{ name: BUILTIN_LINK_PRECEDENT, label: msg('Follow precedent and unique matches') }],
+    builtins: [],
   },
 ];
 

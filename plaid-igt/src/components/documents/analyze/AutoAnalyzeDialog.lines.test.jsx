@@ -26,19 +26,21 @@ let schemas = {};
 // Reset, per task, and whether each form differs from its defaults.
 let resets = {};
 let dirty = {};
+// Whether a linking service is online. With none, linking is no step.
+let linker = false;
 const spotFor = (task, { overwrite = false } = {}) => {
-  if (task === 'link-vocab') {
+  if (task === 'link-vocab' && !linker) {
     return {
-      options: [{ value: 'builtin:p', label: 'Built-in' }],
-      selection: 'builtin:p',
+      options: [],
+      selection: null,
       choose: () => {},
       service: null,
-      builtin: { name: 'p', label: 'Built-in', description: 'Built-in rule.' },
-      isBuiltin: true,
+      builtin: null,
+      isBuiltin: false,
       params: { schema: [], values: {}, errors: {}, isDirty: false, coerced: () => ({}) },
     };
   }
-  const name = task === 'translate' ? 'Translator' : 'Glosser';
+  const name = { translate: 'Translator', 'link-vocab': 'Linker' }[task] ?? 'Glosser';
   return {
     options: [
       { value: `service:${name}`, label: name },
@@ -112,11 +114,31 @@ beforeEach(() => {
   schemas = {};
   resets = {};
   dirty = {};
+  linker = false;
   localStorage.clear();
 });
 
 describe('the Auto-analyze lines', () => {
   it('lists the steps in run order, says the scope, and counts the steps on Run', async () => {
+    const view = await mount();
+    const names = [...dialog().querySelectorAll('label[for^="auto-analyze-step-"] span')].map(
+      (e) => e.textContent,
+    );
+    // No linking service online: linking is no step (the grid suggests
+    // links in gray).
+    expect(names).toEqual(['Translate', 'Copy unambiguous analyses', 'Segment and gloss']);
+    expect(dialog().textContent).toContain('6 sentences');
+    expect(button('Run 3 steps')).toBeTruthy();
+    await view.step(() => box('Translate').click());
+    await view.step(() => box('Segment and gloss').click());
+    expect(button('Run 1 step')).toBeTruthy();
+    await view.step(() => box('Copy unambiguous analyses').click());
+    expect(button('Run').disabled).toBe(true);
+    await view.unmount();
+  });
+
+  it('has a linking line while a linking service is online, last, with its own method', async () => {
+    linker = true;
     const view = await mount();
     const names = [...dialog().querySelectorAll('label[for^="auto-analyze-step-"] span')].map(
       (e) => e.textContent,
@@ -127,22 +149,14 @@ describe('the Auto-analyze lines', () => {
       'Segment and gloss',
       'Link to lexicon entries',
     ]);
-    expect(dialog().textContent).toContain('6 sentences');
     expect(button('Run 4 steps')).toBeTruthy();
-    await view.step(() => box('Translate').click());
-    await view.step(() => box('Link to lexicon entries').click());
-    await view.step(() => box('Segment and gloss').click());
-    expect(button('Run 1 step')).toBeTruthy();
-    await view.step(() => box('Copy unambiguous analyses').click());
-    expect(button('Run').disabled).toBe(true);
+    expect(line('Link to lexicon entries').textContent).not.toContain('Built-in');
     await view.unmount();
   });
 
   it("opens one step's options at a time, under that step, and none on opening", async () => {
     const view = await mount();
     expect(dialog().textContent).not.toContain('Replace translations');
-    // Linking runs the built-in, which has no options.
-    expect(optionsOf('Link to lexicon entries')).toBeFalsy();
     await view.step(() => optionsOf('Translate').click());
     expect(line('Translate').textContent).toContain(
       'Replace translations a person wrote or verified',
@@ -169,11 +183,11 @@ describe('the Auto-analyze lines', () => {
     await view.step(() => optionsOf('Translate').click());
     schemas = { translate: [VARIETY] };
     // Any render reads the spot again, as choosing a method does.
-    await view.step(() => box('Link to lexicon entries').click());
+    await view.step(() => box('Copy unambiguous analyses').click());
     expect(line('Translate').querySelector('#auto-analyze-translate-variety')).toBeTruthy();
     expect(dialog().textContent).not.toContain('Replace translations');
     schemas = { translate: [] };
-    await view.step(() => box('Link to lexicon entries').click());
+    await view.step(() => box('Copy unambiguous analyses').click());
     expect(optionsOf('Translate')).toBeFalsy();
     expect(line('Translate').querySelector('#auto-analyze-translate-variety')).toBe(null);
     await view.unmount();
@@ -208,7 +222,7 @@ describe('the Auto-analyze lines', () => {
     expect(line('Translate').textContent).toContain('Choose a variety.');
     // The error, not the replace switch, is what the line says.
     expect(line('Translate').textContent).not.toContain('Replaces translations');
-    expect(button('Run 4 steps').disabled).toBe(true);
+    expect(button('Run 3 steps').disabled).toBe(true);
     await view.step(() => optionsOf('Translate').click());
     expect(line('Translate').querySelector('p.text-destructive.font-medium')).toBe(null);
     await view.unmount();

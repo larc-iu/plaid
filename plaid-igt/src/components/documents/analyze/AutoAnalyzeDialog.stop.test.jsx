@@ -43,7 +43,7 @@ vi.mock('@ui/components/services/ServiceMethodRow.jsx', () => ({
   ServiceMethodOptions: () => null,
 }));
 vi.mock('@/domain/autoPass', () => ({
-  runBuiltinAnalysis: vi.fn(async () => ({ ok: true, copied: 0, linked: 0 })),
+  runBuiltinAnalysis: vi.fn(async () => ({ ok: true, copied: 0 })),
 }));
 vi.mock('@/utils/feedback', () => ({
   humanizeError: (e) => String(e),

@@ -15,7 +15,6 @@ import { Switch } from '@ui/components/ui/switch.jsx';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui/components/ui/popover.jsx';
 import { SafeMarkdown } from '@ui/components/shared/markdown.jsx';
 import { runBuiltinAnalysis } from '@/domain/autoPass';
-import { BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults';
 import { morphemesEnabled, resolveAutoAnalysis } from '@/domain/igtConfig';
 import { fieldIdsOf, fieldNamesOf, fieldRolesOf } from '@/domain/fieldInventory';
 import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
@@ -39,8 +38,10 @@ const ANALYZE_TIMEOUT_MS = 20 * 60 * 1000;
 //      only sees what precedent can't answer;
 //   3. propose segmentation + glosses — a service advertising the `analyze`
 //      task (e.g. PolyGloss), over the whole document;
-//   4. link to the lexicon — the built-in precedent-or-unique rule or a
-//      `link-vocab` service, last so it can resolve the model's stems.
+//   4. link to the lexicon — a `link-vocab` service, last so it can resolve
+//      the model's stems. The line is there only while such a service is
+//      online: the built-in rule is no step, the Analyze grid suggests its
+//      links in gray (autoLink.js).
 // Every step writes provenance-stamped material that renders violet until a
 // person confirms it.
 //
@@ -100,29 +101,15 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     fieldRoles,
     fieldIds,
   });
-  // The built-in method's label is shown as given, so it is said here, once.
-  const linkBuiltins = useMemo(
-    () => [
-      {
-        name: BUILTIN_LINK_PRECEDENT,
-        label: t('Built-in'),
-        description: t(
-          'Built-in: links each form to the entry people linked it to most often, or else to the one entry of that form.',
-        ),
-      },
-    ],
-    [],
-  );
   const linkSpot = useServiceSpot({
     task: TASKS.LINK_VOCAB,
     project,
     services: availableServices,
-    builtins: linkBuiltins,
     storageId: 'link_vocab',
   });
 
   // One Stop for the whole run, the banner's, whichever kind of step is in
-  // flight. Two of the four steps are built-in and have no request to cancel,
+  // flight. The copy step is built-in and has no request to cancel,
   // so a Stop wired only to the service was a dead button for the slowest part
   // of the run. The banner says "Stopping…" at once (useWriteLock).
   const stopRun = useCallback(async () => {
@@ -132,7 +119,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
 
   // Step toggles: remembered per user; the copy step's default comes from the
   // project's built-in-analysis settings, the model step defaults on whenever
-  // a service is online, linking defaults on when the project has a lexicon.
+  // a service is online, and so does linking.
   const [steps, setSteps] = useState({ translate: true, copy: true, analyze: true, link: true });
   // The step whose options are open, one at a time, none when the dialog
   // opens.
@@ -162,7 +149,9 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
 
   const translateOn = steps.translate && !!translateSpot.service;
   const analyzeOn = morphemes && steps.analyze && !!analyzeSpot.service;
-  const linkOn = steps.link && hasVocabs;
+  // Only a service links here, and its line is drawn only while one is online.
+  const linkOffered = !!linkSpot.service;
+  const linkOn = linkOffered && steps.link && hasVocabs;
   const nothingToRun = !translateOn && !steps.copy && !analyzeOn && !linkOn;
 
   // Each step's one name, a verb: its line in the dialog, the banner's list
@@ -187,7 +176,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     const out = [];
     if (translateOn) out.push(...Object.values(translateSpot.params.errors));
     if (analyzeOn) out.push(...Object.values(analyzeSpot.params.errors));
-    if (linkOn && linkSpot.service) out.push(...Object.values(linkSpot.params.errors));
+    if (linkOn) out.push(...Object.values(linkSpot.params.errors));
     return out;
   }, [translateOn, translateSpot, analyzeOn, analyzeSpot, linkOn, linkSpot]);
 
@@ -359,8 +348,6 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
           ok,
           stopped: wasStopped,
         } = await runBuiltinAnalysis(doc, {
-          link: false,
-          copy: true,
           copyContents: {
             segmentation: autoCfg.copySegmentation,
             links: autoCfg.copyLinks,
@@ -421,79 +408,35 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         note(analyzeParts(result));
       }
       if (halted()) return halt();
-      // 4. link to the lexicon
+      // 4. link to the lexicon (service)
       if (linkOn) {
-        if (linkSpot.isBuiltin) {
-          builtinStep('link');
-          const {
-            linked,
-            unranked,
-            ok,
-            stopped: wasStopped,
-          } = await runBuiltinAnalysis(doc, {
-            link: true,
-            copy: false,
-            // The words step 2 analyzed keep the links that came with them,
-            // and what it left unlinked is linked now (H5-5).
-            leave: copiedWordIds,
+        at('link');
+        const service = linkSpot.service;
+        const result = await ask(
+          project.id,
+          doc.id,
+          service.serviceId,
+          {
+            ...linkSpot.params.coerced(),
+            ...linkIdentifiers,
+            vocabIds: Object.keys(doc.vocabularies || {}),
+          },
+          {
+            successTitle: t('Linking complete'),
+            successMessage: t('{name} finished.', { name: service.serviceName }),
+            errorTitle: t('Failed to link'),
+            errorMessage: t('{name} reported an error.', { name: service.serviceName }),
+            stoppedTitle: runLabel,
+            onRequestId: recordStep('link', TASKS.LINK_VOCAB),
+            quiet,
             onProgress,
-            shouldStop: halted,
-            morphemes,
-          });
-          if (!ok) return;
-          if (wasStopped) return halt();
-          if (linked) {
-            parts.push(
-              morphemes
-                ? t('linked {n, plural, one {# word/morpheme} other {# words/morphemes}}', {
-                    n: linked,
-                  })
-                : t('linked {n, plural, one {# word} other {# words}}', { n: linked }),
-            );
-            wrote = true;
-          }
-          if (unranked) {
-            parts.push(
-              morphemes
-                ? t(
-                    'did not link {n, plural, one {# word/morpheme} other {# words/morphemes}} whose form has several entries: too many links in the project to count',
-                    { n: unranked },
-                  )
-                : t(
-                    'did not link {n, plural, one {# word} other {# words}} whose form has several entries: too many links in the project to count',
-                    { n: unranked },
-                  ),
-            );
-          }
-        } else {
-          at('link');
-          const service = linkSpot.service;
-          const result = await ask(
-            project.id,
-            doc.id,
-            service.serviceId,
-            {
-              ...linkSpot.params.coerced(),
-              ...linkIdentifiers,
-              vocabIds: Object.keys(doc.vocabularies || {}),
-            },
-            {
-              successTitle: t('Linking complete'),
-              successMessage: t('{name} finished.', { name: service.serviceName }),
-              errorTitle: t('Failed to link'),
-              errorMessage: t('{name} reported an error.', { name: service.serviceName }),
-              stoppedTitle: runLabel,
-              onRequestId: recordStep('link', TASKS.LINK_VOCAB),
-              quiet,
-              onProgress,
-            },
-          );
-          if (left) return;
-          if (stopped(result)) return await reload();
-          await reload();
-          parts.push(t('ran the linking service'));
-          wrote = true;
-        }
+          },
+        );
+        if (left) return;
+        if (stopped(result)) return await reload();
+        await reload();
+        parts.push(t('ran the linking service'));
+        wrote = true;
       }
       if (left) return;
       const { level, title, message } = partsNotice({ parts, wrote });
@@ -574,7 +517,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       replace: t('Replace analyses a person made, verified or copied'),
       replaces: t('Replaces analyses a person made, verified or copied.'),
     },
-    {
+    linkOffered && {
       stepKey: 'link',
       label: stepName.link,
       on: linkOn,
@@ -583,9 +526,9 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       unavailable: hasVocabs ? null : t('This project has no lexicon.'),
       help: morphemes
         ? t(
-            'Links words and morphemes to lexicon entries. Replaces only its own unconfirmed links.',
+            'Links words and morphemes to lexicon entries. Links a person made or verified are left alone.',
           )
-        : t('Links words to lexicon entries. Replaces only its own unconfirmed links.'),
+        : t('Links words to lexicon entries. Links a person made or verified are left alone.'),
       replace: t('Replace links a person made or verified'),
       replaces: t('Replaces links a person made or verified.'),
     },

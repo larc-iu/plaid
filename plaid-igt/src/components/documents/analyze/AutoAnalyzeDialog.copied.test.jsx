@@ -93,7 +93,6 @@ describe('Auto-analyze after its copy step', () => {
       ok: true,
       copied: 2,
       copiedWordIds: ['w1', 'w2'],
-      linked: 0,
     });
     requestService.mockResolvedValue({ wordsWritten: 3, skipped: { protected: 0 } });
     const { view } = await mount();

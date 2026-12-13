@@ -22,8 +22,10 @@ vi.mock('@ui/hooks/useServiceRequest.js', () => ({
 }));
 vi.mock('@ui/hooks/useServiceSpot.js', () => ({
   useDisarmOnShow: () => {},
-  useServiceSpot: () => ({
-    service: null,
+  // A linking service is online, so its line is drawn: the project has no
+  // lexicon for it to link to.
+  useServiceSpot: ({ task }) => ({
+    service: task === 'link-vocab' ? { serviceId: 'linker', serviceName: 'Linker' } : null,
     params: { errors: {}, coerced: () => ({}) },
   }),
 }));
@@ -42,7 +44,7 @@ vi.mock('@ui/components/services/ServiceMethodRow.jsx', () => ({
   ServiceMethodOptions: () => null,
 }));
 vi.mock('@/domain/autoPass', () => ({
-  runBuiltinAnalysis: vi.fn(async () => ({ ok: true, copied: 0, linked: 0 })),
+  runBuiltinAnalysis: vi.fn(async () => ({ ok: true, copied: 0 })),
 }));
 vi.mock('@/utils/feedback', () => ({
   humanizeError: (e) => String(e),
