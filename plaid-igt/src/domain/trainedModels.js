@@ -34,7 +34,7 @@ import {
   TRAINED_MODELS_SPLIT_KEY,
   TRAINED_MODELS_SIDES as SIDES,
 } from './igtConfig.js';
-import { existingFields } from './fieldInventory.js';
+import { existingFields, fieldRolesOf } from './fieldInventory.js';
 
 const TRAINED_MODELS_STATUS_KEY = 'trainedModelsStatus';
 
@@ -204,6 +204,23 @@ export const taskModels = (units) => {
   return [...seen.values()];
 };
 
+// A field the status does not name yet: nothing is known of its unit.
+const unknownUnit = (field) => ({
+  unitId: field.id,
+  name: field.name,
+  state: null,
+  reason: null,
+  eligibleSentences: null,
+  minimumSentences: null,
+  nextTrainingSentences: null,
+  model: null,
+  history: [],
+  layerId: field.id,
+  about: null,
+  mainScore: null,
+  language: null,
+});
+
 /**
  * The units the page shows, grouped by task in the page's task order:
  * `[{task, units: [row]}]`, a task only when some unit has it. A unit is
@@ -213,6 +230,12 @@ export const taskModels = (units) => {
  * layerId, about, mainScore, language}`. `mainScore` is the key of the score
  * to headline, on a unit whose task gives a list of scores (translation),
  * else null.
+ *
+ * Every gloss field is a unit (the trainer's rule: a Morpheme field whose
+ * Lexicon field holds the gloss role), so one the status does not name yet,
+ * such as a field added since the last pass, is shown with nothing known of
+ * it. A translation unit is shown only as the status names it, since the
+ * status is what says this server trains translation.
  */
 export const modelTasks = (project) => {
   const status = readTrainedModelsStatus(project?.config);
@@ -238,8 +261,14 @@ export const modelTasks = (project) => {
       about: aboutModel(u.about),
       mainScore: str(u.mainScore),
       language: str(u.language),
-    }))
-    .sort((a, b) => (order.get(a.layerId) ?? 0) - (order.get(b.layerId) ?? 0));
+    }));
+  const named = new Set(rows.map((r) => r.layerId));
+  const glossRoles = fieldRolesOf(project).Morpheme ?? {};
+  for (const f of existingFields(project).Morpheme) {
+    if (glossRoles[f.name] !== 'gloss' || named.has(f.id)) continue;
+    rows.push({ ...unknownUnit(f), task: 'gloss' });
+  }
+  rows.sort((a, b) => (order.get(a.layerId) ?? 0) - (order.get(b.layerId) ?? 0));
   return TASKS.map((task) => ({ task, units: rows.filter((r) => r.task === task) })).filter(
     (g) => g.units.length,
   );

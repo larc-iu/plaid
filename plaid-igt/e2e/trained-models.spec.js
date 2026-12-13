@@ -385,7 +385,7 @@ test('a member reads the Models page, with no switch and no buttons', async ({ p
   await page.getByRole('tab', { name: 'Morphological analysis' }).click();
 
   const block = gloss(page);
-  await expect(block.locator('[data-state]')).toHaveText('Ready');
+  await expect(block.locator('[data-unit-state]')).toHaveText('Ready');
   await expect(block.getByTestId('model-in-use')).toHaveText(
     'Current model: trained Dec 13, 2026 on 403 sentences. On 21 held-out sentences it analyzes 78 of 96 words correctly (81%).',
   );
@@ -399,8 +399,10 @@ test('a member reads the Models page, with no switch and no buttons', async ({ p
 
   await expect(page.getByRole('switch')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Train now' })).toHaveCount(0);
-  await page.getByRole('tab', { name: 'General' }).click();
-  await expect(page.getByTestId('field-state')).toHaveText(['Off', 'On']);
+  await page.getByRole('tab', { name: 'Translation' }).click();
+  await expect(page.locator(`[data-field="${translationId}"]`)).toContainText(
+    'Training is off for this field.',
+  );
   await expect(page.locator(`[data-field="${translationId}"]`)).toContainText(
     "This field's language is not set.",
   );
@@ -469,13 +471,13 @@ test('a member reads the translation section and a translation training', async 
   await asReader(page);
   await page.goto(`/#/projects/${projectId}?tab=models`);
   const tabs = page.getByRole('tablist', { name: 'Models' }).getByRole('tab');
-  await expect(tabs).toHaveText(['General', 'Documents', 'Translation', 'Morphological analysis']);
+  await expect(tabs).toHaveText(['Documents', 'Translation', 'Morphological analysis']);
   await page.getByRole('tab', { name: 'Translation' }).click();
   await expect(page.getByTestId('model-about')).toContainText('NLLB');
   const block = page.locator(`[data-unit-id="${translationId}"]`);
-  await expect(block.getByTestId('model-in-use')).toHaveText(
-    'Current model: trained Dec 13, 2026 on 58 sentences. chrF 41.4 and BLEU 17.0 on 6 held-out sentences.',
-  );
+  // The field is off, so its card keeps only its past trainings.
+  await expect(block.getByTestId('training-off')).toHaveText('Training is off for this field.');
+  await expect(block.getByTestId('model-in-use')).toHaveCount(0);
   const row = block.locator('tbody tr').first();
   await expect(row).toContainText('41.4');
   await expect(row).toContainText('New language');
@@ -543,11 +545,12 @@ test("a maintainer confirms the translation field's language, then switches each
   page,
 }) => {
   await seedAuth(page);
-  await page.goto(`/#/projects/${projectId}?tab=models&models=general`);
   const fieldRow = (id) => page.locator(`[data-field="${id}"]`);
   const trSwitch = fieldRow(translationId).getByRole('switch');
   const glossSwitch = fieldRow(glossId).getByRole('switch');
+  await page.goto(`/#/projects/${projectId}?tab=models&models=gloss`);
   await expect(glossSwitch).toBeChecked();
+  await page.goto(`/#/projects/${projectId}?tab=models&models=translation`);
   await expect(trSwitch).toBeDisabled();
 
   // The line is a link to where the language is set.
@@ -570,27 +573,27 @@ test("a maintainer confirms the translation field's language, then switches each
     page.getByRole('combobox', { name: /^Language of Sentence Translation$/ }),
   ).toHaveText('English (en)');
 
-  await page.goto(`/#/projects/${projectId}?tab=models&models=general`);
+  await page.goto(`/#/projects/${projectId}?tab=models&models=translation`);
   await expect(trSwitch).toBeEnabled();
   const stored = async () => (await client.projects.get(projectId)).config?.igt?.trainedModels;
   await trSwitch.click();
   await expect(trSwitch).toBeChecked();
   await expect.poll(stored).toEqual({ fields: { [glossId]: true, [translationId]: true } });
 
+  await page.getByRole('tab', { name: 'Morphological analysis' }).click();
   await glossSwitch.click();
   await expect(glossSwitch).not.toBeChecked();
   await expect.poll(stored).toEqual({ fields: { [translationId]: true } });
-  await page.getByRole('tab', { name: 'Morphological analysis' }).click();
   await expect(gloss(page).getByTestId('training-off')).toHaveText(
     'Training is off for this field.',
   );
-  await page.getByRole('tab', { name: 'General' }).click();
 
-  // A reader now reads each field's state.
+  // A reader now reads the field as off, with no switch.
   const readerPage = await page.context().newPage();
   await asReader(readerPage);
-  await readerPage.goto(`/#/projects/${projectId}?tab=models&models=general`);
-  await expect(readerPage.getByTestId('field-state')).toHaveText(['On', 'Off']);
+  await readerPage.goto(`/#/projects/${projectId}?tab=models&models=gloss`);
+  await expect(gloss(readerPage).getByTestId('training-off')).toBeVisible();
+  await expect(readerPage.getByRole('switch')).toHaveCount(0);
   await readerPage.close();
 
   await glossSwitch.click();

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Badge } from '@ui/components/ui/badge';
 import { Button } from '@ui/components/ui/button';
+import { Switch } from '@ui/components/ui/switch';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
 import { language as uiLanguage, t } from '@ui/lib/i18n.js';
@@ -14,13 +15,16 @@ const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
 
 /**
  * One unit (one gloss field, or the translation field) in its task's section:
- * its state, the model in use and its score, what the next training waits
- * for, a maintainer's Train now, and the unit's trainings, where a maintainer
- * puts a kept model in use. A gloss model's score is its words analyzed
- * right. A translation model's is its list of scores, the main one first.
+ * its switch, its state, the model in use and its score, what the next
+ * training waits for, a maintainer's Train now, and the unit's trainings,
+ * where a maintainer puts a kept model in use. A gloss model's score is its
+ * words analyzed right. A translation model's is its list of scores, the main
+ * one first.
  *
- * `enabled` is the field's switch: with it off both buttons wait with one
- * line saying so. `settingsHref` is where a field's language is set.
+ * `enabled` is the field's switch, a maintainer's to flip with `onFlip(on)`.
+ * A field that is off shows that line and its past trainings only, since its
+ * model is not served. A translation field with no language cannot be
+ * switched on, and links to `settingsHref`, where the language is set.
  * `fieldLanguage` is the field's confirmed language now, or null.
  * `server` is `{live}` (null while unknown). `onTrain` and `onUse(unit,
  * entry)` do the asking. `busy` holds every button while a request is out.
@@ -30,6 +34,7 @@ export const UnitBlock = ({
   unit,
   scope,
   enabled,
+  onFlip,
   fieldLanguage,
   settingsHref,
   canManage,
@@ -117,8 +122,14 @@ export const UnitBlock = ({
         )
       : null;
 
+  const noLanguage = unit.task === 'translation' && !fieldLanguage;
+
   return (
-    <section className="rounded-md border bg-card px-4 py-3 text-sm" data-unit-id={unit.unitId}>
+    <section
+      className="rounded-md border bg-card px-4 py-3 text-sm"
+      data-unit-id={unit.unitId}
+      data-field={unit.layerId}
+    >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <div className="min-w-0">
           {UNIT_LABELS[unit.task] && (
@@ -128,71 +139,101 @@ export const UnitBlock = ({
             {name}
           </h3>
         </div>
-        {state && (
-          <Badge variant="outline" className="font-normal" data-state={state}>
-            {t(STATE_LABELS[state])}
-          </Badge>
-        )}
-      </div>
-      <div className="mt-1 flex flex-col gap-1">
-        {(inUse || scoreLine) && (
-          <p data-testid="model-in-use">
-            {/* Its training's page, which the trainings may no longer list. */}
-            {inUse &&
-              (typeof model.runId === 'string' && model.runId ? (
-                <Link
-                  to={trainingHref(model.runId)}
-                  title={fullTimestamp(model.trainedAt)}
-                  className="underline-offset-2 hover:underline"
-                >
-                  {inUse}
-                </Link>
-              ) : (
-                <span title={fullTimestamp(model.trainedAt)}>{inUse}</span>
-              ))}
-            {inUse && scoreLine && ' '}
-            {scoreLine}
-          </p>
-        )}
-        {model && reason === 'kept-incumbent' && (
-          <p className="text-muted-foreground">
-            {t('The latest training did not beat this model.')}
-          </p>
-        )}
-        {failedLine && <p className="text-muted-foreground">{failedLine}</p>}
-        {otherLanguageLine && <p data-testid="other-language">{otherLanguageLine}</p>}
-        {reasonLine && (
-          <p data-testid="unit-reason">
-            {reasonLine}
-            {reason === 'no-language' && canManage && (
-              <>
-                {' '}
-                <Link to={settingsHref} className="underline underline-offset-2">
-                  {t('Set language')}
-                </Link>
-              </>
-            )}
-          </p>
-        )}
-        {nextLine && !reasonLine && <p data-testid="next-training">{nextLine}</p>}
-      </div>
-      {canManage && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" disabled={disabled} onClick={onTrain}>
-            {t('Train now')}
-          </Button>
-          {!enabled ? (
-            <span className="text-muted-foreground" data-testid="training-off">
-              {t('Training is off for this field.')}
-            </span>
-          ) : (
-            server.live === false && (
-              <span className="text-muted-foreground" data-testid="server-down">
-                {notRunningLine()}
-              </span>
-            )
+        <div className="flex items-center gap-3">
+          {/* The status's word for a field switched off waits for the next
+              pass once switched on, so only the switch speaks for it. */}
+          {enabled && state && state !== 'off' && (
+            <Badge variant="outline" className="font-normal" data-unit-state={state}>
+              {t(STATE_LABELS[state])}
+            </Badge>
+          )}
+          {canManage && (
+            <Switch
+              checked={enabled}
+              disabled={noLanguage && !enabled}
+              onCheckedChange={onFlip}
+              aria-label={t('Train a model for {field}', { field: name ?? '' })}
+            />
           )}
         </div>
+      </div>
+      {!enabled ? (
+        <div className="mt-1 flex flex-col gap-1">
+          <p className="text-muted-foreground" data-testid="training-off">
+            {t('Training is off for this field.')}
+          </p>
+          {noLanguage &&
+            (canManage ? (
+              <Link
+                to={settingsHref}
+                className="text-muted-foreground underline underline-offset-2"
+                data-testid="set-language"
+              >
+                {t("Set this field's language to train a model")}
+              </Link>
+            ) : (
+              <p className="text-muted-foreground" data-testid="set-language">
+                {t("This field's language is not set.")}
+              </p>
+            ))}
+        </div>
+      ) : (
+        <>
+          <div className="mt-1 flex flex-col gap-1">
+            {(inUse || scoreLine) && (
+              <p data-testid="model-in-use">
+                {/* Its training's page, which the trainings may no longer list. */}
+                {inUse &&
+                  (typeof model.runId === 'string' && model.runId ? (
+                    <Link
+                      to={trainingHref(model.runId)}
+                      title={fullTimestamp(model.trainedAt)}
+                      className="underline-offset-2 hover:underline"
+                    >
+                      {inUse}
+                    </Link>
+                  ) : (
+                    <span title={fullTimestamp(model.trainedAt)}>{inUse}</span>
+                  ))}
+                {inUse && scoreLine && ' '}
+                {scoreLine}
+              </p>
+            )}
+            {model && reason === 'kept-incumbent' && (
+              <p className="text-muted-foreground">
+                {t('The latest training did not beat this model.')}
+              </p>
+            )}
+            {failedLine && <p className="text-muted-foreground">{failedLine}</p>}
+            {otherLanguageLine && <p data-testid="other-language">{otherLanguageLine}</p>}
+            {reasonLine && (
+              <p data-testid="unit-reason">
+                {reasonLine}
+                {reason === 'no-language' && canManage && (
+                  <>
+                    {' '}
+                    <Link to={settingsHref} className="underline underline-offset-2">
+                      {t('Set language')}
+                    </Link>
+                  </>
+                )}
+              </p>
+            )}
+            {nextLine && !reasonLine && <p data-testid="next-training">{nextLine}</p>}
+          </div>
+          {canManage && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" disabled={disabled} onClick={onTrain}>
+                {t('Train now')}
+              </Button>
+              {server.live === false && (
+                <span className="text-muted-foreground" data-testid="server-down">
+                  {notRunningLine()}
+                </span>
+              )}
+            </div>
+          )}
+        </>
       )}
       {unit.history.length > 0 && (
         <div className="mt-4">

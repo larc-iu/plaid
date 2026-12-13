@@ -1780,9 +1780,9 @@ Where the project sets no default for that step under **Settings → Services**,
 === The Models tab
 
 The project's **Models** tab, under **More**, is open to every member.
-It opens on **General**, then has a **Documents** tab and a tab for each task a model is trained for, in the order of analysis: **Translation**, then **Morphological analysis**.
+It opens on **Documents**, then has a tab for each task a model is trained for, in the order of analysis: **Translation**, then **Morphological analysis**.
 Each task's tab opens with the model's name, what it does and the work to cite, as the server gives them.
-Under that, each field has a block with its model's state: ready, waiting for enough checked sentences, training, or off.
+Under that, each field a model may be trained for has a block with its switch and its model's state: ready, waiting for enough checked sentences, training, or off.
 The block says when the model in use was trained and on how many sentences, and how many more checked sentences the next training waits for.
 
 The score in the block is the task's own.
@@ -1834,14 +1834,15 @@ A document with no checked sentence yet is decided at the next training.
 === Turning training on
 
 Training starts off, field by field.
-**General** on the **Models** tab lists every field a model may be trained for, under its task, each with a switch.
-A maintainer turns a field on or off there, and other members see whether each is on.
+Each field's block on its task's tab has a switch.
+A maintainer turns the field on or off there, and other members see a block that is off say so.
 The change takes effect at the next training.
 While a field is off, its trained model is not offered, and is kept for when it is turned on again.
+Its block then shows only its past trainings.
 
 A translation field needs its language before it can be turned on.
 A maintainer picks it under **Settings → Annotation**, in the field's **Language** column (see <<_annotation>>).
-Until then the field's row on **General** links there.
+Until then the field's block links there.
 Changing the language trains the field's model again at the next training, and **Trainings** gives the reason **New language**.
 Until then, and while a training for the new language fails, the model trained for the old language is not offered, and its block says so.
 

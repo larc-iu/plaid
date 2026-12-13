@@ -261,15 +261,23 @@ beforeEach(() => {
 });
 
 describe('the task tabs', () => {
-  it('has one tab per known task, then Documents, as links', async () => {
+  it('has Documents, then one tab per known task, as links', async () => {
     const v = await mount(project(status({ g1: unit(), x: { task: 'asr', state: 'ready' } })));
     expect(
       all(v.container, '[role="tab"]').map((t) => [t.textContent, t.getAttribute('href')]),
     ).toEqual([
-      ['General', '/projects/p1?tab=models'],
-      ['Documents', '/projects/p1?tab=models&models=documents'],
+      ['Documents', '/projects/p1?tab=models'],
       ['Morphological analysis', '/projects/p1?tab=models&models=gloss'],
     ]);
+  });
+
+  it('opens on Documents, and on it for a view it does not know', async () => {
+    const v = await mount(project(status({ g1: unit() })), { path: '/projects/p1?tab=models' });
+    expect(v.container.querySelector('[data-view]').getAttribute('data-view')).toBe('documents');
+    const w = await mount(project(status({ g1: unit() })), {
+      path: '/projects/p1?tab=models&models=general',
+    });
+    expect(w.container.querySelector('[data-view]').getAttribute('data-view')).toBe('documents');
   });
 
   it('shows one block per gloss field the project still has, in the project order', async () => {
@@ -286,7 +294,7 @@ describe('a unit block', () => {
     await settle(v);
     const b = block(v.container);
     expect(b.querySelector('h3').textContent).toBe('Gloss');
-    expect(b.querySelector('[data-state]').textContent).toBe('Ready');
+    expect(b.querySelector('[data-unit-state]').textContent).toBe('Ready');
     expect(b.querySelector('[data-testid="model-in-use"]').textContent).toBe(
       'Current model: trained Dec 13, 2026 on 403 sentences. On 21 held-out sentences it analyzes 78 of 96 words correctly (81%).',
     );
@@ -320,7 +328,7 @@ describe('a unit block', () => {
     const v = await mount(project(status({ g1: unit({ reason: 'nothing-to-score' }) })));
     expect(lines(block(v.container))).toHaveLength(2);
     const w = await mount(project(status({ g1: unit({ reason: 'someday', state: 'later' }) })));
-    expect(block(w.container).querySelector('[data-state]')).toBe(null);
+    expect(block(w.container).querySelector('[data-unit-state]')).toBe(null);
   });
 
   it('says training, failure and a kept model in neutral lines', async () => {
@@ -333,7 +341,7 @@ describe('a unit block', () => {
       ),
     );
     const failed = block(v.container, 'g1');
-    expect(failed.querySelector('[data-state]').textContent).toBe('Last training failed');
+    expect(failed.querySelector('[data-unit-state]').textContent).toBe('Last training failed');
     expect(lines(failed)).toContain('This model is still in use.');
     expect(lines(block(v.container, 'g2'))).toContain(
       'The latest training did not beat this model.',
@@ -343,7 +351,7 @@ describe('a unit block', () => {
       'The latest training failed. This model is still in use.',
     );
     const x = await mount(project(status({ g1: unit({ state: 'training' }) })));
-    expect(block(x.container).querySelector('[data-state]').textContent).toBe('Training now');
+    expect(block(x.container).querySelector('[data-unit-state]').textContent).toBe('Training now');
     expect(block(x.container).querySelector('[data-testid="next-training"]')).toBe(null);
   });
 
@@ -453,30 +461,25 @@ describe('a unit block', () => {
     );
   });
 
-  it('holds the buttons while training is off, whatever the status says', async () => {
+  it('shows a field that is off with its switch, one line and its past trainings only', async () => {
     const v = await mount(project(status({ g1: unit({ state: 'off' }) }), {}));
     await settle(v);
     const b = block(v.container);
-    expect(b.querySelector('[data-state]').textContent).toBe('Off');
-    expect(button(b, 'Train now').disabled).toBe(true);
+    expect(b.querySelector('[data-unit-state]')).toBe(null);
+    expect(b.querySelector('[role="switch"]').getAttribute('aria-checked')).toBe('false');
+    expect(lines(b)).toEqual(['Training is off for this field.']);
+    expect(button(b, 'Train now')).toBe(null);
     expect(button(b, 'Use this model').disabled).toBe(true);
-    expect(b.querySelector('[data-testid="training-off"]').textContent).toBe(
-      'Training is off for this field.',
-    );
-    expect(b.querySelector('[data-testid="next-training"]')).toBe(null);
+    expect(b.querySelector('table')).not.toBe(null);
+    const w = await mount(project(status({ g1: unit({ state: 'off', history: [] }) }), {}));
+    expect(block(w.container).querySelector('table')).toBe(null);
   });
 
   it('gives a reader no buttons and no switch', async () => {
     const v = await mount(project(status({ g1: unit() })), { canManage: false });
     await settle(v);
-    expect(button(v.container, 'Train now')).toBe(null);
-    const g = await mount(project(status({ g1: unit() })), {
-      canManage: false,
-      path: '/projects/p1?tab=models&models=general',
-    });
-    await settle(g);
-    expect(g.container.querySelector('[role="switch"]')).toBe(null);
-    expect(texts(g.container, '[data-testid="field-state"]')).toEqual(['On']);
+    expect(v.container.querySelector('[role="switch"]')).toBe(null);
+    expect(v.container.querySelector('[data-testid="switch-note"]')).toBe(null);
   });
 });
 
@@ -514,28 +517,48 @@ describe('the model block', () => {
   });
 });
 
-describe('the General section', () => {
-  const at = '/projects/p1?tab=models&models=general';
+describe("a field's switch", () => {
+  const at = '/projects/p1?tab=models&models=gloss';
+  const atTr = '/projects/p1?tab=models&models=translation';
   const both = (igt = ON, opts) =>
     project(status({ g1: unit(), g2: unit({ layerId: 'g2' }), tr: trUnit() }), igt, opts);
   const switchOf = (root, id) => root.querySelector(`[data-field="${id}"] [role="switch"]`);
 
-  it('lists every field a model may be trained for, by task in the order of analysis', async () => {
+  it("sits on each field's card in its task's section, with one note under them", async () => {
     const v = await mount(both({ trainedModels: { fields: { g2: true, tr: true } } }), {
       path: at,
     });
-    expect(texts(v.container, '[data-task] h3')).toEqual(['Translation', 'Morphological analysis']);
     expect(
       all(v.container, '[data-field]').map((r) => [
         r.getAttribute('data-field'),
         switchOf(v.container, r.getAttribute('data-field')).getAttribute('aria-checked'),
       ]),
     ).toEqual([
-      ['tr', 'true'],
       ['g1', 'false'],
       ['g2', 'true'],
     ]);
     expect(switchOf(v.container, 'g1').getAttribute('aria-label')).toBe('Train a model for Gloss');
+    expect(texts(v.container, '[data-testid="switch-note"]')).toEqual([
+      "A field's switch takes effect at the next training.",
+    ]);
+    const w = await mount(both({ trainedModels: { fields: { g2: true, tr: true } } }), {
+      path: atTr,
+    });
+    expect(switchOf(w.container, 'tr').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('shows a gloss field the status does not name yet, switched off', async () => {
+    const p = both({ trainedModels: { fields: { g1: true } } });
+    p.textLayers[0].tokenLayers[1].spanLayers.push({
+      id: 'g3',
+      name: 'New gloss',
+      config: { igt: { scope: 'Morpheme', lexiconField: 'gloss' } },
+    });
+    const v = await mount(p, { path: at });
+    expect(texts(v.container, 'h3')).toEqual(['Gloss', 'Stem gloss', 'New gloss']);
+    const b = block(v.container, 'g3');
+    expect(switchOf(v.container, 'g3').getAttribute('aria-checked')).toBe('false');
+    expect(lines(b)).toEqual(['Training is off for this field.']);
   });
 
   it('shows a flip at once and writes the whole key, the fields that are off left out', async () => {
@@ -610,7 +633,7 @@ describe('the General section', () => {
     const v = await mount(both({ trainedModels: { enabled: true } }), { path: at });
     expect(
       all(v.container, '[role="switch"]').map((sw) => sw.getAttribute('aria-checked')),
-    ).toEqual(['false', 'false', 'false']);
+    ).toEqual(['false', 'false']);
   });
 
   it('expects nothing stored on a project with no switch yet', async () => {
@@ -656,7 +679,7 @@ describe('the General section', () => {
   });
 
   it('holds a translation field off until its language is set, with a link to set it', async () => {
-    const v = await mount(both({}, { language: null }), { path: at });
+    const v = await mount(both({}, { language: null }), { path: atTr });
     const sw = switchOf(v.container, 'tr');
     expect(sw.disabled).toBe(true);
     const link = v.container.querySelector('[data-field="tr"] [data-testid="set-language"]');
@@ -665,22 +688,26 @@ describe('the General section', () => {
       "Set this field's language to train a model",
       '/projects/p1/annotation',
     ]);
-    expect(switchOf(v.container, 'g1').disabled).toBe(false);
     // One already on can still be switched off.
-    const w = await mount(both(undefined, { language: null }), { path: at });
+    const w = await mount(both(undefined, { language: null }), { path: atTr });
     expect(switchOf(w.container, 'tr').disabled).toBe(false);
   });
 
-  it("gives other members each field's state as text", async () => {
+  it('tells other members which fields are off, and a missing language as a fact', async () => {
     const v = await mount(both({ trainedModels: { fields: { g1: true } } }, { language: null }), {
       path: at,
       canManage: false,
     });
     expect(v.container.querySelector('[role="switch"]')).toBe(null);
-    expect(texts(v.container, '[data-testid="field-state"]')).toEqual(['Off', 'On', 'Off']);
+    expect(block(v.container, 'g1').querySelector('[data-testid="training-off"]')).toBe(null);
+    expect(block(v.container, 'g2').querySelector('[data-testid="training-off"]')).not.toBe(null);
+    const w = await mount(both({ trainedModels: { fields: { g1: true } } }, { language: null }), {
+      path: atTr,
+      canManage: false,
+    });
     expect(
-      v.container.querySelector('[data-field="tr"] [data-testid="set-language"]').tagName,
-    ).toBe('SPAN');
+      w.container.querySelector('[data-field="tr"] [data-testid="set-language"]').textContent,
+    ).toBe("This field's language is not set.");
   });
 });
 
@@ -1194,7 +1221,6 @@ describe('the translation section', () => {
     const v = await mount(project(status({ g1: unit(), tr: trUnit() })), { path: at });
     await settle(v);
     expect(all(v.container, '[role="tab"]').map((t) => t.textContent)).toEqual([
-      'General',
       'Documents',
       'Translation',
       'Morphological analysis',
@@ -1316,7 +1342,7 @@ describe('the translation section', () => {
     );
   });
 
-  it('holds Train now for a translation field that is off', async () => {
+  it('offers no Train now on a translation field that is off', async () => {
     const v = await mount(
       project(status({ g1: unit(), tr: trUnit({ state: 'off' }) }), {
         trainedModels: { fields: { g1: true } },
@@ -1324,7 +1350,7 @@ describe('the translation section', () => {
       { path: at },
     );
     await settle(v);
-    expect(button(block(v.container, 'tr'), 'Train now').disabled).toBe(true);
+    expect(button(block(v.container, 'tr'), 'Train now')).toBe(null);
     expect(block(v.container, 'tr').querySelector('[data-testid="training-off"]').textContent).toBe(
       'Training is off for this field.',
     );
@@ -1335,7 +1361,6 @@ describe('the translation section', () => {
     p.textLayers[0].tokenLayers.shift();
     const v = await mount(p, { path: at });
     expect(all(v.container, '[role="tab"]').map((t) => t.textContent)).toEqual([
-      'General',
       'Documents',
       'Morphological analysis',
     ]);

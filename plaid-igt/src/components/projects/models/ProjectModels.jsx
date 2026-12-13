@@ -13,7 +13,6 @@ import {
   anyTraining,
   controlServiceId,
   fieldLanguage,
-  fieldsSwitchedOn,
   findTraining,
   modelTasks,
   readTrainedModelsStatus,
@@ -24,7 +23,7 @@ import { useModelServer } from './useModelServer.js';
 import { UnitBlock } from './UnitBlock.jsx';
 import { TrainingPage } from './TrainingPage.jsx';
 import { ModelDocuments } from './ModelDocuments.jsx';
-import { FieldSwitches } from './FieldSwitches.jsx';
+import { useFieldSwitches } from './useFieldSwitches.js';
 
 // The project is read again this often while something trains, or for a
 // while after Train now (a pass reads the documents before any unit shows
@@ -40,10 +39,9 @@ const SIDE_ENTRY =
   'justify-start whitespace-normal rounded-md border-b-0 py-1.5 text-start data-[state=active]:bg-muted';
 
 /**
- * The project's Models tab, for every member: General, with a switch for each
- * field a model may be trained for (a maintainer's to flip, the rest read
- * them), Documents, then one section per task the trainer reports on, which
- * shows one block per unit. A training's page opens from its row
+ * The project's Models tab, for every member: Documents, then one section per
+ * task, which shows one card per field a model may be trained for, with the
+ * field's switch (a maintainer's to flip, the rest read whether it is on). A training's page opens from its row
  * (`?training=`), in place of the sections.
  *
  * Everything but the reports and the per-document facts comes from project
@@ -61,10 +59,10 @@ export const ProjectModels = ({
   const confirm = useConfirm();
   const tasks = useMemo(() => modelTasks(project), [project]);
   const status = readTrainedModelsStatus(project?.config);
-  const switchedOn = fieldsSwitchedOn(project?.config);
+  const switches = useFieldSwitches({ project, projectId, client, onProjectUpdate });
   const [params] = useSearchParams();
   const runId = params.get('training');
-  const views = useMemo(() => ['general', 'documents', ...tasks.map((g) => g.task)], [tasks]);
+  const views = useMemo(() => ['documents', ...tasks.map((g) => g.task)], [tasks]);
   const [view, setView, viewHref] = useTabParam(views, views[0], {
     param: 'models',
     clears: ['training'],
@@ -187,9 +185,6 @@ export const ProjectModels = ({
           className="w-48 flex-col items-stretch gap-0.5 overflow-visible border-b-0"
           aria-label={t('Models')}
         >
-          <TabsTrigger value="general" to={viewHref(at, 'general')} className={SIDE_ENTRY}>
-            {t('General')}
-          </TabsTrigger>
           <TabsTrigger value="documents" to={viewHref(at, 'documents')} className={SIDE_ENTRY}>
             {t('Documents')}
           </TabsTrigger>
@@ -210,16 +205,7 @@ export const ProjectModels = ({
           ))}
         </TabsList>
         <TabsContent value={view} className="mt-0 min-w-0 flex-1 self-stretch" data-view={view}>
-          {view === 'general' ? (
-            <FieldSwitches
-              project={project}
-              projectId={projectId}
-              client={client}
-              tasks={tasks}
-              canManage={canManage}
-              onProjectUpdate={onProjectUpdate}
-            />
-          ) : view === 'documents' ? (
+          {view === 'documents' ? (
             <ModelDocuments
               project={project}
               projectId={projectId}
@@ -246,7 +232,8 @@ export const ProjectModels = ({
                   key={unit.unitId}
                   unit={unit}
                   scope={`${projectId}:${unit.unitId}`}
-                  enabled={switchedOn.has(unit.layerId)}
+                  enabled={switches.isOn(unit.layerId)}
+                  onFlip={(on) => switches.flip(unit.layerId, on)}
                   fieldLanguage={fieldLanguage(project, unit.layerId)}
                   settingsHref={`/projects/${projectId}/annotation`}
                   canManage={canManage}
@@ -257,6 +244,11 @@ export const ProjectModels = ({
                   trainingHref={trainingHref}
                 />
               ))}
+              {canManage && (
+                <p className="text-sm text-muted-foreground" data-testid="switch-note">
+                  {t("A field's switch takes effect at the next training.")}
+                </p>
+              )}
             </div>
           )}
         </TabsContent>
