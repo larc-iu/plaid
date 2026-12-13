@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import {
   buildRawDoc,
   makeFakeClient,
@@ -9,6 +9,8 @@ import {
 } from '@/domain/test-helpers.js';
 import { ANALYSIS_COPY_SOURCE } from '@/domain/analysisMemory.js';
 import { suggestedWordIds } from '@/domain/analysisSuggest.js';
+import { builtinDetail } from '@/domain/builtinVersion.js';
+import { BUILTIN_ANALYSIS_COPY, BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults.js';
 
 // Analysis suggestions in the grid (editor/analysisSuggestions.js): the whole
 // analysis a word's form was given elsewhere, gray in the word's own cells,
@@ -146,6 +148,14 @@ const key = (el, k, init = {}) => {
 };
 const w3 = (doc) => doc.sentences[0].tokens[2];
 const glosses = (word) => word.morphemes.map((m) => m.annotations?.Gloss?.value ?? null);
+
+// The rules' versions hash their sources, read from a bundle of their text the
+// first time a rule stamps. Under a full parallel run that first read outlasts
+// a waitFor, so it is made once here: Accept suggestions still awaits it.
+beforeAll(async () => {
+  await builtinDetail(BUILTIN_LINK_PRECEDENT);
+  await builtinDetail(BUILTIN_ANALYSIS_COPY);
+});
 
 beforeEach(() => {
   resetIds();

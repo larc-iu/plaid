@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import {
   buildRawDoc,
   makeFakeClient,
@@ -8,6 +8,8 @@ import {
   mountIsland,
 } from '@/domain/test-helpers.js';
 import { AUTO_LINK_SOURCE } from '@/domain/autoLink.js';
+import { builtinDetail } from '@/domain/builtinVersion.js';
+import { BUILTIN_ANALYSIS_COPY, BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults.js';
 
 // Link suggestions in the grid (editor/suggestions.js): a gray chip where
 // "+ link" sits, Enter on it, Ctrl+Enter on its word, the popover listing it
@@ -84,6 +86,14 @@ const links = (doc) =>
   (doc.vocabularies.v1.vocabLinks || []).map((l) => [l.tokens.join('+'), l.vocabItem.id]);
 const linkOf = (doc, tokenId) =>
   (doc.vocabularies.v1.vocabLinks || []).find((l) => l.tokens.includes(tokenId));
+
+// The rules' versions hash their sources, read from a bundle of their text the
+// first time a rule stamps. Under a full parallel run that first read outlasts
+// a waitFor, so it is made once here: Accept suggestions still awaits it.
+beforeAll(async () => {
+  await builtinDetail(BUILTIN_LINK_PRECEDENT);
+  await builtinDetail(BUILTIN_ANALYSIS_COPY);
+});
 
 beforeEach(() => {
   resetIds();
