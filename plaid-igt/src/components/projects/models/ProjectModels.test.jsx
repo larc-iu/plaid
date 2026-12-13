@@ -519,6 +519,13 @@ describe('a unit block', () => {
     expect(b.querySelector('table')).not.toBe(null);
     const w = await mount(project(status({ g1: unit({ state: 'off', history: [] }) }), {}));
     expect(block(w.container).querySelector('table')).toBe(null);
+    // Trainings that all failed left no model to offer: nothing says it has one.
+    const failed = HISTORY.filter((e) => e.outcome === 'failed');
+    const x = await mount(
+      project(status({ g1: unit({ state: 'off', model: null, history: failed }) }), {}),
+    );
+    expect(lines(block(x.container))).toEqual(['Training is off for this field.']);
+    expect(block(x.container).querySelector('table')).not.toBe(null);
   });
 
   it('gives a reader no buttons and no switch', async () => {
