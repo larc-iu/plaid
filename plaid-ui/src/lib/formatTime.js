@@ -67,6 +67,16 @@ export const fullTimestamp = (iso) => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(locale());
 };
 
+// A localized date and time of day, e.g. "Dec 12, 2026, 3:12 AM". '' for
+// falsy/invalid.
+export const dateTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
+};
+
 // A localized date with no time, e.g. "Dec 12, 2026". '' for falsy/invalid.
 export const fullDate = (iso) => {
   if (!iso) return '';

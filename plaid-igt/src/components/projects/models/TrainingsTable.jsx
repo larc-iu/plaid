@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { DataTable } from '@ui/components/shared/data-table.jsx';
-import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
+import { dateTime, fullTimestamp } from '@ui/lib/formatTime.js';
 import { t } from '@ui/lib/i18n.js';
 import { resultLabel, triggerLabel } from './labels.js';
 
@@ -27,7 +27,8 @@ export const TrainingsTable = ({ unit, scope, href }) => {
       label: t('Date'),
       sort: when,
       className: 'p-0 whitespace-nowrap',
-      render: linked((e) => <span title={fullTimestamp(when(e))}>{fullDate(when(e))}</span>),
+      // With the time: two trainings on one day would read alike.
+      render: linked((e) => <span title={fullTimestamp(when(e))}>{dateTime(when(e))}</span>),
     },
     {
       key: 'sentences',

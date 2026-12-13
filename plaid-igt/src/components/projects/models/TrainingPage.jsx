@@ -4,7 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
 import { TYPE } from '@ui/lib/typeScale.js';
-import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
+import { dateTime, fullTimestamp } from '@ui/lib/formatTime.js';
 import { notifyError, notifySuccess } from '@ui/lib/notify.js';
 import { detectDirection } from '@ui/domain/textDirection.js';
 import { cn } from '@ui/lib/utils.js';
@@ -37,7 +37,7 @@ export const TrainingPage = ({
   backLabel,
 }) => {
   const entry = found?.entry ?? null;
-  const date = fullDate(entry?.finishedAt ?? entry?.startedAt);
+  const date = dateTime(entry?.finishedAt ?? entry?.startedAt);
   const names = new Map((documents || []).map((d) => [d.id, d.name]));
 
   return (
