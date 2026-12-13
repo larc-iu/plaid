@@ -393,6 +393,9 @@ export const chrome = {
   // The RunBar every annotation tab shares (plaid-ui's runBar.js), with the
   // legend under the row. Here the run sits at the end beside the help toggle
   // (owner, 2026-12-13), the sentence count and page size at the start.
+  // The status pill's mount takes the free space (ms-auto), so the pill sits
+  // just before the run. A second ms-auto would split the space and leave the
+  // pill floating in the middle of the row.
   _toolbar(sentences, ctx, pageCount = 1) {
     const nSent = sentences.length;
     const running = this._autoAnalyzeRunning;
@@ -405,7 +408,7 @@ export const chrome = {
             >`}
         ${this._pageSizeSelect(nSent, 'top')}
         <span class="igt-status-mount ms-auto"></span>
-        <div class="igt-toolbar__end ms-auto flex items-center gap-3">
+        <div class="igt-toolbar__end flex items-center gap-3">
           ${
             /* Gated on canAutoAnalyze rather than readOnly: an Auto-analyze run
                 takes the document read-only, and this button turns while it

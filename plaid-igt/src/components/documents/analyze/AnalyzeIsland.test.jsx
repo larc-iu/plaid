@@ -112,6 +112,17 @@ describe('AnalyzeIsland', () => {
     expect(view.container.querySelector('[data-auto-analyze]').dataset.autoAnalyze).toBe('open');
   });
 
+  it('puts Auto-analyze at the end of the toolbar, with the status pill just before it', async () => {
+    view = await renderComponent(page({ goToTab: vi.fn() }));
+    const bar = view.container.querySelector('.igt-toolbar');
+    const end = bar.querySelector('.igt-toolbar__end');
+    expect(end.textContent).toContain('Auto-analyze');
+    expect(end.previousElementSibling.classList.contains('igt-status-mount')).toBe(true);
+    // One item takes the free space. Two would split it and float the pill
+    // in the middle of the row.
+    expect([...bar.children].filter((c) => c.classList.contains('ms-auto'))).toHaveLength(1);
+  });
+
   it('asks the assistant panel about the sentence Ask was pressed under', async () => {
     const ask = vi.fn();
     view = await renderComponent(page({ goToTab: vi.fn(), ask }));
