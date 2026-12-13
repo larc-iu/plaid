@@ -10,7 +10,7 @@ import { detectDirection } from '@ui/domain/textDirection.js';
 import { cn } from '@ui/lib/utils.js';
 import { t, tc } from '@ui/lib/i18n.js';
 import { APP_ROUTES } from '@/appRoutes';
-import { reportMixUps, reportSentences, reportTsv } from '@/domain/trainedModels';
+import { modelScore, reportMixUps, reportSentences, reportTsv } from '@/domain/trainedModels';
 import { notRunningLine, resultLabel, triggerLabel } from './labels.js';
 import { ScoresList } from './ScoresList.jsx';
 
@@ -24,8 +24,10 @@ const COPY_PAGE = 200;
  * the most frequent mix-ups, and the held-out sentences it got wrong (or all
  * of them), fifty at a time, with a Copy of every one as tab-separated text.
  *
- * `found` is `{unit, entry}` from the status, or null for a run the status no
- * longer lists (the report may still answer). `server` is `{live, request}`.
+ * `found` is `{unit, entry}` from the status, `entry` null for the model in
+ * use when its training is older than the unit's history, or null for a run
+ * the status no longer lists (the report may still answer). `server` is
+ * `{live, request}`.
  */
 export const TrainingPage = ({
   runId,
@@ -37,7 +39,9 @@ export const TrainingPage = ({
   backLabel,
 }) => {
   const entry = found?.entry ?? null;
-  const date = dateTime(entry?.finishedAt ?? entry?.startedAt);
+  const date = dateTime(
+    entry ? (entry.finishedAt ?? entry.startedAt) : found?.unit.model?.trainedAt,
+  );
   const names = new Map((documents || []).map((d) => [d.id, d.name]));
 
   return (
@@ -206,7 +210,7 @@ const Report = ({ runId, request, projectId, names, entry }) => {
 
   return (
     <div className="mt-6 flex flex-col gap-6">
-      {!entry && <ScoresList entry={head} />}
+      {!entry && <ReportScore head={head} />}
       {mixUps.length > 0 && (
         <section>
           <h4 className="mb-2 text-sm font-semibold">{t('Most frequent mix-ups')}</h4>
@@ -298,6 +302,24 @@ const Report = ({ runId, request, projectId, names, entry }) => {
           </Button>
         )}
       </section>
+    </div>
+  );
+};
+
+// Without the training's history entry, its score from the report itself.
+const ReportScore = ({ head }) => {
+  const score = modelScore(head);
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      {score && (
+        <p>
+          {t(
+            'It analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+            score,
+          )}
+        </p>
+      )}
+      <ScoresList entry={head} />
     </div>
   );
 };

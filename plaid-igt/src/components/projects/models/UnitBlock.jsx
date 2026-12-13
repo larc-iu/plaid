@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/ui/button';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
@@ -100,7 +101,19 @@ export const UnitBlock = ({
       <div className="mt-1 flex flex-col gap-1">
         {(inUse || scoreLine) && (
           <p data-testid="model-in-use">
-            {inUse && <span title={fullTimestamp(model.trainedAt)}>{inUse}</span>}
+            {/* Its training's page, which the trainings may no longer list. */}
+            {inUse &&
+              (typeof model.runId === 'string' && model.runId ? (
+                <Link
+                  to={trainingHref(model.runId)}
+                  title={fullTimestamp(model.trainedAt)}
+                  className="underline-offset-2 hover:underline"
+                >
+                  {inUse}
+                </Link>
+              ) : (
+                <span title={fullTimestamp(model.trainedAt)}>{inUse}</span>
+              ))}
             {inUse && scoreLine && ' '}
             {scoreLine}
           </p>

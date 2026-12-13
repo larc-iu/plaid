@@ -183,12 +183,17 @@ export const nextTraining = (unit) => {
 /** The history entry Go back would put in use, or null. */
 export const previousEntry = (unit) => unit?.history?.find((e) => e.previous) ?? null;
 
-/** A history entry by run id across every unit shown: `{unit, entry}` or null. */
+/**
+ * A history entry by run id across every unit shown: `{unit, entry}`, or
+ * `{unit, entry: null}` for a model in use whose training is older than the
+ * unit's history, or null.
+ */
 export const findTraining = (tasks, runId) => {
   for (const g of tasks)
     for (const unit of g.units) {
       const entry = unit.history.find((e) => e.runId === runId);
       if (entry) return { unit, entry };
+      if (runId && unit.model?.runId === runId) return { unit, entry: null };
     }
   return null;
 };
