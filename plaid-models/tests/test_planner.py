@@ -72,42 +72,24 @@ def test_data_a_run_failed_on_is_not_tried_again():
 
 
 def test_the_better_model_is_kept_and_a_tie_keeps_the_incumbent():
-    assert P.choose({'word_accuracy': 0.5}, None) == P.Decision(P.PROMOTE, P.FIRST_MODEL)
-    assert P.choose({'word_accuracy': 0.6}, {'word_accuracy': 0.5}) == P.Decision(P.PROMOTE, P.BETTER)
-    assert P.choose({'word_accuracy': 0.5}, {'word_accuracy': 0.5}) == P.Decision(P.KEEP, P.NOT_BETTER)
-    assert P.choose({'word_accuracy': 0.4}, {'word_accuracy': 0.5}).action == P.KEEP
-    assert P.choose({'word_accuracy': None}, {'word_accuracy': 0.1}).action == P.KEEP
+    assert P.choose(0.5, None, P.FIRST_MODEL) == P.Decision(P.PROMOTE, P.FIRST_MODEL)
+    assert P.choose(0.6, 0.5) == P.Decision(P.PROMOTE, P.BETTER)
+    assert P.choose(0.5, 0.5) == P.Decision(P.KEEP, P.NOT_BETTER)
+    assert P.choose(0.4, 0.5).action == P.KEEP
 
 
 def test_an_incumbent_that_saw_the_held_out_set_is_no_comparison():
-    assert P.choose({'word_accuracy': 0.1}, None, P.INCUMBENT_SAW_HELD_OUT) == \
-        P.Decision(P.PROMOTE, P.INCUMBENT_SAW_HELD_OUT)
+    assert P.choose(0.1, None, P.INCUMBENT_SAW_HELD_OUT) == P.Decision(P.PROMOTE, P.INCUMBENT_SAW_HELD_OUT)
+    assert P.choose(0.1, 0.9, P.INCUMBENT_SAW_HELD_OUT).action == P.PROMOTE
     assert P.overlaps(['d1', 'd2'], ['d2'])
     assert not P.overlaps(['d1'], ['d2'])
-
-
-def test_each_way_in_without_a_comparison_has_its_own_reason():
-    reasons = [P.choose({'word_accuracy': 0.1}, None, state).reason
-               for state in (P.NO_INCUMBENT, *P.NOT_COMPARABLE)]
-    reasons.append(P.choose({'word_accuracy': 0.1}, None, P.SCORED, language_changed=True).reason)
-    assert reasons == [P.FIRST_MODEL, P.INCUMBENT_SAW_HELD_OUT, P.SPLIT_CHANGED, P.INCUMBENT_FILES_MISSING,
-                       P.INCUMBENT_BASE_CHANGED, P.LANGUAGE_CHANGED]
-    assert P.BETTER not in reasons and len(set(reasons)) == len(reasons)
 
 
 def test_an_incumbent_that_could_not_be_scored_stays():
     """MR-PLUGINS H1: scoring the model in use raised. The candidate at 0.10
     went in as ``first-model``."""
-    assert P.choose({'word_accuracy': 0.10}, None, P.UNSCORABLE) == P.Decision(P.KEEP, P.INCUMBENT_UNSCORED)
-    assert P.choose({'word_accuracy': 0.1}, {'word_accuracy': None}) == P.Decision(P.KEEP, P.INCUMBENT_UNSCORED)
-    assert P.choose({'cer': 0.1}, None, P.UNSCORABLE, metric='cer', higher_is_better=False).action == P.KEEP
-
-
-def test_a_candidate_without_a_main_score_never_goes_in():
-    for state in (P.NO_INCUMBENT, *P.NOT_COMPARABLE):
-        assert P.choose({'word_accuracy': None}, None, state) == P.Decision(P.KEEP, P.CANDIDATE_UNSCORED)
-    assert P.choose({'cer': None}, None, metric='cer', higher_is_better=False, language_changed=True).action \
-        == P.KEEP
+    assert P.choose(0.10, None) == P.Decision(P.KEEP, P.INCUMBENT_UNSCORED)
+    assert P.choose(0.1, None, higher_is_better=False).action == P.KEEP
 
 
 def test_only_the_model_in_use_and_the_one_before_are_kept():
@@ -166,9 +148,10 @@ def test_a_method_that_lost_to_the_model_in_use_is_not_tried_again():
     assert P.plan(24, sp(), 'lookup', lost, training_version='2') == P.Decision(P.TRAIN, P.GREW)
 
 
-def test_a_model_in_use_whose_base_model_changed_trains_again():
-    gone = P.Active('nllb', 20, None, base_changed=True)
-    assert P.plan(20, sp(), 'nllb', gone) == P.Decision(P.TRAIN, P.BASE_CHANGED)
+def test_a_model_in_use_whose_files_are_gone_trains_again():
+    """MR-TRAINER M4 review: it waited for growth, unservable."""
+    gone = P.Active('nllb', 20, None, files_missing=True)
+    assert P.plan(20, sp(), 'nllb', gone) == P.Decision(P.TRAIN, P.MODEL_FILES_MISSING)
     assert P.plan(20, sp(), 'nllb', gone, 'x', 'x') == P.Decision(P.SKIP, P.FAILED_ON_THIS_DATA)
 
 

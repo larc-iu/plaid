@@ -26,8 +26,8 @@ GREW = 'grew'
 HELD_OUT_CHANGED = 'held-out-changed'
 PLUGIN_CHANGED = 'plugin-changed'
 LANGUAGE_CHANGED = 'language-changed'
-#: The model in use cannot load on the base model the server has now.
-BASE_CHANGED = 'base-model-changed'
+#: The model in use's files are gone from the model server.
+MODEL_FILES_MISSING = 'model-files-missing'
 UNCHANGED = 'unchanged'
 FAILED_ON_THIS_DATA = 'failed-on-this-data'
 TOO_FEW_SENTENCES = 'too-few-sentences'
@@ -51,11 +51,11 @@ class Active:
     trained_documents: frozenset = frozenset()
     trained_sentences: frozenset = frozenset()
     #: The ``(plug-in, training version)`` of each candidate that lost to
-    #: the model in use: a method already compared with it is not tried again.
+    #: the model in use on its basis's count: a method already compared with
+    #: it on this data is not tried again until growth.
     lost_methods: frozenset = frozenset()
-    #: Whether the model in use can no longer load on the base model the
-    #: server has (``ModelPlugin.base_problem``).
-    base_changed: bool = False
+    #: Whether the model in use's files are gone from the model server.
+    files_missing: bool = False
 
     def tried(self, plugin: str, training_version: Optional[str]) -> bool:
         """Whether a model of this method is in use or lost to the one in use."""
@@ -113,8 +113,9 @@ def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
     the minimum or with nothing to score. ``training_version`` is the
     plug-in's: a field whose model in use was trained by another plug-in or
     another training version trains again, once: the new model is compared
-    with the one in use like any other, and a method that lost to it is not
-    tried again until growth. A model in use whose base model changed trains
+    with the one in use like any other (it goes in when the one in use
+    cannot be scored), and a method that lost to it is not tried again
+    until growth. A model in use whose files are gone trains
     again too. ``language`` is a translation unit's field's language: a
     model in use trained for another (as ``same_language`` reads the two,
     the plug-in's resolved codes) trains again, and so does one whose basis
@@ -135,8 +136,8 @@ def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
         return Decision(NOT_ENOUGH_DATA, NOTHING_TO_SCORE)
     if active is None:
         reason = NO_MODEL
-    elif active.base_changed:
-        reason = BASE_CHANGED
+    elif active.files_missing:
+        reason = MODEL_FILES_MISSING
     elif not active.tried(plugin, training_version):
         reason = PLUGIN_CHANGED
     elif not same_language(active.language, language):
@@ -163,68 +164,39 @@ def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
 PROMOTE = 'promoted'
 KEEP = 'kept-incumbent'
 
-# Why a candidate went in or not. Only ``better`` and ``not-better`` and
-# ``incumbent-could-not-be-scored`` follow a comparison: each other reason
-# puts a model in use without one, and the page words each its own way.
+# Why a candidate went in or not (``choose``).
 FIRST_MODEL = 'first-model'
 BETTER = 'better'
 NOT_BETTER = 'not-better'
-#: The model in use trained on part of today's held-out set, the split's
-#: unit unchanged (an override, or a held-out share or minimum changed).
-INCUMBENT_SAW_HELD_OUT = 'incumbent-trained-on-held-out'
-#: The split's unit changed (document or sentence) since the model in use
-#: trained, and it trained on part of today's held-out set.
-SPLIT_CHANGED = 'split-changed'
-#: The model in use's files are gone from the model server.
-INCUMBENT_FILES_MISSING = 'incumbent-files-missing'
-#: The model in use cannot load on the base model the server has now.
-INCUMBENT_BASE_CHANGED = 'incumbent-base-changed'
-#: Scoring the model in use failed this pass: the candidate stays out.
+#: Scoring the model in use failed: the candidate stays out, and the run is
+#: neither a loss nor the basis of growth, so the next pass trains again.
 INCUMBENT_UNSCORED = 'incumbent-could-not-be-scored'
-#: The candidate has no main score: it never goes in.
-CANDIDATE_UNSCORED = 'candidate-not-scored'
+# Each of these puts the candidate in use without a comparison.
+#: The model in use trained on part of today's held-out set.
+INCUMBENT_SAW_HELD_OUT = 'incumbent-trained-on-held-out'
+#: The model in use cannot load: its files are gone, or its plug-in refuses
+#: it because the base model it was built on changed.
+INCUMBENT_CANNOT_LOAD = 'incumbent-cannot-load'
+#: The model in use is of another plug-in or training version, and scoring
+#: it failed: the method was changed on purpose, so the new one goes in.
+OTHER_METHOD_UNSCORED = 'other-method-could-not-be-scored'
 
-# What became of the model in use when the candidate was to be compared with it.
-NO_INCUMBENT = 'none'
-SCORED = 'scored'
-UNSCORABLE = 'unscorable'
-#: Each of these puts the candidate in use without a comparison, with its reason.
-NOT_COMPARABLE = (INCUMBENT_SAW_HELD_OUT, SPLIT_CHANGED, INCUMBENT_FILES_MISSING, INCUMBENT_BASE_CHANGED)
 
-
-def choose(candidate: dict, incumbent: Optional[dict], incumbent_state: Optional[str] = None,
-           metric: str = METRIC, language_changed: bool = False, higher_is_better: bool = True) -> Decision:
-    """Whether the candidate replaces the incumbent, both scored on the same
-    current held-out set. ``incumbent_state`` is what became of the model in
-    use: ``none`` (there is none), ``scored`` (its scores are
-    ``incumbent``), ``unscorable`` (scoring it failed this pass), or one of
-    ``NOT_COMPARABLE``. It defaults to ``none`` without ``incumbent``, else
-    ``scored``.
-
-    A candidate with no main score never goes in. The better ``metric``
-    (the unit's task's main score) wins: the higher one, or the lower one
-    when ``higher_is_better`` is false (an error rate). A tie keeps the
-    incumbent. An incumbent that could not be scored, or whose main score is
-    None, is kept: the two could not be compared, and the next pass tries
-    again. An incumbent trained for another language than the candidate
-    (``language_changed``) or one of ``NOT_COMPARABLE`` is no comparison,
-    and the candidate goes in with that reason. A model of another plug-in
-    or training version is compared like any other."""
-    if incumbent_state is None:
-        incumbent_state = NO_INCUMBENT if incumbent is None else SCORED
-    mine = candidate.get(metric)
-    if mine is None:
-        return Decision(KEEP, CANDIDATE_UNSCORED)
-    if language_changed:
-        return Decision(PROMOTE, LANGUAGE_CHANGED)
-    if incumbent_state == NO_INCUMBENT:
-        return Decision(PROMOTE, FIRST_MODEL)
-    if incumbent_state in NOT_COMPARABLE:
-        return Decision(PROMOTE, incumbent_state)
-    if incumbent_state == UNSCORABLE or incumbent is None or incumbent.get(metric) is None:
+def choose(score: float, incumbent_score: Optional[float], no_comparison: Optional[str] = None,
+           higher_is_better: bool = True) -> Decision:
+    """Whether a candidate whose main score is ``score`` replaces the model
+    in use. ``no_comparison`` is why the two cannot be compared and the
+    candidate goes in all the same (``first-model``, ``language-changed``,
+    ``incumbent-trained-on-held-out``, ``incumbent-cannot-load``,
+    ``other-method-could-not-be-scored``). Otherwise a model in use with no
+    score (scoring it failed) stays, and else the better score wins: the
+    higher, or the lower when ``higher_is_better`` is false (an error rate).
+    A tie keeps the model in use."""
+    if no_comparison:
+        return Decision(PROMOTE, no_comparison)
+    if incumbent_score is None:
         return Decision(KEEP, INCUMBENT_UNSCORED)
-    better = mine > incumbent[metric] if higher_is_better else mine < incumbent[metric]
-    if better:
+    if score > incumbent_score if higher_is_better else score < incumbent_score:
         return Decision(PROMOTE, BETTER)
     return Decision(KEEP, NOT_BETTER)
 

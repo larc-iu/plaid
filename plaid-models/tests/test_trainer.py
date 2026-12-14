@@ -670,7 +670,7 @@ def test_the_change_of_unit_retrains_once_each_way(tmp_path):
     assert second['split']['unit'] == 'document' and second['split']['held_out_ids'] == HASHED
     # The model in use trained on most of the new held-out set: no
     # comparison, the new one goes in, and no score of the old one is kept.
-    assert second['decision'] == 'promoted' and second['decision_reason'] == planner.SPLIT_CHANGED
+    assert second['decision'] == 'promoted' and second['decision_reason'] == planner.INCUMBENT_SAW_HELD_OUT
     assert second['incumbent_scores'] is None
     assert gloss_decision(client, home) == planner.Decision(planner.SKIP, planner.UNCHANGED)
     # One sentence unchecked in a held-out document: 19, by sentence again.

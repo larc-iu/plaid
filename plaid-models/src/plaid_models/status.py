@@ -60,27 +60,26 @@ its training script was stopped, a killed pass found by the next one) or
 paths and control characters, where it had one.
 
 A history entry that trained has ``outcomeReason``, a code saying why its
-model went in or not. After a comparison on the same test set: ``better``,
-``not-better``, or ``incumbent-could-not-be-scored`` (scoring the model in
-use failed, so it stays and the next pass tries again). Without one, the
-model went in because: ``first-model``, ``language-changed`` (the model in
-use was trained for another language), ``split-changed`` (the split changed
-between by document and by sentence, and the model in use trained on part of
-the new test set), ``incumbent-trained-on-held-out`` (the model in use
-trained on part of the test set otherwise, an override or a changed
-setting), ``incumbent-files-missing`` (its files are gone from the model
-server), ``incumbent-base-changed`` (it no longer loads on the base model
-the server has). Only ``better`` and ``first-model`` are a model that beat
-the one before it or had none before it.
+model went in or not. After a comparison on the same test set: ``better``
+(in use) or ``not-better`` (kept out). Kept out with no comparison:
+``incumbent-could-not-be-scored`` (scoring the model in use failed, so it
+stays, and the next pass trains again). In use with no comparison:
+``first-model``, ``language-changed`` (the model in use was trained for
+another language), ``incumbent-trained-on-held-out`` (it trained on part of
+the test set), ``incumbent-cannot-load`` (its files are gone, or it no
+longer loads on the base model here), ``other-method-could-not-be-scored``
+(it is of another plug-in or training version, and could not be scored).
+Only ``better`` and ``first-model`` are a model that beat the one before it
+or had none before it. A failed entry's ``failure`` may also be
+``not-scored``: the new model had no main score.
 
-``nextTrainingSentences`` is null while no count of checked sentences
-trains the unit: its ``reason`` is ``nothing-to-score`` (the test or the
-training side holds nothing the plug-in can train or score), or its last
-training failed on its data (``training-failed``, ``predicts-nothing`` or
-``last-run-failed``), which trains again only once the data change. A
-training a stopped pass ended (``training-interrupted``, or
-``last-run-interrupted`` with a model in use) is no failure of the data:
-the next pass trains it again, and the count stays.
+``nextTrainingSentences`` is null when no count of checked sentences trains
+the unit: its ``reason`` is ``nothing-to-score``, or ``training-failed`` or
+``predicts-nothing`` (no model, and the last training failed on its data,
+which trains again once the data change), or ``last-run-failed`` with the
+count already reached. A training a stopped pass ended (``training-interrupted``,
+or ``last-run-interrupted`` with a model in use) trains again at the next
+pass, once, and the count stays.
 
 ``checkedAt`` is not written on its own: a nightly pass that changes
 nothing else writes nothing, to keep the audit log quiet. So it reads "as
@@ -93,8 +92,8 @@ from typing import Dict, Iterable, List, Optional
 from plaid_client.workflows.igt.config import read_igt, read_igt_namespace
 
 from . import settings
-from .failures import ERROR, INTERRUPTED, OUT_OF_MEMORY
-from .planner import KEEP, NOTHING_TO_SCORE, minimum_sentences, next_training_at
+from .failures import ERROR, OUT_OF_MEMORY
+from .planner import INCUMBENT_UNSCORED, KEEP, NOTHING_TO_SCORE, minimum_sentences, next_training_at
 from .project import STATUS_KEY
 from .tasks import GLOSS, SPEECH, TASKS, TRANSLATION, project_units
 
@@ -137,7 +136,8 @@ def compared_on(records, project_id: str, field_id: str, active_run: Optional[di
     if not active_run:
         return None
     last = records.last_run(project_id, field_id, status='trained')
-    if last and last.get('decision') == KEEP and last.get('incumbent_run_id') == active_run['id']:
+    if (last and last.get('decision') == KEEP and last.get('incumbent_run_id') == active_run['id']
+            and last.get('decision_reason') != INCUMBENT_UNSCORED):
         return last
     return active_run
 
@@ -238,7 +238,7 @@ def failure_of(reason: Optional[str]):
     nothing, the GPU ran out of memory, the pass was stopped, or an error,
     whose line is its detail."""
     reason = reason or ''
-    if reason in ('predicts-nothing', OUT_OF_MEMORY):
+    if reason in ('predicts-nothing', 'not-scored', OUT_OF_MEMORY):
         return reason, None
     if reason.startswith('interrupted'):
         return 'interrupted', None
@@ -277,7 +277,8 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
             entry['eligibleSentences'] = st['eligible']
         minimum = minimum_sentences(task)
         entry['minimumSentences'] = minimum
-        entry['nextTrainingSentences'] = (next_at or {}).get(uid, minimum)
+        entry['nextTrainingSentences'] = next_count(st.get('reason'), st.get('eligible'),
+                                                    (next_at or {}).get(uid, minimum))
         own = (field_splits or {}).get(uid) or {}
         if own.get('unit'):
             entry['heldOutBy'] = own['unit']
@@ -304,15 +305,17 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
     return status
 
 
-def waits_for_other_data(records, project_id: str, field_id: str) -> bool:
-    """Whether no count of checked sentences trains a unit, as of the last
-    pass: it has nothing to score, or its last run failed on the data it has
-    (``planner.plan``'s ``failed-on-this-data``). A run a stopped pass ended
-    did not fail on its data."""
-    if (records.states(project_id).get(field_id) or {}).get('reason') == NOTHING_TO_SCORE:
-        return True
-    last = records.last_run(project_id, field_id)
-    return bool(last and last['status'] == 'failed' and last.get('digest') and last.get('reason') != INTERRUPTED)
+#: The field state reasons under which no count of checked sentences trains a unit.
+WAITS_FOR_OTHER_DATA = (NOTHING_TO_SCORE, 'training-failed', 'predicts-nothing')
+
+
+def next_count(reason: Optional[str], eligible: Optional[int], next_at: int) -> Optional[int]:
+    """A unit's ``nextTrainingSentences``: ``next_at``, or None when no count
+    trains it. With a model in use and a failed last training
+    (``last-run-failed``), a count already reached waits for the data to change."""
+    if reason in WAITS_FOR_OTHER_DATA or (reason == 'last-run-failed' and (eligible or 0) >= next_at):
+        return None
+    return next_at
 
 
 def shown_history(records, project_id: str, field_id: str, kept: Iterable[str]) -> List[dict]:
@@ -342,9 +345,7 @@ def project_status(home, project_id: str, field_ids: Iterable[str], about: Optio
         run = records.run(a.run_id) if a else None
         actives[fid] = shown_run(records, project_id, fid, run)
         basis = compared_on(records, project_id, fid, run)
-        if waits_for_other_data(records, project_id, fid):
-            next_at[fid] = None
-        elif basis:
+        if basis:
             next_at[fid] = next_training_at(basis.get('eligible') or 0, tasks.get(fid, GLOSS))
         kept = (records.kept_models(project_id, fid, settings.current().other_models_kept) + [a.run_id]
                 if a else [])

@@ -112,6 +112,41 @@ def test_a_growth_training_a_killed_pass_left_trains_again_for_the_same_reason(t
     assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
 
 
+class Kills(LookupPlugin):
+    """A training that kills the pass that runs it, as the kernel's
+    out-of-memory killer would: nothing of the pass's own handling runs."""
+    name = 'lookup'
+
+    def train(self, examples, workdir, ctx, log):
+        raise KeyboardInterrupt
+
+
+def test_a_training_that_kills_the_pass_is_tried_again_once_and_then_waits_like_a_failure(tmp_path):
+    """REV-FIX-TRAINER H1: every pass trained it first and died there, so the
+    projects after it were never reached."""
+    import pytest
+    client = F.FakeClient(F.project(), docs(12, sentences_each=20))
+    home = Home(tmp_path)
+    killer = Trainer(client, home, Plugins(made={'lookup': Kills()}), 'lookup', log=lambda m: None)
+    with pytest.raises(KeyboardInterrupt):
+        killer.run()
+    t = Trainer(client, home, Plugins(made={'lookup': Kills()}), 'lookup', log=lambda m: None)
+    with pytest.raises(KeyboardInterrupt):
+        t.run()
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.NO_MODEL)
+    t = trainer(client, home)
+    t.run()
+    # Twice stopped on the same data: it waits like a failed training.
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.FAILED_ON_THIS_DATA)
+    unit = status_of(client)['units'][F.GLOSS]
+    assert (unit['state'], unit['reason'], unit['nextTrainingSentences']) == ('failed', 'training-failed', None)
+    # Train now tries it again.
+    t = trainer(client, home, force=True)
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.NO_MODEL)
+    assert home.records.active(F.PID, F.GLOSS) is not None
+
+
 def test_one_failed_status_write_at_a_trainings_start_does_not_strand_it(tmp_path):
     """MR-TRAINER H2: core answered the publish right after the run was
     marked training with a 502, and the run stayed ``training``."""

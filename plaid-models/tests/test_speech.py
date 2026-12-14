@@ -287,14 +287,12 @@ def test_keep_the_better_takes_the_lower_cer(tmp_path):
 
 
 def test_the_planner_compares_by_the_tasks_direction():
-    lower = dict(higher_is_better=False, metric='cer')
-    assert planner.choose({'cer': 0.2}, {'cer': 0.3}, **lower).action == planner.PROMOTE
-    assert planner.choose({'cer': 0.3}, {'cer': 0.3}, **lower).action == planner.KEEP
-    assert planner.choose({'cer': 0.4}, {'cer': 0.3}, **lower).action == planner.KEEP
-    assert planner.choose({'cer': None}, {'cer': 0.3}, **lower).action == planner.KEEP
-    assert planner.choose({'cer': 0.4}, {'cer': None}, **lower).reason == planner.INCUMBENT_UNSCORED
-    assert planner.choose({'chrf': 40}, {'chrf': 30}, metric='chrf').action == planner.PROMOTE
-    assert planner.choose({'chrf': 20}, {'chrf': 30}, metric='chrf').action == planner.KEEP
+    assert planner.choose(0.2, 0.3, higher_is_better=False).action == planner.PROMOTE
+    assert planner.choose(0.3, 0.3, higher_is_better=False).action == planner.KEEP
+    assert planner.choose(0.4, 0.3, higher_is_better=False).action == planner.KEEP
+    assert planner.choose(0.4, None, higher_is_better=False).reason == planner.INCUMBENT_UNSCORED
+    assert planner.choose(40, 30).action == planner.PROMOTE
+    assert planner.choose(20, 30).action == planner.KEEP
 
 
 def test_a_model_that_transcribes_nothing_fails(tmp_path):

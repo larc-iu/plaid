@@ -14,12 +14,17 @@ OTHER_BASE = ('This model has to be trained again, because the model it was buil
               'server. A maintainer can train it again on the Models page.')
 
 
+class OtherBase(Refusal):
+    """A model refused because the base model here is not the one it was
+    trained on. The trainer reads it as a model in use that cannot load."""
+
+
 def refuse_other_base(plugin: str, problem: str) -> Refusal:
     """The refusal of a model whose base model here is not the one it was
     trained on: ``problem``, with its folder and digests, goes to the
     server's log, and the requester reads ``OTHER_BASE``."""
     print(f'{plugin}: {problem}', file=sys.stderr, flush=True)
-    return Refusal(OTHER_BASE)
+    return OtherBase(OTHER_BASE)
 
 
 def download(repo: str, folder: Path, licence: str, files: Optional[Sequence[str]] = None) -> None:

@@ -100,6 +100,8 @@ def failure_body(task: str, failure: str, detail: Optional[str]) -> str:
         return 'Training ran out of GPU memory.'
     if failure == 'interrupted':
         return 'It was stopped before it finished.'
+    if failure == 'not-scored':
+        return f'Its model got no score on the test {"segments" if task == SPEECH else "sentences"}, so it was not used.'
     return f'It stopped on an error: {detail}' if detail else 'It stopped on an error.'
 
 

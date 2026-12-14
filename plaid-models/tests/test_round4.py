@@ -9,7 +9,7 @@ from pathlib import Path
 import igt_fake as F
 from plaid_models import planner, trainer as trainer_module
 from plaid_models.home import Home
-from plaid_models.plugins import Plugins
+from plaid_models.plugins import Plugins, base_model
 from plaid_models.plugins.lookup import LookupPlugin
 from plaid_models.trainer import Trainer
 from test_trainer import docs, status_of
@@ -17,8 +17,8 @@ from test_trainer import docs, status_of
 
 class Spy(LookupPlugin):
     """The lookup plug-in under its own name, with a training version, its
-    scores as a test says, a model whose scoring raises, and a model whose
-    base model changed."""
+    scores as a test says, a model whose scoring raises, and a model that
+    no longer loads on its base model."""
     name = 'lookup'
 
     def __init__(self, training_version='1', accuracy=None, fail_score_of=None, other_base=None, can=True):
@@ -31,13 +31,12 @@ class Spy(LookupPlugin):
     def score(self, artifact, examples, log):
         if self.fail_score_of and Path(artifact).name == self.fail_score_of:
             raise RuntimeError('CUDA error: an illegal memory access was encountered')
+        if self.other_base and Path(artifact).name == self.other_base:
+            raise base_model.refuse_other_base('Lookup', 'another copy of the base')
         out = super().score(artifact, examples, log)
         if self.accuracy:
             out['word_accuracy'] = self.accuracy.pop(0)
         return out
-
-    def base_problem(self, artifact):
-        return 'another base' if self.other_base and Path(artifact).name == self.other_base else None
 
     def can_train(self, examples):
         return self.can
@@ -106,9 +105,10 @@ def test_a_first_model_says_first_model(tmp_path):
 
 # --- MR-PLUGINS H1, MR-TRAINER H1: a model in use that cannot be scored -----------
 
-def test_a_model_in_use_that_cannot_be_scored_stays_in_use(tmp_path):
+def test_a_model_in_use_that_cannot_be_scored_stays_in_use_and_the_next_pass_trains_again(tmp_path):
     """The reviewer's case: scoring the model in use raises (a transient
-    CUDA error). The candidate, at 0.10, went in as ``first-model``."""
+    CUDA error). The candidate, at 0.10, went in as ``first-model``. Kept
+    out, it is neither a loss nor the basis of growth (REV H2 b)."""
     client = F.FakeClient(F.project(), docs(12))
     home = Home(tmp_path)
     run(client, home, Spy())
@@ -120,43 +120,61 @@ def test_a_model_in_use_that_cannot_be_scored_stays_in_use(tmp_path):
     assert home.records.active(F.PID, F.GLOSS).run_id == first
     assert (last['status'], last['decision'], last['decision_reason']) == \
         ('trained', planner.KEEP, planner.INCUMBENT_UNSCORED)
-    entry = last_entry(client)
-    assert entry['outcomeReason'] == 'incumbent-could-not-be-scored' and 'incumbent' not in entry
-    # The next pass decides by the ordinary rules: growth from the last comparison.
-    assert run(client, home, Spy()).decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
-    grow(client, 'h')
-    run(client, home, Spy(accuracy=[0.5, 0.4]))
+    unit = status_of(client)['units'][F.GLOSS]
+    assert unit['history'][0]['outcomeReason'] == 'incumbent-could-not-be-scored' and 'incumbent' not in unit['history'][0]
+    # Not "did not beat": the field's reason says nothing was compared (REV M1).
+    assert (unit['state'], unit['reason']) == ('ready', 'incumbent-could-not-be-scored')
+    # The next pass trains again, scoring working now, and compares.
+    t = run(client, home, Spy(accuracy=[0.5, 0.4]))
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.GREW)
     assert home.records.active(F.PID, F.GLOSS).run_id == home.records.last_run(F.PID, F.GLOSS)['id']
     assert last_entry(client)['outcomeReason'] == 'better'
 
 
-def test_a_model_in_use_whose_files_are_gone_is_replaced_with_its_own_reason(tmp_path):
+def test_a_model_in_use_of_another_method_that_cannot_be_scored_is_replaced(tmp_path):
+    """REV H2, case D: the plug-in changed, and the model in use cannot be
+    scored. The new model was kept out and its files deleted, every growth."""
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    run(client, home, Spy('1'))
+    first = home.records.active(F.PID, F.GLOSS).run_id
+    t = run(client, home, Spy('2', accuracy=[0.9], fail_score_of=first))
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.PLUGIN_CHANGED)
+    last = home.records.last_run(F.PID, F.GLOSS)
+    assert home.records.active(F.PID, F.GLOSS).run_id == last['id']
+    assert last['decision_reason'] == planner.OTHER_METHOD_UNSCORED
+    assert run(client, home, Spy('2')).decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
+
+
+def test_a_model_in_use_whose_files_are_gone_trains_at_once_and_is_replaced(tmp_path):
+    """REV M4: it waited for growth, unservable."""
     client = F.FakeClient(F.project(), docs(12))
     home = Home(tmp_path)
     run(client, home, Spy())
     first = home.records.active(F.PID, F.GLOSS).run_id
     import shutil
     shutil.rmtree(home.records.run(first)['artifact_path'])
-    grow(client)
-    run(client, home, Spy(accuracy=[0.10]))
+    t = run(client, home, Spy(accuracy=[0.10]))
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.MODEL_FILES_MISSING)
     last = home.records.last_run(F.PID, F.GLOSS)
     assert home.records.active(F.PID, F.GLOSS).run_id == last['id']
-    assert last['decision_reason'] == planner.INCUMBENT_FILES_MISSING != planner.FIRST_MODEL
+    assert last['decision_reason'] == planner.INCUMBENT_CANNOT_LOAD
+    assert run(client, home, Spy()).decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
 
 
-def test_a_model_in_use_whose_base_model_changed_trains_and_is_replaced(tmp_path):
-    """FIX-PLUGINS M6: a model refused for another base model now trains at
-    the next pass, with no growth, and goes in without a comparison."""
+def test_a_model_in_use_refused_for_another_base_is_replaced_at_the_next_training(tmp_path):
+    """FIX-PLUGINS M6: the plug-in refuses the model in use for another base.
+    The planner loads nothing to find it out: the next training does."""
     client = F.FakeClient(F.project(), docs(12))
     home = Home(tmp_path)
     run(client, home, Spy())
     first = home.records.active(F.PID, F.GLOSS).run_id
-    t = run(client, home, Spy(accuracy=[0.10], other_base=first))
-    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.BASE_CHANGED)
+    assert run(client, home, Spy(other_base=first)).decisions[F.PID][F.GLOSS].action == planner.SKIP
+    grow(client)
+    run(client, home, Spy(accuracy=[0.10], other_base=first))
     last = home.records.last_run(F.PID, F.GLOSS)
     assert home.records.active(F.PID, F.GLOSS).run_id == last['id']
-    assert last['decision_reason'] == planner.INCUMBENT_BASE_CHANGED and last['incumbent_scores'] is None
-    assert run(client, home, Spy(other_base=first)).decisions[F.PID][F.GLOSS].action == planner.SKIP
+    assert last['decision_reason'] == planner.INCUMBENT_CANNOT_LOAD and last['incumbent_scores'] is None
 
 
 def test_a_new_model_without_a_main_score_fails_and_never_goes_in(tmp_path):
@@ -164,8 +182,10 @@ def test_a_new_model_without_a_main_score_fails_and_never_goes_in(tmp_path):
     home = Home(tmp_path)
     run(client, home, Spy(accuracy=[None]))
     [r] = home.records.runs(F.PID, F.GLOSS)
-    assert r['status'] == 'failed' and 'no score' in r['reason']
+    assert r['status'] == 'failed' and r['reason'] == 'not-scored'
     assert home.records.active(F.PID, F.GLOSS) is None
+    entry = last_entry(client)
+    assert entry['failure'] == 'not-scored' and 'failureDetail' not in entry
 
 
 # --- MR-TRAINER M1: an ask of a task this pass does not train stays ---------------
@@ -208,6 +228,31 @@ def test_a_unit_whose_growth_training_failed_names_no_next_training(tmp_path):
     assert (unit['state'], unit['reason'], unit['nextTrainingSentences']) == ('ready', 'last-run-failed', None)
     assert run(client, home, Spy()).decisions[F.PID][F.GLOSS].reason == planner.FAILED_ON_THIS_DATA
     assert status_of(client)['units'][F.GLOSS]['nextTrainingSentences'] is None
+
+
+def test_a_failed_train_now_with_a_model_keeps_the_growth_count(tmp_path):
+    """REV L2: the count of the next training was hidden, though growth trains it."""
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    run(client, home, Spy())
+    run(client, home, Spy(accuracy=[None]), force=True)
+    unit = status_of(client)['units'][F.GLOSS]
+    assert (unit['reason'], unit['eligibleSentences'], unit['nextTrainingSentences']) == ('last-run-failed', 24, 29)
+
+
+def test_a_method_that_lost_before_growth_is_tried_again_after_it(tmp_path):
+    """REV M2: versions 1, 2 and 3 on one home. After growth, a version that
+    lost to the model in use at the smaller count skipped."""
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    run(client, home, Spy('1'))
+    first = home.records.active(F.PID, F.GLOSS).run_id
+    run(client, home, Spy('2', [0.1, 0.9]))
+    grow(client)
+    assert run(client, home, Spy('3', [0.1, 0.9])).decisions[F.PID][F.GLOSS].reason == planner.PLUGIN_CHANGED
+    assert run(client, home, Spy('2', [0.1, 0.9])).decisions[F.PID][F.GLOSS].reason == planner.PLUGIN_CHANGED
+    assert run(client, home, Spy('2')).decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
+    assert home.records.active(F.PID, F.GLOSS).run_id == first
 
 
 # --- MR-TRAINER M5: the code that wrote each run ------------------------------------
