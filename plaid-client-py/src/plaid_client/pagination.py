@@ -35,7 +35,7 @@ def _entries_of(page, path):
     return page['entries']
 
 
-def list_page(client, path, *, limit=None, cursor=None, query=None):
+def list_page(client, path, *, limit=None, cursor=None, query=None, decode=None):
     """Fetch a single page from a paginated collection endpoint.
 
     Returns the transformed envelope dict ``{"entries": [...],
@@ -52,12 +52,18 @@ def list_page(client, path, *, limit=None, cursor=None, query=None):
         limit: Page size (1..1000). ``None`` lets the server use its default.
         cursor: Opaque cursor from a previous page's ``next_cursor``.
         query: Extra query params (e.g. ``{"as-of": ...}``).
+        decode: Reads the raw page in place of the response transform, for
+            an endpoint whose entries hold a payload that must not be
+            re-cased.
     """
     qp = _merge_query(query, limit=limit, cursor=cursor)
-    return http.make_request(client, 'GET', path, query_params=qp or None)
+    if decode is None:
+        return http.make_request(client, 'GET', path, query_params=qp or None)
+    return decode(http.make_request(client, 'GET', path, query_params=qp or None,
+                                    skip_response_transform=True))
 
 
-def iter_pages(client, path, *, page_size=1000, query=None):
+def iter_pages(client, path, *, page_size=1000, query=None, decode=None):
     """Generator yielding each page's ``entries`` list, following cursors.
 
     Each yielded value is the list of entries for one page. Iteration stops
@@ -75,7 +81,7 @@ def iter_pages(client, path, *, page_size=1000, query=None):
     """
     cursor = None
     while True:
-        page = list_page(client, path, limit=page_size, cursor=cursor, query=query)
+        page = list_page(client, path, limit=page_size, cursor=cursor, query=query, decode=decode)
         entries = _entries_of(page, path)
         # Suppress the trailing empty page that the server emits when a
         # collection's size is an exact multiple of the page size (a final full
@@ -96,7 +102,7 @@ def iter_pages(client, path, *, page_size=1000, query=None):
             )
 
 
-def list_all(client, path, *, page_size=1000, query=None):
+def list_all(client, path, *, page_size=1000, query=None, decode=None):
     """Fetch the full flat list from a paginated collection endpoint.
 
     Transparently follows ``next_cursor`` until exhausted and concatenates
@@ -112,5 +118,6 @@ def list_all(client, path, *, page_size=1000, query=None):
         page_size: Page size requested as ``limit`` (1..1000).
         query: Extra query params (e.g. ``{"as-of": ...}``).
     """
-    return [entry for page in iter_pages(client, path, page_size=page_size, query=query)
+    return [entry for page in iter_pages(client, path, page_size=page_size, query=query,
+                                         decode=decode)
             for entry in page]

@@ -2984,10 +2984,13 @@ class ProjectsResource(_ConfigMethods, _Resource):
             body: Plain text (1..2000 characters)
             link: A path inside the apps that starts with one ``/``, such as
                 ``/igt/projects/ID?tab=models``
-            data: A small dict (at most 4096 bytes of JSON)
+            data: A small dict (at most 4096 bytes of JSON), passed verbatim
+                (its keys are not re-cased)
         """
+        # Verbatim, so ``data``'s keys reach every reader as written. The
+        # other keys are one word each, so they need no re-casing.
         return self._request('POST', f'/api/v1/projects/{segment(project_id)}/notifications',
-                             body=_body_of(kind=kind, title=title,
+                             raw_body=_body_of(kind=kind, title=title,
                                            body=_UNSET if body is None else body,
                                            link=_UNSET if link is None else link,
                                            data=_UNSET if data is None else data, to=to),
@@ -3915,6 +3918,23 @@ class AnnouncementsResource(_Resource):
                              no_operation=True)
 
 
+def _notice_of(raw):
+    """A notice with its ``data`` verbatim, as ``metadata`` is, so its keys
+    read the same in every client. The rest is re-cased as usual. Anything
+    else (a batch's answer) is passed on as it came."""
+    if not isinstance(raw, dict) or 'notification/data' not in raw:
+        return raw
+    rest = {k: v for k, v in raw.items() if k != 'notification/data'}
+    return {**transform_response(rest), 'data': raw['notification/data']}
+
+
+def _notice_page_of(raw):
+    if not isinstance(raw, dict) or not isinstance(raw.get('entries'), list):
+        return transform_response(raw)
+    return {**transform_response({**raw, 'entries': []}),
+            'entries': [_notice_of(e) for e in raw['entries']]}
+
+
 class NotificationsResource(_Resource):
     """The caller's own notices, shown in the bell of every app.
 
@@ -3930,7 +3950,7 @@ class NotificationsResource(_Resource):
         Transparently follows server-side pagination cursors and returns the
         full flat list.
         """
-        return list_all(self._client, '/api/v1/notifications')
+        return list_all(self._client, '/api/v1/notifications', decode=_notice_page_of)
 
     def list_page(self, *, limit: int | None = None, cursor: str | None = None) -> Any:
         """List one page of the caller's notices, newest first.
@@ -3942,7 +3962,8 @@ class NotificationsResource(_Resource):
             limit: Page size (1..1000)
             cursor: Opaque cursor from a previous page's ``next_cursor``
         """
-        return list_page(self._client, '/api/v1/notifications', limit=limit, cursor=cursor)
+        return list_page(self._client, '/api/v1/notifications', limit=limit, cursor=cursor,
+                         decode=_notice_page_of)
 
     def iter_pages(self, *, page_size: int = 1000):
         """Iterate the caller's notices page by page, newest first, yielding each page's entries.
@@ -3950,7 +3971,8 @@ class NotificationsResource(_Resource):
         Args:
             page_size: Per-request page size
         """
-        return iter_pages(self._client, '/api/v1/notifications', page_size=page_size)
+        return iter_pages(self._client, '/api/v1/notifications', page_size=page_size,
+                          decode=_notice_page_of)
 
     def mark_read(self, notification_id: str) -> Any:
         """Mark one of the caller's notices read.
@@ -3958,8 +3980,9 @@ class NotificationsResource(_Resource):
         The first call records the time, and calling it again changes
         nothing. Returns the notice.
         """
-        return self._request('POST', f'/api/v1/notifications/{segment(notification_id)}/read',
-                             no_operation=True)
+        return _notice_of(self._request(
+            'POST', f'/api/v1/notifications/{segment(notification_id)}/read',
+            no_operation=True, skip_response_transform=True))
 
     def mark_all_read(self) -> Any:
         """Mark every notice of the caller read. Returns ``{'count': n}``, how many were unread."""

@@ -66,3 +66,35 @@ def test_a_notification_write_joins_no_open_operation():
     for request in sent:
         assert 'group-id' not in request['url'], request['url']
         assert 'group-id' not in (request['params'] or {}), request['params']
+
+
+def _sent_body(request):
+    import json
+    if request['json'] is not None:
+        return request['json']
+    data = request['data']
+    return json.loads(data.decode() if isinstance(data, bytes) else data)
+
+
+def test_data_passes_verbatim_both_ways_as_metadata_does():
+    data = {'model_name': 'gloss', 'case-marker': 1, 'nested': {'run_id': 2}}
+    page = {'entries': [{**WIRE_NOTICE, 'notification/data': data}], 'next-cursor': None,
+            'unread-count': 1}
+    client = PlaidClient('http://example.test', 'tok')
+    client.session = recording_session([{'count': 1}, page, page, page])
+    client.projects.notify('p1', kind='k', title='T', to='maintainers', data=data)
+    assert _sent_body(client.session.sent[0])['data'] == data
+    assert client.notifications.list_page()['entries'][0]['data'] == data
+    assert client.notifications.list()[0]['data'] == data
+    first = next(iter(client.notifications.iter_pages()))[0]
+    assert first['data'] == data
+    assert first['project_name'] == 'Tsez'
+
+
+def test_mark_read_answers_the_notice_with_its_data_verbatim():
+    data = {'model-name': 'gloss'}
+    client = PlaidClient('http://example.test', 'tok')
+    client.session = recording_session([{**WIRE_NOTICE, 'notification/data': data}])
+    n = client.notifications.mark_read('n1')
+    assert n['data'] == data
+    assert n['read_at'] is None

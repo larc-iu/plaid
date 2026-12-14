@@ -8,6 +8,7 @@
 import { apiPath } from "./path.js";
 import { auditQuery, bodyOf } from "./families.js";
 import { iterPages, listAll, listPage } from "./pagination.js";
+import { transformResponse } from "./transforms.js";
 import { PlaidClient } from "./client.js";
 
 /**
@@ -674,8 +675,24 @@ export function announcementsApi(client) {
   };
 }
 
+// A notice's `data` is the sender's own object, passed verbatim like
+// `metadata`, so its keys read the same in every client. The rest of the
+// notice is re-cased as usual. Anything else (a batch's `{batched: true}`)
+// is passed on as it came.
+const noticeOf = (raw) => {
+  if (!raw || typeof raw !== "object" || !("notification/data" in raw)) return raw;
+  const { "notification/data": data = null, ...rest } = raw;
+  return { ...transformResponse(rest), data };
+};
+
+const noticePageOf = (raw) =>
+  raw && Array.isArray(raw.entries)
+    ? { ...transformResponse({ ...raw, entries: [] }), entries: raw.entries.map(noticeOf) }
+    : transformResponse(raw);
+
 /** @param {import("./client.js").PlaidClient} client */
 export function notificationsApi(client) {
+  const path = "/api/v1/notifications";
   return {
     /**
      * List the caller's notices, newest first, each with `read` and
@@ -683,7 +700,7 @@ export function notificationsApi(client) {
      * full flat array. A person keeps their 100 newest.
      * @returns {Promise<Notification[]>}
      */
-    list: () => listAll(client, "/api/v1/notifications"),
+    list: () => listAll(client, path, { decode: noticePageOf }),
     /**
      * Fetch a single page of the caller's notices, newest first. The page
      * also carries `unreadCount`, how many of all the caller's notices are
@@ -693,7 +710,8 @@ export function notificationsApi(client) {
      * @param {string} [opts.cursor] - Opaque cursor from a previous page
      * @returns {Promise<NotificationPage>}
      */
-    listPage: ({ limit, cursor } = {}) => listPage(client, "/api/v1/notifications", { limit, cursor }),
+    listPage: ({ limit, cursor } = {}) =>
+      listPage(client, path, { limit, cursor, decode: noticePageOf }),
     /**
      * Async-iterate the caller's notices page by page, newest first; yields
      * each page's entries array.
@@ -701,7 +719,7 @@ export function notificationsApi(client) {
      * @param {number} [opts.pageSize] - Per-request page size
      * @returns {AsyncGenerator<Notification[]>}
      */
-    iterPages: ({ pageSize } = {}) => iterPages(client, "/api/v1/notifications", { pageSize }),
+    iterPages: ({ pageSize } = {}) => iterPages(client, path, { pageSize, decode: noticePageOf }),
     /**
      * Mark one of the caller's notices read. The first call records the
      * time, and calling it again changes nothing. Resolves to the notice.
@@ -710,7 +728,12 @@ export function notificationsApi(client) {
      * @returns {Promise<Notification>}
      */
     markRead: (id) =>
-      client._request("POST", apiPath`/api/v1/notifications/${id}/read`, { noOperation: true }),
+      client
+        ._request("POST", apiPath`/api/v1/notifications/${id}/read`, {
+          noOperation: true,
+          skipResponseTransform: true,
+        })
+        .then(noticeOf),
     /**
      * Mark every notice of the caller read. Resolves to `{count}`, how many
      * were unread.

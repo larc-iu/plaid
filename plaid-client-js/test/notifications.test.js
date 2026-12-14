@@ -85,3 +85,40 @@ test("a notification write joins no open operation", async () => {
     wire.restore();
   }
 });
+
+test("data passes verbatim both ways, as metadata does, so a key reads the same in every client", async () => {
+  const data = { model_name: "gloss", "case-marker": 1, nested: { run_id: 2 } };
+  const wire = answering({ entries: [{ ...wireNotice, "notification/data": data }], "next-cursor": null, "unread-count": 1 });
+  const bodies = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    if (opts.body) bodies.push(JSON.parse(opts.body));
+    return realFetch(url, opts);
+  };
+  try {
+    const client = new PlaidClient("http://example.test", "tok");
+    await client.projects.notify("p1", { kind: "k", title: "T", to: "maintainers", data });
+    assert.deepEqual(bodies[0].data, data);
+    assert.deepEqual((await client.notifications.listPage()).entries[0].data, data);
+    assert.deepEqual((await client.notifications.list())[0].data, data);
+    const [first] = (await client.notifications.iterPages().next()).value;
+    assert.deepEqual(first.data, data);
+    assert.equal(first.projectName, "Tsez");
+  } finally {
+    globalThis.fetch = realFetch;
+    wire.restore();
+  }
+});
+
+test("markRead answers the notice with its data verbatim", async () => {
+  const data = { "model-name": "gloss" };
+  const wire = answering({ ...wireNotice, "notification/data": data });
+  try {
+    const client = new PlaidClient("http://example.test", "tok");
+    const n = await client.notifications.markRead("n1");
+    assert.deepEqual(n.data, data);
+    assert.equal(n.readAt, null);
+  } finally {
+    wire.restore();
+  }
+});

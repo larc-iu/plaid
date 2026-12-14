@@ -394,8 +394,9 @@ export function projectsApi(client) {
      * the project) or a list of user ids, each a member of the project (400
      * otherwise, and nothing is sent). `kind` is a short name chosen by the
      * sender (`models.training-failed`), which an app may render itself from
-     * `data`. `title` and `body` are plain text, shown as sent by an app that
-     * does not know the kind. `link` is a path inside the apps that starts
+     * `data`, which is passed verbatim (its keys are not re-cased). `title`
+     * and `body` are plain text, shown as sent by an app that does not know
+     * the kind. `link` is a path inside the apps that starts
      * with one `/` (`/igt/projects/ID?tab=models`). Not audited, so it never
      * joins an open operation. Resolves to `{count}`, the notices written.
      * @param {string} projectId - The project ID
@@ -411,7 +412,9 @@ export function projectsApi(client) {
     notify: (projectId, { kind, title, to, body, link, data } = {}) =>
       client._request("POST", apiPath`/api/v1/projects/${projectId}/notifications`, {
         noOperation: true,
-        body: bodyOf({ kind, title, body, link, data, to }),
+        // Verbatim, so `data`'s keys reach every reader as written. The
+        // other keys are one word each, so they need no re-casing.
+        rawBody: bodyOf({ kind, title, body, link, data, to }),
       }),
     ...configMethods(client, "projects"),
     ...auditMethods(client, "projects"),

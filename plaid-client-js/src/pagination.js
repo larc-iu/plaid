@@ -46,11 +46,12 @@ function entriesOf(response, path) {
  * @param {object} [opts]
  * @param {number} [opts.pageSize=1000] - Per-request page size (limit)
  * @param {object} [opts.query={}] - Extra query params (e.g. { 'as-of': asOf })
+ * @param {(raw: any) => any} [opts.decode] - Reads each raw page in place of the response transform
  * @returns {Promise<Array>} The concatenated entries across all pages
  */
-export async function listAll(client, path, { pageSize = 1000, query = {} } = {}) {
+export async function listAll(client, path, { pageSize = 1000, query = {}, decode } = {}) {
   const all = [];
-  for await (const entries of iterPages(client, path, { pageSize, query })) all.push(...entries);
+  for await (const entries of iterPages(client, path, { pageSize, query, decode })) all.push(...entries);
   return all;
 }
 
@@ -63,12 +64,18 @@ export async function listAll(client, path, { pageSize = 1000, query = {} } = {}
  * @param {number} [opts.limit] - Page size (1..1000; server default 100)
  * @param {string} [opts.cursor] - Opaque cursor from a previous page
  * @param {object} [opts.query={}] - Extra query params
+ * @param {(raw: any) => any} [opts.decode] - Reads each raw page in place of the response transform
  * @returns {Promise<{entries: Array, nextCursor: (string|null)}>}
  */
-export async function listPage(client, path, { limit, cursor, query = {} } = {}) {
-  return client._request('GET', path, {
-    queryParams: buildQueryParams(query, limit, cursor),
-  });
+export async function listPage(client, path, { limit, cursor, query = {}, decode } = {}) {
+  return getPage(client, path, buildQueryParams(query, limit, cursor), decode);
+}
+
+// One page, through the response transform, or through `decode` in its
+// place when the endpoint's entries hold a payload that must not be re-cased.
+async function getPage(client, path, queryParams, decode) {
+  if (!decode) return client._request('GET', path, { queryParams });
+  return decode(await client._request('GET', path, { queryParams, skipResponseTransform: true }));
 }
 
 /**
@@ -80,15 +87,14 @@ export async function listPage(client, path, { limit, cursor, query = {} } = {})
  * @param {object} [opts]
  * @param {number} [opts.pageSize=1000] - Per-request page size (limit)
  * @param {object} [opts.query={}] - Extra query params
+ * @param {(raw: any) => any} [opts.decode] - Reads each raw page in place of the response transform
  * @yields {Array} The entries array for each page
  */
-export async function* iterPages(client, path, { pageSize = 1000, query = {} } = {}) {
+export async function* iterPages(client, path, { pageSize = 1000, query = {}, decode } = {}) {
   let cursor = null;
   let prevCursor;
   do {
-    const response = await client._request('GET', path, {
-      queryParams: buildQueryParams(query, pageSize, cursor),
-    });
+    const response = await getPage(client, path, buildQueryParams(query, pageSize, cursor), decode);
     const entries = entriesOf(response, path);
     // Suppress the trailing empty page that the server emits when a collection's
     // size is an exact multiple of the page size (a final full page with a
