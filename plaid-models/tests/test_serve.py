@@ -338,3 +338,60 @@ def test_the_idle_and_cap_flags_refuse_a_value_below_zero(capsys):
                 cli.parser().parse_args(base + [flag, bad])
         assert getattr(cli.parser().parse_args(base + [flag, '0']), flag[2:].replace('-', '_')) == 0
     assert 'below 0' in capsys.readouterr().err
+
+
+def control_ask(host, request, requester='keeper@x.com'):
+    from plaid_models.serve import ControlService
+    helper = servicetest.Helper(project_id=F.PID)
+    helper.requester_id = requester
+    return servicetest.run(ControlService(host, F.PID), request, helper)
+
+
+def with_maintainer(sync):
+    """The sync client as the control channel needs it: users, and the status write."""
+    sync.project['maintainers'] = ['keeper@x.com']
+
+    class Users:
+        def get(self, uid):
+            return {'id': uid, 'is_admin': False}
+
+    def set_config(pid, ns, key, value, audit_message=None):
+        sync.project['config'].setdefault(ns, {})[key] = copy.deepcopy(value)
+    sync.users = Users()
+    sync.projects.set_config = set_config
+    return sync
+
+
+def test_use_this_model_serves_it_at_once(tmp_path):
+    """MR-SERVE L2: the channel reopens on the model put in use with the
+    answer, not at the next sync."""
+    home = trained_home(tmp_path)
+    sync = with_maintainer(SyncClient(F.project()))
+    host = Host(None, home, Plugins(), sync_client=sync, log=lambda m: None)
+    host.sync()
+    first = host.channels[(F.PID, F.GLOSS)][0].run_id
+    run = home.records.run(first)
+    home.records.promote(F.PID, F.GLOSS, home.records.add_run(**{k: v for k, v in run.items() if k != 'id'}))
+    host.sync()
+    assert host.channels[(F.PID, F.GLOSS)][0].run_id != first
+    h = control_ask(host, {'action': 'use', 'unit_id': F.GLOSS, 'run_id': first})
+    assert h.errors == [] and h.results == [{'unitId': F.GLOSS, 'runId': first}]
+    assert host.channels[(F.PID, F.GLOSS)][0].run_id == first
+
+
+def test_an_ask_on_a_project_gone_before_any_pass_is_dropped(tmp_path):
+    """MR-SERVE L1: deleted, or no longer an IGT project, before a pass took
+    up its ask: the ask is dropped at the next sync. One on a listed IGT
+    project stays."""
+    home = trained_home(tmp_path)
+    sync = SyncClient(F.project())
+    said = []
+    host = Host(None, home, Plugins(), sync_client=sync, log=said.append)
+    home.records.ask('gone', F.GLOSS, 'Gloss')
+    kept = home.records.ask(F.PID, F.GLOSS, 'Gloss')
+    host.sync()
+    assert [r['id'] for r in home.records.waiting_runs()] == [kept]
+    assert 'Project gone is gone or no longer an IGT project: the training asked for there is dropped.' in said
+    sync.project['config']['igt']['initialized'] = False
+    host.sync()
+    assert home.records.waiting_runs() == []

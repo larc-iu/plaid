@@ -187,6 +187,7 @@ def test_serve_starts_a_pass_only_for_what_a_person_asked_for(tmp_path):
 
 def test_a_field_switched_on_asks_for_its_own_training_only(tmp_path):
     home, host, started = setup(tmp_path)
+    host.sync_client.projects_by_id['pa'] = project('pa', second_gloss=True)
     host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'fields': {F.GLOSS: True}}
     [out] = ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).results
     assert out['started'] is True
@@ -428,3 +429,20 @@ def test_train_now_names_its_one_field_and_says_when_that_field_trains_already(t
     [out] = ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).results
     assert out['started'] is True and out['training'] is False
 
+
+
+def test_train_now_on_an_id_that_is_no_field_says_so(tmp_path):
+    """MR-SERVE L4."""
+    home, host, started = setup(tmp_path)
+    assert ask(host, 'pa', {'action': 'train', 'unit_id': 'nope'}).errors == ['This project has no such field.']
+    assert home.records.waiting_runs() == [] and started == []
+
+
+def test_who_asks_is_only_who_core_says(tmp_path):
+    """MR-SERVE L3: a requester named in the request's data is never read."""
+    home, host, started = setup(tmp_path)
+    helper = servicetest.Helper(project_id='pa')
+    helper.requester_id = None
+    h = servicetest.run(ControlService(host, 'pa'), {'action': 'train', 'unit_id': F.GLOSS,
+                                                     'requester_id': MAINTAINER}, helper)
+    assert h.errors == [NOT_A_MAINTAINER] and started == []

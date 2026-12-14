@@ -159,6 +159,7 @@ NO_REPORT = 'This training has no report.'
 NO_RECIPE = 'This training has no recipe.'
 NOT_TRAINED_HERE = 'This server does not train this field.'
 NO_UNIT = 'Name the field to train.'
+NO_SUCH_FIELD = 'This project has no such field.'
 NOT_THIS_UNITS = 'That model is not one of this field\'s.'
 ALREADY_IN_USE = 'That model is already in use.'
 NOT_KEPT = 'That model is no longer kept, so it cannot be put in use.'
@@ -274,8 +275,8 @@ class ControlService(BaseService):
             raise Refusal('This request is not for this project.')
         action = request_data.get('action')
         # Who asked, as core says it: the helper's, from the request's
-        # envelope, before anything the request's own data may hold.
-        requester = getattr(response_helper, 'requester_id', None) or request_data.get('requester_id')
+        # envelope, never anything the request's own data holds.
+        requester = getattr(response_helper, 'requester_id', None)
         host, pid = self.host, self.project_id
         if action == 'documents':
             result = host.documents(pid)
@@ -291,6 +292,13 @@ class ControlService(BaseService):
             result = host.recipe(pid, request_data.get('run_id'))
         elif action == 'use':
             result = host.use(pid, request_data.get('unit_id'), request_data.get('run_id'), requester)
+            response_helper.complete(result)
+            # The channel serves the model put in use now, not at the next sync.
+            try:
+                host.sync()
+            except Exception:  # noqa: BLE001 - the loop's next sync does it
+                host.log(f'Sync failed:\n{traceback.format_exc()}')
+            return
         elif action == 'trainings':
             result = host.trainings(pid)
         elif action == 'host':
@@ -342,6 +350,7 @@ class Host:
         #: of the trainings asked for that it was started for)
         self._trainings: Dict[str, tuple] = {}
         self._train_lock = threading.Lock()
+        self._sync_lock = threading.Lock()
         #: Whether Train now's pass trains translation (``--translation-plugin``).
         self.translating = translating
         #: Whether Train now's pass trains speech-to-text (``--speech-plugin``).
@@ -409,7 +418,12 @@ class Host:
 
     def sync(self) -> bool:
         """Make the live channels the desired ones. Returns whether the
-        server could be read."""
+        server could be read. One at a time: the loop's, and the one Use
+        this model runs at once."""
+        with self._sync_lock:
+            return self._sync()
+
+    def _sync(self) -> bool:
         try:
             listed = self.sync_client.projects.list() or []
             desired = self.desired(listed)
@@ -433,6 +447,7 @@ class Host:
         wanted = {p['id'] for p in projects if is_igt(p.get('config'))}
         self._sync_controls(wanted)
         self._reap_trainings()
+        self._drop_asks_of_gone(listed)
         self.start_waiting()
         self._forget_stale(projects, desired, wanted)
         serving_runs = {s.run_id for s, _r, _s in self.channels.values()}
@@ -640,6 +655,18 @@ class Host:
                         self.log(f'The training pass on project {pid} ended without taking up '
                                  f'{len(left)} training(s) asked for: dropped.')
 
+    def _drop_asks_of_gone(self, listed) -> None:
+        """Drop the trainings asked for on a project deleted, or no longer
+        an IGT project, before a pass took them up: no pass ever will."""
+        igt = {p['id'] for p in listed if is_igt(p.get('config'))}
+        gone = [r for r in self.records.waiting_runs() if r['project_id'] not in igt and is_ask(r)
+                and 'asked_at' not in (r.get('snapshot') or {})]
+        if gone:
+            self.records.drop_waiting(r['id'] for r in gone)
+            for pid in sorted({r['project_id'] for r in gone}):
+                self.log(f'Project {pid} is gone or no longer an IGT project: the training asked for there '
+                         'is dropped.')
+
     def _pass_busy(self) -> bool:
         """Whether a pass runs: one this server started, or any holding the home's lock."""
         return any(p.poll() is None for p, _ids in self._trainings.values()) or pass_running(self.home)
@@ -684,6 +711,8 @@ class Host:
         eligible = project_units(shape, (GLOSS, TRANSLATION, SPEECH)) if shape is not None else []
         if not eligible:
             raise Refusal('This project has nothing to train.')
+        if unit_id not in {u.id for u in eligible}:
+            raise Refusal(NO_SUCH_FIELD)
         on = enabled_fields(project.get('config'))
         if unit_id not in on:
             raise Refusal('Training is off for this field.')
