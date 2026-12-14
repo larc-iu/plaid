@@ -51,7 +51,7 @@ import { morphFormOf } from '../domain/igtExport.js';
 import { hasValidTimes } from '../domain/alignmentTimes.js';
 import { lexiconViewOf } from '../domain/vocabLookup.js';
 import { buildHomographNumbers } from '../domain/vocabDictionary.js';
-import { resolveFieldLang } from '../domain/fieldNames.js';
+import { resolveFieldLang, writingSystemTag } from '../domain/fieldNames.js';
 import { userMetadata } from '../../ui/domain/textDirection.js';
 import { provState } from '../../client/provenance.js';
 import { xmlEscape } from './xml.js';
@@ -60,8 +60,8 @@ import { phraseTimingFor, phraseSpeakerFor } from '../domain/sentenceSegments.js
 
 // ---- lang resolution -------------------------------------------------------
 
-const baselineLang = (options) => options?.langs?.baseline || 'und';
-const analysisLang = (options) => options?.langs?.analysis || 'en';
+const baselineLang = (options) => writingSystemTag(options?.langs?.baseline) || 'und';
+const analysisLang = (options) => writingSystemTag(options?.langs?.analysis) || 'en';
 
 // A field's own writing system, most trustworthy first: the preset's override,
 // then what the FIELD ITSELF records (config.igt.lang, which an importer that
@@ -154,7 +154,7 @@ const item = (indent, type, lang, value, status = null) => {
   if (value == null || value === '') return [];
   const statusAttr = status ? ` analysisStatus="${status}"` : '';
   return [
-    `${indent}<item type="${xmlEscape(type)}" lang="${xmlEscape(lang)}"${statusAttr}>${xmlEscape(value)}</item>`,
+    `${indent}<item type="${xmlEscape(type)}" lang="${xmlEscape(writingSystemTag(lang))}"${statusAttr}>${xmlEscape(value)}</item>`,
   ];
 };
 
@@ -474,7 +474,8 @@ function paragraphRuns(igtDoc) {
 function languagesXml(indent, options) {
   const seen = new Set();
   const lines = [`${indent}<languages>`];
-  const add = (tag, vernacular) => {
+  const add = (given, vernacular) => {
+    const tag = writingSystemTag(given);
     if (!tag || seen.has(tag)) return;
     seen.add(tag);
     lines.push(

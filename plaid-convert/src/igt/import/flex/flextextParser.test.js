@@ -429,15 +429,17 @@ describe('a .flextext Plaid wrote, read back', () => {
     [doc] = buildDocuments(ir).documents;
   });
 
+  // The fixture's baseline is `spa`, which goes out, and so comes back, as
+  // FLEx's own tag `es`.
   it('comes back with its text, words and morphemes', () => {
     expect(doc.body).toBe('perros corren.');
     expect(doc.name).toBe('Test & Doc');
-    expect(doc.words.map((x) => [x.forms.spa, x.pos])).toEqual([
+    expect(doc.words.map((x) => [x.forms.es, x.pos])).toEqual([
       ['perros', { en: 'NOUN' }],
       ['corren', { en: 'VERB' }],
     ]);
-    expect(doc.words[0].forms['spa-x-translit']).toBe('perros-translit');
-    expect(doc.words[0].morphemes.map((m) => [m.forms.spa, m.morphType, m.gloss?.en])).toEqual([
+    expect(doc.words[0].forms['es-x-translit']).toBe('perros-translit');
+    expect(doc.words[0].morphemes.map((m) => [m.forms.es, m.morphType, m.gloss?.en])).toEqual([
       ['perro', 'stem', 'dog'],
       ['s', 'enclitic', 'PL'],
     ]);

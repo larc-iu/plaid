@@ -54,7 +54,7 @@ import {
   RESERVED_ITEM_KEYS,
 } from '../domain/vocabFields.js';
 import { FLEX_MORPH_TYPES } from '../domain/affixMarkers.js';
-import { parseFieldName } from '../domain/fieldNames.js';
+import { parseFieldName, writingSystemTag } from '../domain/fieldNames.js';
 import { message } from '../../messages.js';
 
 export const LIFT_VERSION = '0.13';
@@ -91,7 +91,8 @@ const textEl = (indent, value) => `${indent}<text>${xmlEscape(value)}</text>`;
 function multitext(indent, values) {
   const lines = [];
   const seen = new Set();
-  for (const [lang, value] of values) {
+  for (const [given, value] of values) {
+    const lang = writingSystemTag(given);
     if (!lang || value == null || value === '' || seen.has(lang)) continue;
     seen.add(lang);
     lines.push(
@@ -319,7 +320,8 @@ function senseXml(indent, item, ctx, index, tag = 'sense', children = []) {
     ctx.posValues.add(pos);
   }
   const seenGlossLangs = new Set();
-  for (const [lang, text] of glosses) {
+  for (const [given, text] of glosses) {
+    const lang = writingSystemTag(given);
     if (seenGlossLangs.has(lang)) continue;
     seenGlossLangs.add(lang);
     inner.push(
@@ -605,8 +607,8 @@ export function buildLiftLexicon({
   rangesHref = null,
   exampleTexts = new Map(),
 }) {
-  const vern = options?.langs?.baseline || 'und';
-  const analysisLang = options?.langs?.analysis || 'en';
+  const vern = writingSystemTag(options?.langs?.baseline) || 'und';
+  const analysisLang = writingSystemTag(options?.langs?.analysis) || 'en';
   // A vocabulary can say which writing system a field is in (config.igt.fields
   // <name>.lang). Merged across vocabularies: a name shared by two lexicons is
   // the same field for LIFT's purposes.

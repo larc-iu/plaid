@@ -16,9 +16,8 @@ vi.mock('./fieldNames.js', async (importOriginal) => {
   };
 });
 
-const { parseFieldName, fieldNameLang, resolveFieldLang, withLangSuffix } = await import(
-  './fieldNames.js'
-);
+const { parseFieldName, fieldNameLang, resolveFieldLang, withLangSuffix, writingSystemTag } =
+  await import('./fieldNames.js');
 const { fieldLabel } = await import('./vocabFields.js');
 
 describe('parseFieldName', () => {
@@ -98,8 +97,27 @@ describe('resolveFieldLang', () => {
 
   it('prefers the preset override, then the record, then the analysis tag', () => {
     expect(resolveFieldLang(langs, 'Word', 'POS')).toBe('en');
-    expect(resolveFieldLang(langs, 'Morpheme', 'Gloss (nl)')).toBe('nld');
+    // The record is ISO 639-3 `nld`, which goes out as the tag `nl`.
+    expect(resolveFieldLang(langs, 'Morpheme', 'Gloss (nl)')).toBe('nl');
     expect(resolveFieldLang(langs, 'Morpheme', 'Gloss')).toBe('pmy');
+  });
+});
+
+describe('writingSystemTag', () => {
+  it('writes an ISO 639-3 code as the two-letter tag where the language has one', () => {
+    expect(writingSystemTag('eng')).toBe('en');
+    expect(writingSystemTag('tur')).toBe('tr');
+    expect(writingSystemTag(' ara ')).toBe('ar');
+    expect(writingSystemTag('zho-Hant')).toBe('zh-Hant');
+  });
+
+  it('keeps every other value as it is', () => {
+    expect(writingSystemTag('lez')).toBe('lez');
+    expect(writingSystemTag('en')).toBe('en');
+    expect(writingSystemTag('qaa-x-abc')).toBe('qaa-x-abc');
+    expect(writingSystemTag('lezg1247')).toBe('lezg1247');
+    expect(writingSystemTag('')).toBe('');
+    expect(writingSystemTag(null)).toBe('');
   });
 
   it('never reads the language out of the name', () => {

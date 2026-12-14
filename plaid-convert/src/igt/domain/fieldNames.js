@@ -70,7 +70,27 @@ export const withLangSuffix = (base, tag) => `${base} (${tag})`;
  * @param {'Sentence'|'Word'|'Morpheme'} scope
  */
 export const resolveFieldLang = (langs, scope, field) =>
-  langs?.overrides?.[field] || langs?.fieldLangs?.[`${scope}:${field}`] || langs?.analysis || '';
+  writingSystemTag(
+    langs?.overrides?.[field] || langs?.fieldLangs?.[`${scope}:${field}`] || langs?.analysis || '',
+  );
+
+/**
+ * A language code as a file's writing-system tag: the canonical BCP 47 form,
+ * which is the two-letter ISO 639-1 code where the language has one, so an
+ * ISO 639-3 code such as `eng` goes out as `en` and `tur` as `tr`, the tags
+ * FLEx gives those languages. A three-letter code with no two-letter one
+ * (`lez`), a private tag (`qaa-x-abc`) and a tag already canonical stay as
+ * they are. A value that is no tag at all (a Glottocode) goes out as typed.
+ */
+export const writingSystemTag = (tag) => {
+  const s = typeof tag === 'string' ? tag.trim() : '';
+  if (!s) return '';
+  try {
+    return Intl.getCanonicalLocales(s)[0] ?? s;
+  } catch {
+    return s;
+  }
+};
 
 // A field's identity on a layer: the same name can exist at two scopes (a
 // FieldWorks import gives "Gloss" and "POS" at both Word and Morpheme scope),

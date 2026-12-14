@@ -47,6 +47,7 @@ import {
   fieldsWithRole,
 } from '../domain/vocabFields.js';
 import { phraseSpeakerFor } from '../domain/sentenceSegments.js';
+import { writingSystemTag } from '../domain/fieldNames.js';
 import { message, msg } from '../../messages.js';
 
 const TERMS = 'http://cldf.clld.org/v1.0/terms.rdf#';
@@ -279,10 +280,11 @@ const resolveOptions = (options) => ({
   extras: { ...DEFAULT_CLDF_OPTIONS.extras, ...(options?.extras || {}) },
 });
 
+// Two codes for one language are one tag: `eng` is `en`.
 const sameTag = (a, b) =>
   typeof a === 'string' &&
   typeof b === 'string' &&
-  a.trim().toLowerCase() === b.trim().toLowerCase();
+  writingSystemTag(a).toLowerCase() === writingSystemTag(b).toLowerCase();
 
 /**
  * Which of several fields holding one role fills the CLDF column for it: the

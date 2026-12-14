@@ -34,7 +34,8 @@ describe('buildFlextextDocument', () => {
     expect(xml).toContain('Test &amp; Doc');
     const title = parse(xml).querySelector('interlinear-text > item[type="title"]');
     expect(title.textContent).toBe('Test & Doc');
-    expect(title.getAttribute('lang')).toBe('spa');
+    // The fixture's baseline is `spa`, which goes out as FLEx's `es`.
+    expect(title.getAttribute('lang')).toBe('es');
   });
 
   it('emits document metadata as source/comment items', () => {
@@ -68,7 +69,7 @@ describe('buildFlextextDocument', () => {
       i.textContent,
     ]);
     expect(items).toEqual([
-      ['title', 'spa', 'Test & Doc'],
+      ['title', 'es', 'Test & Doc'],
       ['title', 'en', 'Running Dogs'],
       // No writing system in the name: the one glosses and translations use,
       // which is what a FLEx import means by an unsuffixed field name.
@@ -97,9 +98,9 @@ describe('buildFlextextDocument', () => {
       i.textContent,
     ]);
     expect(items).toEqual([
-      ['title', 'spa', 'Test & Doc'],
+      ['title', 'es', 'Test & Doc'],
       ['source', 'nl', 'Notebook 3'],
-      ['title', 'spa', 'X'],
+      ['title', 'es', 'X'],
       ['comment', 'en', 'Title: Not a title here'],
     ]);
   });
@@ -150,8 +151,8 @@ describe('buildFlextextDocument', () => {
     const word = dom.querySelector('word');
     const txts = [...word.querySelectorAll(':scope > item[type="txt"]')];
     expect(txts.map((t) => [t.getAttribute('lang'), t.textContent])).toEqual([
-      ['spa', 'perros'],
-      ['spa-x-translit', 'perros-translit'],
+      ['es', 'perros'],
+      ['es-x-translit', 'perros-translit'],
     ]);
     expect(word.querySelector(':scope > item[type="pos"]').textContent).toBe('NOUN');
     // Second word's Translit value is '' → no second txt item.
@@ -430,8 +431,8 @@ describe('buildFlextextDocument', () => {
     const dom = parse(buildFlextextDocument([makeFixtureDoc()], FLEXTEXT_OPTIONS));
     const langs = [...dom.querySelectorAll('language')];
     expect(langs.map((l) => [l.getAttribute('lang'), l.getAttribute('vernacular')])).toEqual([
-      ['spa', 'true'],
-      ['spa-x-translit', 'true'],
+      ['es', 'true'],
+      ['es-x-translit', 'true'],
       ['en', null],
     ]);
   });
@@ -678,7 +679,8 @@ describe('flextext field writing systems', () => {
     opts.fieldMap.sentence['Translation (free)'] = 'lit';
     opts.fieldMap.sentence['Translation (de)'] = 'lit';
     const dom = parse(buildFlextextDocument([doc], opts));
-    expect(langOf(dom, 'phrase > item[type="gls"]', 'vader')).toBe('nld');
+    // The override is ISO 639-3 `nld`, which goes out as `nl`.
+    expect(langOf(dom, 'phrase > item[type="gls"]', 'vader')).toBe('nl');
     expect(langOf(dom, 'phrase > item[type="lit"]', 'loose')).toBe('pmy');
     // "(de)" looks like a tag, and a field that records nothing still goes
     // out under the analysis tag: the name is not the record.

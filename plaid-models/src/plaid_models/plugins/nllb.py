@@ -9,10 +9,12 @@ transformers, imported only when a model trains, scores or loads. The fast
 tokenizer is read from ``tokenizer.json``, so sentencepiece is not needed.
 
 Languages. NLLB names each language by a code such as ``eng_Latn``. The
-target code comes from the translation field's confirmed language, a BCP 47
-tag, through the fixed table below (the primary subtag, and the script
-subtag where NLLB has more than one script for a language). A tag the table
-lacks cannot be trained for (``language-not-supported``). The source side is
+target code comes from the translation field's confirmed language, usually
+an ISO 639-3 code (``eng``), through the fixed tables below (the language,
+and the script subtag where NLLB has more than one script for a language).
+A three-letter code is read by one fixed rule (``table_key``). A two-letter
+ISO 639-1 code and a longer tag with a script or region are read too. A tag
+the tables lack cannot be trained for (``language-not-supported``). The source side is
 the project's object language, which NLLB does not know, so every project's
 source reads as the one fixed code ``SOURCE_LANGUAGE``. Fine-tuning teaches
 the model what that code stands for in the project.
@@ -100,6 +102,29 @@ LANGUAGES = {
     'ceb': 'ceb_Latn', 'ckb': 'ckb_Arab', 'fil': 'tgl_Latn', 'mni': 'mni_Beng', 'tpi': 'tpi_Latn',
     'yue': 'yue_Hant',
 }
+#: A two-letter key of LANGUAGES -> its ISO 639-3 code. Where ISO 639-1
+#: names a macrolanguage the code is the macrolanguage's (``ar`` -> ``ara``),
+#: as ISO 639-3 itself pairs them. Checked against the browser's own alias
+#: data by plaid-igt's translationLanguages.test.js.
+ISO639_3 = {
+    'af': 'afr', 'am': 'amh', 'ar': 'ara', 'as': 'asm', 'ay': 'aym', 'az': 'aze', 'be': 'bel',
+    'bg': 'bul', 'bn': 'ben', 'bo': 'bod', 'bs': 'bos', 'ca': 'cat', 'cs': 'ces', 'cy': 'cym',
+    'da': 'dan', 'de': 'deu', 'el': 'ell', 'en': 'eng', 'eo': 'epo', 'es': 'spa', 'et': 'est',
+    'eu': 'eus', 'fa': 'fas', 'fi': 'fin', 'fj': 'fij', 'fo': 'fao', 'fr': 'fra', 'ga': 'gle',
+    'gd': 'gla', 'gl': 'glg', 'gn': 'grn', 'gu': 'guj', 'ha': 'hau', 'he': 'heb', 'hi': 'hin',
+    'hr': 'hrv', 'ht': 'hat', 'hu': 'hun', 'hy': 'hye', 'id': 'ind', 'ig': 'ibo', 'is': 'isl',
+    'it': 'ita', 'ja': 'jpn', 'jv': 'jav', 'ka': 'kat', 'kk': 'kaz', 'km': 'khm', 'kn': 'kan',
+    'ko': 'kor', 'ky': 'kir', 'lb': 'ltz', 'ln': 'lin', 'lo': 'lao', 'lt': 'lit', 'lv': 'lav',
+    'mg': 'mlg', 'mi': 'mri', 'mk': 'mkd', 'ml': 'mal', 'mn': 'mon', 'mr': 'mar', 'ms': 'msa',
+    'mt': 'mlt', 'my': 'mya', 'nb': 'nob', 'ne': 'nep', 'nl': 'nld', 'nn': 'nno', 'no': 'nor',
+    'ny': 'nya', 'oc': 'oci', 'pa': 'pan', 'pl': 'pol', 'ps': 'pus', 'pt': 'por', 'qu': 'que',
+    'ro': 'ron', 'ru': 'rus', 'rw': 'kin', 'sd': 'snd', 'si': 'sin', 'sk': 'slk', 'sl': 'slv',
+    'sm': 'smo', 'sn': 'sna', 'so': 'som', 'sq': 'sqi', 'sr': 'srp', 'st': 'sot', 'sv': 'swe',
+    'sw': 'swa', 'ta': 'tam', 'te': 'tel', 'tg': 'tgk', 'th': 'tha', 'tk': 'tuk', 'tl': 'tgl',
+    'tr': 'tur', 'tt': 'tat', 'ug': 'uig', 'uk': 'ukr', 'ur': 'urd', 'uz': 'uzb', 'vi': 'vie',
+    'wo': 'wol', 'xh': 'xho', 'yo': 'yor', 'zh': 'zho', 'zu': 'zul', 'or': 'ori', 'ku': 'kur',
+    'ti': 'tir', 'om': 'orm', 'sa': 'san',
+}
 #: (primary subtag, script subtag) -> NLLB code, where NLLB has another
 #: script for the language than the table's.
 SCRIPTS = {('zh', 'Hant'): 'zho_Hant'}
@@ -129,11 +154,34 @@ def parse_tag(tag: str):
     return parts[0].lower(), script, region
 
 
+def table_key(lang: Optional[str]) -> Optional[str]:
+    """The key of LANGUAGES a language subtag reads as, or None. The fixed
+    rule for a three-letter code, in order: a key of LANGUAGES itself
+    (``ceb``), else the ISO 639-3 code of a two-letter key in ISO639_3
+    (``eng`` reads as ``en``, the macrolanguage ``ara`` as ``ar``), else the
+    language part of an NLLB code in LANGUAGES (``arb`` and ``pes``, the
+    individual languages NLLB has for ``ar`` and ``fa``), read as the first
+    key that maps to it. Nothing else, and never a guess from the data."""
+    if not lang:
+        return None
+    if lang in LANGUAGES:
+        return lang
+    for key, code in ISO639_3.items():
+        if code == lang:
+            return key
+    for key, code in LANGUAGES.items():
+        if code.split('_')[0] == lang:
+            return key
+    return None
+
+
 def nllb_code(tag: Optional[str]) -> Optional[str]:
-    """The NLLB code of a BCP 47 tag, or None when the table lacks it."""
+    """The NLLB code of a language tag (an ISO 639-3 or 639-1 code, with a
+    script or region or without), or None when the tables lack it."""
     if not tag:
         return None
     lang, script, region = parse_tag(tag)
+    lang = table_key(lang)
     code = LANGUAGES.get(lang)
     if code is None:
         return None

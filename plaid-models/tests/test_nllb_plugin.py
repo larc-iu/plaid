@@ -29,6 +29,24 @@ def test_tags_map_by_primary_language_and_script():
     assert parse_tag('pt_br') == ('pt', None, 'BR')
 
 
+def test_three_letter_iso_639_3_codes_by_the_fixed_rule():
+    # The ISO 639-3 code of a two-letter key reads as that key.
+    assert nllb_code('eng') == 'eng_Latn' and nllb_code('tur') == 'tur_Latn'
+    assert nllb_code('fra') == 'fra_Latn' and nllb_code('deu') == 'deu_Latn'
+    assert nllb_code('ENG-us') == 'eng_Latn' and nllb_code('zho-Hant') == 'zho_Hant'
+    assert nllb_code('zho') == 'zho_Hans' and nllb_code('zho-TW') == 'zho_Hant'
+    # A macrolanguage's code, and NLLB's individual language for it.
+    assert nllb_code('ara') == 'arb_Arab' == nllb_code('arb')
+    assert nllb_code('fas') == 'pes_Arab' == nllb_code('pes')
+    assert nllb_code('msa') == 'zsm_Latn' and nllb_code('nor') == 'nob_Latn' == nllb_code('nob')
+    # A script NLLB does not have, or a code no table names.
+    assert nllb_code('srp-Latn') is None and nllb_code('lez') is None
+    assert nllb_code('lezg1247') is None
+    # Every ISO 639-3 code of the table reads as its two-letter key.
+    for key, code in nllb.ISO639_3.items():
+        assert nllb_code(code) == nllb_code(key), code
+
+
 def test_an_extended_language_subtag_is_the_language():
     # Cantonese is never Mandarin, however it is tagged.
     assert parse_tag('zh-yue-HK') == ('yue', None, 'HK')

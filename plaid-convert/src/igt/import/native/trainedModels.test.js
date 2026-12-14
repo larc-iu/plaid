@@ -184,3 +184,21 @@ describe('trained-models settings in the native archive', () => {
     expect(file.schema).not.toHaveProperty('trainSpeechModel');
   });
 });
+
+// A field's language is kept as typed: an ISO 639-3 code, the usual case,
+// is never rewritten to its two-letter twin on the way through an archive.
+describe("a field's language in the native archive", () => {
+  it('carries a three-letter code, and the translation language, as typed', () => {
+    const project = source();
+    const [sent, word] = project.textLayers[0].tokenLayers;
+    sent.spanLayers[0].config.igt = { scope: 'Sentence', lang: 'eng', language: 'eng' };
+    word.spanLayers[0].config.igt = { scope: 'Word', lang: 'lezg1247' };
+    const file = exported(project);
+    const planned = plan(file);
+    const igtOf = Object.fromEntries(
+      spanLayersOf(planned.project).map((sl) => [sl.name, sl.config.igt]),
+    );
+    expect([igtOf.Translation.lang, igtOf.Translation.language]).toEqual(['eng', 'eng']);
+    expect(igtOf.Gloss.lang).toBe('lezg1247');
+  });
+});

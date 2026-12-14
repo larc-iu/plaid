@@ -689,6 +689,22 @@ describe('buildCldfDataset — dictionary', () => {
       expect(description({ tag: 'en' }, fields, { Glosa: 'perro', Gloss: 'dog' })).toBe('dog');
     });
 
+    it('is the one whose ISO 639-3 code is the meta language’s tag, either way round', () => {
+      const fields = {
+        Glosa: { role: 'gloss', lang: 'spa' },
+        Gloss: { role: 'gloss', lang: 'eng' },
+      };
+      const metadata = { Glosa: 'perro', Gloss: 'dog' };
+      expect(description({ tag: 'en' }, fields, metadata)).toBe('dog');
+      expect(
+        description(
+          { tag: 'spa' },
+          { Gloss: fields.Gloss, Glosa: { role: 'gloss', lang: 'es' } },
+          metadata,
+        ),
+      ).toBe('perro');
+    });
+
     it('is never decided by a name', () => {
       // Named as if English, recorded as Russian.
       const fields = {
