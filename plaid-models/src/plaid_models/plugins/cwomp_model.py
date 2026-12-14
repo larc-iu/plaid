@@ -158,11 +158,18 @@ def igt_layers(project) -> Tuple[str, str, str]:
     raise Refusal('This project has no IGT word, morpheme and sentence layers.')
 
 
+def morph_form(w, m) -> str:
+    """A morpheme's form as the IGT app reads it (``morphFormOf``): its
+    ``form`` whenever the key is there, even empty, else the word's surface."""
+    meta = m.get('metadata') or {}
+    return (meta.get('form') or '') if 'form' in meta else w['surface']
+
+
 def trusted_analysis(w, gloss_layer_id, entry_types=None) -> Optional[List[Tuple[str, str]]]:
     """A word's morphemes as lexicon entries [(form, gloss)] when a person made
-    or verified every piece of its analysis and every morpheme has a gloss,
-    else None. A word nobody segmented counts when its one morpheme has a
-    person's gloss: the word is then its own form. `entry_types` is
+    or verified every piece of its analysis and every morpheme has a form and
+    a gloss, else None. A word nobody segmented counts when its one morpheme
+    has a person's gloss: the word is then its own form. `entry_types` is
     `project_entry_types`, for the type a linked morpheme goes by."""
     out = []
     for m in w['morphs']:
@@ -172,12 +179,13 @@ def trusted_analysis(w, gloss_layer_id, entry_types=None) -> Optional[List[Tuple
         sp = gloss_of(w, m, gloss_layer_id)
         if sp is None or prov_state(sp.get('metadata')) not in (HUMAN, VERIFIED):
             return None
-        form = meta.get('form') or w['surface']
+        form = morph_form(w, m)
         gloss = sp['value'].strip()
-        if not gloss:
+        if not gloss or not form:
             # An empty gloss would leave the word no piece on the gloss line,
             # and every later word of the sentence would align with the
-            # wrong one.
+            # wrong one. An empty form, one a person cleared, is no morpheme
+            # to learn, and never the whole word.
             return None
         out.append((encode_form(form, morph_type(w, m, entry_types)), encode_piece(gloss)))
     return out or None

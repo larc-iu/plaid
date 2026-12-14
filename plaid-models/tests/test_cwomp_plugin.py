@@ -41,6 +41,22 @@ def test_a_documents_examples_are_cwomps_training_records():
     assert rec == {'id': 'd1-s0', 't': 'ev geliyor', 'm': 'ev gel-iyor', 'g': 'house come-PROG', 'l': ''}
 
 
+def test_a_morpheme_form_a_person_emptied_is_no_analysis_never_the_whole_word():
+    """``dogs`` as ``dog`` and a morpheme whose form a person cleared, glossed
+    ``dog`` and ``PL``. The app shows that form empty, so neither CWoMP nor
+    Lookup trains on ``dogs`` as the morpheme ``PL``, and the sentence is not
+    checked."""
+    from plaid_models.plugins.lookup import LookupPlugin
+    doc = F.document('d1', [[('dogs', [('dog', 'dog'), ('', 'PL')], 'human'), ('run', [('run', 'run')], 'human')],
+                            F.human_sentence('ev=house')])
+    assert [r['id'] for r in plugin().examples(doc, ctx())] == ['d1-s1']
+    assert [e['id'] for e in LookupPlugin().examples(doc, ctx())] == ['d1-s1']
+    # A morpheme with no form key at all is the word's own, as in the app.
+    w = {'surface': 'ev', 'morphs': [{'id': 'm', 'metadata': {}}]}
+    assert cw.morph_form(w, w['morphs'][0]) == 'ev'
+    assert cw.morph_form(w, {'id': 'm', 'metadata': {'form': None}}) == ''
+
+
 def test_the_channels_parameters_are_as_before():
     """What a channel declared before the model code moved into the package,
     copied from its extras then."""

@@ -113,7 +113,8 @@ def missing_libraries() -> List[str]:
 
 class CwompPlugin:
     name = 'cwomp'
-    examples_version = '2'
+    # 3: a morpheme form a person emptied is no analysis, never the word.
+    examples_version = '3'
     # 2: the calibration set apart from the held-out one (round 2026-12-13).
     # 3: the encoder trained as a LoRA adapter.
     training_version = '3'

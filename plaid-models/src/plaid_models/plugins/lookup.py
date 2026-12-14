@@ -23,6 +23,7 @@ from plaid_client.workflows.igt.glossing import is_clitic
 from ..metrics import analysis_scores
 from ..reports import join_morphemes
 from . import FieldContext, RequestContext
+from .cwomp_model import morph_form
 
 ARTIFACT_FILE = 'lookup.json'
 
@@ -49,9 +50,10 @@ def trusted_word(w, gloss_layer_id, entry_types) -> Optional[dict]:
         if sp is None or prov_state(sp.get('metadata')) not in (HUMAN, VERIFIED):
             return None
         gloss = (sp.get('value') or '').strip()
-        if not gloss:  # an empty gloss is no analysis, as CWoMP's trusted_analysis says
+        form = morph_form(w, m)
+        if not gloss or not form:  # no analysis, as CWoMP's trusted_analysis says
             return None
-        segments.append(meta.get('form') or w['surface'])
+        segments.append(form)
         glosses.append(gloss)
         types.append(morph_type(w, m, entry_types))
     if not segments:
@@ -73,7 +75,8 @@ def key_of(word: dict) -> str:
 class LookupPlugin:
     name = 'lookup'
     version = '1'
-    examples_version = '1'
+    # 2: a morpheme form a person emptied is no analysis, never the word.
+    examples_version = '2'
     training_version = '1'
     display_name = 'Lookup'
     about = {'name': 'Lookup',
