@@ -500,3 +500,57 @@ def test_a_pass_skips_a_project_another_accounts_model_server_holds(tmp_path):
     client.services = {F.PID: [{**held, 'online': False, 'claimed_by_you': True}]}
     trainer(client, home).run()
     assert home.records.active(F.PID, F.GLOSS) is not None and 'trainedModelsStatus' in client.project['config']['igt']
+
+
+HELD = {'service_id': 'trained-models', 'online': True, 'claimed_by_name': 'Admin', 'claimed_by_you': False}
+
+
+def test_rescore_skips_a_project_another_accounts_model_server_holds(tmp_path):
+    """REV-FIX-SERVE L2: rescore published this home's records over the
+    status another account's model server owns."""
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    run_id = home.records.active(F.PID, F.GLOSS).run_id
+    scores = {'word_accuracy': 0.5, 'words': 2, 'correct': 1}
+    home.records.update_run(run_id, scores=scores)
+    client.services = {F.PID: [HELD]}
+    client.config_writes.clear()
+    said = []
+    Trainer(client, home, Plugins(), 'lookup', log=said.append).rescore()
+    assert home.records.run(run_id)['scores'] == scores and client.config_writes == []
+    assert 'Demo (p1): skipped, the model server of Admin holds it.' in said
+
+
+def test_a_killed_training_on_a_project_another_account_holds_ends_in_the_records_only(tmp_path):
+    """REV-FIX-SERVE L2: the interrupted run's end published this home's
+    status and a notice on a project another account's model server holds."""
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    run_id = home.records.add_run(project_id=F.PID, field_id=F.GLOSS, field_name='Gloss', plugin='lookup',
+                                  plugin_version=LookupPlugin.version, status=TRAINING, eligible=24)
+    home.records.set_state(F.PID, F.GLOSS, TRAINING, None, 24)
+    client.services = {F.PID: [HELD]}
+    said = []
+    Trainer(client, home, Plugins(), 'lookup', log=said.append).run(['another-project'])
+    assert home.records.run(run_id)['status'] == 'failed'
+    assert client.config_writes == [] and client.notices == []
+    assert 'Project p1: not published, the model server of Admin holds it.' in said
+
+
+def test_the_use_command_refuses_a_project_another_accounts_model_server_holds(tmp_path, monkeypatch):
+    import pytest
+    from plaid_models import cli
+    from plaid_models.access import EVERY
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    first = home.records.active(F.PID, F.GLOSS).run_id
+    client.services = {F.PID: [HELD]}
+    client.config_writes.clear()
+    monkeypatch.setattr(cli, '_client', lambda url, token_file: client)
+    monkeypatch.setattr(cli, '_reach', lambda client, say=True: EVERY)
+    with pytest.raises(SystemExit, match='The model server of Admin holds this project'):
+        cli.main(['use', '--url', 'http://x', '--token-file', '/t', '--home', str(tmp_path),
+                  '--project', F.PID, '--field', F.GLOSS, '--run', first])
+    assert home.records.active(F.PID, F.GLOSS).run_id == first and client.config_writes == []

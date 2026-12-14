@@ -349,6 +349,10 @@ class Trainer:
                     self.log(self.reach.skipped(p))
                     continue
                 try:
+                    holder = self._served_by_another(p['id'])
+                    if holder is not None:
+                        self.log(f'{p.get("name")} ({p["id"]}): skipped, the model server of {holder} holds it.')
+                        continue
                     self._rescore_project(p['id'])
                 except Exception:  # noqa: BLE001 - one project's failure is not the others'
                     self.log(f'Project {p.get("name")} ({p["id"]}) failed:\n{traceback.format_exc()}')
@@ -500,15 +504,7 @@ class Trainer:
             self._prune_projects({p['id'] for p in listed})
 
     def _served_by_another(self, project_id: str) -> Optional[str]:
-        """The name of the account that holds the project's control service
-        when it is not this token's, else None. That account's model server
-        owns the project's status and answers its Models page, so this pass
-        writes nothing there. Core says whether the claim is the caller's,
-        online or not, so a server of this account briefly down changes nothing."""
-        for s in self.client.messages.discover_services(project_id) or []:
-            if s.get('service_id') == CONTROL_SERVICE_ID and s.get('claimed_by_you') is False:
-                return s.get('claimed_by_name') or 'another member'
-        return None
+        return served_by_another(self.client, project_id)
 
     def _end_interrupted(self) -> None:
         """End as failed the runs a killed pass left ``training``, with
@@ -539,6 +535,12 @@ class Trainer:
                                    stopped=self._retries(pid, fid, {**run, 'status': 'failed'}))
         for pid, run_ids in touched.items():
             try:
+                # Another account's model server owns that project's status
+                # and notices: this home's records only are ended.
+                holder = self._served_by_another(pid)
+                if holder is not None:
+                    self.log(f'Project {pid}: not published, the model server of {holder} holds it.')
+                    continue
                 project = self.client.projects.get(pid)
                 shape = igt_shape(project)
                 if shape is not None:
@@ -1087,6 +1089,18 @@ class Trainer:
         status = units_status(self.home, project['id'], units, abouts)
         if publish(self.client, project, status, checked_at=now_iso()):
             self.log(f'  Published the status of {len(units)} unit(s).')
+
+
+def served_by_another(client, project_id: str) -> Optional[str]:
+    """The name of the account that holds the project's control service
+    when it is not the client's, else None. That account's model server
+    owns the project's status and answers its Models page, so nothing of
+    this home is written there. Core says whether the claim is the caller's,
+    online or not, so a server of this account briefly down changes nothing."""
+    for s in client.messages.discover_services(project_id) or []:
+        if s.get('service_id') == CONTROL_SERVICE_ID and s.get('claimed_by_you') is False:
+            return s.get('claimed_by_name') or 'another member'
+    return None
 
 
 def _report(task: str, run_id: str, rows, document_of, positions=None) -> dict:

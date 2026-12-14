@@ -304,11 +304,15 @@ def main(argv=None) -> None:
         from .records import now_iso
         from .serve import FIELD_TRAINING, check_use, field_training
         from .status import publish, published_abouts, shown_units, units_status
+        from .trainer import served_by_another
         client = _client(args.url, args.token_file)
         reach = _reach(client, say=False)
         project = client.projects.get(args.project)
         if not reach.covers(project):
             raise SystemExit(reach.skipped(project))
+        holder = served_by_another(client, args.project)
+        if holder is not None:
+            raise SystemExit(f'The model server of {holder} holds this project: its models are put in use there.')
         try:
             check_use(home.records, args.project, args.field, args.run)
             if field_training(home, args.project, args.field):
