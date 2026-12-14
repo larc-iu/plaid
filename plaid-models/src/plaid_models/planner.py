@@ -122,7 +122,8 @@ INCUMBENT_UNSCORED = 'incumbent-could-not-be-scored'
 
 
 def choose(candidate: dict, incumbent: Optional[dict], incumbent_comparable: bool = True,
-           metric: str = METRIC, language_changed: bool = False, higher_is_better: bool = True) -> Decision:
+           metric: str = METRIC, language_changed: bool = False, higher_is_better: bool = True,
+           method_changed: bool = False) -> Decision:
     """Whether the candidate replaces the incumbent, both scored on the same
     current held-out set. The better ``metric`` (the unit's task's main
     score) wins: the higher one, or the lower one when ``higher_is_better``
@@ -130,9 +131,14 @@ def choose(candidate: dict, incumbent: Optional[dict], incumbent_comparable: boo
     candidate with no score against an error rate. An incumbent that trained on part of today's held-out set (the
     split changed unit since), or that could not be scored, is no
     comparison, and the candidate goes in. So is one trained for another
-    language than the candidate (``language_changed``)."""
+    language than the candidate (``language_changed``), and one trained by
+    another plug-in or another version of its training (``method_changed``):
+    the method was changed on purpose, and a field kept on the old one would
+    train again every pass."""
     if language_changed:
         return Decision(PROMOTE, LANGUAGE_CHANGED)
+    if method_changed:
+        return Decision(PROMOTE, PLUGIN_CHANGED)
     if incumbent is None and incumbent_comparable:
         return Decision(PROMOTE, FIRST_MODEL)
     if not incumbent_comparable:

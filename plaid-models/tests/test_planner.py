@@ -105,3 +105,9 @@ def test_a_new_training_version_trains_again():
     assert P.plan(20, sp(), 'cwomp', old, training_version='2') == P.Decision(P.TRAIN, P.PLUGIN_CHANGED)
     same = P.Active('cwomp', 20, 'document', ('d1',), '2')
     assert P.plan(20, sp(), 'cwomp', same, training_version='2') == P.Decision(P.SKIP, P.UNCHANGED)
+
+
+def test_a_model_of_a_changed_method_goes_in_whatever_it_scores():
+    worse = P.choose({'word_accuracy': 0.74}, {'word_accuracy': 0.75}, method_changed=True)
+    assert worse == P.Decision(P.PROMOTE, P.PLUGIN_CHANGED)
+    assert P.choose({'word_accuracy': 0.74}, {'word_accuracy': 0.75}) == P.Decision(P.KEEP, P.NOT_BETTER)

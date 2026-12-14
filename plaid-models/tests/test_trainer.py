@@ -566,5 +566,11 @@ def test_a_model_trained_before_the_plugins_training_version_trains_once_more(tm
     t = trainer(client, home)
     t.run()
     assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.PLUGIN_CHANGED)
-    t.run()  # compared once, kept or not, it waits again
+    # The new training's model goes in, though it scores no better than the old one's.
+    new = home.records.active(F.PID, F.GLOSS).run_id
+    assert new != run_id
+    made = home.records.run(new)
+    assert (made['decision'], made['decision_reason']) == (planner.PROMOTE, planner.PLUGIN_CHANGED)
+    assert made['incumbent_scores'] is not None
+    t.run()  # it waits again
     assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)

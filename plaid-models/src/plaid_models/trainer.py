@@ -713,8 +713,15 @@ class Trainer:
                 inc_scores, comparable = None, True
             else:
                 inc_scores, comparable = self._score_incumbent(active_run, sp)
+            # A model in use made by another plug-in, or another version of
+            # this one's training, is scored for the page and replaced.
+            method_changed = active_run is not None and (
+                active_run.get('plugin') != plugin.name
+                or (active_run.get('snapshot') or {}).get('training_version')
+                != getattr(plugin, 'training_version', None))
             choice = planner.choose(scores, inc_scores, comparable, metric=task.metric,
-                                    language_changed=language_changed, higher_is_better=task.higher_is_better)
+                                    language_changed=language_changed, higher_is_better=task.higher_is_better,
+                                    method_changed=method_changed)
             # Recorded before the switch: a pass killed between the two
             # leaves the old model in use, never a model in use still `training`.
             self.records.update_run(run_id, status='trained', finished_at=now_iso(), scores=scores,

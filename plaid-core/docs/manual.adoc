@@ -2787,6 +2787,7 @@ A pass trains only the fields a maintainer switched on, each on its own, on the 
 It trains such a field when it has no model yet, when its checked sentences grew by a fifth (20 checked sentences train again at 24), or when its held-out set changed.
 These numbers, and the others below, are defaults that the home folder's settings file may change (see <<Trained model settings>>).
 It keeps the better of the new model and the one in use, and a pass with nothing new to learn changes nothing.
+After an upgrade that changes how a plug-in trains, each field trains once more and the new model replaces the one in use, whatever the two score.
 A release that changes how a model trains trains every field once more at its next pass.
 Without `--translation-plugin` (see <<Translation models>>) and `--speech-plugin` (see <<Speech-to-text models>>), a pass trains gloss fields only.
 Run it from a timer at night, when the GPU is free.
