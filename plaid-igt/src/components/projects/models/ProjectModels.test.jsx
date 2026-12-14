@@ -307,6 +307,34 @@ describe('without a model server', () => {
     expect(v.container.querySelector('[role="switch"]')).toBe(null);
   });
 
+  it('says the read failed, not that the server is down, when discovery fails, and Retry reads again', async () => {
+    const client = fakeClient();
+    client.messages.discoverServices.mockRejectedValueOnce(new Error('HTTP 502'));
+    const v = await mount(project(status({ g1: unit() })), { client });
+    await settle(v);
+    expect(v.container.querySelector('[data-testid="empty-state"]')).toBe(null);
+    expect(v.container.querySelector('[role="alert"]').textContent).toContain(
+      'Failed to load the models',
+    );
+    await v.step(async () => button(v.container, 'Retry').click());
+    await settle(v);
+    expect(client.messages.discoverServices).toHaveBeenCalledTimes(2);
+    expect(v.container.querySelector('[role="alert"]')).toBe(null);
+    expect(block(v.container)).not.toBe(null);
+  });
+
+  it('keeps what it knew when a later discovery fails', async () => {
+    const client = fakeClient({ live: false });
+    const v = await mount(project(status({ g1: unit() })), { client });
+    await settle(v);
+    client.messages.discoverServices.mockRejectedValueOnce(new Error('HTTP 502'));
+    await v.step(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await settle(v);
+    expect(client.messages.discoverServices).toHaveBeenCalledTimes(2);
+    expect(v.container.querySelector('[data-testid="empty-state"]')).not.toBe(null);
+    expect(v.container.querySelector('[role="alert"]')).toBe(null);
+  });
+
   it('shows Loading until discovery answers, and neither state before', async () => {
     let answer;
     const client = fakeClient();

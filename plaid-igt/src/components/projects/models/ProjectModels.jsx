@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { SectionHeader } from '@ui/components/shared/SectionHeader.jsx';
 import { EmptyState } from '@ui/components/shared/EmptyState.jsx';
 import { Loading } from '@ui/components/shared/Loading.jsx';
+import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@ui/components/ui/tabs';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
@@ -20,7 +21,7 @@ import {
   taskModels,
 } from '@/domain/trainedModels';
 import { TASK_INTROS, TASK_LABELS, notRunningLine, trainingTime } from './labels.js';
-import { useModelServer } from './useModelServer.js';
+import { FAILED, useModelServer } from './useModelServer.js';
 import { UnitBlock } from './UnitBlock.jsx';
 import { TrainingPage } from './TrainingPage.jsx';
 import { ModelDocuments } from './ModelDocuments.jsx';
@@ -162,6 +163,8 @@ export const ProjectModels = ({
         {header}
         {server.live === null ? (
           <Loading />
+        ) : server.live === FAILED ? (
+          <LoadError onRetry={server.retry}>{t('Failed to load the models')}</LoadError>
         ) : (
           <EmptyState
             project={project}

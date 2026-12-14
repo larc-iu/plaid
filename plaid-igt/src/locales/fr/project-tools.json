@@ -387,6 +387,7 @@
   "Split by sentence": "Réparti par phrase",
   "The model server is not running.": "Le serveur de modèles ne tourne pas.",
   "Ask an administrator or a maintainer of this project.": "Demandez à un administrateur ou à un mainteneur de ce projet.",
+  "Failed to load the models": "Échec du chargement des modèles",
   "Train now": "Entraîner maintenant",
   "Trained on {n, plural, one {# sentence} other {# sentences}}, scored on {held, plural, one {# test sentence} other {# test sentences}}.": "Entraîné sur {n, plural, one {# phrase} other {# phrases}}, évalué sur {held, plural, one {# phrase de test} other {# phrases de test}}.",
   "Training of {date}": "Entraînement du {date}",

@@ -9,14 +9,19 @@ const TIMEOUT_MS = 30000;
 // While the service is not running, discovery is asked again this often, so
 // a server that starts shows the tab's content without a reload.
 const REDISCOVER_MS = 15000;
+/** `live` when discovery failed before it ever answered. */
+export const FAILED = 'failed';
 
 /**
- * `{live, request}`. `live` is null until discovery first answers, then
+ * `{live, request, retry}`. `live` is null until discovery first answers, then
  * whether the service is running. A model server runs the service on every
  * IGT project it covers, so `live` says whether one runs for the project.
+ * Discovery that fails leaves `live` as it was, or `FAILED` when nothing is
+ * known yet: Plaid did not answer, which says nothing of the model server.
  * Discovery is asked again whenever `tick` changes, when the page comes back
- * into view, and every `REDISCOVER_MS` while the service is not running. A
- * request refused because the service is not there makes it false at once.
+ * into view, on `retry()`, and every `REDISCOVER_MS` while the service is not
+ * known to run. A request refused because the service is not there makes
+ * `live` false at once.
  * `request(data)` sends one request and answers the service's reply, or
  * rejects with the service's own sentence.
  */
@@ -32,21 +37,21 @@ export const useModelServer = (client, projectId, serviceId, tick = 0) => {
     let alive = true;
     discoverServices(client, projectId).then(
       (services) => alive && setLive(serviceLive(services, serviceId)),
-      () => alive && setLive(false),
+      () => alive && setLive((was) => was ?? FAILED),
     );
     return () => {
       alive = false;
     };
   }, [client, projectId, serviceId, tick, again]);
 
-  // Back into view, ask again. Not running, ask again now and then.
+  // Back into view, ask again. Not known to run, ask again now and then.
   useEffect(() => {
     if (!serviceId) return undefined;
     const ask = () => {
       if (document.visibilityState !== 'hidden') setAgain((n) => n + 1);
     };
     document.addEventListener('visibilitychange', ask);
-    const timer = live === false ? setInterval(ask, REDISCOVER_MS) : null;
+    const timer = live === false || live === FAILED ? setInterval(ask, REDISCOVER_MS) : null;
     return () => {
       document.removeEventListener('visibilitychange', ask);
       if (timer) clearInterval(timer);
@@ -73,5 +78,7 @@ export const useModelServer = (client, projectId, serviceId, tick = 0) => {
     [client, projectId, serviceId],
   );
 
-  return { live, request };
+  const retry = useCallback(() => setAgain((n) => n + 1), []);
+
+  return { live, request, retry };
 };
