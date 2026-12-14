@@ -186,6 +186,21 @@ describe('AdminModelServer', () => {
     expect(one.container.querySelector('[data-elsewhere]')).toBe(null);
   });
 
+  it('asks a model server that answers the page before one of older code', async () => {
+    const client = fakeClient({
+      live: ['p1', 'p2'],
+      answer: () => ({ ...HOST, projects: ['p2'] }),
+    });
+    client.messages.discoverServices = vi.fn(async (pid) => [
+      { serviceId: 'trained-models', online: true, extras: pid === 'p2' ? { host: 1 } : {} },
+    ]);
+    const v = await mount(client);
+    expect(client.messages.requestService.mock.calls[0][0]).toBe('p2');
+    expect(v.container.querySelector('[data-elsewhere]').textContent).toContain(
+      'Another model server serves Alpha',
+    );
+  });
+
   it('gives a commit short, the whole on hover, as the Server tab does', async () => {
     const commit = 'd760349c2694c44977c2ad69a2e74861586462cc';
     const v = await mount(

@@ -102,7 +102,8 @@ export const AdminModelServer = ({ client }) => {
           const found = await findServers(client);
           setProjects(new Map(found.projects.map((p) => [p.id, p])));
           setLiveIds(found.live.map((c) => c.project.id));
-          server.current = found.live[0] || null;
+          // One that answers this page before one of older code.
+          server.current = found.live.find((c) => answersHost(c.service)) || found.live[0] || null;
         }
         if (!server.current) {
           setHost(null);
