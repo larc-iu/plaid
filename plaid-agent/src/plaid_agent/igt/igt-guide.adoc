@@ -1839,9 +1839,9 @@ It transcribes inside proposed segments only, so it runs with **Detect speech fi
 
 === The Models tab
 
-A project has a **Models** tab, open to every member, once a model server covers it, also before any training.
-A project that no model server covers has no Models tab, and one that a model server starts to cover shows the tab the next time it is opened.
-A project that a model server has checked for training keeps the tab.
+A project has a **Models** tab, open to every member, while a model server runs for it, also before any training, and once a model server has checked it for training.
+A project with neither has no Models tab.
+Whether a model server runs is asked when the project's page opens and when the page comes back into view.
 While no model server runs for it, the tab shows only that the model server is not running, on every view and on a training's page reached from a link.
 When one starts, the tab shows its content within 15 seconds, without a reload.
 Before the first training, the tab shows a block for each gloss field, and a translation or speech-to-text block appears after the first training.
@@ -1955,7 +1955,7 @@ A maintainer turns the field on or off there, and other members see a block that
 Turning a field on asks for its training at once, as **Train now** does for that field.
 Turning it off stops its model being offered within a minute, and the field is not trained while it is off.
 While a field is off, its trained model is not offered, and is kept for when it is turned on again.
-Its block says so and shows only its past trainings, and a field never trained says that no model has been trained for it.
+Its block says so and shows only its past trainings.
 
 A translation field needs its language before it can be turned on.
 A maintainer types it under **Settings → Annotation**, in the field's **Language (ISO 639-3)** column (see <<_annotation>>).
