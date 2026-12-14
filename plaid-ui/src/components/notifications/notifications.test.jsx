@@ -8,7 +8,8 @@ import { fakeClient } from '../../../../plaid-client-js/src/testing.js';
 import { useAnnouncements } from '../announcements/useAnnouncements.js';
 import { AnnouncementsBell } from '../announcements/AnnouncementsBell.jsx';
 import { useNotifications } from './useNotifications.js';
-import { noticeHref, registerNotificationKind } from './notificationKinds.js';
+import { noticeHref, noticeText, registerNotificationKind } from './notificationKinds.js';
+import { FOLLOW_WAIT_MS } from './NotificationItem.jsx';
 
 const notice = (id, over = {}) => ({
   id,
@@ -209,6 +210,95 @@ describe('notifications in the bell', () => {
     expect(rows()[1].textContent).toContain('In Tsez');
     expect(rows()[1].textContent).not.toContain('Sent title');
     await view.unmount();
+  });
+});
+
+describe('the bell, holding up', () => {
+  it('shows the sent title and body where a renderer throws or gives nothing usable', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    registerNotificationKind('test.throws', () => {
+      throw new Error('broken renderer');
+    });
+    registerNotificationKind('test.empty', () => ({ title: '  ' }));
+    registerNotificationKind('test.null', () => null);
+    const s = server([
+      notice('n1', { kind: 'test.throws', title: 'Sent one', body: 'Body one' }),
+      notice('n2', { kind: 'test.empty', title: 'Sent two' }),
+      notice('n3', { kind: 'test.null', title: 'Sent three' }),
+    ]);
+    const view = await mount(s.client);
+    await openPanel(view);
+    expect(rowTitles()).toEqual(['Sent three', 'Sent two', 'Sent one']);
+    expect(rows()[2].textContent).toContain('Body one');
+    expect(console.error).toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  it('keeps a renderer’s title and drops a body that is not text', () => {
+    registerNotificationKind('test.numberBody', () => ({ title: 'Mine', body: 5 }));
+    expect(noticeText(notice('n1', { kind: 'test.numberBody' }))).toEqual({
+      title: 'Mine',
+      body: null,
+    });
+  });
+
+  it('reads again when the tab becomes visible', async () => {
+    const s = server([notice('n1', { read: true })]);
+    const view = await mount(s.client);
+    const reads = () =>
+      s.client.requests.filter((r) => r.method === 'GET' && r.path === '/api/v1/notifications')
+        .length;
+    expect(reads()).toBe(1);
+    expect(dot()).toBeNull();
+    s.rows.push(notice('n2'));
+    await view.step(() => document.dispatchEvent(new Event('visibilitychange')));
+    await settle(view);
+    expect(reads()).toBe(2);
+    expect(dot()).not.toBeNull();
+    await view.unmount();
+  });
+
+  it('aligns each row to its start', async () => {
+    const s = server([notice('n1'), notice('n2', { link: '/igt/projects/p1' })]);
+    const view = await mount(s.client);
+    await openPanel(view);
+    for (const li of rows()) {
+      const row = li.firstElementChild;
+      expect(row.className).toContain('text-start');
+      expect(row.className).not.toContain('text-left');
+    }
+    await view.unmount();
+  });
+
+  it('goes to another app after a short wait when marking read does not answer', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const client = fakeClient({
+      answer: ({ method, path }) => {
+        if (method === 'GET' && path === '/api/v1/notifications') {
+          return {
+            entries: [notice('n1', { link: '/ud/projects/p1' })],
+            nextCursor: null,
+            unreadCount: 1,
+          };
+        }
+        if (method === 'POST') return new Promise(() => {});
+        return undefined;
+      },
+    });
+    try {
+      const view = await mount(client);
+      await openPanel(view);
+      await view.step(() => rows()[0].querySelector('a').click());
+      await settle(view);
+      expect(assign).not.toHaveBeenCalled();
+      await view.step(() => new Promise((r) => setTimeout(r, FOLLOW_WAIT_MS + 50)));
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(assign).toHaveBeenCalledWith('/ud/#/projects/p1');
+      await view.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

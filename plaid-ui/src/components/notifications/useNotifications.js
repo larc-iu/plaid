@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 // The signed-in person's own notifications, as the shell's bell reads them.
 //
-// Read as the announcements are: once when the shell mounts for a signed-in
-// user and again on `refresh` (the bell calls it when its panel opens).
-// Nothing polls and nothing pushes. Core keeps each person's 100 newest, so
+// Read once when the shell mounts for a signed-in user, again on `refresh`
+// (the bell calls it when its panel opens), and again whenever the tab
+// becomes visible. Nothing polls on a timer and nothing pushes. Core keeps each person's 100 newest, so
 // one page of that size is all of them.
 //
 // Marking read is optimistic. The ids are read on this page at once, and the
@@ -46,6 +46,15 @@ export function useNotifications(client) {
     setRows((prev) => (prev.length ? [] : prev));
     setReadHere((prev) => (prev.size ? new Set() : prev));
     refresh();
+  }, [refresh]);
+
+  // A tab left in the background for hours learns what came meanwhile.
+  useEffect(() => {
+    const seen = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', seen);
+    return () => document.removeEventListener('visibilitychange', seen);
   }, [refresh]);
 
   // Resolves once the server has answered, so a link to another app can

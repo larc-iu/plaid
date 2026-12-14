@@ -10,8 +10,12 @@ import { noticeHref, noticeText } from './notificationKinds.js';
 //
 // A row with a link is a real anchor, and following it, in this tab or a
 // new one, marks the notice read. A link into another app loads that app,
-// so a plain click waits for the mark to land before the page goes. A row
-// without a link marks the notice read when clicked.
+// so a plain click waits for the mark to land before the page goes, at most
+// `FOLLOW_WAIT_MS`. A row without a link marks the notice read when clicked.
+
+/** How long a link into another app waits for the mark before it goes anyway. */
+export const FOLLOW_WAIT_MS = 1500;
+
 export function NotificationItem({ notification: n, onRead, onFollow }) {
   const { title, body } = noticeText(n);
   const unread = !n.read;
@@ -54,7 +58,7 @@ export function NotificationItem({ notification: n, onRead, onFollow }) {
     </>
   );
   const rowClass = cn(
-    'flex w-full flex-col gap-1 rounded-md px-3 py-2 text-left',
+    'flex w-full flex-col gap-1 rounded-md px-3 py-2 text-start',
     unread && 'bg-accent/50',
   );
 
@@ -67,7 +71,14 @@ export function NotificationItem({ notification: n, onRead, onFollow }) {
       onFollow();
       if (here) return;
       e.preventDefault();
-      marked.finally(() => window.location.assign(href));
+      let gone = false;
+      const go = () => {
+        if (gone) return;
+        gone = true;
+        window.location.assign(href);
+      };
+      setTimeout(go, FOLLOW_WAIT_MS);
+      marked.finally(go);
     };
     return (
       <li data-unread={unread || undefined}>

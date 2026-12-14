@@ -6,9 +6,9 @@ import { configNamespace } from '../../lib/uiConfig.js';
 // and a small `data` object. An app that knows a kind registers a function
 // that gives the notice's `{title, body}` in the reader's language from the
 // notification, `kind` and `data` included. A kind nobody registered shows
-// the `title` and `body` its sender wrote. The registry is per page: each
-// app registers its own kinds from its entry point, and plaid-ui registers
-// none.
+// the `title` and `body` its sender wrote, and so does one whose renderer
+// throws or gives no title. The registry is per page: each app registers its
+// own kinds from its entry point, and plaid-ui registers none.
 
 const renderers = new Map();
 
@@ -17,11 +17,24 @@ export const registerNotificationKind = (kind, render) => {
   renderers.set(kind, render);
 };
 
-/** The `{title, body}` the bell shows for `notification`. */
+const sent = (notification) => ({ title: notification.title, body: notification.body });
+
+/**
+ * The `{title, body}` the bell shows for `notification`: its kind's renderer's,
+ * or the sent ones where there is none, or it throws, or it gives no title.
+ */
 export const noticeText = (notification) => {
   const render = renderers.get(notification.kind);
-  if (render) return render(notification);
-  return { title: notification.title, body: notification.body };
+  if (!render) return sent(notification);
+  try {
+    const out = render(notification);
+    const title = out?.title;
+    if (typeof title !== 'string' || !title.trim()) return sent(notification);
+    return { title, body: typeof out.body === 'string' && out.body ? out.body : null };
+  } catch (err) {
+    console.error(`Error showing a ${notification.kind} notification:`, err); // i18n-ignore: for developers
+    return sent(notification);
+  }
 };
 
 /**
