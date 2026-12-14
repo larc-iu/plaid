@@ -151,7 +151,7 @@ const MakeCurrent = ({ server, enabled, busy, onUse }) => {
 const TrainingFacts = ({ entry, task }) => {
   const when = entry.finishedAt ?? entry.startedAt;
   const result = resultLabel(entry);
-  const why = triggerLabel(entry, task);
+  const why = triggerLabel(entry);
   return (
     <div className="mt-2 flex flex-col gap-1 text-sm" data-testid="training-facts">
       <p className="text-muted-foreground">
@@ -190,6 +190,10 @@ const failureLine = (failure, task) => {
       : task === 'translation'
         ? t('Its model translated nothing, so it was not used.')
         : t('Its model proposed no analysis, so it was not used.');
+  if (failure === 'out-of-memory')
+    return t(
+      'Out of GPU memory: the project is too large for the GPU as set up. The server operator can lower the batch size.',
+    );
   if (failure === 'interrupted') return t('It was stopped before it finished.');
   if (failure === 'error') return t('It stopped on an error.');
   return t('No cause was recorded.');
@@ -201,6 +205,11 @@ const FailedFacts = ({ entry, task }) => (
   <>
     <p data-testid="training-failed">{t('This training failed and produced no scores.')}</p>
     <p data-testid="training-failure">{failureLine(entry.failure, task)}</p>
+    {entry.failureDetail && (
+      <p className="break-words font-mono text-xs" data-testid="training-failure-detail" dir="ltr">
+        {entry.failureDetail}
+      </p>
+    )}
     {entry.trainSentences !== null && entry.heldOutSentences !== null && (
       <p className="text-muted-foreground">
         {task === SPEECH_TASK

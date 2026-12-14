@@ -234,6 +234,7 @@ const statusFor = (unitId) => ({
           finishedAt: null,
           trigger: null,
           outcome: 'failed',
+          failure: 'out-of-memory',
           heldOutWords: undefined,
           heldOutCorrectWords: undefined,
           wordAccuracy: undefined,
@@ -250,6 +251,8 @@ const SENTENCES = () =>
   Array.from({ length: 60 }, (_, i) => ({
     documentId: pearId,
     sentenceId: `s${i}`,
+    // Its number in the document, as the trainer writes it.
+    position: i + 1,
     wrongWords: i % 3 === 0 ? 1 : 0,
     words: [
       {
@@ -485,7 +488,13 @@ test('a member reads the Models page, with no switch and no buttons', async ({ p
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(1)).toContainText('Test set changed');
   await expect(rows.nth(2)).toContainText('No score');
-  await expect(rows.nth(2)).toContainText('Failed');
+  await expect(rows.nth(2)).toContainText('Failed · Out of GPU memory');
+  // Its page says what the operator can do.
+  await rows.nth(2).getByRole('link').first().click();
+  await expect(page.getByTestId('training-failure')).toHaveText(
+    'Out of GPU memory: the project is too large for the GPU as set up. The server operator can lower the batch size.',
+  );
+  await page.goBack();
 
   await expect(page.getByRole('switch')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Train now' })).toHaveCount(0);
@@ -533,9 +542,7 @@ test('a member opens a training and reads its report', async ({ page, context })
   await page.getByRole('button', { name: 'Training details' }).click();
   await expect(page.getByTestId('method-settings')).toContainText('Epochs');
   await expect(page.getByTestId('method-settings')).not.toContainText('History length');
-  await expect(page.getByTestId('training-data')).toContainText(
-    'Started by: More checked sentences',
-  );
+  await expect(page.getByTestId('training-data')).toContainText('Started by: More training data');
   await expect(page.getByTestId('training-data')).toContainText(
     '2 test documents. About 10% of the documents are set aside for testing.',
   );
@@ -544,7 +551,9 @@ test('a member opens a training and reads its report', async ({ page, context })
   await expect(page.getByTestId('mix-ups')).toContainText('gel-di');
   const sentences = page.locator('[data-sentence]');
   await expect(sentences).toHaveCount(20);
-  await expect(sentences.first().getByRole('link', { name: 'Pear story' })).toHaveAttribute(
+  await expect(
+    sentences.first().getByRole('link', { name: 'Pear story, sentence 1' }),
+  ).toHaveAttribute(
     'href',
     `#/projects/${projectId}/documents/${pearId}?tab=analyze&focusSentence=s0`,
   );
@@ -635,6 +644,12 @@ test('a maintainer sets a document to always test and back to automatic', async 
   await expect(row('Frog story')).toContainText('Training');
   await expect(row('Frog story').locator('td').last()).toHaveText('40');
   await expect(row('New story')).toContainText('Decided at the next training');
+  // A document is found by part of its name.
+  const search = page.getByPlaceholder('Search documents…');
+  await search.fill('fro');
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await expect(row('Frog story')).toBeVisible();
+  await search.fill('');
 
   const stored = async () =>
     (await client.projects.get(projectId)).config?.igt?.trainedModelsSplit ?? null;

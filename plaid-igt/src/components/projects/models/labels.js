@@ -60,37 +60,46 @@ const RESULT_LABELS = {
   failed: msg('Failed'),
 };
 
-/**
- * What started a training, under "Started by". A speech-to-text unit counts
- * segments (SEGMENT_TRIGGER_LABELS).
- */
+/** What started a training, under "Started by", the same for every task. */
 const TRIGGER_LABELS = {
   'no-model': msg('First training'),
-  grew: msg('More checked sentences'),
+  grew: msg('More training data'),
   'held-out-changed': msg('Test set changed'),
   'plugin-changed': msg('Method changed'),
   'language-changed': msg('Language changed'),
   asked: msg('Request'),
 };
 
-/** A history entry's result, or '' for an outcome the app does not know. */
+/**
+ * Why a training failed, in a few words, beside "Failed". An error's own
+ * line (`failureDetail`) is on the training's page.
+ */
+const FAILURE_LABELS = {
+  'predicts-nothing': msg('No output'),
+  'out-of-memory': msg('Out of GPU memory'),
+  interrupted: msg('Interrupted'),
+  error: msg('Error'),
+};
+
+/** A failed entry's short reason, or '' where none was recorded. */
+const failureLabel = (entry) =>
+  FAILURE_LABELS[entry.failure] ? t(FAILURE_LABELS[entry.failure]) : '';
+
+/**
+ * A history entry's result, or '' for an outcome the app does not know. A
+ * failed one says why in a few words after it.
+ */
 export const resultLabel = (entry) => {
   // Success when it beat the model then in use, and the project's current
   // model is marked beside its result, whichever training made it.
   const result = RESULT_LABELS[entry.outcome] ? t(RESULT_LABELS[entry.outcome]) : '';
-  if (!entry.inUse) return result;
-  return result ? `${result} · ${t('Current model')}` : t('Current model');
+  const why = entry.outcome === 'failed' ? failureLabel(entry) : '';
+  return [result, why, entry.inUse ? t('Current model') : ''].filter(Boolean).join(' · ');
 };
 
-const SEGMENT_TRIGGER_LABELS = {
-  grew: msg('More checked segments'),
-};
-
-/** A history entry's reason, or '', in the words of the unit's `task`. */
-export const triggerLabel = (entry, task) => {
-  const label =
-    (task === 'speech-to-text' && SEGMENT_TRIGGER_LABELS[entry.trigger]) ||
-    TRIGGER_LABELS[entry.trigger];
+/** A history entry's reason, or ''. */
+export const triggerLabel = (entry) => {
+  const label = TRIGGER_LABELS[entry.trigger];
   return label ? t(label) : '';
 };
 

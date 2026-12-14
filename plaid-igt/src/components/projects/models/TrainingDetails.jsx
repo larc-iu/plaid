@@ -51,7 +51,7 @@ const DataLines = ({ details, task, names }) => {
   const { split, overrides } = details;
   const segments = task === SPEECH_TASK;
   const docs = (ids) => listOf(ids.map((id) => names?.get(id) ?? id));
-  const why = triggerLabel({ trigger: details.trigger }, task);
+  const why = triggerLabel({ trigger: details.trigger });
   const lines = [];
   if (why) lines.push(t('Started by: {trigger}', { trigger: why }));
   if (details.language)

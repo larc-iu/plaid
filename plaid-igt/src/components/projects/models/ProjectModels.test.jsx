@@ -799,6 +799,30 @@ describe('the trainings table', () => {
     }
   });
 
+  it('says in a few words why each failed training failed', async () => {
+    const failed = (runId, failure, extra = {}) => ({ ...HISTORY[2], runId, failure, ...extra });
+    const history = [
+      failed('f1', 'out-of-memory'),
+      failed('f2', 'interrupted'),
+      failed('f3', 'error', { failureDetail: 'KeyError: gloss' }),
+      failed('f4', 'predicts-nothing'),
+      failed('f5', 'something-newer'),
+    ].map((e, i) => ({ ...e, finishedAt: `2026-11-2${5 - i}T03:00:00Z` }));
+    const v = await mount(project(status({ g1: unit({ history }) })), { canManage: false });
+    const rows = all(block(v.container), 'tbody tr');
+    expect(rows.map((r) => texts(r, 'td')[4])).toEqual([
+      'Failed · Out of GPU memory',
+      'Failed · Interrupted',
+      'Failed · Error',
+      'Failed · No output',
+      'Failed',
+    ]);
+    // An error's own line on hover.
+    expect(rows[2].querySelector('td:nth-child(5) [title]').getAttribute('title')).toBe(
+      'KeyError: gloss',
+    );
+  });
+
   it('lists the trainings newest first, each row linking to its page', async () => {
     const v = await mount(project(status({ g1: unit() })), { canManage: false });
     const rows = all(block(v.container), 'tbody tr');
@@ -809,7 +833,7 @@ describe('the trainings table', () => {
         '21',
         '81%',
         'Success · Current model',
-        'More checked sentences',
+        'More training data',
       ],
       [dateTime('2026-12-06T03:10:00Z'), '338', '18', '77%', 'Success', 'Test set changed'],
       [dateTime('2026-11-29T03:00:00Z'), '', '', 'No score', 'Failed', ''],
@@ -882,7 +906,7 @@ describe("a training's page", () => {
       `Training of ${dateTime('2026-12-13T03:12:09Z')}`,
     );
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
-      'Success · Current model · More checked sentences',
+      'Success · Current model · More training data',
       'Trained on 403 sentences, scored on 21 test sentences.',
     ]);
     expect(v.container.querySelector('[data-testid="same-test"]').textContent).toBe(
@@ -988,7 +1012,7 @@ describe("a training's page", () => {
       all(v.container.querySelector(`[data-testid="${id}"]`), 'tr').map((r) => texts(r, 'td'));
     expect(rowsOf('method-settings')).toEqual([['Learning rate', '0.00002']]);
     expect(texts(v.container, '[data-testid="training-data"] p')).toEqual([
-      'Started by: More checked sentences',
+      'Started by: More training data',
       '403 sentences to train on and 21 test sentences, of 424 checked sentences.',
       '2 test documents. About 10% of the documents are set aside for testing.',
       'Always test: Pear story.',
@@ -1028,6 +1052,34 @@ describe("a training's page", () => {
       'This training failed and produced no scores.',
       'Its model proposed no analysis, so it was not used.',
       'It had 102 sentences to train on and 29 test sentences.',
+    ]);
+  });
+
+  it('says the GPU ran out of memory, or an error with its own line', async () => {
+    const oom = { ...HISTORY[2], failure: 'out-of-memory' };
+    const v = await mount(project(status({ g1: unit({ history: [oom] }) })), {
+      path: '/projects/p1?tab=models&training=r1',
+    });
+    await settle(v);
+    expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
+      'Failed · Out of GPU memory',
+      'This training failed and produced no scores.',
+      'Out of GPU memory: the project is too large for the GPU as set up. The server operator can lower the batch size.',
+    ]);
+    const error = {
+      ...HISTORY[2],
+      failure: 'error',
+      failureDetail: 'ValueError: the lexicon has no entry for <unk>',
+    };
+    const w = await mount(project(status({ g1: unit({ history: [error] }) })), {
+      path: '/projects/p1?tab=models&training=r1',
+    });
+    await settle(w);
+    expect(texts(w.container, '[data-testid="training-facts"] > p')).toEqual([
+      'Failed · Error',
+      'This training failed and produced no scores.',
+      'It stopped on an error.',
+      'ValueError: the lexicon has no entry for <unk>',
     ]);
   });
 
@@ -1212,8 +1264,9 @@ describe("a training's page", () => {
     expect(lines[0]).toBe(
       'document\tsentence\tform\tcorrect morphemes\tcorrect glosses\tmodel morphemes\tmodel glosses\twrong',
     );
-    expect(lines[1]).toBe('Pear story\t1\tw1\tm1\tg1\t\t\twrong');
-    expect(lines[210]).toBe('Pear story\t210\tw419\tm419\tg419\t\t\twrong');
+    // Each sentence by its number in its document.
+    expect(lines[1]).toBe('Pear story\t5\tw1\tm1\tg1\t\t\twrong');
+    expect(lines[210]).toBe('Pear story\t423\tw419\tm419\tg419\t\t\twrong');
     expect(lines).toHaveLength(1 + 210 + 1);
     expect(notifySuccess).toHaveBeenCalledWith('Copied 210 words.');
   });
@@ -1340,6 +1393,21 @@ describe('the Documents tab', () => {
     expect(rowOf(v, 'Frog').querySelector('a').getAttribute('href')).toBe(
       '/projects/p1/documents/d1',
     );
+  });
+
+  it('finds a document by part of its name', async () => {
+    const client = fakeClient({ answer: channel });
+    const v = await mount(project(status({ g1: unit() })), { path: at, client });
+    await settle(v);
+    const search = v.container.querySelector('input[placeholder="Search documents…"]');
+    await v.step(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'pEAR');
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const rows = all(v.container, 'tbody tr');
+    expect(rows.map((r) => texts(r, 'td')[0])).toEqual(['Pear story']);
+    // Still set from the row it is found in.
+    expect(rows[0].querySelector('[role="radiogroup"], [role="group"]')).not.toBe(null);
   });
 
   it('works from the status without the server, with no counts', async () => {
@@ -1479,7 +1547,7 @@ describe('the translation section', () => {
         '6',
         '41.4',
         'Success · Current model',
-        'More checked sentences',
+        'More training data',
       ],
       [dateTime('2026-12-06T04:30:00Z'), '36', '4', '30.0', 'Success', 'First training'],
     ]);
@@ -1638,7 +1706,7 @@ describe("a translation training's page", () => {
     const v = await mount(project(status({ tr: trUnit() })), { path: at, client });
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
-      'Success · Current model · More checked sentences',
+      'Success · Current model · More training data',
       'Trained on 58 sentences, scored on 6 test sentences.',
     ]);
     const scores = v.container.querySelector('[data-testid="scores"]');
@@ -1891,7 +1959,7 @@ describe('the speech-to-text section', () => {
       '41',
       '18.3%',
       'Success · Current model',
-      'More checked segments',
+      'More training data',
     ]);
   });
 
@@ -1971,7 +2039,7 @@ describe("a speech-to-text training's page", () => {
     const v = await mount(project(status({ al: spUnit() }), SP_ON), { path: at, client });
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
-      'Success · Current model · More checked segments',
+      'Success · Current model · More training data',
       'Trained on 371 segments, scored on 41 test segments.',
     ]);
     const scores = v.container.querySelector('[data-testid="scores"]');

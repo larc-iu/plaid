@@ -376,7 +376,6 @@
   "Test sentences": "Phrases de test",
   "Current model: trained on {n, plural, one {# sentence} other {# sentences}}.": "Modèle actuel : entraîné sur {n, plural, one {# phrase} other {# phrases}}.",
   "Current model: trained {date} on {n, plural, one {# sentence} other {# sentences}}.": "Modèle actuel : entraîné le {date} sur {n, plural, one {# phrase} other {# phrases}}.",
-  "More checked sentences": "Plus de phrases vérifiées",
   "Word analysis": "Analyse des mots",
   "Most frequent mix-ups": "Confusions les plus fréquentes",
   "No analysis": "Aucune analyse",
@@ -444,7 +443,6 @@
   "Training is off.": "L’entraînement est désactivé.",
   "A model transcribes each segment of a recording. One model is trained for the project's segments.": "Un modèle transcrit chaque segment d’un enregistrement. Un seul modèle est entraîné pour les segments du projet.",
   "Transcription": "Transcription",
-  "More checked segments": "Plus de segments vérifiés",
   "character error rate": "taux d’erreur sur les caractères",
   "Character edits needed to reach the checked transcriptions, per checked character, spaces included. Lower is better.": "Modifications de caractères nécessaires pour obtenir les transcriptions vérifiées, par caractère vérifié, espaces compris. Un taux plus bas est meilleur.",
   "word error rate": "taux d’erreur sur les mots",
@@ -532,5 +530,11 @@
   "Words whose morphemes match the checked ones exactly. Higher is better.": "Mots dont les morphèmes sont exactement ceux vérifiés. Un score plus élevé est meilleur.",
   "Of the words segmented right, those whose glosses match too. Higher is better.": "Parmi les mots bien segmentés, ceux dont les gloses sont aussi celles vérifiées. Un score plus élevé est meilleur.",
   "Scores run from 0 to 100.": "Les scores vont de 0 à 100.",
-  "Correct [translation]": "Traduction de référence"
+  "Correct [translation]": "Traduction de référence",
+  "More training data": "Plus de données d’entraînement",
+  "No output": "Aucun résultat",
+  "Out of GPU memory": "Mémoire GPU insuffisante",
+  "Interrupted": "Interrompu",
+  "Error": "Erreur",
+  "Out of GPU memory: the project is too large for the GPU as set up. The server operator can lower the batch size.": "Mémoire GPU insuffisante : le projet est trop grand pour le GPU tel qu’il est configuré. L’administrateur du serveur peut réduire la taille des lots."
 }

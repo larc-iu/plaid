@@ -104,14 +104,17 @@ export const TrainingsTable = ({ unit, scope, href }) => {
       label: t('Result'),
       sort: resultLabel,
       className: 'p-0',
-      render: linked(resultLabel),
+      // An error's own line is on the training's page, and here on hover.
+      render: linked((e) =>
+        e.failureDetail ? <span title={e.failureDetail}>{resultLabel(e)}</span> : resultLabel(e),
+      ),
     },
     {
       key: 'reason',
       label: tc('training', 'Started by'),
-      sort: (e) => triggerLabel(e, unit.task),
+      sort: triggerLabel,
       className: 'p-0 text-muted-foreground',
-      render: linked((e) => triggerLabel(e, unit.task)),
+      render: linked(triggerLabel),
     },
   ];
   return (

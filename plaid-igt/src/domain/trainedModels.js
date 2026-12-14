@@ -42,7 +42,7 @@ const TRAINED_MODELS_STATUS_KEY = 'trainedModelsStatus';
 
 const MODEL_STATES = ['not-enough-data', 'training', 'ready', 'failed', 'off'];
 const OUTCOMES = ['promoted', 'kept-incumbent', 'failed'];
-const FAILURES = ['predicts-nothing', 'interrupted', 'error'];
+const FAILURES = ['predicts-nothing', 'out-of-memory', 'interrupted', 'error'];
 const TRIGGERS = [
   'no-model',
   'grew',
@@ -174,6 +174,8 @@ const historyEntry = (e) => ({
   incumbent: isObject(e.incumbent) ? { score: modelScore(e.incumbent), raw: e.incumbent } : null,
   // Why a failed training failed, as recorded, or null.
   failure: FAILURES.includes(e.failure) ? e.failure : null,
+  // An error's own line, as the trainer recorded it, or null.
+  failureDetail: e.failure === 'error' ? str(e.failureDetail) : null,
   inUse: e.inUse === true,
   canUse: e.canUse === true,
   recipe: e.recipe === true && !!str(e.runId),
@@ -478,8 +480,9 @@ const cell = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
 
 /**
  * The tab-separated copy of a report's sentences, one line per word after a
- * header row: document name, sentence number (its place in the list, from 1),
- * form, checked morphemes, checked glosses, the model's morphemes, the
+ * header row: document name, sentence number (its number in its document,
+ * or in a report written before the trainer gave that, its place in the
+ * list, from 1), form, checked morphemes, checked glosses, the model's morphemes, the
  * model's glosses, and `wrong` or nothing. The header stays English in every
  * interface language, as every file the app writes does.
  */
@@ -501,7 +504,7 @@ export const reportTsv = (sentences, documentName) => {
       lines.push(
         [
           documentName(s.documentId),
-          i + 1,
+          s.position ?? i + 1,
           w.form,
           w.expected?.morphemes,
           w.expected?.glosses,
