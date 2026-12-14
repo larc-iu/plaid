@@ -44,7 +44,7 @@ export const MODEL_LANGUAGE_OF = Object.freeze({
 /**
  * The table's text, one `name<TAB>iso<TAB>glottocode` per line, as rows
  * `{name, iso, iso1, glottocode, key, names}`: `iso1` the two-letter ISO
- * 639-1 code of the ISO 639-3 code (plaid-convert's iso639.js), `key` the
+ * 639-1 code of the ISO 639-3 code (the shared iso639.js), `key` the
  * folded name, and `names` the folded names it is searched by, its own first
  * and then its extra names (languageSearchNames.js), each with its words
  * after the first.
