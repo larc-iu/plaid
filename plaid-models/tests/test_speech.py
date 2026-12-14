@@ -250,7 +250,8 @@ def test_train_now_counts_a_speech_units_minimum_in_segments(tmp_path):
                 train_command=lambda pid: ['train'])
     helper = servicetest.Helper(project_id=F.PID)
     helper.requester_id = 'keeper@x.com'
-    h = servicetest.run(ControlService(host, F.PID), {'action': 'train', 'requester_id': 'keeper@x.com'}, helper)
+    h = servicetest.run(ControlService(host, F.PID),
+                        {'action': 'train', 'unit_id': F.ALIGN, 'requester_id': 'keeper@x.com'}, helper)
     assert h.errors == ['Not enough checked segments yet: a training needs 100.']
 
 

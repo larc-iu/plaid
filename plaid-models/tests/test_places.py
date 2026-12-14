@@ -114,3 +114,21 @@ def test_places_ahead_alone():
     # No pass: A's own run is a leftover, and A's taken ask, the oldest, goes first.
     assert places_ahead('b', waiting, 0, None, {'a', 'b', 'c'}, ['g', 't']) == {'b1': 1, 'b2': 2}
     assert places_ahead('c', waiting, 0, None, {'a', 'c'}, ['g']) == {'c1': 1}
+
+
+def test_an_ask_on_the_running_passs_project_after_it_decided_waits_for_a_pass_of_its_own(tmp_path):
+    # A's pass trains Gloss, its only field asked for. B asks for Gloss, then
+    # A for Translation: serve trains B's next, the oldest ask, then A's.
+    home, host, _ = setup(tmp_path)
+    covering(host, 'pa', 'pb')
+    gloss = home.records.ask('pa', F.GLOSS, 'Gloss')
+    taken(home, gloss)
+    home.records.update_run(gloss, status='training', started_at='2026-12-14T07:00:00Z')
+    home.records.ask('pb', F.GLOSS, 'Gloss')
+    home.records.ask('pa', F.TRANS, 'Translation')
+    with lock(home):
+        assert places(host, 'pb') == {F.GLOSS: 1}
+        assert places(host, 'pa') == {F.TRANS: 2}
+        # Two ahead: no field of A is named.
+        [out] = ask(host, 'pa', {'action': 'trainings'}).results
+        assert [t['ahead'] for t in out['trainings'] if t['state'] == 'waiting'] == [2]

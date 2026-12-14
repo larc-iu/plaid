@@ -157,7 +157,8 @@ NO_REPORT = 'This training has no report.'
 
 
 NO_RECIPE = 'This training has no recipe.'
-NOT_TRAINED_HERE = 'This server does not train the fields switched on here.'
+NOT_TRAINED_HERE = 'This server does not train this field.'
+NO_UNIT = 'Name the field to train.'
 NOT_THIS_UNITS = 'That model is not one of this field\'s.'
 ALREADY_IN_USE = 'That model is already in use.'
 NOT_KEPT = 'That model is no longer kept, so it cannot be put in use.'
@@ -196,8 +197,8 @@ def places_ahead(project_id: str, waiting: List[dict], under_way: int, pass_proj
     ``covered`` the projects this server starts a pass for (start_waiting),
     and ``units`` the project's unit ids in the order a pass trains them.
     The pass under way trains its project's runs it decided on or took up
-    (trainer ``_wait`` gives a taken ask its ``asked_at``), every ask of its
-    project while it has decided none yet. Then one pass per project, the
+    (trainer ``_wait`` gives a taken ask its ``asked_at``) once it trains
+    one, every ask of its project while it trains none yet (deciding). Then one pass per project, the
     project of the oldest ask left first, trains all of that project's asks.
     A run no pass will take (a killed pass's own, an ask on a project this
     server does not cover) has no place."""
@@ -206,7 +207,7 @@ def places_ahead(project_id: str, waiting: List[dict], under_way: int, pass_proj
     if pass_project is not None:
         theirs = [r for r in waiting if r['project_id'] == pass_project]
         taken = [r for r in theirs if not is_ask(r) or 'asked_at' in (r.get('snapshot') or {})]
-        in_pass = taken or [r for r in theirs if is_ask(r)]
+        in_pass = taken if under_way else [r for r in theirs if is_ask(r)]
     passes, later = [in_pass], {}
     for r in waiting:
         if is_ask(r) and r not in in_pass and r['project_id'] in covered:
@@ -284,7 +285,7 @@ class ControlService(BaseService):
                                  request_data.get('wrong_only') is not False)
         elif action == 'train':
             # ``unit_id``: the one field whose Train now was pressed, or that
-            # was switched on. None, every field, only for a page of older code.
+            # was switched on.
             result = host.train_now(pid, requester, request_data.get('unit_id'))
         elif action == 'recipe':
             result = host.recipe(pid, request_data.get('run_id'))
@@ -667,49 +668,43 @@ class Host:
             self._trainings[pid] = (proc, {r['id'] for r in waiting if r['project_id'] == pid})
         return pid
 
-    def train_now(self, project_id: str, requester: Optional[str], unit_id=None) -> dict:
-        """Train now: a training asked for on ``unit_id`` alone (the field
-        whose Train now was pressed, or one just switched on), or, for a page
-        of older code that names none, on each unit of this project that is
-        switched on and that this server trains, waiting in turn behind
-        any training under way, here or on another project. A pass over the
-        project starts at once when none runs, else when the one running
-        ends. Its output goes to this server's log."""
+    def train_now(self, project_id: str, requester: Optional[str], unit_id) -> dict:
+        """Train now: a training asked for on ``unit_id``, the field whose
+        Train now was pressed or that was just switched on, waiting in turn
+        behind any training under way, here or on another project. A pass
+        over the project starts at once when none runs, else when the one
+        running ends. Its output goes to this server's log. A field training
+        now is not asked for again: the answer says ``training``."""
         if not self.is_maintainer(project_id, requester):
             raise Refusal(NOT_A_MAINTAINER)
+        if not isinstance(unit_id, str) or not unit_id:
+            raise Refusal(NO_UNIT)
         project = self.sync_client.projects.get(project_id) or {}
         shape = igt_shape(project)
         eligible = project_units(shape, (GLOSS, TRANSLATION, SPEECH)) if shape is not None else []
         if not eligible:
             raise Refusal('This project has nothing to train.')
         on = enabled_fields(project.get('config'))
-        if not any(u.id in on for u in eligible):
-            raise Refusal('Training is off for this project.')
+        if unit_id not in on:
+            raise Refusal('Training is off for this field.')
         units = [u for u in shown_units(shape, self.records, project_id, self.translating, self.speaking)
-                 if u.id in on]
-        if unit_id is not None:
-            if unit_id not in on:
-                raise Refusal('Training is off for this field.')
-            units = [u for u in units if u.id == unit_id]
+                 if u.id == unit_id]
         if not units:
             raise Refusal(NOT_TRAINED_HERE)
-        states = self.records.states(project_id)
-        known = [(states[u.id].get('eligible'), planner.minimum_sentences(u.task), TASKS[u.task].items)
-                 for u in units if u.id in states and states[u.id].get('eligible') is not None]
-        if len(known) == len(units) and all(n < m for n, m, _ in known):
-            _, minimum, items = min(known, key=lambda k: k[1])
-            raise Refusal(f'Not enough checked {items} yet: a training needs {minimum}.')
+        [unit] = units
+        state = self.records.states(project_id).get(unit.id) or {}
+        minimum = planner.minimum_sentences(unit.task)
+        if state.get('eligible') is not None and state['eligible'] < minimum:
+            raise Refusal(f'Not enough checked {TASKS[unit.task].items} yet: a training needs {minimum}.')
         if self.train_command is None:
             raise Refusal('This server cannot start a training.')
-        # A unit training now is not asked for again.
-        running = ({r['field_id'] for r in self.records.runs(project_id) if r['status'] == 'training'}
-                   if pass_running(self.home) else set())
-        for u in units:
-            if u.id not in running:
-                self.records.ask(project_id, u.id, u.name, task=u.task)
-        self.log(f'Train now on project {project_id}, asked by {requester}.')
+        if pass_running(self.home) and any(r['field_id'] == unit.id and r['status'] == 'training'
+                                           for r in self.records.runs(project_id)):
+            return {'started': False, 'waiting': False, 'training': True, 'askedAt': now_iso()}
+        self.records.ask(project_id, unit.id, unit.name, task=unit.task)
+        self.log(f'Train now on project {project_id}, field {unit.id}, asked by {requester}.')
         started = self.start_waiting(project_id) == project_id
-        return {'started': started, 'waiting': not started, 'askedAt': now_iso()}
+        return {'started': started, 'waiting': not started, 'training': False, 'askedAt': now_iso()}
 
     def trainings(self, project_id: str) -> dict:
         """The trainings of this project waiting or under way, oldest first,

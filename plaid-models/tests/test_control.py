@@ -146,17 +146,17 @@ def test_a_request_through_another_projects_channel_is_refused(tmp_path):
 
 def test_train_now_is_a_maintainers_and_waits_its_turn(tmp_path):
     home, host, started = setup(tmp_path)
-    assert ask(host, 'pa', {'action': 'train'}, WRITER).errors == [NOT_A_MAINTAINER]
+    assert ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}, WRITER).errors == [NOT_A_MAINTAINER]
     assert started == [] and home.records.waiting_runs() == []
-    [out] = ask(host, 'pa', {'action': 'train'}).results
+    [out] = ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).results
     assert out['started'] is True and out['waiting'] is False and started == [['train', '--project', 'pa']]
     [asked] = home.records.waiting_runs('pa')
     assert asked['field_id'] == F.GLOSS and asked['snapshot'] == {'trigger': 'asked', 'asked': True, 'task': 'gloss'}
     # Another project asks while that pass runs: recorded, and not started.
-    [out] = ask(host, 'pb', {'action': 'train'}, ADMIN).results
+    [out] = ask(host, 'pb', {'action': 'train', 'unit_id': F.GLOSS}, ADMIN).results
     assert out['started'] is False and out['waiting'] is True and len(started) == 1
     # Asking again records nothing more.
-    ask(host, 'pb', {'action': 'train'}, ADMIN)
+    ask(host, 'pb', {'action': 'train', 'unit_id': F.GLOSS}, ADMIN)
     assert len(home.records.waiting_runs('pb')) == 1
     # The pass over A ends without taking up its ask (it stopped early): the
     # ask is dropped, and B's pass starts at the next sync.
@@ -169,7 +169,7 @@ def test_train_now_is_a_maintainers_and_waits_its_turn(tmp_path):
     # A nightly pass holding the lock: the ask waits, and starts once it ends.
     with open(home.path / 'train.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        assert ask(host, 'pa', {'action': 'train'}).results[0]['waiting'] is True
+        assert ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).results[0]['waiting'] is True
         assert host.start_waiting() is None
     assert len(started) == 2
     assert host.start_waiting('pa') == 'pa' and len(started) == 3
@@ -218,18 +218,18 @@ def test_the_trainings_waiting_or_under_way_say_nothing_of_another_project(tmp_p
 
 def test_train_now_refuses_off_too_few_and_a_server_that_cannot(tmp_path):
     home, host, started = setup(tmp_path, n_b=2)
-    assert ask(host, 'pb', {'action': 'train'}).errors == [
+    assert ask(host, 'pb', {'action': 'train', 'unit_id': F.GLOSS}).errors == [
         'Not enough checked sentences yet: a training needs 10.']
     host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'fields': {}}
-    assert ask(host, 'pa', {'action': 'train'}).errors == ['Training is off for this project.']
+    assert ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).errors == ['Training is off for this field.']
     # A project with training on and no pass yet may ask.
     host.sync_client.projects_by_id['pc'] = project('pc')
-    assert ask(host, 'pc', {'action': 'train'}).results[0]['started'] is True
+    assert ask(host, 'pc', {'action': 'train', 'unit_id': F.GLOSS}).results[0]['started'] is True
     host.train_command = None
     host._trainings.clear()
     home.records.drop_waiting(r['id'] for r in home.records.waiting_runs())
     host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'fields': {F.GLOSS: True}}
-    assert ask(host, 'pa', {'action': 'train'}).errors == ['This server cannot start a training.']
+    assert ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).errors == ['This server cannot start a training.']
     assert started == [['train', '--project', 'pc']]
 
 
@@ -273,8 +273,8 @@ def test_a_project_with_nothing_switched_on_answers_every_action(tmp_path):
     host.sync_client.projects_by_id['pc'] = off
     assert ask(host, 'pc', {'action': 'documents'}, requester=WRITER).results == [
         {'unit': None, 'heldOutDocuments': [], 'updatedAt': None, 'documents': []}]
-    assert ask(host, 'pc', {'action': 'train'}).errors == ['Training is off for this project.']
-    assert ask(host, 'pc', {'action': 'train'}, requester=WRITER).errors == [NOT_A_MAINTAINER]
+    assert ask(host, 'pc', {'action': 'train', 'unit_id': F.GLOSS}).errors == ['Training is off for this field.']
+    assert ask(host, 'pc', {'action': 'train', 'unit_id': F.GLOSS}, requester=WRITER).errors == [NOT_A_MAINTAINER]
     assert ask(host, 'pc', {'action': 'report', 'run_id': 'nope'}).errors == [NO_REPORT]
     assert ask(host, 'pc', {'action': 'recipe', 'run_id': 'nope'}).errors == [NO_RECIPE]
     assert ask(host, 'pc', {'action': 'use', 'unit_id': F.GLOSS, 'run_id': 'nope'}).errors == [
@@ -330,7 +330,7 @@ def test_the_host_says_what_trains_waits_ended_and_is_loaded_across_projects(tmp
         pass
     with open(home.path / 'train.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        assert ask(host, 'pa', {'action': 'train'}).results[0]['waiting'] is True
+        assert ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).results[0]['waiting'] is True
         [busy] = ask(host, 'pb', {'action': 'host'}, requester=ADMIN).results
     [now] = busy['training']
     assert (now['projectId'], now['runId'], now['fieldName'], now['startedAt'], now['trigger'], now['task']) == (
@@ -401,3 +401,21 @@ def test_now_needs_a_project(tmp_path):
     from plaid_models import cli
     with pytest.raises(SystemExit, match='--project'):
         cli.main(['train', '--url', 'http://x', '--token-file', '/t', '--home', str(tmp_path), '--now'])
+
+
+def test_train_now_names_its_one_field_and_says_when_that_field_trains_already(tmp_path):
+    home, host, started = setup(tmp_path)
+    assert ask(host, 'pa', {'action': 'train'}).errors == ['Name the field to train.']
+    assert home.records.waiting_runs() == [] and started == []
+    # The field trains under a pass: no ask, and the answer says so.
+    run = home.records.add_run(project_id='pa', field_id=F.GLOSS, plugin='lookup', status='training',
+                               started_at='2026-12-14T07:00:00Z')
+    with open(home.path / 'train.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        [out] = ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).results
+    assert out['training'] is True and out['started'] is False and out['waiting'] is False
+    assert home.records.waiting_runs() == [] and started == []
+    home.records.update_run(run, status='failed')
+    [out] = ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).results
+    assert out['started'] is True and out['training'] is False
+

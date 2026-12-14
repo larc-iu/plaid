@@ -295,18 +295,23 @@ def test_the_control_channel_answers_documents_reports_train_now_and_go_back(cor
 
             # --- but may not train ---
             with pytest.raises(RuntimeError, match=NOT_A_MAINTAINER):
-                reader.messages.request_service(pid, 'trained-models', {'action': 'train'}, timeout=30)
+                reader.messages.request_service(pid, 'trained-models', {'action': 'train', 'unit_id': gloss},
+                                                timeout=30)
             # --- not even by naming an admin as the requester in the data ---
             admin_id = os.environ.get('PLAID_TEST_USER', _private_core_module().ADMIN_EMAIL)
             assert host.is_maintainer(pid, admin_id)
             with pytest.raises(RuntimeError, match=NOT_A_MAINTAINER):
-                reader.messages.request_service(pid, 'trained-models', {'action': 'train', 'requester_id': admin_id},
-                                                timeout=30)
+                reader.messages.request_service(
+                    pid, 'trained-models', {'action': 'train', 'unit_id': gloss, 'requester_id': admin_id}, timeout=30)
 
             # --- a maintainer moves a trained document to the held-out side and trains now ---
             moved = next(ids[f'd{i}'] for i in range(12) if ids[f'd{i}'] not in first['split']['held_out_ids'])
             admin.projects.set_config(pid, 'igt', 'trainedModelsSplit', {moved: 'held-out'})
-            started = admin.messages.request_service(pid, 'trained-models', {'action': 'train'}, timeout=30)
+            # --- a Train now names its one field, and one that does not is refused ---
+            with pytest.raises(RuntimeError, match='Name the field to train.'):
+                admin.messages.request_service(pid, 'trained-models', {'action': 'train'}, timeout=30)
+            started = admin.messages.request_service(pid, 'trained-models', {'action': 'train', 'unit_id': gloss},
+                                                     timeout=30)
             assert started['started'] is True
             assert host._trainings[pid][0].wait(timeout=180) == 0
             runs = home.records.runs(pid, gloss)
@@ -409,9 +414,10 @@ def test_a_maintainers_token_trains_and_serves_only_the_projects_its_owner_maint
                 'overwrite': False}, timeout=60)
             assert result['words_written'] == 2
             with pytest.raises(RuntimeError, match=NOT_A_MAINTAINER):
-                asker.messages.request_service(mine, 'trained-models', {'action': 'train'}, timeout=30)
+                asker.messages.request_service(mine, 'trained-models', {'action': 'train', 'unit_id': gloss},
+                                               timeout=30)
             started = PlaidClient.login(url, keeper, 'keeper-password-1').messages.request_service(
-                mine, 'trained-models', {'action': 'train'}, timeout=30)
+                mine, 'trained-models', {'action': 'train', 'unit_id': gloss}, timeout=30)
             assert started['started'] is True
             assert host._trainings[mine][0].wait(timeout=180) == 0
             assert len(home.records.runs(mine, gloss)) == 2
@@ -438,7 +444,7 @@ def test_a_maintainers_server_opens_the_control_channel_where_nothing_is_switche
     from plaid_models.serve import Host
 
     url, admin = core
-    mine, _ = seed(admin, [])
+    mine, mine_ids = seed(admin, [])
     theirs, _ = seed(admin, [])
     for pid in (mine, theirs):
         admin.projects.set_config(pid, 'igt', 'trainedModels', {'fields': {}})
@@ -462,9 +468,9 @@ def test_a_maintainers_server_opens_the_control_channel_where_nothing_is_switche
         asker = PlaidClient.login(url, reader, 'reader-password-1')
         assert asker.messages.request_service(mine, 'trained-models', {'action': 'documents'}, timeout=30) == {
             'unit': None, 'heldOutDocuments': [], 'updatedAt': None, 'documents': []}
-        with pytest.raises(RuntimeError, match='Training is off for this project.'):
+        with pytest.raises(RuntimeError, match='Training is off for this field.'):
             PlaidClient.login(url, keeper, 'keeper-password-1').messages.request_service(
-                mine, 'trained-models', {'action': 'train'}, timeout=30)
+                mine, 'trained-models', {'action': 'train', 'unit_id': mine_ids[F.GLOSS]}, timeout=30)
     finally:
         host.stop()
         admin.projects.delete(mine)
