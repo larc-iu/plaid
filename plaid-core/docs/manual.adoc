@@ -2966,7 +2966,7 @@ Each server shows under the name of the account that runs it, the administrator'
 At the top, one line for each server says whether it runs and what to look at, each a link to its part of the page.
 It looks at the last hour only: the requests that failed and the problems found in that hour.
 It also names a last training pass that failed, was stopped, or finished with trainings that failed, and the projects another account's `serve` holds.
-When no `serve` of the signed-in administrator runs, the first line says so, with when it was last seen, whatever other servers run.
+When the signed-in administrator's own `serve` ran before and does not run now, the first line says so, with when it was last seen.
 The tables below the line show everything since `serve` started.
 For each server the tab shows:
 
@@ -2989,7 +2989,7 @@ Requests and problems are held in memory, so a restart of `serve` empties them.
 A request's content is never kept.
 A training pass is recorded in the home folder's records when it starts and when it ends.
 A pass that cannot reach Plaid, or in which a project fails on an error, is a failed pass.
-Why it failed is in the output of `train`: the `serve` log for a Train now, else the output of the timer that runs it.
+Why it failed is in the output of `train`: the `serve` log for a Train now, and the output of the nightly training for the others.
 A pass stopped with Ctrl+C, or killed, shows as stopped before it finished.
 `train` runs from a timer outside `serve`, so the tab does not say when the next nightly pass starts.
 A training of a pass that `serve` did not start, such as a nightly one, shows as under way while that pass holds the home folder.

@@ -2433,7 +2433,7 @@ An administrator sees an **Admin** link in the top bar, covering the whole serve
 | Which services are running across every project, with the model, version and model key each one runs.
 
 | **Model server**
-| Every model server that is running, by the account that runs it: a line at the top for each says whether it runs and what to look at from the last hour, the last pass and projects another account holds, and says first when your own model server is not running, then its own problems, its last training pass, the requests its models answered since it started and those that failed, what it is training now and what waits its turn across every project, the trainings that ended last, and the models it holds in memory.
+| Every model server that is running, by the account that runs it: a line at the top for each says whether it runs and what to look at from the last hour, the last pass and projects another account holds, and says first when your own model server, which ran before, is not running, then its own problems, its last training pass, the requests its models answered since it started and those that failed, what it is training now and what waits its turn across every project, the trainings that ended last, and the models it holds in memory.
 
 | **Jobs**
 | Every project's assistant jobs, newest first, and whether a job worker is running. A row opens the job's page.
