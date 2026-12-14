@@ -14,6 +14,7 @@ const project = (id, name, withStatus = true) => ({
 const HOST = {
   startedAt: '2026-12-14T06:00:00Z',
   code: { version: 'abc123', changed: false },
+  projects: ['p2'],
   training: [
     {
       projectId: 'p2',
@@ -68,7 +69,7 @@ const HOST = {
 };
 
 // A client with projects p1 (no service live), p2 (live) and p3 (no status).
-const fakeClient = ({ live = ['p2'], answer = () => HOST } = {}) => ({
+const fakeClient = ({ live = ['p2'], answer = () => HOST, extras = { host: 1 } } = {}) => ({
   projects: {
     list: vi.fn(async () => [
       project('p1', 'Alpha'),
@@ -78,7 +79,7 @@ const fakeClient = ({ live = ['p2'], answer = () => HOST } = {}) => ({
   },
   messages: {
     discoverServices: vi.fn(async (pid) =>
-      live.includes(pid) ? [{ serviceId: 'trained-models', online: true }] : [],
+      live.includes(pid) ? [{ serviceId: 'trained-models', online: true, extras }] : [],
     ),
     requestService: vi.fn(async (_p, _s, data) => answer(data)),
   },
@@ -159,6 +160,40 @@ describe('AdminModelServer', () => {
       'The model server is not running.',
     );
     expect(client.messages.requestService).not.toHaveBeenCalled();
+  });
+
+  it('says a model server of older code needs an update, without asking it', async () => {
+    const client = fakeClient({ extras: { tasks: [] } });
+    const v = await mount(client);
+    expect(v.container.querySelector('[data-testid="empty-state"]').textContent).toContain(
+      'The model server needs an update to show its state here.',
+    );
+    expect(client.messages.requestService).not.toHaveBeenCalled();
+  });
+
+  it('names the projects another model server serves, whose trainings it does not show', async () => {
+    const client = fakeClient({
+      live: ['p1', 'p2'],
+      answer: () => ({ ...HOST, projects: ['p1'] }),
+    });
+    const v = await mount(client);
+    expect(v.container.querySelector('[data-elsewhere]').textContent).toBe(
+      'This page shows the model server of Alpha. Another model server serves Beta, and its trainings are not shown.',
+    );
+    const one = await mount(
+      fakeClient({ live: ['p1', 'p2'], answer: () => ({ ...HOST, projects: ['p1', 'p2'] }) }),
+    );
+    expect(one.container.querySelector('[data-elsewhere]')).toBe(null);
+  });
+
+  it('gives a commit short, the whole on hover, as the Server tab does', async () => {
+    const commit = 'd760349c2694c44977c2ad69a2e74861586462cc';
+    const v = await mount(
+      fakeClient({ answer: () => ({ ...HOST, code: { version: commit, changed: true } }) }),
+    );
+    const span = v.container.querySelector(`[title="${commit}"]`);
+    expect(span.textContent).toBe('d760349c2');
+    expect(span.parentElement.textContent).toBe('Code d760349c2, with local changes');
   });
 
   it('shows the refusal as the service says it', async () => {

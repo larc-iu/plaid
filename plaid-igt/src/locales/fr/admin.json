@@ -291,8 +291,6 @@
   "Failed to load the announcements": "Échec du chargement des annonces",
   "Model server": "Serveur de modèles",
   "Asked for": "Demandé le",
-  "Code {version}": "Code {version}",
-  "Code {version}, with local changes": "Code {version}, avec des modifications locales",
   "Duration": "Durée",
   "End": "Fin",
   "Failed to load the model server": "Échec du chargement du serveur de modèles",
@@ -312,5 +310,9 @@
   "Task": "Tâche",
   "{n, number} MB": "{n, number} Mo",
   "{time} ({elapsed})": "{time} ({elapsed})",
-  "Announcements appear in every user's Notifications, under the bell at the top of each page.": "Les annonces apparaissent dans les Notifications de chaque utilisateur, sous la cloche en haut de chaque page."
+  "Announcements appear in every user's Notifications, under the bell at the top of each page.": "Les annonces apparaissent dans les Notifications de chaque utilisateur, sous la cloche en haut de chaque page.",
+  "Code <v>{version}</v>": "Code <v>{version}</v>",
+  "Code <v>{version}</v>, with local changes": "Code <v>{version}</v>, avec des modifications locales",
+  "The model server needs an update to show its state here.": "Le serveur de modèles doit être mis à jour pour afficher son état ici.",
+  "This page shows the model server of {here}. Another model server serves {elsewhere}, and its trainings are not shown.": "Cette page montre le serveur de modèles de {here}. Un autre serveur de modèles sert {elsewhere}, et ses entraînements ne sont pas affichés."
 }

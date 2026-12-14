@@ -3444,7 +3444,7 @@ Tone letters and skin-tone modifiers are letters in every project, so `ma˥˩` k
 | Opening a service lists its projects and what each connection runs, such as an assistant's output limit and context window. **Versions differ** means the connected copies of one service do not run the same version or model. A service that has gone for good can be forgotten here.
 
 | **Model server**
-| A training under way shows since when it trains, also when a pass started outside the model server runs it. **Started by** gives the same reason as the field's trainings on the Models tab. **Models loaded** gives the most the server holds at once, and the GPU's memory in use shows when the server has a model on the GPU. The page asks again every 15 seconds while something trains or waits. When no model server runs, it says so.
+| A training under way shows since when it trains, also when a pass started outside the model server runs it. **Started by** gives the same reason as the field's trainings on the Models tab. **Models loaded** gives the most the server holds at once, and the GPU's memory in use shows when the server has a model on the GPU. The page asks again every 15 seconds while something trains or waits. When no model server runs, it says so. A model server that needs an update to show this page says so. If two model servers run on different projects, the page shows one of them and names the projects the other serves.
 
 | **Jobs**
 | While a job worker is running, the page says what it runs: its version, model key, context window and output limits.

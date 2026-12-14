@@ -7,13 +7,13 @@ import { Loading } from '@ui/components/shared/Loading.jsx';
 import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { discoverServices } from '@ui/lib/discoverServices.js';
 import { dateTime } from '@ui/lib/formatTime.js';
-import { t } from '@ui/lib/i18n.js';
+import { listOf, t, tx } from '@ui/lib/i18n.js';
 import {
+  answersHost,
   controlServiceId,
   hostBusy,
   readModelHost,
   readTrainedModelsStatus,
-  serviceLive,
 } from '@/domain/trainedModels';
 import {
   TASK_LABELS,
@@ -29,15 +29,17 @@ import { ProjectLink } from './ProjectLink';
 // what waits, what ended lately, what is loaded. Read-only. A model server
 // runs one control service on every IGT project it covers, and its status on
 // each project names that service, so any project where it is live answers
-// for the whole host. Nothing here names the service.
+// for the whole host. Another server live on other projects (a maintainer's
+// own) is not asked: the page names the projects it serves. Nothing here
+// names the service.
 
 const TIMEOUT_MS = 30000;
 // Asked again this often while something trains or waits and the page is in view.
 const POLL_MS = 15000;
 
-// Each project with a status, its control service, and the first where that
-// service is live, or null.
-const findServer = async (client) => {
+// Every project, and each where the control service its status names is
+// live, as `{project, serviceId, service}`, the service as discovery lists it.
+const findServers = async (client) => {
   const projects = (await client.projects.list()) || [];
   const candidates = projects
     .map((project) => ({
@@ -45,16 +47,33 @@ const findServer = async (client) => {
       serviceId: controlServiceId(readTrainedModelsStatus(project.config)),
     }))
     .filter((c) => c.serviceId);
-  const live = await Promise.all(
+  const found = await Promise.all(
     candidates.map((c) =>
       discoverServices(client, c.project.id).then(
-        (services) => serviceLive(services, c.serviceId),
-        () => false,
+        (services) =>
+          (Array.isArray(services) ? services : []).find(
+            (s) => s?.serviceId === c.serviceId && s.online !== false,
+          ) || null,
+        () => null,
       ),
     ),
   );
-  return { projects, server: candidates.find((_, i) => live[i]) || null };
+  return {
+    projects,
+    live: candidates.map((c, i) => ({ ...c, service: found[i] })).filter((c) => c.service),
+  };
 };
+
+// A commit as the Server tab gives the build's: its first nine characters, the
+// whole on hover. A package version as it is.
+const CommitText = ({ version }) =>
+  /^[0-9a-f]{40}$/.test(version) ? (
+    <span title={version} className="font-mono">
+      {version.slice(0, 9)}
+    </span>
+  ) : (
+    version
+  );
 
 const taskLabel = (e) => (TASK_LABELS[e.task] ? t(TASK_LABELS[e.task]) : '');
 const fieldLabel = (e) =>
@@ -63,7 +82,8 @@ const timeOf = (iso) => (iso ? dateTime(iso) : '');
 const sortTime = (iso) => (iso ? Date.parse(iso) : null);
 
 export const AdminModelServer = ({ client }) => {
-  // `loading`, `none` (no model server live), `failed` or `ready`.
+  // `loading`, `none` (no model server live), `outdated` (one live that
+  // cannot answer this page), `failed` or `ready`.
   const [phase, setPhase] = useState('loading');
   const [host, setHost] = useState(null);
   const [error, setError] = useState(null);
@@ -71,19 +91,27 @@ export const AdminModelServer = ({ client }) => {
   const [busy, setBusy] = useState(false);
   // The project and service last found live, asked again until it is not.
   const server = useRef(null);
+  // The ids of every project where a model server was found live.
+  const [liveIds, setLiveIds] = useState([]);
 
   const load = useCallback(
     async ({ again = false } = {}) => {
       setBusy(true);
       try {
         if (again || !server.current) {
-          const found = await findServer(client);
+          const found = await findServers(client);
           setProjects(new Map(found.projects.map((p) => [p.id, p])));
-          server.current = found.server;
+          setLiveIds(found.live.map((c) => c.project.id));
+          server.current = found.live[0] || null;
         }
         if (!server.current) {
           setHost(null);
           setPhase('none');
+          return;
+        }
+        if (!answersHost(server.current.service)) {
+          setHost(null);
+          setPhase('outdated');
           return;
         }
         const { project, serviceId } = server.current;
@@ -153,6 +181,17 @@ export const AdminModelServer = ({ client }) => {
       </LoadError>
     );
   if (phase === 'none') return <EmptyState title={notRunningLine()} action={refresh} />;
+  if (phase === 'outdated')
+    return (
+      <EmptyState
+        title={t('The model server needs an update to show its state here.')}
+        action={refresh}
+      />
+    );
+
+  const nameOf = (id) => projects.get(id)?.name || id;
+  // Projects where a model server is live that this one does not serve.
+  const elsewhere = liveIds.filter((id) => !host.projects.includes(id));
 
   const projectCell = (e) => {
     const project = projects.get(e.projectId);
@@ -205,8 +244,14 @@ export const AdminModelServer = ({ client }) => {
           {host.code.version && (
             <p className="text-muted-foreground">
               {host.code.changed
-                ? t('Code {version}, with local changes', { version: host.code.version })
-                : t('Code {version}', { version: host.code.version })}
+                ? tx('Code <v>{version}</v>, with local changes', {
+                    version: host.code.version,
+                    v: () => <CommitText version={host.code.version} />,
+                  })
+                : tx('Code <v>{version}</v>', {
+                    version: host.code.version,
+                    v: () => <CommitText version={host.code.version} />,
+                  })}
             </p>
           )}
           {host.gpu && (
@@ -220,6 +265,15 @@ export const AdminModelServer = ({ client }) => {
         </div>
         <div className="ml-auto">{refresh}</div>
       </div>
+
+      {elsewhere.length > 0 && (
+        <p className="text-sm" data-elsewhere>
+          {t(
+            'This page shows the model server of {here}. Another model server serves {elsewhere}, and its trainings are not shown.',
+            { here: listOf(host.projects.map(nameOf)), elsewhere: listOf(elsewhere.map(nameOf)) },
+          )}
+        </p>
+      )}
 
       <DataTable
         id="admin-model-training"

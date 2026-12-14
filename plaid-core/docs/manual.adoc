@@ -2931,6 +2931,9 @@ The tab asks `serve` through any project where it runs, and `serve` answers an a
 It shows since when `serve` runs and its code version, the trainings under way and waiting across every project, the last ten that ended, the models loaded with the limit on them, and the GPU's memory in use when a plug-in already uses the GPU.
 A training of a pass that `serve` did not start, such as a nightly one, shows as under way while that pass holds the home folder.
 Where no `serve` runs, the tab says that the model server is not running.
+A `serve` of older code is not asked, and the tab says that the model server needs an update.
+The tab shows the first `serve` it finds and the projects that `serve` serves.
+If another `serve` runs on other projects, the tab names those projects and does not show that server's trainings.
 
 NOTE: A systemd unit stops every process it started, by default, so stopping or restarting a `serve` unit also stops a Train now that is running.
 To let the training run to its end, set `KillMode=process` in the unit.

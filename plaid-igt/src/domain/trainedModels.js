@@ -343,8 +343,8 @@ const megabytes = (n) => (Number.isFinite(n) && n >= 0 ? Math.round(n) : null);
 
 /**
  * The control service's answer to `host`, for the admin area: the whole model
- * host across projects. `{startedAt, code, training, waiting, recent, loaded,
- * cap, gpu}`, each list of `{projectId, unitId, fieldName, task, plugin,
+ * host across projects. `{startedAt, code, projects, training, waiting, recent,
+ * loaded, cap, gpu}`, `projects` the ids of the projects it serves, each list of `{projectId, unitId, fieldName, task, plugin,
  * runId}` plus its own times, an entry without a project or field left out.
  * `cap` is `{models}` or `{megabytes}` or null, `gpu` `{usedMb, totalMb}` or
  * null.
@@ -370,6 +370,7 @@ export const readModelHost = (answer) => {
   return {
     startedAt: str(answer?.startedAt),
     code: { version: str(code.version), changed: code.changed === true },
+    projects: list(answer?.projects).filter((id) => typeof id === 'string'),
     training: entries(answer?.training, (e) => ({ startedAt: str(e.startedAt) })),
     waiting: entries(answer?.waiting, (e) => ({ askedAt: str(e.askedAt) })),
     recent: entries(answer?.recent, (e) => ({
@@ -390,6 +391,12 @@ export const readModelHost = (answer) => {
         : null,
   };
 };
+
+/**
+ * Whether a live control service answers `host`: its `extras.host`, the
+ * answer's version. A server of older code lacks it.
+ */
+export const answersHost = (service) => count(service?.extras?.host) > 0;
 
 /** Whether the host trains or has a training waiting: what keeps its view asking. */
 export const hostBusy = (host) => host.training.length > 0 || host.waiting.length > 0;
