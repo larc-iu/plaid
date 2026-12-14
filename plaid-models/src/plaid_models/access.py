@@ -61,10 +61,28 @@ class Reach:
 EVERY = Reach(None, True)
 
 
+def token_refused(e: BaseException) -> bool:
+    """Whether the server refused the token itself (revoked, expired, or
+    signed by another server): waiting will not help."""
+    return getattr(e, 'status', None) == 401
+
+
+def refused_token_exit(e: BaseException) -> SystemExit:
+    """The one line a command stops with when the server refuses its token."""
+    return SystemExit(f'The server refused the token (HTTP {getattr(e, "status", None)}): it was revoked or is not '
+                      'valid there. Make a new named API token on your profile page, put it in the token file, '
+                      'and start again.')
+
+
 def reach_of(client) -> Reach:
     """The reach of the client's token, as the server says now."""
     account = token_account(getattr(client, 'token', None))
     if account is None:
         raise SystemExit('The token file does not hold a Plaid API token.')
-    user = client.users.get(account) or {}
+    try:
+        user = client.users.get(account) or {}
+    except Exception as e:  # noqa: BLE001 - any other error is the caller's
+        if token_refused(e):
+            raise refused_token_exit(e) from None
+        raise
     return Reach(account, user.get('is_admin') is True)

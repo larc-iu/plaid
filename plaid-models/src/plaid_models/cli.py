@@ -61,7 +61,10 @@ from .plugins import Plugins, add_arguments as add_plugin_arguments
 
 def _client(url: str, token_file: str):
     from plaid_client import PlaidClient
-    token = Path(token_file).expanduser().read_text(encoding='utf-8').strip()
+    try:
+        token = Path(token_file).expanduser().read_text(encoding='utf-8').strip()
+    except OSError as e:
+        raise SystemExit(f'Cannot read the token file {token_file}: {e.strerror or e}.') from None
     if not token:
         raise SystemExit(f'{token_file} is empty.')
     return PlaidClient(url, token)

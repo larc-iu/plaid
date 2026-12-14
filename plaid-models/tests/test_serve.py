@@ -417,3 +417,42 @@ def test_a_model_whose_files_are_gone_is_not_offered_and_a_request_hears_why(tmp
     host.sync()
     assert host.channels == {}
     assert len([m for m in said if m.startswith(f'Not offering model {spec.run_id}')]) == 1
+
+
+def test_a_revoked_token_stops_serve_with_one_plain_line(tmp_path):
+    """MR-SERVE M3, MR-JOURNEY L1: a 401 never heals, the token being read
+    once. A server that cannot be reached is waited for."""
+    import pytest
+    from plaid_client import PlaidAPIError
+    from plaid_models.access import reach_of
+    home = trained_home(tmp_path)
+    sync = SyncClient(F.project())
+    host = Host(None, home, Plugins(), sync_client=sync, log=lambda m: None)
+
+    def down():
+        raise PlaidAPIError('Network error', status=0)
+    sync.projects.list = down
+    assert host.sync() is False
+
+    def revoked(*a):
+        raise PlaidAPIError('HTTP 401 Token revoked or unknown.', status=401)
+    sync.projects.list = revoked
+    with pytest.raises(SystemExit, match='The server refused the token'):
+        host.sync()
+
+    class Client:
+        token = 'a.eyJ1c2VyL2lkIjoia2VlcGVyQHguY29tIn0.c'
+
+        class users:
+            get = staticmethod(revoked)
+    with pytest.raises(SystemExit, match='The server refused the token'):
+        reach_of(Client())
+
+
+def test_a_missing_token_file_is_said_in_one_line(tmp_path):
+    import pytest
+    from plaid_models import cli
+    missing = tmp_path / 'nope.token'
+    for command in (['serve', '--plugin', 'lookup'], ['train', '--plugin', 'lookup']):
+        with pytest.raises(SystemExit, match=f'Cannot read the token file {missing}: No such file or directory.'):
+            cli.main(command + ['--url', 'http://x', '--token-file', str(missing), '--home', str(tmp_path)])

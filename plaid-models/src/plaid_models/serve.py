@@ -42,7 +42,7 @@ from plaid_client.services import Refusal, ServiceCancelled, ServiceRegistration
 
 from plaid_client import build_extras
 
-from .access import EVERY, Reach
+from .access import EVERY, Reach, refused_token_exit, token_refused
 from .cache import ModelCache, RequestQueue, gpu_memory
 from .channels import ChannelSpec, Key, channel_spec, plan_channels, stale_service_ids
 from .home import Home, is_safe_id
@@ -468,6 +468,9 @@ class Host:
             listed = self.sync_client.projects.list() or []
             desired = self.desired(listed)
         except Exception as e:  # noqa: BLE001 - the server is down: keep what is open, try again
+            if token_refused(e):
+                # It never comes back: the token is read once, at the start.
+                raise refused_token_exit(e) from None
             self.log(f'Cannot read the projects ({e}). Will try again.')
             return False
         projects = [p for p in listed if self.reach.covers(p)]
