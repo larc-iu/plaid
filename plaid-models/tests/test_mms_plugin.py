@@ -329,7 +329,40 @@ def test_the_trained_recipe_is_the_manifests_counts(tmp_path):
     (tmp_path / mms.MANIFEST).write_text(json.dumps(manifest))
     assert MmsPlugin.trained_recipe(tmp_path) == [
         ('model', 'trainSegments', 2), ('model', 'calibrationSegments', 1), ('model', 'trainSeconds', 2.2),
-        ('model', 'segmentsWithoutAudio', 4)]
+        ('model', 'segmentsWithoutAudio', 4), ('model', 'segmentsTextTooLong', 0)]
+    manifest['trained'] = mms.trained_counts(trn, trn[:1], 4, 3)
+    (tmp_path / mms.MANIFEST).write_text(json.dumps(manifest))
+    assert ('model', 'segmentsTextTooLong', 3) in MmsPlugin.trained_recipe(tmp_path)
+
+
+#: The front end of MMS 1B's config.json (wav2vec 2.0's).
+CONV = {'conv_kernel': [10, 3, 3, 3, 3, 2, 2], 'conv_stride': [5, 2, 2, 2, 2, 2, 2], 'add_adapter': False}
+
+
+def test_a_segment_with_more_text_than_its_audio_has_frames_is_counted_and_left_out():
+    """MR-PLUGINS L4: a segment of 0.3 s holds 14 frames, so a text of
+    more than 14 characters (or fewer, with doubled letters) teaches CTC
+    nothing."""
+    assert mms.frame_count(16000, CONV) == 49 and mms.frame_count(4800, CONV) == 14
+    assert mms.frame_count(100, CONV) == 0
+    assert mms.ctc_length([3, 3, 4]) == 4 and mms.ctc_length([]) == 0
+    vocab = mms.build_vocab(['abcdefghijklmnop'])
+    assert mms.fits_ctc(4800, 'abcdefghijklmn', vocab, CONV)
+    assert not mms.fits_ctc(4800, 'abcdefghijklmno', vocab, CONV)
+    # A doubled letter needs a blank between its two frames.
+    assert not mms.fits_ctc(4800, 'aabcdefghijklm', vocab, CONV)
+    assert mms.frame_count(16000, {**CONV, 'add_adapter': True, 'num_adapter_layers': 1, 'adapter_stride': 2}) == 25
+
+
+def test_the_recipe_records_ffmpegs_version_and_huggingface_hubs(tmp_path):
+    fake = tmp_path / 'ffmpeg'
+    fake.write_text('#!/bin/sh\necho "ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023"\n')
+    fake.chmod(0o755)
+    settings.use(settings.Settings(ffmpeg=str(fake)))
+    rows = {(g, k): v for g, k, v in MmsPlugin(home=tmp_path).recipe(EXAMPLES)}
+    assert rows[('libraries', 'ffmpeg')] == '6.1.1-3ubuntu5' and ('libraries', 'huggingface-hub') in rows
+    settings.use(settings.Settings(ffmpeg=str(tmp_path / 'none')))
+    assert mms.ffmpeg_version(str(tmp_path / 'none')) is None
 
 
 def test_scoring_needs_the_trainers_client(tmp_path):

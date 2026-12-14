@@ -51,6 +51,7 @@ import importlib.util
 import json
 import random
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -185,10 +186,49 @@ def manifest_of(*, base: Optional[str], vocab: List[str], best_epoch, calibratio
             'device': device, 'epochs': epochs, 'trained': trained or {}}
 
 
-def trained_counts(trn: List[dict], cal: List[dict], left_out: int) -> dict:
-    """The recipe's counts of what a training used, by their recipe keys."""
+def trained_counts(trn: List[dict], cal: List[dict], left_out: int, text_too_long: int = 0) -> dict:
+    """The recipe's counts of what a training used, by their recipe keys:
+    ``left_out`` segments had no audio or too little, and ``text_too_long``
+    had more text than their audio has frames (``fits_ctc``)."""
     return {'trainSegments': len(trn), 'calibrationSegments': len(cal),
-            'trainSeconds': round(sum(e['end'] - e['start'] for e in trn), 1), 'segmentsWithoutAudio': left_out}
+            'trainSeconds': round(sum(e['end'] - e['start'] for e in trn), 1), 'segmentsWithoutAudio': left_out,
+            'segmentsTextTooLong': text_too_long}
+
+
+def frame_count(samples: int, config: dict) -> int:
+    """The frames the model makes of ``samples`` samples, by its
+    convolutional front end (and its adapter's strides, when it has one), as
+    transformers' ``_get_feat_extract_output_lengths`` counts them."""
+    n = int(samples)
+    for kernel, stride in zip(config['conv_kernel'], config['conv_stride']):
+        n = (n - kernel) // stride + 1
+    if config.get('add_adapter'):
+        for _ in range(config.get('num_adapter_layers', 3)):
+            n = (n - 1) // config.get('adapter_stride', 2) + 1
+    return max(0, n)
+
+
+def ctc_length(labels: List[int]) -> int:
+    """The fewest frames CTC needs for ``labels``: one per label, and one
+    more between two equal labels in a row, for the blank that parts them."""
+    return len(labels) + sum(1 for a, b in zip(labels, labels[1:]) if a == b)
+
+
+def fits_ctc(samples: int, text: str, vocab: List[str], config: dict) -> bool:
+    """Whether a segment's audio has frames enough for its text. One that
+    has not teaches nothing: its loss is infinite, which the training reads
+    as zero (``ctc_zero_infinity``), so it is left out and counted."""
+    return frame_count(samples, config) >= ctc_length(encode(text, vocab))
+
+
+def ffmpeg_version(ffmpeg: str) -> Optional[str]:
+    """The version ``ffmpeg -version`` gives, or None."""
+    try:
+        out = subprocess.run([ffmpeg, '-version'], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    words = (out.stdout or '').split()
+    return words[2] if out.returncode == 0 and words[:2] == ['ffmpeg', 'version'] and len(words) > 2 else None
 
 
 def read_model_files(artifact: Path) -> tuple:
@@ -496,7 +536,9 @@ class MmsPlugin:
                 ('training', 'seed', 0),
                 ('training', 'bestEpochBy', 'calibration CER'),
                 ('environment', 'device', self._device_name())]
-        rows += [('libraries', n, library_version(n)) for n in ('torch', 'transformers', 'safetensors', 'numpy')]
+        rows += [('libraries', n, library_version(n))
+                 for n in ('torch', 'transformers', 'safetensors', 'numpy', 'huggingface-hub')]
+        rows += [('libraries', 'ffmpeg', ffmpeg_version(settings.current().ffmpeg))]
         return rows
 
     def _decode(self, path, start, end):
@@ -558,6 +600,11 @@ class MmsPlugin:
         if len(usable) < len(examples):
             log(f'{len(examples) - len(usable)} segments have no audio or under {sp.SHORTEST_SEGMENT_S} s of it, '
                 'and are left out.')
+        config = json.loads((self.base_folder / 'config.json').read_text(encoding='utf-8'))
+        fitting = [e for e in usable if fits_ctc(len(audio[e['id']]), e['text'], vocab, config)]
+        if len(fitting) < len(usable):
+            log(f'{len(usable) - len(fitting)} segments have more text than their audio can hold, and are left out.')
+        too_long, usable = len(usable) - len(fitting), fitting
         if len(usable) < 2:
             raise RuntimeError('Fewer than two segments have audio in their recordings: nothing to train and '
                                'calibrate on.')
@@ -624,7 +671,8 @@ class MmsPlugin:
         (staged / VOCAB_FILE).write_text(json.dumps(vocab, ensure_ascii=False), encoding='utf-8')
         (staged / MANIFEST).write_text(json.dumps(manifest_of(
             base=base_digest(self.base_folder), vocab=vocab, best_epoch=best_epoch, calibration_cer=best,
-            epochs=epochs, device=device, trained=trained_counts(trn, cal, len(examples) - len(usable))), indent=1),
+            epochs=epochs, device=device,
+            trained=trained_counts(trn, cal, len(examples) - len(usable) - too_long, too_long)), indent=1),
             encoding='utf-8')
         log(f'Kept epoch {best_epoch}, calibration CER {best:.4f}.')
         del loss, enc, labels, model, optimizer, scheduler, trained, adapters, best_state, audio
