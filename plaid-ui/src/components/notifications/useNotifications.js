@@ -9,14 +9,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 //
 // Marking read is optimistic. The ids are read on this page at once, and the
 // server is told after. A later read that still says unread (the mark has not
-// landed yet) does not bring one back, since the page's own marks win.
+// landed yet) does not bring one back, since the page's own marks win. A mark
+// the server refused is taken back, so the row is drawn unread again at once.
 
 const PAGE = 100;
 
 // A mark resolves to null once the server took it and to the error where it
 // did not, and never rejects. One row's mark is quiet: one deleted since, say,
 // is nothing the reader can act on. The bell says once when Mark all read
-// failed. Either way the row is unread again on the next load.
+// failed.
 const quietly = (err) => {
   console.error('Error marking a notification read:', err); // i18n-ignore: for developers
   return err;
@@ -61,20 +62,27 @@ export function useNotifications(client) {
     return () => document.removeEventListener('visibilitychange', seen);
   }, [refresh]);
 
-  // Resolves once the server has answered, so a link to another app can
-  // wait for it before the page goes.
+  // Marks `ids` read on this page, and takes them back if `send` is refused.
+  // Resolves once the server has answered, so a link to another app can wait
+  // for it before the page goes.
+  const mark = useCallback((ids, send) => {
+    setReadHere((prev) => new Set([...prev, ...ids]));
+    return send().then(done, (err) => {
+      setReadHere((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+      return quietly(err);
+    });
+  }, []);
+
   const markRead = useCallback(
-    (id) => {
-      setReadHere((prev) => new Set([...prev, id]));
-      return client.notifications.markRead(id).then(done, quietly);
-    },
-    [client],
+    (id) => mark([id], () => client.notifications.markRead(id)),
+    [client, mark],
   );
 
+  // Only the rows still unread here, so a refusal takes back none read before.
   const markAllRead = useCallback(() => {
-    setReadHere((prev) => new Set([...prev, ...rows.map((n) => n.id)]));
-    return client.notifications.markAllRead().then(done, quietly);
-  }, [client, rows]);
+    const ids = rows.filter((n) => !n.read && !readHere.has(n.id)).map((n) => n.id);
+    return mark(ids, () => client.notifications.markAllRead());
+  }, [client, rows, readHere, mark]);
 
   // Newest first, as the server sends them.
   const items = useMemo(

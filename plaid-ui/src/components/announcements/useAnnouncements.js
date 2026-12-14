@@ -9,7 +9,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 //
 // Marking read is optimistic. The ids are read on this page at once, and the
 // server is told after. A later read that still says unread (the mark has not
-// landed yet) does not bring one back, since the page's own marks win.
+// landed yet) does not bring one back, since the page's own marks win. A mark
+// the server refused is taken back, so the row is drawn unread again at once.
 
 // Whether an announcement is still current at `now` (ms): no expiry, or one still ahead.
 const isCurrent = (a, now) => !a.expiresAt || Date.parse(a.expiresAt) > now;
@@ -48,7 +49,7 @@ export function useAnnouncements(client) {
   // Resolves to null once the server took every mark, and to the first error
   // where it did not. It never rejects. Quiet here: a mark refused (one
   // deleted since, say) is nothing the reader can act on, and the bell says
-  // once when Mark all read failed. It is unread again on the next load.
+  // once when Mark all read failed.
   const markRead = useCallback(
     async (ids) => {
       if (!ids.length) return null;
@@ -59,6 +60,7 @@ export function useAnnouncements(client) {
             () => null,
             (err) => {
               console.error('Error marking an announcement read:', err); // i18n-ignore: for developers
+              setReadHere((prev) => new Set([...prev].filter((x) => x !== id)));
               return err;
             },
           ),

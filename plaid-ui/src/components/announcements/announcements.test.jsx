@@ -310,6 +310,9 @@ describe('the bell’s feed', () => {
     await clickMarkAll(view);
     expect(s.notes.every((r) => r.read)).toBe(true);
     expect(s.notices[0].read).toBe(false);
+    // The refused one is drawn unread again, as the server has it.
+    expect(unreadTitles()).toEqual(['Title n1']);
+    expect(dot()).not.toBeNull();
     expect(notifyError).toHaveBeenCalledTimes(1);
     expect(notifyError.mock.calls[0][1]).toBe('Failed to mark all read');
     await view.unmount();
@@ -328,6 +331,7 @@ describe('the bell’s feed', () => {
     await clickMarkAll(view);
     expect(s.notices[0].read).toBe(true);
     expect(s.notes.some((r) => r.read)).toBe(false);
+    expect(unreadTitles()).toEqual(['Title a2', 'Title a1']);
     expect(notifyError).toHaveBeenCalledTimes(1);
     await view.unmount();
   });
@@ -344,6 +348,7 @@ describe('the bell’s feed', () => {
     expect(posts(client)).toEqual(['/api/v1/announcements/a1/read']);
     expect(notifyError).not.toHaveBeenCalled();
     expect(console.error).toHaveBeenCalled();
+    expect(unreadTitles()).toEqual(['Title a1']);
     await view.unmount();
   });
 
