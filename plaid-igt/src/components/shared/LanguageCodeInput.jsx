@@ -1,4 +1,4 @@
-import { forwardRef, useMemo } from 'react';
+import { forwardRef, useMemo, useState } from 'react';
 import { useLanguageTable } from '@/hooks/useLanguageTable';
 import { Combobox } from '@ui/components/shared/combobox.jsx';
 import { isEnter } from '@ui/lib/chords.js';
@@ -28,6 +28,10 @@ const INPUT_CLASS =
  * with no row picked leaves the input, so `onBlur` is where a typed value is
  * kept. `showName` puts the name of a code the table knows under the input.
  * The table loads on first focus, or at once when a name is to be shown.
+ * Only the input that has focus searches it: a fields table has one input per
+ * row, and the combobox runs its filter on every render, so every row
+ * searching the 8,623 languages for its own value made each keystroke in the
+ * table wait on all of them.
  */
 export const LanguageCodeInput = forwardRef(function LanguageCodeInput(
   {
@@ -35,6 +39,7 @@ export const LanguageCodeInput = forwardRef(function LanguageCodeInput(
     onChange,
     onPick,
     onFocus,
+    onBlur,
     codeOf = languageCode,
     showName = false,
     className,
@@ -44,6 +49,7 @@ export const LanguageCodeInput = forwardRef(function LanguageCodeInput(
   ref,
 ) {
   const { rows, load } = useLanguageTable(showName && Boolean(value));
+  const [focused, setFocused] = useState(false);
   const known = showName ? findLanguageByCode(rows, value) : null;
   const listed = useMemo(
     () => (rows && codeOf !== languageCode ? rows.filter((row) => codeOf(row)) : rows),
@@ -55,18 +61,25 @@ export const LanguageCodeInput = forwardRef(function LanguageCodeInput(
       // The list is the search's, not a filter over options handed in.
       options={[]}
       filter={({ search }) =>
-        searchLanguages(listed, search).map((row) => ({
-          value: codeOf(row),
-          label: languageRowLabel(row),
-          row,
-        }))
+        focused
+          ? searchLanguages(listed, search).map((row) => ({
+              value: codeOf(row),
+              label: languageRowLabel(row),
+              row,
+            }))
+          : []
       }
       value={value ?? ''}
       onChange={(text) => onChange?.(text)}
       onSubmit={(code, option) => onPick?.(code, option.row)}
       onFocus={(e) => {
+        setFocused(true);
         load();
         onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        onBlur?.(e);
       }}
       onKeyDown={(e, state) => {
         if (isEnter(e) && !state.activeOption) {
