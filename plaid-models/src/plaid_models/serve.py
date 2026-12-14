@@ -18,7 +18,8 @@ channel was opened with.
 Every IGT project the token covers also gets one control channel, switched on
 or not, ``trained-models`` (``status.CONTROL_SERVICE_ID``), which the Models page
 asks for a project's documents, a training's held-out report, a training
-now, or a kept model put back in use (:class:`ControlService`). It declares no
+now, or a kept model put back in use (:class:`ControlService`), and an
+administrator's admin area asks for the state of the whole host. It declares no
 task, so no spot in the app offers it, and it declares delegation, so a
 member who only reads the project may ask it (core then requires reader,
 not writer). It answers from the records of its own project only. The app
@@ -42,16 +43,16 @@ from plaid_client.services import Refusal, ServiceCancelled, ServiceRegistration
 from plaid_client import build_extras
 
 from .access import EVERY, Reach
-from .cache import ModelCache, RequestQueue
+from .cache import ModelCache, RequestQueue, gpu_memory
 from .channels import ChannelSpec, Key, channel_spec, plan_channels, stale_service_ids
 from .home import Home, is_safe_id
 from . import planner, settings
-from .plugins import Plugins, RequestContext
+from .plugins import Plugins, RequestContext, registry
 from .project import enabled_fields, igt_shape, is_igt
-from .recipe import as_rows
+from .recipe import as_rows, code_version
 from .reports import PAGE_DEFAULT, read_report, report_page
-from .status import (CONTROL_SERVICE_ID, extra_scores, publish, published_abouts, score_list, shown_run,
-                     shown_units, units_status)
+from .status import (CONTROL_SERVICE_ID, extra_scores, failure_of, publish, published_abouts, score_list,
+                     shown_run, shown_units, units_status)
 from .plugins.speech import require_regions
 from .tasks import GLOSS, SPEECH, TASKS, TRANSLATION, language_problem, project_units, task_of
 from .records import is_ask, now_iso
@@ -149,6 +150,9 @@ class ChannelService(BaseService):
 
 ALREADY_RUNNING = 'A training is already running.'
 NOT_A_MAINTAINER = 'Only a maintainer of this project may do this.'
+NOT_AN_ADMIN = 'Only an administrator may see this.'
+#: How many ended trainings the ``host`` action lists.
+RECENT_TRAININGS = 10
 NO_REPORT = 'This training has no report.'
 
 
@@ -199,7 +203,7 @@ def control_extras() -> dict:
     a reader may ask it."""
     extras = build_extras(tasks=[], summary='Answers the Models page of this project: its documents, the '
                           'held-out report and recipe of a training, Train now, Use this model for a kept model, '
-                          'and the trainings waiting or under way.',
+                          'the trainings waiting or under way, and the whole host for an administrator.',
                           delegation=True)
     return extras
 
@@ -245,8 +249,11 @@ class ControlService(BaseService):
             result = host.use(pid, request_data.get('unit_id'), request_data.get('run_id'), requester)
         elif action == 'trainings':
             result = host.trainings(pid)
+        elif action == 'host':
+            result = host.host_state(requester)
         else:
-            raise Refusal(f'Unknown action {action!r}. One of: documents, report, recipe, train, use, trainings.')
+            raise Refusal(f'Unknown action {action!r}. One of: documents, report, recipe, train, use, trainings, '
+                          'host.')
         response_helper.complete(result)
 
 
@@ -299,6 +306,10 @@ class Host:
         self.reach = reach
         #: The projects whose skip the log said once already.
         self._said_skipped: set = set()
+        #: When this server started, for the admin area.
+        self.started_at = now_iso()
+        #: The code version as ``code_version()`` reads it, read once on first ask.
+        self._code: Optional[tuple] = None
 
     def mark_busy(self, key: Key, delta: int) -> None:
         with self._busy_lock:
@@ -505,6 +516,64 @@ class Host:
             return bool((self.sync_client.users.get(user_id) or {}).get('is_admin'))
         except Exception:  # noqa: BLE001 - not known: not an admin
             return False
+
+    def is_admin(self, user_id: Optional[str]) -> bool:
+        """Whether ``user_id`` is an admin of the server, as it says now."""
+        if not user_id:
+            return False
+        try:
+            return bool((self.sync_client.users.get(user_id) or {}).get('is_admin'))
+        except Exception:  # noqa: BLE001 - not known: not an admin
+            return False
+
+    def host_state(self, requester: Optional[str]) -> dict:
+        """The whole host, for an administrator: since when it serves, its
+        code, the trainings under way (any pass's, a command-line one
+        included, while a pass holds the lock) and waiting, the last ones
+        that ended, the models loaded and their cap, and the GPU's memory
+        when a plug-in already uses it. Every project is named by id only."""
+        if not self.is_admin(requester):
+            raise Refusal(NOT_AN_ADMIN)
+        if self._code is None:
+            self._code = code_version()
+        commit, changed = self._code
+        plugins = registry()
+
+        def task(run):
+            return task_of(plugins.get(run.get('plugin'))) if run.get('plugin') in plugins else None
+
+        def unit(run):
+            return {'projectId': run['project_id'], 'unitId': run['field_id'], 'fieldName': run.get('field_name'),
+                    'task': task(run), 'plugin': run.get('plugin') or None, 'runId': run['id']}
+
+        training = []
+        if pass_running(self.home):
+            for r in self.records.interrupted_runs():
+                snapshot = r.get('snapshot') or {}
+                training.append({**unit(r), 'startedAt': r.get('started_at'), 'trigger': snapshot.get('trigger'),
+                                 'askedAt': snapshot.get('asked_at')})
+        waiting = []
+        for r in self.records.waiting_runs():
+            snapshot = r.get('snapshot') or {}
+            waiting.append({**unit(r), 'askedAt': snapshot.get('asked_at') or r.get('started_at'),
+                            'trigger': snapshot.get('trigger')})
+        recent = []
+        for r in self.records.finished_runs(RECENT_TRAININGS):
+            failed = r['status'] == 'failed'
+            entry = {**unit(r), 'startedAt': r.get('started_at'), 'finishedAt': r.get('finished_at'),
+                     'trigger': (r.get('snapshot') or {}).get('trigger'),
+                     'outcome': 'failed' if failed else (r.get('decision') or 'promoted')}
+            if failed:
+                entry['failure'] = failure_of(r.get('reason'))[0]
+            recent.append(entry)
+        loaded = []
+        for run_id, mb in self.cache.held():
+            r = self.records.run(run_id)
+            if r:
+                loaded.append({**unit(r), 'megabytes': mb})
+        return {'startedAt': self.started_at, 'code': {'version': commit, 'changed': changed},
+                'training': training, 'waiting': waiting, 'recent': recent, 'loaded': loaded,
+                'cap': self.cache.budget(), 'gpu': gpu_memory()}
 
     def _reap_trainings(self) -> None:
         """Forget the passes this server started that ended. What one was

@@ -10,8 +10,8 @@ from plaid_client import testing as servicetest
 import igt_fake as F
 from plaid_models.home import Home
 from plaid_models.plugins import Plugins
-from plaid_models.serve import (ALREADY_IN_USE, ALREADY_RUNNING, NO_RECIPE, NO_REPORT, NOT_A_MAINTAINER, NOT_KEPT,
-                                NOT_THIS_UNITS, ControlService, Host, control_extras)
+from plaid_models.serve import (ALREADY_IN_USE, ALREADY_RUNNING, NO_RECIPE, NO_REPORT, NOT_A_MAINTAINER,
+                                NOT_AN_ADMIN, NOT_KEPT, NOT_THIS_UNITS, ControlService, Host, control_extras)
 from plaid_models.trainer import Trainer
 
 MAINTAINER, WRITER, ADMIN = 'keeper@x.com', 'writer@x.com', 'root@x.com'
@@ -288,6 +288,81 @@ def test_use_waits_for_no_training(tmp_path):
     with open(home.path / 'train.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         assert ask(host, 'pa', {'action': 'use', 'unit_id': F.GLOSS, 'run_id': first}).errors == [ALREADY_RUNNING]
+
+
+def test_the_host_is_an_administrators_only(tmp_path):
+    _home, host, _ = setup(tmp_path)
+    for who in (MAINTAINER, WRITER, None):
+        assert ask(host, 'pa', {'action': 'host'}, requester=who).errors == [NOT_AN_ADMIN]
+    assert ask(host, 'pa', {'action': 'host'}, requester=ADMIN).errors == []
+
+
+def test_the_host_says_what_trains_waits_ended_and_is_loaded_across_projects(tmp_path):
+    home, host, _ = setup(tmp_path)
+    [idle] = ask(host, 'pa', {'action': 'host'}, requester=ADMIN).results
+    assert idle['startedAt'] == host.started_at and idle['training'] == [] and idle['waiting'] == []
+    assert idle['cap'] == {'models': 2} and idle['loaded'] == [] and idle['gpu'] is None
+    assert set(idle['code']) == {'version', 'changed'}
+    # The setup's two first trainings ended, newest first, each named by its project.
+    assert [(r['projectId'], r['outcome'], r['task'], r['plugin']) for r in idle['recent']] == [
+        ('pb', 'promoted', 'gloss', 'lookup'), ('pa', 'promoted', 'gloss', 'lookup')]
+    assert all(r['startedAt'] and r['finishedAt'] for r in idle['recent'])
+    # A failure says why.
+    home.records.add_run(project_id='pa', field_id=F.GLOSS, plugin='lookup', status='failed',
+                         started_at='2026-12-14T09:00:00Z', finished_at='2099-01-01T00:00:00Z',
+                         reason='interrupted: killed')
+    # B's gloss trains under a pass of another process (the lock), A's waits behind it.
+    b = home.records.add_run(project_id='pb', field_id=F.GLOSS, field_name='Gloss', plugin='lookup',
+                             status='training', started_at='2026-12-14T07:00:00Z', snapshot={'trigger': 'grew'})
+    asked = home.records.ask('pa', F.GLOSS, 'Gloss')
+    with host.cache.using(home.records.active('pa', F.GLOSS).run_id, lambda: object(), kind='lookup'):
+        pass
+    with open(home.path / 'train.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        [busy] = ask(host, 'pb', {'action': 'host'}, requester=ADMIN).results
+    [now] = busy['training']
+    assert (now['projectId'], now['runId'], now['fieldName'], now['startedAt'], now['trigger']) == (
+        'pb', b, 'Gloss', '2026-12-14T07:00:00Z', 'grew')
+    [w] = busy['waiting']
+    assert (w['projectId'], w['runId'], w['trigger']) == ('pa', asked, 'asked') and w['askedAt']
+    assert busy['recent'][0]['outcome'] == 'failed' and busy['recent'][0]['failure'] == 'interrupted'
+    [m] = busy['loaded']
+    assert (m['projectId'], m['unitId'], m['megabytes']) == ('pa', F.GLOSS, 0)
+    # No pass holds the lock: a run left training by a killed pass is not under way.
+    [after] = ask(host, 'pb', {'action': 'host'}, requester=ADMIN).results
+    assert after['training'] == []
+
+
+def test_the_gpu_is_read_only_where_a_plug_in_started_it(monkeypatch):
+    import sys
+    from plaid_models import cache
+
+    class Cuda:
+        def is_available(self):
+            return True
+
+        def is_initialized(self):
+            return True
+
+        def current_device(self):
+            return 0
+
+        def mem_get_info(self, i):
+            return (6 * cache.MB, 10 * cache.MB)
+
+    class Torch:
+        cuda = Cuda()
+
+    monkeypatch.setitem(sys.modules, 'torch', Torch())
+    assert cache.gpu_memory() == {'usedMb': 4, 'totalMb': 10}
+
+    def broken(i):
+        raise RuntimeError('no')
+
+    monkeypatch.setattr(Torch.cuda, 'mem_get_info', broken)
+    assert cache.gpu_memory() is None
+    monkeypatch.delitem(sys.modules, 'torch')
+    assert cache.gpu_memory() is None
 
 
 def test_an_unknown_action_is_refused(tmp_path):

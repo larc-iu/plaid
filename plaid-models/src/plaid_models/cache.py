@@ -53,6 +53,20 @@ def gpu_allocated() -> int:
     return sum(torch.cuda.memory_allocated(i) for i in range(torch.cuda.device_count()))
 
 
+def gpu_memory() -> Optional[dict]:
+    """``{'usedMb', 'totalMb'}`` of the GPU a plug-in already started CUDA
+    on, every process's use counted, or None when no plug-in did or it
+    cannot be read. torch is never imported here."""
+    torch = sys.modules.get('torch')
+    try:
+        if torch is None or not torch.cuda.is_available() or not torch.cuda.is_initialized():
+            return None
+        free, total = torch.cuda.mem_get_info(torch.cuda.current_device())
+        return {'usedMb': round((total - free) / MB), 'totalMb': round(total / MB)}
+    except Exception:  # noqa: BLE001 - not read: not shown
+        return None
+
+
 class ModelCache:
     """Dropping a model loses the cache's reference only, and calls its
     ``close()`` when it has one (an adapter then leaves its base model, and
@@ -291,6 +305,16 @@ class ModelCache:
                       if k not in self._pins and now - self._used.get(k, now) >= self.idle_seconds]:
                 gone.append(self._drop(k, 'idle'))
         _close(gone)
+
+    def held(self) -> list:
+        """``(key, megabytes)`` of each model loaded, least recently used
+        first. A model's megabytes are its last measured cost (0 on CPU)."""
+        with self._lock:
+            return [(k, self._mb(self._cost_of(k))) for k in self._models]
+
+    def budget(self) -> dict:
+        """The cap in force: ``{'models': n}`` or ``{'megabytes': n}``."""
+        return {'megabytes': self.memory_mb} if self.memory_mb is not None else {'models': self.capacity}
 
     def summary(self) -> str:
         """One line for the operator: models loaded, megabytes held, the budget."""

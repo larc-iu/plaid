@@ -419,6 +419,14 @@ class Records:
         with self._conn() as c:
             c.executemany("DELETE FROM runs WHERE id = ? AND status = 'waiting'", [(r,) for r in run_ids])
 
+    def finished_runs(self, limit: int) -> List[Dict[str, Any]]:
+        """The last ``limit`` trainings that ended, trained or failed, across
+        every project still served, newest first."""
+        with self._conn() as c:
+            return [self._run(r) for r in c.execute(
+                "SELECT * FROM runs WHERE status IN ('trained', 'failed') AND closed_at IS NULL "
+                "AND finished_at IS NOT NULL ORDER BY finished_at DESC, rowid DESC LIMIT ?", (limit,)).fetchall()]
+
     def interrupted_runs(self) -> List[Dict[str, Any]]:
         """Runs left ``training`` by a pass that was killed."""
         with self._conn() as c:
