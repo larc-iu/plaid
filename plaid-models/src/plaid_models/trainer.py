@@ -473,11 +473,15 @@ class Trainer:
             if shape is None:
                 continue
             # Each notifies as a failure, when its unit is still one of the project's.
-            units = {u.id: u for u in project_units(shape, ALL_TASKS)}
-            for run_id in run_ids:
-                run = self.records.run(run_id)
-                if run and run['field_id'] in units:
-                    self._notify(project, units[run['field_id']], run_id, notices.FAILED, reason=run['reason'])
+            try:
+                units = {u.id: u for u in project_units(shape, ALL_TASKS)}
+                ended = [(units[r['field_id']], r) for r in map(self.records.run, run_ids)
+                         if r and r['field_id'] in units]
+            except Exception as e:  # noqa: BLE001 - a notice is never a reason to fail a pass
+                self.log(f'Project {pid}: no notice of its interrupted runs: {notices.one_line(e)}')
+                continue
+            for u, run in ended:
+                self._notify(project, u, run['id'], notices.FAILED, reason=run['reason'])
 
     def _prune_projects(self, listed: set) -> None:
         """Delete what the home folder holds of projects an admin's listing no
@@ -824,8 +828,8 @@ class Trainer:
                 return
             args = notices.notice(kind, project_id=pid, task=u.task, unit_id=u.id, field=u.name, run_id=run_id,
                                   **kw)
-        except Exception:  # noqa: BLE001 - a notice is never a reason to fail a pass
-            self.log(f'  No notice for run {run_id}:\n{traceback.format_exc()}')
+        except Exception as e:  # noqa: BLE001 - a notice is never a reason to fail a pass
+            self.log(f'  No notice for run {run_id}: {notices.one_line(e)}')
             return
         if notices.post(self.client, pid, args, self.log):
             self.log(f'  Notified the maintainers: {args["title"]}.')

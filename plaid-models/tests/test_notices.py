@@ -41,7 +41,7 @@ def test_a_first_model_posts_one_notice_with_its_score_and_link(tmp_path):
     assert pid == F.PID
     assert kw == {
         'kind': 'models.first-model', 'to': 'maintainers',
-        'title': 'First word analysis model for Gloss in use',
+        'title': 'The first word analysis model for Gloss is in use',
         'body': 'Score: 86%.',
         'link': f'/igt/projects/{F.PID}?tab=models&training={run_id}',
         'data': {'task': 'gloss', 'unitId': F.GLOSS, 'field': 'Gloss', 'runId': run_id,
@@ -66,11 +66,11 @@ def test_a_better_model_and_a_worse_one_each_post_their_kind_with_both_scores(tm
     trainer(client, home, 'spy', spy).run()
     assert kinds(client) == ['models.first-model', 'models.new-model', 'models.not-better']
     new, worse = client.notices[1][1], client.notices[2][1]
-    assert new['title'] == 'New word analysis model for Gloss in use'
-    assert new['body'] == 'Score: 90%, previously 80%.'
+    assert new['title'] == 'A new word analysis model for Gloss is in use'
+    assert new['body'] == 'Score: 90%. Previous model: 80%.'
     assert new['data']['score'] == 0.9 and new['data']['previousScore'] == 0.8
-    assert worse['title'] == 'New word analysis model for Gloss not better'
-    assert worse['body'] == 'Score: 70%. Current model: 90%.'
+    assert worse['title'] == 'The word analysis model for Gloss was trained again'
+    assert worse['body'] == 'The current model stays. New model: 70%. Current model: 90%.'
     assert worse['data']['runId'] == home.records.last_run(F.PID, F.GLOSS)['id']
 
 
@@ -83,7 +83,7 @@ def test_a_failure_posts_only_when_the_previous_training_did_not_fail_the_same_w
     [(_, kw)] = client.notices
     run_id = home.records.last_run(F.PID, F.GLOSS)['id']
     assert kw['kind'] == 'models.training-failed'
-    assert kw['title'] == 'Word analysis model for Gloss failed to train'
+    assert kw['title'] == 'The word analysis model for Gloss failed to train'
     assert kw['body'] == 'It stopped on an error: train_retrieval.py failed (exit 1).'
     assert kw['data'] == {'task': 'gloss', 'unitId': F.GLOSS, 'field': 'Gloss', 'runId': run_id,
                           'failure': 'error', 'failureDetail': 'train_retrieval.py failed (exit 1).'}
@@ -210,13 +210,16 @@ def test_rescore_posts_nothing(tmp_path):
 
 @pytest.mark.parametrize('task, kind, field, scores, previous, title, body', [
     (TRANSLATION, notices.NEW_MODEL, 'Free', {'chrf': 41.44}, {'chrf': 38.0},
-     'New translation model for Free in use', 'Score: chrF 41.4, previously chrF 38.0.'),
+     'A new translation model for Free is in use', 'Score: chrF 41.4. Previous model: chrF 38.0.'),
     (SPEECH, notices.NOT_BETTER, 'Alignment', {'cer': 0.2}, {'cer': 0.183},
-     'New speech-to-text model not better', 'Score: CER 20.0%. Current model: CER 18.3%.'),
+     'The speech-to-text model was trained again',
+     'The current model stays. New model: CER 20.0%. Current model: CER 18.3%.'),
     (SPEECH, notices.FIRST_MODEL, 'Alignment', {'cer': 0.25}, None,
-     'First speech-to-text model in use', 'Score: CER 25.0%.'),
+     'The first speech-to-text model is in use', 'Score: CER 25.0%.'),
     (GLOSS, notices.NEW_MODEL, 'Gloss', {'word_accuracy': 0.5}, None,
-     'New word analysis model for Gloss in use', 'Score: 50%.'),
+     'A new word analysis model for Gloss is in use', 'Score: 50%.'),
+    (GLOSS, notices.NOT_BETTER, 'Gloss', {}, None,
+     'The word analysis model for Gloss was trained again', 'The current model stays.'),
 ])
 def test_each_task_words_its_title_and_score(task, kind, field, scores, previous, title, body):
     n = notices.notice(kind, project_id='p', task=task, unit_id='u', field=field, run_id='r',
@@ -228,5 +231,43 @@ def test_each_task_words_its_title_and_score(task, kind, field, scores, previous
 def test_a_speech_model_that_transcribed_nothing_says_so():
     n = notices.notice(notices.FAILED, project_id='p', task=SPEECH, unit_id='u', field='A', run_id='r',
                        reason='predicts-nothing')
-    assert n['title'] == 'Speech-to-text model failed to train'
+    assert n['title'] == 'The speech-to-text model failed to train'
     assert n['body'] == 'Its model transcribed nothing, so it was not used.'
+
+
+def test_a_notice_that_cannot_be_made_is_one_log_line_and_changes_nothing(tmp_path, monkeypatch):
+    def broken(*a, **kw):
+        raise ValueError('bad\nnotice')
+    monkeypatch.setattr(notices, 'notice', broken)
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    lines = []
+    logged_trainer(client, home, lines).run()
+    assert home.records.active(F.PID, F.GLOSS) is not None and client.notices == []
+    [line] = [ln for ln in lines if 'No notice' in ln]
+    assert '\n' not in line and line.endswith('ValueError: bad notice')
+
+
+def test_a_refusal_whose_message_has_lines_is_still_one_line(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    client.notify_error = RuntimeError('first\nsecond')
+    lines = []
+    logged_trainer(client, Home(tmp_path), lines).run()
+    [line] = [ln for ln in lines if 'was not posted' in ln]
+    assert line.endswith('RuntimeError: first second')
+
+
+def test_a_failure_after_an_old_failed_record_with_no_reason_is_an_error_again(tmp_path):
+    """A home from before reasons were recorded: its failed run reads as an
+    error, so a new error posts nothing and another code posts."""
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    old = home.records.add_run(project_id=F.PID, field_id=F.GLOSS, field_name='Gloss', plugin='exits',
+                               plugin_version='1', status='failed', eligible=24, digest='x')
+    assert home.records.run(old)['reason'] is None
+    logged_trainer(client, home, [], Exits(), force=True).run()
+    assert client.notices == []
+    _left_training(home)
+    trainer(client, home).run(['another-project'])
+    assert kinds(client) == ['models.training-failed']
+    assert client.notices[0][1]['data']['failure'] == 'interrupted'

@@ -48,11 +48,14 @@ METRICS = {GLOSS: ('word_accuracy', 'wordAccuracy'), TRANSLATION: ('chrf', 'chrf
 _TASK_NAMES = {GLOSS: 'word analysis', TRANSLATION: 'translation', SPEECH: 'speech-to-text'}
 
 _TITLES = {
-    FAILED: '{Task} model{for_field} failed to train',
-    FIRST_MODEL: 'First {task} model{for_field} in use',
-    NEW_MODEL: 'New {task} model{for_field} in use',
-    NOT_BETTER: 'New {task} model{for_field} not better',
+    FAILED: 'The {task} model{for_field} failed to train',
+    FIRST_MODEL: 'The first {task} model{for_field} is in use',
+    NEW_MODEL: 'A new {task} model{for_field} is in use',
+    NOT_BETTER: 'The {task} model{for_field} was trained again',
 }
+
+#: A ``not-better`` notice's first sentence, before its scores.
+STAYS = 'The current model stays.'
 
 _NOTHING = {GLOSS: 'Its model proposed no analysis, so it was not used.',
             TRANSLATION: 'Its model translated nothing, so it was not used.',
@@ -86,8 +89,7 @@ def score_text(task: str, value: float) -> str:
 def title(kind: str, task: str, field: str) -> str:
     # The speech-to-text unit is the time-alignment layer, whose name says nothing.
     for_field = '' if task == SPEECH else f' for {field}'
-    name = _TASK_NAMES[task]
-    return _TITLES[kind].format(task=name, Task=name[0].upper() + name[1:], for_field=for_field)
+    return _TITLES[kind].format(task=_TASK_NAMES[task], for_field=for_field)
 
 
 def failure_body(task: str, failure: str, detail: Optional[str]) -> str:
@@ -102,14 +104,21 @@ def failure_body(task: str, failure: str, detail: Optional[str]) -> str:
 
 
 def score_body(kind: str, task: str, score: Optional[float], previous: Optional[float]) -> Optional[str]:
+    """The scores' sentences, as the Models tab names its columns: a model
+    kept says first that the current model stays."""
+    if kind == NOT_BETTER:
+        parts = [STAYS]
+        if score is not None:
+            parts.append(f'New model: {score_text(task, score)}.')
+            if previous is not None:
+                parts.append(f'Current model: {score_text(task, previous)}.')
+        return ' '.join(parts)
     if score is None:
         return None
     now = score_text(task, score)
     if previous is None:
         return f'Score: {now}.'
-    if kind == NEW_MODEL:
-        return f'Score: {now}, previously {score_text(task, previous)}.'
-    return f'Score: {now}. Current model: {score_text(task, previous)}.'
+    return f'Score: {now}. Previous model: {score_text(task, previous)}.'
 
 
 def notice(kind: str, *, project_id: str, task: str, unit_id: str, field: str, run_id: str,
@@ -145,6 +154,12 @@ def repeats_failure(reason: Optional[str], previous_run: Optional[dict]) -> bool
             and failure_of(previous_run.get('reason'))[0] == failure_of(reason)[0])
 
 
+def one_line(e: BaseException) -> str:
+    """An exception as one log line: its type and its message, whitespace
+    runs joined."""
+    return ' '.join(f'{type(e).__name__}: {e}'.split())
+
+
 def _too_old(e: BaseException) -> bool:
     """Whether the server answered that it has no such route: a 404 or 405
     with no error of its own (a project it does not know answers one)."""
@@ -166,5 +181,5 @@ def post(client, project_id: str, args: dict, log: Callable[[str], None]) -> boo
             _said_too_old = True
             log('This Plaid server has no notifications: no notice is posted to maintainers.')
         else:
-            log(f'  The notice to the maintainers of project {project_id} was not posted: {e}')
+            log(f'  The notice to the maintainers of project {project_id} was not posted: {one_line(e)}')
         return False

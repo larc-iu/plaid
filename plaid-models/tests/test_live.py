@@ -455,7 +455,7 @@ def test_a_training_notifies_the_projects_maintainers(core, tmp_path):
         assert len(mine) == 1
         [n] = mine
         assert n['kind'] == 'models.first-model'
-        assert n['title'] == 'First word analysis model for Gloss in use'
+        assert n['title'] == 'The first word analysis model for Gloss is in use'
         assert n['body'].startswith('Score: ') and n['link'].startswith(f'/igt/projects/{pid}?tab=models&training=')
         assert n['data']['task'] == 'gloss' and n['data']['unitId'] == ids[F.GLOSS]
         assert n['data']['metric'] == 'wordAccuracy' and isinstance(n['data']['score'], float)
