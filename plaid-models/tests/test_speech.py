@@ -228,7 +228,7 @@ def test_speech_has_a_minimum_of_its_own(tmp_path):
     assert (u['state'], u['reason'], u['minimumSentences']) == ('not-enough-data', 'too-few-sentences', 100)
 
 
-def test_train_now_counts_a_speech_units_minimum_in_segments(tmp_path):
+def test_train_now_on_a_speech_unit_the_last_pass_found_too_small_asks(tmp_path):
     from plaid_models.serve import ControlService
     settings.use(settings.DEFAULTS)
     client = F.FakeClient(F.project(SPEECH_ON, alignment=True), sdocs(12))
@@ -247,13 +247,18 @@ def test_train_now_counts_a_speech_units_minimum_in_segments(tmp_path):
             @staticmethod
             def get(uid):
                 return {'id': uid, 'is_admin': False}
+    class Proc:
+        def poll(self):
+            return None
     host = Host(None, home, Plugins(), sync_client=Sync(), log=lambda m: None, speaking=True,
-                train_command=lambda pid: ['train'])
+                train_command=lambda pid: ['train'], popen=lambda argv, **kw: Proc())
     helper = servicetest.Helper(project_id=F.PID)
     helper.requester_id = 'keeper@x.com'
     h = servicetest.run(ControlService(host, F.PID),
                         {'action': 'train', 'unit_id': F.ALIGN, 'requester_id': 'keeper@x.com'}, helper)
-    assert h.errors == ['Not enough checked segments yet: a training needs 100.']
+    # The records' count is the last pass's: the pass counts again and decides.
+    assert h.errors == [] and h.results[0]['started'] is True
+    assert [r['field_id'] for r in home.records.waiting_runs(F.PID)] == [F.ALIGN]
 
 
 def test_keep_the_better_takes_the_lower_cer(tmp_path):

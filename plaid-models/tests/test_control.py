@@ -217,10 +217,18 @@ def test_the_trainings_waiting_or_under_way_say_nothing_of_another_project(tmp_p
     assert mine == {'trainings': [], 'otherProject': None}
 
 
-def test_train_now_refuses_off_too_few_and_a_server_that_cannot(tmp_path):
+def test_train_now_asks_on_a_count_the_last_pass_found_too_low(tmp_path):
+    """MR-TRAINER H3, MR-JOURNEY H1: the records' count is the last pass's.
+    Checked sentences added since may be enough, so the pass decides."""
     home, host, started = setup(tmp_path, n_b=2, per=2)
-    assert ask(host, 'pb', {'action': 'train', 'unit_id': F.GLOSS}).errors == [
-        'Not enough checked sentences yet: a training needs 10.']
+    assert home.records.states('pb')[F.GLOSS]['state'] == 'not-enough-data'
+    [out] = ask(host, 'pb', {'action': 'train', 'unit_id': F.GLOSS}).results
+    assert out['started'] is True and started == [['train', '--project', 'pb']]
+    assert [r['field_id'] for r in home.records.waiting_runs('pb')] == [F.GLOSS]
+
+
+def test_train_now_refuses_off_and_a_server_that_cannot(tmp_path):
+    home, host, started = setup(tmp_path)
     host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'fields': {}}
     assert ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).errors == ['Training is off for this field.']
     # A project with training on and no pass yet may ask.

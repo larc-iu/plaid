@@ -46,7 +46,7 @@ from .access import EVERY, Reach
 from .cache import ModelCache, RequestQueue, gpu_memory
 from .channels import ChannelSpec, Key, channel_spec, plan_channels, stale_service_ids
 from .home import Home, is_safe_id
-from . import planner, settings
+from . import settings
 from .plugins import Plugins, RequestContext, registry
 from .project import enabled_fields, igt_shape, is_igt
 from .recipe import as_rows, code_version
@@ -54,7 +54,7 @@ from .reports import PAGE_DEFAULT, read_report, report_page
 from .status import (CONTROL_SERVICE_ID, extra_scores, failure_of, publish, published_abouts, score_list,
                      shown_run, shown_units, units_status)
 from .plugins.speech import require_regions
-from .tasks import GLOSS, SPEECH, TASKS, TRANSLATION, language_problem, project_units, task_of
+from .tasks import GLOSS, SPEECH, TRANSLATION, language_problem, project_units, task_of
 from .records import is_ask, now_iso
 
 
@@ -692,10 +692,9 @@ class Host:
         if not units:
             raise Refusal(NOT_TRAINED_HERE)
         [unit] = units
-        state = self.records.states(project_id).get(unit.id) or {}
-        minimum = planner.minimum_sentences(unit.task)
-        if state.get('eligible') is not None and state['eligible'] < minimum:
-            raise Refusal(f'Not enough checked {TASKS[unit.task].items} yet: a training needs {minimum}.')
+        # No count here: the one the records hold is the last pass's, which
+        # may be days old. The pass counts today's, and a unit with too few
+        # ends as it does at night, its reason on the card.
         if self.train_command is None:
             raise Refusal('This server cannot start a training.')
         if pass_running(self.home) and any(r['field_id'] == unit.id and r['status'] == 'training'
