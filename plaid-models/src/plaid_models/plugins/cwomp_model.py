@@ -337,8 +337,8 @@ def adapter_base(encoder_dir: Path) -> Optional[str]:
 
 class EncoderBackend:
     """``adapters.AdapterHost``'s library calls for CWoMP's encoder. The base
-    is LaBSE's transformer as sentence-transformers wraps it, opened once in
-    a serving process, and an adapter is a model's encoder folder."""
+    is LaBSE's transformer as sentence-transformers wraps it, one in a serving
+    process while any model is loaded, and an adapter is a model's encoder folder."""
 
     def __init__(self, device=None):
         #: As ``CwompModel``'s: a torch device name, or None for the GPU when there is one.

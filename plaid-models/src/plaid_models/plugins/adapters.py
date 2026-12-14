@@ -14,7 +14,7 @@ class AdapterHost:
 
     The base is opened at the first attach and dropped when the last adapter
     leaves, so a process serving no model of the kind holds none. One lock covers
-    attaching, detaching, and choosing an adapter then translating with it,
+    attaching, detaching, and choosing an adapter then running the base with it,
     so the base runs one request at a time across projects.
 
     ``backend`` makes the library calls (NLLB's ``PeftBackend``, CWoMP's

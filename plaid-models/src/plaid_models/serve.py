@@ -97,7 +97,7 @@ class ChannelService(BaseService):
 
     def load(self, path: Path):
         """The model as served: a plug-in that shares one base model between
-        projects (NLLB's adapters) loads it its own way, any other as for scoring."""
+        projects (NLLB's and CWoMP's adapters) loads it its own way, any other as for scoring."""
         for_serving = getattr(self.plugin, 'load_for_serving', None)
         return for_serving(path, self.spec.run_id) if for_serving else self.plugin.load(path)
 
