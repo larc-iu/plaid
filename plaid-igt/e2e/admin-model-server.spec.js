@@ -128,13 +128,17 @@ test('a maintainer’s server shows, by whose it is, with its failed pass', asyn
   await expect.poll(() => controlLive(keeperProjectId), { timeout: 60000 }).toBe(true);
 
   await openTab(page);
-  const status = page.locator('[data-status-line]');
-  await expect(status).toHaveCount(1, { timeout: 30000 });
+  // The admin's own server, not running, is said first.
+  const lines = page.locator('[data-status-line]');
+  await expect(lines).toHaveCount(2, { timeout: 30000 });
+  await expect(lines.first()).toHaveText('Your model server is not running.');
+  const status = lines.nth(1);
   await expect(status).toContainText(`Run by ${KEEPER_NAME}: Running.`);
   await expect(status).toContainText('The last training pass failed.');
   const pass = page.getByTestId('last-pass');
   await expect(pass).toContainText('StateFailed');
   await expect(pass).toContainText('Projects that failed1');
+  await expect(pass).toContainText("Why it failed is in the pass's output");
   // The status line's jump goes to the pass.
   await status.getByRole('button', { name: 'The last training pass failed.' }).click();
   await expect(pass).toBeInViewport();
@@ -214,9 +218,14 @@ test('an admin sees what trains, what waits and what ended, across projects', as
   await expect(requests).toContainText('Word analysis');
   await expect(requests).toContainText('Failed');
   await expect(requests).toContainText(readToken().userId);
-  await section('Recent requests').getByRole('button', { name: 'Failed only' }).click();
+  const mine = page.locator('[data-status-line]').first();
+  await expect(mine).toContainText("1 project is held by another account's model server.");
+  // The line's failed requests turn on Failed only, which keeps it.
+  await mine.getByRole('button', { name: '1 request failed in the last hour.' }).click();
+  await expect(
+    section('Recent requests').getByRole('button', { name: 'Failed only' }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await expect(requests).toHaveCount(1);
-  await expect(page.locator('[data-status-line]').first()).toContainText('1 failed request.');
   await expect(section('Requests since the server started').locator('tbody tr')).toHaveText([
     'Speech-to-text00',
     'Translation00',
