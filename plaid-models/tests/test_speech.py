@@ -35,18 +35,19 @@ def speech_minimum():
     settings.use(replace(settings.DEFAULTS, speech_minimum_segments=10))
 
 
-def segments(i, prov='human'):
-    """Four segments, each as long in seconds as its text is in characters / 4."""
+def segments(i, prov='human', per=4):
+    """``per`` segments, each as long in seconds as its text is in characters / 4."""
     out, t = [], 0.0
-    for k in range(4):
+    for k in range(per):
         text = TEXTS[(i + k) % len(TEXTS)]
         out.append((text, t, t + len(text) / 4, prov))
         t += len(text) / 4 + 0.5
     return out
 
 
-def sdocs(n, prefix='d', prov='human', version=1, media=True):
-    return [F.speech_document(f'{prefix}{i}', segments(i, prov), version=version, media=media) for i in range(n)]
+def sdocs(n, prefix='d', prov='human', version=1, media=True, per=4):
+    return [F.speech_document(f'{prefix}{i}', segments(i, prov, per), version=version, media=media)
+            for i in range(n)]
 
 
 class Spy(LengthPlugin):
@@ -137,20 +138,20 @@ def test_normalisation_is_nfc_and_collapsed_space_and_keeps_case():
 # --- training ---------------------------------------------------------------------
 
 def test_a_first_pass_trains_speech_on_the_projects_one_split(tmp_path):
-    client = F.FakeClient(F.project(ALL_ON, alignment=True), sdocs(12))
+    client = F.FakeClient(F.project(ALL_ON, alignment=True), sdocs(12, per=20))
     home = Home(tmp_path)
     t = trainer(client, home)
     t.run()
     assert t.decisions[F.PID][F.ALIGN] == planner.Decision(planner.TRAIN, planner.NO_MODEL)
     [r] = home.records.runs(F.PID, F.ALIGN)
     assert r['status'] == 'trained' and r['decision'] == 'promoted' and r['plugin'] == 'length'
-    assert r['split']['unit'] == 'document' and r['eligible'] == 48
+    assert r['split']['unit'] == 'document' and r['eligible'] == 240
     assert r['scores']['segment_count'] == r['split']['held_out'] and r['scores']['cer'] is not None
     st = status_of(client)
     u = st['units'][F.ALIGN]
     assert (u['task'], u['layerId'], u['state'], u['mainScore'], u['mainScoreBetter']) == \
         ('speech-to-text', F.ALIGN, 'ready', 'cer', 'lower')
-    assert (u['eligibleSentences'], u['minimumSentences']) == (48, 10) and 'language' not in u
+    assert (u['eligibleSentences'], u['minimumSentences']) == (240, 10) and 'language' not in u
     assert u['model']['serviceId'] == f'trained-{F.ALIGN}' and u['model']['plugin'] == 'length'
     assert [s['key'] for s in u['model']['scores']] == ['cer', 'wer']
     assert u['model']['scores'][0]['value'] == r['scores']['cer'] and 'wordAccuracy' not in u['model']
@@ -164,7 +165,7 @@ def test_a_first_pass_trains_speech_on_the_projects_one_split(tmp_path):
     assert recipe[('settings', 'speech_minimum_segments')] == 10 and recipe[('settings', 'ffmpeg')] == 'ffmpeg'
     docs = Host(None, home, Plugins(), log=lambda m: None).documents(F.PID)['documents']
     assert len(docs) == 12 and {c['unitId'] for c in docs[0]['eligibleSentences']} == {F.GLOSS, F.ALIGN}
-    assert sum(c['count'] for d in docs for c in d['eligibleSentences'] if c['unitId'] == F.ALIGN) == 48
+    assert sum(c['count'] for d in docs for c in d['eligibleSentences'] if c['unitId'] == F.ALIGN) == 240
 
 
 def test_the_recipe_takes_the_counts_the_training_used_and_scored_audio_is_forgotten(tmp_path):
@@ -302,7 +303,7 @@ def test_a_model_that_transcribes_nothing_fails(tmp_path):
 
 
 def test_the_report_is_per_held_out_segment_and_pages(tmp_path):
-    client = F.FakeClient(F.project(SPEECH_ON, alignment=True), sdocs(12))
+    client = F.FakeClient(F.project(SPEECH_ON, alignment=True), sdocs(12, per=20))
     home = Home(tmp_path)
     trainer(client, home).run()
     run = home.records.active(F.PID, F.ALIGN).run_id

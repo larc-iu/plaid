@@ -43,11 +43,11 @@ def english(spec):
     return ' '.join(w.split('=')[1].replace('+', '-') for w in spec)
 
 
-def tdocs(n, prefix='d', prov='human', version=1):
-    """``n`` documents of two glossed sentences, each with a translation."""
+def tdocs(n, prefix='d', prov='human', version=1, per=2):
+    """``n`` documents of ``per`` glossed sentences, each with a translation."""
     out = []
     for i in range(n):
-        specs = [[WORDS[(i + k + j) % len(WORDS)] for j in range(3)] for k in range(2)]
+        specs = [[WORDS[(i + k + j) % len(WORDS)] for j in range(3)] for k in range(per)]
         out.append(F.document(f'{prefix}{i}', [F.human_sentence(*w) for w in specs], version=version,
                               translations=[(english(w), prov) for w in specs]))
     return out
@@ -169,7 +169,7 @@ def test_training_pairs_hold_each_sentence_bare_and_with_its_glosses():
 # --- the pass ---------------------------------------------------------------------
 
 def test_a_first_pass_trains_both_tasks_on_one_split(tmp_path):
-    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12, per=20))
     home = Home(tmp_path)
     t = trainer(client, home)
     t.run()
@@ -385,7 +385,7 @@ def test_a_model_that_translates_nothing_fails(tmp_path):
 
 
 def test_the_report_is_per_held_out_sentence_and_pages(tmp_path):
-    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12, per=20))
     home = Home(tmp_path)
     trainer(client, home).run()
     run = home.records.active(F.PID, F.TRANS).run_id
@@ -399,7 +399,7 @@ def test_the_report_is_per_held_out_sentence_and_pages(tmp_path):
     row = whole['sentences'][0]
     assert set(row) == {'documentId', 'sentenceId', 'position', 'source', 'glosses', 'reference', 'prediction',
                         'chrf'}
-    assert row['documentId'] in home.records.run(run)['split']['held_out_ids'] and row['position'] in (1, 2)
+    assert row['documentId'] in home.records.run(run)['split']['held_out_ids'] and row['position'] in range(1, 21)
     assert row['glosses'] and '\t' not in row['reference']
     first = host.report(F.PID, run, 0, 1, False)
     assert len(first['sentences']) == 1 and first['nextOffset'] == 1

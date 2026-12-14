@@ -8,8 +8,9 @@ Its shape, version 2::
      "checkedAt": "2026-12-12T03:20:41Z",   # when the trainer last wrote this status
      "serviceId": "trained-models",         # the project's control service (serve.py)
      "split": {                             # as of the last pass with training on
-       "unit": "document",                  # or "sentence"
-       "heldOutDocuments": ["<document id>", ...]},  # by sentence: the ones held out whole
+       "unit": "document",                  # or "sentence", the project's
+       "heldOutDocuments": ["<document id>", ...],  # by sentence: the ones held out whole
+       "heldOutShare": 0.1, "minimumDocuments": 10, "minimumHeldOutSentences": 20},
      "units": {
        "<unit id>": {                       # for task gloss, the field's span layer id
          "task": "gloss",                   # a stable code: what the model does
@@ -19,6 +20,7 @@ Its shape, version 2::
          "eligibleSentences": 132,
          "minimumSentences": 10,
          "nextTrainingSentences": 159,      # eligible sentences at which it retrains for growth
+         "heldOutBy": "document",           # or "sentence": the field's own unit, as of the last pass
          "model": {...},                    # the model in use, when there is one (model_status)
          "history": [...]}}}                # its last trainings, newest first (history_entry)
 
@@ -28,8 +30,12 @@ A later task whose unit is not a gloss field is one more entry in
 
 When a later candidate lost to the model in use, the model block's
 held-out counts and score are that comparison's: the score shown is always
-over the held-out set shown. A project with no unit (no gloss field, and no
-translation unit) has no status key.
+over the held-out set shown. A held-out set that changed since without a
+training (sentences the model never trained on were added or are gone)
+leaves that score as it was, and the model block then has
+``"testSetChanged": true``: the score is over an earlier held-out set. A
+project with no unit (no gloss field, and no translation unit) has no
+status key.
 
 A translation unit (task ``translation``, unit id and ``layerId`` the
 translation field's span layer id) also has ``mainScore: "chrf"``, the
@@ -218,7 +224,8 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
                  *, next_at: Optional[Dict[str, int]] = None, histories: Optional[Dict[str, list]] = None,
                  split: Optional[dict] = None, tasks: Optional[Dict[str, str]] = None,
                  layers: Optional[Dict[str, str]] = None, about: Optional[dict] = None,
-                 abouts: Optional[Dict[str, dict]] = None, languages: Optional[Dict[str, str]] = None) -> dict:
+                 abouts: Optional[Dict[str, dict]] = None, languages: Optional[Dict[str, str]] = None,
+                 field_splits: Optional[Dict[str, dict]] = None) -> dict:
     """The status of a project's units: ``states`` is the records' state by
     unit id, ``active_runs`` the run whose model block is shown, ``next_at``
     the eligible count of the next training, ``histories`` the entries of
@@ -226,7 +233,8 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
     A unit's task defaults to gloss and its layer to its own id. ``about``
     is the plug-in's word on its model, the same in every unit, and
     ``abouts`` the same per unit, before it. ``languages`` is a translation
-    unit's field's confirmed language."""
+    unit's field's confirmed language. ``field_splits`` is each field's own
+    ``{unit, held_out_ids}`` as of the last pass (``Records.field_splits``)."""
     out_units = {}
     for uid in units:
         st = states.get(uid) or {}
@@ -245,9 +253,17 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
         minimum = minimum_sentences(task)
         entry['minimumSentences'] = minimum
         entry['nextTrainingSentences'] = (next_at or {}).get(uid, minimum)
+        own = (field_splits or {}).get(uid) or {}
+        if own.get('unit'):
+            entry['heldOutBy'] = own['unit']
         run = active_runs.get(uid)
         if run:
             entry['model'] = model_status(run, task)
+            shown = run.get('split') or {}
+            if own.get('held_out_ids') is not None and (
+                    shown.get('unit') != own.get('unit')
+                    or sorted(shown.get('held_out_ids') or []) != sorted(own['held_out_ids'])):
+                entry['model']['testSetChanged'] = True
         entry['history'] = list((histories or {}).get(uid) or [])
         said = (abouts or {}).get(uid) or about
         if said:
@@ -257,7 +273,8 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
     if split:
         status['split'] = {'unit': split['unit'], 'heldOutDocuments': list(split['held_out_documents']),
                            'heldOutShare': settings.current().held_out_share,
-                           'minimumDocuments': settings.current().minimum_documents}
+                           'minimumDocuments': settings.current().minimum_documents,
+                           'minimumHeldOutSentences': settings.current().minimum_held_out_sentences}
     status['units'] = out_units
     return status
 
@@ -300,7 +317,8 @@ def project_status(home, project_id: str, field_ids: Iterable[str], about: Optio
                           for r in shown_history(records, project_id, fid, kept)]
     split = records.project_split(project_id)
     return build_status(field_ids, records.states(project_id), actives, next_at=next_at, histories=histories,
-                        split=split, about=about, tasks=tasks, languages=languages, abouts=abouts)
+                        split=split, about=about, tasks=tasks, languages=languages, abouts=abouts,
+                        field_splits=records.field_splits(project_id))
 
 
 def shown_units(shape, records, project_id: str, translating: bool = False, speaking: bool = False) -> list:

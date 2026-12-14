@@ -37,7 +37,7 @@ from .project import IgtShape, enabled_fields, igt_shape, is_igt, read_overrides
 from .recipe import plain, training_recipe
 from .records import is_ask, now_iso
 from .reports import build_report, build_speech_report, build_translation_report, write_report
-from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, project_split, split
+from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, field_split, project_split, split
 from .status import compared_on, publish, published_abouts, shown_units, units_status
 from .tasks import (GLOSS, SPEECH, TASKS, TRANSLATION, Unit, language_code, language_problem, new_language,
                     predicts_nothing, project_units, task_of)
@@ -545,9 +545,11 @@ class Trainer:
         by_field, versions, checked, positions = self._examples(project, contexts, entry_types, every)
         overrides = read_overrides(project.get('config'))
         documents = sorted(d for d, by_unit in checked.items() if any(by_unit.values()))
-        splits = {u.id: split(by_field[u.id], overrides, documents) for u in units}
+        # Each field's unit, decided by its own checked sentences.
+        sentences = {uid: {d: checked[d][uid] for d in checked} for uid in every}
+        splits = {u.id: split(by_field[u.id], overrides, documents, sentences[u.id]) for u in units}
         if not self.dry_run:
-            self._record_split(project_id, documents, overrides, by_field, splits)
+            self._record_split(project_id, documents, overrides, by_field, splits, sentences)
         self.decisions[project_id] = {}
         # Every unit is decided first, and each that trains waits its turn
         # as a ``waiting`` run, so the page shows the later ones waiting.
@@ -596,25 +598,36 @@ class Trainer:
         return self.records.add_run(project_id=project_id, field_id=u.id, status=WAITING, started_at=asked_at,
                                     **fields)
 
-    def _record_split(self, project_id, documents, overrides, by_field, splits) -> None:
-        """Keep the project's split and each document's facts, as of this
-        pass, for the status and the server's documents request."""
+    def _record_split(self, project_id, documents, overrides, by_field, splits, sentences) -> None:
+        """Keep the project's split, each field's unit and held-out set, and
+        each document's facts, as of this pass, for the status and the
+        server's documents request. ``sentences`` is every eligible field's
+        checked sentences per document. A document's side is its override,
+        else its side by the hash when a field split by document has a
+        checked sentence in it, else ``sentence``. The held-out documents
+        recorded are the ones on the held-out side."""
         unit, held_docs = project_split(documents, overrides)
         held_set = set(held_docs)
+        units = {fid: field_split(documents, overrides, by_doc)[0] for fid, by_doc in sentences.items()}
         held_sentences = {fid: {e['id'] for e in sp.held_out} for fid, sp in splits.items()}
         facts = {}
         for d in documents:
             override = overrides.get(d)
-            if unit == DOCUMENT:
+            if override:
+                side = override
+            elif any(units[fid] == DOCUMENT and by_doc.get(d) for fid, by_doc in sentences.items()):
                 side = HELD_OUT if d in held_set else TRAIN
             else:
-                side = override or SENTENCE
+                side = SENTENCE
             facts[d] = {
                 'eligibleSentences': {fid: len(by_doc.get(d) or []) for fid, by_doc in by_field.items()},
                 'heldOutSentences': {fid: sum(1 for e in by_field[fid].get(d) or [] if e['id'] in held_sentences[fid])
                                      for fid in by_field},
                 'side': side, 'override': override}
-        self.records.set_project_split(project_id, unit, held_docs, facts)
+        self.records.set_project_split(project_id, unit, [d for d in documents if facts[d]['side'] == HELD_OUT],
+                                       facts)
+        self.records.set_field_splits(project_id, {
+            fid: (u, splits[fid].held_out_ids if fid in splits else None) for fid, u in units.items()})
 
     def _forget_gone_fields(self, project_id: str, shape: IgtShape) -> None:
         """Close the units of a project read whole whose field is gone or
@@ -699,15 +712,15 @@ class Trainer:
         # lost on growth or a new held-out set would be trained again every
         # night on the same data.
         basis = compared_on(self.records, project_id, field_id, run)
-        sp = basis.get('split') or {}
         snapshot = basis.get('snapshot') or {}
         # The language is the model in use's own: a model trained for another
         # language trains again, whatever a later candidate was trained for.
         # Its code is the basis's: a candidate trained under a new code for
         # the same language that lost to it is not trained again.
-        return Active(run['plugin'], basis.get('eligible') or 0, sp.get('unit'),
-                      tuple(sp.get('held_out_ids') or ()), snapshot.get('training_version'),
-                      (run.get('snapshot') or {}).get('language'), snapshot.get('language_code')), run
+        seen = run.get('trained_on') or {}
+        return Active(run['plugin'], basis.get('eligible') or 0, snapshot.get('training_version'),
+                      (run.get('snapshot') or {}).get('language'), snapshot.get('language_code'),
+                      frozenset(seen.get('documents') or ()), frozenset(seen.get('sentences') or ())), run
 
     @staticmethod
     def _language_problem(u: Unit, plugin) -> Optional[str]:
@@ -908,8 +921,8 @@ class Trainer:
         whether it is a fair comparison)."""
         if not active_run:
             return None, True
-        seen = (active_run.get('trained_on') or {}).get('documents' if sp.unit == DOCUMENT else 'sentences') or []
-        if planner.overlaps(seen, sp.held_out_ids):
+        seen = active_run.get('trained_on') or {}
+        if planner.saw_held_out(seen.get('documents') or (), seen.get('sentences') or (), sp):
             return None, False
         path = active_run.get('artifact_path')
         if not path or active_run.get('artifact_deleted') or not Path(path).is_dir():

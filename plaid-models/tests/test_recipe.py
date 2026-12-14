@@ -29,13 +29,14 @@ def table(recipe):
 
 def test_a_training_records_its_recipe(tmp_path):
     project = F.project({'igt': {'trainedModelsSplit': {'d3': 'held-out'}}})
-    client, home = train(tmp_path, F.FakeClient(project, docs(12)))
+    client, home = train(tmp_path, F.FakeClient(project, docs(12, sentences_each=10)))
     run = home.records.last_run(F.PID, F.GLOSS)
     recipe = home.records.recipe(run['id'])
     t = table(recipe)
     assert t[('plugin', 'id')] == 'lookup' and t[('plugin', 'trainingVersion')] == '1'
     assert t[('run', 'trigger')] == 'no-model' and t[('run', 'dataDigest')] == run['digest']
     assert t[('split', 'unit')] == 'document' and t[('split', 'heldOutShare')] == 0.1
+    assert t[('split', 'minimumHeldOutSentences')] == 20 and t[('split', 'tooFewHeldOut')] is False
     assert t[('split.overrides', 'd3')] == 'held-out'
     assert t[('split', 'heldOutIds')] == len(run['split']['held_out_ids'])
     assert t[('environment', 'device')] == 'cpu'

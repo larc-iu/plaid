@@ -61,15 +61,15 @@ def test_a_failure_leaves_the_model_in_use_serving(tmp_path):
 
 def test_a_run_a_killed_pass_left_training_ends_failed_and_waits_like_a_failed_one(tmp_path):
     from plaid_models.trainer import data_digest
-    client = F.FakeClient(F.project(), docs(12))
+    client = F.FakeClient(F.project(), docs(12, sentences_each=20))
     home = Home(tmp_path)
     from plaid_models.split import project_split
     unit, held = project_split([f'd{i}' for i in range(12)], {})
     digest = data_digest(F.GLOSS, 'lookup', LookupPlugin.version, {f'd{i}': 1 for i in range(12)}, unit, held)
     run_id = home.records.add_run(project_id=F.PID, field_id=F.GLOSS, field_name='Gloss', plugin='lookup',
-                                  plugin_version=LookupPlugin.version, status=TRAINING, eligible=24,
+                                  plugin_version=LookupPlugin.version, status=TRAINING, eligible=240,
                                   digest=digest)
-    home.records.set_state(F.PID, F.GLOSS, TRAINING, None, 24)
+    home.records.set_state(F.PID, F.GLOSS, TRAINING, None, 240)
     (home.model_dir(F.PID, F.GLOSS, run_id)).mkdir(parents=True)
     t = trainer(client, home)
     t.run()
@@ -82,17 +82,18 @@ def test_a_run_a_killed_pass_left_training_ends_failed_and_waits_like_a_failed_o
     assert [h['outcome'] for h in entry.pop('history')] == ['failed']
     assert entry.pop('about')['name'] == 'Lookup'
     assert entry == {'task': 'gloss', 'layerId': F.GLOSS, 'state': 'failed', 'reason': 'training-failed',
-                     'eligibleSentences': 24, 'minimumSentences': 10, 'nextTrainingSentences': 10}
+                     'eligibleSentences': 240, 'minimumSentences': 10, 'nextTrainingSentences': 10,
+                     'heldOutBy': 'document'}
     # Changed data, or --retry-failed, tries it again.
     t = trainer(client, home, retry_failed=True)
     t.run()
     assert t.decisions[F.PID][F.GLOSS].action == planner.TRAIN
     assert status_of(client)['units'][F.GLOSS]['state'] == 'ready'
-    client2 = F.FakeClient(F.project(), docs(12))
+    client2 = F.FakeClient(F.project(), docs(12, sentences_each=20))
     home2 = Home(tmp_path / 'other')
     home2.records.add_run(project_id=F.PID, field_id=F.GLOSS, field_name='Gloss', plugin='lookup',
-                          plugin_version=LookupPlugin.version, status=TRAINING, eligible=24, digest=digest)
-    client2.put(docs(12, version=2)[0])
+                          plugin_version=LookupPlugin.version, status=TRAINING, eligible=240, digest=digest)
+    client2.put(docs(12, sentences_each=20, version=2)[0])
     t = trainer(client2, home2)
     t.run()
     assert t.decisions[F.PID][F.GLOSS].action == planner.TRAIN
@@ -334,14 +335,14 @@ def test_a_maintainers_pass_covers_only_the_projects_its_owner_maintains(tmp_pat
 
 
 def test_a_kept_incumbent_shows_its_score_on_the_held_out_set_shown(tmp_path):
-    client = F.FakeClient(F.project(), docs(20))
+    client = F.FakeClient(F.project(), docs(20, sentences_each=20))
     home = Home(tmp_path)
     spy = Spy()
     trainer(client, home, 'spy', spy).run()
     first = home.records.active(F.PID, F.GLOSS).run_id
     first_run = home.records.run(first)
     # Twenty more documents, some of them held out: a new held-out set.
-    client.docs.update({d['id']: d for d in docs(40)})
+    client.docs.update({d['id']: d for d in docs(40, sentences_each=20)})
     assert any(hash_fraction(f'd{i}') < 0.1 for i in range(20, 40))
     spy.accuracy = [0.5, 0.9]
     trainer(client, home, 'spy', spy).run()
@@ -350,6 +351,7 @@ def test_a_kept_incumbent_shows_its_score_on_the_held_out_set_shown(tmp_path):
     assert last['split']['held_out_ids'] != first_run['split']['held_out_ids']
     m = status_of(client)['units'][F.GLOSS]['model']
     assert status_of(client)['split']['heldOutDocuments'] == last['split']['held_out_ids']
+    assert 'testSetChanged' not in m
     assert m['wordAccuracy'] == 0.9 and m['heldOutWords'] == last['incumbent_scores']['words']
     assert m['heldOutSentences'] == last['split']['held_out']
     assert m['trainSentences'] == first_run['split']['train'] and m['trainedAt'] == first_run['finished_at']
@@ -394,7 +396,7 @@ def test_a_home_folder_serves_the_server_its_first_pass_named(tmp_path):
 def test_a_failed_run_is_tried_again_when_the_held_out_set_changes(tmp_path):
     """The failed digest covers the split, so an override that moves a
     document tries the field again on unchanged documents."""
-    client = F.FakeClient(F.project(), docs(12))
+    client = F.FakeClient(F.project(), docs(12, sentences_each=20))
     home = Home(tmp_path)
     exits_trainer(client, home, Exits()).run()
     t = exits_trainer(client, home, Exits())

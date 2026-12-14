@@ -149,7 +149,9 @@ def test_train_serve_request_and_switch_off(core, tmp_path):
 
     url, admin = core
     words = ['ev=house', 'gel+iyor=come+PROG', 'kedi=cat', 'su=water', 'bak+tı=look+PST']
-    docs = [F.document(f'd{i}', [F.human_sentence(*[words[(i + k + j) % 5] for j in range(3)]) for k in range(2)])
+    # d0, the document certain to be held out, has 20 sentences: enough for the field to be split by document.
+    docs = [F.document(f'd{i}', [F.human_sentence(*[words[(i + k + j) % 5] for j in range(3)])
+                                 for k in range(20 if i == 0 else 2)])
             for i in range(12)]
     target = F.document('q1', [[('ev', None, 'human'), ('geliyor', None, 'human'),
                                 ('kedi', [('ke', 'X'), ('di', 'Y')], 'human')]])
@@ -165,10 +167,10 @@ def test_train_serve_request_and_switch_off(core, tmp_path):
         gloss = ids[F.GLOSS]
         [run] = home.records.runs(pid, gloss)
         assert run['status'] == 'trained' and run['decision'] == 'promoted'
-        assert run['split']['unit'] == 'document' and run['eligible'] == 24
+        assert run['split']['unit'] == 'document' and run['eligible'] == 42
         status = admin.projects.get(pid)['config']['igt']['trainedModelsStatus']
         field = status['units'][gloss]
-        assert field['state'] == 'ready' and field['eligibleSentences'] == 24
+        assert field['state'] == 'ready' and field['eligibleSentences'] == 42
         assert field['model']['serviceId'] == f'trained-{gloss}'
         assert status['split']['heldOutDocuments'] == run['split']['held_out_ids']
         assert field['model']['wordAccuracy'] == run['scores']['word_accuracy']
@@ -246,7 +248,9 @@ def test_the_control_channel_answers_documents_reports_train_now_and_go_back(cor
 
     url, admin = core
     words = ['ev=house', 'gel+iyor=come+PROG', 'kedi=cat', 'su=water', 'bak+tı=look+PST']
-    docs = [F.document(f'd{i}', [F.human_sentence(*[words[(i + k + j) % 5] for j in range(3)]) for k in range(2)])
+    # d0, the document certain to be held out, has 20 sentences: enough for the field to be split by document.
+    docs = [F.document(f'd{i}', [F.human_sentence(*[words[(i + k + j) % 5] for j in range(3)])
+                                 for k in range(20 if i == 0 else 2)])
             for i in range(12)]
     pid, ids = seed(admin, docs)
     token_file = tmp_path / 'token'
@@ -604,8 +608,9 @@ def test_speech_to_text_trains_serves_and_writes_segments(core, tmp_path):
     texts = ['ev', 'geliyor', 'kedi uyuyor', 'su', 'baktı ona', 'çok güzel']
 
     def segs(i):
+        # d0, certain to be held out, has 20: enough for the layer to be split by document.
         return [(texts[(i + k) % 6], k * 2.5, k * 2.5 + 0.5 + len(texts[(i + k) % 6]) / 6, 'human')
-                for k in range(4)]
+                for k in range(20 if i == 0 else 4)]
     docs = [F.speech_document(f'd{i}', segs(i)) for i in range(12)]
     target = F.speech_document('q1', [('benim', 0.0, 1.5, 'human')])
     pid, ids = seed_speech(admin, docs + [target])
@@ -622,7 +627,7 @@ def test_speech_to_text_trains_serves_and_writes_segments(core, tmp_path):
         [run] = home.records.runs(pid, align)
         assert run['status'] == 'trained' and run['decision'] == 'promoted'
         # Every segment of the twelve documents, and the target's one.
-        assert run['eligible'] == 49 and run['split']['unit'] == 'document'
+        assert run['eligible'] == 65 and run['split']['unit'] == 'document'
         unit = admin.projects.get(pid)['config']['igt']['trainedModelsStatus']['units'][align]
         assert (unit['task'], unit['layerId'], unit['mainScore'], unit['mainScoreBetter']) == \
             ('speech-to-text', align, 'cer', 'lower')

@@ -105,6 +105,8 @@ def training_recipe(*, plugin, trigger: Optional[str], digest: str, split, eligi
         ('split', 'unit', split.unit),
         ('split', 'heldOutShare', s.held_out_share),
         ('split', 'minimumDocuments', s.minimum_documents),
+        ('split', 'minimumHeldOutSentences', s.minimum_held_out_sentences),
+        ('split', 'tooFewHeldOut', split.too_few_held_out),
         ('split', 'eligibleSentences', eligible),
         ('split', 'trainSentences', len(split.train)),
         ('split', 'heldOutSentences', len(split.held_out)),

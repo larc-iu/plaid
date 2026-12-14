@@ -11,8 +11,9 @@ def sp(unit='document', held=('d1',), train=20, held_out=3):
                  held_out=[{'id': f'h{i}'} for i in range(held_out)])
 
 
-def active(eligible=20, unit='document', held=('d1',), plugin='cwomp'):
-    return P.Active(plugin, eligible, unit, tuple(held))
+def active(eligible=20, documents=('d2',), sentences=('t0',), plugin='cwomp'):
+    """The model in use, which trained on ``documents`` and ``sentences``."""
+    return P.Active(plugin, eligible, trained_documents=frozenset(documents), trained_sentences=frozenset(sentences))
 
 
 def test_no_model_trains():
@@ -41,10 +42,23 @@ def test_growth_by_two_hundred_sentences_trains_before_a_fifth():
     assert P.plan(3200, sp(), 'cwomp', a) == P.Decision(P.TRAIN, P.GREW)
 
 
-def test_a_changed_held_out_set_trains():
-    a = active(eligible=100)
-    assert P.plan(100, sp(held=('d1', 'd9')), 'cwomp', a).reason == P.HELD_OUT_CHANGED
-    assert P.plan(100, sp(unit='sentence'), 'cwomp', a).reason == P.HELD_OUT_CHANGED
+def test_a_held_out_set_with_something_the_model_trained_on_trains():
+    a = active(eligible=100, documents=('d2', 'd3'), sentences=('d2-s0', 'd3-s0'))
+    assert P.plan(100, sp(held=('d1', 'd2')), 'cwomp', a).reason == P.HELD_OUT_CHANGED
+    # By sentence, its own sentences are what count.
+    assert P.plan(100, sp(unit='sentence', held=('d3-s0',)), 'cwomp', a).reason == P.HELD_OUT_CHANGED
+
+
+def test_a_held_out_set_the_model_never_saw_waits_for_growth():
+    a = active(eligible=100, documents=('d2', 'd3'), sentences=('d2-s0', 'd3-s0'))
+    # A held-out document or sentence added, or one gone, or a change of unit
+    # onto what it never trained on.
+    for held in [sp(held=('d1', 'd9')), sp(held=()), sp(unit='sentence', held=('d1-s0', 'd9-s4'))]:
+        assert P.plan(100, held, 'cwomp', a) == P.Decision(P.SKIP, P.UNCHANGED)
+    assert P.plan(120, sp(held=('d1', 'd9')), 'cwomp', a) == P.Decision(P.TRAIN, P.GREW)
+    # The document names a model trained on by sentence say nothing by sentence, and the reverse.
+    assert P.plan(100, sp(unit='sentence', held=('d2',)), 'cwomp', a).action == P.SKIP
+    assert P.plan(100, sp(held=('d2-s0',)), 'cwomp', a).action == P.SKIP
 
 
 def test_another_plugin_trains():
@@ -94,21 +108,21 @@ def test_the_next_training_is_a_fifth_above_exactly():
 def test_train_now_skips_the_growth_wait_and_a_failed_digest_but_not_the_minimum():
     a = active(eligible=100)
     assert P.plan(100, sp(), 'cwomp', a, force=True) == P.Decision(P.TRAIN, P.ASKED)
-    assert P.plan(100, sp(held=('d9',)), 'cwomp', a, 'x', 'x', force=True) == \
+    assert P.plan(100, sp(held=('d2',)), 'cwomp', a, 'x', 'x', force=True) == \
         P.Decision(P.TRAIN, P.HELD_OUT_CHANGED)
     assert P.plan(9, sp(), 'cwomp', None, force=True).action == P.NOT_ENOUGH_DATA
     assert P.plan(12, sp(held_out=0), 'cwomp', a, force=True).action == P.NOT_ENOUGH_DATA
 
 
 def test_a_new_training_version_trains_again():
-    old = P.Active('cwomp', 20, 'document', ('d1',), None)
+    old = P.Active('cwomp', 20, None)
     assert P.plan(20, sp(), 'cwomp', old, training_version='2') == P.Decision(P.TRAIN, P.PLUGIN_CHANGED)
-    same = P.Active('cwomp', 20, 'document', ('d1',), '2')
+    same = P.Active('cwomp', 20, '2')
     assert P.plan(20, sp(), 'cwomp', same, training_version='2') == P.Decision(P.SKIP, P.UNCHANGED)
 
 
 def test_a_changed_language_code_trains_again_and_a_failure_on_it_is_not_retried():
-    stand_in = P.Active('nllb', 300, 'document', ('d1',), None, 'lez', 'ltg_Latn')
+    stand_in = P.Active('nllb', 300, None, 'lez', 'ltg_Latn')
     got = P.plan(300, sp(), 'nllb', stand_in, language='lez', language_code='rus_Cyrl', task='translation')
     assert got == P.Decision(P.TRAIN, P.LANGUAGE_CHANGED)
     assert P.plan(300, sp(), 'nllb', stand_in, 'x', 'x', language='lez', language_code='rus_Cyrl',
@@ -116,7 +130,7 @@ def test_a_changed_language_code_trains_again_and_a_failure_on_it_is_not_retried
     assert P.plan(300, sp(), 'nllb', stand_in, language='lez', language_code='ltg_Latn',
                   task='translation') == P.Decision(P.SKIP, P.UNCHANGED)
     # A basis that recorded no code compares nothing.
-    old = P.Active('nllb', 300, 'document', ('d1',), None, 'lez')
+    old = P.Active('nllb', 300, None, 'lez')
     assert P.plan(300, sp(), 'nllb', old, language='lez', language_code='rus_Cyrl',
                   task='translation') == P.Decision(P.SKIP, P.UNCHANGED)
 

@@ -82,6 +82,14 @@ CREATE TABLE IF NOT EXISTS project_split (
     held_out_documents TEXT NOT NULL,  -- JSON [document id], sorted
     documents TEXT NOT NULL        -- JSON {document id: {eligible: {field: n}, held_out: {field: n}, side, override}}
 );
+CREATE TABLE IF NOT EXISTS field_split (
+    project_id TEXT NOT NULL,
+    field_id TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    unit TEXT NOT NULL,            -- document | sentence, the field's own
+    held_out_ids TEXT,             -- JSON [id], sorted, as of the last pass that split its examples
+    PRIMARY KEY (project_id, field_id)
+);
 """
 
 JSON_COLUMNS = ('snapshot', 'split', 'trained_on', 'scores', 'incumbent_scores')
@@ -331,6 +339,7 @@ class Records:
             c.execute(f'DELETE FROM recipes WHERE run_id IN (SELECT id FROM runs WHERE {where})', args)
             c.execute(f'DELETE FROM field_state WHERE {where}', args)
             c.execute(f"DELETE FROM runs WHERE status = 'waiting' AND {where}", args)
+            c.execute(f'DELETE FROM field_split WHERE {where}', args)
             if field_id is None:
                 c.execute('DELETE FROM project_split WHERE project_id = ?', (project_id,))
             c.execute(f'UPDATE runs SET artifact_deleted = 1, closed_at = COALESCE(closed_at, ?) WHERE {where}',
@@ -358,6 +367,35 @@ class Records:
         return {'updated_at': row['updated_at'], 'unit': row['unit'],
                 'held_out_documents': json.loads(row['held_out_documents']),
                 'documents': json.loads(row['documents'])}
+
+    def set_field_splits(self, project_id: str, fields: Dict[str, Any]) -> None:
+        """Record each field's unit and held-out ids as of a pass, ``{field
+        id: (unit, held-out ids or None)}``. None keeps the ids an earlier
+        pass recorded: a pass without the field's plug-in does not know them.
+        A field not named is no longer one of the project's."""
+        with self._conn() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if fields:
+                marks = ', '.join('?' * len(fields))
+                c.execute(f'DELETE FROM field_split WHERE project_id = ? AND field_id NOT IN ({marks})',
+                          (project_id, *fields))
+            else:
+                c.execute('DELETE FROM field_split WHERE project_id = ?', (project_id,))
+            for fid, (unit, held) in fields.items():
+                c.execute('INSERT INTO field_split (project_id, field_id, updated_at, unit, held_out_ids) '
+                          'VALUES (?, ?, ?, ?, ?) ON CONFLICT (project_id, field_id) DO UPDATE SET '
+                          'updated_at = excluded.updated_at, unit = excluded.unit, '
+                          'held_out_ids = COALESCE(excluded.held_out_ids, field_split.held_out_ids)',
+                          (project_id, fid, now_iso(), unit, None if held is None else json.dumps(sorted(held))))
+            c.execute('COMMIT')
+
+    def field_splits(self, project_id: str) -> Dict[str, Dict[str, Any]]:
+        """``{field id: {unit, held_out_ids}}``, ``held_out_ids`` None when no pass split the field's examples."""
+        with self._conn() as c:
+            rows = c.execute('SELECT * FROM field_split WHERE project_id = ?', (project_id,)).fetchall()
+        return {r['field_id']: {'unit': r['unit'],
+                                'held_out_ids': None if r['held_out_ids'] is None else json.loads(r['held_out_ids'])}
+                for r in rows}
 
     def history(self, project_id: str, field_id: str, limit: int) -> List[Dict[str, Any]]:
         """A field's last ``limit`` runs that trained or failed, newest first."""

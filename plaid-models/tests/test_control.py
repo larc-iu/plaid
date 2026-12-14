@@ -18,9 +18,10 @@ MAINTAINER, WRITER, ADMIN = 'keeper@x.com', 'writer@x.com', 'root@x.com'
 WORDS = ['ev=house', 'gel+iyor=come+PROG', 'kedi=cat', 'su=water', 'bak+tı=look+PST']
 
 
-def docs(n, prefix='d'):
+def docs(n, prefix='d', per=20):
+    """``n`` documents of ``per`` sentences: by default the held-out ones hold enough to split by document."""
     return [F.document(f'{prefix}{i}', [F.human_sentence(*[WORDS[(i + k + j) % 5] for j in range(3)])
-                                        for k in range(2)]) for i in range(n)]
+                                        for k in range(per)]) for i in range(n)]
 
 
 def project(pid, **kw):
@@ -61,11 +62,11 @@ class Proc:
         return 0 if self.done else None
 
 
-def setup(tmp_path, n_a=12, n_b=12):
+def setup(tmp_path, n_a=12, n_b=12, per=20):
     """Projects A and B trained in one home, a host whose sync client sees both."""
     home = Home(tmp_path / 'home')
     a, b = project('pa'), project('pb')
-    for proj, ds in ((a, docs(n_a)), (b, docs(n_b, prefix='e'))):
+    for proj, ds in ((a, docs(n_a, per=per)), (b, docs(n_b, prefix='e', per=per))):
         client = F.FakeClient(proj, ds)
         client.others = {'pa': None, 'pb': None}  # listed, so neither is pruned as gone
         Trainer(client, home, Plugins(), 'lookup', log=lambda m: None).run()
@@ -101,7 +102,7 @@ def test_documents_answers_this_projects_split_only(tmp_path):
     assert out['unit'] == 'document'
     assert {d['documentId'] for d in out['documents']} == {f'd{i}' for i in range(12)}
     d0 = next(d for d in out['documents'] if d['documentId'] == 'd0')
-    assert d0['eligibleSentences'] == [{'unitId': F.GLOSS, 'count': 2}]
+    assert d0['eligibleSentences'] == [{'unitId': F.GLOSS, 'count': 20}]
     assert set(out['heldOutDocuments']) <= {f'd{i}' for i in range(12)}
 
 
@@ -217,7 +218,7 @@ def test_the_trainings_waiting_or_under_way_say_nothing_of_another_project(tmp_p
 
 
 def test_train_now_refuses_off_too_few_and_a_server_that_cannot(tmp_path):
-    home, host, started = setup(tmp_path, n_b=2)
+    home, host, started = setup(tmp_path, n_b=2, per=2)
     assert ask(host, 'pb', {'action': 'train', 'unit_id': F.GLOSS}).errors == [
         'Not enough checked sentences yet: a training needs 10.']
     host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'fields': {}}
