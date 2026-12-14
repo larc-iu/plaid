@@ -1774,7 +1774,7 @@ The page also carries `unread-count`, the number of the caller's notifications n
 Each person sees and changes only their own notifications: another person's answers 404.
 
 Each person keeps their 100 newest notifications, and older ones are deleted when a new one arrives.
-Deleting a project deletes its notifications.
+Deleting a project deletes its notifications, and deactivating a user deletes theirs.
 Notifications are not recorded in the audit log.
 
 = The HTTP API

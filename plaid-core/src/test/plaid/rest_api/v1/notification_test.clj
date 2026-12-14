@@ -303,6 +303,16 @@
     (assert-status 204 (delete-test-project user1-request p))
     (is (= ["In Q"] (titles (list-mine user1-request))))))
 
+(deftest deactivating-a-user-deletes-their-notices
+  (let [p (create-test-project user1-request "P")
+        leaving "leaving@example.com"]
+    (pxu/create db leaving false "password-leaving" nil)
+    (assert-status 204 (add-maintainer user1-request p leaving))
+    (is (= 2 (sent (send-notice user1-request p (notice "To both")))))
+    (is (< (:status (api-call admin-request {:method :delete :path (str "/api/v1/users/" leaving)})) 300))
+    (testing "the deactivated user's are gone, and the sender's stay"
+      (is (= [user1] (mapv :recipient_id (rows)))))))
+
 ;; ============================================================
 ;; 6. Not audited
 ;; ============================================================

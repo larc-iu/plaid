@@ -562,9 +562,11 @@
       synthetic rows, same as the old delete),
     - revokes all the user's API tokens (audited),
     - releases every service id the user claimed (unaudited, as claims
-      are), so another account can run a service under it.
+      are), so another account can run a service under it,
+    - deletes the notifications the user received (unaudited, as
+      notifications are).
   The email address stays reserved. Reversible via `reactivate` (which does
-  NOT restore memberships or tokens)."
+  NOT restore memberships, tokens or notifications)."
   [db eid acting-user-id]
   ;; The per-project removals are operations nested in this one: their audit
   ;; events wait for the commit, as `plaid.sql.project/remove-vocab`'s do.
@@ -619,6 +621,9 @@
                        (let [ts (:ts psaw/*op*)]
                          (revoke-all-api-tokens! tx eid ts)
                          (service-registry/release-all-of! tx eid)
+                         ;; Their notifications go with the account
+                         ;; (unaudited, as notifications are).
+                         (psc/execute! tx {:delete-from :notifications :where [:= :recipient_id eid]})
                          (crud/update-by-id! tx :users eid
                                              {:deactivated_at ts
                                               :password_changes (inc (or (:password_changes existing) 0))}))
