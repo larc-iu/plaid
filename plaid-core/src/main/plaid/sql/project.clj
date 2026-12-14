@@ -963,6 +963,9 @@
     (audit-project-acl-change! tx project-id pre-acl)))
 
 (defn- remove-role!
+  "Take `role` away. A member who is left with no role in the project also
+  loses the notices they received about it (unaudited, as notifications
+  are), as on deactivation."
   [tx project-id user-id role]
   (assert-user-and-project! tx project-id user-id)
   (let [pre-acl (fetch-project-acl-snapshot tx project-id)
@@ -974,6 +977,9 @@
                        {:project_id project-id
                         :user_id user-id
                         :role role})
+    (when (= held role)
+      (psc/execute! tx {:delete-from :notifications
+                        :where [:and [:= :project_id project-id] [:= :recipient_id user-id]]}))
     (audit-project-acl-change! tx project-id pre-acl)))
 
 (def ^:private role-op-types

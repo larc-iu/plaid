@@ -313,6 +313,27 @@
     (testing "the deactivated user's are gone, and the sender's stay"
       (is (= [user1] (mapv :recipient_id (rows)))))))
 
+(deftest removing-a-member-deletes-the-notices-they-received-about-the-project
+  (let [p (create-test-project user1-request "P")
+        other (create-test-project user1-request "Other")
+        leaving "leaving@example.com"
+        remove-maintainer (fn [project-id]
+                            (api-call user1-request {:method :delete
+                                                     :path (str "/api/v1/projects/" project-id
+                                                                "/maintainers/" leaving)}))]
+    (pxu/create db leaving false "password-leaving" nil)
+    (assert-status 204 (add-maintainer user1-request p leaving))
+    (assert-status 204 (add-maintainer user1-request other leaving))
+    (sent (send-notice user1-request p (notice "In P")))
+    (sent (send-notice user1-request other (notice "In Other")))
+    (testing "taking away a role they do not hold deletes nothing"
+      (api-call user1-request {:method :delete :path (str "/api/v1/projects/" p "/readers/" leaving)})
+      (is (= 4 (count (rows)))))
+    (assert-status 204 (remove-maintainer p))
+    (testing "theirs about that project are gone, theirs about another and the sender's stay"
+      (is (= #{[user1 p] [user1 other] [leaving other]}
+             (set (map (juxt :recipient_id :project_id) (rows))))))))
+
 ;; ============================================================
 ;; 6. Not audited
 ;; ============================================================
