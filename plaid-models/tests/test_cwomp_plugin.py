@@ -352,3 +352,82 @@ def test_serve_needs_the_extra_only_for_a_cwomp_model_in_use(tmp_path, monkeypat
     with_extra(monkeypatch)
     cli.main(argv)
     assert served == [True, True]
+
+
+# --- serving: one LaBSE, each model's adapter on it ---------------------------------
+
+class FakeEncoders:
+    """``AdapterHost``'s backend with no library behind it."""
+
+    def __init__(self):
+        self.calls = []
+
+    def open_base(self):
+        self.calls.append('open')
+        return 'base', None
+
+    def first_adapter(self, base, path, name):
+        self.calls.append(('first', Path(path).name, name))
+        return base
+
+    def load_adapter(self, model, path, name):
+        self.calls.append(('load', Path(path).name, name))
+
+    def set_adapter(self, model, name):
+        self.calls.append(('set', name))
+
+    def delete_adapter(self, model, name):
+        self.calls.append(('delete', name))
+
+
+def _adapter_model(folder, base='sentence-transformers/LaBSE'):
+    (folder / 'encoder').mkdir(parents=True)
+    (folder / 'encoder' / 'adapter_config.json').write_text(json.dumps({'base_model_name_or_path': base}))
+    return folder
+
+
+def test_serving_attaches_each_models_adapter_to_one_base(tmp_path, monkeypatch):
+    from plaid_models.plugins.adapters import AdapterHost
+    p = CwompPlugin(device='cpu')
+    backend = FakeEncoders()
+    p._encoders = AdapterHost(backend)
+    made = []
+
+    def model(artifact, repo, device=None, shared=None):
+        made.append((Path(artifact).name, shared))
+        return SimpleNamespace(shares=shared[0], close=lambda: shared[0].detach(shared[1]))
+    monkeypatch.setattr(cw, 'CwompModel', model)
+    a = p.load_for_serving(_adapter_model(tmp_path / 'a'), 'run-a')
+    b = p.load_for_serving(_adapter_model(tmp_path / 'b'), 'run-b')
+    assert a.shares is b.shares is p._encoders
+    (_, (_, name_a)), (_, (_, name_b)) = made
+    assert name_a.startswith('run_run_a_') and name_b.startswith('run_run_b_') and name_a != name_b
+    # One base opened, the second model's adapter loaded onto it.
+    assert backend.calls == ['open', ('first', 'encoder', name_a), ('load', 'encoder', name_b)]
+    a.close()
+    b.close()
+    assert p._encoders.model is None and not p._encoders.names
+
+
+def test_a_model_that_fails_to_load_leaves_the_base(tmp_path, monkeypatch):
+    from plaid_models.plugins.adapters import AdapterHost
+    p = CwompPlugin(device='cpu')
+    p._encoders = AdapterHost(FakeEncoders())
+
+    def model(artifact, repo, device=None, shared=None):
+        raise RuntimeError('no decoder')
+    monkeypatch.setattr(cw, 'CwompModel', model)
+    with pytest.raises(RuntimeError, match='no decoder'):
+        p.load_for_serving(_adapter_model(tmp_path / 'a'), 'run-a')
+    assert not p._encoders.names
+
+
+def test_a_model_with_a_whole_encoder_or_another_base_loads_alone(tmp_path, monkeypatch):
+    p = CwompPlugin(device='cpu')
+    seen = []
+    monkeypatch.setattr(cw, 'CwompModel', lambda artifact, repo, device=None, shared=None: seen.append(shared) or 'model')
+    (tmp_path / 'whole' / 'encoder').mkdir(parents=True)
+    assert cw.adapter_base(tmp_path / 'whole' / 'encoder') is None
+    assert p.load_for_serving(tmp_path / 'whole', 'r1') == 'model'
+    assert p.load_for_serving(_adapter_model(tmp_path / 'other', base='some/other-model'), 'r2') == 'model'
+    assert seen == [None, None] and p._encoders is None

@@ -2774,6 +2774,7 @@ Without the extra, `train` and `serve` stop at once and say what to install.
 The first training downloads CWoMP's base model, LaBSE, from Hugging Face, so the machine needs to reach it then.
 CWoMP's encoder is trained with LoRA: a training makes a small adapter and leaves LaBSE as it is, so a model takes about 0.1 GB on disk.
 Loading a model reads LaBSE as well, so a machine that serves a model it did not train needs to reach Hugging Face once, the same as for a first training.
+`serve` holds LaBSE in memory once, whatever the number of projects with a CWoMP model, and puts each project's adapter on it for that project's requests.
 
 === Training nightly
 

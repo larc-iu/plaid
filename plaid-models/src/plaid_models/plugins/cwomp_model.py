@@ -321,11 +321,84 @@ def cwomp_src(repo: Path) -> Path:
     return src
 
 
+#: The encoder every model's adapter is trained on (the vendored config's
+#: ``base_model``), as Hugging Face names it.
+BASE_MODEL = 'sentence-transformers/LaBSE'
+
+
+def adapter_base(encoder_dir: Path) -> Optional[str]:
+    """The base model an encoder folder's adapter names, or None for a folder
+    that holds a whole encoder."""
+    config = Path(encoder_dir) / 'adapter_config.json'
+    if not config.exists():
+        return None
+    return json.loads(config.read_text(encoding='utf-8')).get('base_model_name_or_path')
+
+
+class EncoderBackend:
+    """``adapters.AdapterHost``'s library calls for CWoMP's encoder. The base
+    is LaBSE's transformer as sentence-transformers wraps it, opened once in
+    a serving process, and an adapter is a model's encoder folder."""
+
+    def __init__(self, device=None):
+        #: As ``CwompModel``'s: a torch device name, or None for the GPU when there is one.
+        self.device = device
+
+    def open_base(self):
+        import torch
+        from sentence_transformers import SentenceTransformer
+        device = self.device or ('cuda' if torch.cuda.is_available() else 'cpu')
+        # The transformer alone: the layers around it are each model's own.
+        return SentenceTransformer(BASE_MODEL, device=str(device))[0], None
+
+    def first_adapter(self, base, path, name):
+        base.auto_model.load_adapter(str(path), adapter_name=name)
+        base.auto_model.set_adapter(name)
+        return base
+
+    def load_adapter(self, model, path, name):
+        # The host chooses the adapter in use. Loading one must not.
+        active = model.auto_model.active_adapters()
+        model.auto_model.load_adapter(str(path), adapter_name=name)
+        model.auto_model.set_adapter(active)
+
+    def set_adapter(self, model, name):
+        model.auto_model.set_adapter(name)
+
+    def delete_adapter(self, model, name):
+        model.auto_model.delete_adapter(name)
+
+
+class SharedEncoder:
+    """A model's encoder as ``serve`` holds it: the process's one LaBSE with
+    this model's adapter chosen for each call, then the model's own layers
+    after the transformer (LaBSE's pooling, its dense layer, which trains with
+    the adapter, and the normalization). ``encode`` is
+    ``SentenceTransformer.encode``, under the host's lock."""
+
+    def __init__(self, host, name: str, encoder_dir: Path, device):
+        from sentence_transformers import SentenceTransformer
+        from sentence_transformers.util import import_from_string
+        modules = json.loads((Path(encoder_dir) / 'modules.json').read_text(encoding='utf-8'))
+        own = [import_from_string(m['type']).load(str(Path(encoder_dir) / m['path'])) for m in modules[1:]]
+        self.host = host
+        self.name = name
+        self.model = SentenceTransformer(modules=[host.model, *own], device=str(device))
+        self.model.eval()
+
+    def encode(self, *args, **kwargs):
+        return self.host.run(self.name, lambda _base, _tokenizer: self.model.encode(*args, **kwargs))
+
+
 class CwompModel:
     """One field's trained CWoMP: its encoder, its decoder, the lexicon it
     was trained on, and the temperature that calibrates it."""
 
-    def __init__(self, model_dir: Path, repo: Path, device=None):
+    def __init__(self, model_dir: Path, repo: Path, device=None, shared=None):
+        """`shared` is ``(host, name)`` for a model whose encoder is an
+        adapter on the serving process's one LaBSE (``EncoderBackend``),
+        already attached under `name`. Without it the model loads an encoder
+        of its own."""
         self.dir = model_dir
         self.manifest = json.loads((model_dir / 'model.json').read_text())
         self.repo = repo
@@ -340,8 +413,18 @@ class CwompModel:
         self.use_spaces = settings['use_spaces']
         self.use_transcript = settings['use_transcript']
         self.use_translation = settings['use_translation']
-        self.encoder = SentenceTransformer(str(model_dir / self.manifest['encoder']), device=str(self.device))
-        self.encoder.eval()
+        encoder_dir = model_dir / self.manifest['encoder']
+        if shared is None:
+            self.encoder = SentenceTransformer(str(encoder_dir), device=str(self.device))
+            self.encoder.eval()
+        else:
+            host, name = shared
+            self.encoder = SharedEncoder(host, name, encoder_dir, self.device)
+            #: What the model cache reads: the base it shares, counted once
+            #: for all its models, and how the model leaves it.
+            self.shares = host
+            self.cache_weight = 0
+            self.close = lambda: host.detach(name)
         ckpt = torch.load(model_dir / self.manifest['decoder'], map_location=self.device)
         self.decoder = PointerNetwork(
             embedding_dim=ckpt['embedding_dim'], vocab_size=ckpt.get('vocab_size', 0),

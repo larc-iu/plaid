@@ -29,6 +29,7 @@ from plaid_client import TASKS, Param
 
 from ..recipe import library_version
 from . import cwomp_model as cw
+from .adapters import AdapterHost, _LOADS, adapter_name
 
 #: CWoMP's own code, where its training scripts and the model expect to
 #: find it: ``src/`` and ``config/``.
@@ -132,6 +133,9 @@ class CwompPlugin:
         #: Where CWoMP's code is, the vendored copy: ``train_model`` copies
         #: its ``src/`` and ``config/``, and ``CwompModel`` imports from ``src/``.
         self.repo = VENDORED
+        #: The one LaBSE ``serve`` encodes with and the models' adapters on it,
+        #: made at its first load.
+        self._encoders: Optional[AdapterHost] = None
         self.device = device
         #: What the caller's environment already limits CUDA to, if anything.
         #: A named device may narrow it (cpu) or repeat it, never widen it.
@@ -273,6 +277,28 @@ class CwompPlugin:
     def load(self, artifact: Path):
         self.pin()
         return cw.CwompModel(Path(artifact), self.repo, device=self.inner_device)
+
+    def load_for_serving(self, artifact: Path, key: str):
+        """The model as ``serve`` holds it: its encoder's adapter attached to
+        the process's one LaBSE, under the name of its run, so the base is in
+        memory once however many projects have a model. A model that holds a
+        whole encoder of its own loads as for scoring."""
+        self.pin()
+        artifact = Path(artifact)
+        encoder = artifact / 'encoder'
+        if cw.adapter_base(encoder) != cw.BASE_MODEL:
+            return self.load(artifact)
+        if self._encoders is None:
+            self._encoders = AdapterHost(cw.EncoderBackend(self.inner_device))
+        # A name of its own per load, as NLLB's: a dropped copy's late close
+        # must not detach a copy of the same run loaded meanwhile.
+        name = adapter_name(f'{key}-{next(_LOADS)}')
+        self._encoders.attach(name, encoder)
+        try:
+            return cw.CwompModel(artifact, self.repo, device=self.inner_device, shared=(self._encoders, name))
+        except BaseException:
+            self._encoders.detach(name)
+            raise
 
     def score(self, artifact: Path, examples, log) -> dict:
         model = self.load(artifact)
