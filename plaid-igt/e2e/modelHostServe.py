@@ -6,7 +6,11 @@ of another process (it holds the home's ``train.lock``, as a command-line
 pass does) and the second's gloss as asked for. It prints both project ids
 as JSON on one line, then serves until interrupted.
 
-  python modelHostServe.py --url URL --token-file FILE --home DIR
+With ``--fail-pass``, for a second account's server: it makes one project,
+runs a nightly pass in which that project fails on an error, prints the
+project's id as JSON, then serves.
+
+  python modelHostServe.py --url URL --token-file FILE --home DIR [--fail-pass]
 """
 
 import argparse
@@ -23,6 +27,7 @@ import igt_fake as F  # noqa: E402
 from plaid_client import PlaidClient  # noqa: E402
 from plaid_models import cli  # noqa: E402
 from plaid_models.home import Home  # noqa: E402
+from plaid_models.trainer import Trainer  # noqa: E402
 from test_live import seed  # noqa: E402
 
 WORDS = ['ev=house', 'gel+iyor=come+PROG', 'kedi=cat', 'su=water', 'bak+tı=look+PST']
@@ -38,13 +43,29 @@ def main() -> None:
     p.add_argument('--url', required=True)
     p.add_argument('--token-file', required=True)
     p.add_argument('--home', required=True)
+    p.add_argument('--fail-pass', action='store_true')
     args = p.parse_args()
     client = PlaidClient(args.url, Path(args.token_file).read_text(encoding='utf-8').strip())
     base = ['--url', args.url, '--token-file', args.token_file, '--home', args.home, '--plugin', 'lookup']
-    a, a_ids = seed(client, docs(12))
-    b, b_ids = seed(client, docs(2))
     # The logs go to stderr, so stdout holds the answer alone.
     out = sys.stdout
+    if args.fail_pass:
+        a, _ids = seed(client, docs(12))
+        sys.stdout = sys.stderr
+        try:
+            def fails(self, project_id):
+                raise RuntimeError('This project fails, for the test.')
+
+            real, Trainer.project_pass = Trainer.project_pass, fails
+            cli.main(['train', *base])
+            Trainer.project_pass = real
+            print(json.dumps({'projectId': a}), file=out, flush=True)
+            cli.main(['serve', *base, '--sync-interval', '5'])
+        finally:
+            sys.stdout = out
+        return
+    a, a_ids = seed(client, docs(12))
+    b, b_ids = seed(client, docs(2))
     sys.stdout = sys.stderr
     try:
         cli.main(['train', *base, '--project', a])

@@ -8,15 +8,19 @@ import PlaidClient from '@larc-iu/plaid-client';
 import { test, expect, seedAuth, readToken, signInAdmin, CORE } from './fixtures.js';
 import { agentPython } from './assistantService.js';
 
-// Admin > Model server, against a real `plaid_models serve` with the CPU
-// lookup plug-in (modelHostServe.py): first with no model server at all, then
-// with one project's gloss training under a pass of another process and
-// another project's gloss waiting. A reader cannot reach the tab, and the
-// server refuses them the `host` action. Throwaway projects, deleted after.
+// Admin > Model server, against real `plaid_models serve` processes with the
+// CPU lookup plug-in (modelHostServe.py): first with no model server at all,
+// then a maintainer's server whose last pass failed, then the admin's own
+// beside it, with one project's gloss training under a pass of another
+// process and another project's gloss waiting. A reader cannot reach the
+// tab, and the server refuses them the `host` action. Throwaway projects,
+// deleted after.
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const READER = { email: 'alpha-reader@x.com', password: 'alpha-pass-1' };
 const KEEPER = { email: 'model-host-keeper@x.com', password: 'keeper-pass-1' };
+// The name Plaid gives an account made with no display name.
+const KEEPER_NAME = 'model-host-keeper';
 
 // The error a request to the service ends with, its whole text.
 const refusal = (p) =>
@@ -30,21 +34,72 @@ test.describe.configure({ mode: 'serial' });
 let client;
 let dir;
 let serve;
+let keeperServe;
 let projectId;
 let waitingProjectId;
+let keeperProjectId;
 
 test.beforeAll(() => {
   client = new PlaidClient(CORE, readToken().token);
 });
 
-test.afterAll(async () => {
-  if (serve && serve.exitCode === null) {
-    const exited = new Promise((resolve) => serve.once('exit', resolve));
-    serve.kill('SIGINT');
+const stop = async (proc) => {
+  if (proc && proc.exitCode === null) {
+    const exited = new Promise((resolve) => proc.once('exit', resolve));
+    proc.kill('SIGINT');
     await Promise.race([exited, new Promise((r) => setTimeout(r, 10000))]);
-    if (serve.exitCode === null) serve.kill('SIGKILL');
+    if (proc.exitCode === null) proc.kill('SIGKILL');
   }
-  for (const id of [projectId, waitingProjectId])
+};
+
+// A model server for `token`, started by modelHostServe.py with `flags`: the
+// process and the ids it printed.
+const startServe = async (token, home, flags = []) => {
+  dir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'plaid-e2e-model-host-'));
+  const tokenFile = path.join(dir, `${home}.token`);
+  fs.writeFileSync(tokenFile, token);
+  const proc = spawn(
+    agentPython(),
+    [
+      path.join(REPO, 'plaid-igt', 'e2e', 'modelHostServe.py'),
+      '--url',
+      CORE,
+      '--token-file',
+      tokenFile,
+      '--home',
+      path.join(dir, home),
+      ...flags,
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  let log = '';
+  proc.stderr.on('data', (d) => (log += d));
+  const first = await new Promise((resolve, reject) => {
+    readline.createInterface({ input: proc.stdout }).once('line', resolve);
+    proc.once('exit', (code) => reject(new Error(`serve exited ${code}:\n${log}`)));
+  });
+  return { proc, ids: JSON.parse(first) };
+};
+
+const controlLive = async (pid) =>
+  (await client.messages.discoverServices(pid)).some(
+    (s) => s.serviceId === 'trained-models' && s.online !== false,
+  );
+
+const keeperClient = async () => {
+  const exists = await client.users.get(KEEPER.email).then(
+    () => true,
+    () => false,
+  );
+  if (!exists) await (await signInAdmin(CORE)).users.create(KEEPER.email, KEEPER.password, false);
+  const { token } = await PlaidClient.login(CORE, KEEPER.email, KEEPER.password);
+  return { token, keeper: new PlaidClient(CORE, token) };
+};
+
+test.afterAll(async () => {
+  await stop(serve);
+  await stop(keeperServe);
+  for (const id of [projectId, waitingProjectId, keeperProjectId])
     if (id) await client.projects.delete(id).catch(() => {});
   if (dir) fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -64,45 +119,48 @@ test('with no model server, the tab says it is not running', async ({ page }) =>
   );
 });
 
-test('an admin sees what trains, what waits and what ended, across projects', async ({ page }) => {
+test('a maintainer’s server shows, by whose it is, with its failed pass', async ({ page }) => {
   test.setTimeout(240_000);
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plaid-e2e-model-host-'));
-  const tokenFile = path.join(dir, 'token');
-  fs.writeFileSync(tokenFile, readToken().token);
-  serve = spawn(
-    agentPython(),
-    [
-      path.join(REPO, 'plaid-igt', 'e2e', 'modelHostServe.py'),
-      '--url',
-      CORE,
-      '--token-file',
-      tokenFile,
-      '--home',
-      path.join(dir, 'home'),
-    ],
-    { stdio: ['ignore', 'pipe', 'pipe'] },
-  );
-  let log = '';
-  serve.stderr.on('data', (d) => (log += d));
-  const first = await new Promise((resolve, reject) => {
-    readline.createInterface({ input: serve.stdout }).once('line', resolve);
-    serve.once('exit', (code) => reject(new Error(`serve exited ${code}:\n${log}`)));
-  });
-  ({ projectId, waitingProjectId } = JSON.parse(first));
-  const live = async () =>
-    (await client.messages.discoverServices(projectId)).some(
-      (s) => s.serviceId === 'trained-models' && s.online !== false,
-    );
-  await expect.poll(live, { timeout: 60000 }).toBe(true);
-  const name = (await client.projects.get(projectId)).name;
-  const waitingName = (await client.projects.get(waitingProjectId)).name;
+  const { token } = await keeperClient();
+  const started = await startServe(token, 'keeper', ['--fail-pass']);
+  keeperServe = started.proc;
+  keeperProjectId = started.ids.projectId;
+  await expect.poll(() => controlLive(keeperProjectId), { timeout: 60000 }).toBe(true);
 
   await openTab(page);
-  const view = page.getByTestId('model-server');
+  const status = page.locator('[data-status-line]');
+  await expect(status).toHaveCount(1, { timeout: 30000 });
+  await expect(status).toContainText(`Run by ${KEEPER_NAME}: Running.`);
+  await expect(status).toContainText('The last training pass failed.');
+  const pass = page.getByTestId('last-pass');
+  await expect(pass).toContainText('StateFailed');
+  await expect(pass).toContainText('Projects that failed1');
+  // The status line's jump goes to the pass.
+  await status.getByRole('button', { name: 'The last training pass failed.' }).click();
+  await expect(pass).toBeInViewport();
+});
+
+test('an admin sees what trains, what waits and what ended, across projects', async ({ page }) => {
+  test.setTimeout(240_000);
+  const started = await startServe(readToken().token, 'home');
+  serve = started.proc;
+  ({ projectId, waitingProjectId } = started.ids);
+  await expect.poll(() => controlLive(projectId), { timeout: 60000 }).toBe(true);
+  const name = (await client.projects.get(projectId)).name;
+  const waitingName = (await client.projects.get(waitingProjectId)).name;
+  const keeperName = (await client.projects.get(keeperProjectId)).name;
+
+  await openTab(page);
+  const tab = page.getByTestId('model-server');
+  // Both servers, the admin's own first, each by whose it is.
+  await expect(tab.locator('section[data-server]')).toHaveCount(2, { timeout: 30000 });
+  await expect(tab.locator('section[data-server] h2').nth(1)).toHaveText(`Run by ${KEEPER_NAME}`);
+  await expect(page.locator('[data-status-line]')).toHaveCount(2);
+  const view = tab.locator('section[data-server]').first();
   await expect(view).toContainText('Running since', { timeout: 30000 });
   await expect(view).toContainText('Models loaded, at most 2 at once');
   const section = (title) =>
-    page.locator('div.rounded-md.border', {
+    view.locator('div.rounded-md.border', {
       has: page.getByRole('heading', { name: title, exact: true }),
     });
   const training = section('Training now').locator('tbody tr');
@@ -126,10 +184,13 @@ test('an admin sees what trains, what waits and what ended, across projects', as
   ).toHaveCount(0);
 
   // Health, and the last pass: the one that trained the first project.
-  await expect(view.locator('[data-answered]')).toContainText('Last answered');
   await expect(view.locator('[data-covers]')).toHaveText('Covers 2 projects.');
-  const pass = page.getByTestId('last-pass');
+  // The maintainer's project, which their server holds.
+  await expect(view.locator('[data-held]')).toContainText(keeperName);
+  await expect(view.locator('[data-held]')).toContainText('stop that server');
+  const pass = view.getByTestId('last-pass');
   await expect(pass).toContainText('Nightly pass');
+  await expect(pass).toContainText('StateFinished');
   await expect(pass).toContainText('New model in use1');
   await expect(section('Recent requests')).toContainText('No request since the server started.');
   await expect(section('Problems since the server started')).toContainText(
@@ -146,21 +207,24 @@ test('an admin sees what trains, what waits and what ended, across projects', as
   );
   expect(told).toBeTruthy();
   await page.getByRole('button', { name: 'Refresh' }).click();
-  const failed = section('Recent failures').locator('tbody tr');
-  await expect(failed).toHaveCount(1);
-  await expect(failed).toContainText(name);
-  await expect(failed).toContainText('Word analysis');
+  // Told once, among the requests, and the filter keeps it.
   const requests = section('Recent requests').locator('tbody tr');
   await expect(requests).toHaveCount(1);
+  await expect(requests).toContainText(name);
+  await expect(requests).toContainText('Word analysis');
   await expect(requests).toContainText('Failed');
   await expect(requests).toContainText(readToken().userId);
+  await section('Recent requests').getByRole('button', { name: 'Failed only' }).click();
+  await expect(requests).toHaveCount(1);
+  await expect(page.locator('[data-status-line]').first()).toContainText('1 failed request.');
   await expect(section('Requests since the server started').locator('tbody tr')).toHaveText([
     'Speech-to-text00',
     'Translation00',
     'Word analysis11',
   ]);
 
-  // Services lists the trained model, not the model server's own service.
+  // Services lists the trained model, not the model servers' own service,
+  // which runs.
   await page.goto('/#/admin?tab=services');
   await expect(view).toHaveCount(0);
   const services = page.getByRole('tabpanel').locator('table');
@@ -169,14 +233,8 @@ test('an admin sees what trains, what waits and what ended, across projects', as
 });
 
 test('a maintainer who is not an admin is refused the host, and told nothing more', async () => {
-  const exists = await client.users.get(KEEPER.email).then(
-    () => true,
-    () => false,
-  );
-  if (!exists) await (await signInAdmin(CORE)).users.create(KEEPER.email, KEEPER.password, false);
+  const { keeper } = await keeperClient();
   await client.projects.addMaintainer(projectId, KEEPER.email);
-  const { token } = await PlaidClient.login(CORE, KEEPER.email, KEEPER.password);
-  const keeper = new PlaidClient(CORE, token);
   // An admin's id in the request's data changes nothing: core says who asks.
   expect(
     await refusal(
