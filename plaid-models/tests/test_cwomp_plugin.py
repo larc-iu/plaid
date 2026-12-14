@@ -469,7 +469,9 @@ def active_model(home: Home, plugin: str) -> None:
     home.records.promote('p1', 'f1', run_id)
 
 
-def test_serve_needs_the_extra_only_for_a_cwomp_model_in_use(tmp_path, monkeypatch):
+def test_serve_needs_the_extra_for_a_cwomp_model_in_use_or_to_train_with(tmp_path, monkeypatch):
+    """MR-SERVE H2: Train now trains with ``--plugin``, cwomp by default, so
+    serve checks it at its start as it checks the models in use."""
     without_extra(monkeypatch)
     served = []
 
@@ -483,11 +485,13 @@ def test_serve_needs_the_extra_only_for_a_cwomp_model_in_use(tmp_path, monkeypat
     monkeypatch.setattr('plaid_models.serve.Host', FakeHost)
     monkeypatch.setattr(cli, '_client', lambda url, token_file: None)
     monkeypatch.setattr(cli, '_reach', lambda client, say=True: None)
-    argv = ['serve', '--home', str(tmp_path), '--url', 'u', '--token-file', 't']
+    argv = ['serve', '--home', str(tmp_path), '--url', 'u', '--token-file', 't', '--plugin', 'lookup']
     home = Home(tmp_path)
     active_model(home, 'lookup')
     cli.main(argv)
     assert served == [True]
+    with pytest.raises(SystemExit, match=r'^CWoMP needs the plaid-models\[cwomp\] extra'):
+        cli.main(argv[:-2])
     active_model(home, 'cwomp')
     with pytest.raises(SystemExit, match=r'^CWoMP needs the plaid-models\[cwomp\] extra'):
         cli.main(argv)
@@ -517,7 +521,7 @@ def test_serve_started_while_the_server_is_down_waits_for_it(tmp_path, monkeypat
     monkeypatch.setattr(cli, '_client', lambda url, token_file: None)
     monkeypatch.setattr(cli, '_reach', reach)
     monkeypatch.setattr(cli.time, 'sleep', lambda s: None)
-    cli.main(['serve', '--home', str(tmp_path), '--url', 'u', '--token-file', 't'])
+    cli.main(['serve', '--home', str(tmp_path), '--url', 'u', '--token-file', 't', '--plugin', 'lookup'])
     assert served == ['covered'] and len(tries) == 3
     assert capsys.readouterr().out.count('Cannot read the account (the server is down). Will try again.') == 2
 
