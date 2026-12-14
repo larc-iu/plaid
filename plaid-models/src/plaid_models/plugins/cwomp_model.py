@@ -357,10 +357,14 @@ class EncoderBackend:
         return base
 
     def load_adapter(self, model, path, name):
-        # The host chooses the adapter in use. Loading one must not.
+        # The host chooses the adapter in use. Loading one must not, and
+        # transformers puts the new one in use before it reads its weights,
+        # so a load that fails there must give the old one back too.
         active = model.auto_model.active_adapters()
-        model.auto_model.load_adapter(str(path), adapter_name=name)
-        model.auto_model.set_adapter(active)
+        try:
+            model.auto_model.load_adapter(str(path), adapter_name=name)
+        finally:
+            model.auto_model.set_adapter(active)
 
     def set_adapter(self, model, name):
         model.auto_model.set_adapter(name)

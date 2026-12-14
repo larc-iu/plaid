@@ -36,14 +36,11 @@ number is in ``[nllb]`` of the settings file.
 
 import gc
 import hashlib
-import itertools
 import importlib.util
 import json
 import random
-import re
-import threading
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import List, Optional
 
 from plaid_client import TASKS
 

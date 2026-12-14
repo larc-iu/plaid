@@ -431,3 +431,25 @@ def test_a_model_with_a_whole_encoder_or_another_base_loads_alone(tmp_path, monk
     assert p.load_for_serving(tmp_path / 'whole', 'r1') == 'model'
     assert p.load_for_serving(_adapter_model(tmp_path / 'other', base='some/other-model'), 'r2') == 'model'
     assert seen == [None, None] and p._encoders is None
+
+
+def test_an_adapter_that_fails_to_load_leaves_the_one_in_use():
+    class AutoModel:
+        # As transformers does: the new adapter is in use before its weights are read.
+        def __init__(self):
+            self.active = ['run_a']
+
+        def active_adapters(self):
+            return list(self.active)
+
+        def load_adapter(self, path, adapter_name):
+            self.active = [adapter_name]
+            raise OSError('no adapter weights')
+
+        def set_adapter(self, names):
+            self.active = [names] if isinstance(names, str) else list(names)
+
+    base = SimpleNamespace(auto_model=AutoModel())
+    with pytest.raises(OSError):
+        cw.EncoderBackend('cpu').load_adapter(base, Path('b'), 'run_b')
+    assert base.auto_model.active == ['run_a']
