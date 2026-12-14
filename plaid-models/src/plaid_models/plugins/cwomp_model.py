@@ -83,6 +83,7 @@ from ..failures import StepFailed
 from ..metrics import analysis_scores
 from ..reports import join_morphemes
 from ..split import hash_fraction
+from .base_model import Missing
 
 CWOMP_COMMIT = 'f095281'
 LANGUAGE = 'Project'  # the language name CWoMP's scripts are run with
@@ -427,7 +428,7 @@ def base_mismatch(manifest: dict) -> Optional[str]:
         return f'This model was trained on {manifest.get("base_model")}, not {BASE_MODEL}.'
     folder, have = labse_here(fetch=True)
     if have is None:
-        return LABSE_MISSING
+        return Missing(LABSE_MISSING)
     if have != manifest.get('base_digest'):
         return (f'This model was trained on another copy of {BASE_MODEL} than the one in {folder} '
                 f'(digest {manifest.get("base_digest")}, here {have}).')

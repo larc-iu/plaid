@@ -177,6 +177,8 @@ def parser() -> argparse.ArgumentParser:
                    help='The unit\'s layer: a gloss field\'s or the translation field\'s span layer id, or '
                         'the time-alignment token layer\'s id')
     u.add_argument('--run', required=True, metavar='ID', help='The run of the model, as `status` lists them')
+    # The plug-ins read two tags of one language as one, as a pass does (``sameLanguage``).
+    add_plugin_arguments(u)
 
     st = sub.add_parser('status', help='Print the records\' view of each field')
     _common(st, connect=False)
@@ -324,7 +326,7 @@ def main(argv=None) -> None:
         if shape is not None:
             units = shown_units(shape, home.records, args.project)
             publish(client, project, units_status(home, args.project, units, published_abouts(project),
-                                                  enabled_fields(project.get('config'))),
+                                                  enabled_fields(project.get('config')), Plugins(args)),
                     checked_at=now_iso())
         print(f'Model {args.run} is in use. A running server switches to it at its next sync.')
     elif args.command == 'status' and args.run:

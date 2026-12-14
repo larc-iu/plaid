@@ -936,3 +936,26 @@ def test_a_retrain_for_more_data_after_the_language_was_respelled_is_compared(tm
     last = home.records.last_run(F.PID, F.TRANS)
     assert (last['decision'], last['decision_reason']) == (planner.KEEP, planner.NOT_BETTER)
     assert home.records.active(F.PID, F.TRANS).run_id == first
+
+
+def test_the_use_command_publishes_two_tags_of_one_language_as_one(tmp_path, monkeypatch):
+    """REV-LEFT L3: after a command-line use, the card read a changed
+    language until the next pass, the command having no plug-ins to ask."""
+    from plaid_models import cli
+    from plaid_models.access import EVERY
+    client = F.FakeClient(F.project(BOTH_ON, language='eng'), tdocs(12))
+    home = Home(tmp_path)
+    spy = NllbLanguages()
+    pass_decision(client, home, spy)
+    first = home.records.active(F.PID, F.TRANS).run_id
+    set_language(client, 'en')
+    monkeypatch.setattr(cli, '_client', lambda url, token_file: client)
+    monkeypatch.setattr(cli, '_reach', lambda client, say=True: EVERY)
+    monkeypatch.setattr(cli, 'Plugins', lambda args=None: Plugins(made={'tspy': spy}))
+    import plaid_models.serve as serve_mod
+    # The model in use put in use again, which the command would refuse.
+    monkeypatch.setattr(serve_mod, 'check_use', lambda *a, **k: None)
+    cli.main(['use', '--url', 'http://x', '--token-file', '/t', '--home', str(tmp_path),
+              '--project', F.PID, '--field', F.TRANS, '--run', first])
+    model = status_of(client)['units'][F.TRANS]['model']
+    assert (model['language'], model['sameLanguage']) == ('eng', True)

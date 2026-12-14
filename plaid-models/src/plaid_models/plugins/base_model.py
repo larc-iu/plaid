@@ -14,17 +14,30 @@ OTHER_BASE = ('This model has to be trained again, because the model it was buil
               'server. A maintainer can train it again on the Models page.')
 
 
+#: What anyone who asks a model gets when its base model is missing here:
+#: training again would not help, the operator's fetch or copy does.
+BASE_MISSING = ('The model server cannot load this model now, because the model it was built on is missing '
+                'there. An administrator can see why in its log.')
+
+
 class OtherBase(Refusal):
     """A model refused because the base model here is not the one it was
     trained on. The trainer reads it as a model in use that cannot load."""
 
 
+class Missing(str):
+    """A plug-in's ``base_mismatch`` text that says the base model is not
+    here at all, as against here and another: the model is not refused as
+    one to train again."""
+
+
 def refuse_other_base(plugin: str, problem: str) -> Refusal:
-    """The refusal of a model whose base model here is not the one it was
-    trained on: ``problem``, with its folder and digests, goes to the
-    server's log, and the requester reads ``OTHER_BASE``."""
+    """The refusal of a model that cannot load on the base model here:
+    ``problem``, with its folder and digests, goes to the server's log, and
+    the requester reads ``BASE_MISSING`` when the base is missing
+    (``Missing``), else ``OTHER_BASE``."""
     print(f'{plugin}: {problem}', file=sys.stderr, flush=True)
-    return OtherBase(OTHER_BASE)
+    return Refusal(BASE_MISSING) if isinstance(problem, Missing) else OtherBase(OTHER_BASE)
 
 
 def download(repo: str, folder: Path, licence: str, files: Optional[Sequence[str]] = None) -> None:

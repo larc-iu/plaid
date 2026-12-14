@@ -735,3 +735,13 @@ def test_a_server_fetches_only_the_files_of_labse_that_count(monkeypatch):
         snapshot_download=lambda **kw: asked.update(kw) or '/nowhere'))
     cw.fetch_labse()
     assert asked == {'repo_id': cw.BASE_MODEL, 'allow_patterns': [f for f, _ in cw.LABSE_FILES]}
+
+
+def test_a_model_whose_base_is_missing_is_refused_as_not_loadable_now_never_as_one_to_train_again():
+    """REV-LEFT L2: with no whole LaBSE and no network, the requester read
+    that the model had to be trained again, which would not help."""
+    from plaid_models.plugins import base_model
+    missing = base_model.refuse_other_base('CWoMP', base_model.Missing(cw.LABSE_MISSING))
+    assert str(missing) == base_model.BASE_MISSING and not isinstance(missing, base_model.OtherBase)
+    other = base_model.refuse_other_base('CWoMP', 'another copy')
+    assert str(other) == base_model.OTHER_BASE and isinstance(other, base_model.OtherBase)

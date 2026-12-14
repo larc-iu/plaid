@@ -304,7 +304,7 @@ def base_mismatch(manifest: dict, folder: Path) -> Optional[str]:
         return f'This model was trained on {manifest.get("base_model")}, not {BASE_MODEL}.'
     have = base_digest(folder)
     if have is None:
-        return f'This model needs its base model, {BASE_MODEL}, in {folder}, and it is not there.'
+        return base_model.Missing(f'This model needs its base model, {BASE_MODEL}, in {folder}, and it is not there.')
     if have != manifest.get('base_digest'):
         return (f'This model was trained on another copy of {BASE_MODEL} than the one in {folder} '
                 f'(digest {manifest.get("base_digest")}, here {have}). Train it again.')
