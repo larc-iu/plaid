@@ -10,7 +10,7 @@ import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { notifyInfo, notifySuccess } from '@ui/lib/notify.js';
-import { listOf, t } from '@ui/lib/i18n.js';
+import { t } from '@ui/lib/i18n.js';
 import {
   controlServiceId,
   fieldLanguage,
@@ -18,7 +18,6 @@ import {
   modelTasks,
   readTrainedModelsStatus,
   taskModels,
-  untrainedMorphemeFields,
 } from '@/domain/trainedModels';
 import { TASK_INTROS, TASK_LABELS, afterName, notRunningLine, trainingTime } from './labels.js';
 import { FAILED, useModelServer } from './useModelServer.js';
@@ -36,7 +35,7 @@ const SIDE_ENTRY =
 
 /**
  * The project's Models tab, for every member: Documents, then one section per
- * task, which shows one card per field a model may be trained for, with the
+ * task, opened on the first task, which shows one card per field a model may be trained for, with the
  * field's switch (a maintainer's to flip, the rest read whether it is on). A training's page opens from its row
  * (`?training=`), in place of the sections.
  *
@@ -56,19 +55,13 @@ export const ProjectModels = ({
   onProjectUpdate,
 }) => {
   const confirm = useConfirm();
-  // Morpheme fields with no model, said on Word analysis, which shows even
-  // when no field has one.
-  const untrained = useMemo(() => untrainedMorphemeFields(project), [project]);
-  const tasks = useMemo(() => {
-    const found = modelTasks(project);
-    return untrained.length && !found.some((g) => g.task === 'gloss')
-      ? [...found, { task: 'gloss', units: [] }]
-      : found;
-  }, [project, untrained]);
+  const tasks = useMemo(() => modelTasks(project), [project]);
   const status = readTrainedModelsStatus(project?.config);
   const [params] = useSearchParams();
   const runId = params.get('training');
-  const views = useMemo(() => ['documents', ...tasks.map((g) => g.task)], [tasks]);
+  // It opens on the first task's cards, and on Documents only where there is
+  // no task.
+  const views = useMemo(() => [...tasks.map((g) => g.task), 'documents'], [tasks]);
   const [view, setView, viewHref] = useTabParam(views, views[0], {
     param: 'models',
     clears: ['training'],
@@ -325,14 +318,6 @@ export const ProjectModels = ({
                   trainingHref={trainingHref}
                 />
               ))}
-              {view === 'gloss' && untrained.length > 0 && (
-                <p className="text-sm text-muted-foreground" data-testid="untrained-fields">
-                  {t(
-                    'No model is trained for {fields}. A model is trained only for a morpheme field whose Lexicon field holds glosses, under Settings → Annotation.',
-                    { fields: listOf(untrained) },
-                  )}
-                </p>
-              )}
               {!canManage && (
                 <p className="text-sm text-muted-foreground" data-testid="maintainers-note">
                   {t('Project maintainers manage training.')}

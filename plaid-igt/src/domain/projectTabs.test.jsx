@@ -38,13 +38,14 @@ describe('contentTabsFor', () => {
       'guidelines',
       'assistant',
       'jobs',
-      'models',
     ]);
   });
 
-  it('gives every member Models, whether or not a training ever ran', () => {
-    expect(contentTabsFor(true)).toContain('models');
-    expect(contentTabsFor(false)).toContain('models');
+  it('gives every member Models, only where the project has them', () => {
+    expect(contentTabsFor(true)).not.toContain('models');
+    expect(contentTabsFor(false)).not.toContain('models');
+    expect(contentTabsFor(true, true)).toContain('models');
+    expect(contentTabsFor(false, true)).toContain('models');
   });
 
   it('opens the Jobs tab to a reader from a link', async () => {

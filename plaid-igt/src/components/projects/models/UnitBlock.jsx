@@ -194,7 +194,7 @@ export const UnitBlock = ({
         ? // After a training for the new language failed, it waits for new data.
           FAILED_REASONS.has(reason)
           ? null
-          : t('It trains at the next training.')
+          : t("A model for the field's language is trained at the next training.")
         : next.kind !== 'minimum' && model && !current
           ? null
           : speech
@@ -284,9 +284,14 @@ export const UnitBlock = ({
     : null;
 
   const noLanguage = unit.task === 'translation' && !fieldLanguage;
+  // Below the minimum, as of the last pass, a training is only refused for
+  // too few checked sentences: the count beside the button says why.
+  const showNext = !!nextLine && !reasonLine && !noLanguage;
+  const belowMinimum = next?.kind === 'minimum' && showNext;
   // A field with no language cannot train: its line says why.
-  const disabled = !enabled || busy || !!live || noLanguage;
+  const disabled = !enabled || busy || !!live || noLanguage || belowMinimum;
   const whyId = `${scope}:why`;
+  const nextId = `${scope}:next`;
 
   return (
     <section
@@ -324,18 +329,13 @@ export const UnitBlock = ({
           <p className="text-muted-foreground" data-testid="training-off">
             {speech ? t('Training is off.') : t('Training is off for this field.')}
           </p>
-          {/* Whether it has a model, and that the model is not offered while
-              training is off. Trainings with no model in use (each failed)
-              say nothing here: the table below lists them. */}
-          {(model || !unit.history.length) && (
+          {/* That its model is not offered while training is off. With no
+              model, being off says all there is. */}
+          {model && (
             <p className="text-muted-foreground" data-testid="off-model">
-              {model
-                ? speech
-                  ? t('Its model is not offered in the Media tab while training is off.')
-                  : t('Its model is not offered in Auto-analyze while training is off.')
-                : speech
-                  ? t('No model has been trained yet.')
-                  : t('No model has been trained for this field.')}
+              {speech
+                ? t('Its model is not offered in the Media tab while training is off.')
+                : t('Its model is not offered in Auto-analyze while training is off.')}
             </p>
           )}
           {noLanguage &&
@@ -434,8 +434,10 @@ export const UnitBlock = ({
                 )}
               </p>
             )}
-            {nextLine && !reasonLine && !noLanguage && (
-              <p data-testid="next-training">{nextLine}</p>
+            {showNext && (
+              <p data-testid="next-training" id={nextId}>
+                {nextLine}
+              </p>
             )}
           </div>
           {canManage && (
@@ -445,7 +447,7 @@ export const UnitBlock = ({
                 variant="outline"
                 disabled={disabled}
                 onClick={onTrain}
-                aria-describedby={noLanguage ? whyId : undefined}
+                aria-describedby={noLanguage ? whyId : belowMinimum ? nextId : undefined}
               >
                 {t('Train now')}
               </Button>

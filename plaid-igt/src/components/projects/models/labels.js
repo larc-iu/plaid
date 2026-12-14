@@ -21,7 +21,7 @@ export const TASK_INTROS = {
     'A model translates each sentence from its words and glosses. One model is trained for the translation field.',
   ),
   gloss: msg(
-    'A model segments each word into morphemes and glosses them. One model is trained for each gloss field.',
+    'A model segments each word into morphemes and glosses them. One model is trained for each morpheme field whose Lexicon field holds glosses.',
   ),
 };
 
@@ -219,7 +219,7 @@ export const METRIC_LABELS = {
     // As PolyGloss computes it: averaged over sentences, each at most 1, but
     // a sentence with no gloss at all counts its correct glosses.
     definition: msg(
-      'For each test sentence, the gloss edits needed to reach the correct glosses, per correct gloss and at most 1, averaged over the sentences. A sentence the model gives no gloss for counts as many as its correct glosses, so the rate can pass 1. Lower is better.',
+      'For each test sentence, the gloss edits needed to reach the correct glosses, per correct gloss and at most 1, averaged over the sentences. A sentence the model gives no gloss for counts as many gloss errors as it has correct glosses, so the rate can pass 1. Lower is better.',
     ),
   },
   segmentationF1: {

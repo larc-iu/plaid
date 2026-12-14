@@ -85,6 +85,14 @@ vi.mock('@ui/lib/notify.js', async (original) => ({
   notifyError: vi.fn(),
 }));
 
+// The project's services, as discovery answers: a model server's control
+// service when `modelServer` is set.
+const discovery = vi.hoisted(() => ({ modelServer: false, asked: 0 }));
+const discoverServices = async () => {
+  discovery.asked++;
+  return discovery.modelServer ? [{ serviceId: 'trained-models', extras: { host: 1 } }] : [];
+};
+
 const { ProjectDetail } = await import('./ProjectDetail.jsx');
 const { notifyError } = await import('@ui/lib/notify.js');
 const { NOT_A_MAINTAINER } = await import('@ui/hooks/useManagedProject.js');
@@ -107,6 +115,7 @@ const deferred = () => {
         get: (id) => new Promise((resolve) => pending.set(id, resolve)),
         listDocuments: async (id) => [{ id: `${id}-doc`, name: `${id} doc` }],
       },
+      messages: { discoverServices },
     },
   };
 };
@@ -237,13 +246,7 @@ describe('the project page header', () => {
     expect(crumb.textContent).not.toContain('Ayvale');
 
     const drawn = tabs(view.container);
-    expect(drawn.map((t) => t.name)).toEqual([
-      'Documents',
-      'Search',
-      'Export',
-      'Models',
-      'Settings',
-    ]);
+    expect(drawn.map((t) => t.name)).toEqual(['Documents', 'Search', 'Export', 'Settings']);
     expect(drawn.some((t) => t.icon)).toBe(false);
     expect(drawn.find((t) => t.active).name).toBe('Search');
     expect(drawn.find((t) => t.name === 'Settings').href).toBe('/projects/A/general');
@@ -369,12 +372,7 @@ describe('the project page header', () => {
       await view.step(async () =>
         pendingReader(d, 'A', { maintainers: [], writers: [], readers: ['r'] }),
       );
-      expect(tabs(view.container).map((t) => t.name)).toEqual([
-        'Documents',
-        'Search',
-        'Export',
-        'Models',
-      ]);
+      expect(tabs(view.container).map((t) => t.name)).toEqual(['Documents', 'Search', 'Export']);
       await view.unmount();
     } finally {
       auth.user = { id: 'u', isAdmin: true };
@@ -382,8 +380,8 @@ describe('the project page header', () => {
   });
 });
 
-// A project something trains models on: a Models tab for every member, under
-// More, and a mark on each document a model is scored on.
+// A project a model server covers: a Models tab for every member, and a mark
+// on each document a model is scored on.
 describe('trained models on the project page', () => {
   const at = (path) => (
     <MemoryRouter initialEntries={[path]}>
@@ -472,13 +470,42 @@ describe('trained models on the project page', () => {
     }
   });
 
-  it('offers Models before any training, and marks no document', async () => {
+  it('offers Models where a model server runs, before any training, and marks no document', async () => {
     const d = deferred();
     auth.client = d.client;
-    const view = await renderComponent(at('/projects/A'));
+    discovery.modelServer = true;
+    try {
+      const view = await renderComponent(at('/projects/A'));
+      await view.step(async () => d.settle('A'));
+      await view.step(async () => {});
+      expect(tabs(view.container).map((t) => t.name)).toContain('Models');
+      expect(view.container.querySelector('[data-held-out]')).toBe(null);
+      await view.unmount();
+    } finally {
+      discovery.modelServer = false;
+    }
+  });
+
+  it('offers no Models where no model server runs and none wrote a status, and a link to it opens Documents', async () => {
+    const d = deferred();
+    auth.client = d.client;
+    const view = await renderComponent(at('/projects/A?tab=models'));
     await view.step(async () => d.settle('A'));
+    await view.step(async () => {});
+    expect(tabs(view.container).map((t) => t.name)).not.toContain('Models');
+    expect(tabs(view.container).find((t) => t.active)?.name).toBe('Documents');
+    await view.unmount();
+  });
+
+  it('asks discovery nothing where a status names the model server', async () => {
+    const d = deferred();
+    auth.client = d.client;
+    const before = discovery.asked;
+    const view = await renderComponent(at('/projects/A'));
+    await view.step(async () => d.settleWith('A', withStatus()));
+    await view.step(async () => {});
     expect(tabs(view.container).map((t) => t.name)).toContain('Models');
-    expect(view.container.querySelector('[data-held-out]')).toBe(null);
+    expect(discovery.asked).toBe(before);
     await view.unmount();
   });
 

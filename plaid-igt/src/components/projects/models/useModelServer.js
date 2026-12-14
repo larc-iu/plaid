@@ -87,3 +87,51 @@ export const useModelServer = (client, projectId, serviceId, tick = 0) => {
 
   return { live, request, retry };
 };
+
+// The last answer per project, so a page that already knows does not flicker
+// the tab away and back. The tab strip and the page body share one read
+// (`discoverServices`).
+const tabKnown = new Map();
+
+/**
+ * Whether the project has a Models tab: true where a model server wrote its
+ * status (`hasStatus`), else whether a model server's control service runs on
+ * it, null until discovery answers. `hasStatus` is null while the project
+ * loads, and nothing is asked then. Discovery is asked once, and again when
+ * the page comes back into view, so an install with no model server has no
+ * tab and asks nothing more.
+ */
+export const useModelsTab = (client, projectId, hasStatus) => {
+  const [shown, setShown] = useState(() => tabKnown.get(projectId) ?? null);
+  const [again, setAgain] = useState(0);
+  const ask = hasStatus === false && !!client && !!projectId;
+
+  useEffect(() => {
+    if (!ask) return undefined;
+    let alive = true;
+    setShown(tabKnown.get(projectId) ?? null);
+    discoverServices(client, projectId)
+      .then(
+        (services) => !!controlService(services, null),
+        () => tabKnown.get(projectId) ?? false,
+      )
+      .then((answer) => {
+        tabKnown.set(projectId, answer);
+        if (alive) setShown(answer);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [ask, client, projectId, again]);
+
+  useEffect(() => {
+    if (!ask) return undefined;
+    const back = () => {
+      if (document.visibilityState !== 'hidden') setAgain((n) => n + 1);
+    };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [ask]);
+
+  return hasStatus ? true : hasStatus === null ? null : ask ? shown : false;
+};

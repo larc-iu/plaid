@@ -514,23 +514,23 @@ describe('an open page', () => {
 });
 
 describe('the task tabs', () => {
-  it('has Documents, then one tab per known task, as links', async () => {
+  it('has Documents, then one tab per known task, as links, the first task the plain address', async () => {
     const v = await mount(project(status({ g1: unit(), x: { task: 'asr', state: 'ready' } })));
     expect(
       all(v.container, '[role="tab"]').map((t) => [t.textContent, t.getAttribute('href')]),
     ).toEqual([
-      ['Documents', '/projects/p1?tab=models'],
-      ['Word analysis', '/projects/p1?tab=models&models=gloss'],
+      ['Documents', '/projects/p1?tab=models&models=documents'],
+      ['Word analysis', '/projects/p1?tab=models'],
     ]);
   });
 
-  it('opens on Documents, and on it for a view it does not know', async () => {
+  it('opens on the first task, and on it for a view it does not know', async () => {
     const v = await mount(project(status({ g1: unit() })), { path: '/projects/p1?tab=models' });
-    expect(v.container.querySelector('[data-view]').getAttribute('data-view')).toBe('documents');
+    expect(v.container.querySelector('[data-view]').getAttribute('data-view')).toBe('gloss');
     const w = await mount(project(status({ g1: unit() })), {
       path: '/projects/p1?tab=models&models=general',
     });
-    expect(w.container.querySelector('[data-view]').getAttribute('data-view')).toBe('documents');
+    expect(w.container.querySelector('[data-view]').getAttribute('data-view')).toBe('gloss');
   });
 
   it('shows one block per gloss field the project still has, in the project order', async () => {
@@ -571,10 +571,8 @@ describe('before any training', () => {
       'Word analysis',
     ]);
     expect(lines(block(v.container, 'g1'))).toEqual(['No model has been trained for this field.']);
-    expect(lines(block(v.container, 'g2'))).toEqual([
-      'Training is off for this field.',
-      'No model has been trained for this field.',
-    ]);
+    // Off, with no model: being off says all there is.
+    expect(lines(block(v.container, 'g2'))).toEqual(['Training is off for this field.']);
     await v.step(async () => button(block(v.container, 'g1'), 'Train now').click());
     await settle(v);
     expect(client.messages.requestService).toHaveBeenCalledWith(
@@ -689,6 +687,28 @@ describe('a unit block', () => {
       '3 more checked sentences before the first training.',
     ]);
     expect(block(w.container).querySelector('[data-unit-state]')).toBe(null);
+  });
+
+  it('offers no Train now below the minimum, where a training is only refused, and says why beside it', async () => {
+    const below = unit({
+      state: 'not-enough-data',
+      reason: 'too-few-sentences',
+      eligibleSentences: 7,
+      model: null,
+      history: [],
+    });
+    const v = await mount(project(status({ g1: below })));
+    await settle(v);
+    const train = button(block(v.container), 'Train now');
+    expect(train.disabled).toBe(true);
+    const why = block(v.container).querySelector('[data-testid="next-training"]');
+    expect(train.getAttribute('aria-describedby')).toBe(why.id);
+    expect(why.textContent).toBe('3 more checked sentences before the first training.');
+    // At the minimum it trains.
+    const w = await mount(project(status({ g1: unit({ eligibleSentences: 10 }) })));
+    await settle(w);
+    expect(button(block(w.container), 'Train now').disabled).toBe(false);
+    expect(button(block(w.container), 'Train now').hasAttribute('aria-describedby')).toBe(false);
   });
 
   it('says nothing of a reason it has no words for, and survives an unknown state', async () => {
@@ -823,7 +843,6 @@ describe('a unit block', () => {
     // The trainings table has no action column.
     const w = await mount(p);
     await settle(w);
-    expect(button(w.container, 'Use this model')).toBe(null);
     expect(button(w.container, 'Make this the current model')).toBe(null);
     const x = await mount(p, { path: at2, canManage: false });
     await settle(x);
@@ -1198,13 +1217,10 @@ describe("a field's switch", () => {
     expect(texts(v.container, 'h3')).toEqual(['Gloss', 'Stem gloss', 'New gloss']);
     const b = block(v.container, 'g3');
     expect(switchOf(v.container, 'g3').getAttribute('aria-checked')).toBe('false');
-    expect(lines(b)).toEqual([
-      'Training is off for this field.',
-      'No model has been trained for this field.',
-    ]);
+    expect(lines(b)).toEqual(['Training is off for this field.']);
   });
 
-  it('says which morpheme fields get no model, and why, on Word analysis', async () => {
+  it('says on Word analysis which morpheme fields get a model, and names none that does not', async () => {
     const p = both();
     p.textLayers[0].tokenLayers[1].spanLayers.push({
       id: 'g4',
@@ -1213,12 +1229,10 @@ describe("a field's switch", () => {
     });
     const v = await mount(p, { path: at });
     expect(texts(v.container, 'h3')).toEqual(['Gloss', 'Stem gloss']);
-    expect(v.container.querySelector('[data-testid="untrained-fields"]').textContent).toBe(
-      'No model is trained for Gloss FR. A model is trained only for a morpheme field whose Lexicon field holds glosses, under Settings → Annotation.',
-    );
-    // Every morpheme field has a model: nothing to say.
-    const w = await mount(both(), { path: at });
-    expect(w.container.querySelector('[data-testid="untrained-fields"]')).toBe(null);
+    expect(texts(v.container, '[data-testid="task-intro"]')).toEqual([
+      'A model segments each word into morphemes and glosses them. One model is trained for each morpheme field whose Lexicon field holds glosses.',
+    ]);
+    expect(v.container.textContent).not.toContain('Gloss FR');
   });
 
   it('shows a flip at once and writes the whole key, the fields that are off left out', async () => {
@@ -1506,7 +1520,7 @@ describe("a training's page", () => {
     );
     // PolyGloss's numbers: a sentence with no gloss counts in full, a blank word shifts the rest.
     expect(definition('glossMer')).toBe(
-      'For each test sentence, the gloss edits needed to reach the correct glosses, per correct gloss and at most 1, averaged over the sentences. A sentence the model gives no gloss for counts as many as its correct glosses, so the rate can pass 1. Lower is better.',
+      'For each test sentence, the gloss edits needed to reach the correct glosses, per correct gloss and at most 1, averaged over the sentences. A sentence the model gives no gloss for counts as many gloss errors as it has correct glosses, so the rate can pass 1. Lower is better.',
     );
     expect(definition('segmentationF1')).toContain(
       'a word the model leaves blank is skipped, so each word after it is compared with the correct word one place earlier.',
@@ -1573,9 +1587,9 @@ describe("a training's page", () => {
     expect(
       all(scores, 'tbody tr td:nth-child(2)').every((td) => td.className.includes('text-right')),
     ).toBe(true);
-    expect(
-      v.container.querySelector('a[href="/projects/p1?tab=models&models=gloss"]').textContent,
-    ).toContain('Word analysis');
+    expect(v.container.querySelector('a[href="/projects/p1?tab=models"]').textContent).toContain(
+      'Word analysis',
+    );
     // Form, the two glosses and the count, the model's segmentation only
     // where it differs.
     expect(texts(v.container, '[data-testid="mix-ups"] th')).toEqual([
@@ -1987,9 +2001,7 @@ describe("a training's page", () => {
     expect(
       texts(w.container.querySelector('[data-testid="scores"] tbody tr'), 'td').slice(0, 2),
     ).toEqual(['Whole words right', '78 of 96 (81%)']);
-    expect(w.container.querySelector('a[href="/projects/p1?tab=models&models=gloss"]')).not.toBe(
-      null,
-    );
+    expect(w.container.querySelector('a[href="/projects/p1?tab=models"]')).not.toBe(null);
   });
 
   it("shows the service's refusal of a report", async () => {
@@ -2317,11 +2329,11 @@ describe('the translation section', () => {
     expect(block(x.container, 'tr').querySelector('[data-testid="other-language"]')).toBe(null);
   });
 
-  it('counts no sentences for a field whose language changed: it trains at the next training', async () => {
+  it("counts no sentences for a field whose language changed: a model for the field's language is trained at the next training", async () => {
     const v = await mount(project(status({ tr: trUnit() }), ON, { language: 'fr' }), { path: at });
     expect(
       block(v.container, 'tr').querySelector('[data-testid="next-training"]').textContent,
-    ).toBe('It trains at the next training.');
+    ).toBe("A model for the field's language is trained at the next training.");
     // A training for the new language failed: no promise.
     const failed = trUnit({ reason: 'training-failed' });
     const w = await mount(project(status({ tr: failed }), ON, { language: 'fr' }), { path: at });
@@ -2509,9 +2521,9 @@ describe("a translation training's page", () => {
       ],
       ['ter', '55.5', '', ''],
     ]);
-    expect(
-      v.container.querySelector('a[href="/projects/p1?tab=models&models=translation"]').textContent,
-    ).toContain('Translation');
+    expect(v.container.querySelector('a[href="/projects/p1?tab=models"]').textContent).toContain(
+      'Translation',
+    );
   });
 
   it('lists every held-out sentence with no filter and no mix-ups, and never in red', async () => {

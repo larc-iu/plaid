@@ -8,8 +8,8 @@
 // are Guidelines: a reader reads the manual, and the writes inside it are
 // gated on the tab's own canWrite. So are Jobs: a reader sees what a job did,
 // and Start job and Stop are gated on their own. So are Models, whose switch is
-// gated on its own. Every IGT project has Models, whether or not a model
-// server ever ran for it: the tab says so when none runs.
+// gated on its own, and which exist only where a model server wrote its status
+// or runs on the project, before any training too.
 const CONTENT_TABS = [
   'documents',
   'search',
@@ -35,8 +35,10 @@ const MAINTAINER_TABS = new Set(['bulk', 'validate', 'activity']);
  * sitting there naming a tab that is not on screen. Correcting it at render
  * time instead left the URL saying one thing and the page showing another.
  */
-export const contentTabsFor = (canManage) =>
-  CONTENT_TABS.filter((t) => canManage || !MAINTAINER_TABS.has(t));
+export const contentTabsFor = (canManage, hasModels = false) =>
+  CONTENT_TABS.filter(
+    (t) => (canManage || !MAINTAINER_TABS.has(t)) && (hasModels || t !== 'models'),
+  );
 
 // The spellings a person types from reading the tab bar, mapped onto the slugs
 // this group uses. `?tab=validation` used to render Documents.

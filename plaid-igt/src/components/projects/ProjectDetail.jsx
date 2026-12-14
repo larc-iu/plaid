@@ -23,8 +23,9 @@ import { isReviewed } from '@larc-iu/plaid-client';
 import { canEditProject, canManageProject, canStartJob } from '@ui/domain/permissions.js';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { contentTabsFor, isMaintainerTab, MODELS_PARAMS, TAB_ALIASES } from '@/domain/projectTabs';
-import { heldOutDocumentIds } from '@/domain/trainedModels';
+import { heldOutDocumentIds, readTrainedModelsStatus } from '@/domain/trainedModels';
 import { HeldOutMark } from './models/HeldOutMark.jsx';
+import { useModelsTab } from './models/useModelServer.js';
 import { notifyNotAMaintainer } from '@ui/hooks/useManagedProject.js';
 import { useComposeProject } from '@/hooks/useCompose';
 import { useAssistantAvailable } from '@ui/components/assistant/useAssistantAvailable.js';
@@ -116,15 +117,26 @@ const usePlace = (projectId) => {
 
 // The open tab, for the strip and the body alike.
 const useProjectTab = (projectId, project) => {
-  const { user } = useAuth();
+  const { user, client } = useAuth();
   const { section, onExport, onJob } = usePlace(projectId);
   const canManage = canManageProject(project, user);
+  // Models, where a model server wrote its status or runs on the project.
+  // Null until discovery answers, and the tab counts as there meanwhile, so a
+  // link to it is not corrected before the answer.
+  const hasModels = useModelsTab(
+    client,
+    projectId,
+    project ? readTrainedModelsStatus(project.config) !== null : null,
+  );
   // `ready` while the project is still loading would correct a good link:
   // `canManage` answers false until it lands, so the list can still grow.
-  const contentTabs = useMemo(() => contentTabsFor(canManage), [canManage]);
+  const contentTabs = useMemo(
+    () => contentTabsFor(canManage, hasModels !== false),
+    [canManage, hasModels],
+  );
   const [contentTab, , tabHref] = useTabParam(contentTabs, 'documents', {
     aliases: TAB_ALIASES,
-    ready: !!project,
+    ready: !!project && hasModels !== null,
     clears: MODELS_PARAMS,
   });
   const active = onExport
@@ -134,13 +146,13 @@ const useProjectTab = (projectId, project) => {
       : section && canManage
         ? 'settings'
         : contentTab;
-  return { active, section, tabHref, canManage };
+  return { active, section, tabHref, canManage, hasModels };
 };
 
 // This app's project tabs, as data for the shared strip.
 const ProjectTabs = ({ projectId, project }) => {
   const { client } = useAuth();
-  const { active, tabHref, canManage } = useProjectTab(projectId, project);
+  const { active, tabHref, canManage, hasModels } = useProjectTab(projectId, project);
   // A job's page tells the assistant panel about the job itself (JobPage).
   const { onJob } = usePlace(projectId);
   const assistantAvailable = useAssistantAvailable(client, projectId, IGT_ASSISTANT.app);
@@ -185,8 +197,14 @@ const ProjectTabs = ({ projectId, project }) => {
       more: true,
     },
     { value: 'export', label: tc('noun', 'Export'), to: `${at}/export` },
-    // Every member's, on every project: it says when no model server runs.
-    { value: 'models', label: t('Models'), to: tabHref(at, 'models') },
+    // Every member's, where a model server wrote its status or runs: from
+    // the first time it runs, before any training too.
+    {
+      value: 'models',
+      label: t('Models'),
+      to: tabHref(at, 'models'),
+      show: hasModels === true,
+    },
     // Entered at its first section. The path drives the panel.
     { value: 'settings', label: t('Settings'), to: `${at}/general`, show: canManage },
   ];
