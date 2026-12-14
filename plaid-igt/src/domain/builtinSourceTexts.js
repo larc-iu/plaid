@@ -50,6 +50,7 @@ import s43 from '../../../plaid-ui/src/domain/pendingIds.js?raw';
 import s44 from '../../../plaid-ui/src/domain/setupGuard.js?raw';
 import s45 from '../../../plaid-ui/src/lib/i18n.js?raw';
 import s46 from '../../../plaid-ui/src/lib/i18nMarkup.js?raw';
+import s47 from '../../../plaid-convert/src/igt/domain/iso639.js?raw';
 
 export const SOURCE_TEXTS = {
   'plaid-client-js/src/ids.js': s0,
@@ -59,6 +60,7 @@ export const SOURCE_TEXTS = {
   'plaid-convert/src/client/roles.js': s4,
   'plaid-convert/src/igt/domain/affixMarkers.js': s5,
   'plaid-convert/src/igt/domain/fieldNames.js': s6,
+  'plaid-convert/src/igt/domain/iso639.js': s47,
   'plaid-convert/src/igt/domain/igtConfig.js': s7,
   'plaid-convert/src/igt/domain/mutations/equalsRule.js': s8,
   'plaid-convert/src/igt/domain/mwe.js': s9,
