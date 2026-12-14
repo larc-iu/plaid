@@ -386,7 +386,7 @@
   "Whether the field applies at the morpheme, word, or sentence level.": "Si le champ s’applique au niveau du morphème, du mot ou de la phrase.",
   "A descriptive name for the field.": "Un nom descriptif pour le champ.",
   "The language of the values held in this field. ISO 639-3 if possible, other values accepted.": "La langue des valeurs de ce champ. ISO 639-3 si possible, d’autres valeurs sont acceptées.",
-  "The lexicon entry field that holds the same kind of value, such as Gloss. A linked entry offers its value here as a suggestion.": "Le champ d’entrée du lexique qui contient le même type de valeur, par exemple Glose. Une entrée liée propose ici sa valeur comme suggestion.",
-  "What a sentence field holds: the translation, the literal translation, or a note. Exports and services read it.": "Ce que contient un champ de phrase : la traduction, la traduction littérale ou une note. Les exports et les services le lisent.",
-  "A list of allowed values for the field.": "Une liste de valeurs autorisées pour le champ."
+  "The value in a lexicon entry that corresponds to this field. Used to make suggestions based on vocabulary values.": "La valeur d’une entrée du lexique qui correspond à ce champ. Sert à faire des suggestions à partir des valeurs du vocabulaire.",
+  "What a sentence field holds: the translation, the literal translation, or a note. Needed by some export formats and services.": "Ce que contient un champ de phrase : la traduction, la traduction littérale ou une note. Nécessaire à certains formats d’export et à certains services.",
+  "A list of permitted values for the field.": "Une liste de valeurs permises pour le champ."
 }

@@ -768,7 +768,7 @@ export const FieldsManager = ({
                 <th className="w-[15%] px-3 py-2 text-left font-medium">
                   <span
                     title={t(
-                      'The lexicon entry field that holds the same kind of value, such as Gloss. A linked entry offers its value here as a suggestion.',
+                      'The value in a lexicon entry that corresponds to this field. Used to make suggestions based on vocabulary values.',
                     )}
                   >
                     {t('Lexicon field')}
@@ -777,7 +777,7 @@ export const FieldsManager = ({
                 <th className="w-[14%] px-3 py-2 text-left font-medium">
                   <span
                     title={t(
-                      'What a sentence field holds: the translation, the literal translation, or a note. Exports and services read it.',
+                      'What a sentence field holds: the translation, the literal translation, or a note. Needed by some export formats and services.',
                     )}
                   >
                     {t('Role')}
@@ -785,7 +785,9 @@ export const FieldsManager = ({
                 </th>
                 {tagsetNames.length > 0 && (
                   <th className="w-[22%] px-3 py-2 text-left font-medium">
-                    <span title={t('A list of allowed values for the field.')}>{t('Tagset')}</span>
+                    <span title={t('A list of permitted values for the field.')}>
+                      {t('Tagset')}
+                    </span>
                   </th>
                 )}
                 <th className="w-px px-3 py-2" />
