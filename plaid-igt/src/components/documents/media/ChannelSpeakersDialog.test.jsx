@@ -146,6 +146,9 @@ describe('ChannelSpeakersDialog', () => {
     expect(makeWav.mock.calls[0][0]).toMatchObject({ ...mp3Read, file });
     expect(makeWav.mock.calls[0][1]).toMatchObject({ quality: 'small' });
     expect(onUpload).toHaveBeenCalledWith(wav, { channelSpeakers: ['Ana', 'Ben'] });
+    // The dialog stays mounted once closed, and lets the new-version dialog
+    // show again.
+    expect(reloadHeld()).toBe(false);
   });
 
   // Cancel and the Close X while the WAV is made stop it and leave the dialog

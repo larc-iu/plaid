@@ -105,6 +105,8 @@ export function ChannelSpeakersDialog({
       // made meanwhile is still waiting: it is let in before the check.
       await new Promise((done) => setTimeout(done));
       if (abort.signal.aborted) return;
+      // The dialog stays mounted once closed, so its hold is let go here.
+      setConverting(false);
       onOpenChange(false);
       onUpload(wav, { channelSpeakers });
     } catch (error) {
