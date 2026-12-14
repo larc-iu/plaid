@@ -1,9 +1,8 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/ui/button';
 import { DataTable } from '@ui/components/shared/data-table';
 import { TALL_LIST_PAGE_SIZE } from '@ui/hooks/usePagedList.js';
-import { dateTime, fullTimestamp } from '@ui/lib/formatTime.js';
+import { dateTime, dateTimeSeconds } from '@ui/lib/formatTime.js';
 import { language, listOf, msg, t, tx } from '@ui/lib/i18n.js';
 import { HOST_ACTIVITY } from '@/domain/trainedModels';
 import {
@@ -96,7 +95,7 @@ const PASS_STATES = {
 };
 
 // A titled box with label and value lines, beside the tables.
-const Facts = ({ title, rows, testId, id }) => (
+const Facts = ({ title, rows, testId, id, note }) => (
   <div className="rounded-md border" data-testid={testId} id={id}>
     <div className="border-b px-3 py-2">
       <h3 className="text-sm font-semibold">{title}</h3>
@@ -111,13 +110,23 @@ const Facts = ({ title, rows, testId, id }) => (
           </div>
         ))}
     </dl>
+    {note && (
+      <p className="border-t px-3 py-2 text-sm text-muted-foreground" data-note>
+        {note}
+      </p>
+    )}
   </div>
 );
 
-export const ModelServerView = ({ index, host, version, projects }) => {
-  const [failedOnly, setFailedOnly] = useState(false);
+export const ModelServerView = ({ index, host, version, projects, failedOnly, onFailedOnly }) => {
   const full = version >= HOST_ACTIVITY;
   const nameOf = (id) => projects.get(id)?.name || id;
+  // A problem's projects, the ones it names and how many more it had.
+  const projectsOf = (e) => {
+    const more = (e.projectCount ?? 0) - e.projectIds.length;
+    const names = e.projectIds.map(nameOf);
+    return listOf(more > 0 ? [...names, t('{n, number} more', { n: more })] : names);
+  };
 
   const projectCell = (e) => {
     const project = projects.get(e.projectId);
@@ -211,7 +220,7 @@ export const ModelServerView = ({ index, host, version, projects }) => {
       </div>
 
       {full && host.held.length > 0 && (
-        <div className="flex flex-col gap-1 text-sm" data-held>
+        <div className="flex flex-col gap-1 text-sm" data-held id={sectionId(index, 'held')}>
           <p>
             {t("Held by another account's model server: {projects}.", {
               projects: listOf(
@@ -261,7 +270,16 @@ export const ModelServerView = ({ index, host, version, projects }) => {
                 key: 'kind',
                 label: t('Problem'),
                 sort: problemLabel,
-                render: problemLabel,
+                render: (e) => (
+                  <>
+                    {problemLabel(e)}
+                    {e.overAt && (
+                      <span className="block text-xs text-muted-foreground" data-over>
+                        {t('Over since {time}', { time: timeOf(e.overAt) })}
+                      </span>
+                    )}
+                  </>
+                ),
               },
               {
                 key: 'first',
@@ -286,8 +304,8 @@ export const ModelServerView = ({ index, host, version, projects }) => {
               {
                 key: 'projects',
                 label: t('Projects'),
-                sort: (e) => listOf(e.projectIds.map(nameOf)),
-                render: (e) => listOf(e.projectIds.map(nameOf)),
+                sort: projectsOf,
+                render: projectsOf,
               },
             ]}
           />
@@ -305,6 +323,15 @@ export const ModelServerView = ({ index, host, version, projects }) => {
             title={t('Last training pass')}
             testId="last-pass"
             id={sectionId(index, 'pass')}
+            note={
+              state === 'failed'
+                ? t(
+                    "Why it failed is in the pass's output: the model server's log for a Train now, else the output of the timer that ran it.",
+                  )
+                : state === 'finished' && pass.failed
+                  ? t('Recent trainings says why each failed.')
+                  : null
+            }
             rows={[
               [t('Started by'), PASS_KINDS[pass.kind] ? t(PASS_KINDS[pass.kind]) : ''],
               [t('State'), t(PASS_STATES[state])],
@@ -378,7 +405,7 @@ export const ModelServerView = ({ index, host, version, projects }) => {
                 variant={failedOnly ? 'secondary' : 'outline'}
                 size="sm"
                 aria-pressed={failedOnly}
-                onClick={() => setFailedOnly((v) => !v)}
+                onClick={() => onFailedOnly(!failedOnly)}
               >
                 {t('Failed only')}
               </Button>
@@ -389,7 +416,7 @@ export const ModelServerView = ({ index, host, version, projects }) => {
                 label: t('Time'),
                 // In the order they came, which the time to the second may not tell.
                 sort: (e) => e.id ?? sortTime(e.at),
-                render: (e) => (e.at ? fullTimestamp(e.at) : ''),
+                render: (e) => (e.at ? dateTimeSeconds(e.at) : ''),
               },
               project,
               field,

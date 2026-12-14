@@ -83,6 +83,9 @@ const FAILED = {
   reason: 'The field this model was trained for is no longer a gloss field of this project.',
 };
 
+// Ten minutes ago, inside the status line's hour.
+const RECENT = new Date(Date.now() - 10 * 60000).toISOString();
+
 // What a server of answer version 2 adds.
 const ACTIVITY = {
   requests: [
@@ -98,21 +101,27 @@ const ACTIVITY = {
     },
   ],
   tasks: [{ task: 'gloss', requests: 2, failed: 1 }],
+  failedLastHour: 1,
   problems: [
     {
       kind: 'plugin',
       plugin: 'cwomp',
       at: '2026-12-14T06:20:00Z',
-      lastAt: '2026-12-14T06:40:00Z',
+      lastAt: RECENT,
+      overAt: null,
       count: null,
       projectIds: ['p2'],
+      projectCount: 1,
     },
     {
+      // Long over: below, not on the status line.
       kind: 'disconnected',
       at: '2026-12-14T06:10:00Z',
       lastAt: '2026-12-14T06:11:00Z',
+      overAt: '2026-12-14T06:12:00Z',
       count: 3,
       projectIds: ['p1', 'p2'],
+      projectCount: 23,
     },
   ],
   held: [{ projectId: 'p1', holder: 'Ada' }],
@@ -130,10 +139,30 @@ const ACTIVITY = {
   passRunning: false,
 };
 
-const QUIET = { ...HOST, ...ACTIVITY, problems: [], tasks: [], requests: [], held: [] };
+const QUIET = {
+  ...HOST,
+  ...ACTIVITY,
+  problems: [],
+  tasks: [],
+  requests: [],
+  held: [],
+  failedLastHour: 0,
+};
 
-const ADMIN = { claimedBy: 'admin@x.com', runnerName: 'Admin', runByYou: true };
-const ADA = { claimedBy: 'ada@x.com', runnerName: 'Ada Lovelace', runByYou: false };
+const ADMIN = {
+  claimedBy: 'admin@x.com',
+  claimedByName: 'Admin',
+  claimedByYou: true,
+  runnerName: 'Admin',
+  runByYou: true,
+};
+const ADA = {
+  claimedBy: 'ada@x.com',
+  claimedByName: 'Ada Lovelace',
+  claimedByYou: false,
+  runnerName: 'Ada Lovelace',
+  runByYou: false,
+};
 
 // A client with projects p1, p2 (with a status) and p3 (none). `live` and
 // `offline` map a project to the account whose control service it lists.
@@ -159,7 +188,7 @@ const fakeClient = ({
               {
                 serviceId: 'trained-models',
                 online: false,
-                lastSeenAt: '2026-12-14T05:00:00Z',
+                lastSeenAt: offline[pid] === ADA ? '2026-12-14T05:30:00Z' : '2026-12-14T05:00:00Z',
                 extras,
                 ...offline[pid],
                 runnerName: undefined,
@@ -253,12 +282,20 @@ describe('AdminModelServer', () => {
 
   it('says at the top whether it runs and what is wrong, each a jump to its section', async () => {
     const v = await mount(fakeClient());
-    expect(statusLines(v)).toEqual(['Run by Admin: Running. 1 failed request. 2 problems.']);
+    // The last hour only: one failed request, the plug-in that still fails,
+    // and the connection lost long ago and back not at all.
+    expect(statusLines(v)).toEqual([
+      "Run by Admin: Running. 1 request failed in the last hour. 1 problem in the last hour. 1 project is held by another account's model server.",
+    ]);
     const jumps = all(v.container, '[data-status-line] button');
     const target = document.getElementById('model-server-0-problems');
     target.scrollIntoView = vi.fn();
     await v.step(async () => jumps[1].click());
     expect(target.scrollIntoView).toHaveBeenCalled();
+    const held = document.getElementById('model-server-0-held');
+    held.scrollIntoView = vi.fn();
+    await v.step(async () => jumps[2].click());
+    expect(held.scrollIntoView).toHaveBeenCalled();
     // The problems come first in the server's view, before the requests.
     const titles = texts(v.container, 'h3');
     expect(titles.indexOf('Problems since the server started')).toBeLessThan(
@@ -290,23 +327,33 @@ describe('AdminModelServer', () => {
     expect(statusLines(v)[1]).toMatch(/^Run by Ada Lovelace: Running\./);
   });
 
-  it('never takes an offline registration for the server that runs', async () => {
+  it('never takes an offline registration for the server that runs, and says first that one’s own is down', async () => {
     // The admin's server left p1 behind, offline: Ada's runs on p2.
     const client = fakeClient({ live: { p2: ADA }, offline: { p1: ADMIN } });
     const v = await mount(client);
     expect(asked(client)).toEqual(['p2']);
     expect(texts(v.container, 'h2')).toEqual(['Run by Ada Lovelace']);
-    expect(v.container.textContent).not.toContain('not running');
+    const [own, ada] = statusLines(v);
+    expect(own).toMatch(/^Your model server is not running\. It was last seen .*\.$/);
+    expect(ada).toMatch(/^Run by Ada Lovelace: Running\./);
+  });
+
+  it('says one’s own server is not running even when it was never seen', async () => {
+    const v = await mount(fakeClient({ live: { p2: ADA } }));
+    expect(statusLines(v)[0]).toBe('Your model server is not running.');
   });
 
   it('says no model server runs only when none is online, and when one was last seen', async () => {
-    const client = fakeClient({ live: {}, offline: { p1: ADMIN } });
+    const client = fakeClient({ live: {}, offline: { p1: ADMIN, p2: ADA } });
     const v = await mount(client);
     const empty = v.container.querySelector('[data-testid="empty-state"]');
     expect(empty.textContent).toContain('The model server is not running.');
-    expect(v.container.querySelector('[data-not-running]').textContent).toMatch(
-      /^Last seen .*\.The manual says how to start it\.$/,
-    );
+    // Whose, the caller's own first though Ada's was seen later.
+    expect(texts(v.container, '[data-not-running] > span')).toEqual([
+      expect.stringMatching(/^Your model server was last seen .*\.$/),
+      expect.stringMatching(/^The model server run by Ada Lovelace was last seen .*\.$/),
+      'The manual says how to start it.',
+    ]);
     expect(empty.querySelector('a').getAttribute('href')).toBe(
       'https://larc-iu.github.io/plaid/manual.html#_serving',
     );
@@ -373,7 +420,7 @@ describe('AdminModelServer', () => {
     expect(plugin).toMatch(/^The plug-in cwomp could not load.*Beta$/);
     expect(lost).toContain('Lost the connection to Plaid');
     expect(lost).toContain('3');
-    expect(lost).toContain('Alpha and Beta');
+    expect(lost).toContain('Alpha, Beta and 21 more');
     expect(v.container.textContent).toContain("The server's log says more about each.");
   });
 
@@ -505,6 +552,51 @@ describe('AdminModelServer', () => {
     await v.step(async () => vi.advanceTimersByTimeAsync(15500));
     await settle(v);
     expect(statusLines(v)).toEqual(['Run by Admin: Stopped answering. Refresh to look again.']);
+  });
+});
+
+describe('AdminModelServer, what the status line looks at', () => {
+  it('flags a finished pass whose trainings failed, and says where to look', async () => {
+    const v = await mount(
+      fakeClient({
+        answer: () => ({ ...QUIET, lastPass: { ...ACTIVITY.lastPass, failed: 2 } }),
+      }),
+    );
+    expect(statusLines(v)).toEqual(['Run by Admin: Running. 2 trainings failed in the last pass.']);
+    expect(v.container.querySelector('[data-note]').textContent).toBe(
+      'Recent trainings says why each failed.',
+    );
+  });
+
+  it('says where a failed pass says why', async () => {
+    const v = await mount(
+      fakeClient({
+        answer: () => ({ ...QUIET, lastPass: { ...ACTIVITY.lastPass, ended: 'failed' } }),
+      }),
+    );
+    expect(v.container.querySelector('[data-note]').textContent).toBe(
+      "Why it failed is in the pass's output: the model server's log for a Train now, else the output of the timer that ran it.",
+    );
+  });
+
+  it('turns on Failed only from the failed requests on the status line', async () => {
+    const v = await mount(fakeClient());
+    const jump = all(v.container, '[data-status-line] button')[0];
+    document.getElementById('model-server-0-requests').scrollIntoView = vi.fn();
+    await v.step(async () => jump.click());
+    const filter = all(section(v, 'Recent requests'), 'button').find(
+      (b) => b.textContent === 'Failed only',
+    );
+    expect(filter.getAttribute('aria-pressed')).toBe('true');
+    expect(texts(section(v, 'Recent requests'), 'tbody tr')).toHaveLength(1);
+  });
+
+  it('shows a problem that is over as over, with when, and how many projects it had beyond those named', async () => {
+    const v = await mount(fakeClient());
+    const rows = texts(section(v, 'Problems since the server started'), 'tbody tr');
+    expect(rows[1]).toMatch(/^Lost the connection to PlaidOver since /);
+    expect(rows[1]).toContain('Alpha, Beta and 21 more');
+    expect(rows[0]).not.toContain('Over since');
   });
 });
 

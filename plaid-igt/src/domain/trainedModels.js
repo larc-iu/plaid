@@ -458,8 +458,10 @@ const PROBLEM_KINDS = [
  * `{requests, tasks, problems, held, lastPass, passRunning}`. `requests` are
  * the requests the models answered since the server started, newest first,
  * each once, the last ones with each task's last failures, `tasks` each
- * task's counts, `problems` the server's own, newest first, each with a
- * `count` for an event and null for a fault that stands, `held` the projects
+ * task's counts, `failedLastHour` how many requests failed in the last hour,
+ * `problems` the server's own, newest first, each with a `count` for an
+ * event and null for a fault that stands, `overAt` when it was over or null,
+ * and `projectCount` all its projects of which it names some, `held` the projects
  * another account's server holds, `lastPass` the last training pass or null,
  * with how it ended. Anything malformed reads as nothing.
  */
@@ -490,6 +492,7 @@ const readHostActivity = (answer) => {
         requests: count(e.requests) ?? 0,
         failed: count(e.failed) ?? 0,
       })),
+    failedLastHour: count(answer?.failedLastHour) ?? 0,
     problems: list(answer?.problems)
       .filter(isObject)
       .filter((e) => str(e.kind))
@@ -498,8 +501,10 @@ const readHostActivity = (answer) => {
         kind: PROBLEM_KINDS.includes(e.kind) ? e.kind : null,
         at: str(e.at),
         lastAt: str(e.lastAt),
+        overAt: str(e.overAt),
         count: count(e.count),
         projectIds: list(e.projectIds).filter((id) => str(id)),
+        projectCount: count(e.projectCount),
         plugin: str(e.plugin),
       })),
     held: list(answer?.held)

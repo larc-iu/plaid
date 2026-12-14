@@ -18,7 +18,7 @@ import {
 } from '@/domain/trainedModels';
 import { notRunningLine } from '../projects/models/labels.js';
 import { ModelServerView } from './ModelServerView';
-import { failedRequests, passState, problemsOf, sectionId } from './modelServerHealth.js';
+import { passFailures, passState, recentProblems, sectionId } from './modelServerHealth.js';
 
 // Every model server that runs for this instance, one after the other, the
 // signed-in admin's own first, under one status line that says at a glance
@@ -87,14 +87,28 @@ const serversOf = (services) => {
     .sort((a, b) => (a.mine !== b.mine ? (a.mine ? -1 : 1) : compareNames(a.name, b.name)));
 };
 
-// When a model server was last seen, from the offline registrations, or null.
-const lastSeen = (services) =>
+// When each account's model server was last seen, from the offline
+// registrations: `{key, name, mine, at}`, the caller's own first, then the
+// newest.
+const seenOf = (services) => {
+  const byAccount = new Map();
   services
-    .filter((s) => !s.online && s.seen !== false && isControl(s, s.project))
-    .map((s) => s.lastSeenAt)
-    .filter(Boolean)
-    .sort()
-    .pop() || null;
+    .filter((s) => !s.online && s.seen !== false && s.lastSeenAt && isControl(s, s.project))
+    .forEach((s) => {
+      const key = s.claimedBy || s.claimedByName || '';
+      const was = byAccount.get(key);
+      if (!was || s.lastSeenAt > was.at)
+        byAccount.set(key, {
+          key,
+          name: s.claimedByName || s.claimedBy || '',
+          mine: s.claimedByYou === true,
+          at: s.lastSeenAt,
+        });
+    });
+  return [...byAccount.values()].sort((a, b) =>
+    a.mine !== b.mine ? (a.mine ? -1 : 1) : b.at.localeCompare(a.at),
+  );
+};
 
 // One server asked: `{state, host}`, `state` one of `ready`, `outdated`
 // (answers no `host`), `gone` (stopped since it was found) or `failed`.
@@ -120,42 +134,62 @@ const ask = async (client, server) => {
 
 // Scroll to a section of a server's view: an action on this page, not a link
 // to another, so a button (the address is the router's).
-const Jump = ({ to, children }) => (
+const Jump = ({ to, onJump, children }) => (
   <button
     type="button"
     className="underline"
-    onClick={() => document.getElementById(to)?.scrollIntoView({ block: 'start' })}
+    onClick={() => {
+      onJump?.();
+      document.getElementById(to)?.scrollIntoView({ block: 'start' });
+    }}
   >
     {children}
   </button>
 );
 
-// One server's line: whose it is, whether it runs, and what is wrong.
-const StatusLine = ({ server, index }) => {
+// One server's line: whose it is, whether it runs, and what to look at in
+// the last hour, the last pass, and the projects another account holds.
+const StatusLine = ({ server, index, now, onFailedOnly }) => {
   const { host } = server;
   const wrong = [];
   if (server.state === 'ready') {
-    const failed = failedRequests(host);
-    if (failed)
+    if (host.failedLastHour)
       wrong.push(
-        <Jump key="requests" to={sectionId(index, 'requests')}>
-          {t('{n, plural, one {# failed request} other {# failed requests}}.', { n: failed })}
+        <Jump key="requests" to={sectionId(index, 'requests')} onJump={onFailedOnly}>
+          {t('{n, plural, one {# request failed} other {# requests failed}} in the last hour.', {
+            n: host.failedLastHour,
+          })}
         </Jump>,
       );
     const pass = passState(host);
-    if (pass === 'failed' || pass === 'stopped')
+    const failures = passFailures(host);
+    if (pass === 'failed' || pass === 'stopped' || failures)
       wrong.push(
         <Jump key="pass" to={sectionId(index, 'pass')}>
           {pass === 'failed'
             ? t('The last training pass failed.')
-            : t('The last training pass stopped before it finished.')}
+            : pass === 'stopped'
+              ? t('The last training pass stopped before it finished.')
+              : t(
+                  '{n, plural, one {# training failed} other {# trainings failed}} in the last pass.',
+                  { n: failures },
+                )}
         </Jump>,
       );
-    const problems = problemsOf(host).length;
+    const problems = recentProblems(host, now).length;
     if (problems)
       wrong.push(
         <Jump key="problems" to={sectionId(index, 'problems')}>
-          {t('{n, plural, one {# problem} other {# problems}}.', { n: problems })}
+          {t('{n, plural, one {# problem} other {# problems}} in the last hour.', { n: problems })}
+        </Jump>,
+      );
+    if (host.held.length)
+      wrong.push(
+        <Jump key="held" to={sectionId(index, 'held')}>
+          {t(
+            "{n, plural, one {# project is held} other {# projects are held}} by another account's model server.",
+            { n: host.held.length },
+          )}
         </Jump>,
       );
   }
@@ -167,15 +201,25 @@ const StatusLine = ({ server, index }) => {
   }[server.state];
   return (
     <p data-status-line data-wrong={wrong.length > 0 || undefined}>
-      <span className="font-semibold">{t('Run by {name}', { name: server.name })}</span>
-      {': '}
-      {said}
+      {tx('<b>Run by {name}</b>: {state}', {
+        name: server.name,
+        state: said,
+        b: (c) => <span className="font-semibold">{c}</span>,
+      })}
       {wrong.map((w) => (
         <span key={w.key}> {w}</span>
       ))}
     </p>
   );
 };
+
+// When another account's server runs and none of the caller's does.
+const OwnNotRunning = ({ seen }) => (
+  <p data-status-line data-own-down>
+    <span className="font-semibold">{t('Your model server is not running.')}</span>
+    {seen && <> {t('It was last seen {time}.', { time: dateTime(seen.at) })}</>}
+  </p>
+);
 
 export const AdminModelServer = ({ client }) => {
   // `loading`, `failed` (the projects could not be read) or `ready`.
@@ -184,8 +228,13 @@ export const AdminModelServer = ({ client }) => {
   const [projects, setProjects] = useState(new Map());
   // The servers online, each with its answer: `{...server, state, host, version}`.
   const [servers, setServers] = useState([]);
-  const [seenAt, setSeenAt] = useState(null);
+  const [seen, setSeen] = useState([]);
   const [busy, setBusy] = useState(false);
+  // The servers whose requests show the failed ones only, by key.
+  const [failedOnly, setFailedOnly] = useState(() => new Set());
+  // The time the status line's hour ends at: when the last answer came, then
+  // every minute.
+  const [now, setNow] = useState(() => Date.now());
   const current = useRef([]);
 
   // Look for every server, then ask each.
@@ -205,7 +254,8 @@ export const AdminModelServer = ({ client }) => {
       );
       current.current = asked;
       setServers(asked);
-      setSeenAt(lastSeen(services));
+      setNow(Date.now());
+      setSeen(seenOf(services));
       setError(null);
       setPhase('ready');
     } catch (err) {
@@ -226,6 +276,7 @@ export const AdminModelServer = ({ client }) => {
     );
     current.current = asked;
     setServers(asked);
+    setNow(Date.now());
   }, [client]);
 
   useEffect(() => {
@@ -254,11 +305,10 @@ export const AdminModelServer = ({ client }) => {
   }, [look, askAgain, asking]);
 
   // Redrawn every minute, so "Running since" and each training's time go on
-  // counting while nothing is asked.
-  const [, setTick] = useState(0);
+  // counting while nothing is asked, and the status line's hour moves on.
   useEffect(() => {
     if (phase !== 'ready') return undefined;
-    const timer = setInterval(() => setTick((k) => k + 1), TICK_MS);
+    const timer = setInterval(() => setNow(Date.now()), TICK_MS);
     return () => clearInterval(timer);
   }, [phase]);
 
@@ -277,7 +327,16 @@ export const AdminModelServer = ({ client }) => {
         title={notRunningLine()}
         hint={
           <span className="flex flex-col gap-1" data-not-running>
-            {seenAt && <span>{t('Last seen {time}.', { time: dateTime(seenAt) })}</span>}
+            {seen.map((e) => (
+              <span key={e.key}>
+                {e.mine
+                  ? t('Your model server was last seen {time}.', { time: dateTime(e.at) })
+                  : t('The model server run by {name} was last seen {time}.', {
+                      name: e.name,
+                      time: dateTime(e.at),
+                    })}
+              </span>
+            ))}
             <span>
               {tx('The <a>manual</a> says how to start it.', {
                 a: (c) => (
@@ -297,8 +356,15 @@ export const AdminModelServer = ({ client }) => {
     <div className="flex flex-col gap-8" data-testid="model-server">
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex flex-col gap-1 text-sm" data-status>
+          {!servers.some((s) => s.mine) && <OwnNotRunning seen={seen.find((e) => e.mine)} />}
           {servers.map((s, i) => (
-            <StatusLine key={s.key} server={s} index={i} />
+            <StatusLine
+              key={s.key}
+              server={s}
+              index={i}
+              now={now}
+              onFailedOnly={() => setFailedOnly((was) => new Set(was).add(s.key))}
+            />
           ))}
         </div>
         <div className="ml-auto">{refresh}</div>
@@ -315,7 +381,21 @@ export const AdminModelServer = ({ client }) => {
             {t('Run by {name}', { name: s.name })}
           </h2>
           {s.state === 'ready' ? (
-            <ModelServerView index={i} host={s.host} version={s.version} projects={projects} />
+            <ModelServerView
+              index={i}
+              host={s.host}
+              version={s.version}
+              projects={projects}
+              failedOnly={failedOnly.has(s.key)}
+              onFailedOnly={(on) =>
+                setFailedOnly((was) => {
+                  const next = new Set(was);
+                  if (on) next.add(s.key);
+                  else next.delete(s.key);
+                  return next;
+                })
+              }
+            />
           ) : s.state === 'outdated' ? (
             <p className="text-sm text-muted-foreground">
               {t('The model server needs an update to show its state here.')}
