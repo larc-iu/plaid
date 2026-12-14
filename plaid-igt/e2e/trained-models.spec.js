@@ -967,6 +967,11 @@ test('every member follows a training from waiting to its result on the card, wi
     );
     await expect(block.locator('tbody tr').first()).toContainText('Waiting');
 
+    // A server that counts the trainings ahead: the count, and no line of another project.
+    live = { ...live, trainings: [{ ...live.trainings[0], ahead: 2 }] };
+    await expect(line).toContainText('2 trainings ahead.', { timeout: 20000 });
+    await expect(block.getByTestId('other-project')).toHaveCount(0);
+
     // It starts: the card says so at the next look.
     live = {
       trainings: [

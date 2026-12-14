@@ -567,6 +567,10 @@
   "Training now.": "Entraînement en cours.",
   "Waiting to train since {time}.": "En attente d’entraînement depuis le {time}.",
   "Waiting to train.": "En attente d’entraînement.",
+  "Waiting to train since {time}, after {field}.": "En attente d’entraînement depuis le {time}, après {field}.",
+  "Waiting to train after {field}.": "En attente d’entraînement après {field}.",
+  "Waiting to train since {time}. {n, plural, one {# training ahead.} other {# trainings ahead.}}": "En attente d’entraînement depuis le {time}. {n, plural, one {# entraînement le précède.} other {# entraînements le précèdent.}}",
+  "Waiting to train. {n, plural, one {# training ahead.} other {# trainings ahead.}}": "En attente d’entraînement. {n, plural, one {# entraînement le précède.} other {# entraînements le précèdent.}}",
   "The model server is training another project's model, since {time}.": "Le serveur de modèles entraîne le modèle d’un autre projet, depuis le {time}.",
   "The model server is training another project's model.": "Le serveur de modèles entraîne le modèle d’un autre projet."
 }

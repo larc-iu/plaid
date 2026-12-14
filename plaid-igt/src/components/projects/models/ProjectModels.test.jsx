@@ -706,6 +706,56 @@ describe('a training waiting or under way', () => {
     ]);
   });
 
+  const twoUnits = () =>
+    project(status({ g1: unit({ state: 'ready' }), g2: unit({ layerId: 'g2', history: [] }) }));
+  const liveOf = (v, id) =>
+    block(v.container, id).querySelector('[data-testid="unit-live"]').textContent;
+
+  it('names the field of this project training when it is the one ahead', async () => {
+    const client = fakeClient({
+      answer: (d) =>
+        d.action === 'trainings' ? { trainings: [TRAINING, { ...WAITING, ahead: 1 }] } : {},
+    });
+    const v = await mount(twoUnits(), { client });
+    await settle(v);
+    const g1Name = block(v.container, 'g1').querySelector('h3').textContent;
+    expect(g1Name).toBeTruthy();
+    expect(liveOf(v, 'g2')).toBe(
+      `Waiting to train since ${dateTime(WAITING.askedAt)}, after ${g1Name}.`,
+    );
+  });
+
+  it('counts the trainings ahead, and then says nothing more of another project', async () => {
+    for (const [ahead, said] of [
+      [1, '1 training ahead.'],
+      [3, '3 trainings ahead.'],
+    ]) {
+      const client = fakeClient({
+        answer: (d) =>
+          d.action === 'trainings'
+            ? {
+                trainings: [{ ...WAITING, ahead }],
+                otherProject: { since: '2026-12-14T05:00:00Z' },
+              }
+            : {},
+      });
+      const v = await mount(twoUnits(), { client });
+      await settle(v);
+      expect(liveOf(v, 'g2')).toBe(`Waiting to train since ${dateTime(WAITING.askedAt)}. ${said}`);
+      expect(block(v.container, 'g2').querySelector('[data-testid="other-project"]')).toBe(null);
+      await v.unmount();
+    }
+  });
+
+  it('says nothing ahead when none is', async () => {
+    const client = fakeClient({
+      answer: (d) => (d.action === 'trainings' ? { trainings: [{ ...WAITING, ahead: 0 }] } : {}),
+    });
+    const v = await mount(twoUnits(), { client });
+    await settle(v);
+    expect(liveOf(v, 'g2')).toBe(`Waiting to train since ${dateTime(WAITING.askedAt)}.`);
+  });
+
   it('asks again every 10 seconds while something waits or runs, reads the project when it ends, then stops', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {

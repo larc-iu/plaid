@@ -314,8 +314,10 @@ export const modelTasks = (project) => {
  * for and not begun (`waiting`) or under way (`training`), and whether the
  * server trains another project's model. `{list, byUnit, otherProject}`:
  * `byUnit` a Map of unit id to its entry, the first one listed, and
- * `otherProject` `{since}` (since a time or null) or null. Anything malformed
- * reads as nothing.
+ * `otherProject` `{since}` (since a time or null) or null. A waiting entry's
+ * `ahead` is how many trainings on the server are ahead of it, or null where
+ * the server does not say (one of older code). Anything malformed reads as
+ * nothing.
  */
 export const readTrainings = (answer) => {
   const listed = list(answer?.trainings)
@@ -330,6 +332,7 @@ export const readTrainings = (answer) => {
       trigger: TRIGGERS.includes(e.trigger) ? e.trigger : null,
       trainSentences: count(e.trainSentences),
       heldOutSentences: count(e.heldOutSentences),
+      ahead: e.state === 'waiting' ? count(e.ahead) : null,
     }));
   const byUnit = new Map();
   for (const e of listed) if (!byUnit.has(e.unitId)) byUnit.set(e.unitId, e);
@@ -339,6 +342,17 @@ export const readTrainings = (answer) => {
 
 /** Nothing waiting or under way. */
 export const NO_TRAININGS = readTrainings(null);
+
+/**
+ * The unit id of this project's training under way when it is the only one
+ * ahead of the waiting `entry`, else null. The one under way is counted
+ * first among those ahead, so one ahead and one of this project training is
+ * that one.
+ */
+export const trainingAhead = (trainings, entry) => {
+  if (entry?.state !== 'waiting' || entry.ahead !== 1) return null;
+  return trainings.list.find((e) => e.state === 'training')?.unitId ?? null;
+};
 
 // A whole number of megabytes not below zero, else null.
 const megabytes = (n) => (Number.isFinite(n) && n >= 0 ? Math.round(n) : null);

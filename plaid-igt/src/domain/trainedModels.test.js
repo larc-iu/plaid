@@ -20,6 +20,7 @@ import {
   readSplitOverrides,
   readTrainedModelsStatus,
   readTrainings,
+  trainingAhead,
   recipeTsv,
   trainingDetails,
   reportMixUps,
@@ -756,5 +757,27 @@ describe('readTrainings', () => {
     expect(t.otherProject).toEqual({ since: '2026-12-14T06:00:00Z' });
     expect(readTrainings({})).toMatchObject({ list: [], otherProject: null });
     expect(readTrainings(null).byUnit.size).toBe(0);
+  });
+
+  it('reads how many are ahead of a waiting training, null where the server does not say', () => {
+    const t = readTrainings({
+      trainings: [
+        { unitId: 'g1', runId: 'r1', state: 'training', ahead: 4 },
+        { unitId: 'g2', runId: 'r2', state: 'waiting', ahead: 1 },
+        { unitId: 'tr', runId: 'r3', state: 'waiting', ahead: 2 },
+        { unitId: 'g3', runId: 'r4', state: 'waiting' },
+        { unitId: 'g4', runId: 'r5', state: 'waiting', ahead: -1 },
+      ],
+    });
+    expect(t.list.map((e) => e.ahead)).toEqual([null, 1, 2, null, null]);
+    // One ahead, and this project's training under way: that one.
+    expect(trainingAhead(t, t.byUnit.get('g2'))).toBe('g1');
+    expect(trainingAhead(t, t.byUnit.get('tr'))).toBe(null);
+    expect(trainingAhead(t, t.byUnit.get('g1'))).toBe(null);
+    // One ahead, and none of this project under way: another project's.
+    const other = readTrainings({
+      trainings: [{ unitId: 'g2', runId: 'r2', state: 'waiting', ahead: 1 }],
+    });
+    expect(trainingAhead(other, other.byUnit.get('g2'))).toBe(null);
   });
 });

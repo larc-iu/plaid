@@ -19,7 +19,7 @@ import {
   readTrainedModelsStatus,
   taskModels,
 } from '@/domain/trainedModels';
-import { TASK_INTROS, TASK_LABELS, notRunningLine, trainingTime } from './labels.js';
+import { TASK_INTROS, TASK_LABELS, afterName, notRunningLine, trainingTime } from './labels.js';
 import { FAILED, useModelServer } from './useModelServer.js';
 import { UnitBlock } from './UnitBlock.jsx';
 import { TrainingPage } from './TrainingPage.jsx';
@@ -177,6 +177,11 @@ export const ProjectModels = ({
           runId={runId}
           found={found}
           live={found ? null : (trainings.list.find((e) => e.runId === runId) ?? null)}
+          liveAfter={afterName(
+            trainings.list.find((e) => e.runId === runId),
+            trainings,
+            tasks.flatMap((g) => g.units),
+          )}
           liveUnit={
             found
               ? null
@@ -266,6 +271,11 @@ export const ProjectModels = ({
                   scope={`${projectId}:${unit.unitId}`}
                   enabled={switches.isOn(unit.layerId)}
                   live={trainings.byUnit.get(unit.unitId) ?? null}
+                  liveAfter={afterName(
+                    trainings.byUnit.get(unit.unitId),
+                    trainings,
+                    tasks.flatMap((g) => g.units),
+                  )}
                   otherProject={trainings.otherProject}
                   onFlip={(on) => switches.flip(unit.layerId, on)}
                   fieldLanguage={fieldLanguage(project, unit.layerId)}
