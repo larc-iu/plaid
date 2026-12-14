@@ -167,7 +167,7 @@ def human_sentence(*words):
 
 
 class FakeClient:
-    """projects.list/get/list_documents/set_config, documents.get and
+    """projects.list/get/list_documents/set_config/notify, documents.get and
     vocab_layers.get over one project, counting the document fetches."""
 
     def __init__(self, proj, docs):
@@ -178,6 +178,10 @@ class FakeClient:
         #: Other projects the listing names, by id (not IGT unless their config says).
         self.others = {}
         self.list_fails = False
+        #: The notices posted, each ``(project id, notify's keyword arguments)``.
+        self.notices = []
+        #: An exception ``projects.notify`` raises, when set.
+        self.notify_error = None
         outer = self
 
         class Projects:
@@ -202,6 +206,12 @@ class FakeClient:
             def delete_config(self, pid, ns, key, audit_message=None):
                 outer.config_writes.append((ns, key, None))
                 outer.project['config'].get(ns, {}).pop(key, None)
+
+            def notify(self, pid, **kw):
+                if outer.notify_error is not None:
+                    raise outer.notify_error
+                outer.notices.append((pid, copy.deepcopy(kw)))
+                return {'count': 1}
 
         class Documents:
             def get(self, did, include_body=False):

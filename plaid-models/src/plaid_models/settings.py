@@ -142,6 +142,10 @@ class Settings:
     #: instead. The memory a model works in while it runs is not counted, so
     #: set it below the card's real limit.
     gpu_memory_mb: int = 0
+    #: Whether ``train`` posts a notice to a project's maintainers when a
+    #: training ends (``plaid_models.notices``). ``--no-notify`` turns it
+    #: off for one pass.
+    notify: bool = True
     cwomp: CwompSettings = field(default_factory=CwompSettings)
     nllb: NllbSettings = field(default_factory=NllbSettings)
     mms: MmsSettings = field(default_factory=MmsSettings)
@@ -226,6 +230,10 @@ def _range_text(lo, lo_in, hi, hi_in) -> str:
 
 
 def _value(path: Path, key: str, value, default):
+    if isinstance(default, bool):
+        if not isinstance(value, bool):
+            raise SystemExit(f'{path}: {key} must be true or false, not {value!r}.')
+        return value
     if isinstance(default, str):
         if not (isinstance(value, str) and value.strip()):
             raise SystemExit(f'{path}: {key} must be a non-empty string, not {value!r}.')

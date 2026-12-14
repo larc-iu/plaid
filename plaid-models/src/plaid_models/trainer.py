@@ -26,7 +26,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 
 from plaid_client.workflows.igt import derive, project_entry_types
 
-from . import planner, settings
+from . import notices, planner, settings
 from .access import EVERY, Reach
 from .cache import free_memory
 from .failures import INTERRUPTED, failure_reason
@@ -194,12 +194,13 @@ class Trainer:
     def __init__(self, client, home: Home, plugins: Plugins, plugin_name: Optional[str], *,
                  translation_plugin: Optional[str] = None, speech_plugin: Optional[str] = None,
                  dry_run: bool = False, retry_failed: bool = False, force: bool = False,
-                 reach: Reach = EVERY, log: Callable[[str], None] = print):
+                 reach: Reach = EVERY, notify: Optional[bool] = None, log: Callable[[str], None] = print):
         """``plugin_name`` trains the gloss units, ``translation_plugin`` the
         translation unit and ``speech_plugin`` the speech-to-text unit. Any
         may be None, and a task with none is not trained (its units stay as
         the records have them). ``reach`` is the projects the token covers
-        (access.py)."""
+        (access.py). ``notify`` posts a notice to a project's maintainers
+        when a training ends (notices.py), by default as the settings say."""
         self.client = client
         self.reach = reach
         self.home = home
@@ -223,6 +224,7 @@ class Trainer:
         #: A maintainer's Train now: train every field that has enough data,
         #: without the growth wait and even on data its last run failed on.
         self.force = force
+        self.notify = settings.current().notify if notify is None else notify
         self.log = log
         #: Per project id, per unit id, what the pass decided (for a caller or a test).
         self.decisions: Dict[str, Dict[str, Decision]] = {}
@@ -445,11 +447,10 @@ class Trainer:
         one has its status published again at once, so that its page says
         the training was interrupted before this pass reaches it, or when it
         never does (``--project``, training off since)."""
-        touched = []
+        touched = {}
         for run in self.records.interrupted_runs():
             pid, fid = run['project_id'], run['field_id']
-            if pid not in touched:
-                touched.append(pid)
+            touched.setdefault(pid, []).append(run['id'])
             self.log(f'Run {run["id"]} of field {fid} was interrupted: marked failed.')
             self.records.update_run(run['id'], status='failed', finished_at=now_iso(), reason=INTERRUPTED,
                                     artifact_deleted=1)
@@ -460,7 +461,7 @@ class Trainer:
                     self.records.set_state(pid, fid, READY, LAST_RUN_FAILED, run.get('eligible'))
                 else:
                     self.records.set_state(pid, fid, FAILED, TRAINING_FAILED, run.get('eligible'))
-        for pid in touched:
+        for pid, run_ids in touched.items():
             try:
                 project = self.client.projects.get(pid)
                 shape = igt_shape(project)
@@ -468,6 +469,15 @@ class Trainer:
                     self._publish(project, shape)
             except Exception:  # noqa: BLE001 - a project gone or unreadable is the pass's to find
                 self.log(f'Project {pid}: its status could not be published:\n{traceback.format_exc()}')
+                continue
+            if shape is None:
+                continue
+            # Each notifies as a failure, when its unit is still one of the project's.
+            units = {u.id: u for u in project_units(shape, ALL_TASKS)}
+            for run_id in run_ids:
+                run = self.records.run(run_id)
+                if run and run['field_id'] in units:
+                    self._notify(project, units[run['field_id']], run_id, notices.FAILED, reason=run['reason'])
 
     def _prune_projects(self, listed: set) -> None:
         """Delete what the home folder holds of projects an admin's listing no
@@ -725,6 +735,8 @@ class Trainer:
         self._publish(project, shape)
         work = self.home.work_dir(run_id)
         final = self.home.model_dir(pid, u.id, run_id)
+        # The notice of how it ended: (kind, its keyword arguments).
+        ended = None
         try:
             try:
                 self.records.set_recipe(run_id, training_recipe(
@@ -771,6 +783,10 @@ class Trainer:
                                     decision_reason=choice.reason)
             if choice.action == planner.PROMOTE:
                 self.records.promote(pid, u.id, run_id)
+                kind = notices.NEW_MODEL if active_run else notices.FIRST_MODEL
+            else:
+                kind = notices.NOT_BETTER
+            ended = (kind, {'scores': scores, 'previous_scores': inc_scores})
             self.log(f'  Held-out {_score(u.task, scores)}, incumbent {_score(u.task, inc_scores)}: '
                      f'{choice.action} ({choice.reason}).')
             self.records.set_state(pid, u.id, READY, None if choice.action == planner.PROMOTE else planner.KEEP,
@@ -779,8 +795,9 @@ class Trainer:
             # SystemExit too: CWoMP's training steps say a failed script so.
             self.log(f'  Training failed:\n{traceback.format_exc()}')
             nothing = isinstance(e, PredictsNothing)
-            self.records.update_run(run_id, status='failed', finished_at=now_iso(),
-                                    reason=PREDICTS_NOTHING if nothing else failure_reason(e))
+            reason = PREDICTS_NOTHING if nothing else failure_reason(e)
+            self.records.update_run(run_id, status='failed', finished_at=now_iso(), reason=reason)
+            ended = (notices.FAILED, {'reason': reason})
             if self.records.active(pid, u.id):
                 self.records.set_state(pid, u.id, READY, LAST_RUN_FAILED, eligible)
             else:
@@ -789,7 +806,29 @@ class Trainer:
             shutil.rmtree(work, ignore_errors=True)
             self._retain(pid, u.id)
         self._publish(project, shape)
+        if ended:
+            self._notify(project, u, run_id, ended[0], **ended[1])
         return run_id
+
+    def _notify(self, project: dict, u: Unit, run_id: str, kind: str, **kw) -> None:
+        """Post the notice of a training that ended to the project's
+        maintainers: one per training, and a failure only when the unit's
+        previous training did not fail with the same code. Never raises."""
+        if not self.notify or self.dry_run:
+            return
+        try:
+            pid = project['id']
+            if kind == notices.FAILED and notices.repeats_failure(
+                    kw.get('reason'), self.records.previous_run(pid, u.id, run_id)):
+                self.log('  Its previous training failed the same way: no notice.')
+                return
+            args = notices.notice(kind, project_id=pid, task=u.task, unit_id=u.id, field=u.name, run_id=run_id,
+                                  **kw)
+        except Exception:  # noqa: BLE001 - a notice is never a reason to fail a pass
+            self.log(f'  No notice for run {run_id}:\n{traceback.format_exc()}')
+            return
+        if notices.post(self.client, pid, args, self.log):
+            self.log(f'  Notified the maintainers: {args["title"]}.')
 
     def _score_incumbent(self, active_run: Optional[dict], sp: Split):
         """-> (the incumbent's scores on today's held-out set or None,

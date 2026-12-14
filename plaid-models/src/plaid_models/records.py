@@ -189,6 +189,19 @@ class Records:
         with self._conn() as c:
             return self._run(c.execute(q + ' ORDER BY started_at DESC, rowid DESC LIMIT 1', args).fetchone())
 
+    def previous_run(self, project_id: str, field_id: str, run_id: str) -> Optional[Dict[str, Any]]:
+        """The field's training before ``run_id``: the last run that trained
+        or failed, started before it."""
+        with self._conn() as c:
+            row = c.execute("SELECT r.* FROM runs r, runs this WHERE this.id = ? "
+                            "AND r.project_id = ? AND r.field_id = ? AND r.id != this.id "
+                            "AND r.status IN ('trained', 'failed') "
+                            "AND (r.started_at < this.started_at "
+                            "OR (r.started_at = this.started_at AND r.rowid < this.rowid)) "
+                            "ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1",
+                            (run_id, project_id, field_id)).fetchone()
+        return self._run(row)
+
     # --- the model in use -------------------------------------------------------
 
     def active(self, project_id: str, field_id: str) -> Optional[ActiveModel]:

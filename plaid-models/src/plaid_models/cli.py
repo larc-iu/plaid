@@ -9,6 +9,8 @@ offered back to it as services.
       Trains a field switched on when it has no model yet,
       when its eligible sentences grew by a fifth, or when its held-out set
       changed, and keeps the better of the new model and the one in use.
+      Each training that ends posts one notice to the project's
+      maintainers, unless --no-notify (or notify = false in settings.toml).
 
   python -m plaid_models train ... --project ID --now
       Train now: trains each field of that project that has enough data,
@@ -125,6 +127,9 @@ def parser() -> argparse.ArgumentParser:
                    help='Train a field again even on the data its last run failed on')
     t.add_argument('--now', action='store_true',
                    help='Train now: without the growth wait, and on data a run failed on (needs --project)')
+    t.add_argument('--no-notify', action='store_true',
+                   help='Post no notice to a project\'s maintainers when a training ends (default: notify in '
+                        'settings.toml, on)')
     add_plugin_arguments(t)
 
     s = sub.add_parser('serve', help='Offer the models in use as services')
@@ -185,7 +190,7 @@ def check_installed(plugins: Plugins, names) -> None:
 
 #: The train options a server passes on to Train now's pass: the ones both
 #: commands take, plug-in options included. A train-only switch is not.
-_NOT_PASSED_ON = {'help', 'project', 'dry_run', 'retry_failed', 'now', 'command'}
+_NOT_PASSED_ON = {'help', 'project', 'dry_run', 'retry_failed', 'now', 'no_notify', 'command'}
 
 
 def train_argv(args: argparse.Namespace, project_id: str) -> list:
@@ -239,7 +244,8 @@ def main(argv=None) -> None:
         Trainer(client, home, Plugins(args), gloss_plugin(args),
                 translation_plugin=args.translation_plugin, speech_plugin=args.speech_plugin,
                 dry_run=args.dry_run, retry_failed=args.retry_failed,
-                force=args.now, reach=_reach(client)).run(args.project)
+                force=args.now, notify=False if args.no_notify else None,
+                reach=_reach(client)).run(args.project)
     elif args.command == 'rescore':
         check_installed(Plugins(args), task_plugin_names(args))
         from .trainer import Trainer

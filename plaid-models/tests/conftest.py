@@ -27,6 +27,15 @@ def default_settings():
 
 
 @pytest.fixture(autouse=True)
+def notices_said_nothing():
+    """Every test starts with a process that has not said its server lacks notifications."""
+    from plaid_models import notices
+    notices._said_too_old = False
+    yield
+    notices._said_too_old = False
+
+
+@pytest.fixture(autouse=True)
 def no_gpu(monkeypatch):
     """No test sees a GPU, and none asks nvidia-smi or the machine's device
     files: CUDA_VISIBLE_DEVICES is unset (as an operator who set nothing),

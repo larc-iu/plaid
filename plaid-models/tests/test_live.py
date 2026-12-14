@@ -427,6 +427,50 @@ def test_a_maintainers_token_trains_and_serves_only_the_projects_its_owner_maint
                 pass
 
 
+def test_a_training_notifies_the_projects_maintainers(core, tmp_path):
+    """``train`` on an admin's named token posts one notice per training to
+    the project's maintainers, which they read back with ``data`` as sent."""
+    from plaid_models import cli
+    from plaid_models.access import reach_of
+
+    url, admin = core
+    words = ['ev=house', 'gel+iyor=come+PROG', 'kedi=cat', 'su=water', 'bak+tı=look+PST']
+    docs = [F.document(f'd{i}', [F.human_sentence(*[words[(i + k + j) % 5] for j in range(3)]) for k in range(2)])
+            for i in range(12)]
+    pid, ids = seed(admin, docs)
+    keeper = f'keeper-{uuid7()[-8:]}@example.com'
+    admin.users.create(keeper, 'keeper-password-1', False)
+    admin.projects.add_maintainer(pid, keeper)
+    me = reach_of(admin).account
+    token_file = tmp_path / 'token'
+    token_file.write_text(admin.api_tokens.create(me, f'plaid-models {uuid7()[-8:]}')['token'])
+    try:
+        argv = ['train', '--url', url, '--token-file', str(token_file), '--home', str(tmp_path / 'home'),
+                '--plugin', 'lookup', '--project', pid]
+        cli.main(argv)
+        cli.main(argv)  # trains nothing: no second notice
+        cli.main(argv[:-2] + ['--project', pid, '--now', '--no-notify'])
+        reader = PlaidClient.login(url, keeper, 'keeper-password-1')
+        mine = [n for n in reader.notifications.list() if n['project'] == pid]
+        assert len(mine) == 1
+        [n] = mine
+        assert n['kind'] == 'models.first-model'
+        assert n['title'] == 'First word analysis model for Gloss in use'
+        assert n['body'].startswith('Score: ') and n['link'].startswith(f'/igt/projects/{pid}?tab=models&training=')
+        assert n['data']['task'] == 'gloss' and n['data']['unitId'] == ids[F.GLOSS]
+        assert n['data']['metric'] == 'wordAccuracy' and isinstance(n['data']['score'], float)
+        assert n['data']['runId'] in n['link']
+        # The admin made the project, so maintains it too, and has the same one.
+        assert [x['id'] for x in admin.notifications.list() if x['project'] == pid] != [n['id']]
+        assert len([x for x in admin.notifications.list() if x['project'] == pid]) == 1
+    finally:
+        admin.projects.delete(pid)
+        try:
+            admin.users.delete(keeper)
+        except Exception:  # noqa: BLE001 - a private core goes away anyway
+            pass
+
+
 # --- speech-to-text, with the length plug-in -------------------------------------------
 
 def _silent_wav(seconds=12.0, rate=8000):

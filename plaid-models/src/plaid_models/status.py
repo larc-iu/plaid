@@ -192,19 +192,24 @@ def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: boo
     out['canUse'] = run['id'] in kept_ids and run['id'] != active_id
     out['report'] = has_report and outcome != 'failed'
     if outcome == 'failed':
-        # Why, as a code: its model predicted nothing, the GPU ran out of
-        # memory, the pass was stopped, or an error, whose line is its detail.
-        reason = run.get('reason') or ''
-        if reason in ('predicts-nothing', OUT_OF_MEMORY):
-            out['failure'] = reason
-        elif reason.startswith('interrupted'):
-            out['failure'] = 'interrupted'
-        else:
-            out['failure'] = 'error'
-            if reason and reason != ERROR:
-                out['failureDetail'] = reason
+        out['failure'], detail = failure_of(run.get('reason'))
+        if detail:
+            out['failureDetail'] = detail
     out['recipe'] = has_recipe
     return out
+
+
+def failure_of(reason: Optional[str]):
+    """A failed run's recorded reason as the status publishes it:
+    ``(code, detail or None)``. The code says why: its model predicted
+    nothing, the GPU ran out of memory, the pass was stopped, or an error,
+    whose line is its detail."""
+    reason = reason or ''
+    if reason in ('predicts-nothing', OUT_OF_MEMORY):
+        return reason, None
+    if reason.startswith('interrupted'):
+        return 'interrupted', None
+    return 'error', (reason if reason and reason != ERROR else None)
 
 
 def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dict[str, Optional[dict]],
