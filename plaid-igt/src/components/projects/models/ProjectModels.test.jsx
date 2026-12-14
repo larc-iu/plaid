@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { useState } from 'react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { renderComponent, all, texts, byText } from '@ui/test/renderComponent.jsx';
 import { ConfirmProvider } from '@ui/components/shared/ConfirmProvider';
@@ -388,6 +389,103 @@ describe('without a model server', () => {
     expect(notifyInfo).toHaveBeenCalledWith('The model server is not running.');
     expect(v.container.querySelector('[data-testid="empty-state"]')).not.toBe(null);
     expect(v.container.querySelector('[data-unit-id]')).toBe(null);
+  });
+});
+
+describe('an open page', () => {
+  // The project page as it holds the project: each read gives `next()`.
+  const Holder = ({ first, next, client, onRead }) => {
+    const [p, setP] = useState(first);
+    return (
+      <ProjectModels
+        project={p}
+        projectId="p1"
+        client={client}
+        documents={DOCS}
+        canManage
+        onProjectUpdate={async () => {
+          onRead?.();
+          const fresh = next();
+          setP(fresh);
+          return fresh;
+        }}
+      />
+    );
+  };
+  const hold = (props, path = '/projects/p1?tab=models&models=gloss') =>
+    renderComponent(
+      <ConfirmProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/projects/:projectId" element={<Holder {...props} />} />
+          </Routes>
+        </MemoryRouter>
+      </ConfirmProvider>,
+    );
+  const switchOf = (root, id) => root.querySelector(`[data-field="${id}"] [role="switch"]`);
+  const onOff = (on) => project(status({ g1: unit() }), { trainedModels: { fields: { g1: on } } });
+
+  it('redraws a switch another maintainer turned off, within 30 seconds, with nothing training', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const v = await hold({
+        first: onOff(true),
+        next: () => onOff(false),
+        client: fakeClient({ answer: () => ({ trainings: [] }) }),
+      });
+      await settle(v);
+      expect(switchOf(v.container, 'g1').getAttribute('aria-checked')).toBe('true');
+      await v.step(async () => vi.advanceTimersByTime(30000));
+      await settle(v);
+      expect(switchOf(v.container, 'g1').getAttribute('aria-checked')).toBe('false');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads the project again when the page comes back into view', async () => {
+    const onRead = vi.fn();
+    const v = await hold({
+      first: onOff(true),
+      next: () => onOff(false),
+      client: fakeClient({ answer: () => ({ trainings: [] }) }),
+      onRead,
+    });
+    await settle(v);
+    expect(onRead).not.toHaveBeenCalled();
+    await v.step(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await settle(v);
+    expect(onRead).toHaveBeenCalledTimes(1);
+    expect(switchOf(v.container, 'g1').getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('redraws from the project as it reads now when the server comes back', async () => {
+    const client = fakeClient({ live: false, answer: () => ({ trainings: [] }) });
+    const v = await hold({ first: onOff(false), next: () => onOff(true), client });
+    await settle(v);
+    expect(v.container.querySelector('[data-testid="empty-state"]')).not.toBe(null);
+    client.messages.discoverServices.mockResolvedValue([{ serviceId: 'trained-models' }]);
+    await v.step(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await settle(v);
+    await settle(v);
+    expect(switchOf(v.container, 'g1').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it("opens a notice's training that the project as read does not know, after reading it again", async () => {
+    const entry = { ...HISTORY[0], runId: 'r9', finishedAt: '2026-12-14T03:12:09Z' };
+    const fresh = project(status({ g1: unit({ history: [entry, ...HISTORY] }) }));
+    const v = await hold(
+      {
+        first: project(status({ g1: unit() })),
+        next: () => fresh,
+        client: fakeClient({ answer: () => ({ trainings: [] }) }),
+      },
+      '/projects/p1?tab=models&training=r9',
+    );
+    await settle(v);
+    await settle(v);
+    expect(texts(v.container, 'h3')).toEqual([`Training of ${dateTime('2026-12-14T03:12:09Z')}`]);
+    expect(v.container.querySelector('[data-testid="training-facts"]')).not.toBe(null);
   });
 });
 
@@ -839,7 +937,7 @@ describe('a training waiting or under way', () => {
     expect(liveOf(v, 'g2')).toBe(`Waiting to train since ${dateTime(WAITING.askedAt)}.`);
   });
 
-  it('asks again every 10 seconds while something waits or runs, reads the project when it ends, then stops', async () => {
+  it('asks again every 10 seconds while something waits or runs, reads the project when it ends, then every 30 seconds', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
       let answer = { trainings: [TRAINING] };
@@ -867,14 +965,21 @@ describe('a training waiting or under way', () => {
       const after = asks();
       await v.step(async () => vi.advanceTimersByTime(60000));
       await settle(v);
-      expect(asks()).toBe(after);
+      expect(asks()).toBe(after + 2);
       expect(block(v.container).querySelector('[data-testid="unit-live"]')).toBe(null);
-      // Nothing waits or runs: no timer from the start.
+      // Nothing waits or runs: the service and the project twice a minute.
       const idle = fakeClient({ answer: () => ({ trainings: [] }) });
-      const w = await mount(project(status({ g1: unit() })), { client: idle });
+      const idleUpdate = vi.fn(async () => null);
+      const w = await mount(project(status({ g1: unit() })), { client: idle, update: idleUpdate });
       await settle(w);
       await w.step(async () => vi.advanceTimersByTime(60000));
-      expect(idle.messages.requestService).toHaveBeenCalledTimes(1);
+      expect(idle.messages.requestService).toHaveBeenCalledTimes(3);
+      expect(idleUpdate).toHaveBeenCalledTimes(2);
+      // Hidden, nothing.
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      await w.step(async () => vi.advanceTimersByTime(60000));
+      expect(idle.messages.requestService).toHaveBeenCalledTimes(3);
+      delete document.hidden;
     } finally {
       vi.useRealTimers();
     }

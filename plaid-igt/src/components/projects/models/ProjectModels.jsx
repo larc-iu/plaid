@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { SectionHeader } from '@ui/components/shared/SectionHeader.jsx';
 import { EmptyState } from '@ui/components/shared/EmptyState.jsx';
@@ -75,6 +75,25 @@ export const ProjectModels = ({
   const server = useModelServer(client, projectId, controlServiceId(status));
   const trainings = useTrainings(server, onProjectUpdate);
   const [busy, setBusy] = useState(false);
+
+  // A training's page the project as read does not know, nor the trainings
+  // waiting or under way, as a notice's link opens after a pass this page did
+  // not see: the project is read once more before the page says what it can.
+  const update = useRef(onProjectUpdate);
+  update.current = onProjectUpdate;
+  const [lookedFor, setLookedFor] = useState(null);
+  const unknownRun =
+    !!runId &&
+    server.live === true &&
+    trainings.loaded &&
+    !findTraining(tasks, runId) &&
+    !trainings.list.some((e) => e.runId === runId);
+  useEffect(() => {
+    if (!unknownRun || lookedFor === runId) return;
+    Promise.resolve(update.current?.())
+      .catch(() => {})
+      .finally(() => setLookedFor(runId));
+  }, [unknownRun, runId, lookedFor]);
 
   // A field switched on asks for its training at once: it starts when nothing
   // else trains, else waits its turn. A refusal (too few checked sentences)
@@ -161,8 +180,9 @@ export const ProjectModels = ({
 
   if (runId) {
     const found = findTraining(tasks, runId);
-    // A run the status does not list may be waiting or under way: asked first.
-    if (!found && !trainings.loaded)
+    // A run the status does not list may be waiting or under way: asked
+    // first, then the project read once more.
+    if (!found && (!trainings.loaded || (unknownRun && lookedFor !== runId)))
       return (
         <div className={FORM_PAGE_WIDTH}>
           {header}
