@@ -1855,7 +1855,9 @@ The score in the block is the task's own, followed by its scale and which way is
 An analysis model gives how many words of the test sentences it analyzes correctly.
 A translation model gives its scores on the test sentences, chrF and BLEU, each from 0 to 100, higher being better.
 A transcription model gives its character error rate (CER) and word error rate (WER) on the test segments, as percentages, lower being better.
-A translation field whose language is not set, or is one the model cannot translate into, says so in its block, with the code, and trains nothing.
+A translation field whose language is not set says so in its block and trains nothing.
+A translation field trains whatever its language.
+For a language the translation model has not seen before, its block says the model learns it from the project's translations alone.
 
 The speech-to-text tab has one block, **Transcription**, marked **Segments**, for the project's segments.
 Its counts, its trainings and its report count segments where the other blocks count sentences.

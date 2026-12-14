@@ -192,22 +192,24 @@ export const UnitBlock = ({
           ...unit.history,
         ]
       : unit.history;
-  // A reason with words of its own: a translation field's missing or
-  // unsupported language.
-  // An unsupported language names the code the trainer read, and its name
-  // where the browser knows one.
-  const unsupported = reason === 'language-not-supported' && unit.language;
-  const unsupportedName = unsupported ? translationLanguageName(unit.language, uiLanguage()) : '';
-  const reasonLine = unsupported
-    ? t('The translation model cannot train for {language}.', {
-        language:
-          unsupportedName && unsupportedName !== unit.language
-            ? t('{name} ({tag})', { name: unsupportedName, tag: unit.language })
-            : unit.language,
-      })
-    : REASON_LINES[reason]
-      ? t(REASON_LINES[reason])
+  // A reason with words of its own: a translation field's missing language.
+  const reasonLine = REASON_LINES[reason] ? t(REASON_LINES[reason]) : null;
+  // A language the model's base has not seen, as of the last pass, while it
+  // is still the field's. It names the code and its name where the browser
+  // knows one.
+  const newLanguage =
+    unit.task === 'translation' && fieldLanguage && unit.about?.newLanguage === fieldLanguage
+      ? fieldLanguage
       : null;
+  const newLanguageName = newLanguage ? translationLanguageName(newLanguage, uiLanguage()) : '';
+  const newLanguageLine = newLanguage
+    ? t("The translation model learns {language} from this project's translations alone.", {
+        language:
+          newLanguageName && newLanguageName !== newLanguage
+            ? t('{name} ({tag})', { name: newLanguageName, tag: newLanguage })
+            : newLanguage,
+      })
+    : null;
   // The model block names the language its model was trained for, which the
   // unit's own `language` (the field's, as read at the last publish) need not
   // be. A translation model is served only while it is the field's language
@@ -338,10 +340,15 @@ export const UnitBlock = ({
             )}
             {failedLine && <p className="text-muted-foreground">{failedLine}</p>}
             {otherLanguageLine && <p data-testid="other-language">{otherLanguageLine}</p>}
+            {newLanguageLine && (
+              <p className="text-muted-foreground" data-testid="new-language">
+                {newLanguageLine}
+              </p>
+            )}
             {reasonLine && (
               <p data-testid="unit-reason">
                 {reasonLine}
-                {(reason === 'no-language' || reason === 'language-not-supported') && canManage && (
+                {reason === 'no-language' && canManage && (
                   <>
                     {' '}
                     <Link to={settingsHref} className="underline underline-offset-2">

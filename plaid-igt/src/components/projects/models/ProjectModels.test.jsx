@@ -1877,7 +1877,7 @@ describe('the translation section', () => {
     expect(b.querySelector('[data-testid="next-training"]')).toBe(null);
   });
 
-  it('says plainly when the language is missing or not supported, the missing one with a link', async () => {
+  it('says plainly when the language is missing, with a link', async () => {
     const v = await mount(
       project(
         status({
@@ -1892,21 +1892,50 @@ describe('the translation section', () => {
       '/projects/p1/annotation?language=Free%20translation',
     );
     expect(block(v.container, 'tr').querySelector('[data-testid="next-training"]')).toBe(null);
-    const w = await mount(
-      project(status({ tr: trUnit({ reason: 'language-not-supported', language: 'tlh' }) })),
-      { path: at, canManage: false },
-    );
-    expect(block(w.container, 'tr').querySelector('[data-testid="unit-reason"]').textContent).toBe(
-      'The translation model cannot train for Klingon (tlh).',
-    );
-    // A code no list names shows as it is, and a maintainer gets the link.
-    const x = await mount(
-      project(status({ tr: trUnit({ reason: 'language-not-supported', language: 'lezg1247' }) })),
+  });
+
+  it('says calmly that the model learns a language its base has not seen, while it is the field’s', async () => {
+    const tlh = { name: 'NLLB', newLanguage: 'tlh' };
+    const v = await mount(
+      project(
+        status({
+          tr: trUnit({
+            state: 'not-enough-data',
+            reason: 'too-few-sentences',
+            language: 'tlh',
+            about: tlh,
+            model: null,
+            history: [],
+          }),
+        }),
+        ON,
+        { language: 'tlh' },
+      ),
       { path: at },
     );
-    expect(block(x.container, 'tr').querySelector('[data-testid="unit-reason"]').textContent).toBe(
-      'The translation model cannot train for lezg1247. Set language',
+    const b = block(v.container, 'tr');
+    const line = b.querySelector('[data-testid="new-language"]');
+    expect(line.textContent).toBe(
+      "The translation model learns Klingon (tlh) from this project's translations alone.",
     );
+    expect(line.className).toContain('text-muted-foreground');
+    expect(b.querySelector('[data-testid="unit-reason"]')).toBe(null);
+    // A code no list names shows as it is.
+    const lez = { name: 'NLLB', newLanguage: 'lezg1247' };
+    const w = await mount(
+      project(status({ tr: trUnit({ language: 'lezg1247', about: lez }) }), ON, {
+        language: 'lezg1247',
+      }),
+      { path: at },
+    );
+    expect(block(w.container, 'tr').querySelector('[data-testid="new-language"]').textContent).toBe(
+      "The translation model learns lezg1247 from this project's translations alone.",
+    );
+    // The field's language changed since the last pass, or the base knows it: nothing.
+    const x = await mount(project(status({ tr: trUnit({ about: tlh }) })), { path: at });
+    expect(block(x.container, 'tr').querySelector('[data-testid="new-language"]')).toBe(null);
+    const y = await mount(project(status({ tr: trUnit() })), { path: at });
+    expect(block(y.container, 'tr').querySelector('[data-testid="new-language"]')).toBe(null);
   });
 
   it('offers no Train now on a translation field that is off', async () => {

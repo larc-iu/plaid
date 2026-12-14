@@ -192,9 +192,10 @@ export const historyRows = (unit) =>
 
 /**
  * What the service says of a unit's model: `{name, description, licence,
- * citation, url}`, each a string or null, or null without a name. The words are the
+ * citation, url, newLanguage}`, each a string or null, or null without a name. The words are the
  * service's own, shown as they come. `url` is kept only when it is a web
- * address, since the page makes a link of it.
+ * address, since the page makes a link of it. `newLanguage` is a translation
+ * field's language that the model's base has not seen, as of the last pass.
  */
 const aboutModel = (a) => {
   if (!isObject(a) || !str(a.name)) return null;
@@ -205,6 +206,7 @@ const aboutModel = (a) => {
     licence: str(a.licence),
     citation: str(a.citation),
     url: url && /^https?:\/\//.test(url) ? url : null,
+    newLanguage: str(a.newLanguage),
   };
 };
 

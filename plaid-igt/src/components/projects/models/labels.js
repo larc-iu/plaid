@@ -299,7 +299,6 @@ export const scaleLine = (unit, keys = []) => {
 /** What a unit's reason says on its card, for the reasons with words of their own. */
 export const REASON_LINES = {
   'no-language': msg("This field's language is not set."),
-  'language-not-supported': msg("The model cannot translate into this field's language."),
 };
 
 // The minute a time falls in, or null for none.
