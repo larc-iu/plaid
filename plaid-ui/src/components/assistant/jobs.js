@@ -12,6 +12,7 @@ import { assistantsAmong, RECORD_PROTOCOL } from './useAssistantAvailable.js';
 import { uuidv4 } from '../../../../plaid-client-js/src/ids.js';
 import { signalTurnEnded, turnEnding } from './turnSignal.js';
 import { msg, t } from '../../lib/i18n.js';
+import { holdReload } from '../../lib/holdReload.js';
 
 // The assistant's conversations and the runs behind them: what is stored
 // where, the page-independent job registry, and asking the service for
@@ -446,6 +447,7 @@ const finishJob = async (j, store) => {
     signalTurnEnded({ title: result.meta?.title, body: ending, tag: j.id, onOpen: j.reveal });
   }
   notifyJob(j);
+  j.releaseReload?.();
   jobs.delete(j.id);
   notifyJob(j);
   return result;
@@ -540,6 +542,8 @@ export const startTurn = ({
         })
         .catch(() => {});
   }
+  // The new-version dialog waits while the job runs (released in finishJob).
+  j.releaseReload = holdReload();
   jobs.set(conv.id, j);
   j.promise = (async () => {
     j.client = client;
@@ -748,6 +752,8 @@ export const startApply = ({
     progress: t('Applying changes…'),
   });
   j.onReplan = rebaseOnReplan(j, store);
+  // The new-version dialog waits while the job runs (released in finishJob).
+  j.releaseReload = holdReload();
   jobs.set(conv.id, j);
   j.promise = (async () => {
     j.client = client;
@@ -872,6 +878,8 @@ export const attachJob = ({ store, conv, meta, docked = false, tab = null }) => 
     startedAt: Date.parse(p.startedAt) || Date.now(),
   });
   j.onReplan = rebaseOnReplan(j, store);
+  // The new-version dialog waits while the job runs (released in finishJob).
+  j.releaseReload = holdReload();
   jobs.set(conv.id, j);
   j.promise = (async () => {
     j.client = client;

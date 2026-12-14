@@ -69,6 +69,7 @@ import {
 import { ingestLimitsFor, ingestStructure } from '@/import/ingest';
 import { msg, t, tx, tc, tm } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
+import { holdReload } from '@ui/lib/holdReload.js';
 
 // What a plan writes, as the server gets it: pending ids named by the ids the
 // server gave them. Two plans that write the same are the same import.
@@ -455,6 +456,10 @@ export const BulkAddDialog = ({
   const [page, setPage] = useState(0);
   const [progress, setProgress] = useState(null); // { done, total, phase }
   const [failure, setFailure] = useState(null); // { message }
+  // The new-version dialog waits while the entries go in (a failed run stays
+  // on the running step to say why, and holds nothing).
+  const inFlight = step === 'running' && !failure;
+  useEffect(() => (inFlight ? holdReload() : undefined), [inFlight]);
   // Set when Import found the entries changed since the review, which then
   // shows the plan made against them.
   const [replanned, setReplanned] = useState(false);

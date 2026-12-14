@@ -1,4 +1,5 @@
 import { t } from '../lib/i18n.js';
+import { holdReload } from '../lib/holdReload.js';
 
 // What a run's holder may say to its banner (RunBanner), whatever holds it:
 // the document's write lock (useWriteLock) or the run slot below. `update`
@@ -68,6 +69,8 @@ export function createRunSlot() {
   const show = (label, { onCancel = null, steps = null } = {}) => {
     if (shown) return null;
     let ended = false;
+    // The new-version dialog waits while the run is on the banner.
+    const release = holdReload();
     const update = (patch) => {
       if (!ended) set({ ...shown, ...patch });
     };
@@ -80,6 +83,7 @@ export function createRunSlot() {
       end: () => {
         if (ended) return;
         ended = true;
+        release();
         set(null);
       },
     };

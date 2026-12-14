@@ -40,6 +40,7 @@ vi.mock('@/utils/feedback', () => ({
 const { useProjectImportRun } = await import('./useProjectImportRun.js');
 const { FinishPending, ImportRunPanel } = await import('@/components/projects/ImportPanels.jsx');
 const { ImportCancelled } = await import('@/import/stamps.js');
+const { reloadHeld } = await import('@ui/lib/holdReload.js');
 const { UnfinishedImport } = await import('@/components/projects/UnfinishedImport.jsx');
 
 // A server holding each project's igt config, its vocabularies (each with its
@@ -569,5 +570,23 @@ describe('a planned import', () => {
     });
     expect(hook.stage).toBe('review');
     expect(hook.unfinished).toBeNull();
+  });
+});
+
+describe('the new-version dialog', () => {
+  it('is held off while the run goes, and let go however it ends', async () => {
+    const client = serverClient();
+    let finish;
+    const run = () =>
+      new Promise((resolve, reject) => {
+        finish = { resolve, reject };
+      });
+    const { view } = await mount(client, run);
+    expect(reloadHeld()).toBe(false);
+    await view.step(async () => buttons('Go')[0].click());
+    expect(reloadHeld()).toBe(true);
+    await view.step(async () => finish.reject(new ImportCancelled()));
+    expect(reloadHeld()).toBe(false);
+    await view.unmount();
   });
 });

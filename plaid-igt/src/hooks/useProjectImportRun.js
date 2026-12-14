@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { markImportFinished } from '@/domain/igtConfig';
 import { runPlannedImport, runProjectImport } from '@/import/runProjectImport';
 import { ImportCancelled } from '@/import/stamps';
 import { notifyError, notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
+import { holdReload } from '@ui/lib/holdReload.js';
 
 // The run of a project import, shared by the four wizards that make a project
 // from a file (FLEx, CLDF, ELAN, the archive). A wizard reads its file, shows
@@ -64,6 +65,9 @@ export function useProjectImportRun({ client, kind, notify = true }) {
   // everything and does not open until the clear lands.
   const [finishPending, setFinishPending] = useState(false);
   const stopRef = useRef(false);
+  // The new-version dialog waits while the run goes.
+  const running = stage === 'running';
+  useEffect(() => (running ? holdReload() : undefined), [running]);
 
   const start = async ({
     source = null,

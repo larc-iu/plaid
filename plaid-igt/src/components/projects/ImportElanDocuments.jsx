@@ -29,6 +29,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { RefreshCw, Square } from 'lucide-react';
 import { ProjectTartan } from '@ui/components/shared/ProjectTartan.jsx';
+import { holdReload } from '@ui/lib/holdReload.js';
 import { FileDropZone, ImportHeader, Panel, WarningLog } from './ImportPanels.jsx';
 import { Button } from '@ui/components/ui/button';
 import { Input } from '@ui/components/ui/input';
@@ -117,6 +118,9 @@ export const ImportElanDocuments = () => {
   // copy them twice (doneForRetry).
   const [finished, setFinished] = useState(null);
   const stopRef = useRef(false);
+  // The new-version dialog waits while the run goes.
+  const running = stage === 'running';
+  useEffect(() => (running ? holdReload() : undefined), [running]);
   // Adding documents here may add fields, which is a maintainer's to do. The
   // screen waits for the project, so a reader who came by address never sees
   // the wizard.

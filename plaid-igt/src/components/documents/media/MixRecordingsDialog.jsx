@@ -17,6 +17,7 @@ import { mixBytes, mixRate, mixSeconds, startingQuality, trackNote } from '@/dom
 import { formatTime } from './formatTime.js';
 import { QualityChoice } from './QualityChoice.jsx';
 import { t } from '@ui/lib/i18n.js';
+import { holdReload } from '@ui/lib/holdReload.js';
 
 // Several files chosen at once, one per speaker, become one recording with a
 // channel each. The dialog lists the files as they are read, takes a speaker
@@ -46,6 +47,9 @@ export function MixRecordingsDialog({
   // Aborts the mix when the dialog goes away.
   const mixAbort = useRef(null);
   useEffect(() => () => mixAbort.current?.abort(), []);
+  // The new-version dialog waits while the mix is written.
+  const isMixing = !!mixing;
+  useEffect(() => (isMixing ? holdReload() : undefined), [isMixing]);
 
   // Read every file once, in order, as soon as the dialog has them.
   useEffect(() => {

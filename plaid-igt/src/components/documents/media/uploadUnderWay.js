@@ -12,6 +12,8 @@
 // first one's queue goes on sending. A version from History is the same
 // document as it was, and has no upload: it is kept by its own model.
 
+import { holdReload } from '@ui/lib/holdReload.js';
+
 const live = new Map();
 const past = new WeakMap();
 
@@ -19,7 +21,7 @@ const entryOf = (doc) => {
   const [entries, key] = doc.asOf ? [past, doc] : [live, doc.document.id];
   let entry = entries.get(key);
   if (!entry) {
-    entry = { upload: null, ended: null, listeners: new Set() };
+    entry = { upload: null, ended: null, release: null, listeners: new Set() };
     entries.set(key, entry);
   }
   return entry;
@@ -42,6 +44,12 @@ export const uploadOf = (doc) => entryOf(doc).upload;
 export function setUpload(doc, upload) {
   const entry = entryOf(doc);
   if (!upload && entry.upload) entry.ended = entry.upload.model;
+  // The new-version dialog waits while a file converts or goes up.
+  if (upload && !entry.release) entry.release = holdReload();
+  if (!upload && entry.release) {
+    entry.release();
+    entry.release = null;
+  }
   entry.upload = upload;
   entry.listeners.forEach((listener) => listener());
   tidy(doc);

@@ -13,6 +13,7 @@ import { FlexImportSteps } from './FlexImportSteps.jsx';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { cn } from '@ui/lib/utils';
 import { t, tm } from '@ui/lib/i18n.js';
+import { holdReload } from '@ui/lib/holdReload.js';
 
 const formatLabel = (id) => {
   const label = EXPORT_FORMATS.find((f) => f.id === id)?.label;
@@ -49,6 +50,8 @@ export const ExportRunner = ({
   const [selectedDocIds, setSelectedDocIds] = useState(() => new Set());
   const [docList, setDocList] = useState(documents);
   const [running, setRunning] = useState(false);
+  // The new-version dialog waits while the export runs.
+  useEffect(() => (running ? holdReload() : undefined), [running]);
   const [progress, setProgress] = useState(null);
   // How the last run ended, when there is more to say than a toast holds: a
   // failure, or a file downloaded with warnings. It stays until dismissed or

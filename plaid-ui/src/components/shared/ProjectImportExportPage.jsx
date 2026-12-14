@@ -6,6 +6,7 @@ import { canEditProject, canManageProject } from '../../domain/permissions.js';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
 import { useProject } from '../../hooks/useProject.js';
 import { holdRun } from '../../hooks/useSavingGuard.js';
+import { holdReload } from '../../lib/holdReload.js';
 import { humanizeError } from '../../lib/errors.js';
 import { notifyError, notifySuccess, notifyWarning } from '../../lib/notify.js';
 import { decodeText, NotUtf8FileError, readTextFile } from '../../lib/textFile.js';
@@ -160,6 +161,8 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
   // leave guard asks on tab close or reload, and the new-version dialog waits
   // for it to end (the blocking dialog below prevents clicking away in-app).
   useEffect(() => (importing ? holdRun() : undefined), [importing]);
+  // And the new-version dialog waits while an export is written.
+  useEffect(() => (exporting ? holdReload() : undefined), [exporting]);
 
   const canEdit = canEditProject(project, user);
   const canManage = canManageProject(project, user);
