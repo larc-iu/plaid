@@ -110,6 +110,10 @@ def test_the_glottolog_rows_of_macrolanguages_nllb_has_read_as_its_code():
     # Kurdish and Azerbaijani in the Arabic script are NLLB's languages written so.
     assert nllb_code('ku-Arab') == 'ckb_Arab' == nllb_code('kur-Arab') and nllb_code('ku') == 'kmr_Latn'
     assert nllb_code('az-Arab') == 'azb_Arab' == nllb_code('aze-Arab') and nllb_code('az') == 'azj_Latn'
+    # Only for the macrolanguage's own code: a member in the Arabic script is not the other member.
+    assert nllb_code('kmr-Arab') is None and nllb_code('azj-Arab') is None
+    assert NllbPlugin().language_code('kmr-Arab') == nllb.UNSEEN_LANGUAGE == NllbPlugin().language_code('azj-Arab')
+    assert nllb_code('sr-Latn') is None and nllb_code('srp-Latn') is None
     # Santali in Ol Chiki stays on the stand-in.
     assert nllb_code('sat-Olck') is None
 

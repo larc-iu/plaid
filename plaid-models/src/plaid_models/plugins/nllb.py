@@ -173,12 +173,16 @@ MEMBERS = {'cmn': 'zh', 'ekk': 'et', 'gug': 'gn'}
 #: script for the language than the table's. A tag with no script reads as
 #: the table's one: simplified Chinese, and Acehnese, Banjar, Central Kanuri
 #: and Tamasheq in the Latin script, Kashmiri in the Arabic script,
-#: Serbo-Croatian in the Latin script (Croatian). Kurdish and Azerbaijani in
-#: the Arabic script are the languages NLLB has written so: Central Kurdish
-#: and South Azerbaijani.
+#: Serbo-Croatian in the Latin script (Croatian).
 SCRIPTS = {('zh', 'Hant'): 'zho_Hant', ('ace', 'Arab'): 'ace_Arab', ('bjn', 'Arab'): 'bjn_Arab',
            ('kr', 'Arab'): 'knc_Arab', ('ks', 'Deva'): 'kas_Deva', ('taq', 'Tfng'): 'taq_Tfng',
-           ('hbs', 'Cyrl'): 'srp_Cyrl', ('ku', 'Arab'): 'ckb_Arab', ('az', 'Arab'): 'azb_Arab'}
+           ('hbs', 'Cyrl'): 'srp_Cyrl'}
+#: (the tag's own language subtag, script subtag) -> NLLB code: Kurdish and
+#: Azerbaijani in the Arabic script are the members NLLB has written so,
+#: Central Kurdish and South Azerbaijani. Only for the macrolanguage's own
+#: code, never a member's (``kmr-Arab`` is Northern Kurdish, not Central).
+MACRO_SCRIPTS = {('ku', 'Arab'): 'ckb_Arab', ('kur', 'Arab'): 'ckb_Arab',
+                 ('az', 'Arab'): 'azb_Arab', ('aze', 'Arab'): 'azb_Arab'}
 #: Chinese with one of these regions and no script is in traditional
 #: characters (the likely-subtags rule of Unicode CLDR).
 TRADITIONAL_REGIONS = {'TW', 'HK', 'MO'}
@@ -231,8 +235,10 @@ def nllb_code(tag: Optional[str]) -> Optional[str]:
     script or region or without), or None when the tables lack it."""
     if not tag:
         return None
-    lang, script, region = parse_tag(tag)
-    lang = table_key(lang)
+    subtag, script, region = parse_tag(tag)
+    if (subtag, script) in MACRO_SCRIPTS:
+        return MACRO_SCRIPTS[(subtag, script)]
+    lang = table_key(subtag)
     code = LANGUAGES.get(lang)
     if code is None:
         return None
