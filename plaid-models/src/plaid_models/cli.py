@@ -2,7 +2,7 @@
 offered back to it as services.
 
   python -m plaid_models train --url URL --token-file FILE [--project ID ...] [--dry-run]
-      One pass over the IGT projects the token reaches, then exit. Run it
+      One pass over the IGT projects the token covers, then exit. Run it
       from a nightly timer. --translation-plugin nllb also trains each
       project's translation field, and --speech-plugin mms each project's
       speech-to-text model, on its time-aligned segments.
@@ -36,9 +36,11 @@ offered back to it as services.
 Every command reads the operator's settings from ``settings.toml`` in the
 home folder, if there is one (``plaid_models.settings``).
 
-Both train and serve speak only Plaid's REST API, with an admin token
-(``--token-file``, a file holding a named API token). They share a home
-folder (``--home``, default ~/.local/share/plaid-models). CWoMP, the
+Both train and serve speak only Plaid's REST API, with a named API token
+(``--token-file``). An admin's token covers every project. A maintainer's
+covers the projects its owner maintains, and every other project is
+skipped with one log line. They share a home folder (``--home``, default
+~/.local/share/plaid-models), one per server and account. CWoMP, the
 default model, needs the ``cwomp`` extra:
 ``pip install 'larc-plaid-models[cwomp]'``.
 """
@@ -61,11 +63,22 @@ def _client(url: str, token_file: str):
     return PlaidClient(url, token)
 
 
+def _reach(client, say: bool = True):
+    """The projects the token covers, said once at the start."""
+    from .access import reach_of
+    reach = reach_of(client)
+    if say:
+        print(reach.describe())
+    return reach
+
+
 def _common(p: argparse.ArgumentParser, connect: bool = True) -> None:
     p.add_argument('--home', default=str(DEFAULT_HOME), help=f'The home folder (default: {DEFAULT_HOME})')
     if connect:
         p.add_argument('--url', required=True, help='The Plaid server, e.g. http://localhost:8080')
-        p.add_argument('--token-file', required=True, help='A file holding an admin\'s API token')
+        p.add_argument('--token-file', required=True,
+                       help='A file holding a named API token: an admin\'s covers every project, a '
+                            'maintainer\'s the projects that person maintains')
 
 
 def at_least_zero(text: str) -> float:
@@ -209,30 +222,39 @@ def main(argv=None) -> None:
         if not args.dry_run:
             check_installed(Plugins(args), task_plugin_names(args))
         from .trainer import Trainer
-        Trainer(_client(args.url, args.token_file), home, Plugins(args), gloss_plugin(args),
+        client = _client(args.url, args.token_file)
+        Trainer(client, home, Plugins(args), gloss_plugin(args),
                 translation_plugin=args.translation_plugin, speech_plugin=args.speech_plugin,
                 dry_run=args.dry_run, retry_failed=args.retry_failed,
-                force=args.now).run(args.project)
+                force=args.now, reach=_reach(client)).run(args.project)
     elif args.command == 'rescore':
         check_installed(Plugins(args), task_plugin_names(args))
         from .trainer import Trainer
-        Trainer(_client(args.url, args.token_file), home, Plugins(args), gloss_plugin(args),
-                translation_plugin=args.translation_plugin, speech_plugin=args.speech_plugin).rescore(args.project)
+        client = _client(args.url, args.token_file)
+        Trainer(client, home, Plugins(args), gloss_plugin(args),
+                translation_plugin=args.translation_plugin, speech_plugin=args.speech_plugin,
+                reach=_reach(client)).rescore(args.project)
     elif args.command == 'serve':
         check_installed(Plugins(args), sorted(plugins_in_use(home)))
         from .serve import Host
-        Host(_client(args.url, args.token_file), home, Plugins(args), capacity=args.max_loaded,
+        client = _client(args.url, args.token_file)
+        Host(client, home, Plugins(args), capacity=args.max_loaded,
              memory_mb=args.gpu_memory_mb, idle_minutes=args.idle_minutes,
              sync_interval=args.sync_interval, sync_client=_client(args.url, args.token_file),
              train_command=lambda pid: train_argv(args, pid),
              translating=args.translation_plugin is not None,
-             speaking=args.speech_plugin is not None).run_forever()
+             speaking=args.speech_plugin is not None, reach=_reach(client, say=False)).run_forever()
     elif args.command == 'use':
         from plaid_client.services import Refusal
         from .project import igt_shape
         from .records import now_iso
         from .serve import ALREADY_RUNNING, check_use, pass_running
         from .status import publish, published_abouts, shown_units, units_status
+        client = _client(args.url, args.token_file)
+        reach = _reach(client, say=False)
+        project = client.projects.get(args.project)
+        if not reach.covers(project):
+            raise SystemExit(reach.skipped(project))
         try:
             check_use(home.records, args.project, args.field, args.run)
             if pass_running(home):
@@ -240,8 +262,6 @@ def main(argv=None) -> None:
         except Refusal as e:
             raise SystemExit(str(e)) from None
         home.records.promote(args.project, args.field, args.run)
-        client = _client(args.url, args.token_file)
-        project = client.projects.get(args.project)
         shape = igt_shape(project)
         if shape is not None:
             units = shown_units(shape, home.records, args.project)

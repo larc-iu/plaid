@@ -135,7 +135,9 @@ class SyncClient:
 
         class Projects:
             def list(self):
-                return [{'id': outer.project['id'], 'config': copy.deepcopy(outer.project['config'])}]
+                return [{'id': outer.project['id'], 'name': outer.project['name'],
+                         'config': copy.deepcopy(outer.project['config']),
+                         'maintainers': list(outer.project.get('maintainers') or [])}]
 
             def get(self, pid):
                 return copy.deepcopy(outer.project)
@@ -216,6 +218,34 @@ def test_a_deleted_project_closes_its_channel_and_is_not_asked_again(tmp_path):
     host.sync()
     host.sync()
     assert host.channels == {} and host._to_forget == {} and asked == []
+
+
+def test_a_maintainers_server_serves_only_the_projects_its_owner_maintains(tmp_path):
+    """A project where the token's owner is only a writer gets no channel, no
+    control and no forget, and the log says so once. Made a maintainer, it is
+    served. Demoted again, its channels close and nothing is asked of it."""
+    from plaid_models.access import Reach
+    home = trained_home(tmp_path)
+    sync = SyncClient(F.project())
+    sync.project['maintainers'] = ['root@x.com']
+    sync.services = [{'service_id': 'trained-old-field', 'online': False}]
+    said = []
+    host = Host(None, home, Plugins(), sync_client=sync, log=said.append, reach=Reach('keeper@x.com', False))
+    assert host.sync() and host.sync()
+    assert sync.log == [] and host.channels == {} and host.controls == {}
+    assert [m for m in said if 'skipped' in m] == ['Demo (p1): skipped, keeper@x.com does not maintain it.']
+
+    sync.project['maintainers'] = ['root@x.com', 'keeper@x.com']
+    host.sync()
+    sid = f'trained-{F.GLOSS}'
+    assert [e[:3] for e in sync.log] == [('serve', F.PID, sid), ('serve', F.PID, 'trained-models'),
+                                         ('discard', F.PID, 'trained-old-field')]
+    sync.log.clear()
+    sync.project['maintainers'] = ['root@x.com']
+    host.sync()
+    host.sync()
+    assert sync.log == [('stop', F.PID, sid), ('stop', F.PID, 'trained-models')]
+    assert host.channels == {} and host.controls == {} and host._to_forget == {}
 
 
 def test_the_idle_time_and_the_memory_cap_come_from_settings_or_the_flags(tmp_path):

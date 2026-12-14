@@ -316,6 +316,7 @@ def test_a_dry_run_and_the_lookup_plugin_need_no_extra(tmp_path, monkeypatch):
 
     monkeypatch.setattr('plaid_models.trainer.Trainer', FakeTrainer)
     monkeypatch.setattr(cli, '_client', lambda url, token_file: None)
+    monkeypatch.setattr(cli, '_reach', lambda client, say=True: None)
     cli.main(['train', '--home', str(tmp_path), '--url', 'u', '--token-file', 't', '--dry-run'])
     cli.main(['train', '--home', str(tmp_path), '--url', 'u', '--token-file', 't', '--plugin', 'lookup'])
     assert ran == [('cwomp', True), ('lookup', False)]
@@ -340,6 +341,7 @@ def test_serve_needs_the_extra_only_for_a_cwomp_model_in_use(tmp_path, monkeypat
 
     monkeypatch.setattr('plaid_models.serve.Host', FakeHost)
     monkeypatch.setattr(cli, '_client', lambda url, token_file: None)
+    monkeypatch.setattr(cli, '_reach', lambda client, say=True: None)
     argv = ['serve', '--home', str(tmp_path), '--url', 'u', '--token-file', 't']
     home = Home(tmp_path)
     active_model(home, 'lookup')

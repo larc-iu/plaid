@@ -38,6 +38,7 @@ from plaid_client.services import Refusal, ServiceCancelled, ServiceRegistration
 
 from plaid_client import build_extras
 
+from .access import EVERY, Reach
 from .cache import ModelCache, RequestQueue
 from .channels import ChannelSpec, Key, channel_spec, plan_channels, stale_service_ids
 from .home import Home, is_safe_id
@@ -247,7 +248,7 @@ class Host:
                  memory_mb: Optional[float] = None, idle_minutes: Optional[float] = None,
                  sync_interval: float = 30.0, sync_client=None, log: Callable[[str], None] = print,
                  train_command: Optional[Callable[[str], List[str]]] = None, popen=subprocess.Popen,
-                 translating: bool = False, speaking: bool = False):
+                 translating: bool = False, speaking: bool = False, reach: Reach = EVERY):
         #: The client requests are served with.
         self.client = client
         #: The client the sync loop reads and opens channels with, so its
@@ -270,7 +271,8 @@ class Host:
         self._busy_lock = threading.Lock()
         self._refused: Dict[Key, ChannelSpec] = {}
         self._to_forget: Dict[str, set] = {}
-        self._swept = False
+        #: The projects swept once for stale ids since the start.
+        self._swept: set = set()
         #: project id -> (registration, service) of its control channel
         self.controls: Dict[str, tuple] = {}
         #: The argv of a training pass over one project, Train now's, or
@@ -283,6 +285,11 @@ class Host:
         self.translating = translating
         #: Whether Train now's pass trains speech-to-text (``--speech-plugin``).
         self.speaking = speaking
+        #: The projects the token covers (access.py). Nothing is served,
+        #: registered or forgotten on any other.
+        self.reach = reach
+        #: The projects whose skip the log said once already.
+        self._said_skipped: set = set()
 
     def mark_busy(self, key: Key, delta: int) -> None:
         with self._busy_lock:
@@ -304,7 +311,7 @@ class Host:
         has trained models on."""
         if projects is None:
             projects = self.sync_client.projects.list() or []
-        summaries = {p['id']: p for p in projects}
+        summaries = {p['id']: p for p in projects if self.reach.covers(p)}
         by_project: Dict[str, list] = {}
         for a in self.records.all_active():
             by_project.setdefault(a.project_id, []).append(a)
@@ -339,11 +346,17 @@ class Host:
         """Make the live channels the desired ones. Returns whether the
         server could be read."""
         try:
-            projects = self.sync_client.projects.list() or []
-            desired = self.desired(projects)
+            listed = self.sync_client.projects.list() or []
+            desired = self.desired(listed)
         except Exception as e:  # noqa: BLE001 - the server is down: keep what is open, try again
             self.log(f'Cannot read the projects ({e}). Will try again.')
             return False
+        projects = [p for p in listed if self.reach.covers(p)]
+        for p in listed:
+            if p['id'] not in self._said_skipped and not self.reach.covers(p) and is_igt(p.get('config')) \
+                    and models_enabled(p.get('config')):
+                self._said_skipped.add(p['id'])
+                self.log(self.reach.skipped(p))
         for key, (spec, reg, _svc) in list(self.channels.items()):
             if not reg.is_running():  # refused for good by the server, already said why
                 del self.channels[key]
@@ -380,7 +393,7 @@ class Host:
                 service.handle_service_request, spec.extras, on_status=self._on_status)
         except ServiceRegistrationError as e:
             self._refused[spec.key] = spec
-            self.log(f'Cannot serve {spec.service_id} on project {spec.project_id}: {e}')
+            self.log(f'{e} This server leaves it alone until it restarts.')
             return
         except Exception as e:  # noqa: BLE001 - tried again next pass
             self.log(f'Cannot open {spec.service_id} on project {spec.project_id} yet: {e}')
@@ -419,7 +432,7 @@ class Host:
                     service.handle_service_request, service.extras, on_status=self._on_status)
             except ServiceRegistrationError as e:
                 self._refused[(pid, '')] = True
-                self.log(f'Cannot serve {CONTROL_SERVICE_ID} on project {pid}: {e}')
+                self.log(f'{e} This server leaves it alone until it restarts.')
                 continue
             except Exception as e:  # noqa: BLE001 - tried again next pass
                 self.log(f'Cannot open {CONTROL_SERVICE_ID} on project {pid} yet: {e}')
@@ -561,19 +574,20 @@ class Host:
 
     def _forget_stale(self, projects, desired: Dict[Key, ChannelSpec], controls: set = frozenset()) -> None:
         """Forget this server's ids a project still lists but nobody serves:
-        on every IGT project on the first pass, then where a channel closed."""
+        on each IGT project the first pass it is covered, then where a channel closed.
+        ``projects`` are the covered ones only, so a project the token no
+        longer covers is never asked."""
         serving_on: Dict[str, set] = {pid: {CONTROL_SERVICE_ID} for pid in controls}
         for s in desired.values():
             serving_on.setdefault(s.project_id, set()).add(s.service_id)
         listed = {p['id'] for p in projects}
-        # A project deleted since its channel closed has nothing to forget,
-        # and asking it would fail every pass from now on.
+        # A project deleted since its channel closed, or no longer covered,
+        # has nothing to forget, and asking it would fail every pass from now on.
         for pid in set(self._to_forget) - listed:
             self._to_forget.pop(pid, None)
-        if not self._swept:
-            targets = {p['id'] for p in projects if is_igt(p.get('config'))}
-        else:
-            targets = set(self._to_forget)
+        targets = {p['id'] for p in projects if is_igt(p.get('config'))} - self._swept
+        self._swept |= targets
+        targets |= set(self._to_forget)
         for pid in targets:
             try:
                 found = self.sync_client.messages.discover_services(pid)
@@ -583,7 +597,6 @@ class Host:
                 self._to_forget.pop(pid, None)
             except Exception as e:  # noqa: BLE001 - a channel not yet seen closed: next pass
                 self.log(f'Could not forget stale services on project {pid} yet: {e}')
-        self._swept = True
 
     # --- the loop -------------------------------------------------------------------
 
@@ -611,6 +624,8 @@ class Host:
         self.preflight()
         self.log(f'plaid-models serving from {self.home.path}, syncing every {self.sync_interval:g}s. '
                  'Ctrl+C to stop.')
+        if self.reach.account:
+            self.log(self.reach.describe())
         try:
             while True:
                 try:

@@ -337,6 +337,85 @@ def test_the_control_channel_answers_documents_reports_train_now_and_go_back(cor
             pass
 
 
+def test_a_maintainers_token_trains_and_serves_only_the_projects_its_owner_maintains(core, tmp_path, capsys):
+    """train and serve on a maintainer's named API token: the project it
+    maintains trains, publishes and is served, a writer's request is
+    answered and Train now works, and a project where it is only a writer is
+    skipped with one line and left untouched."""
+    from plaid_models import cli
+    from plaid_models.access import reach_of
+    from plaid_models.home import Home
+    from plaid_models.plugins import Plugins
+    from plaid_models.serve import NOT_A_MAINTAINER, Host
+
+    url, admin = core
+    words = ['ev=house', 'gel+iyor=come+PROG', 'kedi=cat', 'su=water', 'bak+tı=look+PST']
+    docs = [F.document(f'd{i}', [F.human_sentence(*[words[(i + k + j) % 5] for j in range(3)]) for k in range(2)])
+            for i in range(12)]
+    target = F.document('q1', [[('ev', None, 'human'), ('geliyor', None, 'human')]])
+    mine, ids = seed(admin, docs + [target])
+    theirs, _ = seed(admin, docs)
+    keeper, member = f'keeper-{uuid7()[-8:]}@example.com', f'member-{uuid7()[-8:]}@example.com'
+    admin.users.create(keeper, 'keeper-password-1', False)
+    admin.users.create(member, 'member-password-1', False)
+    admin.projects.add_maintainer(mine, keeper)
+    admin.projects.add_writer(mine, member)
+    admin.projects.add_writer(theirs, keeper)
+    token = PlaidClient.login(url, keeper, 'keeper-password-1').api_tokens.create(keeper, 'plaid-models')['token']
+    token_file = tmp_path / 'token'
+    token_file.write_text(token)
+    home_dir = tmp_path / 'home'
+    gloss = ids[F.GLOSS]
+    try:
+        cli.main(['train', '--url', url, '--token-file', str(token_file), '--home', str(home_dir),
+                  '--plugin', 'lookup'])
+        said = capsys.readouterr().out
+        assert f'only the projects {keeper} maintains are covered' in said
+        assert said.count(f'({theirs}): skipped, {keeper} does not maintain it.') == 1
+        home = Home(home_dir)
+        assert {r['project_id'] for r in home.records.runs()} == {mine}
+        assert admin.projects.get(mine)['config']['igt']['trainedModelsStatus']['units'][gloss]['state'] == 'ready'
+        assert 'trainedModelsStatus' not in admin.projects.get(theirs)['config']['igt']
+
+        def train_command(project_id):
+            return cli.train_argv(cli.parser().parse_args(
+                ['serve', '--url', url, '--token-file', str(token_file), '--home', str(home_dir),
+                 '--plugin', 'lookup']), project_id)
+        keeper_client = PlaidClient(url, token)
+        host = Host(keeper_client, home, Plugins(), sync_client=PlaidClient(url, token), log=print,
+                    train_command=train_command, reach=reach_of(keeper_client))
+        try:
+            assert host.sync()
+            sid = f'trained-{gloss}'
+            assert {s['service_id'] for s in admin.messages.discover_services(mine) if s['online']} == \
+                {sid, 'trained-models'}
+            assert admin.messages.discover_services(theirs) == []
+
+            asker = PlaidClient.login(url, member, 'member-password-1')
+            result = asker.messages.request_service(mine, sid, {
+                'document_id': ids['q1'], 'word_token_layer_id': ids[F.WORD],
+                'morpheme_token_layer_id': ids[F.MORPH], 'sentence_token_layer_id': ids[F.SENT],
+                'overwrite': False}, timeout=60)
+            assert result['words_written'] == 2
+            with pytest.raises(RuntimeError, match=NOT_A_MAINTAINER):
+                asker.messages.request_service(mine, 'trained-models', {'action': 'train'}, timeout=30)
+            started = PlaidClient.login(url, keeper, 'keeper-password-1').messages.request_service(
+                mine, 'trained-models', {'action': 'train'}, timeout=30)
+            assert started['started'] is True
+            assert host._trainings[mine].wait(timeout=180) == 0
+            assert len(home.records.runs(mine, gloss)) == 2
+        finally:
+            host.stop()
+    finally:
+        admin.projects.delete(mine)
+        admin.projects.delete(theirs)
+        for u in (keeper, member):
+            try:
+                admin.users.delete(u)
+            except Exception:  # noqa: BLE001 - a private core goes away anyway
+                pass
+
+
 # --- speech-to-text, with the length plug-in -------------------------------------------
 
 def _silent_wav(seconds=12.0, rate=8000):

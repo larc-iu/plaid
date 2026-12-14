@@ -27,6 +27,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 from plaid_client.workflows.igt import project_entry_types
 
 from . import planner, settings
+from .access import EVERY, Reach
 from .cache import free_memory
 from .home import Home, is_safe_id, safe_id
 from .planner import Active, Decision
@@ -178,12 +179,14 @@ class Trainer:
     def __init__(self, client, home: Home, plugins: Plugins, plugin_name: Optional[str], *,
                  translation_plugin: Optional[str] = None, speech_plugin: Optional[str] = None,
                  dry_run: bool = False, retry_failed: bool = False, force: bool = False,
-                 log: Callable[[str], None] = print):
+                 reach: Reach = EVERY, log: Callable[[str], None] = print):
         """``plugin_name`` trains the gloss units, ``translation_plugin`` the
         translation unit and ``speech_plugin`` the speech-to-text unit. Any
         may be None, and a task with none is not trained (its units stay as
-        the records have them)."""
+        the records have them). ``reach`` is the projects the token covers
+        (access.py)."""
         self.client = client
+        self.reach = reach
         self.home = home
         self.records = home.records
         self.plugins = plugins
@@ -269,6 +272,9 @@ class Trainer:
             self._check_server()
             for p in self.client.projects.list() or []:
                 if (wanted and p['id'] not in wanted) or not is_igt(p.get('config')):
+                    continue
+                if not self.reach.covers(p):
+                    self.log(self.reach.skipped(p))
                     continue
                 try:
                     self._rescore_project(p['id'])
@@ -373,21 +379,28 @@ class Trainer:
                             language=unit.language if unit.task == TRANSLATION else None)
 
     def _check_server(self) -> None:
-        """A home folder serves one Plaid server, the one its first pass
-        named: a pass against another would prune every project of the
-        first as gone."""
+        """A home folder serves one Plaid server and one account, the ones
+        its first pass named: a pass against another server would prune every
+        project of the first as gone, and one with another account's token
+        every project that account does not maintain."""
         url = getattr(self.client, 'base_url', None)
-        if not url:
-            return
-        url = url.rstrip('/')
-        bound = self.home.path / 'server'
+        if url:
+            url = url.rstrip('/')
+            self._bind('server', url, lambda was: f'{self.home.path} holds the models of {was}, not {url}. '
+                                                  'Give this server a --home of its own.')
+        account = self.reach.account
+        if account:
+            self._bind('account', account, lambda was: f'{self.home.path} holds the models {was} trains, not '
+                                                       f'{account}. Give each account a --home of its own.')
+
+    def _bind(self, name: str, value: str, refusal) -> None:
+        bound = self.home.path / name
         if bound.exists():
             was = bound.read_text(encoding='utf-8').strip()
-            if was != url:
-                raise SystemExit(f'{self.home.path} holds the models of {was}, not {url}. '
-                                 'Give this server a --home of its own.')
+            if was != value:
+                raise SystemExit(refusal(was))
         elif not self.dry_run:
-            bound.write_text(url + '\n', encoding='utf-8')
+            bound.write_text(value + '\n', encoding='utf-8')
 
     def _run(self, project_ids: Optional[List[str]]) -> None:
         wanted = set(project_ids or [])
@@ -397,6 +410,9 @@ class Trainer:
                 continue
             if not is_igt(p.get('config')):
                 continue
+            if not self.reach.covers(p):
+                self.log(self.reach.skipped(p))
+                continue
             try:
                 self.project_pass(p['id'])
             except Exception:  # noqa: BLE001 - one project's failure is not the others'
@@ -404,7 +420,7 @@ class Trainer:
         # Only a whole listing says a project is gone: never one narrowed by
         # --project, and a listing that failed raised before this.
         if not wanted:
-            self._prune_projects({p['id'] for p in listed})
+            self._prune_projects({p['id'] for p in listed if self.reach.covers(p)})
 
     def _end_interrupted(self) -> None:
         """End as failed the runs a killed pass left ``training``, with
@@ -426,22 +442,18 @@ class Trainer:
                 else:
                     self.records.set_state(pid, fid, FAILED, TRAINING_FAILED, run.get('eligible'))
 
-    def _prune_projects(self, listed: set) -> None:
-        """Delete what the home folder holds of projects the server no longer
-        lists (a project delete is a true delete): example cache, model and
-        work folders, and the records closed. Only from an admin's listing,
-        which is every project: another token's would miss the ones it has
-        no role on."""
-        gone = (set(self.records.project_ids()) | self.home.known_project_dirs()) - listed
+    def _prune_projects(self, covered: set) -> None:
+        """Delete what the home folder holds of projects the token no longer
+        covers: one the server no longer lists (a project delete is a true
+        delete), or, for a maintainer's token, one its owner no longer
+        maintains. Example cache, model and work folders go, and the records
+        are closed. The home is bound to its account (_check_server), so
+        another account's projects are never in it."""
+        gone = (set(self.records.project_ids()) | self.home.known_project_dirs()) - covered
         if not gone:
             return
         if self.dry_run:
-            self.log(f'Would delete what is kept of {len(gone)} project(s) no longer on the server.')
-            return
-        try:
-            self.client.admin.server()
-        except Exception:  # noqa: BLE001 - not an admin, or not now: prune nothing
-            self.log('The token is not an admin\'s, so its project list may be partial: nothing is pruned.')
+            self.log(f'Would delete what is kept of {len(gone)} project(s) no longer on the server or covered.')
             return
         for pid in sorted(gone):
             for run in self.records.runs(pid):
@@ -450,7 +462,8 @@ class Trainer:
             shutil.rmtree(self.home.project_models_dir(pid), ignore_errors=True)
             shutil.rmtree(self.home.reports_dir(pid), ignore_errors=True)
             self.records.close(pid)
-            self.log(f'Project {pid} is no longer on the server: its cache, models and records are closed.')
+            self.log(f'Project {pid} is no longer on the server or covered: its cache, models and records are '
+                     'closed.')
 
     def project_pass(self, project_id: str) -> None:
         project = self.client.projects.get(project_id)

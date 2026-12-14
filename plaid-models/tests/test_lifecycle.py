@@ -161,20 +161,47 @@ def test_a_project_the_server_no_longer_lists_is_pruned(tmp_path):
     assert F.PID not in home.records.project_ids()
 
 
-def test_nothing_is_pruned_from_a_narrowed_failed_or_partial_listing(tmp_path):
+def test_nothing_is_pruned_from_a_narrowed_or_failed_listing(tmp_path):
     home, other = gone_project(tmp_path)
     trainer(other, home).run(['p-other'])
     trainer(other, home, dry_run=True).run()
-    # Not an admin's token: its listing may miss projects it has no role on.
-    other.is_admin = False
-    trainer(other, home).run()
-    other.is_admin, other.list_fails = True, True
+    other.list_fails = True
     try:
         trainer(other, home).run()
     except ConnectionError:
         pass
     assert home.cache_dir(F.PID).is_dir() and home.project_models_dir(F.PID).is_dir()
     assert home.records.active(F.PID, F.GLOSS) is not None
+
+
+def test_a_maintainers_pass_covers_only_the_projects_its_owner_maintains(tmp_path):
+    """A writer's project is skipped with one line, untouched: nothing read,
+    trained or published. One its owner no longer maintains is pruned as a
+    deleted one is, and a home trained by one account refuses another's."""
+    import pytest
+    from plaid_models.access import Reach
+    keeper = Reach('keeper@x.com', False)
+    client = F.FakeClient(F.project(), docs(12))
+    client.project['maintainers'] = ['root@x.com']
+    client.project['writers'] = ['keeper@x.com']
+    client.base_url = 'http://plaid:8080'
+    home = Home(tmp_path)
+    said = []
+    Trainer(client, home, Plugins(), 'lookup', reach=keeper, log=said.append).run()
+    assert said == ['Demo (p1): skipped, keeper@x.com does not maintain it.']
+    assert client.fetched == [] and client.config_writes == [] and home.records.runs() == []
+    assert (tmp_path / 'account').read_text() == 'keeper@x.com\n'
+
+    client.project['maintainers'] = ['root@x.com', 'keeper@x.com']
+    Trainer(client, home, Plugins(), 'lookup', reach=keeper, log=said.append).run()
+    assert home.records.active(F.PID, F.GLOSS) is not None and client.config_writes
+
+    client.project['maintainers'] = ['root@x.com']
+    Trainer(client, home, Plugins(), 'lookup', reach=keeper, log=lambda m: None).run()
+    assert home.records.active(F.PID, F.GLOSS) is None and not home.project_models_dir(F.PID).exists()
+
+    with pytest.raises(SystemExit, match='holds the models keeper@x.com trains, not root@x.com'):
+        Trainer(client, home, Plugins(), 'lookup', reach=Reach('root@x.com', True), log=lambda m: None).run()
 
 
 def test_a_kept_incumbent_shows_its_score_on_the_held_out_set_shown(tmp_path):
