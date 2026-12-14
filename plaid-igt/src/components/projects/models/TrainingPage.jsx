@@ -298,35 +298,25 @@ const Analysis = ({ a, part, wrong = false }) =>
     </span>
   ) : null;
 
-// One mix-up: the word as segmented correctly, the two glosses, and how
-// often. The model's segmentation shows under its gloss only where it differs
-// (or where it gave no analysis), so the row loses nothing.
-const MixUp = ({ m }) => {
-  const otherSplit = !m.predicted || m.predicted.morphemes !== m.expected?.morphemes;
-  return (
-    <tr className="border-b last:border-b-0">
-      <td className="px-3 py-1.5 font-text">
-        <Analysis a={m.expected} part="morphemes" />
-      </td>
-      <td className="px-3 py-1.5 font-text">
-        <Analysis a={m.expected} part="glosses" />
-      </td>
-      <td className="px-3 py-1.5 font-text">
-        <span className="block">
-          <Analysis a={m.predicted} part="glosses" />
-        </span>
-        {otherSplit && (
-          <span className="block text-muted-foreground" data-testid="mix-up-split">
-            {m.predicted
-              ? t('Segmented {morphemes}', { morphemes: m.predicted.morphemes })
-              : t('No analysis')}
-          </span>
-        )}
-      </td>
-      <td className="px-3 py-1.5 text-right tabular-nums">{m.count}</td>
-    </tr>
-  );
-};
+// One mix-up: the correct segmentation and gloss, the model's segmentation
+// and gloss, each in a column of its own, and how often.
+const MixUp = ({ m }) => (
+  <tr className="border-b last:border-b-0">
+    <td className="px-3 py-1.5 font-text">
+      <Analysis a={m.expected} part="morphemes" />
+    </td>
+    <td className="px-3 py-1.5 font-text">
+      <Analysis a={m.expected} part="glosses" />
+    </td>
+    <td className="px-3 py-1.5 font-text" data-testid="mix-up-split">
+      <Analysis a={m.predicted} part="morphemes" />
+    </td>
+    <td className="px-3 py-1.5 font-text">
+      <Analysis a={m.predicted} part="glosses" />
+    </td>
+    <td className="px-3 py-1.5 text-right tabular-nums">{m.count}</td>
+  </tr>
+);
 
 // The report's rows as they came: a speech-to-text page's segments, any
 // other's sentences.
@@ -496,8 +486,9 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
             <table className="w-full text-sm" data-testid="mix-ups">
               <thead>
                 <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="px-3 py-2 font-medium">{t('Form')}</th>
+                  <th className="px-3 py-2 font-medium">{t('Correct segmentation')}</th>
                   <th className="px-3 py-2 font-medium">{t('Correct gloss')}</th>
+                  <th className="px-3 py-2 font-medium">{t("Model's segmentation")}</th>
                   <th className="px-3 py-2 font-medium">{t("Model's gloss")}</th>
                   <th className="px-3 py-2 text-right font-medium">{t('Count')}</th>
                 </tr>

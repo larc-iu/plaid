@@ -1914,7 +1914,7 @@ A failed training's page says it failed and produced no scores.
 Under that is its cause where the trainer recorded one: a model that proposed nothing, a model that got no score, a training that ran out of GPU memory, a training stopped before it finished, a training the model server could not start, or an error with its own message.
 Then comes the data it had to train and test on.
 
-**Most frequent mix-ups** lists the words the model most often got wrong: the form as segmented, the correct gloss, the model's gloss and how often, with the model's segmentation only where it differs.
+**Most frequent mix-ups** lists the words the model most often got wrong: the correct segmentation and gloss, the model's segmentation and gloss, and how often.
 Below it are the test sentences with a difference, fifty at a time, or all of them with **All**.
 When every analysis matches, the page says so and lists them all.
 Each sentence shows the correct analysis, marked **Correct**, over the model's.

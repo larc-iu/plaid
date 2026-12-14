@@ -1697,24 +1697,21 @@ describe("a training's page", () => {
     expect(
       v.container.querySelector('a[href="/projects/p1?tab=models&models=gloss"]').textContent,
     ).toContain('Word analysis');
-    // Form, the two glosses and the count, the model's segmentation only
-    // where it differs.
+    // The correct segmentation and gloss, the model's, each in its own
+    // column, and the count.
     expect(texts(v.container, '[data-testid="mix-ups"] th')).toEqual([
-      'Form',
+      'Correct segmentation',
       'Correct gloss',
+      "Model's segmentation",
       "Model's gloss",
       'Count',
     ]);
-    expect(
-      all(v.container, '[data-testid="mix-ups"] tbody tr').map((r) =>
-        all(r, 'td').map((td) =>
-          all(td, ':scope > span').length > 1 ? texts(td, ':scope > span') : td.textContent,
-        ),
-      ),
-    ).toEqual([
-      ['gel-iyor', 'come-PROG', ['come-PST', 'Segmented gel-di'], '3'],
-      ['su', 'water', ['', 'No analysis'], '1'],
-    ]);
+    expect(all(v.container, '[data-testid="mix-ups"] tbody tr').map((r) => texts(r, 'td'))).toEqual(
+      [
+        ['gel-iyor', 'come-PROG', 'gel-di', 'come-PST', '3'],
+        ['su', 'water', 'No analysis', '', '1'],
+      ],
+    );
   });
 
   it('says why a field was split by sentence', async () => {
