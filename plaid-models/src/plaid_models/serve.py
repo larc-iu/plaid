@@ -395,8 +395,9 @@ class Host:
         self._said_missing: set = set()
         #: When this server started, for the admin area.
         self.started_at = now_iso()
-        #: The code version as ``code_version()`` reads it, read once on first ask.
-        self._code: Optional[tuple] = None
+        #: The code this server runs, read at its start: a checkout pulled
+        #: since does not change what it runs.
+        self._code: tuple = code_version()
 
     def mark_busy(self, key: Key, delta: int) -> None:
         with self._busy_lock:
@@ -634,8 +635,6 @@ class Host:
         project is named by id only."""
         if not self.is_admin(requester):
             raise Refusal(NOT_AN_ADMIN)
-        if self._code is None:
-            self._code = code_version()
         commit, changed = self._code
         plugins = registry()
 

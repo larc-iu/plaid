@@ -463,3 +463,14 @@ def test_who_asks_is_only_who_core_says(tmp_path):
     h = servicetest.run(ControlService(host, 'pa'), {'action': 'train', 'unit_id': F.GLOSS,
                                                      'requester_id': MAINTAINER}, helper)
     assert h.errors == [NOT_A_MAINTAINER] and started == []
+
+
+def test_the_host_says_the_code_as_of_the_servers_start(tmp_path, monkeypatch):
+    """MR-TRAINER M5: a checkout pulled after the start does not change the
+    code the admin area says, which is the code that runs."""
+    from plaid_models import serve
+    monkeypatch.setattr(serve, 'code_version', lambda: ('started', False))
+    _home, host, _ = setup(tmp_path)
+    monkeypatch.setattr(serve, 'code_version', lambda: ('pulled', True))
+    [out] = ask(host, 'pa', {'action': 'host'}, requester=ADMIN).results
+    assert out['code'] == {'version': 'started', 'changed': False}
