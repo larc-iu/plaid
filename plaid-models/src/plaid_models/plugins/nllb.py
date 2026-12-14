@@ -41,6 +41,15 @@ kept, held in memory, and written once at the end. Training stops after
 ``patience`` epochs without a better one, or at ``epochs``. The learning
 rate rises in a straight line over the first ``warmup_epochs``. Every
 number is in ``[nllb]`` of the settings file.
+
+Length. Nothing is ever cut. A sentence whose input (its words with its
+gloss line) has more tokens than ``max_source_tokens``, or whose translation
+more than ``max_target_tokens``, is left out of training and counted
+(``within_limits``, the recipe's ``sentencesTooLong``). Translating, a
+source past ``max_source_tokens`` is not translated, and an output that
+reaches ``max_target_tokens`` without ending is dropped: both are None,
+which a request reports as a sentence too long to translate
+(``translation.TOO_LONG``) and scoring counts as untranslated.
 """
 
 import gc
@@ -49,7 +58,7 @@ import importlib.util
 import json
 import random
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional, Tuple
 
 from plaid_client import TASKS
 
@@ -310,15 +319,54 @@ def warmup_factor(step: int, warmup_steps: int) -> float:
     return min(1.0, (step + 1) / warmup_steps)
 
 
+def within_limits(examples: List[dict], source_length: Callable[[str], int],
+                  target_length: Callable[[str], int]) -> Tuple[List[dict], int]:
+    """-> (the examples the model can read and write whole, how many are
+    not). An example is left out when its longest input (its words with its
+    gloss line, when it has one) has more tokens than ``max_source_tokens``,
+    or its translation more than ``max_target_tokens``: a model never learns
+    from a cut sentence, nor learns to stop early. The lengths are the
+    tokenizer's, special tokens included."""
+    s = settings.current().nllb
+    kept = [e for e in examples
+            if source_length(tr.source_text(e['words'], e.get('glosses'))) <= s.max_source_tokens
+            and target_length(e['translation']) <= s.max_target_tokens]
+    return kept, len(examples) - len(kept)
+
+
+def readable(lengths: List[int]) -> List[int]:
+    """The indices of the sources whose token count is within
+    ``max_source_tokens``: the others are not translated at all, since the
+    model would read only their start."""
+    limit = settings.current().nllb.max_source_tokens
+    return [i for i, n in enumerate(lengths) if n <= limit]
+
+
+def ended(row: List[int], eos_id: int) -> bool:
+    """Whether a generated sequence ends of itself, with the end-of-sentence
+    token after the first position (NLLB's decoder starts on that same
+    token). One that does not was cut at ``max_target_tokens``."""
+    return eos_id in row[1:]
+
+
+def trained_counts(trn: List[dict], cal: List[dict], too_long: int) -> dict:
+    """The recipe's counts of what a training used, by their recipe keys,
+    after the sentences too long for the model were left out."""
+    return {'trainSentences': len(trn), 'calibrationSentences': len(cal),
+            'trainingPairs': len(tr.training_pairs(trn)), 'sentencesTooLong': too_long}
+
+
 def manifest_of(*, language: str, target: str, base: Optional[str], gloss_field_id,
-                best_epoch, calibration_chrf, epochs, device: str) -> dict:
-    """What a model folder records of itself (``MANIFEST``)."""
+                best_epoch, calibration_chrf, epochs, device: str, trained: Optional[dict] = None) -> dict:
+    """What a model folder records of itself (``MANIFEST``). ``trained``:
+    the counts the training used (``trained_counts``)."""
     s = settings.current().nllb
     return {'base_model': BASE_MODEL, 'base_digest': base, 'language': language,
             'target': target, 'source': SOURCE_LANGUAGE, 'gloss_field_id': gloss_field_id,
             'best_epoch': best_epoch, 'calibration_chrf': calibration_chrf, 'device': device, 'epochs': epochs,
             'lora': {'rank': s.lora_rank, 'alpha': s.lora_alpha, 'dropout': s.lora_dropout,
-                     'target_modules': list(s.lora_target_modules)}}
+                     'target_modules': list(s.lora_target_modules)},
+            'trained': trained or {}}
 
 
 #: Recorded with every run and declared by every channel.
@@ -502,20 +550,25 @@ class NllbPlugin:
         return model, tokenizer
 
     @staticmethod
-    def _translate(model, tokenizer, sources: List[str], target: str, device: str) -> List[str]:
+    def _translate(model, tokenizer, sources: List[str], target: str, device: str) -> List[Optional[str]]:
+        """Each source's translation, or None for one too long for the model
+        to read whole (``readable``) or to write whole (``ended``): a cut
+        translation is never given as if it were whole."""
         import torch
         s = settings.current().nllb
-        out = []
+        out: List[Optional[str]] = [None] * len(sources)
+        todo = readable([len(ids) for ids in tokenizer(list(sources))['input_ids']])
         model.eval()
         with torch.no_grad():
-            for start in range(0, len(sources), s.batch_size):
-                batch = sources[start:start + s.batch_size]
-                enc = tokenizer(batch, return_tensors='pt', padding=True, truncation=True,
-                                max_length=s.max_source_tokens).to(device)
+            for start in range(0, len(todo), s.batch_size):
+                chunk = todo[start:start + s.batch_size]
+                enc = tokenizer([sources[i] for i in chunk], return_tensors='pt', padding=True).to(device)
                 made = model.generate(**enc, forced_bos_token_id=tokenizer.convert_tokens_to_ids(target),
                                       num_beams=s.num_beams, max_new_tokens=s.max_target_tokens)
-                out += tokenizer.batch_decode(made, skip_special_tokens=True)
-        return [t.strip() for t in out]
+                for i, row in zip(chunk, made.tolist()):
+                    if ended(row, tokenizer.eos_token_id):
+                        out[i] = tokenizer.decode(row, skip_special_tokens=True).strip()
+        return out
 
     def train(self, examples, workdir: Path, ctx, log) -> Path:
         import torch
@@ -524,15 +577,29 @@ class NllbPlugin:
             raise RuntimeError('The translation field has no language.')
         target = target_code(ctx.language)
         trn, cal = calibration_split(list(examples), s.calibration_share, CALIBRATION_SALT)
-        pairs = tr.training_pairs(trn)
         device = self._device_name()
-        log(f'{len(trn)} sentences to train on ({len(pairs)} pairs), {len(cal)} set aside for calibration. '
-            f'Into {target}, on {device}.')
         torch.manual_seed(0)
         rng = random.Random(0)
         model, tokenizer = self._open(self.base_folder, target)
         if target not in tokenizer_codes(self.base_folder):
             raise RuntimeError(f'The base tokenizer has no language code {target}.')
+
+        def source_length(text):
+            return len(tokenizer(text)['input_ids'])
+
+        def target_length(text):
+            return len(tokenizer(text_target=text)['input_ids'])
+        trn, long_trn = within_limits(trn, source_length, target_length)
+        cal, long_cal = within_limits(cal, source_length, target_length)
+        too_long = long_trn + long_cal
+        if too_long:
+            log(f'{too_long} sentences are too long for the model ({s.max_source_tokens} tokens in, '
+                f'{s.max_target_tokens} out), and are left out.')
+        if not trn:
+            raise RuntimeError('Every sentence to train on is too long for the model.')
+        pairs = tr.training_pairs(trn)
+        log(f'{len(trn)} sentences to train on ({len(pairs)} pairs), {len(cal)} set aside for calibration. '
+            f'Into {target}, on {device}.')
         from peft import LoraConfig, TaskType, get_peft_model
         model = get_peft_model(model, LoraConfig(
             task_type=TaskType.SEQ_2_SEQ_LM, r=s.lora_rank, lora_alpha=s.lora_alpha,
@@ -554,10 +621,9 @@ class NllbPlugin:
             loss_sum = 0.0
             for start in range(0, len(pairs), s.batch_size):
                 batch = pairs[start:start + s.batch_size]
-                enc = tokenizer([p[0] for p in batch], return_tensors='pt', padding=True, truncation=True,
-                                max_length=s.max_source_tokens).to(device)
-                labels = tokenizer(text_target=[p[1] for p in batch], return_tensors='pt', padding=True,
-                                   truncation=True, max_length=s.max_target_tokens)['input_ids']
+                # Every pair is within the limits (within_limits): nothing is cut.
+                enc = tokenizer([p[0] for p in batch], return_tensors='pt', padding=True).to(device)
+                labels = tokenizer(text_target=[p[1] for p in batch], return_tensors='pt', padding=True)['input_ids']
                 labels[labels == tokenizer.pad_token_id] = -100
                 with torch.autocast('cuda', dtype=torch.bfloat16, enabled=bf16):
                     loss = model(**enc, labels=labels.to(device)).loss
@@ -567,7 +633,8 @@ class NllbPlugin:
                 scheduler.step()
                 optimizer.zero_grad()
                 loss_sum += loss.item() * len(batch)
-            chrf = corpus_chrf(self._translate(model, tokenizer, cal_sources, target, device), cal_refs) or 0.0
+            made = [t or '' for t in self._translate(model, tokenizer, cal_sources, target, device)]
+            chrf = corpus_chrf(made, cal_refs) or 0.0
             epochs.append({'epoch': epoch, 'loss': loss_sum / max(1, len(pairs)), 'calibrationChrf': chrf})
             log(f'Epoch {epoch}: loss {epochs[-1]["loss"]:.4f}, calibration chrF {chrf:.2f}.')
             if chrf > best:
@@ -591,13 +658,21 @@ class NllbPlugin:
         (staged / MANIFEST).write_text(json.dumps(manifest_of(
             language=ctx.language, target=target, base=base_digest(self.base_folder),
             gloss_field_id=g.id if g else None, best_epoch=best_epoch, calibration_chrf=best, epochs=epochs,
-            device=device), indent=1), encoding='utf-8')
+            device=device, trained=trained_counts(trn, cal, too_long)), indent=1), encoding='utf-8')
         log(f'Kept epoch {best_epoch}, calibration chrF {best:.2f}.')
         del loss, enc, labels, model, optimizer, scheduler, trained, best_state, named
         gc.collect()
         if device.startswith('cuda'):
             torch.cuda.empty_cache()
         return staged
+
+    @staticmethod
+    def trained_recipe(artifact: Path) -> List[tuple]:
+        """The recipe rows of what the training in ``artifact`` used, in place
+        of the counts ``recipe`` gave before the sentences too long for the
+        model were left out."""
+        manifest = json.loads((Path(artifact) / MANIFEST).read_text(encoding='utf-8'))
+        return [('model', k, v) for k, v in (manifest.get('trained') or {}).items()]
 
     def _manifest(self, artifact: Path) -> dict:
         """The model's manifest, after the refusal of another base model."""
@@ -633,7 +708,7 @@ class NllbPlugin:
         self._adapters.attach(name, Path(artifact))
         return NllbAdapter(self._adapters, name, manifest, self._device_name())
 
-    def predict(self, model, inputs) -> List[str]:
+    def predict(self, model, inputs) -> List[Optional[str]]:
         sources = [tr.source_text(words, glosses) for words, glosses in inputs]
         target = model.manifest['target']
         if isinstance(model, NllbAdapter):

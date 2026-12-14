@@ -3002,6 +3002,8 @@ NLLB is fine-tuned with LoRA: the plug-in trains a small adapter and leaves the 
 A model loads on the base model in the home folder and refuses to load on any other copy, so a new download of the base model means training every translation field again.
 A translation field trains only from 200 checked sentences (by default), since a model trained on fewer makes text up.
 A tenth of each training's sentences (by default) is set aside to choose the best epoch by chrF, and training stops after three epochs without a better one.
+A sentence whose words and glosses or whose translation are longer than the model's limits (`max_source_tokens` and `max_target_tokens` in the settings file) is left out of training, and the training's details give how many were.
+A request never writes a cut translation: a sentence too long for the model to read or to translate whole is left untranslated, and the app counts it among the sentences it could not translate.
 
 A model is scored on its held-out sentences by chrF, the main score, and BLEU, both as sacreBLEU computes them by default.
 BLEU counts words between spaces, so it means little for a language written without them, such as Chinese, Japanese, Thai, Lao, Khmer or Burmese, and chrF is the score to read there.
@@ -3150,8 +3152,8 @@ lora_dropout = 0.05        # dropout on the adapter's input, at least 0 and belo
 lora_target_modules = ["q_proj", "v_proj", "k_proj", "out_proj"]  # the layers that get an adapter
 warmup_epochs = 1.0        # epochs over which the learning rate rises to its full value, at least 0
 batch_size = 8             # sentences per training step and per translation batch, at least 1
-max_source_tokens = 256    # tokens kept of a sentence's words and glosses, at least 8
-max_target_tokens = 128    # tokens kept of a translation, at least 8
+max_source_tokens = 256    # the most tokens of a sentence's words and glosses the model reads, at least 8
+max_target_tokens = 128    # the most tokens of a translation the model writes, at least 8
 num_beams = 4              # beams when translating, at least 1
 
 [mms]

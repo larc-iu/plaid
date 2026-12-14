@@ -823,3 +823,55 @@ def test_a_document_a_field_split_by_sentence_trains_on_is_no_test_document(tmp_
     st = status_of(client)
     assert st['split']['heldOutDocuments'] == []
     assert (st['units'][F.GLOSS]['heldOutBy'], st['units'][F.TRANS]['heldOutBy']) == ('document', 'sentence')
+
+
+def test_a_sentence_too_long_for_the_model_is_not_written_and_is_counted(tmp_path, monkeypatch):
+    """MR-PLUGINS M4: a model's None is a sentence it cannot translate whole.
+    Nothing is written for it, and the result counts it with a reason, which
+    the editor shows as a sentence it could not translate."""
+    from plaid_models.plugins import translation as tr
+    monkeypatch.setattr(MemoryPlugin, 'predict',
+                        lambda self, model, inputs: [None if words == ['kedi', 'su'] else 'x' for words, _ in inputs])
+    client, helper, _spec = run_request(tmp_path, overwrite=False)
+    [result] = helper.results
+    assert result['sentences_written'] == 1
+    assert {f['sentence_id']: f['reason'] for f in result['sentences_failed']} == {
+        'q1-s0': tr.TOO_LONG, 'q1-s1': tr.TOO_LONG}
+    [creates] = client.payloads('spans.bulk_create')
+    assert [c['tokens'] for c in creates] == [['q1-s4']] and client.updates('spans') == []
+    # Scored, it is a sentence the model did not translate.
+    scores = tr.score([{'id': 'a', 'words': ['w'], 'translation': 'the dog'}], [None])
+    assert scores['predicted_sentences'] == 0 and scores['sentences'][0]['prediction'] == ''
+
+
+def test_training_leaves_out_and_counts_the_sentences_past_the_token_limits():
+    """MR-PLUGINS M4: a sentence whose words and gloss line, or whose
+    translation, pass the limits is left out of training and counted, never
+    cut."""
+    settings.use(replace(settings.DEFAULTS, nllb=replace(settings.DEFAULTS.nllb, max_source_tokens=8,
+                                                         max_target_tokens=8)))
+
+    def tokens(text):
+        return len(text.split()) + 2  # a language code and the end, as NLLB's tokenizer adds
+
+    short = {'id': 's', 'words': ['a', 'b'], 'glosses': 'A B', 'translation': 'one two'}
+    # Its words fit, but with its gloss line they do not.
+    glossed = {'id': 'g', 'words': ['a', 'b', 'c'], 'glosses': 'A B C', 'translation': 'one'}
+    wordy = {'id': 't', 'words': ['a'], 'glosses': None, 'translation': 'one two three four five six seven'}
+    kept, out = nllb.within_limits([short, glossed, wordy], tokens, tokens)
+    assert [e['id'] for e in kept] == ['s'] and out == 2
+    assert nllb.trained_counts(kept, [], out) == {'trainSentences': 1, 'calibrationSentences': 0,
+                                                 'trainingPairs': 2, 'sentencesTooLong': 2}
+    # Serving: a source past the limit is not translated, and an output
+    # without its end-of-sentence token was cut.
+    assert nllb.readable([3, 8, 9]) == [0, 1]
+    assert nllb.ended([2, 256047, 15, 2, 1], 2) and not nllb.ended([2, 256047, 15, 16], 2)
+
+
+def test_the_training_details_give_the_count_of_sentences_too_long(tmp_path):
+    import json
+    manifest = nllb.manifest_of(language='en', target='eng_Latn', base='x', gloss_field_id=None, best_epoch=1,
+                                calibration_chrf=1.0, epochs=[], device='cpu',
+                                trained={'trainSentences': 3, 'sentencesTooLong': 4})
+    (tmp_path / nllb.MANIFEST).write_text(json.dumps(manifest), encoding='utf-8')
+    assert NllbPlugin.trained_recipe(tmp_path) == [('model', 'trainSentences', 3), ('model', 'sentencesTooLong', 4)]

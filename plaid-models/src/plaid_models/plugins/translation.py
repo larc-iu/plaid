@@ -20,7 +20,8 @@ has one, so that a sentence nobody glossed yet still translates.
 Write contract, per sentence, exactly the LLM translation service's: a
 sentence with no translation is written, a machine-made unverified one is
 replaced, and one a person wrote or verified is skipped unless
-``overwrite``. Each written span is stamped machine-made, with the text it
+``overwrite``. A sentence the model cannot translate whole is not written,
+and is one of the result's ``sentences_failed`` (``TOO_LONG``). Each written span is stamped machine-made, with the text it
 wrote as ``provDetail.value`` and no probability.
 """
 
@@ -42,6 +43,11 @@ GLOSS_SEPARATOR = ' ||| '
 WRITE_CHUNK = 400
 #: Sentences translated between two progress reports.
 PREDICT_CHUNK = 16
+#: The reason a sentence the model cannot read or write whole is left
+#: untranslated, in its ``sentences_failed`` entry. A model's ``predict``
+#: gives None for such a sentence, where it gives '' for one it had no
+#: translation for.
+TOO_LONG = 'too long for the model to translate whole'
 
 Input = Tuple[List[str], Optional[str]]
 
@@ -112,9 +118,10 @@ def translation_examples(doc, ctx) -> List[dict]:
     return out
 
 
-def score(examples: List[dict], predictions: List[str]) -> dict:
-    """The held-out scores of ``predictions`` (one per example, empty for
-    none) with the report's rows under ``sentences``."""
+def score(examples: List[dict], predictions: List[Optional[str]]) -> dict:
+    """The held-out scores of ``predictions`` (one per example, empty or
+    None for none: a sentence too long for the model counts as one it did
+    not translate) with the report's rows under ``sentences``."""
     predictions = [(p or '').strip() for p in predictions]
     rows = [{'id': e['id'], 'position': e.get('position'), 'source': ' '.join(e['words']),
              'glosses': e.get('glosses'), 'reference': e['translation'], 'prediction': p,
@@ -162,7 +169,7 @@ class TranslateProgress(PhasedProgress):
 
 
 def translate_request(client, ctx, request_data: dict, response_helper, *,
-                      predict: Callable[[List[Input]], List[str]], version: str, model: str, label: str,
+                      predict: Callable[[List[Input]], List[Optional[str]]], version: str, model: str, label: str,
                       gloss_field_id: Optional[str]) -> None:
     """Translate one document's sentences with ``predict`` and write them by
     the contract above. ``request_data['translation_field']`` is the field's
@@ -218,7 +225,10 @@ def translate_request(client, ctx, request_data: dict, response_helper, *,
                                    for s, _, _ in chunk]))
         plans, failed = [], []
         for (s, span, st), text in zip(targets, texts):
-            text = (text or '').strip()
+            if text is None:
+                failed.append({'sentence_id': s['id'], 'reason': TOO_LONG})
+                continue
+            text = text.strip()
             if text:
                 plans.append((s, span, st, text))
             else:
