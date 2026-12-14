@@ -10,6 +10,7 @@ import { dateTime } from '@ui/lib/formatTime.js';
 import { listOf, t, tx } from '@ui/lib/i18n.js';
 import {
   answersHost,
+  controlService,
   controlServiceId,
   hostBusy,
   readModelHost,
@@ -27,9 +28,9 @@ import { ProjectLink } from './ProjectLink';
 
 // The model server as a whole, for whoever runs this instance: what trains,
 // what waits, what ended lately, what is loaded. Read-only. A model server
-// runs one control service on every IGT project it covers, and its status on
-// each project names that service, so any project where it is live answers
-// for the whole host. Another server live on other projects (a maintainer's
+// runs one control service on every IGT project it covers, which its status on
+// each project names (before any status, the service says it answers `host`),
+// so any project where it is live answers for the whole host. Another server live on other projects (a maintainer's
 // own) is not asked: the page names the projects it serves. Nothing here
 // names the service.
 
@@ -37,30 +38,25 @@ const TIMEOUT_MS = 30000;
 // Asked again this often while something trains or waits and the page is in view.
 const POLL_MS = 15000;
 
-// Every project, and each where the control service its status names is
-// live, as `{project, serviceId, service}`, the service as discovery lists it.
+// Every project, and each where its control service is live (the one its
+// status names, else one that answers `host`), as `{project, serviceId,
+// service}`, the service as discovery lists it.
 const findServers = async (client) => {
   const projects = (await client.projects.list()) || [];
-  const candidates = projects
-    .map((project) => ({
-      project,
-      serviceId: controlServiceId(readTrainedModelsStatus(project.config)),
-    }))
-    .filter((c) => c.serviceId);
   const found = await Promise.all(
-    candidates.map((c) =>
-      discoverServices(client, c.project.id).then(
+    projects.map((project) =>
+      discoverServices(client, project.id).then(
         (services) =>
-          (Array.isArray(services) ? services : []).find(
-            (s) => s?.serviceId === c.serviceId && s.online !== false,
-          ) || null,
+          controlService(services, controlServiceId(readTrainedModelsStatus(project.config))),
         () => null,
       ),
     ),
   );
   return {
     projects,
-    live: candidates.map((c, i) => ({ ...c, service: found[i] })).filter((c) => c.service),
+    live: projects
+      .map((project, i) => ({ project, serviceId: found[i]?.serviceId, service: found[i] }))
+      .filter((c) => c.service),
   };
 };
 

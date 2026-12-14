@@ -23,7 +23,7 @@ import { isReviewed } from '@larc-iu/plaid-client';
 import { canEditProject, canManageProject, canStartJob } from '@ui/domain/permissions.js';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { contentTabsFor, isMaintainerTab, MODELS_PARAMS, TAB_ALIASES } from '@/domain/projectTabs';
-import { hasTrainedModels, heldOutDocumentIds } from '@/domain/trainedModels';
+import { heldOutDocumentIds } from '@/domain/trainedModels';
 import { HeldOutMark } from './models/HeldOutMark.jsx';
 import { notifyNotAMaintainer } from '@ui/hooks/useManagedProject.js';
 import { useComposeProject } from '@/hooks/useCompose';
@@ -119,10 +119,9 @@ const useProjectTab = (projectId, project) => {
   const { user } = useAuth();
   const { section, onExport, onJob } = usePlace(projectId);
   const canManage = canManageProject(project, user);
-  const hasModels = hasTrainedModels(project?.config);
   // `ready` while the project is still loading would correct a good link:
   // `canManage` answers false until it lands, so the list can still grow.
-  const contentTabs = useMemo(() => contentTabsFor(canManage, hasModels), [canManage, hasModels]);
+  const contentTabs = useMemo(() => contentTabsFor(canManage), [canManage]);
   const [contentTab, , tabHref] = useTabParam(contentTabs, 'documents', {
     aliases: TAB_ALIASES,
     ready: !!project,
@@ -135,13 +134,13 @@ const useProjectTab = (projectId, project) => {
       : section && canManage
         ? 'settings'
         : contentTab;
-  return { active, section, tabHref, canManage, hasModels };
+  return { active, section, tabHref, canManage };
 };
 
 // This app's project tabs, as data for the shared strip.
 const ProjectTabs = ({ projectId, project }) => {
   const { client } = useAuth();
-  const { active, tabHref, canManage, hasModels } = useProjectTab(projectId, project);
+  const { active, tabHref, canManage } = useProjectTab(projectId, project);
   // A job's page tells the assistant panel about the job itself (JobPage).
   const { onJob } = usePlace(projectId);
   const assistantAvailable = useAssistantAvailable(client, projectId, IGT_ASSISTANT.app);
@@ -186,8 +185,8 @@ const ProjectTabs = ({ projectId, project }) => {
       more: true,
     },
     { value: 'export', label: tc('noun', 'Export'), to: `${at}/export` },
-    // Every member's, where something trains models on the project.
-    { value: 'models', label: t('Models'), to: tabHref(at, 'models'), show: hasModels },
+    // Every member's, on every project: it says when no model server runs.
+    { value: 'models', label: t('Models'), to: tabHref(at, 'models') },
     // Entered at its first section. The path drives the panel.
     { value: 'settings', label: t('Settings'), to: `${at}/general`, show: canManage },
   ];

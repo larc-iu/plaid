@@ -20,10 +20,13 @@
 //   config.igt.trainedModelsSplit   {<document id>: 'train' | 'held-out'}, a
 //                                    document not in it is automatic.
 //
-// The status key is absent on a server where nothing trains, and then nothing
-// of this shows. Nothing here knows which program trains or which service
-// serves a model: the status names the project's control service itself
-// (`serviceId`), and a model is offered as an ordinary service.
+// The status key is absent until a training pass reaches the project. The
+// Models page shows every project all the same, its gloss fields drawn from
+// the project itself. Nothing here knows which program trains or which
+// service serves a model: the status names the project's control service
+// itself (`serviceId`), and before any status the control service is the one
+// that says it answers `host` (`controlService`). A model is offered as an
+// ordinary service.
 //
 // Every reader here takes what it is given as untrusted: the status is written
 // outside the app, so a list that is not a list, a missing key or a code the
@@ -78,9 +81,6 @@ export const readTrainedModelsStatus = (config) => {
   const status = config?.[IGT_NAMESPACE]?.[TRAINED_MODELS_STATUS_KEY];
   return isObject(status) && status.version === 2 && isObject(status.units) ? status : null;
 };
-
-/** Whether the project has anything for the Models page to show. */
-export const hasTrainedModels = (config) => readTrainedModelsStatus(config) !== null;
 
 /** The layer ids of the fields switched on: each that maps to exactly `true`. */
 export const fieldsSwitchedOn = (config) => {
@@ -269,13 +269,12 @@ const alignmentLayer = (project) => {
  *
  * Every gloss field is a unit (the trainer's rule: a Morpheme field whose
  * Lexicon field holds the gloss role), so one the status does not name yet,
- * such as a field added since the last pass, is shown with nothing known of
- * it. A translation unit is shown only as the status names it, since the
+ * such as a field added since the last pass, or every one before the first
+ * pass, is shown with nothing known of it. A translation unit is shown only as the status names it, since the
  * status is what says this server trains translation.
  */
 export const modelTasks = (project) => {
   const status = readTrainedModelsStatus(project?.config);
-  if (!status) return [];
   const fields = Object.values(existingFields(project)).flat();
   const order = new Map(fields.map((f, i) => [f.id, i]));
   const names = new Map(fields.map((f) => [f.id, f.name]));
@@ -283,7 +282,7 @@ export const modelTasks = (project) => {
   // A speech-to-text unit is the time-alignment layer's, every other a field's.
   const known = (u) =>
     u.task === SPEECH_TASK ? !!align && u.layerId === align.id : names.has(u.layerId);
-  const rows = Object.entries(status.units)
+  const rows = Object.entries(status?.units ?? {})
     .filter(([, u]) => isObject(u) && TASKS.includes(u.task))
     .filter(([, u]) => known(u))
     .map(([unitId, u]) => ({
@@ -835,9 +834,18 @@ export const characterDiff = (reference, prediction) => {
   return { reference: runs(ref), prediction: runs(pred) };
 };
 
-/** Whether the project's control service is running, from a discovery list. */
-export const serviceLive = (services, serviceId) =>
-  !!serviceId && list(services).some((s) => s?.serviceId === serviceId && s.online !== false);
+/**
+ * The project's control service among a discovery list, online, or null: the
+ * one the status names (`serviceId`, from `controlServiceId`), else, before
+ * any status names one, the one whose extras say it answers `host`.
+ */
+export const controlService = (services, serviceId) =>
+  list(services).find(
+    (s) =>
+      isObject(s) &&
+      s.online !== false &&
+      (serviceId ? s.serviceId === serviceId : answersHost(s) && !!str(s.serviceId)),
+  ) ?? null;
 
 // ---------------------------------------------------------------------------
 // Further scores, beside the whole-word count.

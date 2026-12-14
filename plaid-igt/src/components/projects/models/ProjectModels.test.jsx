@@ -419,6 +419,72 @@ describe('the task tabs', () => {
   });
 });
 
+describe('before any training', () => {
+  // A project no training pass has reached: no status, its gloss fields
+  // known by their Lexicon field, and the control service known by its
+  // answering host.
+  const fresh = (igt = {}) => {
+    const p = project(undefined, igt);
+    p.config = { igt };
+    for (const sl of p.textLayers[0].tokenLayers[1].spanLayers)
+      sl.config.igt.lexiconField = 'gloss';
+    return p;
+  };
+  const control = (live = true) => ({
+    ...fakeClient(),
+    messages: {
+      discoverServices: vi.fn(async () =>
+        live ? [{ serviceId: 'trained-models', online: true, extras: { host: 1 } }] : [],
+      ),
+      requestService: vi.fn(async () => ({ started: true })),
+    },
+  });
+
+  it("shows each gloss field's card, off or on, and Train now asks the service that answers host", async () => {
+    const client = control();
+    const v = await mount(fresh({ trainedModels: { fields: { g1: true } } }), { client });
+    await settle(v);
+    expect(all(v.container, '[role="tab"]').map((t) => t.textContent)).toEqual([
+      'Documents',
+      'Word analysis',
+    ]);
+    expect(lines(block(v.container, 'g1'))).toEqual(['No model has been trained for this field.']);
+    expect(lines(block(v.container, 'g2'))).toEqual([
+      'Training is off for this field.',
+      'No model has been trained for this field.',
+    ]);
+    await v.step(async () => button(block(v.container, 'g1'), 'Train now').click());
+    await settle(v);
+    expect(client.messages.requestService).toHaveBeenCalledWith(
+      'p1',
+      'trained-models',
+      { action: 'train', unitId: 'g1' },
+      30000,
+      undefined,
+      undefined,
+      { noOperation: true },
+    );
+  });
+
+  it('shows a reader the cards with no switch and no Train now', async () => {
+    const v = await mount(fresh({ trainedModels: { fields: { g1: true } } }), {
+      client: control(),
+      canManage: false,
+    });
+    await settle(v);
+    expect(texts(v.container, 'h3')).toEqual(['Gloss', 'Stem gloss']);
+    expect(v.container.querySelector('[role="switch"]')).toBe(null);
+    expect(button(v.container, 'Train now')).toBe(null);
+  });
+
+  it('says the model server is not running where none runs', async () => {
+    const v = await mount(fresh(), { client: control(false) });
+    await settle(v);
+    expect(v.container.querySelector('[data-testid="empty-state"]')).not.toBe(null);
+    expect(v.container.querySelector('[data-unit-id]')).toBe(null);
+  });
+});
+
 describe('a unit block', () => {
   it('says the model in use, its score and the next training', async () => {
     const v = await mount(project(status({ g1: unit() })));

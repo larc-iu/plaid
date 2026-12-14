@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { discoverServices } from '@ui/lib/discoverServices.js';
-import { serviceLive } from '@/domain/trainedModels';
+import { controlService } from '@/domain/trainedModels';
 
 // The project's control service for trained models: whether it is running,
-// and a request to it. The status names its id, so nothing here spells one.
-// Every answer comes at once (nothing waits on a model), hence the timeout.
+// and a request to it. The status names its id, and before any status the
+// service says itself that it is the one (`controlService`), so nothing here
+// spells one. Every answer comes at once (nothing waits on a model), hence the
+// timeout.
 const TIMEOUT_MS = 30000;
 // While the service is not running, discovery is asked again this often, so
 // a server that starts shows the tab's content without a reload.
@@ -16,6 +18,7 @@ export const FAILED = 'failed';
  * `{live, request, retry}`. `live` is null until discovery first answers, then
  * whether the service is running. A model server runs the service on every
  * IGT project it covers, so `live` says whether one runs for the project.
+ * `serviceId` is the id the status names, or null before any status.
  * Discovery that fails leaves `live` as it was, or `FAILED` when nothing is
  * known yet: Plaid did not answer, which says nothing of the model server.
  * Discovery is asked again whenever `tick` changes, when the page comes back
@@ -27,16 +30,19 @@ export const FAILED = 'failed';
  */
 export const useModelServer = (client, projectId, serviceId, tick = 0) => {
   const [live, setLive] = useState(null);
+  // The id of the control service discovery found, which `request` asks.
+  const [found, setFound] = useState(serviceId);
   const [again, setAgain] = useState(0);
 
   useEffect(() => {
-    if (!serviceId) {
-      setLive(false);
-      return undefined;
-    }
     let alive = true;
     discoverServices(client, projectId).then(
-      (services) => alive && setLive(serviceLive(services, serviceId)),
+      (services) => {
+        if (!alive) return;
+        const service = controlService(services, serviceId);
+        if (service) setFound(service.serviceId);
+        setLive(!!service);
+      },
       () => alive && setLive((was) => was ?? FAILED),
     );
     return () => {
@@ -46,7 +52,6 @@ export const useModelServer = (client, projectId, serviceId, tick = 0) => {
 
   // Back into view, ask again. Not known to run, ask again now and then.
   useEffect(() => {
-    if (!serviceId) return undefined;
     const ask = () => {
       if (document.visibilityState !== 'hidden') setAgain((n) => n + 1);
     };
@@ -56,14 +61,14 @@ export const useModelServer = (client, projectId, serviceId, tick = 0) => {
       document.removeEventListener('visibilitychange', ask);
       if (timer) clearInterval(timer);
     };
-  }, [serviceId, live]);
+  }, [live]);
 
   const request = useCallback(
     async (data) => {
       try {
         return await client.messages.requestService(
           projectId,
-          serviceId,
+          found,
           data,
           TIMEOUT_MS,
           undefined,
@@ -75,7 +80,7 @@ export const useModelServer = (client, projectId, serviceId, tick = 0) => {
         throw err;
       }
     },
-    [client, projectId, serviceId],
+    [client, projectId, found],
   );
 
   const retry = useCallback(() => setAgain((n) => n + 1), []);

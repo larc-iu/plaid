@@ -7,7 +7,6 @@ import {
   controlServiceId,
   documentRows,
   findTraining,
-  hasTrainedModels,
   heldOutDocumentIds,
   historyRows,
   humanizeCode,
@@ -27,7 +26,7 @@ import {
   reportSentences,
   reportTsv,
   scoreMetrics,
-  serviceLive,
+  controlService,
   entryScores,
   fieldLanguage,
   fieldSwitchesValue,
@@ -54,12 +53,12 @@ const project = (status, fields = ['g'], igt = {}) => ({
 
 describe('the status, version 2 only', () => {
   it('has a status only where the trainer wrote version 2', () => {
-    expect(hasTrainedModels({})).toBe(false);
-    expect(hasTrainedModels(undefined)).toBe(false);
-    expect(hasTrainedModels(config({ version: 1, fields: {} }))).toBe(false);
-    expect(hasTrainedModels(config({ version: 2 }))).toBe(false);
-    expect(hasTrainedModels(config({ version: 2, units: [] }))).toBe(false);
-    expect(hasTrainedModels(config(v2({})))).toBe(true);
+    expect(readTrainedModelsStatus({})).toBe(null);
+    expect(readTrainedModelsStatus(undefined)).toBe(null);
+    expect(readTrainedModelsStatus(config({ version: 1, fields: {} }))).toBe(null);
+    expect(readTrainedModelsStatus(config({ version: 2 }))).toBe(null);
+    expect(readTrainedModelsStatus(config({ version: 2, units: [] }))).toBe(null);
+    expect(readTrainedModelsStatus(config(v2({})))).not.toBe(null);
     expect(controlServiceId(readTrainedModelsStatus(config(v2({}))))).toBe('trained-models');
     expect(controlServiceId({ serviceId: 7 })).toBe(null);
   });
@@ -621,14 +620,23 @@ it('reads a value that is not text as empty, never as [object Object]', () => {
 });
 
 describe('the control service', () => {
-  it('is running when discovery lists its id online', () => {
-    expect(serviceLive([{ serviceId: 'trained-models' }], 'trained-models')).toBe(true);
-    expect(serviceLive([{ serviceId: 'trained-models', online: false }], 'trained-models')).toBe(
-      false,
+  it('is the one the status names, online', () => {
+    const named = { serviceId: 'trained-models' };
+    expect(controlService([named], 'trained-models')).toBe(named);
+    expect(controlService([{ serviceId: 'trained-models', online: false }], 'trained-models')).toBe(
+      null,
     );
-    expect(serviceLive([{ serviceId: 'other' }], 'trained-models')).toBe(false);
-    expect(serviceLive('x', 'trained-models')).toBe(false);
-    expect(serviceLive([{ serviceId: 'x' }], null)).toBe(false);
+    expect(controlService([{ serviceId: 'other' }], 'trained-models')).toBe(null);
+    expect(controlService('x', 'trained-models')).toBe(null);
+  });
+
+  it('is, before any status names one, the one that says it answers host', () => {
+    const control = { serviceId: 'c', online: true, extras: { host: 1 } };
+    expect(controlService([{ serviceId: 'parser' }, control], null)).toBe(control);
+    expect(controlService([{ serviceId: 'parser' }], null)).toBe(null);
+    expect(controlService([{ ...control, online: false }], null)).toBe(null);
+    // The status's id wins: another service answering host is not it.
+    expect(controlService([control], 'trained-models')).toBe(null);
   });
 });
 

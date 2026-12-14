@@ -109,7 +109,8 @@ describe('AdminModelServer', () => {
   it('asks the control service of a project where it is live, for the whole host', async () => {
     const client = fakeClient();
     const v = await mount(client);
-    expect(client.messages.discoverServices).toHaveBeenCalledTimes(2);
+    // Every project is asked, one with no status too.
+    expect(client.messages.discoverServices).toHaveBeenCalledTimes(3);
     expect(client.messages.requestService).toHaveBeenCalledWith(
       'p2',
       'trained-models',
@@ -236,7 +237,24 @@ describe('AdminModelServer', () => {
     await w.step(async () => vi.advanceTimersByTimeAsync(15500));
     expect(busy.messages.requestService).toHaveBeenCalledTimes(2);
     // The service found live is asked again without discovery.
-    expect(busy.messages.discoverServices).toHaveBeenCalledTimes(2);
+    expect(busy.messages.discoverServices).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('AdminModelServer before any training', () => {
+  it('finds a model server on a project with no status by the service that answers host', async () => {
+    const client = fakeClient({ live: ['p3'] });
+    const v = await mount(client);
+    expect(client.messages.requestService).toHaveBeenCalledWith(
+      'p3',
+      'trained-models',
+      { action: 'host' },
+      30000,
+      undefined,
+      undefined,
+      { noOperation: true },
+    );
+    expect(v.container.textContent).toContain('Running since');
   });
 });
 

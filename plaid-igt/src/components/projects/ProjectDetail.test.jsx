@@ -237,7 +237,13 @@ describe('the project page header', () => {
     expect(crumb.textContent).not.toContain('Ayvale');
 
     const drawn = tabs(view.container);
-    expect(drawn.map((t) => t.name)).toEqual(['Documents', 'Search', 'Export', 'Settings']);
+    expect(drawn.map((t) => t.name)).toEqual([
+      'Documents',
+      'Search',
+      'Export',
+      'Models',
+      'Settings',
+    ]);
     expect(drawn.some((t) => t.icon)).toBe(false);
     expect(drawn.find((t) => t.active).name).toBe('Search');
     expect(drawn.find((t) => t.name === 'Settings').href).toBe('/projects/A/general');
@@ -363,7 +369,12 @@ describe('the project page header', () => {
       await view.step(async () =>
         pendingReader(d, 'A', { maintainers: [], writers: [], readers: ['r'] }),
       );
-      expect(tabs(view.container).map((t) => t.name)).toEqual(['Documents', 'Search', 'Export']);
+      expect(tabs(view.container).map((t) => t.name)).toEqual([
+        'Documents',
+        'Search',
+        'Export',
+        'Models',
+      ]);
       await view.unmount();
     } finally {
       auth.user = { id: 'u', isAdmin: true };
@@ -461,12 +472,12 @@ describe('trained models on the project page', () => {
     }
   });
 
-  it('offers no Models where nothing trains, and marks no document', async () => {
+  it('offers Models before any training, and marks no document', async () => {
     const d = deferred();
     auth.client = d.client;
     const view = await renderComponent(at('/projects/A'));
     await view.step(async () => d.settle('A'));
-    expect((await menu(view)).map(([name]) => name)).not.toContain('Models');
+    expect(tabs(view.container).map((t) => t.name)).toContain('Models');
     expect(view.container.querySelector('[data-held-out]')).toBe(null);
     await view.unmount();
   });
@@ -485,7 +496,7 @@ describe('trained models on the project page', () => {
     await view.unmount();
   });
 
-  it('offers no Models and marks nothing for a status of version 1', async () => {
+  it('marks nothing for a status of version 1', async () => {
     const d = deferred();
     auth.client = d.client;
     const view = await renderComponent(at('/projects/A'));
@@ -497,7 +508,6 @@ describe('trained models on the project page', () => {
     await view.step(async () => d.settleWith('A', old));
     await view.step(async () => {});
     expect(view.container.querySelector('[data-held-out]')).toBe(null);
-    expect((await menu(view)).map(([name]) => name)).not.toContain('Models');
     await view.unmount();
   });
 });
