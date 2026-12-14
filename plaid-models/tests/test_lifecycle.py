@@ -426,7 +426,10 @@ def test_a_kept_incumbent_shows_its_score_on_the_held_out_set_shown(tmp_path):
     assert m['heldOutSentences'] == last['split']['held_out']
     assert m['trainSentences'] == first_run['split']['train'] and m['trainedAt'] == first_run['finished_at']
     shown = shown_run(home.records, F.PID, F.GLOSS, first_run)
-    assert '90%' in summary_for('Spy', 'Gloss', shown) or '90.0%' in summary_for('Spy', 'Gloss', shown)
+    # The channel says the card's score, on the card's test sentences.
+    said = summary_for('Spy', 'Gloss', shown)
+    assert f"On {m['heldOutSentences']} test sentence" in said
+    assert f"{m['heldOutCorrectWords']} of {m['heldOutWords']} words correctly" in said
 
 
 def test_no_path_is_built_from_an_id_that_could_leave_its_folder(tmp_path):

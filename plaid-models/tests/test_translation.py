@@ -501,10 +501,12 @@ def run_request(tmp_path, overwrite):
 def test_the_channel_is_a_translate_service():
     plugin = MemoryPlugin()
     spec = channel_spec({'id': 'r1', 'project_id': F.PID, 'finished_at': '2026-12-13T00:00:00Z',
+                         'split': {'held_out': 8},
                          'scores': {'chrf': 41.25, 'sentence_count': 8}}, Field(F.TRANS, 'Translation'), plugin)
     assert spec.service_id == f'trained-{F.TRANS}' and spec.extras['tasks'] == ['translate']
     assert spec.extras['prefer_when_no_default'] is True and 'request_fields' not in spec.extras
-    assert 'chrF on 8 held-out sentences: 41.2' in spec.extras['summary']
+    assert 'On 8 test sentences: chrF 41.2 (0 to 100, higher is better).' in spec.extras['summary']
+    assert '2026' not in spec.extras['summary']
     assert [p['key'] for p in spec.extras['parameters']] == ['overwrite']
     assert spec.service_name == 'Translation memory (Translation, trained on this project)'
 

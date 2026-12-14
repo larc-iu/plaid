@@ -192,7 +192,7 @@ def test_train_serve_request_and_switch_off(core, tmp_path):
             assert found[sid]['online']
             extras = found[sid]['extras']
             assert extras['prefer_when_no_default'] is True and extras['tasks'] == ['analyze']
-            assert 'Held-out words it analyzes correctly' in extras['summary']
+            assert 'words correctly' in extras['summary'] and 'test sentence' in extras['summary']
 
             # --- a request, as the app sends one ---
             asker = PlaidClient(url, admin.token)

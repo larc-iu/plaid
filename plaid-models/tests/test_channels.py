@@ -12,7 +12,8 @@ from plaid_client.transforms import transform_request
 
 def run(run_id='r1', field_id='f1', acc=0.8125, words=96, plugin='lookup'):
     return {'id': run_id, 'project_id': 'p1', 'field_id': field_id, 'plugin': plugin,
-            'finished_at': '2026-12-12T03:12:09Z', 'scores': {'word_accuracy': acc, 'words': words}}
+            'finished_at': '2026-12-12T03:12:09Z', 'split': {'held_out': 21},
+            'scores': {'word_accuracy': acc, 'words': words, 'correct': round(acc * words)}}
 
 
 def spec(run_id='r1', field_id='f1', name='Gloss', plugin='lookup'):
@@ -47,8 +48,10 @@ def test_the_extras_declare_analyze_the_score_and_the_flag():
     assert e[PREFER_FLAG] is True
     assert 'skip_word_ids' in e['request_fields']
     assert [p['key'] for p in e['parameters']] == ['overwrite']
-    assert 'Held-out words it analyzes correctly: 78 of 96 (81%).' in e['summary']
-    assert '2026-12-12' in e['summary'] and 'Gloss' in e['summary']
+    # The Models card's words and count, no date (the app formats dates), no "held-out".
+    assert 'On 21 test sentences it analyzes 78 of 96 words correctly (81%).' in e['summary']
+    assert 'Gloss' in e['summary'] and '2026' not in e['summary']
+    assert 'eld-out' not in e['summary']
     # On the wire, as the JavaScript client will read it (camelCase from kebab).
     assert 'prefer-when-no-default' in transform_request(e)
 

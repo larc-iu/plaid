@@ -61,17 +61,33 @@ def _percent(x: float) -> str:
     return f'{round(x * 100)}%'
 
 
+def _tested_on(run: dict, unit: str) -> str:
+    """The test set a run's scores are over, as the Models tab counts it:
+    ``"2 test sentences"``, or '' when the run does not say. ``run`` is the
+    one ``status.shown_run`` gives, so this is the set the card names."""
+    n = (run.get('split') or {}).get('held_out')
+    if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
+        return ''
+    return f'{n} test {unit}' + ('' if n == 1 else 's')
+
+
+# The summary is Markdown, which the app shows as it comes in every language,
+# so it gives no date: an app formats a date for its reader, and the Models tab
+# says when each model was trained.
+
+
 def summary_for(display_name: str, field_name: str, run: dict) -> str:
-    """The channel's summary, in Markdown: what it is, when it was trained,
-    and its score on the project's held-out words, with the count."""
-    trained = (run.get('finished_at') or '')[:10]
-    out = (f'**{display_name}**, trained on this project\'s analyses on {trained}, proposes a '
+    """The channel's summary, in Markdown: what it is, and its score on the
+    project's test words, with the count of test sentences. ``run`` is the
+    one ``status.shown_run`` gives, so the score is the one the Models tab
+    shows for this model."""
+    out = (f'**{display_name}**, trained on this project\'s analyses, proposes a '
            f'segmentation and glosses for the {field_name} field.')
     scores = run.get('scores') or {}
-    acc, words = scores.get('word_accuracy'), scores.get('words')
-    if acc is not None and words:
-        out += (f'\n\nHeld-out words it analyzes correctly: {round(acc * words)} of {words} '
-                f'({_percent(acc)}).')
+    right, words, tested = scores.get('correct'), scores.get('words'), _tested_on(run, 'sentence')
+    if isinstance(right, int) and isinstance(words, int) and 0 <= right <= words and words and tested:
+        out += (f'\n\nOn {tested} it analyzes {right} of {words} words correctly '
+                f'({_percent(right / words)}).')
     out += '\n\nEverything it writes is stamped machine-made and shows as unverified until a person confirms it.'
     return out
 
@@ -84,15 +100,14 @@ def query_bytes(service_name: str, description: str, extras: dict) -> int:
 
 
 def translation_summary_for(display_name: str, field_name: str, run: dict) -> str:
-    """A translation channel's summary, in Markdown: what it is, when it was
-    trained, and its chrF on the project's held-out sentences, with the count."""
-    trained = (run.get('finished_at') or '')[:10]
-    out = (f'**{display_name}**, trained on this project\'s translations on {trained}, drafts a free '
+    """A translation channel's summary, in Markdown: what it is, and its
+    chrF on the project's test sentences, with their count, as the Models
+    tab shows them."""
+    out = (f'**{display_name}**, trained on this project\'s translations, drafts a free '
            f'translation of each sentence into the {field_name} field, from its words and any glosses.')
-    scores = run.get('scores') or {}
-    chrf, n = scores.get('chrf'), scores.get('sentence_count')
-    if chrf is not None and n:
-        out += f'\n\nchrF on {n} held-out sentences: {chrf:.1f} (0 to 100, higher is better).'
+    chrf, tested = (run.get('scores') or {}).get('chrf'), _tested_on(run, 'sentence')
+    if isinstance(chrf, (int, float)) and tested:
+        out += f'\n\nOn {tested}: chrF {chrf:.1f} (0 to 100, higher is better).'
     out += ('\n\nIt fills sentences with no translation and replaces earlier machine drafts. Translations a '
             'person wrote or confirmed are left alone unless Overwrite is on. Everything it writes is '
             'stamped machine-made and shows as unverified until a person confirms it.')
@@ -100,16 +115,14 @@ def translation_summary_for(display_name: str, field_name: str, run: dict) -> st
 
 
 def speech_summary_for(display_name: str, run: dict) -> str:
-    """A speech-to-text channel's summary, in Markdown: what it is, when it
-    was trained, and its character error rate on the project's held-out
-    segments, with the count."""
-    trained = (run.get('finished_at') or '')[:10]
-    out = (f'**{display_name}**, trained on this project\'s transcribed segments on {trained}, writes the text '
+    """A speech-to-text channel's summary, in Markdown: what it is, and its
+    character error rate on the project's test segments, with their count,
+    as the Models tab shows them."""
+    out = (f'**{display_name}**, trained on this project\'s transcribed segments, writes the text '
            'of each segment speech detection proposes.')
-    scores = run.get('scores') or {}
-    cer, n = scores.get('cer'), scores.get('segment_count')
-    if cer is not None and n:
-        out += f'\n\nCharacter error rate on {n} held-out segments: {cer * 100:.1f}% (lower is better).'
+    cer, tested = (run.get('scores') or {}).get('cer'), _tested_on(run, 'segment')
+    if isinstance(cer, (int, float)) and tested:
+        out += f'\n\nOn {tested}: character error rate {cer * 100:.1f}% (lower is better).'
     out += ('\n\nIt hears only inside segments, so it asks for speech detection first. A machine segment nobody '
             'checked is replaced, and a segment a person made or confirmed is left alone unless Overwrite is '
             'on. Everything it writes is stamped machine-made and shows as unverified until a person confirms it.')
