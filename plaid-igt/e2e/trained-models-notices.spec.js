@@ -64,7 +64,7 @@ test('a training’s notice shows in the bell in the reader’s language and ope
   await expect(bell).toBeVisible({ timeout: 15000 });
   await bell.click();
   const row = noticeRow(page);
-  await expect(row).toContainText('First word analysis model for Gloss in use');
+  await expect(row).toContainText('The first word analysis model for Gloss is in use');
   await expect(row).toContainText(/Score: \d+%\./);
 
   // In French, the same notice in French.
@@ -73,7 +73,7 @@ test('a training’s notice shows in the bell in the reader’s language and ope
   const cloche = page.getByRole('banner').getByRole('button', { name: 'Notifications, non lues' });
   await expect(cloche).toBeVisible({ timeout: 15000 });
   await cloche.click();
-  await expect(row).toContainText('Premier modèle d’analyse des mots pour Gloss en service');
+  await expect(row).toContainText('Le premier modèle d’analyse des mots pour Gloss est en service');
   await expect(row).toContainText(/Score\u00a0: \d+\s?%\./);
 
   await row.click();

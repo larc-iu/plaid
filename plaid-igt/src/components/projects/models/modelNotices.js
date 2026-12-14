@@ -21,22 +21,22 @@ const NOT_BETTER = 'models.not-better';
  */
 const TITLES = {
   gloss: {
-    [FAILED]: msg('Word analysis model for {field} failed to train'),
-    [FIRST_MODEL]: msg('First word analysis model for {field} in use'),
-    [NEW_MODEL]: msg('New word analysis model for {field} in use'),
-    [NOT_BETTER]: msg('New word analysis model for {field} not better'),
+    [FAILED]: msg('The word analysis model for {field} failed to train'),
+    [FIRST_MODEL]: msg('The first word analysis model for {field} is in use'),
+    [NEW_MODEL]: msg('A new word analysis model for {field} is in use'),
+    [NOT_BETTER]: msg('The word analysis model for {field} was trained again'),
   },
   translation: {
-    [FAILED]: msg('Translation model for {field} failed to train'),
-    [FIRST_MODEL]: msg('First translation model for {field} in use'),
-    [NEW_MODEL]: msg('New translation model for {field} in use'),
-    [NOT_BETTER]: msg('New translation model for {field} not better'),
+    [FAILED]: msg('The translation model for {field} failed to train'),
+    [FIRST_MODEL]: msg('The first translation model for {field} is in use'),
+    [NEW_MODEL]: msg('A new translation model for {field} is in use'),
+    [NOT_BETTER]: msg('The translation model for {field} was trained again'),
   },
   'speech-to-text': {
-    [FAILED]: msg('Speech-to-text model failed to train'),
-    [FIRST_MODEL]: msg('First speech-to-text model in use'),
-    [NEW_MODEL]: msg('New speech-to-text model in use'),
-    [NOT_BETTER]: msg('New speech-to-text model not better'),
+    [FAILED]: msg('The speech-to-text model failed to train'),
+    [FIRST_MODEL]: msg('The first speech-to-text model is in use'),
+    [NEW_MODEL]: msg('A new speech-to-text model is in use'),
+    [NOT_BETTER]: msg('The speech-to-text model was trained again'),
   },
 };
 
@@ -49,14 +49,25 @@ const scoreText = (metric, value) =>
     ? t('{share, number, percent}', { share: value })
     : scoresList([{ key: metric, value }]);
 
+// The scores' sentences, as the Models tab names its columns: a model kept
+// says first that the current model stays.
 const scoreBody = (kind, data) => {
-  if (!number(data.score) || typeof data.metric !== 'string') return null;
-  const score = scoreText(data.metric, data.score);
-  if (!number(data.previousScore)) return t('Score: {score}.', { score });
-  const previous = scoreText(data.metric, data.previousScore);
-  return kind === NEW_MODEL
-    ? t('Score: {score}, previously {previous}.', { score, previous })
-    : t('Score: {score}. Current model: {previous}.', { score, previous });
+  const scored = number(data.score) && typeof data.metric === 'string';
+  const score = scored ? scoreText(data.metric, data.score) : null;
+  const previous =
+    scored && number(data.previousScore) ? scoreText(data.metric, data.previousScore) : null;
+  if (kind === NOT_BETTER) {
+    if (previous)
+      return t('The current model stays. New model: {score}. Current model: {previous}.', {
+        score,
+        previous,
+      });
+    if (score) return t('The current model stays. New model: {score}.', { score });
+    return t('The current model stays.');
+  }
+  if (!score) return null;
+  if (!previous) return t('Score: {score}.', { score });
+  return t('Score: {score}. Previous model: {previous}.', { score, previous });
 };
 
 const failureBody = (data) =>

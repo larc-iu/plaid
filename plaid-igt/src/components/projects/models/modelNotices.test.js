@@ -22,14 +22,14 @@ afterEach(() => i18nTest.switchLanguage('en'));
 describe('model notices', () => {
   it('word each kind in English, with the field and the scores as the Models tab shows them', () => {
     expect(modelNoticeText(notice('first-model', { ...gloss, score: 0.856 }))).toEqual({
-      title: 'First word analysis model for Gloss in use',
+      title: 'The first word analysis model for Gloss is in use',
       body: 'Score: 86%.',
     });
     expect(
       modelNoticeText(notice('new-model', { ...gloss, score: 0.9, previousScore: 0.8 })),
     ).toEqual({
-      title: 'New word analysis model for Gloss in use',
-      body: 'Score: 90%, previously 80%.',
+      title: 'A new word analysis model for Gloss is in use',
+      body: 'Score: 90%. Previous model: 80%.',
     });
     expect(
       modelNoticeText(
@@ -42,8 +42,8 @@ describe('model notices', () => {
         }),
       ),
     ).toEqual({
-      title: 'New translation model for Free not better',
-      body: 'Score: chrF 38.0. Current model: chrF 41.4.',
+      title: 'The translation model for Free was trained again',
+      body: 'The current model stays. New model: chrF 38.0. Current model: chrF 41.4.',
     });
     expect(
       modelNoticeText(
@@ -54,7 +54,15 @@ describe('model notices', () => {
           score: 0.183,
         }),
       ),
-    ).toEqual({ title: 'New speech-to-text model in use', body: 'Score: CER 18.3%.' });
+    ).toEqual({ title: 'A new speech-to-text model is in use', body: 'Score: CER 18.3%.' });
+  });
+
+  it('say that the current model stays even with no score to show', () => {
+    expect(modelNoticeText(notice('not-better', gloss)).body).toBe('The current model stays.');
+    expect(modelNoticeText(notice('not-better', { ...gloss, score: 0.7 })).body).toBe(
+      'The current model stays. New model: 70%.',
+    );
+    expect(modelNoticeText(notice('first-model', gloss)).body).toBeNull();
   });
 
   it('say why a training failed, an error with its own line', () => {
@@ -63,7 +71,7 @@ describe('model notices', () => {
         notice('training-failed', { task: 'gloss', field: 'Gloss', failure: 'out-of-memory' }),
       ),
     ).toEqual({
-      title: 'Word analysis model for Gloss failed to train',
+      title: 'The word analysis model for Gloss failed to train',
       body: 'Training ran out of GPU memory.',
     });
     expect(
@@ -81,7 +89,7 @@ describe('model notices', () => {
         notice('training-failed', { task: 'speech-to-text', failure: 'predicts-nothing' }),
       ),
     ).toEqual({
-      title: 'Speech-to-text model failed to train',
+      title: 'The speech-to-text model failed to train',
       body: 'Its model transcribed nothing, so it was not used.',
     });
   });
@@ -91,15 +99,15 @@ describe('model notices', () => {
     expect(
       modelNoticeText(notice('new-model', { ...gloss, score: 0.9, previousScore: 0.8 })),
     ).toEqual({
-      title: 'Nouveau modèle d’analyse des mots pour Gloss en service',
-      body: `Score${nbsp}: 90${nbsp}%, contre 80${nbsp}% auparavant.`,
+      title: 'Un nouveau modèle d’analyse des mots pour Gloss est en service',
+      body: `Score${nbsp}: 90${nbsp}%. Modèle précédent${nbsp}: 80${nbsp}%.`,
     });
     expect(
       modelNoticeText(
         notice('training-failed', { task: 'gloss', field: 'Gloss', failure: 'interrupted' }),
       ),
     ).toEqual({
-      title: 'Échec de l’entraînement du modèle d’analyse des mots pour Gloss',
+      title: 'Le modèle d’analyse des mots pour Gloss n’a pas pu être entraîné',
       body: 'Il a été arrêté avant la fin.',
     });
   });
@@ -114,7 +122,7 @@ describe('model notices', () => {
       body: 'Sent body',
     });
     expect(noticeText(notice('first-model', { ...gloss, score: 0.5 })).title).toBe(
-      'First word analysis model for Gloss in use',
+      'The first word analysis model for Gloss is in use',
     );
   });
 });
