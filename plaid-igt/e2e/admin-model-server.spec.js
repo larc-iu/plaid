@@ -128,17 +128,15 @@ test('a maintainer’s server shows, by whose it is, with its failed pass', asyn
   await expect.poll(() => controlLive(keeperProjectId), { timeout: 60000 }).toBe(true);
 
   await openTab(page);
-  // The admin's own server, not running, is said first.
-  const lines = page.locator('[data-status-line]');
-  await expect(lines).toHaveCount(2, { timeout: 30000 });
-  await expect(lines.first()).toHaveText('Your model server is not running.');
-  const status = lines.nth(1);
+  // The admin never ran a server here: nothing is said of one.
+  const status = page.locator('[data-status-line]');
+  await expect(status).toHaveCount(1, { timeout: 30000 });
   await expect(status).toContainText(`Run by ${KEEPER_NAME}: Running.`);
   await expect(status).toContainText('The last training pass failed.');
   const pass = page.getByTestId('last-pass');
   await expect(pass).toContainText('StateFailed');
   await expect(pass).toContainText('Projects that failed1');
-  await expect(pass).toContainText("Why it failed is in the pass's output");
+  await expect(pass).toContainText("Why it failed is in the model server's log for a Train now");
   // The status line's jump goes to the pass.
   await status.getByRole('button', { name: 'The last training pass failed.' }).click();
   await expect(pass).toBeInViewport();
