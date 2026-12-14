@@ -1952,7 +1952,8 @@ Changing the language trains the field's model again at the next training, and *
 Until then, and while a training for the new language fails, the model trained for the old language is not offered, and its block says so.
 
 Trainings normally run at night.
-Each field's **Train now** asks for a training of that field alone, when it is on and has enough checked sentences.
+Each field's **Train now** asks for a training of that field alone, when it is on.
+The training runs when the field has enough checked sentences.
 The server trains one model at a time, for all projects: a training asked for while another runs waits its turn and starts by itself when the server is free, also after the server restarts.
 Members who do not maintain the project read that maintainers manage training.
 
