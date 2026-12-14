@@ -584,6 +584,40 @@ describe('before any training', () => {
 });
 
 describe('a unit block', () => {
+  it('gives the score of a model put back in use as from its own training, with no count', async () => {
+    // r2 was put back in use. r3, trained since on other test sentences, did
+    // not compare itself with it.
+    const restored = unit({
+      model: {
+        ...MODEL,
+        runId: 'r2',
+        heldOutSentences: 1,
+        heldOutWords: 3,
+        heldOutCorrectWords: 2,
+      },
+    });
+    const v = await mount(project(status({ g1: restored })));
+    await settle(v);
+    const b = block(v.container);
+    expect(b.querySelector('[data-testid="model-in-use"]').textContent).toBe(
+      'Current model: trained Dec 13, 2026 on 403 sentences. On its 1 test sentence when it was trained, it analyzed 2 of 3 words correctly (67%). Higher is better.',
+    );
+    expect(b.querySelector('[data-testid="next-training"]')).toBe(null);
+    // Compared since by a training it beat: today's test sentences.
+    const kept = {
+      ...HISTORY[0],
+      runId: 'r4',
+      outcome: 'kept-incumbent',
+      inUse: false,
+      incumbent: { ...HISTORY[0].incumbent, runId: 'r2' },
+    };
+    const w = await mount(project(status({ g1: { ...restored, history: [kept, ...HISTORY] } })));
+    await settle(w);
+    expect(block(w.container).querySelector('[data-testid="model-in-use"]').textContent).toContain(
+      'On the current 1 test sentence it analyzes 2 of 3 words correctly',
+    );
+  });
+
   it('says the model in use, its score and the next training', async () => {
     const v = await mount(project(status({ g1: unit() })));
     await settle(v);
@@ -2146,7 +2180,7 @@ describe('the translation section', () => {
       'Current model: trained Dec 13, 2026 on 58 sentences. On the current 6 test sentences: chrF 41.4 and BLEU 17.0. Scores run from 0 to 100. Higher is better.',
     );
     expect(b.querySelector('[data-testid="next-training"]').textContent).toBe(
-      '13 more checked sentences until the next training.',
+      '13 more sentences with a checked translation until the next training.',
     );
   });
 
@@ -2210,6 +2244,27 @@ describe('the translation section', () => {
     expect(block(w.container, 'tr').querySelector('[data-testid="other-language"]')).not.toBe(null);
     const x = await mount(project(status({ tr: trUnit() })), { path: at });
     expect(block(x.container, 'tr').querySelector('[data-testid="other-language"]')).toBe(null);
+  });
+
+  it('counts no sentences for a field whose language changed: it trains at the next training', async () => {
+    const v = await mount(project(status({ tr: trUnit() }), ON, { language: 'fr' }), { path: at });
+    expect(
+      block(v.container, 'tr').querySelector('[data-testid="next-training"]').textContent,
+    ).toBe('It trains at the next training.');
+    // A training for the new language failed: no promise.
+    const failed = trUnit({ reason: 'training-failed' });
+    const w = await mount(project(status({ tr: failed }), ON, { language: 'fr' }), { path: at });
+    expect(block(w.container, 'tr').querySelector('[data-testid="next-training"]')).toBe(null);
+  });
+
+  it('holds Train now on a field with no language, saying why', async () => {
+    const v = await mount(project(status({ tr: trUnit() }), ON, { language: null }), { path: at });
+    const train = button(block(v.container, 'tr'), 'Train now');
+    expect(train.disabled).toBe(true);
+    expect(
+      v.container.querySelector(`#${CSS.escape(train.getAttribute('aria-describedby'))}`)
+        .textContent,
+    ).toContain("This field's language is not set.");
   });
 
   it('reads the model’s language from its model block, not from the unit', async () => {

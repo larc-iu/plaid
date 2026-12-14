@@ -6,7 +6,13 @@ import { TYPE } from '@ui/lib/typeScale.js';
 import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
 import { language as uiLanguage, t } from '@ui/lib/i18n.js';
 import { translationLanguageName } from '@/domain/translationLanguages';
-import { SPEECH_TASK, entryScores, modelScore, nextTraining } from '@/domain/trainedModels';
+import {
+  SPEECH_TASK,
+  entryScores,
+  modelScore,
+  nextTraining,
+  scoredOnCurrentTest,
+} from '@/domain/trainedModels';
 import {
   REASON_LINES,
   STATE_BADGES,
@@ -104,6 +110,9 @@ export const UnitBlock = ({
             });
   const scores = unit.mainScore ? entryScores(model) : [];
   const held = model && Number.isInteger(model.heldOutSentences) ? model.heldOutSentences : 0;
+  // Its scores are on today's test set, or, after an older model was put
+  // back in use, on its own test set when it was trained.
+  const current = scoredOnCurrentTest(unit);
   // The test set changed since the score was taken, with no training since.
   const earlier = model?.testSetChanged === true;
   // A listed score line, then the way the main score is better.
@@ -111,30 +120,34 @@ export const UnitBlock = ({
     !scores.length || held <= 0
       ? null
       : speech
-        ? earlier
+        ? !current
           ? t(
-              'On {held, plural, one {# earlier test segment} other {# earlier test segments}}: {scores}.',
+              'On its {held, plural, one {# test segment} other {# test segments}} when it was trained: {scores}.',
               { scores: scoresList(scores, { spelled: true }), held },
             )
-          : t(
-              'On the current {held, plural, one {# test segment} other {# test segments}}: {scores}.',
-              {
-                scores: scoresList(scores, { spelled: true }),
-                held,
-              },
-            )
-        : earlier
+          : earlier
+            ? t(
+                'On {held, plural, one {# earlier test segment} other {# earlier test segments}}: {scores}.',
+                { scores: scoresList(scores, { spelled: true }), held },
+              )
+            : t(
+                'On the current {held, plural, one {# test segment} other {# test segments}}: {scores}.',
+                { scores: scoresList(scores, { spelled: true }), held },
+              )
+        : !current
           ? t(
-              'On {held, plural, one {# earlier test sentence} other {# earlier test sentences}}: {scores}.',
+              'On its {held, plural, one {# test sentence} other {# test sentences}} when it was trained: {scores}.',
               { scores: scoresList(scores), held },
             )
-          : t(
-              'On the current {held, plural, one {# test sentence} other {# test sentences}}: {scores}.',
-              {
-                scores: scoresList(scores),
-                held,
-              },
-            );
+          : earlier
+            ? t(
+                'On {held, plural, one {# earlier test sentence} other {# earlier test sentences}}: {scores}.',
+                { scores: scoresList(scores), held },
+              )
+            : t(
+                'On the current {held, plural, one {# test sentence} other {# test sentences}}: {scores}.',
+                { scores: scoresList(scores), held },
+              );
   const scale = scaleLine(
     unit,
     scores.map((s) => s.key),
@@ -144,58 +157,81 @@ export const UnitBlock = ({
     ? withScale(listedLine)
     : score && held > 0
       ? withScale(
-          earlier
+          !current
             ? t(
-                'On {held, plural, one {# earlier test sentence} other {# earlier test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
-                {
-                  held: model.heldOutSentences,
-                  right: score.right,
-                  words: score.words,
-                  share: score.share,
-                },
+                'On its {held, plural, one {# test sentence} other {# test sentences}} when it was trained, it analyzed {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+                { held, right: score.right, words: score.words, share: score.share },
               )
-            : t(
-                'On the current {held, plural, one {# test sentence} other {# test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
-                {
-                  held: model.heldOutSentences,
-                  right: score.right,
-                  words: score.words,
-                  share: score.share,
-                },
-              ),
+            : earlier
+              ? t(
+                  'On {held, plural, one {# earlier test sentence} other {# earlier test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+                  { held, right: score.right, words: score.words, share: score.share },
+                )
+              : t(
+                  'On the current {held, plural, one {# test sentence} other {# test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+                  { held, right: score.right, words: score.words, share: score.share },
+                ),
         )
       : null;
   // How many more checked ones it waits for: to reach the minimum, or the
   // next growth.
   const more = next ? (next.kind === 'minimum' ? next.min - next.n : next.n) : 0;
-  // Nothing to wait for while it trains or while training is off.
+  // A translation model for another language than the field's: the next
+  // training trains the field whatever the count.
+  const modelLanguage =
+    typeof model?.language === 'string' && model.language ? model.language : null;
+  const languageChanged =
+    unit.task === 'translation' && !!modelLanguage && fieldLanguage !== modelLanguage;
+  const translation = unit.task === 'translation';
+  // Nothing to wait for while it trains or while training is off. No count
+  // where growth is not what the next training waits for: a changed language
+  // trains anyway, and after an older model was put back in use the count is
+  // from another test set.
   const nextLine =
     !next || live || state === 'off'
       ? null
-      : speech
-        ? next.kind === 'minimum' && !model
-          ? t(
-              '{n, plural, one {# more checked segment} other {# more checked segments}} before the first training.',
-              { n: more },
-            )
-          : more > 0
-            ? t(
-                '{n, plural, one {# more checked segment} other {# more checked segments}} until the next training.',
-                { n: more },
-              )
-            : t('Enough checked segments for the next training.')
-        : next.kind === 'minimum' && !model
-          ? t(
-              '{n, plural, one {# more checked sentence} other {# more checked sentences}} before the first training.',
-              { n: more },
-            )
-          : more > 0
-            ? t(
-                '{n, plural, one {# more checked sentence} other {# more checked sentences}} until the next training.',
-                { n: more },
-              )
-            : t('Enough checked sentences for the next training.');
-  const disabled = !enabled || busy || !!live;
+      : next.kind !== 'minimum' && languageChanged
+        ? // After a training for the new language failed, it waits for new data.
+          FAILED_REASONS.has(reason)
+          ? null
+          : t('It trains at the next training.')
+        : next.kind !== 'minimum' && model && !current
+          ? null
+          : speech
+            ? next.kind === 'minimum' && !model
+              ? t(
+                  '{n, plural, one {# more checked segment} other {# more checked segments}} before the first training.',
+                  { n: more },
+                )
+              : more > 0
+                ? t(
+                    '{n, plural, one {# more checked segment} other {# more checked segments}} until the next training.',
+                    { n: more },
+                  )
+                : t('Enough checked segments for the next training.')
+            : translation
+              ? next.kind === 'minimum' && !model
+                ? t(
+                    '{n, plural, one {# more sentence with a checked translation} other {# more sentences with a checked translation}} before the first training.',
+                    { n: more },
+                  )
+                : more > 0
+                  ? t(
+                      '{n, plural, one {# more sentence with a checked translation} other {# more sentences with a checked translation}} until the next training.',
+                      { n: more },
+                    )
+                  : t('Enough sentences with a checked translation for the next training.')
+              : next.kind === 'minimum' && !model
+                ? t(
+                    '{n, plural, one {# more checked sentence} other {# more checked sentences}} before the first training.',
+                    { n: more },
+                  )
+                : more > 0
+                  ? t(
+                      '{n, plural, one {# more checked sentence} other {# more checked sentences}} until the next training.',
+                      { n: more },
+                    )
+                  : t('Enough checked sentences for the next training.');
   // Switched on, and no pass has reached it yet.
   const notYet = !live && !model && (state === 'off' || state === null);
   // Its trainings, a training waiting or under way first.
@@ -240,17 +276,17 @@ export const UnitBlock = ({
   // be. A translation model is served only while it is the field's language
   // now, so after a person changes or removes it, or after a training for
   // the new language failed, the model in use waits.
-  const modelLanguage =
-    typeof model?.language === 'string' && model.language ? model.language : null;
-  const otherLanguageLine =
-    unit.task === 'translation' && modelLanguage && fieldLanguage !== modelLanguage
-      ? t(
-          "This model translates into {language}, which is no longer the field's language. It is not used until a model is trained for the field's language.",
-          { language: translationLanguageName(modelLanguage, uiLanguage()) },
-        )
-      : null;
+  const otherLanguageLine = languageChanged
+    ? t(
+        "This model translates into {language}, which is no longer the field's language. It is not used until a model is trained for the field's language.",
+        { language: translationLanguageName(modelLanguage, uiLanguage()) },
+      )
+    : null;
 
   const noLanguage = unit.task === 'translation' && !fieldLanguage;
+  // A field with no language cannot train: its line says why.
+  const disabled = !enabled || busy || !!live || noLanguage;
+  const whyId = `${scope}:why`;
 
   return (
     <section
@@ -371,7 +407,7 @@ export const UnitBlock = ({
               </p>
             )}
             {reasonLine && (
-              <p data-testid="unit-reason">
+              <p data-testid="unit-reason" id={reason === 'no-language' ? whyId : undefined}>
                 {reasonLine}
                 {reason === 'no-language' && canManage && (
                   <>
@@ -386,7 +422,7 @@ export const UnitBlock = ({
             {/* On, with its language removed since the last pass: the status
                 does not say so yet, the field does. */}
             {noLanguage && reason !== 'no-language' && (
-              <p data-testid="unit-reason">
+              <p data-testid="unit-reason" id={whyId}>
                 {t("This field's language is not set.")}
                 {canManage && (
                   <>
@@ -404,7 +440,13 @@ export const UnitBlock = ({
           </div>
           {canManage && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="outline" disabled={disabled} onClick={onTrain}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                onClick={onTrain}
+                aria-describedby={noLanguage ? whyId : undefined}
+              >
                 {t('Train now')}
               </Button>
             </div>

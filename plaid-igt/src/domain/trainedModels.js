@@ -440,6 +440,23 @@ export const nextTraining = (unit) => {
 };
 
 /**
+ * Whether the model block's scores are over the unit's current test set:
+ * true unless a later training was scored on other data and did not compare
+ * itself with this model, as after a maintainer put an older model back in
+ * use. Its scores are then the ones from its own training, on its test set
+ * then. False without a model.
+ */
+export const scoredOnCurrentTest = (unit) => {
+  const model = unit?.model;
+  if (!model) return false;
+  const latest = list(unit.history).find(
+    (e) => e?.outcome === 'promoted' || e?.outcome === 'kept-incumbent',
+  );
+  if (!latest || latest.runId === model.runId) return true;
+  return latest.outcome === 'kept-incumbent' && latest.incumbent?.raw?.runId === model.runId;
+};
+
+/**
  * A history entry by run id across every unit shown: `{unit, entry}`, or
  * `{unit, entry: null}` for a model in use whose training is older than the
  * unit's history, or null.

@@ -582,5 +582,12 @@
   "Waiting to train. {n, plural, one {# training ahead.} other {# trainings ahead.}}": "En attente d’entraînement. {n, plural, one {# entraînement le précède.} other {# entraînements le précèdent.}}",
   "The model server is training another project's model, since {time}.": "Le serveur de modèles entraîne le modèle d’un autre projet, depuis le {time}.",
   "The model server is training another project's model.": "Le serveur de modèles entraîne le modèle d’un autre projet.",
-  "Model then in use": "Modèle alors en service"
+  "Model then in use": "Modèle alors en service",
+  "On its {held, plural, one {# test segment} other {# test segments}} when it was trained: {scores}.": "Sur ses {held, plural, one {# segment de test} other {# segments de test}} au moment de son entraînement : {scores}.",
+  "On its {held, plural, one {# test sentence} other {# test sentences}} when it was trained: {scores}.": "Sur ses {held, plural, one {# phrase de test} other {# phrases de test}} au moment de son entraînement : {scores}.",
+  "On its {held, plural, one {# test sentence} other {# test sentences}} when it was trained, it analyzed {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).": "Sur ses {held, plural, one {# phrase de test} other {# phrases de test}} au moment de son entraînement, il analysait correctement {right, number} sur {words, plural, one {# mot} other {# mots}} ({share, number, percent}).",
+  "It trains at the next training.": "Il est entraîné au prochain entraînement.",
+  "{n, plural, one {# more sentence with a checked translation} other {# more sentences with a checked translation}} before the first training.": "{n, plural, one {Encore # phrase à la traduction vérifiée} other {Encore # phrases à la traduction vérifiée}} avant le premier entraînement.",
+  "{n, plural, one {# more sentence with a checked translation} other {# more sentences with a checked translation}} until the next training.": "{n, plural, one {Encore # phrase à la traduction vérifiée} other {Encore # phrases à la traduction vérifiée}} avant le prochain entraînement.",
+  "Enough sentences with a checked translation for the next training.": "Assez de phrases à la traduction vérifiée pour le prochain entraînement."
 }
