@@ -198,13 +198,19 @@ def pass_running(home: Home) -> bool:
     return False
 
 
+#: ``extras.host`` of the control channel: the version of the ``host``
+#: action's answer, so the admin area tells a server that answers it from
+#: one of older code without asking.
+HOST_ANSWER = 1
+
+
 def control_extras() -> dict:
     """No task, so no spot in the app offers the channel, and delegation, so
     a reader may ask it."""
     extras = build_extras(tasks=[], summary='Answers the Models page of this project: its documents, the '
                           'held-out report and recipe of a training, Train now, Use this model for a kept model, '
                           'the trainings waiting or under way, and the whole host for an administrator.',
-                          delegation=True)
+                          delegation=True, extra={'host': HOST_ANSWER})
     return extras
 
 
@@ -250,7 +256,8 @@ class ControlService(BaseService):
         elif action == 'trainings':
             result = host.trainings(pid)
         elif action == 'host':
-            result = host.host_state(requester)
+            # Only who core says asked: never an id the request's data names.
+            result = host.host_state(getattr(response_helper, 'requester_id', None))
         else:
             raise Refusal(f'Unknown action {action!r}. One of: documents, report, recipe, train, use, trainings, '
                           'host.')
@@ -531,7 +538,8 @@ class Host:
         code, the trainings under way (any pass's, a command-line one
         included, while a pass holds the lock) and waiting, the last ones
         that ended, the models loaded and their cap, and the GPU's memory
-        when a plug-in already uses it. Every project is named by id only."""
+        when a plug-in already uses it, and the projects it serves. Every
+        project is named by id only."""
         if not self.is_admin(requester):
             raise Refusal(NOT_AN_ADMIN)
         if self._code is None:
@@ -575,6 +583,7 @@ class Host:
             if r:
                 loaded.append({**unit(r), 'megabytes': mb})
         return {'startedAt': self.started_at, 'code': {'version': commit, 'changed': changed},
+                'projects': sorted(self.controls),
                 'training': training, 'waiting': waiting, 'recent': recent, 'loaded': loaded,
                 'cap': self.cache.budget(), 'gpu': gpu_memory()}
 

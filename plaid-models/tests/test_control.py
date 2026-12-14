@@ -89,6 +89,8 @@ def ask(host, pid, request, requester=MAINTAINER):
 def test_the_channel_declares_no_task_and_delegation():
     extras = control_extras()
     assert extras['tasks'] == [] and extras['delegation'] is True
+    # The admin area tells a server that answers ``host`` by this, not by asking.
+    assert extras['host'] == 1
 
 
 def test_documents_answers_this_projects_split_only(tmp_path):
@@ -295,6 +297,11 @@ def test_the_host_is_an_administrators_only(tmp_path):
     for who in (MAINTAINER, WRITER, None):
         assert ask(host, 'pa', {'action': 'host'}, requester=who).errors == [NOT_AN_ADMIN]
     assert ask(host, 'pa', {'action': 'host'}, requester=ADMIN).errors == []
+    # Only the requester core names counts, never one the request's data names.
+    helper = servicetest.Helper(project_id='pa')
+    helper.requester_id = MAINTAINER
+    out = servicetest.run(ControlService(host, 'pa'), {'action': 'host', 'requester_id': ADMIN}, helper)
+    assert out.errors == [NOT_AN_ADMIN] and out.results == []
 
 
 def test_the_host_says_what_trains_waits_ended_and_is_loaded_across_projects(tmp_path):
@@ -303,6 +310,11 @@ def test_the_host_says_what_trains_waits_ended_and_is_loaded_across_projects(tmp
     assert idle['startedAt'] == host.started_at and idle['training'] == [] and idle['waiting'] == []
     assert idle['cap'] == {'models': 2} and idle['loaded'] == [] and idle['gpu'] is None
     assert set(idle['code']) == {'version', 'changed'}
+    # The projects it serves: none has a control channel open in this test.
+    assert idle['projects'] == []
+    host.controls = {'pb': None, 'pa': None}
+    assert ask(host, 'pa', {'action': 'host'}, requester=ADMIN).results[0]['projects'] == ['pa', 'pb']
+    host.controls = {}
     # The setup's two first trainings ended, newest first, each named by its project.
     assert [(r['projectId'], r['outcome'], r['task'], r['plugin']) for r in idle['recent']] == [
         ('pb', 'promoted', 'gloss', 'lookup'), ('pa', 'promoted', 'gloss', 'lookup')]
