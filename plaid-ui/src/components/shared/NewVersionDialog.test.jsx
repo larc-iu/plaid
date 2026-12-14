@@ -3,6 +3,7 @@ import { renderComponent } from '../../test/renderComponent.jsx';
 import { CHECK_PERIOD_MS } from '../../hooks/useNewVersion.js';
 import { holdRun } from '../../hooks/useSavingGuard.js';
 import { setUnsavedDraft } from '../../hooks/useUnsavedDraft.js';
+import { holdReload } from '../../lib/holdReload.js';
 import { BUSY_POLL_MS, NewVersionDialog, SNOOZE_MS } from './NewVersionDialog.jsx';
 
 // The dialog over the whole app once the server serves another build: only
@@ -11,7 +12,8 @@ import { BUSY_POLL_MS, NewVersionDialog, SNOOZE_MS } from './NewVersionDialog.js
 
 const TITLE = 'Plaid was updated';
 const PLAIN = 'Reload to keep working.';
-const DRAFT = 'Save what you have typed, then reload.';
+const DRAFT = 'Something typed is not saved yet. Save it, then reload.';
+const STUCK = 'This page still runs the old version after reloading.';
 
 const dialog = () => document.body.querySelector('[role=dialog]');
 const buttons = () => [...(dialog()?.querySelectorAll('button') ?? [])];
@@ -35,6 +37,7 @@ const mountNew = async (props = {}) => {
 };
 
 beforeEach(() => {
+  sessionStorage.clear();
   vi.useFakeTimers();
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
 });
@@ -126,7 +129,7 @@ describe('NewVersionDialog', () => {
     await view.unmount();
   });
 
-  it('with text typed and not saved, says so and offers Save first, which hides it for two minutes', async () => {
+  it('with text typed and not saved, says so and offers Not yet, which hides it for two minutes', async () => {
     expect(SNOOZE_MS).toBe(2 * 60 * 1000);
     const token = {};
     setUnsavedDraft(token, 'The comment you have typed');
@@ -135,9 +138,9 @@ describe('NewVersionDialog', () => {
       expect(dialog().textContent).toContain(TITLE);
       expect(dialog().textContent).toContain(DRAFT);
       expect(dialog().textContent).not.toContain(PLAIN);
-      expect(buttons().map((b) => b.textContent.trim())).toEqual(['Save first', 'Reload']);
+      expect(buttons().map((b) => b.textContent.trim())).toEqual(['Not yet', 'Reload']);
 
-      await view.step(async () => button('Save first').click());
+      await view.step(async () => button('Not yet').click());
       expect(dialog()).toBe(null);
       await tick(view, SNOOZE_MS - 1);
       expect(dialog()).toBe(null);
@@ -148,7 +151,7 @@ describe('NewVersionDialog', () => {
       expect(dialog().textContent).toContain(DRAFT);
 
       // Saved this time: two minutes later it is the plain dialog.
-      await view.step(async () => button('Save first').click());
+      await view.step(async () => button('Not yet').click());
       setUnsavedDraft(token, null);
       await tick(view, SNOOZE_MS);
       expect(dialog().textContent).toContain(PLAIN);
@@ -161,10 +164,10 @@ describe('NewVersionDialog', () => {
     }
   });
 
-  it('coming back after Save first, waits again for writes on their way', async () => {
+  it('coming back after Not yet, waits again for writes on their way', async () => {
     let busy = false;
     const { view } = await mountNew({ busy: () => busy, drafted: () => true });
-    await view.step(async () => button('Save first').click());
+    await view.step(async () => button('Not yet').click());
     // The person saves: the write is out when the two minutes end.
     busy = true;
     await tick(view, SNOOZE_MS);
@@ -172,6 +175,75 @@ describe('NewVersionDialog', () => {
     busy = false;
     await tick(view, BUSY_POLL_MS);
     expect(dialog()).not.toBe(null);
+    await view.unmount();
+  });
+  it('waits for a long operation that holds it off (holdReload), then opens', async () => {
+    const release = holdReload();
+    try {
+      const { view } = await mountNew();
+      await tick(view, BUSY_POLL_MS * 5);
+      expect(dialog()).toBe(null);
+      release();
+      await tick(view, BUSY_POLL_MS);
+      expect(dialog()).not.toBe(null);
+      await view.unmount();
+    } finally {
+      release();
+    }
+  });
+
+  it('keeps a key pressed in it from the page’s own shortcuts', async () => {
+    const heard = vi.fn();
+    document.addEventListener('keydown', heard);
+    try {
+      const { view } = await mountNew();
+      await view.step(async () => {
+        dialog().dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }),
+        );
+        dialog().dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
+      });
+      expect(heard).not.toHaveBeenCalled();
+      expect(dialog()).not.toBe(null);
+      await view.unmount();
+    } finally {
+      document.removeEventListener('keydown', heard);
+    }
+  });
+
+  it('a page that Reload brought back as the same build says so once and stops blocking', async () => {
+    // Reload from the dialog notes the build it leaves.
+    const first = await mountNew();
+    await first.view.step(async () => button('Reload').click());
+    expect(first.reload).toHaveBeenCalledTimes(1);
+    await first.view.unmount();
+
+    // The "reloaded" page is the same build, and the server still serves another.
+    const { view, reload } = await mountNew();
+    expect(dialog().textContent).toContain(STUCK);
+    expect(buttons().map((b) => b.textContent.trim())).toEqual(['Close', 'Reload']);
+    await view.step(async () => button('Close').click());
+    expect(dialog()).toBe(null);
+    await tick(view, SNOOZE_MS * 3);
+    expect(dialog()).toBe(null);
+    expect(reload).not.toHaveBeenCalled();
+    await view.unmount();
+
+    // The note is read once: a later page of the same build blocks again.
+    const again = await mountNew();
+    expect(dialog().textContent).toContain(PLAIN);
+    await again.view.unmount();
+  });
+
+  it('a page that Reload brought back as the new build forgets the note', async () => {
+    const first = await mountNew();
+    await first.view.step(async () => button('Reload').click());
+    await first.view.unmount();
+    const readBuild = vi.fn().mockResolvedValue('c3');
+    const view = await renderComponent(<NewVersionDialog pageBuild="b2" readBuild={readBuild} />);
+    await tick(view, CHECK_PERIOD_MS);
+    expect(dialog().textContent).toContain(PLAIN);
+    expect(sessionStorage.getItem('plaid.reloadedFrom')).toBe(null);
     await view.unmount();
   });
 });

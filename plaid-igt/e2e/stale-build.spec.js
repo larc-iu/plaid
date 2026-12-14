@@ -18,7 +18,8 @@ import { getFixture } from './fixtureProject.js';
 const NOT_LOADED = 'This part of the page could not be loaded.';
 const NEW_VERSION = 'Plaid was updated';
 const RELOAD_TO_KEEP_WORKING = 'Reload to keep working.';
-const SAVE_FIRST_SENTENCE = 'Save what you have typed, then reload.';
+const NOT_SAVED_SENTENCE = 'Something typed is not saved yet. Save it, then reload.';
+const STILL_OLD = 'This page still runs the old version after reloading.';
 const SHOTS = process.env.PLAID_E2E_SHOTS;
 
 let ctx;
@@ -146,6 +147,18 @@ test('a new build covers the page with a dialog that only Reload ends', async ({
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible({ timeout: 15000 });
   expect(page.url()).toBe(url);
   await expect(dialog).toHaveCount(0);
+
+  // This reload brought back the same build (here the route still gives it,
+  // as a cached page would). The next check says so once, and Close ends it,
+  // rather than asking for one reload after another.
+  await page.clock.fastForward('05:00');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(STILL_OLD);
+  await expect(dialog.getByRole('button')).toHaveText(['Close', 'Reload']);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.clock.fastForward('10:00');
+  await expect(dialog).toHaveCount(0);
 });
 
 test('a tab shown again asks at once, and a page with text typed may save it first', async ({
@@ -173,12 +186,12 @@ test('a tab shown again asks at once, and a page with text typed may save it fir
   const dialog = page.getByRole('dialog', { name: NEW_VERSION });
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(SAVE_FIRST_SENTENCE);
-  await expect(dialog.getByRole('button')).toHaveText(['Save first', 'Reload']);
+  await expect(dialog).toContainText(NOT_SAVED_SENTENCE);
+  await expect(dialog.getByRole('button')).toHaveText(['Not yet', 'Reload']);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/new-version-dialog-draft.png` });
 
-  // Save first hides it, and the text is still there to save.
-  await dialog.getByRole('button', { name: 'Save first' }).click();
+  // Not yet hides it, and the text is still there to save.
+  await dialog.getByRole('button', { name: 'Not yet' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(composer).toHaveValue('Not sent yet');
   // Two minutes later it is back.
@@ -186,5 +199,5 @@ test('a tab shown again asks at once, and a page with text typed may save it fir
   await expect(dialog).toHaveCount(0);
   await page.clock.fastForward('00:15');
   await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText(SAVE_FIRST_SENTENCE);
+  await expect(dialog).toContainText(NOT_SAVED_SENTENCE);
 });
