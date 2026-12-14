@@ -2008,11 +2008,12 @@ describe('the Documents tab', () => {
       'Always test',
       '12',
     ]);
+    // A document the last pass did not count has no count, not a 0.
     expect(texts(rowOf(v, 'New'), 'td')).toEqual([
       'New story',
       'Decided at the next training',
       'Automatic',
-      '0',
+      '',
     ]);
     expect(rowOf(v, 'Frog').querySelector('a').getAttribute('href')).toBe(
       '/projects/p1/documents/d1',
@@ -2077,6 +2078,18 @@ describe('the Documents tab', () => {
     expect(rows.map((r) => texts(r, 'td')[0])).toEqual(['Pear story']);
     // Still set from the row it is found in.
     expect(rows[0].querySelector('[role="radiogroup"], [role="group"]')).not.toBe(null);
+  });
+
+  it('gives no counts before any pass placed the documents, rather than zeros', async () => {
+    const v = await mount(project(status({ g1: unit() })), {
+      path: at,
+      client: fakeClient({
+        answer: () => ({ unit: null, heldOutDocuments: [], updatedAt: null, documents: [] }),
+      }),
+    });
+    await settle(v);
+    expect(texts(v.container, 'thead th')).toEqual(['Name', 'Used for', 'Assignment']);
+    expect(texts(rowOf(v, 'Frog'), 'td')).not.toContain('0');
   });
 
   it('works from the status when the service refuses the documents, with no counts', async () => {

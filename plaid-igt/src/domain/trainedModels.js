@@ -552,7 +552,8 @@ export const readChannelDocuments = (answer) => {
  * - `override`: the maintainer's setting in config, or null for automatic.
  * - `waiting`: the setting differs from what the last pass applied. Known only
  *   from the channel.
- * - `counts`: checked sentences per unit id, or null without the channel.
+ * - `counts`: checked sentences per unit id, as of the last pass, or null
+ *   where it did not count the document (or without the channel).
  */
 export const documentRows = (documents, status, overrides, channel) => {
   const split = readSplit(status);
@@ -568,7 +569,7 @@ export const documentRows = (documents, status, overrides, channel) => {
           side: known?.side ?? null,
           override,
           waiting: (known?.override ?? null) !== override,
-          counts: known?.counts ?? new Map(),
+          counts: known?.counts ?? null,
         };
       }
       return {

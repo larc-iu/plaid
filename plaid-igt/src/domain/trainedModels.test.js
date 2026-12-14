@@ -419,10 +419,11 @@ describe('the split overrides', () => {
       ],
     });
     const online = documentRows(docs, status, overrides, channel);
-    expect(online.map((r) => [r.id, r.side, r.waiting, [...r.counts]])).toEqual([
+    expect(online.map((r) => [r.id, r.side, r.waiting, r.counts && [...r.counts]])).toEqual([
       ['d1', 'held-out', false, [['g', 2]]],
       ['d2', 'train', true, []],
-      ['d3', null, false, []],
+      // Not counted by the last pass: no count, not a 0.
+      ['d3', null, false, null],
     ]);
     expect(readChannelDocuments('x')).toBe(null);
     expect(readChannelDocuments({ documents: 'x' }).byId.size).toBe(0);

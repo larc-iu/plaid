@@ -130,7 +130,10 @@ export const ModelDocuments = ({
   };
 
   const rows = documentRows(documents, status, shown, channel);
-  const counted = channel !== null;
+  // Counted only once a pass placed the documents: before that, or where a
+  // pass did not count a document, nothing is said rather than a 0.
+  const counted = channel !== null && channel.unit !== null;
+  const countOf = (r, u) => r.counts?.get(u.unitId) ?? null;
   // Fields with checked sentences, by how their test sentences are chosen. A
   // field whose test documents hold too few of its checked sentences is
   // split by sentence on its own, and the others keep the test documents.
@@ -209,10 +212,10 @@ export const ModelDocuments = ({
               : units.length > 1
                 ? t('Checked sentences ({name})', { name: unitName(u) ?? '' })
                 : t('Checked sentences'),
-          sort: (r) => r.counts.get(u.unitId) ?? 0,
+          sort: (r) => countOf(r, u),
           align: 'right',
           className: 'tabular-nums',
-          render: (r) => (r.counts.get(u.unitId) ?? 0).toLocaleString(),
+          render: (r) => countOf(r, u)?.toLocaleString() ?? '',
         }))
       : []),
   ];
