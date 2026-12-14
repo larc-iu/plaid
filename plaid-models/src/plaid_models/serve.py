@@ -57,6 +57,7 @@ from .plugins.speech import require_regions
 from .tasks import (GLOSS, SPEECH, TRANSLATION, language_code, language_problem, new_language, project_units,
                     task_of)
 from .records import is_ask, now_iso
+from .trainer import FAILED, LAST_RUN_FAILED, READY, TRAINING_FAILED
 
 
 def waiting_message(ahead: int) -> str:
@@ -169,6 +170,9 @@ NO_UNIT = 'Name the field to train.'
 NO_SUCH_FIELD = 'This project has no such field.'
 NOT_THIS_UNITS = 'That model is not one of this field\'s.'
 ALREADY_IN_USE = 'That model is already in use.'
+#: The reason of a training asked for that the pass started for it ended
+#: without taking up: the card shows it as the training's failure.
+NOT_RUN = 'The model server could not run this training. Its log says why.'
 NOT_KEPT = 'That model is no longer kept, so it cannot be put in use.'
 
 
@@ -346,7 +350,8 @@ class Host:
                  memory_mb: Optional[float] = None, idle_minutes: Optional[float] = None,
                  sync_interval: float = 30.0, sync_client=None, log: Callable[[str], None] = print,
                  train_command: Optional[Callable[[str], List[str]]] = None, popen=subprocess.Popen,
-                 translating: bool = False, speaking: bool = False, reach: Reach = EVERY):
+                 translating: bool = False, speaking: bool = False, reach: Reach = EVERY,
+                 train_plugins=()):
         #: The client requests are served with.
         self.client = client
         #: The client the sync loop reads and opens channels with, so its
@@ -382,6 +387,8 @@ class Host:
         self._trainings: Dict[str, tuple] = {}
         self._train_lock = threading.Lock()
         self._sync_lock = threading.Lock()
+        #: The plug-ins Train now's pass trains with, checked at the start (preflight).
+        self.train_plugins = list(train_plugins)
         #: Whether Train now's pass trains translation (``--translation-plugin``).
         self.translating = translating
         #: Whether Train now's pass trains speech-to-text (``--speech-plugin``).
@@ -489,8 +496,8 @@ class Host:
                 self._open(action.spec)
         wanted = {p['id'] for p in projects if is_igt(p.get('config'))}
         self._sync_controls(wanted)
-        self._reap_trainings()
         self._drop_asks_of_gone(listed)
+        self._reap_trainings()
         self.start_waiting()
         self._forget_stale(projects, desired, wanted)
         serving_runs = {s.run_id for s, _r, _s in self.channels.values()}
@@ -683,18 +690,50 @@ class Host:
 
     def _reap_trainings(self) -> None:
         """Forget the passes this server started that ended. What one was
-        started for and left waiting is dropped, so a pass that cannot take
-        it up (it stops before reaching the project) is not started again
-        and again."""
+        started for and left waiting fails, with a reason the field's card
+        shows, so a pass that cannot take it up (it stops before reaching
+        the project) is not started again and again, and the person who
+        asked sees that it did not run."""
+        ended = []
         with self._train_lock:
             for pid, (proc, run_ids) in list(self._trainings.items()):
-                if proc.poll() is not None:
+                code = proc.poll()
+                if code is not None:
                     self._trainings.pop(pid)
-                    left = [r['id'] for r in self.records.waiting_runs(pid) if r['id'] in run_ids]
+                    left = [r for r in self.records.waiting_runs(pid) if r['id'] in run_ids]
                     if left:
-                        self.records.drop_waiting(left)
-                        self.log(f'The training pass on project {pid} ended without taking up '
-                                 f'{len(left)} training(s) asked for: dropped.')
+                        self._fail_asks(pid, left)
+                        self.log(f'The training pass on project {pid} ended (exit code {code}) without taking up '
+                                 f'{len(left)} training(s) asked for: failed. Its output above says why.')
+                        ended.append(pid)
+        for pid in ended:
+            try:
+                self.publish_status(pid)
+            except Exception as e:  # noqa: BLE001 - the next pass publishes it
+                self.log(f'The status of project {pid} could not be published: {e}')
+
+    def _fail_asks(self, project_id: str, runs: List[dict]) -> None:
+        """End as failed the trainings asked for that a pass left waiting,
+        with their units' states, as a pass ends a run it found interrupted."""
+        states = self.records.states(project_id)
+        for r in runs:
+            self.records.update_run(r['id'], status='failed', finished_at=now_iso(), reason=NOT_RUN)
+            fid = r['field_id']
+            eligible = (states.get(fid) or {}).get('eligible')
+            if self.records.active(project_id, fid):
+                self.records.set_state(project_id, fid, READY, LAST_RUN_FAILED, eligible)
+            else:
+                self.records.set_state(project_id, fid, FAILED, TRAINING_FAILED, eligible)
+
+    def publish_status(self, project_id: str) -> None:
+        """Publish the project's status from the records, as a pass does."""
+        project = self.sync_client.projects.get(project_id)
+        shape = igt_shape(project)
+        if shape is not None:
+            self.reload_settings()
+            units = shown_units(shape, self.records, project_id, self.translating, self.speaking)
+            publish(self.sync_client, project, units_status(self.home, project_id, units, published_abouts(project)),
+                    checked_at=now_iso())
 
     def _drop_asks_of_gone(self, listed) -> None:
         """Drop the trainings asked for on a project deleted, or no longer
@@ -825,16 +864,9 @@ class Host:
         # decided on this unit just before compares its candidate with the
         # model in use when it decided, and at worst puts its own in use.
         self.records.promote(project_id, unit_id, run_id)
-        now = run_id
-        self.log(f'Project {project_id}, field {unit_id}: model {now} is in use, asked by {requester}.')
-        project = self.sync_client.projects.get(project_id)
-        shape = igt_shape(project)
-        if shape is not None:
-            self.reload_settings()
-            units = shown_units(shape, self.records, project_id, self.translating, self.speaking)
-            publish(self.sync_client, project, units_status(self.home, project_id, units, published_abouts(project)),
-                    checked_at=now_iso())
-        return {'unitId': unit_id, 'runId': now}
+        self.log(f'Project {project_id}, field {unit_id}: model {run_id} is in use, asked by {requester}.')
+        self.publish_status(project_id)
+        return {'unitId': unit_id, 'runId': run_id}
 
     def reload_settings(self) -> None:
         """Read settings.toml again before publishing, so that a long-running
@@ -889,10 +921,12 @@ class Host:
                 pass
 
     def preflight(self) -> None:
-        """Each plug-in a model in use needs checks its setup (CWoMP: one
-        GPU) before anything loads."""
-        for name in sorted({r['plugin'] for r in (self.records.run(a.run_id) for a in self.records.all_active())
-                            if r}):
+        """Each plug-in a model in use needs, and each Train now trains
+        with, checks its setup (CWoMP: one GPU) before anything loads, so a
+        server that could not train says so at its start, not at each
+        Train now."""
+        in_use = {r['plugin'] for r in (self.records.run(a.run_id) for a in self.records.all_active()) if r}
+        for name in sorted(in_use | set(self.train_plugins)):
             check = getattr(self.plugins.get(name), 'preflight', None)
             if check:
                 check()

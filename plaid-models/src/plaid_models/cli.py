@@ -185,6 +185,23 @@ def parser() -> argparse.ArgumentParser:
     return top
 
 
+def check_task_plugins(plugins: Plugins, args) -> None:
+    """Stop with one plain line when a plug-in the options name for a task
+    is no plug-in, trains another task, or lacks its libraries."""
+    from .tasks import GLOSS, SPEECH, TRANSLATION, task_of
+    for task, name in ((GLOSS, gloss_plugin(args)), (TRANSLATION, args.translation_plugin),
+                       (SPEECH, args.speech_plugin)):
+        if name is None:
+            continue
+        try:
+            plugin = plugins.get(name)
+        except KeyError as e:
+            raise SystemExit(e.args[0]) from None
+        if task_of(plugin) != task:
+            raise SystemExit(f'The plug-in "{name}" trains {task_of(plugin)}, not {task}.')
+        check_installed(plugins, [name])
+
+
 def check_installed(plugins: Plugins, names) -> None:
     """Stop with one plain line when a plug-in's libraries are missing (CWoMP:
     the ``cwomp`` extra), before anything else is read or written."""
@@ -251,7 +268,7 @@ def main(argv=None) -> None:
         if args.now and not args.project:
             raise SystemExit('--now trains one project: name it with --project.')
         if not args.dry_run:
-            check_installed(Plugins(args), task_plugin_names(args))
+            check_task_plugins(Plugins(args), args)
         from .trainer import Trainer
         client = _client(args.url, args.token_file)
         Trainer(client, home, Plugins(args), gloss_plugin(args),
@@ -260,13 +277,16 @@ def main(argv=None) -> None:
                 force=args.now, asked_only=args.asked_only, notify=False if args.no_notify else None,
                 reach=_reach(client)).run(args.project)
     elif args.command == 'rescore':
-        check_installed(Plugins(args), task_plugin_names(args))
+        check_task_plugins(Plugins(args), args)
         from .trainer import Trainer
         client = _client(args.url, args.token_file)
         Trainer(client, home, Plugins(args), gloss_plugin(args),
                 translation_plugin=args.translation_plugin, speech_plugin=args.speech_plugin,
                 reach=_reach(client)).rescore(args.project)
     elif args.command == 'serve':
+        # What Train now trains with too: a server that could not train
+        # would answer Train now and then train nothing.
+        check_task_plugins(Plugins(args), args)
         check_installed(Plugins(args), sorted(plugins_in_use(home)))
         from .serve import Host
         client = _client(args.url, args.token_file)
@@ -276,7 +296,8 @@ def main(argv=None) -> None:
              train_command=lambda pid: train_argv(args, pid),
              translating=args.translation_plugin is not None,
              speaking=args.speech_plugin is not None,
-             reach=_reach_when_up(client, args.sync_interval)).run_forever()
+             reach=_reach_when_up(client, args.sync_interval),
+             train_plugins=task_plugin_names(args)).run_forever()
     elif args.command == 'use':
         from plaid_client.services import Refusal
         from .project import igt_shape

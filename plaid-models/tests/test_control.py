@@ -160,7 +160,7 @@ def test_train_now_is_a_maintainers_and_waits_its_turn(tmp_path):
     ask(host, 'pb', {'action': 'train', 'unit_id': F.GLOSS}, ADMIN)
     assert len(home.records.waiting_runs('pb')) == 1
     # The pass over A ends without taking up its ask (it stopped early): the
-    # ask is dropped, and B's pass starts at the next sync.
+    # ask fails, and B's pass starts at the next sync.
     host._trainings['pa'][0].done = True
     host._reap_trainings()
     assert home.records.waiting_runs('pa') == []
@@ -474,3 +474,60 @@ def test_the_host_says_the_code_as_of_the_servers_start(tmp_path, monkeypatch):
     monkeypatch.setattr(serve, 'code_version', lambda: ('pulled', True))
     [out] = ask(host, 'pa', {'action': 'host'}, requester=ADMIN).results
     assert out['code'] == {'version': 'started', 'changed': False}
+
+
+def test_an_ask_the_pass_did_not_take_up_fails_on_the_card(tmp_path):
+    """MR-SERVE H2: the pass started for a Train now exits before it reaches
+    the project. The ask fails with a reason the field's card shows, in place
+    of vanishing, and is not started again."""
+    from plaid_models.serve import NOT_RUN
+    home, host, started = setup(tmp_path)
+    [out] = ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).results
+    assert out['started'] is True
+    [asked] = home.records.waiting_runs('pa')
+    host._trainings['pa'][0].done = True
+    host._reap_trainings()
+    assert home.records.waiting_runs() == [] and host.start_waiting() is None and len(started) == 1
+    run = home.records.run(asked['id'])
+    assert (run['status'], run['reason']) == ('failed', NOT_RUN) and run['finished_at']
+    unit = host.sync_client.projects_by_id['pa']['config']['igt']['trainedModelsStatus']['units'][F.GLOSS]
+    assert (unit['state'], unit['reason']) == ('ready', 'last-run-failed')
+    assert (unit['history'][0]['runId'], unit['history'][0]['outcome'], unit['history'][0]['failure'],
+            unit['history'][0]['failureDetail']) == (asked['id'], 'failed', 'error', NOT_RUN)
+    # The model in use stays in use.
+    assert unit['model']['runId'] == home.records.active('pa', F.GLOSS).run_id
+
+
+def test_serve_refuses_to_start_on_a_plug_in_it_could_not_train_with(tmp_path, monkeypatch):
+    """MR-SERVE H2: an unknown plug-in, one of another task, or one whose
+    libraries are missing stops serve at its start with one line."""
+    import pytest
+    from plaid_models import cli
+    from plaid_models.plugins.cwomp import CwompPlugin
+    base = ['serve', '--url', 'http://x', '--token-file', str(tmp_path / 't'), '--home', str(tmp_path)]
+    with pytest.raises(SystemExit, match='No plug-in "nosuch"'):
+        cli.main(base + ['--plugin', 'nosuch'])
+    with pytest.raises(SystemExit, match='The plug-in "memory" trains translation, not gloss.'):
+        cli.main(base + ['--plugin', 'memory'])
+    with pytest.raises(SystemExit, match='The plug-in "lookup" trains gloss, not speech-to-text.'):
+        cli.main(base + ['--plugin', 'none', '--speech-plugin', 'lookup'])
+
+    def missing(self):
+        raise SystemExit('CWoMP needs the plaid-models[cwomp] extra')
+    monkeypatch.setattr(CwompPlugin, 'check_installed', missing)
+    with pytest.raises(SystemExit, match=r'CWoMP needs the plaid-models\[cwomp\] extra'):
+        cli.main(base)
+
+
+def test_serve_preflights_the_plug_ins_train_now_trains_with(tmp_path):
+    checked = []
+
+    class Checked:
+        name = 'checked'
+
+        def preflight(self):
+            checked.append(self.name)
+    host = Host(None, Home(tmp_path), Plugins(made={'checked': Checked()}), log=lambda m: None,
+                train_plugins=['checked'])
+    host.preflight()
+    assert checked == ['checked']
