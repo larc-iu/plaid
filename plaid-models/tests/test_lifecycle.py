@@ -161,10 +161,15 @@ def test_a_project_the_server_no_longer_lists_is_pruned(tmp_path):
     assert F.PID not in home.records.project_ids()
 
 
-def test_nothing_is_pruned_from_a_narrowed_or_failed_listing(tmp_path):
+def test_nothing_is_pruned_from_a_narrowed_failed_or_maintainers_listing(tmp_path):
+    from plaid_models.access import Reach
     home, other = gone_project(tmp_path)
     trainer(other, home).run(['p-other'])
     trainer(other, home, dry_run=True).run()
+    # Not an admin's token: its listing misses the projects it has no role on.
+    other.project['maintainers'] = ['keeper@x.com']
+    Trainer(other, home, Plugins(), 'lookup', reach=Reach('keeper@x.com', False), log=lambda m: None).run()
+    assert home.records.active(F.PID, F.GLOSS) is not None
     other.list_fails = True
     try:
         trainer(other, home).run()
@@ -176,8 +181,9 @@ def test_nothing_is_pruned_from_a_narrowed_or_failed_listing(tmp_path):
 
 def test_a_maintainers_pass_covers_only_the_projects_its_owner_maintains(tmp_path):
     """A writer's project is skipped with one line, untouched: nothing read,
-    trained or published. One its owner no longer maintains is pruned as a
-    deleted one is, and a home trained by one account refuses another's."""
+    trained or published. One its owner no longer maintains is skipped too,
+    its models left on disk and in use for when they maintain it again, and a
+    home trained by one account refuses another's."""
     import pytest
     from plaid_models.access import Reach
     keeper = Reach('keeper@x.com', False)
@@ -197,8 +203,10 @@ def test_a_maintainers_pass_covers_only_the_projects_its_owner_maintains(tmp_pat
     assert home.records.active(F.PID, F.GLOSS) is not None and client.config_writes
 
     client.project['maintainers'] = ['root@x.com']
+    writes = len(client.config_writes)
     Trainer(client, home, Plugins(), 'lookup', reach=keeper, log=lambda m: None).run()
-    assert home.records.active(F.PID, F.GLOSS) is None and not home.project_models_dir(F.PID).exists()
+    assert home.records.active(F.PID, F.GLOSS) is not None and home.project_models_dir(F.PID).is_dir()
+    assert home.cache_dir(F.PID).is_dir() and len(client.config_writes) == writes
 
     with pytest.raises(SystemExit, match='holds the models keeper@x.com trains, not root@x.com'):
         Trainer(client, home, Plugins(), 'lookup', reach=Reach('root@x.com', True), log=lambda m: None).run()

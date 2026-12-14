@@ -381,8 +381,7 @@ class Trainer:
     def _check_server(self) -> None:
         """A home folder serves one Plaid server and one account, the ones
         its first pass named: a pass against another server would prune every
-        project of the first as gone, and one with another account's token
-        every project that account does not maintain."""
+        project of the first as gone."""
         url = getattr(self.client, 'base_url', None)
         if url:
             url = url.rstrip('/')
@@ -418,9 +417,11 @@ class Trainer:
             except Exception:  # noqa: BLE001 - one project's failure is not the others'
                 self.log(f'Project {p.get("name")} ({p["id"]}) failed:\n{traceback.format_exc()}')
         # Only a whole listing says a project is gone: never one narrowed by
-        # --project, and a listing that failed raised before this.
-        if not wanted:
-            self._prune_projects({p['id'] for p in listed if self.reach.covers(p)})
+        # --project, and a listing that failed raised before this. Only an
+        # admin's lists every project. A maintainer's pass deletes nothing, so
+        # a project they no longer maintain keeps its models and is skipped.
+        if not wanted and self.reach.admin:
+            self._prune_projects({p['id'] for p in listed})
 
     def _end_interrupted(self) -> None:
         """End as failed the runs a killed pass left ``training``, with
@@ -442,18 +443,15 @@ class Trainer:
                 else:
                     self.records.set_state(pid, fid, FAILED, TRAINING_FAILED, run.get('eligible'))
 
-    def _prune_projects(self, covered: set) -> None:
-        """Delete what the home folder holds of projects the token no longer
-        covers: one the server no longer lists (a project delete is a true
-        delete), or, for a maintainer's token, one its owner no longer
-        maintains. Example cache, model and work folders go, and the records
-        are closed. The home is bound to its account (_check_server), so
-        another account's projects are never in it."""
-        gone = (set(self.records.project_ids()) | self.home.known_project_dirs()) - covered
+    def _prune_projects(self, listed: set) -> None:
+        """Delete what the home folder holds of projects an admin's listing no
+        longer has (a project delete is a true delete): example cache, model
+        and work folders, and the records closed."""
+        gone = (set(self.records.project_ids()) | self.home.known_project_dirs()) - listed
         if not gone:
             return
         if self.dry_run:
-            self.log(f'Would delete what is kept of {len(gone)} project(s) no longer on the server or covered.')
+            self.log(f'Would delete what is kept of {len(gone)} project(s) no longer on the server.')
             return
         for pid in sorted(gone):
             for run in self.records.runs(pid):
@@ -462,8 +460,7 @@ class Trainer:
             shutil.rmtree(self.home.project_models_dir(pid), ignore_errors=True)
             shutil.rmtree(self.home.reports_dir(pid), ignore_errors=True)
             self.records.close(pid)
-            self.log(f'Project {pid} is no longer on the server or covered: its cache, models and records are '
-                     'closed.')
+            self.log(f'Project {pid} is no longer on the server: its cache, models and records are closed.')
 
     def project_pass(self, project_id: str) -> None:
         project = self.client.projects.get(project_id)

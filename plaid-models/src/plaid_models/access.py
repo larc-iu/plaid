@@ -9,9 +9,9 @@ its services, forget the ones it stopped serving).
 A project the token's owner is only a writer or a reader of, or one the
 token does not see at all, is not covered. The host reads none of its
 documents, trains nothing, publishes nothing and registers no service on
-it, and says so in one log line. The trainer prunes from its home what it
-holds of a project it no longer covers, as it does a deleted project, so a
-home is bound to one account as it is to one server.
+it, and says so in one log line. What the home holds of a project no
+longer covered stays on disk: only an admin's pass deletes, and only the
+projects the server no longer lists.
 """
 
 import base64
