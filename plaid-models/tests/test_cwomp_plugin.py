@@ -356,6 +356,31 @@ def test_serve_needs_the_extra_only_for_a_cwomp_model_in_use(tmp_path, monkeypat
     assert served == [True, True]
 
 
+def test_serve_started_while_the_server_is_down_waits_for_it(tmp_path, monkeypatch, capsys):
+    served, tries = [], []
+
+    class FakeHost:
+        def __init__(self, *a, reach=None, **kw):
+            self.reach = reach
+
+        def run_forever(self):
+            served.append(self.reach)
+
+    def reach(client, say=True):
+        tries.append(say)
+        if len(tries) < 3:
+            raise ConnectionError('the server is down')
+        return 'covered'
+
+    monkeypatch.setattr('plaid_models.serve.Host', FakeHost)
+    monkeypatch.setattr(cli, '_client', lambda url, token_file: None)
+    monkeypatch.setattr(cli, '_reach', reach)
+    monkeypatch.setattr(cli.time, 'sleep', lambda s: None)
+    cli.main(['serve', '--home', str(tmp_path), '--url', 'u', '--token-file', 't'])
+    assert served == ['covered'] and len(tries) == 3
+    assert capsys.readouterr().out.count('Cannot read the account (the server is down). Will try again.') == 2
+
+
 # --- serving: one LaBSE, each model's adapter on it ---------------------------------
 
 class FakeEncoders:

@@ -48,6 +48,7 @@ default model, needs the ``cwomp`` extra:
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 from . import settings
@@ -70,6 +71,18 @@ def _reach(client, say: bool = True):
     if say:
         print(reach.describe())
     return reach
+
+
+def _reach_when_up(client, interval: float):
+    """serve's reach, read again every ``interval`` seconds while the
+    server cannot answer, as serve's sync does, so a serve started while
+    Plaid is down waits for it."""
+    while True:
+        try:
+            return _reach(client, say=False)
+        except Exception as e:  # noqa: BLE001 - the server is down: try again
+            print(f'Cannot read the account ({e}). Will try again.')
+            time.sleep(interval)
 
 
 def _common(p: argparse.ArgumentParser, connect: bool = True) -> None:
@@ -243,7 +256,8 @@ def main(argv=None) -> None:
              sync_interval=args.sync_interval, sync_client=_client(args.url, args.token_file),
              train_command=lambda pid: train_argv(args, pid),
              translating=args.translation_plugin is not None,
-             speaking=args.speech_plugin is not None, reach=_reach(client, say=False)).run_forever()
+             speaking=args.speech_plugin is not None,
+             reach=_reach_when_up(client, args.sync_interval)).run_forever()
     elif args.command == 'use':
         from plaid_client.services import Refusal
         from .project import igt_shape
