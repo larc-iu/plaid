@@ -2987,6 +2987,7 @@ No language is refused.
 A language NLLB does not have, or a script of it NLLB does not have, trains under one fixed stand-in code, Latgalian's (`ltg_Latn`), and fine-tuning teaches the model what it stands for, as on the source side.
 Its block in the IGT app says the model learns the language from the project's translations alone.
 A run records the field's language and the NLLB code it trained under, and a model trained under the stand-in trains again at the first pass of a plaid-models that has the language's own code.
+That new model is scored on the same test sentences as the model in use, and the better one stays in use.
 A changed language trains the field again at the next pass, and the new model goes into use whatever its scores, since the old one translates into another language.
 A model is offered to the IGT app only while the field's language is the one it was trained for, so between the change and that pass the field has no trained translation service.
 

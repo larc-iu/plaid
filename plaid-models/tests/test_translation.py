@@ -261,24 +261,69 @@ def test_a_language_the_base_model_has_not_seen_trains_under_the_stand_in(tmp_pa
     assert (run['snapshot']['language'], run['snapshot']['language_code']) == ('eng', 'eng_Latn')
 
 
-def test_a_stand_in_model_trains_again_once_the_tables_learn_its_language(tmp_path, monkeypatch):
+def stand_in_model(tmp_path, monkeypatch, chrf=50.0):
+    """A field of ``lez`` with a model trained under the stand-in, then the
+    tables learning ``lez``: -> (client, home, spy, the model's run id)."""
     client = F.FakeClient(F.project(BOTH_ON, language='lez'), tdocs(12))
     home = Home(tmp_path)
-    spy = NllbLanguages(chrf=[50.0])
+    spy = NllbLanguages(chrf=[chrf])
     trainer(client, home, translation='tspy', spy=spy).run()
     first = home.records.active(F.PID, F.TRANS).run_id
     t = trainer(client, home, translation='tspy', spy=spy)
     t.run()
     assert t.decisions[F.PID][F.TRANS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
     monkeypatch.setitem(nllb.LANGUAGES, 'lez', 'rus_Cyrl')
-    spy.chrf = [10.0, 99.0]  # the candidate, then the incumbent if it were scored
+    return client, home, spy, first
+
+
+def pass_decision(client, home, spy):
     t = trainer(client, home, translation='tspy', spy=spy)
     t.run()
-    assert t.decisions[F.PID][F.TRANS] == planner.Decision(planner.TRAIN, planner.LANGUAGE_CHANGED)
+    return t.decisions[F.PID][F.TRANS]
+
+
+def test_a_stand_in_model_trains_again_once_the_tables_learn_its_language(tmp_path, monkeypatch):
+    client, home, spy, first = stand_in_model(tmp_path, monkeypatch)
+    spy.chrf = [60.0, 50.0]  # the candidate, then the incumbent on the same test sentences
+    assert pass_decision(client, home, spy) == planner.Decision(planner.TRAIN, planner.LANGUAGE_CHANGED)
     run = home.records.run(home.records.active(F.PID, F.TRANS).run_id)
-    # The candidate goes in, whatever its score: the stand-in model would train again every pass.
     assert run['id'] != first and run['snapshot']['language_code'] == 'rus_Cyrl'
+    assert run['decision_reason'] == planner.BETTER
     assert 'newLanguage' not in status_of(client)['units'][F.TRANS]['about']
+    # Once, and then not again.
+    assert pass_decision(client, home, spy) == planner.Decision(planner.SKIP, planner.UNCHANGED)
+    assert len(spy.trained) == 2
+
+
+def test_a_worse_model_under_the_new_code_does_not_replace_the_stand_in_one(tmp_path, monkeypatch):
+    client, home, spy, first = stand_in_model(tmp_path, monkeypatch)
+    spy.chrf = [10.0, 50.0]
+    assert pass_decision(client, home, spy) == planner.Decision(planner.TRAIN, planner.LANGUAGE_CHANGED)
+    assert home.records.active(F.PID, F.TRANS).run_id == first
+    # The candidate that lost is the basis now: no training every pass.
+    assert pass_decision(client, home, spy) == planner.Decision(planner.SKIP, planner.UNCHANGED)
+    assert len(spy.trained) == 2
+
+
+def test_a_failed_retrain_under_the_new_code_is_not_retried_on_the_same_data(tmp_path, monkeypatch):
+    client, home, spy, first = stand_in_model(tmp_path, monkeypatch)
+    spy.nothing = True
+    assert pass_decision(client, home, spy) == planner.Decision(planner.TRAIN, planner.LANGUAGE_CHANGED)
+    assert home.records.last_run(F.PID, F.TRANS)['status'] == 'failed'
+    assert home.records.active(F.PID, F.TRANS).run_id == first
+    assert pass_decision(client, home, spy) == planner.Decision(planner.SKIP, planner.FAILED_ON_THIS_DATA)
+    assert len(spy.trained) == 2
+
+
+def test_switching_away_from_the_plugin_is_a_plugin_change_not_a_language_change(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='lez'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home, translation='tspy', spy=NllbLanguages()).run()
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.TRANS] == planner.Decision(planner.TRAIN, planner.PLUGIN_CHANGED)
+    run = home.records.run(home.records.active(F.PID, F.TRANS).run_id)
+    assert run['plugin'] == 'memory' and run['decision_reason'] == planner.PLUGIN_CHANGED
 
 
 def test_a_field_an_older_trainer_refused_trains_at_the_next_pass(tmp_path):

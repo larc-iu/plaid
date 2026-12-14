@@ -42,6 +42,9 @@ class Active:
     training_version: Optional[str] = None
     #: The language its basis was trained for (a translation unit's), or None.
     language: Optional[str] = None
+    #: The language code its basis was trained under, where the plug-in
+    #: recorded one (a stand-in's, say), or None.
+    language_code: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -74,7 +77,8 @@ def next_training_at(basis_eligible: int, task: str = 'gloss') -> int:
 
 def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
          failed_digest: Optional[str] = None, digest: Optional[str] = None, force: bool = False,
-         training_version: Optional[str] = None, language: Optional[str] = None, task: str = 'gloss') -> Decision:
+         training_version: Optional[str] = None, language: Optional[str] = None, task: str = 'gloss',
+         language_code: Optional[str] = None) -> Decision:
     """Whether to train a field now. ``eligible`` counts its eligible
     sentences, ``split`` is the split they make today, ``active`` the model
     in use (None for none). ``failed_digest`` is the data digest of the last
@@ -84,7 +88,9 @@ def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
     the minimum or with nothing to score. ``training_version`` is the
     plug-in's: a model whose basis was trained with another trains again.
     ``language`` is a translation unit's field's language: a model whose
-    basis was trained for another trains again. ``task`` is the unit's,
+    basis was trained for another trains again, and so does one whose basis
+    recorded another ``language_code`` than the plug-in gives that language
+    now (a stand-in, once the plug-in has the language's own code). ``task`` is the unit's,
     whose minimum applies."""
     if eligible < minimum_sentences(task):
         return Decision(NOT_ENOUGH_DATA, TOO_FEW_SENTENCES)
@@ -95,6 +101,8 @@ def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
     elif active.plugin != plugin or active.training_version != training_version:
         reason = PLUGIN_CHANGED
     elif active.language != language:
+        reason = LANGUAGE_CHANGED
+    elif active.language_code is not None and active.language_code != language_code:
         reason = LANGUAGE_CHANGED
     elif active.split_unit != split.unit or tuple(active.held_out_ids) != tuple(split.held_out_ids):
         reason = HELD_OUT_CHANGED

@@ -107,6 +107,20 @@ def test_a_new_training_version_trains_again():
     assert P.plan(20, sp(), 'cwomp', same, training_version='2') == P.Decision(P.SKIP, P.UNCHANGED)
 
 
+def test_a_changed_language_code_trains_again_and_a_failure_on_it_is_not_retried():
+    stand_in = P.Active('nllb', 300, 'document', ('d1',), None, 'lez', 'ltg_Latn')
+    got = P.plan(300, sp(), 'nllb', stand_in, language='lez', language_code='rus_Cyrl', task='translation')
+    assert got == P.Decision(P.TRAIN, P.LANGUAGE_CHANGED)
+    assert P.plan(300, sp(), 'nllb', stand_in, 'x', 'x', language='lez', language_code='rus_Cyrl',
+                  task='translation') == P.Decision(P.SKIP, P.FAILED_ON_THIS_DATA)
+    assert P.plan(300, sp(), 'nllb', stand_in, language='lez', language_code='ltg_Latn',
+                  task='translation') == P.Decision(P.SKIP, P.UNCHANGED)
+    # A basis that recorded no code compares nothing.
+    old = P.Active('nllb', 300, 'document', ('d1',), None, 'lez')
+    assert P.plan(300, sp(), 'nllb', old, language='lez', language_code='rus_Cyrl',
+                  task='translation') == P.Decision(P.SKIP, P.UNCHANGED)
+
+
 def test_a_model_of_a_changed_method_goes_in_whatever_it_scores():
     worse = P.choose({'word_accuracy': 0.74}, {'word_accuracy': 0.75}, method_changed=True)
     assert worse == P.Decision(P.PROMOTE, P.PLUGIN_CHANGED)

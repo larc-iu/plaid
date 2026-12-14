@@ -699,9 +699,11 @@ class Trainer:
         snapshot = basis.get('snapshot') or {}
         # The language is the model in use's own: a model trained for another
         # language trains again, whatever a later candidate was trained for.
+        # Its code is the basis's: a candidate trained under a new code for
+        # the same language that lost to it is not trained again.
         return Active(run['plugin'], basis.get('eligible') or 0, sp.get('unit'),
                       tuple(sp.get('held_out_ids') or ()), snapshot.get('training_version'),
-                      (run.get('snapshot') or {}).get('language')), run
+                      (run.get('snapshot') or {}).get('language'), snapshot.get('language_code')), run
 
     @staticmethod
     def _language_problem(u: Unit, plugin) -> Optional[str]:
@@ -710,17 +712,6 @@ class Trainer:
         if u.task != TRANSLATION:
             return None
         return language_problem(plugin, u.language)
-
-    @staticmethod
-    def _code_changed(u: Unit, plugin, run: Optional[dict]) -> bool:
-        """Whether a translation model was trained under another language
-        code than the plug-in gives the field's language now: a stand-in
-        code, before the plug-in learned the language's own. A run that
-        records no code changes nothing."""
-        if u.task != TRANSLATION or not run:
-            return False
-        had = (run.get('snapshot') or {}).get('language_code')
-        return had is not None and had != language_code(plugin, u.language)
 
     def _unit_pass(self, project, shape, u: Unit, context, by_doc, versions, sp: Split,
                    force: Optional[bool] = None) -> Optional[tuple]:
@@ -741,15 +732,14 @@ class Trainer:
                          else None)
         problem = self._language_problem(u, plugin)
         if problem:
-            # Before any count: a field whose language is unknown or not one
-            # the plug-in knows has nothing to train, whatever its data.
+            # Before any count: a translation field with no language has
+            # nothing to train, whatever its data.
             decision = planner.Decision(planner.NOT_ENOUGH_DATA, problem)
         else:
             decision = planner.plan(eligible, sp, plugin.name, active, failed_digest, digest, force=force,
                                     training_version=getattr(plugin, 'training_version', None),
-                                    language=language, task=u.task)
-            if decision.reason == planner.UNCHANGED and self._code_changed(u, plugin, active_run):
-                decision = planner.Decision(planner.TRAIN, planner.LANGUAGE_CHANGED)
+                                    language=language, task=u.task,
+                                    language_code=language_code(plugin, language))
             can_train = getattr(plugin, 'can_train', None)
             if decision.action == planner.TRAIN and can_train and not can_train(list(sp.train)):
                 decision = planner.Decision(planner.NOT_ENOUGH_DATA, planner.NOTHING_TO_SCORE)
@@ -841,8 +831,7 @@ class Trainer:
             # A model in use trained for another language is no comparison:
             # its scores are for another language, and the candidate goes in.
             language_changed = (u.task == TRANSLATION and active_run is not None
-                                and ((active_run.get('snapshot') or {}).get('language') != language
-                                     or self._code_changed(u, plugin, active_run)))
+                                and (active_run.get('snapshot') or {}).get('language') != language)
             if language_changed:
                 inc_scores, comparable = None, True
             else:
