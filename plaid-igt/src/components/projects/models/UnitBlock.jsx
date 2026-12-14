@@ -21,12 +21,15 @@ import {
   otherProjectLine,
   scaleLine,
   scoresList,
+  stateLine,
   unitName,
 } from './labels.js';
 import { TrainingsTable } from './TrainingsTable.jsx';
 
 // The reasons that say the latest training failed while a model is in use.
 const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
+// The reasons of a training that failed on its data.
+const FAILED_FAMILY = new Set(['last-run-failed', 'training-failed', 'predicts-nothing']);
 
 /**
  * One unit (one gloss field, the translation field, or the project's
@@ -253,6 +256,8 @@ export const UnitBlock = ({
             outcome: null,
             live: live.state,
             trigger: live.trigger,
+            asked: live.asked,
+            askedByName: live.askedByName,
             trainSentences: live.trainSentences,
             heldOutSentences: live.heldOutSentences,
             score: null,
@@ -263,6 +268,16 @@ export const UnitBlock = ({
       : unit.history;
   // A reason with words of its own: a translation field's missing language.
   const reasonLine = REASON_LINES[reason] ? t(REASON_LINES[reason]) : null;
+  // Why the latest training put no model in use, and when the field trains
+  // again. A failed training's data is not tried again until it changes,
+  // which is said only where no count is: a training asked for that never
+  // began failed on no data, so it is not said for that one either.
+  const notStarted =
+    unit.history[0]?.outcome === 'failed' && unit.history[0].failure === 'not-started';
+  const whyLine =
+    live || (FAILED_FAMILY.has(reason) && (notStarted || next))
+      ? null
+      : stateLine(reason, unit.task);
   // A language the model's base has not seen, as of the last pass, while it
   // is still the field's. It names the code and its name where the browser
   // knows one.
@@ -404,6 +419,11 @@ export const UnitBlock = ({
               </p>
             )}
             {failedLine && <p className="text-muted-foreground">{failedLine}</p>}
+            {whyLine && (
+              <p className="text-muted-foreground" data-testid="state-reason">
+                {whyLine}
+              </p>
+            )}
             {otherLanguageLine && <p data-testid="other-language">{otherLanguageLine}</p>}
             {newLanguageLine && (
               <p className="text-muted-foreground" data-testid="new-language">

@@ -699,6 +699,9 @@ class Host:
                      'outcome': 'failed' if failed else (r.get('decision') or 'promoted')}
             if failed:
                 entry['failure'] = failure_of(r.get('reason'))[0]
+            elif r.get('decision_reason'):
+                # Why its model went in or not, which the page words.
+                entry['outcomeReason'] = r['decision_reason']
             recent.append(entry)
         loaded = []
         for run_id, mb in self.cache.held():

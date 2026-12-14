@@ -49,15 +49,30 @@ const TRAINED_MODELS_STATUS_KEY = 'trainedModelsStatus';
 
 const MODEL_STATES = ['not-enough-data', 'training', 'ready', 'failed', 'off'];
 const OUTCOMES = ['promoted', 'kept-incumbent', 'failed'];
-const FAILURES = ['predicts-nothing', 'out-of-memory', 'interrupted', 'error'];
+const FAILURES = [
+  'predicts-nothing',
+  'out-of-memory',
+  'interrupted',
+  'not-scored',
+  'not-started',
+  'error',
+];
 const TRIGGERS = [
   'no-model',
   'grew',
   'held-out-changed',
   'plugin-changed',
   'language-changed',
+  'model-files-missing',
   'asked',
 ];
+
+// Who asked for a training: `asked` true for one a person asked for, and
+// their name where the model server recorded it.
+const askedBy = (e) => ({
+  asked: e.asked === true,
+  askedByName: e.asked === true ? str(e.askedByName) : null,
+});
 
 /**
  * The tasks the page knows, in the order of their tabs, which is the order
@@ -170,6 +185,10 @@ const historyEntry = (e) => ({
   finishedAt: str(e.finishedAt),
   trigger: TRIGGERS.includes(e.trigger) ? e.trigger : null,
   outcome: OUTCOMES.includes(e.outcome) ? e.outcome : null,
+  // Why its model went in or not, as recorded: the labels word the codes
+  // they know, and read any other as no reason.
+  outcomeReason: str(e.outcomeReason),
+  ...askedBy(e),
   eligibleSentences: count(e.eligibleSentences),
   split: ['document', 'sentence'].includes(e.split) ? e.split : null,
   trainSentences: count(e.trainSentences),
@@ -336,6 +355,7 @@ export const readTrainings = (answer) => {
       askedAt: str(e.askedAt),
       startedAt: str(e.startedAt),
       trigger: TRIGGERS.includes(e.trigger) ? e.trigger : null,
+      ...askedBy(e),
       trainSentences: count(e.trainSentences),
       heldOutSentences: count(e.heldOutSentences),
       ahead: e.state === 'waiting' ? count(e.ahead) : null,
@@ -399,6 +419,7 @@ export const readModelHost = (answer) => {
       startedAt: str(e.startedAt),
       finishedAt: str(e.finishedAt),
       outcome: OUTCOMES.includes(e.outcome) ? e.outcome : null,
+      outcomeReason: str(e.outcomeReason),
       failure: FAILURES.includes(e.failure) ? e.failure : null,
     })),
     loaded: entries(answer?.loaded, (e) => ({ megabytes: megabytes(e.megabytes) })),

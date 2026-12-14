@@ -347,6 +347,7 @@ def test_the_host_says_what_trains_waits_ended_and_is_loaded_across_projects(tmp
     assert [(r['projectId'], r['outcome'], r['task'], r['plugin']) for r in idle['recent']] == [
         ('pb', 'promoted', 'gloss', 'lookup'), ('pa', 'promoted', 'gloss', 'lookup')]
     assert all(r['startedAt'] and r['finishedAt'] for r in idle['recent'])
+    assert [r['outcomeReason'] for r in idle['recent']] == ['first-model', 'first-model']
     # A failure says why.
     home.records.add_run(project_id='pa', field_id=F.GLOSS, plugin='lookup', status='failed',
                          started_at='2026-12-14T09:00:00Z', finished_at='2099-01-01T00:00:00Z',

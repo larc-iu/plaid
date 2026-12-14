@@ -27,9 +27,12 @@ import {
 import {
   failureLine,
   liveLine,
+  outcomeLine,
+  refusalLine,
   resultLabel,
   scoreName,
   scoreValue,
+  startedBy,
   trainingTime,
   triggerLabel,
 } from './labels.js';
@@ -177,11 +180,16 @@ const TrainingFacts = ({ entry, task, current }) => {
   const when = entry.finishedAt ?? entry.startedAt;
   const result = resultLabel(entry);
   const why = triggerLabel(entry);
+  const outcome = outcomeLine(entry, task);
   return (
     <div className="mt-2 flex flex-col gap-1 text-sm" data-testid="training-facts">
       <p className="text-muted-foreground">
         <span title={fullTimestamp(when)}>{[result, why].filter(Boolean).join(' · ')}</span>
       </p>
+      <p className="text-muted-foreground" data-testid="started-by">
+        {t('Started by: {who}', { who: startedBy(entry) })}
+      </p>
+      {outcome && <p data-testid="training-outcome">{outcome}</p>}
       {entry.outcome === 'failed' ? (
         <FailedFacts entry={entry} task={task} />
       ) : (
@@ -225,8 +233,12 @@ const LiveFacts = ({ live, after, task }) => {
           {t('Asked for {time}.', { time: dateTime(live.askedAt) })}
         </p>
       )}
-      {why && (
-        <p className="text-muted-foreground">{t('Started by: {trigger}', { trigger: why })}</p>
+      <p className="text-muted-foreground" data-testid="started-by">
+        {t('Started by: {who}', { who: startedBy(live) })}
+      </p>
+      {/* Train now's reason is who started it, said above. */}
+      {why && live.trigger !== 'asked' && (
+        <p className="text-muted-foreground">{t('Reason: {reason}', { reason: why })}</p>
       )}
       {sizes && (
         <p>
@@ -362,7 +374,7 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
         // A first page that fails leaves no list, so the line stands alone.
         if (!keep) setState(null);
         // Not running, the tab shows that in place of this page.
-        setFailed(err?.message || t('Failed to read the report.'));
+        setFailed(refusalLine(err, t('Failed to read the report.')));
       } finally {
         if (mine === asked.current) setLoading(false);
       }
@@ -409,7 +421,7 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
     } catch (err) {
       // A refusal is the service's own sentence, never red. A server found
       // gone needs no toast: the page says so in place of everything.
-      if (!err?.notLive) notifyInfo(err?.message || t('Failed to read the report.'));
+      if (!err?.notLive) notifyInfo(refusalLine(err, t('Failed to read the report.')));
       setCopying(false);
       return;
     }

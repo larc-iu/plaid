@@ -40,6 +40,7 @@ const HISTORY = [
     finishedAt: '2026-12-13T03:12:09Z',
     trigger: 'grew',
     outcome: 'promoted',
+    outcomeReason: 'better',
     trainSentences: 403,
     heldOutSentences: 21,
     heldOutWords: 96,
@@ -65,6 +66,9 @@ const HISTORY = [
     finishedAt: '2026-12-06T03:10:00Z',
     trigger: 'held-out-changed',
     outcome: 'promoted',
+    outcomeReason: 'better',
+    asked: true,
+    askedByName: 'Ana Ruiz',
     trainSentences: 338,
     heldOutSentences: 18,
     heldOutWords: 90,
@@ -111,6 +115,7 @@ const TR_HISTORY = [
     finishedAt: '2026-12-13T04:40:00Z',
     trigger: 'grew',
     outcome: 'promoted',
+    outcomeReason: 'better',
     eligibleSentences: 64,
     split: 'document',
     trainSentences: 58,
@@ -129,6 +134,7 @@ const TR_HISTORY = [
     finishedAt: '2026-12-06T04:30:00Z',
     trigger: 'no-model',
     outcome: 'promoted',
+    outcomeReason: 'first-model',
     eligibleSentences: 40,
     split: 'document',
     trainSentences: 36,
@@ -728,10 +734,46 @@ describe('a unit block', () => {
   });
 
   it('says nothing of a reason it has no words for, and survives an unknown state', async () => {
-    const v = await mount(project(status({ g1: unit({ reason: 'nothing-to-score' }) })));
+    const v = await mount(project(status({ g1: unit({ reason: 'someday' }) })));
     expect(lines(block(v.container))).toHaveLength(2);
     const w = await mount(project(status({ g1: unit({ reason: 'someday', state: 'later' }) })));
     expect(block(w.container).querySelector('[data-unit-state]')).toBe(null);
+  });
+
+  it('says why the latest training put no model in use, and when the field trains again', async () => {
+    const say = async (extra) => {
+      const v = await mount(project(status({ g1: unit(extra) })));
+      await settle(v);
+      return block(v.container).querySelector('[data-testid="state-reason"]')?.textContent ?? null;
+    };
+    expect(await say({ reason: 'incumbent-could-not-be-scored' })).toBe(
+      'The latest training could not be compared with this model, which stays in use. It trains again at the next training.',
+    );
+    expect(await say({ reason: 'last-run-interrupted' })).toBe(
+      'The latest training was stopped before it finished. It trains again at the next training.',
+    );
+    expect(
+      await say({
+        state: 'not-enough-data',
+        reason: 'nothing-to-score',
+        model: null,
+        history: [],
+        nextTrainingSentences: null,
+      }),
+    ).toBe('Too few checked sentences to both train and test a model.');
+    // A failed training waits for its data to change where no count is given.
+    expect(await say({ reason: 'last-run-failed', nextTrainingSentences: null })).toBe(
+      'The field trains again once its checked sentences change.',
+    );
+    expect(await say({ reason: 'last-run-failed' })).toBe(null);
+    // A training asked for that never began did not fail on its data.
+    expect(
+      await say({
+        reason: 'last-run-failed',
+        nextTrainingSentences: null,
+        history: [{ ...HISTORY[2], failure: 'not-started' }, ...HISTORY.slice(0, 2)],
+      }),
+    ).toBe(null);
   });
 
   it('says training, failure and a kept model in neutral lines', async () => {
@@ -799,6 +841,44 @@ describe('a unit block', () => {
     expect(notifyInfo).toHaveBeenCalledWith(
       'This field has a training waiting or under way. Try again when it ends.',
     );
+  });
+
+  it("words a refusal it knows by its code in the reader's language, whatever the server's sentence", async () => {
+    const client = fakeClient({
+      answer: () => {
+        throw Object.assign(new Error('Seul un mainteneur, en anglais du serveur.'), {
+          code: 'not-a-maintainer',
+        });
+      },
+    });
+    const v = await mount(project(status({ g1: unit() })), { client });
+    await settle(v);
+    await v.step(async () => button(block(v.container), 'Train now').click());
+    await settle(v);
+    expect(notifyInfo).toHaveBeenCalledWith('Only a maintainer of this project may do this.');
+  });
+
+  it('shows the refusal of the training a field switched on asks for', async () => {
+    const client = fakeClient({
+      answer: (d) => {
+        if (d.action !== 'train') return { trainings: [] };
+        throw Object.assign(new Error('This project has nothing to train.'), {
+          code: 'nothing-to-train',
+        });
+      },
+    });
+    const v = await mount(
+      project(status({ g1: unit() }), { trainedModels: { fields: { g1: false } } }),
+      { client, update: vi.fn(async () => null) },
+    );
+    await settle(v);
+    const flip = v.container.querySelector('[data-field="g1"] [role="switch"]');
+    await v.step(async () => flip.click());
+    await settle(v);
+    expect(client.messages.requestService.mock.calls.some((c) => c[2].action === 'train')).toBe(
+      true,
+    );
+    expect(notifyInfo).toHaveBeenCalledWith('This project has nothing to train.');
   });
 
   it("puts a kept model in use from its training's page after a confirmation", async () => {
@@ -952,7 +1032,7 @@ describe('a training waiting or under way', () => {
     const first = g1.querySelector('tbody tr');
     expect(first.textContent).toContain('Training now');
     expect(first.textContent).toContain('380');
-    expect(first.textContent).toContain('Request');
+    expect(texts(first, 'td').at(-1)).toBe('Train now');
     expect(all(g1, 'tbody tr')).toHaveLength(HISTORY.length + 1);
     const g2 = block(v.container, 'g2');
     expect(g2.querySelector('[data-testid="unit-live"]').textContent).toBe(
@@ -1148,7 +1228,7 @@ describe('a training waiting or under way', () => {
     expect(texts(facts, 'p')).toEqual([
       expect.stringMatching(/^Training since /),
       `Asked for ${dateTime(TRAINING.askedAt)}.`,
-      'Started by: Request',
+      'Started by: Train now',
       'It trains on 380 sentences and is tested on 20 test sentences.',
       'No scores yet.',
     ]);
@@ -1461,10 +1541,11 @@ describe('the trainings table', () => {
         '21',
         '81%',
         'Success · Current model',
-        'More training data',
+        'Nightly training',
       ],
-      [dateTime('2026-12-06T03:10:00Z'), '338', '18', '77%', 'Success', 'Test set changed'],
-      [dateTime('2026-11-29T03:00:00Z'), '', '', 'No score', 'Failed', ''],
+      // Started by the person who asked, by name.
+      [dateTime('2026-12-06T03:10:00Z'), '338', '18', '77%', 'Success', 'Ana Ruiz'],
+      [dateTime('2026-11-29T03:00:00Z'), '', '', 'No score', 'Failed', 'Nightly training'],
     ]);
     expect(rows[1].querySelector('a').getAttribute('href')).toBe(
       '/projects/p1?tab=models&models=gloss&training=r2',
@@ -1581,6 +1662,7 @@ describe("a training's page", () => {
     );
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
       'Success · Current model · More training data',
+      'Started by: Nightly training',
       'Trained on 403 sentences, scored on 21 test sentences.',
     ]);
     expect(v.container.querySelector('[data-testid="same-test"]').textContent).toBe(
@@ -1718,7 +1800,7 @@ describe("a training's page", () => {
       all(v.container.querySelector(`[data-testid="${id}"]`), 'tr').map((r) => texts(r, 'td'));
     expect(rowsOf('method-settings')).toEqual([['Learning rate', '0.00002']]);
     expect(texts(v.container, '[data-testid="training-data"] p')).toEqual([
-      'Started by: More training data',
+      'Reason: More training data',
       '403 sentences to train on and 21 test sentences, of 424 checked sentences.',
       '2 test documents. About 10% of the documents are set aside for testing.',
       'Always test: Pear story.',
@@ -1740,6 +1822,7 @@ describe("a training's page", () => {
     });
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p').slice(1)).toEqual([
+      'Started by: Nightly training',
       'This training failed and produced no scores.',
       'No cause was recorded.',
     ]);
@@ -1754,11 +1837,73 @@ describe("a training's page", () => {
       path: '/projects/p1?tab=models&training=r1',
     });
     await settle(w);
-    expect(texts(w.container, '[data-testid="training-facts"] > p').slice(1)).toEqual([
+    expect(texts(w.container, '[data-testid="training-facts"] > p').slice(2)).toEqual([
       'This training failed and produced no scores.',
       'Its model proposed no analysis, so it was not used.',
       'It had 102 sentences to train on and 29 test sentences.',
     ]);
+  });
+
+  it('says Success only for a model that beat the one in use or had none, and why another went in or not', async () => {
+    const page = async (entry) => {
+      const v = await mount(
+        project(status({ g1: unit({ history: [{ ...HISTORY[1], ...entry }] }) })),
+        {
+          path: '/projects/p1?tab=models&training=r2',
+        },
+      );
+      await settle(v);
+      const facts = texts(v.container, '[data-testid="training-facts"] > p');
+      const why = v.container.querySelector('[data-testid="training-outcome"]');
+      return [facts[0], why?.textContent ?? null];
+    };
+    expect(await page({ outcomeReason: 'first-model' })).toEqual([
+      'Success · Test set changed',
+      null,
+    ]);
+    expect(await page({ outcomeReason: 'incumbent-trained-on-held-out' })).toEqual([
+      'Put in use · Test set changed',
+      'Put in use without a comparison: the model before it was trained on some of the test sentences.',
+    ]);
+    expect(await page({ outcomeReason: 'incumbent-cannot-load' })).toEqual([
+      'Put in use · Test set changed',
+      'Put in use without a comparison: the model before it could no longer be loaded.',
+    ]);
+    expect(await page({ outcome: 'kept-incumbent', outcomeReason: 'not-better' })).toEqual([
+      'No improvement · Test set changed',
+      'It did not score better than the model then in use, so it was not used.',
+    ]);
+    expect(
+      await page({ outcome: 'kept-incumbent', outcomeReason: 'incumbent-could-not-be-scored' }),
+    ).toEqual([
+      'Not used · Test set changed',
+      'Not used: the model then in use could not be scored to compare with it.',
+    ]);
+    // A reason the app does not know: what happened, and no code.
+    expect(await page({ outcomeReason: 'someday' })).toEqual([
+      'Put in use · Test set changed',
+      null,
+    ]);
+  });
+
+  it('says a training that got no score, or that the model server could not start', async () => {
+    const say = async (failure) => {
+      const v = await mount(
+        project(status({ g1: unit({ history: [{ ...HISTORY[2], failure }] }) })),
+        { path: '/projects/p1?tab=models&training=r1' },
+      );
+      await settle(v);
+      return texts(v.container, '[data-testid="training-facts"] > p');
+    };
+    expect(await say('not-scored')).toEqual([
+      'Failed · No score',
+      'Started by: Nightly training',
+      'This training failed and produced no scores.',
+      'Its model got no score on the test sentences, so it was not used.',
+    ]);
+    expect(
+      (await say('not-started')).slice(0, 1).concat((await say('not-started')).slice(-1)),
+    ).toEqual(['Failed · Did not start', 'The model server could not start it.']);
   });
 
   it('says the GPU ran out of memory, or an error with its own line', async () => {
@@ -1769,6 +1914,7 @@ describe("a training's page", () => {
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
       'Failed · Out of GPU memory',
+      'Started by: Nightly training',
       'This training failed and produced no scores.',
       'Training ran out of GPU memory.',
     ]);
@@ -1783,6 +1929,7 @@ describe("a training's page", () => {
     await settle(w);
     expect(texts(w.container, '[data-testid="training-facts"] > p')).toEqual([
       'Failed · Error',
+      'Started by: Nightly training',
       'This training failed and produced no scores.',
       'It stopped on an error.',
       'ValueError: the lexicon has no entry for <unk>',
@@ -2303,9 +2450,9 @@ describe('the translation section', () => {
         '6',
         '41.4',
         'Success · Current model',
-        'More training data',
+        'Nightly training',
       ],
-      [dateTime('2026-12-06T04:30:00Z'), '36', '4', '30.0', 'Success', 'First training'],
+      [dateTime('2026-12-06T04:30:00Z'), '36', '4', '30.0', 'Success', 'Nightly training'],
     ]);
   });
 
@@ -2316,6 +2463,7 @@ describe('the translation section', () => {
       startedAt: '2026-12-14T04:00:00Z',
       finishedAt: '2026-12-14T04:40:00Z',
       trigger: 'language-changed',
+      outcomeReason: 'language-changed',
       incumbent: undefined,
     };
     const history = [changed, { ...TR_HISTORY[0], inUse: false }, TR_HISTORY[1]];
@@ -2324,8 +2472,12 @@ describe('the translation section', () => {
       client: fakeClient({ answer: trReportAnswer(TR_SENTENCES(1)) }),
     });
     await settle(v);
+    // Put in use with no comparison: never Success.
     expect(texts(v.container, '[data-testid="training-facts"] > p')[0]).toBe(
-      'Success · Current model · Language changed',
+      'Put in use · Current model · Language changed',
+    );
+    expect(v.container.querySelector('[data-testid="training-outcome"]').textContent).toBe(
+      'Put in use without a comparison: the model before it translates into another language.',
     );
     const scores = v.container.querySelector('[data-testid="scores"]');
     expect(all(scores, 'tbody tr').map((r) => texts(r, 'td'))[0]).toEqual([
@@ -2392,7 +2544,9 @@ describe('the translation section', () => {
       language: 'eng',
       model: { ...trUnit().model, language: 'en', sameLanguage: true },
     });
-    const v = await mount(project(status({ tr: respelled }), ON, { language: 'eng' }), { path: at });
+    const v = await mount(project(status({ tr: respelled }), ON, { language: 'eng' }), {
+      path: at,
+    });
     expect(block(v.container, 'tr').querySelector('[data-testid="other-language"]')).toBe(null);
     // The server says another language, though the tags look alike to nobody.
     const other = trUnit({
@@ -2541,6 +2695,7 @@ describe("a translation training's page", () => {
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
       'Success · Current model · More training data',
+      'Started by: Nightly training',
       'Trained on 58 sentences, scored on 6 test sentences.',
     ]);
     const scores = v.container.querySelector('[data-testid="scores"]');
@@ -2692,6 +2847,7 @@ const SP_HISTORY = [
     finishedAt: '2026-12-13T05:40:00Z',
     trigger: 'grew',
     outcome: 'promoted',
+    outcomeReason: 'better',
     eligibleSentences: 412,
     split: 'document',
     trainSentences: 371,
@@ -2793,7 +2949,7 @@ describe('the speech-to-text section', () => {
       '41',
       '18.3%',
       'Success · Current model',
-      'More training data',
+      'Nightly training',
     ]);
   });
 
@@ -2874,6 +3030,7 @@ describe("a speech-to-text training's page", () => {
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
       'Success · Current model · More training data',
+      'Started by: Nightly training',
       'Trained on 371 segments, scored on 41 test segments.',
     ]);
     const scores = v.container.querySelector('[data-testid="scores"]');

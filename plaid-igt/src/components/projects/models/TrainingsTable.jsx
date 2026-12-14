@@ -3,7 +3,7 @@ import { DataTable } from '@ui/components/shared/data-table.jsx';
 import { fullTimestamp } from '@ui/lib/formatTime.js';
 import { t, tc } from '@ui/lib/i18n.js';
 import { SPEECH_TASK, scoreOf } from '@/domain/trainedModels';
-import { resultLabel, scoreName, scoreValue, trainingTime, triggerLabel } from './labels.js';
+import { resultLabel, scoreName, scoreValue, startedBy, trainingTime } from './labels.js';
 
 const when = (e) => e.finishedAt ?? e.startedAt;
 
@@ -17,7 +17,8 @@ const noScore = () => <span className="text-muted-foreground">{t('No score')}</s
  * words right, any other unit's its main score (`unit.mainScore`), under that
  * score's name. A training opens its page from every cell of its row
  * (`href(runId)`), and its date is drawn as a link. Putting a kept model in
- * use is on that page. A failed training's score says it has none.
+ * use is on that page. A failed training's score says it has none. "Started
+ * by" names the person who asked for it, or the nightly training.
  * `rows` are the unit's history, a training waiting or under way first.
  */
 export const TrainingsTable = ({ unit, rows = unit.history, scope, href }) => {
@@ -114,9 +115,9 @@ export const TrainingsTable = ({ unit, rows = unit.history, scope, href }) => {
     {
       key: 'reason',
       label: tc('training', 'Started by'),
-      sort: triggerLabel,
+      sort: startedBy,
       className: 'p-0 text-muted-foreground',
-      render: linked(triggerLabel),
+      render: linked(startedBy),
     },
   ];
   return (

@@ -126,20 +126,79 @@ export const otherProjectLine = (other) =>
       })
     : t("The model server is training another project's model.");
 
-/** What became of a training. */
+/**
+ * What became of a training, by its outcome and why (`outcomeReason`). Success
+ * only when it beat the model then in use or had none before it. Put in use
+ * for any other reason, kept out without a comparison, or a reason the app
+ * does not know, it says only what happened.
+ */
 const RESULT_LABELS = {
-  promoted: msg('Success'),
-  'kept-incumbent': msg('No improvement'),
+  promoted: msg('Put in use'),
+  'kept-incumbent': msg('Not used'),
   failed: msg('Failed'),
 };
+const SUCCESS_REASONS = new Set(['better', 'first-model']);
 
-/** What started a training, under "Started by", the same for every task. */
+/** Why a training's model went in or not, in a sentence, on its page. */
+const OUTCOME_LINES = {
+  promoted: {
+    'language-changed': msg(
+      'Put in use without a comparison: the model before it translates into another language.',
+    ),
+    'incumbent-trained-on-held-out': msg(
+      'Put in use without a comparison: the model before it was trained on some of the test sentences.',
+    ),
+    'incumbent-cannot-load': msg(
+      'Put in use without a comparison: the model before it could no longer be loaded.',
+    ),
+    'other-method-could-not-be-scored': msg(
+      'Put in use without a comparison: the model before it was made by another method and could not be scored.',
+    ),
+    'plugin-changed': msg(
+      'Put in use without a comparison: the model before it was made by another method.',
+    ),
+    'incumbent-could-not-be-scored': msg(
+      'Put in use without a comparison: the model before it could not be scored.',
+    ),
+  },
+  'kept-incumbent': {
+    'not-better': msg('It did not score better than the model then in use, so it was not used.'),
+    'incumbent-could-not-be-scored': msg(
+      'Not used: the model then in use could not be scored to compare with it.',
+    ),
+  },
+};
+
+/** The speech-to-text words of the lines that count test sentences. */
+const SPEECH_OUTCOME_LINES = {
+  'incumbent-trained-on-held-out': msg(
+    'Put in use without a comparison: the model before it was trained on some of the test segments.',
+  ),
+};
+
+/**
+ * Why a training's model went in or not, in a sentence, or null where its
+ * result says all (Success) or the app does not know the reason.
+ */
+export const outcomeLine = (entry, task) => {
+  const reason = entry?.outcomeReason;
+  if (entry?.outcome === 'promoted' && task === 'speech-to-text' && SPEECH_OUTCOME_LINES[reason])
+    return t(SPEECH_OUTCOME_LINES[reason]);
+  const line = OUTCOME_LINES[entry?.outcome]?.[reason];
+  return line ? t(line) : null;
+};
+
+/**
+ * Why a training ran, the same for every task. Who started it is under
+ * "Started by" (`startedBy`).
+ */
 const TRIGGER_LABELS = {
   'no-model': msg('First training'),
   grew: msg('More training data'),
   'held-out-changed': msg('Test set changed'),
   'plugin-changed': msg('Method changed'),
   'language-changed': msg('Language changed'),
+  'model-files-missing': msg('Model files missing'),
   asked: msg('Request'),
 };
 
@@ -151,6 +210,8 @@ const FAILURE_LABELS = {
   'predicts-nothing': msg('No output'),
   'out-of-memory': msg('Out of GPU memory'),
   interrupted: msg('Interrupted'),
+  'not-scored': msg('No score'),
+  'not-started': msg('Did not start'),
   error: msg('Error'),
 };
 
@@ -168,7 +229,14 @@ export const resultLabel = (entry) => {
   if (entry.live === 'waiting') return t('Waiting');
   // Success when it beat the model then in use, and the project's current
   // model is marked beside its result, whichever training made it.
-  const result = RESULT_LABELS[entry.outcome] ? t(RESULT_LABELS[entry.outcome]) : '';
+  const result =
+    entry.outcome === 'promoted' && SUCCESS_REASONS.has(entry.outcomeReason)
+      ? t('Success')
+      : entry.outcome === 'kept-incumbent' && entry.outcomeReason === 'not-better'
+        ? t('No improvement')
+        : RESULT_LABELS[entry.outcome]
+          ? t(RESULT_LABELS[entry.outcome])
+          : '';
   const why = entry.outcome === 'failed' ? failureLabel(entry) : '';
   return [result, why, entry.inUse ? t('Current model') : ''].filter(Boolean).join(' · ');
 };
@@ -183,6 +251,11 @@ export const failureLine = (failure, task) => {
         : t('Its model proposed no analysis, so it was not used.');
   if (failure === 'out-of-memory') return t('Training ran out of GPU memory.');
   if (failure === 'interrupted') return t('It was stopped before it finished.');
+  if (failure === 'not-scored')
+    return task === 'speech-to-text'
+      ? t('Its model got no score on the test segments, so it was not used.')
+      : t('Its model got no score on the test sentences, so it was not used.');
+  if (failure === 'not-started') return t('The model server could not start it.');
   if (failure === 'error') return t('It stopped on an error.');
   return t('No cause was recorded.');
 };
@@ -192,6 +265,41 @@ export const triggerLabel = (entry) => {
   const label = TRIGGER_LABELS[entry.trigger];
   return label ? t(label) : '';
 };
+
+/**
+ * Who started a training: the person who asked for it (Train now, or a field
+ * switched on), by name where the model server knows it, else the nightly
+ * training. A training whose reason is Train now was asked for.
+ */
+export const startedBy = (entry) =>
+  entry.asked || entry.trigger === 'asked'
+    ? (entry.askedByName ?? t('Train now'))
+    : t('Nightly training');
+
+/**
+ * What the model server refused, in the reader's language for a refusal the
+ * app knows by its code, else the server's own sentence, else `fallback`.
+ */
+const REFUSALS = {
+  'field-training': msg('This field has a training waiting or under way. Try again when it ends.'),
+  'not-a-maintainer': msg('Only a maintainer of this project may do this.'),
+  'not-an-admin': msg('Only an administrator may see this.'),
+  'no-report': msg('This training has no test report.'),
+  'no-recipe': msg('No details were recorded for this training.'),
+  'not-trained-here': msg('This model server does not train this field.'),
+  'no-unit': msg('No field was named.'),
+  'no-such-field': msg('This project has no such field.'),
+  'not-this-units': msg("That model is not one of this field's."),
+  'already-in-use': msg('That model is already the current model.'),
+  'not-kept': msg('That model is no longer kept.'),
+  'no-model-in-use': msg('This field has no current model.'),
+  'nothing-to-train': msg('This project has nothing to train.'),
+  'training-off': msg('Training is off for this field.'),
+  'cannot-train': msg('This model server cannot start a training.'),
+};
+
+export const refusalLine = (err, fallback) =>
+  REFUSALS[err?.code] ? t(REFUSALS[err.code]) : err?.message || fallback;
 
 /** The one line for every control and view that needs the control service. */
 export const notRunningLine = () => t('The model server is not running.');
@@ -332,6 +440,40 @@ export const scaleLine = (unit, keys = []) => {
 /** What a unit's reason says on its card, for the reasons with words of their own. */
 export const REASON_LINES = {
   'no-language': msg("This field's language is not set."),
+};
+
+/**
+ * What a unit's state reason says on its card, beside its model and its count,
+ * by task where the words differ: why the latest training did not put a model
+ * in use, and when the field trains again. Too few sentences says itself in
+ * its count, and a model kept after a comparison in its own line.
+ */
+const STATE_LINES = {
+  'incumbent-could-not-be-scored': msg(
+    'The latest training could not be compared with this model, which stays in use. It trains again at the next training.',
+  ),
+  'last-run-interrupted': msg(
+    'The latest training was stopped before it finished. It trains again at the next training.',
+  ),
+  'training-interrupted': msg(
+    'The latest training was stopped before it finished. It trains again at the next training.',
+  ),
+  'training-failed': msg('The field trains again once its checked sentences change.'),
+  'predicts-nothing': msg('The field trains again once its checked sentences change.'),
+  'last-run-failed': msg('The field trains again once its checked sentences change.'),
+  'nothing-to-score': msg('Too few checked sentences to both train and test a model.'),
+};
+const SPEECH_STATE_LINES = {
+  'training-failed': msg('Training starts again once the checked segments change.'),
+  'predicts-nothing': msg('Training starts again once the checked segments change.'),
+  'last-run-failed': msg('Training starts again once the checked segments change.'),
+  'nothing-to-score': msg('Too few checked segments to both train and test a model.'),
+};
+
+/** A unit's state reason as a sentence on its card, or null. */
+export const stateLine = (reason, task) => {
+  const line = (task === 'speech-to-text' && SPEECH_STATE_LINES[reason]) || STATE_LINES[reason];
+  return line ? t(line) : null;
 };
 
 // The minute a time falls in, or null for none.

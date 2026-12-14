@@ -19,7 +19,14 @@ import {
   readTrainedModelsStatus,
   taskModels,
 } from '@/domain/trainedModels';
-import { TASK_INTROS, TASK_LABELS, afterName, notRunningLine, trainingTime } from './labels.js';
+import {
+  TASK_INTROS,
+  TASK_LABELS,
+  afterName,
+  notRunningLine,
+  refusalLine,
+  trainingTime,
+} from './labels.js';
 import { FAILED, useModelServer } from './useModelServer.js';
 import { UnitBlock } from './UnitBlock.jsx';
 import { TrainingPage } from './TrainingPage.jsx';
@@ -105,24 +112,24 @@ export const ProjectModels = ({
       .finally(() => setLookedFor(runId));
   }, [unknownRun, runId, lookedFor]);
 
+  // A refusal in the reader's language where the page knows its code, else
+  // the service's own sentence. A server found gone needs no toast: the page
+  // says so in place of everything.
+  const refused = (err) => {
+    if (!err?.notLive) notifyInfo(refusalLine(err, t('Failed to reach the model server.')));
+  };
+
   // A field switched on asks for its training at once: it starts when nothing
-  // else trains, else waits its turn. A refusal (too few checked sentences)
-  // says nothing: the card gives the count after the next pass.
+  // else trains, else waits its turn. A refusal is shown, as Train now's.
   const switchedOn = async (layerId) => {
     try {
       await server.request({ action: 'train', unitId: layerId });
-    } catch {
-      // As above.
+    } catch (err) {
+      refused(err);
     }
     trainings.refresh();
   };
   const switches = useFieldSwitches({ project, projectId, client, onProjectUpdate, switchedOn });
-
-  // A refusal is the service's own sentence, shown as it stands. A server
-  // found gone needs no toast: the page says so in place of everything.
-  const refused = (err) => {
-    if (!err?.notLive) notifyInfo(err?.message || t('Failed to reach the model server.'));
-  };
 
   // Train now on one field's card trains that field alone.
   const train = async (unitId) => {

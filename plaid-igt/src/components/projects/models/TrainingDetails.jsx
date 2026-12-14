@@ -5,7 +5,7 @@ import { notifyError, notifySuccess } from '@ui/lib/notify.js';
 import { language as uiLanguage, listOf, msg, t } from '@ui/lib/i18n.js';
 import { translationLanguageName } from '@/domain/translationLanguages';
 import { SPEECH_TASK, humanizeCode, recipeTsv, trainingDetails } from '@/domain/trainedModels';
-import { triggerLabel } from './labels.js';
+import { refusalLine, triggerLabel } from './labels.js';
 
 // A value as it stands. Not known reads as such, and a yes-or-no as a word.
 const Value = ({ v }) =>
@@ -63,7 +63,7 @@ const DataLines = ({ details, task, names }) => {
   const docs = (ids) => listOf(ids.map((id) => names?.get(id) ?? id));
   const why = triggerLabel({ trigger: details.trigger });
   const lines = [];
-  if (why) lines.push(t('Started by: {trigger}', { trigger: why }));
+  if (why) lines.push(t('Reason: {reason}', { reason: why }));
   if (details.language)
     lines.push(
       t('Translates into {language}.', {
@@ -149,7 +149,7 @@ export const TrainingDetails = ({ runId, recorded, server, names, task, methodNa
       setState({ answer: await server.request({ action: 'recipe', runId }) });
     } catch (err) {
       // Not running, the tab shows that in place of this page.
-      setState({ failed: err?.message || t('Failed to read the training details.') });
+      setState({ failed: refusalLine(err, t('Failed to read the training details.')) });
     }
   };
 
