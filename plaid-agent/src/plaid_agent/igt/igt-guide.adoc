@@ -2433,7 +2433,7 @@ An administrator sees an **Admin** link in the top bar, covering the whole serve
 | Which services are running across every project, with the model, version and model key each one runs.
 
 | **Model server**
-| What the model server is training now and what waits its turn, across every project, the trainings that ended last, and the models it holds in memory.
+| Whether the model server is running and when it last answered, the requests its models answered since it started and those that failed, its last training pass, what it is training now and what waits its turn across every project, the trainings that ended last, its own problems, and the models it holds in memory.
 
 | **Jobs**
 | Every project's assistant jobs, newest first, and whether a job worker is running. A row opens the job's page.
@@ -3472,7 +3472,7 @@ Tone letters and skin-tone modifiers are letters in every project, so `ma˥˩` k
 | Opening a service lists its projects and what each connection runs, such as an assistant's output limit and context window. **Versions differ** means the connected copies of one service do not run the same version or model. A service that has gone for good can be forgotten here.
 
 | **Model server**
-| A training under way shows since when it trains, also when a pass started outside the model server runs it. **Started by** gives the same reason as the field's trainings on the Models tab. **Models loaded** gives the most the server holds at once, and the GPU's memory in use shows when the server has a model on the GPU. The page asks again every 15 seconds while something trains or waits. When no model server runs, it says so. A model server that needs an update to show this page says so. If two model servers run on different projects, the page shows one of them and names the projects the other serves.
+| Requests and problems are counted since the model server started, and a restart empties them. **Recent failures** keeps the last five failed requests of each task with the reason their requester was told. **Last training pass** says whether it was the nightly pass, a **Train now** or one from the command line, and what came of its fields. A training under way shows since when it trains, also when a pass started outside the model server runs it. **Started by** gives the same reason as the field's trainings on the Models tab. **Models loaded** gives the most the server holds at once, and the GPU's memory in use shows when the server has a model on the GPU. The page asks again every 15 seconds while something trains or waits. When no model server runs, it says so and links to the manual. A model server that needs an update to show this page, or part of it, says so. A project another account's model server holds is named, with that account, and its services can be released on the **Services** tab, which otherwise does not list the model server's own service.
 
 | **Jobs**
 | While a job worker is running, the page says what it runs: its version, model key, context window and output limits.
