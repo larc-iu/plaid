@@ -241,6 +241,23 @@ describe('AdminModelServer', () => {
   });
 });
 
+describe('AdminModelServer left open', () => {
+  it('keeps counting the time since the server started, with nothing asked', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-14T06:00:30Z'));
+    const idle = { ...HOST, training: [], waiting: [] };
+    const client = fakeClient({ answer: () => idle });
+    const v = await mount(client);
+    const line = () =>
+      [...v.container.querySelectorAll('p')].find((p) => p.textContent.startsWith('Running since'))
+        .textContent;
+    expect(line()).toContain('(under a minute)');
+    await v.step(async () => vi.advanceTimersByTimeAsync(2 * 60000));
+    expect(line()).toContain('(2 minutes)');
+    expect(client.messages.requestService).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('AdminModelServer before any training', () => {
   it('finds a model server on a project with no status by the service that answers host', async () => {
     const client = fakeClient({ live: ['p3'] });

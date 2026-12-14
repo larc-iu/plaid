@@ -37,6 +37,8 @@ import { ProjectLink } from './ProjectLink';
 const TIMEOUT_MS = 30000;
 // Asked again this often while something trains or waits and the page is in view.
 const POLL_MS = 15000;
+// The times gone by are drawn again this often, so they keep counting.
+const TICK_MS = 60000;
 
 // Every project, and each where its control service is live (the one its
 // status names, else one that answers `host`), as `{project, serviceId,
@@ -163,6 +165,15 @@ export const AdminModelServer = ({ client }) => {
       if (timer) clearInterval(timer);
     };
   }, [load, asking]);
+
+  // Redrawn every minute, so "Running since" and each training's time go on
+  // counting while nothing is asked.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (phase !== 'ready') return undefined;
+    const timer = setInterval(() => setTick((n) => n + 1), TICK_MS);
+    return () => clearInterval(timer);
+  }, [phase]);
 
   const refresh = (
     <Button variant="outline" size="sm" onClick={() => load({ again: true })} disabled={busy}>
