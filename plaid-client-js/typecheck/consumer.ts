@@ -111,6 +111,9 @@ export async function use(c: PlaidClient): Promise<void> {
   notAny(await c.guidelines.get("g"), true);
   notAny(await c.announcements.get("a"), true);
   notAny(await c.announcements.list(), true);
+  notAny(await c.notifications.list(), true);
+  const unread: number = (await c.notifications.listPage()).unreadCount;
+  const notified: number = (await c.projects.notify("p", { kind: "k", title: "t", to: "maintainers" })).count;
   notAny(await c.events.list("p"), true);
   notAny(await c.invites.list(), true);
   notAny(await c.messages.discoverServices("p"), true);
@@ -220,7 +223,7 @@ export async function use(c: PlaidClient): Promise<void> {
   );
   console.log(lockHolder, edits, counts, n, s);
   console.log(ends, made, label, spanTokens, tokenText, linked, form);
-  console.log(docVersion, relationsRead, digest, maintainers, parent);
+  console.log(docVersion, relationsRead, digest, maintainers, parent, unread, notified);
   console.log(overSpans, vocabHome, borrower, moved, admin, lockId, restored, right);
   console.log(group, queryCount, stats, nothing);
 }

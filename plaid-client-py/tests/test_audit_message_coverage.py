@@ -18,11 +18,13 @@ from plaid_client.testing import recording_session
 WRITE = {'POST', 'PUT', 'PATCH', 'DELETE'}
 SENT = 'COVPROBE'
 
-# Bundles whose writes core does not audit: comments, announcements, user
-# data, admin and auth, events and messages (the services' real-time routes),
-# operation groups, jobs, and the reads.
+# Bundles whose writes core does not audit: comments, announcements,
+# notifications, user data, admin and auth, events and messages (the services'
+# real-time routes), operation groups, jobs, and the reads.
 UNAUDITED = {'admin', 'announcements', 'audit', 'auth', 'comments', 'events', 'jobs', 'messages',
-             'operation_groups', 'server', 'user_data'}
+             'notifications', 'operation_groups', 'server', 'user_data'}
+# Writes core does not audit in a bundle whose other writes it does.
+UNAUDITED_WRITES = {'projects.notify'}
 # Reads that travel as a POST take no audit message.
 READ_POSTS = {
     'token_layers.check_constraints', 'span_layers.check_constraints',
@@ -67,7 +69,7 @@ def test_every_write_method_threads_audit_message():
         if type(res).__name__.endswith('Resource') and name not in UNAUDITED:
             for mname, fn in inspect.getmembers(res, inspect.ismethod):
                 label = f'{name}.{mname}'
-                if not mname.startswith('_') and label not in READ_POSTS:
+                if not mname.startswith('_') and label not in READ_POSTS | UNAUDITED_WRITES:
                     probe(label, fn)
     # ``query`` is a read that travels as a POST, so it takes no audit message.
 

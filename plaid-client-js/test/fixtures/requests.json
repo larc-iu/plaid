@@ -263,6 +263,44 @@
     "sends": [{"method": "PATCH", "path": "/api/v1/announcements/a1", "body": {"expires-at": null}}]
   },
   {
+    "name": "a notice to the maintainers sends only the fields it was given",
+    "js": ["projects.notify", "p1", {"kind": "models.training-failed", "title": "Training failed", "to": "maintainers"}],
+    "py": ["projects.notify", "p1"],
+    "py_kw": {"kind": "models.training-failed", "title": "Training failed", "to": "maintainers"},
+    "sends": [{"method": "POST", "path": "/api/v1/projects/p1/notifications",
+               "body": {"kind": "models.training-failed", "title": "Training failed", "to": "maintainers"}}]
+  },
+  {
+    "name": "a notice to named members passes body, link and data through",
+    "js": ["projects.notify", "p1", {"kind": "k", "title": "T", "body": "B", "link": "/igt/projects/p1?tab=models", "data": {"runs": 2}, "to": ["a@x.org"]}],
+    "py": ["projects.notify", "p1"],
+    "py_kw": {"kind": "k", "title": "T", "body": "B", "link": "/igt/projects/p1?tab=models", "data": {"runs": 2}, "to": ["a@x.org"]},
+    "sends": [{"method": "POST", "path": "/api/v1/projects/p1/notifications",
+               "body": {"kind": "k", "title": "T", "body": "B", "link": "/igt/projects/p1?tab=models", "data": {"runs": 2}, "to": ["a@x.org"]}}]
+  },
+  {
+    "name": "a notification list reads the caller's own",
+    "js": ["notifications.list"],
+    "sends": [{"method": "GET", "path": "/api/v1/notifications", "query": {"limit": "1000"}}]
+  },
+  {
+    "name": "a notification is marked read by id",
+    "js": ["notifications.markRead", "n1"],
+    "py": ["notifications.mark_read", "n1"],
+    "sends": [{"method": "POST", "path": "/api/v1/notifications/n1/read"}]
+  },
+  {
+    "name": "every notification is marked read at once",
+    "js": ["notifications.markAllRead"],
+    "py": ["notifications.mark_all_read"],
+    "sends": [{"method": "POST", "path": "/api/v1/notifications/read-all"}]
+  },
+  {
+    "name": "a notification is deleted by id",
+    "js": ["notifications.delete", "n1"],
+    "sends": [{"method": "DELETE", "path": "/api/v1/notifications/n1"}]
+  },
+  {
     "name": "an announcement list sends no include-expired it was not asked for",
     "js": ["announcements.list"],
     "sends": [{"method": "GET", "path": "/api/v1/announcements", "query": {"limit": "1000"}}]

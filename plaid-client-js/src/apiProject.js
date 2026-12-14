@@ -388,6 +388,31 @@ export function projectsApi(client) {
      */
     vocabUnlinking: (id, vocabId) =>
       client._request("GET", apiPath`/api/v1/projects/${id}/vocabs/${vocabId}/unlinking`),
+    /**
+     * Send a notice to members of a project, shown in the bell of every app.
+     * Maintainer or admin. `to` is "maintainers" (every active maintainer of
+     * the project) or a list of user ids, each a member of the project (400
+     * otherwise, and nothing is sent). `kind` is a short name chosen by the
+     * sender (`models.training-failed`), which an app may render itself from
+     * `data`. `title` and `body` are plain text, shown as sent by an app that
+     * does not know the kind. `link` is a path inside the apps that starts
+     * with one `/` (`/igt/projects/ID?tab=models`). Not audited, so it never
+     * joins an open operation. Resolves to `{count}`, the notices written.
+     * @param {string} projectId - The project ID
+     * @param {object} notice
+     * @param {string} notice.kind - Short name of what happened (1..100 characters)
+     * @param {string} notice.title - Plain text (1..200 characters)
+     * @param {"maintainers" | string[]} notice.to - Who gets it
+     * @param {string} [notice.body] - Plain text (1..2000 characters)
+     * @param {string} [notice.link] - A path inside the apps, starting with one /
+     * @param {object} [notice.data] - A small object (at most 4096 bytes of JSON)
+     * @returns {Promise<{count: number}>}
+     */
+    notify: (projectId, { kind, title, to, body, link, data } = {}) =>
+      client._request("POST", apiPath`/api/v1/projects/${projectId}/notifications`, {
+        noOperation: true,
+        body: bodyOf({ kind, title, body, link, data, to }),
+      }),
     ...configMethods(client, "projects"),
     ...auditMethods(client, "projects"),
   };

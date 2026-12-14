@@ -2963,6 +2963,36 @@ class ProjectsResource(_ConfigMethods, _Resource):
         """
         return self._request('GET', f'/api/v1/projects/{segment(id)}/vocabs/{segment(vocab_id)}/unlinking')
 
+    def notify(self, project_id: str, *, kind: str, title: str, to: Any, body: str | None = None,
+               link: str | None = None, data: dict | None = None) -> Any:
+        """Send a notice to members of a project, shown in the bell of every app.
+
+        Maintainer or admin. Not audited, so it never joins an open operation.
+        Returns ``{'count': n}``, the notices written. Each recipient keeps
+        their 100 newest.
+
+        Args:
+            project_id: The project ID
+            kind: Short name of what happened, chosen by the sender
+                (``models.training-failed``), which an app may render itself
+                from ``data`` (1..100 characters)
+            title: Plain text, shown as sent by an app that does not know the
+                kind (1..200 characters)
+            to: ``'maintainers'`` (every active maintainer of the project) or
+                a list of user ids, each a member of the project (400
+                otherwise, and nothing is sent)
+            body: Plain text (1..2000 characters)
+            link: A path inside the apps that starts with one ``/``, such as
+                ``/igt/projects/ID?tab=models``
+            data: A small dict (at most 4096 bytes of JSON)
+        """
+        return self._request('POST', f'/api/v1/projects/{segment(project_id)}/notifications',
+                             body=_body_of(kind=kind, title=title,
+                                           body=_UNSET if body is None else body,
+                                           link=_UNSET if link is None else link,
+                                           data=_UNSET if data is None else data, to=to),
+                             no_operation=True)
+
 
 class TextLayersResource(_ConfigMethods, _LayerMethods, _Resource):
     _kind = 'text-layers'
@@ -3885,6 +3915,62 @@ class AnnouncementsResource(_Resource):
                              no_operation=True)
 
 
+class NotificationsResource(_Resource):
+    """The caller's own notices, shown in the bell of every app.
+
+    A project's maintainer or an admin sends them (``projects.notify``). Each
+    person lists, marks read and deletes only their own: another person's
+    notice is 404. Each answer carries ``read`` and ``read_at``, and
+    ``project_name``, the name of its project. A person keeps their 100
+    newest. Writes are not audited, so they never join an open operation."""
+
+    def list(self) -> Any:
+        """List the caller's notices, newest first.
+
+        Transparently follows server-side pagination cursors and returns the
+        full flat list.
+        """
+        return list_all(self._client, '/api/v1/notifications')
+
+    def list_page(self, *, limit: int | None = None, cursor: str | None = None) -> Any:
+        """List one page of the caller's notices, newest first.
+
+        The page also carries ``unread_count``, how many of all the caller's
+        notices are unread.
+
+        Args:
+            limit: Page size (1..1000)
+            cursor: Opaque cursor from a previous page's ``next_cursor``
+        """
+        return list_page(self._client, '/api/v1/notifications', limit=limit, cursor=cursor)
+
+    def iter_pages(self, *, page_size: int = 1000):
+        """Iterate the caller's notices page by page, newest first, yielding each page's entries.
+
+        Args:
+            page_size: Per-request page size
+        """
+        return iter_pages(self._client, '/api/v1/notifications', page_size=page_size)
+
+    def mark_read(self, notification_id: str) -> Any:
+        """Mark one of the caller's notices read.
+
+        The first call records the time, and calling it again changes
+        nothing. Returns the notice.
+        """
+        return self._request('POST', f'/api/v1/notifications/{segment(notification_id)}/read',
+                             no_operation=True)
+
+    def mark_all_read(self) -> Any:
+        """Mark every notice of the caller read. Returns ``{'count': n}``, how many were unread."""
+        return self._request('POST', '/api/v1/notifications/read-all', no_operation=True)
+
+    def delete(self, notification_id: str) -> Any:
+        """Delete one of the caller's notices."""
+        return self._request('DELETE', f'/api/v1/notifications/{segment(notification_id)}',
+                             no_operation=True)
+
+
 class EventsResource(_Resource):
     """Client events, the opt-in research telemetry of a project.
 
@@ -4368,6 +4454,7 @@ def _install_resources(target):
     target.admin = AdminResource(target)
     target.audit = AuditResource(target)
     target.announcements = AnnouncementsResource(target)
+    target.notifications = NotificationsResource(target)
     target.operation_groups = OperationGroupsResource(target)
     target.imports = ImportsResource(target)
     target.jobs = JobsResource(target)

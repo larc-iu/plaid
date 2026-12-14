@@ -231,6 +231,8 @@ POSITIONAL_RENAMED = {
     **dict.fromkeys([('announcements.delete', 'id'), ('announcements.get', 'id'),
                      ('announcements.markRead', 'id'), ('announcements.update', 'id')],
                     'announcement_id'),
+    **dict.fromkeys([('notifications.delete', 'id'), ('notifications.markRead', 'id')],
+                    'notification_id'),
     **dict.fromkeys([('comments.delete', 'id'), ('comments.get', 'id'), ('comments.update', 'id')],
                     'comment_id'),
     **dict.fromkeys([('documents.audit', 'id'), ('documents.auditPage', 'id')], 'document_id'),

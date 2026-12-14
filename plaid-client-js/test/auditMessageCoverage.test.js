@@ -37,6 +37,8 @@ const READ_POSTS = new Set([
   'documents.mediaLink', 'users.avatarToken', 'users.avatarUrl', 'tokenLayers.countMatching',
   'tokenLayers.profiles',
 ]);
+// Writes core does not audit in a bundle whose other writes it does.
+const UNAUDITED_WRITES = new Set(['projects.notify']);
 // CRUD bundles whose writes hit document state. `messages`/services are
 // real-time/registry (not audit-logged) and use streaming transports.
 const BUNDLES = [
@@ -75,7 +77,7 @@ test('every CRUD write method threads a per-call auditMessage', async () => {
     const bundle = client[b];
     if (!bundle) continue;
     for (const [m, fn] of Object.entries(bundle)) {
-      if (typeof fn === 'function' && !READ_POSTS.has(`${b}.${m}`)) await probe(`${b}.${m}`, fn);
+      if (typeof fn === 'function' && !READ_POSTS.has(`${b}.${m}`) && !UNAUDITED_WRITES.has(`${b}.${m}`)) await probe(`${b}.${m}`, fn);
     }
   }
   // `query` is a read that travels as a POST, so it takes no audit message.

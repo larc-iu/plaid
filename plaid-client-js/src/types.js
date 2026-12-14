@@ -206,6 +206,34 @@
  */
 
 /**
+ * A notice to one person, shown in the bell. `kind` is the sender's short
+ * name for what happened, which an app may render itself from `data`.
+ * `title` and `body` are plain text. `link` is a path inside the apps.
+ * `projectName` is the name of `project` now. `read` and `readAt` are the
+ * person's own read state.
+ * @typedef {object} Notification
+ * @property {string} id
+ * @property {string} recipient
+ * @property {string | null} project
+ * @property {string | null} projectName
+ * @property {string} kind
+ * @property {string} title
+ * @property {string | null} body
+ * @property {string | null} link
+ * @property {object | null} data
+ * @property {string} createdAt
+ * @property {string} createdBy
+ * @property {boolean} read
+ * @property {string | null} readAt
+ */
+
+/**
+ * One page of a person's notices, with how many of all their notices are
+ * unread.
+ * @typedef {{entries: Notification[], nextCursor: string | null, unreadCount: number}} NotificationPage
+ */
+
+/**
  * A document's row of a job, in the job's order. `name` is the document's
  * name now, null once it is deleted. `counts` holds `translations`,
  * `refreshed`, `words`, `links`, `entries`, `changed`, `proposed`,

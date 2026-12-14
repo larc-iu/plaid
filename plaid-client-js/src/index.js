@@ -38,6 +38,8 @@
  * @typedef {import("./types.js").Comment} Comment
  * @typedef {import("./types.js").Guideline} Guideline
  * @typedef {import("./types.js").Announcement} Announcement
+ * @typedef {import("./types.js").Notification} Notification
+ * @typedef {import("./types.js").NotificationPage} NotificationPage
  * @typedef {import("./types.js").Job} Job
  * @typedef {import("./types.js").JobDocument} JobDocument
  * @typedef {import("./types.js").JobDocumentFields} JobDocumentFields

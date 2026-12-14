@@ -1,7 +1,8 @@
 /**
  * The server bundles: the server's facts and health, the instance admin
- * controls, the instance-wide audit log and the announcements, each a
- * factory of the client (client.js installs them).
+ * controls, the instance-wide audit log, the announcements and each
+ * person's notifications, each a factory of the client (client.js installs
+ * them).
  */
 
 import { apiPath } from "./path.js";
@@ -51,6 +52,8 @@ export const BACKUP_TIMEOUT_MS = 30 * 60 * 1000;
  * @typedef {import("./types.js").ClientEvent} ClientEvent
  * @typedef {import("./types.js").Invite} Invite
  * @typedef {import("./types.js").Announcement} Announcement
+ * @typedef {import("./types.js").Notification} Notification
+ * @typedef {import("./types.js").NotificationPage} NotificationPage
  * @typedef {import("./types.js").ServerLimits} ServerLimits
  * @typedef {import("./types.js").ServerHealth} ServerHealth
  * @typedef {import("./types.js").RateLimitBucket} RateLimitBucket
@@ -668,5 +671,59 @@ export function announcementsApi(client) {
      */
     markRead: (id) =>
       client._request("POST", apiPath`/api/v1/announcements/${id}/read`, { noOperation: true }),
+  };
+}
+
+/** @param {import("./client.js").PlaidClient} client */
+export function notificationsApi(client) {
+  return {
+    /**
+     * List the caller's notices, newest first, each with `read` and
+     * `readAt`. Transparently follows pagination cursors and returns the
+     * full flat array. A person keeps their 100 newest.
+     * @returns {Promise<Notification[]>}
+     */
+    list: () => listAll(client, "/api/v1/notifications"),
+    /**
+     * Fetch a single page of the caller's notices, newest first. The page
+     * also carries `unreadCount`, how many of all the caller's notices are
+     * unread.
+     * @param {object} [opts]
+     * @param {number} [opts.limit] - Page size (1..1000; server default 100)
+     * @param {string} [opts.cursor] - Opaque cursor from a previous page
+     * @returns {Promise<NotificationPage>}
+     */
+    listPage: ({ limit, cursor } = {}) => listPage(client, "/api/v1/notifications", { limit, cursor }),
+    /**
+     * Async-iterate the caller's notices page by page, newest first; yields
+     * each page's entries array.
+     * @param {object} [opts]
+     * @param {number} [opts.pageSize] - Per-request page size
+     * @returns {AsyncGenerator<Notification[]>}
+     */
+    iterPages: ({ pageSize } = {}) => iterPages(client, "/api/v1/notifications", { pageSize }),
+    /**
+     * Mark one of the caller's notices read. The first call records the
+     * time, and calling it again changes nothing. Resolves to the notice.
+     * Another person's notice is 404.
+     * @param {string} id - The notification id
+     * @returns {Promise<Notification>}
+     */
+    markRead: (id) =>
+      client._request("POST", apiPath`/api/v1/notifications/${id}/read`, { noOperation: true }),
+    /**
+     * Mark every notice of the caller read. Resolves to `{count}`, how many
+     * were unread.
+     * @returns {Promise<{count: number}>}
+     */
+    markAllRead: () =>
+      client._request("POST", "/api/v1/notifications/read-all", { noOperation: true }),
+    /**
+     * Delete one of the caller's notices. Another person's notice is 404.
+     * @param {string} id - The notification id
+     * @returns {Promise<void>}
+     */
+    delete: (id) =>
+      client._request("DELETE", apiPath`/api/v1/notifications/${id}`, { noOperation: true }),
   };
 }
