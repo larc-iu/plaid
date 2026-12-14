@@ -165,3 +165,25 @@ def test_the_pass_serve_starts_trains_only_the_fields_asked_for(tmp_path):
     assert home.records.runs(F.PID, F.GLOSS) == [] and home.records.waiting_runs() == []
     trainer(client, home).run()
     assert [r['status'] for r in home.records.runs(F.PID, F.GLOSS)] == ['trained']
+
+
+class StopsGloss(LookupPlugin):
+    name = 'stops-gloss'
+
+    def train(self, examples, workdir, ctx, log):
+        raise KeyboardInterrupt
+
+
+def test_a_field_a_stopped_pass_decided_and_never_began_shows_its_count(tmp_path):
+    """REV-FIX-SERVE R2-L1, live: the pass decided two fields and was
+    stopped while the first trained. The second, with enough sentences and
+    never trained, read ``not-enough-data`` with no reason."""
+    from plaid_models.status import project_status
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    with pytest.raises(KeyboardInterrupt):
+        trainer(client, home, gloss='stops-gloss', made={'stops-gloss': StopsGloss()}).run()
+    assert F.TRANS not in home.records.states(F.PID)
+    unit = project_status(home, F.PID, [F.TRANS], tasks={F.TRANS: 'translation'},
+                          on={F.GLOSS, F.TRANS})['units'][F.TRANS]
+    assert 'state' not in unit and unit['eligibleSentences'] >= unit['minimumSentences']

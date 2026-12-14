@@ -15,7 +15,7 @@ Its shape, version 2::
        "<unit id>": {                       # for task gloss, the field's span layer id
          "task": "gloss",                   # a stable code: what the model does
          "layerId": "<span layer id>",      # the layer the unit works on, when it has one
-         "state": "ready",                  # not-enough-data | training | ready | failed | off
+         "state": "ready",                  # not-enough-data | training | ready | failed | off, or absent
          "reason": "kept-incumbent",        # optional, a code, never prose
          "eligibleSentences": 132,
          "minimumSentences": 10,
@@ -87,6 +87,13 @@ count already reached. A training a stopped pass ended (``training-interrupted``
 or ``last-run-interrupted`` with a model in use) trains again at the next
 pass, once, and the count stays.
 
+A unit no pass has decided (none reached it since it was switched on, or
+the one that decided to train it stopped before it began) has the state
+its facts give: ``off`` when it is switched off, ``not-enough-data`` with
+``too-few-sentences`` when the last pass counted fewer eligible sentences
+than the minimum, else no ``state``, and the eligible count where the last
+pass counted one.
+
 ``checkedAt`` is not written on its own: a nightly pass that changes
 nothing else writes nothing, to keep the audit log quiet. So it reads "as
 of the last change". A unit that is off keeps its ``model`` block, the
@@ -99,7 +106,8 @@ from plaid_client.workflows.igt.config import read_igt, read_igt_namespace
 
 from . import settings
 from .failures import ERROR, OUT_OF_MEMORY
-from .planner import INCUMBENT_UNSCORED, KEEP, NOTHING_TO_SCORE, minimum_sentences, next_training_at
+from .planner import (INCUMBENT_UNSCORED, KEEP, NOTHING_TO_SCORE, TOO_FEW_SENTENCES, minimum_sentences,
+                      next_training_at)
 from .project import STATUS_KEY
 from .tasks import GLOSS, SPEECH, TASKS, TRANSLATION, project_units
 
@@ -268,7 +276,8 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
                  split: Optional[dict] = None, tasks: Optional[Dict[str, str]] = None,
                  layers: Optional[Dict[str, str]] = None, about: Optional[dict] = None,
                  abouts: Optional[Dict[str, dict]] = None, languages: Optional[Dict[str, str]] = None,
-                 field_splits: Optional[Dict[str, dict]] = None) -> dict:
+                 field_splits: Optional[Dict[str, dict]] = None, on: Optional[set] = None,
+                 counts: Optional[Dict[str, int]] = None) -> dict:
     """The status of a project's units: ``states`` is the records' state by
     unit id, ``active_runs`` the run whose model block is shown, ``next_at``
     the eligible count of the next training, ``histories`` the entries of
@@ -277,13 +286,18 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
     is the plug-in's word on its model, the same in every unit, and
     ``abouts`` the same per unit, before it. ``languages`` is a translation
     unit's field's confirmed language. ``field_splits`` is each field's own
-    ``{unit, held_out_ids}`` as of the last pass (``Records.field_splits``)."""
+    ``{unit, held_out_ids}`` as of the last pass (``Records.field_splits``).
+    ``on`` is the units switched on, when known, and ``counts`` each unit's
+    eligible sentences as the last pass counted them: they give a unit with
+    no recorded state its own (``undecided``)."""
     out_units = {}
     for uid in units:
-        st = states.get(uid) or {}
         task = (tasks or {}).get(uid, GLOSS_TASK)
-        entry = {'task': task, 'layerId': (layers or {}).get(uid, uid),
-                 'state': st.get('state') or 'not-enough-data'}
+        st = states.get(uid) or undecided(uid in on if on is not None else None, (counts or {}).get(uid),
+                                          minimum_sentences(task))
+        entry = {'task': task, 'layerId': (layers or {}).get(uid, uid)}
+        if st.get('state'):
+            entry['state'] = st['state']
         if task in MAIN_SCORE:
             entry['mainScore'] = MAIN_SCORE[task]
             entry['mainScoreBetter'] = 'higher' if TASKS[task].higher_is_better else 'lower'
@@ -323,6 +337,17 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
     return status
 
 
+def undecided(on: Optional[bool], eligible: Optional[int], minimum: int) -> dict:
+    """The state of a unit no pass has decided, from its facts: ``off`` when
+    it is switched off (``on`` false), too few sentences when the last
+    pass's count (``eligible``) is under ``minimum``, else no state."""
+    if on is False:
+        return {'state': 'off'}
+    if eligible is not None and eligible < minimum:
+        return {'state': 'not-enough-data', 'reason': TOO_FEW_SENTENCES, 'eligible': eligible}
+    return {'eligible': eligible}
+
+
 #: The field state reasons under which no count of checked sentences trains a unit.
 WAITS_FOR_OTHER_DATA = (NOTHING_TO_SCORE, 'training-failed', 'predicts-nothing')
 
@@ -351,9 +376,10 @@ def shown_history(records, project_id: str, field_id: str, kept: Iterable[str]) 
 
 def project_status(home, project_id: str, field_ids: Iterable[str], about: Optional[dict] = None, *,
                    tasks: Optional[Dict[str, str]] = None, languages: Optional[Dict[str, str]] = None,
-                   abouts: Optional[Dict[str, dict]] = None) -> dict:
+                   abouts: Optional[Dict[str, dict]] = None, on: Optional[set] = None) -> dict:
     """The status of a project's units (``field_ids``, gloss fields unless
-    ``tasks`` says otherwise) from the records and the reports in ``home``."""
+    ``tasks`` says otherwise) from the records and the reports in ``home``.
+    ``on`` is the units switched on, when known."""
     records = home.records
     field_ids = list(field_ids)
     tasks = tasks or {}
@@ -373,9 +399,14 @@ def project_status(home, project_id: str, field_ids: Iterable[str], about: Optio
                                         tasks.get(fid, GLOSS))
                           for r in shown_history(records, project_id, fid, kept)]
     split = records.project_split(project_id)
+    # Each unit's eligible sentences as the last pass counted them, document by document.
+    counts: Dict[str, int] = {}
+    for facts in ((split or {}).get('documents') or {}).values():
+        for uid, n in (facts.get('eligibleSentences') or {}).items():
+            counts[uid] = counts.get(uid, 0) + n
     return build_status(field_ids, records.states(project_id), actives, next_at=next_at, histories=histories,
                         split=split, about=about, tasks=tasks, languages=languages, abouts=abouts,
-                        field_splits=records.field_splits(project_id))
+                        field_splits=records.field_splits(project_id), on=on, counts=counts)
 
 
 def shown_units(shape, records, project_id: str, translating: bool = False, speaking: bool = False) -> list:
@@ -389,10 +420,11 @@ def shown_units(shape, records, project_id: str, translating: bool = False, spea
     return [u for u in units if trains[u.task] or u.id in known]
 
 
-def units_status(home, project_id: str, units, abouts: Optional[Dict[str, dict]] = None) -> dict:
+def units_status(home, project_id: str, units, abouts: Optional[Dict[str, dict]] = None,
+                 on: Optional[set] = None) -> dict:
     """``project_status`` over ``units`` (tasks.Unit)."""
     return project_status(home, project_id, [u.id for u in units], tasks={u.id: u.task for u in units},
-                          languages={u.id: u.language for u in units if u.language}, abouts=abouts)
+                          languages={u.id: u.language for u in units if u.language}, abouts=abouts, on=on)
 
 
 def published_status(project: dict) -> Optional[dict]:

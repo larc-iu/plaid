@@ -33,10 +33,21 @@ def test_a_status_before_any_pass_has_no_split():
     assert 'split' not in build_status(['f1'], {'f1': {'state': 'off'}}, {})
 
 
-def test_a_field_nothing_is_known_of_reads_not_enough_data():
-    assert build_status(['f9'], {}, {}) == {'version': 2, 'serviceId': 'trained-models', 'units': {
-        'f9': {'task': 'gloss', 'layerId': 'f9', 'state': 'not-enough-data', 'minimumSentences': 10,
-               'nextTrainingSentences': 10, 'history': []}}}
+def test_a_field_no_pass_decided_reads_its_state_from_its_switch_and_the_last_count():
+    """REV-FIX-SERVE R2-L1: a field with no recorded state read
+    ``not-enough-data`` with no reason, though it had 24 eligible sentences."""
+    def unit(**kw):
+        return build_status(['f9'], {}, {}, **kw)['units']['f9']
+    # Nothing known: no state, nothing claimed.
+    assert unit() == {'task': 'gloss', 'layerId': 'f9', 'minimumSentences': 10, 'nextTrainingSentences': 10,
+                      'history': []}
+    assert unit(on=set())['state'] == 'off'
+    assert (unit(on={'f9'}, counts={'f9': 4})['state'], unit(counts={'f9': 4})['reason']) == \
+        ('not-enough-data', 'too-few-sentences')
+    enough = unit(on={'f9'}, counts={'f9': 24})
+    assert 'state' not in enough and 'reason' not in enough and enough['eligibleSentences'] == 24
+    # A recorded state stands.
+    assert build_status(['f9'], {'f9': {'state': 'ready'}}, {}, on=set())['units']['f9']['state'] == 'ready'
 
 
 def test_a_history_entry_of_a_kept_run_a_failed_one_and_the_one_in_use():

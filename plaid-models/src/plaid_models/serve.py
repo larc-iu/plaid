@@ -52,7 +52,7 @@ from .project import enabled_fields, igt_shape, is_igt
 from .recipe import as_rows, code_version
 from .reports import PAGE_DEFAULT, read_report, report_page
 from .status import (CONTROL_SERVICE_ID, asked_by, extra_scores, failure_of, publish, published_abouts,
-                     score_list, shown_run, shown_units, units_status)
+                     published_status, score_list, shown_run, shown_units, units_status)
 from .plugins.speech import require_regions
 from .tasks import (GLOSS, SPEECH, TRANSLATION, language_problem, project_units, same_language, task_of)
 from .records import is_ask, now_iso
@@ -387,6 +387,8 @@ class Host:
         self._said_skipped: set = set()
         #: The models in use whose missing folder the log said once already.
         self._said_missing: set = set()
+        #: The projects whose first status this server published (``_publish_first``).
+        self._published_first: set = set()
         #: When this server started, for the admin area.
         self.started_at = now_iso()
         #: The code this server runs, read at its start: a checkout pulled
@@ -484,6 +486,7 @@ class Host:
                 self._open(action.spec)
         wanted = {p['id'] for p in projects if is_igt(p.get('config'))}
         self._sync_controls(wanted)
+        self._publish_first(projects)
         self._drop_asks_of_gone(listed)
         self._reap_trainings()
         self.start_waiting()
@@ -738,8 +741,24 @@ class Host:
         if shape is not None:
             self.reload_settings()
             units = shown_units(shape, self.records, project_id, self.translating, self.speaking)
-            publish(self.sync_client, project, units_status(self.home, project_id, units, published_abouts(project)),
+            publish(self.sync_client, project, units_status(self.home, project_id, units, published_abouts(project),
+                                                            enabled_fields(project.get('config'))),
                     checked_at=now_iso())
+
+    def _publish_first(self, projects) -> None:
+        """Publish the status of each project this server holds the control
+        channel of and that has none yet, once per start: its fields, all
+        off until a maintainer switches one on, so that every card the
+        project will have shows before its first training."""
+        for p in projects:
+            pid = p['id']
+            if pid not in self.controls or pid in self._published_first or published_status(p) is not None:
+                continue
+            try:
+                self.publish_status(pid)
+                self._published_first.add(pid)
+            except Exception as e:  # noqa: BLE001 - tried again at the next sync
+                self.log(f'The status of project {pid} could not be published yet: {e}')
 
     def _drop_asks_of_gone(self, listed) -> None:
         """Drop the trainings asked for on a project deleted, or no longer

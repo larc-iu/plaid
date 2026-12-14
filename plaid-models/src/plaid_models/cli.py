@@ -300,7 +300,7 @@ def main(argv=None) -> None:
              train_plugins=task_plugin_names(args)).run_forever()
     elif args.command == 'use':
         from plaid_client.services import Refusal
-        from .project import igt_shape
+        from .project import enabled_fields, igt_shape
         from .records import now_iso
         from .serve import FIELD_TRAINING, check_use, field_training
         from .status import publish, published_abouts, shown_units, units_status
@@ -323,7 +323,8 @@ def main(argv=None) -> None:
         shape = igt_shape(project)
         if shape is not None:
             units = shown_units(shape, home.records, args.project)
-            publish(client, project, units_status(home, args.project, units, published_abouts(project)),
+            publish(client, project, units_status(home, args.project, units, published_abouts(project),
+                                                  enabled_fields(project.get('config'))),
                     checked_at=now_iso())
         print(f'Model {args.run} is in use. A running server switches to it at its next sync.')
     elif args.command == 'status' and args.run:

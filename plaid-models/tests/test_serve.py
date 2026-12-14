@@ -142,6 +142,9 @@ class SyncClient:
             def get(self, pid):
                 return copy.deepcopy(outer.project)
 
+            def set_config(self, pid, ns, key, value, audit_message=None):
+                outer.project['config'].setdefault(ns, {})[key] = copy.deepcopy(value)
+
         class Messages:
             def serve(self, pid, info, handler, extras, on_status=None):
                 outer.log.append(('serve', pid, info['service_id'], extras['summary'][:20]))
@@ -191,6 +194,23 @@ def test_a_project_with_nothing_switched_on_gets_the_control_channel(tmp_path):
     sync.project['config']['igt']['trainedModels'] = {'fields': {F.GLOSS: True}}
     host.sync()
     assert [e[:3] for e in sync.log] == [('serve', F.PID, f'trained-{F.GLOSS}')]
+
+
+def test_a_project_never_trained_gets_a_status_of_every_unit_at_the_first_sync(tmp_path):
+    """REV-FIX-PAGE: the translation and speech cards showed only after the
+    first training, so a maintainer could not switch them on before it."""
+    sync = SyncClient(F.project(language='en', alignment=True))
+    sync.project['config']['igt']['trainedModels'] = {'fields': {}}
+    host = Host(None, Home(tmp_path), Plugins(), sync_client=sync, log=lambda m: None, translating=True,
+                speaking=True)
+    assert host.sync()
+    units = sync.project['config']['igt']['trainedModelsStatus']['units']
+    assert {u['task']: u['state'] for u in units.values()} == {'gloss': 'off', 'translation': 'off',
+                                                               'speech-to-text': 'off'}
+    # Once: a status there is the passes' to keep.
+    sync.project['config']['igt']['trainedModelsStatus']['units'].clear()
+    host.sync()
+    assert sync.project['config']['igt']['trainedModelsStatus']['units'] == {}
 
 
 def test_a_project_that_is_not_igt_gets_no_control_channel(tmp_path):
