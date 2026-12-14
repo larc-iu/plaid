@@ -168,12 +168,14 @@ const Facts = ({ title, rows, testId }) => (
       <h3 className="text-sm font-semibold">{title}</h3>
     </div>
     <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1 px-3 py-2 text-sm">
-      {rows.map(([label, value]) => (
-        <div key={label} className="contents">
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="tabular-nums">{value}</dd>
-        </div>
-      ))}
+      {rows
+        .filter(([, value]) => value !== '')
+        .map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="tabular-nums">{value}</dd>
+          </div>
+        ))}
     </dl>
   </div>
 );
@@ -594,10 +596,15 @@ export const AdminModelServer = ({ client }) => {
                 [t('Began'), dateTime(pass.startedAt)],
                 [t('End'), passEnd],
                 [t('Duration'), passTook],
-                [t('New model in use'), n(pass.trained)],
-                [t('No improvement'), n(pass.kept)],
-                [t('Failures'), n(pass.failed)],
-                [t('Fields not trained'), n(pass.skipped)],
+                // Counted when it ends: none for a pass under way or stopped.
+                ...(pass.finishedAt
+                  ? [
+                      [t('New model in use'), n(pass.trained)],
+                      [t('No improvement'), n(pass.kept)],
+                      [t('Failures'), n(pass.failed)],
+                      [t('Fields not trained'), n(pass.skipped)],
+                    ]
+                  : []),
               ]}
             />
           ) : (

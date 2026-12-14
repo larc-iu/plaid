@@ -299,6 +299,9 @@ describe('AdminModelServer', () => {
     expect(running.container.querySelector('[data-testid="last-pass"]').textContent).toContain(
       'Under way',
     );
+    expect(running.container.querySelector('[data-testid="last-pass"]').textContent).not.toContain(
+      'New model in use',
+    );
     localStorage.clear();
     const stopped = await mount(
       fakeClient({
