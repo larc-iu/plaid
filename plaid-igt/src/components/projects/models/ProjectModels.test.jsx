@@ -269,6 +269,99 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe('without a model server', () => {
+  const VIEWS = [
+    '/projects/p1?tab=models',
+    '/projects/p1?tab=models&models=gloss',
+    '/projects/p1?tab=models&training=r2',
+    '/projects/p1?tab=models&training=gone',
+  ];
+
+  it('shows only that the server is not running, on every view and the training pages', async () => {
+    for (const path of VIEWS) {
+      const client = fakeClient({ live: false });
+      const v = await mount(project(status({ g1: unit(), g2: unit({ layerId: 'g2' }) })), {
+        path,
+        client,
+      });
+      await settle(v);
+      const empty = v.container.querySelector('[data-testid="empty-state"]');
+      expect(texts(empty, 'p')).toEqual([
+        'The model server is not running.',
+        'Ask an administrator or a maintainer of this project.',
+      ]);
+      expect(texts(v.container, 'h2')).toEqual(['Models']);
+      expect(all(v.container, '[role="tab"]')).toEqual([]);
+      expect(all(v.container, 'button, [role="switch"], table, a')).toEqual([]);
+      expect(v.container.querySelector('[data-unit-id]')).toBe(null);
+      expect(client.messages.requestService).not.toHaveBeenCalled();
+    }
+  });
+
+  it('shows the same where no field is switched on', async () => {
+    const v = await mount(project(status({ g1: unit({ model: null, history: [] }) }), {}), {
+      client: fakeClient({ live: false }),
+    });
+    await settle(v);
+    expect(v.container.querySelector('[data-testid="empty-state"]')).not.toBe(null);
+    expect(v.container.querySelector('[role="switch"]')).toBe(null);
+  });
+
+  it('shows Loading until discovery answers, and neither state before', async () => {
+    let answer;
+    const client = fakeClient();
+    client.messages.discoverServices = vi.fn(() => new Promise((r) => (answer = r)));
+    const v = await mount(project(status({ g1: unit() })), { client });
+    await settle(v);
+    expect(lines(v.container)).toEqual(['Loading…']);
+    expect(v.container.querySelector('[data-testid="empty-state"]')).toBe(null);
+    expect(v.container.querySelector('[data-unit-id]')).toBe(null);
+    await v.step(async () => answer([{ serviceId: 'trained-models' }]));
+    await settle(v);
+    expect(block(v.container)).not.toBe(null);
+  });
+
+  it('shows the content once a server starts, asked again now and then and when the page is in view', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const client = fakeClient({ live: false });
+      const v = await mount(project(status({ g1: unit() })), { client });
+      await settle(v);
+      expect(v.container.querySelector('[data-testid="empty-state"]')).not.toBe(null);
+      expect(client.messages.discoverServices).toHaveBeenCalledTimes(1);
+      await v.step(async () => vi.advanceTimersByTime(15000));
+      await settle(v);
+      expect(client.messages.discoverServices).toHaveBeenCalledTimes(2);
+      client.messages.discoverServices.mockResolvedValue([{ serviceId: 'trained-models' }]);
+      await v.step(async () => document.dispatchEvent(new Event('visibilitychange')));
+      await settle(v);
+      expect(client.messages.discoverServices).toHaveBeenCalledTimes(3);
+      expect(v.container.querySelector('[data-testid="empty-state"]')).toBe(null);
+      expect(button(block(v.container), 'Train now').disabled).toBe(false);
+      // Running, it is not asked on a timer.
+      await v.step(async () => vi.advanceTimersByTime(60000));
+      expect(client.messages.discoverServices).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows the not-running state when a request finds the server gone, with a toast', async () => {
+    const client = fakeClient({
+      answer: () => {
+        throw Object.assign(new Error('gone'), { notLive: true });
+      },
+    });
+    const v = await mount(project(status({ g1: unit() })), { client });
+    await settle(v);
+    await v.step(async () => button(block(v.container), 'Train now').click());
+    await settle(v);
+    expect(notifyInfo).toHaveBeenCalledWith('The model server is not running.');
+    expect(v.container.querySelector('[data-testid="empty-state"]')).not.toBe(null);
+    expect(v.container.querySelector('[data-unit-id]')).toBe(null);
+  });
+});
+
 describe('the task tabs', () => {
   it('has Documents, then one tab per known task, as links', async () => {
     const v = await mount(project(status({ g1: unit(), x: { task: 'asr', state: 'ready' } })));
@@ -366,18 +459,6 @@ describe('a unit block', () => {
     const x = await mount(project(status({ g1: unit({ state: 'training' }) })));
     expect(block(x.container).querySelector('[data-unit-state]').textContent).toBe('Training now');
     expect(block(x.container).querySelector('[data-testid="next-training"]')).toBe(null);
-  });
-
-  it('says what is known of a training when the model server cannot be reached', async () => {
-    const v = await mount(project(status({ g1: unit({ state: 'training' }) })), {
-      client: fakeClient({ live: false }),
-    });
-    await settle(v);
-    const b = block(v.container);
-    expect(b.querySelector('[data-unit-state]')).toBe(null);
-    expect(b.querySelector('[data-testid="training-unknown"]').textContent).toBe(
-      `As of ${dateTime('2026-12-13T03:30:00Z')}, the status says a training is under way.`,
-    );
   });
 
   it('gives a maintainer Train now, which says Training started', async () => {
@@ -480,27 +561,6 @@ describe('a unit block', () => {
     expect(off.container.querySelector('#make-current-why').textContent).toBe(
       'Training is off for this field.',
     );
-    const down = await mount(p, { path: at2, client: fakeClient({ live: false }) });
-    await settle(down);
-    expect(button(down.container, 'Make this the current model').disabled).toBe(true);
-    expect(down.container.querySelector('#make-current-why').textContent).toBe(
-      'The model server is not running.',
-    );
-  });
-
-  it('says once per section that the server is not running, and each held button points there', async () => {
-    const v = await mount(project(status({ g1: unit(), g2: unit({ layerId: 'g2' }) })), {
-      client: fakeClient({ live: false }),
-    });
-    await settle(v);
-    const lines = all(v.container, '[data-testid="server-down"]');
-    expect(lines.map((l) => l.textContent)).toEqual(['The model server is not running.']);
-    for (const id of ['g1', 'g2']) {
-      const train = button(block(v.container, id), 'Train now');
-      expect(train.disabled).toBe(true);
-      expect(train.getAttribute('aria-describedby')).toBe(lines[0].id);
-      expect(train.title).toBe('The model server is not running.');
-    }
   });
 
   it('tells a member that project maintainers manage training', async () => {
@@ -1316,17 +1376,6 @@ describe("a training's page", () => {
     );
   });
 
-  it('says the server is not running instead of a report', async () => {
-    const v = await mount(project(status({ g1: unit() })), {
-      path: at,
-      client: fakeClient({ live: false }),
-    });
-    await settle(v);
-    expect(v.container.querySelector('[data-testid="server-down"]').textContent).toBe(
-      'The model server is not running.',
-    );
-  });
-
   it("shows the service's refusal of a report", async () => {
     const client = fakeClient({
       answer: () => {
@@ -1410,17 +1459,20 @@ describe('the Documents tab', () => {
     expect(rows[0].querySelector('[role="radiogroup"], [role="group"]')).not.toBe(null);
   });
 
-  it('works from the status without the server, with no counts', async () => {
+  it('works from the status when the service refuses the documents, with no counts', async () => {
     const v = await mount(project(status({ g1: unit() })), {
       path: at,
-      client: fakeClient({ live: false }),
+      client: fakeClient({
+        answer: () => {
+          throw new Error('Not now.');
+        },
+      }),
       canManage: false,
     });
     await settle(v);
     expect(texts(v.container, 'thead th')).toEqual(['Name', 'Used for', 'Assignment']);
     expect(texts(rowOf(v, 'Pear'), 'td')[1]).toBe('Testing');
     expect(texts(rowOf(v, 'Frog'), 'td')[1]).toBe('Decided at the next training');
-    expect(v.container.querySelector('[data-testid="server-down"]')).not.toBe(null);
   });
 
   it('writes the whole split key from the three-position control', async () => {

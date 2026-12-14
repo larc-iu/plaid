@@ -20,6 +20,7 @@ let client;
 let projectId;
 let runId;
 let dir;
+let control;
 
 test.beforeAll(async () => {
   test.setTimeout(180_000);
@@ -45,6 +46,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
+  control?.stop();
   if (projectId) await client.projects.delete(projectId).catch(() => {});
   if (dir) fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -80,8 +82,22 @@ test('a training’s notice shows in the bell in the reader’s language and ope
   await expect(page).toHaveURL(
     new RegExp(`#/projects/${projectId}\\?tab=models&training=${runId}$`),
   );
+  // No model server runs here: the page says so, in French, and nothing else.
+  await expect(page.getByTestId('empty-state')).toContainText(
+    'Le serveur de modèles ne tourne pas.',
+    { timeout: 15000 },
+  );
+  await expect(page.getByTestId('training-facts')).toHaveCount(0);
+  // A stand-in for the server's control service: the training's page comes
+  // at the next look, without a reload.
+  control = client.messages.serve(
+    projectId,
+    { serviceId: 'trained-models', serviceName: 'Trained models', description: 'The Models page' },
+    (_data, helper) => helper.error('This training has no report.'),
+    { schemaVersion: 1, tasks: [], delegation: true },
+  );
   await expect(page.getByRole('heading', { name: /^Entraînement du/ })).toBeVisible({
-    timeout: 15000,
+    timeout: 25000,
   });
   await expect(page.getByTestId('training-facts')).toBeVisible();
   await page.evaluate(() => localStorage.removeItem('plaid.language'));

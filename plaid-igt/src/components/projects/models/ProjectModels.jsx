@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { SectionHeader } from '@ui/components/shared/SectionHeader.jsx';
+import { EmptyState } from '@ui/components/shared/EmptyState.jsx';
+import { Loading } from '@ui/components/shared/Loading.jsx';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@ui/components/ui/tabs';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
@@ -19,7 +21,7 @@ import {
 } from '@/domain/trainedModels';
 import { TASK_INTROS, TASK_LABELS, notRunningLine, trainingTime } from './labels.js';
 import { useModelServer } from './useModelServer.js';
-import { SERVER_DOWN_ID, UnitBlock } from './UnitBlock.jsx';
+import { UnitBlock } from './UnitBlock.jsx';
 import { TrainingPage } from './TrainingPage.jsx';
 import { ModelDocuments } from './ModelDocuments.jsx';
 import { useFieldSwitches } from './useFieldSwitches.js';
@@ -45,7 +47,9 @@ const SIDE_ENTRY =
  *
  * Everything but the reports and the per-document facts comes from project
  * config, already loaded with the project. Train now, Go back, the reports and
- * the documents' facts come from the project's control service.
+ * the documents' facts come from the project's control service. A model
+ * server runs that service on every IGT project it covers, so while it is not
+ * running the tab shows that alone, in place of every view.
  */
 export const ProjectModels = ({
   project,
@@ -152,6 +156,23 @@ export const ProjectModels = ({
 
   const header = <SectionHeader title={t('Models')} />;
 
+  if (server.live !== true) {
+    return (
+      <div className={FORM_PAGE_WIDTH}>
+        {header}
+        {server.live === null ? (
+          <Loading />
+        ) : (
+          <EmptyState
+            project={project}
+            title={notRunningLine()}
+            hint={t('Ask an administrator or a maintainer of this project.')}
+          />
+        )}
+      </div>
+    );
+  }
+
   if (runId) {
     const found = findTraining(tasks, runId);
     const backTask = found?.unit.task ?? views[0];
@@ -234,12 +255,6 @@ export const ProjectModels = ({
                   {t(TASK_INTROS[view])}
                 </p>
               )}
-              {/* Once for the section: every action it holds points here. */}
-              {server.live === false && (
-                <p className="text-sm" id={SERVER_DOWN_ID} data-testid="server-down">
-                  {notRunningLine()}
-                </p>
-              )}
               {taskModels(tasks.find((g) => g.task === view)?.units || []).map((m) => (
                 <ModelAbout key={m.name} model={m} />
               ))}
@@ -253,11 +268,9 @@ export const ProjectModels = ({
                   fieldLanguage={fieldLanguage(project, unit.layerId)}
                   settingsHref={`/projects/${projectId}/annotation?language=${encodeURIComponent(unit.name ?? '')}`}
                   canManage={canManage}
-                  server={server}
                   busy={busy}
                   onTrain={train}
                   trainingHref={trainingHref}
-                  checkedAt={status?.checkedAt}
                 />
               ))}
               {!canManage && (

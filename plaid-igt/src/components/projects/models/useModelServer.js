@@ -6,16 +6,23 @@ import { serviceLive } from '@/domain/trainedModels';
 // and a request to it. The status names its id, so nothing here spells one.
 // Every answer comes at once (nothing waits on a model), hence the timeout.
 const TIMEOUT_MS = 30000;
+// While the service is not running, discovery is asked again this often, so
+// a server that starts shows the tab's content without a reload.
+const REDISCOVER_MS = 15000;
 
 /**
- * `{live, request}`. `live` is null until discovery answers, then whether the
- * service is running. It is asked again whenever `tick` changes, and a
+ * `{live, request}`. `live` is null until discovery first answers, then
+ * whether the service is running. A model server runs the service on every
+ * IGT project it covers, so `live` says whether one runs for the project.
+ * Discovery is asked again whenever `tick` changes, when the page comes back
+ * into view, and every `REDISCOVER_MS` while the service is not running. A
  * request refused because the service is not there makes it false at once.
  * `request(data)` sends one request and answers the service's reply, or
  * rejects with the service's own sentence.
  */
 export const useModelServer = (client, projectId, serviceId, tick = 0) => {
   const [live, setLive] = useState(null);
+  const [again, setAgain] = useState(0);
 
   useEffect(() => {
     if (!serviceId) {
@@ -30,7 +37,21 @@ export const useModelServer = (client, projectId, serviceId, tick = 0) => {
     return () => {
       alive = false;
     };
-  }, [client, projectId, serviceId, tick]);
+  }, [client, projectId, serviceId, tick, again]);
+
+  // Back into view, ask again. Not running, ask again now and then.
+  useEffect(() => {
+    if (!serviceId) return undefined;
+    const ask = () => {
+      if (document.visibilityState !== 'hidden') setAgain((n) => n + 1);
+    };
+    document.addEventListener('visibilitychange', ask);
+    const timer = live === false ? setInterval(ask, REDISCOVER_MS) : null;
+    return () => {
+      document.removeEventListener('visibilitychange', ask);
+      if (timer) clearInterval(timer);
+    };
+  }, [serviceId, live]);
 
   const request = useCallback(
     async (data) => {

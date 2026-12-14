@@ -834,28 +834,98 @@ test('a member reads the speech-to-text section and a training, then a maintaine
   await admin.close();
 });
 
-// Last, since it stops the control service.
-test('without the control service the page says so and still shows the status', async ({
+test('a project with nothing switched on shows the switches while a server runs', async ({
+  page,
+}) => {
+  // A second project: no field switched on, the status all off, as the
+  // trainer writes it, and a model server's control service on it.
+  const { projectId: offId } = await createScratchProject({
+    name: `trained models off ${STAMP}`,
+    docName: 'Frog story',
+    body: 'uno dos tres',
+  });
+  const offGloss = glossFieldId(await client.projects.get(offId));
+  const offControl = { ...CONTROL, serviceId: `e2e-trained-models-off-${STAMP}` };
+  let reg;
+  try {
+    await client.projects.setConfig(offId, 'igt', 'trainedModelsStatus', {
+      version: 2,
+      checkedAt: '2026-12-13T03:30:00Z',
+      serviceId: offControl.serviceId,
+      units: {
+        [offGloss]: {
+          task: 'gloss',
+          layerId: offGloss,
+          state: 'off',
+          eligibleSentences: 0,
+          minimumSentences: 10,
+          model: null,
+          history: [],
+        },
+      },
+    });
+    reg = client.messages.serve(
+      offId,
+      offControl,
+      (data, helper) =>
+        helper.complete({ unit: null, heldOutDocuments: [], updatedAt: null, documents: [] }),
+      { schemaVersion: 1, tasks: [], delegation: true },
+    );
+    await expect
+      .poll(
+        async () =>
+          (await client.messages.discoverServices(offId)).some(
+            (s) => s.serviceId === offControl.serviceId && s.online !== false,
+          ),
+        { timeout: 15000 },
+      )
+      .toBe(true);
+    await seedAuth(page);
+    await page.goto(`/#/projects/${offId}?tab=models&models=gloss`);
+    const card = page.locator(`[data-field="${offGloss}"]`);
+    await expect(card.getByRole('switch')).not.toBeChecked();
+    await expect(card.getByRole('switch')).toBeEnabled();
+    await expect(card).toContainText('Training is off for this field.');
+    await expect(page.getByTestId('empty-state')).toHaveCount(0);
+  } finally {
+    reg?.stop();
+    await client.projects.delete(offId).catch(() => {});
+  }
+});
+
+// Last, since it stops the control service, then starts it again.
+test('without a model server the tab shows only that, and its content once one starts', async ({
   page,
 }) => {
   control.stop();
   await expect.poll(() => online(CONTROL.serviceId), { timeout: 15000 }).toBe(false);
   await seedAuth(page);
+  const empty = page.getByTestId('empty-state');
+  const notRunning = async () => {
+    await expect(empty).toContainText('The model server is not running.');
+    await expect(empty).toContainText('Ask an administrator or a maintainer of this project.');
+    await expect(page.getByRole('tablist', { name: 'Models' })).toHaveCount(0);
+    await expect(page.locator('[data-unit-id]')).toHaveCount(0);
+    await expect(page.getByRole('switch')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Train now' })).toHaveCount(0);
+    await expect(page.getByRole('table')).toHaveCount(0);
+  };
   await page.goto(`/#/projects/${projectId}?tab=models&models=gloss`);
-  const block = gloss(page);
-  // Said once for the section, and the held button points at it.
-  await expect(page.getByTestId('server-down')).toHaveText('The model server is not running.');
-  const train = block.getByRole('button', { name: 'Train now' });
-  await expect(train).toBeDisabled();
-  await expect(train).toHaveAccessibleDescription('The model server is not running.');
-  await expect(block.getByTestId('model-in-use')).toBeVisible();
+  await notRunning();
+  await page.goto(`/#/projects/${projectId}?tab=models`);
+  await notRunning();
+  // A deep link to a training's page, as a notice's.
+  await page.goto(`/#/projects/${projectId}?tab=models&training=20261213T031209Z-aaaa1111`);
+  await notRunning();
+  await expect(page.getByTestId('training-facts')).toHaveCount(0);
+  // The tab itself stays in the bar.
+  await expect(page.getByRole('tab', { name: 'Models' })).toBeVisible();
 
-  await page
-    .getByRole('tablist', { name: 'Models' })
-    .getByRole('tab', { name: 'Documents' })
-    .click();
-  const row = (name) => page.getByRole('row').filter({ hasText: name });
-  await expect(row('Pear story')).toContainText('Testing');
-  await expect(row('Frog story')).toContainText('Decided at the next training');
-  await expect(page.getByRole('columnheader', { name: 'Checked sentences' })).toHaveCount(0);
+  // A server starts: the page shows the training at its next look, no reload.
+  serveControl();
+  await expect.poll(() => online(CONTROL.serviceId), { timeout: 15000 }).toBe(true);
+  await expect(page.getByTestId('training-facts')).toBeVisible({ timeout: 25000 });
+  await expect(empty).toHaveCount(0);
+  await page.getByRole('link', { name: 'Word analysis' }).click();
+  await expect(gloss(page).getByRole('button', { name: 'Train now' })).toBeEnabled();
 });

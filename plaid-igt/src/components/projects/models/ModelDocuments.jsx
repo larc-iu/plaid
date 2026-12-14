@@ -14,7 +14,7 @@ import {
   readChannelDocuments,
   readSplitOverrides,
 } from '@/domain/trainedModels';
-import { notRunningLine, unitName } from './labels.js';
+import { unitName } from './labels.js';
 
 // What a document is used for, as of the last training: the "side" of the
 // split.
@@ -38,8 +38,9 @@ const AUTO = 'auto';
  * `trainedModelsSplit` key, optimistically, one write at a time.
  *
  * The sides and counts come from the control service as of its last pass.
- * Without it the sides come from the status, which names only the held-out
- * documents, and there are no counts.
+ * Until it answers, or if it refuses, the sides come from the status, which
+ * names only the held-out documents, and there are no counts. The tab shows
+ * this view only while the model server runs.
  */
 export const ModelDocuments = ({
   project,
@@ -54,15 +55,11 @@ export const ModelDocuments = ({
 }) => {
   const [channel, setChannel] = useState(null);
   const checkedAt = status?.checkedAt ?? null;
-  const { live, request } = server;
+  const { request } = server;
 
   // Read again whenever the status changes, which a pass that placed
   // documents does.
   useEffect(() => {
-    if (live !== true) {
-      setChannel(null);
-      return undefined;
-    }
     let alive = true;
     request({ action: 'documents' }).then(
       (answer) => alive && setChannel(readChannelDocuments(answer)),
@@ -71,7 +68,7 @@ export const ModelDocuments = ({
     return () => {
       alive = false;
     };
-  }, [live, request, checkedAt]);
+  }, [request, checkedAt]);
 
   // A maintainer's changes not yet read back, by document: `{side, mark}`.
   const [pending, setPending] = useState(() => new Map());
@@ -214,11 +211,6 @@ export const ModelDocuments = ({
       <p className="text-sm text-muted-foreground" data-testid="documents-intro">
         {t('All models use the same test documents, whose sentences are kept out of training.')}
       </p>
-      {live === false && (
-        <p className="text-sm text-muted-foreground" data-testid="server-down">
-          {notRunningLine()}
-        </p>
-      )}
       <DataTable
         id="model-documents"
         scope={projectId}

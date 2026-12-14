@@ -3,7 +3,7 @@ import { Badge } from '@ui/components/ui/badge';
 import { Button } from '@ui/components/ui/button';
 import { Switch } from '@ui/components/ui/switch';
 import { TYPE } from '@ui/lib/typeScale.js';
-import { dateTime, fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
+import { fullDate, fullTimestamp } from '@ui/lib/formatTime.js';
 import { language as uiLanguage, t } from '@ui/lib/i18n.js';
 import { translationLanguageName } from '@/domain/translationLanguages';
 import { SPEECH_TASK, entryScores, modelScore, nextTraining } from '@/domain/trainedModels';
@@ -12,14 +12,10 @@ import {
   STATE_BADGES,
   UNIT_LABELS,
   scaleLine,
-  notRunningLine,
   scoresList,
   unitName,
 } from './labels.js';
 import { TrainingsTable } from './TrainingsTable.jsx';
-
-/** The id of the section's one line that the model server is not running. */
-export const SERVER_DOWN_ID = 'models-server-down';
 
 // The reasons that say the latest training failed while a model is in use.
 const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
@@ -39,9 +35,9 @@ const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
  * model is not served. A translation field with no language cannot be
  * switched on, and links to `settingsHref`, where the language is set.
  * `fieldLanguage` is the field's confirmed language now, or null.
- * `server` is `{live}` (null while unknown). `onTrain` does the asking. `busy` holds every button while a request is out.
- * `trainingHref(runId)` is a training's page. `checkedAt` is when the status
- * was last published.
+ * The model server is running: the tab shows none of this otherwise.
+ * `onTrain` does the asking. `busy` holds every button while a request is out.
+ * `trainingHref(runId)` is a training's page.
  */
 export const UnitBlock = ({
   unit,
@@ -51,11 +47,9 @@ export const UnitBlock = ({
   fieldLanguage,
   settingsHref,
   canManage,
-  server,
   busy,
   onTrain,
   trainingHref,
-  checkedAt,
 }) => {
   const { state, reason, model } = unit;
   const name = unitName(unit);
@@ -164,7 +158,7 @@ export const UnitBlock = ({
                 { n: more },
               )
             : t('Enough checked sentences for the next training.');
-  const disabled = !enabled || server.live !== true || busy;
+  const disabled = !enabled || busy;
   // A reason with words of its own: a translation field's missing or
   // unsupported language.
   // An unsupported language names the code the trainer read, and its name
@@ -214,7 +208,7 @@ export const UnitBlock = ({
           </h3>
         </div>
         <div className="flex items-center gap-3">
-          {enabled && STATE_BADGES[state] && !(state === 'training' && server.live === false) && (
+          {enabled && STATE_BADGES[state] && (
             <Badge variant="outline" className="font-normal" data-unit-state={state}>
               {t(STATE_BADGES[state])}
             </Badge>
@@ -266,20 +260,6 @@ export const UnitBlock = ({
       ) : (
         <>
           <div className="mt-1 flex flex-col gap-1">
-            {/* Training as the status last said, with the server out of
-                reach: the status's own time, never a badge that says it is
-                training now. The trainer, not the server, writes the status,
-                so nothing more is known (the section says the server is not
-                running). */}
-            {state === 'training' && server.live === false && (
-              <p data-testid="training-unknown">
-                {dateTime(checkedAt)
-                  ? t('As of {time}, the status says a training is under way.', {
-                      time: dateTime(checkedAt),
-                    })
-                  : t('The status says a training is under way.')}
-              </p>
-            )}
             {(inUse || scoreLine) && (
               <p data-testid="model-in-use">
                 {/* Its training's page, which the trainings may no longer list. */}
@@ -340,16 +320,7 @@ export const UnitBlock = ({
           </div>
           {canManage && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              {/* Out of reach, the section says so once, and the button
-                  points at that line. */}
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={disabled}
-                onClick={onTrain}
-                aria-describedby={server.live === false ? SERVER_DOWN_ID : undefined}
-                title={server.live === false ? notRunningLine() : undefined}
-              >
+              <Button size="sm" variant="outline" disabled={disabled} onClick={onTrain}>
                 {t('Train now')}
               </Button>
             </div>

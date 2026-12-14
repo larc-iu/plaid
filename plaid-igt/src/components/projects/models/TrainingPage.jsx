@@ -55,7 +55,7 @@ const COPY_PAGE = 200;
  * `found` is `{unit, entry}` from the status, `entry` null for the model in
  * use when its training is older than the unit's history, or null for a run
  * the status no longer lists (the report may still answer). `server` is
- * `{live, request}`.
+ * `{request}`: the tab shows this page only while the model server runs.
  */
 export const TrainingPage = ({
   runId,
@@ -91,9 +91,7 @@ export const TrainingPage = ({
       </Link>
       <h3 className={TYPE.section}>{date ? t('Training of {date}', { date }) : t('Training')}</h3>
       {entry && <TrainingFacts entry={entry} task={found.unit.task} />}
-      {canManage && entry?.canUse && (
-        <MakeCurrent server={server} enabled={enabled} busy={busy} onUse={onUse} />
-      )}
+      {canManage && entry?.canUse && <MakeCurrent enabled={enabled} busy={busy} onUse={onUse} />}
       <TrainingDetails
         runId={runId}
         recorded={entry ? entry.recipe : null}
@@ -102,11 +100,7 @@ export const TrainingPage = ({
         task={found?.unit.task ?? null}
         methodName={methodName}
       />
-      {entry && !entry.report ? null : server.live === false ? (
-        <p className="mt-6 text-sm text-muted-foreground" data-testid="server-down">
-          {notRunningLine()}
-        </p>
-      ) : server.live === true ? (
+      {entry && !entry.report ? null : (
         <Report
           runId={runId}
           request={server.request}
@@ -115,26 +109,21 @@ export const TrainingPage = ({
           entry={entry}
           task={found?.unit.task ?? null}
         />
-      ) : null}
+      )}
     </div>
   );
 };
 
 // A maintainer's way to put this training's kept model in use. Held while the
-// server is out of reach or the field is off, saying which.
-const MakeCurrent = ({ server, enabled, busy, onUse }) => {
-  const why =
-    server.live === false
-      ? notRunningLine()
-      : !enabled
-        ? t('Training is off for this field.')
-        : null;
+// field is off, saying so.
+const MakeCurrent = ({ enabled, busy, onUse }) => {
+  const why = !enabled ? t('Training is off for this field.') : null;
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <Button
         size="sm"
         variant="outline"
-        disabled={!!why || server.live !== true || busy}
+        disabled={!!why || busy}
         onClick={onUse}
         aria-describedby={why ? 'make-current-why' : undefined}
       >
@@ -298,9 +287,8 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
         if (mine !== asked.current) return;
         // A first page that fails leaves no list, so the line stands alone.
         if (!keep) setState(null);
-        setFailed(
-          err?.notLive ? notRunningLine() : err?.message || t('Failed to read the report.'),
-        );
+        // Not running, the tab shows that in place of this page.
+        setFailed(err?.message || t('Failed to read the report.'));
       } finally {
         if (mine === asked.current) setLoading(false);
       }

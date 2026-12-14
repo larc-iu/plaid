@@ -5,7 +5,7 @@ import { notifyError, notifySuccess } from '@ui/lib/notify.js';
 import { language as uiLanguage, listOf, t } from '@ui/lib/i18n.js';
 import { translationLanguageName } from '@/domain/translationLanguages';
 import { SPEECH_TASK, humanizeCode, recipeTsv, trainingDetails } from '@/domain/trainedModels';
-import { notRunningLine, triggerLabel } from './labels.js';
+import { triggerLabel } from './labels.js';
 
 // A value as it stands. Not known reads as such, and a yes-or-no as a word.
 const Value = ({ v }) =>
@@ -125,16 +125,13 @@ export const TrainingDetails = ({ runId, recorded, server, names, task, methodNa
   const toggle = async () => {
     const next = !open;
     setOpen(next);
-    if (!next || state?.answer || recorded === false || server.live !== true) return;
+    if (!next || state?.answer || recorded === false) return;
     setState({ loading: true });
     try {
       setState({ answer: await server.request({ action: 'recipe', runId }) });
     } catch (err) {
-      setState({
-        failed: err?.notLive
-          ? notRunningLine()
-          : err?.message || t('Failed to read the training details.'),
-      });
+      // Not running, the tab shows that in place of this page.
+      setState({ failed: err?.message || t('Failed to read the training details.') });
     }
   };
 
@@ -155,8 +152,6 @@ export const TrainingDetails = ({ runId, recorded, server, names, task, methodNa
         {t('No details were recorded for this training.')}
       </p>
     );
-  } else if (server.live === false) {
-    body = <p className="text-sm text-muted-foreground">{notRunningLine()}</p>;
   } else if (state?.failed) {
     body = (
       <p className="text-sm text-muted-foreground" data-testid="recipe-refused">
