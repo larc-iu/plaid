@@ -489,11 +489,9 @@ test('a member reads the Models page, with no switch and no buttons', async ({ p
   await expect(rows.nth(1)).toContainText('Test set changed');
   await expect(rows.nth(2)).toContainText('No score');
   await expect(rows.nth(2)).toContainText('Failed · Out of GPU memory');
-  // Its page says what the operator can do.
+  // Its page says why.
   await rows.nth(2).getByRole('link').first().click();
-  await expect(page.getByTestId('training-failure')).toHaveText(
-    'Out of GPU memory: the project is too large for the GPU as set up. The server operator can lower the batch size.',
-  );
+  await expect(page.getByTestId('training-failure')).toHaveText('Training ran out of GPU memory.');
   await page.goBack();
 
   await expect(page.getByRole('switch')).toHaveCount(0);

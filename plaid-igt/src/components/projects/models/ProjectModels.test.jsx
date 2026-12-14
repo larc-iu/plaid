@@ -1064,7 +1064,7 @@ describe("a training's page", () => {
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
       'Failed · Out of GPU memory',
       'This training failed and produced no scores.',
-      'Out of GPU memory: the project is too large for the GPU as set up. The server operator can lower the batch size.',
+      'Training ran out of GPU memory.',
     ]);
     const error = {
       ...HISTORY[2],

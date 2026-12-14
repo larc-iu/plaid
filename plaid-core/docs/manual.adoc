@@ -2991,11 +2991,11 @@ CWoMP's training spreads over every GPU it can see.
 On a machine with more than one GPU, `train` and `serve` refuse to start until one is named.
 A `CUDA_VISIBLE_DEVICES` set beforehand is kept, and `--cwomp-device` must then name the same GPU, or `cpu`.
 
-A training that runs out of GPU memory is recorded as such, and its page on the Models tab says that the project is too large for the GPU as set up.
-Lower the plug-in's batch size in the settings (see <<Trained model settings>>) and train again with **Train now**.
+A training that runs out of GPU memory is recorded as such, and its page on the Models tab says so.
+A lower `retrieval_batch_size` in the settings (see <<Trained model settings>>) uses less GPU memory, and **Train now** trains the field again.
 A training whose process is killed, by a watchdog say, is recorded as interrupted when the next pass starts, or at once when only CWoMP's training script was stopped.
 A training script killed by another signal, by the kernel's out-of-memory killer or a crash, is recorded as an error that names the signal.
-Any other failed training records the last line of its error, which its page on the Models tab shows.
+Any other failed training records the last line of its error, which its page on the Models tab shows, with each file path cut to the file's name.
 The training's whole output is in `train`'s log.
 
 === Trained model settings

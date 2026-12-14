@@ -536,5 +536,5 @@
   "Out of GPU memory": "Mémoire GPU insuffisante",
   "Interrupted": "Interrompu",
   "Error": "Erreur",
-  "Out of GPU memory: the project is too large for the GPU as set up. The server operator can lower the batch size.": "Mémoire GPU insuffisante : le projet est trop grand pour le GPU tel qu’il est configuré. L’administrateur du serveur peut réduire la taille des lots."
+  "Training ran out of GPU memory.": "L’entraînement a manqué de mémoire GPU."
 }

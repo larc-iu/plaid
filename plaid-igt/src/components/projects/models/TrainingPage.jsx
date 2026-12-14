@@ -190,10 +190,7 @@ const failureLine = (failure, task) => {
       : task === 'translation'
         ? t('Its model translated nothing, so it was not used.')
         : t('Its model proposed no analysis, so it was not used.');
-  if (failure === 'out-of-memory')
-    return t(
-      'Out of GPU memory: the project is too large for the GPU as set up. The server operator can lower the batch size.',
-    );
+  if (failure === 'out-of-memory') return t('Training ran out of GPU memory.');
   if (failure === 'interrupted') return t('It was stopped before it finished.');
   if (failure === 'error') return t('It stopped on an error.');
   return t('No cause was recorded.');
