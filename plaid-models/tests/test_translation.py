@@ -596,6 +596,23 @@ def test_a_translation_model_is_not_served_for_another_supported_language(tmp_pa
     assert served_fields(home, client) == {F.GLOSS, F.TRANS}
 
 
+def test_another_spelling_of_the_same_language_keeps_the_model_served(tmp_path):
+    """MR-JOURNEY M2: ``eng`` and ``en`` are one language to the plug-in, so
+    the model trained for ``eng`` stays served. Two languages the plug-in
+    has no code of its own for are two languages, under one stand-in."""
+    from plaid_models.serve import same_language
+    client = F.FakeClient(F.project(BOTH_ON, language='eng'), tdocs(12))
+    home = Home(tmp_path)
+    spy = NllbLanguages()
+    trainer(client, home, translation='tspy', spy=spy).run()
+    set_language(client, 'en')
+    assert served_fields(home, client, spy) == {F.GLOSS, F.TRANS}
+    assert same_language(spy, 'EN-us', 'eng') and not same_language(spy, 'en', 'fr')
+    assert not same_language(spy, 'kmr-Arab', 'azj-Arab') and same_language(spy, 'tlh', 'tlh')
+    # A plug-in with no codes reads the tags as they are.
+    assert not same_language(Plugins().get('memory'), 'en', 'eng')
+
+
 def test_after_a_language_change_the_candidate_goes_in_even_with_a_lower_score(tmp_path):
     client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
     home = Home(tmp_path)
