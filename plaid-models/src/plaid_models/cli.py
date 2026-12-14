@@ -278,7 +278,7 @@ def main(argv=None) -> None:
         from plaid_client.services import Refusal
         from .project import igt_shape
         from .records import now_iso
-        from .serve import ALREADY_RUNNING, check_use, pass_running
+        from .serve import FIELD_TRAINING, check_use, field_training
         from .status import publish, published_abouts, shown_units, units_status
         client = _client(args.url, args.token_file)
         reach = _reach(client, say=False)
@@ -287,8 +287,8 @@ def main(argv=None) -> None:
             raise SystemExit(reach.skipped(project))
         try:
             check_use(home.records, args.project, args.field, args.run)
-            if pass_running(home):
-                raise Refusal(ALREADY_RUNNING)
+            if field_training(home, args.project, args.field):
+                raise Refusal(FIELD_TRAINING)
         except Refusal as e:
             raise SystemExit(str(e)) from None
         home.records.promote(args.project, args.field, args.run)

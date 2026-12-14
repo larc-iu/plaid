@@ -10,7 +10,7 @@ from plaid_client import testing as servicetest
 import igt_fake as F
 from plaid_models.home import Home
 from plaid_models.plugins import Plugins
-from plaid_models.serve import (ALREADY_IN_USE, ALREADY_RUNNING, NO_RECIPE, NO_REPORT, NOT_A_MAINTAINER,
+from plaid_models.serve import (ALREADY_IN_USE, FIELD_TRAINING, NO_RECIPE, NO_REPORT, NOT_A_MAINTAINER,
                                 NOT_AN_ADMIN, NOT_KEPT, NOT_THIS_UNITS, ControlService, Host, control_extras)
 from plaid_models.trainer import Trainer
 
@@ -292,14 +292,31 @@ def test_a_project_with_nothing_switched_on_answers_every_action(tmp_path):
     assert started == []
 
 
-def test_use_waits_for_no_training(tmp_path):
+def test_use_waits_only_for_a_training_of_its_own_field(tmp_path):
+    """MR-SERVE M2: a pass holding the lock over another project, or still
+    reading documents, does not block Use this model. A training of this
+    field waiting or under way does."""
     home, host, _ = setup(tmp_path)
     first = home.records.active('pa', F.GLOSS).run_id
     run = home.records.run(first)
-    home.records.promote('pa', F.GLOSS, home.records.add_run(**{k: v for k, v in run.items() if k != 'id'}))
+    second = home.records.add_run(**{k: v for k, v in run.items() if k != 'id'})
+    home.records.promote('pa', F.GLOSS, second)
+    use = {'action': 'use', 'unit_id': F.GLOSS}
+    other = home.records.add_run(project_id='pb', field_id=F.GLOSS, plugin='lookup', status='training',
+                                 started_at='2026-12-14T07:00:00Z')
     with open(home.path / 'train.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        assert ask(host, 'pa', {'action': 'use', 'unit_id': F.GLOSS, 'run_id': first}).errors == [ALREADY_RUNNING]
+        assert ask(host, 'pa', {**use, 'run_id': first}).results == [{'unitId': F.GLOSS, 'runId': first}]
+        mine = home.records.add_run(project_id='pa', field_id=F.GLOSS, plugin='lookup', status='training',
+                                    started_at='2026-12-14T07:00:00Z')
+        assert ask(host, 'pa', {**use, 'run_id': second}).errors == [FIELD_TRAINING]
+    # The run a killed pass left training blocks nothing once no pass holds the lock.
+    assert ask(host, 'pa', {**use, 'run_id': second}).errors == []
+    home.records.update_run(mine, status='failed')
+    home.records.update_run(other, status='failed')
+    home.records.ask('pa', F.GLOSS, 'Gloss')
+    assert ask(host, 'pa', {**use, 'run_id': first}).errors == [FIELD_TRAINING]
+    assert home.records.active('pa', F.GLOSS).run_id == second
 
 
 def test_the_host_is_an_administrators_only(tmp_path):

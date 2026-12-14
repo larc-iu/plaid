@@ -148,7 +148,7 @@ class ChannelService(BaseService):
 
 # --- the control channel ------------------------------------------------------------
 
-ALREADY_RUNNING = 'A training is already running.'
+FIELD_TRAINING = 'This field has a training waiting or under way. Try again when it ends.'
 NOT_A_MAINTAINER = 'Only a maintainer of this project may do this.'
 NOT_AN_ADMIN = 'Only an administrator may see this.'
 #: How many ended trainings the ``host`` action lists.
@@ -234,6 +234,16 @@ def pass_running(home: Home) -> bool:
             return True
         fcntl.flock(lock, fcntl.LOCK_UN)
     return False
+
+
+def field_training(home: Home, project_id: str, unit_id) -> bool:
+    """Whether a training of the unit waits, or is under way under a pass
+    holding the home's lock. Use this model waits for it: that pass ends by
+    putting a model in use there or keeping the one in use, and deletes the
+    unit's model folders it no longer keeps. Another unit's training, or
+    another project's, touches nothing of this unit's."""
+    runs = [r for r in home.records.runs(project_id, unit_id) if r['status'] in ('waiting', 'training')]
+    return any(r['status'] == 'waiting' for r in runs) or (bool(runs) and pass_running(home))
 
 
 #: ``extras.host`` of the control channel: the version of the ``host``
@@ -778,11 +788,12 @@ class Host:
         if not self.is_maintainer(project_id, requester):
             raise Refusal(NOT_A_MAINTAINER)
         check_use(self.records, project_id, unit_id, run_id)
-        with self._train_lock:
-            if self._pass_busy():
-                raise Refusal(ALREADY_RUNNING)
-            check_use(self.records, project_id, unit_id, run_id)  # again, under the lock
-            self.records.promote(project_id, unit_id, run_id)
+        if field_training(self.home, project_id, unit_id):
+            raise Refusal(FIELD_TRAINING)
+        # One SQLite transaction, as the pass's own promote is. A pass that
+        # decided on this unit just before compares its candidate with the
+        # model in use when it decided, and at worst puts its own in use.
+        self.records.promote(project_id, unit_id, run_id)
         now = run_id
         self.log(f'Project {project_id}, field {unit_id}: model {now} is in use, asked by {requester}.')
         project = self.sync_client.projects.get(project_id)
