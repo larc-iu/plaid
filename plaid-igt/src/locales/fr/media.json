@@ -326,8 +326,5 @@
   "Only the stretches between segments are transcribed, and the segments are left as they are.": "Seuls les passages entre les segments sont transcrits, et les segments restent tels quels.",
   "Nothing left to transcribe. Every stretch speech detection found has a segment.": "Plus rien à transcrire. Chaque passage trouvé par la détection de la parole a un segment.",
   "Skipped {long, plural, one {# proposed segment} other {# proposed segments}} longer than the model can transcribe.": "{long, plural, one {# segment proposé ignoré, plus long} other {# segments proposés ignorés, plus longs}} que ce que le modèle sait transcrire.",
-  "Check progress": "Progression de la vérification",
-  "Checking the file.": "Vérification du fichier.",
-  "Length mismatch": "Durées discordantes",
   "The recording has {sound} of sound, but its timeline runs to {length}. Convert the file to MP3 or PCM WAV and upload it again.": "L’enregistrement contient {sound} de son, mais sa frise va jusqu’à {length}. Convertissez le fichier en MP3 ou en WAV PCM et téléversez-le à nouveau."
 }

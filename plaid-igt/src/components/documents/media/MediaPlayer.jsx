@@ -9,6 +9,7 @@ import {
   TooltipProvider,
 } from '@ui/components/ui/tooltip';
 import { cn } from '@ui/lib/utils';
+import { Notice } from '@ui/components/shared/Notice.jsx';
 import { Play, Pause, Rewind, FastForward, Volume2, Trash2, Repeat } from 'lucide-react';
 import { formatTime } from './formatTime.js';
 import { MediaHelpPopover } from './MediaHelp.jsx';
@@ -444,23 +445,19 @@ export const MediaPlayer = memo(function MediaPlayer({
         </div>
       )}
       {/* A recording whose sound and length disagree plays on a clock that
-          is not the sound's (soundLength.js). Nothing here can mend it. */}
-      {lengthMismatch && (
-        <div
-          className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-destructive/50 bg-destructive/5 px-3 py-2"
-          data-length-mismatch=""
-        >
-          <p className="text-sm font-medium text-destructive">{t('Length mismatch')}</p>
-          <p className="text-sm text-muted-foreground">
-            {t(
-              'The recording has {sound} of sound, but its timeline runs to {length}. Convert the file to MP3 or PCM WAV and upload it again.',
-              {
-                sound: formatTime(lengthMismatch.sound),
-                length: formatTime(lengthMismatch.length),
-              },
-            )}
-          </p>
-        </div>
+          is not the sound's (soundLength.js). It still plays, so this is a
+          fact, not an alarm, for whoever can upload it again. A video's
+          length is its picture's, which its sound may be shorter than. */}
+      {lengthMismatch && !readOnly && mediaType === 'audio' && (
+        <Notice tone="info" className="mt-2" data-length-mismatch="">
+          {t(
+            'The recording has {sound} of sound, but its timeline runs to {length}. Convert the file to MP3 or PCM WAV and upload it again.',
+            {
+              sound: formatTime(lengthMismatch.sound),
+              length: formatTime(lengthMismatch.length),
+            },
+          )}
+        </Notice>
       )}
       {/* Until the link arrives the player is inert, so say so. */}
       {isLoadingMedia && (

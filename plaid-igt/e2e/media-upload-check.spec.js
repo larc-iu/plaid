@@ -2,14 +2,12 @@ import { readFileSync } from 'node:fs';
 import PlaidClient from '@larc-iu/plaid-client';
 import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
 import { createScratchProject } from './fixtureProject.js';
-import { openMedia } from './mediaFixture.js';
 
-// A recording is checked when it is chosen (MEDIAHUNT MH-1, MH-2): a file the
-// browser cannot open is refused, and so is one whose sound and the length
-// the browser reads from it disagree (soundLength.js), before anything is
-// stored. A recording stored before that check shows Length mismatch, and
-// its waveform is drawn at the times of its sound. A throwaway project per
-// test.
+// A recording is checked when it is chosen (MEDIAHUNT MH-2): a file the
+// browser cannot open is refused before anything is stored. One whose sound
+// and the length the browser reads from it disagree (soundLength.js, MH-1) is
+// taken: a note under the player gives both lengths, and its waveform is
+// drawn at the times of its sound. A throwaway project per test.
 //
 // `media-fixtures/tones-6s.mp3` is synthetic, made with ffmpeg: six seconds
 // of 8 kHz mono at 16 kbit/s whose Xing header names the six seconds, a 440 Hz
@@ -51,24 +49,19 @@ const choose = async (page, name, bytes) => {
     .setInputFiles({ name, mimeType: 'audio/mpeg', buffer: Buffer.from(bytes) });
 };
 
-for (const [what, name, bytes] of [
-  ['a file the browser cannot open', 'noise.mp3', NOISE],
-  ['a copy cut off part way', 'cut.mp3', CUT],
-]) {
-  test(`refuses ${what}, and stores nothing`, async ({ page }) => {
-    await choose(page, name, bytes);
-    await expect(
-      page.getByText(
-        `${name} cannot be played in this browser. Convert it to MP3 or PCM WAV first.`,
-      ),
-    ).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText('Media file uploaded')).toHaveCount(0);
-    expect((await client.documents.get(documentId)).mediaUrl ?? null).toBeNull();
-    await expect(page.getByRole('button', { name: 'Choose media file' })).toBeVisible();
-  });
-}
+test('refuses a file the browser cannot open, and stores nothing', async ({ page }) => {
+  await choose(page, 'noise.mp3', NOISE);
+  await expect(
+    page.getByText(
+      'noise.mp3 cannot be played in this browser. Convert it to MP3 or PCM WAV first.',
+    ),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Media file uploaded')).toHaveCount(0);
+  expect((await client.documents.get(documentId)).mediaUrl ?? null).toBeNull();
+  await expect(page.getByRole('button', { name: 'Choose media file' })).toBeVisible();
+});
 
-test('takes a whole MP3, with no Length mismatch', async ({ page }) => {
+test('takes a whole MP3, with no note on its length', async ({ page }) => {
   await choose(page, 'tones.mp3', TONES);
   await expect(page.getByText('Media file uploaded')).toBeVisible({ timeout: 15000 });
   await expect(page.locator('[data-timeline="track"]')).toBeVisible({ timeout: 20000 });
@@ -100,19 +93,17 @@ const loudnessAt = (page, seconds) =>
     return most;
   }, seconds);
 
-test('a stored copy cut off part way says Length mismatch and is drawn where its sound is', async ({
+test('takes a copy cut off part way, gives both lengths and draws it where its sound is', async ({
   page,
 }) => {
-  // Stored past the card, as before the check.
-  await client.documents.uploadMedia(
-    documentId,
-    new File([CUT], 'cut.mp3', { type: 'audio/mpeg' }),
-  );
-  await openMedia(page, projectId, documentId);
-  const banner = page.locator('[data-length-mismatch]');
-  await expect(banner).toBeVisible({ timeout: 20000 });
-  await expect(banner).toContainText('Length mismatch');
-  await expect(banner).toContainText('but its timeline runs to 0:06.000');
+  await choose(page, 'cut.mp3', CUT);
+  await expect(page.getByText('Media file uploaded')).toBeVisible({ timeout: 15000 });
+  expect((await client.documents.get(documentId)).mediaUrl).toBeTruthy();
+  const note = page.locator('[data-length-mismatch]');
+  await expect(note).toBeVisible({ timeout: 20000 });
+  await expect(note).toHaveAttribute('data-tone', 'info');
+  await expect(note).toContainText('but its timeline runs to 0:06.000');
+  await page.screenshot({ path: test.info().outputPath('cut-note.png') });
   await page.getByRole('button', { name: 'Fit' }).click();
   await expect.poll(() => loudnessAt(page, 1.4)).toBeGreaterThan(0.5);
   // Spread over the six seconds the header names, the tone was drawn from

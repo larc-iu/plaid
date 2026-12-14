@@ -32,7 +32,7 @@ export const TOKEN_ROLE_WORDS = {
   [ROLES.TIME_ALIGNMENT]: {
     count: (n) => t('{n, plural, one {# segment} other {# segments}}', { n }),
     get scope() {
-      return t('time alignment');
+      return t('segment');
     },
   },
 };

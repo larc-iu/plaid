@@ -57,23 +57,11 @@ const bar = (container) => container.querySelector('[role="progressbar"]');
 const buttonSaying = (root, text) =>
   all(root, 'button').find((b) => b.textContent.includes(text)) ?? null;
 
-// Choosing a file is what the picker's change event carries. A file that is
-// not a WAV is checked first, after a paint, so the choice comes once that
-// check has come and gone (or after a while, for a WAV, which is not checked).
-const CHECKING = 'Checking the file.';
+// Choosing a file is what the picker's change event carries.
 const choose = async (r, file) => {
   const input = r.container.querySelector('input[type=file]');
   Object.defineProperty(input, 'files', { value: [file], configurable: true });
   await r.step(() => input.dispatchEvent(new Event('change', { bubbles: true })));
-  await r.step(async () => {
-    let seen = false;
-    for (let i = 0; i < 100; i += 1) {
-      const checking = r.container.textContent.includes(CHECKING);
-      seen ||= checking;
-      if ((seen && !checking) || (!seen && i >= 8)) break;
-      await new Promise((ok) => setTimeout(ok, 5));
-    }
-  });
 };
 const fileOf = (size, name = 'rec.mp4', type = 'video/mp4') => {
   const file = new File(['x'], name, { type });

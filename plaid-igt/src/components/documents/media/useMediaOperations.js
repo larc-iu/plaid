@@ -727,8 +727,7 @@ export const useMediaOperations = () => {
   }, [waveform.needsFile, wantWhole]);
   // `{ sound, length }` when the recording's decoded sound and the player's
   // length for it disagree (soundLength.js), else null: the player's clock
-  // then is not the sound's, and the tab says so. The upload refuses such a
-  // file, so only one stored before that does it.
+  // then is not the sound's, and the player says so.
   const soundLength = waveform.sound;
   const lengthMismatch = useMemo(
     () =>

@@ -311,20 +311,38 @@ describe('the player row', () => {
 });
 
 // A recording whose sound and the player's length for it disagree
-// (soundLength.js): both lengths and what to do, with nothing to press.
+// (soundLength.js): both lengths and what to do, in an info notice, to whoever
+// can upload it again, and never of a video, whose length is its picture's.
 describe('a recording whose lengths disagree', () => {
-  it('says so with both lengths, and says nothing otherwise', async () => {
-    const view = await renderComponent(
-      <MediaPlayer mediaOps={mediaOps({ lengthMismatch: { sound: 3.684, length: 12 } })} />,
+  const mismatch = { lengthMismatch: { sound: 3.684, length: 12 } };
+  const mountAs = async (props, { width = 0 } = {}) => {
+    const view = await renderComponent(<MediaPlayer mediaOps={mediaOps(mismatch)} {...props} />);
+    const element = view.container.querySelector('video');
+    Object.defineProperty(element, 'videoWidth', { value: width });
+    Object.defineProperty(element, 'videoHeight', { value: width });
+    await view.step(() => element.dispatchEvent(new Event('loadedmetadata')));
+    return view;
+  };
+  const shown = (view) => view.container.querySelector('[data-length-mismatch]');
+
+  it('says so with both lengths as information, and says nothing otherwise', async () => {
+    const view = await mountAs({});
+    expect(shown(view).getAttribute('data-tone')).toBe('info');
+    expect(shown(view).textContent).toBe(
+      'The recording has 0:03.684 of sound, but its timeline runs to 0:12.000. Convert the file to MP3 or PCM WAV and upload it again.',
     );
-    const shown = view.container.querySelector('[data-length-mismatch]');
-    expect(shown.textContent).toContain('Length mismatch');
-    expect(shown.textContent).toContain(
-      'The recording has 0:03.684 of sound, but its timeline runs to 0:12.000.',
-    );
-    expect(shown.querySelector('button')).toBeNull();
+    expect(shown(view).querySelector('button')).toBeNull();
     await view.rerender(<MediaPlayer mediaOps={mediaOps({ lengthMismatch: null })} />);
-    expect(view.container.querySelector('[data-length-mismatch]')).toBeNull();
+    expect(shown(view)).toBeNull();
     await view.unmount();
+  });
+
+  it('says nothing to a reader, nor of a video', async () => {
+    const reader = await mountAs({ readOnly: true });
+    expect(shown(reader)).toBeNull();
+    await reader.unmount();
+    const video = await mountAs({}, { width: 320 });
+    expect(shown(video)).toBeNull();
+    await video.unmount();
   });
 });

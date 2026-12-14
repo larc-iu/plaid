@@ -58,9 +58,8 @@ export const MediaUpload = ({
   // Its length, read from the header, so the choice can name the size it would
   // produce rather than a rate to do arithmetic on.
   const [seconds, setSeconds] = useState(null);
-  // `{ name, converting }` while a chosen recording is checked (decoded, to
-  // see that the browser plays it as it says), or converted to PCM WAV,
-  // before anything else. The new-version dialog waits meanwhile.
+  // The name of a recording being converted to PCM WAV before anything else.
+  // The new-version dialog waits meanwhile.
   const [decoding, setDecoding] = useState(null);
   const isDecoding = !!decoding;
   useEffect(() => (isDecoding ? holdReload() : undefined), [isDecoding]);
@@ -130,11 +129,7 @@ export const MediaUpload = ({
     }
     let files;
     try {
-      files = await readyRecordings(picked, {
-        ...prepareOptions,
-        onCheck: (name) => setDecoding({ name, converting: false }),
-        onConvert: (name) => setDecoding({ name, converting: true }),
-      });
+      files = await readyRecordings(picked, { ...prepareOptions, onConvert: setDecoding });
     } finally {
       setDecoding(null);
     }
@@ -215,18 +210,9 @@ export const MediaUpload = ({
           />
           {decoding ? (
             <div className="flex w-[28rem] max-w-full flex-col gap-2" aria-live="polite">
-              <span className="truncate text-sm font-medium">{decoding.name}</span>
-              {decoding.converting ? (
-                <>
-                  <Progress label={t('Conversion progress')} />
-                  <p className="text-xs text-muted-foreground">{t('Converting to PCM WAV.')}</p>
-                </>
-              ) : (
-                <>
-                  <Progress label={t('Check progress')} />
-                  <p className="text-xs text-muted-foreground">{t('Checking the file.')}</p>
-                </>
-              )}
+              <span className="truncate text-sm font-medium">{decoding}</span>
+              <Progress label={t('Conversion progress')} />
+              <p className="text-xs text-muted-foreground">{t('Converting to PCM WAV.')}</p>
             </div>
           ) : convertProgress ? (
             <div className="flex w-[28rem] max-w-full flex-col gap-2" aria-live="polite">
