@@ -118,6 +118,24 @@ describe('Combobox keyboard state', () => {
     await v.unmount();
   });
 
+  it('auto-highlights the first option only when a test of it passes', async () => {
+    const seen = [];
+    const onKeyDown = (_e, state) => seen.push(state.activeValue);
+    const v = await mount({ autoHighlight: (option) => option.value === 'NOUN', onKeyDown });
+    await v.focus();
+    await v.press('Shift');
+    await v.rerender(
+      <Harness
+        autoHighlight={(option) => option.value === 'NOUN'}
+        onKeyDown={onKeyDown}
+        options={['VERB', 'NOUN']}
+      />,
+    );
+    await v.press('Shift');
+    expect(seen).toEqual(['NOUN', null]);
+    await v.unmount();
+  });
+
   it('submits the highlighted option on Enter', async () => {
     const submitted = [];
     const v = await mount({ autoHighlight: true, onSubmit: (value) => submitted.push(value) });

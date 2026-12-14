@@ -2268,8 +2268,8 @@ Each field records a little about itself, which exports, guesses and services re
 
 Typing part of a language's name, its ISO 639-3 code, its two-letter ISO 639-1 code or its Glottocode in the box lists the languages that match, from Glottolog.
 A code typed whole comes first, then names that are the text typed, then names that start with it, then names with a later word that starts with it, then names that hold it, then codes that start with it.
-The first row is chosen, so **Enter** picks it.
-To keep what was typed, leave the box with **Tab** or a click elsewhere, or press **Escape** before **Enter**.
+When the text typed is a language's whole name or code, such as `Tsez`, `ddo` or `chinese`, that language is the first row and is chosen, so **Enter** picks it.
+Otherwise no row is chosen until you move to one with the arrow keys, and **Enter** keeps the text as typed.
 Some languages are also found by their usual English name, so `chinese` lists Mandarin Chinese first and `persian` lists Iranian Persian first.
 Picking one with the arrow keys and **Enter**, or with a click, writes its ISO 639-3 code, or its Glottocode when it has none.
 Anything else typed is kept as typed, and a code Glottolog knows shows the language's name under the box, a two-letter code such as `en` too.

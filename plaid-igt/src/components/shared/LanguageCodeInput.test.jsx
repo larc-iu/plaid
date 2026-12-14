@@ -16,6 +16,8 @@ vi.mock('@/domain/languageTable', async (importOriginal) => {
       'Enga\tenq\tenga1252',
       'Mandarin Chinese\tcmn\tmand1415',
       'Zhuang\tzha\tzhua1234',
+      'Tsez\tddo\tdido1241',
+      'Tsezic Other\ttso0\ttsez1234',
       // Sixty languages that all answer `zz`, more than the list shows.
       ...Array.from(
         { length: 60 },
@@ -187,25 +189,92 @@ describe('LanguageCodeInput with a two-letter code', () => {
     }
   });
 
-  it('suggests Mandarin Chinese first for zh, active, so Enter picks cmn', async () => {
+  // Enter takes the first row only when it is exactly what was typed.
+  const typeThenEnter = async (text) => {
     const events = [];
     const view = await renderComponent(<One events={events} initial="" />);
     const input = document.querySelector('input');
     await view.step(async () => {
       input.focus();
-      typeInto(input, 'zh');
+      typeInto(input, text);
       await settle();
     });
     const options = all(document.body, '[role="option"]');
-    expect(options[0].textContent).toBe('Mandarin Chinese · cmn · mand1415');
-    expect(options[0].getAttribute('data-active')).toBe('true');
+    const first = options[0]?.textContent ?? null;
+    const firstActive = options[0]?.getAttribute('data-active') === 'true';
     await view.step(async () => {
       input.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
       );
       await settle();
     });
-    expect(events.at(-1)).toEqual(['pick', 'cmn']);
+    const result = { first, firstActive, events, value: input.value };
+    await view.unmount();
+    return result;
+  };
+
+  it('picks on Enter a name typed whole', async () => {
+    const r = await typeThenEnter('Tsez');
+    expect(r.firstActive).toBe(true);
+    expect(r.events.at(-1)).toEqual(['pick', 'ddo']);
+  });
+
+  it('picks on Enter a code typed whole', async () => {
+    const r = await typeThenEnter('ddo');
+    expect(r.firstActive).toBe(true);
+    expect(r.events.at(-1)).toEqual(['pick', 'ddo']);
+  });
+
+  it('picks on Enter an extra search name typed whole', async () => {
+    const r = await typeThenEnter('chinese');
+    expect(r.first).toBe('Mandarin Chinese · cmn · mand1415');
+    expect(r.firstActive).toBe(true);
+    expect(r.events.at(-1)).toEqual(['pick', 'cmn']);
+  });
+
+  it('keeps a partial name on Enter, with no row chosen', async () => {
+    const r = await typeThenEnter('tse');
+    expect(r.first).toBe('Tsez · ddo · dido1241');
+    expect(r.firstActive).toBe(false);
+    expect(r.events.filter(([e]) => e === 'pick')).toEqual([]);
+    expect(r.events.at(-1)).toEqual(['blur']);
+    expect(r.value).toBe('tse');
+  });
+
+  it('keeps a value outside the list on Enter', async () => {
+    const r = await typeThenEnter('qaa-x-mine');
+    expect(r.first).toBe(null);
+    expect(r.events.filter(([e]) => e === 'pick')).toEqual([]);
+    expect(r.value).toBe('qaa-x-mine');
+  });
+
+  it('lists Mandarin Chinese first for zh, but keeps zh on Enter', async () => {
+    const r = await typeThenEnter('zh');
+    expect(r.first).toBe('Mandarin Chinese · cmn · mand1415');
+    expect(r.firstActive).toBe(false);
+    expect(r.events.filter(([e]) => e === 'pick')).toEqual([]);
+    expect(r.value).toBe('zh');
+  });
+
+  it('picks with the arrow keys what was not typed whole', async () => {
+    const events = [];
+    const view = await renderComponent(<One events={events} initial="" />);
+    const input = document.querySelector('input');
+    const key = (k) =>
+      view.step(async () => {
+        input.dispatchEvent(
+          new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }),
+        );
+        await settle();
+      });
+    await view.step(async () => {
+      input.focus();
+      typeInto(input, 'tse');
+      await settle();
+    });
+    await key('ArrowDown');
+    await key('Enter');
+    expect(events.at(-1)).toEqual(['pick', 'ddo']);
     await view.unmount();
   });
 

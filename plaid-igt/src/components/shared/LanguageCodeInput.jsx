@@ -5,6 +5,7 @@ import { isEnter } from '@ui/lib/chords.js';
 import { language as uiLanguage } from '@ui/lib/i18n.js';
 import { cn } from '@ui/lib/utils';
 import {
+  isExactMatch,
   languageCode,
   languageNameOfCode,
   languageRowLabel,
@@ -25,10 +26,11 @@ const INPUT_CLASS =
  * `value`, `onChange(text)` as an input's. `onPick(code, language)` on a
  * pick, `language` the row `{name, iso, glottocode}`. `codeOf(language)` is
  * the code a pick writes, by default the ISO 639-3 code else the Glottocode,
- * and a language it gives no code for is not listed. The first row of a
- * list is the active one, so Enter picks it. Enter with no list open (none
- * matched, or Escape closed it) leaves the input, so `onBlur` is where a
- * typed value is kept. `showName` puts the name of the stored code under the
+ * and a language it gives no code for is not listed. The first row is the
+ * active one only when it matches the whole text exactly (isExactMatch), so
+ * Enter picks it. Otherwise no row is active until the arrows or the pointer
+ * choose one, and Enter with no active row, or with no list open, leaves the
+ * input, so `onBlur` is where a typed value is kept. `showName` puts the name of the stored code under the
  * input: the table's, else the browser's for a two- or three-letter code.
  * The table loads on first focus, or at once when a name is to be shown.
  * Only the input that has focus searches it: a fields table has one input per
@@ -76,7 +78,8 @@ export const LanguageCodeInput = forwardRef(function LanguageCodeInput(
       value={value ?? ''}
       onChange={(text) => onChange?.(text)}
       onSubmit={(code, option) => onPick?.(code, option.row)}
-      autoHighlight
+      // The first row is chosen on its own only when it is what was typed.
+      autoHighlight={(option) => isExactMatch(option.row, value)}
       onFocus={(e) => {
         setFocused(true);
         load();

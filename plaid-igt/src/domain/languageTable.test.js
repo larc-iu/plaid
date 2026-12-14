@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   MODEL_LANGUAGE_OF,
+  isExactMatch,
   findLanguageByCode,
   languageNameOfCode,
   foldText,
@@ -181,6 +182,22 @@ describe("Glottolog's table", () => {
       expect(findLanguageByCode(table, member)?.iso, member).toBe(member);
       expect(findLanguageByCode(table, macro), macro).toBe(null);
     }
+  });
+
+  it('takes as exact only a whole code, name or extra name', async () => {
+    const table = await loadLanguageTable();
+    const cmn = findLanguageByCode(table, 'cmn');
+    const tsez = findLanguageByCode(table, 'ddo');
+    expect(isExactMatch(tsez, 'Tsez')).toBe(true);
+    expect(isExactMatch(tsez, 'ddo')).toBe(true);
+    expect(isExactMatch(tsez, 'DIDO1241')).toBe(true);
+    expect(isExactMatch(cmn, 'chinese')).toBe(true);
+    expect(isExactMatch(cmn, 'Mandarin Chinese')).toBe(true);
+    expect(isExactMatch(findLanguageByCode(table, 'eng'), 'en')).toBe(true);
+    expect(isExactMatch(tsez, 'tse')).toBe(false);
+    expect(isExactMatch(cmn, 'zh')).toBe(false);
+    expect(isExactMatch(cmn, 'mandarin')).toBe(false);
+    expect(isExactMatch(cmn, '')).toBe(false);
   });
 
   it('names a stored code the table lacks by the browser, and nothing else', async () => {

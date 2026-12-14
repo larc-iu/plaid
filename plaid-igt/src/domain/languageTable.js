@@ -98,6 +98,21 @@ const match = (row, q, member) => {
 };
 
 /**
+ * Whether `row` answers `query` exactly: the query, case and diacritics
+ * ignored, is its ISO 639-3 code, its ISO 639-1 code, its Glottocode, its
+ * name or one of its extra search names. Only then does a list start with
+ * that row chosen, so Enter never swaps typed text for a language nobody
+ * meant. A macrolanguage's code (`zh` for Mandarin Chinese) is not exact.
+ */
+export const isExactMatch = (row, query) => {
+  const q = foldText(query);
+  if (!q || !row) return false;
+  return (
+    row.iso === q || row.iso1 === q || row.glottocode === q || row.names.some((n) => n.text === q)
+  );
+};
+
+/**
  * The rows that answer `query`, best first, at most `limit`. The order is
  * fixed: the groups above, then within a group the languages with an ISO
  * 639-3 code before those without, then the shorter name (the name that

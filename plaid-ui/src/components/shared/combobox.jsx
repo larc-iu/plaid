@@ -64,23 +64,26 @@ export const Combobox = React.forwardRef(function Combobox(
   // less than the comparison that decides whether to.
   const visible = filter({ options: normalizeOptions(options), search: value ?? '' });
   const flat = flattenOptions(visible);
-  const listKey = `${autoHighlight} ${flat.map((option) => option.value).join(' ')}`;
+  // `autoHighlight` is true, false, or a test of the first option: the first
+  // option is the cursor's on its own only when the test passes.
+  const autoFirst =
+    flat.length > 0 &&
+    (typeof autoHighlight === 'function' ? Boolean(autoHighlight(flat[0])) : autoHighlight);
+  const listKey = `${autoFirst} ${flat.map((option) => option.value).join(' ')}`;
 
   // When the list changes under the cursor the highlight no longer means
   // anything, so it goes back to the top (or to nothing). React's documented
   // render-phase adjustment: `active` carries the new value through THIS render
   // so nothing paints the stale highlight first. The initial value is the same
   // derivation, since the first list is as much a new list as any other.
-  const [activeIndex, setActiveIndex] = React.useState(() =>
-    autoHighlight && flat.length ? 0 : -1,
-  );
+  const [activeIndex, setActiveIndex] = React.useState(() => (autoFirst ? 0 : -1));
   const [lastListKey, setLastListKey] = React.useState(listKey);
   // The option under the pointer, shown apart from the keyboard's cursor.
   const [hoverIndex, setHoverIndex] = React.useState(-1);
   let active = activeIndex;
   let hovered = hoverIndex;
   if (listKey !== lastListKey) {
-    active = autoHighlight && flat.length ? 0 : -1;
+    active = autoFirst ? 0 : -1;
     hovered = -1;
     setLastListKey(listKey);
     setActiveIndex(active);
