@@ -1472,6 +1472,23 @@ const reportAnswer =
 describe("a training's page", () => {
   const at = '/projects/p1?tab=models&training=r3';
 
+  it('defines each score as it is computed, against the correct analyses', async () => {
+    const v = await mount(project(status({ g1: unit() })), { path: at });
+    await settle(v);
+    const definition = (key) =>
+      v.container.querySelector(`[data-metric="${key}"] td:last-child`).textContent;
+    expect(definition('heldOutCorrectWords')).toBe(
+      'Words whose morphemes and glosses both match the correct ones. Higher is better.',
+    );
+    // PolyGloss's numbers: a sentence with no gloss counts in full, a blank word shifts the rest.
+    expect(definition('glossMer')).toBe(
+      'For each test sentence, the gloss edits needed to reach the correct glosses, per correct gloss and at most 1, averaged over the sentences. A sentence the model gives no gloss for counts as many as its correct glosses, so the rate can pass 1. Lower is better.',
+    );
+    expect(definition('segmentationF1')).toContain(
+      'a word the model leaves blank is skipped, so each word after it is compared with the correct word one place earlier.',
+    );
+  });
+
   it('names the model a kept training lost to as the current model while it is in use, as the notice does', async () => {
     const kept = {
       ...HISTORY[0],
@@ -2260,7 +2277,7 @@ describe('the translation section', () => {
     expect(all(scores, 'tbody tr').map((r) => texts(r, 'td'))[0]).toEqual([
       'chrF',
       '41.4',
-      'Character overlap with the checked translations, from 0 to 100. Higher is better.',
+      'Character overlap with the correct translations, from 0 to 100. Higher is better.',
     ]);
   });
 
@@ -2458,13 +2475,13 @@ describe("a translation training's page", () => {
         'chrF',
         '41.4',
         '30.0',
-        'Character overlap with the checked translations, from 0 to 100. Higher is better.',
+        'Character overlap with the correct translations, from 0 to 100. Higher is better.',
       ],
       [
         'BLEU',
         '17.0',
         '',
-        'Word overlap with the checked translations, from 0 to 100. Higher is better.',
+        'Word overlap with the correct translations, from 0 to 100. Higher is better.',
       ],
       ['ter', '55.5', '', ''],
     ]);

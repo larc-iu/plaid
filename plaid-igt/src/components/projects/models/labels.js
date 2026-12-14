@@ -201,12 +201,12 @@ export const METRIC_LABELS = {
   heldOutCorrectWords: {
     name: msg('Whole words right'),
     definition: msg(
-      'Words whose morphemes and glosses both match the checked ones. Higher is better.',
+      'Words whose morphemes and glosses both match the correct ones. Higher is better.',
     ),
   },
   segmentationCorrectWords: {
     name: msg('Words segmented right'),
-    definition: msg('Words whose morphemes match the checked ones exactly. Higher is better.'),
+    definition: msg('Words whose morphemes match the correct ones exactly. Higher is better.'),
   },
   glossCorrectAmongSegmentedWords: {
     name: msg('Also glossed right'),
@@ -216,14 +216,17 @@ export const METRIC_LABELS = {
   },
   glossMer: {
     name: msg('Gloss morpheme error rate'),
+    // As PolyGloss computes it: averaged over sentences, each at most 1, but
+    // a sentence with no gloss at all counts its correct glosses.
     definition: msg(
-      'Gloss edits needed to reach the checked glosses, per checked gloss. Lower is better.',
+      'For each test sentence, the gloss edits needed to reach the correct glosses, per correct gloss and at most 1, averaged over the sentences. A sentence the model gives no gloss for counts as many as its correct glosses, so the rate can pass 1. Lower is better.',
     ),
   },
   segmentationF1: {
     name: msg('Segmentation F1'),
+    // As PolyGloss computes it: words paired in order, a blank word dropped.
     definition: msg(
-      'How well the morphemes match the checked ones, from 0 to 1. Higher is better.',
+      'How well the morphemes match the correct ones, from 0 to 1, for each test sentence, averaged over the sentences. Words are compared in order, and a word the model leaves blank is skipped, so each word after it is compared with the correct word one place earlier. Higher is better.',
     ),
   },
 };
@@ -240,14 +243,14 @@ const SCORE_LABELS = {
   chrf: {
     name: 'chrF', // i18n-ignore: the metric's own name
     definition: msg(
-      'Character overlap with the checked translations, from 0 to 100. Higher is better.',
+      'Character overlap with the correct translations, from 0 to 100. Higher is better.',
     ),
     better: 'higher',
     of100: true,
   },
   bleu: {
     name: 'BLEU', // i18n-ignore: the metric's own name
-    definition: msg('Word overlap with the checked translations, from 0 to 100. Higher is better.'),
+    definition: msg('Word overlap with the correct translations, from 0 to 100. Higher is better.'),
     better: 'higher',
     of100: true,
   },
@@ -255,7 +258,7 @@ const SCORE_LABELS = {
     name: 'CER', // i18n-ignore: the metric's own name
     spelled: msg('character error rate'),
     definition: msg(
-      'Character edits needed to reach the checked transcriptions, per checked character, spaces included. Lower is better.',
+      'Character edits needed to reach the correct transcriptions, per correct character, spaces included. Lower is better.',
     ),
     better: 'lower',
     percent: true,
@@ -264,7 +267,7 @@ const SCORE_LABELS = {
     name: 'WER', // i18n-ignore: the metric's own name
     spelled: msg('word error rate'),
     definition: msg(
-      'Word edits needed to reach the checked transcriptions, per checked word. Lower is better.',
+      'Word edits needed to reach the correct transcriptions, per correct word. Lower is better.',
     ),
     better: 'lower',
     percent: true,
