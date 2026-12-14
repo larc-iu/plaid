@@ -308,7 +308,7 @@ def test_the_control_channel_answers_documents_reports_train_now_and_go_back(cor
             admin.projects.set_config(pid, 'igt', 'trainedModelsSplit', {moved: 'held-out'})
             started = admin.messages.request_service(pid, 'trained-models', {'action': 'train'}, timeout=30)
             assert started['started'] is True
-            assert host._trainings[pid].wait(timeout=180) == 0
+            assert host._trainings[pid][0].wait(timeout=180) == 0
             runs = home.records.runs(pid, gloss)
             assert len(runs) == 2 and runs[1]['decision'] == 'promoted'
             assert moved in runs[1]['split']['held_out_ids']
@@ -413,7 +413,7 @@ def test_a_maintainers_token_trains_and_serves_only_the_projects_its_owner_maint
             started = PlaidClient.login(url, keeper, 'keeper-password-1').messages.request_service(
                 mine, 'trained-models', {'action': 'train'}, timeout=30)
             assert started['started'] is True
-            assert host._trainings[mine].wait(timeout=180) == 0
+            assert host._trainings[mine][0].wait(timeout=180) == 0
             assert len(home.records.runs(mine, gloss)) == 2
         finally:
             host.stop()

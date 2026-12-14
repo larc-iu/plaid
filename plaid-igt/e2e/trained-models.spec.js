@@ -273,9 +273,13 @@ const SENTENCES = () =>
     ],
   }));
 
+// What the stand-in says waits or runs, as a test sets it.
+let live = { trainings: [], otherProject: null };
+
 const answer = (data) => {
   asked.push(data);
   const action = data?.action;
+  if (action === 'trainings') return live;
   if (action === 'documents')
     return {
       unit: 'document',
@@ -545,7 +549,10 @@ test('a member opens a training and reads its report', async ({ page, context })
     '2 test documents. About 10% of the documents are set aside for testing.',
   );
   await expect(page.getByTestId('versions')).toContainText('Not known');
-  expect(asked.at(-1)).toMatchObject({ action: 'recipe', runId: '20261213T031209Z-aaaa1111' });
+  expect(asked.filter((d) => d.action !== 'trainings').at(-1)).toMatchObject({
+    action: 'recipe',
+    runId: '20261213T031209Z-aaaa1111',
+  });
   await expect(page.getByTestId('mix-ups')).toContainText('gel-di');
   const sentences = page.locator('[data-sentence]');
   await expect(sentences).toHaveCount(20);
@@ -617,7 +624,7 @@ test('a maintainer asks for a training and puts a kept model in use', async ({ p
   await expect(train).toBeEnabled();
   await train.click();
   await expect(page.getByText('Training started')).toBeVisible();
-  expect(asked.at(-1)).toMatchObject({ action: 'train' });
+  expect(asked.filter((d) => d.action !== 'trainings').at(-1)).toMatchObject({ action: 'train' });
 
   // The table has no action column: a kept model goes into use from its page.
   const rows = block.locator('tbody tr');
@@ -628,7 +635,7 @@ test('a maintainer asks for a training and puts a kept model in use', async ({ p
   await expect(dialog).toContainText('The model trained on Dec 6, 2026');
   await dialog.getByRole('button', { name: 'Make current' }).click();
   await expect(page.getByText('Current model changed', { exact: true })).toBeVisible();
-  expect(asked.at(-1)).toMatchObject({
+  expect(asked.filter((d) => d.action !== 'trainings').at(-1)).toMatchObject({
     action: 'use',
     unitId: glossId,
     runId: '20261206T031000Z-bbbb2222',
@@ -928,4 +935,110 @@ test('without a model server the tab shows only that, and its content once one s
   await expect(empty).toHaveCount(0);
   await page.getByRole('link', { name: 'Word analysis' }).click();
   await expect(gloss(page).getByRole('button', { name: 'Train now' })).toBeEnabled();
+});
+
+test('every member follows a training from waiting to its result on the card, without a reload', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const RUN = '20261214T080000Z-ffff6666';
+  const before = await client.projects.get(projectId);
+  const stored = before.config.igt.trainedModelsStatus;
+  try {
+    live = {
+      trainings: [
+        {
+          unitId: glossId,
+          runId: RUN,
+          state: 'waiting',
+          askedAt: new Date().toISOString(),
+          trigger: 'asked',
+        },
+      ],
+      otherProject: { since: '2026-12-14T07:00:00Z' },
+    };
+    await asReader(page);
+    await page.goto(`/#/projects/${projectId}?tab=models&models=gloss`);
+    const block = gloss(page);
+    const line = block.getByTestId('unit-live');
+    await expect(line).toContainText('Waiting to train since');
+    await expect(block.getByTestId('other-project')).toContainText(
+      "The model server is training another project's model, since",
+    );
+    await expect(block.locator('tbody tr').first()).toContainText('Waiting');
+
+    // It starts: the card says so at the next look.
+    live = {
+      trainings: [
+        {
+          unitId: glossId,
+          runId: RUN,
+          state: 'training',
+          askedAt: new Date().toISOString(),
+          startedAt: new Date().toISOString(),
+          trigger: 'asked',
+          trainSentences: 410,
+          heldOutSentences: 22,
+        },
+      ],
+      otherProject: null,
+    };
+    await expect(line).toContainText('Training since', { timeout: 20000 });
+    await expect(block.locator('[data-unit-state]')).toHaveText('Training now');
+    await expect(block.locator('tbody tr').first()).toContainText('410');
+    await expect(block.getByTestId('other-project')).toHaveCount(0);
+
+    // It ends: the trainer publishes its result, and the card shows it.
+    const unit = stored.units[glossId];
+    const done = {
+      ...unit,
+      history: [
+        {
+          runId: RUN,
+          plugin: 'cwomp',
+          startedAt: '2026-12-14T08:00:00Z',
+          finishedAt: '2026-12-14T08:20:00Z',
+          trigger: 'asked',
+          outcome: 'kept-incumbent',
+          trainSentences: 410,
+          heldOutSentences: 22,
+          heldOutWords: 100,
+          heldOutCorrectWords: 70,
+          inUse: false,
+          canUse: false,
+          report: false,
+          recipe: false,
+        },
+        ...unit.history,
+      ],
+    };
+    await client.projects.setConfig(projectId, 'igt', 'trainedModelsStatus', {
+      ...stored,
+      units: { ...stored.units, [glossId]: done },
+    });
+    live = { trainings: [], otherProject: null };
+    await expect(line).toHaveCount(0, { timeout: 25000 });
+    await expect(block.locator('tbody tr').first()).toContainText('No improvement', {
+      timeout: 25000,
+    });
+  } finally {
+    live = { trainings: [], otherProject: null };
+    await client.projects.setConfig(projectId, 'igt', 'trainedModelsStatus', stored);
+  }
+});
+
+test('a maintainer switches a field on and its training is asked for', async ({ page }) => {
+  await client.projects.setConfig(projectId, 'igt', 'trainedModels', { fields: {} });
+  try {
+    await seedAuth(page);
+    await page.goto(`/#/projects/${projectId}?tab=models&models=gloss`);
+    await gloss(page).getByRole('switch').click();
+    await expect
+      .poll(() => asked.some((d) => d.action === 'train' && d.unitId === glossId))
+      .toBe(true);
+  } finally {
+    await client.projects.setConfig(projectId, 'igt', 'trainedModels', {
+      fields: { [glossId]: true },
+    });
+  }
 });
