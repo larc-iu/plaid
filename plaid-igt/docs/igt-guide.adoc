@@ -1814,7 +1814,8 @@ The messages a stopped run leaves are in the reference chapter, under <<_ref_ser
 == Trained models
 
 On a server that trains them, an IGT project gets **trained models**, trained on the project's own checked work.
-There is one analysis model per gloss field.
+There is one analysis model per gloss field, a morpheme field whose **Lexicon field** holds glosses.
+The Models tab names any other morpheme field, which has no model.
 A server that also trains translation trains one translation model for the project's translation field, and one that trains speech-to-text one transcription model for the project's segments.
 The models are trained again as the project grows, and each is used only in the project it was trained on.
 The Plaid IGT archive carries which models are turned on and each document's side set by hand, but not the models, so an imported project trains its own.
@@ -1839,23 +1840,27 @@ It transcribes inside proposed segments only, so it runs with **Detect speech fi
 
 === The Models tab
 
-The project's **Models** tab is open to every member.
+Every IGT project has a **Models** tab, open to every member.
 While no model server runs for the project, the tab shows only that the model server is not running, on every view and on a training's page reached from a link.
-An administrator or a maintainer of the project starts one, and the tab shows its content again within 15 seconds, without a reload.
+When one starts, the tab shows its content within 15 seconds, without a reload.
+Before the first training, the tab shows a block for each gloss field, and a translation or speech-to-text block appears after the first training.
 It opens on **Documents**, then has a tab for each task a model is trained for, in the order of analysis: **Speech-to-text**, **Translation**, then **Word analysis**.
 Each task's tab opens with the model's name, what it does and the work to cite, as the server gives them.
 Under that, each field a model may be trained for has a block with its switch.
 The block says when the model in use was trained and on how many sentences, and how many more checked sentences the first or the next training waits for.
+A translation field counts the sentences with a checked translation.
+Where the next training trains the field whatever the count, as after its language changed, the block says so instead.
 A mark beside the switch says when the field is training now or its last training failed.
 A field that is training says since when and for how long, and one waiting its turn says since when it waits and how many trainings are ahead of it, this project's and other projects' alike, for example "Waiting to train since 14 Dec 2026, 10:02. 2 trainings ahead."
 When the one training ahead is another field of this project, the block names that field instead: "Waiting to train since 14 Dec 2026, 10:02, after Gloss."
-The block and its trainings follow a training waiting or under way by themselves, every 10 seconds while the tab is in view, and show its result when it ends, without a reload.
+While the tab is in view, it reads the project and its trainings again every 30 seconds, every 10 seconds while a training of the project waits or runs, and when you come back to it.
+So a training asked for elsewhere, a nightly one, or a switch turned by another maintainer shows without a reload, and a training's result shows when it ends.
 
 The score in the block is the task's own, followed by its scale and which way is better.
 An analysis model gives how many words of the test sentences it analyzes correctly.
 A translation model gives its scores on the test sentences, chrF and BLEU, each from 0 to 100, higher being better.
 A transcription model gives its character error rate (CER) and word error rate (WER) on the test segments, as percentages, lower being better.
-A translation field whose language is not set says so in its block and trains nothing.
+A translation field whose language is not set says so in its block, holds its **Train now**, and trains nothing.
 A translation field trains whatever its language.
 For a language the translation model has not seen before, its block says the model learns it from the project's translations alone.
 
@@ -1864,6 +1869,7 @@ Its counts, its trainings and its report count segments where the other blocks c
 
 The score in the block is the model's on the current test sentences, which may have changed since it trained.
 New test sentences that the model never trained on wait for the field's next training, and until then the block gives the score on the earlier test sentences and says so.
+A model put back in use gives the score from its own training instead, on its test sentences then, until a later training is compared with it.
 The score in **Trainings** is each training's own, as scored when it trained.
 A training's page compares it with the model then in use on the same test sentences.
 
@@ -1885,6 +1891,9 @@ A failed training's score reads **No score**.
 A training opens its own page from its date in **Trainings**.
 The page gives its sizes, then **Scores**, a table of the training's scores.
 For analysis these are the words analyzed right and, where the server gives them, the words segmented right, the words also glossed right, the gloss morpheme error rate and the segmentation F1.
+The last two are computed as PolyGloss computes them, sentence by sentence and then averaged over the sentences.
+A sentence the model gives no gloss for counts as many gloss errors as it has correct glosses, so the gloss morpheme error rate can pass 1.
+The segmentation F1 compares words in order and skips a word the model leaves blank, so each word after it is compared with the correct word one place earlier.
 For translation they are chrF and BLEU, and any score the server adds later, shown by its name.
 Each score the app knows has a one-line definition, and the scores of the model then in use stand beside them when the two were compared.
 
@@ -1927,8 +1936,9 @@ A project with fewer documents of checked sentences than the server's minimum, t
 So does a field whose test documents hold fewer of its checked sentences than the server's minimum, twenty by default, and the other fields keep the test documents.
 Test sentences set aside from across the project come from documents whose other sentences the model learns from, so their score runs higher than it would on documents the model never saw.
 
-The **Documents** tab lists every document with what it is used for (**Training**, **Testing**, or **Split by sentence** when a field splits its checked sentences one by one), its assignment, and its checked sentences.
+The **Documents** tab lists every document with what it is used for (**Training**, **Testing**, or **Split by sentence** when a field splits its checked sentences one by one), its assignment, and its checked sentences as of the last training.
 When a field is split by sentence and others use the test documents, the tab names that field.
+Before the first training, and for a document that training did not count, no number is given.
 Typing part of a document's name in the search box above the list narrows it to the documents that match.
 A maintainer sets a document's assignment to **Automatic**, **Always train** or **Always test**.
 A change takes effect at the next training, and until then the row says so.
@@ -1941,7 +1951,7 @@ Training starts off, field by field.
 Each field's block on its task's tab has a switch.
 A maintainer turns the field on or off there, and other members see a block that is off say so.
 Turning a field on asks for its training at once, as **Train now** does for that field.
-Turning it off takes effect at the next training.
+Turning it off stops its model being offered within a minute, and the field is not trained while it is off.
 While a field is off, its trained model is not offered, and is kept for when it is turned on again.
 Its block says so and shows only its past trainings, and a field never trained says that no model has been trained for it.
 
