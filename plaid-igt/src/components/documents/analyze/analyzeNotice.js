@@ -13,12 +13,17 @@ const count = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
 // What a service could not do. Services report per-sentence failures in the
 // result rather than failing the request, and the sentences never sent once
 // the model stopped answering in `sentencesNotAsked`.
-// `couldNot` words the first, for the step's own verb.
-const failureParts = (result, couldNot) => {
-  const failed = Array.isArray(result?.sentencesFailed) ? result.sentencesFailed.length : 0;
+// `couldNot` words the first, for the step's own verb, and `tooLong` those
+// whose failure has the code `too-long` (a sentence too long for the model),
+// where the step has words for them.
+const failureParts = (result, couldNot, tooLong = null) => {
+  const all = Array.isArray(result?.sentencesFailed) ? result.sentencesFailed : [];
+  const long = tooLong ? all.filter((f) => f?.code === 'too-long').length : 0;
+  const failed = all.length - long;
   const notAsked = Array.isArray(result?.sentencesNotAsked) ? result.sentencesNotAsked.length : 0;
   return [
     ...(failed ? [couldNot(failed)] : []),
+    ...(long ? [tooLong(long)] : []),
     ...(notAsked
       ? [
           t(
@@ -42,8 +47,14 @@ export const translateParts = (result) => {
             }),
           ]
         : []),
-      ...failureParts(result, (n) =>
-        t('could not translate {n, plural, one {# sentence} other {# sentences}}', { n }),
+      ...failureParts(
+        result,
+        (n) => t('could not translate {n, plural, one {# sentence} other {# sentences}}', { n }),
+        (n) =>
+          t(
+            'left {n, plural, one {# sentence} other {# sentences}} untranslated, too long for the model to translate whole',
+            { n },
+          ),
       ),
       // A field the service reads only for context, and went on without.
       ...(result?.glossFieldMissing

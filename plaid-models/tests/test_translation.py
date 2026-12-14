@@ -856,8 +856,8 @@ def test_a_sentence_too_long_for_the_model_is_not_written_and_is_counted(tmp_pat
     client, helper, _spec = run_request(tmp_path, overwrite=False)
     [result] = helper.results
     assert result['sentences_written'] == 1
-    assert {f['sentence_id']: f['reason'] for f in result['sentences_failed']} == {
-        'q1-s0': tr.TOO_LONG, 'q1-s1': tr.TOO_LONG}
+    assert {f['sentence_id']: (f['reason'], f['code']) for f in result['sentences_failed']} == {
+        'q1-s0': (tr.TOO_LONG, 'too-long'), 'q1-s1': (tr.TOO_LONG, 'too-long')}
     [creates] = client.payloads('spans.bulk_create')
     assert [c['tokens'] for c in creates] == [['q1-s4']] and client.updates('spans') == []
     # Scored, it is a sentence the model did not translate.

@@ -17,6 +17,20 @@ describe('analyzeNotice', () => {
     });
   });
 
+  it('says the sentences too long for the translation model apart, by their code', () => {
+    const notice = translateNotice({
+      sentencesWritten: 4,
+      sentencesFailed: [
+        { sentenceId: 's1', reason: 'too long for the model to translate whole', code: 'too-long' },
+        { sentenceId: 's2', reason: 'too long for the model to translate whole', code: 'too-long' },
+        { sentenceId: 's3', reason: 'model error' },
+      ],
+    });
+    expect(notice.message).toBe(
+      'Proposed translations for 4 sentences, could not translate 1 sentence, left 2 sentences untranslated, too long for the model to translate whole. Shown in violet until confirmed.',
+    );
+  });
+
   it('says a step whose model was down wrote nothing (REV-W3-SVC F2)', () => {
     const notice = analyzeNotice({
       wordsWritten: 0,

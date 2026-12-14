@@ -21,7 +21,7 @@ Write contract, per sentence, exactly the LLM translation service's: a
 sentence with no translation is written, a machine-made unverified one is
 replaced, and one a person wrote or verified is skipped unless
 ``overwrite``. A sentence the model cannot translate whole is not written,
-and is one of the result's ``sentences_failed`` (``TOO_LONG``). Each written span is stamped machine-made, with the text it
+and is one of the result's ``sentences_failed`` (``TOO_LONG``, with the code ``too-long``). Each written span is stamped machine-made, with the text it
 wrote as ``provDetail.value`` and no probability.
 """
 
@@ -48,6 +48,8 @@ PREDICT_CHUNK = 16
 #: gives None for such a sentence, where it gives '' for one it had no
 #: translation for.
 TOO_LONG = 'too long for the model to translate whole'
+#: The code beside it, which an app words in its own language.
+TOO_LONG_CODE = 'too-long'
 
 Input = Tuple[List[str], Optional[str]]
 
@@ -226,7 +228,7 @@ def translate_request(client, ctx, request_data: dict, response_helper, *,
         plans, failed = [], []
         for (s, span, st), text in zip(targets, texts):
             if text is None:
-                failed.append({'sentence_id': s['id'], 'reason': TOO_LONG})
+                failed.append({'sentence_id': s['id'], 'reason': TOO_LONG, 'code': TOO_LONG_CODE})
                 continue
             text = text.strip()
             if text:

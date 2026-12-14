@@ -2358,6 +2358,8 @@ These are the main counts of each task, in the snake_case a Python service write
 `skipped` counts what a run left alone, such as a person's work when overwriting is off.
 A failure list such as `sentences_failed` holds one `{sentence_id, reason}` per item.
 The reason is the service's own account of that item, and the app shows it as it stands.
+An item may also carry a `code`, which an app that knows it words in its own language.
+A trained translation model gives `too-long` to a sentence too long for it to translate whole, and the editor counts those sentences apart.
 Other keys may be added beside these.
 
 == Stopping a request

@@ -415,5 +415,6 @@
   "previous analysis": "analyse précédente",
   "Analyzed {n, plural, one {# word} other {# words}} and linked {m, plural, one {# word or morpheme} other {# words and morphemes}}, unconfirmed.": "{n, plural, one {# mot analysé} other {# mots analysés}} et {m, plural, one {# mot ou morphème lié} other {# mots et morphèmes liés}}, non confirmés.",
   "Analyzed {n, plural, one {# word} other {# words}} and linked {m, plural, one {# word} other {# words}}, unconfirmed.": "{n, plural, one {# mot analysé} other {# mots analysés}} et {m, plural, one {# mot lié} other {# mots liés}}, non confirmés.",
-  "Analyzed {n, plural, one {# word} other {# words}}, unconfirmed.": "{n, plural, one {# mot analysé, non confirmé} other {# mots analysés, non confirmés}}."
+  "Analyzed {n, plural, one {# word} other {# words}}, unconfirmed.": "{n, plural, one {# mot analysé, non confirmé} other {# mots analysés, non confirmés}}.",
+  "left {n, plural, one {# sentence} other {# sentences}} untranslated, too long for the model to translate whole": "{n, plural, one {# phrase laissée sans traduction, trop longue pour le modèle} other {# phrases laissées sans traduction, trop longues pour le modèle}}"
 }
