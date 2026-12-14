@@ -337,6 +337,17 @@ def test_the_control_channel_answers_documents_reports_train_now_and_go_back(cor
             pass
 
 
+def test_an_admins_named_token_covers_every_project(core):
+    """The live host runs on an admin's named API token: read as anything
+    but an admin, it would stop serving every project its owner does not
+    maintain."""
+    from plaid_models.access import Reach, reach_of
+    url, admin = core
+    me = reach_of(admin).account
+    token = admin.api_tokens.create(me, f'plaid-models {uuid7()[-8:]}')['token']
+    assert reach_of(PlaidClient(url, token)) == Reach(me, True)
+
+
 def test_a_maintainers_token_trains_and_serves_only_the_projects_its_owner_maintains(core, tmp_path, capsys):
     """train and serve on a maintainer's named API token: the project it
     maintains trains, publishes and is served, a writer's request is
