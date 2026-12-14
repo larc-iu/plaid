@@ -390,9 +390,10 @@ def test_train_now_runs_the_servers_own_options_over_one_project():
     argv = cli.train_argv(args, 'pa')
     assert argv[1:4] == ['-m', 'plaid_models', 'train']
     assert argv[4:] == ['--home', '/h', '--url', 'http://x', '--token-file', '/t', '--plugin', 'lookup',
-                        '--cwomp-epochs', '3', '--project', 'pa']
-    # Not --now: only the units asked for train whatever the growth rule says.
-    assert cli.parser().parse_args(argv[3:]).now is False
+                        '--cwomp-epochs', '3', '--asked-only', '--project', 'pa']
+    # Not --now: only the units asked for train, and no other.
+    parsed = cli.parser().parse_args(argv[3:])
+    assert parsed.now is False and parsed.asked_only is True
 
 
 def test_now_needs_a_project(tmp_path):

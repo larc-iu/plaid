@@ -195,7 +195,7 @@ class ExampleCache:
 class Trainer:
     def __init__(self, client, home: Home, plugins: Plugins, plugin_name: Optional[str], *,
                  translation_plugin: Optional[str] = None, speech_plugin: Optional[str] = None,
-                 dry_run: bool = False, retry_failed: bool = False, force: bool = False,
+                 dry_run: bool = False, retry_failed: bool = False, force: bool = False, asked_only: bool = False,
                  reach: Reach = EVERY, notify: Optional[bool] = None, log: Callable[[str], None] = print):
         """``plugin_name`` trains the gloss units, ``translation_plugin`` the
         translation unit and ``speech_plugin`` the speech-to-text unit. Any
@@ -226,6 +226,8 @@ class Trainer:
         #: A maintainer's Train now: train every field that has enough data,
         #: without the growth wait and even on data its last run failed on.
         self.force = force
+        #: The pass serve starts for a Train now: only the units asked for.
+        self.asked_only = asked_only
         self.notify = settings.current().notify if notify is None else notify
         self.log = log
         #: Per project id, per unit id, what the pass decided (for a caller or a test).
@@ -553,6 +555,8 @@ class Trainer:
         try:
             for u in live:
                 ask = asked.get(u.id)
+                if self.asked_only and ask is None:
+                    continue
                 # An ask trains as Train now would, unless the unit has run
                 # since it was made (an older pass reached it first): it is
                 # then decided as any pass decides, so it trains once.

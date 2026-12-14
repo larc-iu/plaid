@@ -283,7 +283,8 @@ class ControlService(BaseService):
                                  request_data.get('limit') or PAGE_DEFAULT,
                                  request_data.get('wrong_only') is not False)
         elif action == 'train':
-            # ``unit_id``: one field, as the page asks when it is switched on.
+            # ``unit_id``: the one field whose Train now was pressed, or that
+            # was switched on. None, every field, only for a page of older code.
             result = host.train_now(pid, requester, request_data.get('unit_id'))
         elif action == 'recipe':
             result = host.recipe(pid, request_data.get('run_id'))
@@ -667,9 +668,10 @@ class Host:
         return pid
 
     def train_now(self, project_id: str, requester: Optional[str], unit_id=None) -> dict:
-        """Train now: a training asked for on each unit of this project that
-        is switched on and that this server trains, or on ``unit_id`` alone
-        (a field just switched on), waiting in turn behind
+        """Train now: a training asked for on ``unit_id`` alone (the field
+        whose Train now was pressed, or one just switched on), or, for a page
+        of older code that names none, on each unit of this project that is
+        switched on and that this server trains, waiting in turn behind
         any training under way, here or on another project. A pass over the
         project starts at once when none runs, else when the one running
         ends. Its output goes to this server's log."""

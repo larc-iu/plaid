@@ -126,6 +126,8 @@ def parser() -> argparse.ArgumentParser:
     t.add_argument('--dry-run', action='store_true', help='Say what would be trained, train and write nothing')
     t.add_argument('--retry-failed', action='store_true',
                    help='Train a field again even on the data its last run failed on')
+    t.add_argument('--asked-only', action='store_true',
+                   help='Train only the fields a Train now asked for, as the pass serve starts does')
     t.add_argument('--now', action='store_true',
                    help='Train now: without the growth wait, and on data a run failed on (needs --project)')
     t.add_argument('--no-notify', action='store_true',
@@ -191,15 +193,16 @@ def check_installed(plugins: Plugins, names) -> None:
 
 #: The train options a server passes on to Train now's pass: the ones both
 #: commands take, plug-in options included. A train-only switch is not.
-_NOT_PASSED_ON = {'help', 'project', 'dry_run', 'retry_failed', 'now', 'no_notify', 'command'}
+_NOT_PASSED_ON = {'help', 'project', 'dry_run', 'retry_failed', 'now', 'no_notify', 'asked_only', 'command'}
 
 
 def train_argv(args: argparse.Namespace, project_id: str) -> list:
     """The command line of the pass ``serve`` starts over one project for
     the trainings asked for there, from the server's own options: the same
-    server, token, home, plug-in and plug-in options. Not ``--now``: that
-    would train every field switched on, where only those asked for train
-    whatever the growth rule says (the asks, trainer.py)."""
+    server, token, home, plug-in and plug-in options, and ``--asked-only``:
+    it trains the fields asked for and no other, even one due by the
+    growth rule, which the nightly pass trains. Not ``--now``: that would
+    train every field switched on."""
     train = parser()._subparsers._group_actions[0].choices['train']
     argv = [sys.executable, '-m', 'plaid_models', 'train']
     for action in train._actions:
@@ -213,7 +216,7 @@ def train_argv(args: argparse.Namespace, project_id: str) -> list:
                 argv.append(action.option_strings[0])
             continue
         argv += [action.option_strings[0], str(value)]
-    return argv + ['--project', project_id]
+    return argv + ['--asked-only', '--project', project_id]
 
 
 def gloss_plugin(args):
@@ -247,7 +250,7 @@ def main(argv=None) -> None:
         Trainer(client, home, Plugins(args), gloss_plugin(args),
                 translation_plugin=args.translation_plugin, speech_plugin=args.speech_plugin,
                 dry_run=args.dry_run, retry_failed=args.retry_failed,
-                force=args.now, notify=False if args.no_notify else None,
+                force=args.now, asked_only=args.asked_only, notify=False if args.no_notify else None,
                 reach=_reach(client)).run(args.project)
     elif args.command == 'rescore':
         check_installed(Plugins(args), task_plugin_names(args))

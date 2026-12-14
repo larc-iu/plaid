@@ -132,3 +132,16 @@ def test_a_killed_passs_own_waiting_runs_are_dropped_and_an_ask_kept(tmp_path):
     asked = home.records.ask('elsewhere', 'f', 'Gloss')
     trainer(client, home).run([F.PID])
     assert home.records.run(own) is None and home.records.run(asked)['status'] == 'waiting'
+
+
+def test_the_pass_serve_starts_trains_only_the_fields_asked_for(tmp_path):
+    # Both fields are due (neither has a model): the pass for a Train now on
+    # the translation field trains it alone, and the nightly the other.
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    asked = home.records.ask(F.PID, F.TRANS, 'Translation')
+    trainer(client, home, asked_only=True).run([F.PID])
+    assert home.records.run(asked)['status'] == 'trained'
+    assert home.records.runs(F.PID, F.GLOSS) == [] and home.records.waiting_runs() == []
+    trainer(client, home).run()
+    assert [r['status'] for r in home.records.runs(F.PID, F.GLOSS)] == ['trained']
