@@ -307,9 +307,36 @@ export const modelTasks = (project) => {
   );
 };
 
-/** Whether any unit the page shows is training now. */
-export const anyTraining = (tasks) =>
-  tasks.some((g) => g.units.some((u) => u.state === 'training'));
+/**
+ * The control service's answer to `trainings`: the project's trainings asked
+ * for and not begun (`waiting`) or under way (`training`), and whether the
+ * server trains another project's model. `{list, byUnit, otherProject}`:
+ * `byUnit` a Map of unit id to its entry, the first one listed, and
+ * `otherProject` `{since}` (since a time or null) or null. Anything malformed
+ * reads as nothing.
+ */
+export const readTrainings = (answer) => {
+  const listed = list(answer?.trainings)
+    .filter(isObject)
+    .filter((e) => str(e.unitId) && str(e.runId) && ['waiting', 'training'].includes(e.state))
+    .map((e) => ({
+      unitId: e.unitId,
+      runId: e.runId,
+      state: e.state,
+      askedAt: str(e.askedAt),
+      startedAt: str(e.startedAt),
+      trigger: TRIGGERS.includes(e.trigger) ? e.trigger : null,
+      trainSentences: count(e.trainSentences),
+      heldOutSentences: count(e.heldOutSentences),
+    }));
+  const byUnit = new Map();
+  for (const e of listed) if (!byUnit.has(e.unitId)) byUnit.set(e.unitId, e);
+  const other = isObject(answer?.otherProject) ? { since: str(answer.otherProject.since) } : null;
+  return { list: listed, byUnit, otherProject: other };
+};
+
+/** Nothing waiting or under way. */
+export const NO_TRAININGS = readTrainings(null);
 
 /**
  * What a unit's next training waits for: `{kind: 'minimum', n, min}` while it

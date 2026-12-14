@@ -53,6 +53,49 @@ export const STATE_BADGES = {
   failed: msg('Last training failed'),
 };
 
+/**
+ * How long since `iso`, in whole minutes, then hours and minutes, as of
+ * `now` (ms). Nothing is estimated: it is the time gone by.
+ */
+const elapsed = (iso, now = Date.now()) => {
+  const ms = iso ? now - new Date(iso).getTime() : NaN;
+  if (Number.isNaN(ms)) return '';
+  const minutes = Math.max(0, Math.floor(ms / 60000));
+  if (minutes < 1) return t('under a minute');
+  if (minutes < 60) return t('{n, plural, one {# minute} other {# minutes}}', { n: minutes });
+  return t(
+    '{h, plural, one {# hour} other {# hours}} {m, plural, one {# minute} other {# minutes}}',
+    {
+      h: Math.floor(minutes / 60),
+      m: minutes % 60,
+    },
+  );
+};
+
+/**
+ * A training waiting or under way, in one line: since when it trains, and
+ * for how long, or since when it waits. `entry` is a `readTrainings` entry.
+ */
+export const liveLine = (entry) =>
+  entry.state === 'training'
+    ? entry.startedAt
+      ? t('Training since {time} ({elapsed}).', {
+          time: dateTime(entry.startedAt),
+          elapsed: elapsed(entry.startedAt),
+        })
+      : t('Training now.')
+    : entry.askedAt
+      ? t('Waiting to train since {time}.', { time: dateTime(entry.askedAt) })
+      : t('Waiting to train.');
+
+/** That the server trains another project's model, and since when if known. */
+export const otherProjectLine = (other) =>
+  other.since
+    ? t("The model server is training another project's model, since {time}.", {
+        time: dateTime(other.since),
+      })
+    : t("The model server is training another project's model.");
+
 /** What became of a training. */
 const RESULT_LABELS = {
   promoted: msg('Success'),
@@ -90,6 +133,9 @@ const failureLabel = (entry) =>
  * failed one says why in a few words after it.
  */
 export const resultLabel = (entry) => {
+  // A training waiting or under way has no result yet.
+  if (entry.live === 'training') return t('Training now');
+  if (entry.live === 'waiting') return t('Waiting');
   // Success when it beat the model then in use, and the project's current
   // model is marked beside its result, whichever training made it.
   const result = RESULT_LABELS[entry.outcome] ? t(RESULT_LABELS[entry.outcome]) : '';

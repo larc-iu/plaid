@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { SectionHeader } from '@ui/components/shared/SectionHeader.jsx';
 import { EmptyState } from '@ui/components/shared/EmptyState.jsx';
@@ -12,7 +12,6 @@ import { TYPE } from '@ui/lib/typeScale.js';
 import { notifyInfo, notifySuccess } from '@ui/lib/notify.js';
 import { t } from '@ui/lib/i18n.js';
 import {
-  anyTraining,
   controlServiceId,
   fieldLanguage,
   findTraining,
@@ -26,13 +25,7 @@ import { UnitBlock } from './UnitBlock.jsx';
 import { TrainingPage } from './TrainingPage.jsx';
 import { ModelDocuments } from './ModelDocuments.jsx';
 import { useFieldSwitches } from './useFieldSwitches.js';
-
-// The project is read again this often while something trains, or for a
-// while after Train now (a pass reads the documents before any unit shows
-// training). The project page has no live channel for config, so this is how
-// the status's changes reach the page.
-export const POLL_MS = 10000;
-const WATCH_MS = 10 * 60 * 1000;
+import { useTrainings } from './useTrainings.js';
 
 // An entry of the page's side list: the shared tab trigger, drawn as a row
 // with a filled ground when chosen instead of an underline, so the list does
@@ -63,7 +56,6 @@ export const ProjectModels = ({
   const confirm = useConfirm();
   const tasks = useMemo(() => modelTasks(project), [project]);
   const status = readTrainedModelsStatus(project?.config);
-  const switches = useFieldSwitches({ project, projectId, client, onProjectUpdate });
   const [params] = useSearchParams();
   const runId = params.get('training');
   const views = useMemo(() => ['documents', ...tasks.map((g) => g.task)], [tasks]);
@@ -80,34 +72,22 @@ export const ProjectModels = ({
   };
   const trainingHref = (id) => withParams((p) => p.set('training', id));
 
-  // Polling: while a unit trains, and for a while after Train now until one
-  // has trained and stopped.
-  const training = anyTraining(tasks);
-  const [watch, setWatch] = useState(null);
-  const sawTraining = useRef(false);
-  useEffect(() => {
-    if (!watch) return;
-    if (training) sawTraining.current = true;
-    else if (sawTraining.current) setWatch(null);
-  }, [watch, training]);
-  const [tick, setTick] = useState(0);
-  const update = useRef(onProjectUpdate);
-  update.current = onProjectUpdate;
-  const polling = training || !!watch;
-  useEffect(() => {
-    if (!polling) return undefined;
-    const timer = setInterval(() => {
-      // Nobody is looking: a training can run for hours.
-      if (document.hidden) return;
-      update.current?.();
-      setTick((n) => n + 1);
-      setWatch((w) => (w && Date.now() - w.at > WATCH_MS ? null : w));
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [polling]);
-
-  const server = useModelServer(client, projectId, controlServiceId(status), tick);
+  const server = useModelServer(client, projectId, controlServiceId(status));
+  const trainings = useTrainings(server, onProjectUpdate);
   const [busy, setBusy] = useState(false);
+
+  // A field switched on asks for its training at once: it starts when nothing
+  // else trains, else waits its turn. A refusal (too few checked sentences)
+  // says nothing: the card gives the count after the next pass.
+  const switchedOn = async (layerId) => {
+    try {
+      await server.request({ action: 'train', unitId: layerId });
+    } catch {
+      // As above.
+    }
+    trainings.refresh();
+  };
+  const switches = useFieldSwitches({ project, projectId, client, onProjectUpdate, switchedOn });
 
   // A refusal is the service's own sentence, shown as it stands.
   const refused = (err) =>
@@ -118,10 +98,10 @@ export const ProjectModels = ({
   const train = async () => {
     setBusy(true);
     try {
-      await server.request({ action: 'train' });
-      notifySuccess(t('Training started'));
-      sawTraining.current = false;
-      setWatch({ at: Date.now() });
+      const answer = await server.request({ action: 'train' });
+      if (answer?.waiting) notifyInfo(t('Training will start after the training under way.'));
+      else notifySuccess(t('Training started'));
+      trainings.refresh();
     } catch (err) {
       refused(err);
     } finally {
@@ -178,6 +158,14 @@ export const ProjectModels = ({
 
   if (runId) {
     const found = findTraining(tasks, runId);
+    // A run the status does not list may be waiting or under way: asked first.
+    if (!found && !trainings.loaded)
+      return (
+        <div className={FORM_PAGE_WIDTH}>
+          {header}
+          <Loading />
+        </div>
+      );
     const backTask = found?.unit.task ?? views[0];
     return (
       <div className={FORM_PAGE_WIDTH}>
@@ -188,6 +176,16 @@ export const ProjectModels = ({
           key={runId}
           runId={runId}
           found={found}
+          live={found ? null : (trainings.list.find((e) => e.runId === runId) ?? null)}
+          liveUnit={
+            found
+              ? null
+              : (tasks
+                  .flatMap((g) => g.units)
+                  .find(
+                    (u) => u.unitId === trainings.list.find((e) => e.runId === runId)?.unitId,
+                  ) ?? null)
+          }
           server={server}
           projectId={projectId}
           documents={documents}
@@ -267,6 +265,8 @@ export const ProjectModels = ({
                   unit={unit}
                   scope={`${projectId}:${unit.unitId}`}
                   enabled={switches.isOn(unit.layerId)}
+                  live={trainings.byUnit.get(unit.unitId) ?? null}
+                  otherProject={trainings.otherProject}
                   onFlip={(on) => switches.flip(unit.layerId, on)}
                   fieldLanguage={fieldLanguage(project, unit.layerId)}
                   settingsHref={`/projects/${projectId}/annotation?language=${encodeURIComponent(unit.name ?? '')}`}
@@ -284,8 +284,8 @@ export const ProjectModels = ({
               {canManage && (
                 <p className="text-sm text-muted-foreground" data-testid="switch-note">
                   {view === 'speech-to-text'
-                    ? t('The switch takes effect at the next training.')
-                    : t("A field's switch takes effect at the next training.")}
+                    ? t('Switching it on starts its training, after any training under way.')
+                    : t('Switching a field on starts its training, after any training under way.')}
                 </p>
               )}
             </div>

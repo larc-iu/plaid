@@ -376,7 +376,8 @@ describe('without a model server', () => {
 
   it('shows the not-running state when a request finds the server gone, with a toast', async () => {
     const client = fakeClient({
-      answer: () => {
+      answer: (data) => {
+        if (data.action === 'trainings') return { trainings: [] };
         throw Object.assign(new Error('gone'), { notLive: true });
       },
     });
@@ -484,9 +485,17 @@ describe('a unit block', () => {
     expect(lines(block(w.container))).toContain(
       'The latest training failed. This model is still in use.',
     );
-    const x = await mount(project(status({ g1: unit({ state: 'training' }) })));
+    const client = fakeClient({
+      answer: () => ({ trainings: [{ unitId: 'g1', runId: 'r9', state: 'training' }] }),
+    });
+    const x = await mount(project(status({ g1: unit({ state: 'training' }) })), { client });
+    await settle(x);
     expect(block(x.container).querySelector('[data-unit-state]').textContent).toBe('Training now');
     expect(block(x.container).querySelector('[data-testid="next-training"]')).toBe(null);
+    // The status says training, the server that nothing trains: a stopped pass, shown as nothing.
+    const y = await mount(project(status({ g1: unit({ state: 'training' }) })));
+    await settle(y);
+    expect(block(y.container).querySelector('[data-unit-state]')).toBe(null);
   });
 
   it('gives a maintainer Train now, which says Training started', async () => {
@@ -630,6 +639,176 @@ describe('a unit block', () => {
   });
 });
 
+describe('a training waiting or under way', () => {
+  const TRAINING = {
+    unitId: 'g1',
+    runId: 'r9',
+    state: 'training',
+    askedAt: '2026-12-14T07:00:00Z',
+    startedAt: '2026-12-14T07:01:00Z',
+    trigger: 'asked',
+    trainSentences: 380,
+    heldOutSentences: 20,
+  };
+  const WAITING = {
+    unitId: 'g2',
+    runId: 'r10',
+    state: 'waiting',
+    askedAt: '2026-12-14T07:02:00Z',
+    trigger: 'asked',
+  };
+
+  it('says on the card since when it trains or waits, with its row first in the table, and holds Train now', async () => {
+    const client = fakeClient({
+      answer: (d) => (d.action === 'trainings' ? { trainings: [TRAINING, WAITING] } : {}),
+    });
+    const v = await mount(
+      project(status({ g1: unit({ state: 'ready' }), g2: unit({ layerId: 'g2', history: [] }) })),
+      { client },
+    );
+    await settle(v);
+    const g1 = block(v.container, 'g1');
+    expect(g1.querySelector('[data-unit-state]').textContent).toBe('Training now');
+    const line = g1.querySelector('[data-testid="unit-live"]');
+    expect(line.textContent.startsWith(`Training since ${dateTime(TRAINING.startedAt)} (`)).toBe(
+      true,
+    );
+    expect(line.querySelector('a').getAttribute('href')).toContain('training=r9');
+    expect(button(g1, 'Train now').disabled).toBe(true);
+    const first = g1.querySelector('tbody tr');
+    expect(first.textContent).toContain('Training now');
+    expect(first.textContent).toContain('380');
+    expect(first.textContent).toContain('Request');
+    expect(all(g1, 'tbody tr')).toHaveLength(HISTORY.length + 1);
+    const g2 = block(v.container, 'g2');
+    expect(g2.querySelector('[data-testid="unit-live"]').textContent).toBe(
+      `Waiting to train since ${dateTime(WAITING.askedAt)}.`,
+    );
+    expect(g2.querySelector('[data-unit-state]')).toBe(null);
+    expect(g2.querySelector('tbody tr').textContent).toContain('Waiting');
+    expect(g2.querySelector('[data-testid="other-project"]')).toBe(null);
+  });
+
+  it("says the server trains another project's model, naming nothing of it", async () => {
+    const client = fakeClient({
+      answer: (d) =>
+        d.action === 'trainings'
+          ? {
+              trainings: [{ ...WAITING, unitId: 'g1' }],
+              otherProject: { since: '2026-12-14T05:00:00Z' },
+            }
+          : {},
+    });
+    const v = await mount(project(status({ g1: unit() })), { client });
+    await settle(v);
+    expect(texts(block(v.container), '[data-testid="other-project"]')).toEqual([
+      `The model server is training another project's model, since ${dateTime('2026-12-14T05:00:00Z')}.`,
+    ]);
+  });
+
+  it('asks again every 10 seconds while something waits or runs, reads the project when it ends, then stops', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      let answer = { trainings: [TRAINING] };
+      const client = fakeClient({ answer: (d) => (d.action === 'trainings' ? answer : {}) });
+      const update = vi.fn(async () => null);
+      const v = await mount(project(status({ g1: unit() })), { client, update });
+      await settle(v);
+      const asks = () =>
+        client.messages.requestService.mock.calls.filter((c) => c[2].action === 'trainings').length;
+      expect(asks()).toBe(1);
+      await v.step(async () => vi.advanceTimersByTime(10000));
+      await settle(v);
+      expect(asks()).toBe(2);
+      // It ends: the project is read for its result, and a few reads later nothing polls.
+      answer = { trainings: [] };
+      await v.step(async () => vi.advanceTimersByTime(10000));
+      await settle(v);
+      expect(asks()).toBe(3);
+      const reads = update.mock.calls.length;
+      expect(reads).toBeGreaterThanOrEqual(2);
+      for (let i = 0; i < 4; i += 1) {
+        await v.step(async () => vi.advanceTimersByTime(10000));
+        await settle(v);
+      }
+      const after = asks();
+      await v.step(async () => vi.advanceTimersByTime(60000));
+      await settle(v);
+      expect(asks()).toBe(after);
+      expect(block(v.container).querySelector('[data-testid="unit-live"]')).toBe(null);
+      // Nothing waits or runs: no timer from the start.
+      const idle = fakeClient({ answer: () => ({ trainings: [] }) });
+      const w = await mount(project(status({ g1: unit() })), { client: idle });
+      await settle(w);
+      await w.step(async () => vi.advanceTimersByTime(60000));
+      expect(idle.messages.requestService).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says a Train now waits behind the training under way', async () => {
+    const client = fakeClient({
+      answer: (d) => (d.action === 'train' ? { started: false, waiting: true } : { trainings: [] }),
+    });
+    const v = await mount(project(status({ g1: unit() })), { client });
+    await settle(v);
+    await v.step(async () => button(block(v.container), 'Train now').click());
+    await settle(v);
+    expect(notifyInfo).toHaveBeenCalledWith('Training will start after the training under way.');
+    expect(notifySuccess).not.toHaveBeenCalled();
+  });
+
+  it('asks for the training of a field as it is switched on', async () => {
+    const client = fakeClient({ answer: () => ({}) });
+    const v = await mount(
+      project(status({ g1: unit({ state: 'off', model: null, history: [] }) }), {}),
+      {
+        client,
+        update: vi.fn(async () => null),
+      },
+    );
+    await settle(v);
+    const sw = v.container.querySelector('[role="switch"]');
+    await v.step(() => sw.click());
+    await settle(v);
+    await settle(v);
+    const trains = () =>
+      client.messages.requestService.mock.calls.filter((c) => c[2].action === 'train');
+    expect(trains().map((c) => c[2])).toEqual([{ action: 'train', unitId: 'g1' }]);
+    // Switched on, and no pass has reached it yet: the card says it has no model.
+    const w = await mount(
+      project(status({ g1: unit({ state: 'off', model: null, history: [] }) })),
+    );
+    await settle(w);
+    expect(texts(block(w.container), '[data-testid="not-trained-yet"]')).toEqual([
+      'No model has been trained for this field.',
+    ]);
+  });
+
+  it("shows a training's page while it runs, with what is known and no scores", async () => {
+    const client = fakeClient({
+      answer: (d) => (d.action === 'trainings' ? { trainings: [TRAINING] } : { rows: [] }),
+    });
+    const v = await mount(project(status({ g1: unit() })), {
+      client,
+      path: '/projects/p1?tab=models&training=r9',
+    });
+    await settle(v);
+    const facts = v.container.querySelector('[data-testid="training-live"]');
+    expect(texts(facts, 'p')).toEqual([
+      expect.stringMatching(/^Training since /),
+      `Asked for ${dateTime(TRAINING.askedAt)}.`,
+      'Started by: Request',
+      'It trains on 380 sentences and is tested on 20 test sentences.',
+      'No scores yet.',
+    ]);
+    expect(client.messages.requestService.mock.calls.some((c) => c[2].action === 'report')).toBe(
+      false,
+    );
+  });
+});
+
 describe('the model block', () => {
   const about = {
     name: 'CWoMP',
@@ -686,7 +865,7 @@ describe("a field's switch", () => {
     ]);
     expect(switchOf(v.container, 'g1').getAttribute('aria-label')).toBe('Train a model for Gloss');
     expect(texts(v.container, '[data-testid="switch-note"]')).toEqual([
-      "A field's switch takes effect at the next training.",
+      'Switching a field on starts its training, after any training under way.',
     ]);
     const w = await mount(both({ trainedModels: { fields: { g2: true, tr: true } } }), {
       path: atTr,
@@ -2038,7 +2217,7 @@ describe('the speech-to-text section', () => {
       '83 more checked segments until the next training.',
     );
     expect(v.container.querySelector('[data-testid="switch-note"]').textContent).toBe(
-      'The switch takes effect at the next training.',
+      'Switching it on starts its training, after any training under way.',
     );
     const table = b.querySelector('table');
     expect(texts(table, 'thead th').slice(1, 4)).toEqual(['Segments', 'Test', 'CER at training']);

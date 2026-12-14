@@ -4,7 +4,6 @@ import {
   characterDiff,
   speechSegments,
   speechTsv,
-  anyTraining,
   controlServiceId,
   documentRows,
   findTraining,
@@ -20,6 +19,7 @@ import {
   readSplit,
   readSplitOverrides,
   readTrainedModelsStatus,
+  readTrainings,
   recipeTsv,
   trainingDetails,
   reportMixUps,
@@ -267,7 +267,6 @@ describe('tasks and units', () => {
       ['u1', 'Gloss'],
       ['u2', 'h'],
     ]);
-    expect(anyTraining(tasks)).toBe(true);
     expect(modelTasks({ config: {} })).toEqual([]);
   });
 
@@ -719,5 +718,43 @@ describe('speech-to-text', () => {
         'Frog\t1.50\t3.00\ta b\t\t25.0\n' +
         '\t\t\t\t\t\n',
     );
+  });
+});
+
+describe('readTrainings', () => {
+  it('reads the trainings waiting or under way, first per unit, and nothing malformed', () => {
+    const t = readTrainings({
+      trainings: [
+        {
+          unitId: 'g1',
+          runId: 'r9',
+          state: 'training',
+          startedAt: '2026-12-14T07:00:00Z',
+          trainSentences: 18,
+        },
+        {
+          unitId: 'tr',
+          runId: 'r10',
+          state: 'waiting',
+          askedAt: '2026-12-14T07:01:00Z',
+          trigger: 'asked',
+        },
+        { unitId: 'g1', runId: 'r11', state: 'waiting' },
+        { unitId: 'g2', runId: 'r12', state: 'trained' },
+        { runId: 'r13', state: 'waiting' },
+        'nonsense',
+      ],
+      otherProject: { since: '2026-12-14T06:00:00Z' },
+    });
+    expect(t.list.map((e) => e.runId)).toEqual(['r9', 'r10', 'r11']);
+    expect(t.byUnit.get('g1')).toMatchObject({
+      runId: 'r9',
+      state: 'training',
+      trainSentences: 18,
+    });
+    expect(t.byUnit.get('tr')).toMatchObject({ askedAt: '2026-12-14T07:01:00Z', trigger: 'asked' });
+    expect(t.otherProject).toEqual({ since: '2026-12-14T06:00:00Z' });
+    expect(readTrainings({})).toMatchObject({ list: [], otherProject: null });
+    expect(readTrainings(null).byUnit.size).toBe(0);
   });
 });

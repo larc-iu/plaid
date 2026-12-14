@@ -26,6 +26,7 @@ import {
 } from '@/domain/trainedModels';
 import {
   failureLine,
+  liveLine,
   notRunningLine,
   resultLabel,
   scoreName,
@@ -56,10 +57,15 @@ const COPY_PAGE = 200;
  * use when its training is older than the unit's history, or null for a run
  * the status no longer lists (the report may still answer). `server` is
  * `{request}`: the tab shows this page only while the model server runs.
+ * `live` is the training while it waits or runs (`readTrainings`) and the
+ * status does not list it yet, with `liveUnit` its unit: the page then says
+ * what is known so far, in place of scores that do not exist yet.
  */
 export const TrainingPage = ({
   runId,
   found,
+  live = null,
+  liveUnit = null,
   server,
   projectId,
   documents,
@@ -80,6 +86,31 @@ export const TrainingPage = ({
   const plugin = entry?.raw.plugin ?? null;
   const methodName =
     plugin && plugin === found?.unit.model?.plugin ? (found.unit.about?.name ?? null) : null;
+
+  if (!found && live) {
+    return (
+      <div>
+        <Link
+          to={backHref}
+          className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" /> {backLabel}
+        </Link>
+        <h3 className={TYPE.section}>{t('Training')}</h3>
+        <LiveFacts live={live} task={liveUnit?.task ?? null} />
+        {live.state === 'training' && (
+          <TrainingDetails
+            runId={runId}
+            recorded
+            server={server}
+            names={names}
+            task={liveUnit?.task ?? null}
+            methodName={null}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -168,6 +199,39 @@ const TrainingFacts = ({ entry, task }) => {
       {entry.outcome !== 'failed' && (
         <ScoresTable entry={entry.raw} incumbent={entry.incumbent?.raw} task={task} />
       )}
+    </div>
+  );
+};
+
+// A training waiting or under way: what is known of it so far.
+const LiveFacts = ({ live, task }) => {
+  const why = triggerLabel(live);
+  const sizes = live.trainSentences !== null && live.heldOutSentences !== null;
+  return (
+    <div className="mt-2 flex flex-col gap-1 text-sm" data-testid="training-live">
+      <p>{liveLine(live)}</p>
+      {live.state === 'training' && live.askedAt && (
+        <p className="text-muted-foreground">
+          {t('Asked for {time}.', { time: dateTime(live.askedAt) })}
+        </p>
+      )}
+      {why && (
+        <p className="text-muted-foreground">{t('Started by: {trigger}', { trigger: why })}</p>
+      )}
+      {sizes && (
+        <p>
+          {task === SPEECH_TASK
+            ? t(
+                'It trains on {n, plural, one {# segment} other {# segments}} and is tested on {held, plural, one {# test segment} other {# test segments}}.',
+                { n: live.trainSentences, held: live.heldOutSentences },
+              )
+            : t(
+                'It trains on {n, plural, one {# sentence} other {# sentences}} and is tested on {held, plural, one {# test sentence} other {# test sentences}}.',
+                { n: live.trainSentences, held: live.heldOutSentences },
+              )}
+        </p>
+      )}
+      <p className="text-muted-foreground">{t('No scores yet.')}</p>
     </div>
   );
 };

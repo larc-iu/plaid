@@ -12,9 +12,10 @@ import { fieldSwitchesValue, fieldsSwitchedOn } from '@/domain/trainedModels';
  * A flip shows at once and writes the project's whole `trainedModels` key,
  * one write at a time, a quick run of flips on one field sending only the
  * last. Each write expects the value the page read, and one made over a
- * newer value is refused and the page read again.
+ * newer value is refused and the page read again. A field whose switch is
+ * written on is handed to `switchedOn(layerId)`.
  */
-export const useFieldSwitches = ({ project, projectId, client, onProjectUpdate }) => {
+export const useFieldSwitches = ({ project, projectId, client, onProjectUpdate, switchedOn }) => {
   // A maintainer's flips not yet read back, by field: `{on, mark}`.
   const [pending, setPending] = useState(() => new Map());
   const pendingRef = useRef(pending);
@@ -65,6 +66,7 @@ export const useFieldSwitches = ({ project, projectId, client, onProjectUpdate }
         };
         const fresh = await onProjectUpdate?.();
         if (fresh?.config) configRef.current = fresh.config;
+        for (const [field, e] of sent) if (e.on) switchedOn?.(field);
       } catch (err) {
         console.error('Failed to switch model training:', err);
         notifyError(humanizeError(err, t('Failed to switch model training.')));

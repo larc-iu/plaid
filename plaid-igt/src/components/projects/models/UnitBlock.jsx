@@ -11,6 +11,8 @@ import {
   REASON_LINES,
   STATE_BADGES,
   UNIT_LABELS,
+  liveLine,
+  otherProjectLine,
   scaleLine,
   scoresList,
   unitName,
@@ -38,6 +40,10 @@ const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
  * The model server is running: the tab shows none of this otherwise.
  * `onTrain` does the asking. `busy` holds every button while a request is out.
  * `trainingHref(runId)` is a training's page.
+ * `live` is its training waiting or under way as the model server says now
+ * (`readTrainings`), or null, and `otherProject` whether the server trains
+ * another project's model. Only `live` says a unit trains: the status's
+ * `training` alone may be a pass that was stopped.
  */
 export const UnitBlock = ({
   unit,
@@ -50,8 +56,14 @@ export const UnitBlock = ({
   busy,
   onTrain,
   trainingHref,
+  live = null,
+  otherProject = null,
 }) => {
-  const { state, reason, model } = unit;
+  const { reason, model } = unit;
+  // Training only as the server says now, and waiting likewise.
+  const state =
+    live?.state === 'training' ? 'training' : unit.state === 'training' ? null : unit.state;
+  const waiting = live?.state === 'waiting';
   const name = unitName(unit);
   const speech = unit.task === SPEECH_TASK;
   const score = modelScore(model);
@@ -133,7 +145,7 @@ export const UnitBlock = ({
   const more = next ? (next.kind === 'minimum' ? next.min - next.n : next.n) : 0;
   // Nothing to wait for while it trains or while training is off.
   const nextLine =
-    !next || state === 'training' || state === 'off'
+    !next || live || state === 'off'
       ? null
       : speech
         ? next.kind === 'minimum' && !model
@@ -158,7 +170,28 @@ export const UnitBlock = ({
                 { n: more },
               )
             : t('Enough checked sentences for the next training.');
-  const disabled = !enabled || busy;
+  const disabled = !enabled || busy || !!live;
+  // Switched on, and no pass has reached it yet.
+  const notYet = !live && !model && (state === 'off' || state === null);
+  // Its trainings, a training waiting or under way first.
+  const rows =
+    live && !unit.history.some((e) => e.runId === live.runId)
+      ? [
+          {
+            runId: live.runId,
+            startedAt: live.startedAt ?? live.askedAt,
+            finishedAt: null,
+            outcome: null,
+            live: live.state,
+            trigger: live.trigger,
+            trainSentences: live.trainSentences,
+            heldOutSentences: live.heldOutSentences,
+            score: null,
+            raw: {},
+          },
+          ...unit.history,
+        ]
+      : unit.history;
   // A reason with words of its own: a translation field's missing or
   // unsupported language.
   // An unsupported language names the code the trainer read, and its name
@@ -260,6 +293,25 @@ export const UnitBlock = ({
       ) : (
         <>
           <div className="mt-1 flex flex-col gap-1">
+            {live && (
+              <p data-testid="unit-live">
+                <Link to={trainingHref(live.runId)} className="underline-offset-2 hover:underline">
+                  {liveLine(live)}
+                </Link>
+              </p>
+            )}
+            {waiting && otherProject && (
+              <p className="text-muted-foreground" data-testid="other-project">
+                {otherProjectLine(otherProject)}
+              </p>
+            )}
+            {notYet && (
+              <p className="text-muted-foreground" data-testid="not-trained-yet">
+                {speech
+                  ? t('No model has been trained yet.')
+                  : t('No model has been trained for this field.')}
+              </p>
+            )}
             {(inUse || scoreLine) && (
               <p data-testid="model-in-use">
                 {/* Its training's page, which the trainings may no longer list. */}
@@ -327,10 +379,10 @@ export const UnitBlock = ({
           )}
         </>
       )}
-      {unit.history.length > 0 && (
+      {rows.length > 0 && (
         <div className="mt-4">
           <h4 className="mb-2 text-sm font-semibold">{t('Trainings')}</h4>
-          <TrainingsTable unit={unit} scope={scope} href={trainingHref} />
+          <TrainingsTable unit={unit} rows={rows} scope={scope} href={trainingHref} />
         </div>
       )}
     </section>

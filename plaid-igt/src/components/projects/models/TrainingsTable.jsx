@@ -18,8 +18,9 @@ const noScore = () => <span className="text-muted-foreground">{t('No score')}</s
  * score's name. A training opens its page from every cell of its row
  * (`href(runId)`), and its date is drawn as a link. Putting a kept model in
  * use is on that page. A failed training's score says it has none.
+ * `rows` are the unit's history, a training waiting or under way first.
  */
-export const TrainingsTable = ({ unit, scope, href }) => {
+export const TrainingsTable = ({ unit, rows = unit.history, scope, href }) => {
   // Each cell is the link, since an anchor cannot wrap a table row. Only the
   // date's takes a Tab stop, so a row is one stop and not six.
   const linked =
@@ -80,6 +81,7 @@ export const TrainingsTable = ({ unit, scope, href }) => {
           align: 'right',
           className: 'p-0 tabular-nums',
           render: linked((e) => {
+            if (e.live) return '';
             if (e.outcome === 'failed') return noScore();
             const main = scoreOf(e.raw, unit.mainScore);
             return main ? scoreValue(main.value, main.key) : '';
@@ -121,7 +123,7 @@ export const TrainingsTable = ({ unit, scope, href }) => {
     <DataTable
       id="model-trainings"
       scope={scope}
-      rows={unit.history}
+      rows={rows}
       rowKey={(e) => e.runId}
       columns={columns}
       defaultSort={{ key: 'date', dir: 'desc' }}
