@@ -3043,6 +3043,8 @@ MMS has small adapter layers of its own, one in each layer of the model, and an 
 A training leaves the base model as it is and trains fresh adapter layers and an output layer for the characters of the project's checked segments, so no language needs to be named.
 A trained model holds those weights alone, a few MB, and it refuses to load on any other copy of the base model than the one it was trained on.
 A tenth of each training's segments (by default) is set aside to choose the best epoch by character error rate, and training stops after three epochs without a lower one.
+A segment whose text has more characters than its audio is long enough to hold teaches the model nothing, so it is left out, and the training's details give how many were.
+A model is scored on all its test segments: when a test document's recording cannot be read, the training fails and says so.
 The time-alignment layer trains only from 100 checked segments (by default).
 
 A model is scored on its held-out segments by character error rate, the main score, and word error rate.
