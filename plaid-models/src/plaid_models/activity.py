@@ -30,8 +30,8 @@ FAILURES = 5
 PROBLEMS = 50
 #: A reason is cut to this many characters.
 TEXT = 300
-#: The window, in seconds, of ``failedLastHour``: the failed requests the
-#: tab's status line counts.
+#: The window, in seconds, of ``failedLastHour`` and ``problemsLastHour``:
+#: what the tab's status line counts, both as of the same answer.
 LAST_HOUR = 3600
 #: How many projects a problem names. Its ``projectCount`` counts them all.
 PROJECT_NAMES = 20
@@ -176,6 +176,7 @@ class Activity:
             else:
                 self._problems.remove(same)
             same['lastAt'] = at
+            same['_noted'] = time.monotonic()
             same['overAt'] = None
             if same['count'] is not None:
                 same['count'] += 1
@@ -214,10 +215,10 @@ class Activity:
     # --- what the admin area reads ------------------------------------------------
 
     def state(self) -> dict:
-        """``{requests, tasks, failedLastHour, problems, held}``: the
-        requests newest first, each once, the last ones kept besides the
-        failures of each task, the counts of each task, how many requests
-        failed in the last hour, the problems newest first (each with when
+        """``{requests, tasks, failedLastHour, problemsLastHour, problems,
+        held}``: the requests newest first, each once, the last ones kept
+        besides the failures of each task, the counts of each task, how many
+        requests failed and how many problems were noted in the last hour, the problems newest first (each with when
         it was over, or None), and the projects another account's server
         holds."""
         with self._lock:
@@ -227,11 +228,14 @@ class Activity:
                     kept.setdefault(f['id'], f)
             requests = sorted(kept.values(), key=lambda r: r['id'], reverse=True)
             since = time.monotonic() - LAST_HOUR
-            problems = [{k: v for k, v in p.items() if k != 'projects'}
+            problems = [{k: v for k, v in p.items() if k != 'projects' and not k.startswith('_')}
                         | {'projectIds': p['projects'][:PROJECT_NAMES], 'projectCount': len(p['projects'])}
                         for p in self._problems]
             return {'requests': [dict(r) for r in requests],
                     'tasks': [{'task': task, **counts} for task, counts in sorted(self._counts.items())],
                     'failedLastHour': sum(1 for t in self._failed_at if t >= since),
+                    # A connection that came back is no problem to look at.
+                    'problemsLastHour': sum(1 for p in self._problems
+                                            if p['kind'] != RECONNECTED and p['_noted'] >= since),
                     'problems': problems,
                     'held': [{'projectId': pid, 'holder': name} for pid, name in sorted(self._held.items())]}

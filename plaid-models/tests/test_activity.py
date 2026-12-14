@@ -203,7 +203,7 @@ def test_the_host_answers_the_last_pass_and_whether_one_runs(tmp_path):
     with open(home.path / 'train.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         assert host.activity_state()['passRunning'] is True
-    assert set(state) == {'requests', 'tasks', 'failedLastHour', 'problems', 'held', 'lastPass', 'passRunning'}
+    assert set(state) == {'requests', 'tasks', 'failedLastHour', 'problemsLastHour', 'problems', 'held', 'lastPass', 'passRunning'}
 
 
 def test_a_request_through_a_channel_service_hands_on_the_noting_helper(tmp_path):
@@ -315,3 +315,16 @@ def test_a_problem_names_twenty_projects_and_counts_them_all():
         activity.problem(act.DISCONNECTED, f'p{i}')
     [p] = activity.state()['problems']
     assert len(p['projectIds']) == act.PROJECT_NAMES and p['projectCount'] == 25
+
+
+def test_the_problems_of_the_last_hour_are_counted_a_connection_back_aside(monkeypatch):
+    activity = act.Activity()
+    clock = [1000.0]
+    monkeypatch.setattr(act.time, 'monotonic', lambda: clock[0])
+    activity.problem(act.NO_PROJECTS)
+    clock[0] += act.LAST_HOUR + 1
+    activity.problem(act.DISCONNECTED, 'a')
+    activity.problem(act.RECONNECTED, 'a')
+    state = activity.state()
+    assert state['problemsLastHour'] == 1 and len(state['problems']) == 3
+    assert all(not k.startswith('_') for p in state['problems'] for k in p)
