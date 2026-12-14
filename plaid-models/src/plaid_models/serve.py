@@ -155,6 +155,16 @@ FILES_MISSING = 'This model\'s files are missing on the model server.'
 
 # --- the control channel ------------------------------------------------------------
 
+#: The code each refusal of the control channel goes out with beside its
+#: sentence, so the Models page words the ones it knows in its own language.
+#: A refusal not here goes out as its sentence alone.
+REFUSAL_CODES = {}
+
+
+def refuse(sentence: str) -> Refusal:
+    """The control channel's refusal of ``sentence``, with its code."""
+    return Refusal(sentence, code=REFUSAL_CODES.get(sentence))
+
 FIELD_TRAINING = 'This field has a training waiting or under way. Try again when it ends.'
 NOT_A_MAINTAINER = 'Only a maintainer of this project may do this.'
 NOT_AN_ADMIN = 'Only an administrator may see this.'
@@ -170,9 +180,21 @@ NO_SUCH_FIELD = 'This project has no such field.'
 NOT_THIS_UNITS = 'That model is not one of this field\'s.'
 ALREADY_IN_USE = 'That model is already in use.'
 #: The reason of a training asked for that the pass started for it ended
-#: without taking up: the card shows it as the training's failure.
-NOT_RUN = 'The model server could not start this training. An administrator can see why in its log.'
+#: without taking up, a code the page words (``status.failure_of``). The
+#: pass's own output in the log says why.
+NOT_RUN = 'not-started'
 NOT_KEPT = 'That model is no longer kept, so it cannot be put in use.'
+NO_MODEL_IN_USE = 'This project has no model in use there.'
+NOTHING_TO_TRAIN = 'This project has nothing to train.'
+TRAINING_OFF = 'Training is off for this field.'
+CANNOT_TRAIN = 'This server cannot start a training.'
+REFUSAL_CODES.update({
+    FIELD_TRAINING: 'field-training', NOT_A_MAINTAINER: 'not-a-maintainer', NOT_AN_ADMIN: 'not-an-admin',
+    NO_REPORT: 'no-report', NO_RECIPE: 'no-recipe', NOT_TRAINED_HERE: 'not-trained-here', NO_UNIT: 'no-unit',
+    NO_SUCH_FIELD: 'no-such-field', NOT_THIS_UNITS: 'not-this-units', ALREADY_IN_USE: 'already-in-use',
+    NOT_KEPT: 'not-kept', NO_MODEL_IN_USE: 'no-model-in-use', NOTHING_TO_TRAIN: 'nothing-to-train',
+    TRAINING_OFF: 'training-off', CANNOT_TRAIN: 'cannot-train',
+})
 
 
 def check_use(records, project_id: str, unit_id, run_id) -> None:
@@ -181,14 +203,14 @@ def check_use(records, project_id: str, unit_id, run_id) -> None:
     in use. Whether a pass runs is the caller's to check."""
     active = records.active(project_id, unit_id) if isinstance(unit_id, str) else None
     if active is None:
-        raise Refusal('This project has no model in use there.')
+        raise refuse(NO_MODEL_IN_USE)
     run = records.run(run_id) if isinstance(run_id, str) else None
     if not run or run['project_id'] != project_id or run['field_id'] != unit_id:
-        raise Refusal(NOT_THIS_UNITS)
+        raise refuse(NOT_THIS_UNITS)
     if run_id == active.run_id:
-        raise Refusal(ALREADY_IN_USE)
+        raise refuse(ALREADY_IN_USE)
     if run_id not in records.kept_models(project_id, unit_id, settings.current().other_models_kept):
-        raise Refusal(NOT_KEPT)
+        raise refuse(NOT_KEPT)
 
 
 def serves_language(plugin, language, run: dict) -> bool:
@@ -581,10 +603,10 @@ class Host:
         """One page of the held-out report of one of this project's runs."""
         run = self.records.run(run_id) if is_safe_id(run_id) else None
         if not run or run['project_id'] != project_id or run.get('closed_at'):
-            raise Refusal(NO_REPORT)
+            raise refuse(NO_REPORT)
         report = read_report(self.home.report_path(project_id, run['field_id'], run['id']))
         if report is None:
-            raise Refusal(NO_REPORT)
+            raise refuse(NO_REPORT)
         try:
             offset, limit = int(offset), int(limit)
         except (TypeError, ValueError):
@@ -600,7 +622,7 @@ class Host:
         recipe = self.records.recipe(run['id']) if run and run['project_id'] == project_id \
             and not run.get('closed_at') else None
         if recipe is None:
-            raise Refusal(NO_RECIPE)
+            raise refuse(NO_RECIPE)
         times = [('run', 'status', run['status']), ('run', 'startedAt', run.get('started_at')),
                  ('run', 'finishedAt', run.get('finished_at'))]
         return {'unitId': run['field_id'], 'runId': run['id'], 'rows': as_rows(times + recipe)}
@@ -644,7 +666,7 @@ class Host:
         when a plug-in already uses it, and the projects it serves. Every
         project is named by id only."""
         if not self.is_admin(requester):
-            raise Refusal(NOT_AN_ADMIN)
+            raise refuse(NOT_AN_ADMIN)
         commit, changed = self._code
         plugins = registry()
 
@@ -808,29 +830,29 @@ class Host:
         running ends. Its output goes to this server's log. A field training
         now is not asked for again: the answer says ``training``."""
         if not self.is_maintainer(project_id, requester):
-            raise Refusal(NOT_A_MAINTAINER)
+            raise refuse(NOT_A_MAINTAINER)
         if not isinstance(unit_id, str) or not unit_id:
-            raise Refusal(NO_UNIT)
+            raise refuse(NO_UNIT)
         project = self.sync_client.projects.get(project_id) or {}
         shape = igt_shape(project)
         eligible = project_units(shape, (GLOSS, TRANSLATION, SPEECH)) if shape is not None else []
         if not eligible:
-            raise Refusal('This project has nothing to train.')
+            raise refuse(NOTHING_TO_TRAIN)
         if unit_id not in {u.id for u in eligible}:
-            raise Refusal(NO_SUCH_FIELD)
+            raise refuse(NO_SUCH_FIELD)
         on = enabled_fields(project.get('config'))
         if unit_id not in on:
-            raise Refusal('Training is off for this field.')
+            raise refuse(TRAINING_OFF)
         units = [u for u in shown_units(shape, self.records, project_id, self.translating, self.speaking)
                  if u.id == unit_id]
         if not units:
-            raise Refusal(NOT_TRAINED_HERE)
+            raise refuse(NOT_TRAINED_HERE)
         [unit] = units
         # No count here: the one the records hold is the last pass's, which
         # may be days old. The pass counts today's, and a unit with too few
         # ends as it does at night, its reason on the card.
         if self.train_command is None:
-            raise Refusal('This server cannot start a training.')
+            raise refuse(CANNOT_TRAIN)
         if pass_running(self.home) and any(r['field_id'] == unit.id and r['status'] == 'training'
                                            for r in self.records.runs(project_id)):
             return {'started': False, 'waiting': False, 'training': True, 'askedAt': now_iso()}
@@ -882,10 +904,10 @@ class Host:
     def use(self, project_id: str, unit_id, run_id, requester: Optional[str]) -> dict:
         """Put one of a unit's kept models in use, and publish the status."""
         if not self.is_maintainer(project_id, requester):
-            raise Refusal(NOT_A_MAINTAINER)
+            raise refuse(NOT_A_MAINTAINER)
         check_use(self.records, project_id, unit_id, run_id)
         if field_training(self.home, project_id, unit_id):
-            raise Refusal(FIELD_TRAINING)
+            raise refuse(FIELD_TRAINING)
         # One SQLite transaction, as the pass's own promote is. A pass that
         # decided on this unit just before compares its candidate with the
         # model in use when it decided, and at worst puts its own in use.

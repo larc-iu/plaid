@@ -493,8 +493,10 @@ def test_an_ask_the_pass_did_not_take_up_fails_on_the_card(tmp_path):
     assert (run['status'], run['reason']) == ('failed', NOT_RUN) and run['finished_at']
     unit = host.sync_client.projects_by_id['pa']['config']['igt']['trainedModelsStatus']['units'][F.GLOSS]
     assert (unit['state'], unit['reason']) == ('ready', 'last-run-failed')
-    assert (unit['history'][0]['runId'], unit['history'][0]['outcome'], unit['history'][0]['failure'],
-            unit['history'][0]['failureDetail']) == (asked['id'], 'failed', 'error', NOT_RUN)
+    # A code the page words, never an English sentence (REV-FIX-SERVE L3).
+    assert (unit['history'][0]['runId'], unit['history'][0]['outcome'], unit['history'][0]['failure']) == \
+        (asked['id'], 'failed', 'not-started')
+    assert 'failureDetail' not in unit['history'][0]
     # The model in use stays in use.
     assert unit['model']['runId'] == home.records.active('pa', F.GLOSS).run_id
 
@@ -565,3 +567,24 @@ def test_train_now_records_who_asked_and_the_trainings_say_it(tmp_path):
     [answer] = ask(host, 'pa', {'action': 'trainings'}, requester=WRITER).results
     [entry] = answer['trainings']
     assert (entry['asked'], entry['askedByName']) == (True, 'Keeper')
+
+
+def ask_codes(host, pid, request, requester=MAINTAINER):
+    helper = servicetest.Helper(project_id=pid)
+    helper.requester_id = requester
+    servicetest.run(ControlService(host, pid), {**request, 'requester_id': requester}, helper)
+    return list(zip(helper.errors, helper.codes))
+
+
+def test_a_refusal_goes_out_with_its_code_beside_its_sentence(tmp_path):
+    """MR-PAGE M2: a French page showed the server's English refusals."""
+    home, host, _started = setup(tmp_path)
+    first = home.records.active('pa', F.GLOSS).run_id
+    assert ask_codes(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}, WRITER) == [
+        (NOT_A_MAINTAINER, 'not-a-maintainer')]
+    assert ask_codes(host, 'pa', {'action': 'use', 'unit_id': F.GLOSS, 'run_id': first}) == [
+        (ALREADY_IN_USE, 'already-in-use')]
+    assert ask_codes(host, 'pa', {'action': 'report', 'run_id': 'nope'}) == [(NO_REPORT, 'no-report')]
+    assert ask_codes(host, 'pa', {'action': 'host'}) == [(NOT_AN_ADMIN, 'not-an-admin')]
+    # One the page has no code for goes out as its sentence alone.
+    assert ask_codes(host, 'pa', {'action': 'nope'})[0][1] is None

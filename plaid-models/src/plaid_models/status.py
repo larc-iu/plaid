@@ -79,7 +79,9 @@ score it either), ``other-method-could-not-be-scored``
 (it is of another plug-in or training version, and could not be scored).
 Only ``better`` and ``first-model`` are a model that beat the one before it
 or had none before it. A failed entry's ``failure`` may also be
-``not-scored``: the new model had no main score.
+``not-scored``: the new model had no main score, or ``not-started``: a
+training a person asked for whose pass ended before it began (the model
+server's log says why).
 
 ``nextTrainingSentences`` is null when no count of checked sentences trains
 the unit: its ``reason`` is ``nothing-to-score``, or ``training-failed`` or
@@ -266,7 +268,7 @@ def failure_of(reason: Optional[str]):
     nothing, the GPU ran out of memory, the pass was stopped, or an error,
     whose line is its detail."""
     reason = reason or ''
-    if reason in ('predicts-nothing', 'not-scored', OUT_OF_MEMORY):
+    if reason in ('predicts-nothing', 'not-scored', 'not-started', OUT_OF_MEMORY):
         return reason, None
     if reason.startswith('interrupted'):
         return 'interrupted', None
