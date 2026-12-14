@@ -142,26 +142,71 @@ def test_a_request_through_another_projects_channel_is_refused(tmp_path):
     assert h.errors == ['This request is not for this project.']
 
 
-def test_train_now_is_a_maintainers_and_one_at_a_time(tmp_path):
+def test_train_now_is_a_maintainers_and_waits_its_turn(tmp_path):
     home, host, started = setup(tmp_path)
     assert ask(host, 'pa', {'action': 'train'}, WRITER).errors == [NOT_A_MAINTAINER]
-    assert started == []
+    assert started == [] and home.records.waiting_runs() == []
     [out] = ask(host, 'pa', {'action': 'train'}).results
-    assert out['started'] is True and started == [['train', '--project', 'pa']]
-    assert ask(host, 'pb', {'action': 'train'}, ADMIN).errors == [ALREADY_RUNNING]
-    host._trainings['pa'].done = True
-    host.sync_client.projects_by_id['pb']['maintainers'] = []
-    assert ask(host, 'pb', {'action': 'train'}, ADMIN).results[0]['started'] is True
-    host._trainings['pb'].done = True
-    # A nightly pass holding the lock.
+    assert out['started'] is True and out['waiting'] is False and started == [['train', '--project', 'pa']]
+    [asked] = home.records.waiting_runs('pa')
+    assert asked['field_id'] == F.GLOSS and asked['snapshot'] == {'trigger': 'asked'}
+    # Another project asks while that pass runs: recorded, and not started.
+    [out] = ask(host, 'pb', {'action': 'train'}, ADMIN).results
+    assert out['started'] is False and out['waiting'] is True and len(started) == 1
+    # Asking again records nothing more.
+    ask(host, 'pb', {'action': 'train'}, ADMIN)
+    assert len(home.records.waiting_runs('pb')) == 1
+    # The pass over A ends without taking up its ask (it stopped early): the
+    # ask is dropped, and B's pass starts at the next sync.
+    host._trainings['pa'][0].done = True
+    host._reap_trainings()
+    assert home.records.waiting_runs('pa') == []
+    assert host.start_waiting('pb') == 'pb' and started[-1] == ['train', '--project', 'pb']
+    host._trainings['pb'][0].done = True
+    host._reap_trainings()
+    # A nightly pass holding the lock: the ask waits, and starts once it ends.
     with open(home.path / 'train.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        assert ask(host, 'pa', {'action': 'train'}).errors == [ALREADY_RUNNING]
+        assert ask(host, 'pa', {'action': 'train'}).results[0]['waiting'] is True
+        assert host.start_waiting() is None
     assert len(started) == 2
+    assert host.start_waiting('pa') == 'pa' and len(started) == 3
+
+
+def test_a_field_switched_on_asks_for_its_own_training_only(tmp_path):
+    home, host, started = setup(tmp_path)
+    host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'fields': {F.GLOSS: True}}
+    [out] = ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).results
+    assert out['started'] is True
+    assert [r['field_id'] for r in home.records.waiting_runs('pa')] == [F.GLOSS]
+    assert ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS2}).errors == ['Training is off for this field.']
+
+
+def test_the_trainings_waiting_or_under_way_say_nothing_of_another_project(tmp_path):
+    home, host, _started = setup(tmp_path)
+    assert ask(host, 'pa', {'action': 'trainings'}).results == [{'trainings': [], 'otherProject': None}]
+    asked = home.records.ask('pa', F.GLOSS, 'Gloss')
+    [out] = ask(host, 'pa', {'action': 'trainings'}).results
+    [w] = out['trainings']
+    assert w['runId'] == asked and w['state'] == 'waiting' and w['startedAt'] is None and w['askedAt']
+    # B trains under a pass: A hears only that another project trains, and since when.
+    b = home.records.add_run(project_id='pb', field_id=F.GLOSS, plugin='lookup', status='training',
+                             started_at='2026-12-14T07:00:00Z', split={'train': 18, 'held_out': 6})
+    with open(home.path / 'train.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        [out] = ask(host, 'pa', {'action': 'trainings'}).results
+        assert out['otherProject'] == {'since': '2026-12-14T07:00:00Z'}
+        assert 'pb' not in str(out) and b not in str(out)
+        [mine] = ask(host, 'pb', {'action': 'trainings'}).results
+        assert [t['state'] for t in mine['trainings']] == ['training'] and mine['otherProject'] is None
+        assert mine['trainings'][0]['trainSentences'] == 18
+    # No pass holds the lock: a run left training by a killed pass is not shown.
+    [mine] = ask(host, 'pb', {'action': 'trainings'}).results
+    assert mine == {'trainings': [], 'otherProject': None}
 
 
 def test_train_now_refuses_off_too_few_and_a_server_that_cannot(tmp_path):
-    _home, host, started = setup(tmp_path, n_b=2)
+    home, host, started = setup(tmp_path, n_b=2)
     assert ask(host, 'pb', {'action': 'train'}).errors == [
         'Not enough checked sentences yet: a training needs 10.']
     host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'fields': {}}
@@ -171,6 +216,7 @@ def test_train_now_refuses_off_too_few_and_a_server_that_cannot(tmp_path):
     assert ask(host, 'pc', {'action': 'train'}).results[0]['started'] is True
     host.train_command = None
     host._trainings.clear()
+    home.records.drop_waiting(r['id'] for r in home.records.waiting_runs())
     host.sync_client.projects_by_id['pa']['config']['igt']['trainedModels'] = {'fields': {F.GLOSS: True}}
     assert ask(host, 'pa', {'action': 'train'}).errors == ['This server cannot start a training.']
     assert started == [['train', '--project', 'pc']]

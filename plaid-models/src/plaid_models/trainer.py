@@ -60,6 +60,8 @@ CHECKED_VERSION = 2
 LOCK_POLL_S = 30
 
 NOT_ENOUGH_DATA = 'not-enough-data'
+#: A run's status while it is asked for and not begun (records.waiting_runs).
+WAITING = 'waiting'
 TRAINING = 'training'
 READY = 'ready'
 FAILED = 'failed'
@@ -518,6 +520,12 @@ class Trainer:
                 if u.id not in on:
                     self.records.set_state(project_id, u.id, OFF)
         live = [u for u in units if u.id in on]
+        # Trainings asked for (Train now, by serve) on this project: a unit
+        # asked for trains as Train now would, and an ask on a unit that is
+        # off, or of a task this pass does not train, is dropped here.
+        asked = {r['field_id']: r for r in self.records.waiting_runs(project_id)}
+        if not self.dry_run:
+            self.records.drop_waiting(r['id'] for fid, r in asked.items() if fid not in {u.id for u in live})
         if not live:
             self.log(f'{label}: no field has trained models on.' if units else f'{label}: nothing to train.')
             self._publish(project, shape)
@@ -536,13 +544,45 @@ class Trainer:
         if not self.dry_run:
             self._record_split(project_id, documents, overrides, by_field, splits)
         self.decisions[project_id] = {}
-        for u in live:
-            try:
-                self._unit_pass(project, shape, u, contexts[u.id], by_field[u.id], versions, splits[u.id],
-                                overrides, positions)
-            finally:
-                self._forget_scored()
+        # Every unit is decided first, and each that trains waits its turn
+        # as a ``waiting`` run, so the page shows the later ones waiting.
+        planned = []
+        try:
+            for u in live:
+                ask = asked.get(u.id)
+                plan = self._unit_pass(project, shape, u, contexts[u.id], by_field[u.id], versions, splits[u.id],
+                                       force=self.force or ask is not None)
+                if plan is None:
+                    if ask and not self.dry_run:
+                        self.records.drop_waiting([ask['id']])
+                    continue
+                planned.append((u, plan, self._wait(project_id, u, contexts[u.id][1], plan, ask)))
+            for u, plan, run_id in planned:
+                try:
+                    self.train_unit(project, shape, u, contexts[u.id], by_field[u.id], splits[u.id], *plan,
+                                    overrides=overrides, positions=positions, run_id=run_id)
+                finally:
+                    self._forget_scored()
+        finally:
+            # A pass stopped on an error leaves nothing of its own waiting.
+            # What a person asked for stays, for the next pass.
+            if not self.dry_run:
+                mine = {r['id'] for r in asked.values()}
+                self.records.drop_waiting(run_id for _u, _p, run_id in planned if run_id not in mine)
         self._publish(project, shape)
+
+    def _wait(self, project_id: str, u: Unit, plugin, plan: tuple, ask: Optional[dict]) -> str:
+        """The ``waiting`` run of a unit this pass will train: the one asked
+        for, or a new one. Its ``asked_at`` is when it was asked for."""
+        eligible, digest, used, active_run, trigger = plan
+        asked_at = ask['started_at'] if ask else now_iso()
+        fields = dict(field_name=u.name, plugin=plugin.name, plugin_version=plugin.version, eligible=eligible,
+                      digest=digest, snapshot={'trigger': trigger, 'asked_at': asked_at})
+        if ask:
+            self.records.update_run(ask['id'], **fields)
+            return ask['id']
+        return self.records.add_run(project_id=project_id, field_id=u.id, status=WAITING, started_at=asked_at,
+                                    **fields)
 
     def _record_split(self, project_id, documents, overrides, by_field, splits) -> None:
         """Keep the project's split and each document's facts, as of this
@@ -664,8 +704,12 @@ class Trainer:
         return language_problem(plugin, u.language)
 
     def _unit_pass(self, project, shape, u: Unit, context, by_doc, versions, sp: Split,
-                   overrides: Optional[dict] = None, positions: Optional[Dict[str, int]] = None) -> None:
+                   force: Optional[bool] = None) -> Optional[tuple]:
+        """Decide a unit, and record what that decides unless it trains.
+        Returns ``(eligible, digest, used, active run, trigger)`` for a unit
+        to train (``train_unit``'s), else None."""
         ctx, plugin = context
+        force = self.force if force is None else force
         pid = project['id']
         examples = [e for exs in by_doc.values() for e in exs]
         eligible = len(examples)
@@ -682,7 +726,7 @@ class Trainer:
             # the plug-in knows has nothing to train, whatever its data.
             decision = planner.Decision(planner.NOT_ENOUGH_DATA, problem)
         else:
-            decision = planner.plan(eligible, sp, plugin.name, active, failed_digest, digest, force=self.force,
+            decision = planner.plan(eligible, sp, plugin.name, active, failed_digest, digest, force=force,
                                     training_version=getattr(plugin, 'training_version', None),
                                     language=language, task=u.task)
             can_train = getattr(plugin, 'can_train', None)
@@ -692,7 +736,7 @@ class Trainer:
         self.log(f'  {u.name} ({u.id}, {u.task}): {eligible} eligible {TASKS[u.task].items}, split by {sp.unit} '
                  f'({len(sp.train)} train, {len(sp.held_out)} held out): {decision.action}, {decision.reason}.')
         if self.dry_run:
-            return
+            return None
         if decision.action == planner.NOT_ENOUGH_DATA:
             if active is None:
                 if self.records.set_state(pid, u.id, NOT_ENOUGH_DATA, decision.reason, eligible):
@@ -703,7 +747,7 @@ class Trainer:
                                          snapshot={'documents': used, 'counts': {'eligible': eligible}})
             else:
                 self.records.set_state(pid, u.id, READY, decision.reason, eligible)
-            return
+            return None
         if decision.action == planner.SKIP:
             if active is not None:
                 prior = self.records.states(pid).get(u.id) or {}
@@ -713,15 +757,17 @@ class Trainer:
                 self.log('    Its last run failed on this data: pass --retry-failed to try it again.')
                 self.records.set_state(pid, u.id, FAILED, PREDICTS_NOTHING if last.get('reason') == PREDICTS_NOTHING
                                        else TRAINING_FAILED, eligible)
-            return
-        self.train_unit(project, shape, u, context, by_doc, sp, eligible, digest, used, active_run,
-                        trigger=decision.reason, overrides=overrides, positions=positions)
+            return None
+        return eligible, digest, used, active_run, decision.reason
 
     # --- one training run ---------------------------------------------------------
 
     def train_unit(self, project, shape, u: Unit, context, by_doc, sp: Split, eligible: int,
                    digest: str, used: dict, active_run: Optional[dict], trigger: Optional[str] = None,
-                   overrides: Optional[dict] = None, positions: Optional[Dict[str, int]] = None) -> str:
+                   overrides: Optional[dict] = None, positions: Optional[Dict[str, int]] = None,
+                   run_id: Optional[str] = None) -> str:
+        """Train one unit. ``run_id`` is its ``waiting`` run, which becomes
+        the training's, started now."""
         ctx, plugin = context
         pid = project['id']
         task = TASKS[u.task]
@@ -731,10 +777,15 @@ class Trainer:
                     'counts': {'eligible': eligible, 'train': len(sp.train), 'held_out': len(sp.held_out)}}
         if language is not None:
             snapshot['language'] = language
-        run_id = self.records.add_run(
-            project_id=pid, field_id=u.id, field_name=u.name, plugin=plugin.name, plugin_version=plugin.version,
-            status=TRAINING, eligible=eligible, digest=digest, split=sp.manifest(), snapshot=snapshot,
-            trained_on=trained_on(sp, by_doc), incumbent_run_id=active_run['id'] if active_run else None)
+        fields = dict(field_name=u.name, plugin=plugin.name, plugin_version=plugin.version, status=TRAINING,
+                      eligible=eligible, digest=digest, split=sp.manifest(), snapshot=snapshot,
+                      trained_on=trained_on(sp, by_doc), incumbent_run_id=active_run['id'] if active_run else None)
+        if run_id is None:
+            run_id = self.records.add_run(project_id=pid, field_id=u.id, **fields)
+        else:
+            waited = self.records.run(run_id) or {}
+            snapshot['asked_at'] = (waited.get('snapshot') or {}).get('asked_at') or waited.get('started_at')
+            self.records.update_run(run_id, started_at=now_iso(), **fields)
         self.records.set_state(pid, u.id, TRAINING, None, eligible)
         self._publish(project, shape)
         work = self.home.work_dir(run_id)

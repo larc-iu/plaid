@@ -198,7 +198,8 @@ def control_extras() -> dict:
     """No task, so no spot in the app offers the channel, and delegation, so
     a reader may ask it."""
     extras = build_extras(tasks=[], summary='Answers the Models page of this project: its documents, the '
-                          'held-out report and recipe of a training, Train now, and Use this model for a kept model.',
+                          'held-out report and recipe of a training, Train now, Use this model for a kept model, '
+                          'and the trainings waiting or under way.',
                           delegation=True)
     return extras
 
@@ -236,13 +237,16 @@ class ControlService(BaseService):
                                  request_data.get('limit') or PAGE_DEFAULT,
                                  request_data.get('wrong_only') is not False)
         elif action == 'train':
-            result = host.train_now(pid, requester)
+            # ``unit_id``: one field, as the page asks when it is switched on.
+            result = host.train_now(pid, requester, request_data.get('unit_id'))
         elif action == 'recipe':
             result = host.recipe(pid, request_data.get('run_id'))
         elif action == 'use':
             result = host.use(pid, request_data.get('unit_id'), request_data.get('run_id'), requester)
+        elif action == 'trainings':
+            result = host.trainings(pid)
         else:
-            raise Refusal(f'Unknown action {action!r}. One of: documents, report, recipe, train, use.')
+            raise Refusal(f'Unknown action {action!r}. One of: documents, report, recipe, train, use, trainings.')
         response_helper.complete(result)
 
 
@@ -282,7 +286,9 @@ class Host:
         #: None when this server cannot start one.
         self.train_command = train_command
         self.popen = popen
-        self._trainings: Dict[str, object] = {}
+        #: project id -> (the pass this server started over it, the ids
+        #: of the trainings asked for that it was started for)
+        self._trainings: Dict[str, tuple] = {}
         self._train_lock = threading.Lock()
         #: Whether Train now's pass trains translation (``--translation-plugin``).
         self.translating = translating
@@ -371,6 +377,7 @@ class Host:
         wanted = {p['id'] for p in projects if is_igt(p.get('config'))}
         self._sync_controls(wanted)
         self._reap_trainings()
+        self.start_waiting()
         self._forget_stale(projects, desired, wanted)
         serving_runs = {s.run_id for s, _r, _s in self.channels.values()}
         self.cache.discard(lambda run_id: run_id in serving_runs)
@@ -500,14 +507,54 @@ class Host:
             return False
 
     def _reap_trainings(self) -> None:
+        """Forget the passes this server started that ended. What one was
+        started for and left waiting is dropped, so a pass that cannot take
+        it up (it stops before reaching the project) is not started again
+        and again."""
         with self._train_lock:
-            for pid, proc in list(self._trainings.items()):
+            for pid, (proc, run_ids) in list(self._trainings.items()):
                 if proc.poll() is not None:
                     self._trainings.pop(pid)
+                    left = [r['id'] for r in self.records.waiting_runs(pid) if r['id'] in run_ids]
+                    if left:
+                        self.records.drop_waiting(left)
+                        self.log(f'The training pass on project {pid} ended without taking up '
+                                 f'{len(left)} training(s) asked for: dropped.')
 
-    def train_now(self, project_id: str, requester: Optional[str]) -> dict:
-        """Start a training pass over this one project, as Train now. Its
-        output goes to this server's log."""
+    def _pass_busy(self) -> bool:
+        """Whether a pass runs: one this server started, or any holding the home's lock."""
+        return any(p.poll() is None for p, _ids in self._trainings.values()) or pass_running(self.home)
+
+    def start_waiting(self, asking: Optional[str] = None) -> Optional[str]:
+        """When no pass runs, start one over the project whose training was
+        asked for first, among those this server has a control channel on
+        and ``asking``, the project whose Train now asks. Returns its id."""
+        if self.train_command is None:
+            return None
+        with self._train_lock:
+            if self._pass_busy():
+                return None
+            waiting = self.records.waiting_runs()
+            covered = set(self.controls) | {asking}
+            first = next((r for r in waiting if r['project_id'] in covered), None)
+            if first is None:
+                return None
+            pid = first['project_id']
+            argv = self.train_command(pid)
+            self.log(f'Training asked for on project {pid}: {" ".join(argv)}')
+            # A session of its own, so a Ctrl-C to the terminal or tmux pane
+            # serve runs in stops serve only: the training goes on (stop()).
+            proc = self.popen(argv, start_new_session=True)
+            self._trainings[pid] = (proc, {r['id'] for r in waiting if r['project_id'] == pid})
+        return pid
+
+    def train_now(self, project_id: str, requester: Optional[str], unit_id=None) -> dict:
+        """Train now: a training asked for on each unit of this project that
+        is switched on and that this server trains, or on ``unit_id`` alone
+        (a field just switched on), waiting in turn behind
+        any training under way, here or on another project. A pass over the
+        project starts at once when none runs, else when the one running
+        ends. Its output goes to this server's log."""
         if not self.is_maintainer(project_id, requester):
             raise Refusal(NOT_A_MAINTAINER)
         project = self.sync_client.projects.get(project_id) or {}
@@ -520,6 +567,10 @@ class Host:
             raise Refusal('Training is off for this project.')
         units = [u for u in shown_units(shape, self.records, project_id, self.translating, self.speaking)
                  if u.id in on]
+        if unit_id is not None:
+            if unit_id not in on:
+                raise Refusal('Training is off for this field.')
+            units = [u for u in units if u.id == unit_id]
         if not units:
             raise Refusal(NOT_TRAINED_HERE)
         states = self.records.states(project_id)
@@ -530,15 +581,39 @@ class Host:
             raise Refusal(f'Not enough checked {items} yet: a training needs {minimum}.')
         if self.train_command is None:
             raise Refusal('This server cannot start a training.')
-        with self._train_lock:
-            if any(p.poll() is None for p in self._trainings.values()) or pass_running(self.home):
-                raise Refusal(ALREADY_RUNNING)
-            argv = self.train_command(project_id)
-            self.log(f'Train now on project {project_id}, asked by {requester}: {" ".join(argv)}')
-            # A session of its own, so a Ctrl-C to the terminal or tmux pane
-            # serve runs in stops serve only: the training goes on (stop()).
-            self._trainings[project_id] = self.popen(argv, start_new_session=True)
-        return {'started': True, 'startedAt': now_iso()}
+        # A unit training now is not asked for again.
+        running = ({r['field_id'] for r in self.records.runs(project_id) if r['status'] == 'training'}
+                   if pass_running(self.home) else set())
+        for u in units:
+            if u.id not in running:
+                self.records.ask(project_id, u.id, u.name)
+        self.log(f'Train now on project {project_id}, asked by {requester}.')
+        started = self.start_waiting(project_id) == project_id
+        return {'started': started, 'waiting': not started, 'askedAt': now_iso()}
+
+    def trainings(self, project_id: str) -> dict:
+        """The trainings of this project waiting or under way, oldest first,
+        and whether the server is busy with another project's training.
+        A run shows as training only while a pass holds the home's lock: one
+        a killed pass left ``training`` shows nothing until the next pass
+        closes it as interrupted. Nothing of another project is said but
+        that it trains, and since when."""
+        running = pass_running(self.home)
+        out = []
+        for r in self.records.runs(project_id):
+            if r['status'] == 'waiting' or (running and r['status'] == 'training'):
+                snapshot = r.get('snapshot') or {}
+                split = r.get('split') or {}
+                training = r['status'] == 'training'
+                out.append({'unitId': r['field_id'], 'runId': r['id'], 'state': r['status'],
+                            'askedAt': snapshot.get('asked_at') or (None if training else r.get('started_at')),
+                            'startedAt': r.get('started_at') if training else None,
+                            'trigger': snapshot.get('trigger'),
+                            'trainSentences': split.get('train'), 'heldOutSentences': split.get('held_out')})
+        # interrupted_runs: every run ``training``, which is under way while a pass runs.
+        others = [r for r in self.records.interrupted_runs() if r['project_id'] != project_id] if running else []
+        elsewhere = {'since': others[0].get('started_at')} if others else None
+        return {'trainings': out, 'otherProject': elsewhere}
 
     def use(self, project_id: str, unit_id, run_id, requester: Optional[str]) -> dict:
         """Put one of a unit's kept models in use, and publish the status."""
@@ -546,7 +621,7 @@ class Host:
             raise Refusal(NOT_A_MAINTAINER)
         check_use(self.records, project_id, unit_id, run_id)
         with self._train_lock:
-            if any(p.poll() is None for p in self._trainings.values()) or pass_running(self.home):
+            if self._pass_busy():
                 raise Refusal(ALREADY_RUNNING)
             check_use(self.records, project_id, unit_id, run_id)  # again, under the lock
             self.records.promote(project_id, unit_id, run_id)

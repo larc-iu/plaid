@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS runs (
     field_name TEXT,
     plugin TEXT NOT NULL,
     plugin_version TEXT,
-    status TEXT NOT NULL,          -- training | trained | failed | not-enough-data
+    status TEXT NOT NULL,          -- waiting | training | trained | failed | not-enough-data
     reason TEXT,
     started_at TEXT NOT NULL,
     finished_at TEXT,
@@ -181,11 +181,15 @@ class Records:
             return [self._run(r) for r in c.execute(q + ' ORDER BY started_at, rowid', args).fetchall()]
 
     def last_run(self, project_id: str, field_id: str, status: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """A field's latest run, of ``status`` if given. A training asked for
+        and not begun (``waiting``) is none: it has not run."""
         q = 'SELECT * FROM runs WHERE project_id = ? AND field_id = ?'
         args = [project_id, field_id]
         if status:
             q += ' AND status = ?'
             args.append(status)
+        else:
+            q += " AND status != 'waiting'"
         with self._conn() as c:
             return self._run(c.execute(q + ' ORDER BY started_at DESC, rowid DESC LIMIT 1', args).fetchone())
 
@@ -320,6 +324,7 @@ class Records:
             c.execute(f'DELETE FROM left_use WHERE {where}', args)
             c.execute(f'DELETE FROM recipes WHERE run_id IN (SELECT id FROM runs WHERE {where})', args)
             c.execute(f'DELETE FROM field_state WHERE {where}', args)
+            c.execute(f"DELETE FROM runs WHERE status = 'waiting' AND {where}", args)
             if field_id is None:
                 c.execute('DELETE FROM project_split WHERE project_id = ?', (project_id,))
             c.execute(f'UPDATE runs SET artifact_deleted = 1, closed_at = COALESCE(closed_at, ?) WHERE {where}',
@@ -373,6 +378,40 @@ class Records:
                              'SELECT field_id FROM field_state WHERE project_id = ?',
                              (project_id,) * 3).fetchall()
         return sorted(r[0] for r in rows)
+
+    def waiting_runs(self, project_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """The trainings asked for and not begun, oldest first: one per unit
+        at most. A pass takes them up (trainer.py), and ``serve`` starts a
+        pass for the oldest when none runs."""
+        q, args = "SELECT * FROM runs WHERE status = 'waiting'", []
+        if project_id:
+            q += ' AND project_id = ?'
+            args.append(project_id)
+        with self._conn() as c:
+            return [self._run(r) for r in c.execute(q + ' ORDER BY started_at, rowid', args).fetchall()]
+
+    def ask(self, project_id: str, field_id: str, field_name: Optional[str], plugin: str = '',
+            plugin_version: Optional[str] = None) -> Optional[str]:
+        """Record a training asked for on a unit, unless one is already
+        waiting there. Returns the new run's id, or None."""
+        with self._conn() as c:
+            c.execute('BEGIN IMMEDIATE')
+            if c.execute("SELECT 1 FROM runs WHERE project_id = ? AND field_id = ? "
+                         "AND status = 'waiting'", (project_id, field_id)).fetchone():
+                c.execute('ROLLBACK')
+                return None
+            run_id = new_run_id()
+            c.execute("INSERT INTO runs (id, project_id, field_id, field_name, plugin, plugin_version, status, "
+                      "started_at, snapshot) VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?)",
+                      (run_id, project_id, field_id, field_name, plugin, plugin_version, now_iso(),
+                       json.dumps({'trigger': 'asked'})))
+            c.execute('COMMIT')
+        return run_id
+
+    def drop_waiting(self, run_ids: Iterable[str]) -> None:
+        """Forget trainings asked for that will not run. Only waiting ones."""
+        with self._conn() as c:
+            c.executemany("DELETE FROM runs WHERE id = ? AND status = 'waiting'", [(r,) for r in run_ids])
 
     def interrupted_runs(self) -> List[Dict[str, Any]]:
         """Runs left ``training`` by a pass that was killed."""
