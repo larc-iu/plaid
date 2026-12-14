@@ -2959,30 +2959,41 @@ That count includes other projects' trainings and says nothing else of them.
 It follows the order `serve` trains in: the training under way, the rest of its pass, then one pass per project, the project asked for first going first with every field asked for there.
 A training of a pass that `serve` did not start, such as a nightly one, may come in another order.
 
-An administrator sees the whole model server on the **Model server** tab of the IGT app's admin area.
-The tab asks `serve` through one project where it runs, and `serve` answers an administrator only.
-The browser remembers that project and asks it again, and **Refresh** looks through the projects again, eight at a time, those with a status first.
-The tab shows:
+An administrator sees every running model server on the **Model server** tab of the IGT app's admin area.
+The tab looks at every project's services, as the **Services** tab does, when it opens, on **Refresh** and when the page comes back into view.
+It groups the running `serve` processes by the account that runs them and asks each once, through one of its projects, and `serve` answers an administrator only.
+Each server shows under the name of the account that runs it, the administrator's own first.
+At the top, one line for each server says whether it runs and what is wrong: requests that failed, a last training pass that failed or was stopped, and problems, each a link to its part of the page.
+For each server the tab shows:
 
-* since when `serve` runs, its code version, when it last answered, and how many projects it covers,
-* the projects another account's `serve` holds, with that account's name, which this `serve` leaves alone until they are released under **Services** and it is restarted,
+* since when `serve` runs, its code version, and how many projects it covers,
+* the projects another account's `serve` holds, with that account's name.
+That `serve` must be stopped first, then the projects released under **Services**, then this `serve` restarted to serve them,
+* the problems of `serve` itself since it started, such as a plug-in that could not load, a connection to Plaid lost and back, or a project Plaid refused it.
+A problem found at every check of the projects is one line with when it was first and last found.
+A problem that happens now and then is one line with how many times.
+The tab names each problem in a few words, and the `serve` log has the details,
+* the last training pass: how it was started, when, how long it took, whether it finished, failed or was stopped before it finished, how many of its trainings put a new model in use, kept the model in use or failed, how many fields it did not train, and how many projects failed on an error,
 * for each task, how many requests its models answered since `serve` started and how many failed,
-* the last failed requests, five of each task, with the project, the field and the reason the requester was told,
-* the last 200 requests, with the project, the field, the task, who asked, how long it took and how it ended,
-* the last training pass: how it was started, when, how long it took, and how many of its trainings put a new model in use, kept the model in use or failed, and how many fields it did not train,
+* the last 200 requests and, besides them, the last five failed requests of each task, 25 to a page, with the time to the second, the project, the field, the task, who asked, how long it took and how it ended, and for a failed one the reason the requester was told.
+**Failed only** shows the failed ones,
 * the trainings under way and waiting across every project, and the last ten that ended,
-* the problems of `serve` itself since it started, such as a plug-in that could not load, a connection to Plaid lost and back, or a project Plaid refused it, the same problem in a row counted once,
 * the models loaded with the limit on them, and the GPU's memory in use when a plug-in already uses the GPU.
 
 Requests and problems are held in memory, so a restart of `serve` empties them.
 A request's content is never kept.
-A training pass is recorded in the home folder's records when it starts and when it ends, and one stopped before its end shows so.
+A training pass is recorded in the home folder's records when it starts and when it ends.
+A pass that cannot reach Plaid, or in which a project fails on an error, is a failed pass.
+A pass stopped with Ctrl+C, or killed, shows as stopped before it finished.
 `train` runs from a timer outside `serve`, so the tab does not say when the next nightly pass starts.
 A training of a pass that `serve` did not start, such as a nightly one, shows as under way while that pass holds the home folder.
-Where no `serve` runs, the tab says that the model server is not running, links to this section, and, while the page stays open, says when it last answered.
-A `serve` of older code is not asked, and the tab says that the model server needs an update.
+Where no `serve` runs, the tab says that the model server is not running, when one was last seen, and links to this section.
+A `serve` that stops after it was found is shown as no longer answering until the tab looks again.
+A `serve` whose token Plaid refuses stops, so the tab shows it as not running, and its log says why.
+A `serve` of older code is not asked, and the tab says that it needs an update.
 A `serve` that answers the tab but not its requests, problems and passes shows the rest, and says that it needs an update for those.
-The **Services** tab does not list the Trained models service, save on a project where another account holds it while its server is not connected, so that it can be released there.
+The **Services** tab does not list the Trained models service while it is connected.
+It lists it offline, of any account, so that it can be forgotten, or released where another account holds it.
 
 NOTE: A systemd unit stops every process it started, by default, so stopping or restarting a `serve` unit also stops a Train now that is running.
 To let the training run to its end, set `KillMode=process` in the unit.
