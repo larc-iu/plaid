@@ -100,7 +100,9 @@ export const ProjectModels = ({
     setBusy(true);
     try {
       const answer = await server.request({ action: 'train', unitId });
-      if (answer?.waiting) notifyInfo(t('Training will start after the training under way.'));
+      // A field that started training since the last look is not asked for again.
+      if (answer?.training) notifyInfo(t('This field is training.'));
+      else if (answer?.waiting) notifyInfo(t('Training will start after the training under way.'));
       else notifySuccess(t('Training started'));
       trainings.refresh();
     } catch (err) {

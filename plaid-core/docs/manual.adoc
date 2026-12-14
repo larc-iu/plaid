@@ -2911,6 +2911,7 @@ With `--asked-only` it trains no other field of the project, even one due for tr
 Its output goes to `serve`'s log.
 
 A Train now records a training asked for on its one field, in the home folder's records.
+A Train now on a field that is training records nothing, and the Models tab says that the field is training.
 Switching a field on on the Models tab asks for that field's training the same way.
 When no pass is running, `serve` starts the pass at once.
 While a pass runs, a Train now on this project or any other waits: at each sync after that pass ends, `serve` starts a pass over the project asked for first.

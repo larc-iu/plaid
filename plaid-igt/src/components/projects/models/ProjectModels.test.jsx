@@ -809,6 +809,24 @@ describe('a training waiting or under way', () => {
     expect(notifySuccess).not.toHaveBeenCalled();
   });
 
+  it('says a field already training is training, promising no other training', async () => {
+    const client = fakeClient({
+      answer: (d) =>
+        d.action === 'train'
+          ? { started: false, waiting: false, training: true }
+          : { trainings: [] },
+    });
+    const v = await mount(project(status({ g1: unit() })), { client });
+    await settle(v);
+    await v.step(async () => button(block(v.container), 'Train now').click());
+    await settle(v);
+    expect(notifyInfo).toHaveBeenCalledWith('This field is training.');
+    expect(notifyInfo).not.toHaveBeenCalledWith(
+      'Training will start after the training under way.',
+    );
+    expect(notifySuccess).not.toHaveBeenCalled();
+  });
+
   it('asks for the training of a field as it is switched on', async () => {
     const client = fakeClient({ answer: () => ({}) });
     const v = await mount(
