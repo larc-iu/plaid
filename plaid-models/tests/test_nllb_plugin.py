@@ -102,6 +102,18 @@ def test_the_languages_of_two_scripts_read_the_default_one_without_a_script():
     assert nllb_code('twi') == 'twi_Latn' and nllb_code('aka') == 'aka_Latn'
 
 
+def test_the_glottolog_rows_of_macrolanguages_nllb_has_read_as_its_code():
+    # Serbo-Croatian, Glottolog's one row for Serbian, Croatian and Bosnian.
+    assert nllb_code('hbs') == 'hrv_Latn' == nllb_code('hbs-Latn') and nllb_code('hbs-Cyrl') == 'srp_Cyrl'
+    assert {nllb_code(t) for t in ('src', 'sro', 'sdc', 'sdn', 'srd', 'sc')} == {'srd_Latn'}
+    assert {nllb_code(t) for t in ('kng', 'kwy', 'ldi', 'kon', 'kg')} == {'kon_Latn'}
+    # Kurdish and Azerbaijani in the Arabic script are NLLB's languages written so.
+    assert nllb_code('ku-Arab') == 'ckb_Arab' == nllb_code('kur-Arab') and nllb_code('ku') == 'kmr_Latn'
+    assert nllb_code('az-Arab') == 'azb_Arab' == nllb_code('aze-Arab') and nllb_code('az') == 'azj_Latn'
+    # Santali in Ol Chiki stays on the stand-in.
+    assert nllb_code('sat-Olck') is None
+
+
 def test_no_language_is_refused():
     p = NllbPlugin()
     assert p.language_problem(None) == 'no-language' and p.language_problem('') == 'no-language'

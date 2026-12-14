@@ -23,7 +23,8 @@ target language the tables lack, or a script of it they lack, is never
 refused: it reads as the one fixed code ``UNSEEN_LANGUAGE``, learned the
 same way. The manifest and the run record the field's tag and the code
 used, and a model trained under the stand-in trains again once the tables
-give its language a code of its own (the trainer compares the codes).
+give its language a code of its own (the planner compares the codes), and
+the better of the two is kept.
 
 LoRA. A training adds a LoRA adapter to the base model's attention
 projections and trains only the adapter. A model folder holds the adapter
@@ -129,6 +130,12 @@ LANGUAGES = {
     'nso': 'nso_Latn', 'nus': 'nus_Latn', 'pag': 'pag_Latn', 'pap': 'pap_Latn', 'prs': 'prs_Arab',
     'sat': 'sat_Beng', 'scn': 'scn_Latn', 'shn': 'shn_Mymr', 'szl': 'szl_Latn', 'taq': 'taq_Latn',
     'tum': 'tum_Latn', 'tzm': 'tzm_Tfng', 'umb': 'umb_Latn', 'vec': 'vec_Latn', 'war': 'war_Latn',
+    # Glottolog, and so the app's list, has only this row for Serbian, Croatian and Bosnian.
+    'hbs': 'hrv_Latn',
+    # Glottolog has Sardinian's four varieties and no row for the macrolanguage.
+    'src': 'srd_Latn', 'sro': 'srd_Latn', 'sdc': 'srd_Latn', 'sdn': 'srd_Latn',
+    # Glottolog has Kongo's three varieties and no row for the macrolanguage.
+    'kng': 'kon_Latn', 'kwy': 'kon_Latn', 'ldi': 'kon_Latn',
 }
 #: A two-letter key of LANGUAGES -> its ISO 639-3 code. Where ISO 639-1
 #: names a macrolanguage the code is the macrolanguage's (``ar`` -> ``ara``),
@@ -165,9 +172,13 @@ MEMBERS = {'cmn': 'zh', 'ekk': 'et', 'gug': 'gn'}
 #: (primary subtag, script subtag) -> NLLB code, where NLLB has another
 #: script for the language than the table's. A tag with no script reads as
 #: the table's one: simplified Chinese, and Acehnese, Banjar, Central Kanuri
-#: and Tamasheq in the Latin script, Kashmiri in the Arabic script.
+#: and Tamasheq in the Latin script, Kashmiri in the Arabic script,
+#: Serbo-Croatian in the Latin script (Croatian). Kurdish and Azerbaijani in
+#: the Arabic script are the languages NLLB has written so: Central Kurdish
+#: and South Azerbaijani.
 SCRIPTS = {('zh', 'Hant'): 'zho_Hant', ('ace', 'Arab'): 'ace_Arab', ('bjn', 'Arab'): 'bjn_Arab',
-           ('kr', 'Arab'): 'knc_Arab', ('ks', 'Deva'): 'kas_Deva', ('taq', 'Tfng'): 'taq_Tfng'}
+           ('kr', 'Arab'): 'knc_Arab', ('ks', 'Deva'): 'kas_Deva', ('taq', 'Tfng'): 'taq_Tfng',
+           ('hbs', 'Cyrl'): 'srp_Cyrl', ('ku', 'Arab'): 'ckb_Arab', ('az', 'Arab'): 'azb_Arab'}
 #: Chinese with one of these regions and no script is in traditional
 #: characters (the likely-subtags rule of Unicode CLDR).
 TRADITIONAL_REGIONS = {'TW', 'HK', 'MO'}
