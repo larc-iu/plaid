@@ -177,8 +177,9 @@ const LET_GO = Symbol('let go');
 // of a run over several.
 const channelName = (run) => run?.speaker || t('Channel {n}', { n: (run?.channel ?? 0) + 1 });
 
-// How often the place playback has reached is kept while it plays.
-const POSITION_KEEP_MS = 2000;
+// How far playback moves between two keepings of its place while it plays,
+// in seconds of the recording.
+const POSITION_KEEP_EVERY = 2;
 
 // Per-user listening preferences. They shape how the recording is heard, not
 // what is stored, so they live in the browser like the copy-as-IGT favorite.
@@ -1044,7 +1045,8 @@ export const useMediaOperations = () => {
     };
   }, [mediaElement, isPlaying, clock, setCurrentTime]);
 
-  // Where playback is while it plays is kept too: every POSITION_KEEP_MS, and
+  // Where playback is while it plays is kept too: every POSITION_KEEP_EVERY
+  // seconds of the recording, and
   // when the player goes (the tab or the document left) or the page is hidden
   // or left. Kept only at a pause or a seek, leaving mid-play came back to the
   // last of those, or to the start. One small write to this browser's store
@@ -1053,17 +1055,15 @@ export const useMediaOperations = () => {
   useEffect(() => {
     const el = mediaElement;
     if (!el) return undefined;
-    let keptAt = 0;
+    let keptAt = -Infinity;
     const keep = () => {
       if (loadedUrlRef.current && el.currentTime > 0) {
+        keptAt = el.currentTime;
         writePlaybackPosition(mediaDocumentId, el.currentTime);
       }
     };
     const onTimeUpdate = () => {
-      const now = Date.now();
-      if (el.paused || now - keptAt < POSITION_KEEP_MS) return;
-      keptAt = now;
-      keep();
+      if (!el.paused && Math.abs(el.currentTime - keptAt) >= POSITION_KEEP_EVERY) keep();
     };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') keep();

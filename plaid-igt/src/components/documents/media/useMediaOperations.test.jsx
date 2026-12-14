@@ -2250,28 +2250,27 @@ describe('useMediaOperations: the playback position kept', () => {
     await again.unmount();
   });
 
-  it('keeps the place while playing, at most every two seconds, and when the page is hidden', async () => {
-    const now = vi.spyOn(Date, 'now');
+  it('keeps the place while playing, every two seconds of it, and when the page is hidden', async () => {
     const h = await mountKept();
     const el = playingElement({ currentTime: 0 });
     await loadRecording(h, el);
     el.paused = false;
     await h.step(() => h.api.handlePlayingChange(true));
-    const tick = (at, time) => {
-      now.mockReturnValue(at);
+    const tick = (time) => {
       el.currentTime = time;
       el.dispatchEvent(new Event('timeupdate'));
     };
-    tick(10_000, 1);
+    tick(1);
     expect(keptPosition()).toBe(1);
-    tick(11_000, 2);
+    tick(2.5);
     expect(keptPosition()).toBe(1);
-    tick(12_000, 3);
+    tick(3);
     expect(keptPosition()).toBe(3);
     el.currentTime = 3.6;
     window.dispatchEvent(new Event('pagehide'));
     expect(keptPosition()).toBe(3.6);
-    now.mockRestore();
+    // The page stays, as from the back/forward cache: runRecord.js's flag goes down.
+    window.dispatchEvent(new Event('pageshow'));
     await h.unmount();
   });
 
