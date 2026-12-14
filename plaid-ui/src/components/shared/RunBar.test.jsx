@@ -2,16 +2,27 @@ import { describe, it, expect } from 'vitest';
 import { renderComponent } from '../../test/renderComponent.jsx';
 import { RunBar, RunBarPager } from './RunBar.jsx';
 
-// The row over an annotation surface: the run first, the help last, the
-// help's panel under the row only while it is open.
+// The row over an annotation surface: what it carries first, then the run
+// and the help together at its end, the help's panel under the row only while
+// it is open.
 describe('RunBar', () => {
-  it('puts the run first and the help toggle last, closed', async () => {
+  it('puts what it carries first and the run beside the help toggle at the end, closed', async () => {
     const view = await renderComponent(
-      <RunBar run={<button>Parse</button>} helpLabel="Gestures and marks" help={<p>Rows</p>} />,
+      <RunBar run={<button>Parse</button>} helpLabel="Gestures and marks" help={<p>Rows</p>}>
+        <button>Next page</button>
+      </RunBar>,
     );
     const buttons = [...view.container.querySelectorAll('button')];
-    expect(buttons.map((b) => b.textContent)).toEqual(['Parse', '?Gestures and marks']);
-    expect(buttons[1].getAttribute('aria-expanded')).toBe('false');
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      'Next page',
+      'Parse',
+      '?Gestures and marks',
+    ]);
+    // The run and the toggle share the group pushed to the row's end.
+    expect(buttons[1].parentElement).toBe(buttons[2].parentElement);
+    expect(buttons[1].parentElement.className).toContain('ms-auto');
+    expect(buttons[0].parentElement).not.toBe(buttons[1].parentElement);
+    expect(buttons[2].getAttribute('aria-expanded')).toBe('false');
     expect(view.container.textContent).not.toContain('Rows');
     await view.unmount();
   });

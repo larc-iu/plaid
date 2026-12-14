@@ -92,12 +92,12 @@ export const AnnotationEditor = () => {
   const readOnly = !canEdit || !!selectedEntry || !!writeLockHeld;
 
   // The run controls, in the RunBar every annotation tab shares: Draft at the
-  // start, the keys and marks at the end. A draft rewrites the document, so it
+  // end beside the keys and marks, as igt's Analyze has it. A draft rewrites the document, so it
   // is offered only to someone who may write and only over the live state.
   // History is in the tab strip.
   const hasSentences = (shown?.graph?.sentences?.length ?? 0) > 0;
-  // The canvas pages the sentences, so it hands its pager in to sit after the
-  // run.
+  // The canvas pages the sentences, so it hands its pager in to sit at the
+  // start of the row.
   const toolbar = (pager) => (
     <RunBar
       run={

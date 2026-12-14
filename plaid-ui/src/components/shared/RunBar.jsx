@@ -3,6 +3,7 @@ import { ChevronFirst, ChevronLast, ChevronLeft, ChevronRight } from 'lucide-rea
 import { msg, t } from '../../lib/i18n.js';
 import {
   RUN_BAR,
+  RUN_BAR_END,
   HELP_TOGGLE,
   HELP_MARK,
   HELP_PANEL,
@@ -14,14 +15,15 @@ import {
 } from './runBar.js';
 
 /**
- * The row over an annotation surface, the same in every app: the button that
- * runs a machine over the document at the start, the surface's help toggle at
- * the end, and the help itself in a panel under the row while it is open.
- * plaid-igt's lit-html grid draws the same row from `runBar.js`.
+ * The row over an annotation surface, the same in every app: what the row
+ * carries (the sentence count or pager) at the start, the button that runs a
+ * machine over the document at the end beside the surface's help toggle, and
+ * the help itself in a panel under the row while it is open. plaid-igt's
+ * lit-html grid draws the same row from `runBar.js`.
  *
  * Props:
  * - `run`: the run's opener (a ServiceSpotDialog with `size="sm"`), or null.
- * - `children`: anything else the row carries, after the run.
+ * - `children`: anything else the row carries, before the run.
  * - `helpLabel`, `help`: the toggle's words and the panel's content. No
  *   `help`, no toggle.
  * - `className`: merged over the wrapper's own. The gap above it is the
@@ -36,21 +38,25 @@ export function RunBar({ run = null, children = null, helpLabel, help = null, cl
   return (
     <div className={className}>
       <div className={RUN_BAR}>
-        {run}
         {children}
-        {help && (
-          <button
-            type="button"
-            className={HELP_TOGGLE}
-            aria-expanded={open}
-            aria-controls={panelId}
-            onClick={() => setOpen((was) => !was)}
-          >
-            <span aria-hidden="true" className={HELP_MARK}>
-              ?
-            </span>
-            {helpLabel}
-          </button>
+        {(run || help) && (
+          <div className={RUN_BAR_END}>
+            {run}
+            {help && (
+              <button
+                type="button"
+                className={HELP_TOGGLE}
+                aria-expanded={open}
+                aria-controls={panelId}
+                onClick={() => setOpen((was) => !was)}
+              >
+                <span aria-hidden="true" className={HELP_MARK}>
+                  ?
+                </span>
+                {helpLabel}
+              </button>
+            )}
+          </div>
         )}
       </div>
       {help && open && (
@@ -73,7 +79,7 @@ const PAGER_STEPS = [
 const sentenceCount = (v) => t('{total} {n, plural, one {sentence} other {sentences}}', v);
 
 /**
- * The sentences' place in the RunBar, after the run: the count while they fit
+ * The sentences' place in the RunBar, at its start: the count while they fit
  * on one page, the pager once they do not. `position="bottom"` is the same
  * pager under the last sentence, centred, and nothing on a single page.
  *

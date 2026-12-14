@@ -498,9 +498,9 @@ export const AnnotationEditor = () => {
   // Saved text with a letter in it: Parse has nothing to do with none.
   const hasText = !isViewingHistorical && Boolean(layerInfo?.textLayer?.text?.body?.trim());
 
-  // The run controls, in the RunBar every annotation tab shares: Parse at the
-  // start, the sentence count or pager after it, the gestures and marks at the
-  // end. History is in the tab strip, on
+  // The run controls, in the RunBar every annotation tab shares: the sentence
+  // count or pager at the start, Parse at the end beside the gestures and
+  // marks, as igt's Analyze has it. History is in the tab strip, on
   // every tab. Parse is the same run the Text Editor's button opens, so a
   // parse started there shows its clock here. It is gated on `canEdit` rather
   // than on `readOnly`, or the button carrying a run's progress would vanish
