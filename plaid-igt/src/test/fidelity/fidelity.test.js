@@ -482,6 +482,7 @@ const TABLES = {
   ),
   idempotency_keys: notData('stored answers to retried writes, kept a day'),
   invites: notData('access, not data'),
+  notifications: notData('notices to one person, not project data'),
   job_decisions: notData('how an assistant job analysed each form, its own working record'),
   job_documents: notData('an assistant job’s progress in each document, outside the audit log'),
   jobs: notData('assistant jobs, a record of how work was done, outside the audit log'),

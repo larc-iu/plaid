@@ -434,6 +434,8 @@ const TEST_ONLY_EXEMPT = {
     'the store byte count the chunker keeps under, checked against the server',
   'plaid-ui/src/components/assistant/attachments.js:resetSweep':
     'a test resets the once-per-page-load sweep',
+  'plaid-ui/src/components/notifications/notificationKinds.js:registerNotificationKind':
+    'the apps register the notification kinds they render with it, and none does yet',
   'plaid-igt/src/export/flextext.js:buildFlextextDocument':
     'the whole .flextext file three test files read the exporter and the importer through',
   'plaid-igt/src/fidelity/catalog.js:FEATURE_KEYS':

@@ -78,11 +78,11 @@ test('an important announcement is shown to another user once, then stays in the
     );
     await reader.reload();
     await listed;
-    const bell = reader.getByRole('banner').getByRole('button', { name: 'Announcements' });
+    const bell = reader.getByRole('banner').getByRole('button', { name: 'Notifications' });
     await expect(bell).toBeVisible();
     await expect(reader.getByRole('dialog')).toHaveCount(0);
     // Read, so the bell has no dot.
-    await expect(bell.getByTestId('announcements-unread')).toHaveCount(0);
+    await expect(bell.getByTestId('bell-unread')).toHaveCount(0);
 
     // The panel lists it, and opening it brings no dialog back.
     await bell.click();

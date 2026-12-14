@@ -12,5 +12,8 @@
   "Important": "Importante",
   "Expired": "Expirée",
   "Failed to load the announcements": "Échec du chargement des annonces",
-  "Announcements, unread": "Annonces, non lues"
+  "Notifications": "Notifications",
+  "Notifications, unread": "Notifications, non lues",
+  "No notifications.": "Aucune notification.",
+  "Mark all read": "Tout marquer comme lu"
 }

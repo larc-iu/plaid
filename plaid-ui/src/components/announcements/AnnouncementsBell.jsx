@@ -5,19 +5,26 @@ import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover.jsx';
 import { t } from '../../lib/i18n.js';
 import { AnnouncementItem } from './AnnouncementItem.jsx';
 import { AllAnnouncementsDialog } from './AllAnnouncementsDialog.jsx';
+import { NotificationItem } from '../notifications/NotificationItem.jsx';
 
-// The bell in the header band, and the panel it opens.
+// The bell in the header band, and the panel it opens: the reader's own
+// notifications first, then the server's announcements.
 //
-// `announcements` is the shell's `useAnnouncements`. The dot says the reader
-// has a current announcement not yet read. Opening the panel reads the list
-// again and marks what it shows read, and what was unread when shown stays
-// drawn as new until the panel closes, so the reader can see which they are.
-export function AnnouncementsBell({ client, announcements }) {
+// `notifications` is the shell's `useNotifications` and `announcements` its
+// `useAnnouncements`. The dot says the reader has a notification or a
+// current announcement not yet read. Opening the panel reads both lists
+// again. A notification stays unread until its row is followed or Mark all
+// read is pressed. The announcements the panel shows are marked read as it
+// opens, and what was unread when shown stays drawn as new until the panel
+// closes, so the reader can see which they are.
+export function AnnouncementsBell({ client, announcements, notifications }) {
   const { items, failed, refresh, markRead } = announcements;
   const [open, setOpen] = useState(false);
   const [allOpen, setAllOpen] = useState(false);
   const [shownUnread, setShownUnread] = useState(() => new Set());
-  const unread = items.some((a) => !a.read);
+  const notices = notifications.items;
+  const noticesUnread = notices.some((n) => !n.read);
+  const unread = noticesUnread || items.some((a) => !a.read);
 
   // While the panel is open, whatever unread it shows is read, including one
   // that the read on opening brought in.
@@ -34,6 +41,7 @@ export function AnnouncementsBell({ client, announcements }) {
     if (next) {
       setShownUnread(new Set());
       refresh();
+      notifications.refresh();
     }
   };
 
@@ -46,13 +54,13 @@ export function AnnouncementsBell({ client, announcements }) {
             variant="ghost"
             size="icon"
             className="relative"
-            aria-label={unread ? t('Announcements, unread') : t('Announcements')}
-            title={t('Announcements')}
+            aria-label={unread ? t('Notifications, unread') : t('Notifications')}
+            title={t('Notifications')}
           >
             <Bell className="h-4 w-4" />
             {unread && (
               <span
-                data-testid="announcements-unread"
+                data-testid="bell-unread"
                 aria-hidden
                 className="absolute right-2 top-2 h-2 w-2 rounded-full bg-primary ring-2 ring-background"
               />
@@ -60,19 +68,65 @@ export function AnnouncementsBell({ client, announcements }) {
           </Button>
         </PopoverTrigger>
         <PopoverContent align="end" className="flex w-96 max-w-[calc(100vw-2rem)] flex-col p-0">
-          <h2 className="border-b px-4 py-3 text-sm font-semibold">{t('Announcements')}</h2>
-          <div className="max-h-[60vh] overflow-y-auto p-1">
-            {items.length ? (
-              <div className="flex flex-col gap-1">
-                {items.map((a) => (
-                  <AnnouncementItem key={a.id} announcement={a} unread={shownUnread.has(a.id)} />
-                ))}
+          <div className="max-h-[70vh] overflow-y-auto">
+            <section aria-labelledby="bell-notifications">
+              <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
+                <h2 id="bell-notifications" className="py-1 text-sm font-semibold">
+                  {t('Notifications')}
+                </h2>
+                {noticesUnread && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => notifications.markAllRead()}
+                  >
+                    {t('Mark all read')}
+                  </Button>
+                )}
               </div>
-            ) : (
-              <p className="px-3 py-4 text-sm text-muted-foreground">
-                {failed ? t('Not loaded.') : t('No announcements.')}
-              </p>
-            )}
+              <div className="p-1">
+                {notices.length ? (
+                  <ul className="flex flex-col gap-1">
+                    {notices.map((n) => (
+                      <NotificationItem
+                        key={n.id}
+                        notification={n}
+                        onRead={notifications.markRead}
+                        onFollow={() => setOpen(false)}
+                      />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="px-3 py-3 text-sm text-muted-foreground">
+                    {notifications.failed ? t('Not loaded.') : t('No notifications.')}
+                  </p>
+                )}
+              </div>
+            </section>
+            <section aria-labelledby="bell-announcements">
+              <h2 id="bell-announcements" className="border-y px-4 py-3 text-sm font-semibold">
+                {t('Announcements')}
+              </h2>
+              <div className="p-1">
+                {items.length ? (
+                  <div className="flex flex-col gap-1">
+                    {items.map((a) => (
+                      <AnnouncementItem
+                        key={a.id}
+                        announcement={a}
+                        unread={shownUnread.has(a.id)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="px-3 py-3 text-sm text-muted-foreground">
+                    {failed ? t('Not loaded.') : t('No announcements.')}
+                  </p>
+                )}
+              </div>
+            </section>
           </div>
           <div className="border-t p-1">
             <Button

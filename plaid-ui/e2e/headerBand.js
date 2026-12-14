@@ -84,7 +84,7 @@ export const headerBandTests = ({
     test('the bell sits on the right of the band, left of the account', async ({ page }) => {
       await seedAuth(page);
       await page.goto(landing);
-      const bell = band(page).getByRole('button', { name: /^Announcements/ });
+      const bell = band(page).getByRole('button', { name: /^Notifications/ });
       await expect(bell).toBeVisible({ timeout: 15000 });
 
       const [b, acct, bar] = await Promise.all([

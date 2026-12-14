@@ -1759,6 +1759,7 @@ Deactivated accounts receive none.
 * `body`: plain text, at most 2000 characters.
 * `link`: a path inside the apps, such as `/igt/projects/{id}?tab=models`.
 It must start with a single `/`.
+Its first segment names the app (`igt`, `ud` or `umr`), and the rest is a page of that app.
 * `data`: a JSON object of at most 4096 bytes, for an app that shows a kind in its own words.
 
 An app that knows a notification's `kind` may show it from `data` in the reader's language.

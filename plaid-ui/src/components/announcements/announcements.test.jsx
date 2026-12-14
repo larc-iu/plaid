@@ -6,6 +6,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { renderComponent, all, byText } from '../../test/renderComponent.jsx';
 import { fakeClient } from '../../../../plaid-client-js/src/testing.js';
 import { useAnnouncements } from './useAnnouncements.js';
+import { useNotifications } from '../notifications/useNotifications.js';
 import { AnnouncementsBell } from './AnnouncementsBell.jsx';
 import { ImportantAnnouncement } from './ImportantAnnouncement.jsx';
 import { notifyError } from '../../lib/notify.js';
@@ -56,10 +57,15 @@ const server = (rows) => {
 
 const Shell = ({ client }) => {
   const announcements = useAnnouncements(client);
+  const notifications = useNotifications(client);
   return (
     <>
       <header>
-        <AnnouncementsBell client={client} announcements={announcements} />
+        <AnnouncementsBell
+          client={client}
+          announcements={announcements}
+          notifications={notifications}
+        />
       </header>
       <ImportantAnnouncement announcements={announcements} />
     </>
@@ -76,8 +82,8 @@ const mount = async (client) => {
   return view;
 };
 
-const bell = () => document.querySelector('header button[title="Announcements"]');
-const dot = () => bell().querySelector('[data-testid="announcements-unread"]');
+const bell = () => document.querySelector('header button[title="Notifications"]');
+const dot = () => bell().querySelector('[data-testid="bell-unread"]');
 const panel = () => document.querySelector('[data-radix-popper-content-wrapper]');
 const titles = (root) => all(root, 'article h3').map((h) => h.textContent);
 const readCalls = (client) =>
@@ -109,10 +115,10 @@ describe('the bell', () => {
   it('says in its name when something is unread', async () => {
     const s = server([note('a1')]);
     const view = await mount(s.client());
-    expect(bell().getAttribute('aria-label')).toBe('Announcements, unread');
-    expect(bell().getAttribute('title')).toBe('Announcements');
+    expect(bell().getAttribute('aria-label')).toBe('Notifications, unread');
+    expect(bell().getAttribute('title')).toBe('Notifications');
     await openPanel(view);
-    expect(bell().getAttribute('aria-label')).toBe('Announcements');
+    expect(bell().getAttribute('aria-label')).toBe('Notifications');
     await view.unmount();
   });
 
@@ -190,7 +196,9 @@ describe('the bell', () => {
     ]);
     expect(dot()).toBeNull();
     // The panel read the list again on opening.
-    const lists = client.requests.filter((r) => r.method === 'GET');
+    const lists = client.requests.filter(
+      (r) => r.method === 'GET' && r.path === '/api/v1/announcements',
+    );
     expect(lists.length).toBe(2);
     await view.unmount();
   });
