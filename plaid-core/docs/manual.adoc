@@ -2847,8 +2847,10 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
 A pass trains only the fields a maintainer switched on, each on its own, on the project's **Models** tab.
 It trains such a field when it has no model yet, when its checked sentences grew by a fifth (20 checked sentences train again at 24), or when its held-out set took in sentences its model in use trained on (see <<The split and its overrides>>).
 These numbers, and the others below, are defaults that the home folder's settings file may change (see <<Trained model settings>>).
-It keeps the better of the new model and the one in use, and a pass with nothing new to learn changes nothing.
-After an upgrade that changes how a plug-in trains, each field trains once more and the new model replaces the one in use, whatever the two score.
+It keeps the better of the new model and the one in use, scored on the same test sentences, and a pass with nothing new to learn changes nothing.
+When the model in use cannot be scored, the new model is not used, and the next pass tries again.
+A new model goes into use without a comparison only when there is no model yet, when the model in use translates into another language, when it trained on part of the test sentences, when its files are gone, or when it no longer loads on its base model.
+After an upgrade that changes how a plug-in trains, each field trains once more, and the better of the two models stays in use.
 A release that changes how a model trains trains every field once more at its next pass.
 Without `--translation-plugin` (see <<Translation models>>) and `--speech-plugin` (see <<Speech-to-text models>>), a pass trains gloss fields only.
 Run it from a timer at night, when the GPU is free.
@@ -3110,6 +3112,7 @@ The other options then count only the GPUs it lets the process see, from `cuda:0
 A training that runs out of GPU memory is recorded as such, and its page on the Models tab says so.
 A lower `retrieval_batch_size` in the settings (see <<Trained model settings>>) uses less GPU memory, and **Train now** trains the field again.
 A training whose process is killed, by a watchdog say, is recorded as interrupted when the next pass starts, or at once when only CWoMP's training script was stopped.
+An interrupted training is trained again at the next pass, while a training that failed otherwise is tried again only once the field's data change, or on **Train now**.
 A training script killed by another signal, by the kernel's out-of-memory killer or a crash, is recorded as an error that names the signal.
 Any other failed training records the last line of its error, which its page on the Models tab shows, with each file path cut to the file's name.
 The training's whole output is in `train`'s log.
