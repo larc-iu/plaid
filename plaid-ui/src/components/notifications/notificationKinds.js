@@ -35,7 +35,9 @@ export const noticeText = (notification) => {
  * `{href, here}` says the address and whether it is a page of this app.
  */
 export const noticeHref = (link) => {
-  const match = /^\/([^/?#]+)(.*)$/.exec(link);
+  // The app is a plain name, so no link, whatever core let through, can make
+  // the address leave this site: anything else stays a page of this app.
+  const match = /^\/([A-Za-z0-9_-]+)([/?#].*)?$/.exec(link);
   if (!match) return { href: `#${link}`, here: true };
   const app = match[1];
   const rest = match[2] || '/';

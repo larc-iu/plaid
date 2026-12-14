@@ -223,4 +223,12 @@ describe('noticeHref', () => {
     expect(noticeHref('/umr?x=1')).toEqual({ href: '/umr/#/?x=1', here: false });
     expect(noticeHref('/?x=1')).toEqual({ href: '#/?x=1', here: true });
   });
+
+  it('never leaves the site, whatever the link holds', () => {
+    const base = 'https://plaid.example/igt/';
+    for (const link of ['/\t\\evil.com', '/\n\\evil.com/x', '/\\evil.com', '/ /evil.com']) {
+      const { href } = noticeHref(link);
+      expect(new URL(href, base).origin).toBe('https://plaid.example');
+    }
+  });
 });
