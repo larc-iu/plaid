@@ -186,6 +186,42 @@ def serves_language(plugin, language, run: dict) -> bool:
     return language_problem(plugin, language) is None and language == (run.get('snapshot') or {}).get('language')
 
 
+def places_ahead(project_id: str, waiting: List[dict], under_way: int, pass_project: Optional[str],
+                 covered: set, units: List[str]) -> Dict[str, int]:
+    """How many trainings are ahead of each of ``project_id``'s waiting runs
+    that will train, by run id, in the order this server trains them.
+
+    ``waiting`` is ``records.waiting_runs()``, oldest first, ``under_way`` how
+    many train now, ``pass_project`` the project the pass under way is on,
+    ``covered`` the projects this server starts a pass for (start_waiting),
+    and ``units`` the project's unit ids in the order a pass trains them.
+    The pass under way trains its project's runs it decided on or took up
+    (trainer ``_wait`` gives a taken ask its ``asked_at``), every ask of its
+    project while it has decided none yet. Then one pass per project, the
+    project of the oldest ask left first, trains all of that project's asks.
+    A run no pass will take (a killed pass's own, an ask on a project this
+    server does not cover) has no place."""
+    rank = {u: i for i, u in enumerate(units)}
+    in_pass: List[dict] = []
+    if pass_project is not None:
+        theirs = [r for r in waiting if r['project_id'] == pass_project]
+        taken = [r for r in theirs if not is_ask(r) or 'asked_at' in (r.get('snapshot') or {})]
+        in_pass = taken or [r for r in theirs if is_ask(r)]
+    passes, later = [in_pass], {}
+    for r in waiting:
+        if is_ask(r) and r not in in_pass and r['project_id'] in covered:
+            later.setdefault(r['project_id'], []).append(r)
+    passes += later.values()
+    out, ahead = {}, under_way
+    for runs in passes:
+        if runs and runs[0]['project_id'] == project_id:
+            ordered = sorted(runs, key=lambda r: rank.get(r['field_id'], len(rank)))
+            for i, r in enumerate(ordered):
+                out[r['id']] = ahead + i
+        ahead += len(runs)
+    return out
+
+
 def pass_running(home: Home) -> bool:
     """Whether a training pass holds the home's lock now."""
     path = home.path / 'train.lock'
@@ -678,9 +714,22 @@ class Host:
         and whether the server is busy with another project's training.
         A run shows as training only while a pass holds the home's lock: one
         a killed pass left ``training`` shows nothing until the next pass
-        closes it as interrupted. Nothing of another project is said but
-        that it trains, and since when."""
+        closes it as interrupted. A waiting one says how many trainings are
+        ahead of it (``places_ahead``), or None where no pass will take it.
+        Nothing of another project is said but that it trains, and since
+        when, and how many of its trainings are ahead."""
         running = pass_running(self.home)
+        under_way = self.records.interrupted_runs() if running else []
+        places: Dict[str, int] = {}
+        waiting = self.records.waiting_runs()
+        if any(r['project_id'] == project_id for r in waiting):
+            with self._train_lock:
+                started = [pid for pid, (proc, _ids) in self._trainings.items() if proc.poll() is None]
+            pass_project = under_way[0]['project_id'] if under_way else (started[0] if started else None)
+            shape = igt_shape(self.sync_client.projects.get(project_id) or {})
+            units = [u.id for u in project_units(shape, (GLOSS, TRANSLATION, SPEECH))] if shape else []
+            places = places_ahead(project_id, waiting, len(under_way), pass_project,
+                                  set(self.controls) | {project_id}, units)
         out = []
         for r in self.records.runs(project_id):
             if r['status'] == 'waiting' or (running and r['status'] == 'training'):
@@ -692,8 +741,10 @@ class Host:
                             'startedAt': r.get('started_at') if training else None,
                             'trigger': snapshot.get('trigger'),
                             'trainSentences': split.get('train'), 'heldOutSentences': split.get('held_out')})
+                if not training:
+                    out[-1]['ahead'] = places.get(r['id'])
         # interrupted_runs: every run ``training``, which is under way while a pass runs.
-        others = [r for r in self.records.interrupted_runs() if r['project_id'] != project_id] if running else []
+        others = [r for r in under_way if r['project_id'] != project_id]
         elsewhere = {'since': others[0].get('started_at')} if others else None
         return {'trainings': out, 'otherProject': elsewhere}
 
