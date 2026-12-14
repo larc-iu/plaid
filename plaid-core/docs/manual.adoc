@@ -2907,13 +2907,25 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
 `--now` trains each field that has enough checked sentences, without waiting for growth, and even on data a run failed on.
 `serve` starts it with its own `--url`, `--token-file`, `--home`, `--plugin`, `--translation-plugin`, `--speech-plugin` and plug-in options, so give `serve` the same plug-in options the nightly pass gets.
 Its output goes to `serve`'s log.
-While any pass holds the home folder, a Train now or a Use this model is refused with "A training is already running".
+
+A Train now records a training asked for on each field of the project that is switched on, in the home folder's records, one per field.
+Switching a field on on the Models tab asks for that field's training the same way.
+When no pass is running, `serve` starts the pass at once.
+While a pass runs, a Train now on this project or any other waits: at each sync after that pass ends, `serve` starts a pass over the project asked for first.
+A waiting training survives a restart of `serve`, and any pass that reaches its project, a nightly one included, trains that field as Train now would.
+One that its pass does not train, because the field was switched off or has too few checked sentences, is dropped.
+So is one left by a pass that `serve` started and that ended without reaching its project, so that a pass failing at its start is not started again and again.
+While any pass holds the home folder, a Use this model is refused with "A training is already running".
 A Train now that `serve` starts runs to its end even when `serve` is stopped from its terminal.
+
+A pass decides every field of a project before it trains any, so on the Models tab a field after the one training shows as waiting.
+The tab asks `serve` every 10 seconds, while it is in view and while a training of its project waits or runs.
+Members of a project see its trainings waiting or under way, and, while the server trains another project's model, only that it does and since when.
 
 NOTE: A systemd unit stops every process it started, by default, so stopping or restarting a `serve` unit also stops a Train now that is running.
 To let the training run to its end, set `KillMode=process` in the unit.
-A training that is stopped shows as running on the Models tab until the next pass starts.
-That pass records it as failed and interrupted, and the Models tab says so at once.
+A training that is stopped is no longer shown as under way on the Models tab once no pass holds the home folder.
+The next pass records it as failed and interrupted, and the Models tab says so at once.
 Passes then leave that field alone until its documents or its held-out set change, and Train now still trains it.
 
 === Notices to maintainers
