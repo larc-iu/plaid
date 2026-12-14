@@ -12,6 +12,8 @@
 // (lexiconField.js). A language a maintainer cleared is never filled back in
 // from the name.
 
+import { ISO639_1_OF } from './iso639.js';
+
 /**
  * Split a field name into its base and writing system: "gloss (ru)" →
  * { base: 'gloss', ws: 'ru' }, "gloss" → { base: 'gloss', ws: null }. The lazy
@@ -75,21 +77,20 @@ export const resolveFieldLang = (langs, scope, field) =>
   );
 
 /**
- * A language code as a file's writing-system tag: the canonical BCP 47 form,
- * which is the two-letter ISO 639-1 code where the language has one, so an
- * ISO 639-3 code such as `eng` goes out as `en` and `tur` as `tr`, the tags
- * FLEx gives those languages. A three-letter code with no two-letter one
- * (`lez`), a private tag (`qaa-x-abc`) and a tag already canonical stay as
- * they are. A value that is no tag at all (a Glottocode) goes out as typed.
+ * A language code as a file's writing-system tag. One fixed rule: a bare
+ * lowercase ISO 639-3 code that has a two-letter ISO 639-1 code goes out as
+ * that code, so `eng` goes out as `en` and `tur` as `tr`, the tags FLEx gives
+ * those languages. FLEx itself never writes such a code, so no tag a FLEx
+ * import brought in is changed. Every other value goes out exactly as stored:
+ * a code with no two-letter one (`lez`, `arb`, `cmn`), a tag with subtags
+ * (`spa-x-ipa`, `qaa-x-Kal`), any case, a Glottocode. Canonicalizing more
+ * (Intl's `tl` to `fil`, `cmn` to `zh`, lowercased private use) would give an
+ * imported writing system a new id, and FLEx a new writing system on
+ * re-import.
  */
 export const writingSystemTag = (tag) => {
   const s = typeof tag === 'string' ? tag.trim() : '';
-  if (!s) return '';
-  try {
-    return Intl.getCanonicalLocales(s)[0] ?? s;
-  } catch {
-    return s;
-  }
+  return /^[a-z]{3}$/.test(s) && Object.hasOwn(ISO639_1_OF, s) ? ISO639_1_OF[s] : s;
 };
 
 // A field's identity on a layer: the same name can exist at two scopes (a

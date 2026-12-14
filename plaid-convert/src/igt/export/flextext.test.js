@@ -152,7 +152,7 @@ describe('buildFlextextDocument', () => {
     const txts = [...word.querySelectorAll(':scope > item[type="txt"]')];
     expect(txts.map((t) => [t.getAttribute('lang'), t.textContent])).toEqual([
       ['es', 'perros'],
-      ['es-x-translit', 'perros-translit'],
+      ['spa-x-translit', 'perros-translit'],
     ]);
     expect(word.querySelector(':scope > item[type="pos"]').textContent).toBe('NOUN');
     // Second word's Translit value is '' → no second txt item.
@@ -432,9 +432,28 @@ describe('buildFlextextDocument', () => {
     const langs = [...dom.querySelectorAll('language')];
     expect(langs.map((l) => [l.getAttribute('lang'), l.getAttribute('vernacular')])).toEqual([
       ['es', 'true'],
-      ['es-x-translit', 'true'],
+      ['spa-x-translit', 'true'],
       ['en', null],
     ]);
+  });
+
+  // The ids a FLEx import brought in go back out as FLEx had them, or FLEx
+  // makes a new writing system for each on re-import.
+  it('writes the writing-system ids of a FLEx project as they were', () => {
+    const opts = {
+      ...FLEXTEXT_OPTIONS,
+      langs: {
+        ...FLEXTEXT_OPTIONS.langs,
+        baseline: 'qaa-x-Kal',
+        analysis: 'cmn',
+        orthographies: { Translit: 'qaa-Latn-x-Kal' },
+      },
+    };
+    const dom = parse(buildFlextextDocument([makeFixtureDoc()], opts));
+    const langs = [...dom.querySelectorAll('language')].map((l) => l.getAttribute('lang'));
+    expect(langs).toEqual(['qaa-x-Kal', 'qaa-Latn-x-Kal', 'cmn']);
+    const used = new Set([...dom.querySelectorAll('item')].map((i) => i.getAttribute('lang')));
+    expect([...used].every((tag) => langs.includes(tag))).toBe(true);
   });
 
   it('splits paragraphs on baseline newlines', () => {

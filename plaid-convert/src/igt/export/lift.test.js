@@ -616,6 +616,22 @@ describe('buildLiftLexicon', () => {
     expect(dom.querySelector('lexical-unit form').getAttribute('lang')).toBe('und');
     expect(dom.querySelector('gloss').getAttribute('lang')).toBe('en');
   });
+
+  it('writes a typed ISO 639-3 code as its two-letter tag, and a FLEx id as it was', () => {
+    const build = (baseline, analysis) =>
+      parse(
+        buildLiftLexicon({
+          vocabularies: [withRoles({ id: 'v1', items: [item('i1', 'a', { gloss: 'g' })] })],
+          options: { langs: { baseline, analysis } },
+        }).lift,
+      );
+    let dom = build('tur', 'eng');
+    expect(dom.querySelector('lexical-unit form').getAttribute('lang')).toBe('tr');
+    expect(dom.querySelector('gloss').getAttribute('lang')).toBe('en');
+    dom = build('qaa-x-Kal', 'cmn');
+    expect(dom.querySelector('lexical-unit form').getAttribute('lang')).toBe('qaa-x-Kal');
+    expect(dom.querySelector('gloss').getAttribute('lang')).toBe('cmn');
+  });
 });
 
 describe('a headword that stands over senses', () => {

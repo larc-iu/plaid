@@ -108,11 +108,43 @@ describe('writingSystemTag', () => {
     expect(writingSystemTag('eng')).toBe('en');
     expect(writingSystemTag('tur')).toBe('tr');
     expect(writingSystemTag(' ara ')).toBe('ar');
-    expect(writingSystemTag('zho-Hant')).toBe('zh-Hant');
+    expect(writingSystemTag('spa')).toBe('es');
+    expect(writingSystemTag('nob')).toBe('nb');
   });
 
   it('keeps every other value as it is', () => {
     expect(writingSystemTag('lez')).toBe('lez');
+    // A tag with subtags, whatever its language part.
+    expect(writingSystemTag('zho-Hant')).toBe('zho-Hant');
+    expect(writingSystemTag('spa-x-translit')).toBe('spa-x-translit');
+    expect(writingSystemTag('ENG')).toBe('ENG');
+    expect(writingSystemTag('fre')).toBe('fre');
+  });
+
+  // Writing-system ids a FLEx project can hold: a FLEx import brings them in,
+  // and an export must give them back as they were, or FLEx makes a new
+  // writing system on re-import. Each is one a canonicalizer would change.
+  it('gives back every tag FLEx itself writes unchanged', () => {
+    for (const tag of [
+      'tl', // Intl: fil
+      'cmn', // Intl: zh
+      'arb', // Intl: ar
+      'kng', // Intl: kg
+      'swh', // Intl: sw
+      'zsm', // Intl: ms
+      'iw', // Intl: he
+      'qaa-x-Kal', // Intl lowercases private use
+      'en-x-IPA',
+      'sr-latn', // Intl: sr-Latn
+      'sl-rozaj-biske', // Intl reorders variants
+      'en-UK', // Intl: en-GB
+      'seh-fonipa-x-etic',
+      'x-kal',
+      'zh-CN',
+      'es',
+    ]) {
+      expect(writingSystemTag(tag)).toBe(tag);
+    }
     expect(writingSystemTag('en')).toBe('en');
     expect(writingSystemTag('qaa-x-abc')).toBe('qaa-x-abc');
     expect(writingSystemTag('lezg1247')).toBe('lezg1247');
