@@ -5,11 +5,13 @@ error, which it shows as it comes.
 - ``out-of-memory``: the GPU ran out of memory (CUDA's own message, in the
   exception or in a training script's output).
 - ``interrupted: ...``: the pass, or a training script, was stopped before
-  the run ended (``INTERRUPTED``).
+  the run ended (``INTERRUPTED``). A script killed by another signal, a
+  crash, says its signal.
 - anything else: the error's last meaningful line, trimmed.
 """
 
 import re
+import signal
 import traceback
 from typing import Optional
 
@@ -24,6 +26,8 @@ DETAIL_LENGTH = 300
 # memory", torch.cuda.OutOfMemoryError, and cuDNN/cuBLAS failing to allocate.
 _OOM = re.compile(r'CUDA out of memory|CUDA error: out of memory|OutOfMemoryError'
                   r'|CUBLAS_STATUS_ALLOC_FAILED|CUDNN_STATUS_ALLOC_FAILED|CUDNN_STATUS_NOT_ENOUGH_WORKSPACE')
+#: The signals that stop a script on purpose (Ctrl+C, kill, a closed terminal).
+_STOPPED = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
 _ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]')
 
 
@@ -44,8 +48,16 @@ def failure_reason(e: BaseException) -> str:
     if _OOM.search(text) or _OOM.search(tail):
         return OUT_OF_MEMORY
     returncode = getattr(e, 'returncode', None)
-    if isinstance(returncode, int) and returncode < 0:  # the script was killed by a signal
-        return INTERRUPTED
+    if isinstance(returncode, int) and returncode < 0:
+        # Killed by a signal: stopped by someone, or a crash or the kernel's
+        # out-of-memory killer, which is no interruption. Its signal says which.
+        if -returncode in _STOPPED:
+            return INTERRUPTED
+        try:
+            name = signal.Signals(-returncode).name
+        except ValueError:
+            name = f'signal {-returncode}'
+        return f'{e} Killed by {name}.'[:DETAIL_LENGTH]
     line = last_line(tail) if tail else None
     if not line:
         line = str(e) if isinstance(e, SystemExit) else last_line(text)

@@ -151,10 +151,17 @@ def test_a_failed_training_script_gives_its_exception_line(tmp_path):
     assert entry['failure'] == 'error' and entry['failureDetail'] == run['reason']
 
 
-def test_a_training_script_killed_by_a_signal_was_interrupted(tmp_path):
-    run, entry = failed_entry(tmp_path, 'import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n')
+def test_a_training_script_stopped_by_a_signal_was_interrupted(tmp_path):
+    run, entry = failed_entry(tmp_path, 'import os, signal\nos.kill(os.getpid(), signal.SIGTERM)\n')
     assert run['reason'].startswith('interrupted') and entry['failure'] == 'interrupted'
     assert 'failureDetail' not in entry
+
+
+def test_a_training_script_killed_or_crashed_says_its_signal(tmp_path):
+    # SIGKILL is the kernel's out-of-memory killer as often as a person: no interruption.
+    run, entry = failed_entry(tmp_path, 'import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n')
+    assert run['reason'] == 'step.py failed (exit -9). Killed by SIGKILL.'
+    assert entry['failure'] == 'error' and entry['failureDetail'] == run['reason']
 
 
 def test_the_reason_of_a_failure_raised_in_process():
