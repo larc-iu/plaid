@@ -13,11 +13,17 @@ target code comes from the translation field's confirmed language, usually
 an ISO 639-3 code (``eng``), through the fixed tables below (the language,
 and the script subtag where NLLB has more than one script for a language).
 A three-letter code is read by one fixed rule (``table_key``). A two-letter
-ISO 639-1 code and a longer tag with a script or region are read too. A tag
-the tables lack cannot be trained for (``language-not-supported``). The source side is
-the project's object language, which NLLB does not know, so every project's
-source reads as the one fixed code ``SOURCE_LANGUAGE``. Fine-tuning teaches
-the model what that code stands for in the project.
+ISO 639-1 code and a longer tag with a script or region are read too. The
+tables hold every language code of the base tokenizer but the source's
+(Friulian, which reads as the stand-in below). The
+source side is the project's object language, which NLLB does not know, so
+every project's source reads as the one fixed code ``SOURCE_LANGUAGE``.
+Fine-tuning teaches the model what that code stands for in the project. A
+target language the tables lack, or a script of it they lack, is never
+refused: it reads as the one fixed code ``UNSEEN_LANGUAGE``, learned the
+same way. The manifest and the run record the field's tag and the code
+used, and a model trained under the stand-in trains again once the tables
+give its language a code of its own (the trainer compares the codes).
 
 LoRA. A training adds a LoRA adapter to the base model's attention
 projections and trains only the adapter. A model folder holds the adapter
@@ -69,6 +75,12 @@ WEIGHT_FILES = ('model.safetensors', 'pytorch_model.bin')
 #: little NLLB training data and in the Latin script, unlikely to be any
 #: project's metalanguage.
 SOURCE_LANGUAGE = 'fur_Latn'
+#: The code a target language the tables lack reads as, so that no language
+#: is ever refused: Latgalian, in the Latin script that most such languages
+#: are written in, with little NLLB training data, unlikely to be any
+#: project's translation language, and not the source's code. Fine-tuning
+#: teaches the model what it stands for, as it does for the source.
+UNSEEN_LANGUAGE = 'ltg_Latn'
 MANIFEST = 'plaid-nllb.json'
 LIBRARIES = ('torch', 'transformers', 'peft')
 
@@ -101,6 +113,22 @@ LANGUAGES = {
     'or': 'ory_Orya', 'ku': 'kmr_Latn', 'ti': 'tir_Ethi', 'om': 'gaz_Latn', 'sa': 'san_Deva',
     'ceb': 'ceb_Latn', 'ckb': 'ckb_Arab', 'fil': 'tgl_Latn', 'mni': 'mni_Beng', 'tpi': 'tpi_Latn',
     'yue': 'yue_Hant',
+    'ak': 'aka_Latn', 'ba': 'bak_Cyrl', 'bm': 'bam_Latn', 'dz': 'dzo_Tibt', 'ee': 'ewe_Latn',
+    'ff': 'fuv_Latn', 'kg': 'kon_Latn', 'ki': 'kik_Latn', 'kr': 'knc_Latn', 'ks': 'kas_Arab',
+    'lg': 'lug_Latn', 'li': 'lim_Latn', 'rn': 'run_Latn', 'sc': 'srd_Latn', 'sg': 'sag_Latn',
+    'ss': 'ssw_Latn', 'su': 'sun_Latn', 'tn': 'tsn_Latn', 'ts': 'tso_Latn', 'tw': 'twi_Latn',
+    'yi': 'ydd_Hebr',
+    'ace': 'ace_Latn', 'acm': 'acm_Arab', 'acq': 'acq_Arab', 'aeb': 'aeb_Arab', 'ajp': 'ajp_Arab',
+    'apc': 'apc_Arab', 'ars': 'ars_Arab', 'ary': 'ary_Arab', 'arz': 'arz_Arab', 'ast': 'ast_Latn',
+    'awa': 'awa_Deva', 'azb': 'azb_Arab', 'ban': 'ban_Latn', 'bem': 'bem_Latn', 'bho': 'bho_Deva',
+    'bjn': 'bjn_Latn', 'bug': 'bug_Latn', 'cjk': 'cjk_Latn', 'crh': 'crh_Latn', 'dik': 'dik_Latn',
+    'dyu': 'dyu_Latn', 'fon': 'fon_Latn', 'hne': 'hne_Deva', 'ilo': 'ilo_Latn', 'kab': 'kab_Latn',
+    'kac': 'kac_Latn', 'kam': 'kam_Latn', 'kbp': 'kbp_Latn', 'kea': 'kea_Latn', 'kmb': 'kmb_Latn',
+    'lij': 'lij_Latn', 'lmo': 'lmo_Latn', 'ltg': 'ltg_Latn', 'lua': 'lua_Latn', 'luo': 'luo_Latn',
+    'lus': 'lus_Latn', 'mag': 'mag_Deva', 'mai': 'mai_Deva', 'min': 'min_Latn', 'mos': 'mos_Latn',
+    'nso': 'nso_Latn', 'nus': 'nus_Latn', 'pag': 'pag_Latn', 'pap': 'pap_Latn', 'prs': 'prs_Arab',
+    'sat': 'sat_Beng', 'scn': 'scn_Latn', 'shn': 'shn_Mymr', 'szl': 'szl_Latn', 'taq': 'taq_Latn',
+    'tum': 'tum_Latn', 'tzm': 'tzm_Tfng', 'umb': 'umb_Latn', 'vec': 'vec_Latn', 'war': 'war_Latn',
 }
 #: A two-letter key of LANGUAGES -> its ISO 639-3 code. Where ISO 639-1
 #: names a macrolanguage the code is the macrolanguage's (``ar`` -> ``ara``),
@@ -123,7 +151,10 @@ ISO639_3 = {
     'sw': 'swa', 'ta': 'tam', 'te': 'tel', 'tg': 'tgk', 'th': 'tha', 'tk': 'tuk', 'tl': 'tgl',
     'tr': 'tur', 'tt': 'tat', 'ug': 'uig', 'uk': 'ukr', 'ur': 'urd', 'uz': 'uzb', 'vi': 'vie',
     'wo': 'wol', 'xh': 'xho', 'yo': 'yor', 'zh': 'zho', 'zu': 'zul', 'or': 'ori', 'ku': 'kur',
-    'ti': 'tir', 'om': 'orm', 'sa': 'san',
+    'ti': 'tir', 'om': 'orm', 'sa': 'san', 'ak': 'aka', 'ba': 'bak', 'bm': 'bam', 'dz': 'dzo',
+    'ee': 'ewe', 'ff': 'ful', 'kg': 'kon', 'ki': 'kik', 'kr': 'kau', 'ks': 'kas', 'lg': 'lug',
+    'li': 'lim', 'rn': 'run', 'sc': 'srd', 'sg': 'sag', 'ss': 'ssw', 'su': 'sun', 'tn': 'tsn',
+    'ts': 'tso', 'tw': 'twi', 'yi': 'yid',
 }
 #: An individual language's ISO 639-3 code -> the two-letter key of its
 #: macrolanguage, for the three macrolanguages whose NLLB code is the
@@ -132,14 +163,16 @@ ISO639_3 = {
 #: Mandarin Chinese, Estonian, Paraguayan Guarani.
 MEMBERS = {'cmn': 'zh', 'ekk': 'et', 'gug': 'gn'}
 #: (primary subtag, script subtag) -> NLLB code, where NLLB has another
-#: script for the language than the table's.
-SCRIPTS = {('zh', 'Hant'): 'zho_Hant'}
+#: script for the language than the table's. A tag with no script reads as
+#: the table's one: simplified Chinese, and Acehnese, Banjar, Central Kanuri
+#: and Tamasheq in the Latin script, Kashmiri in the Arabic script.
+SCRIPTS = {('zh', 'Hant'): 'zho_Hant', ('ace', 'Arab'): 'ace_Arab', ('bjn', 'Arab'): 'bjn_Arab',
+           ('kr', 'Arab'): 'knc_Arab', ('ks', 'Deva'): 'kas_Deva', ('taq', 'Tfng'): 'taq_Tfng'}
 #: Chinese with one of these regions and no script is in traditional
 #: characters (the likely-subtags rule of Unicode CLDR).
 TRADITIONAL_REGIONS = {'TW', 'HK', 'MO'}
 
 NO_LANGUAGE = 'no-language'
-NOT_SUPPORTED = 'language-not-supported'
 
 
 def parse_tag(tag: str):
@@ -197,6 +230,12 @@ def nllb_code(tag: Optional[str]) -> Optional[str]:
     if script is None or code.endswith('_' + script):
         return code
     return SCRIPTS.get((lang, script))
+
+
+def target_code(tag: str) -> str:
+    """The code a field whose confirmed language is ``tag`` translates into:
+    its NLLB code, else the stand-in ``UNSEEN_LANGUAGE``."""
+    return nllb_code(tag) or UNSEEN_LANGUAGE
 
 
 def missing_base_files(folder: Path) -> List[str]:
@@ -374,14 +413,22 @@ class NllbPlugin:
         missing = missing_base_files(self.base_folder)
         if missing:
             raise SystemExit(f'NLLB\'s base model is not in {self.base_folder} (missing: {", ".join(missing)}).')
-        if SOURCE_LANGUAGE not in tokenizer_codes(self.base_folder):
-            raise SystemExit(f'{self.base_folder}/tokenizer.json has no language code {SOURCE_LANGUAGE}: '
-                             f'it is not {BASE_MODEL}\'s tokenizer.')
+        codes = tokenizer_codes(self.base_folder)
+        for code in (SOURCE_LANGUAGE, UNSEEN_LANGUAGE):
+            if code not in codes:
+                raise SystemExit(f'{self.base_folder}/tokenizer.json has no language code {code}: '
+                                 f'it is not {BASE_MODEL}\'s tokenizer.')
 
     def language_problem(self, tag: Optional[str]) -> Optional[str]:
-        if not tag:
-            return NO_LANGUAGE
-        return None if nllb_code(tag) else NOT_SUPPORTED
+        """Only a field with no language: every language trains."""
+        return None if tag else NO_LANGUAGE
+
+    def language_code(self, tag: str) -> str:
+        return target_code(tag)
+
+    def knows_language(self, tag: str) -> bool:
+        """Whether the base model has a code of its own for ``tag``."""
+        return nllb_code(tag) is not None
 
     def can_train(self, examples) -> bool:
         """At least two sentences: one to train on and one to calibrate on."""
@@ -408,7 +455,7 @@ class NllbPlugin:
         rows = [('model', 'baseModel', BASE_MODEL),
                 ('model', 'baseModelDigest', base_digest(self.base_folder)),
                 ('model', 'language', language),
-                ('model', 'targetLanguageCode', nllb_code(language)),
+                ('model', 'targetLanguageCode', target_code(language)),
                 ('model', 'sourceLanguageCode', SOURCE_LANGUAGE),
                 ('model', 'trainSentences', len(trn)),
                 ('model', 'calibrationSentences', len(cal)),
@@ -456,9 +503,9 @@ class NllbPlugin:
     def train(self, examples, workdir: Path, ctx, log) -> Path:
         import torch
         s = settings.current().nllb
-        target = nllb_code(ctx.language)
-        if target is None:
-            raise RuntimeError(f'No NLLB code for the language {ctx.language!r}.')
+        if not ctx.language:
+            raise RuntimeError('The translation field has no language.')
+        target = target_code(ctx.language)
         trn, cal = calibration_split(list(examples), s.calibration_share, CALIBRATION_SALT)
         pairs = tr.training_pairs(trn)
         device = self._device_name()

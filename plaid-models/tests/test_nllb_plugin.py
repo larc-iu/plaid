@@ -17,6 +17,30 @@ from plaid_models.plugins import Plugins
 from plaid_models.plugins import nllb
 from plaid_models.plugins.nllb import NllbPlugin, nllb_code, parse_tag
 
+#: The language codes of NLLB-200's tokenizer (FAIRSEQ_LANGUAGE_CODES in
+#: transformers' tokenization_nllb.py, the FLORES-200 list), 202 of them.
+TOKENIZER_CODES = set('''
+ace_Arab ace_Latn acm_Arab acq_Arab aeb_Arab afr_Latn ajp_Arab aka_Latn amh_Ethi apc_Arab arb_Arab
+ars_Arab ary_Arab arz_Arab asm_Beng ast_Latn awa_Deva ayr_Latn azb_Arab azj_Latn bak_Cyrl bam_Latn
+ban_Latn bel_Cyrl bem_Latn ben_Beng bho_Deva bjn_Arab bjn_Latn bod_Tibt bos_Latn bug_Latn bul_Cyrl
+cat_Latn ceb_Latn ces_Latn cjk_Latn ckb_Arab crh_Latn cym_Latn dan_Latn deu_Latn dik_Latn dyu_Latn
+dzo_Tibt ell_Grek eng_Latn epo_Latn est_Latn eus_Latn ewe_Latn fao_Latn pes_Arab fij_Latn fin_Latn
+fon_Latn fra_Latn fur_Latn fuv_Latn gla_Latn gle_Latn glg_Latn grn_Latn guj_Gujr hat_Latn hau_Latn
+heb_Hebr hin_Deva hne_Deva hrv_Latn hun_Latn hye_Armn ibo_Latn ilo_Latn ind_Latn isl_Latn ita_Latn
+jav_Latn jpn_Jpan kab_Latn kac_Latn kam_Latn kan_Knda kas_Arab kas_Deva kat_Geor knc_Arab knc_Latn
+kaz_Cyrl kbp_Latn kea_Latn khm_Khmr kik_Latn kin_Latn kir_Cyrl kmb_Latn kon_Latn kor_Hang kmr_Latn
+lao_Laoo lvs_Latn lij_Latn lim_Latn lin_Latn lit_Latn lmo_Latn ltg_Latn ltz_Latn lua_Latn lug_Latn
+luo_Latn lus_Latn mag_Deva mai_Deva mal_Mlym mar_Deva min_Latn mkd_Cyrl plt_Latn mlt_Latn mni_Beng
+khk_Cyrl mos_Latn mri_Latn zsm_Latn mya_Mymr nld_Latn nno_Latn nob_Latn npi_Deva nso_Latn nus_Latn
+nya_Latn oci_Latn gaz_Latn ory_Orya pag_Latn pan_Guru pap_Latn pol_Latn por_Latn prs_Arab pbt_Arab
+quy_Latn ron_Latn run_Latn rus_Cyrl sag_Latn san_Deva sat_Beng scn_Latn shn_Mymr sin_Sinh slk_Latn
+slv_Latn smo_Latn sna_Latn snd_Arab som_Latn sot_Latn spa_Latn als_Latn srd_Latn srp_Cyrl ssw_Latn
+sun_Latn swe_Latn swh_Latn szl_Latn tam_Taml tat_Cyrl tel_Telu tgk_Cyrl tgl_Latn tha_Thai tir_Ethi
+taq_Latn taq_Tfng tpi_Latn tsn_Latn tso_Latn tuk_Latn tum_Latn tur_Latn twi_Latn tzm_Tfng uig_Arab
+ukr_Cyrl umb_Latn urd_Arab uzn_Latn vec_Latn vie_Latn war_Latn wol_Latn xho_Latn ydd_Hebr yor_Latn
+yue_Hant zho_Hans zho_Hant zul_Latn
+'''.split())
+
 
 def test_tags_map_by_primary_language_and_script():
     assert nllb_code('en') == 'eng_Latn' and nllb_code('EN-us') == 'eng_Latn'
@@ -56,9 +80,9 @@ def test_an_extended_language_subtag_is_the_language():
     assert parse_tag('zh-yue-HK') == ('yue', None, 'HK')
     assert nllb_code('zh-yue') == 'yue_Hant' == nllb_code('yue') == nllb_code('yue-HK')
     assert nllb_code('yue-Hans') is None
-    # An extended subtag the table lacks is not supported, never its macrolanguage.
-    assert nllb_code('ar-arz') is None and nllb_code('zh-hak') is None
-    assert nllb_code('ar') == 'arb_Arab'
+    assert nllb_code('ar-arz') == 'arz_Arab' and nllb_code('ar') == 'arb_Arab'
+    # An extended subtag the table lacks has no code, never its macrolanguage's.
+    assert nllb_code('zh-hak') is None
 
 
 def test_the_added_languages():
@@ -67,17 +91,75 @@ def test_the_added_languages():
         'ceb': 'ceb_Latn', 'sa': 'san_Deva', 'yue': 'yue_Hant'}
 
 
-def test_the_plugin_owns_the_language_check():
+def test_the_languages_of_two_scripts_read_the_default_one_without_a_script():
+    assert nllb_code('ks') == 'kas_Arab' == nllb_code('kas') and nllb_code('ks-Deva') == 'kas_Deva'
+    assert nllb_code('ace') == 'ace_Latn' and nllb_code('ace-Arab') == 'ace_Arab'
+    assert nllb_code('bjn') == 'bjn_Latn' and nllb_code('bjn-Arab') == 'bjn_Arab'
+    assert nllb_code('knc') == 'knc_Latn' == nllb_code('kau') and nllb_code('knc-Arab') == 'knc_Arab'
+    assert nllb_code('taq') == 'taq_Latn' and nllb_code('taq-Tfng') == 'taq_Tfng'
+    # Macrolanguages whose NLLB code is a member's, and Twi, which CLDR reads as Akan.
+    assert nllb_code('yid') == 'ydd_Hebr' == nllb_code('yi') and nllb_code('ful') == 'fuv_Latn'
+    assert nllb_code('twi') == 'twi_Latn' and nllb_code('aka') == 'aka_Latn'
+
+
+def test_no_language_is_refused():
     p = NllbPlugin()
-    assert p.language_problem(None) == 'no-language'
-    assert p.language_problem('xx') == 'language-not-supported'
-    assert p.language_problem('de') is None
+    assert p.language_problem(None) == 'no-language' and p.language_problem('') == 'no-language'
+    for tag in ('de', 'eng', 'xx', 'tlh', 'lez', 'lezg1247', 'sr-Latn', 'qaa', 'fur'):
+        assert p.language_problem(tag) is None, tag
+    # A language the tables lack trains under the stand-in, and only it does.
+    assert p.language_code('lez') == p.language_code('tlh') == nllb.UNSEEN_LANGUAGE
+    assert p.language_code('sr-Latn') == nllb.UNSEEN_LANGUAGE and p.language_code('sr') == 'srp_Cyrl'
+    assert not p.knows_language('lez') and p.knows_language('eng') and p.knows_language('ltg')
+    # Friulian's code is the source's, so a Friulian field's translation reads as the stand-in.
+    assert p.language_code('fur') == nllb.UNSEEN_LANGUAGE
+
+
+def test_the_common_three_letter_codes_train_under_their_own_code():
+    """A trainer of older code read only two-letter codes and refused
+    ``eng``. Every ISO 639-3 code the tables pair with a two-letter key, and
+    every three-letter key, reads as an NLLB code of its own."""
+    p = NllbPlugin()
+    threes = set(nllb.ISO639_3.values()) | {k for k in nllb.LANGUAGES if len(k) == 3}
+    assert len(threes) > 150
+    for code in sorted(threes):
+        assert nllb_code(code) is not None and p.knows_language(code), code
+        assert p.language_code(code) != nllb.UNSEEN_LANGUAGE or code == 'ltg', code
+    assert p.language_code('eng') == 'eng_Latn' and p.language_code('spa') == 'spa_Latn'
+    assert p.language_code('por') == 'por_Latn' and p.language_code('ind') == 'ind_Latn'
+
+
+def test_every_tag_yields_a_trainable_plan(tmp_path):
+    """Every key of the tables, its ISO 639-3 code, a tag the tables lack,
+    and a script they lack: each has a recipe with a target code the base
+    tokenizer has, and no problem but a missing language."""
+    p = NllbPlugin(home=tmp_path)
+    tags = (list(nllb.LANGUAGES) + list(nllb.ISO639_3.values()) + list(nllb.MEMBERS)
+            + [f'{k}-{s}' for k, s in nllb.SCRIPTS] + ['tlh', 'lez', 'lezg1247', 'qaa-x-mine', 'sr-Latn', 'fur'])
+    for tag in tags:
+        assert p.language_problem(tag) is None, tag
+        got = {(g, k): v for g, k, v in p.recipe(examples(4), tag)}
+        assert got[('model', 'targetLanguageCode')] in TOKENIZER_CODES, tag
+        assert got[('model', 'targetLanguageCode')] != nllb.SOURCE_LANGUAGE, tag
 
 
 def test_every_code_is_an_nllb_code_and_the_source_is_none_of_the_targets():
     codes = set(nllb.LANGUAGES.values()) | set(nllb.SCRIPTS.values())
     assert all(len(c) == 8 and c[3] == '_' for c in codes)
     assert nllb.SOURCE_LANGUAGE not in codes
+    assert nllb.UNSEEN_LANGUAGE != nllb.SOURCE_LANGUAGE and nllb.UNSEEN_LANGUAGE in TOKENIZER_CODES
+    # Every language code of the base tokenizer but the source's.
+    assert codes | {nllb.SOURCE_LANGUAGE} == TOKENIZER_CODES
+
+
+def test_the_tables_hold_every_code_of_a_base_tokenizer_that_is_here():
+    """Against a downloaded base model's own tokenizer, in the folder
+    PLAID_MODELS_NLLB_BASE names. Skipped without one."""
+    folder = Path(os.environ.get('PLAID_MODELS_NLLB_BASE') or '/nonexistent')
+    if not (folder / 'tokenizer.json').is_file():
+        pytest.skip('no base model: set PLAID_MODELS_NLLB_BASE to its folder')
+    have = {c for c in nllb.tokenizer_codes(folder) if re.fullmatch(r'[a-z]{3}_[A-Z][a-z]{3}', c)}
+    assert have == TOKENIZER_CODES
 
 
 def test_settings_have_an_nllb_table(tmp_path):
@@ -103,6 +185,8 @@ def test_recipe_rows_name_the_languages_and_hold_no_path(tmp_path):
     rows = NllbPlugin(home=tmp_path).recipe(examples(20), 'pt-BR')
     got = {(g, k): v for g, k, v in rows}
     assert got[('model', 'language')] == 'pt-BR' and got[('model', 'targetLanguageCode')] == 'por_Latn'
+    unseen = {(g, k): v for g, k, v in NllbPlugin(home=tmp_path).recipe(examples(20), 'lez')}
+    assert (unseen[('model', 'language')], unseen[('model', 'targetLanguageCode')]) == ('lez', 'ltg_Latn')
     assert got[('model', 'sourceLanguageCode')] == nllb.SOURCE_LANGUAGE
     assert got[('model', 'calibrationSentences')] == 2 and got[('model', 'trainSentences')] == 18
     # Each train sentence bare, and the glossed half of them again with their glosses.
@@ -118,7 +202,7 @@ def test_the_settings_rows_include_nllbs():
     assert {'nllb.epochs', 'nllb.patience', 'nllb.calibration_share', 'cwomp.epochs'} <= keys
 
 
-def base_model(folder: Path, codes=(nllb.SOURCE_LANGUAGE, 'eng_Latn')):
+def base_model(folder: Path, codes=(nllb.SOURCE_LANGUAGE, nllb.UNSEEN_LANGUAGE, 'eng_Latn')):
     folder.mkdir(parents=True)
     (folder / 'config.json').write_text('{}', encoding='utf-8')
     (folder / 'tokenizer.json').write_text(json.dumps({'added_tokens': [{'content': c} for c in codes]}),
@@ -160,6 +244,10 @@ def test_preflight_refuses_another_tokenizer(tmp_path):
     p = NllbPlugin(home=tmp_path)
     base_model(p.base_folder, codes=('eng_Latn',))
     with pytest.raises(SystemExit, match='no language code fur_Latn'):
+        p.preflight()
+    (p.base_folder / 'tokenizer.json').write_text(
+        json.dumps({'added_tokens': [{'content': c} for c in (nllb.SOURCE_LANGUAGE, 'eng_Latn')]}), encoding='utf-8')
+    with pytest.raises(SystemExit, match='no language code ltg_Latn'):
         p.preflight()
 
 
