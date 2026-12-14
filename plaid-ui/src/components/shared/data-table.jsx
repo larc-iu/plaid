@@ -53,6 +53,10 @@ import { ScrollEdgeCue } from './ScrollEdgeCue.jsx';
 //
 // `more` is for rows the server holds past the ones loaded (ListPager's `more`):
 // Next page on the last loaded page fetches them.
+//
+// `pageSize` is one of the two sizes of `usePagedList`, LIST_PAGE_SIZE by
+// default and TALL_LIST_PAGE_SIZE for a table that should show fewer rows
+// before its pager.
 
 const rowCount = (v) => t('{total} {n, plural, one {row} other {rows}}', v);
 
@@ -86,6 +90,7 @@ export const DataTable = ({
   more,
   expand,
   className,
+  pageSize,
 }) => {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(() => new Set());
@@ -115,6 +120,7 @@ export const DataTable = ({
   }, [matched, columns, sort, rowKey]);
 
   const paged = usePagedList(sorted, {
+    pageSize,
     resetKey: `${query}:${sort.key}:${sort.dir}`,
     storageKey: rememberPage && id ? pageKey(id, scope) : undefined,
     // Named by the caller rather than derived from `id`: two paged tables on
