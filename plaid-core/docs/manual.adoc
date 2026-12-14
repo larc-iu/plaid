@@ -2758,7 +2758,23 @@ The IGT guide's link:igt-guide.html#_sharing_and_permissions[Sharing and Permiss
 The IGT app can offer each project models trained on its own checked analyses, translations and transcriptions (see the IGT guide's chapter on trained models).
 A model is trained for one layer: a gloss field, for word analysis, the project's translation field, for translation, or its time-alignment layer, for speech-to-text.
 Two commands of the `plaid-models` package do the work, on a machine with a GPU: `train`, one pass over the projects, run nightly, and `serve`, which offers the models in use as services.
-Both reach Plaid through its API with an administrator's named API token, kept in a file.
+Both reach Plaid through its API with a named API token, kept in a file.
+
+=== Whose token
+
+An administrator's token covers every project on the server.
+A project maintainer may run `train` and `serve` on a machine of their own with their own named API token, which covers the projects they maintain.
+Each command says at its start which it covers, as in `Running as ada@example.edu: only the projects ada@example.edu maintains are covered.`
+A project where the token's owner is only a writer or a reader is skipped with one line in the log, such as `Lexicon work (ID): skipped, ada@example.edu does not maintain it.`, and nothing of it is read, trained, published or served.
+A project the token cannot see at all is not mentioned.
+On the projects it covers, a maintainer's `serve` does all that an administrator's does: it answers every member's requests, writes what a model proposes under the maintainer's account, and starts **Train now** and **Use this model** for the project's maintainers.
+
+A project should have one server serving its models.
+The first account whose `serve` offers a project's trained models holds their services on that project, and another account's `serve` is refused there, with a line such as `Cannot serve 'trained-models' on project ID: HTTP 403: Service 'trained-models' belongs to Ada on this project. An admin can release it.`
+That server leaves the project alone until it is restarted.
+Its `train` still trains the project and publishes its status, so the Models tab shows whichever training ran last while its services answer from the other server.
+An administrator's server covers every project with a model switched on, so a maintainer's own server suits a Plaid server where no administrator runs one.
+To move a project to another account's server, the account whose server held it stops its `serve` and `train`, and an administrator releases the project's services in the IGT app's admin area, under **Services**.
 
 === Installing plaid-models
 
@@ -3061,7 +3077,9 @@ The models in use keep their scores and train again only for the usual reasons.
 
 The home folder (`--home`, by default `~/.local/share/plaid-models`) holds the records, the models, the held-out reports and a cache of training examples.
 It remembers the server its first pass trained for and refuses any other, since a pass deletes the models of projects its server no longer lists.
-Give every Plaid server a home folder of its own, and point that server's `train` and `serve` at the same one.
+It also remembers the account whose token its first pass ran on, in the file `account`, and refuses another account's token, since a maintainer's pass deletes the models of every project that person does not maintain.
+A maintainer's pass deletes in the same way what the home holds of a project they no longer maintain.
+Give every Plaid server and every account a home folder of their own, and point `train` and `serve` at the same one.
 
 == Reading the log
 
