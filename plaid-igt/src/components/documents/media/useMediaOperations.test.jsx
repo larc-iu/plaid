@@ -630,6 +630,48 @@ describe('useMediaOperations: playing from the whole file', () => {
     await h.unmount();
   });
 
+  it('plays once the file has loaded when Space was pressed while the element took it (MH-5)', async () => {
+    const h = await mountMedia();
+    const el = element({ currentTime: 6 });
+    // Before the first load there is no place to go on from: Space does nothing.
+    await h.step(async () => {
+      links[0].resolve(link('a'));
+      await settle();
+      await settle();
+    });
+    await h.step(() => h.api.setMediaElement(el));
+    press({ code: 'Space', key: ' ' });
+    await h.step(() => h.api.handleMediaLoaded('link:a'));
+    expect(el.play).not.toHaveBeenCalled();
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    expect(h.api.mediaReady).toBe(false);
+    press({ code: 'Space', key: ' ' });
+    expect(el.play).not.toHaveBeenCalled();
+    el.currentTime = 0;
+    await h.step(() => h.api.handleMediaLoaded(h.api.authenticatedMediaUrl));
+    expect(el.currentTime).toBe(6);
+    expect(el.play).toHaveBeenCalledTimes(1);
+    await h.unmount();
+  });
+
+  it('a second Space while the element takes the file takes the first back', async () => {
+    const h = await mountMedia();
+    const el = element({ currentTime: 6 });
+    await loadRecording(h, el);
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    press({ code: 'Space', key: ' ' });
+    await h.step(() => h.api.togglePlayback());
+    await h.step(() => h.api.handleMediaLoaded(h.api.authenticatedMediaUrl));
+    expect(el.play).not.toHaveBeenCalled();
+    await h.unmount();
+  });
+
   it('keeps a click made while the element takes the file, and takes none before its first load', async () => {
     const h = await mountMedia();
     // No file read yet: nothing moves.
@@ -2178,6 +2220,59 @@ describe('useMediaOperations: the playback position kept', () => {
     expect(fresh.currentTime).toBe(7.5);
     expect(again.api.clock.get()).toBe(7.5);
     await again.unmount();
+  });
+
+  // An element that fires what it is sent, as the tab's listeners hear it.
+  const playingElement = (over = {}) =>
+    Object.assign(new EventTarget(), fakeMediaElement([], over), {
+      addEventListener: EventTarget.prototype.addEventListener,
+      removeEventListener: EventTarget.prototype.removeEventListener,
+    });
+  const keptPosition = () =>
+    JSON.parse(localStorage.getItem('plaid_igt_playback_position') || '[]').find(
+      ([id]) => id === 'doc-1',
+    )?.[1] ?? null;
+
+  it('a tab left while playing goes on from where it was (MH-3)', async () => {
+    const h = await mountKept();
+    const el = playingElement({ currentTime: 0 });
+    await loadRecording(h, el);
+    el.paused = false;
+    el.currentTime = 3.2;
+    await h.step(() => h.api.handlePlayingChange(true));
+    await h.unmount();
+    expect(keptPosition()).toBe(3.2);
+
+    const again = await mountKept();
+    const fresh = fakeMediaElement([], { currentTime: 0 });
+    await loadRecording(again, fresh);
+    expect(fresh.currentTime).toBe(3.2);
+    await again.unmount();
+  });
+
+  it('keeps the place while playing, at most every two seconds, and when the page is hidden', async () => {
+    const now = vi.spyOn(Date, 'now');
+    const h = await mountKept();
+    const el = playingElement({ currentTime: 0 });
+    await loadRecording(h, el);
+    el.paused = false;
+    await h.step(() => h.api.handlePlayingChange(true));
+    const tick = (at, time) => {
+      now.mockReturnValue(at);
+      el.currentTime = time;
+      el.dispatchEvent(new Event('timeupdate'));
+    };
+    tick(10_000, 1);
+    expect(keptPosition()).toBe(1);
+    tick(11_000, 2);
+    expect(keptPosition()).toBe(1);
+    tick(12_000, 3);
+    expect(keptPosition()).toBe(3);
+    el.currentTime = 3.6;
+    window.dispatchEvent(new Event('pagehide'));
+    expect(keptPosition()).toBe(3.6);
+    now.mockRestore();
+    await h.unmount();
   });
 
   it('a position past the end of the recording is not taken', async () => {

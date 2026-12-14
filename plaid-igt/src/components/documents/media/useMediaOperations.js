@@ -177,6 +177,9 @@ const LET_GO = Symbol('let go');
 // of a run over several.
 const channelName = (run) => run?.speaker || t('Channel {n}', { n: (run?.channel ?? 0) + 1 });
 
+// How often the place playback has reached is kept while it plays.
+const POSITION_KEEP_MS = 2000;
+
 // Per-user listening preferences. They shape how the recording is heard, not
 // what is stored, so they live in the browser like the copy-as-IGT favorite.
 const RATE_KEY = 'plaid_igt_playback_rate';
@@ -1041,6 +1044,41 @@ export const useMediaOperations = () => {
     };
   }, [mediaElement, isPlaying, clock, setCurrentTime]);
 
+  // Where playback is while it plays is kept too: every POSITION_KEEP_MS, and
+  // when the player goes (the tab or the document left) or the page is hidden
+  // or left. Kept only at a pause or a seek, leaving mid-play came back to the
+  // last of those, or to the start. One small write to this browser's store
+  // every few seconds, nothing to the server.
+  const mediaDocumentId = doc.id;
+  useEffect(() => {
+    const el = mediaElement;
+    if (!el) return undefined;
+    let keptAt = 0;
+    const keep = () => {
+      if (loadedUrlRef.current && el.currentTime > 0) {
+        writePlaybackPosition(mediaDocumentId, el.currentTime);
+      }
+    };
+    const onTimeUpdate = () => {
+      const now = Date.now();
+      if (el.paused || now - keptAt < POSITION_KEEP_MS) return;
+      keptAt = now;
+      keep();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') keep();
+    };
+    el.addEventListener('timeupdate', onTimeUpdate);
+    window.addEventListener('pagehide', keep);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      el.removeEventListener('timeupdate', onTimeUpdate);
+      window.removeEventListener('pagehide', keep);
+      document.removeEventListener('visibilitychange', onVisibility);
+      keep();
+    };
+  }, [mediaElement, mediaDocumentId]);
+
   // The recording's own clock, for a write that must not use a displayed
   // (throttled) time: the element is the truth, the state is a picture of it.
   const getCurrentTime = useCallback(() => {
@@ -1199,17 +1237,30 @@ export const useMediaOperations = () => {
     else playRangeFromHere(selection);
   }, [selection, playingSelection, playingNow, pausePlayback, playRangeFromHere]);
 
+  // A play or a pause asked for while the element takes another source of
+  // this recording (the whole file in place of the link, or a renewed link)
+  // is done once that has loaded, from the place kept for it, as a click or a
+  // seek made then is. Before the first load there is nothing to go on from,
+  // and the ask is dropped.
+  const askWhileSwapping = useCallback(() => {
+    const resume = relinkRef.current.resume;
+    if (resume) resume.playing = !resume.playing;
+  }, []);
+
   // Play from the playhead, or pause. Free playback (no range) never auto-stops.
   const togglePlayback = useCallback(() => {
     const el = playableElement();
-    if (!el) return;
+    if (!el) {
+      askWhileSwapping();
+      return;
+    }
     if (!el.paused) {
       el.pause();
     } else {
       setPlayingSelection(null);
       el.play().catch(() => {});
     }
-  }, [playableElement]);
+  }, [playableElement, askWhileSwapping]);
 
   // Move playback by `delta` seconds, keeping it in the recording. Any range
   // being played is dropped: after a seek the user is listening freely.
@@ -2419,6 +2470,8 @@ export const useMediaOperations = () => {
             // browser's autoplay policy, and this one runs from a keystroke.
             el.play().catch(() => {});
           }
+        } else if (!e.repeat) {
+          askWhileSwapping();
         }
       }
     };
@@ -2429,6 +2482,7 @@ export const useMediaOperations = () => {
     playRangeFromHere,
     seekBy,
     playableElement,
+    askWhileSwapping,
     readOnly,
     handleSplitSegment,
     handleMergeSegment,
