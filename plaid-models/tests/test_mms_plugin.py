@@ -273,17 +273,32 @@ def test_a_recording_that_cannot_be_downloaded_or_decoded_leaves_its_document_ou
     assert list((tmp_path / 'media').iterdir()) == []
 
 
-def test_scoring_leaves_out_segments_whose_recording_could_not_be_read(tmp_path, monkeypatch):
+def test_a_test_segment_whose_recording_cannot_be_read_fails_the_scoring(tmp_path, monkeypatch):
+    """MR-PLUGINS H2: a model is scored on all its test segments or not at
+    all, never on the ones that downloaded, nor on none."""
     p = MmsPlugin(home=tmp_path)
     p.client = object()
-    monkeypatch.setattr(p, 'load', lambda artifact: 'model')
-    monkeypatch.setattr(mms, 'load_audio', lambda examples, folder, client, decode, log: {'a': [0.0] * 10})
+    loaded = []
+    monkeypatch.setattr(p, 'load', lambda artifact: loaded.append(artifact) or 'model')
     monkeypatch.setattr(p, 'predict', lambda model, clips: ['x' for _ in clips])
     examples = [{'id': 'a', 'document_id': 'd1', 'start': 0.0, 'end': 1.0, 'text': 'x'},
-                {'id': 'b', 'document_id': 'd2', 'start': 0.0, 'end': 1.0, 'text': 'y'}]
+                {'id': 'b', 'document_id': 'd2', 'start': 0.0, 'end': 1.0, 'text': 'y'},
+                {'id': 'c', 'document_id': 'd3', 'start': 0.0, 'end': 1.0, 'text': 'z'}]
+    # Some recordings read, or none.
+    for heard in ({'a': [0.0] * 10}, {}):
+        p.forget_scored()
+        monkeypatch.setattr(mms, 'load_audio', lambda examples, folder, client, decode, log, heard=heard: heard)
+        with pytest.raises(RuntimeError, match=r'recordings of (2|3) test documents could not be read'):
+            p.score(tmp_path, examples, lambda m: None)
+    with pytest.raises(RuntimeError, match='no test segments'):
+        p.score(tmp_path, [], lambda m: None)
+    # Nothing was loaded for a score that could not be made.
+    assert loaded == []
+    p.forget_scored()
+    monkeypatch.setattr(mms, 'load_audio', lambda examples, folder, client, decode, log:
+                        {e['id']: [0.0] * 10 for e in examples})
     scores = p.score(tmp_path, examples, lambda m: None)
-    assert scores['segment_count'] == 1 and scores['cer'] == 0.0
-    assert [r['id'] for r in scores['sentences']] == ['a']
+    assert scores['segment_count'] == 3 and [r['id'] for r in scores['sentences']] == ['a', 'b', 'c']
 
 
 def test_the_incumbent_is_scored_on_the_candidates_decoded_audio_until_forgotten(tmp_path, monkeypatch):
@@ -586,3 +601,40 @@ def test_importing_the_plugin_loads_no_model_library():
     out = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == '[]'
+
+
+def test_a_model_whose_test_recordings_cannot_be_read_never_goes_into_use(tmp_path, monkeypatch):
+    """MR-PLUGINS H2 through a whole pass: the training fails with the
+    scoring's reason, first model or not, and no model is in use."""
+    import igt_fake as F
+    from plaid_models.home import Home
+    from plaid_models.trainer import Trainer
+
+    class Stub(MmsPlugin):
+        def preflight(self):
+            pass
+
+        def train(self, examples, workdir, ctx, log):
+            staged = Path(workdir) / 'model'
+            staged.mkdir(parents=True)
+            (staged / mms.MANIFEST).write_text('{}', encoding='utf-8')
+            return staged
+
+        def load(self, artifact):
+            return 'model'
+
+        def predict(self, model, clips):
+            return ['x' for _ in clips]
+
+    monkeypatch.setattr(mms, 'load_audio', lambda examples, folder, client, decode, log: {})
+    settings.use(settings.Settings(speech_minimum_segments=10))
+    words = ['ev', 'su', 'gel', 'kedi']
+    docs = [F.speech_document(f'd{i}', [(t, k * 2.0, k * 2.0 + 1.0, 'human') for k, t in enumerate(words)])
+            for i in range(12)]
+    client = F.FakeClient(F.project({'igt': {'trainedModels': {'fields': {F.ALIGN: True}}}}, alignment=True), docs)
+    home = Home(tmp_path / 'home')
+    Trainer(client, home, Plugins(made={'mms': Stub(home=tmp_path)}), 'lookup', speech_plugin='mms',
+            log=lambda m: None).run()
+    [run] = [r for r in home.records.runs() if r['field_id'] == F.ALIGN]
+    assert run['status'] == 'failed' and 'could not be read' in run['reason']
+    assert home.records.active(F.PID, F.ALIGN) is None

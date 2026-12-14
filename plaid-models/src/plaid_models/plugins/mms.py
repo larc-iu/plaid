@@ -232,6 +232,20 @@ def load_audio(examples: List[dict], folder: Path, client, decode_fn: Callable, 
     return out
 
 
+def require_all_heard(examples: List[dict], audio: Dict[str, object]) -> None:
+    """Raise, with a reason a maintainer can act on, unless every test
+    segment in ``examples`` has its audio in ``audio`` (``load_audio``): a
+    model is scored on its whole test set or fails, never on part of it or
+    on nothing."""
+    if not examples:
+        raise RuntimeError('There are no test segments to score the model on.')
+    missing = [e for e in examples if e['id'] not in audio]
+    if missing:
+        docs = len({e['document_id'] for e in missing})
+        raise RuntimeError(f'The recordings of {docs} test document{"s" if docs != 1 else ""} could not be read, so '
+                           f'the model was not scored. Check that their media files play, then train again.')
+
+
 #: The fewest samples the model can hear at all: one frame of its
 #: convolutional front end (25 ms at 16 kHz). Anything shorter is heard empty.
 FEWEST_SAMPLES = 400
@@ -676,7 +690,6 @@ class MmsPlugin:
         examples = list(examples)
         if self.client is None:
             raise RuntimeError('MMS scores on recordings it downloads, and was given no client.')
-        model = self.load(artifact)
         key = tuple((e['id'], e['document_id'], e['start'], e['end']) for e in examples)
         if self._scored is not None and self._scored[0] == key:
             audio = self._scored[1]
@@ -685,9 +698,12 @@ class MmsPlugin:
             with tempfile.TemporaryDirectory(prefix='mms-score-', dir=self._work_folder()) as folder:
                 audio = load_audio(examples, Path(folder), self.client, self._decode, log)
             self._scored = (key, audio)
-        # A segment whose recording could not be read is not scored: it says
-        # nothing of the model. One past its recording's end is, as heard empty.
-        examples = [e for e in examples if e['id'] in audio]
+        # Every test segment is scored or none is: a score over the segments
+        # that happened to download is not comparable with another model's,
+        # nor with the count of test segments the page shows. One past its
+        # recording's end is scored, as heard empty.
+        require_all_heard(examples, audio)
+        model = self.load(artifact)
         clips = [sp.Clip(e['start'], e['end'], audio[e['id']]) for e in examples]
         return sp.score(examples, self.predict(model, clips))
 
