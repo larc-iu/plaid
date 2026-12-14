@@ -259,7 +259,7 @@ def test_the_control_channel_answers_documents_reports_train_now_and_go_back(cor
 
     def train_command(project_id):
         return [sys.executable, '-m', 'plaid_models', 'train', '--url', url, '--token-file', str(token_file),
-                '--home', str(home_dir), '--plugin', 'lookup', '--project', project_id, '--now']
+                '--home', str(home_dir), '--plugin', 'lookup', '--project', project_id]
 
     try:
         cli.main(['train', '--url', url, '--token-file', str(token_file), '--home', str(home_dir),

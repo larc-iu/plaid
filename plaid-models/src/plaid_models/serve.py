@@ -54,7 +54,7 @@ from .status import (CONTROL_SERVICE_ID, extra_scores, publish, published_abouts
                      shown_units, units_status)
 from .plugins.speech import require_regions
 from .tasks import GLOSS, SPEECH, TASKS, TRANSLATION, language_problem, project_units, task_of
-from .records import now_iso
+from .records import is_ask, now_iso
 
 
 def waiting_message(ahead: int) -> str:
@@ -534,7 +534,8 @@ class Host:
         with self._train_lock:
             if self._pass_busy():
                 return None
-            waiting = self.records.waiting_runs()
+            # Only what a person asked for: a pass's own waiting runs are its to train.
+            waiting = [r for r in self.records.waiting_runs() if is_ask(r)]
             covered = set(self.controls) | {asking}
             first = next((r for r in waiting if r['project_id'] in covered), None)
             if first is None:

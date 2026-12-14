@@ -87,6 +87,12 @@ CREATE TABLE IF NOT EXISTS project_split (
 JSON_COLUMNS = ('snapshot', 'split', 'trained_on', 'scores', 'incumbent_scores')
 
 
+def is_ask(run: Dict[str, Any]) -> bool:
+    """Whether a ``waiting`` run is a training a person asked for (``ask``),
+    not one a pass decided on and has not begun."""
+    return (run.get('snapshot') or {}).get('asked') is True
+
+
 def now_iso() -> str:
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
 
@@ -404,7 +410,7 @@ class Records:
             c.execute("INSERT INTO runs (id, project_id, field_id, field_name, plugin, plugin_version, status, "
                       "started_at, snapshot) VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?)",
                       (run_id, project_id, field_id, field_name, plugin, plugin_version, now_iso(),
-                       json.dumps({'trigger': 'asked'})))
+                       json.dumps({'trigger': 'asked', 'asked': True})))
             c.execute('COMMIT')
         return run_id
 

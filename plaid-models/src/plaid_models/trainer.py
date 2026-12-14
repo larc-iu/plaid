@@ -35,7 +35,7 @@ from .planner import Active, Decision
 from .plugins import FieldContext, Plugins
 from .project import IgtShape, enabled_fields, igt_shape, is_igt, read_overrides
 from .recipe import plain, training_recipe
-from .records import now_iso
+from .records import is_ask, now_iso
 from .reports import build_report, build_speech_report, build_translation_report, write_report
 from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, project_split, split
 from .status import compared_on, publish, published_abouts, shown_units, units_status
@@ -276,6 +276,9 @@ class Trainer:
                 # Scratch, and runs, a killed pass left behind.
                 shutil.rmtree(self.home.path / 'work', ignore_errors=True)
                 self._end_interrupted()
+                # What a killed pass had decided to train and not begun: not
+                # a person's ask, so not a reason for serve to start a pass.
+                self.records.drop_waiting(r['id'] for r in self.records.waiting_runs() if not is_ask(r))
             self._run(project_ids)
 
     # --- scoring the kept models again ------------------------------------------
@@ -523,7 +526,7 @@ class Trainer:
         # Trainings asked for (Train now, by serve) on this project: a unit
         # asked for trains as Train now would, and an ask on a unit that is
         # off, or of a task this pass does not train, is dropped here.
-        asked = {r['field_id']: r for r in self.records.waiting_runs(project_id)}
+        asked = {r['field_id']: r for r in self.records.waiting_runs(project_id) if is_ask(r)}
         if not self.dry_run:
             self.records.drop_waiting(r['id'] for fid, r in asked.items() if fid not in {u.id for u in live})
         if not live:
@@ -550,8 +553,13 @@ class Trainer:
         try:
             for u in live:
                 ask = asked.get(u.id)
+                # An ask trains as Train now would, unless the unit has run
+                # since it was made (an older pass reached it first): it is
+                # then decided as any pass decides, so it trains once.
+                last = self.records.last_run(project_id, u.id) if ask else None
+                fresh = ask is not None and not (last and last['started_at'] > ask['started_at'])
                 plan = self._unit_pass(project, shape, u, contexts[u.id], by_field[u.id], versions, splits[u.id],
-                                       force=self.force or ask is not None)
+                                       force=self.force or fresh)
                 if plan is None:
                     if ask and not self.dry_run:
                         self.records.drop_waiting([ask['id']])
@@ -577,7 +585,7 @@ class Trainer:
         eligible, digest, used, active_run, trigger = plan
         asked_at = ask['started_at'] if ask else now_iso()
         fields = dict(field_name=u.name, plugin=plugin.name, plugin_version=plugin.version, eligible=eligible,
-                      digest=digest, snapshot={'trigger': trigger, 'asked_at': asked_at})
+                      digest=digest, snapshot={'trigger': trigger, 'asked_at': asked_at, 'asked': ask is not None})
         if ask:
             self.records.update_run(ask['id'], **fields)
             return ask['id']

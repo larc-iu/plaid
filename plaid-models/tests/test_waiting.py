@@ -107,3 +107,28 @@ def test_only_one_ask_per_unit(tmp_path):
     assert len(home.records.waiting_runs('p')) == 1
     # A waiting run is not a field's last run.
     assert home.records.last_run('p', 'f') is None
+
+
+def test_an_ask_a_pass_answered_since_is_not_trained_again(tmp_path):
+    # An old-code pass, which knows nothing of asks, reached the unit after
+    # the ask: the next pass decides it as any pass does, so an unchanged
+    # unit is not trained a second time, and the ask is used up.
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    asked = home.records.ask(F.PID, F.GLOSS, 'Gloss')
+    home.records.add_run(project_id=F.PID, field_id=F.GLOSS, plugin='lookup', status='not-enough-data',
+                         started_at='2999-01-01T00:00:00Z')
+    trainer(client, home).run()
+    assert home.records.run(asked) is None
+    assert [r['status'] for r in home.records.runs(F.PID, F.GLOSS)] == ['trained', 'not-enough-data']
+
+
+def test_a_killed_passs_own_waiting_runs_are_dropped_and_an_ask_kept(tmp_path):
+    client = F.FakeClient(F.project({'igt': {'trainedModels': {'fields': {}}}}, language='en'), tdocs(2))
+    home = Home(tmp_path)
+    own = home.records.add_run(project_id='gone', field_id='f', plugin='lookup', status='waiting',
+                               snapshot={'trigger': 'grew', 'asked_at': '2026-12-14T07:00:00Z', 'asked': False})
+    asked = home.records.ask('elsewhere', 'f', 'Gloss')
+    trainer(client, home).run([F.PID])
+    assert home.records.run(own) is None and home.records.run(asked)['status'] == 'waiting'

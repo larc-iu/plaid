@@ -194,9 +194,11 @@ _NOT_PASSED_ON = {'help', 'project', 'dry_run', 'retry_failed', 'now', 'no_notif
 
 
 def train_argv(args: argparse.Namespace, project_id: str) -> list:
-    """The command line of Train now's pass over one project, from the
-    server's own options: the same server, token, home, plug-in and plug-in
-    options."""
+    """The command line of the pass ``serve`` starts over one project for
+    the trainings asked for there, from the server's own options: the same
+    server, token, home, plug-in and plug-in options. Not ``--now``: that
+    would train every field switched on, where only those asked for train
+    whatever the growth rule says (the asks, trainer.py)."""
     train = parser()._subparsers._group_actions[0].choices['train']
     argv = [sys.executable, '-m', 'plaid_models', 'train']
     for action in train._actions:
@@ -210,7 +212,7 @@ def train_argv(args: argparse.Namespace, project_id: str) -> list:
                 argv.append(action.option_strings[0])
             continue
         argv += [action.option_strings[0], str(value)]
-    return argv + ['--project', project_id, '--now']
+    return argv + ['--project', project_id]
 
 
 def gloss_plugin(args):

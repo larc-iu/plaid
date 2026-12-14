@@ -149,7 +149,7 @@ def test_train_now_is_a_maintainers_and_waits_its_turn(tmp_path):
     [out] = ask(host, 'pa', {'action': 'train'}).results
     assert out['started'] is True and out['waiting'] is False and started == [['train', '--project', 'pa']]
     [asked] = home.records.waiting_runs('pa')
-    assert asked['field_id'] == F.GLOSS and asked['snapshot'] == {'trigger': 'asked'}
+    assert asked['field_id'] == F.GLOSS and asked['snapshot'] == {'trigger': 'asked', 'asked': True}
     # Another project asks while that pass runs: recorded, and not started.
     [out] = ask(host, 'pb', {'action': 'train'}, ADMIN).results
     assert out['started'] is False and out['waiting'] is True and len(started) == 1
@@ -171,6 +171,15 @@ def test_train_now_is_a_maintainers_and_waits_its_turn(tmp_path):
         assert host.start_waiting() is None
     assert len(started) == 2
     assert host.start_waiting('pa') == 'pa' and len(started) == 3
+
+
+def test_serve_starts_a_pass_only_for_what_a_person_asked_for(tmp_path):
+    home, host, started = setup(tmp_path)
+    # What a killed pass had decided to train and not begun (a watchdog's
+    # kill): the next nightly's, not a pass serve starts at once.
+    home.records.add_run(project_id='pa', field_id=F.GLOSS, plugin='lookup', status='waiting',
+                         snapshot={'trigger': 'grew', 'asked_at': '2026-12-14T07:00:00Z', 'asked': False})
+    assert host.start_waiting() is None and started == []
 
 
 def test_a_field_switched_on_asks_for_its_own_training_only(tmp_path):
@@ -293,8 +302,9 @@ def test_train_now_runs_the_servers_own_options_over_one_project():
     argv = cli.train_argv(args, 'pa')
     assert argv[1:4] == ['-m', 'plaid_models', 'train']
     assert argv[4:] == ['--home', '/h', '--url', 'http://x', '--token-file', '/t', '--plugin', 'lookup',
-                        '--cwomp-epochs', '3', '--project', 'pa', '--now']
-    assert cli.parser().parse_args(argv[3:]).now is True
+                        '--cwomp-epochs', '3', '--project', 'pa']
+    # Not --now: only the units asked for train whatever the growth rule says.
+    assert cli.parser().parse_args(argv[3:]).now is False
 
 
 def test_now_needs_a_project(tmp_path):
