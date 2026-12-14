@@ -531,14 +531,16 @@ describe('a unit block', () => {
   it("shows the service's refusal as it stands", async () => {
     const client = fakeClient({
       answer: () => {
-        throw new Error('A training is already running.');
+        throw new Error('This field has a training waiting or under way. Try again when it ends.');
       },
     });
     const v = await mount(project(status({ g1: unit() })), { client });
     await settle(v);
     await v.step(async () => button(block(v.container), 'Train now').click());
     await settle(v);
-    expect(notifyInfo).toHaveBeenCalledWith('A training is already running.');
+    expect(notifyInfo).toHaveBeenCalledWith(
+      'This field has a training waiting or under way. Try again when it ends.',
+    );
   });
 
   it("puts a kept model in use from its training's page after a confirmation", async () => {
@@ -568,7 +570,10 @@ describe('a unit block', () => {
   it("shows a refusal of Make this the current model as the service's sentence", async () => {
     const client = fakeClient({
       answer: (d) => {
-        if (d.action === 'use') throw new Error('A training is running. Try again when it ends.');
+        if (d.action === 'use')
+          throw new Error(
+            'This field has a training waiting or under way. Try again when it ends.',
+          );
         return {};
       },
     });
@@ -581,7 +586,9 @@ describe('a unit block', () => {
     const dialog = document.body.querySelector('[role="alertdialog"]');
     await v.step(async () => button(dialog, 'Make current').click());
     await settle(v);
-    expect(notifyInfo).toHaveBeenCalledWith('A training is running. Try again when it ends.');
+    expect(notifyInfo).toHaveBeenCalledWith(
+      'This field has a training waiting or under way. Try again when it ends.',
+    );
     expect(notifyError).not.toHaveBeenCalled();
   });
 
