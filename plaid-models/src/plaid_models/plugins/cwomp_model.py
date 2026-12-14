@@ -53,6 +53,7 @@ trained or loaded.
 
 import csv
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -338,13 +339,66 @@ def cwomp_src(repo: Path) -> Path:
 BASE_MODEL = 'sentence-transformers/LaBSE'
 
 
-def adapter_base(encoder_dir: Path) -> Optional[str]:
-    """The base model an encoder folder's adapter names, or None for a folder
-    that holds a whole encoder."""
-    config = Path(encoder_dir) / 'adapter_config.json'
-    if not config.exists():
+def labse_folder() -> Optional[Path]:
+    """The folder LaBSE is read from: the Hugging Face cache's copy of
+    ``BASE_MODEL``, which sentence-transformers loads it from by name, found
+    without the network. None when the cache has none."""
+    try:
+        from huggingface_hub import snapshot_download
+        return Path(snapshot_download(repo_id=BASE_MODEL, local_files_only=True))
+    except Exception:  # noqa: BLE001 - not cached, or no huggingface_hub: no copy here
         return None
-    return json.loads(config.read_text(encoding='utf-8')).get('base_model_name_or_path')
+
+
+def fetch_labse() -> Optional[Path]:
+    """LaBSE fetched into the Hugging Face cache, as loading it by name did
+    before a model was checked against it: for a server that serves a model
+    it did not train. None when it cannot be fetched, with the reason in the
+    log."""
+    print(f'Downloading the base model {BASE_MODEL} into the Hugging Face cache, once.', flush=True)
+    try:
+        from huggingface_hub import snapshot_download
+        return Path(snapshot_download(repo_id=BASE_MODEL))
+    except Exception as e:  # noqa: BLE001 - whatever stopped it, the model refuses the same way
+        print(f'Could not download the base model {BASE_MODEL}: {e}', file=sys.stderr, flush=True)
+        return None
+
+
+def labse_digest(folder: Optional[Path]) -> Optional[str]:
+    """The first 16 hex digits of the SHA-256 of a copy of LaBSE: each
+    file's path in the folder, then the bytes of its JSON and text files
+    (configs, tokenizer, vocabulary) and the size of the others (the
+    weights). None when there is no copy."""
+    if folder is None or not Path(folder).is_dir():
+        return None
+    h = hashlib.sha256()
+    for f in sorted(p for p in Path(folder).rglob('*') if p.is_file()):
+        rel = f.relative_to(folder).as_posix()
+        h.update(rel.encode() + b'\0')
+        h.update(f.read_bytes() if f.suffix in ('.json', '.txt') else str(f.stat().st_size).encode())
+        h.update(b'\0')
+    return h.hexdigest()[:16]
+
+
+def base_record() -> dict:
+    """What a model records of the LaBSE it was trained on, read after its
+    training loaded it."""
+    return {'base_model': BASE_MODEL, 'base_digest': labse_digest(labse_folder())}
+
+
+def base_mismatch(manifest: dict) -> Optional[str]:
+    """Why a model cannot load on the LaBSE here, or None. A model that
+    records no digest of its base is one of another base."""
+    if manifest.get('base_model') != BASE_MODEL:
+        return f'This model was trained on {manifest.get("base_model")}, not {BASE_MODEL}.'
+    folder = labse_folder() or fetch_labse()
+    have = labse_digest(folder)
+    if have is None:
+        return f'This model needs its base model, {BASE_MODEL}, in the Hugging Face cache, and it is not there.'
+    if have != manifest.get('base_digest'):
+        return (f'This model was trained on another copy of {BASE_MODEL} than the one in {folder} '
+                f'(digest {manifest.get("base_digest")}, here {have}).')
+    return None
 
 
 class EncoderBackend:
@@ -361,7 +415,9 @@ class EncoderBackend:
         from sentence_transformers import SentenceTransformer
         device = self.device or ('cuda' if torch.cuda.is_available() else 'cpu')
         # The transformer alone: the layers around it are each model's own.
-        return SentenceTransformer(BASE_MODEL, device=str(device))[0], None
+        # From the folder whose digest the models were checked against.
+        folder = labse_folder()
+        return SentenceTransformer(str(folder) if folder else BASE_MODEL, device=str(device))[0], None
 
     def first_adapter(self, base, path, name):
         base.auto_model.load_adapter(str(path), adapter_name=name)
@@ -943,6 +999,7 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     shutil.copy(decoder, staged / 'decoder.pt')
     shutil.copy(work / 'outputs' / 'lexicons' / LANGUAGE / 'morpheme_lexicon_train.csv', staged / 'lexicon.csv')
     manifest.update({
+        **base_record(),
         'cwomp_commit': CWOMP_COMMIT,
         'trained_at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
         'encoder': 'encoder', 'decoder': 'decoder.pt',

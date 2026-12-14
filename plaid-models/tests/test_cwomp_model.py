@@ -651,7 +651,13 @@ def test_a_model_folder_written_before_the_move_loads_from_its_place_in_the_home
     (folder / 'encoder' / 'modules.json').write_text('[]')
     (folder / 'decoder.pt').write_bytes(b'')
     (folder / 'lexicon.csv').write_text('morpheme,gloss,frequency\nev,house,3\nler,PL,2\n', encoding='utf-8')
-    (folder / 'model.json').write_text(json.dumps(OLD_MODEL_JSON, indent=2), encoding='utf-8')
+    # The LaBSE it was trained on, which is the one here (model versions 4 on).
+    labse = tmp_path / 'labse'
+    labse.mkdir()
+    (labse / 'config.json').write_text('{}')
+    monkeypatch.setattr(cwomp, 'labse_folder', lambda: labse)
+    (folder / 'model.json').write_text(json.dumps({**OLD_MODEL_JSON, **cwomp.base_record()}, indent=2),
+                                       encoding='utf-8')
 
     p = CwompPlugin(device='cpu')
     model = p.load(folder)

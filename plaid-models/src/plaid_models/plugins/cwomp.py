@@ -18,6 +18,7 @@ one visible and none named, it refuses rather than take them all.
 
 import hashlib
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -28,6 +29,7 @@ from typing import List, Optional, Tuple
 from plaid_client import TASKS, Param
 
 from ..recipe import library_version
+from . import base_model
 from . import cwomp_model as cw
 from .adapters import AdapterHost, _LOADS, adapter_name
 
@@ -117,7 +119,9 @@ class CwompPlugin:
     examples_version = '3'
     # 2: the calibration set apart from the held-out one (round 2026-12-13).
     # 3: the encoder trained as a LoRA adapter.
-    training_version = '3'
+    # 4: the model records a digest of the LaBSE it was trained on, and loads
+    # on no other (a model of 3 records none).
+    training_version = '4'
     display_name = 'CWoMP'
     # The archival publication, never the preprint, where there is one.
     about = {'name': 'CWoMP',
@@ -244,7 +248,10 @@ class CwompPlugin:
         epochs = cw.training_epochs(len(trn), self.epochs)
         overrides = cw.stage_overrides(epochs, cw.retrieval_epochs(len(trn), self.epochs))
         gpu = self.inner_device != 'cpu' and (self.inner_device is not None or machine_gpu_count() > 0)
+        base = cw.base_record()
         rows = [('model', 'cwompCommit', cw.CWOMP_COMMIT),
+                ('model', 'baseModel', base['base_model']),
+                ('model', 'baseModelDigest', base['base_digest']),
                 ('model', 'trainSentences', len(trn)),
                 ('model', 'calibrationSentences', len(dev)),
                 ('model', 'calibrationSalt', cw.CALIBRATION_SALT),
@@ -254,7 +261,8 @@ class CwompPlugin:
             rows += [(f'stage.{stage}', k, v) for k, v in sorted(config.items())]
         rows += [('environment', 'device', 'gpu' if gpu else 'cpu')]
         rows += [('libraries', name, library_version(name))
-                 for name in ('torch', 'sentence-transformers', 'transformers', 'peft', 'hydra-core', 'numpy')]
+                 for name in ('torch', 'sentence-transformers', 'transformers', 'peft', 'hydra-core', 'numpy',
+                              'huggingface-hub')]
         return rows
 
     def can_train(self, examples) -> bool:
@@ -275,20 +283,28 @@ class CwompPlugin:
         shutil.rmtree(work, ignore_errors=True)
         return staged
 
+    @staticmethod
+    def check_base(artifact: Path) -> None:
+        """Refuse a model trained on another copy of LaBSE than the one here,
+        or one that records none, before anything loads."""
+        manifest = json.loads((Path(artifact) / 'model.json').read_text(encoding='utf-8'))
+        problem = cw.base_mismatch(manifest)
+        if problem:
+            raise base_model.refuse_other_base('CWoMP', problem)
+
     def load(self, artifact: Path):
         self.pin()
+        self.check_base(artifact)
         return cw.CwompModel(Path(artifact), self.repo, device=self.inner_device)
 
     def load_for_serving(self, artifact: Path, key: str):
         """The model as ``serve`` holds it: its encoder's adapter attached to
         the process's one LaBSE, under the name of its run, so the base is in
-        memory once however many projects have a model. A model that holds a
-        whole encoder of its own loads as for scoring."""
+        memory once however many projects have a model."""
         self.pin()
         artifact = Path(artifact)
+        self.check_base(artifact)
         encoder = artifact / 'encoder'
-        if cw.adapter_base(encoder) != cw.BASE_MODEL:
-            return self.load(artifact)
         if self._encoders is None:
             self._encoders = AdapterHost(cw.EncoderBackend(self.inner_device))
         # A name of its own per load, as NLLB's: a dropped copy's late close

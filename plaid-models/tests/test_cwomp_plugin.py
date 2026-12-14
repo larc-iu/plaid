@@ -477,13 +477,26 @@ class FakeEncoders:
         self.calls.append(('delete', name))
 
 
-def _adapter_model(folder, base='sentence-transformers/LaBSE'):
-    (folder / 'encoder').mkdir(parents=True)
-    (folder / 'encoder' / 'adapter_config.json').write_text(json.dumps({'base_model_name_or_path': base}))
+@pytest.fixture
+def labse(tmp_path, monkeypatch):
+    """A copy of LaBSE in the Hugging Face cache, as the files it has."""
+    folder = tmp_path / 'hf' / 'snapshots' / 'abc'
+    (folder / '2_Dense').mkdir(parents=True)
+    (folder / 'config.json').write_text('{"hidden_size": 768}')
+    (folder / 'model.safetensors').write_bytes(b'0' * 64)
+    (folder / '2_Dense' / 'config.json').write_text('{}')
+    monkeypatch.setattr(cw, 'labse_folder', lambda: folder)
     return folder
 
 
-def test_serving_attaches_each_models_adapter_to_one_base(tmp_path, monkeypatch):
+def _adapter_model(folder, base='sentence-transformers/LaBSE'):
+    (folder / 'encoder').mkdir(parents=True)
+    (folder / 'encoder' / 'adapter_config.json').write_text(json.dumps({'base_model_name_or_path': base}))
+    (folder / 'model.json').write_text(json.dumps(cw.base_record()))
+    return folder
+
+
+def test_serving_attaches_each_models_adapter_to_one_base(tmp_path, monkeypatch, labse):
     from plaid_models.plugins.adapters import AdapterHost
     p = CwompPlugin(device='cpu')
     backend = FakeEncoders()
@@ -506,7 +519,7 @@ def test_serving_attaches_each_models_adapter_to_one_base(tmp_path, monkeypatch)
     assert p._encoders.model is None and not p._encoders.names
 
 
-def test_a_model_that_fails_to_load_leaves_the_base(tmp_path, monkeypatch):
+def test_a_model_that_fails_to_load_leaves_the_base(tmp_path, monkeypatch, labse):
     from plaid_models.plugins.adapters import AdapterHost
     p = CwompPlugin(device='cpu')
     p._encoders = AdapterHost(FakeEncoders())
@@ -519,15 +532,44 @@ def test_a_model_that_fails_to_load_leaves_the_base(tmp_path, monkeypatch):
     assert not p._encoders.names
 
 
-def test_a_model_with_a_whole_encoder_or_another_base_loads_alone(tmp_path, monkeypatch):
+def test_a_model_on_another_copy_of_labse_or_none_recorded_is_refused_plainly(tmp_path, monkeypatch, labse, capsys):
+    """MR-PLUGINS M5, M6 and L6: a model records the LaBSE it was trained on,
+    and loads on no other copy, for scoring or serving. One that records none
+    (trained before it did, or holding a whole encoder) is refused alike, and
+    trains again (training version 4). The refusal names no folder."""
+    from plaid_client.service import Refusal
+    from plaid_models.plugins.base_model import OTHER_BASE
     p = CwompPlugin(device='cpu')
     seen = []
     monkeypatch.setattr(cw, 'CwompModel', lambda artifact, repo, device=None, shared=None: seen.append(shared) or 'model')
-    (tmp_path / 'whole' / 'encoder').mkdir(parents=True)
-    assert cw.adapter_base(tmp_path / 'whole' / 'encoder') is None
-    assert p.load_for_serving(tmp_path / 'whole', 'r1') == 'model'
-    assert p.load_for_serving(_adapter_model(tmp_path / 'other', base='some/other-model'), 'r2') == 'model'
-    assert seen == [None, None] and p._encoders is None
+    ok = _adapter_model(tmp_path / 'ok')
+    assert json.loads((ok / 'model.json').read_text())['base_digest'] == cw.labse_digest(labse)
+    assert p.load(ok) == 'model'
+    # The copy in the cache changed since: another revision's config.
+    (labse / '2_Dense' / 'config.json').write_text('{"out_features": 768}')
+    old = (tmp_path / 'none' / 'encoder')
+    old.mkdir(parents=True)
+    (tmp_path / 'none' / 'model.json').write_text(json.dumps({'cwomp_commit': 'f095281'}))
+    for artifact in (ok, tmp_path / 'none'):
+        for load in (p.load, lambda a: p.load_for_serving(a, 'r1')):
+            with pytest.raises(Refusal) as e:
+                load(artifact)
+            assert str(e.value) == OTHER_BASE and str(tmp_path) not in str(e.value)
+    assert seen == [None] and p._encoders is None
+    assert 'another copy of sentence-transformers/LaBSE' in capsys.readouterr().err
+    assert CwompPlugin.training_version == '4'
+
+
+def test_the_labse_digest_reads_configs_and_weight_sizes(tmp_path, labse):
+    first = cw.labse_digest(labse)
+    (labse / 'model.safetensors').write_bytes(b'1' * 64)
+    assert cw.labse_digest(labse) == first  # the same size
+    (labse / 'model.safetensors').write_bytes(b'1' * 65)
+    assert cw.labse_digest(labse) != first
+    assert cw.labse_digest(None) is None and cw.labse_digest(tmp_path / 'nothing') is None
+    rows = {(g, k): v for g, k, v in CwompPlugin(device='cpu').recipe(EXAMPLES)}
+    assert rows[('model', 'baseModel')] == 'sentence-transformers/LaBSE'
+    assert rows[('model', 'baseModelDigest')] == cw.labse_digest(labse) and ('libraries', 'huggingface-hub') in rows
 
 
 def test_an_adapter_that_fails_to_load_leaves_the_one_in_use():
@@ -550,3 +592,18 @@ def test_an_adapter_that_fails_to_load_leaves_the_one_in_use():
     with pytest.raises(OSError):
         cw.EncoderBackend('cpu').load_adapter(base, Path('b'), 'run_b')
     assert base.auto_model.active == ['run_a']
+
+
+def test_a_server_without_labse_fetches_it_once_then_checks_it(tmp_path, monkeypatch, capsys):
+    """A server that serves a model it did not train has no LaBSE in its
+    cache: it is fetched, as loading it by name did, and then checked. One
+    that cannot be fetched refuses the model plainly."""
+    monkeypatch.setattr(cw, 'labse_folder', lambda: None)
+    m = {'base_model': cw.BASE_MODEL, 'base_digest': 'x'}
+    assert 'not there' in cw.base_mismatch(m)  # the download is refused here (conftest)
+    assert 'a test tried to download' in capsys.readouterr().err
+    fetched = tmp_path / 'fetched'
+    fetched.mkdir()
+    (fetched / 'config.json').write_text('{}')
+    monkeypatch.setattr(cw, 'fetch_labse', lambda: fetched)
+    assert cw.base_mismatch({**m, 'base_digest': cw.labse_digest(fetched)}) is None
