@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 import { ChannelSpeakersDialog } from './ChannelSpeakersDialog.jsx';
 import { notifyError } from '@/utils/feedback';
+import { reloadHeld } from '@ui/lib/holdReload.js';
 
 vi.mock('@/utils/feedback', () => ({ notifyError: vi.fn() }));
 
@@ -191,9 +192,12 @@ describe('ChannelSpeakersDialog', () => {
       await view.step(() => radio('Smaller').click());
       await view.step(() => button('Upload').click());
       expect(text()).toContain('Converting to WAV.');
+      // The new-version dialog waits while the WAV is written.
+      expect(reloadHeld()).toBe(true);
       expect(button(label).disabled).toBe(false);
       await view.step(() => button(label).click());
       expect(runs[0].signal.aborted).toBe(true);
+      expect(reloadHeld()).toBe(false);
       expect(onOpenChange).not.toHaveBeenCalledWith(false);
       expect(text()).not.toContain('Converting to WAV.');
       expect(field('Channel 1 speaker').value).toBe('Ana');

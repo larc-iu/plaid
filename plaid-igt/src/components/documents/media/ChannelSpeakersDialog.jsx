@@ -16,6 +16,7 @@ import { keptChannelsWav, readChannelFile } from '@/domain/media/mixRecordings';
 import { keptChannelsBytes, startingQuality } from '@/domain/media/mixdown';
 import { QualityChoice } from './QualityChoice.jsx';
 import { t } from '@ui/lib/i18n.js';
+import { holdReload } from '@ui/lib/holdReload.js';
 
 // One file chosen under Per speaker: a recording made elsewhere with a
 // speaker on each channel. Nothing is mixed. The dialog reads how many
@@ -53,6 +54,8 @@ export function ChannelSpeakersDialog({
   // Stops a read or a conversion when the dialog goes away.
   const convertAbort = useRef(null);
   useEffect(() => () => convertAbort.current?.abort(), []);
+  // The new-version dialog waits while the WAV is written, as for a mix.
+  useEffect(() => (converting ? holdReload() : undefined), [converting]);
 
   useEffect(() => {
     if (!open || !file) return undefined;
