@@ -2963,7 +2963,11 @@ An administrator sees every running model server on the **Model server** tab of 
 The tab looks at every project's services, as the **Services** tab does, when it opens, on **Refresh** and when the page comes back into view.
 It groups the running `serve` processes by the account that runs them and asks each once, through one of its projects, and `serve` answers an administrator only.
 Each server shows under the name of the account that runs it, the administrator's own first.
-At the top, one line for each server says whether it runs and what is wrong: requests that failed, a last training pass that failed or was stopped, and problems, each a link to its part of the page.
+At the top, one line for each server says whether it runs and what to look at, each a link to its part of the page.
+It looks at the last hour only: the requests that failed and the problems found in that hour.
+It also names a last training pass that failed, was stopped, or finished with trainings that failed, and the projects another account's `serve` holds.
+When no `serve` of the signed-in administrator runs, the first line says so, with when it was last seen, whatever other servers run.
+The tables below the line show everything since `serve` started.
 For each server the tab shows:
 
 * since when `serve` runs, its code version, and how many projects it covers,
@@ -2972,6 +2976,7 @@ That `serve` must be stopped first, then the projects released under **Services*
 * the problems of `serve` itself since it started, such as a plug-in that could not load, a connection to Plaid lost and back, or a project Plaid refused it.
 A problem found at every check of the projects is one line with when it was first and last found.
 A problem that happens now and then is one line with how many times.
+A problem that is over, such as a connection that came back or a fault no longer found, says since when.
 The tab names each problem in a few words, and the `serve` log has the details,
 * the last training pass: how it was started, when, how long it took, whether it finished, failed or was stopped before it finished, how many of its trainings put a new model in use, kept the model in use or failed, how many fields it did not train, and how many projects failed on an error,
 * for each task, how many requests its models answered since `serve` started and how many failed,
@@ -2984,10 +2989,11 @@ Requests and problems are held in memory, so a restart of `serve` empties them.
 A request's content is never kept.
 A training pass is recorded in the home folder's records when it starts and when it ends.
 A pass that cannot reach Plaid, or in which a project fails on an error, is a failed pass.
+Why it failed is in the output of `train`: the `serve` log for a Train now, else the output of the timer that runs it.
 A pass stopped with Ctrl+C, or killed, shows as stopped before it finished.
 `train` runs from a timer outside `serve`, so the tab does not say when the next nightly pass starts.
 A training of a pass that `serve` did not start, such as a nightly one, shows as under way while that pass holds the home folder.
-Where no `serve` runs, the tab says that the model server is not running, when one was last seen, and links to this section.
+Where no `serve` runs, the tab says that the model server is not running, when each account's `serve` was last seen, and links to this section.
 A `serve` that stops after it was found is shown as no longer answering until the tab looks again.
 A `serve` whose token Plaid refuses stops, so the tab shows it as not running, and its log says why.
 A `serve` of older code is not asked, and the tab says that it needs an update.
