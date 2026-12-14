@@ -113,6 +113,12 @@ export const Combobox = React.forwardRef(function Combobox(
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [isOpen, active]);
 
+  // A new list starts at its top, wherever the old one was scrolled to.
+  React.useEffect(() => {
+    const scroller = listRef.current?.parentElement;
+    if (scroller) scroller.scrollTop = 0;
+  }, [listKey]);
+
   const setInputRef = (node) => {
     inputRef.current = node;
     if (typeof forwardedRef === 'function') forwardedRef(node);

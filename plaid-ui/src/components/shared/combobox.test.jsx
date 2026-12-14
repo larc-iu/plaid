@@ -174,6 +174,18 @@ describe('Combobox keyboard state', () => {
     await v.unmount();
   });
 
+  it('starts a new list at its top', async () => {
+    const v = await mount({ autoHighlight: true });
+    await v.focus();
+    const scroller = () => document.querySelector('[role="listbox"]').parentElement;
+    scroller().scrollTop = 40;
+    expect(scroller().scrollTop).toBe(40);
+    await v.rerender(<Harness autoHighlight options={['VERB', 'ADV']} />);
+    expect(scroller().scrollTop).toBe(0);
+    expect(document.querySelector('[data-active="true"]').textContent).toBe('VERB');
+    await v.unmount();
+  });
+
   // The list opens wherever the pointer happens to rest, and Chromium tells
   // the option that appears under a still pointer it was entered. A hovered
   // option is not a choice, and the arrows start from where the keyboard

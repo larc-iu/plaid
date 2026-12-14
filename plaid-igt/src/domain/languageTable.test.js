@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
+  MODEL_LANGUAGE_OF,
   findLanguageByCode,
+  languageNameOfCode,
   foldText,
   languageCode,
   languageRowLabel,
@@ -161,6 +166,42 @@ describe("Glottolog's table", () => {
     expect(findLanguageByCode(table, 'zh')).toBe(null);
   });
 
+  it("suggests the translation model's language first for a macrolanguage's code", async () => {
+    const table = await loadLanguageTable();
+    const first = (q) => searchLanguages(table, q)[0]?.name;
+    expect(first('zh')).toBe('Mandarin Chinese');
+    expect(first('zho')).toBe('Mandarin Chinese');
+    expect(first('ar')).toBe('Standard Arabic');
+    expect(first('ara')).toBe('Standard Arabic');
+    expect(first('fa')).toBe('Iranian Persian');
+    expect(first('ms')).toBe('Standard Malay');
+    expect(first('et')).toBe('Estonian');
+    // Every pair names a row, and no macrolanguage has a row of its own.
+    for (const [macro, member] of Object.entries(MODEL_LANGUAGE_OF)) {
+      expect(findLanguageByCode(table, member)?.iso, member).toBe(member);
+      expect(findLanguageByCode(table, macro), macro).toBe(null);
+    }
+  });
+
+  it('names a stored code the table lacks by the browser, and nothing else', async () => {
+    const table = await loadLanguageTable();
+    expect(languageNameOfCode(table, 'zh')).toBe('Chinese');
+    expect(languageNameOfCode(table, 'ar')).toBe('Arabic');
+    expect(languageNameOfCode(table, 'fa')).toBe('Persian');
+    expect(languageNameOfCode(table, 'ms')).toBe('Malay');
+    expect(languageNameOfCode(table, 'et')).toBe('Estonian');
+    expect(languageNameOfCode(table, 'ara')).toBe('Arabic');
+    expect(languageNameOfCode(table, 'zh', 'fr')).toBe('chinois');
+    // The table's name wins where it has one.
+    expect(languageNameOfCode(table, 'en')).toBe('English');
+    expect(languageNameOfCode(table, 'cmn')).toBe('Mandarin Chinese');
+    // A code the browser hands back, a longer tag or nothing: no name.
+    expect(languageNameOfCode(table, 'qaa')).toBe('');
+    expect(languageNameOfCode(table, 'qaa-x-abc')).toBe('');
+    expect(languageNameOfCode(table, 'zh-Hant')).toBe('');
+    expect(languageNameOfCode(table, '')).toBe('');
+  });
+
   it('searches the whole table in a few milliseconds a query', async () => {
     const table = await loadLanguageTable();
     const queries = ['a', 'e', 'ch', 'chinese', 'arab', 'standard', 'dido1241', 'en', 'xyzzy'];
@@ -170,5 +211,40 @@ describe("Glottolog's table", () => {
     for (let i = 0; i < rounds; i += 1) for (const q of queries) searchLanguages(table, q);
     const perQuery = (performance.now() - t0) / (rounds * queries.length);
     expect(perQuery).toBeLessThan(25);
+  });
+});
+
+// MODEL_LANGUAGE_OF is the app's copy of how the NLLB plug-in reads a
+// macrolanguage's code. Read nllb.py by path and derive the pairs again.
+describe('MODEL_LANGUAGE_OF against nllb.py', () => {
+  const NLLB = readFileSync(
+    path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../../plaid-models/src/plaid_models/plugins/nllb.py',
+    ),
+    'utf8',
+  );
+  const dict = (name) => {
+    const m = NLLB.match(new RegExp(`^${name} = \\{\n?([\\s\\S]*?)\\}`, 'm'));
+    if (!m) throw new Error(`no ${name} in nllb.py`);
+    return Object.fromEntries(
+      [...m[1].matchAll(/'([a-z]+)':\s*'([A-Za-z_]+)'/g)].map((x) => [x[1], x[2]]),
+    );
+  };
+
+  it('holds every pair the plug-in reads, where Glottolog has the language', async () => {
+    const table = await loadLanguageTable();
+    const languages = dict('LANGUAGES');
+    const iso3 = dict('ISO639_3');
+    const memberOf = Object.fromEntries(Object.entries(dict('MEMBERS')).map(([m, k]) => [k, m]));
+    expect(Object.keys(memberOf).sort()).toEqual(['et', 'gn', 'zh']);
+    const expected = {};
+    for (const [two, macro] of Object.entries(iso3)) {
+      const member = memberOf[two] ?? languages[two].split('_')[0];
+      if (member !== macro && findLanguageByCode(table, member)?.iso === member) {
+        expected[macro] = member;
+      }
+    }
+    expect({ ...MODEL_LANGUAGE_OF }).toEqual(expected);
   });
 });

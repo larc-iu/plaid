@@ -702,7 +702,8 @@ test("a maintainer confirms the translation field's language, then switches each
   // A plain English name puts the language it means first.
   await box.fill('chinese');
   await expect(page.getByRole('option').first()).toHaveText('Mandarin Chinese · cmn · mand1415');
-  await box.press('ArrowDown');
+  // The first row is the active one, so Enter picks it.
+  await expect(page.getByRole('option').first()).toHaveAttribute('data-active', 'true');
   await box.press('Enter');
   await expect
     .poll(async () => [(await igt()).language, (await igt()).lang])

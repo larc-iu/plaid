@@ -14,6 +14,8 @@ vi.mock('@/domain/languageTable', async (importOriginal) => {
       'English\teng\tstan1293',
       'French\tfra\tstan1290',
       'Enga\tenq\tenga1252',
+      'Mandarin Chinese\tcmn\tmand1415',
+      'Zhuang\tzha\tzhua1234',
       // Sixty languages that all answer `zz`, more than the list shows.
       ...Array.from(
         { length: 60 },
@@ -164,6 +166,70 @@ describe('LanguageCodeInput with a two-letter code', () => {
     const options = all(document.body, '[role="option"]');
     expect(options).toHaveLength(50);
     expect(options[0].textContent).toBe('Zz 00 · zzzz1000');
+    await view.unmount();
+  });
+
+  it('names a stored code the table lacks as the browser does, and writes nothing', async () => {
+    for (const [code, name] of [
+      ['zh', 'Chinese'],
+      ['ar', 'Arabic'],
+      ['fa', 'Persian'],
+      ['ms', 'Malay'],
+      ['et', 'Estonian'],
+    ]) {
+      const events = [];
+      const view = await renderComponent(<One events={events} initial={code} />);
+      await view.step(settle);
+      expect(document.querySelector('[data-testid="language-name"]').textContent).toBe(name);
+      expect(document.querySelector('input').value).toBe(code);
+      expect(events).toEqual([]);
+      await view.unmount();
+    }
+  });
+
+  it('suggests Mandarin Chinese first for zh, active, so Enter picks cmn', async () => {
+    const events = [];
+    const view = await renderComponent(<One events={events} initial="" />);
+    const input = document.querySelector('input');
+    await view.step(async () => {
+      input.focus();
+      typeInto(input, 'zh');
+      await settle();
+    });
+    const options = all(document.body, '[role="option"]');
+    expect(options[0].textContent).toBe('Mandarin Chinese · cmn · mand1415');
+    expect(options[0].getAttribute('data-active')).toBe('true');
+    await view.step(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+      );
+      await settle();
+    });
+    expect(events.at(-1)).toEqual(['pick', 'cmn']);
+    await view.unmount();
+  });
+
+  it('keeps the typed text on Enter once Escape has closed the list', async () => {
+    const events = [];
+    const view = await renderComponent(<One events={events} initial="" />);
+    const input = document.querySelector('input');
+    const key = (k) =>
+      view.step(async () => {
+        input.dispatchEvent(
+          new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }),
+        );
+        await settle();
+      });
+    await view.step(async () => {
+      input.focus();
+      typeInto(input, 'zh');
+      await settle();
+    });
+    await key('Escape');
+    await key('Enter');
+    expect(events.filter(([e]) => e === 'pick')).toEqual([]);
+    expect(events.at(-1)).toEqual(['blur']);
+    expect(input.value).toBe('zh');
     await view.unmount();
   });
 });

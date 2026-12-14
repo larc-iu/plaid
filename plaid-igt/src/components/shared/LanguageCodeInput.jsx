@@ -2,10 +2,11 @@ import { forwardRef, useMemo, useState } from 'react';
 import { useLanguageTable } from '@/hooks/useLanguageTable';
 import { Combobox } from '@ui/components/shared/combobox.jsx';
 import { isEnter } from '@ui/lib/chords.js';
+import { language as uiLanguage } from '@ui/lib/i18n.js';
 import { cn } from '@ui/lib/utils';
 import {
-  findLanguageByCode,
   languageCode,
+  languageNameOfCode,
   languageRowLabel,
   searchLanguages,
 } from '@/domain/languageTable';
@@ -24,9 +25,11 @@ const INPUT_CLASS =
  * `value`, `onChange(text)` as an input's. `onPick(code, language)` on a
  * pick, `language` the row `{name, iso, glottocode}`. `codeOf(language)` is
  * the code a pick writes, by default the ISO 639-3 code else the Glottocode,
- * and a language it gives no code for is not listed. Enter
- * with no row picked leaves the input, so `onBlur` is where a typed value is
- * kept. `showName` puts the name of a code the table knows under the input.
+ * and a language it gives no code for is not listed. The first row of a
+ * list is the active one, so Enter picks it. Enter with no list open (none
+ * matched, or Escape closed it) leaves the input, so `onBlur` is where a
+ * typed value is kept. `showName` puts the name of the stored code under the
+ * input: the table's, else the browser's for a two- or three-letter code.
  * The table loads on first focus, or at once when a name is to be shown.
  * Only the input that has focus searches it: a fields table has one input per
  * row, and the combobox runs its filter on every render, so every row
@@ -50,7 +53,8 @@ export const LanguageCodeInput = forwardRef(function LanguageCodeInput(
 ) {
   const { rows, load } = useLanguageTable(showName && Boolean(value));
   const [focused, setFocused] = useState(false);
-  const known = showName ? findLanguageByCode(rows, value) : null;
+  // Once the table is in, so a name does not change under the reader.
+  const shownName = showName && rows ? languageNameOfCode(rows, value, uiLanguage() || 'en') : '';
   const listed = useMemo(
     () => (rows && codeOf !== languageCode ? rows.filter((row) => codeOf(row)) : rows),
     [rows, codeOf],
@@ -72,6 +76,7 @@ export const LanguageCodeInput = forwardRef(function LanguageCodeInput(
       value={value ?? ''}
       onChange={(text) => onChange?.(text)}
       onSubmit={(code, option) => onPick?.(code, option.row)}
+      autoHighlight
       onFocus={(e) => {
         setFocused(true);
         load();
@@ -82,7 +87,7 @@ export const LanguageCodeInput = forwardRef(function LanguageCodeInput(
         onBlur?.(e);
       }}
       onKeyDown={(e, state) => {
-        if (isEnter(e) && !state.activeOption) {
+        if (isEnter(e) && (!state.open || !state.activeOption)) {
           e.preventDefault();
           e.currentTarget.blur();
         }
@@ -99,9 +104,9 @@ export const LanguageCodeInput = forwardRef(function LanguageCodeInput(
   return (
     <div className={cn('flex flex-col gap-0.5', wrapperClassName)}>
       {input}
-      {known && (
+      {shownName && (
         <span className="truncate text-xs text-muted-foreground" data-testid="language-name">
-          {known.name}
+          {shownName}
         </span>
       )}
     </div>
