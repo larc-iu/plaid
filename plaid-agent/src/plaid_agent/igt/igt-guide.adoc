@@ -1857,6 +1857,7 @@ When a training fails, or does not beat the model in use, the model in use stays
 Under the block, **Trainings** lists the field's last trainings, ten by default, and any older model still kept, with their date, size, score, result and what started each one (**Started by**).
 Two trainings in the same minute show their seconds.
 A result is **Success** (it scored better than the model then in use, or was the first model), **No improvement** (it did not, and was not kept) or **Failed**.
+A failed result says why in a few words: **Out of GPU memory**, **Interrupted** (stopped before it finished), **No output** (its model proposed nothing) or **Error**.
 The training whose model the project uses now is marked **Current model**.
 
 **Test set changed** marks a training scored on different test sentences from the ones before it, so its score does not compare directly with earlier rows.
@@ -1877,14 +1878,16 @@ The versions of the method and the code come last.
 A training from before details were recorded says so.
 
 A failed training's page says it failed and produced no scores.
-Under that is its cause where the trainer recorded one, such as a model that proposed nothing, and the data it had to train and test on.
+Under that is its cause where the trainer recorded one: a model that proposed nothing, a project too large for the server's GPU as set up, a training stopped before it finished, or an error with its own message.
+Then comes the data it had to train and test on.
 
 **Most frequent mix-ups** lists the words the model most often got wrong: the form as segmented, the correct gloss, the model's gloss and how often, with the model's segmentation only where it differs.
 Below it are the test sentences with a difference, fifty at a time, or all of them with **All**.
 When every analysis matches, the page says so and lists them all.
 Each sentence shows the correct analysis, marked **Correct**, over the model's.
 Where a word is wrong, the model's line that differs, segmentation or gloss, is red with a dotted underline.
-Its document name, with the sentence's number where the server gives it, opens the sentence there.
+Its document name and the sentence's number in that document open the sentence there.
+A training from before the numbers were recorded gives the name alone.
 **Copy sentences** puts every sentence of the list on the clipboard as tab-separated text, one line per word, for a spreadsheet.
 
 A translation training's page has no mix-ups and no filter, since a translation is not simply right or wrong.
@@ -1907,6 +1910,7 @@ By default about one document in ten is a test document, and they are marked **T
 A project with fewer documents of checked sentences than the server's minimum, ten by default, sets aside single test sentences from across the project instead.
 
 The **Documents** tab lists every document with what it is used for (**Training** or **Testing**), its assignment, and its checked sentences.
+Typing part of a document's name in the search box above the list narrows it to the documents that match.
 A maintainer sets a document's assignment to **Automatic**, **Always train** or **Always test**.
 A change takes effect at the next training, and until then the row says so.
 A document with no checked sentence yet is decided at the next training.

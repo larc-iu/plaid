@@ -2871,7 +2871,8 @@ A Train now that `serve` starts runs to its end even when `serve` is stopped fro
 
 NOTE: A systemd unit stops every process it started, by default, so stopping or restarting a `serve` unit also stops a Train now that is running.
 To let the training run to its end, set `KillMode=process` in the unit.
-A training that is stopped shows as running on the Models tab until the next pass, which records it as failed.
+A training that is stopped shows as running on the Models tab until the next pass starts.
+That pass records it as failed and interrupted, and the Models tab says so at once.
 Passes then leave that field alone until its documents or its held-out set change, and Train now still trains it.
 
 === Translation models
@@ -2989,6 +2990,12 @@ CWoMP's training spreads over every GPU it can see.
 `--cwomp-device` names the one to use, as `cuda:1`, `1` or a GPU UUID from `nvidia-smi -L`, and `cpu` uses none.
 On a machine with more than one GPU, `train` and `serve` refuse to start until one is named.
 A `CUDA_VISIBLE_DEVICES` set beforehand is kept, and `--cwomp-device` must then name the same GPU, or `cpu`.
+
+A training that runs out of GPU memory is recorded as such, and its page on the Models tab says that the project is too large for the GPU as set up.
+Lower the plug-in's batch size in the settings (see <<Trained model settings>>) and train again with **Train now**.
+A training whose process is killed, by a watchdog say, is recorded as interrupted when the next pass starts, or at once when only CWoMP's training script was killed.
+Any other failed training records the last line of its error, which its page on the Models tab shows.
+The training's whole output is in `train`'s log.
 
 === Trained model settings
 
