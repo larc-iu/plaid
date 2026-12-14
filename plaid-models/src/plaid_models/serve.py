@@ -742,7 +742,7 @@ class Host:
             self.reload_settings()
             units = shown_units(shape, self.records, project_id, self.translating, self.speaking)
             publish(self.sync_client, project, units_status(self.home, project_id, units, published_abouts(project),
-                                                            enabled_fields(project.get('config'))),
+                                                            enabled_fields(project.get('config')), self.plugins),
                     checked_at=now_iso())
 
     def _publish_first(self, projects) -> None:

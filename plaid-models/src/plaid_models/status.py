@@ -40,7 +40,9 @@ status key.
 A translation unit (task ``translation``, unit id and ``layerId`` the
 translation field's span layer id) also has ``mainScore: "chrf"``, the
 field's confirmed ``language`` when it has one, its model block the
-``language`` that model was trained for, and in its model block,
+``language`` that model was trained for and, where the plug-in that made it
+can say, ``sameLanguage``: whether that is the field's language as the
+plug-in reads the two tags (``eng`` and ``en`` are one), and in its model block,
 history entries and their ``incumbent`` a ``scores`` list of ``{key, value}``
 (``chrf`` first, then ``bleu``) in place of the gloss keys. Its ``about``
 has ``newLanguage``, the field's language, when the plug-in's base model
@@ -109,7 +111,7 @@ from .failures import ERROR, OUT_OF_MEMORY
 from .planner import (INCUMBENT_UNSCORED, KEEP, NOTHING_TO_SCORE, TOO_FEW_SENTENCES, minimum_sentences,
                       next_training_at)
 from .project import STATUS_KEY
-from .tasks import GLOSS, SPEECH, TASKS, TRANSLATION, project_units
+from .tasks import GLOSS, SPEECH, TASKS, TRANSLATION, project_units, same_language
 
 STATUS_VERSION = 2
 SERVICE_PREFIX = 'trained-'
@@ -277,7 +279,7 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
                  layers: Optional[Dict[str, str]] = None, about: Optional[dict] = None,
                  abouts: Optional[Dict[str, dict]] = None, languages: Optional[Dict[str, str]] = None,
                  field_splits: Optional[Dict[str, dict]] = None, on: Optional[set] = None,
-                 counts: Optional[Dict[str, int]] = None) -> dict:
+                 counts: Optional[Dict[str, int]] = None, same: Optional[Dict[str, bool]] = None) -> dict:
     """The status of a project's units: ``states`` is the records' state by
     unit id, ``active_runs`` the run whose model block is shown, ``next_at``
     the eligible count of the next training, ``histories`` the entries of
@@ -289,7 +291,8 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
     ``{unit, held_out_ids}`` as of the last pass (``Records.field_splits``).
     ``on`` is the units switched on, when known, and ``counts`` each unit's
     eligible sentences as the last pass counted them: they give a unit with
-    no recorded state its own (``undecided``)."""
+    no recorded state its own (``undecided``). ``same`` is a translation
+    unit's model's ``sameLanguage``, where known."""
     out_units = {}
     for uid in units:
         task = (tasks or {}).get(uid, GLOSS_TASK)
@@ -317,6 +320,8 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
         run = active_runs.get(uid)
         if run:
             entry['model'] = model_status(run, task)
+            if uid in (same or {}):
+                entry['model']['sameLanguage'] = same[uid]
             shown = run.get('split') or {}
             if own.get('held_out_ids') is not None and (
                     shown.get('unit') != own.get('unit')
@@ -376,10 +381,12 @@ def shown_history(records, project_id: str, field_id: str, kept: Iterable[str]) 
 
 def project_status(home, project_id: str, field_ids: Iterable[str], about: Optional[dict] = None, *,
                    tasks: Optional[Dict[str, str]] = None, languages: Optional[Dict[str, str]] = None,
-                   abouts: Optional[Dict[str, dict]] = None, on: Optional[set] = None) -> dict:
+                   abouts: Optional[Dict[str, dict]] = None, on: Optional[set] = None, plugins=None) -> dict:
     """The status of a project's units (``field_ids``, gloss fields unless
     ``tasks`` says otherwise) from the records and the reports in ``home``.
-    ``on`` is the units switched on, when known."""
+    ``on`` is the units switched on, when known. ``plugins`` (``.get(name)``)
+    gives a translation model's plug-in, which reads whether it is for the
+    field's language."""
     records = home.records
     field_ids = list(field_ids)
     tasks = tasks or {}
@@ -398,6 +405,15 @@ def project_status(home, project_id: str, field_ids: Iterable[str], about: Optio
                                         home.report_path(project_id, fid, r['id']).is_file(), r['id'] in recipes,
                                         tasks.get(fid, GLOSS))
                           for r in shown_history(records, project_id, fid, kept)]
+    same = {}
+    for fid, run in actives.items():
+        if run and tasks.get(fid) == TRANSLATION and plugins is not None:
+            try:
+                plugin = plugins.get(run['plugin'])
+                same[fid] = same_language(plugin, (languages or {}).get(fid),
+                                          (run.get('snapshot') or {}).get('language'))
+            except Exception:  # noqa: BLE001 - a plug-in that cannot load says nothing
+                pass
     split = records.project_split(project_id)
     # Each unit's eligible sentences as the last pass counted them, document by document.
     counts: Dict[str, int] = {}
@@ -406,7 +422,7 @@ def project_status(home, project_id: str, field_ids: Iterable[str], about: Optio
             counts[uid] = counts.get(uid, 0) + n
     return build_status(field_ids, records.states(project_id), actives, next_at=next_at, histories=histories,
                         split=split, about=about, tasks=tasks, languages=languages, abouts=abouts,
-                        field_splits=records.field_splits(project_id), on=on, counts=counts)
+                        field_splits=records.field_splits(project_id), on=on, counts=counts, same=same)
 
 
 def shown_units(shape, records, project_id: str, translating: bool = False, speaking: bool = False) -> list:
@@ -421,10 +437,11 @@ def shown_units(shape, records, project_id: str, translating: bool = False, spea
 
 
 def units_status(home, project_id: str, units, abouts: Optional[Dict[str, dict]] = None,
-                 on: Optional[set] = None) -> dict:
+                 on: Optional[set] = None, plugins=None) -> dict:
     """``project_status`` over ``units`` (tasks.Unit)."""
     return project_status(home, project_id, [u.id for u in units], tasks={u.id: u.task for u in units},
-                          languages={u.id: u.language for u in units if u.language}, abouts=abouts, on=on)
+                          languages={u.id: u.language for u in units if u.language}, abouts=abouts, on=on,
+                          plugins=plugins)
 
 
 def published_status(project: dict) -> Optional[dict]:

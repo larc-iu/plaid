@@ -915,6 +915,9 @@ def test_the_same_language_written_another_way_trains_nothing(tmp_path):
     set_language(client, 'en')
     assert pass_decision(client, home, spy) == planner.Decision(planner.SKIP, planner.UNCHANGED)
     assert home.records.active(F.PID, F.TRANS).run_id == first and len(spy.trained) == 1
+    # The card reads the two as one language too (REV-FIX-SERVE L6).
+    model = status_of(client)['units'][F.TRANS]['model']
+    assert (model['language'], model['sameLanguage']) == ('eng', True)
     # Another language still trains again.
     set_language(client, 'fra')
     assert pass_decision(client, home, spy) == planner.Decision(planner.TRAIN, planner.LANGUAGE_CHANGED)

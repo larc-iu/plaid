@@ -180,8 +180,16 @@ export const UnitBlock = ({
   // training trains the field whatever the count.
   const modelLanguage =
     typeof model?.language === 'string' && model.language ? model.language : null;
+  // Two tags of one language (`eng` and `en`) are one language, as the model
+  // server reads them: its word stands while the field's language is the one
+  // it read, and after a change only the same tag is the same language.
+  const sameLanguage = typeof model?.sameLanguage === 'boolean' ? model.sameLanguage : null;
   const languageChanged =
-    unit.task === 'translation' && !!modelLanguage && fieldLanguage !== modelLanguage;
+    unit.task === 'translation' &&
+    !!modelLanguage &&
+    (fieldLanguage === unit.language && sameLanguage !== null
+      ? !sameLanguage
+      : fieldLanguage !== modelLanguage);
   const translation = unit.task === 'translation';
   // Nothing to wait for while it trains or while training is off. No count
   // where growth is not what the next training waits for: a changed language

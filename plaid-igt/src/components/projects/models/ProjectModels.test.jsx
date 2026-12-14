@@ -2386,6 +2386,26 @@ describe('the translation section', () => {
     expect(block(x.container, 'tr').querySelector('[data-testid="other-language"]')).toBe(null);
   });
 
+  it('reads two tags of one language as one, as the model server says (REV-FIX-SERVE L6)', async () => {
+    // The field was `en` when the model was trained, and is `eng` now: one language.
+    const respelled = trUnit({
+      language: 'eng',
+      model: { ...trUnit().model, language: 'en', sameLanguage: true },
+    });
+    const v = await mount(project(status({ tr: respelled }), ON, { language: 'eng' }), { path: at });
+    expect(block(v.container, 'tr').querySelector('[data-testid="other-language"]')).toBe(null);
+    // The server says another language, though the tags look alike to nobody.
+    const other = trUnit({
+      language: 'eng',
+      model: { ...trUnit().model, language: 'en', sameLanguage: false },
+    });
+    const w = await mount(project(status({ tr: other }), ON, { language: 'eng' }), { path: at });
+    expect(block(w.container, 'tr').querySelector('[data-testid="other-language"]')).not.toBe(null);
+    // The field changed since the server read it: only the same tag is the same language.
+    const x = await mount(project(status({ tr: respelled }), ON, { language: 'fr' }), { path: at });
+    expect(block(x.container, 'tr').querySelector('[data-testid="other-language"]')).not.toBe(null);
+  });
+
   it('says the language is missing on a field switched on before the status knows it', async () => {
     const v = await mount(project(status({ tr: trUnit() }), ON, { language: null }), { path: at });
     const b = block(v.container, 'tr');

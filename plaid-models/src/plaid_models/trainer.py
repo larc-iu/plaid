@@ -1093,7 +1093,8 @@ class Trainer:
                 # A language the base model has not seen, named so the page says so.
                 abouts[u.id] = ({**about, 'newLanguage': u.language}
                                 if u.task == TRANSLATION and new_language(plugin, u.language) else about)
-        status = units_status(self.home, project['id'], units, abouts, enabled_fields(project.get('config')))
+        status = units_status(self.home, project['id'], units, abouts, enabled_fields(project.get('config')),
+                              self.plugins)
         if publish(self.client, project, status, checked_at=now_iso()):
             self.log(f'  Published the status of {len(units)} unit(s).')
 
