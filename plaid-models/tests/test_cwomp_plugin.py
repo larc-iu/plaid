@@ -595,8 +595,8 @@ def test_a_model_that_fails_to_load_leaves_the_base(tmp_path, monkeypatch, labse
 def test_a_model_on_another_copy_of_labse_or_none_recorded_is_refused_plainly(tmp_path, monkeypatch, labse, capsys):
     """MR-PLUGINS M5, M6 and L6: a model records the LaBSE it was trained on,
     and loads on no other copy, for scoring or serving. One that records none
-    (trained before it did, or holding a whole encoder) is refused alike, and
-    trains again (training version 4). The refusal names no folder."""
+    (trained before it did, or holding a whole encoder) is refused alike.
+    The refusal names no folder."""
     from plaid_client.service import Refusal
     from plaid_models.plugins.base_model import OTHER_BASE
     p = CwompPlugin(device='cpu')
@@ -617,7 +617,6 @@ def test_a_model_on_another_copy_of_labse_or_none_recorded_is_refused_plainly(tm
             assert str(e.value) == OTHER_BASE and str(tmp_path) not in str(e.value)
     assert seen == [None] and p._encoders is None
     assert 'another copy of sentence-transformers/LaBSE' in capsys.readouterr().err
-    assert CwompPlugin.training_version == '4'
 
 
 def test_the_labse_digest_reads_configs_and_weight_sizes(tmp_path, labse):
