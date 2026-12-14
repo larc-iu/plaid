@@ -34,13 +34,13 @@ from .home import Home, is_safe_id, safe_id
 from .planner import Active, Decision
 from .plugins import FieldContext, Plugins
 from .project import IgtShape, enabled_fields, igt_shape, is_igt, read_overrides
-from .recipe import plain, training_recipe
+from .recipe import code_version, plain, training_recipe
 from .records import is_ask, now_iso
 from .reports import build_report, build_speech_report, build_translation_report, write_report
 from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, field_split, project_split, split
 from .status import CONTROL_SERVICE_ID, compared_on, publish, published_abouts, shown_units, units_status
 from .tasks import (GLOSS, SPEECH, TASKS, TRANSLATION, Unit, language_code, language_problem, new_language,
-                    predicts_nothing, project_units, task_of)
+                    predicts_nothing, project_units, same_language, task_of)
 
 #: Every task, in the order a project's units are listed.
 ALL_TASKS = (GLOSS, TRANSLATION, SPEECH)
@@ -71,6 +71,11 @@ OFF = 'off'
 # stays in the records and the log.
 LAST_RUN_FAILED = 'last-run-failed'
 TRAINING_FAILED = 'training-failed'
+#: The field's last training was stopped before it ended (a killed pass, a
+#: stopped script): no failure of its data, so the next pass trains it
+#: again. With a model in use, and without one.
+LAST_RUN_INTERRUPTED = 'last-run-interrupted'
+TRAINING_INTERRUPTED = 'training-interrupted'
 #: A run whose model proposed no analysis for any held-out word: broken, not
 #: a low score, so it fails, a first model included.
 PREDICTS_NOTHING = 'predicts-nothing'
@@ -78,6 +83,10 @@ PREDICTS_NOTHING = 'predicts-nothing'
 
 class PredictsNothing(Exception):
     pass
+
+
+class NotScored(Exception):
+    """A new model whose main score came out as none: it never goes in."""
 
 
 def structure_fingerprint(project: dict, entry_types: dict, plugin) -> str:
@@ -232,6 +241,25 @@ class Trainer:
         self.log = log
         #: Per project id, per unit id, what the pass decided (for a caller or a test).
         self.decisions: Dict[str, Dict[str, Decision]] = {}
+        #: This code's version, ``(commit or package version, changed)``,
+        #: read once when the pass starts (``code``).
+        self._code = None
+
+    def code(self):
+        """The code version this pass runs, read once: a ``git pull`` during
+        a long pass does not change what its runs record."""
+        if self._code is None:
+            self._code = code_version()
+        return self._code
+
+    def _failed_state(self, pid: str, fid: str, reason: Optional[str], eligible) -> None:
+        """A field's state once a run of it ended failed with ``reason``."""
+        stopped = reason == INTERRUPTED
+        if self.records.active(pid, fid):
+            self.records.set_state(pid, fid, READY, LAST_RUN_INTERRUPTED if stopped else LAST_RUN_FAILED, eligible)
+        else:
+            self.records.set_state(pid, fid, FAILED, TRAINING_INTERRUPTED if stopped
+                                   else PREDICTS_NOTHING if reason == PREDICTS_NOTHING else TRAINING_FAILED, eligible)
 
     def _plugin(self, name: str):
         """A plug-in of this process, given the client when it asks for it."""
@@ -269,6 +297,7 @@ class Trainer:
 
     def run(self, project_ids: Optional[List[str]] = None) -> None:
         with self._locked():
+            self.code()
             self._check_server()
             for plugin in self.task_plugins.values():
                 preflight = getattr(plugin, 'preflight', None)
@@ -355,7 +384,10 @@ class Trainer:
                              f'on {len(examples)} {TASKS[u.task].items}.')
                 # The model block shows the model in use over the held-out set of
                 # the later candidate that lost to it (status.shown_run): score it
-                # again there too, as that candidate's incumbent scores.
+                # again there too, as that candidate's incumbent scores. Only
+                # while that set reads as many sentences as the candidate's
+                # record says: the block shows that count beside the score,
+                # and both must be of one set.
                 a = self.records.active(project_id, u.id)
                 last = self.records.last_run(project_id, u.id, status='trained')
                 if (a and last and last.get('decision') == planner.KEEP
@@ -363,7 +395,10 @@ class Trainer:
                         and last.get('incumbent_scores') and last['id'] != a.run_id):
                     inc = self.records.run(a.run_id)
                     examples = held_out(last.get('split') or {})
-                    if examples and inc and inc.get('plugin') == plugin.name and not inc.get('artifact_deleted'):
+                    if len(examples) != (last.get('split') or {}).get('held_out'):
+                        self.log(f'  {u.name} ({u.id}): the test set it was last compared on changed since. '
+                                 'That comparison is kept as it was.')
+                    elif examples and inc and inc.get('plugin') == plugin.name and not inc.get('artifact_deleted'):
                         scores = dict(plugin.score(Path(inc['artifact_path']), examples, self.log))
                         scores.pop('sentences', None)
                         self.records.update_run(last['id'], incumbent_scores=scores)
@@ -459,10 +494,10 @@ class Trainer:
     def _end_interrupted(self) -> None:
         """End as failed the runs a killed pass left ``training``, with
         their fields' states, and delete any model folder they moved in.
-        A run keeps its digest and waits as a failed one does, until the data
-        or the plug-in's version changes or ``--retry-failed``: a field whose
-        training kills the process would otherwise be tried first every
-        night, and the projects after it never reached.
+        Their reason is ``INTERRUPTED``: a stopped pass is no failure of the
+        data, so the next pass that reaches the field trains it again
+        (``_unit_pass``), and its state says so (``last-run-interrupted``,
+        ``training-interrupted``).
 
         The pass holds ``train.lock``, so a run still ``training`` here is one
         whose pass died: killed, or the machine stopped. Each project with
@@ -479,10 +514,7 @@ class Trainer:
             shutil.rmtree(self.home.model_dir(pid, fid, run['id']), ignore_errors=True)
             state = (self.records.states(pid).get(fid) or {}).get('state')
             if state == TRAINING:
-                if self.records.active(pid, fid):
-                    self.records.set_state(pid, fid, READY, LAST_RUN_FAILED, run.get('eligible'))
-                else:
-                    self.records.set_state(pid, fid, FAILED, TRAINING_FAILED, run.get('eligible'))
+                self._failed_state(pid, fid, INTERRUPTED, run.get('eligible'))
         for pid, run_ids in touched.items():
             try:
                 project = self.client.projects.get(pid)
@@ -542,10 +574,11 @@ class Trainer:
         live = [u for u in units if u.id in on]
         # Trainings asked for (Train now, by serve) on this project: a unit
         # asked for trains as Train now would, and an ask on a unit that is
-        # off, or of a task this pass does not train, is dropped here.
+        # off is dropped here. An ask of a task this pass does not train
+        # stays, for a pass that does (serve's).
         asked = {r['field_id']: r for r in self.records.waiting_runs(project_id) if is_ask(r)}
         if not self.dry_run:
-            self.records.drop_waiting(r['id'] for fid, r in asked.items() if fid not in {u.id for u in live})
+            self.records.drop_waiting(r['id'] for fid, r in asked.items() if fid not in on)
         if not live:
             self.log(f'{label}: no field has trained models on.' if units else f'{label}: nothing to train.')
             self._publish(project, shape)
@@ -718,7 +751,10 @@ class Trainer:
         self.log(f'{project.get("name")} ({pid}): {len(docs)} documents, {fetched} read again.')
         return by_field, versions, checked, positions
 
-    def _active(self, project_id: str, field_id: str):
+    def _active(self, project_id: str, field_id: str, plugin=None):
+        """-> (planner.Active of the field's model in use, its run), or
+        (None, None). ``plugin`` is the pass's plug-in of the field's task,
+        asked whether a model of its own still loads on its base model."""
         a = self.records.active(project_id, field_id)
         run = self.records.run(a.run_id) if a else None
         if not run:
@@ -734,9 +770,27 @@ class Trainer:
         # Its code is the basis's: a candidate trained under a new code for
         # the same language that lost to it is not trained again.
         seen = run.get('trained_on') or {}
-        return Active(run['plugin'], basis.get('eligible') or 0, snapshot.get('training_version'),
-                      (run.get('snapshot') or {}).get('language'), snapshot.get('language_code'),
-                      frozenset(seen.get('documents') or ()), frozenset(seen.get('sentences') or ())), run
+        # The method of each candidate that lost to it: not tried again.
+        lost = frozenset((r['plugin'], (r.get('snapshot') or {}).get('training_version'))
+                         for r in self.records.runs(project_id, field_id)
+                         if r.get('decision') == planner.KEEP and r.get('incumbent_run_id') == run['id'])
+        own = run.get('snapshot') or {}
+        return Active(run['plugin'], basis.get('eligible') or 0, own.get('training_version'),
+                      own.get('language'), snapshot.get('language_code'),
+                      frozenset(seen.get('documents') or ()), frozenset(seen.get('sentences') or ()),
+                      lost, self._base_problem(plugin, run) is not None), run
+
+    @staticmethod
+    def _base_problem(plugin, run: dict) -> Optional[str]:
+        """Why a model of ``plugin``'s own cannot load on the base model the
+        server has now (``ModelPlugin.base_problem``), or None: for a model
+        of another plug-in, a plug-in that cannot tell, or files gone."""
+        check = getattr(plugin, 'base_problem', None)
+        path = run.get('artifact_path')
+        if (not check or run.get('plugin') != getattr(plugin, 'name', None) or not path
+                or run.get('artifact_deleted') or not Path(path).is_dir()):
+            return None
+        return check(Path(path))
 
     @staticmethod
     def _language_problem(u: Unit, plugin) -> Optional[str]:
@@ -756,13 +810,16 @@ class Trainer:
         pid = project['id']
         examples = [e for exs in by_doc.values() for e in exs]
         eligible = len(examples)
-        active, active_run = self._active(pid, u.id)
+        active, active_run = self._active(pid, u.id, plugin)
         used = {d: versions.get(d) for d, exs in by_doc.items() if exs}
         language = u.language if u.task == TRANSLATION else None
         digest = data_digest(u.id, plugin.name, plugin.version, used, sp.unit, sp.held_out_ids, language)
         last = self.records.last_run(pid, u.id)
-        failed_digest = (last['digest'] if last and last['status'] == 'failed' and not self.retry_failed
-                         else None)
+        failed = last is not None and last['status'] == 'failed'
+        # A run a stopped pass ended never failed on its data: it trains again, for its own reason.
+        interrupted = failed and last.get('reason') == INTERRUPTED
+        failed_digest = last['digest'] if failed and not interrupted and not self.retry_failed else None
+        retry = ((last.get('snapshot') or {}).get('trigger') or planner.ASKED) if interrupted else None
         problem = self._language_problem(u, plugin)
         if problem:
             # Before any count: a translation field with no language has
@@ -772,7 +829,8 @@ class Trainer:
             decision = planner.plan(eligible, sp, plugin.name, active, failed_digest, digest, force=force,
                                     training_version=getattr(plugin, 'training_version', None),
                                     language=language, task=u.task,
-                                    language_code=language_code(plugin, language))
+                                    language_code=language_code(plugin, language),
+                                    same_language=lambda a, b: same_language(plugin, a, b), retry=retry)
             can_train = getattr(plugin, 'can_train', None)
             if decision.action == planner.TRAIN and can_train and not can_train(list(sp.train)):
                 decision = planner.Decision(planner.NOT_ENOUGH_DATA, planner.NOTHING_TO_SCORE)
@@ -788,7 +846,8 @@ class Trainer:
                                          plugin_version=plugin.version, status=NOT_ENOUGH_DATA,
                                          reason=decision.reason, finished_at=now_iso(), eligible=eligible,
                                          digest=digest, split=sp.manifest(),
-                                         snapshot={'documents': used, 'counts': {'eligible': eligible}})
+                                         snapshot={'documents': used, 'counts': {'eligible': eligible},
+                                                   'code': self.code()[0]})
             else:
                 self.records.set_state(pid, u.id, READY, decision.reason, eligible)
             return None
@@ -797,10 +856,9 @@ class Trainer:
                 prior = self.records.states(pid).get(u.id) or {}
                 keep_reason = prior.get('reason') if prior.get('state') == READY else None
                 self.records.set_state(pid, u.id, READY, keep_reason, eligible)
-            elif last and last['status'] == 'failed':
+            elif failed:
                 self.log('    Its last run failed on this data: pass --retry-failed to try it again.')
-                self.records.set_state(pid, u.id, FAILED, PREDICTS_NOTHING if last.get('reason') == PREDICTS_NOTHING
-                                       else TRAINING_FAILED, eligible)
+                self._failed_state(pid, u.id, last.get('reason'), eligible)
             return None
         return eligible, digest, used, active_run, decision.reason
 
@@ -816,7 +874,7 @@ class Trainer:
         pid = project['id']
         task = TASKS[u.task]
         language = u.language if u.task == TRANSLATION else None
-        snapshot = {'documents': used, 'trigger': trigger,
+        snapshot = {'documents': used, 'trigger': trigger, 'code': self.code()[0],
                     'training_version': getattr(plugin, 'training_version', None),
                     'counts': {'eligible': eligible, 'train': len(sp.train), 'held_out': len(sp.held_out)}}
         if language is not None:
@@ -834,7 +892,10 @@ class Trainer:
             snapshot['asked_at'] = (waited.get('snapshot') or {}).get('asked_at') or waited.get('started_at')
             self.records.update_run(run_id, started_at=now_iso(), **fields)
         self.records.set_state(pid, u.id, TRAINING, None, eligible)
-        self._publish(project, shape)
+        try:
+            self._publish(project, shape)
+        except Exception as e:  # noqa: BLE001 - published again when the run ends, never a reason to strand it
+            self.log(f'  The status saying run {run_id} started could not be published: {notices.one_line(e)}')
         work = self.home.work_dir(run_id)
         final = self.home.model_dir(pid, u.id, run_id)
         # The notice of how it ended: (kind, its keyword arguments).
@@ -843,7 +904,8 @@ class Trainer:
             try:
                 self.records.set_recipe(run_id, training_recipe(
                     plugin=plugin, trigger=trigger, digest=digest, split=sp, eligible=eligible,
-                    overrides=overrides or {}, train_examples=sp.train, task=u.task, language=language))
+                    overrides=overrides or {}, train_examples=sp.train, task=u.task, language=language,
+                    code=self.code()))
             except Exception:  # noqa: BLE001 - a recipe is a record, never a reason to fail
                 self.log(f'  No recipe recorded for run {run_id}:\n{traceback.format_exc()}')
             self.log(f'  Training {plugin.name} on {len(sp.train)} {task.items} (run {run_id})...')
@@ -856,6 +918,8 @@ class Trainer:
             free_memory()
             if predicts_nothing(u.task, scores):
                 raise PredictsNothing(f'The model proposed nothing for any of {scores[task.count]} held-out items.')
+            if scores.get(task.metric) is None:
+                raise NotScored(f'The new model got no score on its {len(sp.held_out)} test {task.items}.')
             rows = scores.pop('sentences', None)
             if rows is not None:
                 document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
@@ -863,21 +927,15 @@ class Trainer:
                              _report(u.task, run_id, rows, document_of, positions))
             # A model in use trained for another language is no comparison:
             # its scores are for another language, and the candidate goes in.
-            language_changed = (u.task == TRANSLATION and active_run is not None
-                                and (active_run.get('snapshot') or {}).get('language') != language)
+            # One of another plug-in or training version is compared like any other.
+            language_changed = (u.task == TRANSLATION and active_run is not None and not same_language(
+                plugin, (active_run.get('snapshot') or {}).get('language'), language))
             if language_changed:
-                inc_scores, comparable = None, True
+                inc_scores, inc_state = None, planner.NO_INCUMBENT
             else:
-                inc_scores, comparable = self._score_incumbent(active_run, sp)
-            # A model in use made by another plug-in, or another version of
-            # this one's training, is scored for the page and replaced.
-            method_changed = active_run is not None and (
-                active_run.get('plugin') != plugin.name
-                or (active_run.get('snapshot') or {}).get('training_version')
-                != getattr(plugin, 'training_version', None))
-            choice = planner.choose(scores, inc_scores, comparable, metric=task.metric,
-                                    language_changed=language_changed, higher_is_better=task.higher_is_better,
-                                    method_changed=method_changed)
+                inc_scores, inc_state = self._score_incumbent(active_run, sp, plugin)
+            choice = planner.choose(scores, inc_scores, inc_state, metric=task.metric,
+                                    language_changed=language_changed, higher_is_better=task.higher_is_better)
             # Recorded before the switch: a pass killed between the two
             # leaves the old model in use, never a model in use still `training`.
             self.records.update_run(run_id, status='trained', finished_at=now_iso(), scores=scores,
@@ -900,10 +958,7 @@ class Trainer:
             reason = PREDICTS_NOTHING if nothing else failure_reason(e)
             self.records.update_run(run_id, status='failed', finished_at=now_iso(), reason=reason)
             ended = (notices.FAILED, {'reason': reason})
-            if self.records.active(pid, u.id):
-                self.records.set_state(pid, u.id, READY, LAST_RUN_FAILED, eligible)
-            else:
-                self.records.set_state(pid, u.id, FAILED, PREDICTS_NOTHING if nothing else TRAINING_FAILED, eligible)
+            self._failed_state(pid, u.id, reason, eligible)
         finally:
             shutil.rmtree(work, ignore_errors=True)
             self._retain(pid, u.id)
@@ -932,25 +987,31 @@ class Trainer:
         if notices.post(self.client, pid, args, self.log):
             self.log(f'  Notified the maintainers: {args["title"]}.')
 
-    def _score_incumbent(self, active_run: Optional[dict], sp: Split):
-        """-> (the incumbent's scores on today's held-out set or None,
-        whether it is a fair comparison)."""
+    def _score_incumbent(self, active_run: Optional[dict], sp: Split, plugin=None):
+        """-> (the incumbent's scores on today's held-out set or None, what
+        became of it: one of ``planner``'s incumbent states). One that raises
+        when scored (out of memory, a read error, a refusal) is
+        ``unscorable``, and the candidate stays out."""
         if not active_run:
-            return None, True
+            return None, planner.NO_INCUMBENT
         seen = active_run.get('trained_on') or {}
         if planner.saw_held_out(seen.get('documents') or (), seen.get('sentences') or (), sp):
-            return None, False
+            changed = (active_run.get('split') or {}).get('unit') != sp.unit
+            return None, planner.SPLIT_CHANGED if changed else planner.INCUMBENT_SAW_HELD_OUT
         path = active_run.get('artifact_path')
         if not path or active_run.get('artifact_deleted') or not Path(path).is_dir():
-            return None, True
+            return None, planner.INCUMBENT_FILES_MISSING
         try:
+            if self._base_problem(plugin, active_run) is not None:
+                return None, planner.INCUMBENT_BASE_CHANGED
             scores = dict(self._plugin(active_run['plugin']).score(Path(path), list(sp.held_out), self.log))
             free_memory()
             scores.pop('sentences', None)
-            return scores, True
+            return scores, planner.SCORED
         except Exception:  # noqa: BLE001 - an incumbent that cannot be scored is no comparison
             self.log(f'  The model in use could not be scored:\n{traceback.format_exc()}')
-            return None, True
+            free_memory()
+            return None, planner.UNSCORABLE
 
     def _retain(self, project_id: str, field_id: str) -> None:
         """Delete the model folders of a field but the one in use and the

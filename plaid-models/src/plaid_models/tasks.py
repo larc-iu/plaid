@@ -121,3 +121,16 @@ def new_language(plugin, tag: Optional[str]) -> bool:
     language and learns it from the project's translations alone."""
     knows = getattr(plugin, 'knows_language', None)
     return bool(knows and tag and not knows(tag))
+
+
+def same_language(plugin, a: Optional[str], b: Optional[str]) -> bool:
+    """Whether two language tags name one language as the plug-in reads
+    them: the same tag, or two tags the plug-in has one code of its own for
+    (``eng`` and ``en``). Two tags it knows no code for are two languages,
+    whatever stand-in code it trains both under."""
+    if a == b:
+        return True
+    if not a or not b or new_language(plugin, a) or new_language(plugin, b):
+        return False
+    code = language_code(plugin, a)
+    return code is not None and code == language_code(plugin, b)

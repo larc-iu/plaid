@@ -54,8 +54,7 @@ from .reports import PAGE_DEFAULT, read_report, report_page
 from .status import (CONTROL_SERVICE_ID, extra_scores, failure_of, publish, published_abouts, score_list,
                      shown_run, shown_units, units_status)
 from .plugins.speech import require_regions
-from .tasks import (GLOSS, SPEECH, TRANSLATION, language_code, language_problem, new_language, project_units,
-                    task_of)
+from .tasks import (GLOSS, SPEECH, TRANSLATION, language_problem, project_units, same_language, task_of)
 from .records import is_ask, now_iso
 from .trainer import FAILED, LAST_RUN_FAILED, READY, TRAINING_FAILED
 
@@ -190,19 +189,6 @@ def check_use(records, project_id: str, unit_id, run_id) -> None:
         raise Refusal(ALREADY_IN_USE)
     if run_id not in records.kept_models(project_id, unit_id, settings.current().other_models_kept):
         raise Refusal(NOT_KEPT)
-
-
-def same_language(plugin, a: Optional[str], b: Optional[str]) -> bool:
-    """Whether two language tags name one language as the plug-in reads
-    them: the same tag, or two tags the plug-in has one code of its own for
-    (``eng`` and ``en``). Two tags it knows no code for are two languages,
-    whatever stand-in code it trains both under."""
-    if a == b:
-        return True
-    if not a or not b or new_language(plugin, a) or new_language(plugin, b):
-        return False
-    code = language_code(plugin, a)
-    return code is not None and code == language_code(plugin, b)
 
 
 def serves_language(plugin, language, run: dict) -> bool:

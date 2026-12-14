@@ -80,14 +80,34 @@ def test_the_better_model_is_kept_and_a_tie_keeps_the_incumbent():
 
 
 def test_an_incumbent_that_saw_the_held_out_set_is_no_comparison():
-    assert P.choose({'word_accuracy': 0.1}, None, incumbent_comparable=False) == \
+    assert P.choose({'word_accuracy': 0.1}, None, P.INCUMBENT_SAW_HELD_OUT) == \
         P.Decision(P.PROMOTE, P.INCUMBENT_SAW_HELD_OUT)
     assert P.overlaps(['d1', 'd2'], ['d2'])
     assert not P.overlaps(['d1'], ['d2'])
 
 
-def test_an_incumbent_without_a_score_is_replaced():
-    assert P.choose({'word_accuracy': 0.1}, {'word_accuracy': None}).reason == P.INCUMBENT_UNSCORED
+def test_each_way_in_without_a_comparison_has_its_own_reason():
+    reasons = [P.choose({'word_accuracy': 0.1}, None, state).reason
+               for state in (P.NO_INCUMBENT, *P.NOT_COMPARABLE)]
+    reasons.append(P.choose({'word_accuracy': 0.1}, None, P.SCORED, language_changed=True).reason)
+    assert reasons == [P.FIRST_MODEL, P.INCUMBENT_SAW_HELD_OUT, P.SPLIT_CHANGED, P.INCUMBENT_FILES_MISSING,
+                       P.INCUMBENT_BASE_CHANGED, P.LANGUAGE_CHANGED]
+    assert P.BETTER not in reasons and len(set(reasons)) == len(reasons)
+
+
+def test_an_incumbent_that_could_not_be_scored_stays():
+    """MR-PLUGINS H1: scoring the model in use raised. The candidate at 0.10
+    went in as ``first-model``."""
+    assert P.choose({'word_accuracy': 0.10}, None, P.UNSCORABLE) == P.Decision(P.KEEP, P.INCUMBENT_UNSCORED)
+    assert P.choose({'word_accuracy': 0.1}, {'word_accuracy': None}) == P.Decision(P.KEEP, P.INCUMBENT_UNSCORED)
+    assert P.choose({'cer': 0.1}, None, P.UNSCORABLE, metric='cer', higher_is_better=False).action == P.KEEP
+
+
+def test_a_candidate_without_a_main_score_never_goes_in():
+    for state in (P.NO_INCUMBENT, *P.NOT_COMPARABLE):
+        assert P.choose({'word_accuracy': None}, None, state) == P.Decision(P.KEEP, P.CANDIDATE_UNSCORED)
+    assert P.choose({'cer': None}, None, metric='cer', higher_is_better=False, language_changed=True).action \
+        == P.KEEP
 
 
 def test_only_the_model_in_use_and_the_one_before_are_kept():
@@ -135,7 +155,35 @@ def test_a_changed_language_code_trains_again_and_a_failure_on_it_is_not_retried
                   task='translation') == P.Decision(P.SKIP, P.UNCHANGED)
 
 
-def test_a_model_of_a_changed_method_goes_in_whatever_it_scores():
-    worse = P.choose({'word_accuracy': 0.74}, {'word_accuracy': 0.75}, method_changed=True)
-    assert worse == P.Decision(P.PROMOTE, P.PLUGIN_CHANGED)
-    assert P.choose({'word_accuracy': 0.74}, {'word_accuracy': 0.75}) == P.Decision(P.KEEP, P.NOT_BETTER)
+def test_a_method_that_lost_to_the_model_in_use_is_not_tried_again():
+    """MR-TRAINER H1: two checkouts of training versions 1 and 2 on one home."""
+    v1 = P.Active('lookup', 20, '1')
+    assert P.plan(20, sp(), 'lookup', v1, training_version='2') == P.Decision(P.TRAIN, P.PLUGIN_CHANGED)
+    lost = P.Active('lookup', 20, '1', lost_methods=frozenset({('lookup', '2')}))
+    for version in ('1', '2'):
+        assert P.plan(20, sp(), 'lookup', lost, training_version=version) == P.Decision(P.SKIP, P.UNCHANGED)
+    assert P.plan(20, sp(), 'cwomp', lost, training_version='2') == P.Decision(P.TRAIN, P.PLUGIN_CHANGED)
+    assert P.plan(24, sp(), 'lookup', lost, training_version='2') == P.Decision(P.TRAIN, P.GREW)
+
+
+def test_a_model_in_use_whose_base_model_changed_trains_again():
+    gone = P.Active('nllb', 20, None, base_changed=True)
+    assert P.plan(20, sp(), 'nllb', gone) == P.Decision(P.TRAIN, P.BASE_CHANGED)
+    assert P.plan(20, sp(), 'nllb', gone, 'x', 'x') == P.Decision(P.SKIP, P.FAILED_ON_THIS_DATA)
+
+
+def test_the_language_is_compared_as_the_plugin_reads_it():
+    """MR-JOURNEY M2: ``eng`` written ``en``."""
+    a = P.Active('nllb', 300, None, 'eng')
+    same = {('eng', 'en'), ('en', 'eng')}
+    assert P.plan(300, sp(), 'nllb', a, language='en', task='translation') == \
+        P.Decision(P.TRAIN, P.LANGUAGE_CHANGED)
+    assert P.plan(300, sp(), 'nllb', a, language='en', task='translation',
+                  same_language=lambda x, y: x == y or (x, y) in same) == P.Decision(P.SKIP, P.UNCHANGED)
+
+
+def test_a_run_a_stopped_pass_ended_trains_again_for_its_reason():
+    a = active(eligible=100)
+    assert P.plan(100, sp(), 'cwomp', a, retry=P.GREW) == P.Decision(P.TRAIN, P.GREW)
+    assert P.plan(100, sp(), 'cwomp', a, retry=P.GREW, force=True) == P.Decision(P.TRAIN, P.ASKED)
+    assert P.plan(9, sp(), 'cwomp', a, retry=P.GREW).action == P.NOT_ENOUGH_DATA

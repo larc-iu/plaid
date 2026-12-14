@@ -319,11 +319,13 @@ def test_switching_away_from_the_plugin_is_a_plugin_change_not_a_language_change
     client = F.FakeClient(F.project(BOTH_ON, language='lez'), tdocs(12))
     home = Home(tmp_path)
     trainer(client, home, translation='tspy', spy=NllbLanguages()).run()
-    t = trainer(client, home)
+    # The model in use, scored by its own plug-in, does worse: the new one goes in, compared.
+    t = trainer(client, home, spy=NllbLanguages(chrf=[0.0]))
     t.run()
     assert t.decisions[F.PID][F.TRANS] == planner.Decision(planner.TRAIN, planner.PLUGIN_CHANGED)
     run = home.records.run(home.records.active(F.PID, F.TRANS).run_id)
-    assert run['plugin'] == 'memory' and run['decision_reason'] == planner.PLUGIN_CHANGED
+    assert run['plugin'] == 'memory' and run['decision_reason'] == planner.BETTER
+    assert run['snapshot']['trigger'] == planner.PLUGIN_CHANGED
 
 
 def test_a_field_an_older_trainer_refused_trains_at_the_next_pass(tmp_path):
@@ -898,3 +900,34 @@ def test_translating_no_sentence_reads_no_tokenizer():
     """REV L-a: a calibration set emptied by the length limits is never
     handed to the tokenizer, which raises on an empty list."""
     assert NllbPlugin._translate(None, None, [], 'eng_Latn', 'cpu') == []
+
+
+def test_the_same_language_written_another_way_trains_nothing(tmp_path):
+    """MR-JOURNEY M2: a field's language ``eng`` is written ``en``. The next
+    pass retrained with "Language changed" and put in whatever scored."""
+    client = F.FakeClient(F.project(BOTH_ON, language='eng'), tdocs(12))
+    home = Home(tmp_path)
+    spy = NllbLanguages()
+    assert pass_decision(client, home, spy) == planner.Decision(planner.TRAIN, planner.NO_MODEL)
+    first = home.records.active(F.PID, F.TRANS).run_id
+    set_language(client, 'en')
+    assert pass_decision(client, home, spy) == planner.Decision(planner.SKIP, planner.UNCHANGED)
+    assert home.records.active(F.PID, F.TRANS).run_id == first and len(spy.trained) == 1
+    # Another language still trains again.
+    set_language(client, 'fra')
+    assert pass_decision(client, home, spy) == planner.Decision(planner.TRAIN, planner.LANGUAGE_CHANGED)
+
+
+def test_a_retrain_for_more_data_after_the_language_was_respelled_is_compared(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='eng'), tdocs(12))
+    home = Home(tmp_path)
+    spy = NllbLanguages()
+    pass_decision(client, home, spy)
+    first = home.records.active(F.PID, F.TRANS).run_id
+    set_language(client, 'en')
+    client.docs.update({d['id']: d for d in tdocs(12, prefix='g')})
+    spy.chrf = [10.0, 50.0]  # the candidate, then the model in use
+    assert pass_decision(client, home, spy) == planner.Decision(planner.TRAIN, planner.GREW)
+    last = home.records.last_run(F.PID, F.TRANS)
+    assert (last['decision'], last['decision_reason']) == (planner.KEEP, planner.NOT_BETTER)
+    assert home.records.active(F.PID, F.TRANS).run_id == first

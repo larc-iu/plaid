@@ -59,7 +59,10 @@ def test_a_failure_leaves_the_model_in_use_serving(tmp_path):
     assert st['state'] == 'ready' and st['reason'] == 'last-run-failed' and st['model']
 
 
-def test_a_run_a_killed_pass_left_training_ends_failed_and_waits_like_a_failed_one(tmp_path):
+def test_a_run_a_killed_pass_left_training_ends_failed_and_trains_again_at_the_next_pass(tmp_path):
+    """MR-TRAINER H2: a pass killed during a field's first training (a
+    reboot, a deploy). The next pass marked it failed, kept its digest, and
+    never trained the field again on the same data."""
     from plaid_models.trainer import data_digest
     client = F.FakeClient(F.project(), docs(12, sentences_each=20))
     home = Home(tmp_path)
@@ -71,32 +74,63 @@ def test_a_run_a_killed_pass_left_training_ends_failed_and_waits_like_a_failed_o
                                   digest=digest)
     home.records.set_state(F.PID, F.GLOSS, TRAINING, None, 240)
     (home.model_dir(F.PID, F.GLOSS, run_id)).mkdir(parents=True)
-    t = trainer(client, home)
-    t.run()
+    # A pass that ends the run and trains nothing (another project only).
+    trainer(client, home).run(['another-project'])
     old = home.records.run(run_id)
     assert old['status'] == 'failed' and old['reason'].startswith('interrupted') and old['digest'] == digest
     assert not home.model_dir(F.PID, F.GLOSS, run_id).exists()
-    # The same data waits, as after a failure, so it cannot kill every pass.
-    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.FAILED_ON_THIS_DATA)
     entry = status_of(client)['units'][F.GLOSS]
-    assert [h['outcome'] for h in entry.pop('history')] == ['failed']
-    assert entry.pop('about')['name'] == 'Lookup'
-    assert entry == {'task': 'gloss', 'layerId': F.GLOSS, 'state': 'failed', 'reason': 'training-failed',
-                     'eligibleSentences': 240, 'minimumSentences': 10, 'nextTrainingSentences': 10,
-                     'heldOutBy': 'document'}
-    # Changed data, or --retry-failed, tries it again.
-    t = trainer(client, home, retry_failed=True)
+    assert [h['failure'] for h in entry['history']] == ['interrupted']
+    # Its own state, and the count that trains it stays: the next pass does.
+    assert (entry['state'], entry['reason'], entry['nextTrainingSentences']) == ('failed', 'training-interrupted', 10)
+    t = trainer(client, home)
     t.run()
-    assert t.decisions[F.PID][F.GLOSS].action == planner.TRAIN
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.NO_MODEL)
     assert status_of(client)['units'][F.GLOSS]['state'] == 'ready'
-    client2 = F.FakeClient(F.project(), docs(12, sentences_each=20))
-    home2 = Home(tmp_path / 'other')
-    home2.records.add_run(project_id=F.PID, field_id=F.GLOSS, field_name='Gloss', plugin='lookup',
-                          plugin_version=LookupPlugin.version, status=TRAINING, eligible=240, digest=digest)
-    client2.put(docs(12, sentences_each=20, version=2)[0])
-    t = trainer(client2, home2)
+    assert home.records.active(F.PID, F.GLOSS) is not None
+
+
+def test_a_growth_training_a_killed_pass_left_trains_again_for_the_same_reason(tmp_path):
+    client = F.FakeClient(F.project(), docs(12, sentences_each=20))
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    first = home.records.active(F.PID, F.GLOSS).run_id
+    run_id = home.records.add_run(project_id=F.PID, field_id=F.GLOSS, field_name='Gloss', plugin='lookup',
+                                  plugin_version=LookupPlugin.version, status=TRAINING, eligible=240,
+                                  digest='x', snapshot={'trigger': planner.GREW})
+    home.records.set_state(F.PID, F.GLOSS, TRAINING, None, 240)
+    trainer(client, home).run(['another-project'])
+    unit = status_of(client)['units'][F.GLOSS]
+    assert (unit['state'], unit['reason']) == ('ready', 'last-run-interrupted')
+    # Unchanged data, no growth since the model in use: trained again all the same.
+    t = trainer(client, home)
     t.run()
-    assert t.decisions[F.PID][F.GLOSS].action == planner.TRAIN
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.GREW)
+    last = home.records.last_run(F.PID, F.GLOSS)
+    assert last['status'] == 'trained' and last['incumbent_run_id'] == first
+    t.run()
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
+
+
+def test_one_failed_status_write_at_a_trainings_start_does_not_strand_it(tmp_path):
+    """MR-TRAINER H2: core answered the publish right after the run was
+    marked training with a 502, and the run stayed ``training``."""
+    client = F.FakeClient(F.project(), docs(12, sentences_each=20))
+    home = Home(tmp_path)
+    real = client.projects.set_config
+    calls = []
+
+    def flaky(*a, **kw):
+        calls.append(a)
+        if len(calls) == 1:
+            raise RuntimeError('502 Bad Gateway')
+        return real(*a, **kw)
+    client.projects.set_config = flaky
+    t = trainer(client, home)
+    t.run()
+    [run] = home.records.runs(F.PID, F.GLOSS)
+    assert run['status'] == 'trained' and home.records.active(F.PID, F.GLOSS).run_id == run['id']
+    assert status_of(client)['units'][F.GLOSS]['state'] == 'ready'
 
 
 class Script(LookupPlugin):
@@ -217,7 +251,8 @@ def test_a_killed_pass_is_published_at_once_even_for_a_project_this_pass_skips(t
     trainer(client, home).run(['another-project'])
     assert home.records.run(run_id)['status'] == 'failed'
     unit = status_of(client)['units'][F.GLOSS]
-    assert unit['state'] == 'failed' and unit['reason'] == 'training-failed'
+    assert unit['state'] == 'failed' and unit['reason'] == 'training-interrupted'
+    assert unit['nextTrainingSentences'] == 10
     assert [h['failure'] for h in unit['history']] == ['interrupted']
 
 

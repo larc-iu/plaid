@@ -84,11 +84,13 @@ def settings_rows(s: Optional[settings.Settings] = None) -> List[Row]:
 
 def training_recipe(*, plugin, trigger: Optional[str], digest: str, split, eligible: int,
                     overrides: dict, train_examples: Iterable[dict], task: str = 'gloss',
-                    language: Optional[str] = None) -> List[Row]:
+                    language: Optional[str] = None,
+                    code: Optional[Tuple[Optional[str], Optional[bool]]] = None) -> List[Row]:
     """The recipe of a training about to start, for a unit of ``task``
-    (with its field's language, for a translation unit)."""
+    (with its field's language, for a translation unit). ``code`` is the
+    pass's ``code_version()`` as read when it started, read here when not given."""
     s = settings.current()
-    commit, dirty = code_version()
+    commit, dirty = code if code is not None else code_version()
     rows: List[Row] = [
         ('run', 'trigger', trigger),
         ('run', 'dataDigest', digest),

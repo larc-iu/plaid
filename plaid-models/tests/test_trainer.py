@@ -294,8 +294,10 @@ def test_a_failed_run_is_recorded_and_not_tried_again_on_the_same_data(tmp_path)
     [failed] = entry.pop('history')
     assert failed['failure'] == 'error' and failed['failureDetail'] == 'RuntimeError: out of memory'
     assert entry.pop('about')['name'] == 'Lookup'
+    # MR-TRAINER M2: no count trains it until its data change, so the
+    # status names none (the card said "Enough checked sentences").
     assert entry == {'task': 'gloss', 'layerId': F.GLOSS, 'state': 'failed', 'reason': 'training-failed',
-                     'eligibleSentences': 24, 'minimumSentences': 10, 'nextTrainingSentences': 10,
+                     'eligibleSentences': 24, 'minimumSentences': 10, 'nextTrainingSentences': None,
                      'heldOutBy': 'sentence'}
     assert failed['outcome'] == 'failed' and failed['report'] is False and 'wordAccuracy' not in failed
     t.run()
@@ -572,11 +574,10 @@ def test_a_model_trained_before_the_plugins_training_version_trains_once_more(tm
     t = trainer(client, home)
     t.run()
     assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.PLUGIN_CHANGED)
-    # The new training's model goes in, though it scores no better than the old one's.
-    new = home.records.active(F.PID, F.GLOSS).run_id
-    assert new != run_id
-    made = home.records.run(new)
-    assert (made['decision'], made['decision_reason']) == (planner.PROMOTE, planner.PLUGIN_CHANGED)
+    # Compared like any other: it scores no better than the old one, which stays.
+    assert home.records.active(F.PID, F.GLOSS).run_id == run_id
+    made = home.records.last_run(F.PID, F.GLOSS)
+    assert (made['decision'], made['decision_reason']) == (planner.KEEP, planner.NOT_BETTER)
     assert made['incumbent_scores'] is not None
     t.run()  # it waits again
     assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
@@ -669,7 +670,7 @@ def test_the_change_of_unit_retrains_once_each_way(tmp_path):
     assert second['split']['unit'] == 'document' and second['split']['held_out_ids'] == HASHED
     # The model in use trained on most of the new held-out set: no
     # comparison, the new one goes in, and no score of the old one is kept.
-    assert second['decision'] == 'promoted' and second['decision_reason'] == planner.INCUMBENT_SAW_HELD_OUT
+    assert second['decision'] == 'promoted' and second['decision_reason'] == planner.SPLIT_CHANGED
     assert second['incumbent_scores'] is None
     assert gloss_decision(client, home) == planner.Decision(planner.SKIP, planner.UNCHANGED)
     # One sentence unchecked in a held-out document: 19, by sentence again.
