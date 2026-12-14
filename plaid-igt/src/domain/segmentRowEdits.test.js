@@ -432,7 +432,7 @@ describe('a row edit whose resend inside the client is refused (G1-gap)', () => 
     );
     await idle(doc);
     expect(outcome.landed).toBe(false);
-    expect(errors).toEqual(['Failed to edit alignment']);
+    expect(errors).toEqual(['Failed to edit segment']);
     expect(server.body).toBe('one two three');
   });
 });
