@@ -2926,6 +2926,12 @@ A pass decides every field of a project before it trains any, so on the Models t
 The tab asks `serve` every 10 seconds, while it is in view and while a training of its project waits or runs.
 Members of a project see its trainings waiting or under way, and, while the server trains another project's model, only that it does and since when.
 
+An administrator sees the whole model server on the **Model server** tab of the IGT app's admin area.
+The tab asks `serve` through any project where it runs, and `serve` answers an administrator only.
+It shows since when `serve` runs and its code version, the trainings under way and waiting across every project, the last ten that ended, the models loaded with the limit on them, and the GPU's memory in use when a plug-in already uses the GPU.
+A training of a pass that `serve` did not start, such as a nightly one, shows as under way while that pass holds the home folder.
+Where no `serve` runs, the tab says that the model server is not running.
+
 NOTE: A systemd unit stops every process it started, by default, so stopping or restarting a `serve` unit also stops a Train now that is running.
 To let the training run to its end, set `KillMode=process` in the unit.
 A training that is stopped is no longer shown as under way on the Models tab once no pass holds the home folder.
