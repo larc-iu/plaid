@@ -172,7 +172,7 @@ NOT_THIS_UNITS = 'That model is not one of this field\'s.'
 ALREADY_IN_USE = 'That model is already in use.'
 #: The reason of a training asked for that the pass started for it ended
 #: without taking up: the card shows it as the training's failure.
-NOT_RUN = 'The model server could not run this training. Its log says why.'
+NOT_RUN = 'The model server could not start this training. An administrator can see why in its log.'
 NOT_KEPT = 'That model is no longer kept, so it cannot be put in use.'
 
 
@@ -690,10 +690,13 @@ class Host:
 
     def _reap_trainings(self) -> None:
         """Forget the passes this server started that ended. What one was
-        started for and left waiting fails, with a reason the field's card
-        shows, so a pass that cannot take it up (it stops before reaching
-        the project) is not started again and again, and the person who
-        asked sees that it did not run."""
+        started for and never reached (it stopped before reaching the
+        project, a plug-in that cannot run) fails, with a reason the field's
+        card shows, so that it is not started again and again and the
+        person who asked sees that it did not run. What it reached and
+        decided and did not begin (the pass was stopped while an earlier
+        field trained) is dropped, as the pass's own decided runs are: the
+        next nightly pass decides that field again, on the same data."""
         ended = []
         with self._train_lock:
             for pid, (proc, run_ids) in list(self._trainings.items()):
@@ -701,10 +704,16 @@ class Host:
                 if code is not None:
                     self._trainings.pop(pid)
                     left = [r for r in self.records.waiting_runs(pid) if r['id'] in run_ids]
-                    if left:
-                        self._fail_asks(pid, left)
-                        self.log(f'The training pass on project {pid} ended (exit code {code}) without taking up '
-                                 f'{len(left)} training(s) asked for: failed. Its output above says why.')
+                    reached = [r for r in left if 'asked_at' in (r.get('snapshot') or {})]
+                    never = [r for r in left if r not in reached]
+                    if reached:
+                        self.records.drop_waiting(r['id'] for r in reached)
+                        self.log(f'The training pass on project {pid} ended (exit code {code}) before beginning '
+                                 f'{len(reached)} training(s) asked for: dropped, for the next nightly pass.')
+                    if never:
+                        self._fail_asks(pid, never)
+                        self.log(f'The training pass on project {pid} ended (exit code {code}) without reaching '
+                                 f'{len(never)} training(s) asked for: failed. Its output above says why.')
                         ended.append(pid)
         for pid in ended:
             try:

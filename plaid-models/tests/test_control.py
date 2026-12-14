@@ -531,3 +531,26 @@ def test_serve_preflights_the_plug_ins_train_now_trains_with(tmp_path):
                 train_plugins=['checked'])
     host.preflight()
     assert checked == ['checked']
+
+
+def test_an_ask_the_pass_decided_and_never_began_is_left_to_the_nightly(tmp_path):
+    """REV-FIX-SERVE M1: the pass reached the ask and decided it (its
+    ``asked_at`` and today's digest) and was stopped before beginning it. The
+    ask is dropped, not failed with that digest, so the nightly pass trains
+    the field on the same data."""
+    home, host, started = setup(tmp_path)
+    pc = project('pc')
+    host.sync_client.projects_by_id['pc'] = pc
+    [out] = ask(host, 'pc', {'action': 'train', 'unit_id': F.GLOSS}).results
+    assert out['started'] is True
+    [asked] = home.records.waiting_runs('pc')
+    # As the pass's ``_wait`` leaves it, before it was killed.
+    home.records.update_run(asked['id'], plugin='lookup', digest='0b9749edb3',
+                            snapshot={**asked['snapshot'], 'asked_at': asked['started_at']})
+    host._trainings['pc'][0].done = True
+    host._reap_trainings()
+    assert home.records.waiting_runs() == [] and home.records.runs('pc') == []
+    client = F.FakeClient(pc, docs(12, prefix='g'))
+    client.others = {'pa': None, 'pb': None}
+    Trainer(client, home, Plugins(), 'lookup', log=lambda m: None).run(['pc'])
+    assert home.records.active('pc', F.GLOSS) is not None
