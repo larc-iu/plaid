@@ -616,7 +616,6 @@
   "Its model got no score on the test sentences, so it was not used.": "Son modèle n’a obtenu aucun score sur les phrases de test, il n’a donc pas été utilisé.",
   "Its model got no score on the test segments, so it was not used.": "Son modèle n’a obtenu aucun score sur les segments de test, il n’a donc pas été utilisé.",
   "The model server could not start it.": "Le serveur de modèles n’a pas pu le démarrer.",
-  "Nightly training": "Entraînement de nuit",
   "This field has a training waiting or under way. Try again when it ends.": "Ce champ a un entraînement en attente ou en cours. Réessayez quand il sera terminé.",
   "Only a maintainer of this project may do this.": "Seul un mainteneur de ce projet peut faire cela.",
   "Only an administrator may see this.": "Seul un administrateur peut voir ceci.",
@@ -635,7 +634,6 @@
   "Training starts again once the checked segments change.": "L’entraînement reprend dès que les segments vérifiés changent.",
   "Too few checked sentences to both train and test a model.": "Trop peu de phrases vérifiées pour à la fois entraîner et tester un modèle.",
   "Too few checked segments to both train and test a model.": "Trop peu de segments vérifiés pour à la fois entraîner et tester un modèle.",
-  "Started by: {who}": "Lancé par : {who}",
-  "Reason: {reason}": "Raison : {reason}",
-  "No field was named.": "Aucun champ n’a été indiqué."
+  "No field was named.": "Aucun champ n’a été indiqué.",
+  "Started by: {trigger}": "Déclenché par : {trigger}"
 }

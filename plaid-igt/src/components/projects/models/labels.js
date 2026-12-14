@@ -266,15 +266,15 @@ export const triggerLabel = (entry) => {
   return label ? t(label) : '';
 };
 
+/** Whether a person asked for a training, with Train now or a field switched on. */
+export const wasAsked = (entry) => entry.asked === true || entry.trigger === 'asked';
+
 /**
- * Who started a training: the person who asked for it (Train now, or a field
- * switched on), by name where the model server knows it, else the nightly
- * training. A training whose reason is Train now was asked for.
+ * What started a training: the person who asked for it, by name where the
+ * model server knows it, else Train now, and for any other its reason, or ''.
  */
 export const startedBy = (entry) =>
-  entry.asked || entry.trigger === 'asked'
-    ? (entry.askedByName ?? t('Train now'))
-    : t('Nightly training');
+  wasAsked(entry) ? (entry.askedByName ?? t('Train now')) : triggerLabel(entry);
 
 /**
  * What the model server refused, in the reader's language for a refusal the

@@ -544,7 +544,7 @@ test('a member opens a training and reads its report', async ({ page, context })
   await page.getByRole('button', { name: 'Training details' }).click();
   await expect(page.getByTestId('method-settings')).toContainText('Epochs');
   await expect(page.getByTestId('method-settings')).not.toContainText('History length');
-  await expect(page.getByTestId('training-data')).toContainText('Reason: More training data');
+  await expect(page.getByTestId('training-data')).toContainText('Started by: More training data');
   await expect(page.getByTestId('training-data')).toContainText(
     '2 test documents. About 10% of the documents are set aside for testing.',
   );
@@ -1008,6 +1008,7 @@ test('every member follows a training from waiting to its result on the card, wi
           finishedAt: '2026-12-14T08:20:00Z',
           trigger: 'asked',
           outcome: 'kept-incumbent',
+          outcomeReason: 'not-better',
           trainSentences: 410,
           heldOutSentences: 22,
           heldOutWords: 100,

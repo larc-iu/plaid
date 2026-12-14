@@ -2946,7 +2946,7 @@ One left by a pass that `serve` started and that ended before reaching it, such 
 The pass's own output in `serve`'s log says why.
 While a training of the field waits or is under way, a **Make this the current model** on it is refused with "This field has a training waiting or under way. Try again when it ends."
 Each refusal of the Trained models service goes out with a code beside its English sentence, and the IGT app shows the refusals it knows in the reader's language.
-A training asked for records who asked, and the Models tab shows their name under Started by, where a training no person asked for shows as the nightly training.
+A training asked for records who asked, and the Models tab shows their name under Started by in place of the training's reason.
 A training of another field or another project does not hold it back.
 A Train now that `serve` starts runs to its end even when `serve` is stopped from its terminal.
 

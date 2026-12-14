@@ -1541,11 +1541,11 @@ describe('the trainings table', () => {
         '21',
         '81%',
         'Success · Current model',
-        'Nightly training',
+        'More training data',
       ],
       // Started by the person who asked, by name.
       [dateTime('2026-12-06T03:10:00Z'), '338', '18', '77%', 'Success', 'Ana Ruiz'],
-      [dateTime('2026-11-29T03:00:00Z'), '', '', 'No score', 'Failed', 'Nightly training'],
+      [dateTime('2026-11-29T03:00:00Z'), '', '', 'No score', 'Failed', ''],
     ]);
     expect(rows[1].querySelector('a').getAttribute('href')).toBe(
       '/projects/p1?tab=models&models=gloss&training=r2',
@@ -1662,7 +1662,6 @@ describe("a training's page", () => {
     );
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
       'Success · Current model · More training data',
-      'Started by: Nightly training',
       'Trained on 403 sentences, scored on 21 test sentences.',
     ]);
     expect(v.container.querySelector('[data-testid="same-test"]').textContent).toBe(
@@ -1800,7 +1799,7 @@ describe("a training's page", () => {
       all(v.container.querySelector(`[data-testid="${id}"]`), 'tr').map((r) => texts(r, 'td'));
     expect(rowsOf('method-settings')).toEqual([['Learning rate', '0.00002']]);
     expect(texts(v.container, '[data-testid="training-data"] p')).toEqual([
-      'Reason: More training data',
+      'Started by: More training data',
       '403 sentences to train on and 21 test sentences, of 424 checked sentences.',
       '2 test documents. About 10% of the documents are set aside for testing.',
       'Always test: Pear story.',
@@ -1822,7 +1821,6 @@ describe("a training's page", () => {
     });
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p').slice(1)).toEqual([
-      'Started by: Nightly training',
       'This training failed and produced no scores.',
       'No cause was recorded.',
     ]);
@@ -1837,7 +1835,7 @@ describe("a training's page", () => {
       path: '/projects/p1?tab=models&training=r1',
     });
     await settle(w);
-    expect(texts(w.container, '[data-testid="training-facts"] > p').slice(2)).toEqual([
+    expect(texts(w.container, '[data-testid="training-facts"] > p').slice(1)).toEqual([
       'This training failed and produced no scores.',
       'Its model proposed no analysis, so it was not used.',
       'It had 102 sentences to train on and 29 test sentences.',
@@ -1879,6 +1877,14 @@ describe("a training's page", () => {
       'Not used · Test set changed',
       'Not used: the model then in use could not be scored to compare with it.',
     ]);
+    // Asked for by a person, the page names them.
+    const v = await mount(project(status({ g1: unit() })), {
+      path: '/projects/p1?tab=models&training=r2',
+    });
+    await settle(v);
+    expect(v.container.querySelector('[data-testid="started-by"]').textContent).toBe(
+      'Started by: Ana Ruiz',
+    );
     // A reason the app does not know: what happened, and no code.
     expect(await page({ outcomeReason: 'someday' })).toEqual([
       'Put in use · Test set changed',
@@ -1897,7 +1903,6 @@ describe("a training's page", () => {
     };
     expect(await say('not-scored')).toEqual([
       'Failed · No score',
-      'Started by: Nightly training',
       'This training failed and produced no scores.',
       'Its model got no score on the test sentences, so it was not used.',
     ]);
@@ -1914,7 +1919,6 @@ describe("a training's page", () => {
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
       'Failed · Out of GPU memory',
-      'Started by: Nightly training',
       'This training failed and produced no scores.',
       'Training ran out of GPU memory.',
     ]);
@@ -1929,7 +1933,6 @@ describe("a training's page", () => {
     await settle(w);
     expect(texts(w.container, '[data-testid="training-facts"] > p')).toEqual([
       'Failed · Error',
-      'Started by: Nightly training',
       'This training failed and produced no scores.',
       'It stopped on an error.',
       'ValueError: the lexicon has no entry for <unk>',
@@ -2450,9 +2453,9 @@ describe('the translation section', () => {
         '6',
         '41.4',
         'Success · Current model',
-        'Nightly training',
+        'More training data',
       ],
-      [dateTime('2026-12-06T04:30:00Z'), '36', '4', '30.0', 'Success', 'Nightly training'],
+      [dateTime('2026-12-06T04:30:00Z'), '36', '4', '30.0', 'Success', 'First training'],
     ]);
   });
 
@@ -2695,7 +2698,6 @@ describe("a translation training's page", () => {
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
       'Success · Current model · More training data',
-      'Started by: Nightly training',
       'Trained on 58 sentences, scored on 6 test sentences.',
     ]);
     const scores = v.container.querySelector('[data-testid="scores"]');
@@ -2949,7 +2951,7 @@ describe('the speech-to-text section', () => {
       '41',
       '18.3%',
       'Success · Current model',
-      'Nightly training',
+      'More training data',
     ]);
   });
 
@@ -3030,7 +3032,6 @@ describe("a speech-to-text training's page", () => {
     await settle(v);
     expect(texts(v.container, '[data-testid="training-facts"] > p')).toEqual([
       'Success · Current model · More training data',
-      'Started by: Nightly training',
       'Trained on 371 segments, scored on 41 test segments.',
     ]);
     const scores = v.container.querySelector('[data-testid="scores"]');

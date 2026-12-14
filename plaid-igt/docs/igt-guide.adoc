@@ -1879,13 +1879,13 @@ The score in **Trainings** is each training's own, as scored when it trained.
 A training's page compares it with the model then in use on the same test sentences.
 
 When a training fails, or does not beat the model in use, the model in use stays.
-Under the block, **Trainings** lists the field's last trainings, ten by default, and any older model still kept, with their date, size, score, result and who started each one (**Started by**): the person who asked for it with **Train now** or by turning the field on, or **Nightly training**.
+Under the block, **Trainings** lists the field's last trainings, ten by default, and any older model still kept, with their date, size, score, result and what started each one (**Started by**): the person who asked for it, with **Train now** or by turning the field on, or else its reason, such as **More training data**.
 Two trainings in the same minute show their seconds.
 A result is **Success** (it scored better than the model then in use, or was the first model), **No improvement** (it did not, and was not kept), **Put in use** (it went into use without a comparison), **Not used** (the model then in use could not be scored to compare with it) or **Failed**.
 A training's page says in one sentence why a model was put in use without a comparison: the model before it translated into another language, was trained on some of the test sentences, could no longer be loaded, or was made by another method and could not be scored.
 A failed result says why in a few words: **Out of GPU memory**, **Interrupted** (stopped before it finished), **No output** (its model proposed nothing), **No score** (its model got no score on the test sentences), **Did not start** (the model server could not start it) or **Error**.
 The training whose model the project uses now is marked **Current model**.
-A training waiting or under way is listed first, as **Waiting** or **Training now**, and its page gives what is known so far: since when it waits or trains, when it was asked for, who started it and for what reason, and how many sentences it trains and is tested on, with no scores yet.
+A training waiting or under way is listed first, as **Waiting** or **Training now**, and its page gives what is known so far: since when it waits or trains, when it was asked for, what started it or who asked for it, and how many sentences it trains and is tested on, with no scores yet.
 
 **Test set changed** marks a training started because some sentences the model in use trained on had become test sentences.
 Its score does not compare directly with earlier rows.
@@ -1903,7 +1903,7 @@ The segmentation F1 compares words in order and skips a word the model leaves bl
 For translation they are chrF and BLEU, and any score the server adds later, shown by its name.
 Each score the app knows has a one-line definition, and the scores of the model then in use stand beside them when the two were compared.
 
-**Training details**, closed until you open it, gives the method and its own settings, then the data in plain words: the reason for the training, how many sentences it trained and was tested on, and the documents set by hand to either side.
+**Training details**, closed until you open it, gives the method and its own settings, then the data in plain words: what started the training, how many sentences it trained and was tested on, and the documents set by hand to either side.
 The versions of the method and the code come last.
 **Copy the full record** puts every detail the trainer recorded on the clipboard as tab-separated text.
 A training from before details were recorded says so.
@@ -1964,7 +1964,7 @@ Its block says so and shows only its past trainings.
 A translation field needs its language before it can be turned on.
 A maintainer types it under **Settings → Annotation**, in the field's **Language (ISO 639-3)** column (see <<_annotation>>).
 Until then the field's block links there, to the field's list.
-Changing the language trains the field's model again at the next training, and its page gives **Language changed** as its reason.
+Changing the language trains the field's model again at the next training, and **Trainings** says it was started by **Language changed**.
 A language written two ways, such as `eng` and `en`, is one language, and changing one for the other trains nothing.
 Until then, and while a training for the new language fails, the model trained for the old language is not offered, and its block says so.
 

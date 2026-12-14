@@ -35,6 +35,7 @@ import {
   startedBy,
   trainingTime,
   triggerLabel,
+  wasAsked,
 } from './labels.js';
 import { ScoresTable } from './ScoresTable.jsx';
 import { TrainingDetails } from './TrainingDetails.jsx';
@@ -186,9 +187,12 @@ const TrainingFacts = ({ entry, task, current }) => {
       <p className="text-muted-foreground">
         <span title={fullTimestamp(when)}>{[result, why].filter(Boolean).join(' · ')}</span>
       </p>
-      <p className="text-muted-foreground" data-testid="started-by">
-        {t('Started by: {who}', { who: startedBy(entry) })}
-      </p>
+      {/* Its reason is in the line above, and who asked for it here. */}
+      {wasAsked(entry) && (
+        <p className="text-muted-foreground" data-testid="started-by">
+          {t('Started by: {trigger}', { trigger: startedBy(entry) })}
+        </p>
+      )}
       {outcome && <p data-testid="training-outcome">{outcome}</p>}
       {entry.outcome === 'failed' ? (
         <FailedFacts entry={entry} task={task} />
@@ -223,7 +227,7 @@ const TrainingFacts = ({ entry, task, current }) => {
 
 // A training waiting or under way: what is known of it so far.
 const LiveFacts = ({ live, after, task }) => {
-  const why = triggerLabel(live);
+  const who = startedBy(live);
   const sizes = live.trainSentences !== null && live.heldOutSentences !== null;
   return (
     <div className="mt-2 flex flex-col gap-1 text-sm" data-testid="training-live">
@@ -233,12 +237,10 @@ const LiveFacts = ({ live, after, task }) => {
           {t('Asked for {time}.', { time: dateTime(live.askedAt) })}
         </p>
       )}
-      <p className="text-muted-foreground" data-testid="started-by">
-        {t('Started by: {who}', { who: startedBy(live) })}
-      </p>
-      {/* Train now's reason is who started it, said above. */}
-      {why && live.trigger !== 'asked' && (
-        <p className="text-muted-foreground">{t('Reason: {reason}', { reason: why })}</p>
+      {who && (
+        <p className="text-muted-foreground" data-testid="started-by">
+          {t('Started by: {trigger}', { trigger: who })}
+        </p>
       )}
       {sizes && (
         <p>
