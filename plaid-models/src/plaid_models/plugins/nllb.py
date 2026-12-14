@@ -71,7 +71,7 @@ from ..tasks import TRANSLATION
 from . import base_model
 from .adapters import AdapterHost, _LOADS, adapter_name  # noqa: F401 - AdapterHost is used by name from here too
 from . import translation as tr
-from .cwomp import code_digest, visible_gpu_count
+from .cwomp import code_digest, number_gpus_as_nvidia_smi, visible_gpu_count
 from .cwomp_model import CALIBRATION_SALT
 
 BASE_MODEL = 'facebook/nllb-200-distilled-600M'
@@ -473,6 +473,8 @@ class NllbPlugin:
                              'Run plaid-models with a Python that has them, such as the one CWoMP runs under.')
 
     def preflight(self) -> None:
+        # cuda:N is the GPU nvidia-smi numbers N, as for every plug-in.
+        number_gpus_as_nvidia_smi()
         if missing_base_files(self.base_folder):
             base_model.download(BASE_MODEL, self.base_folder, LICENCE)
         missing = missing_base_files(self.base_folder)

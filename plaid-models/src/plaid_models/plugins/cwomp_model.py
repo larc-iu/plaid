@@ -626,13 +626,17 @@ def read_lexicon(path: Path) -> List[Tuple[str, str]]:
 
 # --- training ------------------------------------------------------------------
 
-def run_step(python, script, overrides, cwd, log):
+def run_step(python, script, overrides, cwd, log, gpus: Optional[str] = None):
+    """Run one of CWoMP's scripts. ``gpus``, when given, is its
+    ``CUDA_VISIBLE_DEVICES``: the one GPU it may use ('' for none)."""
     cmd = [python, f'src/{script}', *overrides]
     log('$ ' + ' '.join(cmd))
     # Their scripts import each other from src/, which a PYTHONSAFEPATH
-    # shell leaves off the path. Everything else, the GPU pin included, is
-    # this process's environment.
+    # shell leaves off the path. Everything else is this process's
+    # environment, but for the GPU the script may see.
     env = {**os.environ, 'PYTHONPATH': str(Path(cwd) / 'src')}
+    if gpus is not None:
+        env['CUDA_VISIBLE_DEVICES'] = gpus
     # What it prints goes on to this process's own streams, as it comes, and
     # its end is kept for the reason a failed run records.
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -956,10 +960,13 @@ def resolved_stage_config(repo: Path, stage: str, overrides: List[str]) -> Dict[
 
 
 def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, repo: Path,
-                epochs: Optional[int], device=None, manifest: dict, log=print) -> 'CwompModel':
+                epochs: Optional[int], device=None, manifest: dict, log=print,
+                gpus: Optional[str] = None) -> 'CwompModel':
     """Train CWoMP on `trn` in `work`, leave what serving needs in `staged`,
     and calibrate it on `dev`. `manifest` is the caller's start of
     `model.json` (project and fields), completed here in place and written.
+    `device` is the torch device of the calibration in this process, and
+    `gpus` the training scripts' ``CUDA_VISIBLE_DEVICES`` (``run_step``).
     Returns the model, loaded from `staged`."""
     if work.exists():
         shutil.rmtree(work)
@@ -978,11 +985,17 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     epochs = training_epochs(len(trn), epochs)
     steps = stage_overrides(epochs, encoder_epochs)
     python = sys.executable
-    run_step(python, 'make_lexicons.py', steps['make_lexicons'], work, log)
-    run_step(python, LORA_SCRIPT, steps['train_retrieval'], work, log)
+    run_step(python, 'make_lexicons.py', steps['make_lexicons'], work, log, gpus)
+    run_step(python, LORA_SCRIPT, steps['train_retrieval'], work, log, gpus)
+    # Read once the script that loads LaBSE by name has loaded it.
+    base = base_record()
+    if base['base_digest'] is None:
+        # A model that records no base would be refused at every load.
+        raise RuntimeError(f'The base model {BASE_MODEL} is not in the Hugging Face cache, though the training read it.')
     retrieval = work / 'outputs' / 'retrieval' / f'retrieval_{LANGUAGE}'
     encoder = retrieval if (retrieval / 'modules.json').exists() else retrieval / 'final_model'
-    run_step(python, 'train_pointer.py', [*steps['train_pointer'], f'retrieval_model_path={encoder}'], work, log)
+    run_step(python, 'train_pointer.py', [*steps['train_pointer'], f'retrieval_model_path={encoder}'], work, log,
+             gpus)
     # The best model by validation F1, which train_pointer saves only when an
     # epoch scores above 0, else the last epoch's.
     pointer = work / 'outputs' / 'retrieval' / f'pointer_{LANGUAGE}'
@@ -999,7 +1012,7 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     shutil.copy(decoder, staged / 'decoder.pt')
     shutil.copy(work / 'outputs' / 'lexicons' / LANGUAGE / 'morpheme_lexicon_train.csv', staged / 'lexicon.csv')
     manifest.update({
-        **base_record(),
+        **base,
         'cwomp_commit': CWOMP_COMMIT,
         'trained_at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
         'encoder': 'encoder', 'decoder': 'decoder.pt',

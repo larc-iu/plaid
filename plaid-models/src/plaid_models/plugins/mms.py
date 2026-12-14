@@ -69,7 +69,7 @@ from ..split import calibration_split
 from ..tasks import SPEECH
 from . import base_model
 from . import speech as sp
-from .cwomp import code_digest, visible_gpu_count
+from .cwomp import code_digest, number_gpus_as_nvidia_smi, visible_gpu_count
 from .cwomp_model import CALIBRATION_SALT
 
 BASE_MODEL = 'facebook/mms-1b-all'
@@ -490,6 +490,8 @@ class MmsPlugin:
                              f'({", ".join(missing)}). Run plaid-models with a Python that has them.')
 
     def preflight(self) -> None:
+        # cuda:N is the GPU nvidia-smi numbers N, as for every plug-in.
+        number_gpus_as_nvidia_smi()
         problem = sp.ffmpeg_problem(settings.current().ffmpeg)
         if problem:
             raise SystemExit(problem)

@@ -528,12 +528,13 @@ def test_validation_leaves_out_words_an_empty_guess_would_score_right():
 
 
 def test_train_model_writes_the_validation_file_and_keeps_the_last_decoder_when_none_was_best(tmp_path, monkeypatch):
+    fake_labse(tmp_path, monkeypatch)
     repo = tmp_path / 'repo'
     (repo / 'src').mkdir(parents=True)
     (repo / 'config').mkdir()
     work, staged, logs = tmp_path / 'work', tmp_path / 'staged', []
 
-    def run_step(python, script, args, cwd, log):
+    def run_step(python, script, args, cwd, log, gpus=None):
         if script == 'make_lexicons.py':
             lex = cwd / 'outputs' / 'lexicons' / cwomp.LANGUAGE
             lex.mkdir(parents=True)
@@ -639,6 +640,31 @@ def _fake_model_libraries(monkeypatch, seen):
         monkeypatch.setitem(sys.modules, name, mod)
 
 
+def fake_labse(tmp_path, monkeypatch):
+    """A copy of LaBSE in the Hugging Face cache, as the training read it."""
+    labse = tmp_path / 'labse'
+    labse.mkdir(exist_ok=True)
+    (labse / 'config.json').write_text('{}')
+    monkeypatch.setattr(cwomp, 'labse_folder', lambda: labse)
+    return labse
+
+
+def test_a_trained_model_records_the_labse_it_read_or_the_training_fails(tmp_path, monkeypatch):
+    """MR-PLUGINS M5: a model records LaBSE's name and digest. A training
+    after which no copy is found fails, since its model would be refused at
+    every load."""
+    labse = fake_labse(tmp_path, monkeypatch)
+    assert cwomp.base_record() == {'base_model': 'sentence-transformers/LaBSE', 'base_digest': cwomp.labse_digest(labse)}
+    monkeypatch.setattr(cwomp, 'labse_folder', lambda: None)
+    monkeypatch.setattr(cwomp, 'run_step', lambda *a, **k: None)
+    repo = tmp_path / 'repo'
+    for d in ('src', 'config'):
+        (repo / d).mkdir(parents=True)
+    with pytest.raises(RuntimeError, match='not in the Hugging Face cache'):
+        cwomp.train_model(tmp_path / 'work', tmp_path / 'staged', [], [], repo=repo, epochs=1, manifest={},
+                          log=lambda m: None)
+
+
 def test_a_model_folder_written_before_the_move_loads_from_its_place_in_the_home(tmp_path, monkeypatch):
     from plaid_models.home import Home
     from plaid_models.plugins.cwomp import CwompPlugin
@@ -652,10 +678,7 @@ def test_a_model_folder_written_before_the_move_loads_from_its_place_in_the_home
     (folder / 'decoder.pt').write_bytes(b'')
     (folder / 'lexicon.csv').write_text('morpheme,gloss,frequency\nev,house,3\nler,PL,2\n', encoding='utf-8')
     # The LaBSE it was trained on, which is the one here (model versions 4 on).
-    labse = tmp_path / 'labse'
-    labse.mkdir()
-    (labse / 'config.json').write_text('{}')
-    monkeypatch.setattr(cwomp, 'labse_folder', lambda: labse)
+    fake_labse(tmp_path, monkeypatch)
     (folder / 'model.json').write_text(json.dumps({**OLD_MODEL_JSON, **cwomp.base_record()}, indent=2),
                                        encoding='utf-8')
 
@@ -826,6 +849,7 @@ def test_the_adapter_settings_come_from_the_settings():
 
 @pytest.mark.parametrize('best_saved', [True, False])
 def test_train_model_stages_the_encoder_without_the_run_folders(tmp_path, monkeypatch, best_saved):
+    fake_labse(tmp_path, monkeypatch)
     """The best encoder is the retrieval folder itself when it has one, else
     its final_model. Either way the staged encoder has the model's files and
     none of the run's folders, final_model included."""
@@ -834,7 +858,7 @@ def test_train_model_stages_the_encoder_without_the_run_folders(tmp_path, monkey
     (repo / 'config').mkdir()
     work, staged = tmp_path / 'work', tmp_path / 'staged'
 
-    def run_step(python, script, args, cwd, log):
+    def run_step(python, script, args, cwd, log, gpus=None):
         out = cwd / 'outputs'
         if script == 'make_lexicons.py':
             (out / 'lexicons' / cwomp.LANGUAGE).mkdir(parents=True)

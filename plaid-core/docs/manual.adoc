@@ -3091,8 +3091,12 @@ A recipe is kept as long as its training's report.
 
 CWoMP's training spreads over every GPU it can see.
 `--cwomp-device` names the one to use, as `cuda:1`, `1` or a GPU UUID from `nvidia-smi -L`, and `cpu` uses none.
+CWoMP's training scripts see that GPU alone, and CWoMP's other work runs on it too.
 On a machine with more than one GPU, `train` and `serve` refuse to start until one is named.
+`--cwomp-device` does not change where NLLB and MMS run, which `--nllb-device` and `--mms-device` say, so CWoMP and NLLB may run on two GPUs, as `--cwomp-device cuda:0 --nllb-device cuda:1`.
+A GPU number means the GPU `nvidia-smi` numbers so, in all three options.
 A `CUDA_VISIBLE_DEVICES` set beforehand is kept, and `--cwomp-device` must then name the same GPU, or `cpu`.
+The other options then count only the GPUs it lets the process see, from `cuda:0`.
 
 A training that runs out of GPU memory is recorded as such, and its page on the Models tab says so.
 A lower `retrieval_batch_size` in the settings (see <<Trained model settings>>) uses less GPU memory, and **Train now** trains the field again.

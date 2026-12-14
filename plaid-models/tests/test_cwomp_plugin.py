@@ -74,7 +74,7 @@ def test_training_gets_the_train_side_only_and_calibrates_on_a_part_of_it(tmp_pa
     p = plugin()
     seen = {}
 
-    def train_model(work, staged, trn, dev, *, repo, epochs, device, manifest, log):
+    def train_model(work, staged, trn, dev, *, repo, epochs, device, manifest, log, gpus):
         seen.update(trn=[r['id'] for r in trn], dev=[r['id'] for r in dev], manifest=dict(manifest), work=work)
         staged.mkdir(parents=True)
         (staged / 'model.json').write_text('{}')
@@ -181,8 +181,8 @@ def test_a_device_that_names_no_single_gpu_is_refused(given):
 
 
 def stub_training(monkeypatch, body):
-    def train_model(work, staged, trn, dev, *, repo, epochs, device, manifest, log):
-        body(work, device, log)
+    def train_model(work, staged, trn, dev, *, repo, epochs, device, manifest, log, gpus):
+        body(work, device, log, gpus)
         staged.mkdir(parents=True)
         (staged / 'model.json').write_text('{}')
 
@@ -197,7 +197,7 @@ def test_every_training_script_sees_the_named_gpu_alone(tmp_path, monkeypatch):
     p = CwompPlugin(device='cuda:3')
     seen = {}
 
-    def body(work, device, log):
+    def body(work, device, log, gpus):
         # The model's own step runner, on a script that reports what it sees.
         src = tmp_path / 'repo' / 'src'
         src.mkdir(parents=True)
@@ -205,20 +205,77 @@ def test_every_training_script_sees_the_named_gpu_alone(tmp_path, monkeypatch):
             'import os, pathlib\n'
             "pathlib.Path('seen').write_text(os.environ.get('CUDA_VISIBLE_DEVICES', 'unset') + ' '"
             " + os.environ.get('CUDA_DEVICE_ORDER', 'unset'))\n")
-        cw.run_step(sys.executable, 'env.py', [], tmp_path / 'repo', log)
+        cw.run_step(sys.executable, 'env.py', [], tmp_path / 'repo', log, gpus)
         seen['device'] = device
 
     stub_training(monkeypatch, body)
     p.train(EXAMPLES, tmp_path / 'w', ctx(), lambda m: None)
     assert (tmp_path / 'repo' / 'seen').read_text() == '3 PCI_BUS_ID'
-    assert seen['device'] == 'cuda:0'
+    # This process runs CWoMP on the same GPU by its own number, and still sees every GPU.
+    assert seen['device'] == 'cuda:3' and 'CUDA_VISIBLE_DEVICES' not in os.environ
 
 
-def test_a_uuid_is_passed_through(tmp_path, monkeypatch):
-    p = CwompPlugin(device='GPU-abc')
-    stub_training(monkeypatch, lambda work, device, log: None)
+def fake_nvidia_smi(monkeypatch, tmp_path, listing):
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / 'nvidia-smi').write_text('#!/bin/sh\ncat <<EOF\n' + listing + 'EOF\n')
+    (bin_dir / 'nvidia-smi').chmod(0o755)
+    monkeypatch.setenv('PATH', f'{bin_dir}:{os.environ["PATH"]}')
+
+
+TWO_GPUS = ('GPU 0: NVIDIA RTX A6000 (UUID: GPU-a2d9cbef-86a7)\n'
+            'GPU 1: NVIDIA RTX A6000 (UUID: GPU-77f0e1aa-0b12)\n'
+            '  MIG 1g.10gb Device 0: (UUID: MIG-11112222)\n')
+
+
+def test_a_uuid_is_its_own_gpu_for_the_scripts_and_its_index_here(tmp_path, monkeypatch):
+    fake_nvidia_smi(monkeypatch, tmp_path, TWO_GPUS)
+    p = CwompPlugin(device='GPU-77f0e1aa-0b12')
+    seen = {}
+    stub_training(monkeypatch, lambda work, device, log, gpus: seen.update(device=device, gpus=gpus))
     p.train(EXAMPLES, tmp_path / 'w', ctx(), lambda m: None)
-    assert os.environ['CUDA_VISIBLE_DEVICES'] == 'GPU-abc' and 'CUDA_DEVICE_ORDER' not in os.environ
+    assert seen == {'device': 'cuda:1', 'gpus': 'GPU-77f0e1aa-0b12'}
+    assert os.environ['CUDA_DEVICE_ORDER'] == 'PCI_BUS_ID' and 'CUDA_VISIBLE_DEVICES' not in os.environ
+    # One nvidia-smi does not list, or a MIG slice, has no index here.
+    for unknown in ('GPU-00000000', 'MIG-11112222'):
+        with pytest.raises(SystemExit, match='no GPU with that UUID'):
+            CwompPlugin(device=unknown).preflight()
+
+
+def test_the_cwomp_device_changes_no_other_plugins_device(tmp_path, monkeypatch):
+    """MR-PLUGINS M1, with the manual's two-GPU example: CWoMP on GPU 0,
+    NLLB on GPU 1. And cpu for CWoMP leaves NLLB and MMS their GPU."""
+    from plaid_models.plugins.mms import MmsPlugin
+    from plaid_models.plugins.nllb import NllbPlugin
+    monkeypatch.setattr(cwomp, 'machine_gpu_count', lambda: 2)
+    CwompPlugin(device='cuda:0').preflight()
+    assert NllbPlugin(device='cuda:1')._device_name() == 'cuda:1' and visible_gpus() == 2
+    assert os.environ['CUDA_DEVICE_ORDER'] == 'PCI_BUS_ID'
+    p = CwompPlugin(device='cpu')
+    p.preflight()
+    assert p.inner_device == 'cpu' and visible_gpus() == 2
+    assert NllbPlugin()._device_name() == 'cuda' and MmsPlugin()._device_name() == 'cuda'
+
+
+def visible_gpus():
+    return cwomp.visible_gpu_count()
+
+
+def test_the_production_command_line_works_unchanged(tmp_path, monkeypatch):
+    """CUDA_VISIBLE_DEVICES pins the process to one GPU by UUID, and
+    --cwomp-device names the same UUID with --mms-device cuda:0: CWoMP and
+    MMS both run on that one GPU, and nothing is renumbered."""
+    from plaid_models.plugins.mms import MmsPlugin
+    uuid = 'GPU-a2d9cbef-86a7-6ae4-691f-387454bcd2e0'
+    monkeypatch.setenv('CUDA_VISIBLE_DEVICES', uuid)
+    p = CwompPlugin(device=uuid)
+    seen = {}
+    stub_training(monkeypatch, lambda work, device, log, gpus: seen.update(device=device, gpus=gpus))
+    p.preflight()
+    p.train(EXAMPLES, tmp_path / 'w', ctx(), lambda m: None)
+    assert seen == {'device': 'cuda:0', 'gpus': uuid}
+    assert os.environ['CUDA_VISIBLE_DEVICES'] == uuid and 'CUDA_DEVICE_ORDER' not in os.environ
+    assert MmsPlugin(device='cuda:0')._device_name() == 'cuda:0'
 
 
 def test_with_several_gpus_visible_and_none_named_training_is_refused(tmp_path, monkeypatch):
@@ -313,12 +370,15 @@ def test_a_device_never_widens_what_the_callers_environment_allows(tmp_path, mon
     monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '')
     with pytest.raises(SystemExit, match='already ""'):
         CwompPlugin(device='1').preflight()
-    # The same GPU, or cpu, is fine, and the caller's order is kept.
+    # The same GPU, or cpu, is fine, and the caller's order and setting are kept.
     monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '2')
-    CwompPlugin(device='cuda:2').preflight()
+    p = CwompPlugin(device='cuda:2')
+    p.preflight()
+    assert p.inner_device == 'cuda:0'
     assert os.environ['CUDA_VISIBLE_DEVICES'] == '2' and 'CUDA_DEVICE_ORDER' not in os.environ
-    CwompPlugin(device='cpu').preflight()
-    assert os.environ['CUDA_VISIBLE_DEVICES'] == ''
+    p = CwompPlugin(device='cpu')
+    p.preflight()
+    assert p.inner_device == 'cpu' and os.environ['CUDA_VISIBLE_DEVICES'] == '2'
 
 
 def test_without_nvidia_smi_the_device_files_count(tmp_path, monkeypatch):

@@ -10,10 +10,19 @@ the vendored scripts with the Python plaid-models runs under, and scoring,
 calibration and serving import torch in this process. Without the extra,
 ``train`` and ``serve`` stop at once and say so (``check_installed``).
 
-One GPU per process: ``--cwomp-device`` names it, and the process and every
-training script it starts see that GPU alone (``CUDA_VISIBLE_DEVICES``),
-since CWoMP's training spreads over every GPU it can see. With more than
-one visible and none named, it refuses rather than take them all.
+One GPU: ``--cwomp-device`` names it. Every training script CWoMP starts
+sees that GPU alone (``CUDA_VISIBLE_DEVICES`` in the script's environment),
+since CWoMP's training spreads over every GPU it can see, and CWoMP's work
+in this process (calibration, scoring, serving) runs on it by its torch
+name. The process's own ``CUDA_VISIBLE_DEVICES`` is never changed, so the
+other plug-ins' devices (``--nllb-device``, ``--mms-device``) are their own.
+With more than one GPU visible and none named, it refuses rather than take
+them all.
+
+GPU numbers. Unless the caller set ``CUDA_VISIBLE_DEVICES`` or
+``CUDA_DEVICE_ORDER``, every GPU plug-in sets ``CUDA_DEVICE_ORDER`` to
+``PCI_BUS_ID`` (``number_gpus_as_nvidia_smi``), so that ``cuda:1`` names the
+GPU ``nvidia-smi`` numbers 1 for every plug-in alike.
 """
 
 import hashlib
@@ -61,11 +70,12 @@ VERSION = f'cwomp@{cw.CWOMP_COMMIT}+{code_digest(__file__, cw.__file__, cw.LORA_
 
 
 def device_visibility(device: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
-    """``--cwomp-device`` as (what ``CUDA_VISIBLE_DEVICES`` is set to, the
-    device named inside the process). One GPU only: ``cuda:1`` or ``1`` (an
-    index as ``nvidia-smi`` lists them), or a UUID such as ``GPU-5c1f...``
-    (``nvidia-smi -L``), each seen inside as ``cuda:0``. ``cpu`` hides every
-    GPU. None is (None, None): nothing is pinned."""
+    """``--cwomp-device`` as (what ``CUDA_VISIBLE_DEVICES`` is set to for
+    CWoMP's training scripts, the device they see it as). One GPU only:
+    ``cuda:1`` or ``1`` (an index as ``nvidia-smi`` lists them), or a UUID
+    such as ``GPU-5c1f...`` (``nvidia-smi -L``), each seen by a script as
+    ``cuda:0``. ``cpu`` hides every GPU. None is (None, None): nothing is
+    pinned."""
     if device is None or str(device).strip() == '':
         return None, None
     d = str(device).strip()
@@ -75,6 +85,56 @@ def device_visibility(device: Optional[str]) -> Tuple[Optional[str], Optional[st
     if name.isdigit() or name.startswith(('GPU-', 'MIG-')):
         return name, 'cuda:0'
     raise ValueError(f'--cwomp-device {d}: name one GPU, as cuda:1, 1 or a GPU UUID (nvidia-smi -L), or cpu.')
+
+
+def number_gpus_as_nvidia_smi() -> None:
+    """Make ``cuda:N`` in this process, and in every process it starts, the
+    GPU ``nvidia-smi`` numbers N, unless the caller set
+    ``CUDA_VISIBLE_DEVICES`` (whose indices keep the order they were meant
+    in) or ``CUDA_DEVICE_ORDER``. It takes effect only before torch first
+    touches CUDA: the commands' preflight runs it first, and a later call in
+    a process whose CUDA has started changes nothing."""
+    if 'CUDA_VISIBLE_DEVICES' in os.environ or 'CUDA_DEVICE_ORDER' in os.environ:
+        return
+    torch = sys.modules.get('torch')
+    if torch is not None and torch.cuda.is_initialized():
+        return
+    os.environ['CUDA_DEVICE_ORDER'] = 'PCI_BUS_ID'
+
+
+def gpu_index(uuid: str) -> Optional[int]:
+    """The index ``nvidia-smi -L`` lists a GPU's UUID at, or None."""
+    try:
+        out = subprocess.run(['nvidia-smi', '-L'], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in out.stdout.splitlines() if out.returncode == 0 else []:
+        head, _, rest = line.partition(':')
+        if head.startswith('GPU ') and head[4:].strip().isdigit() and f'(UUID: {uuid})' in rest:
+            return int(head[4:])
+    return None
+
+
+def process_device(device: Optional[str], visible: Optional[str], caller: Optional[str]) -> Optional[str]:
+    """The torch device CWoMP's work in this process runs on, for
+    ``--cwomp-device`` ``device`` (``visible`` as ``device_visibility``
+    reads it) in a process whose caller set ``CUDA_VISIBLE_DEVICES`` to
+    ``caller`` (or None). The caller's one GPU is ``cuda:0``. Otherwise an
+    index is itself and a UUID the index ``nvidia-smi -L`` lists it at, both
+    in nvidia-smi's numbering (``number_gpus_as_nvidia_smi``)."""
+    if visible is None:
+        return None
+    if visible == '':
+        return 'cpu'
+    if caller is not None:
+        return 'cuda:0'
+    if visible.isdigit():
+        return f'cuda:{visible}'
+    index = gpu_index(visible) if os.environ.get('CUDA_DEVICE_ORDER', 'PCI_BUS_ID') == 'PCI_BUS_ID' else None
+    if index is None:
+        raise RuntimeError(f'--cwomp-device {device}: nvidia-smi -L lists no GPU with that UUID here. Name it by '
+                           'its index, or set CUDA_VISIBLE_DEVICES to the same UUID.')
+    return f'cuda:{index}'
 
 
 def device_files_gpu_count(dev: Path = Path('/dev')) -> int:
@@ -146,9 +206,12 @@ class CwompPlugin:
         #: A named device may narrow it (cpu) or repeat it, never widen it.
         self.caller_visible = os.environ.get('CUDA_VISIBLE_DEVICES')
         try:
-            self.visible, self.inner_device = device_visibility(device)
+            #: What the training scripts' CUDA_VISIBLE_DEVICES is.
+            self.visible, _ = device_visibility(device)
         except ValueError as e:
             raise SystemExit(str(e)) from None
+        #: The torch device of CWoMP's work in this process, set by ``pin``.
+        self.inner_device: Optional[str] = 'cpu' if self.visible == '' else None
         self.epochs = epochs
         self._analyzer = None
 
@@ -180,29 +243,23 @@ class CwompPlugin:
     # --- the one GPU -----------------------------------------------------------
 
     def pin(self) -> None:
-        """Make the named device the only one this process and every process
-        it starts can see, as CUDA_VISIBLE_DEVICES: CWoMP's training scripts
-        wrap their model in DataParallel over every visible GPU, whatever
-        device they are told. Refuses, when no device is named and more than
-        one GPU is visible. Run before torch first touches CUDA."""
+        """Check the named device, and find the torch device CWoMP's work in
+        this process runs on (``inner_device``). The training scripts see it
+        alone (``train``): they wrap their model in DataParallel over every
+        visible GPU, whatever device they are told. The process's own
+        ``CUDA_VISIBLE_DEVICES`` is left as it is, for the other plug-ins.
+        Refuses when no device is named and more than one GPU is visible.
+        Run before torch first touches CUDA."""
         if self.visible is None:
             if visible_gpu_count() > 1:
                 raise RuntimeError(SPREAD_REFUSAL)
             return
-        torch = sys.modules.get('torch')
-        if (torch is not None and torch.cuda.is_initialized()
-                and os.environ.get('CUDA_VISIBLE_DEVICES') != self.visible):
-            raise RuntimeError('CUDA was started in this process before plaid-models could pin '
-                               f'--cwomp-device {self.device}. Start it again.')
         caller = self.caller_visible
         if caller is not None and self.visible != '' and caller.strip() != self.visible:
             raise RuntimeError(f'CUDA_VISIBLE_DEVICES is already "{caller}" here, and --cwomp-device '
                                f'{self.device} names another GPU. Unset it, or name the same GPU.')
-        if caller is None and self.visible and not self.visible.startswith(('GPU-', 'MIG-')):
-            # Indices as nvidia-smi numbers them, not CUDA's fastest-first
-            # order. A caller's own setting keeps the order it was meant in.
-            os.environ['CUDA_DEVICE_ORDER'] = 'PCI_BUS_ID'
-        os.environ['CUDA_VISIBLE_DEVICES'] = self.visible
+        number_gpus_as_nvidia_smi()
+        self.inner_device = process_device(self.device, self.visible, caller)
 
     def preflight(self) -> None:
         """What the commands check before a pass or a server starts."""
@@ -279,7 +336,7 @@ class CwompPlugin:
         manifest = {'project_id': ctx.project_id, 'gloss_field': ctx.field_name,
                     'gloss_field_id': ctx.field_id, 'translation_field': ctx.translation_field}
         cw.train_model(work, staged, trn, dev, repo=self.repo, epochs=self.epochs,
-                       device=self.inner_device, manifest=manifest, log=log)
+                       device=self.inner_device, manifest=manifest, log=log, gpus=self.visible)
         shutil.rmtree(work, ignore_errors=True)
         return staged
 
