@@ -2814,7 +2814,8 @@ On the projects it covers, a maintainer's `serve` does all that an administrator
 A project should have one server serving its models.
 The first account whose `serve` offers a project's trained models holds their services on that project, and another account's `serve` is refused there, with a line such as `Cannot serve 'trained-models' on project ID: HTTP 403: Service 'trained-models' belongs to Ada on this project. An admin can release it.`
 That server leaves the project alone until it is restarted.
-Its `train` skips the project too, with one line in the log, such as `Lexicon work (ID): skipped, the model server of Ada serves it.`, and trains and publishes nothing there.
+An account that stops maintaining a project, made a writer or a reader or removed, no longer holds its services there.
+Its `train` skips the project too, with one line in the log, such as `Lexicon work (ID): skipped, the model server of Ada holds it.`, and trains and publishes nothing there.
 An administrator's server covers every IGT project, so a maintainer's own server suits a Plaid server where no administrator runs one.
 To move a project to another account's server, the account whose server held it stops its `serve` and `train`, and an administrator releases the project's services in the IGT app's admin area, under **Services**.
 

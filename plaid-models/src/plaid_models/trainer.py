@@ -433,7 +433,7 @@ class Trainer:
             try:
                 holder = self._served_by_another(p['id'])
                 if holder is not None:
-                    self.log(f'{p.get("name")} ({p["id"]}): skipped, the model server of {holder} serves it.')
+                    self.log(f'{p.get("name")} ({p["id"]}): skipped, the model server of {holder} holds it.')
                     continue
                 self.project_pass(p['id'])
             except Exception:  # noqa: BLE001 - one project's failure is not the others'

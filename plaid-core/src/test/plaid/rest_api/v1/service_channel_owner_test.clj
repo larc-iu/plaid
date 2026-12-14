@@ -277,3 +277,33 @@
     (testing "the release still reaches it"
       (is (= 204 (:status (release! fix/admin-token pid "svc"))))
       (is (= [] (services-list fix/admin-token pid))))))
+
+(deftest losing-maintainer-rights-releases-an-accounts-ids-on-the-project
+  ;; REV-FIX-SERVE M2: a maintainer demoted or removed kept the project's
+  ;; service ids, so no other account's service could run there and every
+  ;; other account's model pass skipped it. Losing maintainer rights releases
+  ;; them, as deactivation does. Other roles' claims stay.
+  (events/reset-state!)
+  (let [pid (h/create-test-project admin-request "Claims M")
+        other (h/create-test-project admin-request "Claims M2")
+        offline! (fn [p sid]
+                   (let [opened (open! fix/user1-token p sid)]
+                     (is (= 200 (:status (:resp opened))))
+                     (reset! (:closed opened) true)
+                     (events/unregister-service-channel! p sid (events/get-service-channel p sid))))
+        holder (fn [p] (:claimed-by (first (services-list fix/admin-token p))))]
+    (maintainer! pid "user1@example.com")
+    (maintainer! other "user1@example.com")
+    (offline! pid "svc")
+    (offline! other "svc")
+    (testing "demoted to writer: released on that project only"
+      (writer! pid "user1@example.com")
+      (is (nil? (holder pid)))
+      (is (= "user1@example.com" (holder other))))
+    (testing "a writer's claim stays when they become a reader"
+      (offline! pid "svc")
+      (api-call admin-request {:method :post :path (str "/api/v1/projects/" pid "/readers/user1@example.com")})
+      (is (= "user1@example.com" (holder pid))))
+    (testing "removed as a maintainer: released"
+      (api-call admin-request {:method :delete :path (str "/api/v1/projects/" other "/maintainers/user1@example.com")})
+      (is (nil? (holder other))))))

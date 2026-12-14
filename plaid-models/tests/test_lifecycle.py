@@ -423,7 +423,7 @@ def test_a_pass_skips_a_project_another_accounts_model_server_holds(tmp_path):
     Trainer(client, home, Plugins(), 'lookup', log=said.append).run()
     assert home.records.runs(F.PID) == [] and home.records.states(F.PID) == {}
     assert client.config_writes == [] and client.notices == []
-    assert 'Demo (p1): skipped, the model server of Admin serves it.' in said
+    assert 'Demo (p1): skipped, the model server of Admin holds it.' in said
     client.services = {F.PID: [{**held, 'online': False, 'claimed_by_you': True}]}
     trainer(client, home).run()
     assert home.records.active(F.PID, F.GLOSS) is not None and 'trainedModelsStatus' in client.project['config']['igt']

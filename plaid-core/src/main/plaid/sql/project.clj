@@ -14,6 +14,7 @@
             [plaid.sql.datasource :as psd]
             [plaid.sql.operation :as op :refer [submit-operation!]]
             [plaid.sql.pagination :as pagination]
+            [plaid.sql.service-registry :as service-registry]
             [plaid.sql.user :as user]
             [plaid.sql.vocab-layer :as vocab-layer])
   (:refer-clojure :exclude [get merge]))
@@ -946,6 +947,10 @@
   ;; carries an accurate pre-image (e.g. user was a reader, now they're
   ;; a writer — both states are visible).
   (let [pre-acl (fetch-project-acl-snapshot tx project-id)]
+    ;; A maintainer made a writer or a reader no longer holds the project's
+    ;; service ids, as on deactivation.
+    (when (and (= "maintainer" (role-held pre-acl user-id)) (not= "maintainer" role))
+      (service-registry/release-on-project! tx project-id user-id))
     ;; Roles are mutually exclusive: clear any existing role this user holds
     ;; on this project, then grant the new one.
     ;; NOTE: DELETE-then-INSERT exposes a momentary empty-role state
@@ -980,6 +985,10 @@
     (when (= held role)
       (psc/execute! tx {:delete-from :notifications
                         :where [:and [:= :project_id project-id] [:= :recipient_id user-id]]}))
+    ;; A maintainer removed no longer holds the project's service ids, as on
+    ;; deactivation.
+    (when (and (= held role) (= "maintainer" role))
+      (service-registry/release-on-project! tx project-id user-id))
     (audit-project-acl-change! tx project-id pre-acl)))
 
 (def ^:private role-op-types

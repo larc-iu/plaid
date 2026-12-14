@@ -115,6 +115,14 @@
   (psc/execute! db {:delete-from :service_claims
                     :where [:= :user_id user-id]}))
 
+(defn release-on-project!
+  "Drop every claim `user-id` holds on the project: an account that no
+  longer maintains it holds none of its ids, so another account's service
+  may register them. Unaudited, as the claims are."
+  [db project-id user-id]
+  (psc/execute! db {:delete-from :service_claims
+                    :where [:and [:= :project_id project-id] [:= :user_id user-id]]}))
+
 (defn claims
   "Who holds each claimed service id on the project, as {service-id user-id}."
   [db project-id]
