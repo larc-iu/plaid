@@ -536,7 +536,8 @@ class NllbPlugin:
                 ('environment', 'device', self._device_name()),
                 ('lora', 'rank', s.lora_rank), ('lora', 'alpha', s.lora_alpha),
                 ('lora', 'dropout', s.lora_dropout), ('lora', 'targetModules', ','.join(s.lora_target_modules))]
-        rows += [('libraries', name, library_version(name)) for name in ('torch', 'transformers', 'tokenizers', 'peft')]
+        rows += [('libraries', name, library_version(name))
+                 for name in ('torch', 'transformers', 'tokenizers', 'peft', 'huggingface-hub')]
         return rows
 
     # --- the model ----------------------------------------------------------------------

@@ -306,6 +306,7 @@ def test_the_recipe_records_the_lora_settings(tmp_path):
     assert (got[('lora', 'rank')], got[('lora', 'alpha')], got[('lora', 'dropout')]) == (16, 32, 0.05)
     assert got[('lora', 'targetModules')] == 'q_proj,v_proj,k_proj,out_proj'
     assert got[('environment', 'device')] == 'cuda:1' and ('libraries', 'peft') in got
+    assert ('libraries', 'huggingface-hub') in got
 
 
 def test_the_manifest_records_the_base_and_the_adapter(tmp_path):
