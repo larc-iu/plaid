@@ -1926,7 +1926,7 @@ While a field is off, its trained model is not offered, and is kept for when it 
 Its block says so and shows only its past trainings, and a field never trained says that no model has been trained for it.
 
 A translation field needs its language before it can be turned on.
-A maintainer picks it under **Settings → Annotation**, in the field's **Language** column (see <<_annotation>>).
+A maintainer picks it under **Settings → Annotation**, in the field's **Language tag** column (see <<_annotation>>).
 Until then the field's block links there, to the field's list.
 Changing the language trains the field's model again at the next training, and **Trainings** says it was started by **Language changed**.
 Until then, and while a training for the new language fails, the model trained for the old language is not offered, and its block says so.
@@ -2252,9 +2252,9 @@ Each field records a little about itself, which exports, guesses and services re
 |===
 | Setting | On | What it says
 
-| **Language**
+| **Language tag**
 | Every field
-| The language its values are in, as an export tag such as `pmy` or `nl`. FLEx and ELAN exports label the field with it. On the sentence field whose role is the translation it is a training language picked from a list instead (see below).
+| The language its values are in, as a BCP 47 tag, usually an ISO 639 code such as `pmy` or `nl`. FLEx exports label the field with it. On the sentence field whose role is the translation it is a training language picked from a list instead (see below).
 
 | **Lexicon field**
 | Word and morpheme fields
@@ -2265,7 +2265,7 @@ Each field records a little about itself, which exports, guesses and services re
 | The translation, the literal translation, a note, or none. Exports read it to know which field is the free translation, and services write their translations into that field.
 |===
 
-On the sentence field whose role is the translation, **Language** is a list of the languages a trained translation model can translate into, marked **Training language** (see <<_trained_models>>).
+On the sentence field whose role is the translation, **Language tag** is a list of the languages a trained translation model can translate into, marked **Training language** (see <<_trained_models>>).
 Typing a language's first letters in the open list finds it.
 It starts empty until a language is picked, even when the field already has an export tag, which then shows under the list, and no model is trained for the field until then.
 The language picked is also the tag the exports read.

@@ -1147,7 +1147,15 @@ export const VocabularyDetail = () => {
                 <th className="px-3 py-2 text-left font-medium">{t('Inline')}</th>
                 <th className="px-3 py-2 text-left font-medium">{t('Type')}</th>
                 <th className="px-3 py-2 text-left font-medium">{t('Shown on')}</th>
-                <th className="px-3 py-2 text-left font-medium">{t('Language')}</th>
+                <th className="px-3 py-2 text-left font-medium">
+                  <span
+                    title={t(
+                      'BCP 47 tag, usually an ISO 639 code such as en or lez. Labels the field in exports.',
+                    )}
+                  >
+                    {t('Language tag')}
+                  </span>
+                </th>
                 <th className="px-3 py-2 text-left font-medium">{t('Role')}</th>
                 {showTagsetCol && (
                   <th className="px-3 py-2 text-left font-medium">{t('Tagset')}</th>

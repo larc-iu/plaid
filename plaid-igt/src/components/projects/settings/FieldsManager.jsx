@@ -738,8 +738,12 @@ export const FieldsManager = ({
                 <th className="w-[12%] px-3 py-2 text-left font-medium">{t('Scope')}</th>
                 <th className="px-3 py-2 text-left font-medium">{t('Field name')}</th>
                 <th className="px-3 py-2 text-left font-medium">
-                  <span title={t('Writing-system tag for FLEx export, such as en or tur.')}>
-                    {t('Language')}
+                  <span
+                    title={t(
+                      'BCP 47 tag, usually an ISO 639 code such as en or lez. Labels the field in FLEx exports. On a translation field, also the language its model translates into.',
+                    )}
+                  >
+                    {t('Language tag')}
                   </span>
                 </th>
                 <th className="w-[15%] px-3 py-2 text-left font-medium">

@@ -128,7 +128,9 @@ const LanguageGroup = ({ prefix, title, description, lang, onChange, coordinates
           label={t('Writing system tag')}
           value={lang.tag}
           placeholder={t('e.g. {address}', { address: 'lez' })}
-          hint={t('A tag is letters and hyphens, like lez or qaa-x-lezgi.')}
+          hint={t(
+            'A BCP 47 tag, usually an ISO 639 code such as lez, or a private one such as qaa-x-lezgi.',
+          )}
           invalid={lang.tag !== '' && !isLangTag(lang.tag)}
           onChange={(v) => set({ tag: v.trim() })}
         />

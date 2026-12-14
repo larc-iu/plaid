@@ -2930,7 +2930,7 @@ A machine that cannot may have the folder copied in by hand.
 
 IMPORTANT: NLLB's weights are licensed CC-BY-NC 4.0, for non-commercial use only.
 
-A translation field trains only once a person has picked its language in the IGT app (the field's Language column under Settings, Annotation), since NLLB must be told the language it translates into.
+A translation field trains only once a person has picked its language in the IGT app (the field's Language tag column under Settings, Annotation), since NLLB must be told the language it translates into.
 A language NLLB does not have shows as not supported, and the field does not train.
 A changed language trains the field again at the next pass, and the new model goes into use whatever its scores, since the old one translates into another language.
 A model is offered to the IGT app only while the field's language is the one it was trained for, so between the change and that pass the field has no trained translation service.
