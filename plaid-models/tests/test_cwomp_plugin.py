@@ -694,6 +694,25 @@ def test_a_server_without_labse_fetches_it_once_then_checks_it(tmp_path, monkeyp
     assert cw.base_mismatch({**m, 'base_digest': cw.labse_digest(fetched)}) is None
 
 
+def test_a_cached_labse_that_lacks_a_file_is_fetched_at_a_load_as_at_a_training(tmp_path, monkeypatch):
+    """REV-FIX-PLUGINS R2-a: a cache whose snapshot lacks a counted file
+    (an older library fetched another weight format) was never fetched
+    into, so every load was refused and every training failed."""
+    from labse_fake import make_labse
+    partial = make_labse(tmp_path / 'partial')
+    (partial / '2_Dense' / 'model.safetensors').unlink()
+    monkeypatch.setattr(cw, 'labse_folder', lambda: partial)
+    whole = make_labse(tmp_path / 'whole')
+    fetched = []
+    monkeypatch.setattr(cw, 'fetch_labse', lambda: fetched.append(1) or whole)
+    m = {'base_model': cw.BASE_MODEL, 'base_digest': cw.labse_digest(whole)}
+    assert cw.base_mismatch(m) is None and fetched == [1]
+    assert cw.base_record(fetch=True)['base_digest'] == cw.labse_digest(whole)
+    # Nothing fetched: the log says what to do.
+    monkeypatch.setattr(cw, 'fetch_labse', lambda: None)
+    assert 'run the model server once with network access' in cw.base_mismatch(m)
+
+
 def test_the_cli_numbers_gpus_as_nvidia_smi_before_anything_else(monkeypatch):
     """REV M-B: cli.main sets the order before any plug-in can start CUDA,
     unless the caller set CUDA_VISIBLE_DEVICES or CUDA_DEVICE_ORDER."""

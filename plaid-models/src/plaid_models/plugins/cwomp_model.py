@@ -395,21 +395,39 @@ def labse_digest(folder: Optional[Path]) -> Optional[str]:
     return h.hexdigest()[:16]
 
 
+def labse_here(fetch: bool) -> tuple:
+    """``(folder, digest)`` of the LaBSE here. ``fetch``: fetch its files
+    that count when the cache's copy has no digest, none at all or one that
+    lacks a file (``fetch_labse``). Either may be None."""
+    folder = labse_folder()
+    digest = labse_digest(folder)
+    if digest is None and fetch:
+        folder = fetch_labse() or folder
+        digest = labse_digest(folder)
+    return folder, digest
+
+
 def base_record(fetch: bool = False) -> dict:
     """What a model records of the LaBSE it is trained on. ``fetch``: fetch
-    it when the cache has none (``fetch_labse``), as a first training must."""
-    return {'base_model': BASE_MODEL, 'base_digest': labse_digest(labse_folder() or (fetch_labse() if fetch else None))}
+    it when the cache has no whole copy (``labse_here``), as a first training must."""
+    return {'base_model': BASE_MODEL, 'base_digest': labse_here(fetch)[1]}
+
+
+#: Why a model cannot load when no whole copy of LaBSE is here or can be fetched, for the log.
+LABSE_MISSING = (f'This model needs its base model, {BASE_MODEL}, in the Hugging Face cache. It is not there '
+                 'whole and could not be downloaded: run the model server once with network access, or copy '
+                 'the cache from a machine that has it.')
 
 
 def base_mismatch(manifest: dict) -> Optional[str]:
     """Why a model cannot load on the LaBSE here, or None. A model that
-    records no digest of its base is one of another base."""
+    records no digest of its base is one of another base. A copy here with
+    no digest is fetched first, as a training does."""
     if manifest.get('base_model') != BASE_MODEL:
         return f'This model was trained on {manifest.get("base_model")}, not {BASE_MODEL}.'
-    folder = labse_folder() or fetch_labse()
-    have = labse_digest(folder)
+    folder, have = labse_here(fetch=True)
     if have is None:
-        return f'This model needs its base model, {BASE_MODEL}, in the Hugging Face cache, and it is not there.'
+        return LABSE_MISSING
     if have != manifest.get('base_digest'):
         return (f'This model was trained on another copy of {BASE_MODEL} than the one in {folder} '
                 f'(digest {manifest.get("base_digest")}, here {have}).')
