@@ -473,7 +473,7 @@ class Host:
                     plugin = self.plugins.get(run['plugin'])
                 except Exception as e:  # noqa: BLE001 - a plug-in that cannot load serves nothing
                     self._problem(act.PLUGIN, f'Cannot offer the {run["plugin"]} model of field {f.id}: {e}', pid,
-                                  f'{run["plugin"]}: {e}')
+                                  plugin=run['plugin'])
                     continue
                 if task_of(plugin) == TRANSLATION and not serves_language(plugin, f.language, run):
                     continue
@@ -499,7 +499,7 @@ class Host:
             if token_refused(e):
                 # It never comes back: the token is read once, at the start.
                 raise refused_token_exit(e) from None
-            self._problem(act.NO_PROJECTS, f'Cannot read the projects ({e}). Will try again.', detail=e)
+            self._problem(act.NO_PROJECTS, f'Cannot read the projects ({e}). Will try again.')
             return False
         projects = [p for p in listed if self.reach.covers(p)]
         for p in listed:
@@ -545,11 +545,11 @@ class Host:
                 service.handle_service_request, spec.extras, on_status=self._on_status)
         except ServiceRegistrationError as e:
             self._refused[spec.key] = spec
-            self._problem(act.REFUSED, f'{e} This server leaves it alone until it restarts.', spec.project_id, e)
+            self._problem(act.REFUSED, f'{e} This server leaves it alone until it restarts.', spec.project_id)
             return
         except Exception as e:  # noqa: BLE001 - tried again next pass
             self._problem(act.NOT_OFFERED, f'Cannot open {spec.service_id} on project {spec.project_id} yet: {e}',
-                          spec.project_id, e)
+                          spec.project_id)
             return
         self._refused.pop(spec.key, None)
         self.channels[spec.key] = (spec, reg, service)
@@ -590,7 +590,7 @@ class Host:
                 continue
             except Exception as e:  # noqa: BLE001 - tried again next pass
                 self._problem(act.CANNOT_CONNECT, f'Cannot open {CONTROL_SERVICE_ID} on project {pid} yet: {e}',
-                              pid, e)
+                              pid)
                 continue
             self.controls[pid] = (reg, service)
 
@@ -743,10 +743,11 @@ class Host:
         return self.activity.request(helper, project_id=spec.project_id, unit_id=spec.field_id, field_name=name,
                                      task=task, requester=getattr(helper, 'requester_id', None))
 
-    def _problem(self, kind: str, line: str, project_id: Optional[str] = None, detail=None) -> None:
-        """Log ``line`` and note the problem for the admin area."""
+    def _problem(self, kind: str, line: str, project_id: Optional[str] = None, plugin: Optional[str] = None) -> None:
+        """Log ``line``, which says what went wrong, and note the problem
+        for the admin area, which says only its kind and projects."""
         self.log(line)
-        self.activity.problem(kind, project_id, detail)
+        self.activity.problem(kind, project_id, plugin)
 
     def _note_refused_control(self, project_id: str, error) -> None:
         """A project whose control channel Plaid refused: held by another
@@ -761,16 +762,16 @@ class Host:
             except Exception:  # noqa: BLE001 - not known: a problem, as any refusal
                 holder = None
         if holder is None:
-            self.activity.problem(act.REFUSED, project_id, error)
+            self.activity.problem(act.REFUSED, project_id)
         else:
             self.activity.held(project_id, holder or None)
 
-    def _note_status(self, event: str, project_id: str, detail) -> None:
+    def _note_status(self, event: str, project_id: str) -> None:
         """A connection's change, noted as a problem where it is one."""
         kind = {'disconnected': act.DISCONNECTED, 'reconnected': act.RECONNECTED, 'waiting': act.CANNOT_CONNECT,
                 'stopped': act.ENDED}.get(event)
         if kind:
-            self.activity.problem(kind, project_id, detail)
+            self.activity.problem(kind, project_id)
 
     def _reap_trainings(self) -> None:
         """Forget the passes this server started that ended. What one was
@@ -798,13 +799,13 @@ class Host:
                         self._fail_asks(pid, never)
                         self._problem(act.PASS_ENDED, f'The training pass on project {pid} ended (exit code {code}) '
                                       f'without reaching {len(never)} training(s) asked for: failed. Its output '
-                                      'above says why.', pid, f'exit code {code}')
+                                      'above says why.', pid)
                         ended.append(pid)
         for pid in ended:
             try:
                 self.publish_status(pid)
             except Exception as e:  # noqa: BLE001 - the next pass publishes it
-                self._problem(act.NOT_PUBLISHED, f'The status of project {pid} could not be published: {e}', pid, e)
+                self._problem(act.NOT_PUBLISHED, f'The status of project {pid} could not be published: {e}', pid)
 
     def _fail_asks(self, project_id: str, runs: List[dict]) -> None:
         """End as failed the trainings asked for that a pass left waiting,
@@ -991,7 +992,7 @@ class Host:
     def _on_status(self, event, project_id, detail=None) -> None:
         if event in ('disconnected', 'stopped', 'waiting'):
             self.log(f'Channel on project {project_id}: {event} ({detail}).')
-        self._note_status(event, project_id, detail)
+        self._note_status(event, project_id)
 
     def _forget_stale(self, projects, desired: Dict[Key, ChannelSpec], controls: set = frozenset()) -> None:
         """Forget this server's ids a project still lists but nobody serves:
@@ -1054,8 +1055,7 @@ class Host:
                 try:
                     self.sync()
                 except Exception as e:  # noqa: BLE001 - one bad pass is not the end
-                    self._problem(act.CHECK_FAILED, f'Sync failed:\n{traceback.format_exc()}',
-                                  detail=f'{type(e).__name__}: {e}')
+                    self._problem(act.CHECK_FAILED, f'Sync failed:\n{traceback.format_exc()}')
                 time.sleep(self.sync_interval)
         except KeyboardInterrupt:
             self.log('Stopping…')

@@ -96,11 +96,13 @@ CREATE TABLE IF NOT EXISTS passes (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL,            -- nightly | asked (serve's, for a Train now) | now (--now)
     started_at TEXT NOT NULL,
-    finished_at TEXT,              -- NULL while it runs, or when it was stopped
+    finished_at TEXT,              -- NULL while it runs, or when it was killed
+    ended TEXT,                    -- finished | stopped (Ctrl+C) | failed (an error, a project's included), NULL as finished_at
     trained INTEGER,               -- trainings whose model was put in use
     kept INTEGER,                  -- trainings whose model did no better, the one in use kept
     failed INTEGER,                -- trainings that failed
-    skipped INTEGER                -- fields it decided and did not train
+    skipped INTEGER,               -- fields it decided and did not train
+    projects_failed INTEGER        -- projects whose pass raised an error
 );
 """
 
@@ -497,9 +499,12 @@ class Records:
         with self._conn() as c:
             return c.execute('INSERT INTO passes (kind, started_at) VALUES (?, ?)', (kind, now_iso())).lastrowid
 
-    def end_pass(self, pass_id: int, decided: int, run_ids: Iterable[str]) -> None:
-        """Record the pass ended now: ``decided`` is how many fields it
-        decided, ``run_ids`` the trainings it began, read for how each ended."""
+    def end_pass(self, pass_id: int, ended: str, decided: int, run_ids: Iterable[str],
+                 projects_failed: int = 0) -> None:
+        """Record the pass ended now and how (``finished``, ``stopped`` or
+        ``failed``): ``decided`` is how many fields it decided, ``run_ids``
+        the trainings it began, read for how each ended, ``projects_failed``
+        how many projects raised an error."""
         ids = list(run_ids)
         with self._conn() as c:
             ran = [c.execute('SELECT status, decision FROM runs WHERE id = ?', (r,)).fetchone() for r in ids]
@@ -507,8 +512,9 @@ class Records:
             trained = sum(1 for r in ran if r['status'] == 'trained' and r['decision'] == 'promoted')
             kept = sum(1 for r in ran if r['status'] == 'trained' and r['decision'] != 'promoted')
             failed = sum(1 for r in ran if r['status'] == 'failed')
-            c.execute('UPDATE passes SET finished_at = ?, trained = ?, kept = ?, failed = ?, skipped = ? '
-                      'WHERE id = ?', (now_iso(), trained, kept, failed, max(0, decided - len(ran)), pass_id))
+            c.execute('UPDATE passes SET finished_at = ?, ended = ?, trained = ?, kept = ?, failed = ?, skipped = ?, '
+                      'projects_failed = ? WHERE id = ?',
+                      (now_iso(), ended, trained, kept, failed, max(0, decided - len(ran)), projects_failed, pass_id))
 
     def last_pass(self) -> Optional[Dict[str, Any]]:
         """The last pass that started, as the admin area reads it, or None."""
@@ -517,7 +523,8 @@ class Records:
         if row is None:
             return None
         return {'kind': row['kind'], 'startedAt': row['started_at'], 'finishedAt': row['finished_at'],
-                'trained': row['trained'], 'kept': row['kept'], 'failed': row['failed'], 'skipped': row['skipped']}
+                'ended': row['ended'], 'trained': row['trained'], 'kept': row['kept'], 'failed': row['failed'],
+                'skipped': row['skipped'], 'projectsFailed': row['projects_failed']}
 
     def interrupted_runs(self) -> List[Dict[str, Any]]:
         """Runs left ``training`` by a pass that was killed."""

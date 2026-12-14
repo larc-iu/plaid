@@ -250,8 +250,10 @@ class Trainer:
         self.log = log
         #: Per project id, per unit id, what the pass decided (for a caller or a test).
         self.decisions: Dict[str, Dict[str, Decision]] = {}
-        #: The trainings this pass began, for its record (records.end_pass).
+        #: The trainings this pass began, and how many projects raised, for
+        #: its record (records.end_pass).
         self._began: List[str] = []
+        self._projects_failed = 0
         #: This code's version, ``(commit or package version, changed)``,
         #: read once when the pass starts (``code``).
         self._code = None
@@ -318,27 +320,36 @@ class Trainer:
 
     def run(self, project_ids: Optional[List[str]] = None) -> None:
         with self._locked():
-            self.code()
-            self._check_server()
-            for plugin in self.task_plugins.values():
-                preflight = getattr(plugin, 'preflight', None)
-                if preflight:
-                    preflight()
-            if not self.dry_run:
-                # Scratch, and runs, a killed pass left behind.
-                shutil.rmtree(self.home.path / 'work', ignore_errors=True)
-                self._end_interrupted()
-                # What a killed pass had decided to train and not begun: not
-                # a person's ask, so not a reason for serve to start a pass.
-                self.records.drop_waiting(r['id'] for r in self.records.waiting_runs() if not is_ask(r))
-            # This pass's decisions and trainings only, so that its counts are its own.
-            self.decisions, self._began = {}, []
+            # This pass's decisions, trainings and failed projects only, so
+            # that its counts are its own. Recorded from the start, so that
+            # a pass that cannot reach Plaid, or whose plug-in fails its
+            # check, is a failed pass and not none.
+            self.decisions, self._began, self._projects_failed = {}, [], 0
             pass_id = None if self.dry_run else self.records.begin_pass(self._pass_kind())
+            ended = 'failed'
             try:
+                self.code()
+                self._check_server()
+                for plugin in self.task_plugins.values():
+                    preflight = getattr(plugin, 'preflight', None)
+                    if preflight:
+                        preflight()
+                if not self.dry_run:
+                    # Scratch, and runs, a killed pass left behind.
+                    shutil.rmtree(self.home.path / 'work', ignore_errors=True)
+                    self._end_interrupted()
+                    # What a killed pass had decided to train and not begun: not
+                    # a person's ask, so not a reason for serve to start a pass.
+                    self.records.drop_waiting(r['id'] for r in self.records.waiting_runs() if not is_ask(r))
                 self._run(project_ids)
+                ended = 'failed' if self._projects_failed else 'finished'
+            except KeyboardInterrupt:
+                ended = 'stopped'
+                raise
             finally:
                 if pass_id is not None:
-                    self.records.end_pass(pass_id, sum(len(d) for d in self.decisions.values()), self._began)
+                    self.records.end_pass(pass_id, ended, sum(len(d) for d in self.decisions.values()),
+                                          self._began, self._projects_failed)
 
     def _pass_kind(self) -> str:
         """How this pass was started, for the admin area: by serve for a
@@ -509,6 +520,7 @@ class Trainer:
                     continue
                 self.project_pass(p['id'])
             except Exception:  # noqa: BLE001 - one project's failure is not the others'
+                self._projects_failed += 1
                 self.log(f'Project {p.get("name")} ({p["id"]}) failed:\n{traceback.format_exc()}')
         # Only a whole listing says a project is gone: never one narrowed by
         # --project, and a listing that failed raised before this. Only an

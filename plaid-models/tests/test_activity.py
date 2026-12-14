@@ -6,6 +6,8 @@ keep."""
 
 import fcntl
 
+import pytest
+
 from plaid_client import testing as servicetest
 from plaid_client.services import ServiceRegistrationError
 
@@ -35,10 +37,9 @@ def test_a_models_requests_are_noted_newest_first_with_how_each_ended(tmp_path):
     assert isinstance(done['ms'], int) and done['at']
     assert (failed['result'], failed['reason']) == ('failed', reason)
     # Nothing of what was asked: only these.
-    assert set(done) == {'at', 'projectId', 'unitId', 'fieldName', 'task', 'requester', 'result', 'reason', 'ms'}
-    [gloss] = state['tasks']
-    assert (gloss['task'], gloss['requests'], gloss['failed']) == ('gloss', 2, 1)
-    assert [f['reason'] for f in gloss['failures']] == [reason]
+    assert set(done) == {'id', 'at', 'projectId', 'unitId', 'fieldName', 'task', 'requester', 'result', 'reason',
+                         'ms'}
+    assert state['tasks'] == [{'task': 'gloss', 'requests': 2, 'failed': 1}]
 
 
 def test_a_request_stopped_or_forgotten_says_so():
@@ -54,31 +55,64 @@ def test_a_request_stopped_or_forgotten_says_so():
 
 def test_the_requests_kept_are_bounded_and_the_counts_are_not():
     activity = act.Activity()
-    for i in range(act.REQUESTS + 50):
+
+    def ask(fail):
         r = activity.request(servicetest.Helper(), project_id='p', unit_id='u', field_name=None,
                              task='translation', requester='a@x.com')
-        if i % 10 == 0:
-            r.helper.error(f'failure {i}')
+        if fail:
+            r.helper.error(f'failure {fail}')
         else:
             r.helper.complete({})
+
+    for i in range(1, 8):
+        ask(i)
+    for _ in range(act.REQUESTS + 50):
+        ask(None)
+    ask(8)
     state = activity.state()
-    assert len(state['requests']) == act.REQUESTS
-    [t] = state['tasks']
-    assert (t['requests'], t['failed']) == (act.REQUESTS + 50, 25)
-    assert [f['reason'] for f in t['failures']] == [f'failure {i}' for i in (240, 230, 220, 210, 200)]
+    # The last 200, and besides them the last failures of the task, each once
+    # and newest first.
+    assert len(state['requests']) == act.REQUESTS + act.FAILURES - 1
+    failed = [r['reason'] for r in state['requests'] if r['result'] == 'failed']
+    assert failed == ['failure 8', 'failure 7', 'failure 6', 'failure 5', 'failure 4']
+    ids = [r['id'] for r in state['requests']]
+    assert ids == sorted(set(ids), reverse=True)
+    assert state['tasks'] == [{'task': 'translation', 'requests': act.REQUESTS + 58, 'failed': 8}]
 
 
-def test_problems_of_one_kind_in_a_row_are_one_entry_and_bounded():
+def test_a_send_that_raises_is_not_noted_as_answered():
+    class Broken(servicetest.Helper):
+        def complete(self, data=None):
+            raise OSError('gone')
+
+    activity = act.Activity()
+    r = activity.request(Broken(), project_id='p', unit_id='u', field_name=None, task='gloss', requester=None)
+    with pytest.raises(OSError):
+        r.helper.complete({})
+    r.end()
+    assert [e['result'] for e in activity.state()['requests']] == ['gone']
+
+
+def test_an_event_is_counted_into_the_earlier_one_of_its_kind_and_a_standing_fault_is_not():
     activity = act.Activity()
     for pid in ('a', 'b', 'a'):
-        activity.problem(act.DISCONNECTED, pid, 'Connection refused')
+        activity.problem(act.DISCONNECTED, pid)
     activity.problem(act.RECONNECTED, 'a')
     [back, lost] = activity.state()['problems']
-    assert (lost['kind'], lost['count'], lost['projectIds'], lost['detail']) == (
-        act.DISCONNECTED, 3, ['a', 'b'], 'Connection refused')
+    assert (lost['kind'], lost['count'], lost['projectIds']) == (act.DISCONNECTED, 3, ['a', 'b'])
     assert (back['kind'], back['count']) == (act.RECONNECTED, 1)
+    # Two standing faults found at each check, in turn: one entry each, with
+    # no count, the last found first.
+    for _ in range(5):
+        activity.problem(act.PLUGIN, 'a', plugin='cwomp')
+        activity.problem(act.NO_PROJECTS)
+    problems = activity.state()['problems']
+    assert [(p['kind'], p['count']) for p in problems] == [
+        (act.NO_PROJECTS, None), (act.PLUGIN, None), (act.RECONNECTED, 1), (act.DISCONNECTED, 3)]
+    assert problems[1]['plugin'] == 'cwomp'
+    # Another plug-in is another entry, and the entries are bounded.
     for i in range(act.PROBLEMS + 5):
-        activity.problem(act.PLUGIN, None, f'no {i}')
+        activity.problem(act.PLUGIN, None, plugin=f'p{i}')
     assert len(activity.state()['problems']) == act.PROBLEMS
 
 
@@ -110,7 +144,8 @@ def test_a_project_another_accounts_server_holds_is_named_with_that_account(tmp_
     sync.services = []
     host._note_refused_control('other', ServiceRegistrationError('HTTP 404', status=404))
     assert host.activity_state()['held'] == [{'projectId': F.PID, 'holder': 'Ada'}]
-    assert host.activity_state()['problems'][0]['projectIds'] == ['other']
+    [refused] = host.activity_state()['problems']
+    assert (refused['kind'], refused['count'], refused['projectIds']) == (act.REFUSED, 2, [F.PID, 'other'])
 
 
 def test_a_plug_in_that_cannot_load_is_a_problem(tmp_path, monkeypatch):
@@ -122,8 +157,12 @@ def test_a_plug_in_that_cannot_load_is_a_problem(tmp_path, monkeypatch):
 
     monkeypatch.setattr(host.plugins, 'get', broken)
     host.sync()
+    host.sync()
+    # One entry however often it is found, naming the plug-in, and nothing of
+    # the error, which the log has.
     [p] = host.activity_state()['problems']
-    assert (p['kind'], p['projectIds'], p['detail']) == (act.PLUGIN, [F.PID], 'lookup: no such module')
+    assert p == {'kind': act.PLUGIN, 'plugin': 'lookup', 'projectIds': [F.PID], 'count': None,
+                 'at': p['at'], 'lastAt': p['lastAt']}
 
 
 def test_the_last_pass_says_how_it_started_and_what_came_of_its_fields(tmp_path):
@@ -131,8 +170,8 @@ def test_the_last_pass_says_how_it_started_and_what_came_of_its_fields(tmp_path)
             for i in range(12)]
     home = trained_home(tmp_path)
     first = home.records.last_pass()
-    assert (first['kind'], first['trained'], first['kept'], first['failed'], first['skipped']) == (
-        'nightly', 1, 0, 0, 0)
+    assert (first['kind'], first['ended'], first['trained'], first['kept'], first['failed'], first['skipped'],
+            first['projectsFailed']) == ('nightly', 'finished', 1, 0, 0, 0, 0)
     assert first['startedAt'] and first['finishedAt']
     # Nothing changed: the field is decided and not trained.
     Trainer(F.FakeClient(F.project(), docs), home, Plugins(), 'lookup', log=lambda m: None).run()
@@ -181,8 +220,40 @@ def test_a_request_through_a_channel_service_hands_on_the_noting_helper(tmp_path
     assert helper.beats
 
 
-def test_a_problems_detail_names_no_address_of_the_server():
-    activity = act.Activity()
-    activity.problem(act.NO_PROJECTS, None, RuntimeError('Cannot read http://10.0.0.5:8085/api/v1/projects now'))
-    [p] = activity.state()['problems']
-    assert 'http' not in p['detail'] and p['detail'].startswith('Cannot read')
+def test_a_pass_says_how_it_ended(tmp_path, monkeypatch):
+    """A project that raised fails the pass and is counted, an error of the
+    pass fails it, Ctrl+C stops it, and a pass that cannot begin is a
+    failed one, never an older pass that went well."""
+    home = trained_home(tmp_path)
+
+    def trainer():
+        return Trainer(F.FakeClient(F.project(), []), home, Plugins(), 'lookup', log=lambda m: None)
+
+    def raises(error):
+        def go(*a, **k):
+            raise error
+        return go
+
+    t = trainer()
+    monkeypatch.setattr(t, 'project_pass', raises(RuntimeError('a bug')))
+    t.run()
+    last = home.records.last_pass()
+    assert (last['ended'], last['projectsFailed'], last['failed']) == ('failed', 1, 0) and last['finishedAt']
+
+    t = trainer()
+    monkeypatch.setattr(t, '_run', raises(RuntimeError('a bug')))
+    with pytest.raises(RuntimeError):
+        t.run()
+    assert home.records.last_pass()['ended'] == 'failed'
+
+    t = trainer()
+    monkeypatch.setattr(t, '_run', raises(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        t.run()
+    assert home.records.last_pass()['ended'] == 'stopped'
+
+    t = trainer()
+    monkeypatch.setattr(t, '_check_server', raises(SystemExit('Another server.')))
+    with pytest.raises(SystemExit):
+        t.run()
+    assert home.records.last_pass()['ended'] == 'failed'

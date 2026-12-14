@@ -6,9 +6,12 @@ to Plaid lost and back), and the projects another account's server holds.
 All of it is held in memory, bounded, and lost when ``serve`` stops. Nothing
 of a request's content is kept: its project, field, task, who asked, when,
 how long it took, and how it ended, with the line the requester was told
-when it failed.
+when it failed. A problem is kept as its kind, its projects and, for a
+plug-in, the plug-in's name: what went wrong in detail is in the server's
+log only, since it names files, classes and addresses.
 """
 
+import itertools
 import threading
 import time
 from collections import deque
@@ -25,7 +28,7 @@ REQUESTS = 200
 FAILURES = 5
 #: How many problems of the server are kept.
 PROBLEMS = 50
-#: A reason or a problem's detail is cut to this many characters.
+#: A reason is cut to this many characters.
 TEXT = 300
 
 #: How a request ended: answered, failed, stopped by the person who asked,
@@ -44,6 +47,12 @@ NO_PROJECTS = 'no-projects'    # could not read the projects
 CHECK_FAILED = 'check-failed'  # its periodic check of the projects failed on an error
 PASS_ENDED = 'pass-ended'      # a training pass it started ended before training what was asked
 NOT_PUBLISHED = 'not-published'  # a project's Models tab could not be updated
+
+#: Problems that stand until something changes, found again at every check
+#: of the projects: each is one entry with its first and last time and no
+#: count, since a count would be the number of checks. The others are
+#: events, each counted.
+STANDING = frozenset({PLUGIN, NOT_OFFERED, CANNOT_CONNECT, NO_PROJECTS, CHECK_FAILED})
 
 
 def _cut(text) -> Optional[str]:
@@ -64,17 +73,21 @@ class _Noted:
     def __getattr__(self, name):
         return getattr(self._helper, name)
 
+    # Noted once sent: a send that raises is noted as gone by ``end()``.
     def complete(self, data=None):
+        out = self._helper.complete(data)
         self._end(DONE)
-        return self._helper.complete(data)
+        return out
 
     def stopped(self, data=None):
+        out = self._helper.stopped(data)
         self._end(STOPPED)
-        return self._helper.stopped(data)
+        return out
 
     def error(self, error):
+        out = self._helper.error(error)
         self._end(FAILED, requester_message(error))
-        return self._helper.error(error)
+        return out
 
 
 class Request:
@@ -112,13 +125,14 @@ class Activity:
         self._counts: Dict[str, Dict[str, int]] = {}
         self._problems: deque = deque(maxlen=PROBLEMS)
         self._held: Dict[str, Optional[str]] = {}
+        self._ids = itertools.count(1)
 
     # --- requests ----------------------------------------------------------------
 
     def request(self, helper, *, project_id: str, unit_id: str, field_name: Optional[str], task: str,
                 requester: Optional[str]) -> Request:
         """A request that came now. Its ``helper`` is the one to pass on."""
-        r = Request(self, {'at': now_iso(), 'projectId': project_id, 'unitId': unit_id, 'fieldName': field_name,
+        r = Request(self, {'id': next(self._ids), 'at': now_iso(), 'projectId': project_id, 'unitId': unit_id, 'fieldName': field_name,
                            'task': task, 'requester': requester or None})
         r.helper = _Noted(helper, r._finish)
         return r
@@ -134,24 +148,26 @@ class Activity:
 
     # --- the server's own problems ------------------------------------------------
 
-    def problem(self, kind: str, project_id: Optional[str] = None, detail=None) -> None:
-        """Note a problem of the server now. One of the same kind and detail
-        as the newest is counted into it, so a lost connection on forty
-        projects is one entry: its last time, how many, and its projects."""
-        # As a requester would be told it: no address of the server, a
-        # network failure in one line.
-        detail = _cut(requester_message(detail)) if detail is not None else None
+    def problem(self, kind: str, project_id: Optional[str] = None, plugin: Optional[str] = None) -> None:
+        """Note a problem of the server now. One of the same kind (and
+        plug-in) as an earlier one is that one again: its last time, its
+        projects, and for an event its count, and it moves to the front. So
+        a lost connection on forty projects is one entry, and a plug-in that
+        cannot load is one entry however often it is found."""
         at = now_iso()
         with self._lock:
-            last = self._problems[0] if self._problems else None
-            if last and last['kind'] == kind and last['detail'] == detail:
-                last['lastAt'] = at
-                last['count'] += 1
-                if project_id and project_id not in last['projectIds'] and len(last['projectIds']) < 20:
-                    last['projectIds'].append(project_id)
-                return
-            self._problems.appendleft({'kind': kind, 'at': at, 'lastAt': at, 'count': 1,
-                                       'projectIds': [project_id] if project_id else [], 'detail': detail})
+            same = next((p for p in self._problems if p['kind'] == kind and p['plugin'] == plugin), None)
+            if same is None:
+                same = {'kind': kind, 'plugin': plugin, 'at': at, 'lastAt': at,
+                        'count': None if kind in STANDING else 0, 'projectIds': []}
+            else:
+                self._problems.remove(same)
+            same['lastAt'] = at
+            if same['count'] is not None:
+                same['count'] += 1
+            if project_id and project_id not in same['projectIds'] and len(same['projectIds']) < 20:
+                same['projectIds'].append(project_id)
+            self._problems.appendleft(same)
 
     def held(self, project_id: str, holder: Optional[str]) -> None:
         """A project this server leaves alone because another account's
@@ -163,12 +179,16 @@ class Activity:
 
     def state(self) -> dict:
         """``{requests, tasks, problems, held}``: the requests newest first,
-        each task's counts with its last failures, the problems newest first,
-        and the projects another account's server holds."""
+        each once, the last ones kept besides the failures of each task, the
+        counts of each task, the problems newest first, and the projects
+        another account's server holds."""
         with self._lock:
-            tasks: List[dict] = [{'task': task, **counts,
-                                  'failures': [dict(f) for f in self._failures.get(task, ())]}
-                                 for task, counts in sorted(self._counts.items())]
-            return {'requests': [dict(r) for r in self._requests], 'tasks': tasks,
+            kept = {r['id']: r for r in self._requests}
+            for failures in self._failures.values():
+                for f in failures:
+                    kept.setdefault(f['id'], f)
+            requests = sorted(kept.values(), key=lambda r: r['id'], reverse=True)
+            return {'requests': [dict(r) for r in requests],
+                    'tasks': [{'task': task, **counts} for task, counts in sorted(self._counts.items())],
                     'problems': [{**p, 'projectIds': list(p['projectIds'])} for p in self._problems],
                     'held': [{'projectId': pid, 'holder': name} for pid, name in sorted(self._held.items())]}
