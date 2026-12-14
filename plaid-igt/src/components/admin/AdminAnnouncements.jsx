@@ -254,6 +254,11 @@ export const AdminAnnouncements = ({ client, currentUser }) => {
 
   return (
     <div className="flex flex-col gap-3">
+      <p className="text-sm text-muted-foreground">
+        {t(
+          "Announcements appear in every user's Notifications, under the bell at the top of each page.",
+        )}
+      </p>
       <DataTable
         rows={rows}
         columns={columns}

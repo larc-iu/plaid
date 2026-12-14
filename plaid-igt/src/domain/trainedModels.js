@@ -338,6 +338,62 @@ export const readTrainings = (answer) => {
 /** Nothing waiting or under way. */
 export const NO_TRAININGS = readTrainings(null);
 
+// A whole number of megabytes not below zero, else null.
+const megabytes = (n) => (Number.isFinite(n) && n >= 0 ? Math.round(n) : null);
+
+/**
+ * The control service's answer to `host`, for the admin area: the whole model
+ * host across projects. `{startedAt, code, training, waiting, recent, loaded,
+ * cap, gpu}`, each list of `{projectId, unitId, fieldName, task, plugin,
+ * runId}` plus its own times, an entry without a project or field left out.
+ * `cap` is `{models}` or `{megabytes}` or null, `gpu` `{usedMb, totalMb}` or
+ * null.
+ */
+export const readModelHost = (answer) => {
+  const entries = (v, more) =>
+    list(v)
+      .filter(isObject)
+      .filter((e) => str(e.projectId) && str(e.unitId))
+      .map((e) => ({
+        projectId: e.projectId,
+        unitId: e.unitId,
+        runId: str(e.runId),
+        fieldName: str(e.fieldName),
+        task: TASKS.includes(e.task) ? e.task : null,
+        plugin: str(e.plugin),
+        trigger: TRIGGERS.includes(e.trigger) ? e.trigger : null,
+        ...more(e),
+      }));
+  const code = isObject(answer?.code) ? answer.code : {};
+  const cap = isObject(answer?.cap) ? answer.cap : {};
+  const gpu = isObject(answer?.gpu) ? answer.gpu : {};
+  return {
+    startedAt: str(answer?.startedAt),
+    code: { version: str(code.version), changed: code.changed === true },
+    training: entries(answer?.training, (e) => ({ startedAt: str(e.startedAt) })),
+    waiting: entries(answer?.waiting, (e) => ({ askedAt: str(e.askedAt) })),
+    recent: entries(answer?.recent, (e) => ({
+      startedAt: str(e.startedAt),
+      finishedAt: str(e.finishedAt),
+      outcome: OUTCOMES.includes(e.outcome) ? e.outcome : null,
+      failure: FAILURES.includes(e.failure) ? e.failure : null,
+    })),
+    loaded: entries(answer?.loaded, (e) => ({ megabytes: megabytes(e.megabytes) })),
+    cap: count(cap.models)
+      ? { models: cap.models }
+      : megabytes(cap.megabytes)
+        ? { megabytes: megabytes(cap.megabytes) }
+        : null,
+    gpu:
+      megabytes(gpu.usedMb) !== null && megabytes(gpu.totalMb)
+        ? { usedMb: megabytes(gpu.usedMb), totalMb: megabytes(gpu.totalMb) }
+        : null,
+  };
+};
+
+/** Whether the host trains or has a training waiting: what keeps its view asking. */
+export const hostBusy = (host) => host.training.length > 0 || host.waiting.length > 0;
+
 /**
  * What a unit's next training waits for: `{kind: 'minimum', n, min}` while it
  * has fewer checked sentences than a training needs, `{kind: 'more', n}` with

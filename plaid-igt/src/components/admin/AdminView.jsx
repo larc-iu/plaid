@@ -10,6 +10,7 @@ import { AdminActivity } from './AdminActivity';
 import { AdminProjects } from './AdminProjects';
 import { AdminVocabularies } from './AdminVocabularies';
 import { AdminServices } from './AdminServices';
+import { AdminModelServer } from './AdminModelServer';
 import { AdminJobs } from './AdminJobs';
 import { AdminAssistant } from './AdminAssistant';
 import { AdminServer } from './AdminServer';
@@ -30,6 +31,7 @@ const TABS = [
   'projects',
   'vocabularies',
   'services',
+  'model-server',
   'jobs',
   'assistant',
   'server',
@@ -79,6 +81,9 @@ export const AdminView = () => {
           <TabsTrigger value="services" to={tabHref('/admin', 'services')}>
             {t('Services')}
           </TabsTrigger>
+          <TabsTrigger value="model-server" to={tabHref('/admin', 'model-server')}>
+            {t('Model server')}
+          </TabsTrigger>
           <TabsTrigger value="jobs" to={tabHref('/admin', 'jobs')}>
             {t('Jobs')}
           </TabsTrigger>
@@ -113,6 +118,9 @@ export const AdminView = () => {
         </TabsContent>
         <TabsContent value="services">
           <AdminServices client={client} currentUser={user} />
+        </TabsContent>
+        <TabsContent value="model-server">
+          <AdminModelServer client={client} />
         </TabsContent>
         <TabsContent value="jobs">
           <AdminJobs client={client} />

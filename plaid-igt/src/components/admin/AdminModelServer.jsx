@@ -1,0 +1,337 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { Button } from '@ui/components/ui/button';
+import { DataTable } from '@ui/components/shared/data-table';
+import { EmptyState } from '@ui/components/shared/EmptyState.jsx';
+import { Loading } from '@ui/components/shared/Loading.jsx';
+import { LoadError } from '@ui/components/shared/LoadError.jsx';
+import { discoverServices } from '@ui/lib/discoverServices.js';
+import { dateTime } from '@ui/lib/formatTime.js';
+import { t } from '@ui/lib/i18n.js';
+import {
+  controlServiceId,
+  hostBusy,
+  readModelHost,
+  readTrainedModelsStatus,
+  serviceLive,
+} from '@/domain/trainedModels';
+import {
+  TASK_LABELS,
+  elapsed,
+  notRunningLine,
+  resultLabel,
+  triggerLabel,
+  unitName,
+} from '../projects/models/labels.js';
+import { ProjectLink } from './ProjectLink';
+
+// The model server as a whole, for whoever runs this instance: what trains,
+// what waits, what ended lately, what is loaded. Read-only. A model server
+// runs one control service on every IGT project it covers, and its status on
+// each project names that service, so any project where it is live answers
+// for the whole host. Nothing here names the service.
+
+const TIMEOUT_MS = 30000;
+// Asked again this often while something trains or waits and the page is in view.
+const POLL_MS = 15000;
+
+// Each project with a status, its control service, and the first where that
+// service is live, or null.
+const findServer = async (client) => {
+  const projects = (await client.projects.list()) || [];
+  const candidates = projects
+    .map((project) => ({
+      project,
+      serviceId: controlServiceId(readTrainedModelsStatus(project.config)),
+    }))
+    .filter((c) => c.serviceId);
+  const live = await Promise.all(
+    candidates.map((c) =>
+      discoverServices(client, c.project.id).then(
+        (services) => serviceLive(services, c.serviceId),
+        () => false,
+      ),
+    ),
+  );
+  return { projects, server: candidates.find((_, i) => live[i]) || null };
+};
+
+const taskLabel = (e) => (TASK_LABELS[e.task] ? t(TASK_LABELS[e.task]) : '');
+const fieldLabel = (e) =>
+  (e.task ? unitName({ task: e.task, name: e.fieldName }) : e.fieldName) || '';
+const timeOf = (iso) => (iso ? dateTime(iso) : '');
+const sortTime = (iso) => (iso ? Date.parse(iso) : null);
+
+export const AdminModelServer = ({ client }) => {
+  // `loading`, `none` (no model server live), `failed` or `ready`.
+  const [phase, setPhase] = useState('loading');
+  const [host, setHost] = useState(null);
+  const [error, setError] = useState(null);
+  const [projects, setProjects] = useState(new Map());
+  const [busy, setBusy] = useState(false);
+  // The project and service last found live, asked again until it is not.
+  const server = useRef(null);
+
+  const load = useCallback(
+    async ({ again = false } = {}) => {
+      setBusy(true);
+      try {
+        if (again || !server.current) {
+          const found = await findServer(client);
+          setProjects(new Map(found.projects.map((p) => [p.id, p])));
+          server.current = found.server;
+        }
+        if (!server.current) {
+          setHost(null);
+          setPhase('none');
+          return;
+        }
+        const { project, serviceId } = server.current;
+        let answer;
+        try {
+          answer = await client.messages.requestService(
+            project.id,
+            serviceId,
+            { action: 'host' },
+            TIMEOUT_MS,
+            undefined,
+            undefined,
+            { noOperation: true },
+          );
+        } catch (err) {
+          // Gone from that project since: look for it again, once.
+          if (err?.notLive && !again) {
+            server.current = null;
+            setBusy(false);
+            return load({ again: true });
+          }
+          throw err;
+        }
+        setHost(readModelHost(answer));
+        setError(null);
+        setPhase('ready');
+      } catch (err) {
+        console.error('Error loading the model server:', err);
+        setError(err?.message || null);
+        setPhase('failed');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [client],
+  );
+
+  useEffect(() => {
+    load({ again: true });
+  }, [load]);
+
+  // Back into view, ask again. While something trains or waits, now and then.
+  const asking = phase === 'ready' && host && hostBusy(host);
+  useEffect(() => {
+    const ask = () => {
+      if (document.visibilityState !== 'hidden') load();
+    };
+    document.addEventListener('visibilitychange', ask);
+    const timer = asking ? setInterval(ask, POLL_MS) : null;
+    return () => {
+      document.removeEventListener('visibilitychange', ask);
+      if (timer) clearInterval(timer);
+    };
+  }, [load, asking]);
+
+  const refresh = (
+    <Button variant="outline" size="sm" onClick={() => load({ again: true })} disabled={busy}>
+      <RefreshCw className="h-4 w-4" /> {t('Refresh')}
+    </Button>
+  );
+
+  if (phase === 'loading') return <Loading />;
+  if (phase === 'failed')
+    return (
+      <LoadError onRetry={() => load({ again: true })}>
+        {error || t('Failed to load the model server')}
+      </LoadError>
+    );
+  if (phase === 'none') return <EmptyState title={notRunningLine()} action={refresh} />;
+
+  const projectCell = (e) => {
+    const project = projects.get(e.projectId);
+    return project ? (
+      <ProjectLink project={project} className="hover:underline">
+        {project.name}
+      </ProjectLink>
+    ) : (
+      <span className="font-mono text-xs">{e.projectId}</span>
+    );
+  };
+  const projectSort = (e) => projects.get(e.projectId)?.name || e.projectId;
+
+  const project = { key: 'project', label: t('Project'), sort: projectSort, render: projectCell };
+  const field = { key: 'field', label: t('Field'), sort: fieldLabel, render: fieldLabel };
+  const task = { key: 'task', label: t('Task'), sort: taskLabel, render: taskLabel };
+  const plugin = {
+    key: 'plugin',
+    label: t('Plug-in'),
+    sort: (e) => e.plugin || '',
+    className: 'font-mono text-xs',
+    render: (e) => e.plugin || '',
+  };
+  const startedBy = {
+    key: 'startedBy',
+    label: t('Started by'),
+    sort: triggerLabel,
+    render: triggerLabel,
+  };
+  const rowKey = (e) => e.runId || `${e.projectId}:${e.unitId}`;
+
+  const cap = host.cap?.models
+    ? t('Models loaded, at most {n, number} at once', { n: host.cap.models })
+    : host.cap?.megabytes
+      ? t('Models loaded, at most {n, number} MB of GPU memory', { n: host.cap.megabytes })
+      : t('Models loaded');
+
+  return (
+    <div className="flex flex-col gap-6" data-testid="model-server">
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="flex flex-col gap-1 text-sm">
+          {host.startedAt && (
+            <p>
+              {t('Running since {time} ({elapsed}).', {
+                time: dateTime(host.startedAt),
+                elapsed: elapsed(host.startedAt),
+              })}
+            </p>
+          )}
+          {host.code.version && (
+            <p className="text-muted-foreground">
+              {host.code.changed
+                ? t('Code {version}, with local changes', { version: host.code.version })
+                : t('Code {version}', { version: host.code.version })}
+            </p>
+          )}
+          {host.gpu && (
+            <p data-gpu>
+              {t('GPU memory: {used, number} of {total, number} MB in use.', {
+                used: host.gpu.usedMb,
+                total: host.gpu.totalMb,
+              })}
+            </p>
+          )}
+        </div>
+        <div className="ml-auto">{refresh}</div>
+      </div>
+
+      <DataTable
+        id="admin-model-training"
+        title={t('Training now')}
+        rows={host.training}
+        rowKey={rowKey}
+        showCount={false}
+        empty={t('Nothing is training.')}
+        defaultSort={{ key: 'since', dir: 'asc' }}
+        columns={[
+          project,
+          field,
+          task,
+          plugin,
+          {
+            key: 'since',
+            label: t('Since'),
+            sort: (e) => sortTime(e.startedAt),
+            render: (e) =>
+              e.startedAt
+                ? t('{time} ({elapsed})', {
+                    time: dateTime(e.startedAt),
+                    elapsed: elapsed(e.startedAt),
+                  })
+                : '',
+          },
+          startedBy,
+        ]}
+      />
+
+      <DataTable
+        id="admin-model-waiting"
+        title={t('Waiting')}
+        rows={host.waiting}
+        rowKey={rowKey}
+        showCount={false}
+        empty={t('Nothing is waiting.')}
+        defaultSort={{ key: 'asked', dir: 'asc' }}
+        columns={[
+          project,
+          field,
+          task,
+          {
+            key: 'asked',
+            label: t('Asked for'),
+            sort: (e) => sortTime(e.askedAt),
+            render: (e) => timeOf(e.askedAt),
+          },
+          startedBy,
+        ]}
+      />
+
+      <DataTable
+        id="admin-model-recent"
+        title={t('Recent trainings')}
+        rows={host.recent}
+        rowKey={rowKey}
+        showCount={false}
+        empty={t('No training has ended.')}
+        defaultSort={{ key: 'ended', dir: 'desc' }}
+        columns={[
+          project,
+          field,
+          task,
+          {
+            key: 'result',
+            label: t('Result'),
+            sort: resultLabel,
+            render: resultLabel,
+          },
+          {
+            key: 'ended',
+            label: t('End'),
+            sort: (e) => sortTime(e.finishedAt),
+            render: (e) => timeOf(e.finishedAt),
+          },
+          {
+            key: 'took',
+            label: t('Duration'),
+            sort: (e) =>
+              e.startedAt && e.finishedAt
+                ? Date.parse(e.finishedAt) - Date.parse(e.startedAt)
+                : null,
+            render: (e) =>
+              e.startedAt && e.finishedAt ? elapsed(e.startedAt, Date.parse(e.finishedAt)) : '',
+          },
+          startedBy,
+        ]}
+      />
+
+      <DataTable
+        id="admin-model-loaded"
+        title={cap}
+        rows={host.loaded}
+        rowKey={rowKey}
+        showCount={false}
+        empty={t('No model is loaded.')}
+        columns={[
+          project,
+          field,
+          task,
+          plugin,
+          {
+            key: 'memory',
+            label: t('Memory'),
+            align: 'right',
+            className: 'tabular-nums',
+            sort: (e) => e.megabytes,
+            render: (e) => (e.megabytes ? t('{n, number} MB', { n: e.megabytes }) : ''),
+          },
+        ]}
+      />
+    </div>
+  );
+};

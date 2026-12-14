@@ -57,7 +57,7 @@ export const STATE_BADGES = {
  * How long since `iso`, in whole minutes, then hours and minutes, as of
  * `now` (ms). Nothing is estimated: it is the time gone by.
  */
-const elapsed = (iso, now = Date.now()) => {
+export const elapsed = (iso, now = Date.now()) => {
   const ms = iso ? now - new Date(iso).getTime() : NaN;
   if (Number.isNaN(ms)) return '';
   const minutes = Math.max(0, Math.floor(ms / 60000));
