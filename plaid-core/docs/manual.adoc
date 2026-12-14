@@ -2699,6 +2699,7 @@ $ python3 -c "import sqlite3; print(sqlite3.connect('file:plaid.db?mode=ro', uri
 Take a backup and copy it off the machine, replace `plaid.jar`, and restart the service.
 Database migrations run on startup, and the bundled apps are part of the jar, so they upgrade with it.
 Then reload every open browser tab of Plaid, so that no page of the old version goes on talking to the new one.
+An open tab shows a dialog that offers only Reload, within five minutes or when it is next brought into view.
 Do the same after going back to an older version.
 
 An upgraded database cannot be used by the version before it.

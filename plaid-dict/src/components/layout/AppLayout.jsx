@@ -3,6 +3,7 @@ import { LogOut } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@ui/components/ui/button';
 import { PlaidMark } from '@ui/components/assistant/PlaidMarks.jsx';
+import { NewVersionDialog } from '@ui/components/shared/NewVersionDialog.jsx';
 
 // The chrome around every screen. The dictionary pages themselves set their own
 // wider or narrower measure inside `children`.
@@ -29,6 +30,7 @@ export const AppLayout = ({ children }) => {
         </div>
       </header>
       <main>{children}</main>
+      {user && <NewVersionDialog />}
     </div>
   );
 };

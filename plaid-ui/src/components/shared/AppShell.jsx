@@ -19,7 +19,7 @@ import { AssistantChrome } from '../assistant/AssistantChrome.jsx';
 import { AssistantSubjectProvider } from '../assistant/AssistantSubject.jsx';
 import { FillsWindowContext } from './fillsWindow.js';
 import { Suspended } from './Suspended.jsx';
-import { NewVersionLine } from './NewVersionLine.jsx';
+import { NewVersionDialog } from './NewVersionDialog.jsx';
 import { AnnouncementsBell } from '../announcements/AnnouncementsBell.jsx';
 import { ImportantAnnouncement } from '../announcements/ImportantAnnouncement.jsx';
 import { useAnnouncements } from '../announcements/useAnnouncements.js';
@@ -120,6 +120,7 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
         <>
           {children}
           {user && <ImportantAnnouncement announcements={announcements} />}
+          {user && <NewVersionDialog />}
           {/* The first Tab stop on every page. Not an in-page `#` link: the
               apps route on the hash. */}
           <a
@@ -181,7 +182,6 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
               {user && (
                 <div className="ml-auto flex shrink-0 items-center gap-1">
                   {chip}
-                  <NewVersionLine />
                   <AnnouncementsBell
                     client={client}
                     announcements={announcements}

@@ -37,6 +37,27 @@ export const anyDocumentSaving = () => {
   return false;
 };
 
+/**
+ * Whether anything is on its way to the server right now: a document's writes
+ * not yet landed, or a run holding a document's write lock. Each ends without
+ * the person doing anything. The new-version dialog waits for these.
+ */
+export const anyWriteInFlight = () => {
+  if (runsHeld > 0) return true;
+  for (const doc of held.keys()) if (doc.isSaving) return true;
+  for (const doc of draining.keys()) if (doc.isSaving) return true;
+  return false;
+};
+
+/**
+ * Whether a document a screen holds keeps refused text not yet dismissed,
+ * which only the person can deal with.
+ */
+export const anyDocumentHoldsUnsaved = () => {
+  for (const doc of held.keys()) if (doc.holdsUnsaved) return true;
+  return false;
+};
+
 const onBeforeUnload = (e) => {
   if (!anyDocumentSaving() && runsHeld === 0) return;
   e.preventDefault();
@@ -95,7 +116,8 @@ const holdDocument = (doc) => {
 
 /**
  * Ask before the page goes for as long as a run holds a document's write
- * lock. Returns the release, which may be called more than once.
+ * lock, or a project import is under way (ProjectImportExportPage). Returns
+ * the release, which may be called more than once.
  */
 export const holdRun = () => {
   runsHeld += 1;

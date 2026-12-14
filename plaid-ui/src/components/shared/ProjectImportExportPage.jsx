@@ -5,6 +5,7 @@ import { useAuth } from '../../contexts/useAuth.js';
 import { canEditProject, canManageProject } from '../../domain/permissions.js';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle.js';
 import { useProject } from '../../hooks/useProject.js';
+import { holdRun } from '../../hooks/useSavingGuard.js';
 import { humanizeError } from '../../lib/errors.js';
 import { notifyError, notifySuccess, notifyWarning } from '../../lib/notify.js';
 import { decodeText, NotUtf8FileError, readTextFile } from '../../lib/textFile.js';
@@ -155,17 +156,10 @@ export const ProjectImportExportPage = ({ tabs: Tabs, setupHref, format }) => {
   const [skipped, setSkipped] = useState([]);
   const [exportFailure, setExportFailure] = useState(null);
 
-  // While an import is running, guard against losing it midway: warn on tab
-  // close or reload (the blocking dialog below prevents clicking away in-app).
-  useEffect(() => {
-    if (!importing) return;
-    const onBeforeUnload = (e) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [importing]);
+  // While an import is running, guard against losing it midway: the app's one
+  // leave guard asks on tab close or reload, and the new-version dialog waits
+  // for it to end (the blocking dialog below prevents clicking away in-app).
+  useEffect(() => (importing ? holdRun() : undefined), [importing]);
 
   const canEdit = canEditProject(project, user);
   const canManage = canManageProject(project, user);

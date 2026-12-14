@@ -16,6 +16,7 @@ const notify = vi.hoisted(() => ({
 vi.mock('../../lib/notify.js', () => notify);
 
 const { ProjectImportExportPage } = await import('./ProjectImportExportPage.jsx');
+const { anyWriteInFlight } = await import('../../hooks/useSavingGuard.js');
 
 const PROJECT = { id: 'p1', name: 'Ay/Bee', maintainers: ['u'], writers: [], readers: [] };
 
@@ -148,11 +149,15 @@ describe('import', () => {
     });
     expect(view.container.textContent).toContain('Importing, 1 imported');
     expect(view.container.textContent).not.toContain('Imported 1 of 1');
+    // The app's one leave guard holds while it runs, which the new-version
+    // dialog waits for too.
+    expect(anyWriteInFlight()).toBe(true);
     await view.step(async () => {
       release();
       await settle();
     });
     expect(view.container.textContent).toContain('Imported 2 of 2');
+    expect(anyWriteInFlight()).toBe(false);
     await view.unmount();
   });
 
