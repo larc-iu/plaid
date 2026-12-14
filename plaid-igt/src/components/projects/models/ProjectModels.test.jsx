@@ -1421,6 +1421,35 @@ const reportAnswer =
 describe("a training's page", () => {
   const at = '/projects/p1?tab=models&training=r3';
 
+  it('names the model a kept training lost to as the current model while it is in use, as the notice does', async () => {
+    const kept = {
+      ...HISTORY[0],
+      runId: 'r4',
+      finishedAt: '2026-12-14T03:12:09Z',
+      outcome: 'kept-incumbent',
+      inUse: false,
+      incumbent: { ...HISTORY[0].incumbent, runId: 'r3' },
+    };
+    const head = (p) =>
+      texts(p.container.querySelector('[data-testid="scores"]'), 'thead th').slice(1, 3);
+    const v = await mount(project(status({ g1: unit({ history: [kept, ...HISTORY] }) })), {
+      path: '/projects/p1?tab=models&training=r4',
+    });
+    await settle(v);
+    expect(head(v)).toEqual(['New model', 'Current model']);
+    // Another model in use since: the one it lost to was the one in use then.
+    const w = await mount(
+      project(
+        status({
+          g1: unit({ model: { ...MODEL, runId: 'r5' }, history: [kept, ...HISTORY] }),
+        }),
+      ),
+      { path: '/projects/p1?tab=models&training=r4' },
+    );
+    await settle(w);
+    expect(head(w)).toEqual(['New model', 'Model then in use']);
+  });
+
   it('shows the facts and the scores as a table with the comparison', async () => {
     const client = fakeClient({ answer: reportAnswer(REPORT_SENTENCES(4)) });
     const v = await mount(project(status({ g1: unit() })), { path: at, client });

@@ -41,15 +41,26 @@ const glossRows = (entry, incumbent) =>
       definition: t(METRIC_LABELS[m.key].definition),
     }));
 
+// The column of the model this training was compared with: the current model
+// when it is still in use, the previous model when this training replaced it,
+// else the model that was in use then.
+const incumbentLabel = (incumbent, outcome, current) =>
+  current && incumbent?.runId === current
+    ? t('Current model')
+    : outcome === 'promoted'
+      ? t('Previous model')
+      : t('Model then in use');
+
 /**
  * A training's scores as a table for scanning: one row per score the entry
  * carries, with this training's value, the model then in use's where the two
- * were compared, and a one-line definition. A gloss entry shows the scores
+ * were compared, and a one-line definition. `outcome` is the training's and
+ * `current` the run id of the model in use now, which name that column. A gloss entry shows the scores
  * the app knows, the whole-word count first. An entry with a list of scores
  * (a translation's) shows each in its order, a key the app does not know by
  * the key. Nothing at all when it carries none.
  */
-export const ScoresTable = ({ entry, incumbent, task }) => {
+export const ScoresTable = ({ entry, incumbent, task, outcome = null, current = null }) => {
   const listed = listedRows(entry, incumbent);
   const rows = listed.length ? listed : glossRows(entry, incumbent);
   if (!rows.length) return null;
@@ -71,7 +82,9 @@ export const ScoresTable = ({ entry, incumbent, task }) => {
               <th className="px-3 py-2 font-medium">{t('Metric')}</th>
               <th className="px-3 py-2 text-right font-medium">{t('New model')}</th>
               {compared && (
-                <th className="px-3 py-2 text-right font-medium">{t('Previous model')}</th>
+                <th className="px-3 py-2 text-right font-medium">
+                  {incumbentLabel(incumbent, outcome, current)}
+                </th>
               )}
               <th className="px-3 py-2 font-medium">{t('Definition')}</th>
             </tr>

@@ -124,7 +124,9 @@ export const TrainingPage = ({
         <ArrowLeft className="h-4 w-4" /> {backLabel}
       </Link>
       <h3 className={TYPE.section}>{date ? t('Training of {date}', { date }) : t('Training')}</h3>
-      {entry && <TrainingFacts entry={entry} task={found.unit.task} />}
+      {entry && (
+        <TrainingFacts entry={entry} task={found.unit.task} current={found.unit.model?.runId} />
+      )}
       {canManage && entry?.canUse && <MakeCurrent enabled={enabled} busy={busy} onUse={onUse} />}
       <TrainingDetails
         runId={runId}
@@ -172,7 +174,7 @@ const MakeCurrent = ({ enabled, busy, onUse }) => {
   );
 };
 
-const TrainingFacts = ({ entry, task }) => {
+const TrainingFacts = ({ entry, task, current }) => {
   const when = entry.finishedAt ?? entry.startedAt;
   const result = resultLabel(entry);
   const why = triggerLabel(entry);
@@ -200,7 +202,13 @@ const TrainingFacts = ({ entry, task }) => {
         )
       )}
       {entry.outcome !== 'failed' && (
-        <ScoresTable entry={entry.raw} incumbent={entry.incumbent?.raw} task={task} />
+        <ScoresTable
+          entry={entry.raw}
+          incumbent={entry.incumbent?.raw}
+          task={task}
+          outcome={entry.outcome}
+          current={current}
+        />
       )}
     </div>
   );
