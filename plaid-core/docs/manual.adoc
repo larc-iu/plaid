@@ -2584,8 +2584,6 @@ $ PLAID_CONFIG=/etc/plaid/config.toml java -jar plaid.jar
 This section is for whoever runs Plaid for other people: a course, a research group, a documentation project.
 Plaid is one process with one SQLite database, so a small machine that stays on is enough.
 
-The IGT app's list of languages comes from https://glottolog.org[Glottolog] (Hammarström, Forkel, Haspelmath and Bank), licensed CC BY 4.0.
-
 == Requirements
 
 * A machine that stays on, reachable by your users, running Linux (the jar itself runs anywhere Java does, but these notes are for Linux).
