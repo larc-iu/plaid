@@ -15,6 +15,8 @@ import pytest
 from plaid_models import settings
 from plaid_models.plugins import Plugins
 from plaid_models.plugins import nllb
+from plaid_client.service import Refusal
+from plaid_models.plugins.base_model import OTHER_BASE
 from plaid_models.plugins.nllb import NllbPlugin, nllb_code, parse_tag
 
 #: The language codes of NLLB-200's tokenizer (FAIRSEQ_LANGUAGE_CODES in
@@ -328,8 +330,9 @@ def test_a_model_refuses_another_base_model(tmp_path):
     art.mkdir()
     (art / nllb.MANIFEST).write_text(json.dumps({**m, 'base_digest': '0' * 16, 'target': 'eng_Latn'}),
                                      encoding='utf-8')
-    with pytest.raises(RuntimeError, match='Train it again'):
+    with pytest.raises(Refusal) as e:
         p.load(art)
+    assert str(e.value) == OTHER_BASE and str(tmp_path) not in str(e.value)
 
 
 def test_warmup_rises_in_a_straight_line():
@@ -477,7 +480,7 @@ def test_serving_refuses_another_base_model_before_attaching(tmp_path, monkeypat
     art.mkdir()
     m = {'base_model': nllb.BASE_MODEL, 'target': 'eng_Latn'}
     (art / nllb.MANIFEST).write_text(json.dumps({**m, 'base_digest': '0' * 16}), encoding='utf-8')
-    with pytest.raises(RuntimeError, match='Train it again'):
+    with pytest.raises(Refusal, match='trained again'):
         p.load_for_serving(art, 'r1')
     assert p._adapters is None  # nothing opened
     b = FakeBackend()

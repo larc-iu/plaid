@@ -2,8 +2,24 @@
 needed, into the home folder. Once only: a trained model loads only on the
 copy of the base it was trained on, so a folder that has the base's files is
 never fetched again."""
+import sys
 from pathlib import Path
 from typing import Optional, Sequence
+
+from plaid_client.service import Refusal
+
+#: What anyone who asks a model gets when it cannot load on the base model
+#: here. It names no folder and no digest: those go to the server's log.
+OTHER_BASE = ('This model has to be trained again, because the model it was built on changed on the model '
+              'server. A maintainer can train it again on the Models page.')
+
+
+def refuse_other_base(plugin: str, problem: str) -> Refusal:
+    """The refusal of a model whose base model here is not the one it was
+    trained on: ``problem``, with its folder and digests, goes to the
+    server's log, and the requester reads ``OTHER_BASE``."""
+    print(f'{plugin}: {problem}', file=sys.stderr, flush=True)
+    return Refusal(OTHER_BASE)
 
 
 def download(repo: str, folder: Path, licence: str, files: Optional[Sequence[str]] = None) -> None:

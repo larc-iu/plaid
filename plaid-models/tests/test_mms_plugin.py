@@ -23,6 +23,8 @@ from plaid_models import settings
 from plaid_models.plugins import Plugins
 from plaid_models.plugins import mms
 from plaid_models.plugins import speech as sp
+from plaid_client.service import Refusal
+from plaid_models.plugins.base_model import OTHER_BASE
 from plaid_models.plugins.mms import MmsPlugin
 from plaid_models.status import build_status
 
@@ -176,13 +178,17 @@ def model_folder(tmp_path, base_folder, vocab=None, digest=None):
     return art
 
 
-def test_a_model_refuses_another_base_model(tmp_path):
+def test_a_model_refuses_another_base_model(tmp_path, capsys):
     p = MmsPlugin(home=tmp_path)
     base_model(p.base_folder)
     art = model_folder(tmp_path, p.base_folder, digest='0' * 16)
-    with pytest.raises(RuntimeError, match='another copy of facebook/mms-1b-all.*Train it again'):
+    # Anyone who asks reads a plain refusal, with no folder or digest. The
+    # server's log has both.
+    with pytest.raises(Refusal) as e:
         p.load(art)
-    with pytest.raises(RuntimeError, match='Train it again'):
+    assert str(e.value) == OTHER_BASE and str(tmp_path) not in str(e.value)
+    assert 'another copy of facebook/mms-1b-all' in capsys.readouterr().err
+    with pytest.raises(Refusal, match='trained again'):
         p._model_files(art)
     assert p._host is None
     manifest = json.loads((art / mms.MANIFEST).read_text())
@@ -199,11 +205,13 @@ def test_a_vocabulary_that_does_not_match_its_manifest_is_refused(tmp_path):
         mms.read_model_files(art)
 
 
-def test_serving_without_ffmpeg_is_refused_before_anything_loads(tmp_path):
+def test_serving_without_ffmpeg_is_refused_before_anything_loads(tmp_path, capsys):
     p = MmsPlugin(home=tmp_path)
     settings.use(settings.Settings(ffmpeg='/nowhere/ffmpeg'))
-    with pytest.raises(RuntimeError, match='ffmpeg'):
+    with pytest.raises(Refusal) as e:
         p.load_for_serving(tmp_path, 'r1')
+    assert str(e.value) == mms.NO_FFMPEG and '/nowhere' not in str(e.value)
+    assert '/nowhere/ffmpeg' in capsys.readouterr().err
     assert p._host is None
 
 

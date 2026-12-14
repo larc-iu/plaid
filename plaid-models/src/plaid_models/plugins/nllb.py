@@ -604,7 +604,7 @@ class NllbPlugin:
         manifest = json.loads((Path(artifact) / MANIFEST).read_text(encoding='utf-8'))
         problem = base_mismatch(manifest, self.base_folder)
         if problem:
-            raise RuntimeError(problem)
+            raise base_model.refuse_other_base('NLLB', problem)
         return manifest
 
     def load(self, artifact: Path) -> NllbModel:

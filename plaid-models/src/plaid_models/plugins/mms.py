@@ -51,12 +51,14 @@ import importlib.util
 import json
 import random
 import re
+import sys
 import tempfile
 import threading
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 from plaid_client import TASKS
+from plaid_client.service import Refusal
 
 from .. import settings
 from ..home import DEFAULT_HOME, safe_id
@@ -84,6 +86,8 @@ ADAPTER_FILE = 'adapter.safetensors'
 VOCAB_FILE = 'vocab.json'
 MANIFEST = 'plaid-mms.json'
 LIBRARIES = ('torch', 'transformers', 'safetensors', 'numpy')
+#: What a request gets when the server cannot decode recordings.
+NO_FFMPEG = 'Speech-to-text cannot run now: the model server cannot read recordings. Its administrator can fix this.'
 
 BLANK = '<blank>'
 UNKNOWN = '<unk>'
@@ -627,7 +631,7 @@ class MmsPlugin:
         manifest, vocab = read_model_files(artifact)
         problem = base_mismatch(manifest, self.base_folder)
         if problem:
-            raise RuntimeError(problem)
+            raise base_model.refuse_other_base('MMS', problem)
         return manifest, vocab
 
     def load(self, artifact: Path) -> MmsModel:
@@ -647,7 +651,9 @@ class MmsPlugin:
         process's one base model, under the name of its run."""
         problem = sp.ffmpeg_problem(settings.current().ffmpeg)
         if problem:
-            raise RuntimeError(problem)
+            # Its path is for the server's log, not for whoever asked.
+            print(f'MMS: {problem}', file=sys.stderr, flush=True)
+            raise Refusal(NO_FFMPEG)
         manifest, vocab = self._model_files(artifact)
         if self._host is None:
             self._host = SpeechHost(TorchBackend(self))
