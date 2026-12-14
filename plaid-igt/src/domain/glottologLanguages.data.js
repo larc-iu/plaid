@@ -1,10 +1,14 @@
 // Generated, do not edit. The languages of Glottolog (https://glottolog.org),
 // from its CLDF languages table, the rows whose level is `language`: name,
 // ISO 639-3 code (empty where it has none) and Glottocode, one language per
-// line, tab-separated. 8623 languages, taken 2026-12-14.
-// Glottolog is by Hammarström, Forkel, Haspelmath and Bank, Max Planck
-// Institute for Evolutionary Anthropology, licensed CC BY 4.0
-// (https://creativecommons.org/licenses/by/4.0/).
+// line, tab-separated. 8623 languages.
+// Source: cldf/languages.csv of the repository glottolog/glottolog-cldf
+// (https://github.com/glottolog/glottolog-cldf), branch master, fetched
+// 2026-12-14. No release number: the file was taken from the branch, not
+// from a tagged release.
+// Glottolog (https://glottolog.org) is by Hammarström, Forkel, Haspelmath
+// and Bank, Max Planck Institute for Evolutionary Anthropology, licensed
+// CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
 //
 // Loaded on its own, only when a language code input is used
 // (domain/languageTable.js).
