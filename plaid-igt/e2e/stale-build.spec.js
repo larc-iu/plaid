@@ -7,15 +7,18 @@ import { getFixture } from './fixtureProject.js';
 //    no longer has shows a line with Reload in its place, and Reload brings
 //    the part, at the same address. The chunk's request is answered 404 here,
 //    as the new server answers the old build's file.
-// 2. Before anything breaks, a tab shown again hears that the server serves
-//    another build: a line with Reload in the header band. An e2e page has no
-//    build, as a dev page has none, so the check is off in every other spec.
+// 2. Before anything breaks, every five minutes and when a tab is shown again,
+//    the page asks which build the server serves, and on another one covers
+//    itself with a dialog that only Reload ends. An e2e page has no build, as
+//    a dev page has none, so the check is off in every other spec.
 //    This one gives its page a build by rewriting the one line of
 //    plaid-ui/src/lib/build.js that reads it, and answers /health as a server
 //    built from another commit answers it.
 
 const NOT_LOADED = 'This part of the page could not be loaded.';
-const NEW_VERSION = 'A new version of Plaid is available.';
+const NEW_VERSION = 'Plaid was updated';
+const RELOAD_TO_KEEP_WORKING = 'Reload to keep working.';
+const SAVE_FIRST_SENTENCE = 'Save what you have typed, then reload.';
 const SHOTS = process.env.PLAID_E2E_SHOTS;
 
 let ctx;
@@ -73,7 +76,7 @@ async function giveThePageABuild(page) {
   return seen;
 }
 
-test('a tab shown again hears of a new build and offers Reload in the header', async ({ page }) => {
+test('a new build covers the page with a dialog that only Reload ends', async ({ page }) => {
   await seedAuth(page);
   const seen = await giveThePageABuild(page);
   let asked = 0;
@@ -85,58 +88,103 @@ test('a tab shown again hears of a new build and offers Reload in the header', a
       body: JSON.stringify({ ok: true, version: '0.0.0-alpha.0', commit: 'another-build' }),
     });
   });
+  // The page's clock, so five minutes can pass at once.
+  await page.clock.install();
 
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto('/#/projects');
+  const address = '/#/projects';
+  await page.goto(address);
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible({ timeout: 15000 });
   expect(seen.rewritten).toBe(true);
-  // Nothing is asked while the tab stays in view.
+  // Nothing is asked at load: a page just loaded is the server's build.
   expect(asked).toBe(0);
-  await expect(page.getByText(NEW_VERSION)).toHaveCount(0);
+  const dialog = page.getByRole('dialog', { name: NEW_VERSION });
+  await expect(dialog).toHaveCount(0);
+  // No line in the header any more.
+  await expect(page.locator('header').getByRole('button', { name: 'Reload' })).toHaveCount(0);
 
-  const header = page.locator('header');
-  const band = await header.boundingBox();
-  const shown = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-
-  // The tab is shown again: the sentence and Reload, in the band, left of
-  // the bell, and the band is as tall as before.
-  await shown();
-  await expect(header.getByText(NEW_VERSION)).toBeVisible();
+  // Five minutes with the tab in view: asked once, and the dialog.
+  await page.clock.fastForward('05:00');
+  await expect(dialog).toBeVisible();
   expect(asked).toBe(1);
-  const reload = header.getByRole('button', { name: 'Reload', exact: true });
+  await expect(dialog).toContainText(RELOAD_TO_KEEP_WORKING);
+  await expect(dialog.getByRole('button')).toHaveCount(1);
+  const reload = dialog.getByRole('button', { name: 'Reload', exact: true });
   await expect(reload).toBeVisible();
-  const bell = header.getByRole('button', { name: /announcement/i }).first();
-  expect((await reload.boundingBox()).x).toBeLessThan((await bell.boundingBox()).x);
-  expect((await header.boundingBox()).height).toBe(band.height);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/new-version-1280.png` });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/new-version-dialog.png` });
 
-  // Narrower than `lg`: Reload alone, named and titled by the sentence, and
-  // the band's own links still there, on one row.
-  await page.setViewportSize({ width: 800, height: 720 });
-  await expect(header.getByText(NEW_VERSION)).toBeHidden();
-  const alone = header.getByRole('button', { name: NEW_VERSION });
-  await expect(alone).toBeVisible();
-  await expect(alone).toHaveAttribute('title', NEW_VERSION);
-  await expect(header.getByRole('link', { name: 'Vocabularies' })).toBeVisible();
-  expect((await header.boundingBox()).height).toBe(band.height);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/new-version-800.png` });
+  // Nothing dismisses it: not Esc, not a click outside, not a click on the
+  // page behind (a link in the header), and Tab stays inside it.
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(10, 700);
+  await expect(dialog).toBeVisible();
+  // Hidden from the accessibility tree while the dialog is open, so found by
+  // its text.
+  await expect(page.locator('header').getByRole('link', { name: 'Vocabularies' })).toHaveCount(0);
+  const link = page.locator('header a', { hasText: 'Vocabularies' });
+  const box = await link.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(dialog).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('#/projects');
+  for (let i = 0; i < 4; i += 1) {
+    await page.keyboard.press('Tab');
+    expect(await dialog.evaluate((d) => d.contains(document.activeElement))).toBe(true);
+  }
+  // Time does not take it away either, and nothing more is asked.
+  await page.clock.fastForward('10:00');
+  await expect(dialog).toBeVisible();
+  expect(asked).toBe(1);
 
-  // On a document too, where the band runs the window's width.
-  await page.goto(`/#/projects/${ctx.projectId}/documents/${ctx.documentId}?tab=analyze`);
-  await shown();
-  await expect(header.getByRole('button', { name: NEW_VERSION })).toBeVisible();
-  expect((await header.boundingBox()).height).toBe(band.height);
-  await expect(page.getByText('Loading…')).toHaveCount(0, { timeout: 15000 });
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/new-version-800-document.png` });
-
-  // Reload is the page's own: the same address, a fresh page, no line yet.
+  // Reload is the page's own: the same address, a fresh page, no dialog yet.
   const url = page.url();
   await page.evaluate(() => {
     window.__beforeReload = true;
   });
-  await alone.click();
+  await reload.click();
   await expect.poll(() => page.evaluate(() => window.__beforeReload ?? false)).toBe(false);
-  await expect(page.getByRole('tab', { name: 'Analyze' })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible({ timeout: 15000 });
   expect(page.url()).toBe(url);
-  await expect(header.getByRole('button', { name: NEW_VERSION })).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+});
+
+test('a tab shown again asks at once, and a page with text typed may save it first', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  await giveThePageABuild(page);
+  await page.route(/\/health$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, version: '0.0.0-alpha.0', commit: 'another-build' }),
+    }),
+  );
+  await page.clock.install();
+  await page.goto(`/#/projects/${ctx.projectId}/documents/${ctx.documentId}?tab=analyze`);
+  await expect(page.getByRole('tab', { name: 'Analyze' })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Loading…')).toHaveCount(0, { timeout: 15000 });
+
+  // Text typed and not saved: a comment on the document, not sent.
+  await page.getByRole('tab', { name: 'Comments' }).click();
+  const composer = page.getByRole('textbox', { name: 'Add a comment', exact: true }).first();
+  await composer.fill('Not sent yet');
+
+  const dialog = page.getByRole('dialog', { name: NEW_VERSION });
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(SAVE_FIRST_SENTENCE);
+  await expect(dialog.getByRole('button')).toHaveText(['Save first', 'Reload']);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/new-version-dialog-draft.png` });
+
+  // Save first hides it, and the text is still there to save.
+  await dialog.getByRole('button', { name: 'Save first' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(composer).toHaveValue('Not sent yet');
+  // Two minutes later it is back.
+  await page.clock.fastForward('01:50');
+  await expect(dialog).toHaveCount(0);
+  await page.clock.fastForward('00:15');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(SAVE_FIRST_SENTENCE);
 });
