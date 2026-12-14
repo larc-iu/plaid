@@ -137,6 +137,9 @@ export const ModelDocuments = ({
   const withData = units.filter((u) => (u.eligibleSentences ?? 0) > 0);
   const bySentence =
     readSplit(status).unit === 'document' ? withData.filter((u) => u.heldOutBy === 'sentence') : [];
+  // The time-alignment layer counts segments, the others sentences.
+  const sentenceFields = bySentence.filter((u) => u.task !== SPEECH_TASK);
+  const segmentFields = bySentence.filter((u) => u.task === SPEECH_TASK);
   const byDocument = withData.some((u) => u.heldOutBy === 'document');
 
   const columns = [
@@ -216,10 +219,17 @@ export const ModelDocuments = ({
 
   return (
     <div className="flex flex-col gap-3">
-      {bySentence.length > 0 && (
+      {sentenceFields.length > 0 && (
         <p className="text-sm text-muted-foreground" data-testid="documents-by-sentence">
           {t('{fields}: too few checked sentences in the test documents, split by sentence.', {
-            fields: listOf(bySentence.map((u) => unitName(u) ?? '')),
+            fields: listOf(sentenceFields.map((u) => unitName(u) ?? '')),
+          })}
+        </p>
+      )}
+      {segmentFields.length > 0 && (
+        <p className="text-sm text-muted-foreground" data-testid="documents-by-segment">
+          {t('{fields}: too few checked segments in the test documents, split by segment.', {
+            fields: listOf(segmentFields.map((u) => unitName(u) ?? '')),
           })}
         </p>
       )}

@@ -1768,11 +1768,16 @@ describe('the Documents tab', () => {
       g2: unit({ layerId: 'g2', heldOutBy: 'sentence', eligibleSentences: 30 }),
       // No checked sentence: nothing to say of it.
       tr: trUnit({ heldOutBy: 'sentence', eligibleSentences: 0 }),
+      // The time-alignment layer counts segments.
+      al: spUnit({ heldOutBy: 'sentence', eligibleSentences: 50 }),
     };
     const v = await mount(project(status(units)), { path: at, client });
     await settle(v);
     expect(v.container.querySelector('[data-testid="documents-by-sentence"]').textContent).toBe(
       'Stem gloss: too few checked sentences in the test documents, split by sentence.',
+    );
+    expect(v.container.querySelector('[data-testid="documents-by-segment"]').textContent).toBe(
+      'Transcription: too few checked segments in the test documents, split by segment.',
     );
     expect(v.container.querySelector('[data-testid="documents-intro"]').textContent).toBe(
       'The other fields use the same test documents, whose sentences are kept out of training.',

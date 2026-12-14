@@ -1927,7 +1927,7 @@ A project with fewer documents of checked sentences than the server's minimum, t
 So does a field whose test documents hold fewer of its checked sentences than the server's minimum, twenty by default, and the other fields keep the test documents.
 Test sentences set aside from across the project come from documents whose other sentences the model learns from, so their score runs higher than it would on documents the model never saw.
 
-The **Documents** tab lists every document with what it is used for (**Training**, **Testing**, or **Split by sentence** when its checked sentences are split one by one), its assignment, and its checked sentences.
+The **Documents** tab lists every document with what it is used for (**Training**, **Testing**, or **Split by sentence** when a field splits its checked sentences one by one), its assignment, and its checked sentences.
 When a field is split by sentence and others use the test documents, the tab names that field.
 Typing part of a document's name in the search box above the list narrows it to the documents that match.
 A maintainer sets a document's assignment to **Automatic**, **Always train** or **Always test**.
