@@ -372,6 +372,7 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
         client={client}
         documents={documents}
         canManage={canManage}
+        isAdmin={!!user?.isAdmin}
         onProjectUpdate={refreshProject}
       />
     );

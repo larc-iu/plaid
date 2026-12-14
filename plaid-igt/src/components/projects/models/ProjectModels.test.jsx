@@ -233,7 +233,14 @@ const fakeClient = ({ live = true, answer = () => ({}) } = {}) => ({
 
 const mount = (
   p,
-  { path = '/projects/p1?tab=models&models=gloss', canManage = true, client, update, extra } = {},
+  {
+    path = '/projects/p1?tab=models&models=gloss',
+    canManage = true,
+    isAdmin = false,
+    client,
+    update,
+    extra,
+  } = {},
 ) =>
   renderComponent(
     <ConfirmProvider>
@@ -249,6 +256,7 @@ const mount = (
                   client={client ?? fakeClient()}
                   documents={DOCS}
                   canManage={canManage}
+                  isAdmin={isAdmin}
                   onProjectUpdate={update}
                 />
                 {extra}
@@ -289,7 +297,7 @@ describe('without a model server', () => {
       const empty = v.container.querySelector('[data-testid="empty-state"]');
       expect(texts(empty, 'p')).toEqual([
         'The model server is not running.',
-        'Ask an administrator or a maintainer of this project.',
+        'Ask an administrator to start it.',
       ]);
       expect(texts(v.container, 'h2')).toEqual(['Models']);
       expect(all(v.container, '[role="tab"]')).toEqual([]);
@@ -375,7 +383,23 @@ describe('without a model server', () => {
     }
   });
 
-  it('shows the not-running state when a request finds the server gone, with a toast', async () => {
+  it('says what each role does about it', async () => {
+    const hint = async (opts) => {
+      const v = await mount(project(status({ g1: unit() })), {
+        client: fakeClient({ live: false }),
+        ...opts,
+      });
+      await settle(v);
+      return texts(v.container.querySelector('[data-testid="empty-state"]'), 'p')[1];
+    };
+    expect(await hint({ canManage: true, isAdmin: true })).toBe('Start it as the manual says.');
+    expect(await hint({ canManage: true })).toBe('Ask an administrator to start it.');
+    expect(await hint({ canManage: false })).toBe(
+      'Ask an administrator or a maintainer of this project.',
+    );
+  });
+
+  it('shows the not-running state when a request finds the server gone, with no toast', async () => {
     const client = fakeClient({
       answer: (data) => {
         if (data.action === 'trainings') return { trainings: [] };
@@ -386,7 +410,7 @@ describe('without a model server', () => {
     await settle(v);
     await v.step(async () => button(block(v.container), 'Train now').click());
     await settle(v);
-    expect(notifyInfo).toHaveBeenCalledWith('The model server is not running.');
+    expect(notifyInfo).not.toHaveBeenCalled();
     expect(v.container.querySelector('[data-testid="empty-state"]')).not.toBe(null);
     expect(v.container.querySelector('[data-unit-id]')).toBe(null);
   });

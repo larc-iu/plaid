@@ -27,7 +27,6 @@ import {
 import {
   failureLine,
   liveLine,
-  notRunningLine,
   resultLabel,
   scoreName,
   scoreValue,
@@ -408,8 +407,9 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
           Number.isInteger(page?.nextOffset) && page.nextOffset > offset ? page.nextOffset : null;
       }
     } catch (err) {
-      // A refusal is the service's own sentence, never red.
-      notifyInfo(err?.notLive ? notRunningLine() : err?.message || t('Failed to read the report.'));
+      // A refusal is the service's own sentence, never red. A server found
+      // gone needs no toast: the page says so in place of everything.
+      if (!err?.notLive) notifyInfo(err?.message || t('Failed to read the report.'));
       setCopying(false);
       return;
     }

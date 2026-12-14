@@ -52,6 +52,7 @@ export const ProjectModels = ({
   client,
   documents,
   canManage,
+  isAdmin = false,
   onProjectUpdate,
 }) => {
   const confirm = useConfirm();
@@ -117,11 +118,11 @@ export const ProjectModels = ({
   };
   const switches = useFieldSwitches({ project, projectId, client, onProjectUpdate, switchedOn });
 
-  // A refusal is the service's own sentence, shown as it stands.
-  const refused = (err) =>
-    notifyInfo(
-      err?.notLive ? notRunningLine() : err?.message || t('Failed to reach the model server.'),
-    );
+  // A refusal is the service's own sentence, shown as it stands. A server
+  // found gone needs no toast: the page says so in place of everything.
+  const refused = (err) => {
+    if (!err?.notLive) notifyInfo(err?.message || t('Failed to reach the model server.'));
+  };
 
   // Train now on one field's card trains that field alone.
   const train = async (unitId) => {
@@ -180,7 +181,13 @@ export const ProjectModels = ({
           <EmptyState
             project={project}
             title={notRunningLine()}
-            hint={t('Ask an administrator or a maintainer of this project.')}
+            hint={
+              isAdmin
+                ? t('Start it as the manual says.')
+                : canManage
+                  ? t('Ask an administrator to start it.')
+                  : t('Ask an administrator or a maintainer of this project.')
+            }
           />
         )}
       </div>

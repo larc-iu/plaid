@@ -913,7 +913,7 @@ test('without a model server the tab shows only that, and its content once one s
   const empty = page.getByTestId('empty-state');
   const notRunning = async () => {
     await expect(empty).toContainText('The model server is not running.');
-    await expect(empty).toContainText('Ask an administrator or a maintainer of this project.');
+    await expect(empty).toContainText('Start it as the manual says.');
     await expect(page.getByRole('tablist', { name: 'Models' })).toHaveCount(0);
     await expect(page.locator('[data-unit-id]')).toHaveCount(0);
     await expect(page.getByRole('switch')).toHaveCount(0);
