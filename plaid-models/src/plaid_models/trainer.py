@@ -39,8 +39,8 @@ from .records import is_ask, now_iso
 from .reports import build_report, build_speech_report, build_translation_report, write_report
 from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, project_split, split
 from .status import compared_on, publish, published_abouts, shown_units, units_status
-from .tasks import (GLOSS, SPEECH, TASKS, TRANSLATION, Unit, language_problem, predicts_nothing, project_units,
-                    task_of)
+from .tasks import (GLOSS, SPEECH, TASKS, TRANSLATION, Unit, language_code, language_problem, new_language,
+                    predicts_nothing, project_units, task_of)
 
 #: Every task, in the order a project's units are listed.
 ALL_TASKS = (GLOSS, TRANSLATION, SPEECH)
@@ -711,6 +711,17 @@ class Trainer:
             return None
         return language_problem(plugin, u.language)
 
+    @staticmethod
+    def _code_changed(u: Unit, plugin, run: Optional[dict]) -> bool:
+        """Whether a translation model was trained under another language
+        code than the plug-in gives the field's language now: a stand-in
+        code, before the plug-in learned the language's own. A run that
+        records no code changes nothing."""
+        if u.task != TRANSLATION or not run:
+            return False
+        had = (run.get('snapshot') or {}).get('language_code')
+        return had is not None and had != language_code(plugin, u.language)
+
     def _unit_pass(self, project, shape, u: Unit, context, by_doc, versions, sp: Split,
                    force: Optional[bool] = None) -> Optional[tuple]:
         """Decide a unit, and record what that decides unless it trains.
@@ -737,6 +748,8 @@ class Trainer:
             decision = planner.plan(eligible, sp, plugin.name, active, failed_digest, digest, force=force,
                                     training_version=getattr(plugin, 'training_version', None),
                                     language=language, task=u.task)
+            if decision.reason == planner.UNCHANGED and self._code_changed(u, plugin, active_run):
+                decision = planner.Decision(planner.TRAIN, planner.LANGUAGE_CHANGED)
             can_train = getattr(plugin, 'can_train', None)
             if decision.action == planner.TRAIN and can_train and not can_train(list(sp.train)):
                 decision = planner.Decision(planner.NOT_ENOUGH_DATA, planner.NOTHING_TO_SCORE)
@@ -785,6 +798,9 @@ class Trainer:
                     'counts': {'eligible': eligible, 'train': len(sp.train), 'held_out': len(sp.held_out)}}
         if language is not None:
             snapshot['language'] = language
+            code = language_code(plugin, language)
+            if code is not None:
+                snapshot['language_code'] = code
         fields = dict(field_name=u.name, plugin=plugin.name, plugin_version=plugin.version, status=TRAINING,
                       eligible=eligible, digest=digest, split=sp.manifest(), snapshot=snapshot,
                       trained_on=trained_on(sp, by_doc), incumbent_run_id=active_run['id'] if active_run else None)
@@ -825,7 +841,8 @@ class Trainer:
             # A model in use trained for another language is no comparison:
             # its scores are for another language, and the candidate goes in.
             language_changed = (u.task == TRANSLATION and active_run is not None
-                                and (active_run.get('snapshot') or {}).get('language') != language)
+                                and ((active_run.get('snapshot') or {}).get('language') != language
+                                     or self._code_changed(u, plugin, active_run)))
             if language_changed:
                 inc_scores, comparable = None, True
             else:
@@ -947,9 +964,12 @@ class Trainer:
         # this pass does not train keeps what the last pass that did wrote.
         abouts = published_abouts(project)
         for u in units:
-            about = getattr(self.task_plugins.get(u.task), 'about', None)
+            plugin = self.task_plugins.get(u.task)
+            about = getattr(plugin, 'about', None)
             if about:
-                abouts[u.id] = about
+                # A language the base model has not seen, named so the page says so.
+                abouts[u.id] = ({**about, 'newLanguage': u.language}
+                                if u.task == TRANSLATION and new_language(plugin, u.language) else about)
         status = units_status(self.home, project['id'], units, abouts)
         if publish(self.client, project, status, checked_at=now_iso()):
             self.log(f'  Published the status of {len(units)} unit(s).')

@@ -36,7 +36,9 @@ translation field's span layer id) also has ``mainScore: "chrf"``, the
 field's confirmed ``language`` when it has one, its model block the
 ``language`` that model was trained for, and in its model block,
 history entries and their ``incumbent`` a ``scores`` list of ``{key, value}``
-(``chrf`` first, then ``bleu``) in place of the gloss keys.
+(``chrf`` first, then ``bleu``) in place of the gloss keys. Its ``about``
+has ``newLanguage``, the field's language, when the plug-in's base model
+has not seen that language and learns it from the project alone.
 
 A speech-to-text unit (task ``speech-to-text``, unit id and ``layerId`` the
 time-alignment token layer's id) has ``mainScore: "cer"`` and a ``scores``
@@ -133,7 +135,7 @@ TASK_SCORES = {TRANSLATION: TRANSLATION_SCORES, SPEECH: SPEECH_SCORES}
 #: Each task's main score code, as a unit names it in ``mainScore``.
 MAIN_SCORE = {TRANSLATION: 'chrf', SPEECH: 'cer'}
 #: What a unit's ``about`` may hold.
-ABOUT_KEYS = ('name', 'description', 'licence', 'citation', 'url')
+ABOUT_KEYS = ('name', 'description', 'licence', 'citation', 'url', 'newLanguage')
 
 
 def score_list(scores: Optional[dict], task: str = TRANSLATION) -> list:

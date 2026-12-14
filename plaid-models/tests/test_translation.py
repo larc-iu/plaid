@@ -16,6 +16,7 @@ from plaid_models.channels import channel_spec
 from plaid_models.home import Home
 from plaid_models.plugins import FieldContext, Plugins
 from plaid_models.plugins.memory import MemoryPlugin
+from plaid_models.plugins import nllb
 from plaid_models.plugins.nllb import NllbPlugin
 from plaid_models.project import Field, igt_shape
 from plaid_models.serve import ChannelService, Host
@@ -56,16 +57,10 @@ class Spy(MemoryPlugin):
     """The memory plug-in, scoring as a test says, or predicting nothing."""
     name = 'tspy'
 
-    def __init__(self, chrf=(), nothing=False, problem=None):
+    def __init__(self, chrf=(), nothing=False):
         self.chrf = list(chrf)
         self.nothing = nothing
-        self.problem = problem
         self.trained = []
-
-    def language_problem(self, tag):
-        if self.problem:
-            return self.problem(tag)
-        return super().language_problem(tag)
 
     def train(self, examples, workdir, ctx, log):
         self.trained.append([e['id'] for e in examples])
@@ -81,6 +76,19 @@ class Spy(MemoryPlugin):
         if self.chrf:
             out['chrf'] = self.chrf.pop(0)
         return out
+
+
+class NllbLanguages(Spy):
+    """The spy, reading languages as the NLLB plug-in does."""
+
+    def language_problem(self, tag):
+        return NllbPlugin().language_problem(tag)
+
+    def language_code(self, tag):
+        return NllbPlugin().language_code(tag)
+
+    def knows_language(self, tag):
+        return NllbPlugin().knows_language(tag)
 
 
 def trainer(client, home, translation='memory', gloss='lookup', spy=None, **kw):
@@ -232,14 +240,64 @@ def test_a_field_with_no_language_does_not_train(tmp_path):
     assert status_of(client)['units'][F.GLOSS]['state'] == 'ready'
 
 
-def test_a_language_the_plugin_lacks_does_not_train(tmp_path):
-    client = F.FakeClient(F.project(BOTH_ON, language='tlh'), tdocs(12))
-    spy = Spy(problem=lambda tag: NllbPlugin().language_problem(tag))
-    t = trainer(client, Home(tmp_path), translation='tspy', spy=spy)
+def test_a_language_the_base_model_has_not_seen_trains_under_the_stand_in(tmp_path):
+    client = F.FakeClient(F.project(BOTH_ON, language='lez'), tdocs(12))
+    home = Home(tmp_path)
+    spy = NllbLanguages()
+    t = trainer(client, home, translation='tspy', spy=spy)
     t.run()
-    assert t.decisions[F.PID][F.TRANS].reason == 'language-not-supported' and not spy.trained
+    assert t.decisions[F.PID][F.TRANS].action == planner.TRAIN and spy.trained
+    run = home.records.run(home.records.active(F.PID, F.TRANS).run_id)
+    assert (run['snapshot']['language'], run['snapshot']['language_code']) == ('lez', nllb.UNSEEN_LANGUAGE)
     u = status_of(client)['units'][F.TRANS]
-    assert (u['state'], u['reason'], u['language']) == ('not-enough-data', 'language-not-supported', 'tlh')
+    assert (u['state'], u['language'], u['about']['newLanguage']) == ('ready', 'lez', 'lez')
+    assert served_fields(home, client, spy) == {F.GLOSS, F.TRANS}
+    # A language the base model has: no word of a new one.
+    set_language(client, 'eng')
+    trainer(client, home, translation='tspy', spy=spy).run()
+    u = status_of(client)['units'][F.TRANS]
+    assert u['state'] == 'ready' and 'newLanguage' not in u['about']
+    run = home.records.run(home.records.active(F.PID, F.TRANS).run_id)
+    assert (run['snapshot']['language'], run['snapshot']['language_code']) == ('eng', 'eng_Latn')
+
+
+def test_a_stand_in_model_trains_again_once_the_tables_learn_its_language(tmp_path, monkeypatch):
+    client = F.FakeClient(F.project(BOTH_ON, language='lez'), tdocs(12))
+    home = Home(tmp_path)
+    spy = NllbLanguages(chrf=[50.0])
+    trainer(client, home, translation='tspy', spy=spy).run()
+    first = home.records.active(F.PID, F.TRANS).run_id
+    t = trainer(client, home, translation='tspy', spy=spy)
+    t.run()
+    assert t.decisions[F.PID][F.TRANS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
+    monkeypatch.setitem(nllb.LANGUAGES, 'lez', 'rus_Cyrl')
+    spy.chrf = [10.0, 99.0]  # the candidate, then the incumbent if it were scored
+    t = trainer(client, home, translation='tspy', spy=spy)
+    t.run()
+    assert t.decisions[F.PID][F.TRANS] == planner.Decision(planner.TRAIN, planner.LANGUAGE_CHANGED)
+    run = home.records.run(home.records.active(F.PID, F.TRANS).run_id)
+    # The candidate goes in, whatever its score: the stand-in model would train again every pass.
+    assert run['id'] != first and run['snapshot']['language_code'] == 'rus_Cyrl'
+    assert 'newLanguage' not in status_of(client)['units'][F.TRANS]['about']
+
+
+def test_a_field_an_older_trainer_refused_trains_at_the_next_pass(tmp_path):
+    """An older trainer recorded ``not-enough-data`` for ``language-not-supported``
+    (it read only two-letter codes, so even ``eng``). The next pass trains it
+    and the state is replaced."""
+    client = F.FakeClient(F.project(BOTH_ON, language='eng'), tdocs(12))
+    home = Home(tmp_path)
+    home.records.set_state(F.PID, F.TRANS, 'not-enough-data', 'language-not-supported', 24)
+    home.records.add_run(project_id=F.PID, field_id=F.TRANS, field_name='Translation', plugin='tspy',
+                         plugin_version='old', status='not-enough-data', reason='language-not-supported',
+                         eligible=24)
+    spy = NllbLanguages()
+    t = trainer(client, home, translation='tspy', spy=spy)
+    t.run()
+    assert t.decisions[F.PID][F.TRANS] == planner.Decision(planner.TRAIN, planner.NO_MODEL) and spy.trained
+    u = status_of(client)['units'][F.TRANS]
+    assert u['state'] == 'ready' and u.get('reason') != 'language-not-supported'
+    assert home.records.states(F.PID)[F.TRANS]['reason'] != 'language-not-supported'
 
 
 def test_too_few_sentences_after_the_language(tmp_path):
@@ -469,14 +527,17 @@ def test_a_translation_model_is_not_served_once_its_language_is_removed(tmp_path
     assert served_fields(home, client) == {F.GLOSS, F.TRANS}
 
 
-def test_a_translation_model_is_not_served_for_a_language_the_plugin_lacks(tmp_path):
+def test_a_translation_model_is_not_served_for_a_language_it_was_not_trained_for(tmp_path):
     client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
     home = Home(tmp_path)
-    spy = Spy(problem=lambda tag: NllbPlugin().language_problem(tag))
+    spy = NllbLanguages()
     trainer(client, home, translation='tspy', spy=spy).run()
     assert served_fields(home, client, spy) == {F.GLOSS, F.TRANS}
     set_language(client, 'tlh')
     assert served_fields(home, client, spy) == {F.GLOSS}
+    # A pass trains for it under the stand-in, and that model is served.
+    trainer(client, home, translation='tspy', spy=spy).run()
+    assert served_fields(home, client, spy) == {F.GLOSS, F.TRANS}
 
 
 def test_a_translation_model_is_not_served_for_another_supported_language(tmp_path):

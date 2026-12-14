@@ -94,9 +94,9 @@ def project_units(shape: IgtShape, tasks) -> List[Unit]:
     return out
 
 
-#: Reasons a translation unit cannot train for its field's language.
+#: Why a translation unit cannot train: its field has no language. No
+#: language is ever refused.
 NO_LANGUAGE = 'no-language'
-LANGUAGE_NOT_SUPPORTED = 'language-not-supported'
 
 
 def language_problem(plugin, tag: Optional[str]) -> Optional[str]:
@@ -107,3 +107,17 @@ def language_problem(plugin, tag: Optional[str]) -> Optional[str]:
     if check:
         return check(tag)
     return None if tag else NO_LANGUAGE
+
+
+def language_code(plugin, tag: Optional[str]) -> Optional[str]:
+    """The code a translation plug-in trains a field whose language is
+    ``tag`` under, or None for a plug-in that has no codes or no tag."""
+    code = getattr(plugin, 'language_code', None)
+    return code(tag) if code and tag else None
+
+
+def new_language(plugin, tag: Optional[str]) -> bool:
+    """Whether a translation plug-in's base model has not seen ``tag``'s
+    language and learns it from the project's translations alone."""
+    knows = getattr(plugin, 'knows_language', None)
+    return bool(knows and tag and not knows(tag))

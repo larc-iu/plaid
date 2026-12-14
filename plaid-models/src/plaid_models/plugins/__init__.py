@@ -35,9 +35,16 @@ host looks up with ``getattr`` and skips when absent:
   downloads the held-out segments' recordings).
 - ``language_problem(tag) -> Optional[str]`` (translation): None when it can
   train for a field whose confirmed language is ``tag`` (a BCP 47 tag, or
-  None for a field with none), else the reason code: ``no-language`` or
-  ``language-not-supported``. Without it, a field with no language is
+  None for a field with none), else the reason code ``no-language``. No
+  language is ever refused. Without it, a field with no language is
   ``no-language`` and any tag will do.
+- ``language_code(tag) -> str`` (translation): the code the plug-in trains
+  a field of language ``tag`` under. A run records it, and a model trained
+  under another code than today's trains again (a stand-in code, once the
+  plug-in learns the language's own).
+- ``knows_language(tag) -> bool`` (translation): whether the base model has
+  seen the language. When it has not, the unit's ``about`` names it as
+  ``newLanguage`` and the page says the model learns it from the project.
 
 A translation plug-in differs from a gloss one in three places. Its
 ``score`` gives ``metrics.translation_scores`` (``chrf``, ``bleu``,
