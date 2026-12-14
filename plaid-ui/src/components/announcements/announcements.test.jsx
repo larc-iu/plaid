@@ -1,7 +1,8 @@
-// The shell's announcements: the bell's dot and panel, the full list, and the
-// dialog for an important one. Mounted as the shell mounts them, on the real
-// client with a fake transport that holds each reader's read state as the
-// server does.
+// The bell's one feed: the reader's notifications and the server's current
+// announcements in one list, the dot, marking one or all read, and the dialog
+// for an important announcement. Mounted as the shell mounts them, on the
+// real client with a fake transport that holds each reader's read state as
+// the server does.
 import { describe, it, expect, vi } from 'vitest';
 import { renderComponent, all, byText } from '../../test/renderComponent.jsx';
 import { fakeClient } from '../../../../plaid-client-js/src/testing.js';
@@ -16,38 +17,79 @@ vi.mock('../../lib/notify.js', () => ({ notifyError: vi.fn(), notifySuccess: vi.
 const PAST = '2020-01-01T00:00:00.000000000Z';
 const FUTURE = '2999-01-01T00:00:00.000000000Z';
 
-const note = (id, over = {}) => ({
+// An announcement posted on day `day` of December.
+const note = (id, day, over = {}) => ({
   id,
   title: `Title ${id}`,
   body: `Body of **${id}**`,
   important: false,
   expiresAt: null,
-  createdAt: `2026-12-0${id.slice(-1)}T10:00:00.000000000Z`,
+  createdAt: `2026-12-${day}T10:00:00.000000000Z`,
   createdBy: 'admin@example.com',
-  updatedAt: `2026-12-0${id.slice(-1)}T10:00:00.000000000Z`,
+  updatedAt: `2026-12-${day}T10:00:00.000000000Z`,
   read: false,
   readAt: null,
   ...over,
 });
 
-// The server: the list newest first, and a mark that sticks. `rows` is shared
-// by every client made from it, as one reader's state is shared by browsers.
-// It answers the list whole, the flag noted: the page must not show an
-// expired one even when a list carries it (one that expired since).
-const server = (rows) => {
-  const state = { rows: rows.map((r) => ({ ...r })) };
+// A notification sent on day `day` of December.
+const notice = (id, day, over = {}) => ({
+  id,
+  recipient: 'user1@example.com',
+  project: 'p1',
+  projectName: 'Tsez',
+  kind: 'test.plain',
+  title: `Title ${id}`,
+  body: null,
+  link: null,
+  data: null,
+  createdAt: `2026-12-${day}T10:00:00.000000000Z`,
+  createdBy: 'admin@example.com',
+  read: false,
+  readAt: null,
+  ...over,
+});
+
+const newestFirst = (rows) =>
+  [...rows].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).map((r) => ({ ...r }));
+
+const refused = () => Object.assign(new Error('HTTP 500'), { status: 500 });
+
+// The server: both lists newest first, and marks that stick. `refuse` names
+// the marks that answer 500 (`read-all`, or an announcement's id). The rows
+// are shared by every client made from it, as one reader's state is shared by
+// browsers. It answers the announcements whole, the flag noted: the page must
+// not show an expired one even when a list carries it.
+const server = ({ notes = [], notices = [], refuse = [] } = {}) => {
+  const state = { notes: notes.map((r) => ({ ...r })), notices: notices.map((r) => ({ ...r })) };
   state.client = () =>
     fakeClient({
       answer: ({ method, path }) => {
         if (method === 'GET' && path === '/api/v1/announcements') {
-          const sorted = [...state.rows].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-          return { entries: sorted.map((r) => ({ ...r })), nextCursor: null };
+          return { entries: newestFirst(state.notes), nextCursor: null };
         }
-        const read = path.match(/^\/api\/v1\/announcements\/([^/]+)\/read$/);
-        if (method === 'POST' && read) {
-          const row = state.rows.find((r) => r.id === read[1]);
+        if (method === 'GET' && path === '/api/v1/notifications') {
+          const entries = newestFirst(state.notices);
+          return { entries, nextCursor: null, unreadCount: entries.filter((r) => !r.read).length };
+        }
+        const posted = path.match(/^\/api\/v1\/announcements\/([^/]+)\/read$/);
+        if (method === 'POST' && posted) {
+          if (refuse.includes(posted[1])) throw refused();
+          const row = state.notes.find((r) => r.id === posted[1]);
           row.read = true;
           return { ...row };
+        }
+        const one = path.match(/^\/api\/v1\/notifications\/([^/]+)\/read$/);
+        if (method === 'POST' && one) {
+          const row = state.notices.find((r) => r.id === one[1]);
+          row.read = true;
+          return { ...row };
+        }
+        if (method === 'POST' && path === '/api/v1/notifications/read-all') {
+          if (refuse.includes('read-all')) throw refused();
+          const n = state.notices.filter((r) => !r.read).length;
+          for (const r of state.notices) r.read = true;
+          return { count: n };
         }
         return undefined;
       },
@@ -61,11 +103,7 @@ const Shell = ({ client }) => {
   return (
     <>
       <header>
-        <AnnouncementsBell
-          client={client}
-          announcements={announcements}
-          notifications={notifications}
-        />
+        <AnnouncementsBell announcements={announcements} notifications={notifications} />
       </header>
       <ImportantAnnouncement announcements={announcements} />
     </>
@@ -85,9 +123,16 @@ const mount = async (client) => {
 const bell = () => document.querySelector('header button[title="Notifications"]');
 const dot = () => bell().querySelector('[data-testid="bell-unread"]');
 const panel = () => document.querySelector('[data-radix-popper-content-wrapper]');
-const titles = (root) => all(root, 'article h3').map((h) => h.textContent);
-const readCalls = (client) =>
-  client.requests.filter((r) => r.method === 'POST' && r.path.endsWith('/read')).map((r) => r.path);
+const feed = () => panel().querySelector('ul[aria-labelledby="bell-feed"]');
+const rows = () => (feed() ? all(feed(), ':scope > li') : []);
+const title = (li) => li.querySelector('[data-notice-title]').textContent;
+const titles = () => rows().map(title);
+const unreadTitles = () =>
+  rows()
+    .filter((li) => li.dataset.unread)
+    .map(title);
+const row = (name) => rows().find((li) => title(li) === name);
+const posts = (client) => client.requests.filter((r) => r.method === 'POST').map((r) => r.path);
 const dialog = () =>
   [...document.querySelectorAll('[role="dialog"]')].find(
     (d) => !d.closest('[data-radix-popper-content-wrapper]'),
@@ -98,27 +143,207 @@ const openPanel = async (view) => {
   await settle(view);
 };
 
-describe('the bell', () => {
-  it('has a dot for a current announcement not yet read, and none once all are read', async () => {
-    const s = server([note('a1', { read: true }), note('a2')]);
+const clickMarkAll = async (view) => {
+  await view.step(() => byText(panel(), 'button', 'Mark all read').click());
+  await settle(view);
+};
+
+describe('the bell’s feed', () => {
+  it('is one list, newest first across both kinds, with no heading but its name', async () => {
+    const s = server({
+      notes: [note('a1', '01', { read: true }), note('a3', '03')],
+      notices: [notice('n2', '02', { body: 'Out of memory.' }), notice('n4', '04', { read: true })],
+    });
     const view = await mount(s.client());
+    await openPanel(view);
+    expect(titles()).toEqual(['Title n4', 'Title a3', 'Title n2', 'Title a1']);
+    expect(unreadTitles()).toEqual(['Title a3', 'Title n2']);
+    expect(all(panel(), 'ul')).toHaveLength(1);
+    expect(panel().querySelector('#bell-feed').textContent).toBe('Notifications');
+    expect(all(panel(), 'h1, h2, h3, h4').map((h) => h.textContent)).toEqual(['Notifications']);
+    expect(panel().textContent).not.toMatch(/announcement/i);
+
+    // One row shape: the announcement's body as Markdown and no project, the
+    // notice's body as text and its project, and the day on both.
+    const a3 = row('Title a3');
+    expect(a3.querySelector('strong')?.textContent).toBe('a3');
+    expect(a3.querySelector('time').getAttribute('dateTime')).toBe(
+      '2026-12-03T10:00:00.000000000Z',
+    );
+    expect(a3.textContent).not.toContain('Tsez');
+    const n2 = row('Title n2');
+    expect(n2.textContent).toContain('Out of memory.');
+    expect(n2.textContent).toContain('Tsez');
+    // An unread row's control says so to a screen reader, and only those.
+    expect(a3.querySelector('button').textContent).toContain('Unread');
+    expect(n2.querySelector('button').textContent).toContain('Unread');
+    expect(row('Title a1').textContent).not.toContain('Unread');
+    expect(row('Title n4').textContent).not.toContain('Unread');
+    await view.unmount();
+  });
+
+  it('lights the dot while anything is unread, of either kind', async () => {
+    const onlyNote = server({
+      notes: [note('a1', '01')],
+      notices: [notice('n1', '02', { read: true })],
+    });
+    let view = await mount(onlyNote.client());
+    expect(dot()).not.toBeNull();
+    expect(bell().getAttribute('aria-label')).toBe('Notifications, unread');
+    await view.unmount();
+
+    const onlyNotice = server({
+      notes: [note('a1', '01', { read: true })],
+      notices: [notice('n1', '02')],
+    });
+    view = await mount(onlyNotice.client());
     expect(dot()).not.toBeNull();
     await view.unmount();
 
-    s.rows[1].read = true;
-    const again = await mount(s.client());
-    expect(bell()).not.toBeNull();
+    const none = server({
+      notes: [note('a1', '01', { read: true })],
+      notices: [notice('n1', '02', { read: true })],
+    });
+    view = await mount(none.client());
     expect(dot()).toBeNull();
-    await again.unmount();
+    expect(bell().getAttribute('aria-label')).toBe('Notifications');
+    await view.unmount();
   });
 
-  it('says in its name when something is unread', async () => {
-    const s = server([note('a1')]);
-    const view = await mount(s.client());
-    expect(bell().getAttribute('aria-label')).toBe('Notifications, unread');
-    expect(bell().getAttribute('title')).toBe('Notifications');
+  it('marks nothing read when the panel opens, and reads both lists again', async () => {
+    const s = server({ notes: [note('a1', '01')], notices: [notice('n1', '02')] });
+    const client = s.client();
+    const view = await mount(client);
     await openPanel(view);
-    expect(bell().getAttribute('aria-label')).toBe('Notifications');
+    expect(posts(client)).toEqual([]);
+    expect(unreadTitles()).toEqual(['Title n1', 'Title a1']);
+    expect(dot()).not.toBeNull();
+    const reads = (path) =>
+      client.requests.filter((r) => r.method === 'GET' && r.path === path).length;
+    expect(reads('/api/v1/announcements')).toBe(2);
+    expect(reads('/api/v1/notifications')).toBe(2);
+    // Closed and opened again, still unread.
+    await view.step(() => bell().click());
+    await openPanel(view);
+    expect(unreadTitles()).toEqual(['Title n1', 'Title a1']);
+    await view.unmount();
+  });
+
+  it('marks one announcement read when its row is clicked, and only that one', async () => {
+    const s = server({ notes: [note('a1', '01'), note('a2', '02')] });
+    const client = s.client();
+    const view = await mount(client);
+    await openPanel(view);
+    await view.step(() => row('Title a1').querySelector('button').click());
+    await settle(view);
+    expect(posts(client)).toEqual(['/api/v1/announcements/a1/read']);
+    expect(unreadTitles()).toEqual(['Title a2']);
+    expect(dot()).not.toBeNull();
+
+    // Anywhere on the row.
+    await view.step(() => row('Title a2').querySelector('time').click());
+    await settle(view);
+    expect(posts(client)).toEqual([
+      '/api/v1/announcements/a1/read',
+      '/api/v1/announcements/a2/read',
+    ]);
+    expect(dot()).toBeNull();
+    // A read row has no control and asks nothing more of the server.
+    expect(row('Title a2').querySelector('button')).toBeNull();
+    await view.step(() => row('Title a2').click());
+    await settle(view);
+    expect(posts(client)).toHaveLength(2);
+    expect(s.notes.every((r) => r.read)).toBe(true);
+    await view.unmount();
+  });
+
+  it('marks an announcement read when a link in its body is followed', async () => {
+    const s = server({
+      notes: [note('a1', '01', { body: 'See [the schedule](https://example.com/s).' })],
+    });
+    const client = s.client();
+    const view = await mount(client);
+    await openPanel(view);
+    const link = row('Title a1').querySelector('.md-body a');
+    expect(link.getAttribute('href')).toBe('https://example.com/s');
+    link.addEventListener('click', (e) => e.preventDefault());
+    await view.step(() => link.click());
+    await settle(view);
+    expect(posts(client)).toEqual(['/api/v1/announcements/a1/read']);
+    await view.unmount();
+  });
+
+  it('marks every row read with Mark all read, through both endpoints', async () => {
+    notifyError.mockClear();
+    const s = server({
+      notes: [note('a1', '01'), note('a2', '02', { read: true }), note('a3', '03')],
+      notices: [notice('n1', '04'), notice('n2', '05', { read: true })],
+    });
+    const client = s.client();
+    const view = await mount(client);
+    await openPanel(view);
+    await clickMarkAll(view);
+    expect(posts(client).sort()).toEqual([
+      '/api/v1/announcements/a1/read',
+      '/api/v1/announcements/a3/read',
+      '/api/v1/notifications/read-all',
+    ]);
+    expect(unreadTitles()).toEqual([]);
+    expect(dot()).toBeNull();
+    expect(byText(panel(), 'button', 'Mark all read')).toBeNull();
+    expect(s.notes.every((r) => r.read)).toBe(true);
+    expect(s.notices.every((r) => r.read)).toBe(true);
+    expect(notifyError).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  it('marks the announcements read when the notifications’ endpoint fails, and says so once', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    notifyError.mockClear();
+    const s = server({
+      notes: [note('a1', '01'), note('a2', '02')],
+      notices: [notice('n1', '03')],
+      refuse: ['read-all'],
+    });
+    const view = await mount(s.client());
+    await openPanel(view);
+    await clickMarkAll(view);
+    expect(s.notes.every((r) => r.read)).toBe(true);
+    expect(s.notices[0].read).toBe(false);
+    expect(notifyError).toHaveBeenCalledTimes(1);
+    expect(notifyError.mock.calls[0][1]).toBe('Failed to mark all read');
+    await view.unmount();
+  });
+
+  it('marks the notifications read when an announcement’s mark fails, and says so once', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    notifyError.mockClear();
+    const s = server({
+      notes: [note('a1', '01'), note('a2', '02')],
+      notices: [notice('n1', '03')],
+      refuse: ['a1', 'a2'],
+    });
+    const view = await mount(s.client());
+    await openPanel(view);
+    await clickMarkAll(view);
+    expect(s.notices[0].read).toBe(true);
+    expect(s.notes.some((r) => r.read)).toBe(false);
+    expect(notifyError).toHaveBeenCalledTimes(1);
+    await view.unmount();
+  });
+
+  it('is quiet when one row’s mark is refused', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    notifyError.mockClear();
+    const s = server({ notes: [note('a1', '01')], refuse: ['a1'] });
+    const client = s.client();
+    const view = await mount(client);
+    await openPanel(view);
+    await view.step(() => row('Title a1').querySelector('button').click());
+    await settle(view);
+    expect(posts(client)).toEqual(['/api/v1/announcements/a1/read']);
+    expect(notifyError).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalled();
     await view.unmount();
   });
 
@@ -134,142 +359,83 @@ describe('the bell', () => {
               releaseFirst = () => r({ entries: [], nextCursor: null });
             });
           }
-          return { entries: [note('a1')], nextCursor: null };
+          return { entries: [note('a1', '01')], nextCursor: null };
         }
         return method === 'POST' ? {} : undefined;
       },
     });
     const view = await mount(client);
     await openPanel(view);
-    expect(titles(panel())).toEqual(['Title a1']);
+    expect(titles()).toEqual(['Title a1']);
     await view.step(async () => releaseFirst());
     await settle(view);
-    expect(titles(panel())).toEqual(['Title a1']);
+    expect(titles()).toEqual(['Title a1']);
     await view.unmount();
   });
 
-  it('is quiet when a mark is refused', async () => {
+  it('leaves out an announcement that has expired, and its dot', async () => {
+    const s = server({
+      notes: [
+        note('a1', '01', { expiresAt: PAST }),
+        note('a2', '02', { read: true, expiresAt: FUTURE }),
+      ],
+    });
+    const client = s.client();
+    const view = await mount(client);
+    expect(dot()).toBeNull();
+    await openPanel(view);
+    expect(titles()).toEqual(['Title a2']);
+    expect(client.requests.every((r) => r.query['include-expired'] === undefined)).toBe(true);
+    await view.unmount();
+  });
+
+  it('says so in one line when there is nothing, or when a list did not load', async () => {
+    const empty = await mount(server().client());
+    await openPanel(empty);
+    expect(feed()).toBeNull();
+    expect(panel().textContent).toContain('No notifications.');
+    expect(byText(panel(), 'button', 'Mark all read')).toBeNull();
+    await empty.unmount();
+
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    notifyError.mockClear();
-    const client = fakeClient({
+    const half = fakeClient({
       answer: ({ method, path }) => {
         if (method === 'GET' && path === '/api/v1/announcements') {
-          return { entries: [note('a1')], nextCursor: null };
+          return { entries: [note('a1', '01')], nextCursor: null };
         }
-        if (method === 'POST') throw Object.assign(new Error('HTTP 404'), { status: 404 });
+        if (method === 'GET' && path === '/api/v1/notifications') throw refused();
         return undefined;
       },
     });
-    const view = await mount(client);
+    const view = await mount(half);
     await openPanel(view);
-    expect(readCalls(client)).toEqual(['/api/v1/announcements/a1/read']);
-    expect(notifyError).not.toHaveBeenCalled();
-    expect(console.error).toHaveBeenCalled();
+    expect(titles()).toEqual(['Title a1']);
+    expect(panel().textContent).toContain('Not all loaded.');
     await view.unmount();
-  });
 
-  it('has no dot for an unread one that has expired', async () => {
-    const s = server([note('a1', { expiresAt: PAST })]);
-    const view = await mount(s.client());
-    expect(dot()).toBeNull();
-    await view.unmount();
-  });
-
-  it('marks what the panel shows read, and draws it as new while it stays open', async () => {
-    const s = server([note('a1', { read: true }), note('a2'), note('a3')]);
-    const client = s.client();
-    const view = await mount(client);
-    await openPanel(view);
-
-    // Newest first, the two unread drawn as new, the body as Markdown.
-    expect(titles(panel())).toEqual(['Title a3', 'Title a2', 'Title a1']);
-    const unread = all(panel(), 'article[data-unread]').map(
-      (a) => a.querySelector('h3').textContent,
-    );
-    expect(unread).toEqual(['Title a3', 'Title a2']);
-    expect(panel().querySelector('article strong')?.textContent).toBe('a3');
-
-    // Read on the server, one call each, and the dot gone at once.
-    expect(readCalls(client).sort()).toEqual([
-      '/api/v1/announcements/a2/read',
-      '/api/v1/announcements/a3/read',
-    ]);
-    expect(dot()).toBeNull();
-    // The panel read the list again on opening.
-    const lists = client.requests.filter(
-      (r) => r.method === 'GET' && r.path === '/api/v1/announcements',
-    );
-    expect(lists.length).toBe(2);
-    await view.unmount();
-  });
-
-  it('says so in one line when there are none', async () => {
-    const view = await mount(server([]).client());
-    await openPanel(view);
-    expect(panel().textContent).toContain('No announcements.');
-    expect(all(panel(), 'article')).toEqual([]);
-    await view.unmount();
-  });
-
-  it('leaves an expired one out of the panel and shows it, marked, in the full list', async () => {
-    const s = server([
-      note('a1', { expiresAt: PAST, read: true }),
-      note('a2', { expiresAt: FUTURE }),
-    ]);
-    const client = s.client();
-    const view = await mount(client);
-    await openPanel(view);
-    expect(titles(panel())).toEqual(['Title a2']);
-    // The panel asks for the current ones only.
-    expect(client.requests.every((r) => r.query['include-expired'] === undefined)).toBe(true);
-
-    await view.step(() => byText(panel(), 'button', 'All announcements').click());
-    await settle(view);
-    const list = dialog();
-    expect(list.textContent).toContain('All announcements');
-    expect(titles(list)).toEqual(['Title a2', 'Title a1']);
-    const [current, expired] = all(list, 'article');
-    expect(current.textContent).not.toContain('Expired');
-    expect(expired.textContent).toContain('Expired');
-    const pageRead = client.requests.at(-1);
-    expect(pageRead.query['include-expired']).toBe('true');
-    expect(pageRead.query.limit).toBe('25');
-    await view.unmount();
-  });
-
-  it('pages the full list with Show more', async () => {
-    const pages = {
-      '': { entries: [note('a2')], nextCursor: 'c1' },
-      c1: { entries: [note('a1')], nextCursor: null },
-    };
-    const client = fakeClient({
-      answer: ({ method, path, query }) => {
-        if (method !== 'GET' || path !== '/api/v1/announcements') return undefined;
-        if (query['include-expired'] !== 'true') return { entries: [], nextCursor: null };
-        return pages[query.cursor ?? ''];
+    const down = fakeClient({
+      answer: () => {
+        throw refused();
       },
     });
-    const view = await mount(client);
-    await openPanel(view);
-    await view.step(() => byText(panel(), 'button', 'All announcements').click());
-    await settle(view);
-    expect(titles(dialog())).toEqual(['Title a2']);
-    await view.step(() => byText(dialog(), 'button', 'Show more').click());
-    await settle(view);
-    expect(titles(dialog())).toEqual(['Title a2', 'Title a1']);
-    expect(byText(dialog(), 'button', 'Show more')).toBeNull();
-    await view.unmount();
+    const none = await mount(down);
+    await openPanel(none);
+    expect(panel().textContent).toContain('Not loaded.');
+    expect(panel().textContent).not.toContain('Not all loaded.');
+    await none.unmount();
   });
 });
 
 describe('an important announcement', () => {
-  it('opens in a dialog, oldest first, one at a time, and OK marks it read', async () => {
-    const s = server([
-      note('a1', { important: true }),
-      note('a2'),
-      note('a3', { important: true }),
-      note('a4', { important: true, read: true }),
-    ]);
+  it('opens in a dialog, oldest first, one at a time, OK marks it read, and it is in the feed', async () => {
+    const s = server({
+      notes: [
+        note('a1', '01', { important: true }),
+        note('a2', '02'),
+        note('a3', '03', { important: true }),
+        note('a4', '04', { important: true, read: true }),
+      ],
+    });
     const client = s.client();
     const view = await mount(client);
 
@@ -277,23 +443,28 @@ describe('an important announcement', () => {
     expect(dialog().querySelector('strong').textContent).toBe('a1');
     await view.step(() => byText(dialog(), 'button', 'OK').click());
     await settle(view);
-    expect(readCalls(client)).toEqual(['/api/v1/announcements/a1/read']);
+    expect(posts(client)).toEqual(['/api/v1/announcements/a1/read']);
 
     expect(dialog().querySelector('h2').textContent).toBe('Title a3');
     await view.step(() => byText(dialog(), 'button', 'OK').click());
     await settle(view);
-    expect(readCalls(client)).toEqual([
+    expect(posts(client)).toEqual([
       '/api/v1/announcements/a1/read',
       '/api/v1/announcements/a3/read',
     ]);
     expect(dialog()).toBeNull();
     // The one that is not important is still unread, for the bell.
     expect(dot()).not.toBeNull();
+
+    // In the feed like any other row, read once OK was pressed.
+    await openPanel(view);
+    expect(titles()).toEqual(['Title a4', 'Title a3', 'Title a2', 'Title a1']);
+    expect(unreadTitles()).toEqual(['Title a2']);
     await view.unmount();
   });
 
   it('is closed by OK alone: no close button, and Esc or a click outside leave it open and unread', async () => {
-    const s = server([note('a1', { important: true })]);
+    const s = server({ notes: [note('a1', '01', { important: true })] });
     const client = s.client();
     const view = await mount(client);
     const ok = byText(dialog(), 'button', 'OK');
@@ -317,17 +488,17 @@ describe('an important announcement', () => {
       await settle(view);
     }
     expect(dialog()).not.toBeNull();
-    expect(readCalls(client)).toEqual([]);
+    expect(posts(client)).toEqual([]);
 
     await view.step(() => byText(dialog(), 'button', 'OK').click());
     await settle(view);
     expect(dialog()).toBeNull();
-    expect(readCalls(client)).toEqual(['/api/v1/announcements/a1/read']);
+    expect(posts(client)).toEqual(['/api/v1/announcements/a1/read']);
     await view.unmount();
   });
 
   it('does not come back after OK, on this page or in another browser', async () => {
-    const s = server([note('a1', { important: true })]);
+    const s = server({ notes: [note('a1', '01', { important: true })] });
     const view = await mount(s.client());
     await view.step(() => byText(dialog(), 'button', 'OK').click());
     await settle(view);
@@ -344,7 +515,7 @@ describe('an important announcement', () => {
   });
 
   it('is not shown once it has expired', async () => {
-    const s = server([note('a1', { important: true, expiresAt: PAST })]);
+    const s = server({ notes: [note('a1', '01', { important: true, expiresAt: PAST })] });
     const view = await mount(s.client());
     expect(dialog()).toBeNull();
     await view.unmount();

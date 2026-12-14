@@ -13,11 +13,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 const PAGE = 100;
 
-// Quiet: a mark refused (one deleted since, say) is nothing the reader can
-// act on. It is unread again on the next load.
+// A mark resolves to null once the server took it and to the error where it
+// did not, and never rejects. One row's mark is quiet: one deleted since, say,
+// is nothing the reader can act on. The bell says once when Mark all read
+// failed. Either way the row is unread again on the next load.
 const quietly = (err) => {
   console.error('Error marking a notification read:', err); // i18n-ignore: for developers
+  return err;
 };
+const done = () => null;
 
 export function useNotifications(client) {
   const [rows, setRows] = useState([]);
@@ -62,14 +66,14 @@ export function useNotifications(client) {
   const markRead = useCallback(
     (id) => {
       setReadHere((prev) => new Set([...prev, id]));
-      return client.notifications.markRead(id).catch(quietly);
+      return client.notifications.markRead(id).then(done, quietly);
     },
     [client],
   );
 
   const markAllRead = useCallback(() => {
     setReadHere((prev) => new Set([...prev, ...rows.map((n) => n.id)]));
-    return client.notifications.markAllRead().catch(quietly);
+    return client.notifications.markAllRead().then(done, quietly);
   }, [client, rows]);
 
   // Newest first, as the server sends them.

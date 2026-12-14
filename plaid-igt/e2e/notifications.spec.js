@@ -44,10 +44,12 @@ test('a notice shows in the bell, and following its link opens the page and mark
   await expect(bell.getByTestId('bell-unread')).toBeVisible();
 
   await bell.click();
-  const row = page.getByRole('link', { name: new RegExp(TITLE) });
+  const feed = page.getByRole('list', { name: 'Notifications' });
+  const link = feed.getByRole('link', { name: new RegExp(TITLE) });
+  const row = feed.getByRole('listitem').filter({ has: link });
   await expect(row).toBeVisible();
   await expect(row).toContainText('Out of memory.');
-  await expect(row).toHaveAttribute('href', `#/projects/${projectId}?tab=activity`);
+  await expect(link).toHaveAttribute('href', `#/projects/${projectId}?tab=activity`);
 
   const read = page.waitForResponse(
     (r) =>

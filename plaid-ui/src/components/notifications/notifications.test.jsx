@@ -63,11 +63,7 @@ const Shell = ({ client }) => {
   const notifications = useNotifications(client);
   return (
     <header>
-      <AnnouncementsBell
-        client={client}
-        announcements={announcements}
-        notifications={notifications}
-      />
+      <AnnouncementsBell announcements={announcements} notifications={notifications} />
     </header>
   );
 };
@@ -85,7 +81,7 @@ const mount = async (client) => {
 const bell = () => document.querySelector('header button[title="Notifications"]');
 const dot = () => bell().querySelector('[data-testid="bell-unread"]');
 const panel = () => document.querySelector('[data-radix-popper-content-wrapper]');
-const rows = () => all(panel(), 'section[aria-labelledby="bell-notifications"] li');
+const rows = () => all(panel(), 'ul[aria-labelledby="bell-feed"] > li');
 const rowTitles = () => rows().map((li) => li.querySelector('[data-notice-title]').textContent);
 const unreadTitles = () =>
   rows()
@@ -263,9 +259,11 @@ describe('the bell, holding up', () => {
     const view = await mount(s.client);
     await openPanel(view);
     for (const li of rows()) {
-      const row = li.firstElementChild;
-      expect(row.className).toContain('text-start');
-      expect(row.className).not.toContain('text-left');
+      expect(li.className).toContain('text-start');
+      expect(li.className).not.toContain('text-left');
+      const title = li.querySelector('a, button');
+      expect(title.className).toContain('text-start');
+      expect(title.className).not.toContain('text-left');
     }
     await view.unmount();
   });

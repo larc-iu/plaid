@@ -11,8 +11,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 // server is told after. A later read that still says unread (the mark has not
 // landed yet) does not bring one back, since the page's own marks win.
 
-/** Whether an announcement is still current at `now` (ms): no expiry, or one still ahead. */
-export const isCurrent = (a, now) => !a.expiresAt || Date.parse(a.expiresAt) > now;
+// Whether an announcement is still current at `now` (ms): no expiry, or one still ahead.
+const isCurrent = (a, now) => !a.expiresAt || Date.parse(a.expiresAt) > now;
 
 export function useAnnouncements(client) {
   // The list as last read, and when: an announcement's expiry is judged
@@ -45,17 +45,26 @@ export function useAnnouncements(client) {
     refresh();
   }, [refresh]);
 
+  // Resolves to null once the server took every mark, and to the first error
+  // where it did not. It never rejects. Quiet here: a mark refused (one
+  // deleted since, say) is nothing the reader can act on, and the bell says
+  // once when Mark all read failed. It is unread again on the next load.
   const markRead = useCallback(
-    (ids) => {
-      if (!ids.length) return;
+    async (ids) => {
+      if (!ids.length) return null;
       setReadHere((prev) => new Set([...prev, ...ids]));
-      for (const id of ids) {
-        // Quiet: a mark refused (one deleted since, say) is nothing the
-        // reader can act on. It is unread again on the next load.
-        client.announcements.markRead(id).catch((err) => {
-          console.error('Error marking an announcement read:', err); // i18n-ignore: for developers
-        });
-      }
+      const errors = await Promise.all(
+        ids.map((id) =>
+          client.announcements.markRead(id).then(
+            () => null,
+            (err) => {
+              console.error('Error marking an announcement read:', err); // i18n-ignore: for developers
+              return err;
+            },
+          ),
+        ),
+      );
+      return errors.find(Boolean) ?? null;
     },
     [client],
   );

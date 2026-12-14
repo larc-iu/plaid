@@ -84,9 +84,14 @@ test('an important announcement is shown to another user once, then stays in the
     // Read, so the bell has no dot.
     await expect(bell.getByTestId('bell-unread')).toHaveCount(0);
 
-    // The panel lists it, and opening it brings no dialog back.
+    // The feed lists it, read, and opening it brings no dialog back.
     await bell.click();
-    await expect(reader.getByRole('heading', { name: TITLE })).toBeVisible();
+    const row = reader
+      .getByRole('list', { name: 'Notifications' })
+      .getByRole('listitem')
+      .filter({ hasText: TITLE });
+    await expect(row).toBeVisible();
+    await expect(row).not.toHaveAttribute('data-unread');
     await expect(reader.getByRole('button', { name: 'OK' })).toHaveCount(0);
   } finally {
     await context.close();

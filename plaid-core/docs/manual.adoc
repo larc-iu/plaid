@@ -1766,6 +1766,10 @@ Both clients pass it as sent, so its keys read the same in every language.
 An app that knows a notification's `kind` may show it from `data` in the reader's language.
 Any other is shown with its `title` and `body` as sent.
 
+The bell of every app lists a person's notifications and the current announcements together, newest first.
+Opening it marks nothing read.
+A row is marked read when it is clicked or its link is followed, and every row by Mark all read.
+
 `GET /notifications` (`notifications.list`) lists the caller's own notifications, newest first.
 Each carries `read`, `read-at`, and `project-name`, the name of its project.
 The page also carries `unread-count`, the number of the caller's notifications not yet read.

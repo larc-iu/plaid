@@ -1,76 +1,63 @@
+import { SafeMarkdown } from '../shared/markdown.jsx';
 import { fmtDate } from '../../domain/invites.js';
 import { fullTimestamp } from '../../lib/formatTime.js';
 import { cn } from '../../lib/utils.js';
 import { t } from '../../lib/i18n.js';
-import { noticeHref, noticeText } from './notificationKinds.js';
+import { noticeHref } from './notificationKinds.js';
 
-// One notification in the bell's panel: the title, the body if it has one,
-// its project's name and the day it came, drawn as an announcement is. An
-// unread one has a dot before its title and the title in bold.
+// One row of the bell's feed, a person's notification or an announcement
+// drawn the same way: the title, the body if there is one, the project's
+// name if there is one, and the day. An unread row has a dot before its
+// title, the title in bold, and says Unread to a screen reader.
 //
-// A row with a link is a real anchor, and following it, in this tab or a
-// new one, marks the notice read. A link into another app loads that app,
-// so a plain click waits for the mark to land before the page goes, at most
-// `FOLLOW_WAIT_MS`. A row without a link marks the notice read when clicked.
+// `entry` is `{title, body, markdown, projectName, link, createdAt, read,
+// markRead}`, where `markdown` says the body is Markdown (an announcement's)
+// rather than plain text, and `markRead()` resolves once the server answered.
+//
+// A row is read when it is clicked, its link followed included, and by Mark
+// all read. Its title is the one control: a real anchor where there is a
+// link, a button while an unread row has none, plain text otherwise. The
+// control's click area covers the whole row. A link in a Markdown body sits
+// above that area, opens on its own, and reads the row too.
+//
+// A link into another app loads that app, so a plain click waits for the mark
+// to land before the page goes, at most `FOLLOW_WAIT_MS`.
 
 /** How long a link into another app waits for the mark before it goes anyway. */
 export const FOLLOW_WAIT_MS = 1500;
 
-export function NotificationItem({ notification: n, onRead, onFollow }) {
-  const { title, body } = noticeText(n);
-  const unread = !n.read;
-  const content = (
+const control =
+  "min-w-0 flex-1 text-start text-sm [overflow-wrap:anywhere] after:absolute after:inset-0 after:rounded-md after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring";
+
+export function NotificationItem({ entry: e, onFollow }) {
+  const unread = !e.read;
+  const markRead = () => (unread ? e.markRead() : Promise.resolve(null));
+  const titleClass = unread ? 'font-semibold' : 'font-medium';
+  const title = (
     <>
-      <span className="flex items-baseline gap-2">
-        {unread && (
-          <span
-            aria-hidden
-            className="h-2 w-2 shrink-0 translate-y-[-1px] rounded-full bg-primary"
-          />
-        )}
-        <span
-          data-notice-title
-          dir="auto"
-          className={cn(
-            'min-w-0 flex-1 text-sm [overflow-wrap:anywhere]',
-            unread ? 'font-semibold' : 'font-medium',
-          )}
-        >
-          {title}
-        </span>
-        {unread && <span className="sr-only">{t('Unread')}</span>}
+      <span data-notice-title dir="auto">
+        {e.title}
       </span>
-      {body && (
-        <span dir="auto" className="whitespace-pre-line text-sm [overflow-wrap:anywhere]">
-          {body}
-        </span>
+      {unread && (
+        <>
+          {' '}
+          <span className="sr-only">{t('Unread')}</span>
+        </>
       )}
-      <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-        {n.projectName && (
-          <span dir="auto" className="[overflow-wrap:anywhere]">
-            {n.projectName}
-          </span>
-        )}
-        <time dateTime={n.createdAt} title={fullTimestamp(n.createdAt)}>
-          {fmtDate(n.createdAt)}
-        </time>
-      </span>
     </>
   );
-  const rowClass = cn(
-    'flex w-full flex-col gap-1 rounded-md px-3 py-2 text-start',
-    unread && 'bg-accent/50',
-  );
 
-  if (n.link) {
-    const { href, here } = noticeHref(n.link);
-    const follow = (e) => {
-      const marked = unread ? onRead(n.id) : Promise.resolve();
-      const plain = e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+  let head;
+  if (e.link) {
+    const { href, here } = noticeHref(e.link);
+    const follow = (ev) => {
+      ev.stopPropagation();
+      const marked = markRead();
+      const plain = ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey;
       if (!plain) return;
       onFollow();
       if (here) return;
-      e.preventDefault();
+      ev.preventDefault();
       let gone = false;
       const go = () => {
         if (gone) return;
@@ -80,35 +67,71 @@ export function NotificationItem({ notification: n, onRead, onFollow }) {
       setTimeout(go, FOLLOW_WAIT_MS);
       marked.finally(go);
     };
-    return (
-      <li data-unread={unread || undefined}>
-        <a
-          href={href}
-          onClick={follow}
-          onAuxClick={(e) => e.button === 1 && unread && onRead(n.id)}
-          className={cn(rowClass, 'hover:bg-accent')}
-        >
-          {content}
-        </a>
-      </li>
+    head = (
+      <a
+        href={href}
+        onClick={follow}
+        onAuxClick={(ev) => {
+          ev.stopPropagation();
+          if (ev.button === 1) markRead();
+        }}
+        className={cn(control, titleClass)}
+      >
+        {title}
+      </a>
     );
-  }
-  if (unread) {
-    return (
-      <li data-unread>
-        <button
-          type="button"
-          onClick={() => onRead(n.id)}
-          className={cn(rowClass, 'hover:bg-accent')}
-        >
-          {content}
-        </button>
-      </li>
+  } else if (unread) {
+    head = (
+      <button type="button" className={cn(control, titleClass)}>
+        {title}
+      </button>
     );
+  } else {
+    head = <span className={cn('min-w-0 flex-1 text-sm', titleClass)}>{title}</span>;
   }
+
+  // Every click in the row reads it: the title's button, and a link in the
+  // body. The title's anchor reads it itself and stops the click there.
   return (
-    <li>
-      <div className={rowClass}>{content}</div>
+    <li
+      data-unread={unread || undefined}
+      onClick={() => markRead()}
+      onAuxClick={(ev) => ev.button === 1 && markRead()}
+      className={cn(
+        'relative flex flex-col gap-1 rounded-md px-3 py-2 text-start',
+        unread && 'bg-accent/50',
+        (e.link || unread) && 'hover:bg-accent',
+      )}
+    >
+      <span className="flex items-baseline gap-2">
+        {unread && (
+          <span
+            aria-hidden
+            className="h-2 w-2 shrink-0 translate-y-[-1px] rounded-full bg-primary"
+          />
+        )}
+        {head}
+      </span>
+      {e.body &&
+        (e.markdown ? (
+          <SafeMarkdown className="text-sm [overflow-wrap:anywhere] [&_a]:relative [&_a]:z-10">
+            {e.body}
+          </SafeMarkdown>
+        ) : (
+          <span dir="auto" className="whitespace-pre-line text-sm [overflow-wrap:anywhere]">
+            {e.body}
+          </span>
+        ))}
+      <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+        {e.projectName && (
+          <span dir="auto" className="[overflow-wrap:anywhere]">
+            {e.projectName}
+          </span>
+        )}
+        <time dateTime={e.createdAt} title={fullTimestamp(e.createdAt)}>
+          {fmtDate(e.createdAt)}
+        </time>
+      </span>
     </li>
   );
 }

@@ -284,5 +284,9 @@
   "Body": "Texte",
   "In your local time. Empty for never.": "Dans votre heure locale. Vide pour jamais.",
   "Show this to every user in a dialog": "Montrer à chaque utilisateur dans une boîte de dialogue",
-  "Post": "Publier"
+  "Post": "Publier",
+  "Announcements": "Annonces",
+  "No announcements.": "Aucune annonce.",
+  "Important": "Importante",
+  "Failed to load the announcements": "Échec du chargement des annonces"
 }

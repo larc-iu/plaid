@@ -68,7 +68,7 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
   // What the server's admins posted: the bell, and the dialog for an
   // important one. Read here once, for the signed-in reader only.
   const announcements = useAnnouncements(client);
-  // The reader's own notifications, in the same bell.
+  // The reader's own notifications, in the same list in the bell.
   const notifications = useNotifications(client);
   // The signed-in person's own shortcuts, over the app's table.
   useUserKeymap(keymap);
@@ -182,11 +182,7 @@ const Shell = ({ adapter, keymap, nav = [], guideHref, adminTo, isAssistantRoute
               {user && (
                 <div className="ml-auto flex shrink-0 items-center gap-1">
                   {chip}
-                  <AnnouncementsBell
-                    client={client}
-                    announcements={announcements}
-                    notifications={notifications}
-                  />
+                  <AnnouncementsBell announcements={announcements} notifications={notifications} />
                   {/* On a phone the band has room for the name and the account
                       only, so the nav and the guide fold into one menu of the
                       same links. Admin is in the account menu at every width. */}

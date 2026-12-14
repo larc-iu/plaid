@@ -52,7 +52,9 @@ test.afterAll(async () => {
 });
 
 const noticeRow = (page) =>
-  page.locator(`a[href="#/projects/${projectId}?tab=models&training=${runId}"]`);
+  page.locator('li', {
+    has: page.locator(`a[href="#/projects/${projectId}?tab=models&training=${runId}"]`),
+  });
 
 test('a training’s notice shows in the bell in the reader’s language and opens its page', async ({
   page,
