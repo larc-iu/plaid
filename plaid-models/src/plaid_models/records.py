@@ -90,6 +90,18 @@ CREATE TABLE IF NOT EXISTS field_split (
     held_out_ids TEXT,             -- JSON [id], sorted, as of the last pass that split its examples
     PRIMARY KEY (project_id, field_id)
 );
+-- Each training pass, for the admin area: how it was started, when, and
+-- what came of the fields it decided.
+CREATE TABLE IF NOT EXISTS passes (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,            -- nightly | asked (serve's, for a Train now) | now (--now)
+    started_at TEXT NOT NULL,
+    finished_at TEXT,              -- NULL while it runs, or when it was stopped
+    trained INTEGER,               -- trainings whose model was put in use
+    kept INTEGER,                  -- trainings whose model did no better, the one in use kept
+    failed INTEGER,                -- trainings that failed
+    skipped INTEGER                -- fields it decided and did not train
+);
 """
 
 JSON_COLUMNS = ('snapshot', 'split', 'trained_on', 'scores', 'incumbent_scores')
@@ -477,6 +489,35 @@ class Records:
             return [self._run(r) for r in c.execute(
                 "SELECT * FROM runs WHERE status IN ('trained', 'failed') AND closed_at IS NULL "
                 "AND finished_at IS NOT NULL ORDER BY finished_at DESC, rowid DESC LIMIT ?", (limit,)).fetchall()]
+
+    # --- training passes ------------------------------------------------------------
+
+    def begin_pass(self, kind: str) -> int:
+        """Record a pass that starts now. Returns its id."""
+        with self._conn() as c:
+            return c.execute('INSERT INTO passes (kind, started_at) VALUES (?, ?)', (kind, now_iso())).lastrowid
+
+    def end_pass(self, pass_id: int, decided: int, run_ids: Iterable[str]) -> None:
+        """Record the pass ended now: ``decided`` is how many fields it
+        decided, ``run_ids`` the trainings it began, read for how each ended."""
+        ids = list(run_ids)
+        with self._conn() as c:
+            ran = [c.execute('SELECT status, decision FROM runs WHERE id = ?', (r,)).fetchone() for r in ids]
+            ran = [r for r in ran if r is not None and r['status'] in ('trained', 'failed')]
+            trained = sum(1 for r in ran if r['status'] == 'trained' and r['decision'] == 'promoted')
+            kept = sum(1 for r in ran if r['status'] == 'trained' and r['decision'] != 'promoted')
+            failed = sum(1 for r in ran if r['status'] == 'failed')
+            c.execute('UPDATE passes SET finished_at = ?, trained = ?, kept = ?, failed = ?, skipped = ? '
+                      'WHERE id = ?', (now_iso(), trained, kept, failed, max(0, decided - len(ran)), pass_id))
+
+    def last_pass(self) -> Optional[Dict[str, Any]]:
+        """The last pass that started, as the admin area reads it, or None."""
+        with self._conn() as c:
+            row = c.execute('SELECT * FROM passes ORDER BY id DESC LIMIT 1').fetchone()
+        if row is None:
+            return None
+        return {'kind': row['kind'], 'startedAt': row['started_at'], 'finishedAt': row['finished_at'],
+                'trained': row['trained'], 'kept': row['kept'], 'failed': row['failed'], 'skipped': row['skipped']}
 
     def interrupted_runs(self) -> List[Dict[str, Any]]:
         """Runs left ``training`` by a pass that was killed."""

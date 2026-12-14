@@ -91,7 +91,7 @@ def test_the_channel_declares_no_task_and_delegation():
     extras = control_extras()
     assert extras['tasks'] == [] and extras['delegation'] is True
     # The admin area tells a server that answers ``host`` by this, not by asking.
-    assert extras['host'] == 1
+    assert extras['host'] == 2
 
 
 def test_documents_answers_this_projects_split_only(tmp_path):

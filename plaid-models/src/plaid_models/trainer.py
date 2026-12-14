@@ -250,6 +250,8 @@ class Trainer:
         self.log = log
         #: Per project id, per unit id, what the pass decided (for a caller or a test).
         self.decisions: Dict[str, Dict[str, Decision]] = {}
+        #: The trainings this pass began, for its record (records.end_pass).
+        self._began: List[str] = []
         #: This code's version, ``(commit or package version, changed)``,
         #: read once when the pass starts (``code``).
         self._code = None
@@ -329,7 +331,19 @@ class Trainer:
                 # What a killed pass had decided to train and not begun: not
                 # a person's ask, so not a reason for serve to start a pass.
                 self.records.drop_waiting(r['id'] for r in self.records.waiting_runs() if not is_ask(r))
-            self._run(project_ids)
+            # This pass's decisions and trainings only, so that its counts are its own.
+            self.decisions, self._began = {}, []
+            pass_id = None if self.dry_run else self.records.begin_pass(self._pass_kind())
+            try:
+                self._run(project_ids)
+            finally:
+                if pass_id is not None:
+                    self.records.end_pass(pass_id, sum(len(d) for d in self.decisions.values()), self._began)
+
+    def _pass_kind(self) -> str:
+        """How this pass was started, for the admin area: by serve for a
+        Train now, by ``--now``, else nightly (``train`` by hand included)."""
+        return 'asked' if self.asked_only else 'now' if self.force else 'nightly'
 
     # --- scoring the kept models again ------------------------------------------
 
@@ -921,6 +935,7 @@ class Trainer:
             snapshot['asked'] = before.get('asked') is True
             snapshot.update({k: before[k] for k in ASKER_KEYS if before.get(k)})
             self.records.update_run(run_id, started_at=now_iso(), **fields)
+        self._began.append(run_id)
         self.records.set_state(pid, u.id, TRAINING, None, eligible)
         try:
             self._publish(project, shape)

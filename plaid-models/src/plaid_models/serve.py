@@ -43,6 +43,7 @@ from plaid_client.services import Refusal, ServiceCancelled, ServiceRegistration
 from plaid_client import build_extras
 
 from .access import EVERY, Reach, refused_token_exit, token_refused
+from . import activity as act
 from .cache import ModelCache, RequestQueue, gpu_memory
 from .channels import ChannelSpec, Key, channel_spec, plan_channels, scored_on_current_test, stale_service_ids
 from .home import Home, is_safe_id
@@ -81,6 +82,9 @@ class ChannelService(BaseService):
         self.client = host.client
 
     def handle_service_request(self, request_data, response_helper):
+        noted = self.host.note_request(self.spec, task_of(self.plugin), response_helper)
+        response_helper = noted.helper
+
         def run():
             key = self.spec.key
             self.host.mark_busy(key, +1)
@@ -96,6 +100,7 @@ class ChannelService(BaseService):
                     response_helper.stopped()
             finally:
                 self.host.mark_busy(key, -1)
+                noted.end()
 
         thread = threading.Thread(target=run, name=f'plaid-models-{self.spec.service_id}', daemon=True)
         thread.start()
@@ -281,8 +286,9 @@ def field_training(home: Home, project_id: str, unit_id) -> bool:
 
 #: ``extras.host`` of the control channel: the version of the ``host``
 #: action's answer, so the admin area tells a server that answers it from
-#: one of older code without asking.
-HOST_ANSWER = 1
+#: one of older code without asking. 2 adds the requests, problems, projects
+#: held by another account's server, and the last training pass.
+HOST_ANSWER = 2
 
 
 def control_extras() -> dict:
@@ -416,6 +422,8 @@ class Host:
         #: The code this server runs, read at its start: a checkout pulled
         #: since does not change what it runs.
         self._code: tuple = code_version()
+        #: What it served and what went wrong since it started, in memory (activity.py).
+        self.activity = act.Activity()
 
     def mark_busy(self, key: Key, delta: int) -> None:
         with self._busy_lock:
@@ -464,7 +472,8 @@ class Host:
                 try:
                     plugin = self.plugins.get(run['plugin'])
                 except Exception as e:  # noqa: BLE001 - a plug-in that cannot load serves nothing
-                    self.log(f'Cannot offer the {run["plugin"]} model of field {f.id}: {e}')
+                    self._problem(act.PLUGIN, f'Cannot offer the {run["plugin"]} model of field {f.id}: {e}', pid,
+                                  f'{run["plugin"]}: {e}')
                     continue
                 if task_of(plugin) == TRANSLATION and not serves_language(plugin, f.language, run):
                     continue
@@ -490,7 +499,7 @@ class Host:
             if token_refused(e):
                 # It never comes back: the token is read once, at the start.
                 raise refused_token_exit(e) from None
-            self.log(f'Cannot read the projects ({e}). Will try again.')
+            self._problem(act.NO_PROJECTS, f'Cannot read the projects ({e}). Will try again.', detail=e)
             return False
         projects = [p for p in listed if self.reach.covers(p)]
         for p in listed:
@@ -536,10 +545,11 @@ class Host:
                 service.handle_service_request, spec.extras, on_status=self._on_status)
         except ServiceRegistrationError as e:
             self._refused[spec.key] = spec
-            self.log(f'{e} This server leaves it alone until it restarts.')
+            self._problem(act.REFUSED, f'{e} This server leaves it alone until it restarts.', spec.project_id, e)
             return
         except Exception as e:  # noqa: BLE001 - tried again next pass
-            self.log(f'Cannot open {spec.service_id} on project {spec.project_id} yet: {e}')
+            self._problem(act.NOT_OFFERED, f'Cannot open {spec.service_id} on project {spec.project_id} yet: {e}',
+                          spec.project_id, e)
             return
         self._refused.pop(spec.key, None)
         self.channels[spec.key] = (spec, reg, service)
@@ -576,9 +586,11 @@ class Host:
             except ServiceRegistrationError as e:
                 self._refused[(pid, '')] = True
                 self.log(f'{e} This server leaves it alone until it restarts.')
+                self._note_refused_control(pid, e)
                 continue
             except Exception as e:  # noqa: BLE001 - tried again next pass
-                self.log(f'Cannot open {CONTROL_SERVICE_ID} on project {pid} yet: {e}')
+                self._problem(act.CANNOT_CONNECT, f'Cannot open {CONTROL_SERVICE_ID} on project {pid} yet: {e}',
+                              pid, e)
                 continue
             self.controls[pid] = (reg, service)
 
@@ -711,7 +723,54 @@ class Host:
         return {'startedAt': self.started_at, 'code': {'version': commit, 'changed': changed},
                 'projects': sorted(self.controls),
                 'training': training, 'waiting': waiting, 'recent': recent, 'loaded': loaded,
-                'cap': self.cache.budget(), 'gpu': gpu_memory()}
+                'cap': self.cache.budget(), 'gpu': gpu_memory(), **self.activity_state()}
+
+    # --- what the admin area is told besides (activity.py) -----------------------------
+
+    def activity_state(self) -> dict:
+        """The requests served since the start, the server's problems, the
+        projects another account's server holds, and the last training pass
+        the records know (``lastPass``, None before any), with whether a
+        pass holds the home's lock now (``passRunning``)."""
+        return {**self.activity.state(), 'lastPass': self.records.last_pass(), 'passRunning': pass_running(self.home)}
+
+    def note_request(self, spec: ChannelSpec, task: str, helper) -> 'act.Request':
+        """A request to one of the models, noted for the admin area."""
+        try:
+            name = (self.records.run(spec.run_id) or {}).get('field_name')
+        except Exception:  # noqa: BLE001 - a name is not worth a request
+            name = None
+        return self.activity.request(helper, project_id=spec.project_id, unit_id=spec.field_id, field_name=name,
+                                     task=task, requester=getattr(helper, 'requester_id', None))
+
+    def _problem(self, kind: str, line: str, project_id: Optional[str] = None, detail=None) -> None:
+        """Log ``line`` and note the problem for the admin area."""
+        self.log(line)
+        self.activity.problem(kind, project_id, detail)
+
+    def _note_refused_control(self, project_id: str, error) -> None:
+        """A project whose control channel Plaid refused: held by another
+        account's server when Plaid says so (403 and a claim not this
+        account's), else a problem."""
+        holder = None
+        if getattr(error, 'status', None) == 403:
+            try:
+                for s in self.sync_client.messages.discover_services(project_id) or []:
+                    if s.get('service_id') == CONTROL_SERVICE_ID and s.get('claimed_by_you') is False:
+                        holder = s.get('claimed_by_name') or ''
+            except Exception:  # noqa: BLE001 - not known: a problem, as any refusal
+                holder = None
+        if holder is None:
+            self.activity.problem(act.REFUSED, project_id, error)
+        else:
+            self.activity.held(project_id, holder or None)
+
+    def _note_status(self, event: str, project_id: str, detail) -> None:
+        """A connection's change, noted as a problem where it is one."""
+        kind = {'disconnected': act.DISCONNECTED, 'reconnected': act.RECONNECTED, 'waiting': act.CANNOT_CONNECT,
+                'stopped': act.ENDED}.get(event)
+        if kind:
+            self.activity.problem(kind, project_id, detail)
 
     def _reap_trainings(self) -> None:
         """Forget the passes this server started that ended. What one was
@@ -737,14 +796,15 @@ class Host:
                                  f'{len(reached)} training(s) asked for: dropped, for the next nightly pass.')
                     if never:
                         self._fail_asks(pid, never)
-                        self.log(f'The training pass on project {pid} ended (exit code {code}) without reaching '
-                                 f'{len(never)} training(s) asked for: failed. Its output above says why.')
+                        self._problem(act.PASS_ENDED, f'The training pass on project {pid} ended (exit code {code}) '
+                                      f'without reaching {len(never)} training(s) asked for: failed. Its output '
+                                      'above says why.', pid, f'exit code {code}')
                         ended.append(pid)
         for pid in ended:
             try:
                 self.publish_status(pid)
             except Exception as e:  # noqa: BLE001 - the next pass publishes it
-                self.log(f'The status of project {pid} could not be published: {e}')
+                self._problem(act.NOT_PUBLISHED, f'The status of project {pid} could not be published: {e}', pid, e)
 
     def _fail_asks(self, project_id: str, runs: List[dict]) -> None:
         """End as failed the trainings asked for that a pass left waiting,
@@ -931,6 +991,7 @@ class Host:
     def _on_status(self, event, project_id, detail=None) -> None:
         if event in ('disconnected', 'stopped', 'waiting'):
             self.log(f'Channel on project {project_id}: {event} ({detail}).')
+        self._note_status(event, project_id, detail)
 
     def _forget_stale(self, projects, desired: Dict[Key, ChannelSpec], controls: set = frozenset()) -> None:
         """Forget this server's ids a project still lists but nobody serves:
@@ -992,8 +1053,9 @@ class Host:
             while True:
                 try:
                     self.sync()
-                except Exception:  # noqa: BLE001 - one bad pass is not the end
-                    self.log(f'Sync failed:\n{traceback.format_exc()}')
+                except Exception as e:  # noqa: BLE001 - one bad pass is not the end
+                    self._problem(act.CHECK_FAILED, f'Sync failed:\n{traceback.format_exc()}',
+                                  detail=f'{type(e).__name__}: {e}')
                 time.sleep(self.sync_interval)
         except KeyboardInterrupt:
             self.log('Stopping…')

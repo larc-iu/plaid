@@ -1,0 +1,181 @@
+"""What the admin area's Model server tab is told besides the trainings: the
+requests the models answered since ``serve`` started, the server's own
+problems, the projects another account's server holds, and the last
+training pass. All in memory and bounded, but the pass, which the records
+keep."""
+
+import fcntl
+
+from plaid_client import testing as servicetest
+from plaid_client.services import ServiceRegistrationError
+
+import igt_fake as F
+from plaid_models import activity as act
+from plaid_models.plugins import Plugins
+from plaid_models.serve import ChannelService, Host
+from plaid_models.trainer import Trainer
+from test_serve import REQUEST, SyncClient, channel, request_doc, trained_home
+
+
+def test_a_models_requests_are_noted_newest_first_with_how_each_ended(tmp_path):
+    home = trained_home(tmp_path)
+    host, svc = channel(home, servicetest.FakeClient([request_doc()], project=F.project()))
+    assert servicetest.run(svc, REQUEST).errors == []
+    gone = F.project()
+    gone['text_layers'][0]['token_layers'][2]['span_layers'] = []
+    _h, refused = channel(home, servicetest.FakeClient([request_doc()], project=gone))
+    refused.host = host
+    reason = 'The field this model was trained for is no longer a gloss field of this project.'
+    assert servicetest.run(refused, REQUEST).errors == [reason]
+
+    state = host.activity_state()
+    failed, done = state['requests']
+    assert (done['result'], done['reason'], done['projectId'], done['unitId'], done['fieldName'], done['task'],
+            done['requester']) == ('done', None, F.PID, F.GLOSS, 'Gloss', 'gloss', 'asker@x.com')
+    assert isinstance(done['ms'], int) and done['at']
+    assert (failed['result'], failed['reason']) == ('failed', reason)
+    # Nothing of what was asked: only these.
+    assert set(done) == {'at', 'projectId', 'unitId', 'fieldName', 'task', 'requester', 'result', 'reason', 'ms'}
+    [gloss] = state['tasks']
+    assert (gloss['task'], gloss['requests'], gloss['failed']) == ('gloss', 2, 1)
+    assert [f['reason'] for f in gloss['failures']] == [reason]
+
+
+def test_a_request_stopped_or_forgotten_says_so():
+    activity = act.Activity()
+    r = activity.request(servicetest.Helper(), project_id='p', unit_id='u', field_name='G', task='gloss',
+                         requester=None)
+    r.helper.stopped()
+    r.end()
+    activity.request(servicetest.Helper(), project_id='p', unit_id='u', field_name='G', task='gloss',
+                     requester=None).end()
+    assert [e['result'] for e in activity.state()['requests']] == ['gone', 'stopped']
+
+
+def test_the_requests_kept_are_bounded_and_the_counts_are_not():
+    activity = act.Activity()
+    for i in range(act.REQUESTS + 50):
+        r = activity.request(servicetest.Helper(), project_id='p', unit_id='u', field_name=None,
+                             task='translation', requester='a@x.com')
+        if i % 10 == 0:
+            r.helper.error(f'failure {i}')
+        else:
+            r.helper.complete({})
+    state = activity.state()
+    assert len(state['requests']) == act.REQUESTS
+    [t] = state['tasks']
+    assert (t['requests'], t['failed']) == (act.REQUESTS + 50, 25)
+    assert [f['reason'] for f in t['failures']] == [f'failure {i}' for i in (240, 230, 220, 210, 200)]
+
+
+def test_problems_of_one_kind_in_a_row_are_one_entry_and_bounded():
+    activity = act.Activity()
+    for pid in ('a', 'b', 'a'):
+        activity.problem(act.DISCONNECTED, pid, 'Connection refused')
+    activity.problem(act.RECONNECTED, 'a')
+    [back, lost] = activity.state()['problems']
+    assert (lost['kind'], lost['count'], lost['projectIds'], lost['detail']) == (
+        act.DISCONNECTED, 3, ['a', 'b'], 'Connection refused')
+    assert (back['kind'], back['count']) == (act.RECONNECTED, 1)
+    for i in range(act.PROBLEMS + 5):
+        activity.problem(act.PLUGIN, None, f'no {i}')
+    assert len(activity.state()['problems']) == act.PROBLEMS
+
+
+def test_a_connection_lost_and_back_is_noted(tmp_path):
+    host = Host(None, trained_home(tmp_path), Plugins(), log=lambda m: None)
+    host._on_status('disconnected', 'p1', 'Connection reset')
+    host._on_status('registered', 'p1', None)
+    host._on_status('reconnected', 'p1', None)
+    assert [p['kind'] for p in host.activity_state()['problems']] == [act.RECONNECTED, act.DISCONNECTED]
+
+
+def test_a_project_another_accounts_server_holds_is_named_with_that_account(tmp_path):
+    home = trained_home(tmp_path)
+    sync = SyncClient(F.project())
+
+    def refuse(pid, info, handler, extras, on_status=None):
+        raise ServiceRegistrationError(f"Cannot serve '{info['service_id']}' on project {pid}: HTTP 403", status=403)
+
+    sync.messages.serve = refuse
+    sync.services = [{'service_id': 'trained-models', 'online': True, 'claimed_by_you': False,
+                      'claimed_by_name': 'Ada'}]
+    host = Host(None, home, Plugins(), sync_client=sync, log=lambda m: None)
+    host.sync()
+    state = host.activity_state()
+    assert state['held'] == [{'projectId': F.PID, 'holder': 'Ada'}]
+    # The model's own service was refused too: that one is a problem.
+    assert [p['kind'] for p in state['problems']] == [act.REFUSED]
+    # A refusal that is no claim of another account is a problem, not a held project.
+    sync.services = []
+    host._note_refused_control('other', ServiceRegistrationError('HTTP 404', status=404))
+    assert host.activity_state()['held'] == [{'projectId': F.PID, 'holder': 'Ada'}]
+    assert host.activity_state()['problems'][0]['projectIds'] == ['other']
+
+
+def test_a_plug_in_that_cannot_load_is_a_problem(tmp_path, monkeypatch):
+    home = trained_home(tmp_path)
+    host = Host(None, home, Plugins(), sync_client=SyncClient(F.project()), log=lambda m: None)
+
+    def broken(name):
+        raise RuntimeError('no such module')
+
+    monkeypatch.setattr(host.plugins, 'get', broken)
+    host.sync()
+    [p] = host.activity_state()['problems']
+    assert (p['kind'], p['projectIds'], p['detail']) == (act.PLUGIN, [F.PID], 'lookup: no such module')
+
+
+def test_the_last_pass_says_how_it_started_and_what_came_of_its_fields(tmp_path):
+    docs = [F.document(f'd{i}', [F.human_sentence('ev=house', 'gel+iyor=come+PROG', 'kedi=cat')] * 2)
+            for i in range(12)]
+    home = trained_home(tmp_path)
+    first = home.records.last_pass()
+    assert (first['kind'], first['trained'], first['kept'], first['failed'], first['skipped']) == (
+        'nightly', 1, 0, 0, 0)
+    assert first['startedAt'] and first['finishedAt']
+    # Nothing changed: the field is decided and not trained.
+    Trainer(F.FakeClient(F.project(), docs), home, Plugins(), 'lookup', log=lambda m: None).run()
+    again = home.records.last_pass()
+    assert (again['trained'], again['kept'], again['failed'], again['skipped']) == (0, 0, 0, 1)
+    # Trained again by --now on the same data: no better, the model in use kept.
+    Trainer(F.FakeClient(F.project(), docs), home, Plugins(), 'lookup', force=True, log=lambda m: None).run()
+    now = home.records.last_pass()
+    assert (now['kind'], now['trained'], now['kept']) == ('now', 0, 1)
+    # A dry run records no pass.
+    Trainer(F.FakeClient(F.project(), docs), home, Plugins(), 'lookup', dry_run=True, log=lambda m: None).run()
+    assert home.records.last_pass() == now
+    Trainer(F.FakeClient(F.project(), docs), home, Plugins(), 'lookup', asked_only=True, log=lambda m: None).run()
+    assert home.records.last_pass()['kind'] == 'asked'
+
+
+def test_the_host_answers_the_last_pass_and_whether_one_runs(tmp_path):
+    home = trained_home(tmp_path)
+    host = Host(None, home, Plugins(), log=lambda m: None)
+    state = host.activity_state()
+    assert state['lastPass']['kind'] == 'nightly' and state['passRunning'] is False
+    # A pass that began and was killed: no end, and no pass holds the lock.
+    home.records.begin_pass('nightly')
+    assert host.activity_state()['lastPass']['finishedAt'] is None
+    with open(home.path / 'train.lock', 'w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert host.activity_state()['passRunning'] is True
+    assert set(state) == {'requests', 'tasks', 'problems', 'held', 'lastPass', 'passRunning'}
+
+
+def test_a_request_through_a_channel_service_hands_on_the_noting_helper(tmp_path):
+    """The service sees a helper that answers as the real one: the request's
+    project and requester, and its progress."""
+    home = trained_home(tmp_path)
+    host, svc = channel(home, servicetest.FakeClient([request_doc()], project=F.project()))
+    seen = {}
+    real = svc.plugin.handle
+
+    def handle(model, data, helper, ctx):
+        seen['requester'] = helper.requester_id
+        return real(model, data, helper, ctx)
+
+    svc.plugin.handle = handle
+    helper = servicetest.run(ChannelService(host, svc.spec, svc.plugin), REQUEST)
+    assert helper.errors == [] and seen['requester'] == 'asker@x.com'
+    assert helper.beats
