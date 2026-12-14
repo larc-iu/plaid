@@ -816,3 +816,42 @@ def test_the_adapter_settings_come_from_the_settings():
     finally:
         settings.use(base)
     assert 'lora_rank=8' in steps and 'lora_alpha=16' in steps and 'lora_dropout=0.0' in steps
+
+
+@pytest.mark.parametrize('best_saved', [True, False])
+def test_train_model_stages_the_encoder_without_the_run_folders(tmp_path, monkeypatch, best_saved):
+    """The best encoder is the retrieval folder itself when it has one, else
+    its final_model. Either way the staged encoder has the model's files and
+    none of the run's folders, final_model included."""
+    repo = tmp_path / 'repo'
+    (repo / 'src').mkdir(parents=True)
+    (repo / 'config').mkdir()
+    work, staged = tmp_path / 'work', tmp_path / 'staged'
+
+    def run_step(python, script, args, cwd, log):
+        out = cwd / 'outputs'
+        if script == 'make_lexicons.py':
+            (out / 'lexicons' / cwomp.LANGUAGE).mkdir(parents=True)
+            (out / 'lexicons' / cwomp.LANGUAGE / 'morpheme_lexicon_train.csv').write_text('')
+        elif script == cwomp.LORA_SCRIPT:
+            retrieval = out / 'retrieval' / f'retrieval_{cwomp.LANGUAGE}'
+            for d in ('final_model', 'final_model/1_Pooling', 'checkpoints', 'runs', 'eval'):
+                (retrieval / d).mkdir(parents=True, exist_ok=True)
+            (retrieval / 'final_model' / 'modules.json').write_text('final')
+            (retrieval / 'final_model' / '1_Pooling' / 'config.json').write_text('{}')
+            if best_saved:
+                (retrieval / 'modules.json').write_text('best')
+                (retrieval / '1_Pooling').mkdir()
+        else:
+            pointer = out / 'retrieval' / f'pointer_{cwomp.LANGUAGE}'
+            pointer.mkdir(parents=True)
+            (pointer / 'final_model.pt').write_text('last')
+    monkeypatch.setattr(cwomp, 'run_step', run_step)
+    monkeypatch.setattr(cwomp, 'CwompModel', lambda staged, repo, device=None: 'model')
+    monkeypatch.setattr(cwomp, 'calibrate', lambda m, dev, log: {'temperature': None})
+    cwomp.train_model(work, staged, [_rec(1, 'evler', 'ev-ler', 'house-PL')], [_rec(2, 'ev', 'ev', 'house')],
+                      repo=repo, epochs=1, manifest={}, log=lambda m: None)
+    encoder = staged / 'encoder'
+    assert (encoder / 'modules.json').read_text() == ('best' if best_saved else 'final')
+    assert (encoder / '1_Pooling').is_dir()
+    assert not any((encoder / d).exists() for d in ('final_model', 'checkpoints', 'runs', 'eval'))

@@ -44,7 +44,7 @@ the modules they import and the decoder's class) is vendored unmodified in
 ``cwomp_vendor/`` (see its NOTICE). One thing differs from the paper: the
 encoder is trained as a LoRA adapter on LaBSE, by ``cwomp_lora_retrieval.py``
 around CWoMP's own script, so a model is about 0.1 GB where every weight
-trained made 3.6 GB, at the same accuracy where measured.
+trained made 1.8 GB of encoder alone, at the same accuracy where measured.
 
 Importing this module imports plaid-client only. torch, sentence-transformers
 and CWoMP's own code (the ``cwomp`` extra) are imported when a model is

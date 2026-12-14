@@ -10,8 +10,8 @@ before anything trains. The saved encoder is the adapter and the small layers
 around the transformer, and names its base model, which loading it reads.
 
 Measured on a project of 4,024 training sentences (2026-12-13): word accuracy
-0.750 on its 331 held-out sentences, against 0.752 with every weight trained,
-and a model of 0.1 GB against 3.6 GB.
+0.748 on its 331 held-out sentences, against 0.752 with every weight trained.
+A model takes 0.1 GB, where LaBSE's own weights alone take 1.8 GB.
 """
 
 import os

@@ -53,8 +53,8 @@ def code_digest(*paths) -> str:
 
 
 #: Recorded with every run and declared by every channel: CWoMP's commit and
-#: the plug-in's own code, this file and the model's.
-VERSION = f'cwomp@{cw.CWOMP_COMMIT}+{code_digest(__file__, cw.__file__)}'
+#: the plug-in's own code, this file, the model's and the encoder's LoRA script.
+VERSION = f'cwomp@{cw.CWOMP_COMMIT}+{code_digest(__file__, cw.__file__, cw.LORA_SOURCE)}'
 
 
 def device_visibility(device: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
