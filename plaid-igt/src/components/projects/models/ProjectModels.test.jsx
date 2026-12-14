@@ -1695,7 +1695,7 @@ describe("a training's page", () => {
       'Always train: x-9f2c.',
     ]);
     expect(rowsOf('versions')).toEqual([
-      ['Plugin version', '3'],
+      ['Method version', '3'],
       ['Plaid models changed', 'No'],
       ['Plaid models', 'Not known'],
     ]);

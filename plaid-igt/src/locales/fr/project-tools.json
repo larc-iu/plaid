@@ -598,5 +598,8 @@
   "Tested on {n, plural, one {# sentence} other {# sentences}}.": "Testé sur {n, plural, one {# phrase} other {# phrases}}.",
   "Both tested on {n, plural, one {# sentence} other {# sentences}}.": "Tous deux testés sur {n, plural, one {# phrase} other {# phrases}}.",
   "Tested on {n, plural, one {# segment} other {# segments}}.": "Testé sur {n, plural, one {# segment} other {# segments}}.",
-  "Both tested on {n, plural, one {# segment} other {# segments}}.": "Tous deux testés sur {n, plural, one {# segment} other {# segments}}."
+  "Both tested on {n, plural, one {# segment} other {# segments}}.": "Tous deux testés sur {n, plural, one {# segment} other {# segments}}.",
+  "Method version": "Version de la méthode",
+  "Method training version": "Version d’entraînement de la méthode",
+  "Method examples version": "Version des exemples de la méthode"
 }

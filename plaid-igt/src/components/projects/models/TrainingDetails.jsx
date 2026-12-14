@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { notifyError, notifySuccess } from '@ui/lib/notify.js';
-import { language as uiLanguage, listOf, t } from '@ui/lib/i18n.js';
+import { language as uiLanguage, listOf, msg, t } from '@ui/lib/i18n.js';
 import { translationLanguageName } from '@/domain/translationLanguages';
 import { SPEECH_TASK, humanizeCode, recipeTsv, trainingDetails } from '@/domain/trainedModels';
 import { triggerLabel } from './labels.js';
@@ -21,8 +21,16 @@ const Value = ({ v }) =>
     <span dir="auto">{String(v)}</span>
   );
 
+// The method's versions in the words the page uses for it elsewhere: the
+// trainer records them under the plug-in.
+const ROW_NAMES = {
+  'plugin.version': msg('Method version'),
+  'plugin.trainingVersion': msg('Method training version'),
+  'plugin.examplesVersion': msg('Method examples version'),
+};
+
 // Rows of codes and values under a heading, codes made readable by one
-// generic rule (`humanizeCode`).
+// generic rule (`humanizeCode`), but those named above.
 const Rows = ({ title, rows, testId }) =>
   rows.length > 0 && (
     <section className="flex flex-col gap-1">
@@ -32,7 +40,9 @@ const Rows = ({ title, rows, testId }) =>
           <tbody>
             {rows.map((r, i) => (
               <tr key={`${r.key}:${i}`} className="border-b last:border-b-0">
-                <td className="w-1/3 px-3 py-1 text-muted-foreground">{humanizeCode(r.key)}</td>
+                <td className="w-1/3 px-3 py-1 text-muted-foreground">
+                  {ROW_NAMES[r.key] ? t(ROW_NAMES[r.key]) : humanizeCode(r.key)}
+                </td>
                 <td className="break-all px-3 py-1 font-mono text-xs">
                   <Value v={r.value} />
                 </td>
