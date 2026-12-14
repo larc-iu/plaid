@@ -24,6 +24,12 @@ def test_a_report_counts_words_and_ranks_mix_ups():
         {'expected': {'morphemes': 'b', 'glosses': 'B'}, 'predicted': None, 'count': 2}]
 
 
+def test_a_report_gives_a_sentence_its_number_where_it_is_known():
+    rep = R.build_report('r1', rows(3), {}, {'s0': 4, 's2': 9})
+    assert [s.get('position') for s in rep['sentences']] == [4, None, 9]
+    assert 'position' not in R.build_report('r1', rows(1), {})['sentences'][0]
+
+
 def test_pages_hold_the_wrong_sentences_and_say_where_the_next_starts():
     rep = R.build_report('r1', rows(30), {})
     first = R.report_page(rep, 0, 7)

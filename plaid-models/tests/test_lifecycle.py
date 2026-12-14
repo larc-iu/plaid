@@ -98,6 +98,89 @@ def test_a_run_a_killed_pass_left_training_ends_failed_and_waits_like_a_failed_o
     assert t.decisions[F.PID][F.GLOSS].action == planner.TRAIN
 
 
+class Script(LookupPlugin):
+    """Trains by running a script as CWoMP's steps do (``run_step``), one
+    that a test writes."""
+    name = 'script'
+    body = 'raise SystemExit(1)\n'
+
+    def train(self, examples, workdir, ctx, log):
+        import sys
+        from plaid_models.plugins.cwomp_model import run_step
+        src = Path(workdir) / 'src'
+        src.mkdir(parents=True, exist_ok=True)
+        (src / 'step.py').write_text(self.body)
+        run_step(sys.executable, 'step.py', [], workdir, log)
+        return super().train(examples, workdir, ctx, log)
+
+
+def failed_entry(tmp_path, body):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    p = Script()
+    p.body = body
+    Trainer(client, home, Plugins(made={'script': p}), 'script', log=lambda m: None).run()
+    [run] = home.records.runs()
+    assert run['status'] == 'failed'
+    [entry] = status_of(client)['units'][F.GLOSS]['history']
+    return run, entry
+
+
+def test_a_training_out_of_gpu_memory_says_so(tmp_path, capfd):
+    run, entry = failed_entry(tmp_path, (
+        'import sys\n'
+        'print("epoch 1", flush=True)\n'
+        'sys.stderr.write("Traceback (most recent call last):\\n  File \\"x.py\\", line 1\\n"\n'
+        '                 "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.\\n")\n'
+        'sys.exit(1)\n'))
+    assert run['reason'] == 'out-of-memory'
+    assert entry['failure'] == 'out-of-memory' and 'failureDetail' not in entry
+    # The script's output still reaches the log, as it did before its end was kept.
+    out, err = capfd.readouterr()
+    assert 'epoch 1' in out and 'CUDA out of memory' in err
+
+
+def test_a_failed_training_script_gives_its_exception_line(tmp_path):
+    run, entry = failed_entry(tmp_path, (
+        'import sys\n'
+        'for i in range(3):\n'
+        '    sys.stderr.write(f"\\r{i * 50}%|#####| step {i}")\n'
+        'sys.stderr.write("\\n")\n'
+        'raise ValueError("the lexicon has no entry for <unk>")\n'))
+    assert run['reason'] == 'ValueError: the lexicon has no entry for <unk>'
+    assert entry['failure'] == 'error' and entry['failureDetail'] == run['reason']
+
+
+def test_a_training_script_killed_by_a_signal_was_interrupted(tmp_path):
+    run, entry = failed_entry(tmp_path, 'import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n')
+    assert run['reason'].startswith('interrupted') and entry['failure'] == 'interrupted'
+    assert 'failureDetail' not in entry
+
+
+def test_the_reason_of_a_failure_raised_in_process():
+    from plaid_models.failures import OUT_OF_MEMORY, failure_reason, last_line
+    assert failure_reason(RuntimeError('CUDA out of memory. Tried to allocate 20.00 MiB')) == OUT_OF_MEMORY
+    assert failure_reason(SystemExit('NLLB needs torch.')) == 'NLLB needs torch.'
+    assert failure_reason(KeyError('gloss')) == "KeyError: 'gloss'"
+    assert len(failure_reason(ValueError('x' * 1000))) == 300
+    # The last line with text, when no traceback was printed.
+    assert last_line('loading\n\x1b[31mno GPU found\x1b[0m\n\n') == 'no GPU found'
+    assert last_line('') is None
+
+
+def test_a_killed_pass_is_published_at_once_even_for_a_project_this_pass_skips(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    run_id = home.records.add_run(project_id=F.PID, field_id=F.GLOSS, field_name='Gloss', plugin='lookup',
+                                  plugin_version=LookupPlugin.version, status=TRAINING, eligible=24, digest='x')
+    home.records.set_state(F.PID, F.GLOSS, TRAINING, None, 24)
+    trainer(client, home).run(['another-project'])
+    assert home.records.run(run_id)['status'] == 'failed'
+    unit = status_of(client)['units'][F.GLOSS]
+    assert unit['state'] == 'failed' and unit['reason'] == 'training-failed'
+    assert [h['failure'] for h in unit['history']] == ['interrupted']
+
+
 def test_a_project_with_no_gloss_field_gets_no_status(tmp_path):
     proj = F.project()
     span = proj['text_layers'][0]['token_layers'][2]['span_layers'][0]

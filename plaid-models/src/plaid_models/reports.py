@@ -9,7 +9,9 @@ entry per held-out example, in order, ``{"id": sentence id, "words":
 ``predicted`` are ``{"morphemes": "gel-iyor", "glosses": "come-PROG"}``
 (``predicted`` is None for a word the model gave nothing) and ``correct``
 is the plug-in's own verdict, the one its score counts. A plug-in that
-returns none leaves its runs without a report.
+returns none leaves its runs without a report. The trainer adds each
+sentence's ``position``, its number in its document from 1 as the Analyze
+editor numbers it. A report written before it has none.
 
 A translation plug-in's ``sentences`` are one entry per held-out example,
 in order, ``{"id", "position", "source", "glosses", "reference",
@@ -43,9 +45,11 @@ PAGE_MAX = 200
 PAGE_DEFAULT = 50
 
 
-def build_report(run_id: str, rows: List[dict], document_of: Dict[str, str]) -> dict:
-    """The stored report of a run from the plug-in's ``sentences`` and the
-    document each sentence id is in."""
+def build_report(run_id: str, rows: List[dict], document_of: Dict[str, str],
+                 position_of: Optional[Dict[str, int]] = None) -> dict:
+    """The stored report of a run from the plug-in's ``sentences``, the
+    document each sentence id is in, and each sentence's number in its
+    document (``position``, left out where it is not known)."""
     sentences, mix = [], Counter()
     words = correct = 0
     for row in rows or []:
@@ -60,8 +64,12 @@ def build_report(run_id: str, rows: List[dict], document_of: Dict[str, str]) -> 
                               'correct': ok})
             if not ok:
                 mix[(json.dumps(expected, sort_keys=True), json.dumps(predicted, sort_keys=True))] += 1
-        sentences.append({'documentId': document_of.get(row.get('id')), 'sentenceId': row.get('id'),
-                          'wrongWords': sum(1 for w in out_words if not w['correct']), 'words': out_words})
+        sentence = {'documentId': document_of.get(row.get('id')), 'sentenceId': row.get('id'),
+                    'wrongWords': sum(1 for w in out_words if not w['correct']), 'words': out_words}
+        position = (position_of or {}).get(row.get('id'))
+        if position:
+            sentence['position'] = position
+        sentences.append(sentence)
     mix_ups = [{'expected': json.loads(e), 'predicted': json.loads(p), 'count': n}
                for (e, p), n in sorted(mix.items(), key=lambda kv: (-kv[1], kv[0]))[:settings.current().report_mix_ups]]
     return {'version': REPORT_VERSION, 'runId': run_id, 'heldOutWords': words, 'heldOutCorrectWords': correct,

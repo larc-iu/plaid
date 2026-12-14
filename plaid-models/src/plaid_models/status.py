@@ -45,6 +45,11 @@ list (``cer`` first, then ``wer``) like a translation unit's. Its counts of
 ``mainScoreBetter``, ``"higher"`` or ``"lower"``: the direction in which
 keep-the-better compares it.
 
+A failed history entry has ``failure``, a code: ``predicts-nothing``,
+``out-of-memory`` (the GPU ran out of memory), ``interrupted`` (the pass or
+its training script was stopped, a killed pass found by the next one) or
+``error``, which has ``failureDetail``, the error's last line as it came.
+
 ``checkedAt`` is not written on its own: a nightly pass that changes
 nothing else writes nothing, to keep the audit log quiet. So it reads "as
 of the last change". A unit that is off keeps its ``model`` block, the
@@ -56,6 +61,7 @@ from typing import Dict, Iterable, List, Optional
 from plaid_client.workflows.igt.config import read_igt, read_igt_namespace
 
 from . import settings
+from .failures import OUT_OF_MEMORY
 from .planner import KEEP, minimum_sentences, next_training_at
 from .project import STATUS_KEY
 from .tasks import GLOSS, SPEECH, TASKS, TRANSLATION, project_units
@@ -185,10 +191,17 @@ def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: boo
     out['canUse'] = run['id'] in kept_ids and run['id'] != active_id
     out['report'] = has_report and outcome != 'failed'
     if outcome == 'failed':
-        # Why, as a code: its model predicted nothing, the pass was stopped, or an error.
+        # Why, as a code: its model predicted nothing, the GPU ran out of
+        # memory, the pass was stopped, or an error, whose line is its detail.
         reason = run.get('reason') or ''
-        out['failure'] = ('predicts-nothing' if reason == 'predicts-nothing'
-                          else 'interrupted' if reason.startswith('interrupted') else 'error')
+        if reason in ('predicts-nothing', OUT_OF_MEMORY):
+            out['failure'] = reason
+        elif reason.startswith('interrupted'):
+            out['failure'] = 'interrupted'
+        else:
+            out['failure'] = 'error'
+            if reason:
+                out['failureDetail'] = reason
     out['recipe'] = has_recipe
     return out
 

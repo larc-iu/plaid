@@ -59,6 +59,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections import Counter
 from pathlib import Path
@@ -77,6 +78,7 @@ from plaid_client.workflows.igt.analyze import (AnalysisProgress, begin_analysis
 from plaid_client.workflows.igt.glossing import is_clitic
 
 from .. import settings
+from ..failures import StepFailed
 from ..metrics import analysis_scores
 from ..reports import join_morphemes
 from ..split import hash_fraction
@@ -90,6 +92,8 @@ LANGUAGE_CODE = 'prj'
 CALIBRATION_SALT = 'cwomp-calibration:'
 LEXICON_REFRESH_S = 15 * 60
 MIN_ALTERNATIVE_PROB = 0.01
+#: How much of a training script's output is kept for the reason it failed.
+OUTPUT_TAIL_BYTES = 64 * 1024
 
 # Characters CWoMP's code splits a word on, and what they become inside a
 # form or gloss so that they stay one piece. A clitic's form carries CLITIC on
@@ -565,9 +569,36 @@ def run_step(python, script, overrides, cwd, log):
     # shell leaves off the path. Everything else, the GPU pin included, is
     # this process's environment.
     env = {**os.environ, 'PYTHONPATH': str(Path(cwd) / 'src')}
-    proc = subprocess.run(cmd, cwd=cwd, env=env)
-    if proc.returncode != 0:
-        raise RuntimeError(f'{script} failed (exit {proc.returncode}).')
+    # What it prints goes on to this process's own streams, as it comes, and
+    # its end is kept for the reason a failed run records.
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    tails = {'out': bytearray(), 'err': bytearray()}
+
+    def forward(pipe, stream, tail):
+        out = getattr(stream, 'buffer', None)
+        while True:
+            chunk = pipe.read1(65536)
+            if not chunk:
+                break
+            if out is not None:
+                out.write(chunk)
+            else:
+                stream.write(chunk.decode('utf-8', 'replace'))
+            stream.flush()
+            tail.extend(chunk)
+            del tail[:-OUTPUT_TAIL_BYTES]
+
+    threads = [threading.Thread(target=forward, args=(proc.stdout, sys.stdout, tails['out']), daemon=True),
+               threading.Thread(target=forward, args=(proc.stderr, sys.stderr, tails['err']), daemon=True)]
+    for t in threads:
+        t.start()
+    returncode = proc.wait()
+    for t in threads:
+        t.join()
+    if returncode != 0:
+        # Its error output last: a traceback is there, and its line is the reason.
+        raise StepFailed(f'{script} failed (exit {returncode}).', returncode,
+                         '\n'.join(bytes(tails[k]).decode('utf-8', 'replace') for k in ('out', 'err')))
 
 
 def calibrate(model: CwompModel, dev_records: List[dict], log) -> dict:

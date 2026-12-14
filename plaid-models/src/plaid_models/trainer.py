@@ -24,11 +24,12 @@ import traceback
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional
 
-from plaid_client.workflows.igt import project_entry_types
+from plaid_client.workflows.igt import derive, project_entry_types
 
 from . import planner, settings
 from .access import EVERY, Reach
 from .cache import free_memory
+from .failures import INTERRUPTED, failure_reason
 from .home import Home, is_safe_id, safe_id
 from .planner import Active, Decision
 from .plugins import FieldContext, Plugins
@@ -47,6 +48,10 @@ ALL_TASKS = (GLOSS, TRANSLATION, SPEECH)
 #: The key of a cached document's checked sentences per unit, read by the
 #: fixed rules that decide the split (``checked_sentence_ids``).
 CHECKED = '__checked__'
+#: The key of a cached document's sentence numbers, ``{sentence id: n}``,
+#: from 1 in the document's order as the Analyze editor numbers them, for
+#: the rows of a report.
+POSITIONS = '__positions__'
 #: Bumped when ``checked_sentence_ids`` reads documents differently.
 CHECKED_VERSION = 2
 
@@ -64,7 +69,6 @@ OFF = 'off'
 # stays in the records and the log.
 LAST_RUN_FAILED = 'last-run-failed'
 TRAINING_FAILED = 'training-failed'
-INTERRUPTED = 'interrupted: the pass was stopped before this run ended'
 #: A run whose model proposed no analysis for any held-out word: broken, not
 #: a low score, so it fails, a first model included.
 PREDICTS_NOTHING = 'predicts-nothing'
@@ -105,6 +109,17 @@ def data_digest(field_id: str, plugin_name: str, plugin_version: str, versions: 
     if language is not None:
         payload.append(language)
     return hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+
+
+def sentence_positions(doc: dict, shape: IgtShape) -> Dict[str, int]:
+    """Each sentence's number in a document, ``{sentence id: n}`` from 1, in
+    the order the Analyze editor numbers them (the translation plug-in's
+    ``position``). Empty when the document lacks a layer."""
+    try:
+        sentences, _ = derive(doc, *shape.layers, gloss_field=None)
+    except ValueError:
+        return {}
+    return {s['id']: i + 1 for i, s in enumerate(sentences)}
 
 
 def checked_sentence_ids(doc: dict, ctx, task: str) -> List[str]:
@@ -298,7 +313,7 @@ class Trainer:
             return
         entry_types = project_entry_types(self.client, project)
         contexts = {u.id: (self._context(project, shape, u, entry_types), self.task_plugins[u.task]) for u in units}
-        by_field, _, _ = self._examples(project, contexts, entry_types, {})
+        by_field, _, _, positions = self._examples(project, contexts, entry_types, {})
         try:
             for u in units:
                 # The last unit's kept audio, never needed again.
@@ -323,7 +338,7 @@ class Trainer:
                     if rows is not None:
                         document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
                         write_report(self.home.report_path(project_id, u.id, run['id']),
-                                     _report(u.task, run['id'], rows, document_of))
+                                     _report(u.task, run['id'], rows, document_of, positions))
                     # Its held-out count as scored now, so that its entry agrees with its report.
                     self.records.update_run(run['id'], scores=scores,
                                             split={**recorded, 'held_out': len(examples)})
@@ -423,9 +438,18 @@ class Trainer:
         A run keeps its digest and waits as a failed one does, until the data
         or the plug-in's version changes or ``--retry-failed``: a field whose
         training kills the process would otherwise be tried first every
-        night, and the projects after it never reached."""
+        night, and the projects after it never reached.
+
+        The pass holds ``train.lock``, so a run still ``training`` here is one
+        whose pass died: killed, or the machine stopped. Each project with
+        one has its status published again at once, so that its page says
+        the training was interrupted before this pass reaches it, or when it
+        never does (``--project``, training off since)."""
+        touched = []
         for run in self.records.interrupted_runs():
             pid, fid = run['project_id'], run['field_id']
+            if pid not in touched:
+                touched.append(pid)
             self.log(f'Run {run["id"]} of field {fid} was interrupted: marked failed.')
             self.records.update_run(run['id'], status='failed', finished_at=now_iso(), reason=INTERRUPTED,
                                     artifact_deleted=1)
@@ -436,6 +460,14 @@ class Trainer:
                     self.records.set_state(pid, fid, READY, LAST_RUN_FAILED, run.get('eligible'))
                 else:
                     self.records.set_state(pid, fid, FAILED, TRAINING_FAILED, run.get('eligible'))
+        for pid in touched:
+            try:
+                project = self.client.projects.get(pid)
+                shape = igt_shape(project)
+                if shape is not None:
+                    self._publish(project, shape)
+            except Exception:  # noqa: BLE001 - a project gone or unreadable is the pass's to find
+                self.log(f'Project {pid}: its status could not be published:\n{traceback.format_exc()}')
 
     def _prune_projects(self, listed: set) -> None:
         """Delete what the home folder holds of projects an admin's listing no
@@ -483,7 +515,7 @@ class Trainer:
         # has and whatever fields are switched on.
         every = {u.id: (self._context(project, shape, u, entry_types), u.task)
                  for u in project_units(shape, ALL_TASKS)}
-        by_field, versions, checked = self._examples(project, contexts, entry_types, every)
+        by_field, versions, checked, positions = self._examples(project, contexts, entry_types, every)
         overrides = read_overrides(project.get('config'))
         documents = sorted(d for d, by_unit in checked.items() if any(by_unit.values()))
         splits = {u.id: split(by_field[u.id], overrides, documents) for u in units}
@@ -493,7 +525,7 @@ class Trainer:
         for u in live:
             try:
                 self._unit_pass(project, shape, u, contexts[u.id], by_field[u.id], versions, splits[u.id],
-                                overrides)
+                                overrides, positions)
             finally:
                 self._forget_scored()
         self._publish(project, shape)
@@ -546,23 +578,26 @@ class Trainer:
         pass trains, and ``every`` {unit id: (FieldContext, task)}, every
         eligible unit, whose checked sentences decide the split.
         -> ({unit id: {document id: [example]}}, {document id: version},
-        {document id: {unit id: [checked sentence id]}})."""
+        {document id: {unit id: [checked sentence id]}}, {sentence id: its
+        number in its document})."""
         pid = project['id']
         plugins = []
         for _ctx, plugin in contexts.values():
             if plugin not in plugins:
                 plugins.append(plugin)
         fingerprint = structure_fingerprint(project, entry_types, plugins)
+        shape = igt_shape(project)
         cache = ExampleCache(self.home.cache_dir(pid))
         field_ids = list(contexts)
         docs = self.client.projects.list_documents(pid) or []
         by_field: Dict[str, Dict[str, list]] = {f: {} for f in field_ids}
         checked: Dict[str, Dict[str, list]] = {}
+        positions: Dict[str, int] = {}
         versions = {}
         fetched = 0
         for d in docs:
             versions[d['id']] = d.get('version')
-            got = cache.get(d['id'], d.get('version'), fingerprint, field_ids + [CHECKED])
+            got = cache.get(d['id'], d.get('version'), fingerprint, field_ids + [CHECKED, POSITIONS])
             if got is not None and not set(every) <= set(got[CHECKED]):
                 got = None
             if got is None:
@@ -575,16 +610,18 @@ class Trainer:
                         self.log(f'Document {d.get("name") or d["id"]}: {e}')
                         got[fid] = []
                 got[CHECKED] = {uid: checked_sentence_ids(doc, ctx, task) for uid, (ctx, task) in every.items()}
+                got[POSITIONS] = sentence_positions(doc, shape)
                 if not self.dry_run:
                     cache.put(d['id'], d.get('version'), fingerprint, got)
                 fetched += 1
             for fid in field_ids:
                 by_field[fid][d['id']] = got.get(fid) or []
             checked[d['id']] = {uid: got[CHECKED].get(uid) or [] for uid in every}
+            positions.update(got[POSITIONS])
         if not self.dry_run:
             cache.keep_only(versions)
         self.log(f'{project.get("name")} ({pid}): {len(docs)} documents, {fetched} read again.')
-        return by_field, versions, checked
+        return by_field, versions, checked, positions
 
     def _active(self, project_id: str, field_id: str):
         a = self.records.active(project_id, field_id)
@@ -613,7 +650,7 @@ class Trainer:
         return language_problem(plugin, u.language)
 
     def _unit_pass(self, project, shape, u: Unit, context, by_doc, versions, sp: Split,
-                   overrides: Optional[dict] = None) -> None:
+                   overrides: Optional[dict] = None, positions: Optional[Dict[str, int]] = None) -> None:
         ctx, plugin = context
         pid = project['id']
         examples = [e for exs in by_doc.values() for e in exs]
@@ -664,13 +701,13 @@ class Trainer:
                                        else TRAINING_FAILED, eligible)
             return
         self.train_unit(project, shape, u, context, by_doc, sp, eligible, digest, used, active_run,
-                        trigger=decision.reason, overrides=overrides)
+                        trigger=decision.reason, overrides=overrides, positions=positions)
 
     # --- one training run ---------------------------------------------------------
 
     def train_unit(self, project, shape, u: Unit, context, by_doc, sp: Split, eligible: int,
                    digest: str, used: dict, active_run: Optional[dict], trigger: Optional[str] = None,
-                   overrides: Optional[dict] = None) -> str:
+                   overrides: Optional[dict] = None, positions: Optional[Dict[str, int]] = None) -> str:
         ctx, plugin = context
         pid = project['id']
         task = TASKS[u.task]
@@ -708,7 +745,8 @@ class Trainer:
             rows = scores.pop('sentences', None)
             if rows is not None:
                 document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
-                write_report(self.home.report_path(pid, u.id, run_id), _report(u.task, run_id, rows, document_of))
+                write_report(self.home.report_path(pid, u.id, run_id),
+                             _report(u.task, run_id, rows, document_of, positions))
             # A model in use trained for another language is no comparison:
             # its scores are for another language, and the candidate goes in.
             language_changed = (u.task == TRANSLATION and active_run is not None
@@ -742,7 +780,7 @@ class Trainer:
             self.log(f'  Training failed:\n{traceback.format_exc()}')
             nothing = isinstance(e, PredictsNothing)
             self.records.update_run(run_id, status='failed', finished_at=now_iso(),
-                                    reason=PREDICTS_NOTHING if nothing else _short(e))
+                                    reason=PREDICTS_NOTHING if nothing else failure_reason(e))
             if self.records.active(pid, u.id):
                 self.records.set_state(pid, u.id, READY, LAST_RUN_FAILED, eligible)
             else:
@@ -815,12 +853,12 @@ class Trainer:
             self.log(f'  Published the status of {len(units)} unit(s).')
 
 
-def _report(task: str, run_id: str, rows, document_of) -> dict:
+def _report(task: str, run_id: str, rows, document_of, positions=None) -> dict:
     if task == TRANSLATION:
         return build_translation_report(run_id, rows, document_of)
     if task == SPEECH:
         return build_speech_report(run_id, rows, document_of)
-    return build_report(run_id, rows, document_of)
+    return build_report(run_id, rows, document_of, positions)
 
 
 def _score(task: str, scores) -> str:
@@ -829,6 +867,3 @@ def _score(task: str, scores) -> str:
     v = (scores or {}).get(metric)
     return f'{metric} ' + ('none' if v is None else f'{v:.3f}')
 
-
-def _short(e: Exception) -> str:
-    return (str(e) or type(e).__name__)[:500]

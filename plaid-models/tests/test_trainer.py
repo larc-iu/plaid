@@ -287,10 +287,11 @@ def test_a_failed_run_is_recorded_and_not_tried_again_on_the_same_data(tmp_path)
     t = Trainer(client, home, Plugins(made={'broken': Broken()}), 'broken', log=lambda m: None)
     t.run()
     [run] = home.records.runs()
-    assert run['status'] == 'failed' and run['reason'] == 'out of memory'
-    # The status says a code, never the exception's text.
+    assert run['status'] == 'failed' and run['reason'] == 'RuntimeError: out of memory'
+    # The unit's state is a code. The failed entry says error, with the line as its detail.
     entry = status_of(client)['units'][F.GLOSS]
     [failed] = entry.pop('history')
+    assert failed['failure'] == 'error' and failed['failureDetail'] == 'RuntimeError: out of memory'
     assert entry.pop('about')['name'] == 'Lookup'
     assert entry == {'task': 'gloss', 'layerId': F.GLOSS, 'state': 'failed', 'reason': 'training-failed',
                      'eligibleSentences': 24, 'minimumSentences': 10, 'nextTrainingSentences': 10}
@@ -447,6 +448,9 @@ def test_a_run_keeps_its_report_with_document_ids_and_mix_ups(tmp_path):
     report = json.loads(home.report_path(F.PID, F.GLOSS, run['id']).read_text())
     held_docs = set(run['split']['held_out_ids'])
     assert {s['documentId'] for s in report['sentences']} == held_docs
+    # Each sentence's number in its document, as the Analyze editor numbers it: s<i> is the (i+1)th.
+    assert report['sentences'] and all(s['position'] == int(s['sentenceId'].rsplit('-s', 1)[1]) + 1
+                                       for s in report['sentences'])
     assert report['heldOutWords'] == run['scores']['words'] and report['mixUps'] == []
     w = report['sentences'][0]['words'][0]
     assert set(w) == {'form', 'expected', 'predicted', 'correct'} and w['correct'] is True
