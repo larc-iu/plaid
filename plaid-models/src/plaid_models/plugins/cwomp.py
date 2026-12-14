@@ -185,10 +185,11 @@ class CwompPlugin:
     examples_version = '3'
     # 2: the calibration set apart from the held-out one (round 2026-12-13).
     # 3: the encoder trained as a LoRA adapter.
+    # 4: the adapter on the feed-forward layers as well as attention.
     # A model records a digest of the LaBSE it was trained on and loads on no
     # other. Models trained before it records one got theirs by a one-off
     # backfill (round 2026-12-14), not by training again.
-    training_version = '3'
+    training_version = '4'
     display_name = 'CWoMP'
     # The archival publication, never the preprint, where there is one.
     about = {'name': 'CWoMP',

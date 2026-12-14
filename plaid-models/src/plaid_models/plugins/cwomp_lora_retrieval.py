@@ -12,14 +12,20 @@ around the transformer, and names its base model, which loading it reads.
 Measured on a project of 4,024 training sentences (2026-12-13): word accuracy
 0.748 on its 331 held-out sentences, against 0.752 with every weight trained.
 A model takes 0.1 GB, where LaBSE's own weights alone take 1.8 GB.
+
+That was with the adapter on the attention projections alone. On a project of
+106 training sentences (2026-12-14, 17 held-out sentences) that gave 0.518,
+the feed-forward layers as well 0.714, and the word embeddings on top of
+those 0.625, so the adapter is on attention and feed-forward.
 """
 
 import os
 import runpy
 import sys
 
-#: The attention projections of the encoder's layers (BERT's names, LaBSE's).
-TARGET_MODULES = ('query', 'key', 'value')
+#: The attention projections and the feed-forward layers of the encoder
+#: (BERT's names, LaBSE's: every linear layer called ``dense``).
+TARGET_MODULES = ('query', 'key', 'value', 'dense')
 
 
 def take_lora_arguments(argv):
