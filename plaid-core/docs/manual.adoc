@@ -2772,6 +2772,7 @@ $ pip install -e plaid-client-py -e 'plaid-models[cwomp]'
 
 Without the extra, `train` and `serve` stop at once and say what to install.
 The first training downloads CWoMP's base model, LaBSE, from Hugging Face, so the machine needs to reach it then.
+CWoMP's encoder is trained with LoRA: a training makes a small adapter and leaves LaBSE as it is, so a model takes about 0.1 GB.
 
 === Training nightly
 
@@ -3005,6 +3006,9 @@ small_corpus_epochs = 1000       # the epochs for a train side under small_corpu
 small_corpus_sentences = 100     # at least 0
 retrieval_batch_size = 128       # examples per step of the first training. Lower it when a project of long sentences runs out of GPU memory, at least 1
 pointer_batch_size = 32          # examples per step of the second training, at least 1
+lora_rank = 16                   # the rank of the adapter the encoder is trained as, at least 1
+lora_alpha = 32                  # the adapter's scale, at least 1
+lora_dropout = 0.05              # dropout on the adapter's input, from 0 to 1
 
 [nllb]
 calibration_share = 0.1    # share of the train side set aside to pick the best epoch, above 0 and below 1

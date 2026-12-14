@@ -119,7 +119,7 @@ def test_cwomps_recipe_is_what_train_passes():
     assert t[('model', 'calibrationSalt')] == cw.CALIBRATION_SALT
     assert t[('stage.train_retrieval', 'base_model')] == 'sentence-transformers/LaBSE'
     assert t[('stage.train_retrieval', 'batch_size')] == 128 and t[('stage.train_pointer', 'batch_size')] == 32
-    assert t[('stage.train_retrieval', 'learning_rate')] == 2e-5 and t[('stage.train_pointer', 'learning_rate')] == 1e-4
+    assert t[('stage.train_retrieval', 'learning_rate')] == 2e-4 and t[('stage.train_pointer', 'learning_rate')] == 1e-4
     assert t[('stage.train_retrieval', 'num_epochs')] == 1000  # under small_corpus_sentences
     assert t[('stage.train_retrieval', 'seed')] == 42 and t[('stage.train_pointer', 'seed')] == 42
     assert t[('stage.train_pointer', 'num_heads')] == 4 and t[('stage.make_lexicons', 'language')] == cw.LANGUAGE
@@ -128,7 +128,12 @@ def test_cwomps_recipe_is_what_train_passes():
     assert not any(k in cw.PATH_KEYS for _, k in t)
     # The overrides are the ones train_model runs the stages with.
     assert cw.stage_overrides(1000)['train_retrieval'] == [
-        'language=Project', 'batch_size=128', 'num_epochs=1000', 'learning_rate=2e-5', 'warmup_steps=100']
+        'language=Project', 'batch_size=128', 'num_epochs=1000', 'learning_rate=2e-4', 'warmup_steps=100',
+        'lora_rank=16', 'lora_alpha=32', 'lora_dropout=0.05']
+    # The adapter's settings are rows of the encoder's stage, and peft's version is recorded.
+    assert (t[('stage.train_retrieval', 'lora_rank')], t[('stage.train_retrieval', 'lora_alpha')],
+            t[('stage.train_retrieval', 'lora_dropout')]) == (16, 32, 0.05)
+    assert ('libraries', 'peft') in t
 
 
 def test_the_stage_batch_sizes_come_from_the_settings():

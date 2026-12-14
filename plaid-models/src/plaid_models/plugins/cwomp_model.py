@@ -4,7 +4,8 @@ loads and serves it.
 CWoMP (Alper, Rice, Shandilya, Palmer and Levin, EMNLP 2026,
 https://cwomp.github.io) proposes a morpheme segmentation and morpheme
 glosses for the words of a document, trained on the project's own analyses.
-A dual encoder (LaBSE, trained contrastively) puts each word in its sentence
+A dual encoder (LaBSE, trained contrastively, here through a LoRA adapter)
+puts each word in its sentence
 and each (form, gloss) morpheme of a lexicon in one space, and a small
 decoder spells a word's analysis by picking lexicon entries one at a time.
 It never invents a morpheme: everything it writes is an entry it was trained
@@ -40,7 +41,10 @@ entry keeps the clitic's type, and a later edit reads the same one.
 
 The part of CWoMP's own code that this runs (its three training scripts,
 the modules they import and the decoder's class) is vendored unmodified in
-``cwomp_vendor/``, MIT by the authors' permission (see its NOTICE).
+``cwomp_vendor/`` (see its NOTICE). One thing differs from the paper: the
+encoder is trained as a LoRA adapter on LaBSE, by ``cwomp_lora_retrieval.py``
+around CWoMP's own script, so a model is about 0.1 GB where every weight
+trained made 3.6 GB, at the same accuracy where measured.
 
 Importing this module imports plaid-client only. torch, sentence-transformers
 and CWoMP's own code (the ``cwomp`` extra) are imported when a model is
@@ -700,6 +704,15 @@ def retrieval_epochs(train_sentences: int, epochs: Optional[int] = None) -> int:
                       else cs.retrieval_epochs)
 
 
+#: The learning rate of the encoder's adapter. An adapter's few weights take
+#: a higher one than the paper's 2e-5 for the whole encoder.
+LORA_LEARNING_RATE = '2e-4'
+
+#: The script ``train_model`` runs for the encoder's stage, and where it is
+#: copied from: CWoMP's own ``train_retrieval.py`` with a LoRA adapter.
+LORA_SCRIPT = 'lora_retrieval.py'
+LORA_SOURCE = Path(__file__).with_name('cwomp_lora_retrieval.py')
+
 #: The Hydra configs of CWoMP's three stages, in the vendored copy.
 STAGES = ('make_lexicons', 'train_retrieval', 'train_pointer')
 
@@ -708,12 +721,17 @@ def stage_overrides(epochs: int, encoder_epochs: Optional[int] = None) -> Dict[s
     """The Hydra overrides each stage's script is run with, ``key=value``,
     the paper's settings (appendix A.1), with the two batch sizes from the
     settings (the paper's 128 and 32 unless the operator lowered them). The
-    pointer stage also gets the trained encoder's path."""
+    encoder's stage trains a LoRA adapter (``cwomp_lora_retrieval.py``), at
+    ``LORA_LEARNING_RATE`` in place of the paper's 2e-5 for every weight, with
+    the adapter's settings. The pointer stage also gets the trained encoder's
+    path."""
     cs = settings.current().cwomp
     return {
         'make_lexicons': [f'language={LANGUAGE}'],
         'train_retrieval': [f'language={LANGUAGE}', f'batch_size={cs.retrieval_batch_size}',
-                            f'num_epochs={encoder_epochs or epochs}', 'learning_rate=2e-5', 'warmup_steps=100'],
+                            f'num_epochs={encoder_epochs or epochs}', f'learning_rate={LORA_LEARNING_RATE}',
+                            'warmup_steps=100', f'lora_rank={cs.lora_rank}', f'lora_alpha={cs.lora_alpha}',
+                            f'lora_dropout={cs.lora_dropout}'],
         'train_pointer': [f'language={LANGUAGE}', f'batch_size={cs.pointer_batch_size}', f'num_epochs={epochs}',
                           'learning_rate=1e-4'],
     }
@@ -751,6 +769,7 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     work.mkdir(parents=True)
     shutil.copytree(repo / 'src', work / 'src')
     shutil.copytree(repo / 'config', work / 'config')
+    shutil.copy(LORA_SOURCE, work / 'src' / LORA_SCRIPT)
     (work / 'config' / 'languages.json').write_text(
         json.dumps({'language_codes': {LANGUAGE: LANGUAGE_CODE}}), encoding='utf-8')
     data = work / 'data' / 'new_languages' / LANGUAGE / 'parsed'
@@ -763,7 +782,7 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     steps = stage_overrides(epochs, encoder_epochs)
     python = sys.executable
     run_step(python, 'make_lexicons.py', steps['make_lexicons'], work, log)
-    run_step(python, 'train_retrieval.py', steps['train_retrieval'], work, log)
+    run_step(python, LORA_SCRIPT, steps['train_retrieval'], work, log)
     retrieval = work / 'outputs' / 'retrieval' / f'retrieval_{LANGUAGE}'
     encoder = retrieval if (retrieval / 'modules.json').exists() else retrieval / 'final_model'
     run_step(python, 'train_pointer.py', [*steps['train_pointer'], f'retrieval_model_path={encoder}'], work, log)
@@ -779,7 +798,7 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     if staged.exists():
         shutil.rmtree(staged)
     staged.mkdir(parents=True)
-    shutil.copytree(encoder, staged / 'encoder', ignore=shutil.ignore_patterns('checkpoints', 'runs', 'eval'))
+    shutil.copytree(encoder, staged / 'encoder', ignore=shutil.ignore_patterns('checkpoints', 'runs', 'eval', 'final_model'))
     shutil.copy(decoder, staged / 'decoder.pt')
     shutil.copy(work / 'outputs' / 'lexicons' / LANGUAGE / 'morpheme_lexicon_train.csv', staged / 'lexicon.csv')
     manifest.update({

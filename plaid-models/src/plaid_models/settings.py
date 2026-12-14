@@ -45,6 +45,11 @@ class CwompSettings:
     #: first lower. Lowering it gives the encoder fewer contrasts per step.
     retrieval_batch_size: int = 128
     pointer_batch_size: int = 32
+    #: The LoRA adapter the encoder is trained as: its rank, its scale and
+    #: the dropout on its input.
+    lora_rank: int = 16
+    lora_alpha: int = 32
+    lora_dropout: float = 0.05
 
 
 @dataclass(frozen=True)
@@ -170,6 +175,9 @@ RANGES = {
     'cwomp.small_corpus_sentences': (0, True, None, False),
     'cwomp.retrieval_batch_size': (1, True, None, False),
     'cwomp.pointer_batch_size': (1, True, None, False),
+    'cwomp.lora_rank': (1, True, None, False),
+    'cwomp.lora_alpha': (1, True, None, False),
+    'cwomp.lora_dropout': (0, True, 1, False),
     'nllb.calibration_share': (0, False, 1, False),
     'nllb.epochs': (1, True, None, False),
     'nllb.patience': (1, True, None, False),

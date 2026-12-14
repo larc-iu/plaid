@@ -37,9 +37,10 @@ VENDORED = Path(__file__).resolve().parent / 'cwomp_vendor'
 #: What the vendored code and the model import beyond plaid-client: the
 #: ``cwomp`` extra's modules (tensorboard because the training scripts
 #: import ``torch.utils.tensorboard``, datasets and accelerate because the
-#: retrieval script trains with ``SentenceTransformer.fit``).
+#: retrieval script trains with ``SentenceTransformer.fit``, peft for the
+#: encoder's LoRA adapter).
 LIBRARIES = ('torch', 'sentence_transformers', 'hydra', 'omegaconf', 'tqdm', 'tensorboard', 'numpy',
-             'datasets', 'accelerate')
+             'datasets', 'accelerate', 'peft')
 
 
 def code_digest(*paths) -> str:
@@ -113,13 +114,14 @@ class CwompPlugin:
     name = 'cwomp'
     examples_version = '2'
     # 2: the calibration set apart from the held-out one (round 2026-12-13).
-    training_version = '2'
+    # 3: the encoder trained as a LoRA adapter.
+    training_version = '3'
     display_name = 'CWoMP'
     # The archival publication, never the preprint, where there is one.
     about = {'name': 'CWoMP',
              'description': 'Learns a lexicon of morphemes from the project\'s analyses, and for each word '
                             'retrieves its morphemes and their glosses from that lexicon, with a confidence '
-                            'for each. It fine-tunes the LaBSE sentence encoder.',
+                            'for each. It trains a LoRA adapter on the LaBSE sentence encoder.',
              'citation': 'Morris Alper, Enora Rice, Bhargav Shandilya, Alexis Palmer and Lori Levin. 2026. '
                          'CWoMP: Morpheme Representation Learning for Interlinear Glossing. EMNLP 2026.',
              'url': 'https://aclanthology.org/2026.emnlp-main.675/'}
@@ -247,7 +249,7 @@ class CwompPlugin:
             rows += [(f'stage.{stage}', k, v) for k, v in sorted(config.items())]
         rows += [('environment', 'device', 'gpu' if gpu else 'cpu')]
         rows += [('libraries', name, library_version(name))
-                 for name in ('torch', 'sentence-transformers', 'transformers', 'hydra-core', 'numpy')]
+                 for name in ('torch', 'sentence-transformers', 'transformers', 'peft', 'hydra-core', 'numpy')]
         return rows
 
     def can_train(self, examples) -> bool:

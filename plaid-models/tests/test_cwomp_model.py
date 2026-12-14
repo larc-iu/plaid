@@ -538,7 +538,10 @@ def test_train_model_writes_the_validation_file_and_keeps_the_last_decoder_when_
             lex = cwd / 'outputs' / 'lexicons' / cwomp.LANGUAGE
             lex.mkdir(parents=True)
             (lex / 'morpheme_lexicon_train.csv').write_text('')
-        elif script == 'train_retrieval.py':
+        elif script == 'lora_retrieval.py':
+            # The adapter's script was put beside CWoMP's own before the stage ran.
+            assert (cwd / 'src' / 'lora_retrieval.py').read_text() == cwomp.LORA_SOURCE.read_text()
+            assert 'lora_rank=16' in args and 'learning_rate=2e-4' in args
             (cwd / 'outputs' / 'retrieval' / f'retrieval_{cwomp.LANGUAGE}').mkdir(parents=True)
             (cwd / 'outputs' / 'retrieval' / f'retrieval_{cwomp.LANGUAGE}' / 'modules.json').write_text('{}')
         else:
@@ -793,3 +796,23 @@ def test_the_encoder_stage_takes_fewer_epochs_unless_the_corpus_is_small_or_the_
     assert cw.training_epochs(400, 7) == 7 and cw.retrieval_epochs(400, 7) == 7
     steps = cw.stage_overrides(100, 30)
     assert 'num_epochs=30' in steps['train_retrieval'] and 'num_epochs=100' in steps['train_pointer']
+
+
+def test_the_adapter_script_takes_its_own_arguments_and_passes_the_rest_on():
+    from plaid_models.plugins import cwomp_lora_retrieval as lr
+    mine, rest = lr.take_lora_arguments(['language=Project', 'lora_rank=8', 'batch_size=64', 'lora_alpha=16',
+                                         'lora_dropout=0.1', 'learning_rate=2e-4'])
+    assert mine == {'lora_rank': '8', 'lora_alpha': '16', 'lora_dropout': '0.1'}
+    assert rest == ['language=Project', 'batch_size=64', 'learning_rate=2e-4']
+
+
+def test_the_adapter_settings_come_from_the_settings():
+    from dataclasses import replace
+    from plaid_models import settings
+    base = settings.current()
+    settings.use(replace(base, cwomp=replace(base.cwomp, lora_rank=8, lora_alpha=16, lora_dropout=0.0)))
+    try:
+        steps = cwomp.stage_overrides(100, 30)['train_retrieval']
+    finally:
+        settings.use(base)
+    assert 'lora_rank=8' in steps and 'lora_alpha=16' in steps and 'lora_dropout=0.0' in steps
