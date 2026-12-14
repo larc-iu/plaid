@@ -16,6 +16,14 @@ import { agentPython } from './assistantService.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const READER = { email: 'alpha-reader@x.com', password: 'alpha-pass-1' };
+const KEEPER = { email: 'model-host-keeper@x.com', password: 'keeper-pass-1' };
+
+// The error a request to the service ends with, its whole text.
+const refusal = (p) =>
+  p.then(
+    () => null,
+    (err) => err.message,
+  );
 
 test.describe.configure({ mode: 'serial' });
 
@@ -113,6 +121,36 @@ test('an admin sees what trains, what waits and what ended, across projects', as
   await expect(
     view.getByRole('button', { name: /Train now|Use this model|Cancel|Unload/ }),
   ).toHaveCount(0);
+});
+
+test('a maintainer who is not an admin is refused the host, and told nothing more', async () => {
+  const exists = await client.users.get(KEEPER.email).then(
+    () => true,
+    () => false,
+  );
+  if (!exists) await (await signInAdmin(CORE)).users.create(KEEPER.email, KEEPER.password, false);
+  await client.projects.addMaintainer(projectId, KEEPER.email);
+  const { token } = await PlaidClient.login(CORE, KEEPER.email, KEEPER.password);
+  const keeper = new PlaidClient(CORE, token);
+  // An admin's id in the request's data changes nothing: core says who asks.
+  expect(
+    await refusal(
+      keeper.messages.requestService(
+        projectId,
+        'trained-models',
+        { action: 'host', requester_id: readToken().userId },
+        30000,
+      ),
+    ),
+  ).toMatch(/^(Service error: )?Only an administrator may see this\.$/);
+  // Their own project's trainings still answer them.
+  const answer = await keeper.messages.requestService(
+    projectId,
+    'trained-models',
+    { action: 'trainings' },
+    30000,
+  );
+  expect(answer.trainings.length).toBe(1);
 });
 
 test('a reader cannot reach the tab, and the server refuses them', async ({ page }) => {
