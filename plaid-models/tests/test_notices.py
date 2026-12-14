@@ -278,3 +278,10 @@ def test_a_failure_after_an_old_failed_record_with_no_reason_is_an_error_again(t
     trainer(client, home).run(['another-project'])
     assert kinds(client) == ['models.training-failed']
     assert client.notices[0][1]['data']['failure'] == 'interrupted'
+
+
+def test_a_failure_body_says_each_failure_code_as_the_page_does():
+    from plaid_models.notices import failure_body
+    assert failure_body('gloss', 'not-started', None) == 'The model server could not start it.'
+    assert failure_body('speech-to-text', 'not-scored', None) == \
+        'Its model got no score on the test segments, so it was not used.'
