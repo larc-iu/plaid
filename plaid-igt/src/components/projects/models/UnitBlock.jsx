@@ -104,25 +104,37 @@ export const UnitBlock = ({
             });
   const scores = unit.mainScore ? entryScores(model) : [];
   const held = model && Number.isInteger(model.heldOutSentences) ? model.heldOutSentences : 0;
+  // The test set changed since the score was taken, with no training since.
+  const earlier = model?.testSetChanged === true;
   // A listed score line, then the way the main score is better.
   const listedLine =
     !scores.length || held <= 0
       ? null
       : speech
-        ? t(
-            'On the current {held, plural, one {# test segment} other {# test segments}}: {scores}.',
-            {
-              scores: scoresList(scores, { spelled: true }),
-              held,
-            },
-          )
-        : t(
-            'On the current {held, plural, one {# test sentence} other {# test sentences}}: {scores}.',
-            {
-              scores: scoresList(scores),
-              held,
-            },
-          );
+        ? earlier
+          ? t(
+              'On {held, plural, one {# earlier test segment} other {# earlier test segments}}: {scores}.',
+              { scores: scoresList(scores, { spelled: true }), held },
+            )
+          : t(
+              'On the current {held, plural, one {# test segment} other {# test segments}}: {scores}.',
+              {
+                scores: scoresList(scores, { spelled: true }),
+                held,
+              },
+            )
+        : earlier
+          ? t(
+              'On {held, plural, one {# earlier test sentence} other {# earlier test sentences}}: {scores}.',
+              { scores: scoresList(scores), held },
+            )
+          : t(
+              'On the current {held, plural, one {# test sentence} other {# test sentences}}: {scores}.',
+              {
+                scores: scoresList(scores),
+                held,
+              },
+            );
   const scale = scaleLine(
     unit,
     scores.map((s) => s.key),
@@ -132,15 +144,25 @@ export const UnitBlock = ({
     ? withScale(listedLine)
     : score && held > 0
       ? withScale(
-          t(
-            'On the current {held, plural, one {# test sentence} other {# test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
-            {
-              held: model.heldOutSentences,
-              right: score.right,
-              words: score.words,
-              share: score.share,
-            },
-          ),
+          earlier
+            ? t(
+                'On {held, plural, one {# earlier test sentence} other {# earlier test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+                {
+                  held: model.heldOutSentences,
+                  right: score.right,
+                  words: score.words,
+                  share: score.share,
+                },
+              )
+            : t(
+                'On the current {held, plural, one {# test sentence} other {# test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+                {
+                  held: model.heldOutSentences,
+                  right: score.right,
+                  words: score.words,
+                  share: score.share,
+                },
+              ),
         )
       : null;
   // How many more checked ones it waits for: to reach the minimum, or the

@@ -435,6 +435,16 @@ describe('a unit block', () => {
     );
   });
 
+  it('says a score is over earlier test sentences when the test set changed since', async () => {
+    const v = await mount(
+      project(status({ g1: unit({ model: { ...MODEL, testSetChanged: true } }) })),
+    );
+    await settle(v);
+    expect(block(v.container).querySelector('[data-testid="model-in-use"]').textContent).toBe(
+      'Current model: trained Dec 13, 2026 on 403 sentences. On 21 earlier test sentences it analyzes 78 of 96 words correctly (81%). Higher is better.',
+    );
+  });
+
   it('words the next training for zero, and for too few sentences', async () => {
     const v = await mount(project(status({ g1: unit({ eligibleSentences: 450 }) })));
     expect(block(v.container).querySelector('[data-testid="next-training"]').textContent).toBe(
@@ -1287,6 +1297,38 @@ describe("a training's page", () => {
     ]);
   });
 
+  it('says why a field was split by sentence', async () => {
+    const rows = (tooFew) => [
+      { group: 'split', key: 'unit', value: 'sentence' },
+      ...(tooFew ? [{ group: 'split', key: 'tooFewHeldOut', value: true }] : []),
+    ];
+    for (const [tooFew, line] of [
+      [
+        true,
+        'Too few checked sentences in the test documents: test sentences come from across the project.',
+      ],
+      [
+        false,
+        'Too few documents to set whole ones aside: test sentences come from across the project.',
+      ],
+    ]) {
+      const client = fakeClient({
+        answer: (d) =>
+          d.action === 'recipe'
+            ? { unitId: 'g1', runId: 'r3', rows: rows(tooFew) }
+            : reportAnswer(REPORT_SENTENCES(2))(d),
+      });
+      const v = await mount(project(status({ g1: unit() })), {
+        path: '/projects/p1?tab=models&training=r3',
+        client,
+      });
+      await settle(v);
+      await v.step(async () => byText(v.container, 'button', 'Training details').click());
+      await settle(v);
+      expect(texts(v.container, '[data-testid="training-data"] p')).toContain(line);
+    }
+  });
+
   it('shows only the scores a run carries, with no comparison column without one', async () => {
     const client = fakeClient({ answer: reportAnswer(REPORT_SENTENCES(2)) });
     const v = await mount(project(status({ g1: unit() })), {
@@ -1717,6 +1759,46 @@ describe('the Documents tab', () => {
     expect(rowOf(v, 'Frog').querySelector('a').getAttribute('href')).toBe(
       '/projects/p1/documents/d1',
     );
+  });
+
+  it('names a field split by sentence while the others use the test documents', async () => {
+    const client = fakeClient({ answer: channel });
+    const units = {
+      g1: unit({ heldOutBy: 'document' }),
+      g2: unit({ layerId: 'g2', heldOutBy: 'sentence', eligibleSentences: 30 }),
+      // No checked sentence: nothing to say of it.
+      tr: trUnit({ heldOutBy: 'sentence', eligibleSentences: 0 }),
+    };
+    const v = await mount(project(status(units)), { path: at, client });
+    await settle(v);
+    expect(v.container.querySelector('[data-testid="documents-by-sentence"]').textContent).toBe(
+      'Stem gloss: too few checked sentences in the test documents, split by sentence.',
+    );
+    expect(v.container.querySelector('[data-testid="documents-intro"]').textContent).toBe(
+      'The other fields use the same test documents, whose sentences are kept out of training.',
+    );
+    // Every field split by sentence: no test documents to speak of.
+    const w = await mount(
+      project(status({ g1: unit({ heldOutBy: 'sentence' }), g2: unit({ layerId: 'g2' }) })),
+      { path: at, client },
+    );
+    await settle(w);
+    expect(w.container.querySelector('[data-testid="documents-intro"]')).toBe(null);
+    expect(w.container.querySelector('[data-testid="documents-by-sentence"]').textContent).toBe(
+      'Gloss: too few checked sentences in the test documents, split by sentence.',
+    );
+    // A project split by sentence as a whole says nothing per field.
+    const x = await mount(
+      project(
+        status(
+          { g1: unit({ heldOutBy: 'sentence' }) },
+          { split: { unit: 'sentence', heldOutDocuments: [] } },
+        ),
+      ),
+      { path: at, client },
+    );
+    await settle(x);
+    expect(x.container.querySelector('[data-testid="documents-by-sentence"]')).toBe(null);
   });
 
   it('finds a document by part of its name', async () => {

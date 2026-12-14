@@ -85,13 +85,21 @@ const DataLines = ({ details, task, names }) => {
     );
   if (split.unit === 'sentence')
     lines.push(
-      segments
-        ? t(
-            'Too few documents to set whole ones aside: test segments come from across the project.',
-          )
-        : t(
-            'Too few documents to set whole ones aside: test sentences come from across the project.',
-          ),
+      split.tooFew
+        ? segments
+          ? t(
+              'Too few checked segments in the test documents: test segments come from across the project.',
+            )
+          : t(
+              'Too few checked sentences in the test documents: test sentences come from across the project.',
+            )
+        : segments
+          ? t(
+              'Too few documents to set whole ones aside: test segments come from across the project.',
+            )
+          : t(
+              'Too few documents to set whole ones aside: test sentences come from across the project.',
+            ),
     );
   if (overrides.test.length)
     lines.push(t('Always test: {documents}.', { documents: docs(overrides.test) }));

@@ -552,7 +552,15 @@ describe('a recipe', () => {
       plugin: 'nllb',
       trigger: 'held-out-changed',
       language: 'en',
-      split: { unit: 'document', share: 0.1, eligible: 64, train: 58, test: 6, testDocuments: 2 },
+      split: {
+        unit: 'document',
+        share: 0.1,
+        eligible: 64,
+        train: 58,
+        test: 6,
+        testDocuments: 2,
+        tooFew: false,
+      },
       overrides: { train: ['d1'], test: ['d2'] },
       method: [
         { key: 'epochs', value: 4 },
@@ -565,6 +573,14 @@ describe('a recipe', () => {
       ],
     });
     expect(trainingDetails({})).toBe(null);
+    // A field split by sentence because its test documents held too few of its sentences.
+    const few = trainingDetails({
+      rows: [
+        { group: 'split', key: 'unit', value: 'sentence' },
+        { group: 'split', key: 'tooFewHeldOut', value: true },
+      ],
+    });
+    expect([few.split.unit, few.split.tooFew]).toEqual(['sentence', true]);
     expect(recipeTsv(answer).split('\n').slice(0, 2)).toEqual([
       'group\tkey\tvalue',
       'run\ttrigger\theld-out-changed',
