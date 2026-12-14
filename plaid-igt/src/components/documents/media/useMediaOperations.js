@@ -67,6 +67,7 @@ import {
 } from '../../../domain/media/channelSpeakers.js';
 import { channelGains, createChannelMixer } from '../../../domain/media/channelMixer.js';
 import { readWavInfo } from '../../../domain/media/wavAdpcm.js';
+import { lengthsDisagree } from '../../../domain/media/soundLength.js';
 import { createReadAhead, holds } from './readAhead.js';
 
 // See readAhead below.
@@ -724,6 +725,18 @@ export const useMediaOperations = () => {
   useEffect(() => {
     if (waveform.needsFile) wantWhole();
   }, [waveform.needsFile, wantWhole]);
+  // `{ sound, length }` when the recording's decoded sound and the player's
+  // length for it disagree (soundLength.js), else null: the player's clock
+  // then is not the sound's, and the tab says so. The upload refuses such a
+  // file, so only one stored before that does it.
+  const soundLength = waveform.sound;
+  const lengthMismatch = useMemo(
+    () =>
+      lengthsDisagree(elementDuration, soundLength)
+        ? { sound: soundLength, length: elementDuration }
+        : null,
+    [elementDuration, soundLength],
+  );
   // Whoever waits on the whole file has it.
   useEffect(() => {
     if (mediaBlob) for (const resolve of blobWaitersRef.current.splice(0)) resolve(mediaBlob);
@@ -2517,6 +2530,7 @@ export const useMediaOperations = () => {
     mediaBlobKey,
     isLoadingMedia,
     mediaLoadError,
+    lengthMismatch,
     alignmentTokenLayer,
     alignmentTokens,
 

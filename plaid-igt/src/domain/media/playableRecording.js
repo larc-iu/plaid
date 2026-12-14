@@ -10,39 +10,33 @@
 
 import { bareMediaType, mediaTypeForName } from './mediaTypes.js';
 import { convertedNote, prepareRecordingWith } from './readyRecording.js';
+import { decodedSeconds, lengthsDisagree } from './soundLength.js';
 
 export { convertedNote };
 
 const PROBE_TIMEOUT_MS = 5000;
 
-/**
- * Whether this browser can play `file`. `canPlayType` first, which answers at
- * once for the common types. It answers "" for some files browsers do play (a
- * QuickTime .mov in Chrome), so a "" is checked by loading the file into a
- * media element: an error that it cannot be decoded is a no, metadata is a
- * yes, and silence until the timeout is a yes, since nothing proved otherwise.
- * Outside a browser everything is playable.
- */
-async function browserCanPlay(file, { timeoutMs = PROBE_TIMEOUT_MS } = {}) {
-  if (typeof document === 'undefined' || typeof URL?.createObjectURL !== 'function') return true;
+// The length a media element gives `file` once it has read its header: null
+// when it says nothing before the timeout or names no length, false when it
+// cannot read the file at all.
+async function playerSeconds(file, timeoutMs) {
   const type = bareMediaType(file.type) || mediaTypeForName(file.name, '');
   const el = document.createElement(type.startsWith('video/') ? 'video' : 'audio');
-  if (type && el.canPlayType(type) !== '') return true;
   const url = URL.createObjectURL(file);
   try {
     return await new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(true), timeoutMs);
+      const timer = setTimeout(() => resolve(null), timeoutMs);
       const done = (answer) => {
         clearTimeout(timer);
         resolve(answer);
       };
-      el.addEventListener('loadedmetadata', () => done(true), { once: true });
+      el.addEventListener('loadedmetadata', () => done(el.duration), { once: true });
       el.addEventListener(
         'error',
         () => {
           const code = el.error?.code;
           // 3: cannot be decoded. 4: no decoder for the format.
-          done(!(code === 3 || code === 4));
+          done(code === 3 || code === 4 ? false : null);
         },
         { once: true },
       );
@@ -55,6 +49,25 @@ async function browserCanPlay(file, { timeoutMs = PROBE_TIMEOUT_MS } = {}) {
     el.load?.();
     URL.revokeObjectURL(url);
   }
+}
+
+/**
+ * Whether this browser can play `file`, which is not a WAV. It is loaded into
+ * a media element whatever `canPlayType` says, since that answers "maybe" for
+ * every MP3 and M4A, random bytes and a cut-off copy included: an error that
+ * it cannot be decoded is a no, and silence until the timeout a yes, since
+ * nothing proved otherwise. A file the element reads is then decoded, and is
+ * a no when its sound and the element's length for it disagree
+ * (soundLength.js). A file that does not decode, a video with no sound for
+ * one, is a yes: the element plays it. Outside a browser everything is
+ * playable.
+ */
+async function browserCanPlay(file, { timeoutMs = PROBE_TIMEOUT_MS } = {}) {
+  if (typeof document === 'undefined' || typeof URL?.createObjectURL !== 'function') return true;
+  const length = await playerSeconds(file, timeoutMs);
+  if (length === false) return false;
+  if (!(Number.isFinite(length) && length > 0)) return true;
+  return !lengthsDisagree(length, await decodedSeconds(file));
 }
 
 // Resolves once the screen has had a chance to paint: after the next frame,
@@ -74,13 +87,20 @@ const nextPaint = () =>
 /**
  * `file` (a File or Blob with a name) ready to upload, as
  * prepareRecordingWith (readyRecording.js) gives it: `canPlay` decides a file
- * that is not a WAV (browserCanPlay unless given), and `onConvert(name)` is
- * told before a conversion, which holds the tab for about 30 ms a MB, and the
- * screen paints once before it starts. A conversion that fails is logged.
+ * that is not a WAV (browserCanPlay unless given), `onCheck(name)` is told
+ * before it does, as its decode takes about a second an hour, and
+ * `onConvert(name)` before a conversion, which holds the tab for about 30 ms
+ * a MB. The screen paints once after each. A conversion that fails is logged.
  */
-export function prepareRecording(file, { canPlay = browserCanPlay, onConvert } = {}) {
+export function prepareRecording(file, { canPlay = browserCanPlay, onCheck, onConvert } = {}) {
   return prepareRecordingWith(file, {
-    canPlay,
+    canPlay: async (f) => {
+      if (onCheck) {
+        onCheck(f.name || 'recording');
+        await nextPaint();
+      }
+      return canPlay(f);
+    },
     onConvertFailed: (error) => console.error('Converting a recording failed:', error),
     onConvert:
       onConvert &&

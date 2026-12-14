@@ -73,6 +73,7 @@ export const MediaPlayer = memo(function MediaPlayer({
     authenticatedMediaUrl: mediaUrl,
     isLoadingMedia,
     mediaLoadError,
+    lengthMismatch,
     clock,
     duration,
     isPlaying,
@@ -440,6 +441,25 @@ export const MediaPlayer = memo(function MediaPlayer({
               {t('Try again')}
             </Button>
           )}
+        </div>
+      )}
+      {/* A recording whose sound and length disagree plays on a clock that
+          is not the sound's (soundLength.js). Nothing here can mend it. */}
+      {lengthMismatch && (
+        <div
+          className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-destructive/50 bg-destructive/5 px-3 py-2"
+          data-length-mismatch=""
+        >
+          <p className="text-sm font-medium text-destructive">{t('Length mismatch')}</p>
+          <p className="text-sm text-muted-foreground">
+            {t(
+              'The recording has {sound} of sound, but its timeline runs to {length}. Convert the file to MP3 or PCM WAV and upload it again.',
+              {
+                sound: formatTime(lengthMismatch.sound),
+                length: formatTime(lengthMismatch.length),
+              },
+            )}
+          </p>
         </div>
       )}
       {/* Until the link arrives the player is inert, so say so. */}

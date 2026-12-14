@@ -54,7 +54,14 @@ export async function prepareRecordingWith(file, { canPlay, onConvert, onConvert
     };
   }
   if (await canPlay(file)) return { file, convertedFrom: null };
-  return { refused: message('{name} cannot be played in this browser.', { name }) };
+  return {
+    refused: message(
+      '{name} cannot be played in this browser. Convert it to MP3 or PCM WAV first.',
+      {
+        name,
+      },
+    ),
+  };
 }
 
 /** The one line that says what was converted, or null when nothing was. */

@@ -309,3 +309,22 @@ describe('the player row', () => {
     expect(all(view.container, 'button').some((b) => b.textContent === 'Run it')).toBe(true);
   });
 });
+
+// A recording whose sound and the player's length for it disagree
+// (soundLength.js): both lengths and what to do, with nothing to press.
+describe('a recording whose lengths disagree', () => {
+  it('says so with both lengths, and says nothing otherwise', async () => {
+    const view = await renderComponent(
+      <MediaPlayer mediaOps={mediaOps({ lengthMismatch: { sound: 3.684, length: 12 } })} />,
+    );
+    const shown = view.container.querySelector('[data-length-mismatch]');
+    expect(shown.textContent).toContain('Length mismatch');
+    expect(shown.textContent).toContain(
+      'The recording has 0:03.684 of sound, but its timeline runs to 0:12.000.',
+    );
+    expect(shown.querySelector('button')).toBeNull();
+    await view.rerender(<MediaPlayer mediaOps={mediaOps({ lengthMismatch: null })} />);
+    expect(view.container.querySelector('[data-length-mismatch]')).toBeNull();
+    await view.unmount();
+  });
+});

@@ -157,6 +157,42 @@ describe('peaksOfInSlices', () => {
   });
 });
 
+// A recording whose sound is not as long as the player says (MEDIAHUNT MH-1):
+// a cut-off copy, or an MP3 whose player length is an estimate. Each sample
+// is drawn at its own time, where they were spread over the player's length.
+describe("peaksOfInSlices at the sound's own times", () => {
+  const loudAt = (peaks) => {
+    const loud = [];
+    for (let i = 0; i < peaks.length; i += 1) if (peaks[i] > 0.5) loud.push(i);
+    return [loud[0], loud.at(-1)];
+  };
+
+  it('draws a sound shorter than the timeline where it is heard, flat after its end', async () => {
+    // Three seconds of sound (loud from 1 to 2 s) on a timeline of 9.
+    const out = await peaksOfInSlices([burst()], 9, { rate: SR, pause: async () => {} });
+    expect(out.peaks).toHaveLength(9000);
+    const [from, to] = loudAt(out.peaks);
+    expect(from).toBeGreaterThanOrEqual(1000);
+    expect(from).toBeLessThan(1002);
+    expect(to).toBeGreaterThan(1997);
+    expect(to).toBeLessThan(2000);
+    expect(Math.max(...out.peaks.subarray(3000))).toBe(0);
+  });
+
+  it('leaves out sound past the end of a shorter timeline', async () => {
+    const out = await peaksOfInSlices([burst()], 1.5, { rate: SR, pause: async () => {} });
+    expect(out.peaks).toHaveLength(1500);
+    const [from, to] = loudAt(out.peaks);
+    expect(from).toBeLessThan(1002);
+    expect(to).toBe(1499);
+  });
+
+  it('is what spreading gives when the lengths agree', async () => {
+    const at = await peaksOfInSlices([burst()], 3, { rate: SR, pause: async () => {} });
+    expect(Array.from(at.peaks)).toEqual(Array.from(peaksOf([burst()], 3).peaks));
+  });
+});
+
 it('stops reading once the recording is no longer wanted', async () => {
   const samples = new Float32Array(90 * 16000);
   let pauses = 0;

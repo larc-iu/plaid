@@ -68,11 +68,12 @@ const envelopeOf = (n, seed = 1) => ({
 });
 
 describe('envelopeStore', () => {
-  it('hands back what was kept, to the bit, lanes and channel count with it', async () => {
+  it('hands back what was kept, to the bit, lanes, channel count and sound with it', async () => {
     const drawn = {
       envelope: envelopeOf(5000, 3),
       envelopes: [envelopeOf(5000, 5), envelopeOf(5000, 7)],
       channelCount: 2,
+      sound: 4.98,
     };
     await store.keepEnvelope('/media?v=1#channels', drawn);
     const back = await store.readKeptEnvelope('/media?v=1#channels');
@@ -82,6 +83,7 @@ describe('envelopeStore', () => {
       drawn.envelopes.map((e) => Array.from(e.peaks)),
     );
     expect(back.channelCount).toBe(2);
+    expect(back.sound).toBe(4.98);
     expect(await store.readKeptEnvelope('/media?v=2')).toBeNull();
   });
 

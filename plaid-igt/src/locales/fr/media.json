@@ -250,7 +250,7 @@
   "{n, plural, one {Deleted {n} segment} other {Deleted {n} segments}}": "{n, plural, one {{n} segment supprimé} other {{n} segments supprimés}}",
   "{n, plural, one {{n} segment} other {{n} segments}}. Times and speakers are removed. The baseline text is unchanged.": "{n, plural, one {{n} segment} other {{n} segments}}. Les temps et les locuteurs sont retirés. Le texte de base est inchangé.",
   "{name} cannot be played in a browser ({coding} WAV).": "{name} ne peut pas être lu dans un navigateur (WAV {coding}).",
-  "{name} cannot be played in this browser.": "{name} ne peut pas être lu dans ce navigateur.",
+  "{name} cannot be played in this browser. Convert it to MP3 or PCM WAV first.": "{name} ne peut pas être lu dans ce navigateur. Convertissez-le d’abord en MP3 ou en WAV PCM.",
   "{name} could not be converted to PCM WAV.": "{name} n’a pas pu être converti en WAV PCM.",
   "{name} has no audio.": "{name} n’a pas d’audio.",
   "{name} hours": "{name}, heures",
@@ -325,5 +325,9 @@
   "{n, plural, one {Speech detection runs again and replaces the proposed segment. Text is written into what it proposes.} other {Speech detection runs again and replaces the # proposed segments. Text is written into what it proposes.}}": "{n, plural, one {La détection de la parole est relancée et remplace le segment proposé. Le texte est écrit dans ce qu’elle propose.} other {La détection de la parole est relancée et remplace les # segments proposés. Le texte est écrit dans ce qu’elle propose.}}",
   "Only the stretches between segments are transcribed, and the segments are left as they are.": "Seuls les passages entre les segments sont transcrits, et les segments restent tels quels.",
   "Nothing left to transcribe. Every stretch speech detection found has a segment.": "Plus rien à transcrire. Chaque passage trouvé par la détection de la parole a un segment.",
-  "Skipped {long, plural, one {# proposed segment} other {# proposed segments}} longer than the model can transcribe.": "{long, plural, one {# segment proposé ignoré, plus long} other {# segments proposés ignorés, plus longs}} que ce que le modèle sait transcrire."
+  "Skipped {long, plural, one {# proposed segment} other {# proposed segments}} longer than the model can transcribe.": "{long, plural, one {# segment proposé ignoré, plus long} other {# segments proposés ignorés, plus longs}} que ce que le modèle sait transcrire.",
+  "Check progress": "Progression de la vérification",
+  "Checking the file.": "Vérification du fichier.",
+  "Length mismatch": "Durées discordantes",
+  "The recording has {sound} of sound, but its timeline runs to {length}. Convert the file to MP3 or PCM WAV and upload it again.": "L’enregistrement contient {sound} de son, mais sa frise va jusqu’à {length}. Convertissez le fichier en MP3 ou en WAV PCM et téléversez-le à nouveau."
 }

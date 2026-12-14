@@ -100,14 +100,21 @@ const BUCKETS_PER_SLICE = 20_000;
  * recording is twenty million samples, and read in one go they froze the tab
  * for most of a second as it opened. Resolves to null, having stopped, once
  * `cancelled()` says the recording is no longer wanted.
+ *
+ * With `rate`, the samples a second, each sample is drawn at its own time on
+ * a timeline `duration` long: sound past its end is left out, and the
+ * timeline past the sound's end is flat. Without it the samples are spread
+ * over the timeline, which stretched the picture of a recording whose sound
+ * is not as long as the player says (soundLength.js).
  */
 export const peaksOfInSlices = async (
   channels,
   duration,
-  { pause = nextTask, cancelled = () => false } = {},
+  { pause = nextTask, cancelled = () => false, rate = null } = {},
 ) => {
   const peaks = new Float32Array(bucketCount(duration));
-  const length = Math.max(0, ...channels.map((c) => c.length));
+  const length =
+    rate > 0 ? Math.round(duration * rate) : Math.max(0, ...channels.map((c) => c.length));
   for (let from = 0; from < peaks.length; from += BUCKETS_PER_SLICE) {
     fillPeaks(peaks, channels, length, from, Math.min(peaks.length, from + BUCKETS_PER_SLICE));
     if (from + BUCKETS_PER_SLICE < peaks.length) {

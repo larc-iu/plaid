@@ -76,7 +76,7 @@ describe('prepareRecording', () => {
   it('asks the browser about anything else', async () => {
     const amr = new File(['#!AMR\n'], 'note.amr', { type: 'audio/amr' });
     expect(english(await prepareRecording(amr, { canPlay: async () => false }))).toEqual({
-      refused: 'note.amr cannot be played in this browser.',
+      refused: 'note.amr cannot be played in this browser. Convert it to MP3 or PCM WAV first.',
     });
     expect(await prepareRecording(amr, { canPlay: async () => true })).toEqual({
       file: amr,

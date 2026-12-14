@@ -223,6 +223,19 @@ describe('the timeline waveform', () => {
     await view.unmount();
   });
 
+  // The sound's own length rides with the envelope, kept with it, for the tab
+  // to hold against the player's (soundLength.js, MEDIAHUNT MH-1).
+  it('gives the seconds of sound the decode found, and keeps them with the envelope', async () => {
+    const blob = recording();
+    const view = await renderComponent(<Probe blob={blob} />);
+    expect(api.sound).toBeNull();
+    await view.step(() => decodes[0].finish(decoded(new Float32Array(16000 * 3))));
+    await settle(view);
+    expect(api.sound).toBe(3);
+    expect(kept.map.get(blob.key).sound).toBe(3);
+    await view.unmount();
+  });
+
   it('draws from the shared 16 kHz decode speech detection uses', async () => {
     const blob = recording();
     const view = await renderComponent(<Probe blob={blob} />);

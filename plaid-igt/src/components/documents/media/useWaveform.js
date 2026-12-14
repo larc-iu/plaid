@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { notifyWarning } from '@/utils/feedback';
 import { t } from '@ui/lib/i18n.js';
 import { decodeShared } from '../../../domain/vad/sharedDecode.js';
+import { TARGET_RATE } from '../../../domain/vad/decodeTo16kMono.js';
 import { MAX_CANVAS_WIDTH, TIMELINE_HEIGHT, barsFor, peaksOfInSlices } from './waveform.js';
 import { wavEnvelopeOf, wavEnvelopeOffThread } from './wavEnvelope.js';
 import { keepEnvelope, readKeptEnvelope } from './envelopeStore.js';
@@ -72,19 +73,23 @@ const envelopesOf = async (blob, duration, perChannel, slices) => {
     onPage,
   ) ?? onPage());
   if (fromBytes || slices.cancelled()) return fromBytes;
+  // Each sample at its own time, and the sound's length kept with the
+  // envelope: a recording whose sound and player length disagree is drawn as
+  // it sounds, and the tab says so (soundLength.js).
   const { samples, channels, channelCount } = await decodeForEnvelope(blob, perChannel);
-  const envelope = await peaksOfInSlices([samples], duration, slices);
+  const atTime = { ...slices, rate: TARGET_RATE };
+  const envelope = await peaksOfInSlices([samples], duration, atTime);
   if (!envelope) return null;
   let envelopes = null;
   if (channels) {
     envelopes = [];
     for (const channel of channels) {
-      const one = await peaksOfInSlices([channel], duration, slices);
+      const one = await peaksOfInSlices([channel], duration, atTime);
       if (!one) return null;
       envelopes.push(one);
     }
   }
-  return { envelope, envelopes, channelCount };
+  return { envelope, envelopes, channelCount, sound: samples.length / TARGET_RATE };
 };
 
 // The recording that `reading` is reading, with the envelope it was asked to
@@ -122,7 +127,11 @@ const streamedFits = (reading, mediaKey, duration, perChannel) =>
  *                                 `onChunk` as it arrives
  * @returns {{envelope: {peaks: Float32Array, level: number}|null|'failed',
  *   envelopes: Array<{peaks, level}>|null, channelCount: number|null,
- *   loading: boolean, reading: Object|null, needsFile: boolean}}
+ *   sound: number|null, loading: boolean, reading: Object|null,
+ *   needsFile: boolean}}
+ *   `sound` is the seconds of sound a decode found, null for an envelope
+ *   read from a WAV's bytes or core's (a PCM WAV, whose length the player
+ *   reads from the same header).
  *   `'failed'` when the recording could not be decoded, which draws a flat line.
  *   `envelopes` is one per channel when asked for and the recording has more
  *   than one, else null. `channelCount` is known once a WAV's header is read
@@ -280,6 +289,7 @@ export function useWaveform({
   const envelopes = current?.envelopes ?? null;
   const channelCount =
     current?.channelCount ?? (header.reading === headerSource ? header.channels : null);
+  const sound = current?.sound ?? null;
   const loading = !!key && !!duration && !current;
   const shownReading = current
     ? null
@@ -294,8 +304,8 @@ export function useWaveform({
   // the transcript again whenever the media hook did. How far the read has
   // come is not in it: the placeholder reads that from `reading` itself.
   return useMemo(
-    () => ({ envelope, envelopes, channelCount, loading, reading: shownReading, needsFile }),
-    [envelope, envelopes, channelCount, loading, shownReading, needsFile],
+    () => ({ envelope, envelopes, channelCount, sound, loading, reading: shownReading, needsFile }),
+    [envelope, envelopes, channelCount, sound, loading, shownReading, needsFile],
   );
 }
 

@@ -13,7 +13,9 @@
 // forgets them all, as it does the precedent counts.
 
 const DB_NAME = 'plaid-igt-waveforms';
-const DB_VERSION = 1;
+// 2: an envelope from a decode keeps its sound's length (`sound`), and is
+// drawn at the sound's own times. Those kept before are dropped.
+const DB_VERSION = 2;
 const ENVELOPES = 'envelopes';
 // key -> {at, bytes}: when each was last drawn, and its size.
 const USED = 'used';
@@ -110,6 +112,7 @@ export async function readKeptEnvelope(key) {
     envelope: kept.envelope,
     envelopes: kept.envelopes ?? null,
     channelCount: kept.channelCount ?? null,
+    sound: kept.sound ?? null,
   };
 }
 
@@ -122,6 +125,7 @@ export function keepEnvelope(key, drawn) {
     envelope: drawn.envelope,
     envelopes: drawn.envelopes ?? null,
     channelCount: drawn.channelCount ?? null,
+    sound: drawn.sound ?? null,
   };
   return run('readwrite', (envelopes, used) => {
     envelopes.put(record, key);

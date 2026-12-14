@@ -20,6 +20,16 @@ vi.mock('../../../../../plaid-convert/src/igt/domain/media/wavAdpcm.js', async (
     },
   };
 });
+// What this browser plays is the test's to say: jsdom's media element never
+// loads anything. Every file plays unless a test says otherwise.
+vi.mock('@/domain/media/playableRecording', async (orig) => {
+  const real = await orig();
+  return {
+    ...real,
+    prepareRecordings: (files, options) =>
+      real.prepareRecordings(files, { canPlay: async () => true, ...options }),
+  };
+});
 vi.mock('@/utils/feedback', () => ({
   notifyError: vi.fn(),
   notifyInfo: vi.fn(),
@@ -47,11 +57,23 @@ const bar = (container) => container.querySelector('[role="progressbar"]');
 const buttonSaying = (root, text) =>
   all(root, 'button').find((b) => b.textContent.includes(text)) ?? null;
 
-// Choosing a file is what the picker's change event carries.
+// Choosing a file is what the picker's change event carries. A file that is
+// not a WAV is checked first, after a paint, so the choice comes once that
+// check has come and gone (or after a while, for a WAV, which is not checked).
+const CHECKING = 'Checking the file.';
 const choose = async (r, file) => {
   const input = r.container.querySelector('input[type=file]');
   Object.defineProperty(input, 'files', { value: [file], configurable: true });
   await r.step(() => input.dispatchEvent(new Event('change', { bubbles: true })));
+  await r.step(async () => {
+    let seen = false;
+    for (let i = 0; i < 100; i += 1) {
+      const checking = r.container.textContent.includes(CHECKING);
+      seen ||= checking;
+      if ((seen && !checking) || (!seen && i >= 8)) break;
+      await new Promise((ok) => setTimeout(ok, 5));
+    }
+  });
 };
 const fileOf = (size, name = 'rec.mp4', type = 'video/mp4') => {
   const file = new File(['x'], name, { type });
@@ -210,7 +232,9 @@ describe('MediaUpload', () => {
     );
     await choose(r, fileOf(2 * MB, 'interview.amr', 'audio/amr'));
     expect(onUpload).not.toHaveBeenCalled();
-    expect(notifyError).toHaveBeenCalledWith('interview.amr cannot be played in this browser.');
+    expect(notifyError).toHaveBeenCalledWith(
+      'interview.amr cannot be played in this browser. Convert it to MP3 or PCM WAV first.',
+    );
     await r.unmount();
   });
 

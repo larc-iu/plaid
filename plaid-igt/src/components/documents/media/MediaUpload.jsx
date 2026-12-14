@@ -11,6 +11,7 @@ import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
 import { MixRecordingsDialog } from './MixRecordingsDialog.jsx';
 import { ChannelSpeakersDialog } from './ChannelSpeakersDialog.jsx';
 import { t } from '@ui/lib/i18n.js';
+import { holdReload } from '@ui/lib/holdReload.js';
 
 // The upload prompt, and the upload itself once a file is chosen: the bytes
 // going up as a bar with the count, then a pulsing bar while the server checks
@@ -57,8 +58,12 @@ export const MediaUpload = ({
   // Its length, read from the header, so the choice can name the size it would
   // produce rather than a rate to do arithmetic on.
   const [seconds, setSeconds] = useState(null);
-  // The name of a recording being converted to PCM WAV before anything else.
+  // `{ name, converting }` while a chosen recording is checked (decoded, to
+  // see that the browser plays it as it says), or converted to PCM WAV,
+  // before anything else. The new-version dialog waits meanwhile.
   const [decoding, setDecoding] = useState(null);
+  const isDecoding = !!decoding;
+  useEffect(() => (isDecoding ? holdReload() : undefined), [isDecoding]);
   // Two or more files, waiting in the mix dialog.
   const [mixing, setMixing] = useState(null);
   const [dragOver, setDragOver] = useState(false);
@@ -125,7 +130,11 @@ export const MediaUpload = ({
     }
     let files;
     try {
-      files = await readyRecordings(picked, { ...prepareOptions, onConvert: setDecoding });
+      files = await readyRecordings(picked, {
+        ...prepareOptions,
+        onCheck: (name) => setDecoding({ name, converting: false }),
+        onConvert: (name) => setDecoding({ name, converting: true }),
+      });
     } finally {
       setDecoding(null);
     }
@@ -206,9 +215,18 @@ export const MediaUpload = ({
           />
           {decoding ? (
             <div className="flex w-[28rem] max-w-full flex-col gap-2" aria-live="polite">
-              <span className="truncate text-sm font-medium">{decoding}</span>
-              <Progress label={t('Conversion progress')} />
-              <p className="text-xs text-muted-foreground">{t('Converting to PCM WAV.')}</p>
+              <span className="truncate text-sm font-medium">{decoding.name}</span>
+              {decoding.converting ? (
+                <>
+                  <Progress label={t('Conversion progress')} />
+                  <p className="text-xs text-muted-foreground">{t('Converting to PCM WAV.')}</p>
+                </>
+              ) : (
+                <>
+                  <Progress label={t('Check progress')} />
+                  <p className="text-xs text-muted-foreground">{t('Checking the file.')}</p>
+                </>
+              )}
             </div>
           ) : convertProgress ? (
             <div className="flex w-[28rem] max-w-full flex-col gap-2" aria-live="polite">
