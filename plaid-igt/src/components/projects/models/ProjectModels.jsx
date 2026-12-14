@@ -60,12 +60,19 @@ export const ProjectModels = ({
   const [params] = useSearchParams();
   const runId = params.get('training');
   // It opens on the first task's cards, and on Documents only where there is
-  // no task.
+  // no task. Every view names itself in the address, and the one first shown
+  // is written there at once, so a task that a later status puts first does
+  // not move the reader.
   const views = useMemo(() => [...tasks.map((g) => g.task), 'documents'], [tasks]);
   const [view, setView, viewHref] = useTabParam(views, views[0], {
     param: 'models',
     clears: ['training'],
+    writeFallback: true,
   });
+  const named = params.get('models');
+  useEffect(() => {
+    if (named === null && !runId) setView(view, { replace: true });
+  }, [named, runId, view, setView]);
   const at = `/projects/${projectId}`;
   const withParams = (edit) => {
     const next = new URLSearchParams(params);
@@ -228,8 +235,7 @@ export const ProjectModels = ({
           documents={documents}
           backHref={withParams((p) => {
             p.delete('training');
-            if (backTask === views[0]) p.delete('models');
-            else p.set('models', backTask);
+            p.set('models', backTask);
           })}
           backLabel={TASK_LABELS[backTask] ? t(TASK_LABELS[backTask]) : t('Documents')}
           canManage={canManage}

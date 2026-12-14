@@ -284,14 +284,10 @@ export const UnitBlock = ({
     : null;
 
   const noLanguage = unit.task === 'translation' && !fieldLanguage;
-  // Below the minimum, as of the last pass, a training is only refused for
-  // too few checked sentences: the count beside the button says why.
   const showNext = !!nextLine && !reasonLine && !noLanguage;
-  const belowMinimum = next?.kind === 'minimum' && showNext;
   // A field with no language cannot train: its line says why.
-  const disabled = !enabled || busy || !!live || noLanguage || belowMinimum;
+  const disabled = !enabled || busy || !!live || noLanguage;
   const whyId = `${scope}:why`;
-  const nextId = `${scope}:next`;
 
   return (
     <section
@@ -434,11 +430,7 @@ export const UnitBlock = ({
                 )}
               </p>
             )}
-            {showNext && (
-              <p data-testid="next-training" id={nextId}>
-                {nextLine}
-              </p>
-            )}
+            {showNext && <p data-testid="next-training">{nextLine}</p>}
           </div>
           {canManage && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -447,7 +439,7 @@ export const UnitBlock = ({
                 variant="outline"
                 disabled={disabled}
                 onClick={onTrain}
-                aria-describedby={noLanguage ? whyId : belowMinimum ? nextId : undefined}
+                aria-describedby={noLanguage ? whyId : undefined}
               >
                 {t('Train now')}
               </Button>

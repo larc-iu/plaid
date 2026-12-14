@@ -467,6 +467,28 @@ describe('an open page', () => {
     }
   });
 
+  it('stays on the view it opened on when a later status puts another task first', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const v = await hold(
+        {
+          first: project(status({ g1: unit() })),
+          next: () => project(status({ g1: unit(), tr: trUnit() })),
+          client: fakeClient({ answer: () => ({ trainings: [] }) }),
+        },
+        '/projects/p1?tab=models',
+      );
+      await settle(v);
+      expect(v.container.querySelector('[data-view]').getAttribute('data-view')).toBe('gloss');
+      await v.step(async () => vi.advanceTimersByTime(30000));
+      await settle(v);
+      expect(texts(v.container, '[role="tab"]')).toContain('Translation');
+      expect(v.container.querySelector('[data-view]').getAttribute('data-view')).toBe('gloss');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reads the project again when the page comes back into view', async () => {
     const onRead = vi.fn();
     const v = await hold({
@@ -514,13 +536,13 @@ describe('an open page', () => {
 });
 
 describe('the task tabs', () => {
-  it('has Documents, then one tab per known task, as links, the first task the plain address', async () => {
+  it('has Documents, then one tab per known task, as links', async () => {
     const v = await mount(project(status({ g1: unit(), x: { task: 'asr', state: 'ready' } })));
     expect(
       all(v.container, '[role="tab"]').map((t) => [t.textContent, t.getAttribute('href')]),
     ).toEqual([
       ['Documents', '/projects/p1?tab=models&models=documents'],
-      ['Word analysis', '/projects/p1?tab=models'],
+      ['Word analysis', '/projects/p1?tab=models&models=gloss'],
     ]);
   });
 
@@ -689,7 +711,7 @@ describe('a unit block', () => {
     expect(block(w.container).querySelector('[data-unit-state]')).toBe(null);
   });
 
-  it('offers no Train now below the minimum, where a training is only refused, and says why beside it', async () => {
+  it('offers Train now below the minimum, with the count beside it, since the pass counts again', async () => {
     const below = unit({
       state: 'not-enough-data',
       reason: 'too-few-sentences',
@@ -699,16 +721,10 @@ describe('a unit block', () => {
     });
     const v = await mount(project(status({ g1: below })));
     await settle(v);
-    const train = button(block(v.container), 'Train now');
-    expect(train.disabled).toBe(true);
-    const why = block(v.container).querySelector('[data-testid="next-training"]');
-    expect(train.getAttribute('aria-describedby')).toBe(why.id);
-    expect(why.textContent).toBe('3 more checked sentences before the first training.');
-    // At the minimum it trains.
-    const w = await mount(project(status({ g1: unit({ eligibleSentences: 10 }) })));
-    await settle(w);
-    expect(button(block(w.container), 'Train now').disabled).toBe(false);
-    expect(button(block(w.container), 'Train now').hasAttribute('aria-describedby')).toBe(false);
+    expect(button(block(v.container), 'Train now').disabled).toBe(false);
+    expect(block(v.container).querySelector('[data-testid="next-training"]').textContent).toBe(
+      '3 more checked sentences before the first training.',
+    );
   });
 
   it('says nothing of a reason it has no words for, and survives an unknown state', async () => {
@@ -1587,9 +1603,9 @@ describe("a training's page", () => {
     expect(
       all(scores, 'tbody tr td:nth-child(2)').every((td) => td.className.includes('text-right')),
     ).toBe(true);
-    expect(v.container.querySelector('a[href="/projects/p1?tab=models"]').textContent).toContain(
-      'Word analysis',
-    );
+    expect(
+      v.container.querySelector('a[href="/projects/p1?tab=models&models=gloss"]').textContent,
+    ).toContain('Word analysis');
     // Form, the two glosses and the count, the model's segmentation only
     // where it differs.
     expect(texts(v.container, '[data-testid="mix-ups"] th')).toEqual([
@@ -2001,7 +2017,9 @@ describe("a training's page", () => {
     expect(
       texts(w.container.querySelector('[data-testid="scores"] tbody tr'), 'td').slice(0, 2),
     ).toEqual(['Whole words right', '78 of 96 (81%)']);
-    expect(w.container.querySelector('a[href="/projects/p1?tab=models"]')).not.toBe(null);
+    expect(w.container.querySelector('a[href="/projects/p1?tab=models&models=gloss"]')).not.toBe(
+      null,
+    );
   });
 
   it("shows the service's refusal of a report", async () => {
@@ -2521,9 +2539,9 @@ describe("a translation training's page", () => {
       ],
       ['ter', '55.5', '', ''],
     ]);
-    expect(v.container.querySelector('a[href="/projects/p1?tab=models"]').textContent).toContain(
-      'Translation',
-    );
+    expect(
+      v.container.querySelector('a[href="/projects/p1?tab=models&models=translation"]').textContent,
+    ).toContain('Translation');
   });
 
   it('lists every held-out sentence with no filter and no mix-ups, and never in red', async () => {
