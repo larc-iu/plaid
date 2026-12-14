@@ -39,6 +39,10 @@ def test_three_letter_iso_639_3_codes_by_the_fixed_rule():
     assert nllb_code('ara') == 'arb_Arab' == nllb_code('arb')
     assert nllb_code('fas') == 'pes_Arab' == nllb_code('pes')
     assert nllb_code('msa') == 'zsm_Latn' and nllb_code('nor') == 'nob_Latn' == nllb_code('nob')
+    # The code a pick from Glottolog's list writes, where NLLB's code is the
+    # macrolanguage's: Mandarin Chinese, Estonian, Paraguayan Guarani.
+    assert nllb_code('cmn') == 'zho_Hans' and nllb_code('cmn-Hant') == 'zho_Hant'
+    assert nllb_code('ekk') == 'est_Latn' and nllb_code('gug') == 'grn_Latn'
     # A script NLLB does not have, or a code no table names.
     assert nllb_code('srp-Latn') is None and nllb_code('lez') is None
     assert nllb_code('lezg1247') is None

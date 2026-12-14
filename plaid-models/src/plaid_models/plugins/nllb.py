@@ -125,6 +125,12 @@ ISO639_3 = {
     'wo': 'wol', 'xh': 'xho', 'yo': 'yor', 'zh': 'zho', 'zu': 'zul', 'or': 'ori', 'ku': 'kur',
     'ti': 'tir', 'om': 'orm', 'sa': 'san',
 }
+#: An individual language's ISO 639-3 code -> the two-letter key of its
+#: macrolanguage, for the three macrolanguages whose NLLB code is the
+#: macrolanguage's own (``zho_Hans``, ``est_Latn``, ``grn_Latn``). Each is the
+#: code Glottolog, and so the app's language list, gives the language:
+#: Mandarin Chinese, Estonian, Paraguayan Guarani.
+MEMBERS = {'cmn': 'zh', 'ekk': 'et', 'gug': 'gn'}
 #: (primary subtag, script subtag) -> NLLB code, where NLLB has another
 #: script for the language than the table's.
 SCRIPTS = {('zh', 'Hant'): 'zho_Hant'}
@@ -161,7 +167,8 @@ def table_key(lang: Optional[str]) -> Optional[str]:
     (``eng`` reads as ``en``, the macrolanguage ``ara`` as ``ar``), else the
     language part of an NLLB code in LANGUAGES (``arb`` and ``pes``, the
     individual languages NLLB has for ``ar`` and ``fa``), read as the first
-    key that maps to it. Nothing else, and never a guess from the data."""
+    key that maps to it, else a key of MEMBERS (``cmn`` reads as ``zh``).
+    Nothing else, and never a guess from the data."""
     if not lang:
         return None
     if lang in LANGUAGES:
@@ -172,7 +179,7 @@ def table_key(lang: Optional[str]) -> Optional[str]:
     for key, code in LANGUAGES.items():
         if code.split('_')[0] == lang:
             return key
-    return None
+    return MEMBERS.get(lang)
 
 
 def nllb_code(tag: Optional[str]) -> Optional[str]:
