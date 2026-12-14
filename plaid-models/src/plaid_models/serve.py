@@ -110,8 +110,10 @@ class ChannelService(BaseService):
         spec, host = self.spec, self.host
         run = host.records.run(spec.run_id)
         path = Path(run['artifact_path']) if run and run.get('artifact_path') else None
-        if not path or run.get('artifact_deleted') or not path.is_dir():
+        if not path or run.get('artifact_deleted'):
             raise Refusal('This model was replaced since the list of services was read. Run it again.')
+        if not path.is_dir():
+            raise Refusal(FILES_MISSING)
         # The field is checked before the model loads, so a refused request
         # loads nothing and evicts no other model from the cache.
         project = self.client.projects.get(spec.project_id)
@@ -144,6 +146,10 @@ class ChannelService(BaseService):
                 model = stack.enter_context(host.cache.using(spec.run_id, lambda: self.load(path), kind=self.plugin.name))
             self.plugin.handle(model, request_data, response_helper,
                                RequestContext(self.client, spec.service_id, spec.project_id, f.id, f.name, shape))
+
+
+#: A model in use whose folder is gone from the home.
+FILES_MISSING = 'This model\'s files are missing on the model server.'
 
 
 # --- the control channel ------------------------------------------------------------
@@ -370,6 +376,8 @@ class Host:
         self.reach = reach
         #: The projects whose skip the log said once already.
         self._said_skipped: set = set()
+        #: The models in use whose missing folder the log said once already.
+        self._said_missing: set = set()
         #: When this server started, for the admin area.
         self.started_at = now_iso()
         #: The code version as ``code_version()`` reads it, read once on first ask.
@@ -412,6 +420,12 @@ class Host:
                 f = shape.unit_field(a.field_id) if a.field_id in on else None
                 run = self.records.run(a.run_id)
                 if f is None or not run or run.get('artifact_deleted') or not run.get('artifact_path'):
+                    continue
+                if not Path(run['artifact_path']).is_dir():
+                    if run['id'] not in self._said_missing:
+                        self._said_missing.add(run['id'])
+                        self.log(f'Not offering model {run["id"]} of field {f.id} on project {pid}: its folder '
+                                 f'{run["artifact_path"]} is missing.')
                     continue
                 try:
                     plugin = self.plugins.get(run['plugin'])

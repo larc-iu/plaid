@@ -395,3 +395,25 @@ def test_an_ask_on_a_project_gone_before_any_pass_is_dropped(tmp_path):
     sync.project['config']['igt']['initialized'] = False
     host.sync()
     assert home.records.waiting_runs() == []
+
+
+def test_a_model_whose_files_are_gone_is_not_offered_and_a_request_hears_why(tmp_path):
+    """MR-SERVE M1: the folder of the model in use moved away. Its channel
+    closes at the next sync, the log says so once, and a request that still
+    arrives hears that the files are missing, not that the model was replaced."""
+    import shutil
+    from plaid_models.serve import FILES_MISSING
+    home = trained_home(tmp_path)
+    sync = SyncClient(F.project())
+    said = []
+    host = Host(None, home, Plugins(), sync_client=sync, log=said.append)
+    host.sync()
+    [(spec, _reg, svc)] = host.channels.values()
+    folder = Path(home.records.run(spec.run_id)['artifact_path'])
+    shutil.move(str(folder), str(tmp_path / 'away'))
+    helper = servicetest.run(ChannelService(host, spec, svc.plugin), REQUEST)
+    assert helper.errors == [FILES_MISSING]
+    host.sync()
+    host.sync()
+    assert host.channels == {}
+    assert len([m for m in said if m.startswith(f'Not offering model {spec.run_id}')]) == 1
