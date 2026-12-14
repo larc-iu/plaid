@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { renderComponent, all, texts } from '@ui/test/renderComponent.jsx';
+import { renderComponent, all } from '@ui/test/renderComponent.jsx';
 
 // A translation field's language, for the models trained on it: typed in the
 // Language column like every field's, on a field whose role is translation.
@@ -159,9 +159,7 @@ describe("Settings > Fields > a translation field's language", () => {
     expect(languageCell('Libre').querySelector('select')).toBe(null);
     // Empty, though `lang` holds "en": that is not a confirmation.
     expect(languageOf('Libre').value).toBe('');
-    expect(languageOf('Libre').getAttribute('aria-label')).toBe(
-      'Training language of Sentence Libre',
-    );
+    expect(languageOf('Libre').getAttribute('aria-label')).toBe('Language of Sentence Libre');
     expect(languageOf('English').value).toBe('pt-BR');
     expect(languageOf('Literal').getAttribute('aria-label')).toBe('Language of Sentence Literal');
     await view.unmount();
@@ -250,10 +248,10 @@ describe("Settings > Fields > a translation field's language", () => {
     await view.unmount();
   });
 
-  it('labels the box as the training language and shows a differing export tag', async () => {
+  it('shows nothing under the box but the language name', async () => {
     const view = await mount();
-    expect(texts(languageCell('Libre'), 'span')).toContain('Training language. Export tag: en');
-    expect(texts(languageCell('English'), 'span')).toContain('Training language. Export tag: pt');
+    expect(languageCell('Libre').textContent).not.toMatch(/Training language|Export tag/);
+    expect(languageCell('English').textContent).not.toMatch(/Training language|Export tag/);
     await view.unmount();
   });
 

@@ -2275,8 +2275,8 @@ Picking one with the arrow keys and **Enter**, or with a click, writes its ISO 6
 Anything else typed is kept as typed, and a code Glottolog knows shows the language's name under the box, a two-letter code such as `en` too.
 A code Glottolog lacks, such as `zh`, shows the browser's name for it, and typing it lists first the language the translation model uses for it, here Mandarin Chinese.
 The list of languages is from https://glottolog.org[Glottolog] (Hammarström, Forkel, Haspelmath and Bank), licensed CC BY 4.0.
-On the sentence field whose role is the translation, the box is marked **Training language** (see <<_trained_models>>).
-It starts empty until a language is set, even when the field already has an export tag, which then shows under the box, and no model is trained for the field until then.
+On the sentence field whose role is the translation, the language set is also the one its translation model is trained for (see <<_trained_models>>).
+The box starts empty until a language is set, even when the field already has an export tag, and no model is trained for the field until then.
 The language set is also the tag the exports read.
 A field that loses the translation role loses the language set for it, and keeps its tag.
 

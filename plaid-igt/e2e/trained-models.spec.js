@@ -682,12 +682,11 @@ test("a maintainer confirms the translation field's language, then switches each
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/annotation`));
   // In the Language column, a box, empty although the export tag says fr.
   const box = page.getByRole('combobox', {
-    name: /^Training language of Sentence Translation$/,
+    name: /^Language of Sentence Translation$/,
   });
   await expect(box).toHaveValue('');
-  // The link lands on the box, and the stored export tag shows apart.
+  // The link lands on the box.
   await expect(box).toBeFocused();
-  await expect(page.getByText('Training language. Export tag: fr')).toBeVisible();
   const igt = async () =>
     (await client.projects.get(projectId)).textLayers
       .flatMap((tl) => tl.tokenLayers || [])

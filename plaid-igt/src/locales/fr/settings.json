@@ -383,9 +383,6 @@
   "The list was made elsewhere meanwhile. Now showing it.": "La liste a été créée ailleurs entre-temps. Elle est maintenant affichée.",
   "A link was made with this label meanwhile. Try again.": "Un lien a été fait avec ce libellé entre-temps. Réessayez.",
   "{name} ({tag})": "{name} ({tag})",
-  "Training language of {field}": "Langue d’entraînement de {field}",
-  "Training language": "Langue d’entraînement",
-  "Training language. Export tag: {tag}": "Langue d’entraînement. Étiquette d’export : {tag}",
   "A tag is letters and hyphens, like lez or qaa-x-lezgi.": "Une étiquette se compose de lettres et de traits d’union, comme lez ou qaa-x-lezgi.",
   "Language (ISO 639-3)": "Langue (ISO 639-3)",
   "Three-letter ISO 639-3 code, such as eng or tur. Labels the field in FLEx exports. On a translation field, also the language its model translates into.": "Code ISO 639-3 à trois lettres, comme eng ou tur. Étiquette du champ dans les exports FLEx. Pour un champ de traduction, c’est aussi la langue vers laquelle son modèle traduit."

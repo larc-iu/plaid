@@ -801,8 +801,7 @@ export const FieldsManager = ({
                         typed, whatever `lang` holds: a tag typed for the
                         exports, or a default, is not a person's
                         confirmation of the language, so the box never fills
-                        itself in from it. An export tag that differs from
-                        the confirmed language shows under the box. */}
+                        itself in from it. */}
                     {/* A fixed width, so a name under a box never moves the
                         other columns. */}
                     <div className="flex w-40 flex-col gap-0.5">
@@ -812,15 +811,9 @@ export const FieldsManager = ({
                           (isTranslationField(record) ? record.language : record.lang) ??
                           ''
                         }
-                        aria-label={
-                          isTranslationField(record)
-                            ? t('Training language of {field}', {
-                                field: fieldLabel(record.scope, record.name),
-                              })
-                            : t('Language of {field}', {
-                                field: fieldLabel(record.scope, record.name),
-                              })
-                        }
+                        aria-label={t('Language of {field}', {
+                          field: fieldLabel(record.scope, record.name),
+                        })}
                         data-testid={
                           isTranslationField(record) ? 'translation-language' : undefined
                         }
@@ -835,13 +828,6 @@ export const FieldsManager = ({
                         onPick={(code) => handleSetLang(record.key, code)}
                         onBlur={() => handleSetLang(record.key)}
                       />
-                      {isTranslationField(record) && (
-                        <span className="text-xs text-muted-foreground">
-                          {record.lang && record.lang !== record.language
-                            ? t('Training language. Export tag: {tag}', { tag: record.lang })
-                            : t('Training language')}
-                        </span>
-                      )}
                     </div>
                   </td>
                   <td className="border-t px-3 py-2 align-middle">
