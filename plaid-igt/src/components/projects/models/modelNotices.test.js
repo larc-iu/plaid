@@ -15,7 +15,7 @@ const notice = (kind, data) => ({
 });
 
 const gloss = { task: 'gloss', field: 'Gloss', metric: 'wordAccuracy' };
-const nbsp = ' ';
+const nbsp = '\u00a0';
 
 afterEach(() => i18nTest.switchLanguage('en'));
 

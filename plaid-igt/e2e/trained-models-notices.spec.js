@@ -74,7 +74,7 @@ test('a training’s notice shows in the bell in the reader’s language and ope
   await expect(cloche).toBeVisible({ timeout: 15000 });
   await cloche.click();
   await expect(row).toContainText('Premier modèle d’analyse des mots pour Gloss en service');
-  await expect(row).toContainText(/Score : \d+\s?%\./);
+  await expect(row).toContainText(/Score\u00a0: \d+\s?%\./);
 
   await row.click();
   await expect(page).toHaveURL(
