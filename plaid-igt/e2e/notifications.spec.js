@@ -1,5 +1,6 @@
 import PlaidClient from '@larc-iu/plaid-client';
 import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
+import { createScratchProject } from './fixtureProject.js';
 
 // A notice sent through the client to a project's maintainers shows in the
 // bell with a dot. Following its link opens the page it names and marks it
@@ -12,7 +13,11 @@ let projectId;
 
 test.beforeAll(async () => {
   client = new PlaidClient(CORE, readToken().token);
-  projectId = (await client.projects.create(`Notices ${Date.now()}`)).id;
+  ({ projectId } = await createScratchProject({
+    name: `Notices ${Date.now()}`,
+    docName: 'Doc',
+    body: 'one two',
+  }));
 });
 
 // Deleting the project deletes its notices, so no later spec sees a dot.
