@@ -126,12 +126,14 @@
 
 (defn- validate-link!
   "A link is a path inside the apps: it starts with one `/`, and `//` (a
-  link to another host) is refused."
+  link to another host) is refused. So is a backslash, a space or a control
+  character anywhere in it: a browser drops a tab or a newline from an
+  address and reads `\\` as `/`, so `/<tab>\\host` would leave the site."
   [link]
   (validate-text! "Notification link" link max-link-length)
   (when-not (and (= \/ (first link))
                  (not= \/ (second link))
-                 (not= \\ (second link)))
+                 (not-any? #(or (= \\ %) (<= (int %) 0x20) (= (int %) 0x7f)) link))
     (bad "Notification link must be a path that starts with one /")))
 
 (defn- data-json

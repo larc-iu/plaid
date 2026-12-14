@@ -1758,7 +1758,7 @@ Deactivated accounts receive none.
 * `title`, required: plain text, at most 200 characters.
 * `body`: plain text, at most 2000 characters.
 * `link`: a path inside the apps, such as `/igt/projects/{id}?tab=models`.
-It must start with a single `/`.
+It must start with a single `/`, and hold no backslash, space or control character.
 Its first segment names the app (`igt`, `ud` or `umr`), and the rest is a page of that app.
 * `data`: a JSON object of at most 4096 bytes, for an app that shows a kind in its own words.
 

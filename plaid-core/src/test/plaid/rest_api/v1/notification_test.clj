@@ -216,6 +216,12 @@
       (is (refused? {:link "/\\example.com"}))
       (is (refused? {:link "igt/projects"}))
       (is (refused? {:link "javascript:alert(1)"}))
+      (testing "with no backslash, space or control character, which a browser drops or reads as /"
+        (is (refused? {:link "/\t\\example.com"}))
+        (is (refused? {:link "/\n\\example.com/x"}))
+        (is (refused? {:link "/a\\b"}))
+        (is (refused? {:link "/igt/projects x"}))
+        (is (refused? {:link (str "/igt" (char 0x7f))})))
       (is (= 1 (sent (send-notice user1-request p (assoc (notice "T") :link "/ud/projects"))))))
     (testing "data is a small object"
       (is (= 400 (status-of user1-request :post (str "/api/v1/projects/" p "/notifications")
