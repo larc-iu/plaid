@@ -140,6 +140,7 @@ class Helper:
         self.reports = []
         #: every progress update, as (percent, message)
         self.beats = []
+        self.codes = []
         #: called with each (percent, message); returning True presses Stop,
         #: which the NEXT checkpoint sees -- the way a stop arrives over the
         #: channel while the work is running.
@@ -179,10 +180,12 @@ class Helper:
     def stopped(self, data=None):
         self.reports.append(('completed', {**(data or {}), 'stopped': True}))
 
-    def error(self, err):
+    def error(self, err, code=None):
         # The real helper scrubs here, whoever reports: a service that catches
         # its own exception reaches the requester the same way.
         self.reports.append(('error', requester_message(err)))
+        #: each error's code, None where it had none, in the order reported
+        self.codes.append(code)
 
     # -- what a test asks --
     @property

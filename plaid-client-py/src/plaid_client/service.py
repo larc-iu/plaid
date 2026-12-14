@@ -706,7 +706,11 @@ class BaseService(ABC):
                 import traceback
                 print(f"Error during {self.service_name} processing: {str(e)}")
                 traceback.print_exc()
-            response_helper.error(self.request_error_message(e))
+            code = getattr(e, 'code', None) if isinstance(e, Refusal) else None
+            if code:
+                response_helper.error(self.request_error_message(e), code=code)
+            else:
+                response_helper.error(self.request_error_message(e))
         finally:
             if joined:
                 op_client.end_operation()

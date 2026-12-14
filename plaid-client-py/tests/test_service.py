@@ -1303,6 +1303,32 @@ def test_an_error_the_service_reported_is_the_end_of_it(monkeypatch):
         svc_mod.request_service(client, 'p1', 's1', {}, timeout=5)
     assert str(caught.value) == 'model refused'
     assert getattr(caught.value, 'pending', False) is False
+    assert caught.value.code is None
+
+
+def test_a_refusals_code_reaches_the_requesters_error_beside_its_sentence(monkeypatch):
+    """So an app words a refusal it knows in its own language (JS twin in serviceRequestAttach.test.js)."""
+    beats = [(0.0, 'event: error'), (0.0, 'data: {"error":"Only a maintainer may.","code":"not-a-maintainer"}'),
+             (0.0, '')]
+    svc_mod, client = _stream_client(monkeypatch, beats)
+    with pytest.raises(RuntimeError) as caught:
+        svc_mod.request_service(client, 'p1', 's1', {}, timeout=5)
+    assert (str(caught.value), caught.value.code) == ('Only a maintainer may.', 'not-a-maintainer')
+
+
+def test_a_refusal_with_a_code_sends_it_beside_its_sentence():
+    from plaid_client import BaseService, testing as servicetest
+    from plaid_client.services import Refusal
+
+    class Refuses(BaseService):
+        def process_request(self, request_data, response_helper):
+            raise Refusal('Only a maintainer may.', code='not-a-maintainer') if request_data.get('code') \
+                else Refusal('No.')
+
+    helper = servicetest.run(Refuses('s', 'S', 'D'), {'code': True})
+    assert (helper.errors, helper.codes) == (['Only a maintainer may.'], ['not-a-maintainer'])
+    helper = servicetest.run(Refuses('s', 'S', 'D'), {})
+    assert (helper.errors, helper.codes) == (['No.'], [None])
 
 
 def test_a_stream_that_ends_without_a_result_leaves_the_request_alive(monkeypatch):

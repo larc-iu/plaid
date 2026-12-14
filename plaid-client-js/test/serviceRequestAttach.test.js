@@ -92,6 +92,23 @@ test('attach replays progress and delivers the result over a GET', async () => {
   assert.equal(client.fetchCalls[0].opts.body, undefined, 'a GET carries no body');
 });
 
+test("a refusal's code reaches the requester's error beside its sentence, as in Python", async () => {
+  const client = fakeClient(
+    ['event: error\ndata: {"error":"Only a maintainer may.","code":"not-a-maintainer"}\n\n'],
+    new Promise(() => {}),
+  );
+  await withFetch(client, async () => {
+    await assert.rejects(
+      requestService(client, 'p1', 's1', {}, 60000),
+      (e) => e.message === 'Only a maintainer may.' && e.code === 'not-a-maintainer',
+    );
+  });
+  const bare = fakeClient(['event: error\ndata: {"error":"No."}\n\n'], new Promise(() => {}));
+  await withFetch(bare, async () => {
+    await assert.rejects(requestService(bare, 'p1', 's1', {}, 60000), (e) => e.code === undefined);
+  });
+});
+
 test('an unknown or expired request rejects with status 404', async () => {
   const client = fakeClient([], new Promise(() => {}), { status: 404 });
   await withFetch(client, async () => {

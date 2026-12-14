@@ -256,10 +256,11 @@ const PERMANENT_STATUSES = new Set([400, 401, 403, 404, 405, 422]);
  *   progress(percent: number, message: string, extra?: Record<string, any>): void,
  *   complete(data: any): void,
  *   stopped(data?: any): void,
- *   error(error: string | Error): void,
+ *   error(error: string | Error, code?: string): void,
  * }} ResponseHelper `progress` is also a cancellation checkpoint: it throws
  *   `ServiceCancelled` once a stop has been asked for. `stopped` ends the
  *   request because it was asked to stop, and its result carries `stopped: true`.
+ *   `error`'s `code`, when given, reaches the requester's error as its `code`.
  */
 
 /**
@@ -473,8 +474,14 @@ export function serve(client, projectId, serviceInfo, onServiceRequest, extras =
       // reports it, so the scrub lives here rather than only in `settle`: a
       // service that catches its own error and calls `helper.error(err)`
       // would otherwise put the endpoint the client called on the requester's
-      // screen. Already-sanitized text passes through unchanged.
-      error: (error) => sendLast({ status: 'error', data: { error: requesterMessage(error) } }),
+      // screen. Already-sanitized text passes through unchanged. `code`, when
+      // given, goes beside it, as Python's Refusal code does, so an app that
+      // knows the code words the refusal in its own language.
+      error: (error, code) =>
+        sendLast({
+          status: 'error',
+          data: { error: requesterMessage(error), ...(code ? { code } : {}) },
+        }),
     };
 
     // A handler may be async, so a rejected promise has to be caught too, or a
@@ -984,7 +991,10 @@ function streamServiceRequest(client, { url, method, body, onStatus, what, onOpe
                 finish(resolve, payload.data);
                 return;
               } else if (eventType === 'error') {
-                finish(reject, new Error(payload?.error || `${what} failed`));
+                const err = new Error(payload?.error || `${what} failed`);
+                // A refusal's code, when the service sent one beside its sentence.
+                if (typeof payload?.code === 'string') err.code = payload.code;
+                finish(reject, err);
                 return;
               }
               eventType = '';

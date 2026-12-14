@@ -119,7 +119,14 @@ class Refusal(ValueError):
     ValueError is some library failing (a bad unpack, ``int('x')``, a JSON
     decode), so it reaches the requester as a fault named by the service. A
     Refusal is logged as one line, with no traceback. It is a ValueError so
-    that code which catches one, as it did before Refusal, still catches it."""
+    that code which catches one, as it did before Refusal, still catches it.
+
+    ``code``, when given, goes out beside the sentence (``helper.error``), so
+    an app that knows it words the refusal in its own language."""
+
+    def __init__(self, *args, code=None):
+        super().__init__(*args)
+        self.code = code
 
 
 def service_error_message(error, service_name='', secrets=()) -> str:
@@ -642,8 +649,9 @@ def serve(client, project_id, service_info, on_service_request, extras=None,
                 """
                 self._send_last({'status': 'completed', 'data': {**(data or {}), 'stopped': True}}, 'stop')
 
-            def error(self, error):
-                """Send an error response for the request.
+            def error(self, error, code=None):
+                """Send an error response for the request, with ``code`` beside
+                it when given (a refusal's, which the requester's error carries).
 
                 Every failure a requester is shown goes out through here,
                 whoever reports it, so the scrub lives here rather than only in
@@ -653,7 +661,10 @@ def serve(client, project_id, service_info, on_service_request, extras=None,
                 requester's screen. Already-sanitized text passes through
                 unchanged.
                 """
-                self._send_last({'status': 'error', 'data': {'error': requester_message(error)}}, 'error')
+                data = {'error': requester_message(error)}
+                if code:
+                    data['code'] = code
+                self._send_last({'status': 'error', 'data': data}, 'error')
 
         helper = ResponseHelper()
 
@@ -1030,7 +1041,7 @@ def _await_stream(resp, timeout, on_progress, on_accepted):
     """Read a request stream to its terminal event (shared by submit and
     attach): the `accepted` event names the request, `progress` events are
     handed to ``on_progress``, and `result` / `error` end it."""
-    result = {'value': None, 'error': None, 'resolved': False, 'pending': False}
+    result = {'value': None, 'error': None, 'code': None, 'resolved': False, 'pending': False}
     done = threading.Event()
     # When the service last said anything. The deadline below is measured from
     # here, not from the start of the run.
@@ -1071,6 +1082,8 @@ def _await_stream(resp, timeout, on_progress, on_accepted):
                         return
                     elif event_type == 'error':
                         result['error'] = payload.get('error') or 'Service request failed'
+                        if isinstance(payload.get('code'), str):
+                            result['code'] = payload['code']
                         result['resolved'] = True
                         done.set()
                         return
@@ -1119,6 +1132,8 @@ def _await_stream(resp, timeout, on_progress, on_accepted):
         raise _still_running(TimeoutError(f'Service request timed out after {timeout}s of silence'))
     if result['error']:
         err = RuntimeError(result['error'])
+        # A refusal's code, when the service sent one beside its sentence.
+        err.code = result['code']
         # The stream ended or broke before the service's last word: the
         # answer went missing, not the request.
         raise _lost_answer(err) if result['pending'] else err
