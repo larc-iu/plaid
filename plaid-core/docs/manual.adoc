@@ -63,7 +63,7 @@ Additionally, a global **admin** role exists, which allows the user to see and e
 Permissions say what a person may do, not how far their work is trusted.
 A project may also mark members whose work needs review, whatever their role, as described under <<Provenance>>.
 
-<<Accounts and Access>> covers API tokens, profile pictures, each user's private data, a project's guidelines and the server's announcements.
+<<Accounts and Access>> covers API tokens, profile pictures, each user's private data, a project's guidelines, the server's announcements and each user's notifications.
 
 == Clients
 Plaid's functionality is exposed for development as a REST API.
@@ -1743,6 +1743,39 @@ Every announcement read carries `read` and `read-at` for the caller.
 Deleting an announcement deletes everyone's read state for it.
 Announcements are not recorded in the audit log.
 
+== Notifications
+
+A **notification** is a notice to one person, shown in the bell of every app, for example to tell a project's maintainers that training a model failed.
+A maintainer of a project, or an admin, sends one with `POST /projects/{id}/notifications` (`projects.notify`).
+The server writes one notification per recipient and answers `count`, the number written.
+
+The body takes these fields:
+
+* `to`, required: `"maintainers"`, every maintainer of the project, or a list of user ids.
+Each listed user must be a member of the project, as a reader or above, or the request is refused with 400 and nothing is sent.
+Deactivated accounts receive none.
+* `kind`, required: a short name the sender chooses for what happened, such as `models.training-failed`, at most 100 characters.
+* `title`, required: plain text, at most 200 characters.
+* `body`: plain text, at most 2000 characters.
+* `link`: a path inside the apps, such as `/igt/projects/{id}?tab=models`.
+It must start with a single `/`.
+* `data`: a JSON object of at most 4096 bytes, for an app that shows a kind in its own words.
+
+An app that knows a notification's `kind` may show it from `data` in the reader's language.
+Any other is shown with its `title` and `body` as sent.
+
+`GET /notifications` (`notifications.list`) lists the caller's own notifications, newest first.
+Each carries `read`, `read-at`, and `project-name`, the name of its project.
+The page also carries `unread-count`, the number of the caller's notifications not yet read.
+`POST /notifications/{id}/read` (`notifications.mark_read`, `notifications.markRead`) marks one read, and sending it again changes nothing.
+`POST /notifications/read-all` (`notifications.mark_all_read`, `notifications.markAllRead`) marks all of them read.
+`DELETE /notifications/{id}` (`notifications.delete`) deletes one.
+Each person sees and changes only their own notifications: another person's answers 404.
+
+Each person keeps their 100 newest notifications, and older ones are deleted when a new one arrives.
+Deleting a project deletes its notifications.
+Notifications are not recorded in the audit log.
+
 = The HTTP API
 
 == Pagination
@@ -1819,7 +1852,7 @@ Its type declarations are at `/client/plaid-client.d.ts`.
 = Audit Log Reference
 
 The audit log is introduced under <<Audit Log>>.
-Every write to the database is recorded in it, apart from comments, announcements, each user's private data, research telemetry and the record of which services have connected.
+Every write to the database is recorded in it, apart from comments, announcements, notifications, each user's private data, research telemetry and the record of which services have connected.
 It is what document time travel reads from (see <<Document Time Travel>>).
 
 Each entry names the user who made it, and the named API token if one signed the write.
