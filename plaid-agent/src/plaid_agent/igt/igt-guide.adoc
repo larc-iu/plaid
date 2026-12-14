@@ -1844,7 +1844,7 @@ The score in the block is the task's own, followed by its scale and which way is
 An analysis model gives how many words of the test sentences it analyzes correctly.
 A translation model gives its scores on the test sentences, chrF and BLEU, each from 0 to 100, higher being better.
 A transcription model gives its character error rate (CER) and word error rate (WER) on the test segments, as percentages, lower being better.
-A translation field whose language is not set, or is one the model cannot translate into, says so in its block and trains nothing.
+A translation field whose language is not set, or is one the model cannot translate into, says so in its block, with the code, and trains nothing.
 
 The speech-to-text tab has one block, **Transcription**, marked **Segments**, for the project's segments.
 Its counts, its trainings and its report count segments where the other blocks count sentences.
@@ -1926,7 +1926,7 @@ While a field is off, its trained model is not offered, and is kept for when it 
 Its block says so and shows only its past trainings, and a field never trained says that no model has been trained for it.
 
 A translation field needs its language before it can be turned on.
-A maintainer picks it under **Settings → Annotation**, in the field's **Language tag** column (see <<_annotation>>).
+A maintainer types it under **Settings → Annotation**, in the field's **Language (ISO 639-3)** column (see <<_annotation>>).
 Until then the field's block links there, to the field's list.
 Changing the language trains the field's model again at the next training, and **Trainings** says it was started by **Language changed**.
 Until then, and while a training for the new language fails, the model trained for the old language is not offered, and its block says so.
@@ -2225,6 +2225,7 @@ A copy that stops before it finishes is an unfinished import (see <<_unfinished_
 
 Two languages are recorded: the **object language**, which the baseline text is in, and the **meta language**, which glosses and translations are written in.
 Each has a name, an ISO 639-3 code, a Glottocode, and a **writing system tag**, the label FLEx and ELAN files carry on their text (`oni`, `pmy`, `en`).
+Typing part of a language's name in the ISO 639-3 or Glottocode box lists the languages that match, and picking one fills in that code, and the other code and the name where they are empty.
 An import from FLEx, ELAN, or CLDF fills these in from the file.
 The languages go out with exports such as CLDF, where a dataset without a Glottocode cannot be linked to any other.
 
@@ -2252,9 +2253,9 @@ Each field records a little about itself, which exports, guesses and services re
 |===
 | Setting | On | What it says
 
-| **Language tag**
+| **Language (ISO 639-3)**
 | Every field
-| The language its values are in, as a BCP 47 tag, usually an ISO 639 code such as `pmy` or `nl`. FLEx exports label the field with it. On the sentence field whose role is the translation it is a training language picked from a list instead (see below).
+| The language its values are in, as a three-letter ISO 639-3 code such as `pmy` or `nld`. FLEx exports label the field with it, as the two-letter code where the language has one. On the sentence field whose role is the translation it is also the training language (see below).
 
 | **Lexicon field**
 | Word and morpheme fields
@@ -2265,11 +2266,13 @@ Each field records a little about itself, which exports, guesses and services re
 | The translation, the literal translation, a note, or none. Exports read it to know which field is the free translation, and services write their translations into that field.
 |===
 
-On the sentence field whose role is the translation, **Language tag** is a list of the languages a trained translation model can translate into, marked **Training language** (see <<_trained_models>>).
-Typing a language's first letters in the open list finds it.
-It starts empty until a language is picked, even when the field already has an export tag, which then shows under the list, and no model is trained for the field until then.
-The language picked is also the tag the exports read.
-A field that loses the translation role loses the language picked for it, and keeps its tag.
+Typing part of a language's name, its ISO 639-3 code or its Glottocode in the box lists the languages that match, from Glottolog.
+Picking one with the arrow keys and **Enter**, or with a click, writes its ISO 639-3 code, or its Glottocode when it has none.
+Anything else typed is kept as typed, and a code Glottolog knows shows the language's name under the box.
+On the sentence field whose role is the translation, the box is marked **Training language** (see <<_trained_models>>).
+It starts empty until a language is set, even when the field already has an export tag, which then shows under the box, and no model is trained for the field until then.
+The language set is also the tag the exports read.
+A field that loses the translation role loses the language set for it, and keeps its tag.
 
 A field with no lexicon field takes nothing from the lexicon.
 An import fills all three in, and a new field is given what its name suggests:

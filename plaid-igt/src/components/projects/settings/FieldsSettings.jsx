@@ -4,7 +4,6 @@ import { fieldKey } from '@/domain/fieldNames';
 import { notifyError } from '@/utils/feedback';
 import {
   readScope,
-  readLanguages,
   readTokenizeNewText,
   TOKENIZE_NEW_TEXT_KEY,
   readShowMorphemes,
@@ -40,14 +39,6 @@ export const FieldsSettings = ({
   onProjectUpdate,
   focusLanguage = null,
 }) => {
-  // The tags the project's languages record, offered beside each field's own.
-  const knownLangs = useMemo(() => {
-    const l = readLanguages(project?.config);
-    return [
-      ...new Set([l.object.tag, l.object.iso639P3, l.meta.tag, l.meta.iso639P3].filter(Boolean)),
-    ];
-  }, [project?.config]);
-
   // The entry fields of the project's vocabularies, for each field's Lexicon
   // field.
   const lexiconChoices = useMemo(() => lexiconFieldChoices(project?.vocabs), [project?.vocabs]);
@@ -251,7 +242,6 @@ export const FieldsSettings = ({
         onCountHiddenWords={handleCountHiddenWords}
         onMoveField={handleMoveField}
         tagsetNames={tagsetNames}
-        knownLangs={knownLangs}
         lexiconChoices={lexiconChoices}
         violations={violations}
         projectId={projectId}

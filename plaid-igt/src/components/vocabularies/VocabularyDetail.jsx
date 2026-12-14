@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { Input } from '@ui/components/ui/input';
+import { LanguageCodeInput } from '@/components/shared/LanguageCodeInput.jsx';
 import { Label } from '@ui/components/ui/label';
 import { Switch } from '@ui/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@ui/components/ui/tabs';
@@ -738,11 +739,12 @@ export const VocabularyDetail = () => {
     await saveFields(fields.map((f) => (f.name === fieldName ? { ...f, inline: !f.inline } : f)));
   };
 
-  // The writing system a field's values are in, as the LIFT export labels
-  // them. Typed freely, saved when the box is left.
+  // The language a field's values are in, as the LIFT export labels them.
+  // Typed freely (or picked from the suggestions), kept as typed, saved when
+  // the box is left or a suggestion is picked.
   const [langDrafts, setLangDrafts] = useState({});
-  const handleSetLang = async (fieldName) => {
-    const draft = langDrafts[fieldName];
+  const handleSetLang = async (fieldName, picked) => {
+    const draft = picked ?? langDrafts[fieldName];
     if (draft === undefined) return;
     setLangDrafts((d) => {
       const { [fieldName]: _gone, ...rest } = d;
@@ -1150,10 +1152,10 @@ export const VocabularyDetail = () => {
                 <th className="px-3 py-2 text-left font-medium">
                   <span
                     title={t(
-                      'BCP 47 tag, usually an ISO 639 code such as en or lez. Labels the field in exports.',
+                      'Three-letter ISO 639-3 code, such as eng or tur. Labels the field in exports.',
                     )}
                   >
-                    {t('Language tag')}
+                    {t('Language (ISO 639-3)')}
                   </span>
                 </th>
                 <th className="px-3 py-2 text-left font-medium">{t('Role')}</th>
@@ -1254,17 +1256,15 @@ export const VocabularyDetail = () => {
                           required gloss IS, and it is the one that matters. */}
                       {/* name-ok: A15 built-in entry key */}
                       {field.name !== 'morphType' && !isRef && (
-                        <Input
+                        <LanguageCodeInput
                           value={langDrafts[field.name] ?? field.lang ?? ''}
                           aria-label={t('Language of {field}', { field: fieldDisplayLabel(field) })}
-                          className="h-7 w-20 text-xs"
-                          onChange={(e) =>
-                            setLangDrafts((d) => ({ ...d, [field.name]: e.target.value }))
-                          }
+                          showName
+                          wrapperClassName="w-28"
+                          className="h-7 text-xs"
+                          onChange={(text) => setLangDrafts((d) => ({ ...d, [field.name]: text }))}
+                          onPick={(code) => handleSetLang(field.name, code)}
                           onBlur={() => handleSetLang(field.name)}
-                          onKeyDown={(e) => {
-                            if (isEnter(e)) e.currentTarget.blur();
-                          }}
                         />
                       )}
                     </td>

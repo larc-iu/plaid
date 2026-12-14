@@ -536,5 +536,6 @@
   "Out of GPU memory": "Mémoire GPU insuffisante",
   "Interrupted": "Interrompu",
   "Error": "Erreur",
-  "Training ran out of GPU memory.": "L’entraînement a manqué de mémoire GPU."
+  "Training ran out of GPU memory.": "L’entraînement a manqué de mémoire GPU.",
+  "The translation model cannot train for {language}.": "Le modèle de traduction ne peut pas être entraîné pour {language}."
 }

@@ -17,7 +17,7 @@ import {
 import { notifySuccess, notifyError, notifyInfo } from '@/utils/feedback';
 import { lexiconFieldChoices } from '@/domain/lexiconField';
 import { SENTENCE_ROLE_CHOICES } from '@/domain/sentenceRole';
-import { TranslationLanguagePicker } from './TranslationLanguagePicker.jsx';
+import { LanguageCodeInput } from '@/components/shared/LanguageCodeInput.jsx';
 import { fieldDisplayName } from '@/domain/vocabFieldLabels';
 import {
   IGNORED_TOKEN_MODES,
@@ -50,6 +50,11 @@ const NO_ROLE = '__none__';
 // Default annotation fields: the set a FieldWorks import produces (see
 // import/flex/config.js deriveImportConfig). Keep in sync with the
 // setup wizard's seed in setup/FieldsStep.jsx.
+// The sentence field whose role is the translation: its language box is the
+// language its model trains for.
+const isTranslationField = (f) =>
+  f.scope === 'Sentence' && f.sentenceRole === SENTENCE_ROLES.TRANSLATION;
+
 // Where a scope's fields stand in the Analyze grid, which the list follows.
 const SCOPE_RANK = { Word: 0, Morpheme: 1, Sentence: 2 };
 const scopeRank = (scope) => SCOPE_RANK[scope] ?? 3;
@@ -171,8 +176,6 @@ export const FieldsManager = ({
   // Names of the project's tagsets, for the per-field Tagset picker. Empty in
   // setup mode (tagsets are configured in settings, after the fields exist).
   tagsetNames = [],
-  // Writing-system tags the project already names, offered beside a field's own.
-  knownLangs = [],
   // The entry fields a field's Lexicon field can name, as lexiconFieldChoices
   // gives them. Setup mode has no vocabulary yet: a new one's fields.
   lexiconChoices = lexiconFieldChoices([]),
@@ -231,13 +234,12 @@ export const FieldsManager = ({
   // the project read back after one of them (its echo, older than what has
   // been typed since) is not taken for a change made elsewhere and put into
   // the table and the boxes over the typing.
-  // The language pickers by field name, for focusLanguage.
-  const languageTriggers = useRef(new Map());
+  // The translation fields' language boxes by field name, for focusLanguage.
+  const languageInputs = useRef(new Map());
   const focusedRef = useRef(false);
   useEffect(() => {
     if (!focusLanguage || focusedRef.current || !fields.length) return;
-    const el =
-      languageTriggers.current.get(focusLanguage) ?? [...languageTriggers.current.values()][0];
+    const el = languageInputs.current.get(focusLanguage) ?? [...languageInputs.current.values()][0];
     if (!el) return;
     focusedRef.current = true;
     el.scrollIntoView?.({ block: 'center' });
@@ -439,12 +441,14 @@ export const FieldsManager = ({
     notifyInfo(t('Field “{name}” removed', { name: field?.name ?? key }));
   };
 
-  // The writing system a field's values are in, as the FLEx and ELAN exports
-  // label them. Typed freely, saved when the box is left, so a tag is not
-  // written letter by letter.
+  // The language a field's values are in, as the FLEx export labels them,
+  // and on the translation field the language its model trains for. Typed
+  // freely (or picked from the suggestions), kept as typed, and saved when
+  // the box is left or a suggestion is picked, so a code is not written
+  // letter by letter.
   const [langDrafts, setLangDrafts] = useState({});
-  const handleSetLang = async (key) => {
-    const draft = langDrafts[key];
+  const handleSetLang = async (key, picked) => {
+    const draft = picked ?? langDrafts[key];
     if (draft === undefined) return;
     setLangDrafts((d) => {
       const { [key]: _gone, ...rest } = d;
@@ -452,7 +456,13 @@ export const FieldsManager = ({
     });
     const lang = draft.trim() || null;
     const field = fields.find((f) => fieldKey(f) === key);
-    if ((field?.lang ?? null) === lang) return;
+    if (!field) return;
+    if (isTranslationField(field)) {
+      if ((field.language ?? null) === lang) return;
+      await handleSetTranslationLanguage(key, lang);
+      return;
+    }
+    if ((field.lang ?? null) === lang) return;
     const updated = fields.map((f) => (fieldKey(f) === key ? { ...f, lang } : f));
     await saveChanges(updated, ignoredTokens);
   };
@@ -489,10 +499,11 @@ export const FieldsManager = ({
     await saveChanges(updated, ignoredTokens);
   };
 
-  // The language a translation field is confirmed in, picked from a closed
-  // list, never typed. A pick writes it as the confirmed language trained
-  // models read and as `lang`, the tag the exports label the field by, in
-  // one save. Clearing it (null) removes the confirmation and leaves `lang`.
+  // The language a translation field is confirmed in, typed by a person and
+  // never filled in by the app. It is written as the confirmed language
+  // trained models read and as `lang`, the tag the exports label the field
+  // by, in one save. Clearing it (null) removes the confirmation and leaves
+  // `lang`.
   const handleSetTranslationLanguage = async (key, tag) => {
     const updated = fields.map((f) =>
       fieldKey(f) === key ? { ...f, language: tag, ...(tag ? { lang: tag } : {}) } : f,
@@ -740,10 +751,10 @@ export const FieldsManager = ({
                 <th className="px-3 py-2 text-left font-medium">
                   <span
                     title={t(
-                      'BCP 47 tag, usually an ISO 639 code such as en or lez. Labels the field in FLEx exports. On a translation field, also the language its model translates into.',
+                      'Three-letter ISO 639-3 code, such as eng or tur. Labels the field in FLEx exports. On a translation field, also the language its model translates into.',
                     )}
                   >
-                    {t('Language tag')}
+                    {t('Language (ISO 639-3)')}
                   </span>
                 </th>
                 <th className="w-[15%] px-3 py-2 text-left font-medium">
@@ -786,53 +797,52 @@ export const FieldsManager = ({
                     )}
                   </td>
                   <td className="border-t px-3 py-2 align-middle">
-                    {/* The translation field's language is picked from the
-                        list and starts empty until picked, whatever `lang`
-                        holds: a tag typed for the exports, or a default, is
-                        not a person's confirmation of the language, so the
-                        picker never fills itself in from it. */}
-                    {/* Each says what it is: the picker is the language
-                        models train for, the box an export tag, and an
-                        export tag that differs from the picked language
-                        shows under the picker. */}
-                    {record.scope === 'Sentence' &&
-                    record.sentenceRole === SENTENCE_ROLES.TRANSLATION ? (
-                      // A fixed width, so the name picked never moves the
-                      // other columns.
-                      <div className="flex w-40 flex-col gap-0.5">
-                        <TranslationLanguagePicker
-                          value={record.language ?? null}
-                          field={fieldLabel(record.scope, record.name)}
-                          onChange={(tag) => handleSetTranslationLanguage(record.key, tag)}
-                          triggerRef={(el) => {
-                            if (el) languageTriggers.current.set(record.name, el);
-                            else languageTriggers.current.delete(record.name);
-                          }}
-                        />
+                    {/* The translation field's language starts empty until
+                        typed, whatever `lang` holds: a tag typed for the
+                        exports, or a default, is not a person's
+                        confirmation of the language, so the box never fills
+                        itself in from it. An export tag that differs from
+                        the confirmed language shows under the box. */}
+                    {/* A fixed width, so a name under a box never moves the
+                        other columns. */}
+                    <div className="flex w-40 flex-col gap-0.5">
+                      <LanguageCodeInput
+                        value={
+                          langDrafts[record.key] ??
+                          (isTranslationField(record) ? record.language : record.lang) ??
+                          ''
+                        }
+                        aria-label={
+                          isTranslationField(record)
+                            ? t('Training language of {field}', {
+                                field: fieldLabel(record.scope, record.name),
+                              })
+                            : t('Language of {field}', {
+                                field: fieldLabel(record.scope, record.name),
+                              })
+                        }
+                        data-testid={
+                          isTranslationField(record) ? 'translation-language' : undefined
+                        }
+                        ref={(el) => {
+                          if (!isTranslationField(record)) return;
+                          if (el) languageInputs.current.set(record.name, el);
+                          else languageInputs.current.delete(record.name);
+                        }}
+                        showName
+                        className="h-8"
+                        onChange={(text) => setLangDrafts((d) => ({ ...d, [record.key]: text }))}
+                        onPick={(code) => handleSetLang(record.key, code)}
+                        onBlur={() => handleSetLang(record.key)}
+                      />
+                      {isTranslationField(record) && (
                         <span className="text-xs text-muted-foreground">
                           {record.lang && record.lang !== record.language
                             ? t('Training language. Export tag: {tag}', { tag: record.lang })
                             : t('Training language')}
                         </span>
-                      </div>
-                    ) : (
-                      <Input
-                        value={langDrafts[record.key] ?? record.lang ?? ''}
-                        aria-label={t('Export tag of {field}', {
-                          field: fieldLabel(record.scope, record.name),
-                        })}
-                        list="field-language-tags"
-                        placeholder={t('Export tag')}
-                        className="h-8 w-28"
-                        onChange={(e) =>
-                          setLangDrafts((d) => ({ ...d, [record.key]: e.target.value }))
-                        }
-                        onBlur={() => handleSetLang(record.key)}
-                        onKeyDown={(e) => {
-                          if (isEnter(e)) e.currentTarget.blur();
-                        }}
-                      />
-                    )}
+                      )}
+                    </div>
                   </td>
                   <td className="border-t px-3 py-2 align-middle">
                     {record.scope !== 'Sentence' && (
@@ -940,13 +950,6 @@ export const FieldsManager = ({
               ))}
             </tbody>
           </table>
-          <datalist id="field-language-tags">
-            {[...new Set([...knownLangs, ...fields.map((f) => f.lang).filter(Boolean)])].map(
-              (tag) => (
-                <option key={tag} value={tag} />
-              ),
-            )}
-          </datalist>
         </div>
 
         {onShowMorphemesChange &&

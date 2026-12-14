@@ -13,6 +13,77 @@ vi.mock('@/utils/feedback', () => ({
   humanizeError: (e) => String(e),
 }));
 
+// A small table in place of Glottolog's, loaded as the real one is.
+vi.mock('@/domain/languageTable', async (importOriginal) => {
+  const actual = await importOriginal();
+  const rows = actual.parseLanguageTable(['Tsez\tddo\tdido1241', 'Kati\t\tkati1270'].join('\n'));
+  return { ...actual, loadLanguageTable: async () => rows };
+});
+
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+};
+const typeInto = (input, value) => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+};
+const key = (input, k) =>
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+
+describe('LanguagesSettings code inputs', () => {
+  const mount = () => {
+    const project = { id: 'p-1', textLayers: [], config: { igt: {} } };
+    return renderComponent(
+      <MemoryRouter>
+        <LanguagesSettings project={project} projectId="p-1" client={{}} />
+      </MemoryRouter>,
+    );
+  };
+  const field = (id) => document.querySelector(`#obj-lang-${id}`);
+
+  it('finds a language by name in the Glottocode input, and a pick fills both codes and the name', async () => {
+    const view = await mount();
+    await view.step(async () => {
+      field('glottocode').focus();
+      typeInto(field('glottocode'), 'tse');
+      await settle();
+    });
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual([
+      'Tsez · ddo · dido1241',
+    ]);
+    await view.step(async () => {
+      key(field('glottocode'), 'ArrowDown');
+      await settle();
+    });
+    await view.step(async () => {
+      key(field('glottocode'), 'Enter');
+      await settle();
+    });
+    expect(field('glottocode').value).toBe('dido1241');
+    expect(field('iso').value).toBe('ddo');
+    expect(field('name').value).toBe('Tsez');
+    await view.unmount();
+  });
+
+  it('lists only languages with an ISO code in the ISO input, and keeps a value outside the list', async () => {
+    const view = await mount();
+    await view.step(async () => {
+      field('iso').focus();
+      typeInto(field('iso'), 'kati');
+      await settle();
+    });
+    expect(document.querySelectorAll('[role="option"]').length).toBe(0);
+    await view.step(async () => {
+      typeInto(field('iso'), 'qqq');
+      key(field('iso'), 'Enter');
+      await settle();
+    });
+    expect(field('iso').value).toBe('qqq');
+    expect(field('glottocode').value).toBe('');
+    await view.unmount();
+  });
+});
+
 describe('LanguagesSettings', () => {
   it('names each language box after its title', async () => {
     const project = { id: 'p-1', textLayers: [], config: { igt: {} } };

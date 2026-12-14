@@ -38,7 +38,7 @@ describe('FieldsManager row controls', () => {
       { name: 'Gloss', scope: 'Morpheme', isCustom: false },
     ]);
     const labels = all(r.container, 'tbody [aria-label]').map((n) => n.getAttribute('aria-label'));
-    expect(labels).toContain('Export tag of Morpheme Gloss');
+    expect(labels).toContain('Language of Morpheme Gloss');
     expect(labels).toContain('Lexicon field of Morpheme Gloss');
     expect(labels).toContain('Tagset of Word Gloss');
     expect(new Set(labels).size).toBe(labels.length);

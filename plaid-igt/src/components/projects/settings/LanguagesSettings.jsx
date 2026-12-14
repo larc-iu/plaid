@@ -12,9 +12,26 @@ import {
 } from '@ui/domain/configCells.js';
 import { readLanguages, IGT_NAMESPACE } from '@/domain/igtConfig';
 import { isLangTag } from '@/domain/fieldNames';
+import { LanguageCodeInput } from '@/components/shared/LanguageCodeInput.jsx';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 import { t } from '@ui/lib/i18n.js';
+
+// What a pick from the language list writes in each code input. The ISO
+// input lists only languages that have an ISO 639-3 code.
+const glottocodeOf = (language) => language.glottocode;
+const isoOf = (language) => language.iso;
+
+// What a pick in the input for `key` writes: that input's code, and the
+// sibling code and the name only where they are empty.
+const filled = (lang, picked, key) => {
+  const codes = { glottocode: picked.glottocode, iso639P3: picked.iso };
+  const patch = { [key]: codes[key] };
+  for (const k of ['glottocode', 'iso639P3'])
+    if (k !== key && !lang[k] && codes[k]) patch[k] = codes[k];
+  if (!lang.name) patch.name = picked.name;
+  return patch;
+};
 
 // Advisory only: a wrong-looking code still saves, since a project may be
 // documenting something Glottolog has no entry for.
@@ -74,19 +91,45 @@ const rebase = (draft, before, now) => {
   return next;
 };
 
-const Field = ({ id, label, value, onChange, placeholder, hint, invalid, elsewhere }) => (
+// `codeOf` makes the input a language code one, with Glottolog's languages
+// under it: a pick writes `codeOf(language)` and calls `onPick(language)`.
+const Field = ({
+  id,
+  label,
+  value,
+  onChange,
+  placeholder,
+  hint,
+  invalid,
+  elsewhere,
+  codeOf,
+  onPick,
+}) => (
   <div className="flex flex-col gap-1.5">
     <Label htmlFor={id} className="text-xs font-normal text-muted-foreground">
       {label}
     </Label>
-    <Input
-      id={id}
-      value={value}
-      placeholder={placeholder}
-      onChange={(e) => onChange(e.target.value)}
-      className="h-8"
-      aria-invalid={invalid || undefined}
-    />
+    {codeOf ? (
+      <LanguageCodeInput
+        id={id}
+        value={value}
+        placeholder={placeholder}
+        codeOf={codeOf}
+        onChange={onChange}
+        onPick={(_code, language) => onPick(language)}
+        className="h-8"
+        aria-invalid={invalid || undefined}
+      />
+    ) : (
+      <Input
+        id={id}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-8"
+        aria-invalid={invalid || undefined}
+      />
+    )}
     {invalid && hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     {elsewhere !== undefined && (
       <p className="text-xs text-muted-foreground">
@@ -128,9 +171,7 @@ const LanguageGroup = ({ prefix, title, description, lang, onChange, coordinates
           label={t('Writing system tag')}
           value={lang.tag}
           placeholder={t('e.g. {address}', { address: 'lez' })}
-          hint={t(
-            'A BCP 47 tag, usually an ISO 639 code such as lez, or a private one such as qaa-x-lezgi.',
-          )}
+          hint={t('A tag is letters and hyphens, like lez or qaa-x-lezgi.')}
           invalid={lang.tag !== '' && !isLangTag(lang.tag)}
           onChange={(v) => set({ tag: v.trim() })}
         />
@@ -143,6 +184,8 @@ const LanguageGroup = ({ prefix, title, description, lang, onChange, coordinates
           hint={t('Glottocodes look like lezg1247 (four letters, four digits).')}
           invalid={lang.glottocode !== '' && !GLOTTOCODE_RE.test(lang.glottocode)}
           onChange={(v) => set({ glottocode: v.trim() })}
+          codeOf={glottocodeOf}
+          onPick={(picked) => set(filled(lang, picked, 'glottocode'))}
         />
         <Field
           id={`${prefix}-iso`}
@@ -153,6 +196,8 @@ const LanguageGroup = ({ prefix, title, description, lang, onChange, coordinates
           hint={t('ISO 639-3 codes are three letters.')}
           invalid={lang.iso639P3 !== '' && !ISO_RE.test(lang.iso639P3)}
           onChange={(v) => set({ iso639P3: v.trim() })}
+          codeOf={isoOf}
+          onPick={(picked) => set(filled(lang, picked, 'iso639P3'))}
         />
       </div>
       {coordinates && (

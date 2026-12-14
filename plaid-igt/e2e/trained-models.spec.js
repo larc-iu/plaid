@@ -680,25 +680,33 @@ test("a maintainer confirms the translation field's language, then switches each
     .getByRole('link', { name: "Set this field's language to train a model" })
     .click();
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/annotation`));
-  // In the Language column, empty although the export tag says fr.
-  const picker = page.getByRole('combobox', {
+  // In the Language column, a box, empty although the export tag says fr.
+  const box = page.getByRole('combobox', {
     name: /^Training language of Sentence Translation$/,
   });
-  await expect(picker).toHaveText('Choose a language');
-  // The link lands on the picker, and the stored export tag shows apart.
-  await expect(picker).toBeFocused();
+  await expect(box).toHaveValue('');
+  // The link lands on the box, and the stored export tag shows apart.
+  await expect(box).toBeFocused();
   await expect(page.getByText('Training language. Export tag: fr')).toBeVisible();
-  await picker.click();
-  await page.getByRole('option', { name: 'English (en)' }).click();
   const igt = async () =>
     (await client.projects.get(projectId)).textLayers
       .flatMap((tl) => tl.tokenLayers || [])
       .flatMap((tl) => tl.spanLayers || [])
       .find((sl) => sl.id === translationId).config?.igt;
-  await expect.poll(async () => [(await igt()).language, (await igt()).lang]).toEqual(['en', 'en']);
-  await expect(
-    page.getByRole('combobox', { name: /^Training language of Sentence Translation$/ }),
-  ).toHaveText('English (en)');
+  // A value no list names is kept as typed.
+  await box.fill('qaa-x-test');
+  await box.press('Enter');
+  await expect
+    .poll(async () => [(await igt()).language, (await igt()).lang])
+    .toEqual(['qaa-x-test', 'qaa-x-test']);
+  // A name typed finds the language, and the pick writes its ISO 639-3 code.
+  await box.fill('English');
+  await page.getByRole('option', { name: 'English · eng · stan1293' }).click();
+  await expect
+    .poll(async () => [(await igt()).language, (await igt()).lang])
+    .toEqual(['eng', 'eng']);
+  await expect(box).toHaveValue('eng');
+  await expect(page.getByTestId('language-name').filter({ hasText: /^English$/ })).toBeVisible();
 
   await page.goto(`/#/projects/${projectId}?tab=models&models=translation`);
   await expect(trSwitch).toBeEnabled();

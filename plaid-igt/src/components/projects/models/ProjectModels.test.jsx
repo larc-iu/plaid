@@ -1638,7 +1638,15 @@ describe('the translation section', () => {
       { path: at, canManage: false },
     );
     expect(block(w.container, 'tr').querySelector('[data-testid="unit-reason"]').textContent).toBe(
-      "The model cannot translate into this field's language.",
+      'The translation model cannot train for Klingon (tlh).',
+    );
+    // A code no list names shows as it is, and a maintainer gets the link.
+    const x = await mount(
+      project(status({ tr: trUnit({ reason: 'language-not-supported', language: 'lezg1247' }) })),
+      { path: at },
+    );
+    expect(block(x.container, 'tr').querySelector('[data-testid="unit-reason"]').textContent).toBe(
+      'The translation model cannot train for lezg1247. Set language',
     );
   });
 

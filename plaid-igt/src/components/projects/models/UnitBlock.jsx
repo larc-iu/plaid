@@ -167,7 +167,20 @@ export const UnitBlock = ({
   const disabled = !enabled || server.live !== true || busy;
   // A reason with words of its own: a translation field's missing or
   // unsupported language.
-  const reasonLine = REASON_LINES[reason] ? t(REASON_LINES[reason]) : null;
+  // An unsupported language names the code the trainer read, and its name
+  // where the browser knows one.
+  const unsupported = reason === 'language-not-supported' && unit.language;
+  const unsupportedName = unsupported ? translationLanguageName(unit.language, uiLanguage()) : '';
+  const reasonLine = unsupported
+    ? t('The translation model cannot train for {language}.', {
+        language:
+          unsupportedName && unsupportedName !== unit.language
+            ? t('{name} ({tag})', { name: unsupportedName, tag: unit.language })
+            : unit.language,
+      })
+    : REASON_LINES[reason]
+      ? t(REASON_LINES[reason])
+      : null;
   // The model block names the language its model was trained for, which the
   // unit's own `language` (the field's, as read at the last publish) need not
   // be. A translation model is served only while it is the field's language
@@ -296,7 +309,7 @@ export const UnitBlock = ({
             {reasonLine && (
               <p data-testid="unit-reason">
                 {reasonLine}
-                {reason === 'no-language' && canManage && (
+                {(reason === 'no-language' || reason === 'language-not-supported') && canManage && (
                   <>
                     {' '}
                     <Link to={settingsHref} className="underline underline-offset-2">
