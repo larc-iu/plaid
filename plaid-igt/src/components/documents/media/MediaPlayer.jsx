@@ -256,14 +256,7 @@ export const MediaPlayer = memo(function MediaPlayer({
               },
         );
       }}
-      // The header and a few seconds, then nothing until a play or a seek.
-      // With `auto` Chrome read the whole of a small recording through the
-      // link at the same time as the whole-file read (useMediaOperations),
-      // so on a slow line the file came down twice at once and the waveform
-      // of a compressed recording, which waits for that read, took twice as
-      // long (an MP3 of 1.6 MB at 1.5 Mbit/s: 19 s, against 11 s read once).
-      // Chrome reads about 100 KB of it now. A play streams as before.
-      preload="metadata"
+      preload="auto"
     />
   );
 
