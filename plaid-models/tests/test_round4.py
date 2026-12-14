@@ -131,6 +131,30 @@ def test_a_model_in_use_that_cannot_be_scored_stays_in_use_and_the_next_pass_tra
     assert last_entry(client)['outcomeReason'] == 'better'
 
 
+def test_a_model_in_use_that_cannot_be_scored_twice_in_a_row_is_replaced_at_the_second_pass(tmp_path):
+    """REV-FIX-TRAINER R2-M1, case I: one growth, then passes with no change.
+    Each trained, could not score the model in use, and kept it, so the
+    field trained at every pass and the new model never went in."""
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    run(client, home, Spy())
+    first = home.records.active(F.PID, F.GLOSS).run_id
+    grow(client)
+    t = run(client, home, Spy(accuracy=[0.9], fail_score_of=first))
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.GREW)
+    assert home.records.active(F.PID, F.GLOSS).run_id == first
+    t = run(client, home, Spy(accuracy=[0.9], fail_score_of=first))
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.GREW)
+    second = home.records.last_run(F.PID, F.GLOSS)
+    assert (second['decision'], second['decision_reason']) == (planner.PROMOTE, planner.INCUMBENT_CANNOT_LOAD)
+    assert home.records.active(F.PID, F.GLOSS).run_id == second['id']
+    assert last_entry(client)['outcomeReason'] == 'incumbent-cannot-load'
+    # The loop ends: the next pass has nothing to train.
+    t = run(client, home, Spy(fail_score_of=first))
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
+    assert len([r for r in home.records.runs(F.PID, F.GLOSS) if r['status'] == 'trained']) == 3
+
+
 def test_a_model_in_use_of_another_method_that_cannot_be_scored_is_replaced(tmp_path):
     """REV H2, case D: the plug-in changed, and the model in use cannot be
     scored. The new model was kept out and its files deleted, every growth."""

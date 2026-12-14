@@ -1007,7 +1007,9 @@ class Trainer:
         """-> (the model in use's scores on today's held-out set or None, why
         the two cannot be compared or None: a ``planner.choose`` reason). A
         model in use of the candidate's method whose scoring fails, or gives
-        no main score, has no scores and no reason: it stays in use."""
+        no main score, has no scores and no reason: it stays in use. The
+        second time in a row, against the same model in use, it reads as a
+        model that cannot load, and the candidate goes in."""
         if not active_run:
             return None, planner.FIRST_MODEL
         seen = active_run.get('trained_on') or {}
@@ -1029,8 +1031,17 @@ class Trainer:
             scores = None
         finally:
             free_memory()
-        if (scores or {}).get(metric) is None and other_method:
-            return None, planner.OTHER_METHOD_UNSCORED
+        if (scores or {}).get(metric) is None:
+            if other_method:
+                return None, planner.OTHER_METHOD_UNSCORED
+            # The second training in a row that cannot score this model: it is
+            # read as a model that cannot load, so the field stops training
+            # at every pass.
+            last = self.records.last_run(active_run['project_id'], active_run['field_id'], status='trained')
+            if (last and last.get('decision_reason') == planner.INCUMBENT_UNSCORED
+                    and last.get('incumbent_run_id') == active_run['id']):
+                self.log('  The model in use could not be scored at the training before either.')
+                return None, planner.INCUMBENT_CANNOT_LOAD
         return scores, None
 
     def _retain(self, project_id: str, field_id: str) -> None:

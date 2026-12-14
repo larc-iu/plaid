@@ -170,12 +170,15 @@ BETTER = 'better'
 NOT_BETTER = 'not-better'
 #: Scoring the model in use failed: the candidate stays out, and the run is
 #: neither a loss nor the basis of growth, so the next pass trains again.
+#: When that one cannot score it either, its candidate goes in
+#: (``INCUMBENT_CANNOT_LOAD``).
 INCUMBENT_UNSCORED = 'incumbent-could-not-be-scored'
 # Each of these puts the candidate in use without a comparison.
 #: The model in use trained on part of today's held-out set.
 INCUMBENT_SAW_HELD_OUT = 'incumbent-trained-on-held-out'
-#: The model in use cannot load: its files are gone, or its plug-in refuses
-#: it because the base model it was built on changed.
+#: The model in use cannot load: its files are gone, its plug-in refuses
+#: it because the base model it was built on changed, or the training
+#: before could not score it either.
 INCUMBENT_CANNOT_LOAD = 'incumbent-cannot-load'
 #: The model in use is of another plug-in or training version, and scoring
 #: it failed: the method was changed on purpose, so the new one goes in.

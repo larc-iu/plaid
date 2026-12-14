@@ -66,8 +66,9 @@ model went in or not. After a comparison on the same test set: ``better``
 stays, and the next pass trains again). In use with no comparison:
 ``first-model``, ``language-changed`` (the model in use was trained for
 another language), ``incumbent-trained-on-held-out`` (it trained on part of
-the test set), ``incumbent-cannot-load`` (its files are gone, or it no
-longer loads on the base model here), ``other-method-could-not-be-scored``
+the test set), ``incumbent-cannot-load`` (its files are gone, it no
+longer loads on the base model here, or the training before could not
+score it either), ``other-method-could-not-be-scored``
 (it is of another plug-in or training version, and could not be scored).
 Only ``better`` and ``first-model`` are a model that beat the one before it
 or had none before it. A failed entry's ``failure`` may also be
