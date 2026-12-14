@@ -88,6 +88,17 @@
   (log/info "Closed a /listen stream on project" project-id
             "because its credential no longer admits it"))
 
+(def ^:private sse-response-headers
+  ;; `Connection: close`, so a client opens its next request on a new
+  ;; connection. http-kit gives a request on a kept-alive connection a fresh
+  ;; channel when the server closed the connection's earlier one, but tells
+  ;; only that earlier channel when the client leaves. A service channel
+  ;; opened after a stream core ended (a request's answer) was then never
+  ;; told its client left, and discovery listed a stopped service online.
+  {"Content-Type"  "text/event-stream"
+   "Cache-Control" "no-cache"
+   "Connection"    "close"})
+
 (defn sse-handler
   "Handle SSE connections for project audit log events with manual heartbeat tracking"
   [{{{:keys [id]} :path} :parameters user-id :user/id db :db :as req}]
@@ -107,9 +118,7 @@
                             ;; Send SSE headers
                             (http-kit/send! channel
                                             {:status  200
-                                             :headers {"Content-Type"  "text/event-stream"
-                                                       "Cache-Control" "no-cache"
-                                                       "Connection"    "keep-alive"}}
+                                             :headers sse-response-headers}
                                             false)                   ; don't close connection
 
                             ;; Send initial connection message with client ID
@@ -209,11 +218,6 @@
 ;; able to come back mints the id itself (`?request-id=`), so it can record
 ;; the id before the request is even accepted. DELETE asks the service to
 ;; stop; the request still ends with whatever the service then reports.
-
-(def ^:private sse-response-headers
-  {"Content-Type"  "text/event-stream"
-   "Cache-Control" "no-cache"
-   "Connection"    "keep-alive"})
 
 (defn- sse-event
   "Format a named SSE event carrying a JSON data payload."
