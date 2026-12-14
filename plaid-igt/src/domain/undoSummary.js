@@ -87,9 +87,9 @@ const NOUNS = {
     ),
   },
   timeAlignment: {
-    count: msg('{n, plural, one {# time alignment} other {# time alignments}}'),
+    count: msg('{n, plural, one {# segment} other {# segments}}'),
     done: msg(
-      '{act, select, inserted {{n, plural, one {# time alignment brought back} other {# time alignments brought back}}} deleted {{n, plural, one {# time alignment removed} other {# time alignments removed}}} other {{n, plural, one {# time alignment put back as it was} other {# time alignments put back as they were}}}}',
+      '{act, select, inserted {{n, plural, one {# segment brought back} other {# segments brought back}}} deleted {{n, plural, one {# segment removed} other {# segments removed}}} other {{n, plural, one {# segment put back as it was} other {# segments put back as they were}}}}',
     ),
   },
 };

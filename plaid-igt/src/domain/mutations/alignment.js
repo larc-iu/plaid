@@ -714,7 +714,7 @@ export const alignmentMutations = {
       const again = planCreate(fresh, trimmed, timeBegin, sentenceIds);
       return again.error ? { conflict: null } : { plan: again };
     };
-    return this._showSegmentWrite(msg('Failed to create alignment'), {
+    return this._showSegmentWrite(msg('Failed to create segment'), {
       textId,
       newText,
       ...plan,
@@ -837,7 +837,7 @@ export const alignmentMutations = {
         : { plan: { ...again, patch } };
     };
 
-    return this._showRowEdit(msg('Failed to edit alignment'), {
+    return this._showRowEdit(msg('Failed to edit segment'), {
       textId,
       segmentId: existingAlignmentId,
       ...plan,
@@ -917,7 +917,7 @@ export const alignmentMutations = {
       ...alignmentMeta(timeBegin, timeEnd, own ?? speaker),
       ...(this.createStamp || {}),
     };
-    return this._showSegmentWrite(msg('Failed to align baseline text'), {
+    return this._showSegmentWrite(msg('Failed to create segment from existing text'), {
       textId,
       textOps: [],
       token: { begin, end },
@@ -1165,7 +1165,7 @@ export const alignmentMutations = {
       return false;
     }
 
-    const label = msg('Failed to update alignment boundaries');
+    const label = msg('Failed to update segment times');
     if (!this._canWrite(label)) return false;
     // PATCH (shallow-merge), not setMetadata (full replace): a manual boundary
     // drag must preserve the segment's provenance (prov/provSource/provDetail),
@@ -1561,7 +1561,7 @@ export const alignmentMutations = {
     const textId = info.primaryTextLayer?.text?.id;
     const alignmentTokens = info.alignmentTokenLayer?.tokens || [];
     if (alignmentTokens.length === 0) return false;
-    const label = msg('Failed to clear alignments');
+    const label = msg('Failed to delete segments');
     if (!this._canWrite(label)) return false;
     const ids = alignmentTokens.map((tok) => tok.id);
     this._applyRawPatch((next, infoNext, vocabs) => removeTokensLocally(next, textId, ids, vocabs));

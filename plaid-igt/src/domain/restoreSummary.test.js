@@ -55,7 +55,7 @@ describe('changeLines in this app words', () => {
       },
       layers,
     );
-    expect(lines).toEqual(['1 sentence', '3 words', '5 morphemes', '1 time alignment']);
+    expect(lines).toEqual(['1 sentence', '3 words', '5 morphemes', '1 segment']);
   });
 
   it('falls back to its own name for a layer another app owns', () => {

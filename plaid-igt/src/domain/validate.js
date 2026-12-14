@@ -102,7 +102,7 @@ export function validateIgtDocument(
       add(
         SEVERITY.WARNING,
         'alignment-time-inverted',
-        t('An alignment has end time ({end}) before start time ({begin}).', {
+        t('A segment ends ({end}) before it starts ({begin}).', {
           end: String(te),
           begin: String(tb),
         }),
