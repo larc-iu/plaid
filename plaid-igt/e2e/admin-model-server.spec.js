@@ -56,9 +56,12 @@ const openTab = async (page) => {
 
 test('with no model server, the tab says it is not running', async ({ page }) => {
   await openTab(page);
-  await expect(page.getByTestId('empty-state')).toContainText('The model server is not running.', {
-    timeout: 15000,
-  });
+  const empty = page.getByTestId('empty-state');
+  await expect(empty).toContainText('The model server is not running.', { timeout: 15000 });
+  await expect(empty.getByRole('link', { name: 'manual' })).toHaveAttribute(
+    'href',
+    'https://larc-iu.github.io/plaid/manual.html#_serving',
+  );
 });
 
 test('an admin sees what trains, what waits and what ended, across projects', async ({ page }) => {
@@ -121,6 +124,48 @@ test('an admin sees what trains, what waits and what ended, across projects', as
   await expect(
     view.getByRole('button', { name: /Train now|Use this model|Cancel|Unload/ }),
   ).toHaveCount(0);
+
+  // Health, and the last pass: the one that trained the first project.
+  await expect(view.locator('[data-answered]')).toContainText('Last answered');
+  await expect(view.locator('[data-covers]')).toHaveText('Covers 2 projects.');
+  const pass = page.getByTestId('last-pass');
+  await expect(pass).toContainText('Nightly pass');
+  await expect(pass).toContainText('New model in use1');
+  await expect(section('Recent requests')).toContainText('No request since the server started.');
+  await expect(section('Problems since the server started')).toContainText(
+    'No problem since the server started.',
+  );
+
+  // A request to the trained model that fails is counted, with the reason
+  // the requester was told.
+  const model = (await client.messages.discoverServices(projectId)).find(
+    (s) => s.online !== false && s.serviceId !== 'trained-models',
+  );
+  const told = await refusal(
+    client.messages.requestService(projectId, model.serviceId, { document_id: 'nope' }, 30000),
+  );
+  expect(told).toBeTruthy();
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  const failed = section('Recent failures').locator('tbody tr');
+  await expect(failed).toHaveCount(1);
+  await expect(failed).toContainText(name);
+  await expect(failed).toContainText('Word analysis');
+  const requests = section('Recent requests').locator('tbody tr');
+  await expect(requests).toHaveCount(1);
+  await expect(requests).toContainText('Failed');
+  await expect(requests).toContainText(readToken().userId);
+  await expect(section('Requests since the server started').locator('tbody tr')).toHaveText([
+    'Speech-to-text00',
+    'Translation00',
+    'Word analysis11',
+  ]);
+
+  // Services lists the trained model, not the model server's own service.
+  await page.goto('/#/admin?tab=services');
+  await expect(view).toHaveCount(0);
+  const services = page.getByRole('tabpanel').locator('table');
+  await expect(services).toContainText(model.serviceId, { timeout: 15000 });
+  await expect(services).not.toContainText('trained-models');
 });
 
 test('a maintainer who is not an admin is refused the host, and told nothing more', async () => {
