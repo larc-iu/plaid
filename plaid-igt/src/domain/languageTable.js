@@ -36,9 +36,10 @@ const ISO639_3_OF = Object.fromEntries(
  */
 // prettier-ignore
 export const MODEL_LANGUAGE_OF = Object.freeze({
-  ara: 'arb', aym: 'ayr', aze: 'azj', est: 'ekk', fas: 'pes', grn: 'gug', kur: 'kmr',
-  mlg: 'plt', mon: 'khk', msa: 'zsm', nep: 'npi', ori: 'ory', orm: 'gaz', pus: 'pbt',
-  que: 'quy', sqi: 'als', swa: 'swh', uzb: 'uzn', zho: 'cmn',
+  ara: 'arb', aym: 'ayr', aze: 'azj', est: 'ekk', fas: 'pes', ful: 'fuv', grn: 'gug',
+  kau: 'knc', kur: 'kmr', mlg: 'plt', mon: 'khk', msa: 'zsm', nep: 'npi', ori: 'ory',
+  orm: 'gaz', pus: 'pbt', que: 'quy', sqi: 'als', swa: 'swh', uzb: 'uzn', yid: 'ydd',
+  zho: 'cmn',
 });
 
 /**

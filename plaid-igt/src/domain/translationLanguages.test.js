@@ -32,9 +32,13 @@ describe('the NLLB plug-in’s ISO 639-3 table', () => {
     );
     expect(pairs.map(([k]) => k).sort()).toEqual([...keys].sort());
     // CLDR reads Tagalog's `tgl` as Filipino (`fil`), which the plug-in maps
-    // to the same NLLB code as `tl`.
+    // to the same NLLB code as `tl`, and Twi's `twi` as Akan (`ak`), its
+    // macrolanguage, where NLLB has a code for each.
     const differ = pairs.filter(([two, three]) => Intl.getCanonicalLocales(three)[0] !== two);
-    expect(differ).toEqual([['tl', 'tgl']]);
+    expect(differ).toEqual([
+      ['tl', 'tgl'],
+      ['tw', 'twi'],
+    ]);
   });
 });
 
