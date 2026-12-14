@@ -1004,7 +1004,8 @@
                          "(online true) plus previously-seen offline ones with a last-seen time. A connected one "
                          "names its runner (runner-name, run-by-you) and says whether it would take "
                          "the caller's requests (serves-you). Each names who its id belongs to "
-                         "(claimed-by-name), absent when no account holds it, and to an administrator "
+                         "(claimed-by-name) and whether that is the caller (claimed-by-you), both absent "
+                         "when no account holds it, and to an administrator "
                          "the account (claimed-by). An administrator also gets each claimed id whose "
                          "registration was forgotten (seen false), so it can be released.")
            :middleware [[pra/wrap-reader-required get-project-id]]
@@ -1030,6 +1031,7 @@
                                          (map #(assoc % :online false))))
                             claimed (service-registry/claims db id)
                             admin? (user/admin? (:user/record req))
+                            caller (pra/->user-id req)
                             names (memoize #(runner-name db %))
                             listed (set (map :service-id merged))
                             ;; A claim whose seen row was forgotten still holds
@@ -1041,7 +1043,8 @@
                          :body (->> (concat merged claim-only)
                                     (map (fn [{:keys [service-id] :as entry}]
                                            (if-let [holder (get claimed service-id)]
-                                             (cond-> (assoc entry :claimed-by-name (names holder))
+                                             (cond-> (assoc entry :claimed-by-name (names holder)
+                                                            :claimed-by-you (= holder caller))
                                                admin? (assoc :claimed-by holder))
                                              entry)))
                                     (sort-by :service-id)

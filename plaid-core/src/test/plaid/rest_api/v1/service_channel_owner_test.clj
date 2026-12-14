@@ -256,6 +256,11 @@
       (let [[entry] (services-list fix/user2-token pid)]
         (is (= "svc" (:service-id entry)))
         (is (= holder-name (:claimed-by-name entry)))
+        (is (false? (:claimed-by-you entry)))
+        (is (not (contains? entry :claimed-by)))))
+    (testing "the holder hears the id is theirs, without the account"
+      (let [[entry] (services-list fix/user1-token pid)]
+        (is (true? (:claimed-by-you entry)))
         (is (not (contains? entry :claimed-by)))))
     (testing "an administrator sees the account"
       (is (= "user1@example.com" (:claimed-by (first (services-list fix/admin-token pid))))))
@@ -265,7 +270,7 @@
       (let [[entry :as entries] (services-list fix/admin-token pid)]
         (is (= 1 (count entries)))
         (is (= {:service-id "svc" :online false :seen false
-                :claimed-by "user1@example.com" :claimed-by-name holder-name}
+                :claimed-by "user1@example.com" :claimed-by-name holder-name :claimed-by-you false}
                entry))))
     (testing "and not for readers"
       (is (= [] (services-list fix/user2-token pid))))

@@ -408,3 +408,22 @@ def test_a_failed_run_is_tried_again_when_the_held_out_set_changes(tmp_path):
     t = exits_trainer(client, home, Exits())
     t.run()
     assert t.decisions[F.PID][F.GLOSS].action == planner.TRAIN
+
+
+def test_a_pass_skips_a_project_another_accounts_model_server_holds(tmp_path):
+    """MR-SERVE H1: another account holds the project's control service (its
+    model server answers the Models page). This pass writes nothing there:
+    no records, no status, no notice, and says so in one line. The claim of
+    the pass's own account, its server online or briefly down, changes nothing."""
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    held = {'service_id': 'trained-models', 'online': True, 'claimed_by_name': 'Admin', 'claimed_by_you': False}
+    client.services = {F.PID: [held]}
+    said = []
+    Trainer(client, home, Plugins(), 'lookup', log=said.append).run()
+    assert home.records.runs(F.PID) == [] and home.records.states(F.PID) == {}
+    assert client.config_writes == [] and client.notices == []
+    assert 'Demo (p1): skipped, the model server of Admin serves it.' in said
+    client.services = {F.PID: [{**held, 'online': False, 'claimed_by_you': True}]}
+    trainer(client, home).run()
+    assert home.records.active(F.PID, F.GLOSS) is not None and 'trainedModelsStatus' in client.project['config']['igt']

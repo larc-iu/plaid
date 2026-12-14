@@ -167,8 +167,9 @@ def human_sentence(*words):
 
 
 class FakeClient:
-    """projects.list/get/list_documents/set_config/notify, documents.get and
-    vocab_layers.get over one project, counting the document fetches."""
+    """projects.list/get/list_documents/set_config/notify, documents.get,
+    vocab_layers.get and messages.discover_services over one project,
+    counting the document fetches."""
 
     def __init__(self, proj, docs):
         self.project = proj
@@ -222,7 +223,15 @@ class FakeClient:
             def get(self, vid, include_items=False):
                 return {'id': vid, 'items': []}
 
+        #: The services each project lists, by project id (messages.discover_services).
+        self.services = {}
+
+        class Messages:
+            def discover_services(self, pid):
+                return copy.deepcopy(outer.services.get(pid, []))
+
         self.projects, self.documents, self.vocab_layers = Projects(), Documents(), VocabLayers()
+        self.messages = Messages()
 
     def put(self, doc):
         self.docs[doc['id']] = doc

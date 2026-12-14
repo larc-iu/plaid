@@ -38,7 +38,7 @@ from .recipe import plain, training_recipe
 from .records import is_ask, now_iso
 from .reports import build_report, build_speech_report, build_translation_report, write_report
 from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, field_split, project_split, split
-from .status import compared_on, publish, published_abouts, shown_units, units_status
+from .status import CONTROL_SERVICE_ID, compared_on, publish, published_abouts, shown_units, units_status
 from .tasks import (GLOSS, SPEECH, TASKS, TRANSLATION, Unit, language_code, language_problem, new_language,
                     predicts_nothing, project_units, task_of)
 
@@ -431,6 +431,10 @@ class Trainer:
                 self.log(self.reach.skipped(p))
                 continue
             try:
+                holder = self._served_by_another(p['id'])
+                if holder is not None:
+                    self.log(f'{p.get("name")} ({p["id"]}): skipped, the model server of {holder} serves it.')
+                    continue
                 self.project_pass(p['id'])
             except Exception:  # noqa: BLE001 - one project's failure is not the others'
                 self.log(f'Project {p.get("name")} ({p["id"]}) failed:\n{traceback.format_exc()}')
@@ -440,6 +444,17 @@ class Trainer:
         # a project they no longer maintain keeps its models and is skipped.
         if not wanted and self.reach.admin:
             self._prune_projects({p['id'] for p in listed})
+
+    def _served_by_another(self, project_id: str) -> Optional[str]:
+        """The name of the account that holds the project's control service
+        when it is not this token's, else None. That account's model server
+        owns the project's status and answers its Models page, so this pass
+        writes nothing there. Core says whether the claim is the caller's,
+        online or not, so a server of this account briefly down changes nothing."""
+        for s in self.client.messages.discover_services(project_id) or []:
+            if s.get('service_id') == CONTROL_SERVICE_ID and s.get('claimed_by_you') is False:
+                return s.get('claimed_by_name') or 'another member'
+        return None
 
     def _end_interrupted(self) -> None:
         """End as failed the runs a killed pass left ``training``, with

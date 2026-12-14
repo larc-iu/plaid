@@ -201,7 +201,8 @@ def discover_services(client, project_id):
     ``serves_you``, whether it would take the caller's requests on this
     project. A delegating service serves members other than its runner only
     where the runner is a maintainer or an admin. Every entry whose id an
-    account holds gives its display name in ``claimed_by_name``. An admin also
+    account holds gives its display name in ``claimed_by_name``, and in
+    ``claimed_by_you`` whether that account is the caller's. An admin also
     gets the account in ``claimed_by`` (see :func:`release_service`), and an
     entry with ``seen: False`` for each held id whose registration was
     forgotten.

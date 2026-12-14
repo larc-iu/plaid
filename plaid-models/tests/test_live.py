@@ -427,6 +427,21 @@ def test_a_maintainers_token_trains_and_serves_only_the_projects_its_owner_maint
             assert len(home.records.runs(mine, gloss)) == 2
         finally:
             host.stop()
+        # MR-SERVE H1. serve is down: the claim stays the keeper's, so the
+        # keeper's own pass trains. An admin's pass from another home holds
+        # no claim there: it skips the project and writes nothing.
+        cli.main(['train', '--url', url, '--token-file', str(token_file), '--home', str(home_dir),
+                  '--plugin', 'lookup', '--project', mine, '--now'])
+        assert len(home.records.runs(mine, gloss)) == 3
+        status = admin.projects.get(mine)['config']['igt']['trainedModelsStatus']
+        admin_file = tmp_path / 'admin-token'
+        admin_file.write_text(admin.api_tokens.create(reach_of(admin).account, f'plaid-models {uuid7()[-8:]}')['token'])
+        capsys.readouterr()
+        cli.main(['train', '--url', url, '--token-file', str(admin_file), '--home', str(tmp_path / 'other-home'),
+                  '--plugin', 'lookup', '--project', mine])
+        assert 'skipped, the model server of' in capsys.readouterr().out
+        assert Home(tmp_path / 'other-home').records.runs(mine) == []
+        assert admin.projects.get(mine)['config']['igt']['trainedModelsStatus'] == status
     finally:
         admin.projects.delete(mine)
         admin.projects.delete(theirs)
