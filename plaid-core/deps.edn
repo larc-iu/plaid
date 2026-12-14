@@ -19,7 +19,7 @@
         mount/mount {:mvn/version "0.1.23"}
 
         ;; http
-        http-kit/http-kit {:mvn/version "2.9.0-beta3"}
+        http-kit/http-kit {:mvn/version "2.9.0"}
         ring/ring-core {:mvn/version "1.15.4"}
         ring/ring-defaults {:mvn/version "0.7.0"}
         ring-cors/ring-cors {:mvn/version "0.1.13"}
