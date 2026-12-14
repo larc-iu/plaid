@@ -790,3 +790,36 @@ def test_a_translation_model_stays_in_use_under_a_raised_minimum(tmp_path):
     trainer(client, home).run()
     g = status_of(client)['units'][F.GLOSS]
     assert (g['state'], g['reason'], g['minimumSentences']) == ('ready', 'too-few-sentences', 100)
+
+
+def test_a_document_a_field_split_by_sentence_trains_on_is_no_test_document(tmp_path):
+    """The review's input: the gloss field is split by its two test
+    documents, the translation field, too sparse in them, by sentence. A
+    test document whose translations the translation model trains on is no
+    test document: it reads split by sentence and is not marked held out."""
+    small_translation_minimum(20)
+    assert sorted(f'd{i}' for i in range(40) if hash_fraction(f'd{i}') < 0.1) == ['d0', 'd34']
+    translated = {'d0': 5, 'd34': 5, **{f'd{i}': 10 for i in range(3, 40, 3)}}
+    data = []
+    for i in range(40):
+        specs = [[WORDS[(i + k + j) % len(WORDS)] for j in range(3)] for k in range(10)]
+        n = translated.get(f'd{i}', 0)
+        data.append(F.document(f'd{i}', [F.human_sentence(*w) for w in specs],
+                               translations=[(english(w), 'human') if k < n else None
+                                             for k, w in enumerate(specs)]))
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), data)
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    [g] = home.records.runs(F.PID, F.GLOSS)
+    [r] = home.records.runs(F.PID, F.TRANS)
+    assert g['split']['unit'] == 'document' and g['split']['held_out_ids'] == ['d0', 'd34']
+    assert r['split']['unit'] == 'sentence'
+    # The translation model trained on some of d0's translations.
+    assert any(s.startswith('d0-') for s in r['trained_on']['sentences'])
+    facts = home.records.project_split(F.PID)['documents']
+    assert facts['d0']['side'] == facts['d34']['side'] == 'sentence'
+    # A document with glosses alone keeps its side by the hash.
+    assert facts['d1']['side'] == 'train' and facts['d3']['side'] == 'sentence'
+    st = status_of(client)
+    assert st['split']['heldOutDocuments'] == []
+    assert (st['units'][F.GLOSS]['heldOutBy'], st['units'][F.TRANS]['heldOutBy']) == ('document', 'sentence')

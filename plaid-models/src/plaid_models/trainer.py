@@ -603,9 +603,10 @@ class Trainer:
         each document's facts, as of this pass, for the status and the
         server's documents request. ``sentences`` is every eligible field's
         checked sentences per document. A document's side is its override,
-        else its side by the hash when a field split by document has a
-        checked sentence in it, else ``sentence``. The held-out documents
-        recorded are the ones on the held-out side."""
+        else its side by the hash when every field with a checked sentence in
+        it is split by document, else ``sentence``: a field split by sentence
+        trains on some of its sentences. The held-out documents recorded are
+        the ones on the held-out side."""
         unit, held_docs = project_split(documents, overrides)
         held_set = set(held_docs)
         units = {fid: field_split(documents, overrides, by_doc)[0] for fid, by_doc in sentences.items()}
@@ -615,7 +616,7 @@ class Trainer:
             override = overrides.get(d)
             if override:
                 side = override
-            elif any(units[fid] == DOCUMENT and by_doc.get(d) for fid, by_doc in sentences.items()):
+            elif all(units[fid] == DOCUMENT for fid, by_doc in sentences.items() if by_doc.get(d)):
                 side = HELD_OUT if d in held_set else TRAIN
             else:
                 side = SENTENCE
