@@ -42,10 +42,10 @@ def test_a_first_model_posts_one_notice_with_its_score_and_link(tmp_path):
     assert kw == {
         'kind': 'models.first-model', 'to': 'maintainers',
         'title': 'The first word analysis model for Gloss is in use',
-        'body': 'Score: 86%.',
+        'body': 'Score: 86%. Tested on 6 words.',
         'link': f'/igt/projects/{F.PID}?tab=models&training={run_id}',
         'data': {'task': 'gloss', 'unitId': F.GLOSS, 'field': 'Gloss', 'runId': run_id,
-                 'metric': 'wordAccuracy', 'score': 0.856}}
+                 'metric': 'wordAccuracy', 'score': 0.856, 'testCount': 6}}
     # A pass that trains nothing posts nothing.
     trainer(client, home, 'spy', spy).run()
     assert len(client.notices) == 1
@@ -67,10 +67,10 @@ def test_a_better_model_and_a_worse_one_each_post_their_kind_with_both_scores(tm
     assert kinds(client) == ['models.first-model', 'models.new-model', 'models.not-better']
     new, worse = client.notices[1][1], client.notices[2][1]
     assert new['title'] == 'A new word analysis model for Gloss is in use'
-    assert new['body'] == 'Score: 90%. Previous model: 80%.'
+    assert new['body'] == 'Score: 90%. Previous model: 80%. Both tested on 6 words.'
     assert new['data']['score'] == 0.9 and new['data']['previousScore'] == 0.8
     assert worse['title'] == 'The word analysis model for Gloss was trained again'
-    assert worse['body'] == 'The current model stays. New model: 70%. Current model: 90%.'
+    assert worse['body'] == 'The current model stays. New model: 70%. Current model: 90%. Both tested on 6 words.'
     assert worse['data']['runId'] == home.records.last_run(F.PID, F.GLOSS)['id']
 
 
@@ -209,11 +209,12 @@ def test_rescore_posts_nothing(tmp_path):
 
 
 @pytest.mark.parametrize('task, kind, field, scores, previous, title, body', [
-    (TRANSLATION, notices.NEW_MODEL, 'Free', {'chrf': 41.44}, {'chrf': 38.0},
-     'A new translation model for Free is in use', 'Score: chrF 41.4. Previous model: chrF 38.0.'),
-    (SPEECH, notices.NOT_BETTER, 'Alignment', {'cer': 0.2}, {'cer': 0.183},
+    (TRANSLATION, notices.NEW_MODEL, 'Free', {'chrf': 41.44, 'sentence_count': 8}, {'chrf': 38.0},
+     'A new translation model for Free is in use',
+     'Score: chrF 41.4. Previous model: chrF 38.0. Both tested on 8 sentences.'),
+    (SPEECH, notices.NOT_BETTER, 'Alignment', {'cer': 0.2, 'segment_count': 1}, {'cer': 0.183},
      'The speech-to-text model was trained again',
-     'The current model stays. New model: CER 20.0%. Current model: CER 18.3%.'),
+     'The current model stays. New model: CER 20.0%. Current model: CER 18.3%. Both tested on 1 segment.'),
     (SPEECH, notices.FIRST_MODEL, 'Alignment', {'cer': 0.25}, None,
      'The first speech-to-text model is in use', 'Score: CER 25.0%.'),
     (GLOSS, notices.NEW_MODEL, 'Gloss', {'word_accuracy': 0.5}, None,

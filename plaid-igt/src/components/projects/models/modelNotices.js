@@ -5,7 +5,7 @@ import { failureLine, scoresList } from './labels.js';
 // The notices the model host sends a project's maintainers when a training
 // ends, in the reader's language, from the notice's `data` (plaid-models'
 // notices.py): `{task, unitId, field, runId, metric, score, previousScore,
-// failure, failureDetail}`. Registered once at the app's start, so every
+// testCount, failure, failureDetail}`. Registered once at the app's start, so every
 // page's bell has them. A notice whose data this does not read is shown as
 // sent.
 
@@ -42,6 +42,26 @@ const TITLES = {
 
 const number = (v) => typeof v === 'number' && Number.isFinite(v);
 
+/**
+ * What the scores are over, by task, said last: test words for word
+ * analysis, sentences for translation, segments for speech-to-text. `both`
+ * when the model in use was scored on them too.
+ */
+const TESTED = {
+  gloss: {
+    one: msg('Tested on {n, plural, one {# word} other {# words}}.'),
+    both: msg('Both tested on {n, plural, one {# word} other {# words}}.'),
+  },
+  translation: {
+    one: msg('Tested on {n, plural, one {# sentence} other {# sentences}}.'),
+    both: msg('Both tested on {n, plural, one {# sentence} other {# sentences}}.'),
+  },
+  'speech-to-text': {
+    one: msg('Tested on {n, plural, one {# segment} other {# segments}}.'),
+    both: msg('Both tested on {n, plural, one {# segment} other {# segments}}.'),
+  },
+};
+
 // A score as the Models tab shows it: a gloss unit's share of words right as
 // a percentage, any other with its name, "chrF 41.4", "CER 18.3%".
 const scoreText = (metric, value) =>
@@ -56,6 +76,14 @@ const scoreBody = (kind, data) => {
   const score = scored ? scoreText(data.metric, data.score) : null;
   const previous =
     scored && number(data.previousScore) ? scoreText(data.metric, data.previousScore) : null;
+  const body = scoreSentences(kind, score, previous);
+  const n = data.testCount;
+  const tested = TESTED[data.task];
+  if (!body || !score || !tested || !Number.isInteger(n) || n <= 0) return body;
+  return `${body} ${t(previous ? tested.both : tested.one, { n })}`;
+};
+
+const scoreSentences = (kind, score, previous) => {
   if (kind === NOT_BETTER) {
     if (previous)
       return t('The current model stays. New model: {score}. Current model: {previous}.', {

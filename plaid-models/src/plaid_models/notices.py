@@ -22,6 +22,7 @@ notice itself::
      "metric": "wordAccuracy",     # wordAccuracy (a share), chrf (0 to 100) or cer (a share)
      "score": 0.85,                # the training's main score, kinds but a failure
      "previousScore": 0.8,         # the model in use's on the same test set, when it was scored
+     "testCount": 96,              # what the scores are over: test words (gloss), sentences or segments
      "failure": "error",           # a failure's code, as the status's history entry has it
      "failureDetail": "..."}       # an error's cleaned line, when it had one
 
@@ -46,6 +47,9 @@ NOT_BETTER = 'models.not-better'
 METRICS = {GLOSS: ('word_accuracy', 'wordAccuracy'), TRANSLATION: ('chrf', 'chrf'), SPEECH: ('cer', 'cer')}
 
 _TASK_NAMES = {GLOSS: 'word analysis', TRANSLATION: 'translation', SPEECH: 'speech-to-text'}
+
+#: What each task's main score is over: the record's count key, and its noun.
+SIZES = {GLOSS: ('words', 'word'), TRANSLATION: ('sentence_count', 'sentence'), SPEECH: ('segment_count', 'segment')}
 
 _TITLES = {
     FAILED: 'The {task} model{for_field} failed to train',
@@ -86,6 +90,18 @@ def score_text(task: str, value: float) -> str:
     return f'chrF {value:.1f}'
 
 
+def test_count(task: str, scores: Optional[dict]) -> Optional[int]:
+    """How many test words (gloss), sentences or segments the scores are over, or None."""
+    n = (scores or {}).get(SIZES[task][0])
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
+
+
+def tested_on(task: str, n: int, both: bool) -> str:
+    """The sentence that says what the scores are over."""
+    noun = SIZES[task][1] + ('' if n == 1 else 's')
+    return f'{"Both tested" if both else "Tested"} on {n} {noun}.'
+
+
 def title(kind: str, task: str, field: str) -> str:
     # The speech-to-text unit is the time-alignment layer, whose name says nothing.
     for_field = '' if task == SPEECH else f' for {field}'
@@ -105,22 +121,29 @@ def failure_body(task: str, failure: str, detail: Optional[str]) -> str:
     return f'It stopped on an error: {detail}' if detail else 'It stopped on an error.'
 
 
-def score_body(kind: str, task: str, score: Optional[float], previous: Optional[float]) -> Optional[str]:
+def score_body(kind: str, task: str, score: Optional[float], previous: Optional[float],
+               count: Optional[int] = None) -> Optional[str]:
     """The scores' sentences, as the Models tab names its columns: a model
-    kept says first that the current model stays."""
+    kept says first that the current model stays. ``count`` is what they
+    are over, said last."""
     if kind == NOT_BETTER:
         parts = [STAYS]
-        if score is not None:
+    elif score is None:
+        return None
+    else:
+        parts = []
+    if score is not None:
+        if kind == NOT_BETTER:
             parts.append(f'New model: {score_text(task, score)}.')
             if previous is not None:
                 parts.append(f'Current model: {score_text(task, previous)}.')
-        return ' '.join(parts)
-    if score is None:
-        return None
-    now = score_text(task, score)
-    if previous is None:
-        return f'Score: {now}.'
-    return f'Score: {now}. Previous model: {score_text(task, previous)}.'
+        else:
+            parts.append(f'Score: {score_text(task, score)}.')
+            if previous is not None:
+                parts.append(f'Previous model: {score_text(task, previous)}.')
+        if count:
+            parts.append(tested_on(task, count, previous is not None))
+    return ' '.join(parts)
 
 
 def notice(kind: str, *, project_id: str, task: str, unit_id: str, field: str, run_id: str,
@@ -141,7 +164,10 @@ def notice(kind: str, *, project_id: str, task: str, unit_id: str, field: str, r
         data['score'] = score
         if previous is not None:
             data['previousScore'] = previous
-        body = score_body(kind, task, score, previous)
+        count = test_count(task, scores) if score is not None else None
+        if count:
+            data['testCount'] = count
+        body = score_body(kind, task, score, previous, count)
     out = {'kind': kind, 'title': title(kind, task, field), 'link': link(project_id, run_id), 'data': data,
            'to': 'maintainers'}
     if body:

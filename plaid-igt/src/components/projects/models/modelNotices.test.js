@@ -57,6 +57,36 @@ describe('model notices', () => {
     ).toEqual({ title: 'A new speech-to-text model is in use', body: 'Score: CER 18.3%.' });
   });
 
+  it('say what the score is over, beside it', () => {
+    expect(modelNoticeText(notice('first-model', { ...gloss, score: 1, testCount: 6 })).body).toBe(
+      'Score: 100%. Tested on 6 words.',
+    );
+    expect(
+      modelNoticeText(
+        notice('not-better', {
+          task: 'translation',
+          field: 'Free',
+          metric: 'chrf',
+          score: 38,
+          previousScore: 41.44,
+          testCount: 1,
+        }),
+      ).body,
+    ).toBe(
+      'The current model stays. New model: chrF 38.0. Current model: chrF 41.4. Both tested on 1 sentence.',
+    );
+    expect(
+      modelNoticeText(
+        notice('new-model', {
+          task: 'speech-to-text',
+          metric: 'cer',
+          score: 0.183,
+          testCount: 'x',
+        }),
+      ).body,
+    ).toBe('Score: CER 18.3%.');
+  });
+
   it('say that the current model stays even with no score to show', () => {
     expect(modelNoticeText(notice('not-better', gloss)).body).toBe('The current model stays.');
     expect(modelNoticeText(notice('not-better', { ...gloss, score: 0.7 })).body).toBe(
