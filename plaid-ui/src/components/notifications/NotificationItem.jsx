@@ -27,19 +27,26 @@ export function NotificationItem({ notification: n, onRead, onFollow }) {
         <span
           data-notice-title
           dir="auto"
-          className={cn('min-w-0 flex-1 text-sm', unread ? 'font-semibold' : 'font-medium')}
+          className={cn(
+            'min-w-0 flex-1 text-sm [overflow-wrap:anywhere]',
+            unread ? 'font-semibold' : 'font-medium',
+          )}
         >
           {title}
         </span>
         {unread && <span className="sr-only">{t('Unread')}</span>}
       </span>
       {body && (
-        <span dir="auto" className="whitespace-pre-line text-sm">
+        <span dir="auto" className="whitespace-pre-line text-sm [overflow-wrap:anywhere]">
           {body}
         </span>
       )}
       <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-        {n.projectName && <span dir="auto">{n.projectName}</span>}
+        {n.projectName && (
+          <span dir="auto" className="[overflow-wrap:anywhere]">
+            {n.projectName}
+          </span>
+        )}
         <time dateTime={n.createdAt} title={fullTimestamp(n.createdAt)}>
           {fmtDate(n.createdAt)}
         </time>
