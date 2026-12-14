@@ -699,6 +699,15 @@ test("a maintainer confirms the translation field's language, then switches each
   await expect
     .poll(async () => [(await igt()).language, (await igt()).lang])
     .toEqual(['qaa-x-test', 'qaa-x-test']);
+  // A plain English name puts the language it means first.
+  await box.fill('chinese');
+  await expect(page.getByRole('option').first()).toHaveText('Mandarin Chinese · cmn · mand1415');
+  await box.press('ArrowDown');
+  await box.press('Enter');
+  await expect
+    .poll(async () => [(await igt()).language, (await igt()).lang])
+    .toEqual(['cmn', 'cmn']);
+  await expect(box).toHaveValue('cmn');
   // A name typed finds the language, and the pick writes its ISO 639-3 code.
   await box.fill('English');
   await page.getByRole('option', { name: 'English · eng · stan1293' }).click();

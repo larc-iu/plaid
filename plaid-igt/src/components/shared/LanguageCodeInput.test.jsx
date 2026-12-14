@@ -10,7 +10,16 @@ const search = vi.fn();
 vi.mock('@/domain/languageTable', async (importOriginal) => {
   const actual = await importOriginal();
   const rows = actual.parseLanguageTable(
-    ['English\teng\tstan1293', 'French\tfra\tstan1290'].join('\n'),
+    [
+      'English\teng\tstan1293',
+      'French\tfra\tstan1290',
+      'Enga\tenq\tenga1252',
+      // Sixty languages that all answer `zz`, more than the list shows.
+      ...Array.from(
+        { length: 60 },
+        (_, i) => `Zz ${String(i).padStart(2, '0')}\t\tzzzz${1000 + i}`,
+      ),
+    ].join('\n'),
   );
   return {
     ...actual,
@@ -88,6 +97,73 @@ describe('LanguageCodeInput in a table', () => {
     });
     expect(events).toEqual([['pick', 0, 'fra']]);
     expect(document.activeElement).toBe(first);
+    await view.unmount();
+  });
+});
+
+describe('LanguageCodeInput with a two-letter code', () => {
+  const One = ({ events, initial }) => {
+    const [value, setValue] = useState(initial);
+    return (
+      <LanguageCodeInput
+        value={value}
+        showName
+        aria-label="language"
+        onChange={(text) => {
+          events.push(['change', text]);
+          setValue(text);
+        }}
+        onPick={(code) => events.push(['pick', code])}
+        onBlur={() => events.push(['blur'])}
+      />
+    );
+  };
+
+  it('shows a stored en as English and writes nothing', async () => {
+    const events = [];
+    const view = await renderComponent(<One events={events} initial="en" />);
+    await view.step(settle);
+    expect(document.querySelector('[data-testid="language-name"]').textContent).toBe('English');
+    expect(document.querySelector('input').value).toBe('en');
+    expect(events).toEqual([]);
+    await view.unmount();
+  });
+
+  it('suggests English first for en, and a pick writes eng', async () => {
+    const events = [];
+    const view = await renderComponent(<One events={events} initial="" />);
+    const input = document.querySelector('input');
+    await view.step(async () => {
+      input.focus();
+      typeInto(input, 'en');
+      await settle();
+    });
+    const options = all(document.body, '[role="option"]');
+    expect(options.map((o) => o.textContent)).toEqual([
+      'English · eng · stan1293', // its ISO 639-1 code
+      'Enga · enq · enga1252', // starts with en
+      'French · fra · stan1290', // holds en
+    ]);
+    await view.step(async () => {
+      options[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      options[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await settle();
+    });
+    expect(events.at(-1)).toEqual(['pick', 'eng']);
+    await view.unmount();
+  });
+
+  it('lists at most 50 languages', async () => {
+    const view = await renderComponent(<One events={[]} initial="" />);
+    const input = document.querySelector('input');
+    await view.step(async () => {
+      input.focus();
+      typeInto(input, 'zz');
+      await settle();
+    });
+    const options = all(document.body, '[role="option"]');
+    expect(options).toHaveLength(50);
+    expect(options[0].textContent).toBe('Zz 00 · zzzz1000');
     await view.unmount();
   });
 });
