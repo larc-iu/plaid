@@ -101,6 +101,16 @@ def is_ask(run: Dict[str, Any]) -> bool:
     return (run.get('snapshot') or {}).get('asked') is True
 
 
+#: The snapshot keys that say who asked for a training (``ask``), carried
+#: to the run when a pass takes the ask up.
+ASKER_KEYS = ('asked_by', 'asked_by_name')
+
+
+def asker(asked_by: Optional[str] = None, asked_by_name: Optional[str] = None) -> Dict[str, str]:
+    """The snapshot keys of who asked, those known only."""
+    return {k: v for k, v in zip(ASKER_KEYS, (asked_by, asked_by_name)) if v}
+
+
 def now_iso() -> str:
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
 
@@ -435,9 +445,11 @@ class Records:
             return [self._run(r) for r in c.execute(q + ' ORDER BY started_at, rowid', args).fetchall()]
 
     def ask(self, project_id: str, field_id: str, field_name: Optional[str], plugin: str = '',
-            plugin_version: Optional[str] = None, task: Optional[str] = None) -> Optional[str]:
+            plugin_version: Optional[str] = None, task: Optional[str] = None,
+            asked_by: Optional[str] = None, asked_by_name: Optional[str] = None) -> Optional[str]:
         """Record a training asked for on a unit, of ``task`` when given,
-        unless one is already waiting there. Returns the new run's id, or None."""
+        unless one is already waiting there, with who asked (a user id and
+        the name to show) where known. Returns the new run's id, or None."""
         with self._conn() as c:
             c.execute('BEGIN IMMEDIATE')
             if c.execute("SELECT 1 FROM runs WHERE project_id = ? AND field_id = ? "
@@ -448,7 +460,8 @@ class Records:
             c.execute("INSERT INTO runs (id, project_id, field_id, field_name, plugin, plugin_version, status, "
                       "started_at, snapshot) VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?)",
                       (run_id, project_id, field_id, field_name, plugin, plugin_version, now_iso(),
-                       json.dumps({'trigger': 'asked', 'asked': True, **({'task': task} if task else {})})))
+                       json.dumps({'trigger': 'asked', 'asked': True, **({'task': task} if task else {}),
+                                   **asker(asked_by, asked_by_name)})))
             c.execute('COMMIT')
         return run_id
 

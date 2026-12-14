@@ -51,8 +51,8 @@ from .plugins import Plugins, RequestContext, registry
 from .project import enabled_fields, igt_shape, is_igt
 from .recipe import as_rows, code_version
 from .reports import PAGE_DEFAULT, read_report, report_page
-from .status import (CONTROL_SERVICE_ID, extra_scores, failure_of, publish, published_abouts, score_list,
-                     shown_run, shown_units, units_status)
+from .status import (CONTROL_SERVICE_ID, asked_by, extra_scores, failure_of, publish, published_abouts,
+                     score_list, shown_run, shown_units, units_status)
 from .plugins.speech import require_regions
 from .tasks import (GLOSS, SPEECH, TRANSLATION, language_problem, project_units, same_language, task_of)
 from .records import is_ask, now_iso
@@ -615,6 +615,15 @@ class Host:
         except Exception:  # noqa: BLE001 - not known: not an admin
             return False
 
+    def name_of(self, user_id: Optional[str]) -> Optional[str]:
+        """The name the server shows for ``user_id``, or None when it cannot say."""
+        if not user_id:
+            return None
+        try:
+            return (self.sync_client.users.get(user_id) or {}).get('display_name') or None
+        except Exception:  # noqa: BLE001 - not known: no name
+            return None
+
     def is_admin(self, user_id: Optional[str]) -> bool:
         """Whether ``user_id`` is an admin of the server, as it says now."""
         if not user_id:
@@ -806,7 +815,8 @@ class Host:
         if pass_running(self.home) and any(r['field_id'] == unit.id and r['status'] == 'training'
                                            for r in self.records.runs(project_id)):
             return {'started': False, 'waiting': False, 'training': True, 'askedAt': now_iso()}
-        self.records.ask(project_id, unit.id, unit.name, task=unit.task)
+        self.records.ask(project_id, unit.id, unit.name, task=unit.task, asked_by=requester,
+                         asked_by_name=self.name_of(requester))
         self.log(f'Train now on project {project_id}, field {unit.id}, asked by {requester}.')
         started = self.start_waiting(project_id) == project_id
         return {'started': started, 'waiting': not started, 'training': False, 'askedAt': now_iso()}
@@ -841,7 +851,7 @@ class Host:
                 out.append({'unitId': r['field_id'], 'runId': r['id'], 'state': r['status'],
                             'askedAt': snapshot.get('asked_at') or (None if training else r.get('started_at')),
                             'startedAt': r.get('started_at') if training else None,
-                            'trigger': snapshot.get('trigger'),
+                            'trigger': snapshot.get('trigger'), **asked_by(snapshot),
                             'trainSentences': split.get('train'), 'heldOutSentences': split.get('held_out')})
                 if not training:
                     out[-1]['ahead'] = places.get(r['id'])

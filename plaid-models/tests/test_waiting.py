@@ -76,6 +76,26 @@ def test_an_ask_trains_without_growth_and_keeps_when_it_was_asked(tmp_path):
     assert len(home.records.runs(F.PID, F.TRANS)) == 1 and home.records.waiting_runs() == []
 
 
+def test_a_training_asked_for_says_who_asked_and_a_passs_own_says_none(tmp_path):
+    """REV-FIX-PAGE: "Started by" read "Request" for Train now, and "First
+    training" for a field switched on, with no word of who asked."""
+    from test_trainer import status_of
+    client = F.FakeClient(F.project(BOTH_ON, language='en'), tdocs(12))
+    home = Home(tmp_path)
+    home.records.ask(F.PID, F.GLOSS, 'Gloss', asked_by='keeper@x.com', asked_by_name='Keeper')
+    trainer(client, home).run()
+    units = status_of(client)['units']
+    [gloss], [trans] = units[F.GLOSS]['history'], units[F.TRANS]['history']
+    assert (gloss['asked'], gloss['askedByName'], gloss['trigger']) == (True, 'Keeper', 'no-model')
+    assert trans['asked'] is False and 'askedByName' not in trans
+    assert home.records.runs(F.PID, F.GLOSS)[0]['snapshot']['asked_by'] == 'keeper@x.com'
+    # One asked for with no name known says only that it was asked for.
+    home.records.ask(F.PID, F.GLOSS, 'Gloss')
+    trainer(client, home).run()
+    latest = status_of(client)['units'][F.GLOSS]['history'][0]
+    assert (latest['asked'], latest['trigger']) == (True, 'asked') and 'askedByName' not in latest
+
+
 def test_an_ask_on_a_unit_that_is_off_or_too_small_is_dropped(tmp_path):
     client = F.FakeClient(F.project({'igt': {'trainedModels': {'fields': {F.GLOSS: True}}}}, language='en'),
                           tdocs(2))

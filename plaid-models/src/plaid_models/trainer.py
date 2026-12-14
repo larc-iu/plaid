@@ -36,7 +36,7 @@ from .plugins import FieldContext, Plugins
 from .plugins.base_model import OtherBase
 from .project import IgtShape, enabled_fields, igt_shape, is_igt, read_overrides
 from .recipe import code_version, plain, training_recipe
-from .records import is_ask, now_iso
+from .records import ASKER_KEYS, is_ask, now_iso
 from .reports import build_report, build_speech_report, build_translation_report, write_report
 from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, field_split, project_split, split
 from .status import CONTROL_SERVICE_ID, compared_on, publish, published_abouts, shown_units, units_status
@@ -662,8 +662,11 @@ class Trainer:
         for, or a new one. Its ``asked_at`` is when it was asked for."""
         eligible, digest, used, active_run, trigger = plan
         asked_at = ask['started_at'] if ask else now_iso()
+        # Who asked, where the ask says it.
+        said = {k: v for k, v in (ask.get('snapshot') or {}).items() if k in ASKER_KEYS} if ask else {}
         fields = dict(field_name=u.name, plugin=plugin.name, plugin_version=plugin.version, eligible=eligible,
-                      digest=digest, snapshot={'trigger': trigger, 'asked_at': asked_at, 'asked': ask is not None})
+                      digest=digest, snapshot={'trigger': trigger, 'asked_at': asked_at, 'asked': ask is not None,
+                                               **said})
         if ask:
             self.records.update_run(ask['id'], **fields)
             return ask['id']
@@ -905,7 +908,11 @@ class Trainer:
             run_id = self.records.add_run(project_id=pid, field_id=u.id, **fields)
         else:
             waited = self.records.run(run_id) or {}
-            snapshot['asked_at'] = (waited.get('snapshot') or {}).get('asked_at') or waited.get('started_at')
+            before = waited.get('snapshot') or {}
+            snapshot['asked_at'] = before.get('asked_at') or waited.get('started_at')
+            # Whether a person asked for it, and who, for "Started by".
+            snapshot['asked'] = before.get('asked') is True
+            snapshot.update({k: before[k] for k in ASKER_KEYS if before.get(k)})
             self.records.update_run(run_id, started_at=now_iso(), **fields)
         self.records.set_state(pid, u.id, TRAINING, None, eligible)
         try:

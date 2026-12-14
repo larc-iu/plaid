@@ -49,7 +49,7 @@ class Sync:
 
         class Users:
             def get(self, uid):
-                return {'id': uid, 'is_admin': uid == ADMIN}
+                return {'id': uid, 'is_admin': uid == ADMIN, 'display_name': uid.split('@')[0].title()}
 
         self.projects, self.users = Projects(), Users()
 
@@ -152,7 +152,8 @@ def test_train_now_is_a_maintainers_and_waits_its_turn(tmp_path):
     [out] = ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).results
     assert out['started'] is True and out['waiting'] is False and started == [['train', '--project', 'pa']]
     [asked] = home.records.waiting_runs('pa')
-    assert asked['field_id'] == F.GLOSS and asked['snapshot'] == {'trigger': 'asked', 'asked': True, 'task': 'gloss'}
+    assert asked['field_id'] == F.GLOSS and asked['snapshot'] == {'trigger': 'asked', 'asked': True, 'task': 'gloss',
+                                                                  'asked_by': MAINTAINER, 'asked_by_name': 'Keeper'}
     # Another project asks while that pass runs: recorded, and not started.
     [out] = ask(host, 'pb', {'action': 'train', 'unit_id': F.GLOSS}, ADMIN).results
     assert out['started'] is False and out['waiting'] is True and len(started) == 1
@@ -554,3 +555,13 @@ def test_an_ask_the_pass_decided_and_never_began_is_left_to_the_nightly(tmp_path
     client.others = {'pa': None, 'pb': None}
     Trainer(client, home, Plugins(), 'lookup', log=lambda m: None).run(['pc'])
     assert home.records.active('pc', F.GLOSS) is not None
+
+
+def test_train_now_records_who_asked_and_the_trainings_say_it(tmp_path):
+    home, host, _started = setup(tmp_path)
+    assert ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).errors == []
+    [run] = home.records.waiting_runs('pa')
+    assert (run['snapshot']['asked_by'], run['snapshot']['asked_by_name']) == (MAINTAINER, 'Keeper')
+    [answer] = ask(host, 'pa', {'action': 'trainings'}, requester=WRITER).results
+    [entry] = answer['trainings']
+    assert (entry['asked'], entry['askedByName']) == (True, 'Keeper')

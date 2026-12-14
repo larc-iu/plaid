@@ -53,6 +53,11 @@ list (``cer`` first, then ``wer``) like a translation unit's. Its counts of
 ``mainScoreBetter``, ``"higher"`` or ``"lower"``: the direction in which
 keep-the-better compares it.
 
+Every history entry has ``asked``: whether a person asked for that
+training (Train now, or a field switched on), else it was a pass's own
+(the nightly one). An asked one has ``askedByName``, the name of who asked,
+where known.
+
 A failed history entry has ``failure``, a code: ``predicts-nothing``,
 ``out-of-memory`` (the GPU ran out of memory), ``interrupted`` (the pass or
 its training script was stopped, a killed pass found by the next one) or
@@ -209,10 +214,12 @@ def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: boo
         outcome = 'failed'
     else:
         outcome = run.get('decision') or 'promoted'
+    snapshot = run.get('snapshot') or {}
     out = {'runId': run['id'], 'plugin': run['plugin'], 'startedAt': run.get('started_at'),
-           'finishedAt': run.get('finished_at'), 'trigger': (run.get('snapshot') or {}).get('trigger'),
+           'finishedAt': run.get('finished_at'), 'trigger': snapshot.get('trigger'),
            'outcome': outcome, 'eligibleSentences': run.get('eligible'), 'split': split.get('unit'),
-           'trainSentences': split.get('train'), 'heldOutSentences': split.get('held_out')}
+           'trainSentences': split.get('train'), 'heldOutSentences': split.get('held_out'),
+           **asked_by(snapshot)}
     if outcome != 'failed':
         if run.get('decision_reason'):
             out['outcomeReason'] = run['decision_reason']
@@ -230,6 +237,16 @@ def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: boo
         if detail:
             out['failureDetail'] = detail
     out['recipe'] = has_recipe
+    return out
+
+
+def asked_by(snapshot: dict) -> dict:
+    """Whether a person asked for a training (Train now, or a field switched
+    on), as a history entry and the trainings answer say it: ``asked``, and
+    ``askedByName``, the name of who asked, where known."""
+    out = {'asked': snapshot.get('asked') is True}
+    if out['asked'] and snapshot.get('asked_by_name'):
+        out['askedByName'] = snapshot['asked_by_name']
     return out
 
 
