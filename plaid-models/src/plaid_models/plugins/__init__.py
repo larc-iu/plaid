@@ -26,7 +26,8 @@ host looks up with ``getattr`` and skips when absent:
 - ``trained_recipe(artifact) -> rows``: recipe rows ``(group, key, value)``
   of what a training used, read from its model folder once it is trained.
   They replace the rows of the same keys, which ``recipe`` gave before the
-  training ran (MMS: the counts after segments with no audio are left out).
+  training ran (MMS: the counts after segments with no audio, or with more
+  text than audio, are left out. NLLB: after sentences too long for it are).
 - ``forget_scored()``: drops what ``score`` kept for the next ``score`` of
   the same held-out set (MMS's decoded audio). The trainer calls it when a
   unit's training or rescoring ends.
@@ -53,7 +54,8 @@ A translation plug-in differs from a gloss one in three places. Its
 ``plaid_models.reports`` describes them. Its ``recipe`` takes the unit's
 language tag after the examples. Its ``handle`` finds
 ``request_data['translation_field']`` set to the field's name, and writes
-by the translate service's contract (``plugins.translation``).
+by the translate service's contract (``plugins.translation``), where a
+prediction of None is a sentence too long to translate whole.
 
 A speech-to-text plug-in's examples are segments (``plugins.speech``), its
 ``score`` gives ``metrics.speech_scores`` (``cer``, ``wer``,
