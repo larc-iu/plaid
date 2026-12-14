@@ -236,6 +236,60 @@ def test_a_failed_training_script_is_an_error_not_an_exit(tmp_path):
         cw.run_step(sys.executable, 'fail.py', [], tmp_path, lambda m: None)
 
 
+def test_a_log_that_cannot_be_written_does_not_hang_a_training_script(tmp_path, monkeypatch):
+    class Full:
+        def write(self, s):
+            raise OSError(28, 'No space left on device')
+
+        def flush(self):
+            pass
+
+    monkeypatch.setattr(sys, 'stdout', Full())
+    src = tmp_path / 'src'
+    src.mkdir()
+    # More than a pipe holds, then the error: the step ends and keeps its tail.
+    (src / 'big.py').write_text('import sys\nsys.stdout.write("x" * 300000 + "\\n")\nraise ValueError("late")\n')
+    import signal
+
+    def hung(*_):
+        raise AssertionError('run_step hung on a full pipe')
+
+    old = signal.signal(signal.SIGALRM, hung)
+    signal.alarm(30)
+    try:
+        with pytest.raises(RuntimeError) as e:
+            cw.run_step(sys.executable, 'big.py', [], tmp_path, lambda m: None)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+    assert 'ValueError: late' in e.value.output_tail
+
+
+def test_a_stopped_step_stops_its_script(tmp_path, monkeypatch):
+    import signal
+    import time
+    src = tmp_path / 'src'
+    src.mkdir()
+    (src / 'slow.py').write_text('import os, pathlib, time\n'
+                                 "pathlib.Path('pid').write_text(str(os.getpid()))\ntime.sleep(60)\n")
+
+    def stop(*_):
+        raise KeyboardInterrupt
+
+    old = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(2)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            cw.run_step(sys.executable, 'slow.py', [], tmp_path, lambda m: None)
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+    pid = int((tmp_path / 'pid').read_text())
+    time.sleep(0.2)
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
 def test_a_device_never_widens_what_the_callers_environment_allows(tmp_path, monkeypatch):
     monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '2')
     with pytest.raises(SystemExit, match='already "2"'):

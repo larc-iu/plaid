@@ -576,15 +576,23 @@ def run_step(python, script, overrides, cwd, log):
 
     def forward(pipe, stream, tail):
         out = getattr(stream, 'buffer', None)
+        writing = True
         while True:
             chunk = pipe.read1(65536)
             if not chunk:
                 break
-            if out is not None:
-                out.write(chunk)
-            else:
-                stream.write(chunk.decode('utf-8', 'replace'))
-            stream.flush()
+            if writing:
+                # A log that cannot be written (a full disk) stops the copy
+                # to it, never the reading: an unread pipe would block the
+                # script, and this process with it, for good.
+                try:
+                    if out is not None:
+                        out.write(chunk)
+                    else:
+                        stream.write(chunk.decode('utf-8', 'replace'))
+                    stream.flush()
+                except (OSError, ValueError):
+                    writing = False
             tail.extend(chunk)
             del tail[:-OUTPUT_TAIL_BYTES]
 
@@ -592,7 +600,14 @@ def run_step(python, script, overrides, cwd, log):
                threading.Thread(target=forward, args=(proc.stderr, sys.stderr, tails['err']), daemon=True)]
     for t in threads:
         t.start()
-    returncode = proc.wait()
+    try:
+        returncode = proc.wait()
+    except BaseException:
+        # This process stopped (Ctrl+C): the script stops with it, as
+        # subprocess.run did, and holds no GPU after the pass.
+        proc.kill()
+        proc.wait()
+        raise
     for t in threads:
         t.join()
     if returncode != 0:
