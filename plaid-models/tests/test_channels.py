@@ -81,3 +81,40 @@ def test_stale_ids_are_this_servers_offline_ones_nobody_serves():
 
 def test_a_spec_is_a_value():
     assert spec() == spec() and json.loads(spec().extras_json) == spec().extras
+
+
+class _Records:
+    """The one read ``scored_on_current_test`` makes: a field's latest trained run."""
+
+    def __init__(self, last):
+        self.last = last
+
+    def last_run(self, project_id, field_id, status=None):
+        assert status == 'trained'
+        return self.last
+
+
+def test_a_model_put_back_in_use_says_its_score_is_from_when_it_was_trained():
+    from plaid_models.channels import scored_on_current_test, speech_summary_for, summary_for, \
+        translation_summary_for
+    old = run('r1')
+    # Its own training is the latest, or a later one lost to it: today's test set.
+    assert scored_on_current_test(_Records(None), 'p1', 'f1', old)
+    assert scored_on_current_test(_Records({'id': 'r1'}), 'p1', 'f1', old)
+    assert scored_on_current_test(
+        _Records({'id': 'r2', 'decision': 'kept-incumbent', 'incumbent_run_id': 'r1'}), 'p1', 'f1', old)
+    # A later training replaced it, and a maintainer put it back: its own set then.
+    assert not scored_on_current_test(_Records({'id': 'r2', 'decision': 'promoted'}), 'p1', 'f1', old)
+    assert not scored_on_current_test(
+        _Records({'id': 'r3', 'decision': 'kept-incumbent', 'incumbent_run_id': 'r2'}), 'p1', 'f1', old)
+    # The Models card's words for it, in each task's summary.
+    assert ('On its 21 test sentences when it was trained, it analyzed 78 of 96 words correctly (81%).'
+            in summary_for('Lookup', 'Gloss', old, current=False))
+    translated = {**old, 'scores': {'chrf': 41.2}}
+    assert ('On its 21 test sentences when it was trained: chrF 41.2 (0 to 100, higher is better).'
+            in translation_summary_for('NLLB', 'Translation', translated, current=False))
+    heard = {**old, 'scores': {'cer': 0.125}}
+    assert ('On its 21 test segments when it was trained: character error rate 12.5% (lower is better).'
+            in speech_summary_for('MMS', heard, current=False))
+    s = channel_spec(old, Field('f1', 'Gloss'), Plugins().get('lookup'), current=False)
+    assert 'On its 21 test sentences when it was trained, it analyzed' in s.extras['summary']

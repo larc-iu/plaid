@@ -19,6 +19,7 @@ from plaid_client import build_extras
 from plaid_client.transforms import transform_request
 from plaid_client.workflows.igt import ANALYZE_REQUEST_FIELDS
 
+from .planner import KEEP
 from .project import Field
 from .status import SERVICE_PREFIX, service_id_for
 from .tasks import SPEECH, TRANSLATION, task_of
@@ -76,17 +77,35 @@ def _tested_on(run: dict, unit: str) -> str:
 # says when each model was trained.
 
 
-def summary_for(display_name: str, field_name: str, run: dict) -> str:
+def scored_on_current_test(records, project_id: str, field_id: str, active_run: dict) -> bool:
+    """Whether the model in use's shown scores are over the field's current
+    test set: true unless a later training was scored on other data and did
+    not compare itself with this model, as after a maintainer put an older
+    model back in use. The Models tab's card says the same."""
+    last = records.last_run(project_id, field_id, status='trained')
+    return (not last or last['id'] == active_run['id']
+            or (last.get('decision') == KEEP and last.get('incumbent_run_id') == active_run['id']))
+
+
+def _on(tested: str, current: bool) -> str:
+    """Where a score was taken: ``On 4 test sentences``, or, for a model
+    put back in use, ``On its 4 test sentences when it was trained``."""
+    return f'On {tested}' if current else f'On its {tested} when it was trained'
+
+
+def summary_for(display_name: str, field_name: str, run: dict, current: bool = True) -> str:
     """The channel's summary, in Markdown: what it is, and its score on the
     project's test words, with the count of test sentences. ``run`` is the
     one ``status.shown_run`` gives, so the score is the one the Models tab
-    shows for this model."""
+    shows for this model, and ``current`` whether it is over today's test
+    sentences (``scored_on_current_test``)."""
     out = (f'**{display_name}**, trained on this project\'s analyses, proposes a '
            f'segmentation and glosses for the {field_name} field.')
     scores = run.get('scores') or {}
     right, words, tested = scores.get('correct'), scores.get('words'), _tested_on(run, 'sentence')
     if isinstance(right, int) and isinstance(words, int) and 0 <= right <= words and words and tested:
-        out += (f'\n\nOn {tested} it analyzes {right} of {words} words correctly '
+        verb = 'it analyzes' if current else ', it analyzed'
+        out += (f'\n\n{_on(tested, current)}{" " if current else ""}{verb} {right} of {words} words correctly '
                 f'({_percent(right / words)}).')
     out += '\n\nEverything it writes is stamped machine-made and shows as unverified until a person confirms it.'
     return out
@@ -99,7 +118,7 @@ def query_bytes(service_name: str, description: str, extras: dict) -> int:
                                        'extras': json.dumps(transform_request(extras))}))
 
 
-def translation_summary_for(display_name: str, field_name: str, run: dict) -> str:
+def translation_summary_for(display_name: str, field_name: str, run: dict, current: bool = True) -> str:
     """A translation channel's summary, in Markdown: what it is, and its
     chrF on the project's test sentences, with their count, as the Models
     tab shows them."""
@@ -107,14 +126,14 @@ def translation_summary_for(display_name: str, field_name: str, run: dict) -> st
            f'translation of each sentence into the {field_name} field, from its words and any glosses.')
     chrf, tested = (run.get('scores') or {}).get('chrf'), _tested_on(run, 'sentence')
     if isinstance(chrf, (int, float)) and tested:
-        out += f'\n\nOn {tested}: chrF {chrf:.1f} (0 to 100, higher is better).'
+        out += f'\n\n{_on(tested, current)}: chrF {chrf:.1f} (0 to 100, higher is better).'
     out += ('\n\nIt fills sentences with no translation and replaces earlier machine drafts. Translations a '
             'person wrote or confirmed are left alone unless Overwrite is on. Everything it writes is '
             'stamped machine-made and shows as unverified until a person confirms it.')
     return out
 
 
-def speech_summary_for(display_name: str, run: dict) -> str:
+def speech_summary_for(display_name: str, run: dict, current: bool = True) -> str:
     """A speech-to-text channel's summary, in Markdown: what it is, and its
     character error rate on the project's test segments, with their count,
     as the Models tab shows them."""
@@ -122,32 +141,33 @@ def speech_summary_for(display_name: str, run: dict) -> str:
            'of each segment speech detection proposes.')
     cer, tested = (run.get('scores') or {}).get('cer'), _tested_on(run, 'segment')
     if isinstance(cer, (int, float)) and tested:
-        out += f'\n\nOn {tested}: character error rate {cer * 100:.1f}% (lower is better).'
+        out += f'\n\n{_on(tested, current)}: character error rate {cer * 100:.1f}% (lower is better).'
     out += ('\n\nIt hears only inside segments, so it asks for speech detection first. A machine segment nobody '
             'checked is replaced, and a segment a person made or confirmed is left alone unless Overwrite is '
             'on. Everything it writes is stamped machine-made and shows as unverified until a person confirms it.')
     return out
 
 
-def channel_spec(run: dict, f: Field, plugin) -> ChannelSpec:
+def channel_spec(run: dict, f: Field, plugin, current: bool = True) -> ChannelSpec:
     """The channel a unit's model in use should have: a gloss field's
     analyzes, the translation field's translates, the time-alignment
-    layer's transcribes inside the regions a request names."""
+    layer's transcribes inside the regions a request names. ``current`` is
+    whether its scores are over today's test set (``scored_on_current_test``)."""
     name = f'{plugin.display_name} ({f.name}, trained on this project)'
     regions = False
     if task_of(plugin) == SPEECH:
         name = f'{plugin.display_name} (trained on this project)'
         description = 'Transcribes proposed segments, learned from this project'
-        summary = speech_summary_for(plugin.display_name, run)
+        summary = speech_summary_for(plugin.display_name, run, current)
         extra = {PREFER_FLAG: True}
         regions = True
     elif task_of(plugin) == TRANSLATION:
         description = f'Drafts free translations into {f.name}, learned from this project'
-        summary = translation_summary_for(plugin.display_name, f.name, run)
+        summary = translation_summary_for(plugin.display_name, f.name, run, current)
         extra = {PREFER_FLAG: True}
     else:
         description = f'Proposes segmentation and glosses for {f.name}, learned from this project'
-        summary = summary_for(plugin.display_name, f.name, run)
+        summary = summary_for(plugin.display_name, f.name, run, current)
         extra = {'request_fields': ANALYZE_REQUEST_FIELDS, PREFER_FLAG: True}
     extras = build_extras(tasks=plugin.tasks, summary=summary, parameters=plugin.parameters(), extra=extra,
                           regions=regions, detect_speech_first=regions)

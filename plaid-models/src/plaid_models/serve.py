@@ -44,7 +44,7 @@ from plaid_client import build_extras
 
 from .access import EVERY, Reach, refused_token_exit, token_refused
 from .cache import ModelCache, RequestQueue, gpu_memory
-from .channels import ChannelSpec, Key, channel_spec, plan_channels, stale_service_ids
+from .channels import ChannelSpec, Key, channel_spec, plan_channels, scored_on_current_test, stale_service_ids
 from .home import Home, is_safe_id
 from . import settings
 from .plugins import Plugins, RequestContext, registry
@@ -267,7 +267,8 @@ def control_extras() -> dict:
     """No task, so no spot in the app offers the channel, and delegation, so
     a reader may ask it."""
     extras = build_extras(tasks=[], summary='Answers the Models page of this project: its documents, the '
-                          'held-out report and recipe of a training, Train now, Use this model for a kept model, '
+                          'test report and recipe of a training, Train now, Make this the current model for a '
+                          'kept model, '
                           'the trainings waiting or under way, and the whole host for an administrator.',
                           delegation=True, extra={'host': HOST_ANSWER})
     return extras
@@ -443,7 +444,8 @@ class Host:
                     continue
                 if task_of(plugin) == TRANSLATION and not serves_language(plugin, f.language, run):
                     continue
-                spec = channel_spec(shown_run(self.records, pid, a.field_id, run), f, plugin)
+                spec = channel_spec(shown_run(self.records, pid, a.field_id, run), f, plugin,
+                                    scored_on_current_test(self.records, pid, a.field_id, run))
                 out[spec.key] = spec
         return out
 

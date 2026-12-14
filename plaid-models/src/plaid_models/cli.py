@@ -30,8 +30,8 @@ offered back to it as services.
       and the report, and publishes the status. Trains nothing.
 
   python -m plaid_models use --url URL --token-file FILE --project ID --field ID --run ID
-      Puts one of a field's kept models in use, as Use this model on the
-      Models page does, and publishes the status.
+      Puts one of a field's kept models in use, as Make this the current
+      model on the Models page does, and publishes the status.
 
   python -m plaid_models status [--project ID] [--run ID]
       Prints the records' view of each field, or one training's recipe.
