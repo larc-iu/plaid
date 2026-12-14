@@ -410,6 +410,7 @@ export const readModelHost = (answer) => {
   const cap = isObject(answer?.cap) ? answer.cap : {};
   const gpu = isObject(answer?.gpu) ? answer.gpu : {};
   return {
+    ...readHostActivity(answer),
     startedAt: str(answer?.startedAt),
     code: { version: str(code.version), changed: code.changed === true },
     projects: list(answer?.projects).filter((id) => typeof id === 'string'),
@@ -435,11 +436,105 @@ export const readModelHost = (answer) => {
   };
 };
 
+const REQUEST_RESULTS = ['done', 'failed', 'stopped', 'gone'];
+const PASS_KINDS = ['nightly', 'asked', 'now'];
+const PROBLEM_KINDS = [
+  'plugin',
+  'not-offered',
+  'refused',
+  'disconnected',
+  'reconnected',
+  'cannot-connect',
+  'ended',
+  'no-projects',
+  'check-failed',
+  'pass-ended',
+  'not-published',
+];
+
 /**
- * Whether a live control service answers `host`: its `extras.host`, the
+ * What a `host` answer of version 2 (`hostVersion`) adds, read as untrusted:
+ * `{requests, tasks, problems, held, lastPass, passRunning}`. `requests` are
+ * the requests the models answered since the server started, newest first,
+ * `tasks` each task's counts with its last failures, `problems` the server's
+ * own, newest first, `held` the projects another account's server holds,
+ * `lastPass` the last training pass or null. Anything malformed reads as
+ * nothing.
+ */
+const readHostActivity = (answer) => {
+  const request = (e) => ({
+    at: str(e.at),
+    projectId: e.projectId,
+    unitId: str(e.unitId),
+    fieldName: str(e.fieldName),
+    task: TASKS.includes(e.task) ? e.task : null,
+    requester: str(e.requester),
+    ms: count(e.ms),
+    result: REQUEST_RESULTS.includes(e.result) ? e.result : null,
+    reason: str(e.reason),
+  });
+  const requests = (v) =>
+    list(v)
+      .filter(isObject)
+      .filter((e) => str(e.projectId))
+      .map(request);
+  const pass = isObject(answer?.lastPass) ? answer.lastPass : null;
+  return {
+    requests: requests(answer?.requests),
+    tasks: list(answer?.tasks)
+      .filter(isObject)
+      .filter((e) => TASKS.includes(e.task))
+      .map((e) => ({
+        task: e.task,
+        requests: count(e.requests) ?? 0,
+        failed: count(e.failed) ?? 0,
+        failures: requests(e.failures),
+      })),
+    problems: list(answer?.problems)
+      .filter(isObject)
+      .filter((e) => PROBLEM_KINDS.includes(e.kind))
+      .map((e) => ({
+        kind: e.kind,
+        at: str(e.at),
+        lastAt: str(e.lastAt),
+        count: count(e.count) ?? 1,
+        projectIds: list(e.projectIds).filter((id) => str(id)),
+        detail: str(e.detail),
+      })),
+    held: list(answer?.held)
+      .filter(isObject)
+      .filter((e) => str(e.projectId))
+      .map((e) => ({ projectId: e.projectId, holder: str(e.holder) })),
+    lastPass:
+      pass && PASS_KINDS.includes(pass.kind) && str(pass.startedAt)
+        ? {
+            kind: pass.kind,
+            startedAt: pass.startedAt,
+            finishedAt: str(pass.finishedAt),
+            trained: count(pass.trained),
+            kept: count(pass.kept),
+            failed: count(pass.failed),
+            skipped: count(pass.skipped),
+          }
+        : null,
+    passRunning: answer?.passRunning === true,
+  };
+};
+
+/**
+ * Whether a control service answers `host`: its `extras.host`, the
  * answer's version. A server of older code lacks it.
  */
 export const answersHost = (service) => count(service?.extras?.host) > 0;
+
+/**
+ * The version of the `host` answer a control service gives, 0 where it gives
+ * none. Version 2 adds requests, problems, held projects and the last pass.
+ */
+export const hostVersion = (service) => count(service?.extras?.host) ?? 0;
+
+/** The version of the `host` answer that tells requests, problems and passes. */
+export const HOST_ACTIVITY = 2;
 
 /** Whether the host trains or has a training waiting: what keeps its view asking. */
 export const hostBusy = (host) => host.training.length > 0 || host.waiting.length > 0;
@@ -885,6 +980,18 @@ export const controlService = (services, serviceId) =>
       s.online !== false &&
       (serviceId ? s.serviceId === serviceId : answersHost(s) && !!str(s.serviceId)),
   ) ?? null;
+
+/**
+ * The project's control service as `controlService` finds it, online first,
+ * else one discovery lists offline (its last registration's extras), or null.
+ */
+export const knownControlService = (services, serviceId) =>
+  controlService(services, serviceId) ??
+  list(services).find(
+    (s) =>
+      isObject(s) && (serviceId ? s.serviceId === serviceId : answersHost(s) && !!str(s.serviceId)),
+  ) ??
+  null;
 
 // ---------------------------------------------------------------------------
 // Further scores, beside the whole-word count.

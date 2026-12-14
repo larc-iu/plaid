@@ -215,3 +215,41 @@ describe('AdminServices release', () => {
     expect(view.container.textContent).toContain('0 registrations');
   });
 });
+
+describe('AdminServices and the model server', () => {
+  // The control service a model server runs on every project says it answers
+  // the Model server tab (`extras.host`). It is shown there, not here, save
+  // where another account holds it offline, so that it can be released.
+  const control = (over) =>
+    svc({
+      serviceId: 'trained-models',
+      serviceName: 'Trained models',
+      extras: { host: 2 },
+      ...over,
+    });
+
+  it('lists no model server control service, live or offline, held by this account or by none', async () => {
+    const c = client({
+      p1: [control({ online: true, claimedBy: 'admin@x.com' }), svc({ online: true })],
+      p2: [control({ claimedBy: 'admin@x.com' })],
+    });
+    const view = await render(c);
+    expect(view.container.textContent).not.toContain('Trained models');
+    expect(view.container.textContent).toContain('Analyzer');
+    expect(view.container.textContent).toContain('1 online, 1 registration');
+  });
+
+  it('keeps a control service another account holds offline, with its Release', async () => {
+    const c = client({
+      p1: [control({ online: true, claimedBy: 'admin@x.com' })],
+      p2: [control({ claimedBy: 'ada@x.com' })],
+    });
+    const view = await render(c);
+    expect(byText(view.container, 'td', 'Held by ada@x.com')).not.toBeNull();
+    expect(view.container.textContent).not.toContain('Alpha');
+    const buttons = releaseButtons(view);
+    expect(buttons).toHaveLength(1);
+    await view.step(async () => buttons[0].click());
+    expect(c.messages.releaseService).toHaveBeenCalledWith('p2', 'trained-models');
+  });
+});

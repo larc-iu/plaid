@@ -8,6 +8,7 @@ import { notifySuccess, notifyError, humanizeError } from '@/utils/feedback';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { compareNames, textIncludes } from '@ui/domain/collation.js';
 import { t, msg } from '@ui/lib/i18n.js';
+import { answersHost } from '@/domain/trainedModels';
 import { ProjectLink } from './ProjectLink';
 
 // Services register per project, so "is the analyze service up" can only be
@@ -75,6 +76,11 @@ const groupByService = (registrations) => {
   });
 };
 
+// R10: a service id belongs to the account that first connected it, and
+// nobody else can run a service under it until an admin releases it. An
+// offline one held by an account other than `me` offers Release.
+const heldBy = (entry, me) => !entry.online && !!entry.claimedBy && entry.claimedBy !== me;
+
 export const AdminServices = ({ client, currentUser }) => {
   const confirm = useConfirm();
   const [registrations, setRegistrations] = useState([]);
@@ -105,7 +111,17 @@ export const AdminServices = ({ client, currentUser }) => {
     load();
   }, [load]);
 
-  const rows = useMemo(() => groupByService(registrations), [registrations]);
+  const me = currentUser?.id;
+  const heldByOther = (entry) => heldBy(entry, me);
+
+  // A model server's control service, which says it answers the Model server
+  // tab, is shown there, not here: only where another account holds it, so
+  // that it can be released.
+  const listed = useMemo(
+    () => registrations.filter((e) => !answersHost(e) || heldBy(e, me)),
+    [registrations, me],
+  );
+  const rows = useMemo(() => groupByService(listed), [listed]);
 
   const discardOne = async (entry) => {
     const ok = await confirm({
@@ -126,11 +142,6 @@ export const AdminServices = ({ client, currentUser }) => {
       notifyError(humanizeError(err), t('Failed to forget the registration'));
     }
   };
-
-  // R10: a service id belongs to the account that first connected it, and
-  // nobody else can run a service under it until an admin releases it.
-  const heldByOther = (entry) =>
-    !entry.online && !!entry.claimedBy && entry.claimedBy !== currentUser?.id;
 
   const releaseOne = async (entry) => {
     const ok = await confirm({
@@ -304,7 +315,7 @@ export const AdminServices = ({ client, currentUser }) => {
           <span className="text-sm text-muted-foreground">
             {t('{online} online, {n, plural, one {# registration} other {# registrations}}', {
               online,
-              n: registrations.filter(isRegistration).length,
+              n: listed.filter(isRegistration).length,
             })}
           </span>
           <Button variant="outline" size="sm" onClick={load} disabled={loading}>
