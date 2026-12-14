@@ -172,7 +172,14 @@ def test_a_starter_who_can_no_longer_write_fails_the_job_with_its_report(monkeyp
     assert client.jobs.rows[job.id]['report']['state'] == 'failed'
 
 
-def test_a_model_that_does_not_answer_is_waited_for_and_asked_again(monkeypatch):
+@pytest.mark.parametrize('failure', [
+    lambda: litellm.APIConnectionError(message='down', llm_provider='openai', model='m'),
+    # A gateway in front of the model answering 502 ended a job as failed two
+    # seconds after it began (prod, 2026-12-08): it is the model not answering.
+    lambda: litellm.BadGatewayError(message='502 Bad Gateway', llm_provider='openai', model='m'),
+    lambda: litellm.APIError(500, 'unmapped provider error', llm_provider='openai', model='m'),
+], ids=['connection', 'gateway', 'unmapped-500'])
+def test_a_model_that_does_not_answer_is_waited_for_and_asked_again(monkeypatch, failure):
     from plaid_client.workflows import llm
     monkeypatch.setattr(llm, 'RETRY_BASE_S', 0)
     client = _client(1)
@@ -182,7 +189,7 @@ def test_a_model_that_does_not_answer_is_waited_for_and_asked_again(monkeypatch)
     def answer(asked, n, kwargs):
         tries['n'] += 1
         if tries['n'] <= 1 + llm.RETRIES:
-            raise litellm.APIConnectionError(message='down', llm_provider='openai', model='m')
+            raise failure()
         return _analyse(asked, n, kwargs)
     use(monkeypatch, Model(answer))
     before = job.now()

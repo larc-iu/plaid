@@ -34,7 +34,7 @@ from plaid_client import DocumentLockLost, PlaidAPIError
 from plaid_client.services import UNKNOWN_FAILURE, requester_message
 from plaid_client.workflows.llm import did_not_answer, is_busy, is_timeout, provider_secrets, transient_errors
 
-from .agent import REPEATING_LINE, TurnCancelled, TurnFailed, token_counter, too_long
+from .agent import REPEATING_LINE, TurnCancelled, TurnFailed, passes_again, token_counter, too_long
 from .limits import (HARMONIZE_MAJORITY, JOB_CALL_DECIDE_AT_TOKENS, JOB_CORE_TRIES, JOB_CORE_WAIT_S,
                      JOB_DECISIONS_PER_CALL, JOB_CALL_MAX_PROMPT_TOKENS,
                      JOB_HEARTBEAT_S, JOB_MODEL_RETRY_S, JOB_REPORT_BUDGET_BYTES, JOB_REPORT_LIST_MAX,
@@ -91,12 +91,15 @@ class JobStopped(Exception):
 def not_answering(e: BaseException) -> bool:
     """A model call that failed because the endpoint is not answering: the
     deadline passed after its retries, the provider could not be reached or
-    was down, or it was still busy after the wait. Not the stretch's fault,
-    so it is asked again later rather than halved (SPEC 3.7)."""
+    was down, or it was still busy after the wait. A 502 from a gateway in
+    front of the model and a server failure the library cannot name count
+    too, as they do for a chat (``passes_again``): a job that met one while
+    planning ended as failed two seconds after it began. Not the stretch's
+    fault, so it is asked again later rather than halved (SPEC 3.7)."""
     if isinstance(e, (StretchFailed, TurnFailed, TurnCancelled)) or too_long(e):
         return False
     return bool(is_timeout(e, litellm) or did_not_answer(e) or is_busy(e, litellm)
-                or isinstance(e, transient_errors(litellm)))
+                or isinstance(e, transient_errors(litellm)) or passes_again(e))
 
 
 def model_refused(e: BaseException) -> bool:
