@@ -96,7 +96,7 @@ const PASS_STATES = {
 
 // A titled box with label and value lines, beside the tables.
 const Facts = ({ title, rows, testId, id, note }) => (
-  <div className="rounded-md border" data-testid={testId} id={id}>
+  <div className="scroll-mt-20 rounded-md border" data-testid={testId} id={id}>
     <div className="border-b px-3 py-2">
       <h3 className="text-sm font-semibold">{title}</h3>
     </div>
@@ -220,7 +220,11 @@ export const ModelServerView = ({ index, host, version, projects, failedOnly, on
       </div>
 
       {full && host.held.length > 0 && (
-        <div className="flex flex-col gap-1 text-sm" data-held id={sectionId(index, 'held')}>
+        <div
+          className="flex scroll-mt-20 flex-col gap-1 text-sm"
+          data-held
+          id={sectionId(index, 'held')}
+        >
           <p>
             {t("Held by another account's model server: {projects}.", {
               projects: listOf(
@@ -256,7 +260,7 @@ export const ModelServerView = ({ index, host, version, projects, failedOnly, on
       )}
 
       {full && (
-        <div id={sectionId(index, 'problems')} className="flex flex-col gap-1">
+        <div id={sectionId(index, 'problems')} className="flex scroll-mt-20 flex-col gap-1">
           <DataTable
             id="admin-model-problems"
             title={t('Problems since the server started')}
@@ -326,7 +330,7 @@ export const ModelServerView = ({ index, host, version, projects, failedOnly, on
             note={
               state === 'failed'
                 ? t(
-                    "Why it failed is in the pass's output: the model server's log for a Train now, else the output of the timer that ran it.",
+                    "Why it failed is in the model server's log for a Train now, and in the output of the nightly training for the others.",
                   )
                 : state === 'finished' && pass.failed
                   ? t('Recent trainings says why each failed.')
@@ -352,7 +356,7 @@ export const ModelServerView = ({ index, host, version, projects, failedOnly, on
           />
         ) : (
           <p
-            className="text-sm text-muted-foreground"
+            className="scroll-mt-20 text-sm text-muted-foreground"
             data-testid="last-pass"
             id={sectionId(index, 'pass')}
           >
@@ -361,7 +365,7 @@ export const ModelServerView = ({ index, host, version, projects, failedOnly, on
         ))}
 
       {full && (
-        <div id={sectionId(index, 'requests')} className="flex flex-col gap-6">
+        <div id={sectionId(index, 'requests')} className="flex scroll-mt-20 flex-col gap-6">
           <DataTable
             id="admin-model-request-counts"
             title={t('Requests since the server started')}

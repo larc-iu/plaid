@@ -357,7 +357,7 @@
   "Running. It needs an update to show its state here.": "En marche. Il doit être mis à jour pour montrer son état ici.",
   "Stopped answering. Refresh to look again.": "Ne répond plus. Actualisez pour regarder à nouveau.",
   "Running, but it did not answer.": "En marche, mais il n’a pas répondu.",
-  "Run by {name}": "Serveur de {name}",
+  "Run by {name}": "Exécuté par {name}",
   "The plug-in {plugin} could not load": "Le module {plugin} n’a pas pu se charger",
   "Something went wrong": "Une erreur s’est produite",
   "{ms, number} ms": "{ms, number} ms",
@@ -370,12 +370,12 @@
   "{n, plural, one {# training failed} other {# trainings failed}} in the last pass.": "{n, plural, one {# entraînement a échoué} other {# entraînements ont échoué}} au dernier passage.",
   "{n, plural, one {# problem} other {# problems}} in the last hour.": "{n, plural, one {# problème} other {# problèmes}} dans la dernière heure.",
   "{n, plural, one {# project is held} other {# projects are held}} by another account's model server.": "{n, plural, one {# projet est tenu} other {# projets sont tenus}} par le serveur de modèles d’un autre compte.",
-  "<b>Run by {name}</b>: {state}": "<b>Serveur de {name}</b> : {state}",
+  "<b>Run by {name}</b>: {state}": "<b>Exécuté par {name}</b> : {state}",
   "Your model server is not running.": "Votre serveur de modèles ne tourne pas.",
   "It was last seen {time}.": "Il a été vu pour la dernière fois le {time}.",
   "Your model server was last seen {time}.": "Votre serveur de modèles a été vu pour la dernière fois le {time}.",
   "The model server run by {name} was last seen {time}.": "Le serveur de modèles de {name} a été vu pour la dernière fois le {time}.",
   "Over since {time}": "Terminé depuis le {time}",
-  "Why it failed is in the pass's output: the model server's log for a Train now, else the output of the timer that ran it.": "La raison de l’échec est dans la sortie du passage : le journal du serveur de modèles pour un Entraîner maintenant, sinon la sortie du minuteur qui l’a lancé.",
-  "Recent trainings says why each failed.": "Entraînements récents indique pourquoi chacun a échoué."
+  "Recent trainings says why each failed.": "Entraînements récents indique pourquoi chacun a échoué.",
+  "Why it failed is in the model server's log for a Train now, and in the output of the nightly training for the others.": "La raison de l’échec est dans le journal du serveur de modèles pour un Entraîner maintenant, et dans la sortie de l’entraînement nocturne pour les autres."
 }

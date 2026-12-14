@@ -18,7 +18,7 @@ import {
 } from '@/domain/trainedModels';
 import { notRunningLine } from '../projects/models/labels.js';
 import { ModelServerView } from './ModelServerView';
-import { passFailures, passState, recentProblems, sectionId } from './modelServerHealth.js';
+import { passFailures, passState, sectionId } from './modelServerHealth.js';
 
 // Every model server that runs for this instance, one after the other, the
 // signed-in admin's own first, under one status line that says at a glance
@@ -149,7 +149,7 @@ const Jump = ({ to, onJump, children }) => (
 
 // One server's line: whose it is, whether it runs, and what to look at in
 // the last hour, the last pass, and the projects another account holds.
-const StatusLine = ({ server, index, now, onFailedOnly }) => {
+const StatusLine = ({ server, index, onFailedOnly }) => {
   const { host } = server;
   const wrong = [];
   if (server.state === 'ready') {
@@ -176,7 +176,7 @@ const StatusLine = ({ server, index, now, onFailedOnly }) => {
                 )}
         </Jump>,
       );
-    const problems = recentProblems(host, now).length;
+    const problems = host.problemsLastHour;
     if (problems)
       wrong.push(
         <Jump key="problems" to={sectionId(index, 'problems')}>
@@ -213,11 +213,12 @@ const StatusLine = ({ server, index, now, onFailedOnly }) => {
   );
 };
 
-// When another account's server runs and none of the caller's does.
+// When another account's server runs and the caller's own, which ran
+// before, does not.
 const OwnNotRunning = ({ seen }) => (
   <p data-status-line data-own-down>
-    <span className="font-semibold">{t('Your model server is not running.')}</span>
-    {seen && <> {t('It was last seen {time}.', { time: dateTime(seen.at) })}</>}
+    <span className="font-semibold">{t('Your model server is not running.')}</span>{' '}
+    {t('It was last seen {time}.', { time: dateTime(seen.at) })}
   </p>
 );
 
@@ -232,9 +233,7 @@ export const AdminModelServer = ({ client }) => {
   const [busy, setBusy] = useState(false);
   // The servers whose requests show the failed ones only, by key.
   const [failedOnly, setFailedOnly] = useState(() => new Set());
-  // The time the status line's hour ends at: when the last answer came, then
-  // every minute.
-  const [now, setNow] = useState(() => Date.now());
+
   const current = useRef([]);
 
   // Look for every server, then ask each.
@@ -254,7 +253,6 @@ export const AdminModelServer = ({ client }) => {
       );
       current.current = asked;
       setServers(asked);
-      setNow(Date.now());
       setSeen(seenOf(services));
       setError(null);
       setPhase('ready');
@@ -276,7 +274,6 @@ export const AdminModelServer = ({ client }) => {
     );
     current.current = asked;
     setServers(asked);
-    setNow(Date.now());
   }, [client]);
 
   useEffect(() => {
@@ -305,10 +302,11 @@ export const AdminModelServer = ({ client }) => {
   }, [look, askAgain, asking]);
 
   // Redrawn every minute, so "Running since" and each training's time go on
-  // counting while nothing is asked, and the status line's hour moves on.
+  // counting while nothing is asked.
+  const [, setTick] = useState(0);
   useEffect(() => {
     if (phase !== 'ready') return undefined;
-    const timer = setInterval(() => setNow(Date.now()), TICK_MS);
+    const timer = setInterval(() => setTick((k) => k + 1), TICK_MS);
     return () => clearInterval(timer);
   }, [phase]);
 
@@ -356,13 +354,14 @@ export const AdminModelServer = ({ client }) => {
     <div className="flex flex-col gap-8" data-testid="model-server">
       <div className="flex flex-wrap items-start gap-3">
         <div className="flex flex-col gap-1 text-sm" data-status>
-          {!servers.some((s) => s.mine) && <OwnNotRunning seen={seen.find((e) => e.mine)} />}
+          {!servers.some((s) => s.mine) && seen.some((e) => e.mine) && (
+            <OwnNotRunning seen={seen.find((e) => e.mine)} />
+          )}
           {servers.map((s, i) => (
             <StatusLine
               key={s.key}
               server={s}
               index={i}
-              now={now}
               onFailedOnly={() => setFailedOnly((was) => new Set(was).add(s.key))}
             />
           ))}

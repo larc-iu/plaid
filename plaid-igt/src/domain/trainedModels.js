@@ -458,7 +458,8 @@ const PROBLEM_KINDS = [
  * `{requests, tasks, problems, held, lastPass, passRunning}`. `requests` are
  * the requests the models answered since the server started, newest first,
  * each once, the last ones with each task's last failures, `tasks` each
- * task's counts, `failedLastHour` how many requests failed in the last hour,
+ * task's counts, `failedLastHour` and `problemsLastHour` how many requests
+ * failed and problems were noted in the last hour, as of the answer,
  * `problems` the server's own, newest first, each with a `count` for an
  * event and null for a fault that stands, `overAt` when it was over or null,
  * and `projectCount` all its projects of which it names some, `held` the projects
@@ -493,6 +494,7 @@ const readHostActivity = (answer) => {
         failed: count(e.failed) ?? 0,
       })),
     failedLastHour: count(answer?.failedLastHour) ?? 0,
+    problemsLastHour: count(answer?.problemsLastHour) ?? 0,
     problems: list(answer?.problems)
       .filter(isObject)
       .filter((e) => str(e.kind))

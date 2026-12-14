@@ -102,6 +102,7 @@ const ACTIVITY = {
   ],
   tasks: [{ task: 'gloss', requests: 2, failed: 1 }],
   failedLastHour: 1,
+  problemsLastHour: 1,
   problems: [
     {
       kind: 'plugin',
@@ -147,6 +148,7 @@ const QUIET = {
   requests: [],
   held: [],
   failedLastHour: 0,
+  problemsLastHour: 0,
 };
 
 const ADMIN = {
@@ -338,9 +340,19 @@ describe('AdminModelServer', () => {
     expect(ada).toMatch(/^Run by Ada Lovelace: Running\./);
   });
 
-  it('says one’s own server is not running even when it was never seen', async () => {
+  it('says nothing of one’s own server where one never ran it and another runs', async () => {
     const v = await mount(fakeClient({ live: { p2: ADA } }));
-    expect(statusLines(v)[0]).toBe('Your model server is not running.');
+    expect(statusLines(v)).toHaveLength(1);
+    expect(statusLines(v)[0]).toMatch(/^Run by Ada Lovelace: Running\./);
+    expect(v.container.textContent).not.toContain('Your model server');
+  });
+
+  it('says nothing of one’s own server while it runs, beside another', async () => {
+    const v = await mount(fakeClient({ live: { p1: ADA, p2: ADMIN }, offline: { p3: ADMIN } }));
+    expect(statusLines(v).map((l) => l.split(':')[0])).toEqual([
+      'Run by Admin',
+      'Run by Ada Lovelace',
+    ]);
   });
 
   it('says no model server runs only when none is online, and when one was last seen', async () => {
@@ -556,6 +568,26 @@ describe('AdminModelServer', () => {
 });
 
 describe('AdminModelServer, what the status line looks at', () => {
+  it('takes both counts from the server’s answer, never the browser’s clock', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const v = await mount(
+      fakeClient({
+        answer: () => ({
+          ...QUIET,
+          failedLastHour: 4,
+          problemsLastHour: 2,
+          problems: ACTIVITY.problems,
+        }),
+      }),
+    );
+    const line =
+      'Run by Admin: Running. 4 requests failed in the last hour. 2 problems in the last hour.';
+    expect(statusLines(v)).toEqual([line]);
+    // Left open two hours with nothing asked: the line stays as the server said.
+    await v.step(async () => vi.advanceTimersByTimeAsync(2 * 60 * 60000));
+    expect(statusLines(v)).toEqual([line]);
+  });
+
   it('flags a finished pass whose trainings failed, and says where to look', async () => {
     const v = await mount(
       fakeClient({
@@ -575,7 +607,7 @@ describe('AdminModelServer, what the status line looks at', () => {
       }),
     );
     expect(v.container.querySelector('[data-note]').textContent).toBe(
-      "Why it failed is in the pass's output: the model server's log for a Train now, else the output of the timer that ran it.",
+      "Why it failed is in the model server's log for a Train now, and in the output of the nightly training for the others.",
     );
   });
 
