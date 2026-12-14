@@ -489,7 +489,13 @@ class Host:
         server could be read. One at a time: the loop's, and the one Use
         this model runs at once."""
         with self._sync_lock:
-            return self._sync()
+            # A check that read the projects ends the standing problems it
+            # did not find again (activity.py).
+            self.activity.begin_check()
+            ok = self._sync()
+            if ok:
+                self.activity.end_check()
+            return ok
 
     def _sync(self) -> bool:
         try:

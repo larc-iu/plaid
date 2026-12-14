@@ -161,8 +161,12 @@ def test_a_plug_in_that_cannot_load_is_a_problem(tmp_path, monkeypatch):
     # One entry however often it is found, naming the plug-in, and nothing of
     # the error, which the log has.
     [p] = host.activity_state()['problems']
-    assert p == {'kind': act.PLUGIN, 'plugin': 'lookup', 'projectIds': [F.PID], 'count': None,
-                 'at': p['at'], 'lastAt': p['lastAt']}
+    assert p == {'kind': act.PLUGIN, 'plugin': 'lookup', 'projectIds': [F.PID], 'projectCount': 1, 'count': None,
+                 'at': p['at'], 'lastAt': p['lastAt'], 'overAt': None}
+    # Found no more at a check: over.
+    monkeypatch.undo()
+    host.sync()
+    assert host.activity_state()['problems'][0]['overAt']
 
 
 def test_the_last_pass_says_how_it_started_and_what_came_of_its_fields(tmp_path):
@@ -199,7 +203,7 @@ def test_the_host_answers_the_last_pass_and_whether_one_runs(tmp_path):
     with open(home.path / 'train.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         assert host.activity_state()['passRunning'] is True
-    assert set(state) == {'requests', 'tasks', 'problems', 'held', 'lastPass', 'passRunning'}
+    assert set(state) == {'requests', 'tasks', 'failedLastHour', 'problems', 'held', 'lastPass', 'passRunning'}
 
 
 def test_a_request_through_a_channel_service_hands_on_the_noting_helper(tmp_path):
@@ -257,3 +261,57 @@ def test_a_pass_says_how_it_ended(tmp_path, monkeypatch):
     with pytest.raises(SystemExit):
         t.run()
     assert home.records.last_pass()['ended'] == 'failed'
+
+
+def test_a_connection_that_came_back_ends_the_loss_and_a_new_loss_is_not_over():
+    activity = act.Activity()
+    activity.problem(act.DISCONNECTED, 'a')
+    activity.problem(act.RECONNECTED, 'a')
+    back, lost = activity.state()['problems']
+    assert lost['overAt'] and back['overAt'] is None
+    activity.problem(act.DISCONNECTED, 'b')
+    assert activity.state()['problems'][0]['overAt'] is None
+
+
+def test_a_check_ends_the_standing_problems_it_does_not_find_again():
+    activity = act.Activity()
+    activity.begin_check()
+    activity.problem(act.PLUGIN, 'a', plugin='x')
+    activity.problem(act.NO_PROJECTS)
+    activity.end_check()
+    assert [p['overAt'] for p in activity.state()['problems']] == [None, None]
+    activity.begin_check()
+    activity.problem(act.PLUGIN, 'a', plugin='x')
+    activity.end_check()
+    plugin, projects = activity.state()['problems']
+    assert plugin['overAt'] is None and projects['overAt']
+    # An event is never over by a check.
+    activity.problem(act.REFUSED, 'a')
+    activity.begin_check()
+    activity.end_check()
+    assert activity.state()['problems'][0]['overAt'] is None
+
+
+def test_the_failures_of_the_last_hour_are_counted(monkeypatch):
+    activity = act.Activity()
+    clock = [1000.0]
+    monkeypatch.setattr(act.time, 'monotonic', lambda: clock[0])
+
+    def fail():
+        activity.request(servicetest.Helper(), project_id='p', unit_id='u', field_name=None, task='gloss',
+                         requester=None).helper.error('no')
+
+    fail()
+    clock[0] += act.LAST_HOUR + 1
+    fail()
+    fail()
+    state = activity.state()
+    assert state['failedLastHour'] == 2 and state['tasks'][0]['failed'] == 3
+
+
+def test_a_problem_names_twenty_projects_and_counts_them_all():
+    activity = act.Activity()
+    for i in range(25):
+        activity.problem(act.DISCONNECTED, f'p{i}')
+    [p] = activity.state()['problems']
+    assert len(p['projectIds']) == act.PROJECT_NAMES and p['projectCount'] == 25

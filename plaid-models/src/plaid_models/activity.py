@@ -30,6 +30,11 @@ FAILURES = 5
 PROBLEMS = 50
 #: A reason is cut to this many characters.
 TEXT = 300
+#: The window, in seconds, of ``failedLastHour``: the failed requests the
+#: tab's status line counts.
+LAST_HOUR = 3600
+#: How many projects a problem names. Its ``projectCount`` counts them all.
+PROJECT_NAMES = 20
 
 #: How a request ended: answered, failed, stopped by the person who asked,
 #: or ended with nobody waiting any more (the server forgot it).
@@ -53,6 +58,8 @@ NOT_PUBLISHED = 'not-published'  # a project's Models tab could not be updated
 #: count, since a count would be the number of checks. The others are
 #: events, each counted.
 STANDING = frozenset({PLUGIN, NOT_OFFERED, CANNOT_CONNECT, NO_PROJECTS, CHECK_FAILED})
+#: The problems a connection that came back ends.
+HEALED_BY_RECONNECT = frozenset({DISCONNECTED, CANNOT_CONNECT})
 
 
 def _cut(text) -> Optional[str]:
@@ -126,6 +133,10 @@ class Activity:
         self._problems: deque = deque(maxlen=PROBLEMS)
         self._held: Dict[str, Optional[str]] = {}
         self._ids = itertools.count(1)
+        # When requests failed (time.monotonic), for the last hour's count.
+        self._failed_at: deque = deque(maxlen=10000)
+        # The standing problems found in the check of the projects under way.
+        self._found: Optional[set] = None
 
     # --- requests ----------------------------------------------------------------
 
@@ -144,6 +155,7 @@ class Activity:
             counts['requests'] += 1
             if entry['result'] == FAILED:
                 counts['failed'] += 1
+                self._failed_at.append(time.monotonic())
                 self._failures.setdefault(entry['task'], deque(maxlen=FAILURES)).appendleft(entry)
 
     # --- the server's own problems ------------------------------------------------
@@ -153,21 +165,45 @@ class Activity:
         plug-in) as an earlier one is that one again: its last time, its
         projects, and for an event its count, and it moves to the front. So
         a lost connection on forty projects is one entry, and a plug-in that
-        cannot load is one entry however often it is found."""
+        cannot load is one entry however often it is found. A problem noted
+        again is no longer over."""
         at = now_iso()
         with self._lock:
             same = next((p for p in self._problems if p['kind'] == kind and p['plugin'] == plugin), None)
             if same is None:
-                same = {'kind': kind, 'plugin': plugin, 'at': at, 'lastAt': at,
-                        'count': None if kind in STANDING else 0, 'projectIds': []}
+                same = {'kind': kind, 'plugin': plugin, 'at': at, 'lastAt': at, 'overAt': None,
+                        'count': None if kind in STANDING else 0, 'projects': []}
             else:
                 self._problems.remove(same)
             same['lastAt'] = at
+            same['overAt'] = None
             if same['count'] is not None:
                 same['count'] += 1
-            if project_id and project_id not in same['projectIds'] and len(same['projectIds']) < 20:
-                same['projectIds'].append(project_id)
+            if project_id and project_id not in same['projects']:
+                same['projects'].append(project_id)
             self._problems.appendleft(same)
+            if kind == RECONNECTED:
+                for p in self._problems:
+                    if p['kind'] in HEALED_BY_RECONNECT and p['overAt'] is None:
+                        p['overAt'] = at
+            if kind in STANDING and self._found is not None:
+                self._found.add((kind, plugin))
+
+    def begin_check(self) -> None:
+        """A check of the projects begins: the standing problems it finds
+        are noted as found."""
+        with self._lock:
+            self._found = set()
+
+    def end_check(self) -> None:
+        """A check of the projects ran to its end: a standing problem it did
+        not find again is over, now."""
+        at = now_iso()
+        with self._lock:
+            found, self._found = self._found or set(), None
+            for p in self._problems:
+                if p['kind'] in STANDING and p['overAt'] is None and (p['kind'], p['plugin']) not in found:
+                    p['overAt'] = at
 
     def held(self, project_id: str, holder: Optional[str]) -> None:
         """A project this server leaves alone because another account's
@@ -178,17 +214,24 @@ class Activity:
     # --- what the admin area reads ------------------------------------------------
 
     def state(self) -> dict:
-        """``{requests, tasks, problems, held}``: the requests newest first,
-        each once, the last ones kept besides the failures of each task, the
-        counts of each task, the problems newest first, and the projects
-        another account's server holds."""
+        """``{requests, tasks, failedLastHour, problems, held}``: the
+        requests newest first, each once, the last ones kept besides the
+        failures of each task, the counts of each task, how many requests
+        failed in the last hour, the problems newest first (each with when
+        it was over, or None), and the projects another account's server
+        holds."""
         with self._lock:
             kept = {r['id']: r for r in self._requests}
             for failures in self._failures.values():
                 for f in failures:
                     kept.setdefault(f['id'], f)
             requests = sorted(kept.values(), key=lambda r: r['id'], reverse=True)
+            since = time.monotonic() - LAST_HOUR
+            problems = [{k: v for k, v in p.items() if k != 'projects'}
+                        | {'projectIds': p['projects'][:PROJECT_NAMES], 'projectCount': len(p['projects'])}
+                        for p in self._problems]
             return {'requests': [dict(r) for r in requests],
                     'tasks': [{'task': task, **counts} for task, counts in sorted(self._counts.items())],
-                    'problems': [{**p, 'projectIds': list(p['projectIds'])} for p in self._problems],
+                    'failedLastHour': sum(1 for t in self._failed_at if t >= since),
+                    'problems': problems,
                     'held': [{'projectId': pid, 'holder': name} for pid, name in sorted(self._held.items())]}
