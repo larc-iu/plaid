@@ -1761,6 +1761,7 @@ Deactivated accounts receive none.
 It must start with a single `/`, and hold no backslash, space or control character.
 Its first segment names the app (`igt`, `ud` or `umr`), and the rest is a page of that app.
 * `data`: a JSON object of at most 4096 bytes, for an app that shows a kind in its own words.
+Both clients pass it as sent, so its keys read the same in every language.
 
 An app that knows a notification's `kind` may show it from `data` in the reader's language.
 Any other is shown with its `title` and `body` as sent.
