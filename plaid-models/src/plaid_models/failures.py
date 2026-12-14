@@ -7,7 +7,8 @@ error, which it shows as it comes.
 - ``interrupted: ...``: the pass, or a training script, was stopped before
   the run ended (``INTERRUPTED``). A script killed by another signal, a
   crash, says its signal.
-- anything else: the error's last meaningful line, trimmed.
+- ``error``: an error with no line to show (only progress bars printed).
+- anything else: the error's last meaningful line, cleaned (:func:`clean`).
 """
 
 import re
@@ -19,16 +20,23 @@ from typing import Optional
 OUT_OF_MEMORY = 'out-of-memory'
 #: A run's reason when the pass or its training script was stopped.
 INTERRUPTED = 'interrupted: the pass was stopped before this run ended'
+#: A run's reason when it failed on an error with no line to show.
+ERROR = 'error'
 #: How long an error's line may be in the records and the status.
 DETAIL_LENGTH = 300
 
-# CUDA's and torch's words for it: "CUDA out of memory", "CUDA error: out of
-# memory", torch.cuda.OutOfMemoryError, and cuDNN/cuBLAS failing to allocate.
-_OOM = re.compile(r'CUDA out of memory|CUDA error: out of memory|OutOfMemoryError'
-                  r'|CUBLAS_STATUS_ALLOC_FAILED|CUDNN_STATUS_ALLOC_FAILED|CUDNN_STATUS_NOT_ENOUGH_WORKSPACE')
+# CUDA's and torch's own words for it, nothing looser.
+_OOM = re.compile(r'CUDA out of memory|torch\.(?:cuda\.)?OutOfMemoryError')
 #: The signals that stop a script on purpose (Ctrl+C, kill, a closed terminal).
 _STOPPED = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
 _ANSI = re.compile(r'\x1b\[[0-9;?]*[A-Za-z]')
+_CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f]')
+# An absolute path: a slash that does not follow a word, a dot, a colon or
+# another slash (so a URL or 3/4 is left alone), up to a space, quote,
+# bracket, comma, semicolon or colon (so file.py:12 keeps its line).
+_PATH = re.compile(r'(?<![\w.:/~])/[^\s\'"()\[\]<>,;:]*')
+# A tqdm bar: "45%|####".
+_BAR = re.compile(r'%\|')
 
 
 class StepFailed(RuntimeError):
@@ -57,23 +65,40 @@ def failure_reason(e: BaseException) -> str:
             name = signal.Signals(-returncode).name
         except ValueError:
             name = f'signal {-returncode}'
-        return f'{e} Killed by {name}.'[:DETAIL_LENGTH]
-    line = last_line(tail) if tail else None
-    if not line:
+        return clean(f'{e} Killed by {name}.')
+    if tail:
+        line = last_line(tail)
+    else:
         line = str(e) if isinstance(e, SystemExit) else last_line(text)
-    return (line or type(e).__name__)[:DETAIL_LENGTH]
+    return clean(line or '') or ERROR
+
+
+def clean(line: str) -> str:
+    """An error's line as every member of a project may read it: each
+    absolute path cut to its last component, so that no home folder or
+    server layout shows, control characters and escape codes removed, and
+    at most ``DETAIL_LENGTH`` characters."""
+    line = _CONTROL.sub('', _ANSI.sub('', line.replace('\t', ' ')))
+
+    def last(m):
+        parts = [p for p in m.group(0).split('/') if p]
+        return parts[-1] if parts else m.group(0)
+
+    return _PATH.sub(last, line).strip()[:DETAIL_LENGTH]
 
 
 def last_line(text: str) -> Optional[str]:
     """The last meaningful line of what a script printed: the exception's
     line of its last traceback when it printed one (the first line after it
-    that is not indented), otherwise its last line with text. A progress bar
-    redrawn with a carriage return counts by its last drawing."""
-    lines = [_ANSI.sub('', ln.split('\r')[-1]).rstrip() for ln in text.split('\n')]
+    that is not indented), otherwise its last line with text that is not a
+    progress line (one redrawn with a carriage return, or a tqdm bar). None
+    when nothing is left."""
+    raw = [ln[:-1] if ln.endswith('\r') else ln for ln in text.split('\n')]
+    lines = [_ANSI.sub('', ln.split('\r')[-1]).rstrip() for ln in raw]
     starts = [i for i, ln in enumerate(lines) if ln.startswith('Traceback (most recent call last)')]
     if starts:
         for ln in lines[starts[-1] + 1:]:
             if ln and not ln[0].isspace():
                 return ln
-    lines = [ln.strip() for ln in lines if ln.strip()]
-    return lines[-1] if lines else None
+    kept = [ln.strip() for r, ln in zip(raw, lines) if ln.strip() and '\r' not in r and not _BAR.search(ln)]
+    return kept[-1] if kept else None

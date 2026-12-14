@@ -175,6 +175,38 @@ def test_the_reason_of_a_failure_raised_in_process():
     assert last_line('') is None
 
 
+def test_an_errors_line_is_cleaned_of_paths_and_control_characters():
+    from plaid_models.failures import clean
+    # A traceback's line with a path: only its last component stays.
+    assert clean("FileNotFoundError: [Errno 2] No such file or directory: '/home/op/.plaid-models/p1/lex.tsv'") \
+        == "FileNotFoundError: [Errno 2] No such file or directory: 'lex.tsv'"
+    # Two paths, one with a line number, and a URL and a fraction left alone.
+    assert clean('cannot copy /srv/plaid/work/a.bin to /mnt/data/b.bin at /opt/x/train.py:12, '
+                 'see http://core:8080/api/v1 for 3/4') \
+        == 'cannot copy a.bin to b.bin at train.py:12, see http://core:8080/api/v1 for 3/4'
+    # Escape codes and other control characters go.
+    assert clean('\x1b[31mValueError\x1b[0m: bad\x07 value\x00\tnow') == 'ValueError: bad value now'
+    assert len(clean('x' * 1000)) == 300
+
+
+def test_the_reason_is_never_a_progress_bar():
+    from plaid_models.failures import ERROR, OUT_OF_MEMORY, StepFailed, failure_reason, last_line
+    bar = 'epoch 1:  45%|####      | 9/20 [00:03<00:04]'
+    assert last_line(f'loading the lexicon\n{bar}\n') == 'loading the lexicon'
+    assert last_line('ready\r\nstep 1\rstep 2\rstep 3\n') == 'ready'
+    # Nothing but progress: the plain Error, with no detail.
+    assert failure_reason(StepFailed('step.py failed (exit 1).', 1, f'step 1\rstep 2\n{bar}\n')) == ERROR
+    # Out of memory only on CUDA's or torch's own words.
+    assert failure_reason(StepFailed('x', 1, 'torch.OutOfMemoryError: oops')) == OUT_OF_MEMORY
+    assert failure_reason(StepFailed('x', 1, 'MemoryError: out of memory')) == 'MemoryError: out of memory'
+
+
+def test_an_error_with_no_line_has_no_detail(tmp_path):
+    run, entry = failed_entry(tmp_path, 'import sys\nsys.stderr.write("50%|#####| 1/2\\r")\nsys.exit(1)\n')
+    assert run['reason'] == 'error'
+    assert entry['failure'] == 'error' and 'failureDetail' not in entry
+
+
 def test_a_killed_pass_is_published_at_once_even_for_a_project_this_pass_skips(tmp_path):
     client = F.FakeClient(F.project(), docs(12))
     home = Home(tmp_path)

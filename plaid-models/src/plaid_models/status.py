@@ -48,7 +48,8 @@ keep-the-better compares it.
 A failed history entry has ``failure``, a code: ``predicts-nothing``,
 ``out-of-memory`` (the GPU ran out of memory), ``interrupted`` (the pass or
 its training script was stopped, a killed pass found by the next one) or
-``error``, which has ``failureDetail``, the error's last line as it came.
+``error``, which has ``failureDetail``, the error's last line cleaned of
+paths and control characters, where it had one.
 
 ``checkedAt`` is not written on its own: a nightly pass that changes
 nothing else writes nothing, to keep the audit log quiet. So it reads "as
@@ -61,7 +62,7 @@ from typing import Dict, Iterable, List, Optional
 from plaid_client.workflows.igt.config import read_igt, read_igt_namespace
 
 from . import settings
-from .failures import OUT_OF_MEMORY
+from .failures import ERROR, OUT_OF_MEMORY
 from .planner import KEEP, minimum_sentences, next_training_at
 from .project import STATUS_KEY
 from .tasks import GLOSS, SPEECH, TASKS, TRANSLATION, project_units
@@ -200,7 +201,7 @@ def history_entry(run: dict, active_id: Optional[str], kept_ids, has_report: boo
             out['failure'] = 'interrupted'
         else:
             out['failure'] = 'error'
-            if reason:
+            if reason and reason != ERROR:
                 out['failureDetail'] = reason
     out['recipe'] = has_recipe
     return out
