@@ -77,6 +77,16 @@ export const dateTime = (iso) => {
     : d.toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
 };
 
+// `dateTime` with the seconds, e.g. "Dec 12, 2026, 3:12:05 AM", for times a
+// minute does not tell apart. '' for falsy/invalid.
+export const dateTimeSeconds = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'medium' });
+};
+
 // A localized date with no time, e.g. "Dec 12, 2026". '' for falsy/invalid.
 export const fullDate = (iso) => {
   if (!iso) return '';
