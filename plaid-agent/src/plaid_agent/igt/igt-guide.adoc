@@ -1833,6 +1833,7 @@ Confirming a segment's times or speaker confirms its text too.
 The model is MMS (Pratap et al. 2024), adapted to the project's segments, and its weights are under the CC-BY-NC 4.0 licence.
 
 A trained model is offered in **Auto-analyze** like any other service: an analysis model for proposing segmentation and glosses, a translation model for translating (see <<_auto_analyze>>).
+A sentence too long for the translation model to translate whole is left untranslated, and **Auto-analyze** says how many were apart from the sentences it could not translate.
 Where the project sets no default for that step under **Settings → Services**, and you have not picked a method yourself, the dialog starts on it.
 A transcription model is offered in the **Media** tab as a transcription service (see <<_media>>).
 It transcribes inside proposed segments only, so it runs with **Detect speech first** on, and a segment longer than the longest it was trained on stays a proposal.
@@ -1844,7 +1845,7 @@ A project with neither has no Models tab.
 Whether a model server runs is asked when the project's page opens and when the page comes back into view.
 While no model server runs for it, the tab shows only that the model server is not running, on every view and on a training's page reached from a link.
 When one starts, the tab shows its content within 15 seconds, without a reload.
-Before the first training, the tab shows a block for each gloss field, and a translation or speech-to-text block appears after the first training.
+Before the first training, the tab shows a block for each field the model server trains for, once the server has checked the project.
 It has **Documents** and a tab for each task a model is trained for, in the order of analysis: **Speech-to-text**, **Translation**, then **Word analysis**.
 It opens on the first of those tasks.
 Each task's tab opens with the model's name, what it does and the work to cite, as the server gives them.
@@ -1853,6 +1854,8 @@ The block says when the model in use was trained and on how many sentences, and 
 A translation field counts the sentences with a checked translation.
 Where the next training trains the field whatever the count, as after its language changed, the block says so instead.
 A mark beside the switch says when the field is training now or its last training failed.
+Where the latest training put no model in use, the block says why and when the field trains again: its training was stopped before it finished, it could not be compared with the model in use, or the field has too few checked sentences to both train and test a model.
+After a failed training, a block with no count to wait for says the field trains again once its checked sentences change.
 A field that is training says since when and for how long, and one waiting its turn says since when it waits and how many trainings are ahead of it, this project's and other projects' alike, for example "Waiting to train since 14 Dec 2026, 10:02. 2 trainings ahead."
 When the one training ahead is another field of this project, the block names that field instead: "Waiting to train since 14 Dec 2026, 10:02, after Gloss."
 While the tab is in view, it reads the project and its trainings again every 30 seconds, every 10 seconds while a training of the project waits or runs, and when you come back to it.
@@ -1876,12 +1879,13 @@ The score in **Trainings** is each training's own, as scored when it trained.
 A training's page compares it with the model then in use on the same test sentences.
 
 When a training fails, or does not beat the model in use, the model in use stays.
-Under the block, **Trainings** lists the field's last trainings, ten by default, and any older model still kept, with their date, size, score, result and what started each one (**Started by**).
+Under the block, **Trainings** lists the field's last trainings, ten by default, and any older model still kept, with their date, size, score, result and who started each one (**Started by**): the person who asked for it with **Train now** or by turning the field on, or **Nightly training**.
 Two trainings in the same minute show their seconds.
-A result is **Success** (it scored better than the model then in use, or was the first model), **No improvement** (it did not, and was not kept) or **Failed**.
-A failed result says why in a few words: **Out of GPU memory**, **Interrupted** (stopped before it finished), **No output** (its model proposed nothing) or **Error**.
+A result is **Success** (it scored better than the model then in use, or was the first model), **No improvement** (it did not, and was not kept), **Put in use** (it went into use without a comparison), **Not used** (the model then in use could not be scored to compare with it) or **Failed**.
+A training's page says in one sentence why a model was put in use without a comparison: the model before it translated into another language, was trained on some of the test sentences, could no longer be loaded, or was made by another method and could not be scored.
+A failed result says why in a few words: **Out of GPU memory**, **Interrupted** (stopped before it finished), **No output** (its model proposed nothing), **No score** (its model got no score on the test sentences), **Did not start** (the model server could not start it) or **Error**.
 The training whose model the project uses now is marked **Current model**.
-A training waiting or under way is listed first, as **Waiting** or **Training now**, and its page gives what is known so far: since when it waits or trains, when it was asked for, what started it, and how many sentences it trains and is tested on, with no scores yet.
+A training waiting or under way is listed first, as **Waiting** or **Training now**, and its page gives what is known so far: since when it waits or trains, when it was asked for, who started it and for what reason, and how many sentences it trains and is tested on, with no scores yet.
 
 **Test set changed** marks a training started because some sentences the model in use trained on had become test sentences.
 Its score does not compare directly with earlier rows.
@@ -1899,13 +1903,13 @@ The segmentation F1 compares words in order and skips a word the model leaves bl
 For translation they are chrF and BLEU, and any score the server adds later, shown by its name.
 Each score the app knows has a one-line definition, and the scores of the model then in use stand beside them when the two were compared.
 
-**Training details**, closed until you open it, gives the method and its own settings, then the data in plain words: what started the training, how many sentences it trained and was tested on, and the documents set by hand to either side.
+**Training details**, closed until you open it, gives the method and its own settings, then the data in plain words: the reason for the training, how many sentences it trained and was tested on, and the documents set by hand to either side.
 The versions of the method and the code come last.
 **Copy the full record** puts every detail the trainer recorded on the clipboard as tab-separated text.
 A training from before details were recorded says so.
 
 A failed training's page says it failed and produced no scores.
-Under that is its cause where the trainer recorded one: a model that proposed nothing, a training that ran out of GPU memory, a training stopped before it finished, or an error with its own message.
+Under that is its cause where the trainer recorded one: a model that proposed nothing, a model that got no score, a training that ran out of GPU memory, a training stopped before it finished, a training the model server could not start, or an error with its own message.
 Then comes the data it had to train and test on.
 
 **Most frequent mix-ups** lists the words the model most often got wrong: the form as segmented, the correct gloss, the model's gloss and how often, with the model's segmentation only where it differs.
@@ -1960,12 +1964,14 @@ Its block says so and shows only its past trainings.
 A translation field needs its language before it can be turned on.
 A maintainer types it under **Settings → Annotation**, in the field's **Language (ISO 639-3)** column (see <<_annotation>>).
 Until then the field's block links there, to the field's list.
-Changing the language trains the field's model again at the next training, and **Trainings** says it was started by **Language changed**.
+Changing the language trains the field's model again at the next training, and its page gives **Language changed** as its reason.
+A language written two ways, such as `eng` and `en`, is one language, and changing one for the other trains nothing.
 Until then, and while a training for the new language fails, the model trained for the old language is not offered, and its block says so.
 
 Trainings normally run at night.
 Each field's **Train now** asks for a training of that field alone, when it is on.
 The training runs when the field has enough checked sentences.
+When the model server refuses it, or the training that turning a field on asks for, a message says why.
 The server trains one model at a time, for all projects: a training asked for while another runs waits its turn and starts by itself when the server is free, also after the server restarts.
 Members who do not maintain the project read that maintainers manage training.
 

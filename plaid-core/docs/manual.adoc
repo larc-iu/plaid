@@ -2819,6 +2819,8 @@ The first account whose `serve` offers a project's trained models holds their se
 That server leaves the project alone until it is restarted.
 An account that stops maintaining a project, made a writer or a reader or removed, no longer holds its services there.
 Its `train` skips the project too, with one line in the log, such as `Lexicon work (ID): skipped, the model server of Ada holds it.`, and trains and publishes nothing there.
+`rescore` skips it the same way, and `use` on it stops with one line saying that the model server of Ada holds it.
+A pass that finds a training on it stopped records the training as failed and publishes nothing there.
 An administrator's server covers every IGT project, so a maintainer's own server suits a Plaid server where no administrator runs one.
 To move a project to another account's server, the account whose server held it stops its `serve` and `train`, and an administrator releases the project's services in the IGT app's admin area, under **Services**.
 
@@ -2839,6 +2841,7 @@ It gives each word form the analysis people gave it most often, so its score is 
 The first training downloads CWoMP's base model, LaBSE, from Hugging Face, so the machine needs to reach it then.
 CWoMP's encoder is trained with LoRA: a training makes a small adapter and leaves LaBSE as it is, so a model takes about 0.1 GB on disk.
 Loading a model reads LaBSE as well, so a machine that serves a model it did not train needs to reach Hugging Face once, the same as for a first training.
+A copy of LaBSE in the cache that lacks a file is fetched again at a load, as at a training, and when it cannot be, the log says to run the model server once with network access or to copy the cache from a machine that has it.
 A model records which copy of LaBSE it was trained on, by its configuration, tokenizer and weight files, and refuses to load on a copy whose files differ, so such a copy means training every CWoMP field again.
 `serve` holds LaBSE in memory once, whatever the number of projects with a CWoMP model, and puts each project's adapter on it for that project's requests.
 
@@ -2855,6 +2858,7 @@ It trains such a field when it has no model yet, when its checked sentences grew
 These numbers, and the others below, are defaults that the home folder's settings file may change (see <<Trained model settings>>).
 It keeps the better of the new model and the one in use, scored on the same test sentences, and a pass with nothing new to learn changes nothing.
 When the model in use cannot be scored, the new model is not used, and the next pass trains the field again.
+When that pass cannot score it either, its new model goes into use, as for a model in use that no longer loads.
 A new model goes into use without a comparison only when there is no model yet, when the model in use translates into another language, when it trained on part of the test sentences, when its files are gone, when it no longer loads on the base model it was built on, or when it was made by another plug-in or another version of its training and cannot be scored.
 A field whose model in use has lost its files trains at the next pass.
 After an upgrade that changes how a plug-in trains, each field trains once more at its next pass, and the better of the two models stays in use.
@@ -2906,7 +2910,8 @@ A model in use whose folder is missing from the home folder is not offered, and 
 Through it, members read the project's documents with their sides and each training's held-out report, which stays in the home folder.
 A maintainer may also press a field's **Train now** there, or **Make this the current model** on a kept model.
 An IGT project has the tab while a `serve` covers it, also before any pass, and keeps it once a pass has reached it.
-Before any pass the tab shows the project's gloss fields, and its translation and speech-to-text fields after the first pass.
+At its start `serve` publishes the status of each project it covers that has none, so such a project keeps the tab, and its gloss, translation and speech-to-text fields show, before any pass.
+A field that no pass has decided shows as off, as short of checked sentences with its count, or with its count alone.
 A project that no pass has reached has no tab while no `serve` covers it.
 Without `serve`, the Models tab shows only that the model server is not running, with no switches, so a maintainer switches on a project's first field while a `serve` covers the project.
 The Trained models service declares no task, so the app never offers it as a way to analyze, tokenize or translate.
@@ -2937,8 +2942,11 @@ A waiting training survives a restart of `serve`, and any pass that reaches its 
 A field that a pass already trained, or tried to, after the training was asked for is decided as a nightly pass decides it, so it is not trained twice.
 What a stopped pass had decided to train and had not begun, a Train now included, waits for the next nightly pass, which decides that field again on its data.
 One that its pass does not train, because the field was switched off or has too few checked sentences, is dropped.
-One left by a pass that `serve` started and that ended before reaching it, such as a pass whose plug-in cannot run, ends as failed, with "The model server could not start this training. An administrator can see why in its log." in the field's history, so that a pass failing at its start is not started again and again.
+One left by a pass that `serve` started and that ended before reaching it, such as a pass whose plug-in cannot run, ends as failed, and the field's history says that the model server could not start it, so that a pass failing at its start is not started again and again.
+The pass's own output in `serve`'s log says why.
 While a training of the field waits or is under way, a **Make this the current model** on it is refused with "This field has a training waiting or under way. Try again when it ends."
+Each refusal of the Trained models service goes out with a code beside its English sentence, and the IGT app shows the refusals it knows in the reader's language.
+A training asked for records who asked, and the Models tab shows their name under Started by, where a training no person asked for shows as the nightly training.
 A training of another field or another project does not hold it back.
 A Train now that `serve` starts runs to its end even when `serve` is stopped from its terminal.
 
@@ -2974,10 +2982,10 @@ It is one of four kinds:
 * `models.new-model`: the new model replaced the one in use, with both scores.
 * `models.not-better`: the model in use stays, with both scores.
 
-Each score is given with what it was tested on: test words for word analysis, sentences for translation, segments for speech-to-text.
+Each score is given with what it was tested on: test sentences and their words for word analysis, sentences for translation, segments for speech-to-text.
 
 A failure is sent only when the field's previous training did not fail for the same reason, so a field that fails the same way every night sends one notification.
-The reasons are out of GPU memory, interrupted, no output, and an error, and any two errors count as the same reason.
+The reasons are out of GPU memory, interrupted, no output, no score, not started, and an error, and any two errors count as the same reason.
 A training stopped before it finished counts as a failure for the reason "interrupted", sent by the next pass when it finds it.
 Its link opens the training's page on the project's Models tab.
 A Train now sends one as a nightly pass does, and `rescore`, `use` and `serve` send none.
@@ -3024,7 +3032,7 @@ A model loads on the base model in the home folder and refuses to load on any ot
 A translation field trains only from 200 checked sentences (by default), since a model trained on fewer makes text up.
 A tenth of each training's sentences (by default) is set aside to choose the best epoch by chrF, and training stops after three epochs without a better one.
 A sentence whose words and glosses or whose translation are longer than the model's limits (`max_source_tokens` and `max_target_tokens` in the settings file) is left out of training, and the training's details give how many were.
-A request never writes a cut translation: a sentence too long for the model to read or to translate whole is left untranslated, and the app counts it among the sentences it could not translate.
+A request never writes a cut translation: a sentence too long for the model to read or to translate whole is left untranslated, and the app counts it apart from the sentences it could not translate.
 
 A model is scored on its held-out sentences by chrF, the main score, and BLEU, both as sacreBLEU computes them by default.
 BLEU counts words between spaces, so it means little for a language written without them, such as Chinese, Japanese, Thai, Lao, Khmer or Burmese, and chrF is the score to read there.
