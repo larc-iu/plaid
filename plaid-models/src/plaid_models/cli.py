@@ -13,9 +13,10 @@ offered back to it as services.
       maintainers, unless --no-notify (or notify = false in settings.toml).
 
   python -m plaid_models train ... --project ID --now
-      Train now: trains each field of that project that has enough data,
-      without waiting for growth. The server runs this when a maintainer
-      presses Train now on the Models page.
+      Trains each field of that project that has enough data, without
+      waiting for growth. When a maintainer presses Train now on the Models
+      page, the server runs a pass over the project without --now, and only
+      the fields asked for train this way.
 
   python -m plaid_models serve --url URL --token-file FILE [--plugin NAME]
       Offers every model in use as a service on its project, and follows

@@ -2896,16 +2896,18 @@ The Trained models service declares no task, so the app never offers it as a way
 
 === Training on request
 
-**Train now** runs the same command a nightly pass runs, for that one project, with `--now` added:
+For **Train now**, `serve` runs the same command a nightly pass runs, for that one project:
 
 [source,console]
 ----
 $ python -m plaid_models train --url https://plaid.example.org --token-file ~/plaid-models.token \
-    --home ~/plaid-models --cwomp-device cuda:0 --project ID --now
+    --home ~/plaid-models --cwomp-device cuda:0 --project ID
 ----
 
-`--now` trains each field that has enough checked sentences, without waiting for growth, and even on data a run failed on.
-`serve` starts it with its own `--url`, `--token-file`, `--home`, `--plugin`, `--translation-plugin`, `--speech-plugin` and plug-in options, so give `serve` the same plug-in options the nightly pass gets.
+That pass trains each field asked for that has enough checked sentences, without waiting for growth, and even on data a run failed on.
+The project's other fields are decided as a nightly pass decides them.
+`--now` trains every field of the project that is switched on in that way, from the command line.
+`serve` starts the pass with its own `--url`, `--token-file`, `--home`, `--plugin`, `--translation-plugin`, `--speech-plugin` and plug-in options, so give `serve` the same plug-in options the nightly pass gets.
 Its output goes to `serve`'s log.
 
 A Train now records a training asked for on each field of the project that is switched on, in the home folder's records, one per field.
@@ -2913,6 +2915,8 @@ Switching a field on on the Models tab asks for that field's training the same w
 When no pass is running, `serve` starts the pass at once.
 While a pass runs, a Train now on this project or any other waits: at each sync after that pass ends, `serve` starts a pass over the project asked for first.
 A waiting training survives a restart of `serve`, and any pass that reaches its project, a nightly one included, trains that field as Train now would.
+A field that a pass already trained, or tried to, after the training was asked for is decided as a nightly pass decides it, so it is not trained twice.
+What a stopped pass had decided to train and had not begun waits for the next nightly pass.
 One that its pass does not train, because the field was switched off or has too few checked sentences, is dropped.
 So is one left by a pass that `serve` started and that ended without reaching its project, so that a pass failing at its start is not started again and again.
 While any pass holds the home folder, a Use this model is refused with "A training is already running".
