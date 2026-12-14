@@ -2903,8 +2903,10 @@ A model in use whose folder is missing from the home folder is not offered, and 
 `serve` also answers each project's Models tab, over a service of its own named Trained models, on every IGT project it covers, whether or not any field is switched on.
 Through it, members read the project's documents with their sides and each training's held-out report, which stays in the home folder.
 A maintainer may also press a field's **Train now** there, or **Make this the current model** on a kept model.
+An IGT project has the tab while a `serve` covers it, also before any pass, and keeps it once a pass has reached it.
+Before any pass the tab shows the project's gloss fields, and its translation and speech-to-text fields after the first pass.
+A project that no pass has reached has no tab while no `serve` covers it.
 Without `serve`, the Models tab shows only that the model server is not running, with no switches, so a maintainer switches on a project's first field while a `serve` covers the project.
-Every IGT project has the tab, also before any pass: it then shows the project's gloss fields, and its translation and speech-to-text fields after the first pass.
 The Trained models service declares no task, so the app never offers it as a way to analyze, tokenize or translate.
 
 === Training on request
@@ -3090,7 +3092,7 @@ By sentence, such a choice moves the whole document to its side.
 A changed held-out set trains a field again at the next pass when the model in use trained on some of the new held-out sentences, as after a move between the two or a document set to the held-out side.
 Held-out sentences the model in use never trained on, new ones or ones gone, wait for the field's next growth, and until then the Models tab says that its score is over an earlier held-out set.
 
-=== Held-out reports
+=== Test reports
 
 Each training keeps its model's analysis of every held-out sentence beside the checked analysis, under `reports/` in the home folder.
 A field keeps the reports of its last ten trainings (by default), the same ones its history on the Models tab shows, and those of the kept models, and deletes the others.
@@ -3098,7 +3100,7 @@ A report is read only through `serve`, and only by members of its project.
 `python -m plaid_models rescore`, with the options the nightly pass takes, scores the model in use and the previous one of each field again on their own held-out sets, as those documents read now.
 It replaces their scores and reports and publishes the status, and trains nothing.
 
-An analysis model's gloss morpheme error rate and segmentation F1 are computed as PolyGloss computes them, for each held-out sentence and then averaged over the sentences.
+An analysis model's gloss morpheme error rate and segmentation F1 are computed as PolyGloss computes them, for each test sentence and then averaged over the sentences.
 The error rate of a sentence is its gloss edits over its correct glosses, at most 1, but a sentence the model gives no gloss for counts its number of correct glosses, so the average can pass 1.
 The F1 compares words in order and skips a word the model leaves blank, so each word after it is compared with the correct word one place earlier.
 

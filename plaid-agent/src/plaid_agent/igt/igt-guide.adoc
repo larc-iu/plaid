@@ -1815,7 +1815,6 @@ The messages a stopped run leaves are in the reference chapter, under <<_ref_ser
 
 On a server that trains them, an IGT project gets **trained models**, trained on the project's own checked work.
 There is one analysis model per gloss field, a morpheme field whose **Lexicon field** holds glosses.
-The Models tab names any other morpheme field, which has no model.
 A server that also trains translation trains one translation model for the project's translation field, and one that trains speech-to-text one transcription model for the project's segments.
 The models are trained again as the project grows, and each is used only in the project it was trained on.
 The Plaid IGT archive carries which models are turned on and each document's side set by hand, but not the models, so an imported project trains its own.
@@ -1840,11 +1839,14 @@ It transcribes inside proposed segments only, so it runs with **Detect speech fi
 
 === The Models tab
 
-Every IGT project has a **Models** tab, open to every member.
-While no model server runs for the project, the tab shows only that the model server is not running, on every view and on a training's page reached from a link.
+A project has a **Models** tab, open to every member, once a model server covers it, also before any training.
+A project that no model server covers has no Models tab, and one that a model server starts to cover shows the tab the next time it is opened.
+A project that a model server has checked for training keeps the tab.
+While no model server runs for it, the tab shows only that the model server is not running, on every view and on a training's page reached from a link.
 When one starts, the tab shows its content within 15 seconds, without a reload.
 Before the first training, the tab shows a block for each gloss field, and a translation or speech-to-text block appears after the first training.
-It opens on **Documents**, then has a tab for each task a model is trained for, in the order of analysis: **Speech-to-text**, **Translation**, then **Word analysis**.
+It has **Documents** and a tab for each task a model is trained for, in the order of analysis: **Speech-to-text**, **Translation**, then **Word analysis**.
+It opens on the first of those tasks.
 Each task's tab opens with the model's name, what it does and the work to cite, as the server gives them.
 Under that, each field a model may be trained for has a block with its switch.
 The block says when the model in use was trained and on how many sentences, and how many more checked sentences the first or the next training waits for.
