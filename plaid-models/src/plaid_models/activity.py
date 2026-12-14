@@ -138,7 +138,9 @@ class Activity:
         """Note a problem of the server now. One of the same kind and detail
         as the newest is counted into it, so a lost connection on forty
         projects is one entry: its last time, how many, and its projects."""
-        detail = _cut(detail)
+        # As a requester would be told it: no address of the server, a
+        # network failure in one line.
+        detail = _cut(requester_message(detail)) if detail is not None else None
         at = now_iso()
         with self._lock:
             last = self._problems[0] if self._problems else None

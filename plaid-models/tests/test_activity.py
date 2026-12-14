@@ -179,3 +179,10 @@ def test_a_request_through_a_channel_service_hands_on_the_noting_helper(tmp_path
     helper = servicetest.run(ChannelService(host, svc.spec, svc.plugin), REQUEST)
     assert helper.errors == [] and seen['requester'] == 'asker@x.com'
     assert helper.beats
+
+
+def test_a_problems_detail_names_no_address_of_the_server():
+    activity = act.Activity()
+    activity.problem(act.NO_PROJECTS, None, RuntimeError('Cannot read http://10.0.0.5:8085/api/v1/projects now'))
+    [p] = activity.state()['problems']
+    assert 'http' not in p['detail'] and p['detail'].startswith('Cannot read')
