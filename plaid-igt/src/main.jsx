@@ -7,6 +7,7 @@ import { configureAuth, onSignOut } from '@ui/services/auth.js';
 import { attachCompose } from '@/lib/composeInput.js';
 import { forgetPrecedent } from '@/domain/precedentCache.js';
 import { forgetEnvelopes } from '@/components/documents/media/envelopeStore.js';
+import { registerModelNotices } from '@/components/projects/models/modelNotices.js';
 import { APP_ROUTES } from './appRoutes.js';
 import App from './App';
 // The provenance palette the apps share, then this app's own tokens.
@@ -35,6 +36,9 @@ configureAuth({ loginRoute: '#/login' });
 // of the recordings this login opened with them.
 onSignOut(forgetPrecedent);
 onSignOut(forgetEnvelopes);
+
+// The model host's notices, in the reader's language in every page's bell.
+registerModelNotices();
 
 // The interface's language, settled before anything renders, so no screen
 // shows first in one language and then in another.

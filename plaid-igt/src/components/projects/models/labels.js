@@ -97,6 +97,20 @@ export const resultLabel = (entry) => {
   return [result, why, entry.inUse ? t('Current model') : ''].filter(Boolean).join(' · ');
 };
 
+/** Why a failed training failed, in a sentence, by task where the words differ. */
+export const failureLine = (failure, task) => {
+  if (failure === 'predicts-nothing')
+    return task === 'speech-to-text'
+      ? t('Its model transcribed nothing, so it was not used.')
+      : task === 'translation'
+        ? t('Its model translated nothing, so it was not used.')
+        : t('Its model proposed no analysis, so it was not used.');
+  if (failure === 'out-of-memory') return t('Training ran out of GPU memory.');
+  if (failure === 'interrupted') return t('It was stopped before it finished.');
+  if (failure === 'error') return t('It stopped on an error.');
+  return t('No cause was recorded.');
+};
+
 /** A history entry's reason, or ''. */
 export const triggerLabel = (entry) => {
   const label = TRIGGER_LABELS[entry.trigger];

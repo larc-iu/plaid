@@ -25,6 +25,7 @@ import {
   translationTsv,
 } from '@/domain/trainedModels';
 import {
+  failureLine,
   notRunningLine,
   resultLabel,
   scoreName,
@@ -180,20 +181,6 @@ const TrainingFacts = ({ entry, task }) => {
       )}
     </div>
   );
-};
-
-// Why a failed training failed, by task where the words differ.
-const failureLine = (failure, task) => {
-  if (failure === 'predicts-nothing')
-    return task === SPEECH_TASK
-      ? t('Its model transcribed nothing, so it was not used.')
-      : task === 'translation'
-        ? t('Its model translated nothing, so it was not used.')
-        : t('Its model proposed no analysis, so it was not used.');
-  if (failure === 'out-of-memory') return t('Training ran out of GPU memory.');
-  if (failure === 'interrupted') return t('It was stopped before it finished.');
-  if (failure === 'error') return t('It stopped on an error.');
-  return t('No cause was recorded.');
 };
 
 // A failed training: it was never scored, so it says so and why, then the
