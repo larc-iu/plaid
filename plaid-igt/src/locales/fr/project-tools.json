@@ -589,5 +589,6 @@
   "It trains at the next training.": "Il est entraîné au prochain entraînement.",
   "{n, plural, one {# more sentence with a checked translation} other {# more sentences with a checked translation}} before the first training.": "{n, plural, one {Encore # phrase à la traduction vérifiée} other {Encore # phrases à la traduction vérifiée}} avant le premier entraînement.",
   "{n, plural, one {# more sentence with a checked translation} other {# more sentences with a checked translation}} until the next training.": "{n, plural, one {Encore # phrase à la traduction vérifiée} other {Encore # phrases à la traduction vérifiée}} avant le prochain entraînement.",
-  "Enough sentences with a checked translation for the next training.": "Assez de phrases à la traduction vérifiée pour le prochain entraînement."
+  "Enough sentences with a checked translation for the next training.": "Assez de phrases à la traduction vérifiée pour le prochain entraînement.",
+  "No model is trained for {fields}. A model is trained only for a morpheme field whose Lexicon field holds glosses, under Settings → Annotation.": "Aucun modèle n’est entraîné pour {fields}. Un modèle n’est entraîné que pour un champ de morphème dont le champ du lexique contient des gloses, sous Paramètres → Annotation."
 }

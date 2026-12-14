@@ -1180,6 +1180,23 @@ describe("a field's switch", () => {
     ]);
   });
 
+  it('says which morpheme fields get no model, and why, on Word analysis', async () => {
+    const p = both();
+    p.textLayers[0].tokenLayers[1].spanLayers.push({
+      id: 'g4',
+      name: 'Gloss FR',
+      config: { igt: { scope: 'Morpheme', lexiconField: null } },
+    });
+    const v = await mount(p, { path: at });
+    expect(texts(v.container, 'h3')).toEqual(['Gloss', 'Stem gloss']);
+    expect(v.container.querySelector('[data-testid="untrained-fields"]').textContent).toBe(
+      'No model is trained for Gloss FR. A model is trained only for a morpheme field whose Lexicon field holds glosses, under Settings → Annotation.',
+    );
+    // Every morpheme field has a model: nothing to say.
+    const w = await mount(both(), { path: at });
+    expect(w.container.querySelector('[data-testid="untrained-fields"]')).toBe(null);
+  });
+
   it('shows a flip at once and writes the whole key, the fields that are off left out', async () => {
     let answer;
     const client = fakeClient();

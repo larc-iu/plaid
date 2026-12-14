@@ -316,6 +316,24 @@ export const modelTasks = (project) => {
 };
 
 /**
+ * The names of the project's Morpheme fields no model is trained for, in the
+ * project's field order: those whose Lexicon field does not hold glosses (the
+ * trainer's rule) and that the status does not name.
+ */
+export const untrainedMorphemeFields = (project) => {
+  const status = readTrainedModelsStatus(project?.config);
+  const named = new Set(
+    Object.values(status?.units ?? {})
+      .filter(isObject)
+      .map((u) => u.layerId),
+  );
+  const glossRoles = fieldRolesOf(project).Morpheme ?? {};
+  return existingFields(project)
+    .Morpheme.filter((f) => glossRoles[f.name] !== 'gloss' && !named.has(f.id))
+    .map((f) => f.name);
+};
+
+/**
  * The control service's answer to `trainings`: the project's trainings asked
  * for and not begun (`waiting`) or under way (`training`), and whether the
  * server trains another project's model. `{list, byUnit, otherProject}`:
