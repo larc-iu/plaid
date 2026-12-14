@@ -10,7 +10,7 @@ from plaid_client import testing as servicetest
 import igt_fake as F
 from plaid_models.home import Home
 from plaid_models.plugins import Plugins
-from plaid_models.serve import (ALREADY_IN_USE, ALREADY_RUNNING, NO_REPORT, NOT_A_MAINTAINER, NOT_KEPT,
+from plaid_models.serve import (ALREADY_IN_USE, ALREADY_RUNNING, NO_RECIPE, NO_REPORT, NOT_A_MAINTAINER, NOT_KEPT,
                                 NOT_THIS_UNITS, ControlService, Host, control_extras)
 from plaid_models.trainer import Trainer
 
@@ -205,6 +205,24 @@ def test_use_puts_a_kept_model_in_use_and_publishes(tmp_path):
     assert ask(host, 'pa', use).errors == [NOT_KEPT]
     assert ask(host, 'pb', {'action': 'use', 'unit_id': 'sl-other', 'run_id': first}).errors == [
         'This project has no model in use there.']
+
+
+def test_a_project_with_nothing_switched_on_answers_every_action(tmp_path):
+    """The control channel is open where no field is switched on: each action
+    answers there, with nothing to show or a refusal in plain words."""
+    _home, host, started = setup(tmp_path)
+    off = project('pc')
+    off['config']['igt']['trainedModels'] = {'fields': {}}
+    host.sync_client.projects_by_id['pc'] = off
+    assert ask(host, 'pc', {'action': 'documents'}, requester=WRITER).results == [
+        {'unit': None, 'heldOutDocuments': [], 'updatedAt': None, 'documents': []}]
+    assert ask(host, 'pc', {'action': 'train'}).errors == ['Training is off for this project.']
+    assert ask(host, 'pc', {'action': 'train'}, requester=WRITER).errors == [NOT_A_MAINTAINER]
+    assert ask(host, 'pc', {'action': 'report', 'run_id': 'nope'}).errors == [NO_REPORT]
+    assert ask(host, 'pc', {'action': 'recipe', 'run_id': 'nope'}).errors == [NO_RECIPE]
+    assert ask(host, 'pc', {'action': 'use', 'unit_id': F.GLOSS, 'run_id': 'nope'}).errors == [
+        'This project has no model in use there.']
+    assert started == []
 
 
 def test_use_waits_for_no_training(tmp_path):

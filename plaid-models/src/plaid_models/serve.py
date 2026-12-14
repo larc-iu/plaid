@@ -15,13 +15,16 @@ Requests run one at a time across the process and the rest wait in turn,
 each saying so while it waits (cache.py). Each request pins the model its
 channel was opened with.
 
-Every IGT project with trained models on for any field also gets one control channel,
-``trained-models`` (``status.CONTROL_SERVICE_ID``), which the Models page
+Every IGT project the token covers also gets one control channel, switched on
+or not, ``trained-models`` (``status.CONTROL_SERVICE_ID``), which the Models page
 asks for a project's documents, a training's held-out report, a training
 now, or a kept model put back in use (:class:`ControlService`). It declares no
 task, so no spot in the app offers it, and it declares delegation, so a
 member who only reads the project may ask it (core then requires reader,
-not writer). It answers from the records of its own project only.
+not writer). It answers from the records of its own project only. The app
+reads the channel being live as "a model server runs for this project", so
+it is open even where no field is switched on: that is where a maintainer
+switches on the first one.
 """
 
 import contextlib
@@ -44,7 +47,7 @@ from .channels import ChannelSpec, Key, channel_spec, plan_channels, stale_servi
 from .home import Home, is_safe_id
 from . import planner, settings
 from .plugins import Plugins, RequestContext
-from .project import enabled_fields, igt_shape, is_igt, models_enabled
+from .project import enabled_fields, igt_shape, is_igt
 from .recipe import as_rows
 from .reports import PAGE_DEFAULT, read_report, report_page
 from .status import (CONTROL_SERVICE_ID, extra_scores, publish, published_abouts, score_list, shown_run,
@@ -353,8 +356,7 @@ class Host:
             return False
         projects = [p for p in listed if self.reach.covers(p)]
         for p in listed:
-            if p['id'] not in self._said_skipped and not self.reach.covers(p) and is_igt(p.get('config')) \
-                    and models_enabled(p.get('config')):
+            if p['id'] not in self._said_skipped and not self.reach.covers(p) and is_igt(p.get('config')):
                 self._said_skipped.add(p['id'])
                 self.log(self.reach.skipped(p))
         for key, (spec, reg, _svc) in list(self.channels.items()):
@@ -366,7 +368,7 @@ class Host:
                 self._close(action.key)
             if action.kind in ('open', 'reopen'):
                 self._open(action.spec)
-        wanted = {p['id'] for p in projects if is_igt(p.get('config')) and models_enabled(p.get('config'))}
+        wanted = {p['id'] for p in projects if is_igt(p.get('config'))}
         self._sync_controls(wanted)
         self._reap_trainings()
         self._forget_stale(projects, desired, wanted)

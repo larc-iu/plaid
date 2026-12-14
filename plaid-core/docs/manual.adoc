@@ -2810,7 +2810,7 @@ A project should have one server serving its models.
 The first account whose `serve` offers a project's trained models holds their services on that project, and another account's `serve` is refused there, with a line such as `Cannot serve 'trained-models' on project ID: HTTP 403: Service 'trained-models' belongs to Ada on this project. An admin can release it.`
 That server leaves the project alone until it is restarted.
 Its `train` still trains the project and publishes its status, so the Models tab shows whichever training ran last while its services answer from the other server.
-An administrator's server covers every project with a model switched on, so a maintainer's own server suits a Plaid server where no administrator runs one.
+An administrator's server covers every IGT project, so a maintainer's own server suits a Plaid server where no administrator runs one.
 To move a project to another account's server, the account whose server held it stops its `serve` and `train`, and an administrator releases the project's services in the IGT app's admin area, under **Services**.
 
 === Installing plaid-models
@@ -2884,10 +2884,10 @@ $ python -m plaid_models use --url https://plaid.example.org --token-file ~/plai
 The model switched away from stays kept, so a switch is undone the same way.
 Either way the Models tab shows the change at once.
 
-`serve` also answers each project's Models tab, over a service of its own named Trained models, on every IGT project with training on for any field.
+`serve` also answers each project's Models tab, over a service of its own named Trained models, on every IGT project it covers, whether or not any field is switched on.
 Through it, members read the project's documents with their sides and each training's held-out report, which stays in the home folder.
 A maintainer may also press **Train now** there, or **Use this model** on a kept model.
-Without `serve`, the tab still shows the status and the history, but no report, and neither action works.
+Without `serve`, the Models tab shows only that the model server is not running, with no switches, so a maintainer switches on a project's first field while a `serve` covers the project.
 The Trained models service declares no task, so the app never offers it as a way to analyze, tokenize or translate.
 
 === Training on request

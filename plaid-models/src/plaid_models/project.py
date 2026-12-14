@@ -60,11 +60,6 @@ def field_enabled(config, field_id: str) -> bool:
     return field_id in enabled_fields(config)
 
 
-def models_enabled(config) -> bool:
-    """Whether a model is trained for any field of the project."""
-    return bool(enabled_fields(config))
-
-
 def read_overrides(config) -> Dict[str, str]:
     """The split overrides a project's config holds (split.clean_overrides)."""
     from .split import clean_overrides

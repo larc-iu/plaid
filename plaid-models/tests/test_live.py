@@ -427,6 +427,55 @@ def test_a_maintainers_token_trains_and_serves_only_the_projects_its_owner_maint
                 pass
 
 
+def test_a_maintainers_server_opens_the_control_channel_where_nothing_is_switched_on(core, tmp_path):
+    """A maintainer's serve opens the control channel on a project it
+    maintains with no field switched on, and on no project it does not
+    maintain. Through it a reader gets the documents, and Train now is
+    refused in plain words until a field is on."""
+    from plaid_models.access import reach_of
+    from plaid_models.home import Home
+    from plaid_models.plugins import Plugins
+    from plaid_models.serve import Host
+
+    url, admin = core
+    mine, _ = seed(admin, [])
+    theirs, _ = seed(admin, [])
+    for pid in (mine, theirs):
+        admin.projects.set_config(pid, 'igt', 'trainedModels', {'fields': {}})
+    keeper, reader = f'keeper-{uuid7()[-8:]}@example.com', f'reader-{uuid7()[-8:]}@example.com'
+    admin.users.create(keeper, 'keeper-password-1', False)
+    admin.users.create(reader, 'reader-password-1', False)
+    admin.projects.add_maintainer(mine, keeper)
+    admin.projects.add_reader(mine, reader)
+    admin.projects.add_writer(theirs, keeper)
+    token = PlaidClient.login(url, keeper, 'keeper-password-1').api_tokens.create(keeper, 'plaid-models')['token']
+    keeper_client = PlaidClient(url, token)
+    said = []
+    host = Host(keeper_client, Home(tmp_path / 'home'), Plugins(), sync_client=PlaidClient(url, token),
+                log=said.append, reach=reach_of(keeper_client))
+    try:
+        assert host.sync() and host.sync()
+        assert {s['service_id'] for s in admin.messages.discover_services(mine) if s['online']} == \
+            {'trained-models'}
+        assert admin.messages.discover_services(theirs) == []
+        assert len([m for m in said if f'({theirs}): skipped' in m]) == 1
+        asker = PlaidClient.login(url, reader, 'reader-password-1')
+        assert asker.messages.request_service(mine, 'trained-models', {'action': 'documents'}, timeout=30) == {
+            'unit': None, 'heldOutDocuments': [], 'updatedAt': None, 'documents': []}
+        with pytest.raises(RuntimeError, match='Training is off for this project.'):
+            PlaidClient.login(url, keeper, 'keeper-password-1').messages.request_service(
+                mine, 'trained-models', {'action': 'train'}, timeout=30)
+    finally:
+        host.stop()
+        admin.projects.delete(mine)
+        admin.projects.delete(theirs)
+        for u in (keeper, reader):
+            try:
+                admin.users.delete(u)
+            except Exception:  # noqa: BLE001 - a private core goes away anyway
+                pass
+
+
 def test_a_training_notifies_the_projects_maintainers(core, tmp_path):
     """``train`` on an admin's named token posts one notice per training to
     the project's maintainers, which they read back with ``data`` as sent."""

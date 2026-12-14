@@ -157,6 +157,8 @@ class SyncClient:
 
 
 def test_the_sync_opens_a_channel_per_model_and_closes_it_when_switched_off(tmp_path):
+    """Switched off, the model's channel closes and is forgotten. The control
+    channel stays: it says a server runs for the project."""
     home = trained_home(tmp_path)
     sync = SyncClient(F.project())
     sync.services = [{'service_id': 'trained-old-field', 'online': False},
@@ -169,11 +171,35 @@ def test_the_sync_opens_a_channel_per_model_and_closes_it_when_switched_off(tmp_
     sync.log.clear()
     assert host.sync() and sync.log == []  # nothing changed, nothing done
     sync.project['config']['igt']['trainedModels'] = {'fields': {}}
-    sync.services = [{'service_id': sid, 'online': False}, {'service_id': 'trained-models', 'online': False}]
+    sync.services = [{'service_id': sid, 'online': False}, {'service_id': 'trained-models', 'online': True}]
     host.sync()
-    assert sync.log == [('stop', F.PID, sid), ('stop', F.PID, 'trained-models'),
-                        ('discard', F.PID, 'trained-models'), ('discard', F.PID, sid)]
-    assert host.channels == {} and host.controls == {}
+    assert sync.log == [('stop', F.PID, sid), ('discard', F.PID, sid)]
+    assert host.channels == {} and list(host.controls) == [F.PID]
+
+
+def test_a_project_with_nothing_switched_on_gets_the_control_channel(tmp_path):
+    """Where no field is on yet, the control channel is open all the same, so
+    the Models tab can switch on a first field. No model channel opens."""
+    home = trained_home(tmp_path)
+    sync = SyncClient(F.project())
+    sync.project['config']['igt']['trainedModels'] = {'fields': {}}
+    host = Host(None, home, Plugins(), sync_client=sync, log=lambda m: None)
+    assert host.sync()
+    assert [e[:3] for e in sync.log] == [('serve', F.PID, 'trained-models')]
+    assert host.channels == {} and list(host.controls) == [F.PID]
+    sync.log.clear()
+    sync.project['config']['igt']['trainedModels'] = {'fields': {F.GLOSS: True}}
+    host.sync()
+    assert [e[:3] for e in sync.log] == [('serve', F.PID, f'trained-{F.GLOSS}')]
+
+
+def test_a_project_that_is_not_igt_gets_no_control_channel(tmp_path):
+    home = trained_home(tmp_path)
+    sync = SyncClient(F.project())
+    sync.project['config']['igt']['initialized'] = False
+    host = Host(None, home, Plugins(), sync_client=sync, log=lambda m: None)
+    assert host.sync()
+    assert sync.log == [] and host.controls == {}
 
 
 def test_a_busy_channel_is_closed_only_once_its_request_ends(tmp_path):
@@ -246,6 +272,24 @@ def test_a_maintainers_server_serves_only_the_projects_its_owner_maintains(tmp_p
     host.sync()
     assert sync.log == [('stop', F.PID, sid), ('stop', F.PID, 'trained-models')]
     assert host.channels == {} and host.controls == {} and host._to_forget == {}
+
+
+def test_a_maintainers_server_skips_a_project_with_nothing_switched_on_in_one_line(tmp_path):
+    """An IGT project the token does not cover is said once, switched on or
+    not, and gets no control channel. Covered, it gets one."""
+    from plaid_models.access import Reach
+    home = trained_home(tmp_path)
+    sync = SyncClient(F.project())
+    sync.project['config']['igt']['trainedModels'] = {'fields': {}}
+    sync.project['maintainers'] = ['root@x.com']
+    said = []
+    host = Host(None, home, Plugins(), sync_client=sync, log=said.append, reach=Reach('keeper@x.com', False))
+    assert host.sync() and host.sync() and host.sync()
+    assert sync.log == [] and host.controls == {}
+    assert [m for m in said if 'skipped' in m] == ['Demo (p1): skipped, keeper@x.com does not maintain it.']
+    sync.project['maintainers'] = ['root@x.com', 'keeper@x.com']
+    host.sync()
+    assert [e[:3] for e in sync.log] == [('serve', F.PID, 'trained-models')]
 
 
 def test_the_idle_time_and_the_memory_cap_come_from_settings_or_the_flags(tmp_path):
