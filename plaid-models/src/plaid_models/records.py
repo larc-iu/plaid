@@ -397,9 +397,9 @@ class Records:
             return [self._run(r) for r in c.execute(q + ' ORDER BY started_at, rowid', args).fetchall()]
 
     def ask(self, project_id: str, field_id: str, field_name: Optional[str], plugin: str = '',
-            plugin_version: Optional[str] = None) -> Optional[str]:
-        """Record a training asked for on a unit, unless one is already
-        waiting there. Returns the new run's id, or None."""
+            plugin_version: Optional[str] = None, task: Optional[str] = None) -> Optional[str]:
+        """Record a training asked for on a unit, of ``task`` when given,
+        unless one is already waiting there. Returns the new run's id, or None."""
         with self._conn() as c:
             c.execute('BEGIN IMMEDIATE')
             if c.execute("SELECT 1 FROM runs WHERE project_id = ? AND field_id = ? "
@@ -410,7 +410,7 @@ class Records:
             c.execute("INSERT INTO runs (id, project_id, field_id, field_name, plugin, plugin_version, status, "
                       "started_at, snapshot) VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?)",
                       (run_id, project_id, field_id, field_name, plugin, plugin_version, now_iso(),
-                       json.dumps({'trigger': 'asked', 'asked': True})))
+                       json.dumps({'trigger': 'asked', 'asked': True, **({'task': task} if task else {})})))
             c.execute('COMMIT')
         return run_id
 

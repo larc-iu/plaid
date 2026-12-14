@@ -540,7 +540,10 @@ class Host:
         plugins = registry()
 
         def task(run):
-            return task_of(plugins.get(run.get('plugin'))) if run.get('plugin') in plugins else None
+            # A training asked for and not begun names no plug-in yet, only its task.
+            if run.get('plugin') in plugins:
+                return task_of(plugins[run['plugin']])
+            return (run.get('snapshot') or {}).get('task')
 
         def unit(run):
             return {'projectId': run['project_id'], 'unitId': run['field_id'], 'fieldName': run.get('field_name'),
@@ -656,7 +659,7 @@ class Host:
                    if pass_running(self.home) else set())
         for u in units:
             if u.id not in running:
-                self.records.ask(project_id, u.id, u.name)
+                self.records.ask(project_id, u.id, u.name, task=u.task)
         self.log(f'Train now on project {project_id}, asked by {requester}.')
         started = self.start_waiting(project_id) == project_id
         return {'started': started, 'waiting': not started, 'askedAt': now_iso()}

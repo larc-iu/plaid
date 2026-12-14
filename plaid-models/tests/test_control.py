@@ -149,7 +149,7 @@ def test_train_now_is_a_maintainers_and_waits_its_turn(tmp_path):
     [out] = ask(host, 'pa', {'action': 'train'}).results
     assert out['started'] is True and out['waiting'] is False and started == [['train', '--project', 'pa']]
     [asked] = home.records.waiting_runs('pa')
-    assert asked['field_id'] == F.GLOSS and asked['snapshot'] == {'trigger': 'asked', 'asked': True}
+    assert asked['field_id'] == F.GLOSS and asked['snapshot'] == {'trigger': 'asked', 'asked': True, 'task': 'gloss'}
     # Another project asks while that pass runs: recorded, and not started.
     [out] = ask(host, 'pb', {'action': 'train'}, ADMIN).results
     assert out['started'] is False and out['waiting'] is True and len(started) == 1
@@ -314,17 +314,18 @@ def test_the_host_says_what_trains_waits_ended_and_is_loaded_across_projects(tmp
     # B's gloss trains under a pass of another process (the lock), A's waits behind it.
     b = home.records.add_run(project_id='pb', field_id=F.GLOSS, field_name='Gloss', plugin='lookup',
                              status='training', started_at='2026-12-14T07:00:00Z', snapshot={'trigger': 'grew'})
-    asked = home.records.ask('pa', F.GLOSS, 'Gloss')
     with host.cache.using(home.records.active('pa', F.GLOSS).run_id, lambda: object(), kind='lookup'):
         pass
     with open(home.path / 'train.lock', 'w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        assert ask(host, 'pa', {'action': 'train'}).results[0]['waiting'] is True
         [busy] = ask(host, 'pb', {'action': 'host'}, requester=ADMIN).results
     [now] = busy['training']
-    assert (now['projectId'], now['runId'], now['fieldName'], now['startedAt'], now['trigger']) == (
-        'pb', b, 'Gloss', '2026-12-14T07:00:00Z', 'grew')
+    assert (now['projectId'], now['runId'], now['fieldName'], now['startedAt'], now['trigger'], now['task']) == (
+        'pb', b, 'Gloss', '2026-12-14T07:00:00Z', 'grew', 'gloss')
     [w] = busy['waiting']
-    assert (w['projectId'], w['runId'], w['trigger']) == ('pa', asked, 'asked') and w['askedAt']
+    # An ask names no plug-in yet, and its task all the same.
+    assert (w['projectId'], w['trigger'], w['task'], w['plugin']) == ('pa', 'asked', 'gloss', None) and w['askedAt']
     assert busy['recent'][0]['outcome'] == 'failed' and busy['recent'][0]['failure'] == 'interrupted'
     [m] = busy['loaded']
     assert (m['projectId'], m['unitId'], m['megabytes']) == ('pa', F.GLOSS, 0)
