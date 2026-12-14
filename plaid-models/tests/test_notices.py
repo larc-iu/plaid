@@ -37,17 +37,18 @@ def test_a_first_model_posts_one_notice_with_its_score_and_link(tmp_path):
     spy.accuracy = [0.856]
     trainer(client, home, 'spy', spy).run()
     run_id = home.records.active(F.PID, F.GLOSS).run_id
-    # The run's own count of test words.
+    # The run's own count of test words, and of the test sentences they are in, as the Models tab counts them.
     words = home.records.last_run(F.PID, F.GLOSS)['scores']['words']
+    sentences = home.records.last_run(F.PID, F.GLOSS)['split']['held_out']
     [(pid, kw)] = client.notices
     assert pid == F.PID
     assert kw == {
         'kind': 'models.first-model', 'to': 'maintainers',
         'title': 'The first word analysis model for Gloss is in use',
-        'body': f'Score: 86%. Tested on {words} words.',
+        'body': f'Score: 86%. Tested on {sentences} sentence{"" if sentences == 1 else "s"} ({words} words).',
         'link': f'/igt/projects/{F.PID}?tab=models&training={run_id}',
         'data': {'task': 'gloss', 'unitId': F.GLOSS, 'field': 'Gloss', 'runId': run_id,
-                 'metric': 'wordAccuracy', 'score': 0.856, 'testCount': words}}
+                 'metric': 'wordAccuracy', 'score': 0.856, 'testCount': words, 'testSentences': sentences}}
     # A pass that trains nothing posts nothing.
     trainer(client, home, 'spy', spy).run()
     assert len(client.notices) == 1
@@ -69,12 +70,13 @@ def test_a_better_model_and_a_worse_one_each_post_their_kind_with_both_scores(tm
     assert kinds(client) == ['models.first-model', 'models.new-model', 'models.not-better']
     new, worse = client.notices[1][1], client.notices[2][1]
     assert new['title'] == 'A new word analysis model for Gloss is in use'
-    tested = [r['scores']['words'] for r in reversed(home.records.history(F.PID, F.GLOSS, 10))]
-    assert new['body'] == f'Score: 90%. Previous model: 80%. Both tested on {tested[1]} words.'
+    tested = [f"{r['split']['held_out']} sentence{'' if r['split']['held_out'] == 1 else 's'} ({r['scores']['words']} words)"
+              for r in reversed(home.records.history(F.PID, F.GLOSS, 10))]
+    assert new['body'] == f'Score: 90%. Previous model: 80%. Both tested on {tested[1]}.'
     assert new['data']['score'] == 0.9 and new['data']['previousScore'] == 0.8
     assert worse['title'] == 'The word analysis model for Gloss was trained again'
     assert worse['body'] == ('The current model stays. New model: 70%. Current model: 90%. '
-                             f'Both tested on {tested[2]} words.')
+                             f'Both tested on {tested[2]}.')
     assert worse['data']['runId'] == home.records.last_run(F.PID, F.GLOSS)['id']
 
 

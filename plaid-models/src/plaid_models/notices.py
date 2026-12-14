@@ -23,6 +23,7 @@ notice itself::
      "score": 0.85,                # the training's main score, kinds but a failure
      "previousScore": 0.8,         # the model in use's on the same test set, when it was scored
      "testCount": 96,              # what the scores are over: test words (gloss), sentences or segments
+     "testSentences": 12,          # gloss: the test sentences those words are in, as the Models tab counts them
      "failure": "error",           # a failure's code, as the status's history entry has it
      "failureDetail": "..."}       # an error's cleaned line, when it had one
 
@@ -96,10 +97,22 @@ def test_count(task: str, scores: Optional[dict]) -> Optional[int]:
     return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
 
 
-def tested_on(task: str, n: int, both: bool) -> str:
-    """The sentence that says what the scores are over."""
-    noun = SIZES[task][1] + ('' if n == 1 else 's')
-    return f'{"Both tested" if both else "Tested"} on {n} {noun}.'
+def _counted(n: int, noun: str) -> str:
+    return f'{n} {noun}{"" if n == 1 else "s"}'
+
+
+def tested_on(task: str, n: int, both: bool, sentences: Optional[int] = None) -> Optional[str]:
+    """The sentence that says what the scores are over: a gloss unit's test
+    sentences with their words, as the Models tab counts the test set, any
+    other unit's sentences or segments. None for a gloss unit with no
+    sentence count."""
+    if task == GLOSS:
+        if not sentences:
+            return None
+        what = f'{_counted(sentences, "sentence")} ({_counted(n, "word")})'
+    else:
+        what = _counted(n, SIZES[task][1])
+    return f'{"Both tested" if both else "Tested"} on {what}.'
 
 
 def title(kind: str, task: str, field: str) -> str:
@@ -122,10 +135,10 @@ def failure_body(task: str, failure: str, detail: Optional[str]) -> str:
 
 
 def score_body(kind: str, task: str, score: Optional[float], previous: Optional[float],
-               count: Optional[int] = None) -> Optional[str]:
+               count: Optional[int] = None, sentences: Optional[int] = None) -> Optional[str]:
     """The scores' sentences, as the Models tab names its columns: a model
     kept says first that the current model stays. ``count`` is what they
-    are over, said last."""
+    are over, said last, with a gloss unit's test ``sentences``."""
     if kind == NOT_BETTER:
         parts = [STAYS]
     elif score is None:
@@ -141,16 +154,18 @@ def score_body(kind: str, task: str, score: Optional[float], previous: Optional[
             parts.append(f'Score: {score_text(task, score)}.')
             if previous is not None:
                 parts.append(f'Previous model: {score_text(task, previous)}.')
-        if count:
-            parts.append(tested_on(task, count, previous is not None))
+        tested = tested_on(task, count, previous is not None, sentences) if count else None
+        if tested:
+            parts.append(tested)
     return ' '.join(parts)
 
 
 def notice(kind: str, *, project_id: str, task: str, unit_id: str, field: str, run_id: str,
            scores: Optional[dict] = None, previous_scores: Optional[dict] = None,
-           reason: Optional[str] = None) -> dict:
+           reason: Optional[str] = None, test_sentences: Optional[int] = None) -> dict:
     """The arguments of ``projects.notify`` for one training. ``reason`` is
-    a failed run's recorded reason."""
+    a failed run's recorded reason, ``test_sentences`` how many test
+    sentences a gloss unit's test words are in."""
     data = {'task': task, 'unitId': unit_id, 'field': field, 'runId': run_id}
     if kind == FAILED:
         failure, detail = failure_of(reason)
@@ -167,7 +182,10 @@ def notice(kind: str, *, project_id: str, task: str, unit_id: str, field: str, r
         count = test_count(task, scores) if score is not None else None
         if count:
             data['testCount'] = count
-        body = score_body(kind, task, score, previous, count)
+        sentences = test_sentences if task == GLOSS and count and test_sentences else None
+        if sentences:
+            data['testSentences'] = sentences
+        body = score_body(kind, task, score, previous, count, sentences)
     out = {'kind': kind, 'title': title(kind, task, field), 'link': link(project_id, run_id), 'data': data,
            'to': 'maintainers'}
     if body:

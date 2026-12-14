@@ -58,8 +58,25 @@ describe('model notices', () => {
   });
 
   it('say what the score is over, beside it', () => {
+    // Word analysis counts test sentences, as the Models tab's Test column does, with their words.
+    expect(
+      modelNoticeText(notice('first-model', { ...gloss, score: 1, testCount: 6, testSentences: 2 }))
+        .body,
+    ).toBe('Score: 100%. Tested on 2 sentences (6 words).');
+    expect(
+      modelNoticeText(
+        notice('new-model', {
+          ...gloss,
+          score: 1,
+          previousScore: 0.5,
+          testCount: 1,
+          testSentences: 1,
+        }),
+      ).body,
+    ).toBe('Score: 100%. Previous model: 50%. Both tested on 1 sentence (1 word).');
+    // Words alone say nothing of the size the Test column gives.
     expect(modelNoticeText(notice('first-model', { ...gloss, score: 1, testCount: 6 })).body).toBe(
-      'Score: 100%. Tested on 6 words.',
+      'Score: 100%.',
     );
     expect(
       modelNoticeText(

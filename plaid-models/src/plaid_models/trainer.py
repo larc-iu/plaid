@@ -961,7 +961,7 @@ class Trainer:
                 kind = notices.NEW_MODEL if active_run else notices.FIRST_MODEL
             else:
                 kind = notices.NOT_BETTER
-            ended = (kind, {'scores': scores, 'previous_scores': inc_scores})
+            ended = (kind, {'scores': scores, 'previous_scores': inc_scores, 'test_sentences': len(sp.held_out)})
             self.log(f'  Held-out {_score(u.task, scores)}, incumbent {_score(u.task, inc_scores)}: '
                      f'{choice.action} ({choice.reason}).')
             # A model kept out after a comparison it lost, or one that never
