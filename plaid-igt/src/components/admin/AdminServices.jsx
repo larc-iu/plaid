@@ -115,11 +115,11 @@ export const AdminServices = ({ client, currentUser }) => {
   const heldByOther = (entry) => heldBy(entry, me);
 
   // A model server's control service, which says it answers the Model server
-  // tab, is shown there, not here: only where another account holds it, so
-  // that it can be released.
+  // tab, is shown there while it is online. Offline, of any account, it is
+  // here, to be released or forgotten.
   const listed = useMemo(
-    () => registrations.filter((e) => !answersHost(e) || heldBy(e, me)),
-    [registrations, me],
+    () => registrations.filter((e) => !answersHost(e) || !e.online),
+    [registrations],
   );
   const rows = useMemo(() => groupByService(listed), [listed]);
 

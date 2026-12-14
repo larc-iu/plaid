@@ -1,324 +1,283 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
-import { DataTable } from '@ui/components/shared/data-table';
 import { EmptyState } from '@ui/components/shared/EmptyState.jsx';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { LoadError } from '@ui/components/shared/LoadError.jsx';
 import { discoverServices } from '@ui/lib/discoverServices.js';
 import { dateTime } from '@ui/lib/formatTime.js';
-import { language, listOf, msg, t, tx } from '@ui/lib/i18n.js';
-import { readInitialized } from '@/domain/igtConfig';
+import { compareNames } from '@ui/domain/collation.js';
+import { t, tx } from '@ui/lib/i18n.js';
 import {
-  HOST_ACTIVITY,
   answersHost,
   controlServiceId,
   hostBusy,
   hostVersion,
-  knownControlService,
   readModelHost,
   readTrainedModelsStatus,
 } from '@/domain/trainedModels';
-import {
-  TASK_LABELS,
-  elapsed,
-  notRunningLine,
-  resultLabel,
-  triggerLabel,
-  unitName,
-} from '../projects/models/labels.js';
-import { ProjectLink } from './ProjectLink';
+import { notRunningLine } from '../projects/models/labels.js';
+import { ModelServerView } from './ModelServerView';
+import { failedRequests, passState, problemsOf, sectionId } from './modelServerHealth.js';
 
-// The model server as a whole, for whoever runs this instance: whether it
-// runs, what its models answered and what went wrong since it started, its
-// last training pass, what trains, waits, ended lately and is loaded.
-// Read-only. A model server runs one control service on every IGT project it
-// covers, which its status on each project names (before any status, the
-// service says it answers `host`), so any one project where it is live answers
-// for the whole server. Nothing here names the service.
+// Every model server that runs for this instance, one after the other, the
+// signed-in admin's own first, under one status line that says at a glance
+// whether each runs and what is wrong. Read-only.
 //
-// One project is asked, not every one: the project that answered last is
-// remembered in this browser and asked again, and only the first look, or
-// Refresh, looks through the projects, a few at a time, those with a status
-// first, until one has the service.
+// A model server runs one control service on every IGT project it covers,
+// which its status on each project names (before any status, the service
+// says it answers `host`). The servers are found as the Services tab finds
+// its list: every project's services, once on opening, on Refresh, and on
+// coming back to the page, never on a timer. The online control services
+// are grouped by the account that runs them, and each such server is asked
+// once, on one of its projects. An offline registration says only when a
+// server was last seen.
 
 const TIMEOUT_MS = 30000;
 // Asked again this often while something trains or waits and the page is in view.
 const POLL_MS = 15000;
 // The times gone by are drawn again this often, so they keep counting.
 const TICK_MS = 60000;
-// How many projects are asked at once while looking for the server.
-const CHUNK = 8;
-// Where this browser remembers the project that answered.
-const REMEMBERED = 'plaid.admin.modelServerProject';
 // The manual's section on starting the model server.
 const MANUAL = 'https://larc-iu.github.io/plaid/manual.html#_serving';
 
-const remembered = () => {
+// Whether a service is the model server's control service on its project.
+const isControl = (service, project) =>
+  answersHost(service) ||
+  (!!service.serviceId &&
+    service.serviceId === controlServiceId(readTrainedModelsStatus(project.config)));
+
+// Every project's services as discovery lists them, each with its project.
+const everyService = async (client, projects) =>
+  (
+    await Promise.all(
+      projects.map((p) =>
+        discoverServices(client, p.id).then(
+          (services) => (services || []).map((s) => ({ ...s, project: p })),
+          () => [],
+        ),
+      ),
+    )
+  ).flat();
+
+// The model servers online, one per account that runs one, the caller's own
+// first: `{key, name, mine, service, project}`, with the control service and
+// project to ask, one that answers `host` where there is one.
+const serversOf = (services) => {
+  const byAccount = new Map();
+  services
+    .filter((s) => s.online && isControl(s, s.project))
+    .forEach((s) => {
+      const key = s.claimedBy || s.runnerName || '';
+      if (!byAccount.has(key)) byAccount.set(key, []);
+      byAccount.get(key).push(s);
+    });
+  return [...byAccount.entries()]
+    .map(([key, list]) => {
+      const sorted = [...list].sort((a, b) => compareNames(a.project.name, b.project.name));
+      const ask = sorted.find(answersHost) || sorted[0];
+      return {
+        key,
+        name: ask.runnerName || ask.claimedByName || ask.claimedBy || '',
+        mine: list.some((s) => s.runByYou === true),
+        service: ask,
+        project: ask.project,
+      };
+    })
+    .sort((a, b) => (a.mine !== b.mine ? (a.mine ? -1 : 1) : compareNames(a.name, b.name)));
+};
+
+// When a model server was last seen, from the offline registrations, or null.
+const lastSeen = (services) =>
+  services
+    .filter((s) => !s.online && s.seen !== false && isControl(s, s.project))
+    .map((s) => s.lastSeenAt)
+    .filter(Boolean)
+    .sort()
+    .pop() || null;
+
+// One server asked: `{state, host}`, `state` one of `ready`, `outdated`
+// (answers no `host`), `gone` (stopped since it was found) or `failed`.
+const ask = async (client, server) => {
+  if (!answersHost(server.service)) return { state: 'outdated', host: null };
   try {
-    return localStorage.getItem(REMEMBERED);
-  } catch {
-    return null;
+    const answer = await client.messages.requestService(
+      server.project.id,
+      server.service.serviceId,
+      { action: 'host' },
+      TIMEOUT_MS,
+      undefined,
+      undefined,
+      { noOperation: true },
+    );
+    return { state: 'ready', host: readModelHost(answer) };
+  } catch (err) {
+    if (err?.notLive) return { state: 'gone', host: null };
+    console.error('Error asking a model server:', err);
+    return { state: 'failed', host: null, error: err?.message || null };
   }
 };
-const remember = (projectId) => {
-  try {
-    if (projectId) localStorage.setItem(REMEMBERED, projectId);
-    else localStorage.removeItem(REMEMBERED);
-  } catch {
-    // Not kept: the next look goes through the projects again.
-  }
-};
 
-// One project's control service as its discovery lists it, live or not, or null.
-const lookAt = (client, project) =>
-  discoverServices(client, project.id).then(
-    (services) =>
-      knownControlService(services, controlServiceId(readTrainedModelsStatus(project.config))),
-    () => null,
-  );
-
-// A project and its control service, `{project, service}`: the first live one
-// that answers this page, else the first live one, else one listed offline,
-// else null. Projects with a status first, then the other IGT projects.
-const lookThrough = async (client, projects) => {
-  const status = projects.filter((p) => readTrainedModelsStatus(p.config));
-  const rest = projects.filter(
-    (p) => !readTrainedModelsStatus(p.config) && readInitialized(p.config),
-  );
-  const order = [...status, ...rest];
-  let offline = null;
-  for (let i = 0; i < order.length; i += CHUNK) {
-    const chunk = order.slice(i, i + CHUNK);
-    const found = (await Promise.all(chunk.map((p) => lookAt(client, p))))
-      .map((service, k) => ({ project: chunk[k], service }))
-      .filter((c) => c.service);
-    const live = found.filter((c) => c.service.online !== false);
-    const pick = live.find((c) => answersHost(c.service)) || live[0];
-    if (pick) return pick;
-    offline ??= found[0] || null;
-  }
-  return offline;
-};
-
-// A commit as the Server tab gives the build's: its first nine characters, the
-// whole on hover. A package version as it is.
-const CommitText = ({ version }) =>
-  /^[0-9a-f]{40}$/.test(version) ? (
-    <span title={version} className="font-mono">
-      {version.slice(0, 9)}
-    </span>
-  ) : (
-    version
-  );
-
-const taskLabel = (e) => (TASK_LABELS[e.task] ? t(TASK_LABELS[e.task]) : '');
-const fieldLabel = (e) =>
-  (e.task ? unitName({ task: e.task, name: e.fieldName }) : e.fieldName) || '';
-const timeOf = (iso) => (iso ? dateTime(iso) : '');
-const sortTime = (iso) => (iso ? Date.parse(iso) : null);
-
-/** The tasks a request may be for, in the order of the Models tab. */
-const REQUEST_TASKS = ['speech-to-text', 'translation', 'gloss'];
-
-/** How a request ended. */
-const REQUEST_RESULTS = {
-  done: msg('Done'),
-  failed: msg('Failed'),
-  stopped: msg('Stopped'),
-  gone: msg('Not delivered'),
-};
-
-/** How a training pass was started. */
-const PASS_KINDS = {
-  nightly: msg('Nightly pass'),
-  asked: msg('Train now'),
-  now: msg('Command line'),
-};
-
-/** What went wrong with the server itself. */
-const PROBLEMS = {
-  plugin: msg('A plug-in could not load'),
-  'not-offered': msg('A model could not be offered'),
-  refused: msg('Refused by Plaid'),
-  disconnected: msg('Lost the connection to Plaid'),
-  reconnected: msg('Connected to Plaid again'),
-  'cannot-connect': msg('Could not connect to Plaid'),
-  ended: msg('Plaid ended the connection'),
-  'no-projects': msg('Could not read the projects'),
-  'check-failed': msg('Error while checking the projects'),
-  'pass-ended': msg('A training pass ended early'),
-  'not-published': msg('Could not update a Models tab'),
-};
-
-// A request's time, which is seconds more often than minutes.
-const requestTime = (ms) => {
-  if (ms === null) return '';
-  if (ms < 10000) return t('{s, number} s', { s: Math.round(ms / 100) / 10 });
-  if (ms < 60000) return t('{s, number} s', { s: Math.round(ms / 1000) });
-  const s = Math.round(ms / 1000);
-  return t('{m, number} min {s, number} s', { m: Math.floor(s / 60), s: s % 60 });
-};
-
-// A titled box with label and value lines, beside the tables.
-const Facts = ({ title, rows, testId }) => (
-  <div className="rounded-md border" data-testid={testId}>
-    <div className="border-b px-3 py-2">
-      <h3 className="text-sm font-semibold">{title}</h3>
-    </div>
-    <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1 px-3 py-2 text-sm">
-      {rows
-        .filter(([, value]) => value !== '')
-        .map(([label, value]) => (
-          <div key={label} className="contents">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd className="tabular-nums">{value}</dd>
-          </div>
-        ))}
-    </dl>
-  </div>
+// Scroll to a section of a server's view: an action on this page, not a link
+// to another, so a button (the address is the router's).
+const Jump = ({ to, children }) => (
+  <button
+    type="button"
+    className="underline"
+    onClick={() => document.getElementById(to)?.scrollIntoView({ block: 'start' })}
+  >
+    {children}
+  </button>
 );
 
+// One server's line: whose it is, whether it runs, and what is wrong.
+const StatusLine = ({ server, index }) => {
+  const { host } = server;
+  const wrong = [];
+  if (server.state === 'ready') {
+    const failed = failedRequests(host);
+    if (failed)
+      wrong.push(
+        <Jump key="requests" to={sectionId(index, 'requests')}>
+          {t('{n, plural, one {# failed request} other {# failed requests}}.', { n: failed })}
+        </Jump>,
+      );
+    const pass = passState(host);
+    if (pass === 'failed' || pass === 'stopped')
+      wrong.push(
+        <Jump key="pass" to={sectionId(index, 'pass')}>
+          {pass === 'failed'
+            ? t('The last training pass failed.')
+            : t('The last training pass stopped before it finished.')}
+        </Jump>,
+      );
+    const problems = problemsOf(host).length;
+    if (problems)
+      wrong.push(
+        <Jump key="problems" to={sectionId(index, 'problems')}>
+          {t('{n, plural, one {# problem} other {# problems}}.', { n: problems })}
+        </Jump>,
+      );
+  }
+  const said = {
+    ready: wrong.length ? t('Running.') : t('Running. Nothing is wrong.'),
+    outdated: t('Running. It needs an update to show its state here.'),
+    gone: t('Stopped answering. Refresh to look again.'),
+    failed: t('Running, but it did not answer.'),
+  }[server.state];
+  return (
+    <p data-status-line data-wrong={wrong.length > 0 || undefined}>
+      <span className="font-semibold">{t('Run by {name}', { name: server.name })}</span>
+      {': '}
+      {said}
+      {wrong.map((w) => (
+        <span key={w.key}> {w}</span>
+      ))}
+    </p>
+  );
+};
+
 export const AdminModelServer = ({ client }) => {
-  // `loading`, `none` (no model server live), `outdated` (one live that
-  // cannot answer this page), `failed` or `ready`.
+  // `loading`, `failed` (the projects could not be read) or `ready`.
   const [phase, setPhase] = useState('loading');
-  const [host, setHost] = useState(null);
-  // When the last answer came, and the version of the answer the server gives.
-  const [answeredAt, setAnsweredAt] = useState(null);
-  const [version, setVersion] = useState(0);
   const [error, setError] = useState(null);
   const [projects, setProjects] = useState(new Map());
+  // The servers online, each with its answer: `{...server, state, host, version}`.
+  const [servers, setServers] = useState([]);
+  const [seenAt, setSeenAt] = useState(null);
   const [busy, setBusy] = useState(false);
-  // What the last answer said, kept while the page is open, for when the
-  // server stops: when it answered and since when it ran.
-  const last = useRef(null);
+  const current = useRef([]);
 
-  // `look`: go through the projects even when one is remembered (Refresh).
-  // `quiet`: an automatic ask, which never goes through the projects.
-  const load = useCallback(
-    async ({ look = false, quiet = false } = {}) => {
-      setBusy(true);
-      try {
-        const listed = (await client.projects.list()) || [];
-        const byId = new Map(listed.map((p) => [p.id, p]));
-        setProjects(byId);
-        const known = !look && byId.get(remembered());
-        let found = null;
-        if (known) {
-          const service = await lookAt(client, known);
-          found = service ? { project: known, service } : null;
-        }
-        if (!found) {
-          if (quiet) return;
-          found = await lookThrough(client, listed);
-        }
-        remember(found?.project.id);
-        if (!found || found.service.online === false) {
-          setHost(null);
-          setPhase('none');
-          return;
-        }
-        if (!answersHost(found.service)) {
-          setHost(null);
-          setPhase('outdated');
-          return;
-        }
-        let answer;
-        try {
-          answer = await client.messages.requestService(
-            found.project.id,
-            found.service.serviceId,
-            { action: 'host' },
-            TIMEOUT_MS,
-            undefined,
-            undefined,
-            { noOperation: true },
-          );
-        } catch (err) {
-          // Gone since discovery: not running, until Refresh looks again.
-          if (err?.notLive) {
-            setHost(null);
-            setPhase('none');
-            return;
-          }
-          throw err;
-        }
-        const read = readModelHost(answer);
-        const at = new Date().toISOString();
-        last.current = { answeredAt: at, startedAt: read.startedAt };
-        setHost(read);
-        setAnsweredAt(at);
-        setVersion(hostVersion(found.service));
-        setError(null);
-        setPhase('ready');
-      } catch (err) {
-        console.error('Error loading the model server:', err);
-        setError(err?.message || null);
-        setPhase('failed');
-      } finally {
-        setBusy(false);
-      }
-    },
-    [client],
+  // Look for every server, then ask each.
+  const look = useCallback(async () => {
+    setBusy(true);
+    try {
+      const listed = (await client.projects.list()) || [];
+      setProjects(new Map(listed.map((p) => [p.id, p])));
+      const services = await everyService(client, listed);
+      const found = serversOf(services);
+      const asked = await Promise.all(
+        found.map(async (s) => ({
+          ...s,
+          version: hostVersion(s.service),
+          ...(await ask(client, s)),
+        })),
+      );
+      current.current = asked;
+      setServers(asked);
+      setSeenAt(lastSeen(services));
+      setError(null);
+      setPhase('ready');
+    } catch (err) {
+      console.error('Error loading the model servers:', err);
+      setError(err?.message || null);
+      setPhase('failed');
+    } finally {
+      setBusy(false);
+    }
+  }, [client]);
+
+  // Ask the servers found again, without looking for others.
+  const askAgain = useCallback(async () => {
+    const asked = await Promise.all(
+      current.current.map(async (s) =>
+        s.state === 'ready' ? { ...s, ...(await ask(client, s)) } : s,
+      ),
+    );
+    current.current = asked;
+    setServers(asked);
+  }, [client]);
+
+  useEffect(() => {
+    look();
+  }, [look]);
+
+  // Back into view, look again. While something trains or waits, ask the
+  // servers found now and then.
+  const asking = servers.some(
+    (s) => s.state === 'ready' && (hostBusy(s.host) || s.host.passRunning),
   );
-
   useEffect(() => {
-    load();
-  }, [load]);
-
-  // Back into view, ask again. While something trains or waits, now and then.
-  const asking = phase === 'ready' && host && (hostBusy(host) || host.passRunning);
-  useEffect(() => {
-    const ask = () => {
-      if (document.visibilityState !== 'hidden') load({ quiet: true });
+    const back = () => {
+      if (document.visibilityState !== 'hidden') look();
     };
-    document.addEventListener('visibilitychange', ask);
-    const timer = asking ? setInterval(ask, POLL_MS) : null;
+    document.addEventListener('visibilitychange', back);
+    const timer = asking
+      ? setInterval(() => {
+          if (document.visibilityState !== 'hidden') askAgain();
+        }, POLL_MS)
+      : null;
     return () => {
-      document.removeEventListener('visibilitychange', ask);
+      document.removeEventListener('visibilitychange', back);
       if (timer) clearInterval(timer);
     };
-  }, [load, asking]);
+  }, [look, askAgain, asking]);
 
   // Redrawn every minute, so "Running since" and each training's time go on
   // counting while nothing is asked.
   const [, setTick] = useState(0);
   useEffect(() => {
     if (phase !== 'ready') return undefined;
-    const timer = setInterval(() => setTick((n) => n + 1), TICK_MS);
+    const timer = setInterval(() => setTick((k) => k + 1), TICK_MS);
     return () => clearInterval(timer);
   }, [phase]);
 
   const refresh = (
-    <Button variant="outline" size="sm" onClick={() => load({ look: true })} disabled={busy}>
+    <Button variant="outline" size="sm" onClick={look} disabled={busy}>
       <RefreshCw className="h-4 w-4" /> {t('Refresh')}
     </Button>
   );
 
   if (phase === 'loading') return <Loading />;
   if (phase === 'failed')
-    return (
-      <LoadError onRetry={() => load({ look: true })}>
-        {error || t('Failed to load the model server')}
-      </LoadError>
-    );
-  if (phase === 'none')
+    return <LoadError onRetry={look}>{error || t('Failed to load the model server')}</LoadError>;
+  if (servers.length === 0)
     return (
       <EmptyState
         title={notRunningLine()}
         hint={
           <span className="flex flex-col gap-1" data-not-running>
-            {last.current && (
-              <span>
-                {t('Last answered {time}.', { time: dateTime(last.current.answeredAt) })}{' '}
-                {last.current.startedAt &&
-                  t('It had been running since {time}.', {
-                    time: dateTime(last.current.startedAt),
-                  })}
-              </span>
-            )}
+            {seenAt && <span>{t('Last seen {time}.', { time: dateTime(seenAt) })}</span>}
             <span>
               {tx('The <a>manual</a> says how to start it.', {
                 a: (c) => (
@@ -333,446 +292,45 @@ export const AdminModelServer = ({ client }) => {
         action={refresh}
       />
     );
-  if (phase === 'outdated')
-    return (
-      <EmptyState
-        title={t('The model server needs an update to show its state here.')}
-        action={refresh}
-      />
-    );
-
-  const full = version >= HOST_ACTIVITY;
-  const nameOf = (id) => projects.get(id)?.name || id;
-
-  const projectCell = (e) => {
-    const project = projects.get(e.projectId);
-    return project ? (
-      <ProjectLink project={project} className="hover:underline">
-        {project.name}
-      </ProjectLink>
-    ) : (
-      <span className="font-mono text-xs">{e.projectId}</span>
-    );
-  };
-  const projectSort = (e) => projects.get(e.projectId)?.name || e.projectId;
-
-  const project = { key: 'project', label: t('Project'), sort: projectSort, render: projectCell };
-  const field = { key: 'field', label: t('Field'), sort: fieldLabel, render: fieldLabel };
-  const task = { key: 'task', label: t('Task'), sort: taskLabel, render: taskLabel };
-  const plugin = {
-    key: 'plugin',
-    label: t('Plug-in'),
-    sort: (e) => e.plugin || '',
-    className: 'font-mono text-xs',
-    render: (e) => e.plugin || '',
-  };
-  const startedBy = {
-    key: 'startedBy',
-    label: t('Started by'),
-    sort: triggerLabel,
-    render: triggerLabel,
-  };
-  const when = {
-    key: 'at',
-    label: t('Time'),
-    sort: (e) => sortTime(e.at),
-    render: (e) => timeOf(e.at),
-  };
-  const rowKey = (e) => e.runId || `${e.projectId}:${e.unitId}`;
-  // A request has no id of its own: its time, project, field and place in the list.
-  const requestKey = (e) => `${e.at}:${e.projectId}:${e.unitId}:${e.index}`;
-  const numbered = (rows) => rows.map((e, index) => ({ ...e, index }));
-
-  const cap = host.cap?.models
-    ? t('Models loaded, at most {n, number} at once', { n: host.cap.models })
-    : host.cap?.megabytes
-      ? t('Models loaded, at most {n, number} MB of GPU memory', { n: host.cap.megabytes })
-      : t('Models loaded');
-
-  const counts = REQUEST_TASKS.map(
-    (code) => host.tasks.find((e) => e.task === code) || { task: code, requests: 0, failed: 0 },
-  );
-  const failures = numbered(
-    host.tasks.flatMap((e) => e.failures).sort((a, b) => sortTime(b.at) - sortTime(a.at)),
-  );
-  const pass = host.lastPass;
-  const passEnd = !pass
-    ? ''
-    : pass.finishedAt
-      ? dateTime(pass.finishedAt)
-      : host.passRunning
-        ? t('Under way')
-        : t('Stopped before it finished');
-  const passTook = !pass
-    ? ''
-    : pass.finishedAt
-      ? elapsed(pass.startedAt, Date.parse(pass.finishedAt))
-      : host.passRunning
-        ? elapsed(pass.startedAt)
-        : '';
-  const n = (v) => (v === null ? '' : new Intl.NumberFormat(language()).format(v));
 
   return (
-    <div className="flex flex-col gap-6" data-testid="model-server">
+    <div className="flex flex-col gap-8" data-testid="model-server">
       <div className="flex flex-wrap items-start gap-3">
-        <div className="flex flex-col gap-1 text-sm" data-health>
-          {host.startedAt && (
-            <p>
-              {t('Running since {time} ({elapsed}).', {
-                time: dateTime(host.startedAt),
-                elapsed: elapsed(host.startedAt),
-              })}
-            </p>
-          )}
-          {host.code.version && (
-            <p className="text-muted-foreground">
-              {host.code.changed
-                ? tx('Code <v>{version}</v>, with local changes', {
-                    version: host.code.version,
-                    v: () => <CommitText version={host.code.version} />,
-                  })
-                : tx('Code <v>{version}</v>', {
-                    version: host.code.version,
-                    v: () => <CommitText version={host.code.version} />,
-                  })}
-            </p>
-          )}
-          <p className="text-muted-foreground" data-answered>
-            {t('Last answered {time}.', { time: dateTime(answeredAt) })}
-          </p>
-          <p data-covers>
-            {t('Covers {n, plural, one {# project} other {# projects}}.', {
-              n: host.projects.length,
-            })}
-          </p>
-          {host.gpu && (
-            <p data-gpu>
-              {t('GPU memory: {used, number} of {total, number} MB in use.', {
-                used: host.gpu.usedMb,
-                total: host.gpu.totalMb,
-              })}
-            </p>
-          )}
+        <div className="flex flex-col gap-1 text-sm" data-status>
+          {servers.map((s, i) => (
+            <StatusLine key={s.key} server={s} index={i} />
+          ))}
         </div>
         <div className="ml-auto">{refresh}</div>
       </div>
 
-      {full && host.held.length > 0 && (
-        <div className="flex flex-col gap-1 text-sm" data-held>
-          <p>
-            {t("Held by another account's model server: {projects}.", {
-              projects: listOf(
-                host.held.map((h) =>
-                  h.holder
-                    ? t('{project} ({holder})', { project: nameOf(h.projectId), holder: h.holder })
-                    : nameOf(h.projectId),
-                ),
-              ),
-            })}
-          </p>
-          <p>
-            {tx(
-              'Release their services on the <a>Services</a> tab, then restart this model server.',
-              {
-                a: (c) => (
-                  <Link className="underline" to="/admin?tab=services">
-                    {c}
-                  </Link>
-                ),
-              },
-            )}
-          </p>
-        </div>
-      )}
-
-      {!full && (
-        <p className="text-sm text-muted-foreground" data-older>
-          {t(
-            'The model server needs an update to show its requests, problems and training passes here.',
-          )}
-        </p>
-      )}
-
-      {full && (
-        <>
-          <DataTable
-            id="admin-model-request-counts"
-            title={t('Requests since the server started')}
-            rows={counts}
-            rowKey={(e) => e.task}
-            showCount={false}
-            columns={[
-              task,
-              {
-                key: 'requests',
-                label: t('Requests'),
-                align: 'right',
-                className: 'tabular-nums',
-                sort: (e) => e.requests,
-                render: (e) => n(e.requests),
-              },
-              {
-                key: 'failed',
-                label: t('Failures'),
-                align: 'right',
-                className: 'tabular-nums',
-                sort: (e) => e.failed,
-                render: (e) => n(e.failed),
-              },
-            ]}
-          />
-
-          <DataTable
-            id="admin-model-request-failures"
-            title={t('Recent failures')}
-            rows={failures}
-            rowKey={requestKey}
-            showCount={false}
-            empty={t('No request has failed.')}
-            defaultSort={{ key: 'at', dir: 'desc' }}
-            columns={[
-              when,
-              project,
-              field,
-              task,
-              {
-                key: 'reason',
-                label: t('Reason'),
-                sort: (e) => e.reason || '',
-                render: (e) => e.reason || '',
-              },
-            ]}
-          />
-
-          <DataTable
-            id="admin-model-requests"
-            title={t('Recent requests')}
-            rows={numbered(host.requests)}
-            rowKey={requestKey}
-            showCount={false}
-            empty={t('No request since the server started.')}
-            defaultSort={{ key: 'at', dir: 'desc' }}
-            columns={[
-              when,
-              project,
-              field,
-              task,
-              {
-                key: 'requester',
-                label: t('Asked by'),
-                sort: (e) => e.requester || '',
-                render: (e) => e.requester || '',
-              },
-              {
-                key: 'took',
-                label: t('Duration'),
-                align: 'right',
-                className: 'tabular-nums',
-                sort: (e) => e.ms,
-                render: (e) => requestTime(e.ms),
-              },
-              {
-                key: 'result',
-                label: t('Result'),
-                sort: (e) => (REQUEST_RESULTS[e.result] ? t(REQUEST_RESULTS[e.result]) : ''),
-                render: (e) => (
-                  <>
-                    {REQUEST_RESULTS[e.result] ? t(REQUEST_RESULTS[e.result]) : ''}
-                    {e.reason && (
-                      <span className="block text-xs text-muted-foreground">{e.reason}</span>
-                    )}
-                  </>
-                ),
-              },
-            ]}
-          />
-
-          {pass ? (
-            <Facts
-              title={t('Last training pass')}
-              testId="last-pass"
-              rows={[
-                [t('Started by'), PASS_KINDS[pass.kind] ? t(PASS_KINDS[pass.kind]) : ''],
-                [t('Began'), dateTime(pass.startedAt)],
-                [t('End'), passEnd],
-                [t('Duration'), passTook],
-                // Counted when it ends: none for a pass under way or stopped.
-                ...(pass.finishedAt
-                  ? [
-                      [t('New model in use'), n(pass.trained)],
-                      [t('No improvement'), n(pass.kept)],
-                      [t('Failures'), n(pass.failed)],
-                      [t('Fields not trained'), n(pass.skipped)],
-                    ]
-                  : []),
-              ]}
-            />
+      {servers.map((s, i) => (
+        <section
+          key={s.key}
+          className="flex flex-col gap-4"
+          data-server={s.name}
+          aria-labelledby={sectionId(i, 'name')}
+        >
+          <h2 id={sectionId(i, 'name')} className="text-base font-semibold">
+            {t('Run by {name}', { name: s.name })}
+          </h2>
+          {s.state === 'ready' ? (
+            <ModelServerView index={i} host={s.host} version={s.version} projects={projects} />
+          ) : s.state === 'outdated' ? (
+            <p className="text-sm text-muted-foreground">
+              {t('The model server needs an update to show its state here.')}
+            </p>
+          ) : s.state === 'gone' ? (
+            <p className="text-sm text-muted-foreground">
+              {t('Stopped answering. Refresh to look again.')}
+            </p>
           ) : (
-            <p className="text-sm text-muted-foreground" data-testid="last-pass">
-              {t('No training pass is recorded.')}
+            <p className="text-sm text-muted-foreground">
+              {s.error || t('Failed to load the model server')}
             </p>
           )}
-        </>
-      )}
-
-      <DataTable
-        id="admin-model-training"
-        title={t('Training now')}
-        rows={host.training}
-        rowKey={rowKey}
-        showCount={false}
-        empty={t('Nothing is training.')}
-        defaultSort={{ key: 'since', dir: 'asc' }}
-        columns={[
-          project,
-          field,
-          task,
-          plugin,
-          {
-            key: 'since',
-            label: t('Since'),
-            sort: (e) => sortTime(e.startedAt),
-            render: (e) =>
-              e.startedAt
-                ? t('{time} ({elapsed})', {
-                    time: dateTime(e.startedAt),
-                    elapsed: elapsed(e.startedAt),
-                  })
-                : '',
-          },
-          startedBy,
-        ]}
-      />
-
-      <DataTable
-        id="admin-model-waiting"
-        title={t('Waiting')}
-        rows={host.waiting}
-        rowKey={rowKey}
-        showCount={false}
-        empty={t('Nothing is waiting.')}
-        defaultSort={{ key: 'asked', dir: 'asc' }}
-        columns={[
-          project,
-          field,
-          task,
-          {
-            key: 'asked',
-            label: t('Asked for'),
-            sort: (e) => sortTime(e.askedAt),
-            render: (e) => timeOf(e.askedAt),
-          },
-          startedBy,
-        ]}
-      />
-
-      <DataTable
-        id="admin-model-recent"
-        title={t('Recent trainings')}
-        rows={host.recent}
-        rowKey={rowKey}
-        showCount={false}
-        empty={t('No training has ended.')}
-        defaultSort={{ key: 'ended', dir: 'desc' }}
-        columns={[
-          project,
-          field,
-          task,
-          {
-            key: 'result',
-            label: t('Result'),
-            sort: resultLabel,
-            render: resultLabel,
-          },
-          {
-            key: 'ended',
-            label: t('End'),
-            sort: (e) => sortTime(e.finishedAt),
-            render: (e) => timeOf(e.finishedAt),
-          },
-          {
-            key: 'took',
-            label: t('Duration'),
-            sort: (e) =>
-              e.startedAt && e.finishedAt
-                ? Date.parse(e.finishedAt) - Date.parse(e.startedAt)
-                : null,
-            render: (e) =>
-              e.startedAt && e.finishedAt ? elapsed(e.startedAt, Date.parse(e.finishedAt)) : '',
-          },
-          startedBy,
-        ]}
-      />
-
-      {full && (
-        <DataTable
-          id="admin-model-problems"
-          title={t('Problems since the server started')}
-          rows={host.problems.map((e, index) => ({ ...e, index }))}
-          rowKey={(e) => `${e.at}:${e.kind}:${e.index}`}
-          showCount={false}
-          empty={t('No problem since the server started.')}
-          defaultSort={{ key: 'last', dir: 'desc' }}
-          columns={[
-            {
-              key: 'last',
-              label: t('Time'),
-              sort: (e) => sortTime(e.lastAt),
-              render: (e) => timeOf(e.lastAt),
-            },
-            {
-              key: 'kind',
-              label: t('Problem'),
-              sort: (e) => t(PROBLEMS[e.kind]),
-              render: (e) => t(PROBLEMS[e.kind]),
-            },
-            {
-              key: 'count',
-              label: t('Count'),
-              align: 'right',
-              className: 'tabular-nums',
-              sort: (e) => e.count,
-              render: (e) => n(e.count),
-            },
-            {
-              key: 'projects',
-              label: t('Projects'),
-              sort: (e) => listOf(e.projectIds.map(nameOf)),
-              render: (e) => listOf(e.projectIds.map(nameOf)),
-            },
-            {
-              key: 'detail',
-              label: t('Details'),
-              className: 'font-mono text-xs text-muted-foreground',
-              sort: (e) => e.detail || '',
-              render: (e) => e.detail || '',
-            },
-          ]}
-        />
-      )}
-
-      <DataTable
-        id="admin-model-loaded"
-        title={cap}
-        rows={host.loaded}
-        rowKey={rowKey}
-        showCount={false}
-        empty={t('No model is loaded.')}
-        columns={[
-          project,
-          field,
-          task,
-          plugin,
-          {
-            key: 'memory',
-            label: t('Memory'),
-            align: 'right',
-            className: 'tabular-nums',
-            sort: (e) => e.megabytes,
-            render: (e) => (e.megabytes ? t('{n, number} MB', { n: e.megabytes }) : ''),
-          },
-        ]}
-      />
+        </section>
+      ))}
     </div>
   );
 };

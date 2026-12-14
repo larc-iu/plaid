@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent, all, texts } from '@ui/test/renderComponent.jsx';
 import { AdminModelServer } from './AdminModelServer';
@@ -71,7 +71,8 @@ const HOST = {
 };
 
 const FAILED = {
-  at: '2026-12-14T07:10:00Z',
+  id: 2,
+  at: '2026-12-14T07:10:05Z',
   projectId: 'p2',
   unitId: 'g',
   fieldName: 'Gloss',
@@ -88,6 +89,7 @@ const ACTIVITY = {
     FAILED,
     {
       ...FAILED,
+      id: 1,
       at: '2026-12-14T07:09:00Z',
       ms: 75000,
       result: 'done',
@@ -95,15 +97,22 @@ const ACTIVITY = {
       requester: null,
     },
   ],
-  tasks: [{ task: 'gloss', requests: 2, failed: 1, failures: [FAILED] }],
+  tasks: [{ task: 'gloss', requests: 2, failed: 1 }],
   problems: [
+    {
+      kind: 'plugin',
+      plugin: 'cwomp',
+      at: '2026-12-14T06:20:00Z',
+      lastAt: '2026-12-14T06:40:00Z',
+      count: null,
+      projectIds: ['p2'],
+    },
     {
       kind: 'disconnected',
       at: '2026-12-14T06:10:00Z',
       lastAt: '2026-12-14T06:11:00Z',
       count: 3,
       projectIds: ['p1', 'p2'],
-      detail: 'Connection refused',
     },
   ],
   held: [{ projectId: 'p1', holder: 'Ada' }],
@@ -111,19 +120,26 @@ const ACTIVITY = {
     kind: 'nightly',
     startedAt: '2026-12-14T02:00:00Z',
     finishedAt: '2026-12-14T02:12:00Z',
+    ended: 'finished',
     trained: 2,
     kept: 1,
     failed: 0,
     skipped: 5,
+    projectsFailed: 0,
   },
   passRunning: false,
 };
 
-// A client with projects p1 and p2 (with a status) and p3 (none), the
-// control service live on `live`, listed offline on `offline`.
+const QUIET = { ...HOST, ...ACTIVITY, problems: [], tasks: [], requests: [], held: [] };
+
+const ADMIN = { claimedBy: 'admin@x.com', runnerName: 'Admin', runByYou: true };
+const ADA = { claimedBy: 'ada@x.com', runnerName: 'Ada Lovelace', runByYou: false };
+
+// A client with projects p1, p2 (with a status) and p3 (none). `live` and
+// `offline` map a project to the account whose control service it lists.
 const fakeClient = ({
-  live = ['p2'],
-  offline = [],
+  live = { p2: ADMIN },
+  offline = {},
   answer = () => ({ ...HOST, ...ACTIVITY }),
   extras = { host: 2 },
 } = {}) => ({
@@ -136,13 +152,23 @@ const fakeClient = ({
   },
   messages: {
     discoverServices: vi.fn(async (pid) =>
-      live.includes(pid)
-        ? [{ serviceId: 'trained-models', online: true, extras }]
-        : offline.includes(pid)
-          ? [{ serviceId: 'trained-models', online: false, extras }]
+      live[pid]
+        ? [{ serviceId: 'trained-models', online: true, extras, ...live[pid] }]
+        : offline[pid]
+          ? [
+              {
+                serviceId: 'trained-models',
+                online: false,
+                lastSeenAt: '2026-12-14T05:00:00Z',
+                extras,
+                ...offline[pid],
+                runnerName: undefined,
+                runByYou: undefined,
+              },
+            ]
           : [],
     ),
-    requestService: vi.fn(async (_p, _s, data) => answer(data)),
+    requestService: vi.fn(async (pid, _s, data) => answer(pid, data)),
   },
 });
 
@@ -164,25 +190,19 @@ const section = (v, title) =>
   [...v.container.querySelectorAll('div.rounded-md.border')].find(
     (d) => d.querySelector('h3')?.textContent === title,
   );
+const statusLines = (v) => texts(v.container, '[data-status-line]');
+const asked = (client) => client.messages.requestService.mock.calls.map((c) => c[0]);
+const discovered = (client) => client.messages.discoverServices.mock.calls.map((c) => c[0]);
 
-beforeEach(() => {
-  localStorage.clear();
-});
 afterEach(() => {
   vi.useRealTimers();
 });
 
 describe('AdminModelServer', () => {
-  it('asks the control service of a project where it is live, for the whole server', async () => {
+  it('looks at every project once and asks the server on one of them', async () => {
     const client = fakeClient();
     const v = await mount(client);
-    // The projects are looked through eight at once, those with a status
-    // first, and the look stops at the first eight where one has it.
-    expect(client.messages.discoverServices.mock.calls.map((c) => c[0])).toEqual([
-      'p1',
-      'p2',
-      'p3',
-    ]);
+    expect(discovered(client)).toEqual(['p1', 'p2', 'p3']);
     expect(client.messages.requestService).toHaveBeenCalledWith(
       'p2',
       'trained-models',
@@ -193,15 +213,14 @@ describe('AdminModelServer', () => {
       { noOperation: true },
     );
     const text = v.container.textContent;
+    expect(texts(v.container, 'h2')).toEqual(['Run by Admin']);
     expect(text).toContain('Running since');
     expect(text).toContain('Code abc123');
-    expect(v.container.querySelector('[data-answered]').textContent).toMatch(/^Last answered /);
     expect(v.container.querySelector('[data-covers]').textContent).toBe('Covers 1 project.');
     expect(v.container.querySelector('[data-gpu]').textContent).toBe(
       'GPU memory: 3,100 of 24,000 MB in use.',
     );
     expect(text).toContain('Models loaded, at most 2 at once');
-    // Each section's rows, projects named and linked, an unknown one by its id.
     const rows = texts(v.container, 'tbody tr');
     expect(
       rows.some(
@@ -221,100 +240,203 @@ describe('AdminModelServer', () => {
       ),
     ).toBe(true);
     expect(all(v.container, 'tbody a').map((a) => a.textContent)).toContain('Beta');
-    // Read-only: Refresh, the column headers' sort buttons, nothing else.
+    // Read-only: Refresh, the status line's jumps, the requests' filter, the
+    // column headers' sort buttons, nothing else.
     const headers = texts(v.container, 'thead th');
+    const jumps = texts(v.container, '[data-status-line] button');
     expect(
-      texts(v.container, 'button').filter((b) => b !== 'Refresh' && !headers.includes(b)),
+      texts(v.container, 'button').filter(
+        (b) => !['Refresh', 'Failed only', ...jumps, ...headers].includes(b),
+      ),
     ).toEqual([]);
   });
 
-  it('asks the project that answered last again, and no other', async () => {
-    await mount(fakeClient());
-    const again = fakeClient();
-    await mount(again);
-    expect(again.messages.discoverServices.mock.calls.map((c) => c[0])).toEqual(['p2']);
-    expect(again.messages.requestService).toHaveBeenCalledTimes(1);
+  it('says at the top whether it runs and what is wrong, each a jump to its section', async () => {
+    const v = await mount(fakeClient());
+    expect(statusLines(v)).toEqual(['Run by Admin: Running. 1 failed request. 2 problems.']);
+    const jumps = all(v.container, '[data-status-line] button');
+    const target = document.getElementById('model-server-0-problems');
+    target.scrollIntoView = vi.fn();
+    await v.step(async () => jumps[1].click());
+    expect(target.scrollIntoView).toHaveBeenCalled();
+    // The problems come first in the server's view, before the requests.
+    const titles = texts(v.container, 'h3');
+    expect(titles.indexOf('Problems since the server started')).toBeLessThan(
+      titles.indexOf('Recent requests'),
+    );
   });
 
-  it('looks through the projects again on Refresh', async () => {
-    await mount(fakeClient());
-    const again = fakeClient({ live: ['p1'] });
-    const v = await mount(again);
-    // p2 no longer lists it at all, so the projects are looked through.
-    expect(again.messages.requestService.mock.calls[0][0]).toBe('p1');
-    again.messages.discoverServices.mockClear();
+  it('says nothing is wrong when nothing is, and does not count a connection that came back', async () => {
+    const v = await mount(
+      fakeClient({
+        answer: () => ({
+          ...QUIET,
+          problems: [
+            { kind: 'reconnected', at: 'x', lastAt: 'x', count: 1, projectIds: [], plugin: null },
+          ],
+        }),
+      }),
+    );
+    expect(statusLines(v)).toEqual(['Run by Admin: Running. Nothing is wrong.']);
+  });
+
+  it('shows every server running, one per account, the signed-in admin’s own first', async () => {
+    const client = fakeClient({ live: { p1: ADA, p2: ADMIN, p3: ADMIN } });
+    const v = await mount(client);
+    expect(texts(v.container, 'h2')).toEqual(['Run by Admin', 'Run by Ada Lovelace']);
+    // Each server is asked once, on one of its projects.
+    expect(asked(client).sort()).toEqual(['p1', 'p2']);
+    expect(statusLines(v)).toHaveLength(2);
+    expect(statusLines(v)[1]).toMatch(/^Run by Ada Lovelace: Running\./);
+  });
+
+  it('never takes an offline registration for the server that runs', async () => {
+    // The admin's server left p1 behind, offline: Ada's runs on p2.
+    const client = fakeClient({ live: { p2: ADA }, offline: { p1: ADMIN } });
+    const v = await mount(client);
+    expect(asked(client)).toEqual(['p2']);
+    expect(texts(v.container, 'h2')).toEqual(['Run by Ada Lovelace']);
+    expect(v.container.textContent).not.toContain('not running');
+  });
+
+  it('says no model server runs only when none is online, and when one was last seen', async () => {
+    const client = fakeClient({ live: {}, offline: { p1: ADMIN } });
+    const v = await mount(client);
+    const empty = v.container.querySelector('[data-testid="empty-state"]');
+    expect(empty.textContent).toContain('The model server is not running.');
+    expect(v.container.querySelector('[data-not-running]').textContent).toMatch(
+      /^Last seen .*\.The manual says how to start it\.$/,
+    );
+    expect(empty.querySelector('a').getAttribute('href')).toBe(
+      'https://larc-iu.github.io/plaid/manual.html#_serving',
+    );
+    expect(client.messages.requestService).not.toHaveBeenCalled();
+  });
+
+  it('looks again on Refresh and on coming back, and finds a server started since', async () => {
+    const client = fakeClient({ live: {} });
+    const v = await mount(client);
+    expect(v.container.textContent).toContain('The model server is not running.');
+    client.messages.discoverServices.mockImplementation(async (pid) =>
+      pid === 'p3'
+        ? [{ serviceId: 'trained-models', online: true, extras: { host: 2 }, ...ADMIN }]
+        : [],
+    );
+    await v.step(async () => document.dispatchEvent(new Event('visibilitychange')));
+    await settle(v);
+    await settle(v);
+    expect(asked(client)).toEqual(['p3']);
+    expect(texts(v.container, 'h2')).toEqual(['Run by Admin']);
+    client.messages.discoverServices.mockClear();
     const refresh = all(v.container, 'button').find((b) => b.textContent.includes('Refresh'));
     await v.step(async () => refresh.click());
     await settle(v);
-    expect(again.messages.discoverServices.mock.calls.map((c) => c[0])).toEqual(['p1', 'p2', 'p3']);
+    expect(discovered(client)).toEqual(['p1', 'p2', 'p3']);
   });
 
-  it('shows the requests, their failures, the last pass and the problems', async () => {
+  it('shows the requests once each, failed ones by a filter, to the second', async () => {
     const v = await mount(fakeClient());
     const counts = texts(section(v, 'Requests since the server started'), 'tbody tr');
     expect(counts).toEqual(['Speech-to-text00', 'Translation00', 'Word analysis21']);
-    const [failure] = texts(section(v, 'Recent failures'), 'tbody tr');
-    expect(failure).toContain('Beta');
-    expect(failure).toContain('Word analysis');
-    expect(failure).toContain(FAILED.reason);
-    const requests = texts(section(v, 'Recent requests'), 'tbody tr');
+    expect(section(v, 'Recent failures')).toBeUndefined();
+    const table = section(v, 'Recent requests');
+    const requests = texts(table, 'tbody tr');
     expect(requests).toHaveLength(2);
     expect(requests[0]).toContain('ada@x.com');
     expect(requests[0]).toContain('2.4 s');
     expect(requests[0]).toContain('Failed');
+    expect(requests[0]).toContain(FAILED.reason);
+    expect(requests[0]).toMatch(/:05/);
     expect(requests[1]).toContain('1 min 15 s');
     expect(requests[1]).toContain('Done');
-    const pass = v.container.querySelector('[data-testid="last-pass"]').textContent;
-    expect(pass).toContain('Nightly pass');
-    expect(pass).toContain('12 minutes');
-    expect(pass).toContain('New model in use2');
-    expect(pass).toContain('No improvement1');
-    expect(pass).toContain('Fields not trained5');
-    const [problem] = texts(section(v, 'Problems since the server started'), 'tbody tr');
-    expect(problem).toContain('Lost the connection to Plaid');
-    expect(problem).toContain('Alpha and Beta');
-    expect(problem).toContain('Connection refused');
+    const filter = all(table, 'button').find((b) => b.textContent === 'Failed only');
+    expect(filter.getAttribute('aria-pressed')).toBe('false');
+    await v.step(async () => filter.click());
+    expect(filter.getAttribute('aria-pressed')).toBe('true');
+    expect(texts(section(v, 'Recent requests'), 'tbody tr')).toEqual([requests[0]]);
   });
 
-  it('names the projects another account holds and points to Release in Services', async () => {
+  it('shows 25 requests a page, the rest behind the pager', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({
+      ...FAILED,
+      id: i + 1,
+      result: 'done',
+      reason: null,
+    }));
+    const v = await mount(fakeClient({ answer: () => ({ ...QUIET, requests: many }) }));
+    expect(texts(section(v, 'Recent requests'), 'tbody tr')).toHaveLength(25);
+  });
+
+  it('names each problem in words, with no count for a fault that stands', async () => {
+    const v = await mount(fakeClient());
+    const [plugin, lost] = texts(section(v, 'Problems since the server started'), 'tbody tr');
+    expect(plugin).toMatch(/^The plug-in cwomp could not load.*Beta$/);
+    expect(lost).toContain('Lost the connection to Plaid');
+    expect(lost).toContain('3');
+    expect(lost).toContain('Alpha and Beta');
+    expect(v.container.textContent).toContain("The server's log says more about each.");
+  });
+
+  it('says a problem it has no words for as something that went wrong', async () => {
+    const v = await mount(
+      fakeClient({
+        answer: () => ({
+          ...QUIET,
+          problems: [{ kind: 'new-kind', at: 'x', lastAt: 'x', count: 1, projectIds: [] }],
+        }),
+      }),
+    );
+    expect(texts(section(v, 'Problems since the server started'), 'tbody tr')[0]).toMatch(
+      /^Something went wrong/,
+    );
+  });
+
+  it('names the projects another account holds and what to do, in that order', async () => {
     const v = await mount(fakeClient());
     const held = v.container.querySelector('[data-held]');
     expect(held.textContent).toBe(
-      "Held by another account's model server: Alpha (Ada).Release their services on the Services tab, then restart this model server.",
+      "Held by another account's model server: Alpha (Ada).To serve them here, stop that server, release them on the Services tab, then restart this one.",
     );
     expect(held.querySelector('a').getAttribute('href')).toBe('/admin?tab=services');
   });
 
-  it('says a pass under way, and one stopped before it finished', async () => {
-    const running = await mount(
+  it('says how the last pass ended, and a failed or stopped one at the top', async () => {
+    const pass = (over, running = false) =>
       fakeClient({
         answer: () => ({
-          ...HOST,
-          ...ACTIVITY,
-          lastPass: { ...ACTIVITY.lastPass, finishedAt: null, trained: null },
-          passRunning: true,
+          ...QUIET,
+          lastPass: { ...ACTIVITY.lastPass, ...over },
+          passRunning: running,
         }),
-      }),
-    );
-    expect(running.container.querySelector('[data-testid="last-pass"]').textContent).toContain(
-      'Under way',
-    );
-    expect(running.container.querySelector('[data-testid="last-pass"]').textContent).not.toContain(
-      'New model in use',
-    );
-    localStorage.clear();
-    const stopped = await mount(
-      fakeClient({
-        answer: () => ({
-          ...HOST,
-          ...ACTIVITY,
-          lastPass: { ...ACTIVITY.lastPass, finishedAt: null },
-        }),
-      }),
-    );
-    expect(stopped.container.querySelector('[data-testid="last-pass"]').textContent).toContain(
-      'Stopped before it finished',
-    );
+      });
+    const box = (v) => v.container.querySelector('[data-testid="last-pass"]').textContent;
+
+    const finished = await mount(pass({}));
+    expect(box(finished)).toContain('StateFinished');
+    expect(box(finished)).toContain('New model in use2');
+    expect(box(finished)).toContain('Fields not trained5');
+    expect(box(finished)).not.toContain('Projects that failed');
+    expect(box(finished)).toContain('12 minutes');
+
+    const running = await mount(pass({ finishedAt: null, ended: null, trained: null }, true));
+    expect(box(running)).toContain('StateUnder way');
+    expect(box(running)).not.toContain('End');
+    expect(box(running)).not.toContain('New model in use');
+    expect(statusLines(running)).toEqual(['Run by Admin: Running. Nothing is wrong.']);
+
+    const killed = await mount(pass({ finishedAt: null, ended: null }));
+    expect(box(killed)).toContain('StateStopped before it finished');
+    expect(statusLines(killed)).toEqual([
+      'Run by Admin: Running. The last training pass stopped before it finished.',
+    ]);
+
+    const failed = await mount(pass({ ended: 'failed', projectsFailed: 2 }));
+    expect(box(failed)).toContain('StateFailed');
+    expect(box(failed)).toContain('Projects that failed2');
+    expect(statusLines(failed)).toEqual(['Run by Admin: Running. The last training pass failed.']);
+
+    const stopped = await mount(pass({ ended: 'stopped' }));
+    expect(box(stopped)).toContain('StateStopped before it finished');
   });
 
   it('shows the parts an older server gives, and that it needs an update for the rest', async () => {
@@ -327,45 +449,13 @@ describe('AdminModelServer', () => {
     expect(v.container.querySelector('[data-held]')).toBe(null);
   });
 
-  it('shows that the model server is not running, and where the manual says how to start it', async () => {
-    const client = fakeClient({ live: [] });
-    const v = await mount(client);
-    const empty = v.container.querySelector('[data-testid="empty-state"]');
-    expect(empty.textContent).toContain('The model server is not running.');
-    expect(empty.textContent).toContain('The manual says how to start it.');
-    expect(empty.querySelector('a').getAttribute('href')).toBe(
-      'https://larc-iu.github.io/plaid/manual.html#_serving',
-    );
-    expect(client.messages.requestService).not.toHaveBeenCalled();
-  });
-
-  it('remembers a project where it is listed offline, and asks only that one next time', async () => {
-    await mount(fakeClient({ live: [], offline: ['p1'] }));
-    const again = fakeClient({ live: [], offline: ['p1'] });
-    const v = await mount(again);
-    expect(again.messages.discoverServices.mock.calls.map((c) => c[0])).toEqual(['p1']);
-    expect(v.container.textContent).toContain('The model server is not running.');
-  });
-
-  it('keeps what it last knew when the server stops while the page is open', async () => {
-    const client = fakeClient();
-    const v = await mount(client);
-    client.messages.discoverServices = vi.fn(async () => [
-      { serviceId: 'trained-models', online: false, extras: { host: 2 } },
-    ]);
-    await v.step(async () => document.dispatchEvent(new Event('visibilitychange')));
-    await settle(v);
-    const hint = v.container.querySelector('[data-not-running]').textContent;
-    expect(hint).toMatch(/^Last answered .*\. It had been running since .*\./);
-  });
-
   it('says a model server of older code needs an update, without asking it', async () => {
     const client = fakeClient({ extras: { tasks: [] } });
     // Without `host` in its extras, only the status names it.
     const v = await mount(client);
-    expect(v.container.querySelector('[data-testid="empty-state"]').textContent).toContain(
-      'The model server needs an update to show its state here.',
-    );
+    expect(statusLines(v)).toEqual([
+      'Run by Admin: Running. It needs an update to show its state here.',
+    ]);
     expect(client.messages.requestService).not.toHaveBeenCalled();
   });
 
@@ -389,24 +479,32 @@ describe('AdminModelServer', () => {
     expect(v.container.textContent).toContain('Only an administrator may see this.');
   });
 
-  it('asks again now and then only while something trains or waits', async () => {
+  it('asks the servers again now and then only while something trains or waits, never looking', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const idle = { ...HOST, ...ACTIVITY, training: [], waiting: [] };
-    const client = fakeClient({ answer: () => idle });
+    const client = fakeClient({ answer: () => ({ ...QUIET, training: [], waiting: [] }) });
     const v = await mount(client);
     expect(client.messages.requestService).toHaveBeenCalledTimes(1);
     await v.step(async () => vi.advanceTimersByTimeAsync(40000));
     expect(client.messages.requestService).toHaveBeenCalledTimes(1);
 
-    localStorage.clear();
     const busy = fakeClient();
     const w = await mount(busy);
     expect(busy.messages.requestService).toHaveBeenCalledTimes(1);
     await w.step(async () => vi.advanceTimersByTimeAsync(15500));
     expect(busy.messages.requestService).toHaveBeenCalledTimes(2);
-    // The project that answered is asked again, alone.
-    expect(busy.messages.discoverServices).toHaveBeenCalledTimes(4);
-    expect(busy.messages.discoverServices.mock.calls[3][0]).toBe('p2');
+    expect(busy.messages.discoverServices).toHaveBeenCalledTimes(3);
+  });
+
+  it('says a server that stopped answering since, until Refresh looks again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const client = fakeClient();
+    const v = await mount(client);
+    client.messages.requestService.mockImplementation(async () => {
+      throw Object.assign(new Error('gone'), { notLive: true });
+    });
+    await v.step(async () => vi.advanceTimersByTimeAsync(15500));
+    await settle(v);
+    expect(statusLines(v)).toEqual(['Run by Admin: Stopped answering. Refresh to look again.']);
   });
 });
 
@@ -414,8 +512,7 @@ describe('AdminModelServer left open', () => {
   it('keeps counting the time since the server started, with nothing asked', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-12-14T06:00:30Z'));
-    const idle = { ...HOST, ...ACTIVITY, training: [], waiting: [] };
-    const client = fakeClient({ answer: () => idle });
+    const client = fakeClient({ answer: () => ({ ...QUIET, training: [], waiting: [] }) });
     const v = await mount(client);
     const line = () =>
       [...v.container.querySelectorAll('p')].find((p) => p.textContent.startsWith('Running since'))
@@ -429,17 +526,9 @@ describe('AdminModelServer left open', () => {
 
 describe('AdminModelServer before any training', () => {
   it('finds a model server on a project with no status by the service that answers host', async () => {
-    const client = fakeClient({ live: ['p3'] });
+    const client = fakeClient({ live: { p3: ADMIN } });
     const v = await mount(client);
-    expect(client.messages.requestService).toHaveBeenCalledWith(
-      'p3',
-      'trained-models',
-      { action: 'host' },
-      30000,
-      undefined,
-      undefined,
-      { noOperation: true },
-    );
+    expect(asked(client)).toEqual(['p3']);
     expect(v.container.textContent).toContain('Running since');
   });
 });
@@ -451,17 +540,23 @@ describe('readModelHost', () => {
       ...ACTIVITY,
       training: [{ unitId: 'x' }, 'no', ...HOST.training],
       requests: [{ result: 'done' }, ...ACTIVITY.requests],
-      problems: [{ kind: 'unknown' }, ...ACTIVITY.problems],
+      problems: [{ kind: 'unknown' }, { count: 2 }, ...ACTIVITY.problems],
       lastPass: { kind: 'weekly', startedAt: 'x' },
       cap: { megabytes: 8000 },
       gpu: { usedMb: 'a', totalMb: 10 },
     });
     expect(host.training).toHaveLength(1);
     expect(host.requests).toHaveLength(2);
-    expect(host.problems).toHaveLength(1);
+    expect(host.requests[0].id).toBe(2);
+    // A kind it has no words for is kept, as none.
+    expect(host.problems.map((p) => p.kind)).toEqual([null, 'plugin', 'disconnected']);
+    expect(host.problems[1]).toMatchObject({ plugin: 'cwomp', count: null });
     expect(host.lastPass).toBe(null);
     expect(host.cap).toEqual({ megabytes: 8000 });
     expect(host.gpu).toBe(null);
+    expect(readModelHost({ lastPass: { ...ACTIVITY.lastPass, ended: 'odd' } }).lastPass.ended).toBe(
+      null,
+    );
     expect(readModelHost(null)).toMatchObject({
       startedAt: null,
       training: [],
@@ -477,16 +572,5 @@ describe('readModelHost', () => {
       cap: null,
       gpu: null,
     });
-  });
-});
-
-describe('AdminModelServer on a large install', () => {
-  it('stops looking at the first eight projects where one has the service', async () => {
-    const many = Array.from({ length: 40 }, (_, i) => project(`q${i}`, `Q${i}`, i < 30));
-    const client = fakeClient({ live: ['q3', 'q20'] });
-    client.projects.list = vi.fn(async () => many);
-    await mount(client);
-    expect(client.messages.discoverServices).toHaveBeenCalledTimes(8);
-    expect(client.messages.requestService.mock.calls[0][0]).toBe('q3');
   });
 });

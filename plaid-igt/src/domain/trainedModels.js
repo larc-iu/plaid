@@ -438,6 +438,7 @@ export const readModelHost = (answer) => {
 
 const REQUEST_RESULTS = ['done', 'failed', 'stopped', 'gone'];
 const PASS_KINDS = ['nightly', 'asked', 'now'];
+const PASS_ENDINGS = ['finished', 'stopped', 'failed'];
 const PROBLEM_KINDS = [
   'plugin',
   'not-offered',
@@ -456,13 +457,15 @@ const PROBLEM_KINDS = [
  * What a `host` answer of version 2 (`hostVersion`) adds, read as untrusted:
  * `{requests, tasks, problems, held, lastPass, passRunning}`. `requests` are
  * the requests the models answered since the server started, newest first,
- * `tasks` each task's counts with its last failures, `problems` the server's
- * own, newest first, `held` the projects another account's server holds,
- * `lastPass` the last training pass or null. Anything malformed reads as
- * nothing.
+ * each once, the last ones with each task's last failures, `tasks` each
+ * task's counts, `problems` the server's own, newest first, each with a
+ * `count` for an event and null for a fault that stands, `held` the projects
+ * another account's server holds, `lastPass` the last training pass or null,
+ * with how it ended. Anything malformed reads as nothing.
  */
 const readHostActivity = (answer) => {
   const request = (e) => ({
+    id: count(e.id),
     at: str(e.at),
     projectId: e.projectId,
     unitId: str(e.unitId),
@@ -473,14 +476,12 @@ const readHostActivity = (answer) => {
     result: REQUEST_RESULTS.includes(e.result) ? e.result : null,
     reason: str(e.reason),
   });
-  const requests = (v) =>
-    list(v)
-      .filter(isObject)
-      .filter((e) => str(e.projectId))
-      .map(request);
   const pass = isObject(answer?.lastPass) ? answer.lastPass : null;
   return {
-    requests: requests(answer?.requests),
+    requests: list(answer?.requests)
+      .filter(isObject)
+      .filter((e) => str(e.projectId))
+      .map(request),
     tasks: list(answer?.tasks)
       .filter(isObject)
       .filter((e) => TASKS.includes(e.task))
@@ -488,18 +489,18 @@ const readHostActivity = (answer) => {
         task: e.task,
         requests: count(e.requests) ?? 0,
         failed: count(e.failed) ?? 0,
-        failures: requests(e.failures),
       })),
     problems: list(answer?.problems)
       .filter(isObject)
-      .filter((e) => PROBLEM_KINDS.includes(e.kind))
+      .filter((e) => str(e.kind))
       .map((e) => ({
-        kind: e.kind,
+        // A kind this page has no words for reads as null, and is shown so.
+        kind: PROBLEM_KINDS.includes(e.kind) ? e.kind : null,
         at: str(e.at),
         lastAt: str(e.lastAt),
-        count: count(e.count) ?? 1,
+        count: count(e.count),
         projectIds: list(e.projectIds).filter((id) => str(id)),
-        detail: str(e.detail),
+        plugin: str(e.plugin),
       })),
     held: list(answer?.held)
       .filter(isObject)
@@ -511,10 +512,12 @@ const readHostActivity = (answer) => {
             kind: pass.kind,
             startedAt: pass.startedAt,
             finishedAt: str(pass.finishedAt),
+            ended: PASS_ENDINGS.includes(pass.ended) ? pass.ended : null,
             trained: count(pass.trained),
             kept: count(pass.kept),
             failed: count(pass.failed),
             skipped: count(pass.skipped),
+            projectsFailed: count(pass.projectsFailed),
           }
         : null,
     passRunning: answer?.passRunning === true,
@@ -980,18 +983,6 @@ export const controlService = (services, serviceId) =>
       s.online !== false &&
       (serviceId ? s.serviceId === serviceId : answersHost(s) && !!str(s.serviceId)),
   ) ?? null;
-
-/**
- * The project's control service as `controlService` finds it, online first,
- * else one discovery lists offline (its last registration's extras), or null.
- */
-export const knownControlService = (services, serviceId) =>
-  controlService(services, serviceId) ??
-  list(services).find(
-    (s) =>
-      isObject(s) && (serviceId ? s.serviceId === serviceId : answersHost(s) && !!str(s.serviceId)),
-  ) ??
-  null;
 
 // ---------------------------------------------------------------------------
 // Further scores, beside the whole-word count.
