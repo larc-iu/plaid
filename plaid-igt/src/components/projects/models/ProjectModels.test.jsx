@@ -498,7 +498,7 @@ describe('a unit block', () => {
     expect(block(y.container).querySelector('[data-unit-state]')).toBe(null);
   });
 
-  it('gives a maintainer Train now, which says Training started', async () => {
+  it('gives a maintainer Train now on each field, which asks for that field alone and says Training started', async () => {
     const client = fakeClient({ answer: () => ({ started: true }) });
     const v = await mount(project(status({ g1: unit() })), { client });
     await settle(v);
@@ -509,7 +509,7 @@ describe('a unit block', () => {
     expect(client.messages.requestService).toHaveBeenCalledWith(
       'p1',
       'trained-models',
-      { action: 'train' },
+      { action: 'train', unitId: 'g1' },
       30000,
       undefined,
       undefined,

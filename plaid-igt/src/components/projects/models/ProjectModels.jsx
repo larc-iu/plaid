@@ -95,10 +95,11 @@ export const ProjectModels = ({
       err?.notLive ? notRunningLine() : err?.message || t('Failed to reach the model server.'),
     );
 
-  const train = async () => {
+  // Train now on one field's card trains that field alone.
+  const train = async (unitId) => {
     setBusy(true);
     try {
-      const answer = await server.request({ action: 'train' });
+      const answer = await server.request({ action: 'train', unitId });
       if (answer?.waiting) notifyInfo(t('Training will start after the training under way.'));
       else notifySuccess(t('Training started'));
       trainings.refresh();
@@ -282,7 +283,7 @@ export const ProjectModels = ({
                   settingsHref={`/projects/${projectId}/annotation?language=${encodeURIComponent(unit.name ?? '')}`}
                   canManage={canManage}
                   busy={busy}
-                  onTrain={train}
+                  onTrain={() => train(unit.unitId)}
                   trainingHref={trainingHref}
                 />
               ))}

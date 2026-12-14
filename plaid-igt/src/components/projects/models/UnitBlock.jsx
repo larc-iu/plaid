@@ -38,7 +38,7 @@ const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
  * switched on, and links to `settingsHref`, where the language is set.
  * `fieldLanguage` is the field's confirmed language now, or null.
  * The model server is running: the tab shows none of this otherwise.
- * `onTrain` does the asking. `busy` holds every button while a request is out.
+ * `onTrain` asks for this unit's training alone. `busy` holds every button while a request is out.
  * `trainingHref(runId)` is a training's page.
  * `live` is its training waiting or under way as the model server says now
  * (`readTrainings`), or null, `liveAfter` the name of this project's training

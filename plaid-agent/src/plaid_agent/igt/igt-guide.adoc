@@ -1847,8 +1847,8 @@ Each task's tab opens with the model's name, what it does and the work to cite, 
 Under that, each field a model may be trained for has a block with its switch.
 The block says when the model in use was trained and on how many sentences, and how many more checked sentences the first or the next training waits for.
 A mark beside the switch says when the field is training now or its last training failed.
-A field that is training says since when and for how long, and one waiting its turn says since when it waits.
-While a field waits because the server is training another project's model, its block says so, and since when, without naming that project.
+A field that is training says since when and for how long, and one waiting its turn says since when it waits and how many trainings are ahead of it, this project's and other projects' alike, for example "Waiting to train since 14 Dec 2026, 10:02. 2 trainings ahead."
+When the one training ahead is another field of this project, the block names that field instead: "Waiting to train since 14 Dec 2026, 10:02, after Gloss."
 The block and its trainings follow a training waiting or under way by themselves, every 10 seconds while the tab is in view, and show its result when it ends, without a reload.
 
 The score in the block is the task's own, followed by its scale and which way is better.
@@ -1947,7 +1947,7 @@ Changing the language trains the field's model again at the next training, and *
 Until then, and while a training for the new language fails, the model trained for the old language is not offered, and its block says so.
 
 Trainings normally run at night.
-**Train now** asks for one for every field that is on and has enough checked sentences.
+Each field's **Train now** asks for a training of that field alone, when it is on and has enough checked sentences.
 The server trains one model at a time, for all projects: a training asked for while another runs waits its turn and starts by itself when the server is free, also after the server restarts.
 Members who do not maintain the project read that maintainers manage training.
 

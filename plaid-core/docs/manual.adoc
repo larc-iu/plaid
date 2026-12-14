@@ -2890,27 +2890,27 @@ Either way the Models tab shows the change at once.
 
 `serve` also answers each project's Models tab, over a service of its own named Trained models, on every IGT project it covers, whether or not any field is switched on.
 Through it, members read the project's documents with their sides and each training's held-out report, which stays in the home folder.
-A maintainer may also press **Train now** there, or **Use this model** on a kept model.
+A maintainer may also press a field's **Train now** there, or **Use this model** on a kept model.
 Without `serve`, the Models tab shows only that the model server is not running, with no switches, so a maintainer switches on a project's first field while a `serve` covers the project.
 The Trained models service declares no task, so the app never offers it as a way to analyze, tokenize or translate.
 
 === Training on request
 
-For **Train now**, `serve` runs the same command a nightly pass runs, for that one project:
+For **Train now**, `serve` runs the same command a nightly pass runs, for that one project, with `--asked-only`:
 
 [source,console]
 ----
 $ python -m plaid_models train --url https://plaid.example.org --token-file ~/plaid-models.token \
-    --home ~/plaid-models --cwomp-device cuda:0 --project ID
+    --home ~/plaid-models --cwomp-device cuda:0 --asked-only --project ID
 ----
 
 That pass trains each field asked for that has enough checked sentences, without waiting for growth, and even on data a run failed on.
-The project's other fields are decided as a nightly pass decides them.
+With `--asked-only` it trains no other field of the project, even one due for training, which the next nightly pass trains.
 `--now` trains every field of the project that is switched on in that way, from the command line.
 `serve` starts the pass with its own `--url`, `--token-file`, `--home`, `--plugin`, `--translation-plugin`, `--speech-plugin` and plug-in options, so give `serve` the same plug-in options the nightly pass gets.
 Its output goes to `serve`'s log.
 
-A Train now records a training asked for on each field of the project that is switched on, in the home folder's records, one per field.
+A Train now records a training asked for on its one field, in the home folder's records.
 Switching a field on on the Models tab asks for that field's training the same way.
 When no pass is running, `serve` starts the pass at once.
 While a pass runs, a Train now on this project or any other waits: at each sync after that pass ends, `serve` starts a pass over the project asked for first.
@@ -2924,7 +2924,10 @@ A Train now that `serve` starts runs to its end even when `serve` is stopped fro
 
 A pass decides every field of a project before it trains any, so on the Models tab a field after the one training shows as waiting.
 The tab asks `serve` every 10 seconds, while it is in view and while a training of its project waits or runs.
-Members of a project see its trainings waiting or under way, and, while the server trains another project's model, only that it does and since when.
+Members of a project see its trainings waiting or under way, and for each one waiting how many trainings are ahead of it on the server.
+That count includes other projects' trainings and says nothing else of them.
+It follows the order `serve` trains in: the training under way, the rest of its pass, then one pass per project, the project asked for first going first with every field asked for there.
+A training of a pass that `serve` did not start, such as a nightly one, may come in another order.
 
 An administrator sees the whole model server on the **Model server** tab of the IGT app's admin area.
 The tab asks `serve` through any project where it runs, and `serve` answers an administrator only.

@@ -624,7 +624,10 @@ test('a maintainer asks for a training and puts a kept model in use', async ({ p
   await expect(train).toBeEnabled();
   await train.click();
   await expect(page.getByText('Training started')).toBeVisible();
-  expect(asked.filter((d) => d.action !== 'trainings').at(-1)).toMatchObject({ action: 'train' });
+  expect(asked.filter((d) => d.action !== 'trainings').at(-1)).toMatchObject({
+    action: 'train',
+    unitId: glossId,
+  });
 
   // The table has no action column: a kept model goes into use from its page.
   const rows = block.locator('tbody tr');
