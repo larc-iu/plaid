@@ -81,8 +81,14 @@ export function NotificationItem({ entry: e, onFollow }) {
       </a>
     );
   } else if (unread) {
+    // Once read the row has no control, so focus moves to the row itself
+    // rather than dropping out of the panel when the button goes.
     head = (
-      <button type="button" className={cn(control, titleClass)}>
+      <button
+        type="button"
+        onClick={(ev) => ev.currentTarget.closest('li').focus()}
+        className={cn(control, titleClass)}
+      >
         {title}
       </button>
     );
@@ -94,11 +100,12 @@ export function NotificationItem({ entry: e, onFollow }) {
   // body. The title's anchor reads it itself and stops the click there.
   return (
     <li
+      tabIndex={-1}
       data-unread={unread || undefined}
       onClick={() => markRead()}
       onAuxClick={(ev) => ev.button === 1 && markRead()}
       className={cn(
-        'relative flex flex-col gap-1 rounded-md px-3 py-2 text-start',
+        'relative flex flex-col gap-1 rounded-md px-3 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring',
         unread && 'bg-accent/50',
         (e.link || unread) && 'hover:bg-accent',
       )}

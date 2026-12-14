@@ -154,6 +154,9 @@ describe('notifications in the bell', () => {
     expect(posts(s.client)).toEqual(['/api/v1/notifications/n1/read']);
     expect(unreadTitles()).toEqual([]);
     expect(dot()).toBeNull();
+    // The button is gone, and focus is on its row, still in the panel.
+    expect(rows()[0].querySelector('button')).toBeNull();
+    expect(document.activeElement).toBe(rows()[0]);
     await view.unmount();
   });
 
@@ -187,6 +190,9 @@ describe('notifications in the bell', () => {
     await view.step(() => rows()[0].querySelector('button').click());
     await settle(view);
     expect(console.error).toHaveBeenCalled();
+    // Taken back: drawn unread again, the dot with it.
+    expect(unreadTitles()).toEqual(['Title n1']);
+    expect(dot()).not.toBeNull();
     await view.unmount();
   });
 
