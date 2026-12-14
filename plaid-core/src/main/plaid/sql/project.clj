@@ -512,8 +512,8 @@
     language's scope) and the route gate refuses it
     (`plaid.rest-api.v1.auth/wrap-project-privileges-required`, via `hidden?`).
   - Its roles (`project_users`), vocabulary links (`project_vocabs`, its
-    borrowings and its own vocabularies' home rows) and pending invites are
-    removed, so nothing reached through membership or a link still leads
+    borrowings and its own vocabularies' home rows), pending invites and
+    notifications are removed, so nothing reached through membership or a link still leads
     into it. These are unaudited, as the cascade that used to remove them
     was. Its own vocabularies stay until the removal, unreachable meanwhile
     (no roles, and the vocabulary gates treat a hidden home as a hidden
@@ -553,7 +553,7 @@
                        (psc/execute! tx {:update :projects
                                          :set {:deleted_at (psc/now-iso)}
                                          :where [:= :id eid]})
-                       (doseq [table [:project_users :project_vocabs :invites]]
+                       (doseq [table [:project_users :project_vocabs :invites :notifications]]
                          (psc/execute! tx {:delete-from table :where [:= :project_id eid]}))
                        (psaw/record-audit-write! tx :projects eid :delete existing nil)
                        eid)))

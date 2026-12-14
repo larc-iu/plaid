@@ -120,6 +120,8 @@
    ;; their read rows first.
    "announcement_reads"
    "announcements"
+   ;; notifications: before the users wipe (created_by has no ON DELETE).
+   "notifications"
    "entity_metadata"
    ;; comments: FK-cascades off projects/documents, but listed explicitly and
    ;; EARLY so a deftest's comments are gone even when its project isn't.

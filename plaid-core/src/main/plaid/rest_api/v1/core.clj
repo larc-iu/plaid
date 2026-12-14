@@ -40,6 +40,7 @@
             [plaid.rest-api.v1.vocab-link :refer [vocab-link-routes]]
             [plaid.rest-api.v1.comment :refer [comment-routes]]
             [plaid.rest-api.v1.announcement :refer [announcement-routes]]
+            [plaid.rest-api.v1.notification :refer [notification-routes project-notification-routes]]
             [plaid.rest-api.v1.client-event :refer [client-event-routes]]
             [plaid.rest-api.v1.guideline :refer [guideline-routes]]
             [plaid.rest-api.v1.job :refer [job-routes]]
@@ -163,6 +164,8 @@
              vocab-link-routes
              comment-routes
              announcement-routes
+             notification-routes
+             project-notification-routes
              ["" {:plaid/raw-text true} client-event-routes]
              guideline-routes
              job-routes
