@@ -49,6 +49,7 @@ const TABS = [
   'projects',
   'vocabularies',
   'services',
+  'model-server',
   'jobs',
   'assistant',
   'server',
