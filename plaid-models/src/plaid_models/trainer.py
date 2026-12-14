@@ -379,27 +379,21 @@ class Trainer:
                             language=unit.language if unit.task == TRANSLATION else None)
 
     def _check_server(self) -> None:
-        """A home folder serves one Plaid server and one account, the ones
-        its first pass named: a pass against another server would prune every
-        project of the first as gone."""
+        """A home folder serves one Plaid server, the one its first pass
+        named: a pass against another would prune every project of the
+        first as gone."""
         url = getattr(self.client, 'base_url', None)
-        if url:
-            url = url.rstrip('/')
-            self._bind('server', url, lambda was: f'{self.home.path} holds the models of {was}, not {url}. '
-                                                  'Give this server a --home of its own.')
-        account = self.reach.account
-        if account:
-            self._bind('account', account, lambda was: f'{self.home.path} holds the models {was} trains, not '
-                                                       f'{account}. Give each account a --home of its own.')
-
-    def _bind(self, name: str, value: str, refusal) -> None:
-        bound = self.home.path / name
+        if not url:
+            return
+        url = url.rstrip('/')
+        bound = self.home.path / 'server'
         if bound.exists():
             was = bound.read_text(encoding='utf-8').strip()
-            if was != value:
-                raise SystemExit(refusal(was))
+            if was != url:
+                raise SystemExit(f'{self.home.path} holds the models of {was}, not {url}. '
+                                 'Give this server a --home of its own.')
         elif not self.dry_run:
-            bound.write_text(value + '\n', encoding='utf-8')
+            bound.write_text(url + '\n', encoding='utf-8')
 
     def _run(self, project_ids: Optional[List[str]]) -> None:
         wanted = set(project_ids or [])

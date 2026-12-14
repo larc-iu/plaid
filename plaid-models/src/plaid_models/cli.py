@@ -40,7 +40,7 @@ Both train and serve speak only Plaid's REST API, with a named API token
 (``--token-file``). An admin's token covers every project. A maintainer's
 covers the projects its owner maintains, and every other project is
 skipped with one log line. They share a home folder (``--home``, default
-~/.local/share/plaid-models), one per server and account. CWoMP, the
+~/.local/share/plaid-models), one per server. CWoMP, the
 default model, needs the ``cwomp`` extra:
 ``pip install 'larc-plaid-models[cwomp]'``.
 """

@@ -3077,10 +3077,9 @@ The models in use keep their scores and train again only for the usual reasons.
 
 The home folder (`--home`, by default `~/.local/share/plaid-models`) holds the records, the models, the held-out reports and a cache of training examples.
 It remembers the server its first pass trained for and refuses any other, since a pass deletes the models of projects its server no longer lists.
-It also remembers the account whose token its first pass ran on, in the file `account`, and refuses another account's token.
 Only an administrator's pass deletes what the home holds of a deleted project.
 A maintainer's pass deletes nothing: the models of a project they no longer maintain stay in the home folder, are not served, and are used again if they maintain it again.
-Give every Plaid server and every account a home folder of their own, and point `train` and `serve` at the same one.
+Give every Plaid server a home folder of its own, and point that server's `train` and `serve` at the same one.
 
 == Reading the log
 

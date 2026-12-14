@@ -182,9 +182,8 @@ def test_nothing_is_pruned_from_a_narrowed_failed_or_maintainers_listing(tmp_pat
 def test_a_maintainers_pass_covers_only_the_projects_its_owner_maintains(tmp_path):
     """A writer's project is skipped with one line, untouched: nothing read,
     trained or published. One its owner no longer maintains is skipped too,
-    its models left on disk and in use for when they maintain it again, and a
-    home trained by one account refuses another's."""
-    import pytest
+    its models left on disk and in use for when they maintain it again. A
+    home used by another account, even an admin's, needs nothing of it."""
     from plaid_models.access import Reach
     keeper = Reach('keeper@x.com', False)
     client = F.FakeClient(F.project(), docs(12))
@@ -196,7 +195,6 @@ def test_a_maintainers_pass_covers_only_the_projects_its_owner_maintains(tmp_pat
     Trainer(client, home, Plugins(), 'lookup', reach=keeper, log=said.append).run()
     assert said == ['Demo (p1): skipped, keeper@x.com does not maintain it.']
     assert client.fetched == [] and client.config_writes == [] and home.records.runs() == []
-    assert (tmp_path / 'account').read_text() == 'keeper@x.com\n'
 
     client.project['maintainers'] = ['root@x.com', 'keeper@x.com']
     Trainer(client, home, Plugins(), 'lookup', reach=keeper, log=said.append).run()
@@ -208,8 +206,9 @@ def test_a_maintainers_pass_covers_only_the_projects_its_owner_maintains(tmp_pat
     assert home.records.active(F.PID, F.GLOSS) is not None and home.project_models_dir(F.PID).is_dir()
     assert home.cache_dir(F.PID).is_dir() and len(client.config_writes) == writes
 
-    with pytest.raises(SystemExit, match='holds the models keeper@x.com trains, not root@x.com'):
-        Trainer(client, home, Plugins(), 'lookup', reach=Reach('root@x.com', True), log=lambda m: None).run()
+    assert not (tmp_path / 'account').exists()
+    Trainer(client, home, Plugins(), 'lookup', reach=Reach('root@x.com', True), log=lambda m: None).run()
+    assert home.records.active(F.PID, F.GLOSS) is not None
 
 
 def test_a_kept_incumbent_shows_its_score_on_the_held_out_set_shown(tmp_path):
