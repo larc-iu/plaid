@@ -233,6 +233,10 @@ def plugins_in_use(home: Home) -> set:
 
 
 def main(argv=None) -> None:
+    # Before anything can start CUDA: cuda:N is the GPU nvidia-smi numbers N,
+    # for every plug-in alike.
+    from .plugins.cwomp import number_gpus_as_nvidia_smi
+    number_gpus_as_nvidia_smi()
     try:
         sys.stdout.reconfigure(line_buffering=True)
     except Exception:  # noqa: BLE001

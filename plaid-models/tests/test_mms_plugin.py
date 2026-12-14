@@ -629,7 +629,7 @@ def test_importing_the_plugin_loads_no_model_library():
     repo = Path(__file__).resolve().parents[2]
     env = {**os.environ, 'PYTHONPATH': f'{repo}/plaid-client-py/src:{repo}/plaid-models/src'}
     code = ('import sys, plaid_models.cli, plaid_models.serve, plaid_models.plugins.mms as m; '
-            'm.MmsPlugin().recipe([{"id": "a", "document_id": "d", "start": 0.0, "end": 1.0, "text": "x"}] * 3); '
+            'm.MmsPlugin(device="cpu").recipe([{"id": "a", "document_id": "d", "start": 0.0, "end": 1.0, "text": "x"}] * 3); '
             'print(sorted(x for x in ("torch", "transformers", "safetensors", "numpy") if x in sys.modules))')
     out = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr

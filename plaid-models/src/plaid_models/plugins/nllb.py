@@ -71,7 +71,7 @@ from ..tasks import TRANSLATION
 from . import base_model
 from .adapters import AdapterHost, _LOADS, adapter_name  # noqa: F401 - AdapterHost is used by name from here too
 from . import translation as tr
-from .cwomp import code_digest, number_gpus_as_nvidia_smi, visible_gpu_count
+from .cwomp import code_digest, require_named_gpu, visible_gpu_count
 from .cwomp_model import CALIBRATION_SALT
 
 BASE_MODEL = 'facebook/nllb-200-distilled-600M'
@@ -473,8 +473,10 @@ class NllbPlugin:
                              'Run plaid-models with a Python that has them, such as the one CWoMP runs under.')
 
     def preflight(self) -> None:
-        # cuda:N is the GPU nvidia-smi numbers N, as for every plug-in.
-        number_gpus_as_nvidia_smi()
+        try:
+            require_named_gpu('--nllb-device', self.device)
+        except RuntimeError as e:
+            raise SystemExit(str(e)) from None
         if missing_base_files(self.base_folder):
             base_model.download(BASE_MODEL, self.base_folder, LICENCE)
         missing = missing_base_files(self.base_folder)
@@ -514,6 +516,7 @@ class NllbPlugin:
         else cpu. The recipe records it and training and loading use it."""
         if self.device:
             return self.device
+        require_named_gpu('--nllb-device', self.device)
         return 'cuda' if visible_gpu_count() > 0 else 'cpu'
 
     def recipe(self, examples, language) -> List[tuple]:
@@ -557,6 +560,8 @@ class NllbPlugin:
         """Each source's translation, or None for one too long for the model
         to read whole (``readable``) or to write whole (``ended``): a cut
         translation is never given as if it were whole."""
+        if not sources:
+            return []
         import torch
         s = settings.current().nllb
         out: List[Optional[str]] = [None] * len(sources)
@@ -600,6 +605,8 @@ class NllbPlugin:
                 f'{s.max_target_tokens} out), and are left out.')
         if not trn:
             raise RuntimeError('Every sentence to train on is too long for the model.')
+        if not cal:
+            raise RuntimeError('Every sentence set aside to choose the best epoch is too long for the model.')
         pairs = tr.training_pairs(trn)
         log(f'{len(trn)} sentences to train on ({len(pairs)} pairs), {len(cal)} set aside for calibration. '
             f'Into {target}, on {device}.')

@@ -194,6 +194,7 @@ EXAMPLES = [{'id': f's{i}', 't': 'a', 'm': 'a', 'g': 'A', 'l': ''} for i in rang
 
 
 def test_every_training_script_sees_the_named_gpu_alone(tmp_path, monkeypatch):
+    cwomp.number_gpus_as_nvidia_smi()  # as cli.main does first
     p = CwompPlugin(device='cuda:3')
     seen = {}
 
@@ -230,6 +231,7 @@ TWO_GPUS = ('GPU 0: NVIDIA RTX A6000 (UUID: GPU-a2d9cbef-86a7)\n'
 
 def test_a_uuid_is_its_own_gpu_for_the_scripts_and_its_index_here(tmp_path, monkeypatch):
     fake_nvidia_smi(monkeypatch, tmp_path, TWO_GPUS)
+    cwomp.number_gpus_as_nvidia_smi()  # as cli.main does first
     p = CwompPlugin(device='GPU-77f0e1aa-0b12')
     seen = {}
     stub_training(monkeypatch, lambda work, device, log, gpus: seen.update(device=device, gpus=gpus))
@@ -244,16 +246,25 @@ def test_a_uuid_is_its_own_gpu_for_the_scripts_and_its_index_here(tmp_path, monk
 
 def test_the_cwomp_device_changes_no_other_plugins_device(tmp_path, monkeypatch):
     """MR-PLUGINS M1, with the manual's two-GPU example: CWoMP on GPU 0,
-    NLLB on GPU 1. And cpu for CWoMP leaves NLLB and MMS their GPU."""
+    NLLB on GPU 1. And cpu for CWoMP leaves NLLB and MMS the GPU named for
+    them. With two GPUs visible, NLLB and MMS with no device named refuse
+    (REV H-B), naming their option."""
     from plaid_models.plugins.mms import MmsPlugin
     from plaid_models.plugins.nllb import NllbPlugin
     monkeypatch.setattr(cwomp, 'machine_gpu_count', lambda: 2)
     CwompPlugin(device='cuda:0').preflight()
     assert NllbPlugin(device='cuda:1')._device_name() == 'cuda:1' and visible_gpus() == 2
-    assert os.environ['CUDA_DEVICE_ORDER'] == 'PCI_BUS_ID'
     p = CwompPlugin(device='cpu')
     p.preflight()
     assert p.inner_device == 'cpu' and visible_gpus() == 2
+    assert MmsPlugin(device='cuda:1')._device_name() == 'cuda:1'
+    for plugin, option in ((NllbPlugin(home=tmp_path), '--nllb-device'), (MmsPlugin(home=tmp_path), '--mms-device')):
+        with pytest.raises(SystemExit, match=f'no {option} names one'):
+            plugin.preflight()
+        with pytest.raises(RuntimeError, match=f'no {option} names one'):
+            plugin._device_name()
+    # One visible GPU, as CUDA_VISIBLE_DEVICES naming one: as before.
+    monkeypatch.setenv('CUDA_VISIBLE_DEVICES', 'GPU-a2d9')
     assert NllbPlugin()._device_name() == 'cuda' and MmsPlugin()._device_name() == 'cuda'
 
 
@@ -540,11 +551,8 @@ class FakeEncoders:
 @pytest.fixture
 def labse(tmp_path, monkeypatch):
     """A copy of LaBSE in the Hugging Face cache, as the files it has."""
-    folder = tmp_path / 'hf' / 'snapshots' / 'abc'
-    (folder / '2_Dense').mkdir(parents=True)
-    (folder / 'config.json').write_text('{"hidden_size": 768}')
-    (folder / 'model.safetensors').write_bytes(b'0' * 64)
-    (folder / '2_Dense' / 'config.json').write_text('{}')
+    from labse_fake import make_labse
+    folder = make_labse(tmp_path / 'hf' / 'snapshots' / 'abc')
     monkeypatch.setattr(cw, 'labse_folder', lambda: folder)
     return folder
 
@@ -619,16 +627,31 @@ def test_a_model_on_another_copy_of_labse_or_none_recorded_is_refused_plainly(tm
     assert 'another copy of sentence-transformers/LaBSE' in capsys.readouterr().err
 
 
-def test_the_labse_digest_reads_configs_and_weight_sizes(tmp_path, labse):
+def test_the_labse_digest_reads_its_named_files_alone(tmp_path, labse):
+    """MR-PLUGINS M5 and REV M-A: the digest reads the files a load by name
+    reads, the configs by their bytes and the weights by their size. A file
+    a library fetches later changes nothing, and a missing one is no copy."""
     first = cw.labse_digest(labse)
     (labse / 'model.safetensors').write_bytes(b'1' * 64)
     assert cw.labse_digest(labse) == first  # the same size
+    (labse / 'pytorch_model.bin').write_bytes(b'x' * 999)
+    (labse / 'README.md').write_text('LaBSE')
+    assert cw.labse_digest(labse) == first  # files outside the list
     (labse / 'model.safetensors').write_bytes(b'1' * 65)
     assert cw.labse_digest(labse) != first
+    (labse / 'vocab.txt').unlink()
+    assert cw.labse_digest(labse) is None
     assert cw.labse_digest(None) is None and cw.labse_digest(tmp_path / 'nothing') is None
+
+
+def test_the_recipe_names_labse_and_its_digest_as_the_training_recorded_it(tmp_path, labse):
     rows = {(g, k): v for g, k, v in CwompPlugin(device='cpu').recipe(EXAMPLES)}
     assert rows[('model', 'baseModel')] == 'sentence-transformers/LaBSE'
     assert rows[('model', 'baseModelDigest')] == cw.labse_digest(labse) and ('libraries', 'huggingface-hub') in rows
+    art = tmp_path / 'model'
+    art.mkdir()
+    (art / 'model.json').write_text(json.dumps({'base_digest': 'abc'}))
+    assert CwompPlugin.trained_recipe(art) == [('model', 'baseModelDigest', 'abc')]
 
 
 def test_an_adapter_that_fails_to_load_leaves_the_one_in_use():
@@ -661,8 +684,31 @@ def test_a_server_without_labse_fetches_it_once_then_checks_it(tmp_path, monkeyp
     m = {'base_model': cw.BASE_MODEL, 'base_digest': 'x'}
     assert 'not there' in cw.base_mismatch(m)  # the download is refused here (conftest)
     assert 'a test tried to download' in capsys.readouterr().err
-    fetched = tmp_path / 'fetched'
-    fetched.mkdir()
-    (fetched / 'config.json').write_text('{}')
+    from labse_fake import make_labse
+    fetched = make_labse(tmp_path / 'fetched')
     monkeypatch.setattr(cw, 'fetch_labse', lambda: fetched)
     assert cw.base_mismatch({**m, 'base_digest': cw.labse_digest(fetched)}) is None
+
+
+def test_the_cli_numbers_gpus_as_nvidia_smi_before_anything_else(monkeypatch):
+    """REV M-B: cli.main sets the order before any plug-in can start CUDA,
+    unless the caller set CUDA_VISIBLE_DEVICES or CUDA_DEVICE_ORDER."""
+    with pytest.raises(SystemExit):
+        cli.main(['--help'])
+    assert os.environ['CUDA_DEVICE_ORDER'] == 'PCI_BUS_ID'
+    monkeypatch.setenv('CUDA_DEVICE_ORDER', 'FASTEST_FIRST')
+    with pytest.raises(SystemExit):
+        cli.main(['--help'])
+    assert os.environ['CUDA_DEVICE_ORDER'] == 'FASTEST_FIRST'
+
+
+def test_a_server_fetches_only_the_files_of_labse_that_count(monkeypatch):
+    """REV M-A: the fetch asks for the digest's files alone, never the
+    repository's other weight formats."""
+    import sys
+    import types
+    asked = {}
+    monkeypatch.setitem(sys.modules, 'huggingface_hub', types.SimpleNamespace(
+        snapshot_download=lambda **kw: asked.update(kw) or '/nowhere'))
+    cw.fetch_labse()
+    assert asked == {'repo_id': cw.BASE_MODEL, 'allow_patterns': [f for f, _ in cw.LABSE_FILES]}

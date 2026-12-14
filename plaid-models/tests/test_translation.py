@@ -875,3 +875,9 @@ def test_the_training_details_give_the_count_of_sentences_too_long(tmp_path):
                                 trained={'trainSentences': 3, 'sentencesTooLong': 4})
     (tmp_path / nllb.MANIFEST).write_text(json.dumps(manifest), encoding='utf-8')
     assert NllbPlugin.trained_recipe(tmp_path) == [('model', 'trainSentences', 3), ('model', 'sentencesTooLong', 4)]
+
+
+def test_translating_no_sentence_reads_no_tokenizer():
+    """REV L-a: a calibration set emptied by the length limits is never
+    handed to the tokenizer, which raises on an empty list."""
+    assert NllbPlugin._translate(None, None, [], 'eng_Latn', 'cpu') == []

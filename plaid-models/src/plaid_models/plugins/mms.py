@@ -69,7 +69,7 @@ from ..split import calibration_split
 from ..tasks import SPEECH
 from . import base_model
 from . import speech as sp
-from .cwomp import code_digest, number_gpus_as_nvidia_smi, visible_gpu_count
+from .cwomp import code_digest, require_named_gpu, visible_gpu_count
 from .cwomp_model import CALIBRATION_SALT
 
 BASE_MODEL = 'facebook/mms-1b-all'
@@ -260,7 +260,7 @@ def load_audio(examples: List[dict], folder: Path, client, decode_fn: Callable, 
             client.documents.get_media(doc_id, to_path=str(path))
             for e in exs:
                 heard[e['id']] = decode_fn(str(path), e['start'], e['end'])
-        except Exception as e:  # noqa: BLE001 - one recording never fails the training
+        except Exception as e:  # noqa: BLE001 - counted by the caller: training leaves it out, scoring fails
             skipped += 1
             log(f'The recording of document {doc_id} could not be read, so its {len(exs)} segments are left out: '
                 f'{e}')
@@ -490,8 +490,10 @@ class MmsPlugin:
                              f'({", ".join(missing)}). Run plaid-models with a Python that has them.')
 
     def preflight(self) -> None:
-        # cuda:N is the GPU nvidia-smi numbers N, as for every plug-in.
-        number_gpus_as_nvidia_smi()
+        try:
+            require_named_gpu('--mms-device', self.device)
+        except RuntimeError as e:
+            raise SystemExit(str(e)) from None
         problem = sp.ffmpeg_problem(settings.current().ffmpeg)
         if problem:
             raise SystemExit(problem)
@@ -516,6 +518,7 @@ class MmsPlugin:
     def _device_name(self) -> str:
         if self.device:
             return self.device
+        require_named_gpu('--mms-device', self.device)
         return 'cuda' if visible_gpu_count() > 0 else 'cpu'
 
     def recipe(self, examples) -> List[tuple]:
@@ -608,8 +611,8 @@ class MmsPlugin:
             log(f'{len(usable) - len(fitting)} segments have more text than their audio can hold, and are left out.')
         too_long, usable = len(usable) - len(fitting), fitting
         if len(usable) < 2:
-            raise RuntimeError('Fewer than two segments have audio in their recordings: nothing to train and '
-                               'calibrate on.')
+            raise RuntimeError('Fewer than two segments have audio enough for their text in their recordings: '
+                               'nothing to train and calibrate on.')
         trn, cal = calibration_split(usable, s.calibration_share, CALIBRATION_SALT)
         device = self._device_name()
         log(f'{len(trn)} segments to train on, {len(cal)} set aside for calibration, {len(vocab)} vocabulary '

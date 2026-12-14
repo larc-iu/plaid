@@ -355,7 +355,7 @@ def test_importing_the_plugin_loads_no_model_library():
     repo = Path(__file__).resolve().parents[2]
     env = {**os.environ, 'PYTHONPATH': f'{repo}/plaid-client-py/src:{repo}/plaid-models/src'}
     code = ('import sys, plaid_models.cli, plaid_models.plugins.nllb as n; '
-            'n.NllbPlugin().recipe([{"id": "a", "words": ["x"], "glosses": None, "translation": "y"}] * 3, "en"); '
+            'n.NllbPlugin(device="cpu").recipe([{"id": "a", "words": ["x"], "glosses": None, "translation": "y"}] * 3, "en"); '
             'print(sorted(m for m in ("torch", "transformers", "peft") if m in sys.modules))')
     out = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr

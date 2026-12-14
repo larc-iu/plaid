@@ -642,17 +642,16 @@ def _fake_model_libraries(monkeypatch, seen):
 
 def fake_labse(tmp_path, monkeypatch):
     """A copy of LaBSE in the Hugging Face cache, as the training read it."""
-    labse = tmp_path / 'labse'
-    labse.mkdir(exist_ok=True)
-    (labse / 'config.json').write_text('{}')
+    from labse_fake import make_labse
+    labse = make_labse(tmp_path / 'labse')
     monkeypatch.setattr(cwomp, 'labse_folder', lambda: labse)
     return labse
 
 
 def test_a_trained_model_records_the_labse_it_read_or_the_training_fails(tmp_path, monkeypatch):
-    """MR-PLUGINS M5: a model records LaBSE's name and digest. A training
-    after which no copy is found fails, since its model would be refused at
-    every load."""
+    """MR-PLUGINS M5: a model records LaBSE's name and digest, taken before
+    anything trains. A training with no copy, which cannot fetch one, fails,
+    since its model would be refused at every load."""
     labse = fake_labse(tmp_path, monkeypatch)
     assert cwomp.base_record() == {'base_model': 'sentence-transformers/LaBSE', 'base_digest': cwomp.labse_digest(labse)}
     monkeypatch.setattr(cwomp, 'labse_folder', lambda: None)
@@ -660,7 +659,7 @@ def test_a_trained_model_records_the_labse_it_read_or_the_training_fails(tmp_pat
     repo = tmp_path / 'repo'
     for d in ('src', 'config'):
         (repo / d).mkdir(parents=True)
-    with pytest.raises(RuntimeError, match='not in the Hugging Face cache'):
+    with pytest.raises(RuntimeError, match='could not be fetched'):
         cwomp.train_model(tmp_path / 'work', tmp_path / 'staged', [], [], repo=repo, epochs=1, manifest={},
                           log=lambda m: None)
 

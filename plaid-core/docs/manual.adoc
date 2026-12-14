@@ -2831,7 +2831,7 @@ Without the extra, `train` and `serve` stop at once and say what to install.
 The first training downloads CWoMP's base model, LaBSE, from Hugging Face, so the machine needs to reach it then.
 CWoMP's encoder is trained with LoRA: a training makes a small adapter and leaves LaBSE as it is, so a model takes about 0.1 GB on disk.
 Loading a model reads LaBSE as well, so a machine that serves a model it did not train needs to reach Hugging Face once, the same as for a first training.
-A model records which copy of LaBSE it was trained on and refuses to load on any other, so a new copy of LaBSE, such as a new revision fetched from Hugging Face, means training every CWoMP field again.
+A model records which copy of LaBSE it was trained on, by its configuration, tokenizer and weight files, and refuses to load on a copy whose files differ, so such a copy means training every CWoMP field again.
 `serve` holds LaBSE in memory once, whatever the number of projects with a CWoMP model, and puts each project's adapter on it for that project's requests.
 
 === Training nightly
@@ -2971,12 +2971,12 @@ A project's translation field may have a model of its own, trained on the senten
 The plug-in for it is NLLB, Meta's NLLB-200 translation model in its distilled 600M version, fine-tuned on each project.
 A pass trains translation only when it is given `--translation-plugin nllb`, and `serve` needs the same option for Train now.
 NLLB needs PyTorch, Transformers and PEFT, the `nllb` extra of plaid-models.
-It trains on the GPU it sees, or on the one `--nllb-device` names (`cuda:1`, say, or `cpu`).
+It trains on the one GPU the process sees, or on the one `--nllb-device` names (`cuda:1`, say, or `cpu`), which must be named when the process sees more than one.
 
 [source,console]
 ----
 $ python -m plaid_models train --url https://plaid.example.org --token-file ~/plaid-models.token \
-    --home ~/plaid-models --cwomp-device cuda:0 --translation-plugin nllb
+    --home ~/plaid-models --cwomp-device cuda:0 --translation-plugin nllb --nllb-device cuda:0
 ----
 
 The base model is not part of Plaid.
@@ -3031,7 +3031,7 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
 MMS needs PyTorch and Transformers, the `mms` extra of plaid-models, and the `ffmpeg` program, which decodes the recordings.
 `train` looks for `ffmpeg` on the `PATH` and refuses to start without it, and so does `serve` once a speech-to-text model is in use.
 The `ffmpeg` key of the settings file may name it by its absolute path instead.
-MMS trains on the GPU it sees, or on the one `--mms-device` names.
+MMS trains on the one GPU the process sees, or on the one `--mms-device` names, which must be named when the process sees more than one.
 
 The base model is not part of Plaid.
 The first training downloads it once from Hugging Face into the home folder, at `base-models/mms-1b-all`, without its per-language adapter files, which no training reads.
@@ -3096,6 +3096,7 @@ CWoMP's training spreads over every GPU it can see.
 CWoMP's training scripts see that GPU alone, and CWoMP's other work runs on it too.
 On a machine with more than one GPU, `train` and `serve` refuse to start until one is named.
 `--cwomp-device` does not change where NLLB and MMS run, which `--nllb-device` and `--mms-device` say, so CWoMP and NLLB may run on two GPUs, as `--cwomp-device cuda:0 --nllb-device cuda:1`.
+With more than one GPU visible, `train` and `serve` also refuse to start NLLB or MMS until its own option names one.
 A GPU number means the GPU `nvidia-smi` numbers so, in all three options.
 A `CUDA_VISIBLE_DEVICES` set beforehand is kept, and `--cwomp-device` must then name the same GPU, or `cpu`.
 The other options then count only the GPUs it lets the process see, from `cuda:0`.

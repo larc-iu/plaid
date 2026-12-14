@@ -350,40 +350,55 @@ def labse_folder() -> Optional[Path]:
         return None
 
 
+#: The files of LaBSE a load by name reads, each with how its digest reads
+#: it: the bytes of the configs, the tokenizer and the vocabulary, and the
+#: size of the weights. Only these count, so a library that fetches another
+#: file of the repository later (another weight format, a README) changes
+#: nothing, and only these are fetched.
+LABSE_FILES = (
+    ('modules.json', 'bytes'), ('config.json', 'bytes'), ('config_sentence_transformers.json', 'bytes'),
+    ('sentence_bert_config.json', 'bytes'), ('tokenizer.json', 'bytes'), ('tokenizer_config.json', 'bytes'),
+    ('special_tokens_map.json', 'bytes'), ('vocab.txt', 'bytes'), ('1_Pooling/config.json', 'bytes'),
+    ('2_Dense/config.json', 'bytes'), ('model.safetensors', 'size'), ('2_Dense/model.safetensors', 'size'),
+)
+
+
 def fetch_labse() -> Optional[Path]:
-    """LaBSE fetched into the Hugging Face cache, as loading it by name did
-    before a model was checked against it: for a server that serves a model
-    it did not train. None when it cannot be fetched, with the reason in the
-    log."""
+    """The files of LaBSE that count (``LABSE_FILES``) fetched into the
+    Hugging Face cache, as loading it by name did before a model was checked
+    against it: for a first training, or a server that serves a model it did
+    not train. None when they cannot be fetched, with the reason in the log."""
     print(f'Downloading the base model {BASE_MODEL} into the Hugging Face cache, once.', flush=True)
     try:
         from huggingface_hub import snapshot_download
-        return Path(snapshot_download(repo_id=BASE_MODEL))
+        return Path(snapshot_download(repo_id=BASE_MODEL, allow_patterns=[f for f, _ in LABSE_FILES]))
     except Exception as e:  # noqa: BLE001 - whatever stopped it, the model refuses the same way
         print(f'Could not download the base model {BASE_MODEL}: {e}', file=sys.stderr, flush=True)
         return None
 
 
 def labse_digest(folder: Optional[Path]) -> Optional[str]:
-    """The first 16 hex digits of the SHA-256 of a copy of LaBSE: each
-    file's path in the folder, then the bytes of its JSON and text files
-    (configs, tokenizer, vocabulary) and the size of the others (the
-    weights). None when there is no copy."""
-    if folder is None or not Path(folder).is_dir():
+    """The first 16 hex digits of the SHA-256 of a copy of LaBSE's files
+    that count (``LABSE_FILES``), each by its path, then its bytes or its
+    size. None when there is no copy, or it lacks one of them."""
+    if folder is None:
         return None
     h = hashlib.sha256()
-    for f in sorted(p for p in Path(folder).rglob('*') if p.is_file()):
-        rel = f.relative_to(folder).as_posix()
-        h.update(rel.encode() + b'\0')
-        h.update(f.read_bytes() if f.suffix in ('.json', '.txt') else str(f.stat().st_size).encode())
-        h.update(b'\0')
+    try:
+        for name, how in LABSE_FILES:
+            f = Path(folder) / name
+            h.update(name.encode() + b'\0')
+            h.update(f.read_bytes() if how == 'bytes' else str(f.stat().st_size).encode())
+            h.update(b'\0')
+    except OSError:
+        return None
     return h.hexdigest()[:16]
 
 
-def base_record() -> dict:
-    """What a model records of the LaBSE it was trained on, read after its
-    training loaded it."""
-    return {'base_model': BASE_MODEL, 'base_digest': labse_digest(labse_folder())}
+def base_record(fetch: bool = False) -> dict:
+    """What a model records of the LaBSE it is trained on. ``fetch``: fetch
+    it when the cache has none (``fetch_labse``), as a first training must."""
+    return {'base_model': BASE_MODEL, 'base_digest': labse_digest(labse_folder() or (fetch_labse() if fetch else None))}
 
 
 def base_mismatch(manifest: dict) -> Optional[str]:
@@ -981,17 +996,18 @@ def train_model(work: Path, staged: Path, trn: List[dict], dev: List[dict], *, r
     write_split(data / f'{LANGUAGE_CODE}-train', trn)
     write_split(data / f'{LANGUAGE_CODE}-dev', validation_records(trn, dev))
 
+    # Taken before anything trains, from the copy the scripts then load by
+    # name: a file a library fetches later counts for nothing (LABSE_FILES).
+    base = base_record(fetch=True)
+    if base['base_digest'] is None:
+        # A model that records no base would be refused at every load.
+        raise RuntimeError(f'The base model {BASE_MODEL} is not in the Hugging Face cache and could not be fetched.')
     encoder_epochs = retrieval_epochs(len(trn), epochs)
     epochs = training_epochs(len(trn), epochs)
     steps = stage_overrides(epochs, encoder_epochs)
     python = sys.executable
     run_step(python, 'make_lexicons.py', steps['make_lexicons'], work, log, gpus)
     run_step(python, LORA_SCRIPT, steps['train_retrieval'], work, log, gpus)
-    # Read once the script that loads LaBSE by name has loaded it.
-    base = base_record()
-    if base['base_digest'] is None:
-        # A model that records no base would be refused at every load.
-        raise RuntimeError(f'The base model {BASE_MODEL} is not in the Hugging Face cache, though the training read it.')
     retrieval = work / 'outputs' / 'retrieval' / f'retrieval_{LANGUAGE}'
     encoder = retrieval if (retrieval / 'modules.json').exists() else retrieval / 'final_model'
     run_step(python, 'train_pointer.py', [*steps['train_pointer'], f'retrieval_model_path={encoder}'], work, log,

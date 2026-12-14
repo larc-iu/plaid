@@ -20,9 +20,11 @@ With more than one GPU visible and none named, it refuses rather than take
 them all.
 
 GPU numbers. Unless the caller set ``CUDA_VISIBLE_DEVICES`` or
-``CUDA_DEVICE_ORDER``, every GPU plug-in sets ``CUDA_DEVICE_ORDER`` to
-``PCI_BUS_ID`` (``number_gpus_as_nvidia_smi``), so that ``cuda:1`` names the
-GPU ``nvidia-smi`` numbers 1 for every plug-in alike.
+``CUDA_DEVICE_ORDER``, ``cli.main`` sets ``CUDA_DEVICE_ORDER`` to
+``PCI_BUS_ID`` before anything else (``number_gpus_as_nvidia_smi``), so that
+``cuda:1`` names the GPU ``nvidia-smi`` numbers 1 for every plug-in alike.
+NLLB and MMS refuse to start with more than one GPU visible and their own
+device option unset (``require_named_gpu``), as CWoMP does.
 """
 
 import hashlib
@@ -91,15 +93,19 @@ def number_gpus_as_nvidia_smi() -> None:
     """Make ``cuda:N`` in this process, and in every process it starts, the
     GPU ``nvidia-smi`` numbers N, unless the caller set
     ``CUDA_VISIBLE_DEVICES`` (whose indices keep the order they were meant
-    in) or ``CUDA_DEVICE_ORDER``. It takes effect only before torch first
-    touches CUDA: the commands' preflight runs it first, and a later call in
-    a process whose CUDA has started changes nothing."""
+    in) or ``CUDA_DEVICE_ORDER``. ``cli.main`` calls it first, before
+    anything can start CUDA, which reads the order once."""
     if 'CUDA_VISIBLE_DEVICES' in os.environ or 'CUDA_DEVICE_ORDER' in os.environ:
         return
-    torch = sys.modules.get('torch')
-    if torch is not None and torch.cuda.is_initialized():
-        return
     os.environ['CUDA_DEVICE_ORDER'] = 'PCI_BUS_ID'
+
+
+def require_named_gpu(option: str, device: Optional[str]) -> None:
+    """Refuse, when ``option`` (``--nllb-device``, ``--mms-device``) names no
+    device and more than one GPU is visible: nothing picks a GPU on its own."""
+    if not device and visible_gpu_count() > 1:
+        raise RuntimeError(f'More than one GPU is visible and no {option} names one. Name one, as {option} cuda:0, '
+                           'or cpu.')
 
 
 def gpu_index(uuid: str) -> Optional[int]:
@@ -259,7 +265,6 @@ class CwompPlugin:
         if caller is not None and self.visible != '' and caller.strip() != self.visible:
             raise RuntimeError(f'CUDA_VISIBLE_DEVICES is already "{caller}" here, and --cwomp-device '
                                f'{self.device} names another GPU. Unset it, or name the same GPU.')
-        number_gpus_as_nvidia_smi()
         self.inner_device = process_device(self.device, self.visible, caller)
 
     def preflight(self) -> None:
@@ -322,6 +327,13 @@ class CwompPlugin:
                  for name in ('torch', 'sentence-transformers', 'transformers', 'peft', 'hydra-core', 'numpy',
                               'huggingface-hub')]
         return rows
+
+    @staticmethod
+    def trained_recipe(artifact: Path) -> List[tuple]:
+        """The digest of the LaBSE the training in ``artifact`` recorded, in
+        place of the one ``recipe`` read before it ran."""
+        manifest = json.loads((Path(artifact) / 'model.json').read_text(encoding='utf-8'))
+        return [('model', 'baseModelDigest', manifest.get('base_digest'))]
 
     def can_train(self, examples) -> bool:
         """Whether the calibration set ``train`` carves gives CWoMP's own
