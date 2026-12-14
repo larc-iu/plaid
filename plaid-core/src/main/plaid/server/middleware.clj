@@ -256,13 +256,25 @@
               (str root (subs uri (count prefix)))))
           bundled-spa-roots)))
 
+(defn- fetched-every-time
+  "`response`, an app's index.html, to be fetched whole on every load. It names
+  the build's scripts, so a copy kept from another jar loads that jar's build:
+  after an upgrade the page would run the old code, and after going back to an
+  older jar the newer. No Last-Modified, so no request is answered 304 by date:
+  an older jar's page carries an older date than the copy a browser keeps."
+  [response]
+  (-> response
+      (update :headers dissoc "Last-Modified")
+      (assoc-in [:headers "Cache-Control"] "no-cache")))
+
 (defn wrap-bundled-spa
   "Serve the bundled SPAs (plaid-ud at /ud, plaid-igt at /igt, plaid-dict at
   /dict) from the CLASSPATH so they work inside the distributed uberjar (where
   there is no filesystem `resources/` directory). Only serves real files; misses
   fall through to the next handler. An app's index.html carries the apps'
-  policy as `csp-mode` says (see `with-app-csp`). Its scripts, styles and
-  workers do not: a worker started from a file takes the policy of that file's
+  policy as `csp-mode` says (see `with-app-csp`), and is never answered from a
+  browser's cache (`fetched-every-time`). Its scripts, styles and workers carry
+  neither: a worker started from a file takes the policy of that file's
   response, and speech detection's worker compiles WebAssembly."
   [handler csp-mode]
   (fn [{:keys [uri request-method] :as request}]
@@ -270,7 +282,8 @@
                                 (bundled-spa-resource-path uri))]
       (or (some-> (response/resource-response resource-path)
                   (response/content-type (mime/ext-mime-type resource-path))
-                  (cond-> (str/ends-with? resource-path ".html") (with-app-csp csp-mode)))
+                  (cond-> (str/ends-with? resource-path ".html")
+                    (-> (with-app-csp csp-mode) fetched-every-time)))
           (handler request))
       (handler request))))
 

@@ -19,7 +19,7 @@
 
 (defn- fake-resource-response [path]
   (when-let [body (get bundled path)]
-    {:status 200 :headers {} :body body}))
+    {:status 200 :headers {"Last-Modified" "Mon, 14 Dec 2026 10:00:00 GMT"} :body body}))
 
 (defn- app-handler
   "The page-serving part of the middleware stack, with `mode` as the setting,
@@ -106,3 +106,15 @@
                                 (config/load-config! {:config-path (.getAbsolutePath f) :explicit? true}))
               v)
           (finally (.delete f)))))))
+
+(deftest an-apps-page-is-fetched-every-time
+  (testing "an app's index.html: no-cache and no Last-Modified, so no copy of another jar's page is used"
+    (let [h (app-handler :enforce)]
+      (doseq [uri ["/igt" "/igt/" "/igt/index.html" "/ud/"]]
+        (let [r (get-uri h uri)]
+          (is (= "no-cache" (get-in r [:headers "Cache-Control"])) uri)
+          (is (not (contains? (:headers r) "Last-Modified")) uri)))))
+  (testing "its scripts keep what the resource response gives them"
+    (let [r (get-uri (app-handler :enforce) "/igt/assets/index-abc.js")]
+      (is (nil? (get-in r [:headers "Cache-Control"])))
+      (is (= "Mon, 14 Dec 2026 10:00:00 GMT" (get-in r [:headers "Last-Modified"]))))))
