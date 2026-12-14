@@ -746,29 +746,47 @@ export const FieldsManager = ({
           <table className="w-full text-sm">
             <thead>
               <tr>
-                <th className="w-[12%] px-3 py-2 text-left font-medium">{t('Scope')}</th>
-                <th className="px-3 py-2 text-left font-medium">{t('Field name')}</th>
+                <th className="w-[12%] px-3 py-2 text-left font-medium">
+                  <span
+                    title={t('Whether the field applies at the morpheme, word, or sentence level.')}
+                  >
+                    {t('Scope')}
+                  </span>
+                </th>
+                <th className="px-3 py-2 text-left font-medium">
+                  <span title={t('A descriptive name for the field.')}>{t('Field name')}</span>
+                </th>
                 <th className="px-3 py-2 text-left font-medium">
                   <span
                     title={t(
-                      'Three-letter ISO 639-3 code, such as eng or tur. Labels the field in FLEx exports. On a translation field, also the language its model translates into.',
+                      'The language of the values held in this field. ISO 639-3 if possible, other values accepted.',
                     )}
                   >
                     {t('Language (ISO 639-3)')}
                   </span>
                 </th>
                 <th className="w-[15%] px-3 py-2 text-left font-medium">
-                  <span title={t("The entry field that holds this field's value.")}>
+                  <span
+                    title={t(
+                      'The lexicon entry field that holds the same kind of value, such as Gloss. A linked entry offers its value here as a suggestion.',
+                    )}
+                  >
                     {t('Lexicon field')}
                   </span>
                 </th>
                 <th className="w-[14%] px-3 py-2 text-left font-medium">
-                  <span title={t('What a sentence field holds, for exports and services.')}>
+                  <span
+                    title={t(
+                      'What a sentence field holds: the translation, the literal translation, or a note. Exports and services read it.',
+                    )}
+                  >
                     {t('Role')}
                   </span>
                 </th>
                 {tagsetNames.length > 0 && (
-                  <th className="w-[22%] px-3 py-2 text-left font-medium">{t('Tagset')}</th>
+                  <th className="w-[22%] px-3 py-2 text-left font-medium">
+                    <span title={t('A list of allowed values for the field.')}>{t('Tagset')}</span>
+                  </th>
                 )}
                 <th className="w-px px-3 py-2" />
               </tr>

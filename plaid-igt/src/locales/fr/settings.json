@@ -266,7 +266,6 @@
   "The annotation fields could not be put in order: {error}": "Les champs d’annotation n’ont pas pu être mis en ordre : {error}",
   "The annotation rules could not be set up: {error}": "Les règles d’annotation n’ont pas pu être mises en place : {error}",
   "The closed list is not in force on {field}: {n, plural, one {{n} annotation} other {{n} annotations}} not in the list, {values}.": "La liste fermée n’est pas en vigueur sur {field} : {n, plural, one {{n} annotation absente} other {{n} annotations absentes}} de la liste, {values}.",
-  "The entry field that holds this field's value.": "Le champ d’entrée qui contient la valeur de ce champ.",
   "The language glosses and translations are written in.": "La langue dans laquelle sont écrites les gloses et les traductions.",
   "The language of the baseline text.": "La langue du texte de base.",
   "The number of existing annotations could not be determined. The field may still contain data.": "Le nombre d’annotations existantes n’a pas pu être déterminé. Le champ contient peut-être encore des données.",
@@ -316,7 +315,6 @@
   "Vocabulary \"{name}\" could not be set up: {error}": "Le vocabulaire « {name} » n’a pas pu être configuré : {error}",
   "Vocabulary name": "Nom du vocabulaire",
   "Vocabulary name cannot be empty": "Le nom du vocabulaire ne peut pas être vide",
-  "What a sentence field holds, for exports and services.": "Ce que contient un champ de phrase, pour les exports et les services.",
   "What this preset includes when it runs.": "Ce que ce préréglage inclut quand il est exécuté.",
   "Which language this project documents, and which one it is glossed in. Exports use this to identify the data: a CLDF dataset without a Glottocode cannot be linked to any other dataset, and a FLEx or ELAN file labels its text with the writing system tag.": "La langue que ce projet documente, et celle dans laquelle il est glosé. Les exports s’en servent pour identifier les données : un jeu de données CLDF sans Glottocode ne peut être relié à aucun autre, et un fichier FLEx ou ELAN marque son texte avec l’étiquette de système d’écriture.",
   "Which tokens carry no <badge>Word</badge> scope annotations, and where the built-in tokenizer splits words.": "Les tokens qui ne portent pas d’annotations de portée <badge>Mot</badge>, et l’endroit où le tokeniseur intégré coupe les mots.",
@@ -385,5 +383,10 @@
   "{name} ({tag})": "{name} ({tag})",
   "A tag is letters and hyphens, like lez or qaa-x-lezgi.": "Une étiquette se compose de lettres et de traits d’union, comme lez ou qaa-x-lezgi.",
   "Language (ISO 639-3)": "Langue (ISO 639-3)",
-  "Three-letter ISO 639-3 code, such as eng or tur. Labels the field in FLEx exports. On a translation field, also the language its model translates into.": "Code ISO 639-3 à trois lettres, comme eng ou tur. Étiquette du champ dans les exports FLEx. Pour un champ de traduction, c’est aussi la langue vers laquelle son modèle traduit."
+  "Whether the field applies at the morpheme, word, or sentence level.": "Si le champ s’applique au niveau du morphème, du mot ou de la phrase.",
+  "A descriptive name for the field.": "Un nom descriptif pour le champ.",
+  "The language of the values held in this field. ISO 639-3 if possible, other values accepted.": "La langue des valeurs de ce champ. ISO 639-3 si possible, d’autres valeurs sont acceptées.",
+  "The lexicon entry field that holds the same kind of value, such as Gloss. A linked entry offers its value here as a suggestion.": "Le champ d’entrée du lexique qui contient le même type de valeur, par exemple Glose. Une entrée liée propose ici sa valeur comme suggestion.",
+  "What a sentence field holds: the translation, the literal translation, or a note. Exports and services read it.": "Ce que contient un champ de phrase : la traduction, la traduction littérale ou une note. Les exports et les services le lisent.",
+  "A list of allowed values for the field.": "Une liste de valeurs autorisées pour le champ."
 }
