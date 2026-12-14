@@ -747,11 +747,19 @@ describe('a unit block', () => {
       return block(v.container).querySelector('[data-testid="state-reason"]')?.textContent ?? null;
     };
     expect(await say({ reason: 'incumbent-could-not-be-scored' })).toBe(
-      'The latest training could not be compared with this model, which stays in use. It trains again at the next training.',
+      'The latest training could not be compared with this model, which stays in use. The field trains again at the next training, and if this model still cannot be scored, the new one is put in use.',
     );
     expect(await say({ reason: 'last-run-interrupted' })).toBe(
-      'The latest training was stopped before it finished. It trains again at the next training.',
+      'The latest training was stopped before it finished. The field trains again at the next training.',
     );
+    // The status gives no count where the next training trains the field anyway (REV-LEFT M1).
+    const v = await mount(
+      project(
+        status({ g1: unit({ reason: 'last-run-interrupted', nextTrainingSentences: null }) }),
+      ),
+    );
+    await settle(v);
+    expect(block(v.container).querySelector('[data-testid="next-training"]')).toBe(null);
     expect(
       await say({
         state: 'not-enough-data',
@@ -1001,6 +1009,7 @@ describe('a training waiting or under way', () => {
     askedAt: '2026-12-14T07:00:00Z',
     startedAt: '2026-12-14T07:01:00Z',
     trigger: 'asked',
+    asked: true,
     trainSentences: 380,
     heldOutSentences: 20,
   };
@@ -1010,6 +1019,7 @@ describe('a training waiting or under way', () => {
     state: 'waiting',
     askedAt: '2026-12-14T07:02:00Z',
     trigger: 'asked',
+    asked: true,
   };
 
   it('says on the card since when it trains or waits, with its row first in the table, and holds Train now', async () => {
@@ -1875,7 +1885,7 @@ describe("a training's page", () => {
       await page({ outcome: 'kept-incumbent', outcomeReason: 'incumbent-could-not-be-scored' }),
     ).toEqual([
       'Not used · Test set changed',
-      'Not used: the model then in use could not be scored to compare with it.',
+      'The model then in use could not be scored to compare with it.',
     ]);
     // Asked for by a person, the page names them.
     const v = await mount(project(status({ g1: unit() })), {

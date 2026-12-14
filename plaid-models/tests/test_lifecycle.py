@@ -81,8 +81,8 @@ def test_a_run_a_killed_pass_left_training_ends_failed_and_trains_again_at_the_n
     assert not home.model_dir(F.PID, F.GLOSS, run_id).exists()
     entry = status_of(client)['units'][F.GLOSS]
     assert [h['failure'] for h in entry['history']] == ['interrupted']
-    # Its own state, and the count that trains it stays: the next pass does.
-    assert (entry['state'], entry['reason'], entry['nextTrainingSentences']) == ('failed', 'training-interrupted', 10)
+    # Its own state, and no count: the next pass trains it whatever its count (REV-LEFT M1).
+    assert (entry['state'], entry['reason'], entry['nextTrainingSentences']) == ('failed', 'training-interrupted', None)
     t = trainer(client, home)
     t.run()
     assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.NO_MODEL)
@@ -287,7 +287,7 @@ def test_a_killed_pass_is_published_at_once_even_for_a_project_this_pass_skips(t
     assert home.records.run(run_id)['status'] == 'failed'
     unit = status_of(client)['units'][F.GLOSS]
     assert unit['state'] == 'failed' and unit['reason'] == 'training-interrupted'
-    assert unit['nextTrainingSentences'] == 10
+    assert unit['nextTrainingSentences'] is None
     assert [h['failure'] for h in unit['history']] == ['interrupted']
 
 

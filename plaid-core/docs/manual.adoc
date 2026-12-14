@@ -2143,6 +2143,7 @@ It keeps track of which services are connected, sends each request to the one se
 A service calls `serve` with a handler, which Plaid runs once per request.
 The handler receives the request's data and a **response helper**, with which it reports `progress(percent, message)` and finishes with `complete(result)` or `error(message)`.
 Each request runs on its own (in Python, on a thread of its own), so two requests can run at once, and a handler that must take one at a time keeps a lock of its own.
+A refusal may carry a short code beside its sentence, `error(message, code)`, or in Python `raise Refusal(message, code=...)`, so that an app that knows the code can word the refusal in its own language.
 
 [,python]
 ----
@@ -2231,6 +2232,7 @@ console.log("Service returned:", result);
 The timeout counts silence, not the length of the run, so a service that keeps reporting progress can work as long as it needs.
 Giving up on the wait does not end the request, and the result can be picked up later (see <<Presence and persistence>>).
 Such an error is marked `pending`, unlike one where the service itself failed.
+When the service failed, the error's message is the service's sentence, and its `code` is the refusal's code where the service gave one.
 
 == Describing a service
 
@@ -2857,8 +2859,9 @@ A pass trains only the fields a maintainer switched on, each on its own, on the 
 It trains such a field when it has no model yet, when its checked sentences grew by a fifth (20 checked sentences train again at 24), or when its held-out set took in sentences its model in use trained on (see <<The split and its overrides>>).
 These numbers, and the others below, are defaults that the home folder's settings file may change (see <<Trained model settings>>).
 It keeps the better of the new model and the one in use, scored on the same test sentences, and a pass with nothing new to learn changes nothing.
-When the model in use cannot be scored, the new model is not used, and the next pass trains the field again.
+When the model in use cannot be scored, the new model is not used, and the next pass trains the field again for the same reason, whatever started the first training, a Train now included.
 When that pass cannot score it either, its new model goes into use, as for a model in use that no longer loads.
+Until then the Models tab gives no count of sentences for the field, since the next pass trains it whatever its count.
 A new model goes into use without a comparison only when there is no model yet, when the model in use translates into another language, when it trained on part of the test sentences, when its files are gone, when it no longer loads on the base model it was built on, or when it was made by another plug-in or another version of its training and cannot be scored.
 A field whose model in use has lost its files trains at the next pass.
 After an upgrade that changes how a plug-in trains, each field trains once more at its next pass, and the better of the two models stays in use.
@@ -2912,7 +2915,6 @@ A maintainer may also press a field's **Train now** there, or **Make this the cu
 An IGT project has the tab while a `serve` covers it, also before any pass, and keeps it once a pass has reached it.
 At its start `serve` publishes the status of each project it covers that has none, so such a project keeps the tab, and its gloss, translation and speech-to-text fields show, before any pass.
 A field that no pass has decided shows as off, as short of checked sentences with its count, or with its count alone.
-A project that no pass has reached has no tab while no `serve` covers it.
 Without `serve`, the Models tab shows only that the model server is not running, with no switches, so a maintainer switches on a project's first field while a `serve` covers the project.
 The Trained models service declares no task, so the app never offers it as a way to analyze, tokenize or translate.
 
@@ -2970,7 +2972,8 @@ NOTE: A systemd unit stops every process it started, by default, so stopping or 
 To let the training run to its end, set `KillMode=process` in the unit.
 A training that is stopped is no longer shown as under way on the Models tab once no pass holds the home folder.
 The next pass records it as failed and interrupted, and the Models tab says so within 30 seconds.
-Passes then leave that field alone until its documents or its held-out set change, and Train now still trains it.
+The field then trains again once, for the same reason, at the first pass that reaches it, and until then the Models tab gives no count of sentences for the field.
+A training stopped twice on the same data is left alone until its documents or its held-out set change, and Train now still trains it.
 
 === Notices to maintainers
 

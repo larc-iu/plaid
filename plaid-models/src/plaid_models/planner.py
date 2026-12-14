@@ -122,8 +122,10 @@ def plan(eligible: int, split: Split, plugin: str, active: Optional[Active],
     recorded another ``language_code`` than the plug-in gives that language
     now (a stand-in, once the plug-in has the language's own code). ``task`` is the unit's,
     whose minimum applies. ``retry`` is the trigger of the field's last run
-    when a stopped pass ended it before it finished: the field trains again
-    for that reason, since the run never failed on its data.
+    when a stopped pass ended it before it finished, since the run never
+    failed on its data, or when it kept the model in use because it could
+    not score it (``INCUMBENT_UNSCORED``): the field trains again for that
+    reason, whatever started the run, a Train now included.
 
     A changed held-out set trains again only when the model in use trained
     on part of it, so that it can be scored again on a fair test: a
@@ -169,9 +171,9 @@ FIRST_MODEL = 'first-model'
 BETTER = 'better'
 NOT_BETTER = 'not-better'
 #: Scoring the model in use failed: the candidate stays out, and the run is
-#: neither a loss nor the basis of growth, so the next pass trains again.
-#: When that one cannot score it either, its candidate goes in
-#: (``INCUMBENT_CANNOT_LOAD``).
+#: neither a loss nor the basis of growth. The next pass trains the field
+#: again for the run's own reason (``plan``'s ``retry``), and when that one
+#: cannot score it either, its candidate goes in (``INCUMBENT_CANNOT_LOAD``).
 INCUMBENT_UNSCORED = 'incumbent-could-not-be-scored'
 # Each of these puts the candidate in use without a comparison.
 #: The model in use trained on part of today's held-out set.

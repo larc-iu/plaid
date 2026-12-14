@@ -610,7 +610,6 @@
   "Put in use without a comparison: the model before it was made by another method.": "Mis en service sans comparaison : le modèle précédent a été produit par une autre méthode.",
   "Put in use without a comparison: the model before it could not be scored.": "Mis en service sans comparaison : le modèle précédent n’a pas pu être évalué.",
   "It did not score better than the model then in use, so it was not used.": "Il n’a pas obtenu un meilleur score que le modèle alors en service, il n’a donc pas été utilisé.",
-  "Not used: the model then in use could not be scored to compare with it.": "Non utilisé : le modèle alors en service n’a pas pu être évalué pour la comparaison.",
   "Model files missing": "Fichiers du modèle manquants",
   "Did not start": "N’a pas démarré",
   "Its model got no score on the test sentences, so it was not used.": "Son modèle n’a obtenu aucun score sur les phrases de test, il n’a donc pas été utilisé.",
@@ -628,12 +627,15 @@
   "This field has no current model.": "Ce champ n’a pas de modèle actuel.",
   "This project has nothing to train.": "Ce projet n’a rien à entraîner.",
   "This model server cannot start a training.": "Ce serveur de modèles ne peut pas démarrer d’entraînement.",
-  "The latest training could not be compared with this model, which stays in use. It trains again at the next training.": "Le dernier entraînement n’a pas pu être comparé à ce modèle, qui reste en service. Le champ est entraîné à nouveau au prochain entraînement.",
-  "The latest training was stopped before it finished. It trains again at the next training.": "Le dernier entraînement a été arrêté avant la fin. Le champ est entraîné à nouveau au prochain entraînement.",
   "The field trains again once its checked sentences change.": "Le champ est entraîné à nouveau dès que ses phrases vérifiées changent.",
   "Training starts again once the checked segments change.": "L’entraînement reprend dès que les segments vérifiés changent.",
   "Too few checked sentences to both train and test a model.": "Trop peu de phrases vérifiées pour à la fois entraîner et tester un modèle.",
   "Too few checked segments to both train and test a model.": "Trop peu de segments vérifiés pour à la fois entraîner et tester un modèle.",
   "No field was named.": "Aucun champ n’a été indiqué.",
-  "Started by: {trigger}": "Déclenché par : {trigger}"
+  "Started by: {trigger}": "Déclenché par : {trigger}",
+  "The latest training could not be compared with this model, which stays in use. The field trains again at the next training, and if this model still cannot be scored, the new one is put in use.": "Le dernier entraînement n’a pas pu être comparé à ce modèle, qui reste en service. Le champ est entraîné à nouveau au prochain entraînement, et si ce modèle ne peut toujours pas être évalué, le nouveau est mis en service.",
+  "The latest training could not be compared with this model, which stays in use. Speech-to-text trains again at the next training, and if this model still cannot be scored, the new one is put in use.": "Le dernier entraînement n’a pas pu être comparé à ce modèle, qui reste en service. La reconnaissance vocale est entraînée à nouveau au prochain entraînement, et si ce modèle ne peut toujours pas être évalué, le nouveau est mis en service.",
+  "The latest training was stopped before it finished. The field trains again at the next training.": "Le dernier entraînement a été arrêté avant la fin. Le champ est entraîné à nouveau au prochain entraînement.",
+  "The latest training was stopped before it finished. Speech-to-text trains again at the next training.": "Le dernier entraînement a été arrêté avant la fin. La reconnaissance vocale est entraînée à nouveau au prochain entraînement.",
+  "The model then in use could not be scored to compare with it.": "Le modèle alors en service n’a pas pu être évalué pour la comparaison."
 }

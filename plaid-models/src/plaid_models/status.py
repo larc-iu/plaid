@@ -70,7 +70,9 @@ A history entry that trained has ``outcomeReason``, a code saying why its
 model went in or not. After a comparison on the same test set: ``better``
 (in use) or ``not-better`` (kept out). Kept out with no comparison:
 ``incumbent-could-not-be-scored`` (scoring the model in use failed, so it
-stays, and the next pass trains again). In use with no comparison:
+stays, and the next pass trains the field again for the same reason, a
+Train now's included, and puts that training's model in use when it cannot
+score the model in use either). In use with no comparison:
 ``first-model``, ``language-changed`` (the model in use was trained for
 another language), ``incumbent-trained-on-held-out`` (it trained on part of
 the test set), ``incumbent-cannot-load`` (its files are gone, it no
@@ -87,9 +89,11 @@ server's log says why).
 the unit: its ``reason`` is ``nothing-to-score``, or ``training-failed`` or
 ``predicts-nothing`` (no model, and the last training failed on its data,
 which trains again once the data change), or ``last-run-failed`` with the
-count already reached. A training a stopped pass ended (``training-interrupted``,
-or ``last-run-interrupted`` with a model in use) trains again at the next
-pass, once, and the count stays.
+count already reached. It is null too where the next pass trains the unit whatever its
+count: after a training a stopped pass ended (``training-interrupted``, or
+``last-run-interrupted`` with a model in use), which trains again once, and
+after one that could not score the model in use (state reason
+``incumbent-could-not-be-scored``).
 
 A unit no pass has decided (none reached it since it was switched on, or
 the one that decided to train it stopped before it began) has the state
@@ -357,13 +361,16 @@ def undecided(on: Optional[bool], eligible: Optional[int], minimum: int) -> dict
 
 #: The field state reasons under which no count of checked sentences trains a unit.
 WAITS_FOR_OTHER_DATA = (NOTHING_TO_SCORE, 'training-failed', 'predicts-nothing')
+#: The field state reasons under which the next pass trains a unit, whatever its count.
+TRAINS_AT_NEXT_PASS = (INCUMBENT_UNSCORED, 'last-run-interrupted', 'training-interrupted')
 
 
 def next_count(reason: Optional[str], eligible: Optional[int], next_at: int) -> Optional[int]:
     """A unit's ``nextTrainingSentences``: ``next_at``, or None when no count
     trains it. With a model in use and a failed last training
-    (``last-run-failed``), a count already reached waits for the data to change."""
-    if reason in WAITS_FOR_OTHER_DATA or (reason == 'last-run-failed' and (eligible or 0) >= next_at):
+    (``last-run-failed``), a count already reached waits for the data to change.
+    A unit the next pass trains anyway (``TRAINS_AT_NEXT_PASS``) waits for no count."""
+    if reason in WAITS_FOR_OTHER_DATA or reason in TRAINS_AT_NEXT_PASS or (reason == 'last-run-failed' and (eligible or 0) >= next_at):
         return None
     return next_at
 

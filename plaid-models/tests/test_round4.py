@@ -155,6 +155,48 @@ def test_a_model_in_use_that_cannot_be_scored_twice_in_a_row_is_replaced_at_the_
     assert len([r for r in home.records.runs(F.PID, F.GLOSS) if r['status'] == 'trained']) == 3
 
 
+def _unscored_after_train_now(tmp_path):
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    run(client, home, Spy())
+    first = home.records.active(F.PID, F.GLOSS).run_id
+    home.records.ask(F.PID, F.GLOSS, 'Gloss')
+    t = run(client, home, Spy(accuracy=[0.9], fail_score_of=first))
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.ASKED)
+    kept = home.records.last_run(F.PID, F.GLOSS)
+    assert (kept['decision'], kept['decision_reason']) == (planner.KEEP, planner.INCUMBENT_UNSCORED)
+    assert home.records.active(F.PID, F.GLOSS).run_id == first
+    # The card waits for no count: the next pass trains it (REV-LEFT M1).
+    unit = status_of(client)['units'][F.GLOSS]
+    assert (unit['reason'], unit['nextTrainingSentences']) == (planner.INCUMBENT_UNSCORED, None)
+    return client, home, first
+
+
+def _replaced_and_settled(client, home, first):
+    second = home.records.last_run(F.PID, F.GLOSS)
+    assert (second['decision'], second['decision_reason']) == (planner.PROMOTE, planner.INCUMBENT_CANNOT_LOAD)
+    assert home.records.active(F.PID, F.GLOSS).run_id == second['id']
+    t = run(client, home, Spy(fail_score_of=first))
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.SKIP, planner.UNCHANGED)
+
+
+def test_a_train_now_that_could_not_score_the_model_in_use_trains_again_at_the_next_nightly_pass(tmp_path):
+    """REV-LEFT H1: the card said the field trains again at the next
+    training, and the nightly pass skipped it as unchanged: a Train now
+    has no reason that still holds the next night."""
+    client, home, first = _unscored_after_train_now(tmp_path)
+    t = run(client, home, Spy(accuracy=[0.9], fail_score_of=first))
+    assert t.decisions[F.PID][F.GLOSS] == planner.Decision(planner.TRAIN, planner.ASKED)
+    _replaced_and_settled(client, home, first)
+
+
+def test_a_train_now_that_could_not_score_the_model_in_use_is_replaced_by_the_next_train_now(tmp_path):
+    client, home, first = _unscored_after_train_now(tmp_path)
+    home.records.ask(F.PID, F.GLOSS, 'Gloss')
+    run(client, home, Spy(accuracy=[0.9], fail_score_of=first), asked_only=True)
+    _replaced_and_settled(client, home, first)
+
+
 def test_a_model_in_use_of_another_method_that_cannot_be_scored_is_replaced(tmp_path):
     """REV H2, case D: the plug-in changed, and the model in use cannot be
     scored. The new model was kept out and its files deleted, every growth."""

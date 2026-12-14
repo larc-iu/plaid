@@ -164,7 +164,7 @@ const OUTCOME_LINES = {
   'kept-incumbent': {
     'not-better': msg('It did not score better than the model then in use, so it was not used.'),
     'incumbent-could-not-be-scored': msg(
-      'Not used: the model then in use could not be scored to compare with it.',
+      'The model then in use could not be scored to compare with it.',
     ),
   },
 };
@@ -266,8 +266,12 @@ export const triggerLabel = (entry) => {
   return label ? t(label) : '';
 };
 
-/** Whether a person asked for a training, with Train now or a field switched on. */
-export const wasAsked = (entry) => entry.asked === true || entry.trigger === 'asked';
+/**
+ * Whether a person asked for a training, with Train now or a field switched
+ * on. Its trigger alone does not say it: a pass that trains a field again
+ * after a Train now keeps that training's reason.
+ */
+export const wasAsked = (entry) => entry.asked === true;
 
 /**
  * What started a training: the person who asked for it, by name where the
@@ -445,18 +449,19 @@ export const REASON_LINES = {
 /**
  * What a unit's state reason says on its card, beside its model and its count,
  * by task where the words differ: why the latest training did not put a model
- * in use, and when the field trains again. Too few sentences says itself in
+ * in use, and when the field trains again. Where the next training trains it
+ * whatever its count, the status gives no count, so no count line says otherwise. Too few sentences says itself in
  * its count, and a model kept after a comparison in its own line.
  */
 const STATE_LINES = {
   'incumbent-could-not-be-scored': msg(
-    'The latest training could not be compared with this model, which stays in use. It trains again at the next training.',
+    'The latest training could not be compared with this model, which stays in use. The field trains again at the next training, and if this model still cannot be scored, the new one is put in use.',
   ),
   'last-run-interrupted': msg(
-    'The latest training was stopped before it finished. It trains again at the next training.',
+    'The latest training was stopped before it finished. The field trains again at the next training.',
   ),
   'training-interrupted': msg(
-    'The latest training was stopped before it finished. It trains again at the next training.',
+    'The latest training was stopped before it finished. The field trains again at the next training.',
   ),
   'training-failed': msg('The field trains again once its checked sentences change.'),
   'predicts-nothing': msg('The field trains again once its checked sentences change.'),
@@ -464,6 +469,15 @@ const STATE_LINES = {
   'nothing-to-score': msg('Too few checked sentences to both train and test a model.'),
 };
 const SPEECH_STATE_LINES = {
+  'incumbent-could-not-be-scored': msg(
+    'The latest training could not be compared with this model, which stays in use. Speech-to-text trains again at the next training, and if this model still cannot be scored, the new one is put in use.',
+  ),
+  'last-run-interrupted': msg(
+    'The latest training was stopped before it finished. Speech-to-text trains again at the next training.',
+  ),
+  'training-interrupted': msg(
+    'The latest training was stopped before it finished. Speech-to-text trains again at the next training.',
+  ),
   'training-failed': msg('Training starts again once the checked segments change.'),
   'predicts-nothing': msg('Training starts again once the checked segments change.'),
   'last-run-failed': msg('Training starts again once the checked segments change.'),

@@ -838,7 +838,14 @@ class Trainer:
         # so a training that kills the pass does not end every pass.
         interrupted = failed and last.get('reason') == INTERRUPTED and self._retries(pid, u.id, last)
         failed_digest = last['digest'] if failed and not interrupted and not self.retry_failed else None
-        retry = ((last.get('snapshot') or {}).get('trigger') or planner.ASKED) if interrupted else None
+        # A training that could not score the model in use kept it, and its
+        # field trains again at the next pass, for that training's own
+        # reason (a Train now's too), where that pass's candidate goes in
+        # (``_score_incumbent``).
+        unscored = (not failed and last is not None and last.get('decision') == planner.KEEP
+                    and last.get('decision_reason') == planner.INCUMBENT_UNSCORED
+                    and active_run is not None and last.get('incumbent_run_id') == active_run['id'])
+        retry = ((last.get('snapshot') or {}).get('trigger') or planner.ASKED) if interrupted or unscored else None
         problem = self._language_problem(u, plugin)
         if problem:
             # Before any count: a translation field with no language has
