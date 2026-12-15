@@ -12,6 +12,12 @@ const ready = (page) =>
       timeout: 20000,
     })
     .toBeGreaterThan(1);
+// A click on the timeline moves the playhead, and the player takes it a
+// moment later: a key pressed before then acts where the playhead was.
+const seekedTo = (page, t) =>
+  expect
+    .poll(() => page.evaluate(() => document.querySelector('audio, video')?.currentTime ?? -1))
+    .toBeCloseTo(t, 0);
 const keptRegions = async (client, documentId) =>
   ((await client.documents.get(documentId)).metadata || {}).speechDetection?.regions ?? null;
 // A service on the project, online before the page asks for it.
@@ -71,6 +77,7 @@ test("the ribbon's Split saves the draft first and cuts it at the caret", async 
   await ready(page);
   const tl = await timelineAt(page);
   await page.mouse.click(tl.xAt(7), tl.yIn());
+  await seekedTo(page, 7);
   const text = page.getByLabel('Segment 1 text');
   await text.click();
   await page.keyboard.press('Control+Home');
@@ -266,6 +273,7 @@ test('S on a one-word segment proposes the half it gives up, and keeps it', asyn
   await ready(page);
   const tl = await timelineAt(page);
   await page.mouse.click(tl.xAt(3), tl.yIn());
+  await seekedTo(page, 3);
   await page.keyboard.press('s');
   await expect.poll(() => storedSegments(client, documentId)).toEqual([['solo', 1, 3, null]]);
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(1);
