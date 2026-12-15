@@ -316,8 +316,10 @@ def translation_scores(pairs: Iterable[tuple]) -> dict:
 # usual definition, the one jiwer's ``cer`` and ``wer`` compute over a list
 # of sentences. Both are 0 for a perfect model and lower is better. Both can
 # exceed 1 when the model writes more than is there. The texts are expected
-# normalised already (``plugins.speech.normalise``): nothing here changes case
-# or removes punctuation.
+# normalised already (``plugins.speech.normalise``): nothing here removes
+# punctuation. The same figures are also given with case ignored, over the
+# ``str.casefold()`` of both texts, so that "Kafo" and "kafo" count as one.
+# They are extra figures for the page: the main score stays the strict CER.
 
 def segment_cer(hypothesis: str, reference: str) -> Optional[float]:
     """One segment's character error rate, or None for an empty reference."""
@@ -326,20 +328,39 @@ def segment_cer(hypothesis: str, reference: str) -> Optional[float]:
     return edit_distance(hypothesis, reference) / len(reference)
 
 
+def segment_cer_ignoring_case(hypothesis: str, reference: str) -> Optional[float]:
+    """One segment's character error rate with case ignored, or None for an
+    empty reference."""
+    return segment_cer(hypothesis.casefold(), reference.casefold())
+
+
 def speech_scores(pairs: Iterable[tuple]) -> dict:
     """The held-out scores of ``(prediction, reference)`` pairs: ``cer`` and
     ``wer`` (None with no reference text), the counts they are over, and how
-    many segments the model gave any text."""
-    pairs = list(pairs)
-    char_errors = chars = word_errors = words = predicted = 0
+    many segments the model gave any text. Then the same with case ignored:
+    ``cer_ignoring_case`` and ``wer_ignoring_case``, their error counts and
+    the folded references' character count (folding may lengthen a text,
+    as "ß" becomes "ss"). The word count is the same either way."""
+    pairs = [(hyp or '', ref or '') for hyp, ref in pairs]
+    predicted = sum(1 for hyp, _ in pairs if hyp)
+    strict = _error_counts(pairs)
+    folded = _error_counts([(hyp.casefold(), ref.casefold()) for hyp, ref in pairs])
+    return {'cer': strict['cer'], 'wer': strict['wer'],
+            'segment_count': len(pairs), 'predicted_segments': predicted,
+            'reference_characters': strict['chars'], 'character_errors': strict['char_errors'],
+            'reference_words': strict['words'], 'word_errors': strict['word_errors'],
+            'cer_ignoring_case': folded['cer'], 'wer_ignoring_case': folded['wer'],
+            'reference_characters_ignoring_case': folded['chars'],
+            'character_errors_ignoring_case': folded['char_errors'],
+            'word_errors_ignoring_case': folded['word_errors']}
+
+
+def _error_counts(pairs: List[tuple]) -> dict:
+    char_errors = chars = word_errors = words = 0
     for hyp, ref in pairs:
-        hyp, ref = hyp or '', ref or ''
-        predicted += bool(hyp)
         char_errors += edit_distance(hyp, ref)
         chars += len(ref)
         word_errors += edit_distance(hyp.split(), ref.split())
         words += len(ref.split())
     return {'cer': char_errors / chars if chars else None, 'wer': word_errors / words if words else None,
-            'segment_count': len(pairs), 'predicted_segments': predicted,
-            'reference_characters': chars, 'character_errors': char_errors,
-            'reference_words': words, 'word_errors': word_errors}
+            'chars': chars, 'char_errors': char_errors, 'words': words, 'word_errors': word_errors}

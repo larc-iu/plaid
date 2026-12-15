@@ -53,7 +53,7 @@ from .project import enabled_fields, igt_shape, is_igt
 from .recipe import as_rows, code_version
 from .reports import PAGE_DEFAULT, read_report, report_page
 from .status import (CONTROL_SERVICE_ID, asked_by, extra_scores, failure_of, publish, published_abouts,
-                     published_status, score_list, shown_run, shown_units, units_status)
+                     published_status, score_lists, shown_run, shown_units, units_status)
 from .plugins.speech import require_regions
 from .tasks import (GLOSS, SPEECH, TRANSLATION, language_problem, project_units, same_language, task_of)
 from .records import is_ask, now_iso
@@ -631,7 +631,7 @@ class Host:
             raise Refusal('offset and limit must be whole numbers.') from None
         page = report_page(report, offset, limit, wrong_only)
         if page.get('task') in (TRANSLATION, SPEECH):
-            return {'unitId': run['field_id'], **page, 'scores': score_list(run.get('scores'), page['task'])}
+            return {'unitId': run['field_id'], **page, **score_lists(run.get('scores'), page['task'])}
         return {'unitId': run['field_id'], **page, **extra_scores(run.get('scores'))}
 
     def recipe(self, project_id: str, run_id) -> dict:

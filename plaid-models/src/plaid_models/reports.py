@@ -22,10 +22,11 @@ it has none) as the model read them, the checked translation, the model's
 
 A speech-to-text plug-in's ``sentences`` are one entry per held-out
 segment, in order, ``{"id", "start", "end", "reference", "prediction",
-"cer"}``: the segment's times in seconds, its checked text and the model's
-(empty when it gave none), both normalised, and the segment's own character
-error rate. Its report holds ``task: "speech-to-text"`` and those rows with
-their document ids.
+"cer", "cer_ignoring_case"}``: the segment's times in seconds, its checked
+text and the model's (empty when it gave none), both normalised, and the
+segment's own character error rate, strict and with case ignored. Its
+report holds ``task: "speech-to-text"`` and those rows with their document
+ids, the second rate as ``cerIgnoringCase``.
 
 A report is kept for each run a field's history shows (``history_length``
 in ``settings``) and for the kept models, and deleted with the run's entry
@@ -120,7 +121,8 @@ def build_speech_report(run_id: str, rows: List[dict], document_of: Dict[str, st
     """The stored report of a speech-to-text run from the plug-in's ``sentences``."""
     segments = [{'documentId': document_of.get(row.get('id')), 'segmentId': row.get('id'),
                  'start': row.get('start'), 'end': row.get('end'), 'reference': one_line(row.get('reference')),
-                 'prediction': one_line(row.get('prediction')), 'cer': row.get('cer')}
+                 'prediction': one_line(row.get('prediction')), 'cer': row.get('cer'),
+                 'cerIgnoringCase': row.get('cer_ignoring_case')}
                 for row in rows or []]
     return {'version': REPORT_VERSION, 'task': SPEECH, 'runId': run_id, 'sentences': segments}
 

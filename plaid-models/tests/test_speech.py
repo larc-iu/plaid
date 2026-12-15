@@ -155,6 +155,8 @@ def test_a_first_pass_trains_speech_on_the_projects_one_split(tmp_path):
     assert u['model']['serviceId'] == f'trained-{F.ALIGN}' and u['model']['plugin'] == 'length'
     assert [s['key'] for s in u['model']['scores']] == ['cer', 'wer']
     assert u['model']['scores'][0]['value'] == r['scores']['cer'] and 'wordAccuracy' not in u['model']
+    assert u['model']['scoresIgnoringCase'] == [{'key': 'cer', 'value': r['scores']['cer_ignoring_case']},
+                                                {'key': 'wer', 'value': r['scores']['wer_ignoring_case']}]
     [h] = u['history']
     assert h['scores'] == u['model']['scores'] and h['report'] and h['recipe'] and h['inUse']
     assert u['about']['name'] == 'Length match'
@@ -278,6 +280,7 @@ def test_keep_the_better_takes_the_lower_cer(tmp_path):
     u = status_of(client)['units'][F.ALIGN]
     assert u['reason'] == 'kept-incumbent'
     assert u['history'][0]['incumbent']['scores'][0] == {'key': 'cer', 'value': 0.3}
+    assert [s['key'] for s in u['history'][0]['incumbent']['scoresIgnoringCase']] == ['cer', 'wer']
     # Grown again: now the candidate's lower rate wins.
     client.docs.update({d['id']: d for d in grow})
     spy.cer = [0.1, 0.3]
@@ -316,8 +319,11 @@ def test_the_report_is_per_held_out_segment_and_pages(tmp_path):
     assert whole['task'] == 'speech-to-text' and whole['unitId'] == F.ALIGN
     assert whole['total'] == whole['heldOutSegments'] == n == len(whole['segments'])
     assert [s['key'] for s in whole['scores']] == ['cer', 'wer']
+    assert [s['key'] for s in whole['scoresIgnoringCase']] == ['cer', 'wer']
     row = whole['segments'][0]
-    assert set(row) == {'documentId', 'segmentId', 'start', 'end', 'reference', 'prediction', 'cer'}
+    assert set(row) == {'documentId', 'segmentId', 'start', 'end', 'reference', 'prediction', 'cer',
+                        'cerIgnoringCase'}
+    assert isinstance(row['cerIgnoringCase'], float)
     assert row['documentId'] in home.records.run(run)['split']['held_out_ids']
     assert row['segmentId'].startswith(row['documentId'] + '-a') and row['end'] > row['start']
     assert row['reference'] in TEXTS and isinstance(row['cer'], float)
@@ -572,3 +578,11 @@ def test_the_command_line_takes_a_speech_plugin_and_train_now_passes_it_on():
     assert cli.task_plugin_names(args) == ['cwomp', 'mms']
     train = cli.parser().parse_args(['train', '--url', 'http://x', '--token-file', 't'])
     assert train.speech_plugin is None
+
+
+def test_a_run_scored_without_the_case_ignoring_figures_has_no_such_list():
+    from plaid_models.status import score_lists
+    assert score_lists({'cer': 0.2, 'wer': 0.5}, 'speech-to-text') == {
+        'scores': [{'key': 'cer', 'value': 0.2}, {'key': 'wer', 'value': 0.5}]}
+    assert score_lists({'chrf': 40.0, 'cer_ignoring_case': 0.1}, 'translation') == {
+        'scores': [{'key': 'chrf', 'value': 40.0}]}

@@ -3156,6 +3156,8 @@ The time-alignment layer trains only from 100 checked segments (by default).
 A model is scored on its held-out segments by character error rate, the main score, and word error rate.
 Both are the edits that turn the model's text into the checked text, counted in characters or in words, over the checked text's length, so lower is better.
 Texts are compared after Unicode NFC normalisation and with runs of spaces made one, and case and punctuation count.
+Both scores are also recorded with case ignored, for the app to show on request.
+The main score, and so the choice of model, keeps case.
 
 The model is offered to the IGT app as a transcription service.
 It transcribes only inside segments that speech detection proposed, so the app runs speech detection first, and a request without proposed segments is refused.

@@ -131,7 +131,7 @@ def test_translation_scores_count_what_was_predicted():
 
 # --- speech-to-text ----------------------------------------------------------------------
 
-from plaid_models.metrics import segment_cer, speech_scores  # noqa: E402
+from plaid_models.metrics import segment_cer, segment_cer_ignoring_case, speech_scores  # noqa: E402
 
 
 def test_cer_and_wer_by_hand():
@@ -151,3 +151,27 @@ def test_cer_counts_insertions_past_one_and_an_empty_prediction_as_all_deleted()
     s = speech_scores([('', 'abc'), ('abcd', 'abcd')])
     assert s['cer'] == pytest.approx(3 / 7) and s['predicted_segments'] == 1
     assert speech_scores([])['cer'] is None
+
+
+def test_case_only_differences_are_errors_strictly_and_none_ignoring_case():
+    s = speech_scores([('kafo nu', 'Kafo Nu')])
+    assert (s['character_errors'], s['word_errors']) == (2, 2) and s['cer'] == pytest.approx(2 / 7)
+    assert (s['character_errors_ignoring_case'], s['word_errors_ignoring_case']) == (0, 0)
+    assert (s['cer_ignoring_case'], s['wer_ignoring_case']) == (0.0, 0.0)
+    assert s['reference_characters_ignoring_case'] == 7
+    assert segment_cer('kafo', 'Kafo') == 0.25 and segment_cer_ignoring_case('kafo', 'Kafo') == 0.0
+
+
+def test_ignoring_case_still_counts_other_errors_over_the_folded_reference():
+    # 'Straße' folds to 'strasse' (7 characters): 'strase' is one deletion.
+    s = speech_scores([('STRASE', 'Straße')])
+    assert s['character_errors_ignoring_case'] == 1 and s['reference_characters_ignoring_case'] == 7
+    assert s['cer_ignoring_case'] == pytest.approx(1 / 7) and s['wer_ignoring_case'] == 1.0
+    assert s['reference_characters'] == 6
+
+
+def test_an_empty_reference_has_no_rate_either_way():
+    s = speech_scores([('Abc', '')])
+    assert s['cer'] is None and s['cer_ignoring_case'] is None and s['wer_ignoring_case'] is None
+    assert segment_cer_ignoring_case('Abc', '') is None
+    assert speech_scores([])['cer_ignoring_case'] is None

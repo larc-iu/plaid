@@ -59,8 +59,9 @@ prediction of None is a sentence too long to translate whole.
 
 A speech-to-text plug-in's examples are segments (``plugins.speech``), its
 ``score`` gives ``metrics.speech_scores`` (``cer``, ``wer``,
-``segment_count``, ``predicted_segments``, lower error rates better) and
-report rows ``{"id", "start", "end", "reference", "prediction", "cer"}``,
+``segment_count``, ``predicted_segments``, lower error rates better, and
+the same with case ignored) and report rows ``{"id", "start", "end",
+"reference", "prediction", "cer", "cer_ignoring_case"}``,
 and its ``handle`` writes by the transcription services' contract
 (``plugins.speech.transcribe_request``).
 """

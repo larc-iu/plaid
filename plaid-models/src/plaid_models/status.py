@@ -50,7 +50,9 @@ has not seen that language and learns it from the project alone.
 
 A speech-to-text unit (task ``speech-to-text``, unit id and ``layerId`` the
 time-alignment token layer's id) has ``mainScore: "cer"`` and a ``scores``
-list (``cer`` first, then ``wer``) like a translation unit's. Its counts of
+list (``cer`` first, then ``wer``) like a translation unit's. Where the run
+has them, its model block, history entries and their ``incumbent`` also
+have ``scoresIgnoringCase``, the same list with case ignored. Its counts of
 "sentences" count segments. Every unit with a ``mainScore`` also has
 ``mainScoreBetter``, ``"higher"`` or ``"lower"``: the direction in which
 keep-the-better compares it.
@@ -189,6 +191,10 @@ def extra_scores(scores: Optional[dict]) -> dict:
 TRANSLATION_SCORES = (('chrf', 'chrf'), ('bleu', 'bleu'))
 SPEECH_SCORES = (('cer', 'cer'), ('wer', 'wer'))
 TASK_SCORES = {TRANSLATION: TRANSLATION_SCORES, SPEECH: SPEECH_SCORES}
+#: A speech-to-text run's same scores with case ignored, as a second list
+#: ``scoresIgnoringCase`` under the same codes. Runs scored before round
+#: 2026-12-14 have none, and then the list is left out.
+SPEECH_SCORES_IGNORING_CASE = (('cer_ignoring_case', 'cer'), ('wer_ignoring_case', 'wer'))
 #: Each task's main score code, as a unit names it in ``mainScore``.
 MAIN_SCORE = {TRANSLATION: 'chrf', SPEECH: 'cer'}
 #: What a unit's ``about`` may hold.
@@ -203,10 +209,21 @@ def score_list(scores: Optional[dict], task: str = TRANSLATION) -> list:
     return [{'key': out, 'value': scores[key]} for key, out in TASK_SCORES[task] if key in scores]
 
 
+def score_lists(scores: Optional[dict], task: str) -> dict:
+    """``{"scores": score_list}`` for a task with a ``scores`` list, and for a
+    speech-to-text run that has them ``scoresIgnoringCase`` too."""
+    scores = scores or {}
+    out = {'scores': score_list(scores, task)}
+    if task == SPEECH and any(key in scores for key, _ in SPEECH_SCORES_IGNORING_CASE):
+        out['scoresIgnoringCase'] = [{'key': code, 'value': scores[key]}
+                                     for key, code in SPEECH_SCORES_IGNORING_CASE if key in scores]
+    return out
+
+
 def _scores(scores: Optional[dict], task: str = GLOSS) -> dict:
     scores = scores or {}
     if task in TASK_SCORES:
-        return {'scores': score_list(scores, task)}
+        return score_lists(scores, task)
     return {'wordAccuracy': scores.get('word_accuracy'), 'heldOutWords': scores.get('words'),
             'heldOutCorrectWords': scores.get('correct'), **extra_scores(scores)}
 
