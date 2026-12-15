@@ -62,9 +62,9 @@ _TITLES = {
 #: A ``not-better`` notice's first sentence, before its scores.
 STAYS = 'The current model stays.'
 
-_NOTHING = {GLOSS: 'Its model proposed no analysis, so it was not used.',
-            TRANSLATION: 'Its model translated nothing, so it was not used.',
-            SPEECH: 'Its model transcribed nothing, so it was not used.'}
+_NOTHING = {GLOSS: 'Its model proposed no analysis, so it will not be used.',
+            TRANSLATION: 'Its model translated nothing, so it will not be used.',
+            SPEECH: 'Its model transcribed nothing, so it will not be used.'}
 
 #: Whether this process has said its server has no notifications route.
 _said_too_old = False
@@ -130,7 +130,7 @@ def failure_body(task: str, failure: str, detail: Optional[str]) -> str:
     if failure == 'interrupted':
         return 'It was stopped before it finished.'
     if failure == 'not-scored':
-        return f'Its model got no score on the test {"segments" if task == SPEECH else "sentences"}, so it was not used.'
+        return f'Its model got no score on the test {"segments" if task == SPEECH else "sentences"}, so it will not be used.'
     if failure == 'not-started':
         return 'The model server could not start it.'
     return f'It stopped on an error: {detail}' if detail else 'It stopped on an error.'

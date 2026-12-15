@@ -239,7 +239,7 @@ def test_a_speech_model_that_transcribed_nothing_says_so():
     n = notices.notice(notices.FAILED, project_id='p', task=SPEECH, unit_id='u', field='A', run_id='r',
                        reason='predicts-nothing')
     assert n['title'] == 'The speech-to-text model failed to train'
-    assert n['body'] == 'Its model transcribed nothing, so it was not used.'
+    assert n['body'] == 'Its model transcribed nothing, so it will not be used.'
 
 
 def test_a_notice_that_cannot_be_made_is_one_log_line_and_changes_nothing(tmp_path, monkeypatch):
@@ -284,4 +284,4 @@ def test_a_failure_body_says_each_failure_code_as_the_page_does():
     from plaid_models.notices import failure_body
     assert failure_body('gloss', 'not-started', None) == 'The model server could not start it.'
     assert failure_body('speech-to-text', 'not-scored', None) == \
-        'Its model got no score on the test segments, so it was not used.'
+        'Its model got no score on the test segments, so it will not be used.'

@@ -146,7 +146,9 @@ const OUTCOME_LINES = {
     ),
   },
   'kept-incumbent': {
-    'not-better': msg('It did not score better than the model then in use, so it was not used.'),
+    'not-better': msg(
+      'It did not score better than the model then in use, so it will not be used.',
+    ),
     'incumbent-could-not-be-scored': msg(
       'The model then in use could not be scored to compare with it.',
     ),
@@ -229,16 +231,16 @@ export const resultLabel = (entry) => {
 export const failureLine = (failure, task) => {
   if (failure === 'predicts-nothing')
     return task === 'speech-to-text'
-      ? t('Its model transcribed nothing, so it was not used.')
+      ? t('Its model transcribed nothing, so it will not be used.')
       : task === 'translation'
-        ? t('Its model translated nothing, so it was not used.')
-        : t('Its model proposed no analysis, so it was not used.');
+        ? t('Its model translated nothing, so it will not be used.')
+        : t('Its model proposed no analysis, so it will not be used.');
   if (failure === 'out-of-memory') return t('Training ran out of GPU memory.');
   if (failure === 'interrupted') return t('It was stopped before it finished.');
   if (failure === 'not-scored')
     return task === 'speech-to-text'
-      ? t('Its model got no score on the test segments, so it was not used.')
-      : t('Its model got no score on the test sentences, so it was not used.');
+      ? t('Its model got no score on the test segments, so it will not be used.')
+      : t('Its model got no score on the test sentences, so it will not be used.');
   if (failure === 'not-started') return t('The model server could not start it.');
   if (failure === 'error') return t('It stopped on an error.');
   return t('No cause was recorded.');

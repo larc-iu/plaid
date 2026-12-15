@@ -1844,7 +1844,7 @@ describe("a training's page", () => {
     await settle(w);
     expect(texts(w.container, '[data-testid="training-facts"] > p').slice(1)).toEqual([
       'This training failed and produced no scores.',
-      'Its model proposed no analysis, so it was not used.',
+      'Its model proposed no analysis, so it will not be used.',
       'It had 102 sentences to train on and 29 test sentences.',
     ]);
   });
@@ -1876,7 +1876,7 @@ describe("a training's page", () => {
     ]);
     expect(await page({ outcome: 'kept-incumbent', outcomeReason: 'not-better' })).toEqual([
       'No improvement · Test set changed',
-      'It did not score better than the model then in use, so it was not used.',
+      'It did not score better than the model then in use, so it will not be used.',
     ]);
     expect(
       await page({ outcome: 'kept-incumbent', outcomeReason: 'incumbent-could-not-be-scored' }),
@@ -1911,7 +1911,7 @@ describe("a training's page", () => {
     expect(await say('not-scored')).toEqual([
       'Failed · No score',
       'This training failed and produced no scores.',
-      'Its model got no score on the test sentences, so it was not used.',
+      'Its model got no score on the test sentences, so it will not be used.',
     ]);
     expect(
       (await say('not-started')).slice(0, 1).concat((await say('not-started')).slice(-1)),

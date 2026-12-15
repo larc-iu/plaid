@@ -137,7 +137,7 @@ describe('model notices', () => {
       ),
     ).toEqual({
       title: 'The speech-to-text model failed to train',
-      body: 'Its model transcribed nothing, so it was not used.',
+      body: 'Its model transcribed nothing, so it will not be used.',
     });
   });
 
