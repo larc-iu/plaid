@@ -42,11 +42,7 @@ import {
   sameSelection,
 } from './selectionRow.js';
 import { detectionSummary } from './detectionSummary.js';
-import {
-  DETECT_SPEECH_BUILTIN,
-  detectSpeechBuiltin,
-  proposedSegmentsBuiltin,
-} from './detectSpeechBuiltin.js';
+import { DETECT_SPEECH_BUILTIN, detectSpeechBuiltin } from './detectSpeechBuiltin.js';
 import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
 import { reloadAfterRun } from '@ui/lib/runReload.js';
 import { keys } from '@/lib/keymap.js';
@@ -337,19 +333,13 @@ export const useMediaOperations = () => {
     hasServices,
   } = useServiceRequest(client);
 
-  // The two integration spots on this tab. Both offer whatever services are
-  // online for their task. Transcription also offers proposed segments only,
-  // which runs speech detection alone, listed last and chosen first only when
-  // no transcription service is online. Speech detection offers the
-  // in-browser model. The tab's one dialog starts from the first, and shows
-  // the second when detection runs.
-  const transcribeBuiltins = useMemo(() => [proposedSegmentsBuiltin()], []);
+  // The two integration spots on this tab, the two steps of its one dialog.
+  // Both offer whatever services are online for their task, and speech
+  // detection also offers the in-browser model.
   const transcribeSpot = useServiceSpot({
     task: TASKS.TRANSCRIBE,
     project,
     services: availableServices,
-    builtins: transcribeBuiltins,
-    builtinsLast: true,
     storageId: 'transcribe',
   });
   // In the interface's language, which holds for the page's life.

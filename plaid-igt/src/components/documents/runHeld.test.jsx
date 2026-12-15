@@ -11,6 +11,9 @@ import { runHeldNotice } from '@ui/components/services/runHeld.js';
 vi.mock('@ui/components/services/ServiceMethodRow.jsx', () => ({
   ServiceMethodRow: () => null,
 }));
+vi.mock('@ui/components/services/ServiceSteps.jsx', () => ({
+  ServiceSteps: () => null,
+}));
 
 const HELD = 'Auto-analyze is running. One run at a time on a document.';
 const spot = { service: { serviceId: 's' }, params: { errors: {} } };

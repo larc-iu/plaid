@@ -129,11 +129,11 @@ test.afterAll(async () => {
 async function transcribe(page, { overwrite = false } = {}) {
   await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog');
-  // Whisper asks for speech detection first, so the box starts on only on a
-  // document with no segment and no proposal yet. A rerun starts with it off,
-  // and is tested as it comes. This spec's first run hears the whole
-  // recording too, so there it is turned off.
-  const detectFirst = dialog.getByRole('checkbox', { name: 'Detect speech first' });
+  // Whisper asks for speech detection first, so Detect speech starts ticked
+  // only on a document with no segment and no proposal yet. A rerun starts
+  // with it off, and is tested as it comes. This spec's first run hears the
+  // whole recording too, so there it is turned off.
+  const detectFirst = dialog.getByRole('checkbox', { name: 'Detect speech' });
   if ((await stored()).segments.length === 0) {
     await expect(detectFirst).toBeChecked();
     await detectFirst.uncheck();
@@ -143,7 +143,14 @@ async function transcribe(page, { overwrite = false } = {}) {
   await expect(dialog).toContainText(
     'A new segment replaces a machine segment under it that nobody has checked.',
   );
-  const box = dialog.getByRole('switch', { name: 'Overwrite human-edited annotations' });
+  // The service's options are under Options on the Transcribe line.
+  await dialog
+    .getByRole('group', { name: 'Transcribe' })
+    .getByRole('button', { name: 'Options' })
+    .click();
+  const box = dialog.getByRole('switch', {
+    name: 'Replace segments a person made, checked or annotated',
+  });
   await expect(box).not.toBeChecked();
   if (overwrite) await box.check();
   await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
@@ -185,7 +192,7 @@ test('a second run replaces the unchecked segments and leaves the one a person r
   await transcribe(page);
   await expect(
     page.getByText(
-      'Added 2 segments. Replaced 2 segments already here. Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces it).',
+      'Added 2 segments. Replaced 2 segments already here. Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Replace segments a person made, checked or annotated” replaces it).',
     ),
   ).toBeVisible({ timeout: 30_000 });
   await expect(page.getByLabel('Segment 1 text')).toHaveValue('one two', { timeout: 15_000 });
@@ -226,7 +233,7 @@ test('a second run replaces the unchecked segments and leaves the one a person r
   await expect(page.getByText('Nothing new to transcribe')).toBeVisible({ timeout: 30_000 });
   await expect(
     page.getByText(
-      'Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces it). Kept 2 segments that came out the same.',
+      'Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Replace segments a person made, checked or annotated” replaces it). Kept 2 segments that came out the same.',
     ),
   ).toBeVisible();
   expect(await stored()).toEqual(afterSecond);

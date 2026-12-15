@@ -63,7 +63,7 @@ SHORTEST_SEGMENT_S = 0.3
 #: How long one ffmpeg decode of one segment may take, in seconds.
 DECODE_TIMEOUT_S = 300
 
-NEEDS_REGIONS = ('This model transcribes inside segments only. Run it with "Detect speech first" on, or on a '
+NEEDS_REGIONS = ('This model transcribes inside segments only. Run it with "Detect speech" ticked, or on a '
                  'recording with proposed segments.')
 
 

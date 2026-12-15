@@ -242,11 +242,11 @@ test("a detection service's proposals on a small recording are kept", async ({ p
   await seedAuth(page);
   await openMedia(page, projectId, documentId);
   await ready(page);
-  // No transcription service here: the Method is proposed segments only, and
-  // the one list is detection's.
+  // No transcription service here: Transcribe cannot be ticked, and the one
+  // list is detection's.
   await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog', { name: 'Speech-to-text' });
-  await expect(dialog).toContainText('Proposed segments only');
+  await expect(dialog).toContainText('No speech-to-text service is online.');
   await dialog.getByRole('combobox').click();
   await page.getByRole('option', { name: service.serviceName }).click();
   await dialog.getByRole('button', { name: 'Detect', exact: true }).click();

@@ -29,9 +29,6 @@ const EMPTY = [];
 //   project:    the open project (for its serviceDefaults)
 //   services:   everything discovery returned, online or not
 //   builtins:   [{ name, label, schema? }], always runnable, listed first
-//   builtinsLast: list the built-ins after the services instead, and start on
-//               the first online service before them: for a built-in that is
-//               the fallback when no service is online.
 //   storageId:  localStorage namespace for this spot, e.g. 'tokenize'
 //   seedParams: values to sit UNDER the project's defaults, for an argument the
 //               app can answer from the project itself (UD seeds `language`).
@@ -53,7 +50,6 @@ export function useServiceSpot({
   project,
   services,
   builtins = EMPTY,
-  builtinsLast = false,
   storageId,
   seedParams = null,
   fields = null,
@@ -83,8 +79,8 @@ export function useServiceSpot({
       builtin: null,
       service: s,
     }));
-    return builtinsLast ? [...fromServices, ...fromBuiltins] : [...fromBuiltins, ...fromServices];
-  }, [builtins, online, builtinsLast]);
+    return [...fromBuiltins, ...fromServices];
+  }, [builtins, online]);
 
   const projectDefault = readSpotDefault(project, task);
 
@@ -97,9 +93,8 @@ export function useServiceSpot({
         builtins: builtins.map((b) => b.name),
         cached: choice ?? readStored(selectionKey),
         projectDefault,
-        builtinsLast,
       }),
-    [online, builtins, choice, selectionKey, projectDefault, builtinsLast],
+    [online, builtins, choice, selectionKey, projectDefault],
   );
   const selection = options.some((o) => o.value === resolved)
     ? resolved

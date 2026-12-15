@@ -362,8 +362,16 @@ A transcription service also makes each segment's text a sentence of its own.
 
 === Machine transcription
 
-**Speech-to-text**, in the player's row, opens a dialog whose **Transcribe** button has a transcription service write segments and their text into the document (see <<_services>>).
-Its dialog lists each transcription service under **Method**, and last **Proposed segments only**, which runs speech detection alone (see <<_speech_detection>>).
+**Speech-to-text**, in the player's row, opens a dialog with two steps, each on one line with its checkbox, its name and its method: **Detect speech** and **Transcribe**.
+**Transcribe** has a transcription service write segments and their text into the document (see <<_services>>), and its method is chosen from the transcription services online.
+With no transcription service online, **Transcribe** cannot be ticked and its line says so.
+**Detect speech** alone proposes segments with no text, and its button is **Detect** (see <<_speech_detection>>).
+With both ticked, the dialog's button is **Transcribe**, and the run detects speech first.
+With neither ticked, nothing can run.
+**Transcribe** opens ticked or unticked as you left it last, and unticked when it cannot run.
+With **Transcribe** unticked, **Detect speech** starts ticked, since it is then the only thing to run.
+A step whose method has options has **Options** on its line, as in **Auto-analyze** (see <<_auto_analyze_options>>), and the information button at the end of a line says what the step does and what its method is.
+A transcription service's replace option is **Replace segments a person made, checked or annotated**, and while it is on and the options are closed, the **Transcribe** line says so.
 
 A segment's text is marked as in the Analyze grid (see <<_provenance>>).
 A machine-made segment's text is in violet italic, with the heavier underline when its confidence is below the project's threshold, and hovering shows the percentage.
@@ -371,18 +379,19 @@ A contributor's segment is in amber italic.
 A segment you made, changed or confirmed is plain, and unlike a value in the grid, a confirmed segment keeps no underline.
 Rewriting a segment's text makes it yours, and trimming it or changing its speaker confirms it.
 
-A service that can transcribe proposals shows **Detect speech first**.
-It starts on only when the service asks for it, as one that may write text into silence does, and the document has no segments and no proposals yet.
-On a document with any segment or proposal it starts off, so a second run works as the first one did.
-With it on, **Transcribe** detects speech with the method chosen under **Speech detection**, then transcribes the proposals it made, in one run with both steps on the banner.
+With a service that can transcribe proposals, **Detect speech** can be ticked beside **Transcribe**.
+It starts ticked only when the service asks for it, as one that may write text into silence does, and the document has no segments and no proposals yet.
+On a document with any segment or proposal it starts unticked, so a second run works as the first one did.
+What you tick here holds for that opening alone.
+With both ticked, the run detects speech with the method chosen on the **Detect speech** line, then transcribes the proposals it made, in one run with both steps on the banner.
 Those proposals replace any already on the document, with the changes made to them.
-With it off, the service is sent the proposals already on the document, or the whole recording if there are none.
-A service that finds the speech itself shows no such box.
+With **Detect speech** unticked, the service is sent the proposals already on the document, or the whole recording if there are none.
+While **Transcribe** is ticked with a service that finds the speech itself, **Detect speech** cannot be ticked and its line says so.
 
-Detection proposes nothing over a segment, so if you turn **Detect speech first** on for a second run, only the stretches between segments are transcribed, and the segments already there stay as they are, even with **Overwrite human-edited annotations**.
+Detection proposes nothing over a segment, so if you tick **Detect speech** for a second run, only the stretches between segments are transcribed, and the segments already there stay as they are, even with **Replace segments a person made, checked or annotated**.
 If segments already cover every stretch detection finds, the run ends with nothing to transcribe.
 
-With **Detect speech first** off and no proposals, running it again replaces the machine segments nobody has checked.
+With **Detect speech** unticked and no proposals, running it again replaces the machine segments nobody has checked.
 A new segment over one of them takes its place, where its text stood, and the old segment's sentence goes with what lies on it, such as its words and their analyses.
 A segment you made, confirmed or changed is left as it is, and so is a machine segment with a person's work on it or on its sentence, such as a gloss or a translation.
 A machine segment that shares its sentence, or whose sentence holds other text, is left as it is too.
@@ -391,7 +400,7 @@ A new segment over such a segment is left out, and the message after the run cou
 A new segment that overlaps a kept segment is left out.
 A machine segment it also overlaps can still be replaced by the next new segment, and then that part of the recording has no text.
 Only machine text nobody checked is lost this way, and the message after the run says how many stretches lost their text.
-The option **Overwrite human-edited annotations** replaces the segments a person made, checked or annotated, and those that share a sentence.
+The option **Replace segments a person made, checked or annotated** replaces the segments a person made, checked or annotated, and those that share a sentence.
 Text between segments, such as a note or a title line, and line breaks stay where they are.
 A new segment over two segments with another speaker's text between them, whose place would break the order in time, is left out and those segments stay.
 
@@ -408,7 +417,7 @@ A proposal shorter than a second is not transcribed and stays a proposal, unless
 With no language chosen, the language is detected once, from the start of the recording or the channel, and every proposal is transcribed in it.
 
 On a recording with a speaker on each channel, each channel's run fills that channel's proposals, and a channel with none is transcribed whole.
-To transcribe the whole recording instead, discard the proposals first and turn off **Detect speech first**.
+To transcribe the whole recording instead, discard the proposals first and untick **Detect speech**.
 If the run fails or is stopped partway, the proposals not yet transcribed stay proposals.
 Those transcribed before then are segments, except that a stop during one very long proposal can leave them all as proposals.
 
@@ -468,12 +477,12 @@ A proposal under a new segment is hidden, as under any segment, unless the two h
 
 == Speech detection
 
-**Proposed segments only**, the last method in the **Speech-to-text** dialog, detects speech in the recording and proposes where the utterances are.
-The built-in detector runs in the browser and needs no service, and a speech detection service can be chosen instead under **Speech detection**.
+**Detect speech** in the **Speech-to-text** dialog, with **Transcribe** unticked, detects speech in the recording and proposes where the utterances are.
+The built-in detector runs in the browser and needs no service, and a speech detection service can be chosen instead as the method on the **Detect speech** line.
 
 A proposal is a stretch of time with no text, dashed in gray on the timeline and in the transcript, the way the Analyze grid shows a guess.
 Type into one and it becomes an ordinary segment with those times.
-The **×** on its row or **Alt+Delete** in it discards it. **Discard** in the dialog, with **Proposed segments only** chosen, discards them all, as does **Proposed segments** under **Delete segments**.
+The **×** on its row or **Alt+Delete** in it discards it. **Discard** in the dialog, with **Transcribe** unticked, discards them all, as does **Proposed segments** under **Delete segments**.
 A proposal is selected, split, merged and trimmed by the same clicks, keys and buttons as a segment, and a trimmed proposal stays a proposal.
 Two proposals merge into one over both, unless their speakers or their channels differ.
 
@@ -1836,7 +1845,7 @@ A trained model is offered in **Auto-analyze** like any other service: an analys
 A sentence too long for the translation model to translate whole is left untranslated, and **Auto-analyze** says how many were apart from the sentences it could not translate.
 Where the project sets no default for that step under **Settings → Services**, and you have not picked a method yourself, the dialog starts on it.
 A transcription model is offered in the **Media** tab as a transcription service (see <<_media>>).
-It transcribes inside proposed segments only, so it runs with **Detect speech first** on, and a segment longer than the longest it was trained on stays a proposal.
+It transcribes inside proposed segments only, so it runs with **Detect speech** ticked, and a segment longer than the longest it was trained on stays a proposal.
 
 === The Models tab
 

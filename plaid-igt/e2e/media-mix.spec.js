@@ -208,10 +208,13 @@ test('speech detection lists the channels and labels each proposal with its spea
   await openMedia(page);
   await expect(page.locator('[data-channel-list]')).toBeVisible({ timeout: 20000 });
 
-  // No transcription service here: the Method is proposed segments only.
+  // No transcription service here: Transcribe cannot be ticked, and the run
+  // is Detect speech alone.
   await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog', { name: 'Speech-to-text' });
-  await expect(dialog).toContainText('Proposed segments only');
+  await expect(dialog.getByRole('checkbox', { name: 'Transcribe' })).toBeDisabled();
+  await expect(dialog).toContainText('No speech-to-text service is online.');
+  await expect(dialog.getByRole('checkbox', { name: 'Detect speech' })).toBeChecked();
   const boxes = dialog.locator('[data-channel-checklist] input[type=checkbox]');
   await expect(boxes).toHaveCount(2);
   await expect(dialog.getByText('Ana', { exact: true })).toBeVisible();

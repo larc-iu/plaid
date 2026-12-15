@@ -5,9 +5,9 @@ import { wavBytes } from './bugbash/harness.mjs';
 import { mediaFingerprint } from '../src/domain/media/mediaFingerprint.js';
 
 // Speech detection as Transcribe's first step. A transcription service this
-// spec serves declares `regions` and `detectSpeechFirst`, so the Transcribe
-// dialog offers "Detect speech first". The document keeps two proposals, so
-// the box starts off, and they are what the service is sent, with no
+// spec serves declares `regions` and `detectSpeechFirst`, so the
+// Speech-to-text dialog offers Detect speech beside Transcribe. The document
+// keeps two proposals, so the box starts off, and they are what the service is sent, with no
 // detection. Turned on, a detection service served here proposes two other
 // stretches in their place,
 // and one Run detects, then sends the service those. The transcriber writes
@@ -129,7 +129,7 @@ test('with proposals on the document the box starts off, and Transcribe sends th
   const before = { heard: heard.length, asked: asked.length };
   await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog', { name: 'Speech-to-text' });
-  await expect(dialog.getByRole('checkbox', { name: 'Detect speech first' })).not.toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Detect speech' })).not.toBeChecked();
   await expect(dialog).toContainText('Text is written into the 2 proposed segments.');
   await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
   await expect.poll(() => heard.length, { timeout: 15000 }).toBe(before.heard + 1);
@@ -155,14 +155,14 @@ test('Transcribe with the box on detects speech first, then fills what detection
   await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog', { name: 'Speech-to-text' });
   await expect(dialog).toContainText(TRANSCRIBER.serviceName);
-  const first = dialog.getByRole('checkbox', { name: 'Detect speech first' });
+  const first = dialog.getByRole('checkbox', { name: 'Detect speech' });
   await expect(first).not.toBeChecked();
   await first.check();
   await expect(dialog).toContainText(
     'Speech detection runs again and replaces the 2 proposed segments.',
   );
-  // Detection's own method, under the box: the scripted detector.
-  await dialog.getByRole('combobox').nth(1).click();
+  // Detection's own method, on its line: the scripted detector.
+  await dialog.getByRole('group', { name: 'Detect speech' }).getByRole('combobox').click();
   await page.getByRole('option', { name: DETECTOR.serviceName }).click();
   await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
   await expect(dialog).toHaveCount(0, { timeout: 15000 });
@@ -199,7 +199,7 @@ test('with the box turned on over a segment, Transcribe sends only the stretches
   const before = { heard: heard.length, asked: asked.length };
   await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog', { name: 'Speech-to-text' });
-  const box = dialog.getByRole('checkbox', { name: 'Detect speech first' });
+  const box = dialog.getByRole('checkbox', { name: 'Detect speech' });
   await expect(box).not.toBeChecked();
   await box.check();
   await expect(dialog).toContainText(
@@ -208,7 +208,7 @@ test('with the box turned on over a segment, Transcribe sends only the stretches
   await expect(dialog).toContainText(
     'Only the stretches between segments are transcribed, and the segments are left as they are.',
   );
-  await dialog.getByRole('combobox').nth(1).click();
+  await dialog.getByRole('group', { name: 'Detect speech' }).getByRole('combobox').click();
   await page.getByRole('option', { name: DETECTOR.serviceName }).click();
   await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
   await expect(dialog).toHaveCount(0, { timeout: 15000 });

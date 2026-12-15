@@ -20,17 +20,6 @@ describe('resolveInitialSelection', () => {
     );
   });
 
-  it('with builtinsLast, starts on the first online service over the built-in', () => {
-    const built = { builtins: ['rules'], builtinsLast: true };
-    expect(resolveInitialSelection({ services: [PLAIN], ...built })).toBe('service:alpha');
-    expect(resolveInitialSelection({ services: [svc('gone', {}, false)], ...built })).toBe(
-      'builtin:rules',
-    );
-    expect(resolveInitialSelection({ services: [PLAIN], cached: 'builtin:rules', ...built })).toBe(
-      'builtin:rules',
-    );
-  });
-
   it('keeps the project default over it', () => {
     expect(
       resolveInitialSelection({
