@@ -9,6 +9,7 @@ export const TASK_LABELS = {
   'speech-to-text': msg('Speech-to-text'),
   translation: msg('Translation'),
   gloss: msg('Word analysis'),
+  tag: msg('Tagging'),
 };
 
 /** What a task's models do and what each is trained for, above its cards. */
@@ -22,13 +23,28 @@ export const TASK_INTROS = {
   gloss: msg(
     'A model segments each word into morphemes and glosses them. One model is trained for each morpheme field whose Lexicon field holds glosses.',
   ),
+  tag: msg(
+    'A model gives each word or morpheme a value in one field. One model is trained for each word field and each morpheme field other than the gloss fields.',
+  ),
 };
 
 /** What a task's unit is, above its name on the card. */
-export const UNIT_LABELS = {
+const UNIT_LABELS = {
   'speech-to-text': msg('Segments'),
   translation: msg('Translation field'),
   gloss: msg('Gloss field'),
+};
+
+/** A tag unit's, by its field's level, so two fields of one name read apart. */
+const LEVEL_LABELS = {
+  word: msg('Word field'),
+  morpheme: msg('Morpheme field'),
+};
+
+/** What a unit is, above its name on its card, or null. */
+export const unitLabel = (unit) => {
+  const label = unit.task === 'tag' ? LEVEL_LABELS[unit.level] : UNIT_LABELS[unit.task];
+  return label ? t(label) : null;
 };
 
 /**
@@ -234,7 +250,9 @@ export const failureLine = (failure, task) => {
       ? t('Its model transcribed nothing, so it will not be used.')
       : task === 'translation'
         ? t('Its model translated nothing, so it will not be used.')
-        : t('Its model proposed no analysis, so it will not be used.');
+        : task === 'tag'
+          ? t('Its model proposed no value, so it will not be used.')
+          : t('Its model proposed no analysis, so it will not be used.');
   if (failure === 'out-of-memory') return t('Training ran out of GPU memory.');
   if (failure === 'interrupted') return t('It was stopped before it finished.');
   if (failure === 'not-scored')
@@ -338,6 +356,54 @@ export const METRIC_LABELS = {
     definition: msg(
       'How well the morphemes match the correct ones, from 0 to 1, for each test sentence, averaged over the sentences. Words are compared in order, and a word the model leaves blank is skipped, so each word after it is compared with the correct word one place earlier. Higher is better.',
     ),
+  },
+};
+
+/**
+ * A tag model's further scores, by key, for a word field (`word`) and a
+ * morpheme field (`morpheme`): its keys are a gloss model's, its words the
+ * field's words or morphemes.
+ */
+export const TAG_METRIC_LABELS = {
+  word: {
+    heldOutCorrectWords: {
+      name: msg('Words right'),
+      definition: msg(
+        'Words whose value matches the correct one, no value included. Higher is better.',
+      ),
+    },
+    baselineCorrectWords: {
+      name: msg('Most frequent value: words right'),
+      definition: msg(
+        'Words right when each word gets the value its form has most often in the training sentences, none when two tie or the form is new. Higher is better.',
+      ),
+    },
+    correctOnBaselineUnansweredWords: {
+      name: msg('Model right where there is no most frequent value'),
+      definition: msg(
+        'Of the words whose form is new or whose values tie in the training sentences, those the model gets right. Higher is better.',
+      ),
+    },
+  },
+  morpheme: {
+    heldOutCorrectWords: {
+      name: msg('Morphemes right'),
+      definition: msg(
+        'Morphemes whose value matches the correct one, no value included. Higher is better.',
+      ),
+    },
+    baselineCorrectWords: {
+      name: msg('Most frequent value: morphemes right'),
+      definition: msg(
+        'Morphemes right when each morpheme gets the value its form has most often in the training sentences, none when two tie or the form is new. Higher is better.',
+      ),
+    },
+    correctOnBaselineUnansweredWords: {
+      name: msg('Model right where there is no most frequent value'),
+      definition: msg(
+        'Of the morphemes whose form is new or whose values tie in the training sentences, those the model gets right. Higher is better.',
+      ),
+    },
   },
 };
 

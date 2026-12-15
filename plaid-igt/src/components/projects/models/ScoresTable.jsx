@@ -1,6 +1,12 @@
 import { t } from '@ui/lib/i18n.js';
-import { SPEECH_TASK, entryScores, scoreMetrics, scoreOf } from '@/domain/trainedModels';
-import { METRIC_LABELS, scoreDefinition, scoreName, scoreValue } from './labels.js';
+import { SPEECH_TASK, TAG_TASK, entryScores, scoreMetrics, scoreOf } from '@/domain/trainedModels';
+import {
+  METRIC_LABELS,
+  TAG_METRIC_LABELS,
+  scoreDefinition,
+  scoreName,
+  scoreValue,
+} from './labels.js';
 import { hasCaseScores, withCaseScores } from './ignoreCase.js';
 
 // A score as shown: a count out of its whole with its share, a rate or share
@@ -30,16 +36,16 @@ const listedRows = (entry, incumbent) =>
   });
 
 // The rows of a gloss entry: the scores the app knows, the whole-word count
-// first.
-const glossRows = (entry, incumbent) =>
+// first. A tag entry's are named by `labels`, its field's level's.
+const glossRows = (entry, incumbent, labels = METRIC_LABELS) =>
   scoreMetrics(entry, incumbent)
-    .filter((m) => METRIC_LABELS[m.key])
+    .filter((m) => labels[m.key])
     .map((m) => ({
       key: m.key,
-      name: t(METRIC_LABELS[m.key].name),
+      name: t(labels[m.key].name),
       value: shown(m.kind, m),
       incumbent: m.incumbent ? shown(m.kind, m.incumbent) : null,
-      definition: t(METRIC_LABELS[m.key].definition),
+      definition: t(labels[m.key].definition),
     }));
 
 // The column of the model this training was compared with: the current model
@@ -59,7 +65,8 @@ const incumbentLabel = (incumbent, outcome, current) =>
  * `current` the run id of the model in use now, which name that column. A gloss entry shows the scores
  * the app knows, the whole-word count first. An entry with a list of scores
  * (a translation's) shows each in its order, a key the app does not know by
- * the key. Nothing at all when it carries none.
+ * the key. A tag entry (`task` tag) shows a gloss entry's counts, named for
+ * its field's `level`'s words or morphemes. Nothing at all when it carries none.
  *
  * Given `onIgnoreCase`, an entry with its scores with case ignored has an
  * Ignore case checkbox by the heading, ticked as `ignoreCase` says. Ticked,
@@ -69,6 +76,7 @@ export const ScoresTable = ({
   entry,
   incumbent,
   task,
+  level = null,
   outcome = null,
   current = null,
   ignoreCase = false,
@@ -79,7 +87,15 @@ export const ScoresTable = ({
   const listed = folded
     ? listedRows(withCaseScores(entry), withCaseScores(incumbent))
     : listedRows(entry, incumbent);
-  const rows = listed.length ? listed : glossRows(entry, incumbent);
+  const rows = listed.length
+    ? listed
+    : glossRows(
+        entry,
+        incumbent,
+        task === TAG_TASK
+          ? TAG_METRIC_LABELS[level === 'morpheme' ? 'morpheme' : 'word']
+          : undefined,
+      );
   if (!rows.length) return null;
   const compared = !!incumbent;
   return (

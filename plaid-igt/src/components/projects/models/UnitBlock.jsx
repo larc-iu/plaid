@@ -8,6 +8,7 @@ import { language as uiLanguage, t } from '@ui/lib/i18n.js';
 import { translationLanguageName } from '@/domain/translationLanguages';
 import {
   SPEECH_TASK,
+  TAG_TASK,
   baselineScore,
   entryScores,
   modelScore,
@@ -17,12 +18,12 @@ import {
 import {
   REASON_LINES,
   STATE_BADGES,
-  UNIT_LABELS,
   liveLine,
   otherProjectLine,
   scaleLine,
   scoresList,
   stateLine,
+  unitLabel,
   unitName,
 } from './labels.js';
 import { TrainingsTable } from './TrainingsTable.jsx';
@@ -33,12 +34,14 @@ const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
 const FAILED_FAMILY = new Set(['last-run-failed', 'training-failed', 'predicts-nothing']);
 
 /**
- * One unit (one gloss field, the translation field, or the project's
- * segments for speech-to-text) in its task's section:
+ * One unit (one gloss field, the translation field, the project's segments
+ * for speech-to-text, or one word or morpheme field for tagging) in its
+ * task's section:
  * its switch, its state, the model in use and its score, what the next
  * training waits for, a maintainer's Train now, and the unit's trainings,
  * where a maintainer puts a kept model in use. A gloss model's score is its
- * words analyzed right. A translation or speech-to-text model's is its list
+ * words analyzed right, a tag model's its words or morphemes given the right
+ * value. A translation or speech-to-text model's is its list
  * of scores, the main one first, with the way they are better. A
  * speech-to-text unit counts segments where the others count sentences.
  *
@@ -77,6 +80,9 @@ export const UnitBlock = ({
   const waiting = live?.state === 'waiting';
   const name = unitName(unit);
   const speech = unit.task === SPEECH_TASK;
+  // A tag unit counts its field's words, or its morphemes.
+  const tagWords = unit.task === TAG_TASK && unit.level !== 'morpheme';
+  const tagMorphemes = unit.task === TAG_TASK && unit.level === 'morpheme';
   const score = modelScore(model);
   const date = fullDate(model?.trainedAt);
   const next = nextTraining(unit);
@@ -155,44 +161,107 @@ export const UnitBlock = ({
     scores.map((s) => s.key),
   );
   const withScale = (line) => line && (scale ? `${line} ${scale}` : line);
+  const counts = score && { held, right: score?.right, words: score?.words, share: score?.share };
+  const tagLine =
+    !score || held <= 0
+      ? null
+      : tagMorphemes
+        ? !current
+          ? t(
+              'On its {held, plural, one {# test sentence} other {# test sentences}} when it was trained, it tagged {right, number} of {words, plural, one {# morpheme} other {# morphemes}} correctly ({share, number, percent}).',
+              counts,
+            )
+          : earlier
+            ? t(
+                'On {held, plural, one {# earlier test sentence} other {# earlier test sentences}} it tags {right, number} of {words, plural, one {# morpheme} other {# morphemes}} correctly ({share, number, percent}).',
+                counts,
+              )
+            : t(
+                'On the current {held, plural, one {# test sentence} other {# test sentences}} it tags {right, number} of {words, plural, one {# morpheme} other {# morphemes}} correctly ({share, number, percent}).',
+                counts,
+              )
+        : !current
+          ? t(
+              'On its {held, plural, one {# test sentence} other {# test sentences}} when it was trained, it tagged {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+              counts,
+            )
+          : earlier
+            ? t(
+                'On {held, plural, one {# earlier test sentence} other {# earlier test sentences}} it tags {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+                counts,
+              )
+            : t(
+                'On the current {held, plural, one {# test sentence} other {# test sentences}} it tags {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+                counts,
+              );
   const scoreLine = unit.mainScore
     ? withScale(listedLine)
-    : score && held > 0
-      ? withScale(
-          !current
-            ? t(
-                'On its {held, plural, one {# test sentence} other {# test sentences}} when it was trained, it analyzed {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
-                { held, right: score.right, words: score.words, share: score.share },
-              )
-            : earlier
+    : unit.task === TAG_TASK
+      ? withScale(tagLine)
+      : score && held > 0
+        ? withScale(
+            !current
               ? t(
-                  'On {held, plural, one {# earlier test sentence} other {# earlier test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+                  'On its {held, plural, one {# test sentence} other {# test sentences}} when it was trained, it analyzed {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
                   { held, right: score.right, words: score.words, share: score.share },
                 )
-              : t(
-                  'On the current {held, plural, one {# test sentence} other {# test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
-                  { held, right: score.right, words: score.words, share: score.share },
-                ),
-        )
-      : null;
+              : earlier
+                ? t(
+                    'On {held, plural, one {# earlier test sentence} other {# earlier test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+                    { held, right: score.right, words: score.words, share: score.share },
+                  )
+                : t(
+                    'On the current {held, plural, one {# test sentence} other {# test sentences}} it analyzes {right, number} of {words, plural, one {# word} other {# words}} correctly ({share, number, percent}).',
+                    { held, right: score.right, words: score.words, share: score.share },
+                  ),
+          )
+        : null;
   // A gloss model's baseline (the most frequent analysis of each form), on
   // the same test sentences, beside its score.
   const baseline = !unit.mainScore && score && held > 0 ? baselineScore(model) : null;
-  const baselineLine = baseline
-    ? [
-        t(
-          'Most frequent analysis: {right, number} of {words, plural, one {# word} other {# words}} correct ({share, number, percent}).',
-          { right: baseline.right, words: baseline.words, share: baseline.share },
-        ),
-        baseline.unanswered &&
+  const tagBaselineLine =
+    baseline && tagMorphemes
+      ? [
           t(
-            'On the {words, plural, one {# word} other {# words}} with no most frequent analysis, this model has {right, number} correct ({share, number, percent}).',
-            baseline.unanswered,
+            'Most frequent value: {right, number} of {words, plural, one {# morpheme} other {# morphemes}} correct ({share, number, percent}).',
+            { right: baseline.right, words: baseline.words, share: baseline.share },
           ),
-      ]
-        .filter(Boolean)
-        .join(' ')
-    : null;
+          baseline.unanswered &&
+            t(
+              'On the {words, plural, one {# morpheme} other {# morphemes}} with no most frequent value, this model has {right, number} correct ({share, number, percent}).',
+              baseline.unanswered,
+            ),
+        ]
+      : baseline && tagWords
+        ? [
+            t(
+              'Most frequent value: {right, number} of {words, plural, one {# word} other {# words}} correct ({share, number, percent}).',
+              { right: baseline.right, words: baseline.words, share: baseline.share },
+            ),
+            baseline.unanswered &&
+              t(
+                'On the {words, plural, one {# word} other {# words}} with no most frequent value, this model has {right, number} correct ({share, number, percent}).',
+                baseline.unanswered,
+              ),
+          ]
+        : null;
+  const baselineLine = tagBaselineLine
+    ? tagBaselineLine.filter(Boolean).join(' ')
+    : baseline
+      ? [
+          t(
+            'Most frequent analysis: {right, number} of {words, plural, one {# word} other {# words}} correct ({share, number, percent}).',
+            { right: baseline.right, words: baseline.words, share: baseline.share },
+          ),
+          baseline.unanswered &&
+            t(
+              'On the {words, plural, one {# word} other {# words}} with no most frequent analysis, this model has {right, number} correct ({share, number, percent}).',
+              baseline.unanswered,
+            ),
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : null;
   // How many more checked ones it waits for: to reach the minimum, or the
   // next growth.
   const more = next ? (next.kind === 'minimum' ? next.min - next.n : next.n) : 0;
@@ -337,8 +406,10 @@ export const UnitBlock = ({
     >
       <div className="flex flex-wrap items-center justify-between gap-x-4">
         <div className="min-w-0">
-          {UNIT_LABELS[unit.task] && (
-            <div className="text-xs text-muted-foreground">{t(UNIT_LABELS[unit.task])}</div>
+          {unitLabel(unit) && (
+            <div className="text-xs text-muted-foreground" data-testid="unit-label">
+              {unitLabel(unit)}
+            </div>
           )}
           <h3 className={TYPE.card} dir="auto">
             {name}

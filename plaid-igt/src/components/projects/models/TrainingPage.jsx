@@ -12,15 +12,20 @@ import { t, tc } from '@ui/lib/i18n.js';
 import { APP_ROUTES } from '@/appRoutes';
 import {
   SPEECH_TASK,
+  TAG_TASK,
   alignedGlosses,
   characterDiff,
   isSpeechReport,
+  isTagReport,
   isTranslationReport,
   reportMixUps,
   reportSentences,
   reportTsv,
   speechSegments,
   speechTsv,
+  tagMixUps,
+  tagSentences,
+  tagTsv,
   translationSentences,
   translationTsv,
 } from '@/domain/trainedModels';
@@ -54,7 +59,9 @@ const COPY_PAGE = 200;
  * its chrF, with no filter, since no translation is simply right or wrong.
  * A speech-to-text model's gives every held-out segment with the model's
  * transcription under the checked one, the characters that differ marked,
- * and its CER.
+ * and its CER. A tag model's gives the most frequent mix-ups of values and
+ * the held-out sentences, each word or morpheme over its correct value and
+ * the model's, as a gloss model's does.
  * Each comes fifty at a time, with a Copy of every one as tab-separated text.
  *
  * `found` is `{unit, entry}` from the status, `entry` null for the model in
@@ -130,6 +137,7 @@ export const TrainingPage = ({
         <TrainingFacts
           entry={entry}
           task={found.unit.task}
+          level={found.unit.level}
           current={found.unit.model?.runId}
           ignoreCase={ignoreCase}
           onIgnoreCase={setIgnoreCase}
@@ -152,6 +160,7 @@ export const TrainingPage = ({
           names={names}
           entry={entry}
           task={found?.unit.task ?? null}
+          level={found?.unit.level ?? null}
           ignoreCase={ignoreCase}
           onIgnoreCase={setIgnoreCase}
         />
@@ -184,7 +193,7 @@ const MakeCurrent = ({ enabled, busy, onUse }) => {
   );
 };
 
-const TrainingFacts = ({ entry, task, current, ignoreCase, onIgnoreCase }) => {
+const TrainingFacts = ({ entry, task, level, current, ignoreCase, onIgnoreCase }) => {
   const when = entry.finishedAt ?? entry.startedAt;
   const result = resultLabel(entry);
   const why = triggerLabel(entry);
@@ -224,6 +233,7 @@ const TrainingFacts = ({ entry, task, current, ignoreCase, onIgnoreCase }) => {
           entry={entry.raw}
           incumbent={entry.incumbent?.raw}
           task={task}
+          level={level}
           outcome={entry.outcome}
           current={current}
           ignoreCase={ignoreCase}
@@ -338,7 +348,17 @@ const pageRows = (page) =>
 
 // `task` is the unit's, when the status knows the run. A run it does not
 // know shows as its report's `task` says.
-const Report = ({ runId, request, projectId, names, entry, task, ignoreCase, onIgnoreCase }) => {
+const Report = ({
+  runId,
+  request,
+  projectId,
+  names,
+  entry,
+  task,
+  level = null,
+  ignoreCase,
+  onIgnoreCase,
+}) => {
   // No filter for a translation or a transcription: the service gives every
   // sentence or segment anyway.
   const [wrongOnly, setWrongOnly] = useState(task !== 'translation' && task !== SPEECH_TASK);
@@ -417,6 +437,7 @@ const Report = ({ runId, request, projectId, names, entry, task, ignoreCase, onI
         });
         if (!kind && isTranslationReport(page)) kind = 'translation';
         if (!kind && isSpeechReport(page)) kind = SPEECH_TASK;
+        if (!kind && isTagReport(page)) kind = TAG_TASK;
         all.push(...pageRows(page));
         folded = ignoreCase && hasCaseScores(page);
         offset =
@@ -435,6 +456,15 @@ const Report = ({ runId, request, projectId, names, entry, task, ignoreCase, onI
         await navigator.clipboard.writeText(speechTsv(rows, docName, folded));
         notifySuccess(
           t('Copied {n, plural, one {# segment} other {# segments}}.', { n: rows.length }),
+        );
+      } else if (kind === TAG_TASK) {
+        const rows = tagSentences({ sentences: all });
+        await navigator.clipboard.writeText(tagTsv(rows, docName));
+        const n = rows.reduce((sum, s) => sum + s.words.length, 0);
+        notifySuccess(
+          level === 'morpheme'
+            ? t('Copied {n, plural, one {# morpheme} other {# morphemes}}.', { n })
+            : t('Copied {n, plural, one {# word} other {# words}}.', { n }),
         );
       } else if (kind === 'translation') {
         const rows = translationSentences({ sentences: all });
@@ -466,6 +496,7 @@ const Report = ({ runId, request, projectId, names, entry, task, ignoreCase, onI
   const { head, nextOffset } = state;
   const speech = task ? task === SPEECH_TASK : isSpeechReport(head);
   const translation = task ? task === 'translation' : isTranslationReport(head);
+  const tagged = task ? task === TAG_TASK : isTagReport(head);
   if (speech)
     return (
       <SpeechReport
@@ -485,15 +516,48 @@ const Report = ({ runId, request, projectId, names, entry, task, ignoreCase, onI
     );
   const sentences = translation
     ? translationSentences({ sentences: state.sentences })
-    : reportSentences({ sentences: state.sentences });
-  const mixUps = translation ? [] : reportMixUps(head);
+    : tagged
+      ? tagSentences({ sentences: state.sentences })
+      : reportSentences({ sentences: state.sentences });
+  const mixUps = translation ? [] : tagged ? tagMixUps(head) : reportMixUps(head);
   const held = Number.isInteger(head?.heldOutSentences) ? head.heldOutSentences : null;
   const wrong = Number.isInteger(head?.wrongSentences) ? head.wrongSentences : null;
 
   return (
     <div className="mt-6 flex flex-col gap-6">
-      {!entry && <ReportScore head={head} />}
-      {mixUps.length > 0 && (
+      {!entry && (
+        <ScoresTable entry={head} task={tagged ? TAG_TASK : null} level={tagged ? level : null} />
+      )}
+      {mixUps.length > 0 && tagged && (
+        <section>
+          <h4 className="mb-2 text-sm font-semibold">{t('Most frequent mix-ups')}</h4>
+          <div className="overflow-x-auto rounded-md border">
+            <table className="w-full text-sm" data-testid="mix-ups">
+              <thead>
+                <tr className="border-b text-left text-xs text-muted-foreground">
+                  <th className="px-3 py-2 font-medium">{t('Correct value')}</th>
+                  <th className="px-3 py-2 font-medium">{t("Model's value")}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t('Count')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {mixUps.map((m, i) => (
+                  <tr key={i} className="border-b last:border-b-0">
+                    <td className="px-3 py-1.5 font-text">
+                      <Value v={m.expected} />
+                    </td>
+                    <td className="px-3 py-1.5 font-text">
+                      <Value v={m.predicted} />
+                    </td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{m.count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+      {mixUps.length > 0 && !tagged && (
         <section>
           <h4 className="mb-2 text-sm font-semibold">{t('Most frequent mix-ups')}</h4>
           <div className="overflow-x-auto rounded-md border">
@@ -542,7 +606,9 @@ const Report = ({ runId, request, projectId, names, entry, task, ignoreCase, onI
         </div>
         {!translation && wrong === 0 && (
           <p className="mb-2 text-sm text-muted-foreground" data-testid="all-match">
-            {t("In every test sentence, the model's analysis matches the correct one.")}
+            {tagged
+              ? t("In every test sentence, the model's values match the correct ones.")
+              : t("In every test sentence, the model's analysis matches the correct one.")}
           </p>
         )}
         {failed && <p className="mb-2 text-sm text-muted-foreground">{failed}</p>}
@@ -552,6 +618,18 @@ const Report = ({ runId, request, projectId, names, entry, task, ignoreCase, onI
               ? t('No sentence has a difference.')
               : t('No test sentences.')}
           </p>
+        ) : tagged ? (
+          <ol className="flex flex-col gap-3" data-testid="report-sentences">
+            {sentences.map((s, i) => (
+              <TagSentence
+                key={`${s.sentenceId ?? ''}:${i}`}
+                n={i + 1}
+                sentence={s}
+                projectId={projectId}
+                docName={docName(s.documentId)}
+              />
+            ))}
+          </ol>
         ) : translation ? (
           <ol className="flex flex-col gap-3" data-testid="report-sentences">
             {sentences.map((s, i) => (
@@ -861,6 +939,77 @@ const GlossedWords = ({ columns }) => (
     ))}
   </div>
 );
+
+// A value as a tag report shows it, or "No value" in italic: gray, or red
+// on a wrong word like the rest of its model line.
+const Value = ({ v, wrong = false }) =>
+  v ? (
+    <span dir="auto">{v}</span>
+  ) : (
+    <span className={cn('italic', wrong ? 'text-destructive' : 'text-muted-foreground')}>
+      {t('No value')}
+    </span>
+  );
+
+// One held-out sentence of a tag report: as a gloss report's, each word or
+// morpheme over its correct value and the model's, the model's marked where
+// it differs.
+const TagSentence = ({ n, sentence, projectId, docName }) => {
+  const dir = detectDirection(sentence.words.map((w) => w.form).join(' '));
+  return (
+    <li className="rounded-md border bg-card px-3 py-2 text-sm" data-sentence={n}>
+      <div className="mb-1 flex items-baseline gap-2 text-xs">
+        <span className="tabular-nums text-muted-foreground">{n}</span>
+        {sentence.documentId && (
+          <Link
+            to={APP_ROUTES.sentence(projectId, sentence.documentId, sentence.sentenceId)}
+            className="underline underline-offset-2"
+            dir="auto"
+          >
+            {sentence.position
+              ? t('{document}, sentence {n, number}', {
+                  document: docName || t('Document'),
+                  n: sentence.position,
+                })
+              : docName || t('Document')}
+          </Link>
+        )}
+      </div>
+      <div className={cn(COLUMNS, 'gap-x-4 gap-y-3')} dir={dir} data-line>
+        <div className={LABELS} aria-hidden>
+          <span className={ROW} />
+          <span className={ROW}>{t('Correct')}</span>
+          <span className={ROW}>{t('Model')}</span>
+        </div>
+        {sentence.words.map((w, i) => {
+          const wrong = !w.correct;
+          return (
+            <div key={i} className="font-text" data-wrong={wrong ? '' : undefined}>
+              <span className={cn(ROW, 'font-semibold')} dir="auto">
+                {w.form}
+                {wrong && <span className="sr-only"> {t('wrong')}</span>}
+              </span>
+              <span className={ROW}>
+                <Value v={w.expected} />
+              </span>
+              <span
+                className={cn(
+                  ROW,
+                  wrong
+                    ? 'text-destructive underline decoration-dotted underline-offset-2'
+                    : 'text-muted-foreground',
+                )}
+                data-differs={wrong ? '' : undefined}
+              >
+                <Value v={w.predicted} wrong={wrong} />
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </li>
+  );
+};
 
 // One held-out sentence: its place in the list, its document (a link to the
 // sentence there), and its words in columns, the correct analysis over the

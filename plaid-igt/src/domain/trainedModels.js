@@ -76,11 +76,18 @@ const askedBy = (e) => ({
 
 /**
  * The tasks the page knows, in the order of their tabs, which is the order
- * of analysis: speech-to-text, then translation, then word analysis. A new
- * task takes its place in that order. A unit whose task is
- * not here is skipped, so a newer trainer never breaks an older app.
+ * of analysis: speech-to-text, then translation, then word analysis, then
+ * tagging (any other word or morpheme field). A new task takes its place in
+ * that order. A unit whose task is not here is skipped, so a newer trainer
+ * never breaks an older app.
  */
-const TASKS = ['speech-to-text', 'translation', 'gloss'];
+const TASKS = ['speech-to-text', 'translation', 'gloss', 'tag'];
+
+/** The task of a word or morpheme field other than a gloss field: its unit has a `level`. */
+export const TAG_TASK = 'tag';
+
+/** The levels a tag unit's field can be at. */
+const LEVELS = ['word', 'morpheme'];
 
 /** The task whose examples are segments, not sentences: every count it shows says so. */
 export const SPEECH_TASK = 'speech-to-text';
@@ -277,6 +284,7 @@ const unknownUnit = (field) => ({
   mainScore: null,
   mainScoreBetter: null,
   language: null,
+  level: null,
 });
 
 /**
@@ -296,11 +304,12 @@ const alignmentLayer = (project) => {
  * shown only for a field the project still has, named by that field, in the
  * project's field order. A row is `{unitId, task, name, state, reason,
  * eligibleSentences, minimumSentences, nextTrainingSentences, model, history,
- * layerId, heldOutBy, about, mainScore, mainScoreBetter, language}`.
+ * layerId, heldOutBy, about, mainScore, mainScoreBetter, language, level}`.
  * `heldOutBy` is `'document'`, `'sentence'` or null. `mainScore` is the
  * key of the score to headline, on a unit whose task gives a list of scores
  * (translation, speech-to-text), else null. `mainScoreBetter` is `'higher'`
  * or `'lower'`, the direction in which that score is better, or null.
+ * `level` is a tag unit's `'word'` or `'morpheme'`, else null.
  *
  * A speech-to-text unit is shown only for the project's time-alignment layer
  * (found by role, never by name) and only as the status names it, as a
@@ -310,7 +319,7 @@ const alignmentLayer = (project) => {
  * Lexicon field holds the gloss role), so one the status does not name yet,
  * such as a field added since the last pass, or every one before the first
  * pass, is shown with nothing known of it. A translation unit is shown only as the status names it, since the
- * status is what says this server trains translation.
+ * status is what says this server trains translation. A tag unit likewise.
  */
 export const modelTasks = (project) => {
   const status = readTrainedModelsStatus(project?.config);
@@ -341,6 +350,7 @@ export const modelTasks = (project) => {
       mainScore: str(u.mainScore),
       mainScoreBetter: ['higher', 'lower'].includes(u.mainScoreBetter) ? u.mainScoreBetter : null,
       language: str(u.language),
+      level: u.task === TAG_TASK && LEVELS.includes(u.level) ? u.level : null,
     }));
   const named = new Set(rows.map((r) => r.layerId));
   const glossRoles = fieldRolesOf(project).Morpheme ?? {};
@@ -775,6 +785,64 @@ export const reportTsv = (sentences, documentName) => {
           w.expected?.glosses,
           w.predicted?.morphemes,
           w.predicted?.glosses,
+          w.correct ? '' : 'wrong',
+        ]
+          .map(cell)
+          .join('\t'),
+      );
+  });
+  return `${lines.join('\n')}\n`;
+};
+
+/** Whether a report page is a tag model's (the channel says so by `task`). */
+export const isTagReport = (page) => page?.task === TAG_TASK;
+
+/**
+ * A tag report page's sentences, read as a gloss report's are, each word's
+ * `expected` and `predicted` its value, '' for no value.
+ */
+export const tagSentences = (page) =>
+  list(page?.sentences)
+    .filter(isObject)
+    .map((s) => ({
+      documentId: str(s.documentId),
+      sentenceId: str(s.sentenceId),
+      position: Number.isInteger(s.position) && s.position > 0 ? s.position : null,
+      words: list(s.words)
+        .filter(isObject)
+        .map((w) => ({
+          form: text(w.form),
+          expected: text(w.expected),
+          predicted: text(w.predicted),
+          correct: w.correct === true,
+        })),
+    }));
+
+/** A tag report page's mix-ups, read: `{expected, predicted, count}`, values '' for none. */
+export const tagMixUps = (page) =>
+  list(page?.mixUps)
+    .filter((m) => isObject(m) && count(m.count) !== null)
+    .map((m) => ({ expected: text(m.expected), predicted: text(m.predicted), count: m.count }));
+
+/**
+ * The tab-separated copy of a tag report's sentences, one line per word or
+ * morpheme after a header row: document name, sentence number (as a gloss
+ * report's), form, the correct value, the model's, and `wrong` or nothing.
+ * The header stays English in every interface language.
+ */
+const TAG_TSV_HEADER = ['document', 'sentence', 'form', 'correct value', 'model value', 'wrong'];
+
+export const tagTsv = (sentences, documentName) => {
+  const lines = [TAG_TSV_HEADER.join('\t')];
+  sentences.forEach((s, i) => {
+    for (const w of s.words)
+      lines.push(
+        [
+          documentName(s.documentId),
+          s.position ?? i + 1,
+          w.form,
+          w.expected,
+          w.predicted,
           w.correct ? '' : 'wrong',
         ]
           .map(cell)

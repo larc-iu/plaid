@@ -3379,3 +3379,201 @@ describe("a gloss model's baseline", () => {
     );
   });
 });
+
+describe('the Tagging section', () => {
+  const at = '/projects/p1?tab=models&models=tag';
+  const TAG_ON = { trainedModels: { fields: { pos: true } } };
+  const TAG_HISTORY = [
+    {
+      runId: 'k1',
+      plugin: 'crf',
+      startedAt: '2026-12-13T05:00:00Z',
+      finishedAt: '2026-12-13T05:00:09Z',
+      trigger: 'no-model',
+      outcome: 'promoted',
+      outcomeReason: 'first-model',
+      trainSentences: 120,
+      heldOutSentences: 12,
+      heldOutWords: 80,
+      heldOutCorrectWords: 72,
+      baselineCorrectWords: 60,
+      baselineUnansweredWords: 10,
+      correctOnBaselineUnansweredWords: 7,
+      inUse: true,
+      canUse: false,
+      report: true,
+      recipe: true,
+    },
+  ];
+  const tagUnit = (extra = {}) => ({
+    task: 'tag',
+    layerId: 'pos',
+    level: 'word',
+    state: 'ready',
+    eligibleSentences: 132,
+    minimumSentences: 10,
+    nextTrainingSentences: 150,
+    about: { name: 'CRF tagger' },
+    model: {
+      runId: 'k1',
+      serviceId: 'trained-pos',
+      plugin: 'crf',
+      trainedAt: '2026-12-13T05:00:09Z',
+      trainSentences: 120,
+      heldOutSentences: 12,
+      wordAccuracy: 0.9,
+      heldOutWords: 80,
+      heldOutCorrectWords: 72,
+      baselineCorrectWords: 60,
+      baselineUnansweredWords: 10,
+      correctOnBaselineUnansweredWords: 7,
+    },
+    history: TAG_HISTORY,
+    ...extra,
+  });
+  // The project with a word field POS and a morpheme field also named POS.
+  const tagProject = (st, igt = TAG_ON) => {
+    const p = project(st, igt);
+    p.textLayers[0].tokenLayers.splice(1, 0, {
+      id: 'w',
+      config: { plaid: { role: 'word' } },
+      spanLayers: [{ id: 'pos', name: 'POS', config: { igt: { scope: 'Word' } } }],
+    });
+    p.textLayers[0].tokenLayers
+      .find((l) => l.id === 'm')
+      .spanLayers.push({ id: 'mpos', name: 'POS', config: { igt: { scope: 'Morpheme' } } });
+    return p;
+  };
+  const tagReport = (data) =>
+    data.action === 'report'
+      ? {
+          task: 'tag',
+          runId: 'k1',
+          heldOutWords: 80,
+          heldOutCorrectWords: 72,
+          heldOutSentences: 12,
+          wrongSentences: 1,
+          total: 1,
+          mixUps: [{ expected: '', predicted: 'N', count: 1 }],
+          sentences: [
+            {
+              documentId: 'd2',
+              sentenceId: 's1',
+              position: 4,
+              words: [
+                { form: 'the', expected: 'DET', predicted: 'DET', correct: true },
+                { form: 'oh', expected: '', predicted: 'N', correct: false },
+              ],
+            },
+          ],
+          nextOffset: null,
+        }
+      : {};
+
+  it('is the last task tab, one card per field the status names, all off at first', async () => {
+    const v = await mount(
+      tagProject(
+        status({
+          g1: unit(),
+          pos: tagUnit(),
+          mpos: tagUnit({ layerId: 'mpos', level: 'morpheme', model: null, history: [] }),
+        }),
+        {},
+      ),
+      { path: at },
+    );
+    expect(texts(v.container, '[role="tab"]')).toEqual(['Documents', 'Word analysis', 'Tagging']);
+    expect(v.container.querySelector('[data-testid="task-intro"]').textContent).toBe(
+      'A model gives each word or morpheme a value in one field. One model is trained for each word field and each morpheme field other than the gloss fields.',
+    );
+    const cards = all(v.container, '[data-unit-id]');
+    expect(cards.map((b) => b.getAttribute('data-unit-id'))).toEqual(['pos', 'mpos']);
+    // Two fields of one name read apart by their level.
+    expect(
+      cards.map((b) => [
+        texts(b, '[data-testid="unit-label"]')[0],
+        b.querySelector('h3').textContent,
+      ]),
+    ).toEqual([
+      ['Word field', 'POS'],
+      ['Morpheme field', 'POS'],
+    ]);
+    expect(
+      cards.map((b) => b.querySelector('[role="switch"]').getAttribute('aria-checked')),
+    ).toEqual(['false', 'false']);
+  });
+
+  it("shows the model's three figures, words for a word field", async () => {
+    const v = await mount(tagProject(status({ pos: tagUnit() })), { path: at });
+    await settle(v);
+    const b = block(v.container, 'pos');
+    expect(b.querySelector('[data-testid="model-in-use"]').textContent).toMatch(
+      / on 120 sentences\. On the current 12 test sentences it tags 72 of 80 words correctly \(90%\)\. Higher is better\.$/,
+    );
+    expect(b.querySelector('[data-testid="baseline"]').textContent).toBe(
+      'Most frequent value: 60 of 80 words correct (75%). On the 10 words with no most frequent value, this model has 7 correct (70%).',
+    );
+    expect(button(b, 'Train now')).not.toBe(null);
+    expect(v.container.querySelector('[data-testid="model-about"]').textContent).toContain(
+      'CRF tagger',
+    );
+  });
+
+  it('counts morphemes for a morpheme field', async () => {
+    const v = await mount(
+      tagProject(status({ mpos: tagUnit({ layerId: 'mpos', level: 'morpheme' }) }), {
+        trainedModels: { fields: { mpos: true } },
+      }),
+      { path: at },
+    );
+    await settle(v);
+    const b = block(v.container, 'mpos');
+    expect(b.querySelector('[data-testid="model-in-use"]').textContent).toContain(
+      'it tags 72 of 80 morphemes correctly (90%).',
+    );
+    expect(b.querySelector('[data-testid="baseline"]').textContent).toBe(
+      'Most frequent value: 60 of 80 morphemes correct (75%). On the 10 morphemes with no most frequent value, this model has 7 correct (70%).',
+    );
+  });
+
+  it("shows a training's scores and its report of values, with no value said as such", async () => {
+    const client = fakeClient({ answer: tagReport });
+    const v = await mount(tagProject(status({ pos: tagUnit() })), {
+      path: '/projects/p1?tab=models&training=k1',
+      client,
+    });
+    await settle(v);
+    const scores = v.container.querySelector('[data-testid="scores"]');
+    expect(all(scores, 'tbody tr').map((r) => texts(r, 'td').slice(0, 2))).toEqual([
+      ['Words right', '72 of 80 (90%)'],
+      ['Most frequent value: words right', '60 of 80 (75%)'],
+      ['Model right where there is no most frequent value', '7 of 10 (70%)'],
+    ]);
+    const mix = v.container.querySelector('[data-testid="mix-ups"]');
+    expect(texts(mix, 'thead th')).toEqual(['Correct value', "Model's value", 'Count']);
+    expect(texts(mix, 'tbody td')).toEqual(['No value', 'N', '1']);
+    const first = v.container.querySelector('[data-sentence="1"]');
+    expect(first.querySelector('a').textContent).toBe('Pear story, sentence 4');
+    const wrong = first.querySelector('[data-wrong]');
+    expect(wrong.textContent).toBe('oh wrongNo valueN');
+    expect(wrong.querySelector('[data-differs]').textContent).toBe('N');
+  });
+
+  it('copies the report as values', async () => {
+    const client = fakeClient({ answer: tagReport });
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const v = await mount(tagProject(status({ pos: tagUnit() })), {
+      path: '/projects/p1?tab=models&training=k1',
+      client,
+    });
+    await settle(v);
+    await v.step(async () => button(v.container, 'Copy sentences').click());
+    await settle(v);
+    expect(writeText.mock.calls[0][0]).toBe(
+      'document\tsentence\tform\tcorrect value\tmodel value\twrong\n' +
+        'Pear story\t4\tthe\tDET\tDET\t\nPear story\t4\toh\t\tN\twrong\n',
+    );
+    expect(notifySuccess).toHaveBeenCalledWith('Copied 2 words.');
+  });
+});
