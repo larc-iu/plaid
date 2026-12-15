@@ -55,6 +55,16 @@ describe('useServiceSpot', () => {
     expect(spot().options.map((o) => o.value)).toEqual(['builtin:rule-based', 'service:a']);
   });
 
+  it('offers only the services `include` lets through', async () => {
+    const onlyB = (s) => s.serviceId === 'b';
+    const { spot } = await mount({
+      ...base,
+      include: onlyB,
+      services: [service('a'), service('b')],
+    });
+    expect(spot().options.map((o) => o.value)).toEqual(['builtin:rule-based', 'service:b']);
+  });
+
   it('falls back to the first method when nothing is chosen', async () => {
     const { spot } = await mount({ ...base, services: [service('a')] });
     expect(spot().selection).toBe('builtin:rule-based');

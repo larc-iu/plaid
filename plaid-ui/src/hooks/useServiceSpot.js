@@ -26,6 +26,9 @@ const EMPTY = [];
 // dead selection in the box.
 //
 //   task:       one of TASKS
+//   include:    (service) => boolean, which of the task's services the spot
+//               offers, all of them when null. A module-level function, so
+//               the list is not worked out again on each render.
 //   project:    the open project (for its serviceDefaults)
 //   services:   everything discovery returned, online or not
 //   builtins:   [{ name, label, schema? }], always runnable, listed first
@@ -47,6 +50,7 @@ const withoutFieldParams = (schema, params) => {
 
 export function useServiceSpot({
   task,
+  include = null,
   project,
   services,
   builtins = EMPTY,
@@ -62,8 +66,11 @@ export function useServiceSpot({
   // Only ONLINE services can take work; discovery also returns services that
   // were seen on this project once and have since gone away.
   const online = useMemo(
-    () => filterServicesByTask(services, task).filter((s) => s.online !== false),
-    [services, task],
+    () =>
+      filterServicesByTask(services, task).filter(
+        (s) => s.online !== false && (!include || include(s)),
+      ),
+    [services, task, include],
   );
 
   const options = useMemo(() => {
