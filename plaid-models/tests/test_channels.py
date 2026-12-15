@@ -45,6 +45,8 @@ def test_the_extras_declare_analyze_the_score_and_the_flag():
     e = s.extras
     assert s.service_id == 'trained-f1'
     assert e['tasks'] == ['analyze']
+    # It segments and glosses together, and is handed nothing.
+    assert e['writes'] == ['morphemes', 'glosses'] and 'needs' not in e and 'accepts' not in e
     assert e[PREFER_FLAG] is True
     assert 'request_fields' not in e
     assert [p['key'] for p in e['parameters']] == ['overwrite']
@@ -54,6 +56,11 @@ def test_the_extras_declare_analyze_the_score_and_the_flag():
     assert 'eld-out' not in e['summary']
     # On the wire, as the JavaScript client will read it (camelCase from kebab).
     assert 'prefer-when-no-default' in transform_request(e)
+
+
+def test_a_translation_channel_writes_the_translation():
+    e = spec(plugin='memory', name='Free translation').extras
+    assert e['tasks'] == ['translate'] and e['writes'] == ['translation'] and 'needs' not in e
 
 
 def test_cwomps_channel_declares_its_parameters_without_the_gloss_field():

@@ -7,7 +7,7 @@ This demonstrates how easy it is to create new tokenization services.
 
 import nltk
 from typing import List, Dict, Any, Tuple
-from plaid_client import BaseService, TASKS, Param, service_source
+from plaid_client import BaseService, PRODUCTS, TASKS, Param, service_source
 from plaid_client.service import held_run
 from plaid_client.workflows.messages import setup_incomplete
 from plaid_client.workflows.requester import requester_of
@@ -109,6 +109,7 @@ class NLTKTokenizerService(BaseService):
             service_name='NLTK Punkt tokenizer',
             description='Tokenizes documents into sentences and words using NLTK\'s pre-trained Punkt tokenizer',
             tasks=[TASKS.TOKENIZE],
+            writes=[PRODUCTS.TOKENS],
             summary=SUMMARY,
             parameters=[
                 Param.enum('language', 'Language', PUNKT_LANGUAGES, default='english',

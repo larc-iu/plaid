@@ -166,10 +166,13 @@ def channel_spec(run: dict, f: Field, plugin, current: bool = True) -> ChannelSp
         description = f'Drafts free translations into {f.name}, learned from this project'
         summary = translation_summary_for(plugin.display_name, f.name, run, current)
         extra = {PREFER_FLAG: True}
+        products = {'writes': [PRODUCTS.TRANSLATION]}
     else:
         description = f'Proposes segmentation and glosses for {f.name}, learned from this project'
         summary = summary_for(plugin.display_name, f.name, run, current)
         extra = {PREFER_FLAG: True}
+        # It segments and glosses together.
+        products = {'writes': [PRODUCTS.MORPHEMES, PRODUCTS.GLOSSES]}
     extras = build_extras(tasks=plugin.tasks, summary=summary, parameters=plugin.parameters(), extra=extra,
                           **products)
     extras['version'] = plugin.version

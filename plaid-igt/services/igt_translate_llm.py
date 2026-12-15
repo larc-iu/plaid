@@ -31,7 +31,7 @@ Requirements (on top of plaid-client): litellm.
 import argparse
 from typing import Dict, Optional
 
-from plaid_client import BaseService, TASKS, Param, service_source
+from plaid_client import BaseService, PRODUCTS, TASKS, Param, service_source
 from plaid_client.service import PhasedProgress, Refusal, held_run, requester_message
 from plaid_client.workflows.requester import requester_of
 from plaid_client.workflows.llm import (BUSY_WAITING, ChatModel, UnansweredRun,
@@ -171,6 +171,7 @@ class LLMTranslateService(BaseService):
             service_name='LLM translation',
             description='Drafts a free translation for every sentence with a language model',
             tasks=[TASKS.TRANSLATE],
+            writes=[PRODUCTS.TRANSLATION],
             summary=SUMMARY,
             parameters=[
                 Param.string('language', 'Language', required=True, placeholder='e.g. Lezgian',

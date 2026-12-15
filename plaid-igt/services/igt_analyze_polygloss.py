@@ -45,7 +45,7 @@ runs; CPU works but is many times slower.
 import argparse
 from typing import Dict, List, Optional, Tuple
 
-from plaid_client import BaseService, TASKS, Param
+from plaid_client import BaseService, PRODUCTS, TASKS, Param
 from plaid_client.workflows.igt import (
     ParsedWord, parse_interleaved, align_words, analysis_for,
 )
@@ -170,6 +170,7 @@ class PolyGlossService(BaseService):
             service_name='PolyGloss',
             description='Proposes morpheme segmentation and glosses for every word with the PolyGloss model',
             tasks=[TASKS.ANALYZE],
+            writes=[PRODUCTS.MORPHEMES, PRODUCTS.GLOSSES],
             summary=SUMMARY,
             parameters=[
                 Param.string('language', 'Language', required=True, placeholder='e.g. Lezgian',

@@ -45,7 +45,7 @@ Requirements (on top of plaid-client): litellm.
 import argparse
 from typing import List, Optional
 
-from plaid_client import BaseService, TASKS, Param
+from plaid_client import BaseService, PRODUCTS, TASKS, Param
 from plaid_client.service import requester_message
 from plaid_client.workflows.llm import (BUSY_WAITING, ChatModel, UnansweredRun,
                                         add_model_arguments, setup_service)
@@ -385,6 +385,7 @@ class LLMAnalyzeService(BaseService):
             description='Proposes morpheme segmentation and glosses with a language model grounded in the '
                         "project's lexicon and analyzed sentences",
             tasks=[TASKS.ANALYZE],
+            writes=[PRODUCTS.MORPHEMES, PRODUCTS.GLOSSES],
             summary=SUMMARY,
             parameters=[
                 Param.string('language', 'Language', required=True, placeholder='e.g. Lezgian',
