@@ -105,9 +105,10 @@ export function NotificationItem({ entry: e, onFollow }) {
       onClick={() => markRead()}
       onAuxClick={(ev) => ev.button === 1 && markRead()}
       className={cn(
-        'relative flex flex-col gap-1 rounded-md px-3 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        // Every row darkens under the pointer, also one with nothing to
+        // click, so one item is told from the next.
+        'relative flex flex-col gap-1 rounded-md px-3 py-2 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
         unread && 'bg-accent/50',
-        (e.link || unread) && 'hover:bg-accent',
       )}
     >
       <span className="flex items-baseline gap-2">
