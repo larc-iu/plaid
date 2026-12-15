@@ -3147,6 +3147,12 @@ A report is read only through `serve`, and only by members of its project.
 It replaces their scores and reports and publishes the status, and trains nothing.
 
 An analysis model's gloss morpheme error rate and segmentation F1 are computed as PolyGloss computes them, for each test sentence and then averaged over the sentences.
+An analysis training also scores a baseline on the same test sentences: each word gets the analysis its form has most often in the sentences the model trained on, and nothing when the form is not in them or its analyses tie.
+The exact form is looked up first, and its lowercase only when the exact form is not there.
+A word with no answer counts wrong.
+With it come the number of test words the baseline cannot answer and how many of those the model analyzed right.
+The baseline takes no part in which model is used.
+`rescore` scores the baseline again too, from the sentences each model trained on as they read now.
 The error rate of a sentence is its gloss edits over its correct glosses, at most 1, but a sentence the model gives no gloss for counts its number of correct glosses, so the average can pass 1.
 The F1 compares words in order and skips a word the model leaves blank, so each word after it is compared with the correct word one place earlier.
 
