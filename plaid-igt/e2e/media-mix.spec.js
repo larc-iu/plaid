@@ -213,7 +213,7 @@ test('speech detection lists the channels and labels each proposal with its spea
   await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog', { name: 'Speech-to-text' });
   await expect(dialog.getByRole('checkbox', { name: 'Transcribe' })).toBeDisabled();
-  await expect(dialog).toContainText('No speech-to-text model is online.');
+  await expect(dialog).toContainText('No speech-to-text service is online.');
   await expect(dialog.getByRole('checkbox', { name: 'Detect speech' })).toBeChecked();
   const boxes = dialog.locator('[data-channel-checklist] input[type=checkbox]');
   await expect(boxes).toHaveCount(2);

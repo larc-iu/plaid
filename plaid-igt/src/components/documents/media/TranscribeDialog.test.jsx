@@ -26,26 +26,32 @@ const ASKS = {
   serviceName: 'Asks ASR',
   extras: { tasks: ['transcribe'], regions: true, detectSpeechFirst: true },
 };
-const params = (schema = []) => ({
+const params = (schema = [], values = {}) => ({
   schema,
   errors: {},
-  values: {},
+  values,
   setParam: vi.fn(),
   isDirty: false,
   reset: vi.fn(),
   disarm: vi.fn(),
 });
 // A spot on `service`, or with nothing online when null.
-const transcribeSpot = (service) => ({
+const transcribeSpot = (service, schema, values) => ({
   options: service ? [{ value: `service:${service.serviceId}`, label: service.serviceName }] : [],
   selection: service ? `service:${service.serviceId}` : null,
   choose: vi.fn(),
   service,
   builtin: null,
   isBuiltin: false,
-  params: params(),
+  params: params(schema, values),
   fields: null,
 });
+const OVERWRITE = {
+  key: 'overwrite',
+  label: 'Overwrite human-edited annotations',
+  type: 'boolean',
+  default: false,
+};
 const THRESHOLD = { key: 'threshold', label: 'Speech threshold', type: 'number', default: 0.5 };
 const detectSpot = (schema = []) => ({
   options: [{ value: 'builtin:silero', label: 'Default', builtin: { description: 'Silero' } }],
@@ -57,8 +63,15 @@ const detectSpot = (schema = []) => ({
   params: params(schema),
   fields: null,
 });
-const mediaOps = ({ service = null, detectSchema, vad = {}, ...over } = {}) => ({
-  transcribeSpot: transcribeSpot(service),
+const mediaOps = ({
+  service = null,
+  detectSchema,
+  transcribeSchema,
+  transcribeValues,
+  vad = {},
+  ...over
+} = {}) => ({
+  transcribeSpot: transcribeSpot(service, transcribeSchema, transcribeValues),
   detectSpot: detectSpot(detectSchema),
   isDiscovering: false,
   handleTranscribe: vi.fn(async () => null),
@@ -86,6 +99,7 @@ afterEach(async () => {
   await view?.unmount();
   view = null;
   writeLock = null;
+  localStorage.clear();
 });
 const opener = () =>
   [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Speech-to-text');
@@ -106,7 +120,7 @@ describe('the steps', () => {
     const ops = await open(mediaOps());
     expect(transcribeBox().checked).toBe(false);
     expect(transcribeBox().disabled).toBe(true);
-    expect(line('Transcribe').textContent).toContain('No speech-to-text model is online.');
+    expect(line('Transcribe').textContent).toContain('No speech-to-text service is online.');
     expect(detectBox().checked).toBe(true);
     expect(detectBox().disabled).toBe(false);
     expect(line('Detect speech').textContent).toContain('Default');
@@ -140,7 +154,7 @@ describe('the steps', () => {
     expect(detectBox().disabled).toBe(false);
     // Both off: nothing to run.
     expect(detectBox().checked).toBe(false);
-    expect(button('Detect').disabled).toBe(true);
+    expect(button('Run').disabled).toBe(true);
     await view.step(() => detectBox().click());
     expect(button('Detect').disabled).toBe(false);
     await view.step(async () => button('Detect').click());
@@ -151,7 +165,23 @@ describe('the steps', () => {
   it('with both steps off, Run is disabled', async () => {
     await open(mediaOps());
     await view.step(() => detectBox().click());
-    expect(button('Detect').disabled).toBe(true);
+    expect(button('Run').disabled).toBe(true);
+  });
+
+  // A project default of Overwrite on comes back each time the dialog opens,
+  // so the line says it while Options is closed.
+  it('an Overwrite that is on is said on the Transcribe line while Options is closed', async () => {
+    await open(
+      mediaOps({
+        service: SELF,
+        transcribeSchema: [OVERWRITE],
+        transcribeValues: { overwrite: true },
+      }),
+    );
+    expect(dialog().querySelector('#speech-to-text-options-transcribe')).toBe(null);
+    expect(line('Transcribe').textContent).toContain(
+      'Replaces segments a person made, checked or annotated.',
+    );
   });
 
   it("a step's options are closed until Options is pressed", async () => {
@@ -326,5 +356,54 @@ describe('Detect speech alone, after a run', () => {
       madeBy: { key: 'service:h3:detect', name: 'Scripted detector' },
     });
     expect(text).toContain('2 proposed segments from “Scripted detector”');
+  });
+});
+
+describe('the boxes, remembered per user', () => {
+  const reopen = async (ops) => {
+    await view.unmount();
+    view = null;
+    return open(ops);
+  };
+
+  it('come back as they were left', async () => {
+    await open(mediaOps({ service: REGIONS }));
+    await view.step(() => transcribeBox().click());
+    await view.step(() => detectBox().click());
+    const ops = await reopen(mediaOps({ service: REGIONS }));
+    expect(transcribeBox().checked).toBe(false);
+    expect(detectBox().checked).toBe(true);
+    await view.step(async () => button('Detect').click());
+    expect(ops.handleDetectSpeech).toHaveBeenCalled();
+  });
+
+  it('with nothing stored, Detect speech starts by the rule', async () => {
+    await open(mediaOps({ service: ASKS }));
+    expect(transcribeBox().checked).toBe(true);
+    expect(detectBox().checked).toBe(true);
+    await reopen(mediaOps({ service: ASKS, alignmentTokens: [{ id: 's1' }] }));
+    expect(detectBox().checked).toBe(false);
+  });
+
+  it('a stored Detect speech wins over the rule', async () => {
+    await open(mediaOps({ service: ASKS }));
+    await view.step(() => detectBox().click());
+    await reopen(mediaOps({ service: ASKS }));
+    expect(detectBox().checked).toBe(false);
+  });
+
+  it('a step that cannot run is unticked without changing what is stored', async () => {
+    await open(mediaOps({ service: REGIONS }));
+    await view.step(() => detectBox().click());
+    expect(detectBox().checked).toBe(true);
+    // A service that finds its own segments bars Detect speech, and no
+    // service bars Transcribe.
+    await reopen(mediaOps({ service: SELF }));
+    expect(detectBox().checked).toBe(false);
+    await reopen(mediaOps());
+    expect(transcribeBox().checked).toBe(false);
+    await reopen(mediaOps({ service: REGIONS }));
+    expect(detectBox().checked).toBe(true);
+    expect(transcribeBox().checked).toBe(true);
   });
 });

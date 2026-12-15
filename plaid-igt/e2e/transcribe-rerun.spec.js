@@ -148,7 +148,9 @@ async function transcribe(page, { overwrite = false } = {}) {
     .getByRole('group', { name: 'Transcribe' })
     .getByRole('button', { name: 'Options' })
     .click();
-  const box = dialog.getByRole('switch', { name: 'Overwrite human-edited annotations' });
+  const box = dialog.getByRole('switch', {
+    name: 'Replace segments a person made, checked or annotated',
+  });
   await expect(box).not.toBeChecked();
   if (overwrite) await box.check();
   await dialog.getByRole('button', { name: 'Transcribe', exact: true }).click();
