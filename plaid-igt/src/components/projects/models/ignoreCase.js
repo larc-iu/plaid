@@ -1,9 +1,8 @@
 import { useStickyState } from '@ui/hooks/useStickyState.js';
 import { appPrefix } from '@ui/lib/uiConfig.js';
 
-// Ignore case on the speech-to-text scores: a choice of the reader's, kept
-// in this browser and off until ticked. It changes only what the Models tab
-// shows. The model, its training and which model is in use stay as they are.
+// Ignore case on a speech-to-text training's page: kept in this browser and
+// off until ticked.
 
 const isBoolean = (v) => typeof v === 'boolean';
 

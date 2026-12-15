@@ -26,7 +26,6 @@ import {
   unitName,
 } from './labels.js';
 import { TrainingsTable } from './TrainingsTable.jsx';
-import { hasCaseScores, useIgnoreCase, withCaseScores } from './ignoreCase.js';
 
 // The reasons that say the latest training failed while a model is in use.
 const FAILED_REASONS = new Set(['last-run-failed', 'training-failed']);
@@ -111,12 +110,7 @@ export const UnitBlock = ({
           : t('Current model: trained on {n, plural, one {# sentence} other {# sentences}}.', {
               n: trained,
             });
-  // With Ignore case ticked on a training's page, the model's scores with
-  // case ignored, where it has them.
-  const [ignoreCase] = useIgnoreCase();
-  const scores = unit.mainScore
-    ? entryScores(ignoreCase && hasCaseScores(model) ? withCaseScores(model) : model)
-    : [];
+  const scores = unit.mainScore ? entryScores(model) : [];
   const held = model && Number.isInteger(model.heldOutSentences) ? model.heldOutSentences : 0;
   // Its scores are on today's test set, or, after an older model was put
   // back in use, on its own test set when it was trained.

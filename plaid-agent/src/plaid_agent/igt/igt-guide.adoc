@@ -1972,7 +1972,7 @@ A speech-to-text training's page lists every test segment, fifty at a time, with
 Each gives its document and times, which open the document's **Media** tab, then the correct transcription over the model's and the segment's CER.
 Characters the model left out are red on the correct line and characters it added are green on its own line, a replaced character both, each also underlined.
 **Ignore case**, by the scores, shows the CER and WER with case ignored, each segment's CER likewise, and marks no character that differs from the correct one in case alone.
-The choice is kept in the browser, and the transcription block's scores follow it.
+The choice is kept in the browser, and the transcription block always shows the scores with case.
 Trainings scored before this was recorded have no **Ignore case**.
 **Copy segments** puts them on the clipboard as tab-separated text, one line per segment.
 

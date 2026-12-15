@@ -891,8 +891,8 @@ export const speechSegments = (page) =>
  * The tab-separated copy of a speech-to-text report's segments, one line per
  * segment after a header row: document name, start and end in seconds, the
  * checked transcription, the model's, and the segment's CER as a percentage
- * to one decimal place. The header stays English, as every file the app
- * writes does.
+ * to one decimal place, with case ignored when `ignoreCase` says so. The
+ * header stays English, as every file the app writes does.
  */
 const SPEECH_TSV_HEADER = [
   'document',
@@ -903,9 +903,10 @@ const SPEECH_TSV_HEADER = [
   'CER',
 ];
 
-export const speechTsv = (segments, documentName) => {
+export const speechTsv = (segments, documentName, ignoreCase = false) => {
   const lines = [SPEECH_TSV_HEADER.join('\t')];
-  for (const s of segments)
+  for (const s of segments) {
+    const cer = ignoreCase ? s.cerIgnoringCase : s.cer;
     lines.push(
       [
         documentName(s.documentId),
@@ -913,11 +914,12 @@ export const speechTsv = (segments, documentName) => {
         s.end === null ? '' : s.end.toFixed(2),
         s.reference,
         s.prediction,
-        s.cer === null ? '' : (s.cer * 100).toFixed(1),
+        cer === null ? '' : (cer * 100).toFixed(1),
       ]
         .map(cell)
         .join('\t'),
     );
+  }
   return `${lines.join('\n')}\n`;
 };
 
@@ -936,18 +938,14 @@ const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
  * widened to whole graphemes (a letter and its combining marks). Null
  * when the texts are too long to compare.
  *
- * With `ignoreCase`, characters are compared lowercased, so a difference of
- * case alone is not marked, and the runs keep the texts as they are. Where
- * lowercasing changes either text's length, the texts are compared as they are.
+ * With `ignoreCase`, two characters are the same when they are once
+ * lowercased, so a difference of case alone is not marked. The runs keep the
+ * texts as they are.
  */
 export const characterDiff = (reference, prediction, ignoreCase = false) => {
   const a = Array.from(reference);
   const b = Array.from(prediction);
-  const la = ignoreCase ? Array.from(reference.toLowerCase()) : a;
-  const lb = ignoreCase ? Array.from(prediction.toLowerCase()) : b;
-  const folded = la.length === a.length && lb.length === b.length;
-  const ca = folded ? la : a;
-  const cb = folded ? lb : b;
+  const same = (x, y) => x === y || (ignoreCase && x.toLowerCase() === y.toLowerCase());
   const n = a.length;
   const m = b.length;
   if ((n + 1) * (m + 1) > DIFF_CELLS) return null;
@@ -958,7 +956,7 @@ export const characterDiff = (reference, prediction, ignoreCase = false) => {
   for (let i = 1; i <= n; i++)
     for (let j = 1; j <= m; j++)
       d[i * width + j] = Math.min(
-        d[(i - 1) * width + (j - 1)] + (ca[i - 1] === cb[j - 1] ? 0 : 1),
+        d[(i - 1) * width + (j - 1)] + (same(a[i - 1], b[j - 1]) ? 0 : 1),
         d[(i - 1) * width + j] + 1,
         d[i * width + (j - 1)] + 1,
       );
@@ -968,7 +966,7 @@ export const characterDiff = (reference, prediction, ignoreCase = false) => {
   let j = m;
   while (i > 0 || j > 0) {
     const here = d[i * width + j];
-    if (i > 0 && j > 0 && ca[i - 1] === cb[j - 1] && here === d[(i - 1) * width + (j - 1)]) {
+    if (i > 0 && j > 0 && same(a[i - 1], b[j - 1]) && here === d[(i - 1) * width + (j - 1)]) {
       ref.push([a[--i], false]);
       pred.push([b[--j], false]);
     } else if (i > 0 && j > 0 && here === d[(i - 1) * width + (j - 1)] + 1) {

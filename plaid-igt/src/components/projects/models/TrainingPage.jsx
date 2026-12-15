@@ -403,6 +403,8 @@ const Report = ({ runId, request, projectId, names, entry, task, ignoreCase, onI
     setCopying(true);
     const all = [];
     let kind = task;
+    // As on screen: the CER with case ignored when ticked and the report has it.
+    let folded = false;
     try {
       let offset = 0;
       while (offset !== null) {
@@ -416,6 +418,7 @@ const Report = ({ runId, request, projectId, names, entry, task, ignoreCase, onI
         if (!kind && isTranslationReport(page)) kind = 'translation';
         if (!kind && isSpeechReport(page)) kind = SPEECH_TASK;
         all.push(...pageRows(page));
+        folded = ignoreCase && hasCaseScores(page);
         offset =
           Number.isInteger(page?.nextOffset) && page.nextOffset > offset ? page.nextOffset : null;
       }
@@ -429,7 +432,7 @@ const Report = ({ runId, request, projectId, names, entry, task, ignoreCase, onI
     try {
       if (kind === SPEECH_TASK) {
         const rows = speechSegments({ segments: all });
-        await navigator.clipboard.writeText(speechTsv(rows, docName));
+        await navigator.clipboard.writeText(speechTsv(rows, docName, folded));
         notifySuccess(
           t('Copied {n, plural, one {# segment} other {# segments}}.', { n: rows.length }),
         );

@@ -3112,31 +3112,36 @@ const spCaseUnit = () =>
       },
     ],
   });
-const spCaseAnswer = () => ({
+const SP_CASE_SEGMENTS = [
+  {
+    documentId: 'd1',
+    segmentId: 'seg4',
+    start: 5,
+    end: 6,
+    reference: 'Kafo nu',
+    prediction: 'kafo nu',
+    cer: 0.143,
+    cerIgnoringCase: 0,
+  },
+  {
+    documentId: 'd1',
+    segmentId: 'seg5',
+    start: 7,
+    end: 8,
+    reference: 'Su',
+    prediction: 'zu',
+    cer: 0.5,
+    cerIgnoringCase: 0.5,
+  },
+];
+// One segment a page, so that the second comes by Show more.
+const spCaseAnswer = ({ offset = 0 } = {}) => ({
   ...spReportAnswer(),
   scoresIgnoringCase: SP_CASE,
-  segments: [
-    {
-      documentId: 'd1',
-      segmentId: 'seg4',
-      start: 5,
-      end: 6,
-      reference: 'Kafo nu',
-      prediction: 'kafo nu',
-      cer: 0.143,
-      cerIgnoringCase: 0,
-    },
-    {
-      documentId: 'd1',
-      segmentId: 'seg5',
-      start: 7,
-      end: 8,
-      reference: 'Su',
-      prediction: 'zu',
-      cer: 0.5,
-      cerIgnoringCase: 0.5,
-    },
-  ],
+  total: SP_CASE_SEGMENTS.length,
+  offset,
+  nextOffset: offset + 1 < SP_CASE_SEGMENTS.length ? offset + 1 : null,
+  segments: SP_CASE_SEGMENTS.slice(offset, offset + 1),
 });
 
 describe('Ignore case on speech-to-text scores', () => {
@@ -3151,35 +3156,41 @@ describe('Ignore case on speech-to-text scores', () => {
     );
   const segmentCer = (v, n) =>
     v.container.querySelector(`[data-segment="${n}"] [data-testid="segment-cer"]`).textContent;
+  const box = (v) => v.container.querySelector('[data-testid="ignore-case"]');
+  const tick = async (v) => {
+    await v.step(async () => box(v).click());
+    await settle(v);
+  };
+  const more = async (v) => {
+    await v.step(async () => button(v.container, 'Show more').click());
+    await settle(v);
+  };
 
   it('has no checkbox for a training scored before those scores were recorded', async () => {
     localStorage.setItem('plaid_igt_models_ignore_case', 'true');
     const client = fakeClient({ answer: spReportAnswer });
     const v = await mount(project(status({ al: spUnit() }), SP_ON), { path: at, client });
     await settle(v);
-    expect(v.container.querySelector('[data-testid="ignore-case"]')).toBe(null);
+    expect(box(v)).toBe(null);
     expect(rows(v)[0]).toEqual(['CER', '18.3%', '25.1%']);
     expect(segmentCer(v, 1)).toBe('CER 10.0%');
   });
 
-  it('is off by default, and ticked shows the scores and marks with case ignored, remembered', async () => {
+  it('is off by default, and ticked shows the scores, marks and copy with case ignored, remembered', async () => {
     const client = fakeClient({ answer: spCaseAnswer });
     const v = await mount(project(status({ al: spCaseUnit() }), SP_ON), { path: at, client });
     await settle(v);
-    const box = v.container.querySelector('[data-testid="ignore-case"]');
-    expect(box.closest('label').textContent).toBe('Ignore case');
-    expect(box.checked).toBe(false);
+    expect(box(v).closest('label').textContent).toBe('Ignore case');
+    expect(box(v).checked).toBe(false);
     expect(rows(v)).toEqual([
       ['CER', '18.3%', '25.1%'],
       ['WER', '47.2%', ''],
     ]);
     expect(segmentCer(v, 1)).toBe('CER 14.3%');
     expect(marks(v, 1)).toEqual(['K', 'k']);
-    expect(marks(v, 2)).toEqual(['S', 'z']);
 
-    await v.step(async () => box.click());
-    await settle(v);
-    expect(v.container.querySelector('[data-testid="ignore-case"]').checked).toBe(true);
+    await tick(v);
+    expect(box(v).checked).toBe(true);
     expect(rows(v)).toEqual([
       ['CER', '12.1%', '20.0%'],
       ['WER', '30.5%', ''],
@@ -3190,28 +3201,90 @@ describe('Ignore case on speech-to-text scores', () => {
       'Kafo nu',
       'kafo nu',
     ]);
-    // A difference beyond case is still marked.
-    expect(marks(v, 2)).toEqual(['S', 'z']);
     expect(localStorage.getItem('plaid_igt_models_ignore_case')).toBe('true');
 
-    // The same choice gives the card its scores with case ignored.
-    const w = await mount(project(status({ al: spCaseUnit() }), SP_ON), {
-      path: '/projects/p1?tab=models&models=speech-to-text',
-    });
-    await settle(w);
-    expect(
-      block(w.container, 'al').querySelector('[data-testid="model-in-use"]').textContent,
-    ).toMatch(/character error rate \(CER\) 12\.1% and word error rate \(WER\) 30\.5%/);
+    // The next page comes with case ignored too, and a difference beyond case
+    // is still marked.
+    await more(v);
+    expect(segmentCer(v, 2)).toBe('CER 50.0%');
+    expect(marks(v, 2)).toEqual(['S', 'z']);
+
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await v.step(async () => button(v.container, 'Copy segments').click());
+    await settle(v);
+    const cers = (text) =>
+      text
+        .trim()
+        .split('\n')
+        .slice(1)
+        .map((l) => l.split('\t').at(-1));
+    expect(cers(writeText.mock.calls[0][0])).toEqual(['0.0', '50.0']);
+    await tick(v);
+    await v.step(async () => button(v.container, 'Copy segments').click());
+    await settle(v);
+    expect(cers(writeText.mock.calls[1][0])).toEqual(['14.3', '50.0']);
   });
 
-  it('leaves the card on the strict scores while it is off', async () => {
+  it('leaves the Models tab card and trainings table on the strict scores while ticked', async () => {
+    localStorage.setItem('plaid_igt_models_ignore_case', 'true');
     const v = await mount(project(status({ al: spCaseUnit() }), SP_ON), {
       path: '/projects/p1?tab=models&models=speech-to-text',
     });
     await settle(v);
-    expect(
-      block(v.container, 'al').querySelector('[data-testid="model-in-use"]').textContent,
-    ).toMatch(/character error rate \(CER\) 18\.3% and word error rate \(WER\) 47\.2%/);
+    const b = block(v.container, 'al');
+    expect(b.querySelector('[data-testid="model-in-use"]').textContent).toMatch(
+      /character error rate \(CER\) 18\.3% and word error rate \(WER\) 47\.2%/,
+    );
+    expect(texts(b.querySelector('table'), 'tbody tr td')[3]).toBe('18.3%');
+    expect(box(v)).toBe(null);
+  });
+
+  it('shows no comparison value where the model then in use has no scores with case ignored', async () => {
+    localStorage.setItem('plaid_igt_models_ignore_case', 'true');
+    const unit = spCaseUnit();
+    unit.history[0].incumbent = { runId: 's1', scores: SP_SCORES };
+    const client = fakeClient({ answer: spCaseAnswer });
+    const v = await mount(project(status({ al: unit }), SP_ON), { path: at, client });
+    await settle(v);
+    expect(rows(v)).toEqual([
+      ['CER', '12.1%', ''],
+      ['WER', '30.5%', ''],
+    ]);
+  });
+
+  it('has the checkbox on the page of a run the status no longer lists, by its report', async () => {
+    const client = fakeClient({ answer: spCaseAnswer });
+    const v = await mount(project(status({ al: spCaseUnit() }), SP_ON), {
+      path: '/projects/p1?tab=models&training=gone',
+      client,
+    });
+    await settle(v);
+    expect(box(v).checked).toBe(false);
+    expect(rows(v)[0].slice(0, 2)).toEqual(['CER', '18.3%']);
+    await tick(v);
+    expect(rows(v)[0].slice(0, 2)).toEqual(['CER', '12.1%']);
+    expect(segmentCer(v, 1)).toBe('CER 0.0%');
+  });
+
+  it("has no checkbox and changes nothing on a translation training's page", async () => {
+    localStorage.setItem('plaid_igt_models_ignore_case', 'true');
+    const client = fakeClient({
+      answer: (d) => ({ ...trReportAnswer(TR_SENTENCES(2))(d), scoresIgnoringCase: SP_CASE }),
+    });
+    const unit = trUnit({
+      history: [
+        { ...TR_HISTORY[0], scoresIgnoringCase: [{ key: 'chrf', value: 99 }] },
+        ...TR_HISTORY.slice(1),
+      ],
+    });
+    const v = await mount(project(status({ tr: unit })), {
+      path: '/projects/p1?tab=models&training=t2',
+      client,
+    });
+    await settle(v);
+    expect(box(v)).toBe(null);
+    expect(rows(v)[0]).toEqual(['chrF', '41.4', '30.0']);
   });
 });
 

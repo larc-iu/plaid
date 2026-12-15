@@ -721,10 +721,10 @@ describe('speech-to-text', () => {
       { text: 'Kaf', changed: false },
       { text: 'o', changed: true },
     ]);
-    // İ lowercases to two characters: those texts are compared as they are.
-    expect(characterDiff('İz', 'iz', true).reference).toEqual([
+    // İ lowercases to two characters, so it differs from i: only it is marked.
+    expect(characterDiff('İstanbul Kafo', 'istanbul kafo', true).reference).toEqual([
       { text: 'İ', changed: true },
-      { text: 'z', changed: false },
+      { text: 'stanbul Kafo', changed: false },
     ]);
   });
 
@@ -759,6 +759,11 @@ describe('speech-to-text', () => {
       'document\tstart\tend\tcorrect transcription\tmodel transcription\tCER\n' +
         'Frog\t1.50\t3.00\ta b\t\t25.0\n' +
         '\t\t\t\t\t\n',
+    );
+    // With case ignored, the CER with case ignored, blank where there is none.
+    expect(speechTsv([{ ...rows[0], cerIgnoringCase: 0.1 }], () => 'Frog', true)).toBe(
+      'document\tstart\tend\tcorrect transcription\tmodel transcription\tCER\n' +
+        'Frog\t1.50\t3.00\ta b\t\t10.0\n',
     );
   });
 });
