@@ -28,7 +28,7 @@
  *     writes?: ["transcript"],          // products it makes (PRODUCTS, below)
  *     needs?: ["segments"],             // products a request must hand it
  *     accepts?: ["segments"],           // products it uses when handed, else makes
- *     field?: { scope, name },          // the field a service that writes `field` fills
+ *     field?: { scope, name, id? },     // the field a service that writes `field` fills
  *     preferWhenNoDefault?: true,       // chosen first where no default is set (below)
  *   }
  *
@@ -44,10 +44,11 @@
  * finds its own writes `segments` beside `transcript`.
  *
  * A service that writes `field` names the field it fills as `field`:
- * `{scope: 'Sentence' | 'Word' | 'Morpheme', name}`. A service that writes
- * morphemes replies with `morphemes`, the ids of the morpheme tokens it wrote,
- * and a request hands them on as `morphemes` to a service that needs or
- * accepts them.
+ * `{scope: 'Sentence' | 'Word' | 'Morpheme', name, id?}`, `id` the field's
+ * layer id when the service knows it. An app matches a project's field by
+ * `id` when given, else by scope and name. A product the document stores
+ * (morphemes, glosses, a field, the translation) is never handed on: a later
+ * step reads it from the document, and `needs` says only when it can run.
  *
  * A service declaring `preferWhenNoDefault: true` asks to be the one a
  * picker starts on where the project names no default for the task and the
@@ -145,10 +146,8 @@ export const PRODUCTS = Object.freeze({
   /** The words and sentences of a document's text. */
   TOKENS: 'tokens',
   /**
-   * The morphemes of each word. A service that writes them replies with
-   * `morphemes`, the ids of the morpheme tokens it wrote, and a request hands
-   * them on as `morphemes` to a service that needs or accepts them, which then
-   * works on those alone.
+   * The morphemes of each word. Written to the document, so a later step
+   * reads them there and is handed nothing.
    */
   MORPHEMES: 'morphemes',
   /** A gloss for each morpheme. */
@@ -204,8 +203,8 @@ export const PRODUCTS = Object.freeze({
  * @property {string[]} [needs] Products a request must hand it.
  * @property {string[]} [accepts] Products it uses when a request hands them,
  *   and otherwise makes itself.
- * @property {{scope: string, name: string}} [field] The field a service that
- *   writes `field` fills.
+ * @property {{scope: string, name: string, id?: string}} [field] The field a
+ *   service that writes `field` fills.
  * @property {boolean} [preferWhenNoDefault] A picker starts on this service
  *   where the project sets no default for the task and nobody has chosen.
  * @property {string} [model] The model it runs, when it names one.
@@ -291,16 +290,21 @@ export function serviceAccepts(service) {
 
 /**
  * The field `service` fills, as its declared `extras.field` says, when it
- * writes `field`: `{scope, name}`, or null.
- * @param {{extras?: {writes?: string[], field?: {scope?: string, name?: string}}}} service
- * @returns {{scope: string, name: string} | null}
+ * writes `field`: `{scope, name}` with `id` when declared, or null.
+ * @param {{extras?: {writes?: string[], field?: {scope?: string, name?: string, id?: string}}}} service
+ * @returns {{scope: string, name: string, id?: string} | null}
  */
 export function serviceField(service) {
   const field = service?.extras?.field;
+  const text = (v) => typeof v === 'string' && v.trim() !== '';
   if (!serviceWrites(service).includes(PRODUCTS.FIELD)) return null;
-  if (!['Sentence', 'Word', 'Morpheme'].includes(field?.scope)) return null;
-  if (typeof field.name !== 'string' || !field.name.trim()) return null;
-  return { scope: field.scope, name: field.name };
+  if (!['Sentence', 'Word', 'Morpheme'].includes(field?.scope) || !text(field.name)) return null;
+  if (field.id !== undefined && !text(field.id)) return null;
+  return {
+    scope: field.scope,
+    name: field.name,
+    ...(field.id !== undefined ? { id: field.id } : {}),
+  };
 }
 
 /**

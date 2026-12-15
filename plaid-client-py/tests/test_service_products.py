@@ -93,11 +93,14 @@ def test_each_kind_of_analysis_service_declares_what_it_writes():
                                    field={'scope': 'Morpheme', 'name': 'Type'})
     assert morpheme_tagger['needs'] == ['morphemes']
     assert 'field' not in fused
+    with_id = build_extras([TASKS.TAG], writes=['field'], field={'scope': 'Word', 'name': 'POS', 'id': 'sl1'})
+    assert with_id['field'] == {'scope': 'Word', 'name': 'POS', 'id': 'sl1'}
+    # A tokenizer may leave its products unsaid.
+    assert 'writes' not in build_extras([TASKS.TOKENIZE])
 
 
 @pytest.mark.parametrize('task,kwargs', [
     # Undeclared.
-    (TASKS.TOKENIZE, {}),
     (TASKS.ANALYZE, {}),
     (TASKS.TRANSLATE, {}),
     (TASKS.TAG, {}),
@@ -126,7 +129,8 @@ def test_an_analysis_declaration_that_does_not_hold_is_refused(task, kwargs):
     {'scope': 'Word'},
     {'scope': 'Word', 'name': ''},
     {'scope': 'word', 'name': 'POS'},
-    {'scope': 'Word', 'name': 'POS', 'id': 'x'},
+    {'scope': 'Word', 'name': 'POS', 'id': ''},
+    {'scope': 'Word', 'name': 'POS', 'layer': 'x'},
     'POS',
 ])
 def test_a_service_that_writes_field_names_it(field):

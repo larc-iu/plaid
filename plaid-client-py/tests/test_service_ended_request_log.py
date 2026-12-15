@@ -54,7 +54,7 @@ def _run(said, status=403):
                 # parser does ("230 of 300 sentences were parsed").
                 raise RuntimeError('230 of 300 sentences were parsed, each in full.') from e
 
-    svc = Writer('tok:x', 'Writer', 'x', tasks=[TASKS.TOKENIZE], writes=['tokens'])
+    svc = Writer('tok:x', 'Writer', 'x', tasks=[TASKS.TOKENIZE])
     svc.client = _Client()
     helper = _Helper()
     svc.handle_service_request({'operation_group': {'id': 'g1'}}, helper).join(5)
@@ -106,7 +106,7 @@ def test_a_document_another_holds_is_one_line_in_the_log(capsys):
                                     'Try again once they\'re done.', status=423,
                                     response_data=e.response_data) from e
 
-    svc = Writer('tok:x', 'Writer', 'x', tasks=[TASKS.TOKENIZE], writes=['tokens'])
+    svc = Writer('tok:x', 'Writer', 'x', tasks=[TASKS.TOKENIZE])
     svc.client = _Client()
     helper = _Helper()
     svc.handle_service_request({}, helper).join(5)

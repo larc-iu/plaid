@@ -200,10 +200,8 @@ class PRODUCTS:
     TRANSCRIPT = 'transcript'
     # The words and sentences of a document's text.
     TOKENS = 'tokens'
-    # The morphemes of each word. A service that writes them replies with
-    # ``morphemes``, the ids of the morpheme tokens it wrote, and a request
-    # hands them on as ``morphemes`` to a service that needs or accepts them,
-    # which then works on those alone.
+    # The morphemes of each word. Written to the document, so a later step
+    # reads them there and is handed nothing.
     MORPHEMES = 'morphemes'
     # A gloss for each morpheme.
     GLOSSES = 'glosses'
@@ -235,9 +233,10 @@ def _products(name, given):
     return out
 
 
-# The products each analysis task's service may write. Each writes at least
-# one of them. A tokenizer writes tokens, a translator the translation and a
-# tagger its field. An analyser writes morphemes and glosses, or one of them.
+# The products each analysis task's service may write. A tokenizer writes
+# tokens, a translator the translation and a tagger its field. An analyser
+# writes morphemes and glosses, or one of them. Each but a tokenizer must say
+# (no dialog reads a tokenizer's, and UD shares that task).
 _ANALYSIS_WRITES = {
     TASKS.TOKENIZE: {PRODUCTS.TOKENS},
     TASKS.ANALYZE: {PRODUCTS.MORPHEMES, PRODUCTS.GLOSSES},
@@ -245,9 +244,11 @@ _ANALYSIS_WRITES = {
     TASKS.TRANSLATE: {PRODUCTS.TRANSLATION},
 }
 
-# The analysis steps a service may be handed a product from, in the order they
-# run. An analysis service is one step, the step of the last product it
-# writes, and is handed only morphemes, from a step before its own.
+# The analysis steps in the order they run. An analysis service is one step,
+# the step of the last product it writes, and may need or accept only
+# morphemes, from a step before its own. Every analysis step writes to the
+# document, so needs and accepts say only when a step can run: nothing is
+# handed on.
 _ANALYSIS_STEPS = (PRODUCTS.MORPHEMES, PRODUCTS.GLOSSES, PRODUCTS.FIELD)
 
 # The scopes a ``field`` names a field at.
@@ -268,6 +269,8 @@ def _check_products(tasks, writes, needs, accepts):
         if task not in tasks:
             continue
         if not writes:
+            if task == TASKS.TOKENIZE:
+                continue
             raise ValueError(f'a {task} service declares what it writes')
         if not set(writes) <= allowed:
             raise ValueError(f'a {task} service writes only {sorted(allowed)}')
@@ -289,7 +292,7 @@ def _check_analysis_inputs(writes, needs, accepts):
     if taken:
         own = max((_ANALYSIS_STEPS.index(p) for p in writes if p in _ANALYSIS_STEPS), default=-1)
         if own <= 0:
-            raise ValueError('an analysis service is handed morphemes only by a step before its own')
+            raise ValueError('an analysis service needs or accepts morphemes only from a step before its own')
     if writes == [PRODUCTS.GLOSSES] and PRODUCTS.MORPHEMES not in needs:
         raise ValueError('a service that glosses and does not segment needs morphemes')
 
@@ -316,11 +319,17 @@ def _field(writes, field):
         if field is not None:
             raise ValueError('field goes with writes naming field')
         return None
-    if not isinstance(field, dict) or field.get('scope') not in _FIELD_SCOPES \
-            or not isinstance(field.get('name'), str) or not field['name'].strip() or set(field) - {'scope', 'name'}:
+    def text(v):
+        return isinstance(v, str) and bool(v.strip())
+
+    if not isinstance(field, dict) or field.get('scope') not in _FIELD_SCOPES or not text(field.get('name')) \
+            or set(field) - {'scope', 'name', 'id'} or ('id' in field and not text(field['id'])):
         raise ValueError(f"a service that writes field names it: field={{'scope': one of {list(_FIELD_SCOPES)}, "
-                         "'name': the field's name}")
-    return {'scope': field['scope'], 'name': field['name']}
+                         "'name': the field's name, 'id': its layer's id, optional}")
+    out = {'scope': field['scope'], 'name': field['name']}
+    if 'id' in field:
+        out['id'] = field['id']
+    return out
 
 
 def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=False,
@@ -351,15 +360,18 @@ def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=Fa
             there are none accepts ``segments``.
         field: The field a service that writes ``field`` fills, as
             ``{'scope': 'Word', 'name': 'POS'}``, the scope ``'Sentence'``,
-            ``'Word'`` or ``'Morpheme'``. Given only with ``writes`` naming
-            ``field``.
+            ``'Word'`` or ``'Morpheme'``, with ``'id'``, the field's layer
+            id, when the service knows it. An app matches a project's field
+            by ``id`` when given, else by scope and name. Given only with
+            ``writes`` naming ``field``.
 
-    A ``tokenize``, ``analyze``, ``tag`` or ``translate`` service must say
-    what it writes, as a speech service must: a tokenizer writes ``tokens``,
-    a tagger ``field``, a translator ``translation``, and an analyser
-    ``morphemes`` and ``glosses``, or one of them. One that glosses and does
-    not segment needs ``morphemes``. An analysis service needs or accepts
-    only ``morphemes``, and only when it writes glosses or a field.
+    An ``analyze``, ``tag`` or ``translate`` service must say what it
+    writes, as a speech service must: a tagger writes ``field``, a
+    translator ``translation``, and an analyser ``morphemes`` and
+    ``glosses``, or one of them. One that glosses and does not segment needs
+    ``morphemes``. An analysis service needs or accepts only ``morphemes``,
+    and only when it writes glosses or a field. A tokenizer may say it
+    writes ``tokens``.
 
     A product is in one list at most, and ``needs`` or ``accepts`` come with
     ``writes``. Each list is in the extras only when it names something.

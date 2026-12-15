@@ -48,7 +48,7 @@ def test_param_builders_and_options_normalize():
 
 def test_build_extras_assembles_standard_shape():
     extras = build_extras(
-        tasks=[TASKS.TOKENIZE], writes=['tokens'],
+        tasks=[TASKS.TOKENIZE],
         summary='## Hi',
         parameters=[Param.string('note', 'Note')],
         extra={'custom': 1},
@@ -172,7 +172,7 @@ def test_base_service_assembles_extras_and_forwards_them():
             pass
 
     svc = MyService('tok:test', 'Test', 'short',
-                    tasks=[TASKS.TOKENIZE], writes=['tokens'],
+                    tasks=[TASKS.TOKENIZE],
                     summary='## sum',
                     parameters=[Param.enum('language', 'L', ['english'])])
     assert svc.extras['tasks'] == ['tokenize']
@@ -236,7 +236,7 @@ def _make_sync_service(serve=None):
         def process_request(self, request_data, response_helper):
             pass
 
-    svc = MyService('tok:test', 'Test', 'short', tasks=[TASKS.TOKENIZE], writes=['tokens'])
+    svc = MyService('tok:test', 'Test', 'short', tasks=[TASKS.TOKENIZE])
     svc.client = FakeClient()
     return svc
 
@@ -372,7 +372,7 @@ def test_non_delegating_service_ignores_delegation_and_stays_single_flight():
             calls.append(dict(request_data))
             response_helper.complete(None)
 
-    svc = MyService('tok:x', 'Tok', 'x', tasks=[TASKS.TOKENIZE], writes=['tokens'])
+    svc = MyService('tok:x', 'Tok', 'x', tasks=[TASKS.TOKENIZE])
     assert 'delegation' not in svc.extras
     svc.client = object()
     helper = _Helper()
@@ -1427,7 +1427,7 @@ def test_the_failure_funnel_prefixes_a_fault_and_passes_a_refusal_through():
         def process_request(self, request_data, response_helper):
             raise request_data['boom']
 
-    svc = MyService('tok:x', 'Tok', 'x', tasks=[TASKS.TOKENIZE], writes=['tokens'])
+    svc = MyService('tok:x', 'Tok', 'x', tasks=[TASKS.TOKENIZE])
     svc.client = object()
     helper = _Helper()
     svc.handle_service_request(
@@ -1451,7 +1451,7 @@ def test_a_refusal_is_logged_without_a_traceback_and_a_fault_with_one(capsys):
         def process_request(self, request_data, response_helper):
             raise request_data['boom']
 
-    svc = MyService('tok:x', 'Tok', 'x', tasks=[TASKS.TOKENIZE], writes=['tokens'])
+    svc = MyService('tok:x', 'Tok', 'x', tasks=[TASKS.TOKENIZE])
     svc.client = object()
     svc.handle_service_request({'boom': Refusal('Choose the gloss field.')}, _Helper()).join(5)
     out = capsys.readouterr()

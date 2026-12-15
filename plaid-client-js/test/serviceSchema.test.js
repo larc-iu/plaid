@@ -90,6 +90,11 @@ test('serviceField reads the field a service that writes field names', () => {
   assert.equal(serviceField({ extras: { writes: ['field'], field: { scope: 'word', name: 'POS' } } }), null);
   assert.equal(serviceField({ extras: { writes: ['field'], field: { scope: 'Word', name: ' ' } } }), null);
   assert.equal(serviceField(null), null);
+  assert.deepEqual(
+    serviceField({ extras: { writes: ['field'], field: { scope: 'Word', name: 'POS', id: 'sl1' } } }),
+    { scope: 'Word', name: 'POS', id: 'sl1' },
+  );
+  assert.equal(serviceField({ extras: { writes: ['field'], field: { scope: 'Word', name: 'POS', id: '' } } }), null);
   assert.equal(TASKS.TAG, 'tag');
 });
 
