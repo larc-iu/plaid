@@ -759,7 +759,8 @@ class Trainer:
                 'heldOutSentences': {fid: sum(1 for e in by_field[fid].get(d) or [] if e['id'] in held_sentences[fid])
                                      for fid in by_field},
                 'side': side, 'override': override}
-        self.records.set_project_split(project_id, unit, [d for d in facts if facts[d]['side'] == HELD_OUT],
+        # A tag-only document keeps its side in the facts, out of the project's held-out list.
+        self.records.set_project_split(project_id, unit, [d for d in documents if facts[d]['side'] == HELD_OUT],
                                        facts)
         self.records.set_field_splits(project_id, {
             fid: (u, splits[fid].held_out_ids if fid in splits else None) for fid, u in units.items()})

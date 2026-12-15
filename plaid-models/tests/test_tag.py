@@ -162,7 +162,7 @@ def test_a_tiny_crf_trains_and_tags_on_a_cpu(tmp_path):
     scores = plugin.score(artifact, examples([['a', 'house', 'runs', 'oh']]), lambda m: None)
     rows = scores.pop('sentences')
     # "oh" is blank and left blank: it counts not at all.
-    assert scores == {'word_accuracy': 1.0, 'words': 3, 'correct': 3, 'predicted_words': 3}
+    assert scores == {'word_accuracy': 1.0, 'words': 3, 'correct': 3, 'predicted_words': 3, 'test_units': 4}
     assert rows[0]['words'][3] == {'form': 'oh', 'expected': '', 'predicted': '', 'correct': True,
                                    'counted': False}
     model = plugin.load(artifact)
@@ -181,12 +181,16 @@ def test_a_score_counts_only_units_with_a_correct_or_proposed_value():
     held = valued(10, 0)  # 100 units, 10 with a value
     nothing = tg.score(held, [[''] * 10 for _ in held])
     nothing.pop('sentences')
-    assert nothing == {'word_accuracy': 0.0, 'words': 10, 'correct': 0, 'predicted_words': 0}
+    assert nothing == {'word_accuracy': 0.0, 'words': 10, 'correct': 0, 'predicted_words': 0, 'test_units': 100}
     # All ten right, and five blanks wrongly given a value.
     answers = [['V'] + (['X'] if i < 5 else ['']) + [''] * 8 for i in range(10)]
     some = tg.score(held, answers)
     rows = some.pop('sentences')
-    assert some == {'word_accuracy': 10 / 15, 'words': 15, 'correct': 10, 'predicted_words': 15}
+    assert some == {'word_accuracy': 10 / 15, 'words': 15, 'correct': 10, 'predicted_words': 15, 'test_units': 100}
+    # The test set is 100 words big, whatever the score counts.
+    said = notice(FIRST_MODEL, project_id=F.PID, task=TAG, unit_id=POS, field='POS', run_id='r1', scores=some,
+                  level=WORD_LEVEL)
+    assert said['body'] == 'Score: 67%. Tested on 100 words.' and said['data']['testCount'] == 100
     # A blank left blank is kept in its sentence's row, marked not counted, and never wrong.
     assert rows[0]['words'][2] == {'form': 'w0-2', 'expected': '', 'predicted': '', 'correct': True,
                                    'counted': False}
@@ -201,7 +205,7 @@ def test_the_baseline_is_scored_on_its_own_answers_with_its_own_total():
     scores = tg.score(held, [['DET', 'N', 'N']])
     rows = scores.pop('sentences')
     # The model gives all three a value: three counted, one right.
-    assert scores == {'word_accuracy': 1 / 3, 'words': 3, 'correct': 1, 'predicted_words': 3}
+    assert scores == {'word_accuracy': 1 / 3, 'words': 3, 'correct': 1, 'predicted_words': 3, 'test_units': 3}
     base = baseline_scores('crf', train, held, rows)
     # the: DET, right. zzz: unseen, unanswered, and blank left blank. oh: seen blank, blank left blank.
     # So the baseline counts one unit where the model counts three. zzz counts for the model (it said N),
@@ -227,7 +231,7 @@ def test_no_counted_unit_is_no_figure():
     held = valued(2, None)
     scores = tg.score(held, [[''] * 10 for _ in held])
     rows = scores.pop('sentences')
-    assert scores == {'word_accuracy': None, 'words': 0, 'correct': 0, 'predicted_words': 0}
+    assert scores == {'word_accuracy': None, 'words': 0, 'correct': 0, 'predicted_words': 0, 'test_units': 20}
     base = baseline_scores('crf', examples([['oh']]), held, rows)
     assert base == {'baseline_correct': 0, 'baseline_words': 0, 'baseline_unanswered': 0,
                     'correct_on_baseline_unanswered': 0}
@@ -308,12 +312,13 @@ def test_the_tag_report_is_the_gloss_shape_with_values():
 
 def test_a_tag_notice_counts_its_words_or_morphemes():
     args = notice(FIRST_MODEL, project_id=F.PID, task=TAG, unit_id=POS, field='POS', run_id='r1',
-                  scores={'word_accuracy': 0.9, 'words': 40}, test_sentences=8, level=WORD_LEVEL)
+                  scores={'word_accuracy': 0.9, 'words': 15, 'test_units': 40}, test_sentences=8,
+                  level=WORD_LEVEL)
     assert args['title'] == 'The first tagging model for POS is in use'
     assert args['data']['metric'] == 'wordAccuracy' and args['data']['testCount'] == 40
     assert args['body'] == 'Score: 90%. Tested on 40 words.'
     morphemes = notice(FIRST_MODEL, project_id=F.PID, task=TAG, unit_id=F.NOTE, field='Morph note', run_id='r1',
-                       scores={'word_accuracy': 0.9, 'words': 1}, level=MORPHEME_LEVEL)
+                       scores={'word_accuracy': 0.9, 'words': 1, 'test_units': 1}, level=MORPHEME_LEVEL)
     assert morphemes['body'] == 'Score: 90%. Tested on 1 morpheme.'
     assert TASKS[TAG].metric == 'word_accuracy'
 
@@ -506,4 +511,30 @@ def test_a_document_with_only_tag_values_has_its_side(tmp_path):
     sides = {d: f['side'] for d, f in split['documents'].items()}
     assert set(sides) == {d['id'] for d in docs}
     assert set(sides.values()) == {'train', 'held-out'}
-    assert split['held_out_documents'] == [d for d, side in sides.items() if side == 'held-out']
+    # Held out by the tag field alone: never in the project's list, which other tasks show.
+    assert split['held_out_documents'] == []
+
+
+def test_tag_only_documents_split_by_document_stay_out_of_the_projects_held_out_list(tmp_path):
+    # Twelve documents with a checked gloss, and twelve more with tag values alone, enough for the
+    # tag field to be split by document.
+    glossed = tdocs(per=24)
+    tagged = [tag_doc(f'x{i}', [PATTERNS[(i + k) % len(PATTERNS)] for k in range(24)]) for i in range(12)]
+    for d in tagged:
+        d['text_layers'][0]['token_layers'][2]['span_layers'][0]['spans'] = []
+    on = {'igt': {'trainedModels': {'fields': {POS: True, F.GLOSS: True}}}}
+    lists = []
+    for tag, folder in ((None, 'a'), ('crf', 'b')):
+        client = F.FakeClient(tag_project(on), copy.deepcopy(glossed + tagged))
+        home = Home(tmp_path / folder)
+        trainer(client, home, tag=tag).run()
+        split = home.records.project_split(F.PID)
+        lists.append((split['held_out_documents'], status_of(client)['split']))
+        if tag:
+            run = home.records.run(home.records.active(F.PID, POS).run_id)
+            assert run['split']['unit'] == 'document'
+            sides = {d: f['side'] for d, f in split['documents'].items()}
+            assert {d['id'] for d in tagged} <= set(sides)
+            held_tagged = [d['id'] for d in tagged if sides[d['id']] == 'held-out']
+            assert held_tagged and not set(held_tagged) & set(split['held_out_documents'])
+    assert lists[0] == lists[1]

@@ -52,9 +52,10 @@ METRICS = {GLOSS: ('word_accuracy', 'wordAccuracy'), TRANSLATION: ('chrf', 'chrf
 
 _TASK_NAMES = {GLOSS: 'word analysis', TRANSLATION: 'translation', SPEECH: 'speech-to-text', TAG: 'tagging'}
 
-#: What each task's main score is over: the record's count key, and its noun.
+#: How big each task's test set is, as a notice says it: the record's count key, and its noun. A tag
+#: unit's is every unit of its test sentences, blank ones included, not only those its score counts.
 SIZES = {GLOSS: ('words', 'word'), TRANSLATION: ('sentence_count', 'sentence'), SPEECH: ('segment_count', 'segment'),
-         TAG: ('words', 'word')}
+         TAG: ('test_units', 'word')}
 
 _TITLES = {
     FAILED: 'The {task} model{for_field} failed to train',

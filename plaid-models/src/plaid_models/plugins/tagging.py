@@ -27,7 +27,8 @@ not at all, so a miss (a value given none or another value) and an
 addition (a blank given a value) are both wrong. They go by the gloss
 task's keys: ``words`` the units counted, ``correct`` those right,
 ``word_accuracy`` the share (None when none counts), ``predicted_words``
-those the model gave a value. The report rows are the gloss report's, each
+those the model gave a value, and ``test_units`` every unit of the scored
+sentences, blank ones included, which says how big the test set is. The report rows are the gloss report's, each
 unit a word whose ``expected`` and ``predicted`` are its values, ``''`` for
 none, every unit kept (so a row reads as its sentence), one blank and left
 blank marked ``counted: False`` (``reports.build_tag_report``).
@@ -167,9 +168,10 @@ def counted(expected: str, got: str) -> bool:
 def score(examples: List[dict], predictions: List[List[str]]) -> dict:
     """The held-out scores of ``predictions`` (one label per unit of each
     example) with the report's rows under ``sentences``."""
-    words = right = given = 0
+    words = right = given = units = 0
     rows = []
     for e, labels in zip(examples, predictions):
+        units += len(e['units'])
         row = []
         for u, got in zip(e['units'], labels):
             ok = got == u['value']
@@ -183,7 +185,7 @@ def score(examples: List[dict], predictions: List[List[str]]) -> dict:
             row.append(entry)
         rows.append({'id': e['id'], 'words': row})
     return {'word_accuracy': right / words if words else None, 'words': words, 'correct': right,
-            'predicted_words': given, 'sentences': rows}
+            'predicted_words': given, 'test_units': units, 'sentences': rows}
 
 
 def tag_result(document_id, sentences: int, *, written=0, filled=0, no_value=0) -> dict:

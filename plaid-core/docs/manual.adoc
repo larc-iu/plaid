@@ -3242,6 +3242,7 @@ It is split by the same rule over the project's documents and its own sentences,
 
 A score counts only the units of the held-out sentences whose correct value or scored answer is a value, so a miss and a value added to a blank unit are both wrong, and a blank unit left blank is not counted.
 The model's score is the share of those it gets right, recorded under the gloss model's keys, `word_accuracy` over `words`, a morpheme field's morphemes counting as its words, and none when no unit counts.
+`test_units` is every unit of the held-out sentences, blank ones included, and is what a notice gives as the size of the test set.
 Beside it, as for a gloss model, is the most frequent value of each form in the training sentences, scored the same way on its own answers, `baseline_correct` of its own total `baseline_words`.
 A form seen in training whose most frequent value is blank is answered "no value", and only a new form or a tie goes unanswered, which is scored as no value.
 The third figure, `correct_on_baseline_unanswered` of `baseline_unanswered`, is the model's right answers among the units the baseline leaves unanswered, counted by the same rule on the model's answers.
