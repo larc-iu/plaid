@@ -816,7 +816,7 @@ describe('a unit block', () => {
     expect(block(y.container).querySelector('[data-unit-state]')).toBe(null);
   });
 
-  it('gives a maintainer Train now on each field, which asks for that field alone and says Training started', async () => {
+  it('gives a maintainer Train now on each field, which asks for that field alone and says Training initiated', async () => {
     const client = fakeClient({ answer: () => ({ started: true }) });
     const v = await mount(project(status({ g1: unit() })), { client });
     await settle(v);
@@ -833,7 +833,7 @@ describe('a unit block', () => {
       undefined,
       { noOperation: true },
     );
-    expect(notifySuccess).toHaveBeenCalledWith('Training started');
+    expect(notifySuccess).toHaveBeenCalledWith('Training initiated');
   });
 
   it("shows the service's refusal as it stands", async () => {
@@ -1553,7 +1553,7 @@ describe('the trainings table', () => {
         'Success · Current model',
         'More training data',
       ],
-      // Started by the person who asked, by name.
+      // Initiated by the person who asked, by name.
       [dateTime('2026-12-06T03:10:00Z'), '338', '18', '77%', 'Success', 'Ana Ruiz'],
       [dateTime('2026-11-29T03:00:00Z'), '', '', 'No score', 'Failed', ''],
     ]);

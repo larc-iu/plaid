@@ -591,7 +591,7 @@ const JobStatus = ({ job, user, names, undoneHref }) => {
                   ? t('took under a minute')
                   : t('took {duration}', { duration: durationText(took) })
               } · `}
-            {t('started by {who}', { who: whoText(job.startedBy, job, user, names) })}
+            {t('initiated by {who}', { who: whoText(job.startedBy, job, user, names) })}
           </span>
         )}
       </div>
@@ -703,7 +703,7 @@ const JobProgress = ({ job, readAt }) => {
           </Fact>
         </>
       ) : (
-        <Fact label={t('Waiting since')}>
+        <Fact label={t('Initiated on')}>
           <When at={job.createdAt} />
         </Fact>
       )}
@@ -736,7 +736,7 @@ const JobFacts = ({ job, readAt, plan }) => {
         </Fact>
       )}
       <Fact label={t('Documents')}>{(job.documents || []).length.toLocaleString()}</Fact>
-      <Fact label={t('Started by')}>{job.startedByName}</Fact>
+      <Fact label={t('Initiated by')}>{job.startedByName}</Fact>
       {/* A job waits from its start until a worker takes it: never
           "Started" before then (RPF-P5). */}
       {job.startedAt ? (
@@ -745,7 +745,7 @@ const JobFacts = ({ job, readAt, plan }) => {
         </Fact>
       ) : (
         job.state === 'waiting' && (
-          <Fact label={t('Waiting since')}>
+          <Fact label={t('Initiated on')}>
             <When at={job.createdAt} />
           </Fact>
         )

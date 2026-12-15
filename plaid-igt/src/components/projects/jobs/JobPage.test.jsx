@@ -317,7 +317,7 @@ describe('the job page', () => {
       jobOf({ state: 'waiting', phase: null, message: null, startedAt: null, ahead });
     let v = await mountAll(clientOf(waiting(2)));
     let facts = totals(v.container);
-    expect(facts['Waiting since']).toBeTruthy();
+    expect(facts['Initiated on']).toBeTruthy();
     expect(facts.Started).toBeUndefined();
     expect(facts.Elapsed).toBeUndefined();
     expect(text(v.container.querySelector('[role="status"]'))).toContain(
@@ -334,7 +334,7 @@ describe('the job page', () => {
       clientOf(jobOf({ createdAt: '2026-11-12T09:33:00Z', startedAt: '2026-11-12T10:01:00Z' })),
     );
     facts = totals(v.container);
-    expect(facts['Waiting since']).toBeUndefined();
+    expect(facts['Initiated on']).toBeUndefined();
     expect(facts.Started).toBeTruthy();
     expect(facts.Waited).toBe('28 min');
     await v.unmount();

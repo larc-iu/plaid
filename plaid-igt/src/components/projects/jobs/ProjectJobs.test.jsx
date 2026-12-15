@@ -61,8 +61,8 @@ describe('the Jobs tab', () => {
       'State',
       'Instructions',
       'Documents',
-      'Started by',
-      'Queued',
+      'Initiated by',
+      'Initiated on',
       'Ended',
     ]);
     const links = all(v.container.querySelector('tbody tr'), 'td a');

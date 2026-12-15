@@ -427,7 +427,7 @@ export const ModelServerView = ({ index, host, version, projects, failedOnly, on
               task,
               {
                 key: 'requester',
-                label: t('Asked by'),
+                label: t('Initiated by'),
                 sort: (e) => e.requester || '',
                 render: (e) => e.requester || '',
               },

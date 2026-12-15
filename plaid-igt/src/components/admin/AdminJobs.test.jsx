@@ -57,9 +57,9 @@ describe('Admin jobs', () => {
       'Project',
       'Instructions',
       'Documents',
-      'Started by',
+      'Initiated by',
       'Model',
-      'Queued',
+      'Initiated on',
       'Ended',
     ]);
     const [first, second] = rows();

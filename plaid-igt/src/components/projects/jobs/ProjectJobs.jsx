@@ -98,14 +98,14 @@ export const ProjectJobs = ({ projectId, client, actions = null, assistant = nul
     },
     {
       key: 'startedBy',
-      label: t('Started by'),
+      label: t('Initiated by'),
       render: (j) => cell(j, j.startedByName),
       sort: (j) => j.startedByName,
     },
     // When the job joined the queue: a waiting job has not started (RPF-P5).
     {
       key: 'createdAt',
-      label: t('Queued'),
+      label: t('Initiated on'),
       render: (j) => when(j, j.createdAt),
       sort: (j) => j.createdAt,
     },

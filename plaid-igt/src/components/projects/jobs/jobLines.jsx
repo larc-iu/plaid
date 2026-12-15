@@ -51,7 +51,7 @@ export const JobActiveLine = ({ projectId, jobId, onOpen, client = null }) => {
   return (
     <p role="alert" className="text-sm text-destructive">
       {state && who
-        ? tx('This project already has a job ({state}), started by {who}. <a>Open it</a>', {
+        ? tx('This project already has a job ({state}), initiated by {who}. <a>Open it</a>', {
             state,
             who,
             a,
@@ -59,7 +59,7 @@ export const JobActiveLine = ({ projectId, jobId, onOpen, client = null }) => {
         : state
           ? tx('This project already has a job ({state}). <a>Open it</a>', { state, a })
           : who
-            ? tx('This project already has a job, started by {who}. <a>Open it</a>', { who, a })
+            ? tx('This project already has a job, initiated by {who}. <a>Open it</a>', { who, a })
             : tx('This project already has a job. <a>Open it</a>', { a })}
     </p>
   );

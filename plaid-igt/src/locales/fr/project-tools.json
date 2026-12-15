@@ -399,7 +399,7 @@
   "Train now": "Entraîner maintenant",
   "Trained on {n, plural, one {# sentence} other {# sentences}}, scored on {held, plural, one {# test sentence} other {# test sentences}}.": "Entraîné sur {n, plural, one {# phrase} other {# phrases}}, évalué sur {held, plural, one {# phrase de test} other {# phrases de test}}.",
   "Training of {date}": "Entraînement du {date}",
-  "Training started": "Entraînement lancé",
+  "Training initiated": "Entraînement lancé",
   "Trainings": "Entraînements",
   "wrong": "erroné",
   "{n, plural, one {# more checked sentence} other {# more checked sentences}} until the next training.": "{n, plural, one {Encore # phrase vérifiée} other {Encore # phrases vérifiées}} avant le prochain entraînement.",

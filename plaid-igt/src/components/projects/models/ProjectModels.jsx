@@ -132,7 +132,7 @@ export const ProjectModels = ({
       // A field that started training since the last look is not asked for again.
       if (answer?.training) notifyInfo(t('This field is training.'));
       else if (answer?.waiting) notifyInfo(t('Training will start after the training under way.'));
-      else notifySuccess(t('Training started'));
+      else notifySuccess(t('Training initiated'));
       trainings.refresh();
     } catch (err) {
       refused(err);

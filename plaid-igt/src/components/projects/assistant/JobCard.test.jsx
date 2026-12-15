@@ -251,11 +251,13 @@ describe('the job card', () => {
     const failed = card({ status: 'failed', activeJob: 'j9', reason: 'x' });
     const { v } = await draw({ card: failed, client });
     await v.step(async () => {});
-    expect(text(v)).toContain('This project already has a job (Waiting), started by Ada. Open it');
+    expect(text(v)).toContain(
+      'This project already has a job (Waiting), initiated by Ada. Open it',
+    );
     client.jobs.get = vi.fn(async (id) => ({ id, state: 'running', startedBy: WRITER.id }));
     const w = await draw({ card: failed, client });
     await w.v.step(async () => {});
-    expect(text(w.v)).toContain('This project already has a job (Running), started by you.');
+    expect(text(w.v)).toContain('This project already has a job (Running), initiated by you.');
   });
 
   // The state in the job page's words, an ellipsis never followed by a full
@@ -267,7 +269,7 @@ describe('the job card', () => {
     const { v } = await draw({ card: failed, client });
     await v.step(async () => {});
     expect(text(v)).toContain(
-      'This project already has a job (Stopping…), started by you. Open it',
+      'This project already has a job (Stopping…), initiated by you. Open it',
     );
     expect(text(v)).not.toContain('….');
   });

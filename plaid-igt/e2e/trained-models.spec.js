@@ -623,7 +623,7 @@ test('a maintainer asks for a training and puts a kept model in use', async ({ p
   const train = block.getByRole('button', { name: 'Train now' });
   await expect(train).toBeEnabled();
   await train.click();
-  await expect(page.getByText('Training started')).toBeVisible();
+  await expect(page.getByText('Training initiated')).toBeVisible();
   expect(asked.filter((d) => d.action !== 'trainings').at(-1)).toMatchObject({
     action: 'train',
     unitId: glossId,

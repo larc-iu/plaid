@@ -210,13 +210,13 @@ describe('the Overview of an ended job', () => {
   it('says its state, when it ended, how long it took and who started it', async () => {
     const v = await mount(clientOf(ENDED));
     expect(text(v.container.querySelector('[data-testid="job-ended"]'))).toMatch(
-      /^Ended .+ · took 2 min · started by you$/,
+      /^Ended .+ · took 2 min · initiated by you$/,
     );
     await v.unmount();
     const quick = { ...ENDED, finishedAt: '2026-11-12T10:01:40Z' };
     const w = await mount(clientOf(quick));
     expect(text(w.container.querySelector('[data-testid="job-ended"]'))).toMatch(
-      /^Ended .+ · took under a minute · started by you$/,
+      /^Ended .+ · took under a minute · initiated by you$/,
     );
     await w.unmount();
   });
