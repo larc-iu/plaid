@@ -9,7 +9,7 @@ import { ChannelChecklist } from './ChannelChecklist.jsx';
 import { useChosenChannels } from './useChosenChannels.js';
 import { regionCount } from './transcribeRegions.js';
 import { detectionSummary } from './detectionSummary.js';
-import { methodOf, speechSteps, takesSegments } from './speechSteps.js';
+import { methodOf, needsSegments, speechSteps, takesSegments } from './speechSteps.js';
 import { t } from '@ui/lib/i18n.js';
 
 const TRANSCRIBE_STORAGE_KEY = 'plaid_igt_speech_to_text_transcribe';
@@ -40,8 +40,9 @@ const KEY = { segments: 'detect', speakers: 'speakers', transcript: 'transcribe'
 // steps, drawn as Auto-analyze draws its own (ServiceSteps), in the order they
 // run: Detect speech, by the method chosen for it, Identify speakers and
 // Transcribe, each by one of the services online for the project that makes
-// what the step makes. A step with no service online cannot be ticked and
-// says so. Which steps can run together follows fixed rules on what each
+// what the step makes. Identify speakers is drawn only while a service for
+// it is online, and Transcribe with none online cannot be ticked and says
+// so. Which steps can run together follows fixed rules on what each
 // service declares (speechSteps.js), and nothing else: a service that also
 // makes an earlier step's product holds that step, and one that needs a
 // product runs only after a step that makes it, or on a document that has it.
@@ -98,22 +99,29 @@ export function TranscribeDialog({ mediaOps }) {
   const segmentCount = alignmentTokens?.length ?? 0;
   // One fixed rule for where Detect speech starts, each time the dialog
   // opens, another service is chosen or Transcribe is ticked or unticked.
-  // With Transcribe off or unable to run, detection is the only thing to
-  // run, so on. With it on, on only when its service hears inside segments
-  // and the document has no segment and no proposal yet. Detection replaces
-  // proposals, hand edits and all, and proposes nothing over a segment, so
-  // on a document already worked on a run with it on would throw the
-  // proposals away and fill only the gaps. Off, a second run is the rerun it
-  // always was. A tick or untick of it holds for this opening alone.
+  // With Transcribe off or with no service, detection is the only thing to
+  // run, so on. With it on, on when its service hears inside segments and
+  // the document has no segment and no proposal yet, and on when its
+  // service hears only inside proposals and there are none. Detection
+  // replaces proposals, hand edits and all, and proposes nothing over a
+  // segment, so on a document with proposals a run with it on would throw
+  // them away. Off, a second run is the rerun it always was. A tick or
+  // untick of it holds for this opening alone. A speaker step that finds
+  // segments itself starts by the same rule, since it replaces them too.
   const detectRule = (transcribeTicked) =>
     !(service && transcribeTicked) ||
-    (takesSegments(service) && onDocument === 0 && segmentCount === 0);
+    (takesSegments(service) && onDocument === 0 && segmentCount === 0) ||
+    (needsSegments(service) && onDocument === 0);
   const ruleRef = useRef(detectRule);
   ruleRef.current = detectRule;
 
   // Transcribe and Identify speakers are remembered per user, as
   // Auto-analyze's steps are. A box that cannot run is shown unticked, and
-  // what is stored stays.
+  // what is stored stays. A speaker step whose method finds segments is not
+  // remembered: it starts by Detect speech's rule.
+  const speakersFind = !!methodOf(speakersSpot)?.writes.includes('segments');
+  const speakersFindRef = useRef(speakersFind);
+  speakersFindRef.current = speakersFind;
   const [transcribeOn, setTranscribeOn] = useState(true);
   const [speakersOn, setSpeakersOn] = useState(true);
   const [detectOn, setDetectOn] = useState(true);
@@ -121,9 +129,11 @@ export function TranscribeDialog({ mediaOps }) {
     if (!open) return;
     const transcribeTicked = readBox(TRANSCRIBE_STORAGE_KEY);
     setTranscribeOn(transcribeTicked);
-    setSpeakersOn(readBox(SPEAKERS_STORAGE_KEY));
+    setSpeakersOn(
+      speakersFindRef.current ? ruleRef.current(transcribeTicked) : readBox(SPEAKERS_STORAGE_KEY),
+    );
     setDetectOn(ruleRef.current(transcribeTicked));
-  }, [open, service?.serviceId]);
+  }, [open, service?.serviceId, speakersSpot.service?.serviceId]);
 
   const steps = speechSteps({
     methods: {
@@ -141,7 +151,7 @@ export function TranscribeDialog({ mediaOps }) {
   };
   const setSpeakers = (on) => {
     setSpeakersOn(on);
-    storeBox(SPEAKERS_STORAGE_KEY, on);
+    if (!speakersFind) storeBox(SPEAKERS_STORAGE_KEY, on);
   };
   const toggle = (key, on) => {
     const held = steps[PRODUCT[key]].held;
@@ -157,6 +167,7 @@ export function TranscribeDialog({ mediaOps }) {
     if (key === 'transcribe') {
       setTranscribe(on);
       setDetectOn(detectRule(on));
+      if (speakersFind) setSpeakersOn(detectRule(on));
     } else if (key === 'speakers') setSpeakers(on);
     else setDetectOn(on);
   };
@@ -267,12 +278,14 @@ export function TranscribeDialog({ mediaOps }) {
         disabled: true,
         unavailable: t('The speech-to-text service finds its own segments.'),
       };
+    // Its picker stays, so a method that can run may be chosen.
     if (step.missing)
       return {
         ...base,
         on: false,
         disabled: true,
-        unavailable: missingText[step.missing] ?? null,
+        spot: own.spot,
+        note: missingText[step.missing] ?? null,
       };
     return { ...base, ...own.extra, on: step.on, spot: own.spot };
   };
@@ -281,11 +294,15 @@ export function TranscribeDialog({ mediaOps }) {
       spot: detectSpot,
       help: t('Proposes segments where there is speech, with no text.'),
     }),
-    line('speakers', {
-      spot: speakersSpot,
-      none: t('No speaker identification service is online.'),
-      help: t('Names the speaker of each segment.'),
-    }),
+    // Drawn only while a speaker identification service is online.
+    ...(speakersSpot.options.length
+      ? [
+          line('speakers', {
+            spot: speakersSpot,
+            help: t('Names the speaker of each segment.'),
+          }),
+        ]
+      : []),
     line('transcript', {
       spot: transcribeSpot,
       none: t('No speech-to-text service is online.'),

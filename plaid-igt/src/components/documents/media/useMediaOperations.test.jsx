@@ -1436,6 +1436,85 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     await h.unmount();
   });
 
+  // The identification step answers `answer` (a result, or a thrown error).
+  const answering = (answer) =>
+    fakeClient({
+      messages: {
+        discoverServices: vi.fn(async () => [...WITH_REGIONS, LABELLER]),
+        requestService: vi.fn(async (...args) => {
+          args[6]?.onAccepted?.(`req-${args[1]}`);
+          if (args[1] === 'det-1') return { segments: FOUND };
+          if (args[1] === 'spk-1') {
+            if (answer instanceof Error) throw answer;
+            return answer;
+          }
+          return { segmentsAdded: 2 };
+        }),
+      },
+    });
+  for (const [what, answer] of [
+    ['replies with no segments', { segments: [] }],
+    ['fails', new Error('boom')],
+    ['is stopped', { stopped: true }],
+  ]) {
+    it(`a speaker step that ${what} changes no proposal, and nothing is transcribed`, async () => {
+      const client = answering(answer);
+      const h = await mountMedia({ client });
+      await detect(h);
+      const before = h.api.vad.proposals.map((p) => [p.timeBegin, p.timeEnd, p.speaker]);
+      expect(before).toHaveLength(2);
+      await h.step(async () => {
+        await h.api.handleTranscribe({ labelWith: h.api.speakersSpot });
+        await settle();
+      });
+      await h.step(async () => {
+        await settle();
+      });
+      expect(client.messages.requestService.mock.calls.map((c) => c[1])).toEqual([
+        'det-1',
+        'spk-1',
+      ]);
+      expect(h.api.vad.proposals.map((p) => [p.timeBegin, p.timeEnd, p.speaker])).toEqual(before);
+      const [lock] = h.locks.state.granted;
+      expect(lock.release).toHaveBeenCalled();
+      await h.unmount();
+    });
+  }
+
+  it('an empty reply on its own changes nothing, and says so', async () => {
+    const client = answering({ segments: [] });
+    const h = await mountMedia({ client });
+    await detect(h);
+    await h.step(async () => {
+      await h.api.handleFindSpeech({ labelWith: h.api.speakersSpot });
+      await settle();
+    });
+    expect(h.api.vad.proposals).toHaveLength(2);
+    expect(notifyInfo).toHaveBeenCalledWith(
+      'No speakers were identified. The proposals on the document are unchanged.',
+      'Identify speakers',
+    );
+    await h.unmount();
+  });
+
+  it('is not asked about a channel it has no proposals for, nor at all with none', async () => {
+    const client = labelling(FOUND);
+    const h = await mountMedia({ client });
+    await detect(h);
+    let said;
+    await h.step(async () => {
+      said = await h.api.handleFindSpeech({
+        labelWith: h.api.speakersSpot,
+        channels: [{ channel: 0, speaker: 'Ana' }],
+      });
+      await settle();
+    });
+    expect(said).toBe('The channels chosen have no proposed segments.');
+    expect(handed(client, 'spk-1')).toEqual([]);
+    expect(h.api.vad.proposals).toHaveLength(2);
+    await h.unmount();
+  });
+
   it('identifies the speakers of the proposals on the document alone', async () => {
     const client = labelling(FOUND);
     const h = await mountMedia({ client });

@@ -151,6 +151,23 @@ const launchOf = () => {
   return launch;
 };
 
+// What a run of each kind says on its banner and in its toasts' titles:
+// speech detection, or speaker identification.
+const RUN_TEXTS = {
+  detect: () => ({
+    running: t('Detecting speech…'),
+    title: t('Speech detection'),
+    complete: t('Speech detection complete'),
+    failed: t('Speech detection failed'),
+  }),
+  speakers: () => ({
+    running: t('Identifying speakers…'),
+    title: t('Identify speakers'),
+    complete: t('Speakers identified'),
+    failed: t('Speaker identification failed'),
+  }),
+};
+
 // What a speech detection stopped by something other than Stop says, so a
 // banner that goes is not taken for a run that finished or broke.
 const DETECT_STOPPED_ON_LEAVE = () =>
@@ -935,12 +952,15 @@ export const useMediaOperations = () => {
   // finding nothing is said here.
   const landedSeen = useRef(vad.landed);
   const landingRef = useRef(null);
+  // The kind of the run whose proposals landed last (RUN_TEXTS).
+  const landedKindRef = useRef('detect');
   useEffect(() => {
     if (vad.landed === landedSeen.current) return;
     landedSeen.current = vad.landed;
     const landing = landingRef.current;
     landingRef.current = null;
     const { found, text } = detectionSummary(vad, detectSpot.options);
+    const said = RUN_TEXTS[landedKindRef.current]();
     // As a step of Transcribe over a document whose segments already
     // cover all it found, what is said is that there is nothing to transcribe.
     if (!found && landing?.transcribing && vad.foundCount > 0) {
@@ -948,8 +968,8 @@ export const useMediaOperations = () => {
         t('Nothing left to transcribe. Every stretch speech detection found has a segment.'),
         t('Transcribe'),
       );
-    } else if (!found) notifyWarning(text, t('Speech detection'));
-    else if (!landing) notifySuccess(text, t('Speech detection complete'));
+    } else if (!found) notifyWarning(text, said.title);
+    else if (!landing) notifySuccess(text, said.complete);
     landing?.onEnded(vad.proposals);
   }, [vad, detectSpot.options]);
 
@@ -1559,6 +1579,7 @@ export const useMediaOperations = () => {
                       spot: step.spot,
                       regions: step.labels ? handed : null,
                       label: step.label,
+                      kind: step.labels ? 'speakers' : 'detect',
                     })
                     .then((reason) => {
                       // A later step refused: the dialog has closed.
@@ -1839,8 +1860,10 @@ export const useMediaOperations = () => {
       spot = detectSpot,
       regions: handed = null,
       label = t('Detect speech'),
+      kind = 'detect',
     } = {}) => {
       const service = spot.service;
+      const texts = RUN_TEXTS[kind]();
       const runs = channels?.length ? channels : [null];
       const launch = launchOf();
       const run = { holder: null, left: false, service: !!service, ended: false, step: !!holder };
@@ -1890,12 +1913,13 @@ export const useMediaOperations = () => {
             ),
           proposals: () => DETECT_STOPPED_ON_RESTORE(),
         }[reason];
-        if (said) notifyInfo(said(), t('Speech detection'));
+        if (said) notifyInfo(said(), texts.title);
       };
-      const failed = (said) => notifyError(said, t('Speech detection failed'));
+      const failed = (said) => notifyError(said, texts.failed);
 
       if (!service) {
         detection.current = run;
+        landedKindRef.current = 'detect';
         const loading = t('Loading the speech model…');
         vad
           .detect({
@@ -1906,7 +1930,7 @@ export const useMediaOperations = () => {
               run.holder?.step(i);
               run.holder?.report({ message: loading });
             },
-            onModelReady: () => run.holder?.report({ message: t('Detecting speech…') }),
+            onModelReady: () => run.holder?.report({ message: texts.running }),
             onProgress: (fraction) => run.holder?.report({ percent: fraction * 100 }),
           })
           .then(({ started, outcome, error, reason }) => {
@@ -1929,6 +1953,11 @@ export const useMediaOperations = () => {
       if (isProcessing) return refuse(t('Another service run is in progress.'));
       const missing = Object.values(spot.params.errors);
       if (missing.length) return refuse(missing[0]);
+      // Handed segments, a channel with none is not asked, and a run with
+      // none at all is not started.
+      const givenTo = (channel) => (handed ? regionsOf(handed, channel) : null);
+      if (handed && runs.every((channel) => !givenTo(channel).length))
+        return refuse(t('The channels chosen have no proposed segments.'));
 
       detection.current = run;
       let accepted = false;
@@ -1939,8 +1968,14 @@ export const useMediaOperations = () => {
       const ask = async () => {
         try {
           const regions = [];
+          // Handed segments, a channel whose reply has none keeps what it was
+          // handed, and a reply with none at all changes nothing.
+          let answered = false;
           for (const [i, channel] of runs.entries()) {
             if (runs.length > 1) run.holder?.step(i);
+            const given = givenTo(channel);
+            const own = (r) => ({ ...r, ...(channel ? { channel: channel.channel } : {}) });
+            if (given && !given.length) continue;
             const result = await requestService(
               project.id,
               doc.document.id,
@@ -1950,7 +1985,7 @@ export const useMediaOperations = () => {
                 documentId: doc.document.id,
                 projectId: project.id,
                 ...(channel ? { channel: channel.channel, speaker: channel.speaker || '' } : {}),
-                ...(handed ? { regions: regionsOf(handed, channel) } : {}),
+                ...(given ? { regions: given } : {}),
               },
               {
                 errorMessage: t('{name} reported an error.', { name: service.serviceName }),
@@ -1967,7 +2002,7 @@ export const useMediaOperations = () => {
                     stopReason = reason;
                     cancelRequest();
                   });
-                  show(vad.cancel, t('Detecting speech…'));
+                  show(vad.cancel, texts.running);
                 },
                 onProgress: (event) => run.holder?.onProgress(event),
               },
@@ -1987,6 +2022,11 @@ export const useMediaOperations = () => {
             // A channel's regions take the channel's speaker unless the service
             // named one, and the channel itself, as the built-in's do: one from
             // a channel with no speaker then starts with none (H2-3-2).
+            if (given && !result.segments?.length) {
+              regions.push(...given.map(own));
+              continue;
+            }
+            answered = true;
             for (const s of result.segments ?? []) {
               regions.push({
                 timeBegin: s.timeBegin,
@@ -1996,8 +2036,25 @@ export const useMediaOperations = () => {
               });
             }
           }
+          if (handed && !answered) {
+            vad.abandonServiceRun();
+            if (!run.left)
+              notifyInfo(
+                t('No speakers were identified. The proposals on the document are unchanged.'),
+                texts.title,
+              );
+            return;
+          }
+          // Proposals on no channel this run asked about stay as they are.
+          if (handed)
+            regions.push(
+              ...handed
+                .filter((p) => !runs.some((c) => c == null || p.channel === c.channel))
+                .map((p) => ({ ...regionsOf([p], null)[0], channel: p.channel })),
+            );
           if (!run.left) {
             landing = true;
+            landedKindRef.current = kind;
             vad.acceptServiceRegions(regions, {
               key: spot.selection,
               name: service.serviceName || service.serviceId,
@@ -2028,7 +2085,7 @@ export const useMediaOperations = () => {
           if (error?.pending) vad.abandonServiceRun();
           else vad.failRun(said);
           if (run.left) return;
-          if (error?.pending) notifyWarning(said, t('Speech detection'));
+          if (error?.pending) notifyWarning(said, texts.title);
           else failed(said);
         } finally {
           end();
@@ -2057,6 +2114,7 @@ export const useMediaOperations = () => {
           spot: labelWith,
           regions: handed,
           label: t('Identify speakers'),
+          kind: 'speakers',
         });
       if (!labelWith) return handleDetectSpeech({ channels, spot: detectWith ?? detectSpot });
       if (!detectWith) return label(proposals);

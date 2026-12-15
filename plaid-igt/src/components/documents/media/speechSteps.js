@@ -5,11 +5,7 @@ import { PRODUCTS, serviceAccepts, serviceNeeds, serviceWrites } from '@larc-iu/
 // only by what it declares: what it writes, what a request must hand it, and
 // what it uses when handed and otherwise makes itself. A built-in speech
 // detector writes segments.
-const SPEECH_STEPS = Object.freeze([
-  PRODUCTS.SEGMENTS,
-  PRODUCTS.SPEAKERS,
-  PRODUCTS.TRANSCRIPT,
-]);
+const SPEECH_STEPS = Object.freeze([PRODUCTS.SEGMENTS, PRODUCTS.SPEAKERS, PRODUCTS.TRANSCRIPT]);
 
 const NONE = Object.freeze([]);
 
@@ -35,6 +31,10 @@ export const offersSegments = (service) => lastStep(service) === 0;
 export const offersSpeakers = (service) => lastStep(service) === 1;
 export const offersTranscript = (service) => lastStep(service) === 2;
 
+// Whether a transcription service hears only inside the segments a request
+// hands it.
+export const needsSegments = (service) => serviceNeeds(service).includes(PRODUCTS.SEGMENTS);
+
 // Whether a transcription service hears inside the segments a request hands
 // it: it needs them, or accepts them.
 export const takesSegments = (service) =>
@@ -48,7 +48,8 @@ export const takesSegments = (service) =>
  *   that step: the two are one choice, ticked or unticked together, and the
  *   method is shown once, at the later step. The latest step holds first.
  * - A step whose method writes an earlier product another step already holds
- *   cannot run (`taken`).
+ *   cannot run (`taken`), nor can one that needs a product a later step
+ *   holds, since it is made too late.
  * - A step whose method needs a product runs only when an earlier step that
  *   runs makes it, or the document has it (`missing` names the product).
  *
@@ -64,13 +65,14 @@ export function speechSteps({ methods, ticks, has }) {
   for (let i = SPEECH_STEPS.length - 1; i >= 0; i--) {
     const step = SPEECH_STEPS[i];
     const method = methods[step];
-    if (holder[step] || !method || !ticks[step]) continue;
+    if (holder[step] || !method) continue;
     const earlier = method.writes.filter((p) => {
       const at = SPEECH_STEPS.indexOf(p);
       return at >= 0 && at < i;
     });
+    // Taken whether ticked or not, and holding only while ticked.
     if (earlier.some((p) => holder[p])) taken[step] = true;
-    else for (const p of earlier) holder[p] = step;
+    else if (ticks[step]) for (const p of earlier) holder[p] = step;
   }
 
   const out = {};
@@ -87,7 +89,9 @@ export function speechSteps({ methods, ticks, has }) {
       out[step] = { on: false, held: null, missing: null, taken: false };
       return;
     }
-    if (taken[step]) {
+    // A product it needs that a later step makes is made too late for it.
+    const late = method.needs.some((p) => SPEECH_STEPS.indexOf(holder[p]) > i);
+    if (taken[step] || late) {
       out[step] = { on: false, held: null, missing: null, taken: true };
       return;
     }

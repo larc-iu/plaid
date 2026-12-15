@@ -332,9 +332,13 @@
   "A speech-to-text service writes segments and their text.": "Un service de reconnaissance vocale écrit des segments et leur texte.",
   "Identify speakers": "Identifier les locuteurs",
   "Names the speaker of each segment.": "Nomme le locuteur de chaque segment.",
-  "No speaker identification service is online.": "Aucun service d’identification des locuteurs n’est en ligne.",
   "Works only inside proposed segments. Tick Detect speech.": "Ne fonctionne que dans des segments proposés. Cochez « Détecter la parole ».",
   "Works only on segments with speakers. Tick Identify speakers.": "Ne fonctionne que sur des segments dont le locuteur est connu. Cochez « Identifier les locuteurs ».",
   "By the same method as Identify speakers.": "Par la même méthode que « Identifier les locuteurs ».",
-  "By the same method as Transcribe.": "Par la même méthode que « Transcrire »."
+  "By the same method as Transcribe.": "Par la même méthode que « Transcrire ».",
+  "Identifying speakers…": "Identification des locuteurs…",
+  "Speakers identified": "Locuteurs identifiés",
+  "Speaker identification failed": "Échec de l’identification des locuteurs",
+  "The channels chosen have no proposed segments.": "Les canaux choisis n’ont aucun segment proposé.",
+  "No speakers were identified. The proposals on the document are unchanged.": "Aucun locuteur n’a été identifié. Les propositions du document sont inchangées."
 }

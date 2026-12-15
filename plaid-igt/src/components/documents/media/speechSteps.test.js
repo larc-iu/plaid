@@ -122,9 +122,10 @@ describe('speechSteps', () => {
     expect(out.speakers).toEqual({ on: false, held: null, missing: null, taken: true });
   });
 
-  it('a labeller after a transcriber that finds its own segments runs only on proposals', () => {
+  it('a labeller beside a transcriber that finds its own segments cannot run, proposals or not', () => {
     const methods = { segments: DETECTOR, speakers: LABELLER, transcript: FUSED };
-    expect(run(methods).speakers.missing).toBe('segments');
-    expect(run(methods, ALL, { segments: true }).speakers.on).toBe(true);
+    const taken = { on: false, held: null, missing: null, taken: true };
+    expect(run(methods).speakers).toEqual(taken);
+    expect(run(methods, ALL, { segments: true }).speakers).toEqual(taken);
   });
 });
