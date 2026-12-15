@@ -1,19 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Info, Sparkles } from 'lucide-react';
-import { TASKS, getServiceSummary } from '@larc-iu/plaid-client';
+import { Sparkles } from 'lucide-react';
+import { TASKS } from '@larc-iu/plaid-client';
 import { notifySuccess, notifyError, notifyInfo, notifyWarning } from '@/utils/feedback';
 import { useServiceRequest } from '@ui/hooks/useServiceRequest.js';
-import { useDisarmOnShow, useServiceSpot } from '@ui/hooks/useServiceSpot.js';
+import { useServiceSpot } from '@ui/hooks/useServiceSpot.js';
 import { ServiceRunDialog } from '@ui/components/services/ServiceRunDialog.jsx';
-import {
-  ServiceMethodChoice,
-  ServiceMethodOptions,
-} from '@ui/components/services/ServiceMethodRow.jsx';
-import { Button } from '@ui/components/ui/button.jsx';
-import { Label } from '@ui/components/ui/label.jsx';
-import { Switch } from '@ui/components/ui/switch.jsx';
-import { Popover, PopoverContent, PopoverTrigger } from '@ui/components/ui/popover.jsx';
-import { SafeMarkdown } from '@ui/components/shared/markdown.jsx';
+import { ServiceSteps } from '@ui/components/services/ServiceSteps.jsx';
 import { suggestedWordIds } from '@/domain/analysisSuggest';
 import { morphemesEnabled } from '@/domain/igtConfig';
 import { fieldIdsOf, fieldNamesOf, fieldRolesOf } from '@/domain/fieldInventory';
@@ -46,9 +38,9 @@ const ANALYZE_TIMEOUT_MS = 20 * 60 * 1000;
 // confirms it. Every model reads only what is stored.
 //
 // This is the one composite in the app: several runs under one Run button. It
-// wears the same shell as the single-spot dialogs (ServiceRunDialog), and each
-// step's method is drawn by the parts of the ServiceMethodRow the others use:
-// the method on the step's line, its options in a collapsed Options. The dialog closes
+// wears the same shell as the single-spot dialogs (ServiceRunDialog), and its
+// steps are drawn by ServiceSteps, as Speech-to-text's are: the method on the
+// step's line, its options in a collapsed Options. The dialog closes
 // when the run starts, and the banner over the document shows it with its
 // steps, because a run of several steps that reports one percentage cannot say which
 // minute of the wait you are in.
@@ -117,12 +109,8 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   // Step toggles: remembered per user, each on by default whenever its
   // service is online.
   const [steps, setSteps] = useState({ translate: true, analyze: true, link: true });
-  // The step whose options are open, one at a time, none when the dialog
-  // opens.
-  const [openOptions, setOpenOptions] = useState(null);
   useEffect(() => {
     if (!open) return;
-    setOpenOptions(null);
     const saved = readSteps();
     setSteps({
       translate: saved.translate ?? true,
@@ -495,198 +483,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       notice={runHeldNotice(writeLock)}
       runDisabled={nothingToRun || blockingErrors.length > 0 || !!writeLock}
     >
-      {/* One grid for every line, each line a subgrid of it, so the names'
-          column is as wide as the longest name and no name wraps. */}
-      <div className="grid grid-cols-[max-content_minmax(0,1fr)_auto_auto] gap-x-3 gap-y-1">
-        {stepLines.map((line) => (
-          <StepLine
-            key={line.stepKey}
-            {...line}
-            onToggle={toggleStep}
-            optionsOpen={openOptions === line.stepKey}
-            onOptions={(show) => setOpenOptions(show ? line.stepKey : null)}
-          />
-        ))}
-      </div>
+      <ServiceSteps lines={stepLines} onToggle={toggleStep} idPrefix="auto-analyze" />
     </ServiceRunDialog>
-  );
-};
-
-// Whether a step's chosen method has options to show: it runs, and its method
-// declares any.
-const hasOptions = ({ on, unavailable, spot }) =>
-  !!on && !unavailable && (spot?.params?.schema?.length ?? 0) > 0;
-
-// What a step's line says about its options while they are closed: an option
-// that keeps Run disabled (a required one not set), else a replace switch
-// that is on.
-const optionsFact = (line) => {
-  if (!hasOptions(line)) return null;
-  const { params } = line.spot;
-  const error = Object.values(params.errors ?? {})[0];
-  if (error) return { text: error, error: true };
-  if (hasReplace(line.spot) && params.values?.overwrite === true) return { text: line.replaces };
-  return null;
-};
-
-// Whether a method declares the shared one-run opt-in `overwrite` as a switch,
-// which the dialog draws itself, labelled by what its step replaces.
-const hasReplace = (spot) =>
-  !!spot?.params?.schema?.some((p) => p.key === 'overwrite' && p.type === 'boolean');
-
-// One step on one line: its checkbox and name, its method picker, its Options when the method has any, and a help popover
-// with what the step does and what its method is. A step that cannot run says
-// why in its method's place. Its options open under its method, inside its
-// own group, so they end before the next step.
-const StepLine = (line) => {
-  const {
-    stepKey,
-    label,
-    on,
-    disabled = false,
-    onToggle,
-    spot = null,
-    unavailable = null,
-    help,
-    replace,
-    optionsOpen,
-    onOptions,
-  } = line;
-  // The one-run opt-ins go back to their defaults each time the dialog opens.
-  useDisarmOnShow(spot);
-  const id = `auto-analyze-step-${stepKey}`;
-  const optionsId = `auto-analyze-options-${stepKey}`;
-  const withOptions = hasOptions(line);
-  const shown = optionsOpen && withOptions;
-  const fact = shown ? null : optionsFact(line);
-  let methodShown = null;
-  if (unavailable) methodShown = <p className="text-sm text-muted-foreground">{unavailable}</p>;
-  else if (spot)
-    methodShown = (
-      <ServiceMethodChoice spot={spot} disabled={!on} compact ariaLabel={t('Method')} />
-    );
-  return (
-    <div role="group" aria-label={label} className="col-span-4 grid grid-cols-subgrid items-center">
-      <label htmlFor={id} className="flex min-h-9 items-center gap-2 text-sm font-medium">
-        <input
-          id={id}
-          type="checkbox"
-          className="h-4 w-4 accent-primary"
-          checked={on}
-          disabled={disabled}
-          onChange={(e) => onToggle(stepKey, e.target.checked)}
-          aria-label={label}
-        />
-        <span className={disabled ? 'text-muted-foreground' : undefined}>{label}</span>
-      </label>
-      <div className={`min-w-0 ${on || unavailable ? '' : 'opacity-60'}`}>{methodShown}</div>
-      <div>
-        {withOptions && (
-          <button
-            type="button"
-            className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-            aria-expanded={shown}
-            aria-controls={shown ? optionsId : undefined}
-            onClick={() => onOptions(!shown)}
-          >
-            {shown ? (
-              <ChevronDown className="h-4 w-4" />
-            ) : (
-              <ChevronRight className="h-4 w-4 rtl:rotate-180" />
-            )}
-            {t('Options')}
-          </button>
-        )}
-      </div>
-      <StepHelp label={t('About this step')} text={help} spot={unavailable ? null : spot} />
-      {fact && (
-        <p
-          className={`col-start-2 col-end-5 pb-1 text-xs font-medium ${fact.error ? 'text-destructive' : 'text-foreground'}`}
-        >
-          {fact.text}
-        </p>
-      )}
-      {shown && (
-        <div
-          id={optionsId}
-          className="col-start-2 col-end-5 mb-2 mt-1 flex flex-col gap-2 border-s-2 ps-3"
-        >
-          <StepOptions stepKey={stepKey} spot={spot} replace={replace} />
-        </div>
-      )}
-    </div>
-  );
-};
-
-// What a step does, and what its chosen method is: a built-in's line, or a
-// service's own summary (its author's Markdown, through the shared renderer).
-const StepHelp = ({ label, text, spot }) => {
-  const service = spot?.service ?? null;
-  const builtin = spot?.builtin ?? null;
-  const summary = service ? getServiceSummary(service) : null;
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="h-6 w-6 text-muted-foreground"
-          aria-label={label}
-        >
-          <Info className="h-4 w-4" />
-        </Button>
-      </PopoverTrigger>
-      {/* Never taller than the room the window leaves it, or its end is off
-          screen where no scrolling reaches it. */}
-      <PopoverContent
-        align="end"
-        collisionPadding={8}
-        className="flex max-h-[min(20rem,var(--radix-popover-content-available-height))] w-96 flex-col gap-2 overflow-y-auto"
-      >
-        <p className="text-sm">{text}</p>
-        {builtin?.description && (
-          <p className="text-sm text-muted-foreground">{builtin.description}</p>
-        )}
-        {service && summary && (
-          <div>
-            {service.serviceName && (
-              <p className="mb-1 text-sm font-semibold">{service.serviceName}</p>
-            )}
-            <SafeMarkdown className="text-sm text-muted-foreground" breaks={false}>
-              {summary}
-            </SafeMarkdown>
-          </div>
-        )}
-      </PopoverContent>
-    </Popover>
-  );
-};
-
-// One step's options: its replace switch, labelled by what it replaces, then
-// whatever else its method declares, and Reset for this step's alone.
-const StepOptions = ({ stepKey, spot, replace }) => {
-  const switchId = `auto-analyze-${stepKey}-overwrite`;
-  return (
-    <>
-      {hasReplace(spot) && (
-        <div className="flex items-center gap-2">
-          <Switch
-            id={switchId}
-            checked={spot.params.values?.overwrite === true}
-            onCheckedChange={(v) => spot.params.setParam('overwrite', v)}
-          />
-          <Label htmlFor={switchId} className="text-sm font-normal">
-            {replace}
-          </Label>
-        </div>
-      )}
-      <ServiceMethodOptions
-        spot={spot}
-        omit={['overwrite']}
-        idPrefix={`auto-analyze-${stepKey}`}
-        inlineBooleans
-      />
-    </>
   );
 };
