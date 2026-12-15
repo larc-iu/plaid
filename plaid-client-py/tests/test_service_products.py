@@ -50,6 +50,26 @@ def test_a_speech_detector_writes_segments_or_speakers():
             build_extras([TASKS.DETECT_SPEECH], writes=writes)
 
 
+@pytest.mark.parametrize('task,kwargs', [
+    # Speakers never reach a transcriber without segments.
+    (TASKS.TRANSCRIBE, {'writes': ['transcript'], 'needs': ['speakers']}),
+    # A detector is handed nothing from a later step.
+    (TASKS.DETECT_SPEECH, {'writes': ['segments'], 'needs': ['speakers']}),
+    # Not a speech product.
+    (TASKS.DETECT_SPEECH, {'writes': ['segments'], 'needs': ['transcript']}),
+    (TASKS.DETECT_SPEECH, {'writes': ['speakers'], 'needs': ['segments', 'glosses']}),
+    (TASKS.TRANSCRIBE, {'writes': ['transcript'], 'accepts': ['glosses']}),
+])
+def test_a_speech_service_is_handed_only_what_an_earlier_step_makes(task, kwargs):
+    with pytest.raises(ValueError):
+        build_extras([task], **kwargs)
+
+
+def test_a_transcriber_may_need_segments_and_speakers():
+    extras = build_extras([TASKS.TRANSCRIBE], writes=['transcript'], needs=['segments', 'speakers'])
+    assert extras['needs'] == ['segments', 'speakers']
+
+
 def test_needs_and_accepts_come_with_writes():
     with pytest.raises(ValueError):
         build_extras([TASKS.TOKENIZE], needs=['segments'])

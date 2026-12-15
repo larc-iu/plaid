@@ -240,6 +240,25 @@ def _check_products(tasks, writes, needs, accepts):
             raise ValueError(f'a {task} service writes only {sorted(allowed)}')
     if TASKS.TRANSCRIBE in tasks and PRODUCTS.TRANSCRIPT not in writes:
         raise ValueError('a transcribe service writes the transcript')
+    if any(task in tasks for task in _SPEECH_WRITES):
+        _check_speech_inputs(writes, needs + accepts)
+
+
+# The speech steps in the order they run. A speech service is one step, the
+# step of the last product it writes, and is handed only what a step before
+# it makes.
+_SPEECH_STEPS = (PRODUCTS.SEGMENTS, PRODUCTS.SPEAKERS, PRODUCTS.TRANSCRIPT)
+
+
+def _check_speech_inputs(writes, taken):
+    own = max(_SPEECH_STEPS.index(p) for p in writes)
+    for p in taken:
+        if p not in (PRODUCTS.SEGMENTS, PRODUCTS.SPEAKERS):
+            raise ValueError(f'a speech service needs or accepts only segments or speakers, not {p!r}')
+        if _SPEECH_STEPS.index(p) >= own:
+            raise ValueError(f'a speech service is handed {p!r} only by a step before its own')
+    if PRODUCTS.SPEAKERS in taken and PRODUCTS.SEGMENTS not in taken:
+        raise ValueError('speakers are handed on segments: needs or accepts speakers with segments')
 
 
 def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=False,
