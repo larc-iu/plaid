@@ -673,7 +673,7 @@ Gloss parts written in capitals, such as NOM or 1SG, are set in small caps.
 
 In a document with a recording, a sentence that overlaps at least one segment has a play button under its number.
 It plays the stretch from the start of the first such segment to the end of the last, straight through any gap between them.
-Each segment plays whole, so a segment that runs past the start or the end of the sentence plays its words in the next or previous sentence too.
+Each segment plays whole, so a segment that runs past the start or the end of the sentence plays its words in the previous or next sentence too.
 Pressing the button again while it plays stops it, and so does playing another sentence.
 The recording is read only once a sentence is first played.
 The button has no key, and readers have it too.
