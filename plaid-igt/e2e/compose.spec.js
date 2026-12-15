@@ -303,6 +303,8 @@ test('a built-in code can be changed and reset', async ({ page }) => {
   await expect(row.getByRole('button', { name: 'Reset code sw' })).toBeVisible();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  // As above: wait for the unsaved-changes guard's history entry to go.
+  await page.waitForFunction(() => !window.history.state?.__plaidUnsavedDraftStop);
 
   await openAnalyze(page, projectId, documentId);
   const cell = await freshCell(page);
@@ -316,6 +318,8 @@ test('a built-in code can be changed and reset', async ({ page }) => {
   await page.getByRole('button', { name: 'Reset code sw' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  // As above: wait for the unsaved-changes guard's history entry to go.
+  await page.waitForFunction(() => !window.history.state?.__plaidUnsavedDraftStop);
 
   await openAnalyze(page, projectId, documentId);
   const back = await freshCell(page);
