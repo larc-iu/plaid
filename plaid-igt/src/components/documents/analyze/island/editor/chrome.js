@@ -760,6 +760,7 @@ export const chrome = {
           <span aria-hidden="true">${index + 1}</span>
           ${this._commentBadge('token', sentence.id, t('sentence {n}', { n: index + 1 }))}
         </span>
+        ${this._playControl(sentence)}
         <div class="igt-sentence__tools">
           <div class="igt-sentence__toolrow" dir="ltr">
             ${this._assistantControl(sentence, index)} ${this._linkControl(sentence, index)}
