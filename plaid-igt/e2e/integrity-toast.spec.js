@@ -34,7 +34,9 @@ test('integrity toast shows on the document and leaves with it', async ({ page }
     const toast = page.getByText('Data integrity issue detected');
     await expect(toast).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('This document has problems.', { exact: false })).toBeVisible();
-    expect(logged.some((line) => /end time \(1\) before start time \(3\)/.test(line))).toBe(true);
+    expect(logged.some((line) => /A segment ends \(1\) before it starts \(3\)/.test(line))).toBe(
+      true,
+    );
     await expect(page.getByRole('button', { name: 'Copy details' })).toBeVisible();
 
     await page.goto('/#/projects');
