@@ -1859,7 +1859,6 @@ A field whose training was stopped, or could not be compared with the model in u
 After a training that could not be compared, the next one puts its model in use when the model in use still cannot be scored.
 After a failed training, a block with no count to wait for says the field trains again once its checked sentences change.
 A field that is training says since when and for how long, and one waiting its turn says since when it waits and how many trainings are ahead of it, this project's and other projects' alike, for example "Waiting to train since 14 Dec 2026, 10:02. 2 trainings ahead."
-When the one training ahead is another field of this project, the block names that field instead: "Waiting to train since 14 Dec 2026, 10:02, after Gloss."
 While the tab is in view, it reads the project and its trainings again every 30 seconds, every 10 seconds while a training of the project waits or runs, and when you come back to it.
 So a training asked for elsewhere, a nightly one, or a switch turned by another maintainer shows without a reload, and a training's result shows when it ends.
 

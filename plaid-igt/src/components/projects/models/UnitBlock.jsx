@@ -50,8 +50,7 @@ const FAILED_FAMILY = new Set(['last-run-failed', 'training-failed', 'predicts-n
  * `onTrain` asks for this unit's training alone. `busy` holds every button while a request is out.
  * `trainingHref(runId)` is a training's page.
  * `live` is its training waiting or under way as the model server says now
- * (`readTrainings`), or null, `liveAfter` the name of this project's training
- * under way when it is the one ahead of `live` (`afterName`), and
+ * (`readTrainings`), or null, and
  * `otherProject` whether the server trains another project's model, said
  * only where the server does not say how many trainings are ahead. Only `live` says a unit trains: the status's
  * `training` alone may be a pass that was stopped.
@@ -68,7 +67,6 @@ export const UnitBlock = ({
   onTrain,
   trainingHref,
   live = null,
-  liveAfter = null,
   otherProject = null,
 }) => {
   const { reason, model } = unit;
@@ -378,7 +376,7 @@ export const UnitBlock = ({
             {live && (
               <p data-testid="unit-live">
                 <Link to={trainingHref(live.runId)} className="underline-offset-2 hover:underline">
-                  {liveLine(live, liveAfter)}
+                  {liveLine(live)}
                 </Link>
               </p>
             )}

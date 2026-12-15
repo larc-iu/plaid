@@ -1,6 +1,5 @@
 import { dateTime } from '@ui/lib/formatTime.js';
 import { language, listOf, msg, t } from '@ui/lib/i18n.js';
-import { trainingAhead } from '@/domain/trainedModels';
 
 // The words the Models page puts on its codes, in one place so the unit block,
 // the trainings table and a training's page say the same thing.
@@ -76,10 +75,9 @@ export const elapsed = (iso, now = Date.now()) => {
 /**
  * A training waiting or under way, in one line: since when it trains, and
  * for how long, or since when it waits and how many trainings are ahead of
- * it. `entry` is a `readTrainings` entry. `after` names this project's
- * training under way when it is the one ahead (`trainingAhead`).
+ * it. `entry` is a `readTrainings` entry.
  */
-export const liveLine = (entry, after = null) => {
+export const liveLine = (entry) => {
   if (entry.state === 'training')
     return entry.startedAt
       ? t('Training since {time} ({elapsed}).', {
@@ -89,10 +87,6 @@ export const liveLine = (entry, after = null) => {
       : t('Training now.');
   const time = entry.askedAt ? dateTime(entry.askedAt) : null;
   const n = entry.ahead;
-  if (after && n === 1)
-    return time
-      ? t('Waiting to train since {time}, after {field}.', { time, field: after })
-      : t('Waiting to train after {field}.', { field: after });
   if (n > 0)
     return time
       ? t(
@@ -103,16 +97,6 @@ export const liveLine = (entry, after = null) => {
           n,
         });
   return time ? t('Waiting to train since {time}.', { time }) : t('Waiting to train.');
-};
-
-/**
- * The name of this project's training under way when it is the one ahead of
- * the waiting `entry`, or null. `units` are the page's units.
- */
-export const afterName = (entry, trainings, units) => {
-  const id = trainingAhead(trainings, entry);
-  const unit = id ? units.find((u) => u.unitId === id) : null;
-  return unit ? unitName(unit) : null;
 };
 
 /**

@@ -369,17 +369,6 @@ export const readTrainings = (answer) => {
 /** Nothing waiting or under way. */
 export const NO_TRAININGS = readTrainings(null);
 
-/**
- * The unit id of this project's training under way when it is the only one
- * ahead of the waiting `entry`, else null. The one under way is counted
- * first among those ahead, so one ahead and one of this project training is
- * that one.
- */
-export const trainingAhead = (trainings, entry) => {
-  if (entry?.state !== 'waiting' || entry.ahead !== 1) return null;
-  return trainings.list.find((e) => e.state === 'training')?.unitId ?? null;
-};
-
 // A whole number of megabytes not below zero, else null.
 const megabytes = (n) => (Number.isFinite(n) && n >= 0 ? Math.round(n) : null);
 

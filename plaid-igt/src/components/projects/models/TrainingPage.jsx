@@ -62,15 +62,12 @@ const COPY_PAGE = 200;
  * `{request}`: the tab shows this page only while the model server runs.
  * `live` is the training while it waits or runs (`readTrainings`) and the
  * status does not list it yet, with `liveUnit` its unit: the page then says
- * what is known so far, in place of scores that do not exist yet, and
- * `liveAfter` names this project's training under way when it is the one
- * ahead of it (`afterName`).
+ * what is known so far, in place of scores that do not exist yet.
  */
 export const TrainingPage = ({
   runId,
   found,
   live = null,
-  liveAfter = null,
   liveUnit = null,
   server,
   projectId,
@@ -103,7 +100,7 @@ export const TrainingPage = ({
           <ArrowLeft className="h-4 w-4" /> {backLabel}
         </Link>
         <h3 className={TYPE.section}>{t('Training')}</h3>
-        <LiveFacts live={live} after={liveAfter} task={liveUnit?.task ?? null} />
+        <LiveFacts live={live} task={liveUnit?.task ?? null} />
         {live.state === 'training' && (
           <TrainingDetails
             runId={runId}
@@ -226,12 +223,12 @@ const TrainingFacts = ({ entry, task, current }) => {
 };
 
 // A training waiting or under way: what is known of it so far.
-const LiveFacts = ({ live, after, task }) => {
+const LiveFacts = ({ live, task }) => {
   const who = startedBy(live);
   const sizes = live.trainSentences !== null && live.heldOutSentences !== null;
   return (
     <div className="mt-2 flex flex-col gap-1 text-sm" data-testid="training-live">
-      <p>{liveLine(live, after)}</p>
+      <p>{liveLine(live)}</p>
       {live.state === 'training' && live.askedAt && (
         <p className="text-muted-foreground">
           {t('Asked for {time}.', { time: dateTime(live.askedAt) })}

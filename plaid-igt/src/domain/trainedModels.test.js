@@ -19,7 +19,6 @@ import {
   readSplitOverrides,
   readTrainedModelsStatus,
   readTrainings,
-  trainingAhead,
   recipeTsv,
   trainingDetails,
   reportMixUps,
@@ -795,14 +794,5 @@ describe('readTrainings', () => {
       ],
     });
     expect(t.list.map((e) => e.ahead)).toEqual([null, 1, 2, null, null]);
-    // One ahead, and this project's training under way: that one.
-    expect(trainingAhead(t, t.byUnit.get('g2'))).toBe('g1');
-    expect(trainingAhead(t, t.byUnit.get('tr'))).toBe(null);
-    expect(trainingAhead(t, t.byUnit.get('g1'))).toBe(null);
-    // One ahead, and none of this project under way: another project's.
-    const other = readTrainings({
-      trainings: [{ unitId: 'g2', runId: 'r2', state: 'waiting', ahead: 1 }],
-    });
-    expect(trainingAhead(other, other.byUnit.get('g2'))).toBe(null);
   });
 });

@@ -1075,7 +1075,7 @@ describe('a training waiting or under way', () => {
   const liveOf = (v, id) =>
     block(v.container, id).querySelector('[data-testid="unit-live"]').textContent;
 
-  it('names the field of this project training when it is the one ahead', async () => {
+  it("counts this project's own training under way as one ahead", async () => {
     const client = fakeClient({
       answer: (d) =>
         d.action === 'trainings' ? { trainings: [TRAINING, { ...WAITING, ahead: 1 }] } : {},
@@ -1085,7 +1085,7 @@ describe('a training waiting or under way', () => {
     const g1Name = block(v.container, 'g1').querySelector('h3').textContent;
     expect(g1Name).toBeTruthy();
     expect(liveOf(v, 'g2')).toBe(
-      `Waiting to train since ${dateTime(WAITING.askedAt)}, after ${g1Name}.`,
+      `Waiting to train since ${dateTime(WAITING.askedAt)}. 1 training ahead.`,
     );
   });
 
