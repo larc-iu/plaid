@@ -385,6 +385,7 @@ With a service that can transcribe proposals, **Detect speech** can be ticked be
 It starts ticked when the document has no segments and no proposals yet, since such a service may write text into silence when it hears the whole recording.
 On a document with any segment or proposal it starts unticked, so a second run works as the first one did.
 With a service that transcribes inside proposals only, it also starts ticked on a document with segments and no proposals.
+Proposals you discarded count here as proposals, so it never starts ticked where detection would bring them back.
 What you tick here holds for that opening alone, and ticking or unticking **Transcribe** sets it again.
 With both ticked, the run detects speech with the method chosen on the **Detect speech** line, then transcribes the proposals it made, in one run with the steps on the banner.
 Those proposals replace any already on the document, with the changes made to them.
@@ -432,7 +433,7 @@ Those transcribed before then are segments, except that a stop during one very l
 The **Identify speakers** step appears in the **Speech-to-text** dialog when a speaker identification service is online for the project, and names the speaker of each segment.
 Some such services name the speaker of each proposal they are handed, and run after **Detect speech**, or on the proposals already on the document.
 They cannot run beside a transcription service that finds the speech itself.
-A service that answers with no speakers leaves the proposals as they were.
+A service that answers with no speakers leaves the proposals as they were, and a transcription goes on with them.
 Others find the segments and their speakers at once, and start ticked or unticked as **Detect speech** would.
 While one of those is ticked, the **Detect speech** line is ticked with it and says that it uses the same method as **Identify speakers**, and unticking the **Detect speech** line unticks **Identify speakers**.
 With **Transcribe** unticked, what the service finds is proposed, each proposal with its speaker, as speech detection proposes.
