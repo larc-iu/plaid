@@ -1,4 +1,4 @@
-import { BUILTIN_DETECT_SPEECH_SILERO, BUILTIN_PROPOSED_SEGMENTS } from '@/domain/serviceDefaults';
+import { BUILTIN_DETECT_SPEECH_SILERO } from '@/domain/serviceDefaults';
 import { VAD_DEFAULTS } from '@/domain/vad/speechTimestamps.js';
 import { msg, t } from '@ui/lib/i18n.js';
 
@@ -98,13 +98,4 @@ export const detectorParams = (values) => ({
   maxSpeechDurationS: 20,
   minSilenceDurationMs: MIN_SILENCE_MS,
   ...values,
-});
-
-// Transcription's first method: speech detection alone, which proposes
-// segments with no text. Listed with the transcription services, so the
-// tab's one dialog runs either, and the detection method is chosen under it.
-export const proposedSegmentsBuiltin = () => ({
-  name: BUILTIN_PROPOSED_SEGMENTS,
-  label: t('Proposed segments only'),
-  description: t('Speech detection proposes segments, with no text.'),
 });

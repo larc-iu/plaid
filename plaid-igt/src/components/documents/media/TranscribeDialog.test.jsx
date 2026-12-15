@@ -1,10 +1,11 @@
-// The Media tab's one run dialog. Its Method lists the transcription services
-// and "Proposed segments only". A service that takes proposed segments is
-// offered "Detect speech first", on when it asks for it, and a service that
-// segments for itself is offered nothing. Detection's own method shows when
-// detection runs. Proposed segments only is the old Speech detection dialog:
-// Discard only when a run left something to throw away, Detect starts fresh,
-// and the dialog closes once the run has started, or stays open with why.
+// The Media tab's one run dialog: two steps, one line each, Detect speech
+// then Transcribe, drawn as Auto-analyze's are. With no transcription service
+// online Transcribe cannot be ticked and says why, and Detect speech alone is
+// the old Speech detection dialog: Discard only when a run left something to
+// throw away, Detect starts fresh. A service that takes proposed segments may
+// detect first, ticked when it asks for it. While a service that segments
+// for itself transcribes, Detect speech cannot be ticked. The dialog closes
+// once the run has started, or stays open with why.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { TranscribeDialog } from './TranscribeDialog.jsx';
@@ -25,8 +26,8 @@ const ASKS = {
   serviceName: 'Asks ASR',
   extras: { tasks: ['transcribe'], regions: true, detectSpeechFirst: true },
 };
-const params = () => ({
-  schema: [],
+const params = (schema = []) => ({
+  schema,
   errors: {},
   values: {},
   setParam: vi.fn(),
@@ -34,33 +35,32 @@ const params = () => ({
   reset: vi.fn(),
   disarm: vi.fn(),
 });
-// A spot on `service`, or on the built-in "Proposed segments only" when null.
+// A spot on `service`, or with nothing online when null.
 const transcribeSpot = (service) => ({
-  options: [
-    ...(service ? [{ value: `service:${service.serviceId}`, label: service.serviceName }] : []),
-    { value: 'builtin:proposed-segments', label: 'Proposed segments only', builtin: {} },
-  ],
-  selection: service ? `service:${service.serviceId}` : 'builtin:proposed-segments',
+  options: service ? [{ value: `service:${service.serviceId}`, label: service.serviceName }] : [],
+  selection: service ? `service:${service.serviceId}` : null,
   choose: vi.fn(),
   service,
-  builtin: service ? null : { description: 'Speech detection proposes segments, with no text.' },
-  isBuiltin: !service,
+  builtin: null,
+  isBuiltin: false,
   params: params(),
   fields: null,
 });
-const detectSpot = {
+const THRESHOLD = { key: 'threshold', label: 'Speech threshold', type: 'number', default: 0.5 };
+const detectSpot = (schema = []) => ({
   options: [{ value: 'builtin:silero', label: 'Default', builtin: { description: 'Silero' } }],
   selection: 'builtin:silero',
   choose: vi.fn(),
   service: null,
   builtin: { description: 'Silero' },
   isBuiltin: true,
-  params: params(),
+  params: params(schema),
   fields: null,
-};
-const mediaOps = ({ service = null, vad = {}, ...over } = {}) => ({
+});
+const mediaOps = ({ service = null, detectSchema, vad = {}, ...over } = {}) => ({
   transcribeSpot: transcribeSpot(service),
-  detectSpot,
+  detectSpot: detectSpot(detectSchema),
+  isDiscovering: false,
   handleTranscribe: vi.fn(async () => null),
   handleDetectSpeech: vi.fn(async () => null),
   showTranscribeRun: vi.fn(),
@@ -92,31 +92,85 @@ const opener = () =>
 const dialog = () => document.querySelector('[role="dialog"]');
 const button = (text) =>
   [...dialog().querySelectorAll('button')].find((b) => b.textContent.trim() === text);
-const box = () => dialog().querySelector('input[type="checkbox"]');
+const detectBox = () => dialog().querySelector('#speech-to-text-step-detect');
+const transcribeBox = () => dialog().querySelector('#speech-to-text-step-transcribe');
+const line = (name) => dialog().querySelector(`[role="group"][aria-label="${name}"]`);
 const open = async (ops) => {
   view = await renderComponent(<TranscribeDialog mediaOps={ops} />);
   await view.step(() => opener().click());
   return ops;
 };
 
-describe('the method', () => {
-  it('a service that segments for itself is offered no detection', async () => {
-    await open(mediaOps({ service: SELF }));
-    expect(box()).toBe(null);
-    expect(dialog().textContent).not.toContain('Speech detection');
+describe('the steps', () => {
+  it('with no transcription service online, Transcribe cannot be ticked and Detect speech is', async () => {
+    const ops = await open(mediaOps());
+    expect(transcribeBox().checked).toBe(false);
+    expect(transcribeBox().disabled).toBe(true);
+    expect(line('Transcribe').textContent).toContain('No speech-to-text model is online.');
+    expect(detectBox().checked).toBe(true);
+    expect(detectBox().disabled).toBe(false);
+    expect(line('Detect speech').textContent).toContain('Default');
+    await view.step(async () => button('Detect').click());
+    expect(ops.handleDetectSpeech).toHaveBeenCalledWith({ channels: null });
+    expect(ops.handleTranscribe).not.toHaveBeenCalled();
+  });
+
+  it('says services are being looked for while they are', async () => {
+    await open(mediaOps({ isDiscovering: true }));
+    expect(line('Transcribe').textContent).toContain('Discovering services…');
+  });
+
+  it('a service that segments for itself bars Detect speech while it transcribes', async () => {
+    const ops = await open(mediaOps({ service: SELF }));
+    expect(transcribeBox().checked).toBe(true);
+    expect(line('Transcribe').textContent).toContain('Self ASR');
+    expect(detectBox().checked).toBe(false);
+    expect(detectBox().disabled).toBe(true);
+    expect(line('Detect speech').textContent).toContain(
+      'The speech-to-text model finds its own segments.',
+    );
     expect(dialog().textContent).toContain('Segments and their text are written to this document.');
+    await view.step(async () => button('Transcribe').click());
+    expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: false });
+  });
+
+  it('with Transcribe off, Detect speech can be ticked again, and runs alone', async () => {
+    const ops = await open(mediaOps({ service: SELF }));
+    await view.step(() => transcribeBox().click());
+    expect(detectBox().disabled).toBe(false);
+    // Both off: nothing to run.
+    expect(detectBox().checked).toBe(false);
+    expect(button('Detect').disabled).toBe(true);
+    await view.step(() => detectBox().click());
+    expect(button('Detect').disabled).toBe(false);
+    await view.step(async () => button('Detect').click());
+    expect(ops.handleDetectSpeech).toHaveBeenCalledWith({ channels: null });
+    expect(ops.handleTranscribe).not.toHaveBeenCalled();
+  });
+
+  it('with both steps off, Run is disabled', async () => {
+    await open(mediaOps());
+    await view.step(() => detectBox().click());
+    expect(button('Detect').disabled).toBe(true);
+  });
+
+  it("a step's options are closed until Options is pressed", async () => {
+    await open(mediaOps({ detectSchema: [THRESHOLD] }));
+    expect(dialog().textContent).not.toContain('Speech threshold');
+    const options = [...line('Detect speech').querySelectorAll('button')].find(
+      (b) => b.textContent.trim() === 'Options',
+    );
+    expect(options.getAttribute('aria-expanded')).toBe('false');
+    await view.step(() => options.click());
+    expect(dialog().textContent).toContain('Speech threshold');
   });
 
   it('a service that takes proposed segments is offered detection, off unless it asks', async () => {
     await open(mediaOps({ service: REGIONS }));
-    expect(box().checked).toBe(false);
-    expect(dialog().textContent).toContain('Detect speech first');
-    expect(dialog().textContent).not.toContain('Silero');
-    await view.step(() => box().click());
-    expect(box().checked).toBe(true);
-    // Detection's own method and options, under the box.
-    expect(dialog().textContent).toContain('Speech detection');
-    expect(dialog().textContent).toContain('Silero');
+    expect(detectBox().checked).toBe(false);
+    expect(detectBox().disabled).toBe(false);
+    await view.step(() => detectBox().click());
+    expect(detectBox().checked).toBe(true);
     expect(dialog().textContent).toContain(
       'Text is written into the segments speech detection proposes.',
     );
@@ -124,19 +178,19 @@ describe('the method', () => {
 
   it('a service that asks for detection first starts with the box on, and the run detects first', async () => {
     const ops = await open(mediaOps({ service: ASKS }));
-    expect(box().checked).toBe(true);
+    expect(detectBox().checked).toBe(true);
     await view.step(async () => button('Transcribe').click());
     expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: true });
     expect(dialog()).toBe(null);
   });
 
   // Detection would replace the proposals on the document, hand edits and
-  // all, so with some there the box starts off even for a service that asks.
+  // all, so with some there Detect speech starts off even for a service that asks.
   it('with proposals on the document the box starts off, and the proposals are filled', async () => {
     const ops = await open(
       mediaOps({ service: ASKS, vad: { proposals: [{ id: 'p', timeBegin: 1, timeEnd: 2 }] } }),
     );
-    expect(box().checked).toBe(false);
+    expect(detectBox().checked).toBe(false);
     expect(dialog().textContent).toContain('Text is written into the 1 proposed segment.');
     await view.step(async () => button('Transcribe').click());
     expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: false });
@@ -148,7 +202,7 @@ describe('the method', () => {
       { id: 'q', timeBegin: 3, timeEnd: 4 },
     ];
     const ops = await open(mediaOps({ service: ASKS, vad: { proposals } }));
-    await view.step(() => box().click());
+    await view.step(() => detectBox().click());
     expect(dialog().textContent).toContain(
       'Speech detection runs again and replaces the 2 proposed segments.',
     );
@@ -157,10 +211,10 @@ describe('the method', () => {
   });
 
   // A second run is the rerun it always was: on a document with segments the
-  // box starts off even for a service that asks.
+  // Detect speech starts off even for a service that asks.
   it('with segments on the document the box starts off, and the run is the rerun', async () => {
     const ops = await open(mediaOps({ service: ASKS, alignmentTokens: [{ id: 's1' }] }));
-    expect(box().checked).toBe(false);
+    expect(detectBox().checked).toBe(false);
     expect(dialog().textContent).toContain(
       'A new segment replaces a machine segment under it that nobody has checked.',
     );
@@ -170,7 +224,7 @@ describe('the method', () => {
 
   it('turned on over segments, says only the gaps are transcribed', async () => {
     const ops = await open(mediaOps({ service: ASKS, alignmentTokens: [{ id: 's1' }] }));
-    await view.step(() => box().click());
+    await view.step(() => detectBox().click());
     expect(dialog().textContent).toContain(
       'Text is written into the segments speech detection proposes. Only the stretches between segments are transcribed, and the segments are left as they are.',
     );
@@ -178,13 +232,9 @@ describe('the method', () => {
     expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: true });
   });
 
-  it('proposed segments only runs speech detection, with its own method', async () => {
-    const ops = await open(mediaOps());
-    expect(box()).toBe(null);
-    expect(dialog().textContent).toContain('Silero');
+  it('Detect speech alone closes the dialog once it has started', async () => {
+    await open(mediaOps());
     await view.step(async () => button('Detect').click());
-    expect(ops.handleDetectSpeech).toHaveBeenCalledWith({ channels: null });
-    expect(ops.handleTranscribe).not.toHaveBeenCalled();
     expect(dialog()).toBe(null);
   });
 
@@ -231,7 +281,7 @@ describe('what blocks a run', () => {
   });
 });
 
-describe('proposed segments only, after a run', () => {
+describe('Detect speech alone, after a run', () => {
   const after = async (vad) => {
     await open(mediaOps({ vad: { status: 'ready', hasAnalysis: true, ...vad } }));
     const text = dialog().textContent;

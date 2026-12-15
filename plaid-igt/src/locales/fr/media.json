@@ -319,12 +319,13 @@
   "{n, plural, one {Deleted {n} segment} other {Deleted {n} segments}} and {p, plural, one {{p} proposed segment} other {{p} proposed segments}}": "{n, plural, one {{n} segment supprimé} other {{n} segments supprimés}} et {p, plural, one {{p} segment proposé} other {{p} segments proposés}}",
   "plain: a person's or checked": "sans marque : fait par une personne ou vérifié",
   "Text is written into the segments speech detection proposes.": "Le texte est écrit dans les segments que propose la détection de la parole.",
-  "Detect speech first": "Détecter d’abord la parole",
-  "Proposed segments only": "Segments proposés seulement",
-  "Speech detection proposes segments, with no text.": "La détection de la parole propose des segments, sans texte.",
   "{n, plural, one {Speech detection runs again and replaces the proposed segment. Text is written into what it proposes.} other {Speech detection runs again and replaces the # proposed segments. Text is written into what it proposes.}}": "{n, plural, one {La détection de la parole est relancée et remplace le segment proposé. Le texte est écrit dans ce qu’elle propose.} other {La détection de la parole est relancée et remplace les # segments proposés. Le texte est écrit dans ce qu’elle propose.}}",
   "Only the stretches between segments are transcribed, and the segments are left as they are.": "Seuls les passages entre les segments sont transcrits, et les segments restent tels quels.",
   "Nothing left to transcribe. Every stretch speech detection found has a segment.": "Plus rien à transcrire. Chaque passage trouvé par la détection de la parole a un segment.",
   "Skipped {long, plural, one {# proposed segment} other {# proposed segments}} longer than the model can transcribe.": "{long, plural, one {# segment proposé ignoré, plus long} other {# segments proposés ignorés, plus longs}} que ce que le modèle sait transcrire.",
-  "The recording has {sound} of sound, but its timeline runs to {length}. Convert the file to MP3 or PCM WAV and upload it again.": "L’enregistrement contient {sound} de son, mais sa frise va jusqu’à {length}. Convertissez le fichier en MP3 ou en WAV PCM et téléversez-le à nouveau."
+  "The recording has {sound} of sound, but its timeline runs to {length}. Convert the file to MP3 or PCM WAV and upload it again.": "L’enregistrement contient {sound} de son, mais sa frise va jusqu’à {length}. Convertissez le fichier en MP3 ou en WAV PCM et téléversez-le à nouveau.",
+  "The speech-to-text model finds its own segments.": "Le modèle de reconnaissance vocale trouve lui-même ses segments.",
+  "Proposes segments where there is speech, with no text.": "Propose des segments là où il y a de la parole, sans texte.",
+  "No speech-to-text model is online.": "Aucun modèle de reconnaissance vocale n’est en ligne.",
+  "A speech-to-text model writes segments and their text.": "Un modèle de reconnaissance vocale écrit des segments et leur texte."
 }
