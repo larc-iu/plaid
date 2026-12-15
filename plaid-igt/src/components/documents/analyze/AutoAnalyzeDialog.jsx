@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
-import { TASKS } from '@larc-iu/plaid-client';
+import { TASKS, coerceParamValues, getParamSchema, serviceField } from '@larc-iu/plaid-client';
 import { notifySuccess, notifyError, notifyInfo, notifyWarning } from '@/utils/feedback';
 import { useServiceRequest } from '@ui/hooks/useServiceRequest.js';
 import { useServiceSpot } from '@ui/hooks/useServiceSpot.js';
@@ -10,28 +10,49 @@ import { morphemesEnabled } from '@/domain/igtConfig';
 import { fieldIdsOf, fieldNamesOf, fieldRolesOf } from '@/domain/fieldInventory';
 import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
 import { reloadAfterRun } from '@ui/lib/runReload.js';
-import { t } from '@ui/lib/i18n.js';
+import { t, tc } from '@ui/lib/i18n.js';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { runHeldNotice } from '@ui/components/services/runHeld.js';
-import { analyzeParts, partsNotice, translateParts } from './analyzeNotice.js';
+import { analyzeParts, partsNotice, tagParts, translateParts } from './analyzeNotice.js';
+import {
+  analysisSteps,
+  handOn,
+  handedTo,
+  offersGlosses,
+  offersMorphemes,
+  splitsAnalysis,
+  tagKey,
+  taggersOf,
+  writesMorphemesAndGlosses,
+  writesTranslation,
+} from './analysisSteps.js';
 
 const STEPS_STORAGE_KEY = 'plaid_igt_auto_analyze_steps';
 // A whole-document model pass can take a few minutes on a large document.
 const ANALYZE_TIMEOUT_MS = 20 * 60 * 1000;
 
-// Auto-analyze: one dialog, up to three ordered steps, each toggleable, one
-// Run. The dialog lists them in the order they run:
-//   1. translate — a service advertising the `translate` task fills the
+// Auto-analyze: one dialog, ordered steps, each toggleable, one Run. The
+// dialog lists them in the order they run:
+//   1. translate: a service that writes the translation fills the
 //      sentence-scope translation field, first because the analyzers take
-//      the free translation as input;
-//   2. propose segmentation + glosses — a service advertising the `analyze`
-//      task (e.g. PolyGloss), over every word of the document no person
-//      analyzed. What it writes on a word takes the place of the analysis
-//      the grid suggested there (Luke, 2026-12-15: a model may know an
-//      analysis the project's earlier ones do not hold);
-//   3. link to the lexicon — a `link-vocab` service, last so it can resolve
+//      the free translation as input.
+//   2. segment and gloss: a service that writes morphemes and glosses (e.g.
+//      PolyGloss), over every word of the document no person analyzed. What
+//      it writes on a word takes the place of the analysis the grid
+//      suggested there (Luke, 2026-12-15: a model may know an analysis the
+//      project's earlier ones do not hold). While a service that writes only
+//      one of the two is online, this is two steps, Segment and Gloss, and a
+//      service that writes both is chosen at Gloss and holds Segment
+//      (analysisSteps.js).
+//   3. tag: one step for each service that fills a named field, which fills
+//      only values still empty.
+//   4. link to the lexicon: a `link-vocab` service, last so it can resolve
 //      the model's stems. The line is there only while such a service is
 //      online.
+// Which service a step offers, and which steps can run together, follows
+// only what each service declares it writes, needs and accepts. A service
+// that declares nothing is offered at no step. Each step is handed what the
+// steps before it replied with (handedTo, handOn).
 // The built-in rules are no steps: the Analyze grid suggests their analyses
 // and links in gray (analysisSuggestions.js, suggestions.js). Every step
 // writes provenance-stamped material that renders violet until a person
@@ -53,6 +74,25 @@ const readSteps = () => {
   }
 };
 
+// Whether a person or a service has segmented a word anywhere in the
+// document. An unsegmented word's one morpheme is drawn, not stored.
+const hasMorphemes = (doc) =>
+  (doc?.sentences || []).some((s) =>
+    (s.tokens || []).some((w) => (w.morphemes || []).some((m) => !m.virtual)),
+  );
+
+// A Tag step's method: its one service, with no options to set. Its request
+// carries the defaults the service declares.
+const tagSpot = (service) => ({
+  options: [{ value: tagKey(service), label: service.serviceName || service.serviceId }],
+  selection: tagKey(service),
+  choose: () => {},
+  service,
+  builtin: null,
+  isBuiltin: false,
+  params: { schema: [], values: {}, errors: {} },
+});
+
 export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   const project = doc?.project;
   const { client, writeLock, acquireWriteLock } = useDocumentCtx();
@@ -63,8 +103,9 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   const stopRef = useRef(false);
 
   // With morphemes off (Settings, Annotation, Enable morphemes), nothing here
-  // writes a morpheme: the step whose task is to segment is not offered, and
-  // a linking service is not named the morpheme layer.
+  // writes a morpheme: the steps that segment and gloss are not offered, nor
+  // is a Tag step for a morpheme field, and a linking service is not named
+  // the morpheme layer.
   const morphemes = morphemesEnabled(doc?.layerInfo?.morphemeTokenLayer);
   const hasVocabs = Object.keys(doc?.vocabularies || {}).length > 0;
 
@@ -73,8 +114,10 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   const fields = useMemo(() => (project ? fieldNamesOf(project) : null), [project]);
   const fieldRoles = useMemo(() => (project ? fieldRolesOf(project) : null), [project]);
   const fieldIds = useMemo(() => (project ? fieldIdsOf(project) : null), [project]);
+  const split = splitsAnalysis(availableServices);
   const translateSpot = useServiceSpot({
     task: TASKS.TRANSLATE,
+    include: writesTranslation,
     project,
     services: availableServices,
     storageId: 'translate',
@@ -82,8 +125,21 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     fieldRoles,
     fieldIds,
   });
+  // Segment, offered only while Segment and gloss is two steps.
+  const segmentSpot = useServiceSpot({
+    task: TASKS.ANALYZE,
+    include: offersMorphemes,
+    project,
+    services: availableServices,
+    storageId: 'segment',
+    fields,
+    fieldRoles,
+    fieldIds,
+  });
+  // Segment and gloss, or Gloss when it is two steps.
   const analyzeSpot = useServiceSpot({
     task: TASKS.ANALYZE,
+    include: split ? offersGlosses : writesMorphemesAndGlosses,
     project,
     services: availableServices,
     storageId: 'analyze',
@@ -97,6 +153,11 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     services: availableServices,
     storageId: 'link_vocab',
   });
+  const taggers = useMemo(
+    () =>
+      taggersOf(availableServices).filter((s) => morphemes || serviceField(s).scope !== 'Morpheme'),
+    [availableServices, morphemes],
+  );
 
   // One Stop for the whole run, the banner's: it cancels the request in
   // flight and keeps the steps after it from starting. The banner says
@@ -108,20 +169,16 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
 
   // Step toggles: remembered per user, each on by default whenever its
   // service is online.
-  const [steps, setSteps] = useState({ translate: true, analyze: true, link: true });
+  const [steps, setSteps] = useState({});
   useEffect(() => {
     if (!open) return;
-    const saved = readSteps();
-    setSteps({
-      translate: saved.translate ?? true,
-      analyze: saved.analyze ?? true,
-      link: saved.link ?? true,
-    });
+    setSteps(readSteps());
     if (project?.id) discoverServices(project.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, project?.id]);
-  const toggleStep = (key, on) => {
-    const next = { ...steps, [key]: on };
+  const ticked = (key) => steps[key] ?? true;
+  const storeSteps = (changed) => {
+    const next = { ...steps, ...changed };
     setSteps(next);
     try {
       localStorage.setItem(STEPS_STORAGE_KEY, JSON.stringify(next));
@@ -130,36 +187,71 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     }
   };
 
-  const translateOn = steps.translate && !!translateSpot.service;
-  const analyzeOn = morphemes && steps.analyze && !!analyzeSpot.service;
+  const analysis = analysisSteps({
+    segment: split ? segmentSpot.service : null,
+    gloss: analyzeSpot.service,
+    taggers,
+    ticked,
+    has: { morphemes: hasMorphemes(doc) },
+  });
+  // A held Segment and the Gloss holding it are one choice: unticked together.
+  const toggleStep = (key, on) => {
+    if (key === 'segment' && analysis.morphemes.held)
+      storeSteps({ segment: false, analyze: false });
+    else storeSteps({ [key]: on });
+  };
+
+  const translateOn = ticked('translate') && !!translateSpot.service;
+  const segmentHeld = !!analysis.morphemes.held;
+  const segmentOn = morphemes && split && analysis.morphemes.on && !segmentHeld;
+  const analyzeOn = morphemes && analysis.glosses.on;
+  const tagsOn = taggers.filter((s) => analysis.tags[tagKey(s)].on);
   // Only a service links here, and its line is drawn only while one is online.
   const linkOffered = !!linkSpot.service;
-  const linkOn = linkOffered && steps.link && hasVocabs;
-  const nothingToRun = !translateOn && !analyzeOn && !linkOn;
+  const linkOn = linkOffered && ticked('link') && hasVocabs;
 
   // Each step's one name, a verb: its line in the dialog, the banner's list
-  // and the messages that name a step that did not run.
+  // and the messages that name a step that did not run. Gloss holding
+  // Segment runs as Segment and gloss.
   const stepName = {
     translate: t('Translate'),
-    analyze: t('Segment and gloss'),
+    segment: tc('verb', 'Segment'),
+    analyze: split ? tc('verb', 'Gloss') : t('Segment and gloss'),
     link: morphemes ? t('Link to lexicon entries') : t('Link words to lexicon entries'),
   };
+  const tagName = (service) => t('Tag {field}', { field: serviceField(service).name });
 
   // The steps this Run will actually take, in order: the same list the banner
   // ticks through, so what is promised and what is reported cannot drift.
   const plan = [
     translateOn && { key: 'translate', label: stepName.translate },
-    analyzeOn && { key: 'analyze', label: stepName.analyze },
+    segmentOn && { key: 'segment', label: stepName.segment },
+    analyzeOn && {
+      key: 'analyze',
+      label: segmentHeld ? t('Segment and gloss') : stepName.analyze,
+    },
+    ...tagsOn.map((s) => ({ key: tagKey(s), label: tagName(s) })),
     linkOn && { key: 'link', label: stepName.link },
   ].filter(Boolean);
+  const nothingToRun = plan.length === 0;
 
   const blockingErrors = useMemo(() => {
     const out = [];
     if (translateOn) out.push(...Object.values(translateSpot.params.errors));
+    if (segmentOn) out.push(...Object.values(segmentSpot.params.errors));
     if (analyzeOn) out.push(...Object.values(analyzeSpot.params.errors));
     if (linkOn) out.push(...Object.values(linkSpot.params.errors));
     return out;
-  }, [translateOn, translateSpot, analyzeOn, analyzeSpot, linkOn, linkSpot]);
+  }, [
+    translateOn,
+    translateSpot,
+    segmentOn,
+    segmentSpot,
+    analyzeOn,
+    analyzeSpot,
+    linkOn,
+    linkSpot,
+  ]);
 
   const run = async () => {
     if (!doc || nothingToRun) return;
@@ -257,6 +349,9 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     // service reads glosses there for context and writes only sentences.
     const { morphemeTokenLayerId: _morphemeLayer, ...wordIdentifiers } = identifiers;
     const linkIdentifiers = morphemes ? identifiers : wordIdentifiers;
+    // What the steps so far replied with, by product, for the steps after
+    // them that need or accept it.
+    const handed = {};
     // A stopped step ends the RUN, not just the step: the person asked for it
     // to stop, so the steps after it must not quietly go ahead. The request
     // hook has already said so, hence no toast of our own.
@@ -277,28 +372,90 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       // Left meanwhile, the record says what did not run (onLeave).
       if (!left) clearRunRecord(doc.id);
     };
+    // Each service step: its service, what it is sent (user-controlled args
+    // first, the fixed identifiers win, then what earlier steps handed on),
+    // its toasts' titles, the task its record is worded by, and its counts.
+    const analyzeData = (spot) => () => ({
+      ...spot.params.coerced(),
+      ...identifiers,
+      ...handedTo(spot.service, handed),
+    });
+    const runSteps = [
+      translateOn && {
+        key: 'translate',
+        service: translateSpot.service,
+        data: () => ({ ...translateSpot.params.coerced(), ...identifiers }),
+        successTitle: t('Translation complete'),
+        errorTitle: t('Failed to translate'),
+        task: TASKS.TRANSLATE,
+        timeout: ANALYZE_TIMEOUT_MS,
+        parts: translateParts,
+      },
+      segmentOn && {
+        key: 'segment',
+        service: segmentSpot.service,
+        data: analyzeData(segmentSpot),
+        successTitle: t('Segmentation complete'),
+        errorTitle: t('Failed to segment'),
+        task: TASKS.ANALYZE,
+        timeout: ANALYZE_TIMEOUT_MS,
+        parts: analyzeParts,
+      },
+      analyzeOn && {
+        key: 'analyze',
+        service: analyzeSpot.service,
+        data: analyzeData(analyzeSpot),
+        successTitle: t('Analysis complete'),
+        errorTitle: t('Failed to analyze'),
+        task: TASKS.ANALYZE,
+        timeout: ANALYZE_TIMEOUT_MS,
+        parts: analyzeParts,
+      },
+      ...tagsOn.map((service) => ({
+        key: tagKey(service),
+        service,
+        data: () => ({
+          ...coerceParamValues(getParamSchema(service), {}).values,
+          ...identifiers,
+          ...handedTo(service, handed),
+        }),
+        successTitle: t('Tagging complete'),
+        errorTitle: t('Failed to tag'),
+        task: TASKS.TAG,
+        timeout: ANALYZE_TIMEOUT_MS,
+        parts: (result) => tagParts(result, serviceField(service).name),
+      })),
+      linkOn && {
+        key: 'link',
+        service: linkSpot.service,
+        data: () => ({
+          ...linkSpot.params.coerced(),
+          ...linkIdentifiers,
+          vocabIds: Object.keys(doc.vocabularies || {}),
+        }),
+        successTitle: t('Linking complete'),
+        errorTitle: t('Failed to link'),
+        task: TASKS.LINK_VOCAB,
+        timeout: null,
+        parts: () => ({ parts: [t('ran the linking service')], wrote: true }),
+      },
+    ].filter(Boolean);
     try {
-      // 1. translate (service)
-      if (translateOn) {
-        at('translate');
-        const service = translateSpot.service;
-        const result = await ask(
-          project.id,
-          doc.id,
-          service.serviceId,
-          { ...translateSpot.params.coerced(), ...identifiers },
-          {
-            successTitle: t('Translation complete'),
-            successMessage: t('{name} finished.', { name: service.serviceName }),
-            errorTitle: t('Failed to translate'),
-            errorMessage: t('{name} reported an error.', { name: service.serviceName }),
-            stoppedTitle: runLabel,
-            onRequestId: recordStep('translate', TASKS.TRANSLATE),
-            quiet,
-            onProgress,
-            timeout: ANALYZE_TIMEOUT_MS,
-          },
-        );
+      for (const [i, step] of runSteps.entries()) {
+        if (i > 0 && halted()) return halt();
+        at(step.key);
+        const { service } = step;
+        const result = await ask(project.id, doc.id, service.serviceId, step.data(), {
+          successTitle: step.successTitle,
+          successMessage: t('{name} finished.', { name: service.serviceName }),
+          errorTitle: step.errorTitle,
+          errorMessage: t('{name} reported an error.', { name: service.serviceName }),
+          stoppedTitle: runLabel,
+          onRequestId: recordStep(step.key, step.task),
+          quiet,
+          onProgress,
+          ...(step.timeout ? { timeout: step.timeout } : {}),
+        });
         // Left meanwhile: the record stays for the page that comes back, which
         // reads the document and names the steps that did not run.
         if (left) return;
@@ -306,71 +463,8 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         // hook's toast says so: it is read again while the lock is held.
         if (stopped(result)) return await reload();
         await reload();
-        note(translateParts(result));
-      }
-      if (halted()) return halt();
-      // 2. propose segmentation + glosses (service).
-      if (analyzeOn) {
-        at('analyze');
-        const service = analyzeSpot.service;
-        const result = await ask(
-          project.id,
-          doc.id,
-          service.serviceId,
-          // User-controlled args first; the fixed identifiers win.
-          {
-            ...analyzeSpot.params.coerced(),
-            ...identifiers,
-          },
-          {
-            successTitle: t('Analysis complete'),
-            successMessage: t('{name} finished.', { name: service.serviceName }),
-            errorTitle: t('Failed to analyze'),
-            errorMessage: t('{name} reported an error.', { name: service.serviceName }),
-            stoppedTitle: runLabel,
-            onRequestId: recordStep('analyze', TASKS.ANALYZE),
-            quiet,
-            onProgress,
-            timeout: ANALYZE_TIMEOUT_MS,
-          },
-        );
-        if (left) return;
-        // What ran before the stop is in the document, and the request
-        // hook's toast says so: it is read again while the lock is held.
-        if (stopped(result)) return await reload();
-        await reload();
-        note(analyzeParts(result));
-      }
-      if (halted()) return halt();
-      // 3. link to the lexicon (service)
-      if (linkOn) {
-        at('link');
-        const service = linkSpot.service;
-        const result = await ask(
-          project.id,
-          doc.id,
-          service.serviceId,
-          {
-            ...linkSpot.params.coerced(),
-            ...linkIdentifiers,
-            vocabIds: Object.keys(doc.vocabularies || {}),
-          },
-          {
-            successTitle: t('Linking complete'),
-            successMessage: t('{name} finished.', { name: service.serviceName }),
-            errorTitle: t('Failed to link'),
-            errorMessage: t('{name} reported an error.', { name: service.serviceName }),
-            stoppedTitle: runLabel,
-            onRequestId: recordStep('link', TASKS.LINK_VOCAB),
-            quiet,
-            onProgress,
-          },
-        );
-        if (left) return;
-        if (stopped(result)) return await reload();
-        await reload();
-        parts.push(t('ran the linking service'));
-        wrote = true;
+        handOn(service, result, handed);
+        note(step.parts(result));
       }
       if (left) return;
       const { level, title, message } = partsNotice({ parts, wrote });
@@ -406,6 +500,70 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
 
   const serviceHint = (spot, absent) =>
     spot.service ? null : isDiscovering ? t('Discovering services…') : absent;
+  // Why a step that needs morphemes cannot run.
+  const needsMorphemes = split
+    ? t('Works only on segmented words. Tick Segment.')
+    : t('Works only on segmented words. Tick Segment and gloss.');
+
+  // The analysis lines: Segment and gloss as one line, or Segment and Gloss.
+  const analysisHelp = t(
+    'A model analyzes every sentence. Words a person analyzed are left alone. Earlier machine proposals are refreshed.',
+  );
+  const analysisReplace = {
+    replace: t('Replace analyses a person made, verified or copied'),
+    replaces: t('Replaces analyses a person made, verified or copied.'),
+  };
+  const segmentLine = () => {
+    const base = {
+      stepKey: 'segment',
+      label: stepName.segment,
+      help: t(
+        'A model splits words into morphemes. Words a person analyzed are left alone. Earlier machine proposals are refreshed.',
+      ),
+    };
+    if (segmentHeld)
+      return {
+        ...base,
+        on: analysis.morphemes.on,
+        disabled: !analysis.morphemes.on,
+        unavailable: t('By the same method as Gloss.'),
+      };
+    return {
+      ...base,
+      ...analysisReplace,
+      on: segmentOn,
+      disabled: !segmentSpot.service,
+      spot: segmentSpot,
+      unavailable: serviceHint(segmentSpot, t('No segmentation service is online.')),
+    };
+  };
+  const analyzeLine = () => {
+    const base = {
+      stepKey: 'analyze',
+      label: stepName.analyze,
+      spot: analyzeSpot,
+      help: split
+        ? t(
+            'A model glosses morphemes. Glosses a person wrote are left alone. Earlier machine glosses are refreshed.',
+          )
+        : analysisHelp,
+    };
+    const unavailable = serviceHint(
+      analyzeSpot,
+      split ? t('No glossing service is online.') : t('No analysis service is online.'),
+    );
+    // Its picker stays, so a method that can run may be chosen.
+    if (!unavailable && analysis.glosses.missing)
+      return { ...base, on: false, disabled: true, note: needsMorphemes };
+    const replace =
+      !split || writesMorphemesAndGlosses(analyzeSpot.service)
+        ? analysisReplace
+        : {
+            replace: t('Replace glosses a person wrote or verified'),
+            replaces: t('Replaces glosses a person wrote or verified.'),
+          };
+    return { ...base, ...replace, on: analyzeOn, disabled: !analyzeSpot.service, unavailable };
+  };
 
   // The steps, in the order they run. Each is one line, and the dialog draws
   // every line the same way from these, so a new step is a new entry here.
@@ -425,19 +583,23 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       replace: t('Replace translations a person wrote or verified'),
       replaces: t('Replaces translations a person wrote or verified.'),
     },
-    morphemes && {
-      stepKey: 'analyze',
-      label: stepName.analyze,
-      on: analyzeOn,
-      disabled: !analyzeSpot.service,
-      spot: analyzeSpot,
-      unavailable: serviceHint(analyzeSpot, t('No analysis service is online.')),
-      help: t(
-        'A model analyzes every sentence. Words a person analyzed are left alone. Earlier machine proposals are refreshed.',
-      ),
-      replace: t('Replace analyses a person made, verified or copied'),
-      replaces: t('Replaces analyses a person made, verified or copied.'),
-    },
+    morphemes && split && segmentLine(),
+    morphemes && analyzeLine(),
+    ...taggers.map((service) => {
+      const state = analysis.tags[tagKey(service)];
+      const field = serviceField(service).name;
+      return {
+        stepKey: tagKey(service),
+        label: tagName(service),
+        on: state.on,
+        disabled: !!state.missing,
+        spot: tagSpot(service),
+        note: state.missing ? needsMorphemes : null,
+        help: t('A model fills {field} where it is empty. Values already there are left alone.', {
+          field,
+        }),
+      };
+    }),
     linkOffered && {
       stepKey: 'link',
       label: stepName.link,

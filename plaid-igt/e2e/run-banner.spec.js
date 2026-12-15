@@ -1,4 +1,4 @@
-import PlaidClient, { ROLES, TASKS, cpLength } from '@larc-iu/plaid-client';
+import PlaidClient, { PRODUCTS, ROLES, TASKS, cpLength } from '@larc-iu/plaid-client';
 import { test, expect, seedAuth, readToken, CORE } from './fixtures.js';
 import { getFixture, roleOf } from './fixtureProject.js';
 
@@ -72,7 +72,7 @@ test.beforeAll(async () => {
         helper.progress(40, 'Translating sentence 1 of 1');
         held.push({ helper, resolve });
       }),
-    { tasks: [TASKS.TRANSLATE] },
+    { tasks: [TASKS.TRANSLATE], writes: [PRODUCTS.TRANSLATION] },
   );
   linking = client.messages.serve(
     projectId,

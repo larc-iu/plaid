@@ -34,6 +34,7 @@ test.beforeAll(async () => {
     {
       schemaVersion: 1,
       tasks: ['analyze'],
+      writes: ['morphemes', 'glosses'],
       parameters: [
         {
           key: 'overwrite',

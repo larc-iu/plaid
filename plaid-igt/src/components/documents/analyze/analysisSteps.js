@@ -1,0 +1,86 @@
+import { PRODUCTS, TASKS, serviceField, serviceWrites, servesTask } from '@larc-iu/plaid-client';
+import { declaredMethod, productSteps } from '@/domain/productSteps.js';
+
+// Auto-analyze's steps that write an analysis, by what each online service
+// declares and nothing else (productSteps.js). Segment and gloss is one step
+// unless an online service writes only one of morphemes and glosses: then it
+// is two, Segment and Gloss. A service that writes both is offered at Gloss
+// and holds Segment, as one choice. Each service that writes a named field is
+// a step of its own after them, Tag <field>.
+const ANALYSIS_STEPS = Object.freeze([PRODUCTS.MORPHEMES, PRODUCTS.GLOSSES]);
+
+const writes = (service, product) => serviceWrites(service).includes(product);
+
+// Which services a step offers. Module-level, so a spot's list is not worked
+// out again on each render (useServiceSpot's `include`).
+export const writesTranslation = (service) => writes(service, PRODUCTS.TRANSLATION);
+export const writesMorphemesAndGlosses = (service) =>
+  writes(service, PRODUCTS.MORPHEMES) && writes(service, PRODUCTS.GLOSSES);
+export const offersMorphemes = (service) =>
+  writes(service, PRODUCTS.MORPHEMES) && !writes(service, PRODUCTS.GLOSSES);
+export const offersGlosses = (service) => writes(service, PRODUCTS.GLOSSES);
+
+const online = (services, task) =>
+  (services || []).filter((s) => s.online !== false && servesTask(s, task));
+
+// Whether Segment and gloss is two steps: an online analysis service writes
+// only one of the two.
+export const splitsAnalysis = (services) =>
+  online(services, TASKS.ANALYZE).some(
+    (s) => writes(s, PRODUCTS.MORPHEMES) !== writes(s, PRODUCTS.GLOSSES),
+  );
+
+// The online services that each fill a named field, one Tag step each.
+export const taggersOf = (services) =>
+  online(services, TASKS.TAG).filter((s) => serviceField(s) !== null);
+
+// Each Tag step's key, under which its box is remembered.
+export const tagKey = (service) => `tag:${service.serviceId}`;
+
+/**
+ * The state of each step that writes an analysis.
+ *
+ * @param {object} segment  Segment's chosen service, null when it is one step
+ * @param {object} gloss    Gloss's (or Segment and gloss's) chosen service
+ * @param {object[]} taggers the Tag steps' services, in order
+ * @param {(key: string) => boolean} ticked  a step's box as the person left it
+ * @param {object} has      the products the document has, by product
+ * @returns {{morphemes, glosses, tags}} productSteps' state for Segment
+ *   (morphemes) and Gloss (glosses), and each Tag step's `{on, missing}` by
+ *   its key. A Tag step needs what an earlier step that runs makes, or what
+ *   the document has.
+ */
+export function analysisSteps({ segment, gloss, taggers, ticked, has }) {
+  const out = productSteps(ANALYSIS_STEPS, {
+    methods: {
+      [PRODUCTS.MORPHEMES]: segment ? declaredMethod(segment) : null,
+      [PRODUCTS.GLOSSES]: gloss ? declaredMethod(gloss) : null,
+    },
+    ticks: { [PRODUCTS.MORPHEMES]: ticked('segment'), [PRODUCTS.GLOSSES]: ticked('analyze') },
+    has,
+  });
+  const made = (p) => !!has[p] || !!out[p]?.on;
+  const tags = {};
+  for (const tagger of taggers) {
+    const missing = declaredMethod(tagger).needs.find((p) => !made(p)) ?? null;
+    tags[tagKey(tagger)] = { on: ticked(tagKey(tagger)) && !missing, missing };
+  }
+  return { morphemes: out[PRODUCTS.MORPHEMES], glosses: out[PRODUCTS.GLOSSES], tags };
+}
+
+// What a request hands a service: each product it needs or accepts that a
+// step before it in this run replied with.
+export const handedTo = (service, handed) => {
+  const { needs, accepts } = declaredMethod(service);
+  return Object.fromEntries(
+    [...needs, ...accepts].filter((p) => Array.isArray(handed[p])).map((p) => [p, handed[p]]),
+  );
+};
+
+// What a step's reply hands on: each product its service writes that the
+// reply carries as a list.
+export const handOn = (service, result, handed) => {
+  for (const p of serviceWrites(service)) {
+    if (Array.isArray(result?.[p])) handed[p] = result[p];
+  }
+};

@@ -18,7 +18,7 @@ import { DocumentTokenize } from './tokenize/DocumentTokenize.jsx';
 import { TOKEN_ROLE_WORDS } from '@/domain/restoreSummary.js';
 import { transcribeNotice } from './media/transcribeNotice.js';
 import { tokenizeNotice } from './tokenize/tokenizeNotice.js';
-import { analyzeNotice, translateNotice } from './analyze/analyzeNotice.js';
+import { analyzeNotice, tagNotice, translateNotice } from './analyze/analyzeNotice.js';
 import { DocumentMetadata } from './metadata/DocumentMetadata.jsx';
 import { DocumentBaseline } from './baseline/DocumentBaseline.jsx';
 import { AnalyzeIsland } from './analyze/AnalyzeIsland.jsx';
@@ -78,12 +78,13 @@ const landing = (doc) => {
 
 const IGT_SHELL = {
   // A run rejoined after a reload words its counts as the tab that started it
-  // does. Auto-analyze records each step's task (analyze, translate).
+  // does. Auto-analyze records each step's task (analyze, translate, tag).
   runNotices: {
     [TASKS.TRANSCRIBE]: transcribeNotice,
     [TASKS.TOKENIZE]: tokenizeNotice,
     [TASKS.ANALYZE]: analyzeNotice,
     [TASKS.TRANSLATE]: translateNotice,
+    [TASKS.TAG]: tagNotice,
   },
   // The user rides along for the provenance convention: a person whose work
   // the project reviews (plaid.review) is a contributor, whose edits are

@@ -761,6 +761,7 @@ test('Auto-analyze starts on the service that asks to be preferred', async ({ pa
       client.messages.serve(projectId, info, (_data, helper) => helper.error('not served'), {
         schemaVersion: 1,
         tasks: ['analyze'],
+        writes: ['morphemes', 'glosses'],
         ...extras,
       }),
     );

@@ -99,6 +99,30 @@ export const analyzeParts = (result) => {
   };
 };
 
+// A Tag step's parts. `field` names its field in the dialog's toast. A step
+// rejoined after a reload has only the result, and says the count alone.
+export const tagParts = (result, field = null) => {
+  const written = count(result?.valuesWritten);
+  let filled = null;
+  if (written && field) {
+    filled = t('filled {n, plural, one {# empty {field} value} other {# empty {field} values}}', {
+      n: written,
+      field,
+    });
+  } else if (written) {
+    filled = t('filled {n, plural, one {# empty value} other {# empty values}}', { n: written });
+  }
+  return {
+    wrote: written > 0,
+    parts: [
+      ...(filled ? [filled] : []),
+      ...failureParts(result, (n) =>
+        t('could not tag {n, plural, one {# sentence} other {# sentences}}', { n }),
+      ),
+    ],
+  };
+};
+
 // The one toast for the parts of every step that ran. It says what was done
 // and nothing about how machine work is marked (Luke, 2026-12-15: users know).
 export const partsNotice = ({ parts, wrote }) => {
@@ -114,3 +138,4 @@ export const partsNotice = ({ parts, wrote }) => {
 
 export const translateNotice = (result) => partsNotice(translateParts(result));
 export const analyzeNotice = (result) => partsNotice(analyzeParts(result));
+export const tagNotice = (result) => partsNotice(tagParts(result));

@@ -41,6 +41,7 @@ test.beforeAll(async () => {
     {
       schemaVersion: 1,
       tasks: ['analyze'],
+      writes: ['morphemes', 'glosses'],
       summary: SUMMARY,
       // A list longer than its box, for the Select test below.
       parameters: [
