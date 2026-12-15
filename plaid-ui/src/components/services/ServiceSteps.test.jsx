@@ -102,6 +102,8 @@ describe('ServiceSteps', () => {
     const picker = group.querySelector('[aria-label="Method"]');
     expect(picker).not.toBe(null);
     expect(picker.disabled).toBe(false);
+    // Usable, so not drawn dimmed.
+    expect(picker.closest('.min-w-0').className).not.toContain('opacity-60');
     await view.unmount();
   });
 

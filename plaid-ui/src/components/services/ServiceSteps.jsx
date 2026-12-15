@@ -117,7 +117,9 @@ const StepLine = (line) => {
         />
         <span className={disabled ? 'text-muted-foreground' : undefined}>{label}</span>
       </label>
-      <div className={`min-w-0 ${on || unavailable ? '' : 'opacity-60'}`}>{methodShown}</div>
+      <div className={`min-w-0 ${on || unavailable || note ? '' : 'opacity-60'}`}>
+        {methodShown}
+      </div>
       <div>
         {withOptions && (
           <button
