@@ -74,7 +74,7 @@ describe('the stretch player', () => {
     expect(player.playing).toBe('s-1');
     el.listeners.error();
     expect(player.playing).toBe(null);
-    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(onChange).toHaveBeenLastCalledWith(null, 's-1');
     expect(onError).toHaveBeenCalledTimes(1);
     await player.play('s-1', { start: 1, end: 2 }, 'rec-1');
     expect(getLink).toHaveBeenCalledTimes(2);
@@ -86,6 +86,49 @@ describe('the stretch player', () => {
     expect(onError).toHaveBeenCalledTimes(1);
     expect(player.playing).toBe(null);
     expect(el.play).not.toHaveBeenCalled();
+  });
+
+  it('reads the recording only as far as a play needs', async () => {
+    await player.play('s-1', { start: 1, end: 2 }, 'rec-1');
+    expect(el.preload).toBe('metadata');
+  });
+
+  it('stops at the end on a timeupdate, as in a hidden tab where no frame runs', async () => {
+    await player.play('s-1', { start: 1, end: 2 }, 'rec-1');
+    el.currentTime = 1.5;
+    el.listeners.timeupdate();
+    expect(el.paused).toBe(false);
+    el.currentTime = 2.2;
+    el.listeners.timeupdate();
+    expect(el.paused).toBe(true);
+    expect(el.currentTime).toBe(2);
+    expect(player.playing).toBe(null);
+    expect(onChange).toHaveBeenLastCalledWith(null, 's-1');
+  });
+
+  it('pays no heed to the timeupdate of a pause before the next play has started', async () => {
+    await player.play('s-1', { start: 1, end: 2 }, 'rec-1');
+    let release;
+    getLink.mockImplementationOnce(() => new Promise((r) => (release = r)));
+    const next = player.play('s-2', { start: 3, end: 4 }, 'rec-2');
+    // The pause of s-1 sends a timeupdate while s-2's link is on its way.
+    el.listeners.timeupdate();
+    expect(player.playing).toBe('s-2');
+    release({ url: 'https://core.test/m?link=x', expiresAt: later(6 * 3600_000) });
+    await next;
+    expect(player.playing).toBe('s-2');
+    expect(el.currentTime).toBe(3);
+  });
+
+  it('asks for the link before telling anyone of the press', async () => {
+    const order = [];
+    getLink.mockImplementationOnce(async () => {
+      order.push('link');
+      return { url: 'https://core.test/m?link=1' };
+    });
+    onChange.mockImplementation(() => order.push('told'));
+    await player.play('s-1', { start: 1, end: 2 }, 'rec-1');
+    expect(order).toEqual(['link', 'told']);
   });
 
   it('drops a play stopped while its link is on its way', async () => {

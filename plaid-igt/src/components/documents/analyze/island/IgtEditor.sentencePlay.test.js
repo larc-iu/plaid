@@ -227,6 +227,32 @@ describe('playing a sentence', () => {
     expect(buttonOf('s-2').classList.contains('is-playing')).toBe(true);
   });
 
+  it('draws again only the sentence that starts and the one that stops', async () => {
+    mount();
+    // The island's own first renders (its reads as it opens) go first.
+    await settle(5);
+    const render = vi.spyOn(editor, '_render');
+    buttonOf('s-1').click();
+    await settle();
+    expect(render).toHaveBeenCalledWith(true, ['s-1']);
+    buttonOf('s-2').click();
+    await settle();
+    expect(render).toHaveBeenCalledWith(true, ['s-1', 's-2']);
+    buttonOf('s-2').click();
+    expect(render).toHaveBeenCalledWith(true, ['s-2']);
+    expect(render.mock.calls.some(([, scope]) => scope == null)).toBe(false);
+  });
+
+  it('closes an open copy menu, as any click outside it does', async () => {
+    mount();
+    host.querySelector('.igt-sentence[data-sentence-id="s-1"] .igt-copy__caret').click();
+    expect(host.querySelector('.igt-copy__menu')).not.toBeNull();
+    buttonOf('s-2').click();
+    await settle();
+    expect(host.querySelector('.igt-copy__menu')).toBeNull();
+    expect(buttonOf('s-2').classList.contains('is-playing')).toBe(true);
+  });
+
   it('stops when the tab goes', async () => {
     mount();
     buttonOf('s-1').click();

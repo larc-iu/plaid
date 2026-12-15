@@ -53,6 +53,12 @@ describe('what a sentence plays', () => {
     expect(sentenceStretch(sentence, segments, true)).toEqual({ start: 1.5, end: 9.5 });
   });
 
+  it('counts a zero-width segment strictly inside the sentence, and not one on its edge', () => {
+    expect(sentenceStretch(sentence, [seg(15, 15, 3, 4)], true)).toEqual({ start: 3, end: 4 });
+    expect(sentenceStretch(sentence, [seg(10, 10, 3, 4)], true)).toBeNull();
+    expect(sentenceStretch(sentence, [seg(20, 20, 3, 4)], true)).toBeNull();
+  });
+
   it('leaves out the segments that do not overlap', () => {
     const segments = [seg(0, 9, 0, 1), seg(11, 19, 2, 3), seg(25, 30, 8, 9)];
     expect(sentenceStretch(sentence, segments, true)).toEqual({ start: 2, end: 3 });
