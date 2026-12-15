@@ -945,7 +945,9 @@ const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 export const characterDiff = (reference, prediction, ignoreCase = false) => {
   const a = Array.from(reference);
   const b = Array.from(prediction);
-  const same = (x, y) => x === y || (ignoreCase && x.toLowerCase() === y.toLowerCase());
+  const same = (x, y) =>
+    x === y ||
+    (ignoreCase && (x.toLowerCase() === y.toLowerCase() || x.toUpperCase() === y.toUpperCase()));
   const n = a.length;
   const m = b.length;
   if ((n + 1) * (m + 1) > DIFF_CELLS) return null;

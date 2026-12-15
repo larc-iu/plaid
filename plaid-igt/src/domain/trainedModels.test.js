@@ -726,6 +726,10 @@ describe('speech-to-text', () => {
       { text: 'İ', changed: true },
       { text: 'stanbul Kafo', changed: false },
     ]);
+    // A final sigma is the capital's other lowercase: no mark.
+    expect(characterDiff('ΟΔΟΣ', 'οδος', true).reference).toEqual([
+      { text: 'ΟΔΟΣ', changed: false },
+    ]);
   });
 
   it('reads a report page and copies it as tab-separated text', () => {

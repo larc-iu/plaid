@@ -40,3 +40,11 @@ def test_pages_hold_the_wrong_sentences_and_say_where_the_next_starts():
     every = R.report_page(rep, 0, 1000, wrong_only=False)
     assert every['total'] == 30 and len(every['sentences']) == 30
     assert R.report_page(rep, 0, 0)['sentences'] and len(R.report_page(rep, 0, -5)['sentences']) == 1
+
+
+def test_a_speech_report_gives_each_segment_its_cer_with_case_ignored():
+    rows = [{'id': 'a', 'reference': 'Kafo', 'prediction': 'kafo', 'cer': 0.25},
+            {'id': 'b', 'reference': 'Kafo', 'prediction': 'kafa', 'cer': 0.5}]
+    segments = R.build_speech_report('r1', rows, {})['sentences']
+    assert [s['cer'] for s in segments] == [0.25, 0.5]
+    assert [s['cerIgnoringCase'] for s in segments] == [0.0, 0.25]
