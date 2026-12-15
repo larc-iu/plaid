@@ -18,7 +18,6 @@ from plaid_client.workflows.asr import (SHORTEST_REGION_S, Alignment, Region, Wr
                                         SamplesRecording, WavRecording, apart, read_regions,
                                         transcribe_regions)
 from plaid_client.workflows.asr import channels as ch  # noqa: E402
-from plaid_client.service_schema import build_extras  # noqa: E402
 
 np = pytest.importorskip('numpy')
 
@@ -82,19 +81,6 @@ def test_a_region_over_one_before_it_is_skipped_unless_the_speakers_differ():
     # channel the request is for.
     assert apart([Region(0, 2, 'Ana'), Region(1, 3, 'Ana')])[1] == 1
     assert apart([Region(0, 2), Region(1, 3)], default_speaker='Ana')[1] == 1
-
-
-def test_build_extras_declares_regions_only_when_asked():
-    assert build_extras(['transcribe'], regions=True)['regions'] is True
-    assert 'regions' not in build_extras(['transcribe'])
-
-
-def test_build_extras_asks_for_detection_first_only_beside_regions():
-    asked = build_extras(['transcribe'], regions=True, detect_speech_first=True)
-    assert asked['detect_speech_first'] is True
-    assert 'detect_speech_first' not in build_extras(['transcribe'], regions=True)
-    with pytest.raises(ValueError):
-        build_extras(['transcribe'], detect_speech_first=True)
 
 
 # --- the clip of each region -------------------------------------------------

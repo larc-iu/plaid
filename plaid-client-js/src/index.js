@@ -143,9 +143,11 @@ export {
 // ./serviceSchema.js.
 export {
   TASKS,
+  PRODUCTS,
   servesTask,
-  takesRegions,
-  prefersDetectionFirst,
+  serviceWrites,
+  serviceNeeds,
+  serviceAccepts,
   prefersWhenNoDefault,
   filterServicesByTask,
   getParamSchema,

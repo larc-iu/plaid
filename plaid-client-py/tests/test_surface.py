@@ -170,7 +170,7 @@ JS_ONLY = {
     **dict.fromkeys(['REQUESTED_BY', 'requesterOf', 'makeRequester'],
                     'Python reads a requester in plaid_client.workflows.requester, for services'),
     **dict.fromkeys(['getParamSchema', 'getServiceSummary', 'filterServicesByTask', 'servesTask',
-                     'takesRegions', 'prefersDetectionFirst', 'prefersWhenNoDefault'],
+                     'serviceWrites', 'serviceNeeds', 'serviceAccepts', 'prefersWhenNoDefault'],
                     'an app reads what a service declares, Python declares it (build_extras)'),
     **dict.fromkeys(['events.record', 'events.flush', 'events.setEnabled'],
                     'the browser telemetry recorder'),

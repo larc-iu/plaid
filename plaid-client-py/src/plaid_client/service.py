@@ -402,10 +402,9 @@ class BaseService(ABC):
             ``self.client``) for everything done for the request, so the work
             runs under the requester's permissions and is attributed to them.
             Readers may drive a delegating service.
-        regions: A ``transcribe`` service that takes ``regions`` in a
-            request and transcribes inside them (see ``build_extras``).
-        detect_speech_first: With ``regions``, ask an app to run speech
-            detection before the service by default (see ``build_extras``).
+        writes, needs, accepts: The products the service makes, must be
+            handed, and uses when handed (see ``build_extras`` and
+            ``PRODUCTS``).
     """
 
     def __init__(self, service_id: str, service_name: str, description: str, *,
@@ -414,8 +413,9 @@ class BaseService(ABC):
                  parameters: Optional[List[Dict[str, Any]]] = None,
                  extras: Optional[Dict[str, Any]] = None,
                  delegation: bool = False,
-                 regions: bool = False,
-                 detect_speech_first: bool = False):
+                 writes: Optional[List[str]] = None,
+                 needs: Optional[List[str]] = None,
+                 accepts: Optional[List[str]] = None):
         self.service_id = service_id
         self.service_name = service_name
         self.description = description
@@ -424,8 +424,8 @@ class BaseService(ABC):
         self.version = _own_version(type(self))
         self.extras = build_extras(tasks=tasks or [], summary=summary,
                                    parameters=parameters, extra=extras,
-                                   delegation=delegation, regions=regions,
-                                   detect_speech_first=detect_speech_first)
+                                   delegation=delegation, writes=writes,
+                                   needs=needs, accepts=accepts)
         # Registered, so the admin Services tab says which version is connected.
         self.extras['version'] = self.version
         self.client: Optional[PlaidClient] = None

@@ -1100,7 +1100,7 @@ def test_detect_speech_task_and_slider_param():
                          min=0.1, max=0.9, step=0.05, default=0.5)
     assert param['type'] == 'number'
     assert param['slider'] is True
-    extras = build_extras(tasks=[TASKS.DETECT_SPEECH], parameters=[param])
+    extras = build_extras(tasks=[TASKS.DETECT_SPEECH], parameters=[param], writes=['segments'])
     assert extras['tasks'] == ['detect-speech']
     assert default_values(extras['parameters']) == {'threshold': 0.5}
     # Value logic is a plain number's: clamped to the declared range.

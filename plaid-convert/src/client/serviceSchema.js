@@ -25,23 +25,22 @@
  *         placeholder?, multiline?,     // string
  *         scope?, role? }               // field: 'Sentence' | 'Word' | 'Morpheme'
  *     ],
- *     regions?: true,                   // transcribe: takes `regions` (below)
- *     detectSpeechFirst?: true,         // transcribe: asks for speech detection first (below)
+ *     writes?: ["transcript"],          // products it makes (PRODUCTS, below)
+ *     needs?: ["segments"],             // products a request must hand it
+ *     accepts?: ["segments"],           // products it uses when handed, else makes
  *     preferWhenNoDefault?: true,       // chosen first where no default is set (below)
  *   }
  *
- * A `transcribe` service declaring `regions: true` takes `regions` in a
- * request: the stretches a person proposed as segments, each
- * `{timeBegin, timeEnd, speaker?}` in seconds. It transcribes each on its own
- * and writes the text there, at those times, and without them it transcribes
- * the whole recording.
- *
- * Such a service declaring `detectSpeechFirst: true` as well asks for speech
- * detection to run before it: an app offers a choice to detect speech first,
- * on by default, and sends the regions detection proposed. A service that
- * takes regions and declares nothing more has the choice offered off. A
- * service that finds its own segments declares neither, and is offered no
- * choice.
+ * `writes`, `needs` and `accepts` name products from PRODUCTS. `writes` is
+ * what the service makes, `needs` what a request must hand it, and `accepts`
+ * what it uses when a request hands it and otherwise makes itself. An app
+ * composes services by them: one step's result goes into the next step's
+ * request. Segments go into a request as `regions`, each
+ * `{timeBegin, timeEnd, speaker?}` in seconds, and come back from a
+ * detect-speech service as `segments`. A transcriber that hears only inside
+ * proposed segments needs `segments`. One that hears inside them when there
+ * are some and finds its own otherwise accepts `segments`. One that always
+ * finds its own writes `segments` beside `transcript`.
  *
  * A service declaring `preferWhenNoDefault: true` asks to be the one a
  * picker starts on where the project names no default for the task and the
@@ -118,6 +117,26 @@ export const TASKS = Object.freeze({
 });
 
 /**
+ * The controlled product vocabulary: what a service writes, needs or accepts.
+ * The igt app's Speech-to-text dialog reads the three speech products. The
+ * others are named for the analysis steps to come, and no app reads them yet.
+ */
+export const PRODUCTS = Object.freeze({
+  /** Stretches of the recording where someone speaks. */
+  SEGMENTS: 'segments',
+  /** Who speaks in each segment: each segment's `speaker`. */
+  SPEAKERS: 'speakers',
+  /** The text of each segment, written to the document. */
+  TRANSCRIPT: 'transcript',
+  TOKENS: 'tokens',
+  MORPHEMES: 'morphemes',
+  GLOSSES: 'glosses',
+  /** One named word, morpheme or sentence field. */
+  FIELD: 'field',
+  TRANSLATION: 'translation',
+});
+
+/**
  * One choice for an `enum` or `multiselect` service parameter.
  * @typedef {{value: string, label: string}} ServiceParamOption
  */
@@ -158,7 +177,10 @@ export const TASKS = Object.freeze({
  *   into a form by the UI.
  * @property {string} [version] Which version of the service is connected
  *   (every service built on plaid-client-py's `BaseService` registers it).
- * @property {boolean} [regions] `transcribe` only: takes `regions` in a request.
+ * @property {string[]} [writes] Products (PRODUCTS) the service makes.
+ * @property {string[]} [needs] Products a request must hand it.
+ * @property {string[]} [accepts] Products it uses when a request hands them,
+ *   and otherwise makes itself.
  * @property {boolean} [preferWhenNoDefault] A picker starts on this service
  *   where the project sets no default for the task and nobody has chosen.
  * @property {string} [model] The model it runs, when it names one.
@@ -208,24 +230,38 @@ export function servesTask(service, task) {
   return Array.isArray(declared) && declared.includes(task);
 }
 
+const productList = (service, key) => {
+  const declared = service?.extras?.[key];
+  return Array.isArray(declared) ? declared.filter((p) => typeof p === 'string') : [];
+};
+
 /**
- * Does `service` take `regions` in a transcribe request, as its declared
- * `extras.regions` says?
- * @param {{extras?: {regions?: boolean}}} service
- * @returns {boolean}
+ * The products `service` makes, as its declared `extras.writes` says.
+ * @param {{extras?: {writes?: string[]}}} service
+ * @returns {string[]}
  */
-export function takesRegions(service) {
-  return service?.extras?.regions === true;
+export function serviceWrites(service) {
+  return productList(service, 'writes');
 }
 
 /**
- * Does `service` ask for speech detection to run before it, as its declared
- * `extras.detectSpeechFirst` says? Only a service that takes regions can.
- * @param {{extras?: {regions?: boolean, detectSpeechFirst?: boolean}}} service
- * @returns {boolean}
+ * The products a request must hand `service`, as its declared `extras.needs`
+ * says.
+ * @param {{extras?: {needs?: string[]}}} service
+ * @returns {string[]}
  */
-export function prefersDetectionFirst(service) {
-  return takesRegions(service) && service.extras.detectSpeechFirst === true;
+export function serviceNeeds(service) {
+  return productList(service, 'needs');
+}
+
+/**
+ * The products `service` uses when a request hands them, and otherwise makes
+ * itself, as its declared `extras.accepts` says.
+ * @param {{extras?: {accepts?: string[]}}} service
+ * @returns {string[]}
+ */
+export function serviceAccepts(service) {
+  return productList(service, 'accepts');
 }
 
 /**

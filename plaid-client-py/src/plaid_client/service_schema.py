@@ -1,7 +1,8 @@
 """Service self-description: tasks, summary, and a parameter schema.
 
 Python mirror of the JS client's ``serviceSchema.js``. A service advertises, in
-its ``extras`` map, the tasks it serves, a human summary, and a schema of
+its ``extras`` map, the tasks it serves, the products it writes, needs and
+accepts (:class:`PRODUCTS`), a human summary, and a schema of
 user-controllable arguments. Apps use this so that, at a fixed integration point
 (a "task" like tokenize / parse / transcribe), a user can pick among services,
 fill in the service's arguments, and read its summary. See the Plaid manual,
@@ -170,8 +171,79 @@ class Param:
         return p
 
 
+class PRODUCTS:
+    """Controlled product vocabulary: what a service's work produces or takes.
+
+    A service names products in three lists (see :func:`build_extras`).
+    ``writes`` is what it produces. ``needs`` is what a request must hand it.
+    ``accepts`` is what it uses when a request hands it, and otherwise makes
+    itself. An app composes services from these: one step's result is handed
+    on in the next step's request.
+
+    The igt app's Speech-to-text dialog reads the three speech products
+    (``segments``, ``speakers``, ``transcript``). The others are named for the
+    analysis steps to come, and no app reads them yet.
+    """
+    # Stretches of the recording where someone speaks. A detect-speech reply
+    # carries them as ``segments``, and a request hands them on as ``regions``,
+    # each ``{time_begin, time_end, speaker?}`` in seconds.
+    SEGMENTS = 'segments'
+    # Who speaks in each segment: the ``speaker`` of each segment handed on.
+    SPEAKERS = 'speakers'
+    # The text of each segment, written to the document.
+    TRANSCRIPT = 'transcript'
+    TOKENS = 'tokens'
+    MORPHEMES = 'morphemes'
+    GLOSSES = 'glosses'
+    # One named word, morpheme or sentence field.
+    FIELD = 'field'
+    TRANSLATION = 'translation'
+
+    ALL = ('segments', 'speakers', 'transcript', 'tokens', 'morphemes', 'glosses', 'field', 'translation')
+
+
+# The products a reply of each speech task can carry. A detect-speech service
+# returns segments, with a speaker on each when it says who speaks, and writes
+# nothing. A transcribe service writes the transcript to the document.
+_SPEECH_WRITES = {
+    TASKS.DETECT_SPEECH: {PRODUCTS.SEGMENTS, PRODUCTS.SPEAKERS},
+    TASKS.TRANSCRIBE: {PRODUCTS.SEGMENTS, PRODUCTS.SPEAKERS, PRODUCTS.TRANSCRIPT},
+}
+
+
+def _products(name, given):
+    out = list(given or [])
+    for p in out:
+        if p not in PRODUCTS.ALL:
+            raise ValueError(f'{name} names {p!r}, which is not a product (see PRODUCTS)')
+    if len(set(out)) != len(out):
+        raise ValueError(f'{name} names a product twice')
+    return out
+
+
+def _check_products(tasks, writes, needs, accepts):
+    if (needs or accepts) and not writes:
+        raise ValueError('needs and accepts go with writes: a service says what it makes of them')
+    for name, other in (('needs', needs), ('accepts', accepts)):
+        both = set(other) & set(writes)
+        if both:
+            raise ValueError(f'{name} and writes both name {sorted(both)}')
+    both = set(needs) & set(accepts)
+    if both:
+        raise ValueError(f'needs and accepts both name {sorted(both)}')
+    for task, allowed in _SPEECH_WRITES.items():
+        if task not in tasks:
+            continue
+        if not writes:
+            raise ValueError(f'a {task} service declares what it writes')
+        if not set(writes) <= allowed:
+            raise ValueError(f'a {task} service writes only {sorted(allowed)}')
+    if TASKS.TRANSCRIBE in tasks and PRODUCTS.TRANSCRIPT not in writes:
+        raise ValueError('a transcribe service writes the transcript')
+
+
 def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=False,
-                 regions=False, detect_speech_first=False):
+                 writes=None, needs=None, accepts=None):
     """Assemble a standardized self-description ``extras`` dict.
 
     Args:
@@ -184,30 +256,39 @@ def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=Fa
             request and delivers it with the request (``delegated_token``), so
             the service's reads and writes run under that user's permissions
             and are attributed to them; readers may drive such a service.
-        regions: Declare that a ``transcribe`` service takes ``regions`` in a
-            request: stretches of the recording, each ``{time_begin,
-            time_end, speaker?}`` in seconds, which it transcribes one by one
-            into a segment each at those times. An app with proposed segments
-            sends them to such a service only. See
-            ``plaid_client.workflows.asr.regions``.
-        detect_speech_first: With ``regions``, ask for speech detection to
-            run before the service: an app offers to detect speech first, on
-            by default, and sends the regions detection proposed. Without it
-            the choice is offered off. A service that finds its own segments
-            declares neither. Refused without ``regions``.
+        writes: The products (use :class:`PRODUCTS`) the service makes. A
+            ``transcribe`` or ``detect-speech`` service must say: a
+            transcriber writes ``transcript``, and ``segments`` too when it
+            finds its own, and a speech detector writes ``segments``, a
+            speaker identifier ``speakers``, or both.
+        needs: The products a request must hand the service. A transcriber
+            that hears only inside proposed segments needs ``segments``,
+            which reach it as ``regions`` (``plaid_client.workflows.asr``).
+        accepts: The products the service uses when a request hands them,
+            and otherwise makes itself. A transcriber that hears inside
+            proposed segments when there are some and finds its own when
+            there are none accepts ``segments``.
+
+    A product is in one list at most, and ``needs`` or ``accepts`` come with
+    ``writes``. Each list is in the extras only when it names something.
     """
-    if detect_speech_first and not regions:
-        raise ValueError('detect_speech_first needs regions: detection hands on regions')
-    extras = {'schema_version': 1, 'tasks': list(tasks or [])}
+    tasks = list(tasks or [])
+    writes = _products('writes', writes)
+    needs = _products('needs', needs)
+    accepts = _products('accepts', accepts)
+    _check_products(tasks, writes, needs, accepts)
+    extras = {'schema_version': 1, 'tasks': tasks}
     if summary is not None:
         extras['summary'] = summary
     extras['parameters'] = list(parameters or [])
     if delegation:
         extras['delegation'] = True
-    if regions:
-        extras['regions'] = True
-    if detect_speech_first:
-        extras['detect_speech_first'] = True
+    if writes:
+        extras['writes'] = writes
+    if needs:
+        extras['needs'] = needs
+    if accepts:
+        extras['accepts'] = accepts
     if extra:
         extras.update(extra)
     return extras

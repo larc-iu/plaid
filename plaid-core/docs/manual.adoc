@@ -2260,8 +2260,48 @@ client.messages.serve(project_id, service_info, handle_request, extras)
 `tasks`:: The slots the service fills: `tokenize`, `parse`, `transcribe`, `link-vocab`, `analyze` (segment and gloss words), `draft-graph` (draft a meaning representation graph), `translate`, `detect-speech`, `assist` (a chat assistant), or `compare` (score one document's annotation against another's).
 `summary`:: A longer description in Markdown, for what the one-line `description` cannot say.
 `parameters`:: The arguments a user may set for each request. Each has a `key`, a `label` and a `type` (`string`, `number`, `boolean`, `enum`, `multiselect`, or `field`, one of the project's annotation fields), with an optional `default`.
-`regions`:: `true` for a `transcribe` service that takes `regions` in a request: the stretches of the recording a person proposed as segments, each `{time_begin, time_end, speaker?}` in seconds. The service transcribes each on its own and writes its text there, at those times. A region shorter than a second is not heard. With no language named, an `ASRModel` that implements `detect_language` gives one language for the whole run. Without regions it transcribes the whole recording. In Python, `build_extras(..., regions=True)`, and `plaid_client.workflows.asr.transcribe_regions` does the work for any `ASRModel`.
-`detect_speech_first`:: `true`, beside `regions`, for a `transcribe` service that does better when speech detection runs before it. An app then offers to detect speech first, on by default, and sends the regions detection proposed. A service with `regions` alone has the choice offered off, and a service that finds its own segments declares neither and is offered no choice. In Python, `build_extras(..., regions=True, detect_speech_first=True)`, which refuses it without `regions`, and in JavaScript `prefersDetectionFirst(service)` reads it as `detectSpeechFirst`.
+`writes`, `needs`, `accepts`:: Lists of products, for a service that is one step of several.
+`writes` is what the service makes, `needs` is what a request must hand it, and `accepts` is what it uses when a request hands it and otherwise makes itself.
+The products are `segments`, `speakers`, `transcript`, `tokens`, `morphemes`, `glosses`, `field` and `translation` (`PRODUCTS` in both clients).
+Each app hands one step's result to the next in that step's request.
+The igt app's Speech-to-text dialog reads `segments`, `speakers` and `transcript`, and no app reads the others yet.
+A product is in one list at most, and `needs` or `accepts` come with `writes`.
+In Python, `build_extras(..., writes=[...], needs=[...], accepts=[...])` refuses a declaration that breaks these rules, and in JavaScript `serviceWrites`, `serviceNeeds` and `serviceAccepts` read the lists.
+
+A `transcribe` or `detect-speech` service must declare `writes`.
+A `transcribe` service writes `transcript`, and `segments` as well when it always finds its own segments.
+A `detect-speech` service writes `segments`, `speakers` or both, and writes nothing to the document.
+It returns `segments` in its result (see <<Service results>>), with a `speaker` on each when it writes `speakers`.
+One that needs `segments` returns the segments it was handed, each with its speaker.
+Segments reach a service in a request as `regions`, each `{time_begin, time_end, speaker?}` in seconds.
+A transcriber transcribes each region on its own and writes its text there, at those times.
+A region shorter than a second is not heard.
+With no language named, an `ASRModel` that implements `detect_language` gives one language for the whole run.
+`plaid_client.workflows.asr.transcribe_regions` does this work for any `ASRModel`.
+
+[cols="1,2"]
+|===
+|Declaration |Service
+
+|`writes: [transcript], needs: [segments]`
+|A transcriber that hears only inside proposed segments.
+
+|`writes: [transcript], accepts: [segments]`
+|A transcriber that hears inside proposed segments when there are some and transcribes the whole recording when there are none.
+
+|`writes: [segments, transcript]`
+|A transcriber that always finds its own segments.
+
+|`writes: [segments]`
+|A speech detector.
+
+|`writes: [speakers], needs: [segments]`
+|A speaker identifier that names the speaker of each segment it is handed.
+
+|`writes: [segments, speakers]`
+|A speaker identifier that finds its own segments, which take the place of a speech detector's.
+|===
+
 `prefer_when_no_default`:: `true` for a service an app's picker should start on where the project sets no default for the task and the person has not chosen a method, ahead of the app's own built-in (a model trained on the project itself, say). A person's choice and the project's default still come first. In Python, `build_extras(..., extra={'prefer_when_no_default': True})`, and in JavaScript `prefersWhenNoDefault(service)` reads it as `preferWhenNoDefault`.
 
 Every member of a project can read a service's `extras`, so a key or a provider's address never goes in them.
@@ -2342,7 +2382,7 @@ These are the main counts of each task, in the snake_case a Python service write
 |`segments_transcribed`, `segments_added`, `segments_replaced`: the machine segments nobody had checked that new ones replaced, `segments_kept`: the segments a person made, checked or annotated, or that share their sentence, that new ones were left out over, `segments_tangled`: those left alone because their text could not be taken out without changing the text beside it, `segments_unchanged`: those heard exactly as they stand, `segments_gaps`: the new segments left out whose machine text went for another new segment, so that stretch now has no text, `segments_skipped`, and with `regions`, `segments_empty`: the regions nothing with a letter or a digit was heard in, or with no usable times, `segments_short`: the regions shorter than a second, which are not heard, and `language`: the one language every region was heard in
 
 |`detect-speech`
-|`segments`, the time regions found, each `{time_begin, time_end}` in seconds. Nothing is written.
+|`segments`, the time regions found, each `{time_begin, time_end, speaker?}` in seconds. Nothing is written.
 
 |`analyze`
 |`sentences`, `sentences_sent`, `words_written`, `words_replaced`, `skipped`, `sentences_failed`

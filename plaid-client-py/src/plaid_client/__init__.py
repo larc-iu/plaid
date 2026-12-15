@@ -11,6 +11,7 @@ from plaid_client.services import (
 from plaid_client.sse import StreamClosed
 from plaid_client.service_schema import (
     TASKS,
+    PRODUCTS,
     Param,
     build_extras,
     default_values,
@@ -104,6 +105,7 @@ __all__ = [
     "UNREACHABLE",
     "StreamClosed",
     "TASKS",
+    "PRODUCTS",
     "Param",
     "build_extras",
     "default_values",

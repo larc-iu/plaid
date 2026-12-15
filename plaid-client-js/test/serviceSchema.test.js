@@ -10,9 +10,11 @@ import assert from 'node:assert/strict';
 
 import {
   TASKS,
+  PRODUCTS,
   servesTask,
-  takesRegions,
-  prefersDetectionFirst,
+  serviceWrites,
+  serviceNeeds,
+  serviceAccepts,
   prefersWhenNoDefault,
   filterServicesByTask,
   getParamSchema,
@@ -43,32 +45,34 @@ test('servesTask prefers the declared tasks array', () => {
   assert.equal(servesTask(tokService, TASKS.PARSE), false);
 });
 
-test('takesRegions reads only a declared regions: true', () => {
-  assert.equal(takesRegions({ extras: { tasks: ['transcribe'], regions: true } }), true);
-  assert.equal(takesRegions({ extras: { tasks: ['transcribe'], regions: 'yes' } }), false);
-  assert.equal(takesRegions({ extras: { tasks: ['transcribe'] } }), false);
-  assert.equal(takesRegions(null), false);
-  // Recased from what a Python service declares, unchanged.
-  assert.equal(takesRegions({ extras: transformResponse({ regions: true }) }), true);
+test('the product vocabulary', () => {
+  assert.deepEqual(Object.values(PRODUCTS), [
+    'segments',
+    'speakers',
+    'transcript',
+    'tokens',
+    'morphemes',
+    'glosses',
+    'field',
+    'translation',
+  ]);
 });
 
-test('prefersDetectionFirst reads a declared detectSpeechFirst: true beside regions: true', () => {
-  const regions = { tasks: ['transcribe'], regions: true };
-  assert.equal(prefersDetectionFirst({ extras: { ...regions, detectSpeechFirst: true } }), true);
-  assert.equal(prefersDetectionFirst({ extras: { ...regions, detectSpeechFirst: 'yes' } }), false);
-  assert.equal(prefersDetectionFirst({ extras: regions }), false);
-  // Without regions there is nothing for detection to hand on.
-  assert.equal(
-    prefersDetectionFirst({ extras: { tasks: ['transcribe'], detectSpeechFirst: true } }),
-    false,
-  );
-  assert.equal(prefersDetectionFirst(null), false);
-  // A Python service declares detect_speech_first, recased on the way in.
-  assert.equal(
-    prefersDetectionFirst({
-      extras: transformResponse({ regions: true, 'detect-speech-first': true }),
-    }),
-    true,
+test('serviceWrites, serviceNeeds and serviceAccepts read the declared lists', () => {
+  const mms = { extras: { tasks: ['transcribe'], writes: ['transcript'], needs: ['segments'] } };
+  assert.deepEqual(serviceWrites(mms), ['transcript']);
+  assert.deepEqual(serviceNeeds(mms), ['segments']);
+  assert.deepEqual(serviceAccepts(mms), []);
+  const whisper = { extras: { writes: ['transcript'], accepts: ['segments'] } };
+  assert.deepEqual(serviceAccepts(whisper), ['segments']);
+  // Nothing declared, or not a list, is nothing.
+  assert.deepEqual(serviceWrites({ extras: { tasks: ['transcribe'] } }), []);
+  assert.deepEqual(serviceNeeds({ extras: { needs: 'segments' } }), []);
+  assert.deepEqual(serviceWrites(null), []);
+  // What a Python service declares comes through the recasing unchanged.
+  assert.deepEqual(
+    serviceWrites({ extras: transformResponse({ writes: ['segments', 'speakers'] }) }),
+    ['segments', 'speakers'],
   );
 });
 
