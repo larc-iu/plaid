@@ -810,16 +810,14 @@ def _segments_written(service):
             if op['token_layer_id'] == ALIGN_LAYER]
 
 
-def test_the_service_declares_that_it_takes_regions():
+def test_the_service_writes_the_transcript_and_accepts_segments():
+    # It hears inside the regions a request names, and the whole recording
+    # without them.
     pytest.importorskip('numpy')
     module, _ = load_whisper()
-    assert _service(module).extras['regions'] is True
-
-
-def test_the_service_asks_for_speech_detection_first():
-    pytest.importorskip('numpy')
-    module, _ = load_whisper()
-    assert _service(module).extras['detect_speech_first'] is True
+    extras = _service(module).extras
+    assert extras['writes'] == ['transcript'] and extras['accepts'] == ['segments']
+    assert 'needs' not in extras
 
 
 def test_each_proposal_gets_its_text_at_its_own_times(monkeypatch):

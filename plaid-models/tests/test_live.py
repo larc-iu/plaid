@@ -653,8 +653,8 @@ def test_speech_to_text_trains_serves_and_writes_segments(core, tmp_path):
             assert host.sync()
             sid = f'trained-{align}'
             extras = {s['service_id']: s for s in admin.messages.discover_services(pid)}[sid]['extras']
-            assert extras['tasks'] == ['transcribe'] and extras['regions'] is True
-            assert extras['detect_speech_first'] is True
+            assert extras['tasks'] == ['transcribe'] and extras['writes'] == ['transcript']
+            assert extras['needs'] == ['segments']
             asker = PlaidClient(url, admin.token)
             result = asker.messages.request_service(pid, sid, {
                 'document_id': ids['q1'], 'text_layer_id': ids[F.TEXT_LAYER], 'alignment_token_layer_id': align,

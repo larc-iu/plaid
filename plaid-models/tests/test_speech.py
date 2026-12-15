@@ -390,12 +390,13 @@ def run_of(home):
     return home.records.run(home.records.active(F.PID, F.ALIGN).run_id)
 
 
-def test_the_channel_is_a_transcribe_service_that_takes_regions(tmp_path):
+def test_the_channel_is_a_transcribe_service_that_needs_segments(tmp_path):
     spec = channel_spec({'id': 'r1', 'project_id': F.PID, 'finished_at': '2026-12-13T00:00:00Z',
                          'split': {'held_out': 8},
                          'scores': {'cer': 0.125, 'segment_count': 8}}, Field(F.ALIGN, 'Alignment'), LengthPlugin())
     assert spec.service_id == f'trained-{F.ALIGN}' and spec.extras['tasks'] == ['transcribe']
-    assert spec.extras['regions'] is True and spec.extras['detect_speech_first'] is True
+    assert spec.extras['writes'] == ['transcript'] and spec.extras['needs'] == ['segments']
+    assert 'accepts' not in spec.extras
     assert spec.extras['prefer_when_no_default'] is True and 'request_fields' not in spec.extras
     assert 'On 8 test segments: character error rate 12.5% (lower is better).' in spec.extras['summary']
     assert '2026' not in spec.extras['summary']

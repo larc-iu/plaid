@@ -15,7 +15,7 @@ import urllib.parse
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Set, Tuple
 
-from plaid_client import build_extras
+from plaid_client import PRODUCTS, build_extras
 from plaid_client.transforms import transform_request
 
 from .planner import KEEP
@@ -141,25 +141,27 @@ def speech_summary_for(display_name: str, run: dict, current: bool = True) -> st
     cer, tested = (run.get('scores') or {}).get('cer'), _tested_on(run, 'segment')
     if isinstance(cer, (int, float)) and tested:
         out += f'\n\n{_on(tested, current)}: character error rate {cer * 100:.1f}% (lower is better).'
-    out += ('\n\nIt hears only inside segments, so it asks for speech detection first. A machine segment nobody '
-            'checked is replaced, and a segment a person made or confirmed is left alone unless Overwrite is '
-            'on. Everything it writes is stamped machine-made and shows as unverified until a person confirms it.')
+    out += ('\n\nIt hears only inside proposed segments, so it runs after speech detection or on proposals. '
+            'A machine segment nobody checked is replaced, and a segment a person made or confirmed is left alone '
+            'unless Overwrite is on. Everything it writes is stamped machine-made and shows as unverified until a '
+            'person confirms it.')
     return out
 
 
 def channel_spec(run: dict, f: Field, plugin, current: bool = True) -> ChannelSpec:
     """The channel a unit's model in use should have: a gloss field's
     analyzes, the translation field's translates, the time-alignment
-    layer's transcribes inside the regions a request names. ``current`` is
+    layer's transcribes inside the segments a request hands it. ``current`` is
     whether its scores are over today's test set (``scored_on_current_test``)."""
     name = f'{plugin.display_name} ({f.name}, trained on this project)'
-    regions = False
+    products = {}
     if task_of(plugin) == SPEECH:
         name = f'{plugin.display_name} (trained on this project)'
         description = 'Transcribes proposed segments, learned from this project'
         summary = speech_summary_for(plugin.display_name, run, current)
         extra = {PREFER_FLAG: True}
-        regions = True
+        # It hears only inside the segments a request hands it.
+        products = {'writes': [PRODUCTS.TRANSCRIPT], 'needs': [PRODUCTS.SEGMENTS]}
     elif task_of(plugin) == TRANSLATION:
         description = f'Drafts free translations into {f.name}, learned from this project'
         summary = translation_summary_for(plugin.display_name, f.name, run, current)
@@ -169,7 +171,7 @@ def channel_spec(run: dict, f: Field, plugin, current: bool = True) -> ChannelSp
         summary = summary_for(plugin.display_name, f.name, run, current)
         extra = {PREFER_FLAG: True}
     extras = build_extras(tasks=plugin.tasks, summary=summary, parameters=plugin.parameters(), extra=extra,
-                          regions=regions, detect_speech_first=regions)
+                          **products)
     extras['version'] = plugin.version
     if query_bytes(name, description, extras) > MAX_QUERY_BYTES:
         extras['summary'] = summary.split('\n\n')[0]
