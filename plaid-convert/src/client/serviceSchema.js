@@ -26,14 +26,14 @@
  *         scope?, role? }               // field: 'Sentence' | 'Word' | 'Morpheme'
  *     ],
  *     writes?: ["transcript"],          // products it makes (PRODUCTS, below)
- *     needs?: ["segments"],             // products a request must hand it
+ *     needs?: ["segments"],             // products it cannot run without
  *     accepts?: ["segments"],           // products it uses when handed, else makes
  *     field?: { scope, name, id? },     // the field a service that writes `field` fills
  *     preferWhenNoDefault?: true,       // chosen first where no default is set (below)
  *   }
  *
  * `writes`, `needs` and `accepts` name products from PRODUCTS. `writes` is
- * what the service makes, `needs` what a request must hand it, and `accepts`
+ * what the service makes, `needs` what must be there before it runs, and `accepts`
  * what it uses when a request hands it and otherwise makes itself. An app
  * composes services by them: one step's result goes into the next step's
  * request. Segments go into a request as `regions`, each
@@ -200,7 +200,7 @@ export const PRODUCTS = Object.freeze({
  * @property {string} [version] Which version of the service is connected
  *   (every service built on plaid-client-py's `BaseService` registers it).
  * @property {string[]} [writes] Products (PRODUCTS) the service makes.
- * @property {string[]} [needs] Products a request must hand it.
+ * @property {string[]} [needs] Products that must be there before it runs.
  * @property {string[]} [accepts] Products it uses when a request hands them,
  *   and otherwise makes itself.
  * @property {{scope: string, name: string, id?: string}} [field] The field a

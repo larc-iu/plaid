@@ -180,10 +180,11 @@ class PRODUCTS:
     """Controlled product vocabulary: what a service's work produces or takes.
 
     A service names products in three lists (see :func:`build_extras`).
-    ``writes`` is what it produces. ``needs`` is what a request must hand it.
+    ``writes`` is what it produces. ``needs`` is what must be there before it runs.
     ``accepts`` is what it uses when a request hands it, and otherwise makes
-    itself. An app composes services from these: one step's result is handed
-    on in the next step's request.
+    itself. An app composes services from these. A product the document does
+    not store (proposed speech segments) is handed on in the next step's
+    request. A stored one (morphemes) is read from the document.
 
     The igt app's Speech-to-text dialog reads the three speech products
     (``segments``, ``speakers``, ``transcript``), and its Auto-analyze dialog
@@ -351,7 +352,7 @@ def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=Fa
             transcriber writes ``transcript``, and ``segments`` too when it
             finds its own, and a speech detector writes ``segments``, a
             speaker identifier ``speakers``, or both.
-        needs: The products a request must hand the service. A transcriber
+        needs: The products that must be there before the service runs. A transcriber
             that hears only inside proposed segments needs ``segments``,
             which reach it as ``regions`` (``plaid_client.workflows.asr``).
         accepts: The products the service uses when a request hands them,

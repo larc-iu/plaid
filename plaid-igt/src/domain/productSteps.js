@@ -2,7 +2,7 @@ import { serviceAccepts, serviceNeeds, serviceWrites } from '@larc-iu/plaid-clie
 
 // The steps of a dialog that runs services one after another, one step per
 // product, in a fixed order (Speech-to-text, Auto-analyze). A method is known
-// only by what it declares: what it writes, what a request must hand it, and
+// only by what it declares: what it writes, what must be there before it runs, and
 // what it uses when handed and otherwise makes itself.
 
 // What a service declares.

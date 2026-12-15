@@ -3,7 +3,7 @@ import { declaredMethod, productSteps } from '@/domain/productSteps.js';
 
 // The Speech-to-text dialog's steps, one per product, in the order they run.
 // Each step offers the methods that write its product, and a method is known
-// only by what it declares: what it writes, what a request must hand it, and
+// only by what it declares: what it writes, what must be there before it runs, and
 // what it uses when handed and otherwise makes itself. A built-in speech
 // detector writes segments.
 const SPEECH_STEPS = Object.freeze([PRODUCTS.SEGMENTS, PRODUCTS.SPEAKERS, PRODUCTS.TRANSCRIPT]);
