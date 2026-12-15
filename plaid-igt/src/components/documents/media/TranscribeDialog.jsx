@@ -12,14 +12,14 @@ import { regionCount } from './transcribeRegions.js';
 import { detectionSummary } from './detectionSummary.js';
 import { t } from '@ui/lib/i18n.js';
 
-const STEPS_STORAGE_KEY = 'plaid_igt_speech_to_text_steps';
-// The boxes this user ticked or unticked last, `{ detect, transcribe }`, a
-// key missing where they never touched that box.
-const readSteps = () => {
+const TRANSCRIBE_STORAGE_KEY = 'plaid_igt_speech_to_text_transcribe';
+// Whether this user left Transcribe ticked last, ticked when they never
+// touched it. Detect speech is never stored: see where it starts below.
+const readTranscribe = () => {
   try {
-    return JSON.parse(localStorage.getItem(STEPS_STORAGE_KEY) || '{}') || {};
+    return localStorage.getItem(TRANSCRIBE_STORAGE_KEY) !== 'false';
   } catch {
-    return {};
+    return true;
   }
 };
 
@@ -71,38 +71,42 @@ export function TranscribeDialog({ mediaOps }) {
   const name = t('Speech-to-text');
 
   const service = transcribeSpot.service;
-  // The boxes are remembered per user, as Auto-analyze's steps are. Where
-  // this user never touched Detect speech, one fixed rule says where it
-  // starts, each time the dialog opens and each time another service is
-  // chosen: on with no service online, else on only when the service asks
-  // for it and the document has no segment and no proposal yet. Detection replaces proposals, hand edits
+  // Transcribe is remembered per user, as Auto-analyze's steps are. A box
+  // that cannot run is shown unticked, and what is stored stays.
+  const [transcribeOn, setTranscribeOn] = useState(true);
+  useEffect(() => {
+    if (open) setTranscribeOn(readTranscribe());
+  }, [open]);
+  const transcribes = !!service && transcribeOn;
+
+  // One fixed rule for where Detect speech starts, each time the dialog
+  // opens, another service is chosen or Transcribe is ticked or unticked.
+  // With Transcribe off, detection is the only thing to run, so on. With
+  // Transcribe on, on only when the service asks for it and the document has
+  // no segment and no proposal yet. Detection replaces proposals, hand edits
   // and all, and proposes nothing over a segment, so on a document already
   // worked on a run with it on would throw the proposals away and fill only
-  // the gaps. Off, a second run is the rerun it always was.
+  // the gaps. Off, a second run is the rerun it always was. A tick or untick
+  // of it holds for this opening alone.
   const onDocument = vad.proposals.length;
   const segmentCount = alignmentTokens?.length ?? 0;
   const asks = prefersDetectionFirst(service) && onDocument === 0 && segmentCount === 0;
-  const detectStart = !service || asks;
+  const detectStart = !transcribes || asks;
   const [detectOn, setDetectOn] = useState(detectStart);
-  const [transcribeOn, setTranscribeOn] = useState(true);
   useEffect(() => {
-    if (open) setDetectOn(readSteps().detect ?? detectStart);
+    if (open) setDetectOn(detectStart);
   }, [open, service?.serviceId, detectStart]);
-  useEffect(() => {
-    if (open) setTranscribeOn(readSteps().transcribe ?? true);
-  }, [open]);
-  // Only the box changed is stored, so a box never touched keeps its rule. A
-  // box that cannot run is shown unticked and stores nothing.
+
   const toggle = (key, on) => {
-    (key === 'transcribe' ? setTranscribeOn : setDetectOn)(on);
+    if (key !== 'transcribe') return setDetectOn(on);
+    setTranscribeOn(on);
     try {
-      localStorage.setItem(STEPS_STORAGE_KEY, JSON.stringify({ ...readSteps(), [key]: on }));
+      localStorage.setItem(TRANSCRIBE_STORAGE_KEY, String(on));
     } catch {
       /* a blocked store only loses the choice for next time */
     }
   };
 
-  const transcribes = !!service && transcribeOn;
   // A service that finds its own segments takes no proposals.
   const detectBarred = transcribes && !takesRegions(service);
   const detects = !detectBarred && detectOn;
@@ -174,7 +178,7 @@ export function TranscribeDialog({ mediaOps }) {
       on: detects,
       disabled: detectBarred,
       spot: detectSpot,
-      unavailable: detectBarred ? t('The speech-to-text model finds its own segments.') : null,
+      unavailable: detectBarred ? t('The speech-to-text service finds its own segments.') : null,
       help: t('Proposes segments where there is speech, with no text.'),
     },
     {
@@ -188,7 +192,7 @@ export function TranscribeDialog({ mediaOps }) {
         : isDiscovering
           ? t('Discovering services…')
           : t('No speech-to-text service is online.'),
-      help: t('A speech-to-text model writes segments and their text.'),
+      help: t('A speech-to-text service writes segments and their text.'),
       replace: t('Replace segments a person made, checked or annotated'),
       replaces: t('Replaces segments a person made, checked or annotated.'),
     },

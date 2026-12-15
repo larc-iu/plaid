@@ -72,7 +72,7 @@ export function transcribeNotice(result) {
   const leftAlone = [
     kept
       ? t(
-          'Left {kept, plural, one {# segment} other {# segments}} alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces {kept, plural, one {it} other {them}}).',
+          'Left {kept, plural, one {# segment} other {# segments}} alone that a person made, checked or annotated, or whose sentence holds other text (“Replace segments a person made, checked or annotated” replaces {kept, plural, one {it} other {them}}).',
           { kept },
         )
       : null,

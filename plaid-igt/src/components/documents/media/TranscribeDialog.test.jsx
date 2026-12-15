@@ -141,25 +141,28 @@ describe('the steps', () => {
     expect(detectBox().checked).toBe(false);
     expect(detectBox().disabled).toBe(true);
     expect(line('Detect speech').textContent).toContain(
-      'The speech-to-text model finds its own segments.',
+      'The speech-to-text service finds its own segments.',
     );
     expect(dialog().textContent).toContain('Segments and their text are written to this document.');
     await view.step(async () => button('Transcribe').click());
     expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: false });
   });
 
-  it('with Transcribe off, Detect speech can be ticked again, and runs alone', async () => {
+  it('with Transcribe off, Detect speech is free and ticked, and runs alone', async () => {
     const ops = await open(mediaOps({ service: SELF }));
     await view.step(() => transcribeBox().click());
     expect(detectBox().disabled).toBe(false);
-    // Both off: nothing to run.
-    expect(detectBox().checked).toBe(false);
-    expect(button('Run').disabled).toBe(true);
-    await view.step(() => detectBox().click());
-    expect(button('Detect').disabled).toBe(false);
+    expect(detectBox().checked).toBe(true);
     await view.step(async () => button('Detect').click());
     expect(ops.handleDetectSpeech).toHaveBeenCalledWith({ channels: null });
     expect(ops.handleTranscribe).not.toHaveBeenCalled();
+  });
+
+  it('with both steps off, the button reads Run and is disabled', async () => {
+    await open(mediaOps({ service: SELF }));
+    await view.step(() => transcribeBox().click());
+    await view.step(() => detectBox().click());
+    expect(button('Run').disabled).toBe(true);
   });
 
   it('with both steps off, Run is disabled', async () => {
@@ -359,51 +362,60 @@ describe('Detect speech alone, after a run', () => {
   });
 });
 
-describe('the boxes, remembered per user', () => {
+describe('Transcribe remembered per user, Detect speech never', () => {
   const reopen = async (ops) => {
     await view.unmount();
     view = null;
     return open(ops);
   };
+  const PROPOSALS = [{ id: 'p', timeBegin: 1, timeEnd: 2 }];
 
-  it('come back as they were left', async () => {
-    await open(mediaOps({ service: REGIONS }));
+  it('a stored unticked Transcribe opens on detection alone', async () => {
+    await open(mediaOps({ service: REGIONS, vad: { proposals: PROPOSALS } }));
     await view.step(() => transcribeBox().click());
-    await view.step(() => detectBox().click());
-    const ops = await reopen(mediaOps({ service: REGIONS }));
+    // Transcribe off: detection is the only thing to run.
+    expect(detectBox().checked).toBe(true);
+    const ops = await reopen(mediaOps({ service: REGIONS, vad: { proposals: PROPOSALS } }));
     expect(transcribeBox().checked).toBe(false);
     expect(detectBox().checked).toBe(true);
     await view.step(async () => button('Detect').click());
-    expect(ops.handleDetectSpeech).toHaveBeenCalled();
+    expect(ops.handleDetectSpeech).toHaveBeenCalledWith({ channels: null });
   });
 
-  it('with nothing stored, Detect speech starts by the rule', async () => {
+  it('the rule decides Detect speech whatever was ticked last time', async () => {
     await open(mediaOps({ service: ASKS }));
-    expect(transcribeBox().checked).toBe(true);
     expect(detectBox().checked).toBe(true);
-    await reopen(mediaOps({ service: ASKS, alignmentTokens: [{ id: 's1' }] }));
+    await view.step(() => detectBox().click());
+    // A fresh document: on again.
+    await reopen(mediaOps({ service: ASKS }));
+    expect(detectBox().checked).toBe(true);
+    // A document with proposals: off, though it was ticked a moment ago.
+    await reopen(mediaOps({ service: ASKS, vad: { proposals: PROPOSALS } }));
+    expect(detectBox().checked).toBe(false);
+    await view.step(() => detectBox().click());
+    await reopen(mediaOps({ service: ASKS, vad: { proposals: PROPOSALS } }));
     expect(detectBox().checked).toBe(false);
   });
 
-  it('a stored Detect speech wins over the rule', async () => {
-    await open(mediaOps({ service: ASKS }));
+  it('writes nothing about Detect speech', async () => {
+    await open(mediaOps({ service: REGIONS }));
     await view.step(() => detectBox().click());
-    await reopen(mediaOps({ service: ASKS }));
-    expect(detectBox().checked).toBe(false);
+    expect(Object.keys(localStorage)).toEqual([]);
+    await view.step(() => transcribeBox().click());
+    expect(Object.entries(localStorage)).toEqual([
+      ['plaid_igt_speech_to_text_transcribe', 'false'],
+    ]);
   });
 
   it('a step that cannot run is unticked without changing what is stored', async () => {
     await open(mediaOps({ service: REGIONS }));
-    await view.step(() => detectBox().click());
-    expect(detectBox().checked).toBe(true);
-    // A service that finds its own segments bars Detect speech, and no
-    // service bars Transcribe.
-    await reopen(mediaOps({ service: SELF }));
-    expect(detectBox().checked).toBe(false);
+    await view.step(() => transcribeBox().click());
+    await view.step(() => transcribeBox().click());
+    expect(transcribeBox().checked).toBe(true);
+    // No service bars Transcribe.
     await reopen(mediaOps());
     expect(transcribeBox().checked).toBe(false);
     await reopen(mediaOps({ service: REGIONS }));
-    expect(detectBox().checked).toBe(true);
     expect(transcribeBox().checked).toBe(true);
   });
 });

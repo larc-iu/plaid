@@ -237,9 +237,10 @@ test('speech detection loads its model on the banner, and Stop ends a model that
   await expect(page.locator('[data-vad-proposal-row]')).toHaveCount(2, { timeout: 20000 });
   await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog', { name: 'Speech-to-text' });
-  // Transcribe is ticked first. With it off, the run is Detect speech alone.
+  // Transcribe is ticked first. With it off, Detect speech is ticked and the
+  // run is detection alone.
   await dialog.getByRole('checkbox', { name: 'Transcribe' }).uncheck();
-  await dialog.getByRole('checkbox', { name: 'Detect speech' }).check();
+  await expect(dialog.getByRole('checkbox', { name: 'Detect speech' })).toBeChecked();
   await dialog.getByRole('button', { name: 'Detect', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   const banner = page.locator('[data-run-banner]');

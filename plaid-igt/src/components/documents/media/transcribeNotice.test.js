@@ -140,7 +140,7 @@ describe('transcribeNotice', () => {
       level: 'success',
       title: 'Transcription complete',
       message:
-        'Added 3 segments. Replaced 2 segments already here. Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces it).',
+        'Added 3 segments. Replaced 2 segments already here. Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Replace segments a person made, checked or annotated” replaces it).',
     });
     expect(
       transcribeNotice({
@@ -165,7 +165,7 @@ describe('transcribeNotice', () => {
         segmentsSkipped: 3,
       }).message,
     ).toBe(
-      'Added 4 segments. Replaced 5 segments already here. Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces it). 2 stretches beside kept segments now have no text.',
+      'Added 4 segments. Replaced 5 segments already here. Left 1 segment alone that a person made, checked or annotated, or whose sentence holds other text (“Replace segments a person made, checked or annotated” replaces it). 2 stretches beside kept segments now have no text.',
     );
   });
 
@@ -174,7 +174,7 @@ describe('transcribeNotice', () => {
       level: 'warning',
       title: 'Nothing new to transcribe',
       message:
-        'Left 2 segments alone that a person made, checked or annotated, or whose sentence holds other text (“Overwrite human-edited annotations” replaces them).',
+        'Left 2 segments alone that a person made, checked or annotated, or whose sentence holds other text (“Replace segments a person made, checked or annotated” replaces them).',
     });
     expect(
       transcribeNotice({ segmentsAdded: 0, segmentsUnchanged: 3, segmentsSkipped: 0 }).message,
