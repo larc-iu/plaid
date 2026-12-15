@@ -368,7 +368,8 @@ With no transcription service online, **Transcribe** cannot be ticked and its li
 **Detect speech** alone proposes segments with no text, and its button is **Detect** (see <<_speech_detection>>).
 With both ticked, the dialog's button is **Transcribe**, and the run detects speech first.
 With neither ticked, nothing can run.
-The dialog opens with each box as you left it last, except that a step that cannot run is shown unticked.
+**Transcribe** opens ticked or unticked as you left it last, and unticked when it cannot run.
+With **Transcribe** unticked, **Detect speech** starts ticked, since it is then the only thing to run.
 A step whose method has options has **Options** on its line, as in **Auto-analyze** (see <<_auto_analyze_options>>), and the information button at the end of a line says what the step does and what its method is.
 A transcription service's replace option is **Replace segments a person made, checked or annotated**, and while it is on and the options are closed, the **Transcribe** line says so.
 
@@ -379,8 +380,9 @@ A segment you made, changed or confirmed is plain, and unlike a value in the gri
 Rewriting a segment's text makes it yours, and trimming it or changing its speaker confirms it.
 
 With a service that can transcribe proposals, **Detect speech** can be ticked beside **Transcribe**.
-Until you tick or untick it yourself, it starts ticked only when the service asks for it, as one that may write text into silence does, and the document has no segments and no proposals yet.
+It starts ticked only when the service asks for it, as one that may write text into silence does, and the document has no segments and no proposals yet.
 On a document with any segment or proposal it starts unticked, so a second run works as the first one did.
+What you tick here holds for that opening alone.
 With both ticked, the run detects speech with the method chosen on the **Detect speech** line, then transcribes the proposals it made, in one run with both steps on the banner.
 Those proposals replace any already on the document, with the changes made to them.
 With **Detect speech** unticked, the service is sent the proposals already on the document, or the whole recording if there are none.
