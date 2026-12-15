@@ -2889,8 +2889,8 @@ The IGT guide's link:igt-guide.html#_sharing_and_permissions[Sharing and Permiss
 
 == Trained models
 
-The IGT app can offer each project models trained on its own checked analyses, translations and transcriptions (see the IGT guide's chapter on trained models).
-A model is trained for one layer: a gloss field, for word analysis, the project's translation field, for translation, or its time-alignment layer, for speech-to-text.
+The IGT app can offer each project models trained on its own checked analyses, translations, transcriptions and field values (see the IGT guide's chapter on trained models).
+A model is trained for one layer: a gloss field, for word analysis, the project's translation field, for translation, its time-alignment layer, for speech-to-text, or any other word field or morpheme field, for tagging.
 Two commands of the `plaid-models` package do the work, on a machine with a GPU: `train`, one pass over the projects, run nightly, and `serve`, which offers the models in use as services.
 Both reach Plaid through its API with a named API token, kept in a file.
 The token's owner mints it on the profile page of any app (see <<Tokens and sign-out>>) and pastes it into the file.
@@ -2954,7 +2954,7 @@ Until then the Models tab gives no count of sentences for the field, since the n
 A new model goes into use without a comparison only when there is no model yet, when the model in use translates into another language, when it trained on part of the test sentences, when its files are gone, when it no longer loads on the base model it was built on, or when it was made by another plug-in or another version of its training and cannot be scored.
 A field whose model in use has lost its files trains at the next pass.
 After an upgrade that changes how a plug-in trains, each field trains once more at its next pass, and the better of the two models stays in use.
-Without `--translation-plugin` (see <<Translation models>>) and `--speech-plugin` (see <<Speech-to-text models>>), a pass trains gloss fields only.
+Without `--translation-plugin` (see <<Translation models>>), `--speech-plugin` (see <<Speech-to-text models>>) and `--tag-plugin` (see <<Tag models>>), a pass trains gloss fields only.
 Run it from a timer at night, when the GPU is free.
 A pass that finds another one running, such as a Train now, waits for it to end, for up to 12 hours by default, and then gives up.
 `--dry-run` says what a pass would train, and trains and writes nothing.
@@ -3020,7 +3020,7 @@ $ python -m plaid_models train --url https://plaid.example.org --token-file ~/pl
 That pass trains each field asked for that has enough checked sentences, without waiting for growth, and even on data a run failed on.
 With `--asked-only` it trains no other field of the project, even one due for training, which the next nightly pass trains.
 `--now` trains every field of the project that is switched on in that way, from the command line.
-`serve` starts the pass with its own `--url`, `--token-file`, `--home`, `--plugin`, `--translation-plugin`, `--speech-plugin` and plug-in options, so give `serve` the same plug-in options the nightly pass gets.
+`serve` starts the pass with its own `--url`, `--token-file`, `--home`, `--plugin`, `--translation-plugin`, `--speech-plugin`, `--tag-plugin` and plug-in options, so give `serve` the same plug-in options the nightly pass gets.
 `serve` checks each of these plug-ins at its start, as a pass does, and stops with one line when one cannot run.
 Its output goes to `serve`'s log.
 
@@ -3214,11 +3214,50 @@ Like any transcription service, it replaces only the machine-made segments nobod
 The base model takes about 4 GB on disk, once for every project, and `serve` loads it once and transcribes for one request at a time.
 `--speech-plugin length` is a small model for testing, which gives each segment the text of the training segment nearest it in length, and needs no download, no `ffmpeg` and no GPU.
 
+=== Tag models
+
+Each word field and morpheme field that is not a gloss field may have a tag model of its own, the task `tag`.
+A gloss field is known by its role, a morpheme field whose Lexicon field holds glosses, never by its name.
+The plug-in for it is `crf`, a conditional random field from python-crfsuite, the `crf` extra of plaid-models.
+A pass trains tag models only when it is given `--tag-plugin crf`, and `serve` needs the same option for Train now.
+
+[source,console]
+----
+$ pip install -e plaid-client-py -e 'plaid-models[crf]'
+$ python -m plaid_models train --url https://plaid.example.org --token-file ~/plaid-models.token \
+    --home ~/plaid-models --cwomp-device cuda:0 --tag-plugin crf
+----
+
+It trains on the server's processor, in seconds, with no GPU and no download.
+Its settings are fixed: L1 and L2 regularisation of 0.1 and 0.01, and at most 100 iterations.
+
+A unit is one word of a word field, or one morpheme a person stored of a morpheme field, so a word nobody segmented has none.
+A sentence trains or tests the model when a person gave or confirmed a value in the field for at least one of its units, and no unit holds a machine value or a contribution nobody confirmed.
+Every unit of such a sentence is an example, and a unit with no value is learned as the label "no value", which writes nothing.
+The features are few and fixed: the form in lower case, its first and last one to three letters, whether it is capitalised, the forms before and after it or the start or end of the sentence, and for a morpheme its gloss, from the first gloss field, and its entry type.
+A field trains from the same number of sentences as a gloss field, and grows and trains again by the same rule.
+
+A tag field takes no part in the choice of the project's split, so turning tagging on moves no other field's test set.
+It is split by the same rule over the project's documents and its own sentences, and keeps the project's held-out documents unless they hold too few of its sentences.
+
+A model is scored on every unit of its held-out sentences, those with no value included.
+Its score is the share it gets right, recorded under the gloss model's keys, `word_accuracy` over `words`, a morpheme field's morphemes counting as its words.
+Beside it, as for a gloss model, are the most frequent value of each form in the training sentences, none when two tie or the form is new, and the model's score on the units that baseline leaves unanswered.
+A model that does not beat that baseline is still used, and one that predicts no value at all fails.
+The held-out report has a gloss report's shape, each unit's `expected` and `predicted` a value, `''` for no value, and its mix-ups pair two values.
+
+The model is offered as a `tag` service that writes the field, `writes: ['field']` with `field` naming its scope, its current name and its layer id, and `needs: ['morphemes']` for a morpheme field (see <<Describing a service>>).
+A request names the document by `document_id` and nothing else.
+The model tags each sentence and writes only into units with no value in the field, and never changes a value already there.
+Each value it writes is stamped as inferred by the service, with the value in its detail, under the document lock and in one operation.
+Its result gives `written`, the values written, and `skipped`, `{filled, no_value}`, the units it left because they had a value or because it proposed none.
+
 === The split and its overrides
 
 Each project's documents are split once for all its fields: a tenth of them (by default) are held out by the hash of their id, and the models are scored on them.
 A project with fewer than ten documents (by default) holding checked sentences is split by sentence instead.
 A document counts when any gloss field or the translation field has a checked sentence in it, or the time-alignment layer a checked segment, whichever plug-ins the server trains with and whichever fields are switched on.
+A tag field's sentences take no part (see <<Tag models>>).
 So the split depends on the project's data alone, and switching a field on or off changes nothing for the others.
 A field whose held-out documents hold fewer than 20 of its checked sentences (by default) is split by sentence too, while the other fields keep the held-out documents.
 Split by sentence, a tenth of the field's checked sentences (by default) are held out by the hash of their id.

@@ -1864,6 +1864,7 @@ The messages a stopped run leaves are in the reference chapter, under <<_ref_ser
 On a server that trains them, an IGT project gets **trained models**, trained on the project's own checked work.
 There is one analysis model per gloss field, a morpheme field whose **Lexicon field** holds glosses.
 A server that also trains translation trains one translation model for the project's translation field, and one that trains speech-to-text one transcription model for the project's segments.
+A server that trains tagging trains one tagger for each other word field and morpheme field, such as a part of speech field.
 The models are trained again as the project grows, and each is used only in the project it was trained on.
 The Plaid IGT archive carries which models are turned on and each document's side set by hand, but not the models, so an imported project trains its own.
 
@@ -1880,11 +1881,19 @@ For speech-to-text, a segment counts when a person made or confirmed it, in a do
 Confirming a segment's times or speaker confirms its text too.
 The model is MMS (Pratap et al. 2024), adapted to the project's segments, and its weights are under the CC-BY-NC 4.0 licence.
 
+For tagging, a sentence counts when a person gave or confirmed a value in the field for at least one of its words, or of its morphemes for a morpheme field, and no value in it is an unconfirmed proposal.
+A word or morpheme of a counted sentence with no value is learned as having none, so the tagger learns to leave such words empty.
+A word nobody segmented has no morpheme to tag.
+The model is a conditional random field (CRF), trained in seconds on the server's processor.
+It reads each word's form, its first and last letters, whether it is capitalised and the words beside it, and for a morpheme field the morpheme's gloss and type.
+
 A trained model is offered in **Auto-analyze** like any other service: an analysis model for proposing segmentation and glosses, a translation model for translating (see <<_auto_analyze>>).
 A sentence too long for the translation model to translate whole is left untranslated, and **Auto-analyze** says how many were apart from the sentences it could not translate.
 Where the project sets no default for that step under **Settings → Services**, and you have not picked a method yourself, the dialog starts on it.
 A transcription model is offered in the **Media** tab as a transcription service (see <<_media>>).
 It transcribes inside proposed segments only, so it runs with **Detect speech** ticked, and a segment longer than the longest it was trained on stays a proposal.
+A tagger is offered as a service that writes its own field.
+It fills only words or morphemes with no value in that field, and never changes a value already there.
 
 === The Models tab
 
@@ -1894,7 +1903,7 @@ Whether a model server runs is asked when the project's page opens and when the 
 While no model server runs for it, the tab shows only that the model server is not running, on every view and on a training's page reached from a link.
 When one starts, the tab shows its content within 15 seconds, without a reload.
 Before the first training, the tab shows a block for each field the model server trains for, once the server has checked the project.
-It has **Documents** and a tab for each task a model is trained for, in the order of analysis: **Speech-to-text**, **Translation**, then **Word analysis**.
+It has **Documents** and a tab for each task a model is trained for, in the order of analysis: **Speech-to-text**, **Translation**, **Word analysis**, then **Tagging**.
 It opens on the first of those tasks.
 Each task's tab opens with the model's name, what it does and the work to cite, as the server gives them.
 Under that, each field a model may be trained for has a block with its switch.
@@ -1918,12 +1927,16 @@ A model is used whether or not it beats the most-frequent-analysis score.
 Trainings scored before this score was recorded show neither.
 A translation model gives its scores on the test sentences, chrF and BLEU, each from 0 to 100, higher being better.
 A transcription model gives its character error rate (CER) and word error rate (WER) on the test segments, as percentages, lower being better.
+A tagger gives how many words of the test sentences it tags correctly, or morphemes for a morpheme field, a word with no value counting as right when the tagger gives it none.
+Under it are the most-frequent-value score on the same words and the tagger's score on the words with no most frequent value, as for analysis.
 A translation field whose language is not set says so in its block, holds its **Train now**, and trains nothing.
 A translation field trains whatever its language.
 For a language the translation model has not seen before, its block says the model learns it from the project's translations alone.
 
 The speech-to-text tab has one block, **Transcription**, marked **Segments**, for the project's segments.
 Its counts, its trainings and its report count segments where the other blocks count sentences.
+
+The **Tagging** tab has one block for each word field and morpheme field that is not a gloss field, marked **Word field** or **Morpheme field**, so two fields of one name read apart.
 
 The score in the block is the model's on the current test sentences, which may have changed since it trained.
 New test sentences that the model never trained on wait for the field's next training, and until then the block gives the score on the earlier test sentences and says so.
@@ -1954,6 +1967,7 @@ The last two are computed as PolyGloss computes them, sentence by sentence and t
 A sentence the model gives no gloss for counts as many gloss errors as it has correct glosses, so the gloss morpheme error rate can pass 1.
 The segmentation F1 compares words in order and skips a word the model leaves blank, so each word after it is compared with the correct word one place earlier.
 For translation they are chrF and BLEU, and any score the server adds later, shown by its name.
+For tagging they are the words right, the words the most frequent value gets right, and the tagger's words right among those with no most frequent value, morphemes for a morpheme field.
 Each score the app knows has a one-line definition, and the scores of the model then in use stand beside them when the two were compared.
 
 **Training details**, closed until you open it, gives the method and its own settings, then the data in plain words: what started the training, how many sentences it trained and was tested on, and the documents set by hand to either side.
@@ -1988,6 +2002,10 @@ The choice is kept in the browser, and the transcription block always shows the 
 Trainings scored before this was recorded have no **Ignore case**.
 **Copy segments** puts them on the clipboard as tab-separated text, one line per segment.
 
+A tagging training's page is laid out as an analysis training's.
+**Most frequent mix-ups** gives the correct value, the tagger's value and how often, and each test sentence shows every word or morpheme over its correct value and the tagger's, **No value** where there is none.
+**Copy sentences** puts them on the clipboard as tab-separated text, one line per word or morpheme.
+
 [[_test_documents]]
 === Test documents
 
@@ -1997,6 +2015,8 @@ By default about one document in ten is a test document, and they are marked **T
 A project with fewer documents of checked sentences than the server's minimum, ten by default, sets aside single test sentences from across the project instead.
 So does a field whose test documents hold fewer of its checked sentences than the server's minimum, twenty by default, and the other fields keep the test documents.
 Test sentences set aside from across the project come from documents whose other sentences the model learns from, so their score runs higher than it would on documents the model never saw.
+A field with a tagger takes no part in the other fields' choice.
+It decides as they do over the project's documents and its own counted sentences, so it keeps the same test documents unless it sets aside single test sentences.
 
 The **Documents** tab lists every document with what it is used for (**Training**, **Testing**, or **Split by sentence** when a field splits its checked sentences one by one), its assignment, and its checked sentences as of the last training.
 When a field is split by sentence and others use the test documents, the tab names that field.
