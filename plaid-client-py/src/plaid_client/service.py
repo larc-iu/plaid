@@ -405,6 +405,8 @@ class BaseService(ABC):
         writes, needs, accepts: The products the service makes, must be
             handed, and uses when handed (see ``build_extras`` and
             ``PRODUCTS``).
+        field: The field a service that writes ``field`` fills (see
+            ``build_extras``).
     """
 
     def __init__(self, service_id: str, service_name: str, description: str, *,
@@ -415,7 +417,8 @@ class BaseService(ABC):
                  delegation: bool = False,
                  writes: Optional[List[str]] = None,
                  needs: Optional[List[str]] = None,
-                 accepts: Optional[List[str]] = None):
+                 accepts: Optional[List[str]] = None,
+                 field: Optional[Dict[str, str]] = None):
         self.service_id = service_id
         self.service_name = service_name
         self.description = description
@@ -425,7 +428,7 @@ class BaseService(ABC):
         self.extras = build_extras(tasks=tasks or [], summary=summary,
                                    parameters=parameters, extra=extras,
                                    delegation=delegation, writes=writes,
-                                   needs=needs, accepts=accepts)
+                                   needs=needs, accepts=accepts, field=field)
         # Registered, so the admin Services tab says which version is connected.
         self.extras['version'] = self.version
         self.client: Optional[PlaidClient] = None

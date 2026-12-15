@@ -15,6 +15,7 @@ import {
   serviceWrites,
   serviceNeeds,
   serviceAccepts,
+  serviceField,
   prefersWhenNoDefault,
   filterServicesByTask,
   getParamSchema,
@@ -74,6 +75,22 @@ test('serviceWrites, serviceNeeds and serviceAccepts read the declared lists', (
     serviceWrites({ extras: transformResponse({ writes: ['segments', 'speakers'] }) }),
     ['segments', 'speakers'],
   );
+});
+
+test('serviceField reads the field a service that writes field names', () => {
+  const tagger = { extras: { writes: ['field'], field: { scope: 'Word', name: 'POS' } } };
+  assert.deepEqual(serviceField(tagger), { scope: 'Word', name: 'POS' });
+  assert.deepEqual(
+    serviceField({ extras: transformResponse({ writes: ['field'], field: { scope: 'Morpheme', name: 'Type' } }) }),
+    { scope: 'Morpheme', name: 'Type' },
+  );
+  // Not written, not named, or not a scope a field has, is none.
+  assert.equal(serviceField({ extras: { writes: ['glosses'], field: { scope: 'Word', name: 'POS' } } }), null);
+  assert.equal(serviceField({ extras: { writes: ['field'] } }), null);
+  assert.equal(serviceField({ extras: { writes: ['field'], field: { scope: 'word', name: 'POS' } } }), null);
+  assert.equal(serviceField({ extras: { writes: ['field'], field: { scope: 'Word', name: ' ' } } }), null);
+  assert.equal(serviceField(null), null);
+  assert.equal(TASKS.TAG, 'tag');
 });
 
 test('prefersWhenNoDefault reads only a declared preferWhenNoDefault: true', () => {

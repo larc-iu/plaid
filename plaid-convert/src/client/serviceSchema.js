@@ -28,6 +28,7 @@
  *     writes?: ["transcript"],          // products it makes (PRODUCTS, below)
  *     needs?: ["segments"],             // products a request must hand it
  *     accepts?: ["segments"],           // products it uses when handed, else makes
+ *     field?: { scope, name },          // the field a service that writes `field` fills
  *     preferWhenNoDefault?: true,       // chosen first where no default is set (below)
  *   }
  *
@@ -41,6 +42,12 @@
  * proposed segments needs `segments`. One that hears inside them when there
  * are some and finds its own otherwise accepts `segments`. One that always
  * finds its own writes `segments` beside `transcript`.
+ *
+ * A service that writes `field` names the field it fills as `field`:
+ * `{scope: 'Sentence' | 'Word' | 'Morpheme', name}`. A service that writes
+ * morphemes replies with `morphemes`, the ids of the morpheme tokens it wrote,
+ * and a request hands them on as `morphemes` to a service that needs or
+ * accepts them.
  *
  * A service declaring `preferWhenNoDefault: true` asks to be the one a
  * picker starts on where the project names no default for the task and the
@@ -114,12 +121,19 @@ export const TASKS = Object.freeze({
    * as `against`. See plaid-umr's AnCast service.
    */
   COMPARE: 'compare',
+  /**
+   * Fill one word, morpheme or sentence field: the one the service names as
+   * its `field`. A tag service writes `field` and fills only values that are
+   * still empty. It never replaces a value, a machine's or a person's.
+   */
+  TAG: 'tag',
 });
 
 /**
  * The controlled product vocabulary: what a service writes, needs or accepts.
- * The igt app's Speech-to-text dialog reads the three speech products. The
- * others are named for the analysis steps to come, and no app reads them yet.
+ * The igt app's Speech-to-text dialog reads the three speech products, and its
+ * Auto-analyze dialog reads morphemes, glosses, field and translation. A
+ * tokenizer writes tokens, which no dialog reads yet.
  */
 export const PRODUCTS = Object.freeze({
   /** Stretches of the recording where someone speaks. */
@@ -128,11 +142,20 @@ export const PRODUCTS = Object.freeze({
   SPEAKERS: 'speakers',
   /** The text of each segment, written to the document. */
   TRANSCRIPT: 'transcript',
+  /** The words and sentences of a document's text. */
   TOKENS: 'tokens',
+  /**
+   * The morphemes of each word. A service that writes them replies with
+   * `morphemes`, the ids of the morpheme tokens it wrote, and a request hands
+   * them on as `morphemes` to a service that needs or accepts them, which then
+   * works on those alone.
+   */
   MORPHEMES: 'morphemes',
+  /** A gloss for each morpheme. */
   GLOSSES: 'glosses',
-  /** One named word, morpheme or sentence field. */
+  /** One word, morpheme or sentence field, which the service names as its `field`. */
   FIELD: 'field',
+  /** A free translation for each sentence. */
   TRANSLATION: 'translation',
 });
 
@@ -181,6 +204,8 @@ export const PRODUCTS = Object.freeze({
  * @property {string[]} [needs] Products a request must hand it.
  * @property {string[]} [accepts] Products it uses when a request hands them,
  *   and otherwise makes itself.
+ * @property {{scope: string, name: string}} [field] The field a service that
+ *   writes `field` fills.
  * @property {boolean} [preferWhenNoDefault] A picker starts on this service
  *   where the project sets no default for the task and nobody has chosen.
  * @property {string} [model] The model it runs, when it names one.
@@ -262,6 +287,20 @@ export function serviceNeeds(service) {
  */
 export function serviceAccepts(service) {
   return productList(service, 'accepts');
+}
+
+/**
+ * The field `service` fills, as its declared `extras.field` says, when it
+ * writes `field`: `{scope, name}`, or null.
+ * @param {{extras?: {writes?: string[], field?: {scope?: string, name?: string}}}} service
+ * @returns {{scope: string, name: string} | null}
+ */
+export function serviceField(service) {
+  const field = service?.extras?.field;
+  if (!serviceWrites(service).includes(PRODUCTS.FIELD)) return null;
+  if (!['Sentence', 'Word', 'Morpheme'].includes(field?.scope)) return null;
+  if (typeof field.name !== 'string' || !field.name.trim()) return null;
+  return { scope: field.scope, name: field.name };
 }
 
 /**

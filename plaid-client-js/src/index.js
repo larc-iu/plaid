@@ -148,6 +148,7 @@ export {
   serviceWrites,
   serviceNeeds,
   serviceAccepts,
+  serviceField,
   prefersWhenNoDefault,
   filterServicesByTask,
   getParamSchema,

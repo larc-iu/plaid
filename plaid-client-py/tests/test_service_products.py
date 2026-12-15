@@ -17,7 +17,7 @@ def test_each_list_is_in_the_extras_only_when_it_names_something():
     assert 'accepts' not in extras
     fused = build_extras([TASKS.TRANSCRIBE], writes=['segments', 'transcript'])
     assert fused['writes'] == ['segments', 'transcript'] and 'needs' not in fused
-    assert 'writes' not in build_extras([TASKS.TOKENIZE])
+    assert 'writes' not in build_extras([TASKS.LINK_VOCAB])
 
 
 @pytest.mark.parametrize('kwargs', [
@@ -74,9 +74,69 @@ def test_a_transcriber_may_accept_speakers_but_not_need_them():
 
 def test_needs_and_accepts_come_with_writes():
     with pytest.raises(ValueError):
-        build_extras([TASKS.TOKENIZE], needs=['segments'])
+        build_extras([TASKS.LINK_VOCAB], needs=['segments'])
     with pytest.raises(ValueError):
-        build_extras([TASKS.TOKENIZE], accepts=['segments'])
+        build_extras([TASKS.LINK_VOCAB], accepts=['segments'])
+
+
+def test_each_kind_of_analysis_service_declares_what_it_writes():
+    assert build_extras([TASKS.TOKENIZE], writes=['tokens'])['writes'] == ['tokens']
+    assert build_extras([TASKS.TRANSLATE], writes=['translation'])['writes'] == ['translation']
+    fused = build_extras([TASKS.ANALYZE], writes=['morphemes', 'glosses'])
+    assert fused['writes'] == ['morphemes', 'glosses'] and 'needs' not in fused
+    assert build_extras([TASKS.ANALYZE], writes=['morphemes'])['writes'] == ['morphemes']
+    glosser = build_extras([TASKS.ANALYZE], writes=['glosses'], needs=['morphemes'])
+    assert glosser['needs'] == ['morphemes']
+    tagger = build_extras([TASKS.TAG], writes=['field'], field={'scope': 'Word', 'name': 'POS'})
+    assert tagger['field'] == {'scope': 'Word', 'name': 'POS'} and tagger['tasks'] == ['tag']
+    morpheme_tagger = build_extras([TASKS.TAG], writes=['field'], needs=['morphemes'],
+                                   field={'scope': 'Morpheme', 'name': 'Type'})
+    assert morpheme_tagger['needs'] == ['morphemes']
+    assert 'field' not in fused
+
+
+@pytest.mark.parametrize('task,kwargs', [
+    # Undeclared.
+    (TASKS.TOKENIZE, {}),
+    (TASKS.ANALYZE, {}),
+    (TASKS.TRANSLATE, {}),
+    (TASKS.TAG, {}),
+    # Not this task's product.
+    (TASKS.TOKENIZE, {'writes': ['tokens', 'morphemes']}),
+    (TASKS.ANALYZE, {'writes': ['morphemes', 'glosses', 'field'], 'field': {'scope': 'Word', 'name': 'POS'}}),
+    (TASKS.TRANSLATE, {'writes': ['glosses'], 'needs': ['morphemes']}),
+    (TASKS.TAG, {'writes': ['glosses'], 'needs': ['morphemes']}),
+    # A glosser that does not segment needs morphemes.
+    (TASKS.ANALYZE, {'writes': ['glosses']}),
+    (TASKS.ANALYZE, {'writes': ['glosses'], 'accepts': ['morphemes']}),
+    # Handed only morphemes, and only from a step before its own.
+    (TASKS.ANALYZE, {'writes': ['morphemes'], 'needs': ['tokens']}),
+    (TASKS.ANALYZE, {'writes': ['glosses'], 'needs': ['morphemes', 'translation']}),
+    (TASKS.TRANSLATE, {'writes': ['translation'], 'accepts': ['morphemes']}),
+    (TASKS.TOKENIZE, {'writes': ['tokens'], 'needs': ['morphemes']}),
+    (TASKS.TAG, {'writes': ['field'], 'needs': ['glosses'], 'field': {'scope': 'Word', 'name': 'POS'}}),
+])
+def test_an_analysis_declaration_that_does_not_hold_is_refused(task, kwargs):
+    with pytest.raises(ValueError):
+        build_extras([task], **kwargs)
+
+
+@pytest.mark.parametrize('field', [
+    None,
+    {'scope': 'Word'},
+    {'scope': 'Word', 'name': ''},
+    {'scope': 'word', 'name': 'POS'},
+    {'scope': 'Word', 'name': 'POS', 'id': 'x'},
+    'POS',
+])
+def test_a_service_that_writes_field_names_it(field):
+    with pytest.raises(ValueError):
+        build_extras([TASKS.TAG], writes=['field'], field=field)
+
+
+def test_field_goes_only_with_writes_naming_field():
+    with pytest.raises(ValueError):
+        build_extras([TASKS.ANALYZE], writes=['morphemes', 'glosses'], field={'scope': 'Word', 'name': 'POS'})
 
 
 def test_a_base_service_passes_the_lists_on():
@@ -88,3 +148,9 @@ def test_a_base_service_passes_the_lists_on():
                           accepts=['segments'])
     assert service.extras['writes'] == ['transcript'] and service.extras['accepts'] == ['segments']
     assert 'regions' not in service.extras and 'detect_speech_first' not in service.extras
+
+    class Tagger(Transcriber):
+        pass
+
+    tagger = Tagger('tag:x', 'X', 'x', tasks=[TASKS.TAG], writes=['field'], field={'scope': 'Word', 'name': 'POS'})
+    assert tagger.extras['field'] == {'scope': 'Word', 'name': 'POS'}

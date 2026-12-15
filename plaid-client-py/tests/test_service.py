@@ -48,7 +48,7 @@ def test_param_builders_and_options_normalize():
 
 def test_build_extras_assembles_standard_shape():
     extras = build_extras(
-        tasks=[TASKS.TOKENIZE],
+        tasks=[TASKS.TOKENIZE], writes=['tokens'],
         summary='## Hi',
         parameters=[Param.string('note', 'Note')],
         extra={'custom': 1},
@@ -172,7 +172,7 @@ def test_base_service_assembles_extras_and_forwards_them():
             pass
 
     svc = MyService('tok:test', 'Test', 'short',
-                    tasks=[TASKS.TOKENIZE],
+                    tasks=[TASKS.TOKENIZE], writes=['tokens'],
                     summary='## sum',
                     parameters=[Param.enum('language', 'L', ['english'])])
     assert svc.extras['tasks'] == ['tokenize']
@@ -236,7 +236,7 @@ def _make_sync_service(serve=None):
         def process_request(self, request_data, response_helper):
             pass
 
-    svc = MyService('tok:test', 'Test', 'short', tasks=[TASKS.TOKENIZE])
+    svc = MyService('tok:test', 'Test', 'short', tasks=[TASKS.TOKENIZE], writes=['tokens'])
     svc.client = FakeClient()
     return svc
 
@@ -372,7 +372,7 @@ def test_non_delegating_service_ignores_delegation_and_stays_single_flight():
             calls.append(dict(request_data))
             response_helper.complete(None)
 
-    svc = MyService('tok:x', 'Tok', 'x', tasks=[TASKS.TOKENIZE])
+    svc = MyService('tok:x', 'Tok', 'x', tasks=[TASKS.TOKENIZE], writes=['tokens'])
     assert 'delegation' not in svc.extras
     svc.client = object()
     helper = _Helper()
@@ -1427,7 +1427,7 @@ def test_the_failure_funnel_prefixes_a_fault_and_passes_a_refusal_through():
         def process_request(self, request_data, response_helper):
             raise request_data['boom']
 
-    svc = MyService('tok:x', 'Tok', 'x', tasks=[TASKS.TOKENIZE])
+    svc = MyService('tok:x', 'Tok', 'x', tasks=[TASKS.TOKENIZE], writes=['tokens'])
     svc.client = object()
     helper = _Helper()
     svc.handle_service_request(
@@ -1451,7 +1451,7 @@ def test_a_refusal_is_logged_without_a_traceback_and_a_fault_with_one(capsys):
         def process_request(self, request_data, response_helper):
             raise request_data['boom']
 
-    svc = MyService('tok:x', 'Tok', 'x', tasks=[TASKS.TOKENIZE])
+    svc = MyService('tok:x', 'Tok', 'x', tasks=[TASKS.TOKENIZE], writes=['tokens'])
     svc.client = object()
     svc.handle_service_request({'boom': Refusal('Choose the gloss field.')}, _Helper()).join(5)
     out = capsys.readouterr()
@@ -1470,7 +1470,7 @@ def test_the_funnel_redacts_the_services_own_secrets():
         def process_request(self, request_data, response_helper):
             raise RuntimeError('provider said: bad key sk-topsecret1')
 
-    svc = MyService('an:x', 'An', 'x', tasks=[TASKS.ANALYZE])
+    svc = MyService('an:x', 'An', 'x', tasks=[TASKS.ANALYZE], writes=['morphemes', 'glosses'])
     svc.client = object()
     helper = _Helper()
     svc.handle_service_request({}, helper).join(5)
@@ -1854,7 +1854,7 @@ def test_a_request_reaches_the_service_coerced_against_its_parameters():
             seen.update(request_data)
             response_helper.complete('ok')
 
-    svc = MyService('t:params', 'Params', 'x', tasks=[TASKS.ANALYZE], parameters=[
+    svc = MyService('t:params', 'Params', 'x', tasks=[TASKS.ANALYZE], writes=['morphemes', 'glosses'], parameters=[
         Param.number('examples', 'Examples', default=8, min=0),
         Param.number('context', 'Context', default=2, min=0, max=5),
         Param.string('metalanguage', 'Metalanguage', default='English'),

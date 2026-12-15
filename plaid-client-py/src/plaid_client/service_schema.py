@@ -65,6 +65,11 @@ class TASKS:
     # metadata and never an annotation. The request names the other document
     # as ``against``. See plaid-umr's AnCast service.
     COMPARE = 'compare'
+    # Fill one word, morpheme or sentence field: the one the service names as
+    # its ``field`` (see :func:`build_extras`). A tag service writes ``field``
+    # and fills only values that are still empty. It never replaces a value,
+    # a machine's or a person's.
+    TAG = 'tag'
 
 
 def _normalize_options(options):
@@ -181,8 +186,9 @@ class PRODUCTS:
     on in the next step's request.
 
     The igt app's Speech-to-text dialog reads the three speech products
-    (``segments``, ``speakers``, ``transcript``). The others are named for the
-    analysis steps to come, and no app reads them yet.
+    (``segments``, ``speakers``, ``transcript``), and its Auto-analyze dialog
+    reads ``morphemes``, ``glosses``, ``field`` and ``translation``. A
+    tokenizer writes ``tokens``, which no dialog reads yet.
     """
     # Stretches of the recording where someone speaks. A detect-speech reply
     # carries them as ``segments``, and a request hands them on as ``regions``,
@@ -192,11 +198,19 @@ class PRODUCTS:
     SPEAKERS = 'speakers'
     # The text of each segment, written to the document.
     TRANSCRIPT = 'transcript'
+    # The words and sentences of a document's text.
     TOKENS = 'tokens'
+    # The morphemes of each word. A service that writes them replies with
+    # ``morphemes``, the ids of the morpheme tokens it wrote, and a request
+    # hands them on as ``morphemes`` to a service that needs or accepts them,
+    # which then works on those alone.
     MORPHEMES = 'morphemes'
+    # A gloss for each morpheme.
     GLOSSES = 'glosses'
-    # One named word, morpheme or sentence field.
+    # One word, morpheme or sentence field, which the service names as its
+    # ``field`` (see :func:`build_extras`).
     FIELD = 'field'
+    # A free translation for each sentence.
     TRANSLATION = 'translation'
 
     ALL = ('segments', 'speakers', 'transcript', 'tokens', 'morphemes', 'glosses', 'field', 'translation')
@@ -221,6 +235,25 @@ def _products(name, given):
     return out
 
 
+# The products each analysis task's service may write. Each writes at least
+# one of them. A tokenizer writes tokens, a translator the translation and a
+# tagger its field. An analyser writes morphemes and glosses, or one of them.
+_ANALYSIS_WRITES = {
+    TASKS.TOKENIZE: {PRODUCTS.TOKENS},
+    TASKS.ANALYZE: {PRODUCTS.MORPHEMES, PRODUCTS.GLOSSES},
+    TASKS.TAG: {PRODUCTS.FIELD},
+    TASKS.TRANSLATE: {PRODUCTS.TRANSLATION},
+}
+
+# The analysis steps a service may be handed a product from, in the order they
+# run. An analysis service is one step, the step of the last product it
+# writes, and is handed only morphemes, from a step before its own.
+_ANALYSIS_STEPS = (PRODUCTS.MORPHEMES, PRODUCTS.GLOSSES, PRODUCTS.FIELD)
+
+# The scopes a ``field`` names a field at.
+_FIELD_SCOPES = ('Sentence', 'Word', 'Morpheme')
+
+
 def _check_products(tasks, writes, needs, accepts):
     if (needs or accepts) and not writes:
         raise ValueError('needs and accepts go with writes: a service says what it makes of them')
@@ -231,7 +264,7 @@ def _check_products(tasks, writes, needs, accepts):
     both = set(needs) & set(accepts)
     if both:
         raise ValueError(f'needs and accepts both name {sorted(both)}')
-    for task, allowed in _SPEECH_WRITES.items():
+    for task, allowed in {**_SPEECH_WRITES, **_ANALYSIS_WRITES}.items():
         if task not in tasks:
             continue
         if not writes:
@@ -244,6 +277,21 @@ def _check_products(tasks, writes, needs, accepts):
         _check_speech_inputs(writes, needs + accepts)
         if PRODUCTS.SPEAKERS in needs:
             raise ValueError('a speech service may accept speakers, never need them: no step is sure to make them')
+    if any(task in tasks for task in _ANALYSIS_WRITES):
+        _check_analysis_inputs(writes, needs, accepts)
+
+
+def _check_analysis_inputs(writes, needs, accepts):
+    taken = needs + accepts
+    for p in taken:
+        if p != PRODUCTS.MORPHEMES:
+            raise ValueError(f'an analysis service needs or accepts only morphemes, not {p!r}')
+    if taken:
+        own = max((_ANALYSIS_STEPS.index(p) for p in writes if p in _ANALYSIS_STEPS), default=-1)
+        if own <= 0:
+            raise ValueError('an analysis service is handed morphemes only by a step before its own')
+    if writes == [PRODUCTS.GLOSSES] and PRODUCTS.MORPHEMES not in needs:
+        raise ValueError('a service that glosses and does not segment needs morphemes')
 
 
 # The speech steps in the order they run. A speech service is one step, the
@@ -263,8 +311,20 @@ def _check_speech_inputs(writes, taken):
         raise ValueError('speakers are handed on segments: needs or accepts speakers with segments')
 
 
+def _field(writes, field):
+    if PRODUCTS.FIELD not in writes:
+        if field is not None:
+            raise ValueError('field goes with writes naming field')
+        return None
+    if not isinstance(field, dict) or field.get('scope') not in _FIELD_SCOPES \
+            or not isinstance(field.get('name'), str) or not field['name'].strip() or set(field) - {'scope', 'name'}:
+        raise ValueError(f"a service that writes field names it: field={{'scope': one of {list(_FIELD_SCOPES)}, "
+                         "'name': the field's name}")
+    return {'scope': field['scope'], 'name': field['name']}
+
+
 def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=False,
-                 writes=None, needs=None, accepts=None):
+                 writes=None, needs=None, accepts=None, field=None):
     """Assemble a standardized self-description ``extras`` dict.
 
     Args:
@@ -289,6 +349,17 @@ def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=Fa
             and otherwise makes itself. A transcriber that hears inside
             proposed segments when there are some and finds its own when
             there are none accepts ``segments``.
+        field: The field a service that writes ``field`` fills, as
+            ``{'scope': 'Word', 'name': 'POS'}``, the scope ``'Sentence'``,
+            ``'Word'`` or ``'Morpheme'``. Given only with ``writes`` naming
+            ``field``.
+
+    A ``tokenize``, ``analyze``, ``tag`` or ``translate`` service must say
+    what it writes, as a speech service must: a tokenizer writes ``tokens``,
+    a tagger ``field``, a translator ``translation``, and an analyser
+    ``morphemes`` and ``glosses``, or one of them. One that glosses and does
+    not segment needs ``morphemes``. An analysis service needs or accepts
+    only ``morphemes``, and only when it writes glosses or a field.
 
     A product is in one list at most, and ``needs`` or ``accepts`` come with
     ``writes``. Each list is in the extras only when it names something.
@@ -298,6 +369,7 @@ def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=Fa
     needs = _products('needs', needs)
     accepts = _products('accepts', accepts)
     _check_products(tasks, writes, needs, accepts)
+    field = _field(writes, field)
     extras = {'schema_version': 1, 'tasks': tasks}
     if summary is not None:
         extras['summary'] = summary
@@ -310,6 +382,8 @@ def build_extras(tasks, summary=None, parameters=None, extra=None, delegation=Fa
         extras['needs'] = needs
     if accepts:
         extras['accepts'] = accepts
+    if field:
+        extras['field'] = field
     if extra:
         extras.update(extra)
     return extras
