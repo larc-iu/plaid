@@ -1452,8 +1452,32 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
         }),
       },
     });
+  // Answering nothing, it hands on what it was handed, and the run goes on.
+  it('a speaker step that replies with no segments changes no proposal, and the run transcribes what it was handed', async () => {
+    const client = answering({ segments: [] });
+    const h = await mountMedia({ client });
+    await detect(h);
+    const before = h.api.vad.proposals.map((p) => [p.timeBegin, p.timeEnd, p.speaker]);
+    await h.step(async () => {
+      await h.api.handleTranscribe({ labelWith: h.api.speakersSpot });
+      await settle();
+    });
+    await h.step(async () => {
+      await settle();
+    });
+    expect(client.messages.requestService.mock.calls.map((c) => c[1])).toEqual([
+      'det-1',
+      'spk-1',
+      'asr-r',
+    ]);
+    expect(transcriptions(client).at(-1).regions).toEqual(FOUND);
+    expect(h.api.vad.proposals.map((p) => [p.timeBegin, p.timeEnd, p.speaker])).toEqual(before);
+    const [lock] = h.locks.state.granted;
+    expect(lock.release).toHaveBeenCalled();
+    await h.unmount();
+  });
+
   for (const [what, answer] of [
-    ['replies with no segments', { segments: [] }],
     ['fails', new Error('boom')],
     ['is stopped', { stopped: true }],
   ]) {

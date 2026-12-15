@@ -1965,6 +1965,7 @@ export const useMediaOperations = () => {
       // and what it answers after is not taken.
       let stopReason = null;
       let landing = false; // its regions were taken, to be handed on once drawn
+      let unanswered = false; // handed segments, it answered none
       const ask = async () => {
         try {
           const regions = [];
@@ -2038,6 +2039,8 @@ export const useMediaOperations = () => {
           }
           if (handed && !answered) {
             vad.abandonServiceRun();
+            // The step after it is handed what this one was, and goes on.
+            if (!run.left) unanswered = true;
             if (!run.left)
               notifyInfo(
                 t('No speakers were identified. The proposals on the document are unchanged.'),
@@ -2089,7 +2092,10 @@ export const useMediaOperations = () => {
           else failed(said);
         } finally {
           end();
-          if (!landing) handOnNothing();
+          if (unanswered && onEnded) {
+            if (landingRef.current?.onEnded === onEnded) landingRef.current = null;
+            onEnded(handed);
+          } else if (!landing) handOnNothing();
         }
       };
       ask();

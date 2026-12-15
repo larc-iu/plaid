@@ -330,6 +330,19 @@ describe('the steps', () => {
     expect(ops.handleTranscribe).toHaveBeenCalledWith(detecting(ops));
   });
 
+  // Detection starts fresh, so it would bring back what a person discarded.
+  it('with every proposal discarded, Detect speech starts unticked, and Transcribe says why it cannot run', async () => {
+    const ops = mediaOps({ service: ASKS, vad: { proposals: [], discardedCount: 2 } });
+    ops.transcribeSpot.options.push({ value: 'service:regions', label: 'Regions ASR' });
+    await open(ops);
+    expect(detectBox().checked).toBe(false);
+    expect(transcribeBox().disabled).toBe(true);
+    expect(line('Transcribe').textContent).toContain(
+      'Works only inside proposed segments. Tick Detect speech.',
+    );
+    expect(line('Transcribe').querySelector('[aria-label="Method"]').disabled).toBe(false);
+  });
+
   it('a service that needs proposed segments keeps its picker while it cannot run', async () => {
     const ops = mediaOps({ service: ASKS });
     ops.transcribeSpot.options.push({ value: 'service:regions', label: 'Regions ASR' });
@@ -453,6 +466,21 @@ describe('Identify speakers', () => {
     expect(line('Identify speakers').textContent).toContain(
       'The speech-to-text service finds its own segments.',
     );
+  });
+
+  it('a speaker service coming or going leaves the ticks of this opening alone', async () => {
+    const ops = mediaOps({ service: REGIONS, speakers: LABELLER });
+    await open(ops);
+    await view.step(() => detectBox().click());
+    expect(detectBox().checked).toBe(false);
+    await view.rerender(
+      <TranscribeDialog mediaOps={{ ...ops, speakersSpot: serviceSpot(null) }} />,
+    );
+    expect(speakersBox()).toBe(null);
+    expect(detectBox().checked).toBe(false);
+    expect(transcribeBox().checked).toBe(true);
+    await view.rerender(<TranscribeDialog mediaOps={ops} />);
+    expect(detectBox().checked).toBe(false);
   });
 
   it('is remembered per user', async () => {

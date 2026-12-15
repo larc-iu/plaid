@@ -96,6 +96,8 @@ export function TranscribeDialog({ mediaOps }) {
 
   const service = transcribeSpot.service;
   const onDocument = vad.proposals.length;
+  // Proposals a person discarded count too: detection would bring them back.
+  const proposed = onDocument + (vad.discardedCount ?? 0);
   const segmentCount = alignmentTokens?.length ?? 0;
   // One fixed rule for where Detect speech starts, each time the dialog
   // opens, another service is chosen or Transcribe is ticked or unticked.
@@ -105,13 +107,14 @@ export function TranscribeDialog({ mediaOps }) {
   // service hears only inside proposals and there are none. Detection
   // replaces proposals, hand edits and all, and proposes nothing over a
   // segment, so on a document with proposals a run with it on would throw
-  // them away. Off, a second run is the rerun it always was. A tick or
+  // them away, and bring back the ones a person discarded, which count as
+  // proposals here. Off, a second run is the rerun it always was. A tick or
   // untick of it holds for this opening alone. A speaker step that finds
   // segments itself starts by the same rule, since it replaces them too.
   const detectRule = (transcribeTicked) =>
     !(service && transcribeTicked) ||
-    (takesSegments(service) && onDocument === 0 && segmentCount === 0) ||
-    (needsSegments(service) && onDocument === 0);
+    (takesSegments(service) && proposed === 0 && segmentCount === 0) ||
+    (needsSegments(service) && proposed === 0);
   const ruleRef = useRef(detectRule);
   ruleRef.current = detectRule;
 
@@ -133,7 +136,8 @@ export function TranscribeDialog({ mediaOps }) {
       speakersFindRef.current ? ruleRef.current(transcribeTicked) : readBox(SPEAKERS_STORAGE_KEY),
     );
     setDetectOn(ruleRef.current(transcribeTicked));
-  }, [open, service?.serviceId, speakersSpot.service?.serviceId]);
+    // A speaker service coming or going leaves this opening's ticks alone.
+  }, [open, service?.serviceId]);
 
   const steps = speechSteps({
     methods: {
