@@ -991,7 +991,7 @@ While that popover is open, Shift+click a word to add it to the expression or ta
 
 Most of the words in a running text are repeats, and much of the rest can be guessed at.
 **Auto-analyze**, a button at the right of the Analyze tab's toolbar, makes that first pass over a whole document so that your time goes into checking rather than typing.
-It runs up to three steps in order, each of which you can switch on or off.
+It runs its steps in order, each of which you can switch on or off.
 Everything it produces shows in violet until you accept or discard it (see <<_provenance>>), and nothing a person has written is changed unless a replace option is on (see <<_auto_analyze_options>>).
 
 == The steps
@@ -1000,7 +1000,14 @@ The dialog lists the steps in the order they run:
 
 1. **Translate.** A translation service drafts a free translation for every sentence. It runs first because the later steps read the translation. Needs a connected translation service.
 2. **Segment and gloss.** An analysis service, such as PolyGloss or a language model, proposes morphemes and glosses for every word a person has not analyzed. What it writes on a word takes the place of a suggested analysis there (see <<_suggested_analyses>>). Needs a connected analysis service.
-3. **Link to lexicon entries** (**Link words to lexicon entries** in a project without morphemes). A linking service links words and morphemes no person has linked to lexicon entries. It runs last so that it can link the stems step 2 produced. Needs the project to have a vocabulary. The step is listed only while a linking service is online. Without one, the grid suggests links instead (see <<_linking_to_the_lexicon>>).
+3. **Tag**, one step for each connected tagging service, named for the field it fills, such as **Tag POS**. It fills that field only where it is empty, and never replaces a value. A step that tags morphemes runs only after a step that segments, or on a document with segmented words.
+4. **Link to lexicon entries** (**Link words to lexicon entries** in a project without morphemes). A linking service links words and morphemes no person has linked to lexicon entries. It runs last so that it can link the stems step 2 produced. Needs the project to have a vocabulary. The step is listed only while a linking service is online. Without one, the grid suggests links instead (see <<_linking_to_the_lexicon>>).
+
+While a service that only segments or only glosses is connected, **Segment and gloss** is two steps, **Segment** and **Gloss**.
+**Segment** proposes morphemes for every word a person has not analyzed, and **Gloss** glosses morphemes.
+A service that does both is chosen at **Gloss**, and **Segment** then reads "By the same method as Gloss." and is ticked and unticked with it.
+A service that only glosses runs only after **Segment** or on a document with segmented words, and works on the morphemes **Segment** wrote in the same run.
+With morphemes off, none of these steps is listed, nor a **Tag** step for a morpheme field.
 
 Every step reads only what is in the document, never a suggestion.
 Each step is one line: its checkbox, its name and its method.
@@ -1018,10 +1025,11 @@ With no such field the dialog asks for one.
 A step whose method has options has **Options** on its line.
 It opens them under that step, and one step's options are open at a time.
 All are closed when the dialog opens, and choosing another method shows that method's options in their place.
-Besides a method's own options, three steps have a replace option:
+Besides a method's own options, these steps have a replace option:
 
 * **Replace translations a person wrote or verified**, for **Translate**.
-* **Replace analyses a person made, verified or copied**, for **Segment and gloss**.
+* **Replace analyses a person made, verified or copied**, for **Segment and gloss**, for **Segment**, and for **Gloss** by a service that also segments.
+* **Replace glosses a person wrote or verified**, for **Gloss** by a service that only glosses.
 * **Replace links a person made or verified**, for a linking service that offers it.
 
 A replace option covers one run.
@@ -1821,6 +1829,10 @@ There are six integration points:
 | **Analysis**
 | **Auto-analyze**, **Segment and gloss**
 | Proposes a morpheme segmentation and glosses for every word. There is no built-in. Two examples are bundled: PolyGloss, and a language model given the project's own analyses as examples. A server can also train models on the project itself (see <<_trained_models>>).
+
+| **Tagging**
+| **Auto-analyze**, **Tag** _field_
+| Fills one word or morpheme field where it is empty. There is no built-in and no bundled example.
 
 | **Auto-link vocabulary**
 | **Auto-analyze**, **Link to lexicon entries**

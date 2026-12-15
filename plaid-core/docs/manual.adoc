@@ -2242,10 +2242,11 @@ From these, an app can build a picker, an arguments form and a description witho
 
 [,python]
 ----
-from plaid_client import TASKS, Param, build_extras
+from plaid_client import PRODUCTS, TASKS, Param, build_extras
 
 extras = build_extras(
     tasks=[TASKS.TOKENIZE],                          # which slots this service fills
+    writes=[PRODUCTS.TOKENS],                        # what it makes
     summary="## My Tokenizer\nSplits text into words and sentences…",  # markdown
     parameters=[                                       # user-controllable arguments
         Param.enum("language", "Language",
@@ -2257,16 +2258,20 @@ extras = build_extras(
 client.messages.serve(project_id, service_info, handle_request, extras)
 ----
 
-`tasks`:: The slots the service fills: `tokenize`, `parse`, `transcribe`, `link-vocab`, `analyze` (segment and gloss words), `draft-graph` (draft a meaning representation graph), `translate`, `detect-speech`, `assist` (a chat assistant), or `compare` (score one document's annotation against another's).
+`tasks`:: The slots the service fills: `tokenize`, `parse`, `transcribe`, `link-vocab`, `analyze` (segment and gloss words), `draft-graph` (draft a meaning representation graph), `translate`, `detect-speech`, `assist` (a chat assistant), `compare` (score one document's annotation against another's), or `tag` (fill one field where it is empty).
 `summary`:: A longer description in Markdown, for what the one-line `description` cannot say.
 `parameters`:: The arguments a user may set for each request. Each has a `key`, a `label` and a `type` (`string`, `number`, `boolean`, `enum`, `multiselect`, or `field`, one of the project's annotation fields), with an optional `default`.
 `writes`, `needs`, `accepts`:: Lists of products, for a service that is one step of several.
 `writes` is what the service makes, `needs` is what a request must hand it, and `accepts` is what it uses when a request hands it and otherwise makes itself.
 The products are `segments`, `speakers`, `transcript`, `tokens`, `morphemes`, `glosses`, `field` and `translation` (`PRODUCTS` in both clients).
 Each app hands one step's result to the next in that step's request.
-The igt app's Speech-to-text dialog reads `segments`, `speakers` and `transcript`, and no app reads the others yet.
+The igt app's Speech-to-text dialog reads `segments`, `speakers` and `transcript`, and its Auto-analyze dialog reads `morphemes`, `glosses`, `field` and `translation`.
+An app offers a service that declares no `writes` at no step.
 A product is in one list at most, and `needs` or `accepts` come with `writes`.
 In Python, `build_extras(..., writes=[...], needs=[...], accepts=[...])` refuses a declaration that breaks these rules, and in JavaScript `serviceWrites`, `serviceNeeds` and `serviceAccepts` read the lists.
+`field`:: The field a service that writes `field` fills: `{scope, name}`, the scope `Sentence`, `Word` or `Morpheme` and the name the field's name.
+It is given only with `writes` naming `field`.
+In Python, `build_extras(..., writes=[PRODUCTS.FIELD], field={'scope': 'Word', 'name': 'POS'})`, and in JavaScript `serviceField(service)` reads it.
 
 A `transcribe` or `detect-speech` service must declare `writes`.
 Such a service needs or accepts only `segments` or `speakers`, and only what comes before its own step in the order `segments`, `speakers`, `transcript`.
@@ -2302,6 +2307,42 @@ With no language named, an `ASRModel` that implements `detect_language` gives on
 
 |`writes: [segments, speakers]`
 |A speaker identifier that finds its own segments, which take the place of a speech detector's.
+|===
+
+A `tokenize`, `analyze`, `tag` or `translate` service must declare `writes` as well.
+A `tokenize` service writes `tokens`, a `translate` service `translation` and a `tag` service `field`.
+An `analyze` service writes `morphemes`, `glosses` or both.
+One that writes `glosses` and not `morphemes` needs `morphemes`.
+Such a service needs or accepts only `morphemes`, and only when it writes `glosses` or `field`.
+A service that writes `morphemes` returns `morphemes` in its result, the ids of the morpheme tokens it wrote.
+These reach a later step's service in its request as `morphemes`, and a service handed them works on those morphemes alone.
+Handed none, it works on the whole document.
+A `tag` service fills only values of its field that are empty, and replaces none.
+
+[cols="1,2"]
+|===
+|Declaration |Service
+
+|`tasks: [tokenize], writes: [tokens]`
+|A tokenizer.
+
+|`tasks: [analyze], writes: [morphemes, glosses]`
+|An analyser that segments and glosses words together.
+
+|`tasks: [analyze], writes: [morphemes]`
+|A segmenter.
+
+|`tasks: [analyze], writes: [glosses], needs: [morphemes]`
+|A glosser of morphemes already there or handed to it.
+
+|`tasks: [tag], writes: [field], field: {scope: Word, name: POS}`
+|A tagger that fills the word field POS where it is empty.
+
+|`tasks: [tag], writes: [field], needs: [morphemes], field: {scope: Morpheme, name: Type}`
+|A tagger of morphemes.
+
+|`tasks: [translate], writes: [translation]`
+|A translator.
 |===
 
 `prefer_when_no_default`:: `true` for a service an app's picker should start on where the project sets no default for the task and the person has not chosen a method, ahead of the app's own built-in (a model trained on the project itself, say). A person's choice and the project's default still come first. In Python, `build_extras(..., extra={'prefer_when_no_default': True})`, and in JavaScript `prefersWhenNoDefault(service)` reads it as `preferWhenNoDefault`.
@@ -2391,6 +2432,9 @@ These are the main counts of each task, in the snake_case a Python service write
 
 |`translate`
 |`sentences`, `sentences_written`, `sentences_replaced`, `skipped`, `sentences_failed`
+
+|`tag`
+|`values_written`: the empty values filled, `sentences_failed`
 
 |`draft-graph`
 |`sentences`, `drafted`, `unchanged`, `skipped`, `kept`, `linked`, `failed`
