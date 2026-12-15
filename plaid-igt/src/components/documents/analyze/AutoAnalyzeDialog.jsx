@@ -6,7 +6,6 @@ import { useServiceRequest } from '@ui/hooks/useServiceRequest.js';
 import { useServiceSpot } from '@ui/hooks/useServiceSpot.js';
 import { ServiceRunDialog } from '@ui/components/services/ServiceRunDialog.jsx';
 import { ServiceSteps } from '@ui/components/services/ServiceSteps.jsx';
-import { suggestedWordIds } from '@/domain/analysisSuggest';
 import { morphemesEnabled } from '@/domain/igtConfig';
 import { fieldIdsOf, fieldNamesOf, fieldRolesOf } from '@/domain/fieldInventory';
 import { writeRunRecord, clearRunRecord } from '@ui/domain/runRecord.js';
@@ -26,9 +25,10 @@ const ANALYZE_TIMEOUT_MS = 20 * 60 * 1000;
 //      sentence-scope translation field, first because the analyzers take
 //      the free translation as input;
 //   2. propose segmentation + glosses — a service advertising the `analyze`
-//      task (e.g. PolyGloss), over the whole document, leaving alone the
-//      words the grid shows a suggested analysis on, so the model only sees
-//      what the project's previous analyses cannot answer;
+//      task (e.g. PolyGloss), over every word of the document no person
+//      analyzed. What it writes on a word takes the place of the analysis
+//      the grid suggested there (Luke, 2026-12-15: a model may know an
+//      analysis the project's earlier ones do not hold);
 //   3. link to the lexicon — a `link-vocab` service, last so it can resolve
 //      the model's stems. The line is there only while such a service is
 //      online.
@@ -310,17 +310,9 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         note(translateParts(result));
       }
       if (halted()) return halt();
-      // 2. propose segmentation + glosses (service). The words the grid shows
-      // a suggested analysis on are the model's to leave alone, Overwrite or
-      // not, worked out from the document as the translate step left it.
+      // 2. propose segmentation + glosses (service).
       if (analyzeOn) {
         at('analyze');
-        const skipWordIds = await suggestedWordIds(doc, { morphemes });
-        if (halted()) {
-          // Left meanwhile: this step did not run either.
-          if (left) notRunFrom(current);
-          return halt();
-        }
         const service = analyzeSpot.service;
         const result = await ask(
           project.id,
@@ -330,7 +322,6 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
           {
             ...analyzeSpot.params.coerced(),
             ...identifiers,
-            ...(skipWordIds.length ? { skipWordIds } : {}),
           },
           {
             successTitle: t('Analysis complete'),
@@ -443,7 +434,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       spot: analyzeSpot,
       unavailable: serviceHint(analyzeSpot, t('No analysis service is online.')),
       help: t(
-        'A model analyzes every sentence. Words a person analyzed, and words showing a suggested analysis, are left alone. Earlier machine proposals are refreshed.',
+        'A model analyzes every sentence. Words a person analyzed are left alone. Earlier machine proposals are refreshed.',
       ),
       replace: t('Replace analyses a person made, verified or copied'),
       replaces: t('Replaces analyses a person made, verified or copied.'),

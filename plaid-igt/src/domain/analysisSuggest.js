@@ -23,7 +23,6 @@ import { readIgnoredTokens } from './igtConfig.js';
 import { resolveTagset, tagsetEnforces, validateValue } from './tagsets.js';
 import {
   isUnanalyzedWord,
-  computeAnalysisCopyProposals,
   tallyAnalyses,
   tallyProfiles,
   mergeTallies,
@@ -219,27 +218,4 @@ export function writableAnalysis(analysis, form, doc) {
     morphemes.length > 1 ||
     morphemes.some((m) => holds(m) || m.morphType != null || (m.form != null && m.form !== form));
   return contentful ? { word, morphemes } : null;
-}
-
-/**
- * The words of `doc` that show an analysis suggestion now, for Auto-analyze's
- * model step to leave alone (`skipWordIds`). Waits for the other documents
- * when they are still being read. None when they could not be, as the grid
- * then shows none.
- */
-export async function suggestedWordIds(doc, { morphemes = true } = {}) {
-  const pending = openAnalysisSources(doc);
-  if (!pending) return [];
-  await pending;
-  const ignoredCfg = readIgnoredTokens(doc.layerInfo.primaryTokenLayer?.config);
-  const table = analysisTable(doc, ignoredCfg);
-  if (!table) return [];
-  return computeAnalysisCopyProposals({
-    sentences: doc.sentences,
-    ignoredCfg,
-    table,
-    morphemes,
-  })
-    .filter((p) => writableAnalysis(p.analysis, p.form ?? '', doc))
-    .map((p) => p.wordTokenId);
 }

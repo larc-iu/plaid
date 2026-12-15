@@ -17,7 +17,6 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from plaid_client import build_extras
 from plaid_client.transforms import transform_request
-from plaid_client.workflows.igt import ANALYZE_REQUEST_FIELDS
 
 from .planner import KEEP
 from .project import Field
@@ -168,7 +167,7 @@ def channel_spec(run: dict, f: Field, plugin, current: bool = True) -> ChannelSp
     else:
         description = f'Proposes segmentation and glosses for {f.name}, learned from this project'
         summary = summary_for(plugin.display_name, f.name, run, current)
-        extra = {'request_fields': ANALYZE_REQUEST_FIELDS, PREFER_FLAG: True}
+        extra = {PREFER_FLAG: True}
     extras = build_extras(tasks=plugin.tasks, summary=summary, parameters=plugin.parameters(), extra=extra,
                           regions=regions, detect_speech_first=regions)
     extras['version'] = plugin.version

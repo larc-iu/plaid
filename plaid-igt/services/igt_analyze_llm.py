@@ -54,7 +54,7 @@ from plaid_client.workflows.igt.senses import build_sense_tree, morph_type_of
 from plaid_client.workflows.igt.similar import Pool, features, pick
 from plaid_client.workflows.igt import (
     derive, word_state, parse_interleaved, align_words, analysis_for,
-    ANALYZE_REQUEST_FIELDS, tagset_for, mode_rule, value_lines, entry_types_of, morph_type, gloss_of,
+    tagset_for, mode_rule, value_lines, entry_types_of, morph_type, gloss_of,
 )
 from plaid_client.workflows.igt.analyze import (AnalysisProgress, begin_analysis, finish_analysis,
                                                 read_analysis_request)
@@ -386,7 +386,6 @@ class LLMAnalyzeService(BaseService):
                         "project's lexicon and analyzed sentences",
             tasks=[TASKS.ANALYZE],
             summary=SUMMARY,
-            extras={'request_fields': ANALYZE_REQUEST_FIELDS},
             parameters=[
                 Param.string('language', 'Language', required=True, placeholder='e.g. Lezgian',
                              description="The object language's name."),

@@ -42,10 +42,6 @@ vi.mock('@ui/components/services/ServiceMethodRow.jsx', () => ({
   ServiceMethodChoice: () => null,
   ServiceMethodOptions: () => null,
 }));
-const suggestedWordIds = vi.fn(async () => []);
-vi.mock('@/domain/analysisSuggest', () => ({
-  suggestedWordIds: (...a) => suggestedWordIds(...a),
-}));
 const notifySuccess = vi.fn();
 vi.mock('@/utils/feedback', () => ({
   humanizeError: (e) => String(e),
@@ -116,7 +112,6 @@ beforeEach(() => {
   spots = {};
   requestService.mockReset();
   requestService.mockResolvedValue({});
-  suggestedWordIds.mockClear();
   notifySuccess.mockReset();
   try {
     localStorage.setItem(
@@ -168,7 +163,7 @@ describe('Auto-analyze with morphemes on', () => {
     const { view } = await mount({ hidden: false });
     expect(stepTitles(view)).toEqual(['Translate', 'Segment and gloss']);
     expect(await helpOf(view, 'Segment and gloss')).toContain(
-      'words showing a suggested analysis, are left alone.',
+      'Words a person analyzed are left alone.',
     );
     await view.unmount();
   });
@@ -178,7 +173,6 @@ describe('Auto-analyze with morphemes on', () => {
     const { view, lockSteps } = await mount({ hidden: false });
     await run(view);
     expect(lockSteps).toEqual(['Segment and gloss', 'Link to lexicon entries']);
-    expect(suggestedWordIds).toHaveBeenCalledWith(expect.anything(), { morphemes: true });
     expect(requestService.mock.calls.map((c) => c[2])).toEqual(['seg', 'linker']);
     for (const c of requestService.mock.calls) {
       expect(c[3]).toMatchObject({ morphemeTokenLayerId: 'ml' });

@@ -8,7 +8,6 @@ import {
   mountIsland,
 } from '@/domain/test-helpers.js';
 import { ANALYSIS_COPY_SOURCE } from '@/domain/analysisMemory.js';
-import { suggestedWordIds } from '@/domain/analysisSuggest.js';
 import { builtinDetail } from '@/domain/builtinVersion.js';
 import { BUILTIN_ANALYSIS_COPY, BUILTIN_LINK_PRECEDENT } from '@/domain/serviceDefaults.js';
 
@@ -280,8 +279,8 @@ describe('an analysis suggestion', () => {
   it('is not suggested when nothing of it can be written, and the word shows what it would without it', async () => {
     // kai's only analysis elsewhere is a gloss its field's closed list now
     // refuses: an accept would write nothing, so kai shows its link
-    // suggestion, and the model step analyzes it.
-    const { doc } = mount({
+    // suggestion.
+    mount({
       local: false,
       remote: remoteKai(),
       tagset: { mode: 'closed', delimiters: '.', values: [{ value: 'PL' }] },
@@ -290,7 +289,6 @@ describe('an analysis suggestion', () => {
     expect(cell('ma:m-2:Gloss').placeholder).toBe('');
     expect(chip('m-2').classList.contains('igt-vocab__hint--guess')).toBe(true);
     expect(chip('m-2').textContent.trim()).toBe('kai');
-    expect(await suggestedWordIds(doc)).toEqual([]);
   });
 
   it('shows nothing until the other documents are read, nor when one cannot be', async () => {

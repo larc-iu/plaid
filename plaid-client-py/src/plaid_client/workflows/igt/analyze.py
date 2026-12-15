@@ -25,7 +25,7 @@ from plaid_client.provenance import service_source
 from plaid_client.service import PhasedProgress, Refusal, held_run, HeldRun
 from plaid_client.workflows.requester import Requester, requester_of
 
-from .derive import derive, field_layer_id, read_skip_word_ids, select_targets
+from .derive import derive, field_layer_id, select_targets
 from .write import analysis_result, write_analyses
 
 
@@ -126,9 +126,7 @@ class AnalysisRun:
         """Choose the words the run may write (the write contract,
         :func:`select_targets`), and say whether there are any. With none the
         run's result is the empty one, sent once the document is let go."""
-        self.targets, self.skipped = select_targets(
-            self.sentences, self.request.overwrite,
-            skip_word_ids=read_skip_word_ids(self.request.request_data))
+        self.targets, self.skipped = select_targets(self.sentences, self.request.overwrite)
         self.skipped['unaligned'] = 0
         if not self.targets:
             self.held.result = analysis_result(self.request.document_id, len(self.sentences), 0, self.skipped,

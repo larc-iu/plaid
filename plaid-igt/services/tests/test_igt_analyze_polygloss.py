@@ -426,23 +426,6 @@ def test_a_stop_that_lands_in_the_writes_is_ignored_and_the_run_finishes():
     assert service.client.kinds[-1] == 'unlock'
 
 
-def test_the_words_auto_analyze_just_copied_are_left_alone_even_with_overwrite():
-    """REV-SVC-3. Auto-analyze sends the ids of the words its copy step wrote
-    in the same run, and the model step leaves them, Overwrite or not, so the
-    toast counts each word once."""
-    service = _service()
-    assert service.extras['request_fields']['skip_word_ids']
-    helper = servicetest.run(service, {**REQUEST, 'overwrite': True, 'skip_word_ids': ['w2']})
-
-    [result] = helper.results
-    assert result['words_written'] == 1
-    assert result['skipped']['precedent'] == 1
-    touched = [payload[0] if isinstance(payload, tuple) else payload
-               for kind, payload in service.client.calls
-               if kind in ('tokens.patch_metadata', 'tokens.delete')]
-    assert touched == ['m1']
-
-
 def test_a_translation_field_of_another_scope_is_named_as_missing():
     # derive reads the translation only from a Sentence-scope field, so a field
     # of that name with another scope gives no translation, and the run says so.

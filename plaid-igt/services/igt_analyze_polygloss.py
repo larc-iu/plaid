@@ -26,10 +26,7 @@ Write contract (the provenance convention):
   * words with any human-made or human-verified piece of morpheme analysis
     (a segmentation, or a span or link on a morpheme) are skipped unless the
     `overwrite` parameter is set. Word-scope fields such as a word gloss are
-    never written, so they protect nothing;
-  * words the request names in `skip_word_ids` are never written, whatever
-    `overwrite` says (Auto-analyze names the words its copy step wrote in the
-    same run). Declared in the self-description as `request_fields`.
+    never written, so they protect nothing.
 
 The model's output is whitespace-aligned to the input words only when it
 behaves. The bookkeeping and mending live in `plaid_client.workflows.igt`
@@ -51,7 +48,6 @@ from typing import Dict, List, Optional, Tuple
 from plaid_client import BaseService, TASKS, Param
 from plaid_client.workflows.igt import (
     ParsedWord, parse_interleaved, align_words, analysis_for,
-    ANALYZE_REQUEST_FIELDS,
 )
 from plaid_client.workflows.igt.analyze import (AnalysisProgress, begin_analysis, finish_analysis,
                                                 read_analysis_request)
@@ -175,7 +171,6 @@ class PolyGlossService(BaseService):
             description='Proposes morpheme segmentation and glosses for every word with the PolyGloss model',
             tasks=[TASKS.ANALYZE],
             summary=SUMMARY,
-            extras={'request_fields': ANALYZE_REQUEST_FIELDS},
             parameters=[
                 Param.string('language', 'Language', required=True, placeholder='e.g. Lezgian',
                              description="The object language's name as the model would know it."),

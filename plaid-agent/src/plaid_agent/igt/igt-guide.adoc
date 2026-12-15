@@ -982,7 +982,7 @@ Everything it produces shows in violet until you accept or discard it (see <<_pr
 The dialog lists the steps in the order they run:
 
 1. **Translate.** A translation service drafts a free translation for every sentence. It runs first because the later steps read the translation. Needs a connected translation service.
-2. **Segment and gloss.** An analysis service, such as PolyGloss or a language model, proposes morphemes and glosses for every word a person has not analyzed. Words that show a suggested analysis are left alone (see <<_suggested_analyses>>). Needs a connected analysis service.
+2. **Segment and gloss.** An analysis service, such as PolyGloss or a language model, proposes morphemes and glosses for every word a person has not analyzed. What it writes on a word takes the place of a suggested analysis there (see <<_suggested_analyses>>). Needs a connected analysis service.
 3. **Link to lexicon entries** (**Link words to lexicon entries** in a project without morphemes). A linking service links words and morphemes no person has linked to lexicon entries. It runs last so that it can link the stems step 2 produced. Needs the project to have a vocabulary. The step is listed only while a linking service is online. Without one, the grid suggests links instead (see <<_linking_to_the_lexicon>>).
 
 Every step reads only what is in the document, never a suggestion.

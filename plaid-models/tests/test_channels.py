@@ -46,7 +46,7 @@ def test_the_extras_declare_analyze_the_score_and_the_flag():
     assert s.service_id == 'trained-f1'
     assert e['tasks'] == ['analyze']
     assert e[PREFER_FLAG] is True
-    assert 'skip_word_ids' in e['request_fields']
+    assert 'request_fields' not in e
     assert [p['key'] for p in e['parameters']] == ['overwrite']
     # The Models card's words and count, no date (the app formats dates), no "held-out".
     assert 'On 21 test sentences it analyzes 78 of 96 words correctly (81%).' in e['summary']

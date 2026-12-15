@@ -43,10 +43,6 @@ vi.mock('@ui/components/services/ServiceMethodRow.jsx', () => ({
   ServiceMethodChoice: () => null,
   ServiceMethodOptions: () => null,
 }));
-const suggestedWordIds = vi.fn();
-vi.mock('@/domain/analysisSuggest', () => ({
-  suggestedWordIds: (...args) => suggestedWordIds(...args),
-}));
 vi.mock('@/utils/feedback', () => ({
   humanizeError: (e) => String(e),
   notifySuccess: vi.fn(),
@@ -97,40 +93,11 @@ beforeEach(() => {
   localStorage.clear();
   __resetUnloadingForTests();
   requestService.mockReset();
-  suggestedWordIds.mockReset();
   vi.clearAllMocks();
-  suggestedWordIds.mockResolvedValue([]);
   doc.reload.mockClear();
 });
 
 describe('Auto-analyze when its document is left', () => {
-  it('starts no model request when left while the suggestions are read, and names the step', async () => {
-    steps({ analyze: true });
-    const gate = deferred();
-    suggestedWordIds.mockImplementation(() => gate.promise);
-    requestService.mockResolvedValue({});
-    const view = await renderComponent(<Page />);
-    await view.step(() => view.container.querySelector('[data-run]').click());
-    expect(suggestedWordIds).toHaveBeenCalledTimes(1);
-
-    await view.unmount();
-    await tick();
-    gate.resolve([]);
-    await tick();
-    await tick();
-    expect(requestService).not.toHaveBeenCalled();
-    // REV-RUN-3: nothing said on the page the person went to. The page that
-    // comes back to the document says which steps did not run, from a record
-    // with nothing to rejoin.
-    const feedback = await import('@/utils/feedback');
-    for (const say of ['notifySuccess', 'notifyError', 'notifyInfo', 'notifyWarning']) {
-      expect(feedback[say]).not.toHaveBeenCalled();
-    }
-    const record = readRunRecord('d1');
-    expect(record).toMatchObject({ label: 'Auto-analyze', stepsAfter: ['Segment and gloss'] });
-    expect(record.requestId ?? null).toBe(null);
-  });
-
   it('names the steps after a service step when it is left while the results load', async () => {
     steps({ translate: true, analyze: true });
     const loaded = deferred();

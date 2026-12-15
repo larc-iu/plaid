@@ -407,7 +407,7 @@
   "Linked {n, plural, one {# word or morpheme} other {# words and morphemes}}, unconfirmed.": "{n, plural, one {# mot ou morphème lié, non confirmé} other {# mots et morphèmes liés, non confirmés}}.",
   "Linked {n, plural, one {# word} other {# words}}, unconfirmed.": "{n, plural, one {# mot lié, non confirmé} other {# mots liés, non confirmés}}.",
   "Suggestions accepted": "Suggestions acceptées",
-  "A model analyzes every sentence. Words a person analyzed, and words showing a suggested analysis, are left alone. Earlier machine proposals are refreshed.": "Un modèle analyse chaque phrase. Les mots analysés par une personne, et les mots qui affichent une analyse suggérée, restent intacts. Les propositions automatiques antérieures sont actualisées.",
+  "A model analyzes every sentence. Words a person analyzed are left alone. Earlier machine proposals are refreshed.": "Un modèle analyse chaque phrase. Les mots analysés par une personne restent intacts. Les propositions automatiques antérieures sont actualisées.",
   "Suggested analysis: {analysis}, {basis}. Enter to accept it, {key} to accept the whole word": "Analyse suggérée : {analysis}, {basis}. Entrée pour l’accepter, {key} pour accepter le mot entier",
   "given most often in this project": "donnée le plus souvent dans ce projet",
   "previous analysis": "analyse précédente",

@@ -699,20 +699,6 @@ def test_a_kept_morpheme_takes_no_form_prob_outside_zero_to_one():
         assert 'provProb' not in made[3]['metadata'], bad
 
 
-def test_words_the_caller_names_are_left_alone_whatever_overwrite_says():
-    """REV-SVC-3. Auto-analyze names the words its copy step wrote in this
-    run, and the model step never re-analyzes them, Overwrite or not."""
-    copied = _analyzed_word(PRECEDENT, PRECEDENT, PRECEDENT, PRECEDENT, PRECEDENT)
-    copied['token'] = {'id': 'w1'}
-    bare = _word('bark', [virtual_morpheme({'id': 'w2', 'begin': 5, 'end': 9})])
-    bare['token'] = {'id': 'w2'}
-    s = [{'id': 's1', 'words': [copied, bare]}]
-    for overwrite in (False, True):
-        targets, skipped = select_targets(s, overwrite=overwrite, skip_word_ids={'w1'})
-        assert [idxs for _, idxs in targets] == [[1]], overwrite
-        assert skipped['precedent'] == 1
-
-
 def test_field_constraints_declare_a_value_set_only_for_a_closed_list():
     """plaid-igt fieldConstraints: one span per token always, the listed
     values only when the field's tagset is closed, in the list's order."""
