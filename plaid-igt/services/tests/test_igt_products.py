@@ -1,6 +1,7 @@
 """Each igt service declares the products it writes, which place it at a step
 of Auto-analyze (or at the Tokenize button), and is handed nothing."""
 import pathlib
+import types
 
 import pytest
 from plaid_client import testing as servicetest
@@ -15,6 +16,10 @@ SERVICES = pathlib.Path(__file__).resolve().parent.parent
     ('igt_translate_llm.py', 'LLMTranslateService', ['translation']),
 ])
 def test_each_service_declares_what_it_writes(file, cls, writes):
-    extras = getattr(servicetest.load_service(SERVICES / file), cls)().extras
+    nltk = types.ModuleType('nltk')
+    nltk.__version__ = '3.9.1'
+    nltk.data = types.SimpleNamespace(load=lambda path: object())
+    nltk.download = lambda *a, **k: None
+    extras = getattr(servicetest.load_service(SERVICES / file, {'nltk': nltk}), cls)().extras
     assert extras['writes'] == writes
     assert 'needs' not in extras and 'accepts' not in extras and 'field' not in extras

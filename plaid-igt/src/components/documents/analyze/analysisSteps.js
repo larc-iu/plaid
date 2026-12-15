@@ -51,6 +51,7 @@ const projectFieldOf = (declared, existing) => {
     }
     return null;
   }
+  // name-ok: the service itself declares which field it fills, by scope and exact name.
   const named = (existing?.[declared.scope] || []).filter((f) => f.name === declared.name);
   return named.length === 1 ? { scope: declared.scope, ...named[0] } : null;
 };
