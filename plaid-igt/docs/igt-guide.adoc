@@ -382,7 +382,7 @@ Rewriting a segment's text makes it yours, and trimming it or changing its speak
 With a service that can transcribe proposals, **Detect speech** can be ticked beside **Transcribe**.
 It starts ticked only when the service asks for it, as one that may write text into silence does, and the document has no segments and no proposals yet.
 On a document with any segment or proposal it starts unticked, so a second run works as the first one did.
-What you tick here holds for that opening alone.
+What you tick here holds for that opening alone, and ticking or unticking **Transcribe** sets it again.
 With both ticked, the run detects speech with the method chosen on the **Detect speech** line, then transcribes the proposals it made, in one run with both steps on the banner.
 Those proposals replace any already on the document, with the changes made to them.
 With **Detect speech** unticked, the service is sent the proposals already on the document, or the whole recording if there are none.
