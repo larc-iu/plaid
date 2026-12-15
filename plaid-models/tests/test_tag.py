@@ -320,3 +320,14 @@ def test_train_now_passes_the_tag_plugin_on():
     args = parser().parse_args(['serve', '--url', 'http://x', '--token-file', 't', '--tag-plugin', 'crf'])
     argv = train_argv(args, F.PID)
     assert argv[argv.index('--tag-plugin') + 1] == 'crf'
+
+
+def test_a_project_tagged_and_not_glossed_splits_its_tag_field_by_document(tmp_path):
+    docs = tdocs(per=24)
+    for d in docs:
+        d['text_layers'][0]['token_layers'][2]['span_layers'][0]['spans'] = []
+    client = F.FakeClient(tag_project(), docs)
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    run = home.records.run(home.records.active(F.PID, POS).run_id)
+    assert run['split']['unit'] == 'document' and status_of(client)['units'][POS]['heldOutBy'] == 'document'

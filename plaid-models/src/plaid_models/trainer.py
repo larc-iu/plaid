@@ -658,9 +658,16 @@ class Trainer:
         overrides = read_overrides(project.get('config'))
         documents = sorted(d for d, by_unit in checked.items() if any(by_unit.values()))
         # Each field's unit, decided by its own checked sentences, and a tag
-        # field's by its examples (``split``'s default).
+        # field's by its examples (``split``'s default) over the project's
+        # documents and its own, so a project tagged and not yet glossed
+        # still splits by document.
         sentences = {uid: {d: checked[d][uid] for d in checked} for uid in every}
-        splits = {u.id: split(by_field[u.id], overrides, documents, sentences.get(u.id)) for u in units}
+
+        def deciding(u):
+            if u.id in every:
+                return documents
+            return sorted(set(documents) | {d for d, exs in by_field[u.id].items() if exs})
+        splits = {u.id: split(by_field[u.id], overrides, deciding(u), sentences.get(u.id)) for u in units}
         if not self.dry_run:
             self._record_split(project_id, documents, overrides, by_field, splits, sentences)
         self.decisions[project_id] = {}
