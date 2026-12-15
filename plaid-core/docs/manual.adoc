@@ -2269,8 +2269,10 @@ The igt app's Speech-to-text dialog reads `segments`, `speakers` and `transcript
 An app offers a service that declares no `writes` at no step.
 A product is in one list at most, and `needs` or `accepts` come with `writes`.
 In Python, `build_extras(..., writes=[...], needs=[...], accepts=[...])` refuses a declaration that breaks these rules, and in JavaScript `serviceWrites`, `serviceNeeds` and `serviceAccepts` read the lists.
-`field`:: The field a service that writes `field` fills: `{scope, name}`, the scope `Sentence`, `Word` or `Morpheme` and the name the field's name.
+`field`:: The field a service that writes `field` fills: `{scope, name}`, the scope `Sentence`, `Word` or `Morpheme` and the name the field's name, with `id`, the field's layer id, when the service knows it.
 It is given only with `writes` naming `field`.
+An app matches the project's field by `id` when it is given, and otherwise by scope and exact name.
+A service whose field the project does not have, or has twice under one name with no `id`, is offered at no step.
 In Python, `build_extras(..., writes=[PRODUCTS.FIELD], field={'scope': 'Word', 'name': 'POS'})`, and in JavaScript `serviceField(service)` reads it.
 
 A `transcribe` or `detect-speech` service must declare `writes`.
@@ -2309,14 +2311,15 @@ With no language named, an `ASRModel` that implements `detect_language` gives on
 |A speaker identifier that finds its own segments, which take the place of a speech detector's.
 |===
 
-A `tokenize`, `analyze`, `tag` or `translate` service must declare `writes` as well.
-A `tokenize` service writes `tokens`, a `translate` service `translation` and a `tag` service `field`.
+An `analyze`, `tag` or `translate` service must declare `writes` as well.
+A `translate` service writes `translation` and a `tag` service `field`.
+A `tokenize` service may declare `writes: [tokens]`, which no app reads yet.
 An `analyze` service writes `morphemes`, `glosses` or both.
 One that writes `glosses` and not `morphemes` needs `morphemes`.
 Such a service needs or accepts only `morphemes`, and only when it writes `glosses` or `field`.
-A service that writes `morphemes` returns `morphemes` in its result, the ids of the morpheme tokens it wrote.
-These reach a later step's service in its request as `morphemes`, and a service handed them works on those morphemes alone.
-Handed none, it works on the whole document.
+Each of these steps writes to the document, and the app reads the document again before the next step, so nothing is handed on.
+A later step reads what an earlier one wrote from the document, and works on the whole document as it would alone.
+`needs` says only when the step can run: after a step that makes the product, or on a document that has it.
 A `tag` service fills only values of its field that are empty, and replaces none.
 
 [cols="1,2"]
