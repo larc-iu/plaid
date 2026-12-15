@@ -18,8 +18,11 @@ vi.mock('@ui/components/services/ServiceSteps.jsx', () => ({
 const HELD = 'Auto-analyze is running. One run at a time on a document.';
 const spot = { service: { serviceId: 's' }, params: { errors: {} } };
 // What the Speech-to-text dialog reads besides its spot.
+const none = { service: null, options: [], params: { errors: {} } };
 const media = {
-  transcribeSpot: spot,
+  transcribeSpot: { ...spot, options: [{ value: 's', label: 'S' }] },
+  detectSpot: none,
+  speakersSpot: none,
   handleTranscribe: vi.fn(),
   authenticatedMediaUrl: 'blob:recording',
   vad: { proposals: [], status: 'idle', error: null, cancel: vi.fn(), clear: vi.fn() },
