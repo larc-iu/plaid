@@ -1,0 +1,111 @@
+"""The baseline a word-analysis model's score is shown beside: the fixed
+rule of the app's suggested analyses, scored on the model's own test
+sentences by the model's own whole-word measure.
+
+For each test word, the baseline answers the analysis (morphemes and their
+glosses) its form has most often among the words of the training sentences.
+Only a plurality answers: when two analyses of a form are equally frequent,
+it gives none. The exact form is looked up first, and its lowercase only when
+the exact form was never seen, as the app's rule does. A form seen in neither
+spelling gets none. A word with no answer counts wrong.
+
+The training sentences are the ones the scored model trained on (its run's
+``trained_on``), as they read today. The scores it adds to a run's:
+
+- ``baseline_correct``: the test words whose baseline answer is their checked
+  analysis, of ``words``, and ``baseline_word_accuracy`` the share.
+- ``baseline_unanswered``: the test words the baseline gives no answer
+  (an unseen form or a tie), and ``correct_on_baseline_unanswered``: how many
+  of those the model analyzed right, by the model's own verdict (its
+  report's ``correct``). Left out when the model's score gave no report rows
+  to read the verdicts from, or rows that do not match the words.
+
+A plug-in's examples are read into words ``(form, analysis)`` by the reader
+named for it in ``READERS``: the analysis is compared the way that plug-in's
+``score`` compares the model's answer with the checked one, so the two scores
+are one measure. A plug-in with no reader gets no baseline. A word whose
+analysis cannot be read is ``(form, None)``: never learned, and wrong when
+tested. The readers live here, not in the plug-ins, so that adding the
+baseline changed no plug-in's code or version, and no model trains again for
+it.
+"""
+
+from collections import Counter
+from typing import Callable, Dict, Hashable, Iterable, List, Optional, Tuple
+
+Word = Tuple[str, Optional[Hashable]]
+
+
+def lookup_words(example: dict) -> List[Word]:
+    """The lookup plug-in's example: its words' analyses as its ``key_of``
+    compares them."""
+    from .plugins.lookup import key_of
+    return [(w['form'], key_of(w)) for w in example['words']]
+
+
+def cwomp_words(example: dict) -> List[Word]:
+    """A CWoMP record: each word's (morpheme, gloss) pairs as
+    ``held_out_scores`` compares them. A record whose lines do not hold one
+    piece per word has no analysis for any word, as that scoring counts it."""
+    from .plugins.cwomp_model import decode_piece
+    t, m, g = example['t'].split(), example['m'].split(), example['g'].split()
+    if not len(t) == len(m) == len(g):
+        return [(decode_piece(w), None) for w in t]
+    return [(decode_piece(w), tuple(zip(seg.split('-'), gloss.split('-')))) for w, seg, gloss in zip(t, m, g)]
+
+
+#: Each word-analysis plug-in's reader, by the plug-in's name.
+READERS: Dict[str, Callable[[dict], List[Word]]] = {'lookup': lookup_words, 'cwomp': cwomp_words}
+
+
+def build_table(words: Iterable[Word]) -> Dict[str, Optional[Hashable]]:
+    """{form: its most frequent analysis, or None on a tie}."""
+    counts: Dict[str, Counter] = {}
+    for form, analysis in words:
+        if analysis is not None:
+            counts.setdefault(form, Counter())[analysis] += 1
+    table = {}
+    for form, c in counts.items():
+        top = c.most_common(2)
+        table[form] = None if len(top) > 1 and top[0][1] == top[1][1] else top[0][0]
+    return table
+
+
+def answer(table: Dict[str, Optional[Hashable]], form: str) -> Optional[Hashable]:
+    """The baseline's answer for ``form``, or None: the exact form first, its
+    lowercase only when the exact form has no entry. A tie answers nothing."""
+    if form in table:
+        return table[form]
+    return table.get(form.lower())
+
+
+def baseline_scores(plugin_name: str, train: Iterable[dict], held_out: Iterable[dict],
+                    rows: Optional[List[dict]] = None) -> dict:
+    """The baseline's scores (see above) for a model of ``plugin_name``
+    trained on ``train`` and scored on ``held_out``, with ``rows`` the
+    ``sentences`` its ``score`` gave. Empty for a plug-in with no reader."""
+    read = READERS.get(plugin_name)
+    if read is None:
+        return {}
+    table = build_table(w for ex in train for w in read(ex))
+    tested = [w for ex in held_out for w in read(ex)]
+    right, unanswered = 0, []
+    for i, (form, expected) in enumerate(tested):
+        got = answer(table, form)
+        if got is None:
+            unanswered.append(i)
+        elif got == expected:
+            right += 1
+    out = {'baseline_correct': right, 'baseline_word_accuracy': right / len(tested) if tested else None,
+           'baseline_unanswered': len(unanswered)}
+    verdicts = [bool(w.get('correct')) for r in rows or [] for w in r.get('words') or []]
+    if rows is not None and len(verdicts) == len(tested):
+        out['correct_on_baseline_unanswered'] = sum(verdicts[i] for i in unanswered)
+    return out
+
+
+def train_side(examples: Iterable[dict], run: Optional[dict]) -> List[dict]:
+    """The examples a recorded run trained on, as they read today: those
+    whose sentence id its ``trained_on`` lists."""
+    ids = set(((run or {}).get('trained_on') or {}).get('sentences') or ())
+    return [e for e in examples if e['id'] in ids]

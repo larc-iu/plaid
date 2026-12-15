@@ -27,6 +27,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 from plaid_client.workflows.igt import derive, project_entry_types
 
 from . import notices, planner, settings
+from .baseline import baseline_scores, train_side
 from .access import EVERY, Reach
 from .cache import free_memory
 from .failures import INTERRUPTED, failure_reason
@@ -407,6 +408,9 @@ class Trainer:
                 plugin = self.task_plugins[u.task]
                 by_doc = by_field[u.id]
 
+                # Every example as it reads today, whose ones a run trained on its baseline learns from.
+                everything = [e for exs in by_doc.values() for e in exs]
+
                 def held_out(recorded):
                     held = set(recorded.get('held_out_ids') or [])
                     if recorded.get('unit') == DOCUMENT:
@@ -421,6 +425,7 @@ class Trainer:
                         continue
                     scores = dict(plugin.score(Path(run['artifact_path']), examples, self.log))
                     rows = scores.pop('sentences', None)
+                    self._add_baseline(u.task, run['plugin'], scores, train_side(everything, run), examples, rows)
                     if rows is not None:
                         document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
                         write_report(self.home.report_path(project_id, u.id, run['id']),
@@ -448,7 +453,9 @@ class Trainer:
                                  'That comparison is kept as it was.')
                     elif examples and inc and inc.get('plugin') == plugin.name and not inc.get('artifact_deleted'):
                         scores = dict(plugin.score(Path(inc['artifact_path']), examples, self.log))
-                        scores.pop('sentences', None)
+                        rows = scores.pop('sentences', None)
+                        self._add_baseline(u.task, inc['plugin'], scores, train_side(everything, inc), examples,
+                                           rows)
                         self.records.update_run(last['id'], incumbent_scores=scores)
         finally:
             self._forget_scored()
@@ -978,6 +985,7 @@ class Trainer:
             if scores.get(task.metric) is None:
                 raise NotScored()
             rows = scores.pop('sentences', None)
+            self._add_baseline(u.task, plugin.name, scores, sp.train, sp.held_out, rows)
             if rows is not None:
                 document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
                 write_report(self.home.report_path(pid, u.id, run_id),
@@ -1065,7 +1073,9 @@ class Trainer:
         try:
             scores = dict(self._plugin(active_run['plugin']).score(
                 Path(active_run['artifact_path']), list(sp.held_out), self.log))
-            scores.pop('sentences', None)
+            rows = scores.pop('sentences', None)
+            self._add_baseline(task_of(plugin), active_run['plugin'], scores, train_side(sp.train, active_run),
+                               sp.held_out, rows)
         except OtherBase:
             self.log('  The model in use no longer loads on the base model here.')
             return None, planner.INCUMBENT_CANNOT_LOAD
@@ -1086,6 +1096,19 @@ class Trainer:
                 self.log('  The model in use could not be scored at the training before either.')
                 return None, planner.INCUMBENT_CANNOT_LOAD
         return scores, None
+
+    def _add_baseline(self, task: str, plugin_name: str, scores: dict, train: List[dict],
+                      held_out: List[dict], rows: Optional[List[dict]]) -> None:
+        """Add to a word-analysis model's ``scores`` the baseline's
+        (``plaid_models.baseline``), learned from ``train``, the sentences
+        the model trained on, and tested on ``held_out``, the ones it was
+        scored on. Other tasks get none. Never raises."""
+        if task != GLOSS:
+            return
+        try:
+            scores.update(baseline_scores(plugin_name, train, held_out, rows))
+        except Exception:  # noqa: BLE001 - a baseline is a figure, never a reason to fail
+            self.log(f'  No baseline:\n{traceback.format_exc()}')
 
     def _retain(self, project_id: str, field_id: str) -> None:
         """Delete the model folders of a field but the one in use and the

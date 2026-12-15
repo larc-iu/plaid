@@ -169,7 +169,13 @@ def compared_on(records, project_id: str, field_id: str, active_run: Optional[di
 #: status's. Definitions in ``plaid_models.metrics``.
 EXTRA_SCORES = (('gloss_mer', 'glossMer'), ('segmentation_f1', 'segmentationF1'),
                 ('segmentation_correct_words', 'segmentationCorrectWords'),
-                ('gloss_correct_among_segmented_words', 'glossCorrectAmongSegmentedWords'))
+                ('gloss_correct_among_segmented_words', 'glossCorrectAmongSegmentedWords'),
+                # The baseline's (``plaid_models.baseline``), from round 2026-12-15:
+                # its right words of ``heldOutWords``, the test words it cannot
+                # answer, and how many of those the model got right.
+                ('baseline_correct', 'baselineCorrectWords'),
+                ('baseline_unanswered', 'baselineUnansweredWords'),
+                ('correct_on_baseline_unanswered', 'correctOnBaselineUnansweredWords'))
 
 
 def extra_scores(scores: Optional[dict]) -> dict:
