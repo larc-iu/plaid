@@ -335,6 +335,49 @@
   color: var(--igt-gray-500);
 }
 
+/* A sentence's play button, in the number's gutter under the number, on the
+   side the sentence starts from. Always shown where there is something to
+   play: a reader looks for it without hovering. Quiet at rest, the primary
+   colour while it plays. */
+.igt-play {
+  position: absolute;
+  inset-inline-start: 5px;
+  top: 32px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--igt-line);
+  background: var(--igt-surface);
+  color: var(--igt-gray-500);
+  cursor: pointer;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s,
+    color 0.12s;
+}
+.igt-play:hover {
+  color: hsl(var(--primary));
+  border-color: hsl(var(--primary) / 0.6);
+}
+.igt-play:focus-visible {
+  outline: 2px solid var(--igt-ring);
+  outline-offset: 1px;
+}
+.igt-play.is-playing {
+  background: hsl(var(--primary));
+  border-color: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+}
+@media print {
+  .igt-play {
+    display: none;
+  }
+}
+
 /* ---- One sentence's tools (hover-revealed, at the end of the line the text
    reads towards): Ask, then Copy. The box takes the sentence's direction for
    its place, and the row inside is chrome with dir="ltr", so the group reads

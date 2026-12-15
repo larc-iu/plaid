@@ -105,6 +105,10 @@ export const redraw = {
       this._copyMenu,
       this._copiedFlash,
       this._linkFlash,
+      // Which sentences have a play button, and which one plays
+      // (sentencePlay.js).
+      this._playDigest(),
+      this._playingSentence,
       // The links between sentences with the numbers their sentences have
       // now, and whether this view may change them (sentenceLinks.js).
       this._linksDigest(),

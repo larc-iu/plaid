@@ -1,0 +1,238 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import {
+  buildRawDoc,
+  makeFakeClient,
+  resetIds,
+  makeIgtDoc,
+  mountIsland,
+  settle,
+} from '@/domain/test-helpers.js';
+
+// A sentence's play button (editor/sentencePlay.js): there only when the
+// document has a recording and a segment overlaps the sentence, and it plays
+// the stretch those segments cover, once. The player's element is faked, and
+// its frames are run by hand.
+
+vi.mock('@/utils/feedback', () => ({
+  notifyWarning: vi.fn(),
+  humanizeError: (e) => String(e),
+  notifyInfo: vi.fn(),
+  notifyError: vi.fn(),
+}));
+
+// The audio elements the player makes, newest last.
+const elements = [];
+const fakeElement = () => {
+  const el = {
+    paused: true,
+    currentTime: 0,
+    src: '',
+    error: null,
+    listeners: {},
+    play: vi.fn(() => {
+      el.paused = false;
+      return Promise.resolve();
+    }),
+    pause: vi.fn(() => {
+      el.paused = true;
+    }),
+    addEventListener: (type, fn) => {
+      el.listeners[type] = fn;
+    },
+    removeEventListener: () => {},
+    removeAttribute: () => {},
+    load: () => {},
+  };
+  elements.push(el);
+  return el;
+};
+vi.mock('@/components/documents/media/stretchPlayer.js', async (importOriginal) => {
+  const real = await importOriginal();
+  return {
+    createStretchPlayer: (opts) => real.createStretchPlayer({ ...opts, makeElement: fakeElement }),
+  };
+});
+
+// Frames run when the test says.
+let frames = [];
+const runFrames = () => {
+  const now = frames;
+  frames = [];
+  for (const fn of now) fn();
+};
+
+// "the cat sat down": sentence 1 "the cat" (0-7), sentence 2 "sat down"
+// (8-16). Segments: "the" 1-2 s, "cat sat" over both sentences 3-5 s.
+const BODY = 'the cat sat down';
+const WORDS = [
+  { id: 'w-1', begin: 0, end: 3 },
+  { id: 'w-2', begin: 4, end: 7 },
+  { id: 'w-3', begin: 8, end: 11 },
+  { id: 'w-4', begin: 12, end: 16 },
+];
+const SENTENCES = [
+  { id: 's-1', begin: 0, end: 7 },
+  { id: 's-2', begin: 8, end: 16 },
+];
+const segment = (id, begin, end, timeBegin, timeEnd) => ({
+  id,
+  text: 'text-1',
+  begin,
+  end,
+  metadata: { timeBegin, timeEnd },
+});
+
+let host;
+let editor;
+let client;
+
+const mount = ({ segments, recording = true, readOnly = false, sentences = SENTENCES } = {}) => {
+  client = makeFakeClient();
+  client.query = async () => ({ results: [] });
+  client.documents.mediaLink = vi.fn(async () => ({
+    url: 'https://core.test/media/doc-1?link=abc',
+    expiresAt: new Date(Date.now() + 6 * 3600_000).toISOString(),
+  }));
+  const raw = buildRawDoc({
+    body: BODY,
+    words: WORDS,
+    sentences,
+    alignmentTokens: segments ?? [segment('a-1', 0, 3, 1, 2), segment('a-2', 4, 11, 3, 5)],
+  });
+  if (recording) raw.mediaUrl = '/api/v1/documents/doc-1/media?v=1';
+  const doc = makeIgtDoc({ raw, client });
+  ({ host, editor } = mountIsland(doc, { readOnly }));
+  return doc;
+};
+
+const buttons = () => [...host.querySelectorAll('.igt-play')];
+const buttonOf = (sentenceId) =>
+  host.querySelector(`.igt-sentence[data-sentence-id="${sentenceId}"] .igt-play`);
+
+beforeEach(() => {
+  resetIds();
+  elements.length = 0;
+  frames = [];
+  vi.stubGlobal('requestAnimationFrame', (fn) => {
+    frames.push(fn);
+    return frames.length;
+  });
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+});
+afterEach(() => {
+  editor?.destroy();
+  host?.remove();
+  editor = null;
+  host = null;
+  vi.unstubAllGlobals();
+});
+
+describe('which sentences have a play button', () => {
+  it('gives one to each sentence a segment overlaps, under its number', () => {
+    mount();
+    expect(buttons()).toHaveLength(2);
+    const btn = buttonOf('s-1');
+    expect(btn.getAttribute('aria-label')).toBe('Play sentence');
+    expect(btn.getAttribute('title')).toBe('Play sentence');
+    // Beside the number, not among the hover tools.
+    expect(btn.previousElementSibling.classList.contains('igt-sentence__num')).toBe(true);
+  });
+
+  it('gives none without a recording', () => {
+    mount({ recording: false });
+    expect(buttons()).toHaveLength(0);
+  });
+
+  it('gives none to a sentence no segment overlaps', () => {
+    mount({ segments: [segment('a-1', 0, 3, 1, 2)] });
+    expect(buttonOf('s-1')).not.toBeNull();
+    expect(buttonOf('s-2')).toBeNull();
+  });
+
+  it('gives one to a reader too', () => {
+    mount({ readOnly: true });
+    expect(buttons()).toHaveLength(2);
+  });
+
+  it('is never one of the grid keys’ stops', () => {
+    mount();
+    expect(buttonOf('s-1').classList.contains('igt-field')).toBe(false);
+    expect(editor._navFields().some((el) => el.classList.contains('igt-play'))).toBe(false);
+  });
+
+  it('does not read the recording until it is pressed', () => {
+    mount();
+    expect(client.documents.mediaLink).not.toHaveBeenCalled();
+    expect(elements).toHaveLength(0);
+  });
+});
+
+describe('playing a sentence', () => {
+  it('plays from the first overlapping segment’s start to the last one’s end', async () => {
+    mount();
+    buttonOf('s-1').click();
+    await settle();
+    expect(client.documents.mediaLink).toHaveBeenCalledWith('doc-1');
+    const [el] = elements;
+    expect(el.src).toBe('https://core.test/media/doc-1?link=abc');
+    // Sentence 1 has "the" (1-2 s) and, partly, "cat sat" (3-5 s), whole.
+    expect(el.currentTime).toBe(1);
+    expect(el.play).toHaveBeenCalledTimes(1);
+    expect(buttonOf('s-1').classList.contains('is-playing')).toBe(true);
+    expect(buttonOf('s-1').getAttribute('aria-label')).toBe('Stop');
+  });
+
+  it('stops by itself at the stretch’s end', async () => {
+    mount();
+    buttonOf('s-1').click();
+    await settle();
+    const [el] = elements;
+    el.currentTime = 4.9;
+    runFrames();
+    expect(el.paused).toBe(false);
+    el.currentTime = 5.02;
+    runFrames();
+    expect(el.paused).toBe(true);
+    expect(el.currentTime).toBe(5);
+    expect(buttonOf('s-1').classList.contains('is-playing')).toBe(false);
+    expect(buttonOf('s-1').getAttribute('aria-label')).toBe('Play sentence');
+    // Nothing loops.
+    expect(el.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops when pressed again while it plays', async () => {
+    mount();
+    buttonOf('s-1').click();
+    await settle();
+    const [el] = elements;
+    buttonOf('s-1').click();
+    expect(el.pause).toHaveBeenCalled();
+    expect(el.paused).toBe(true);
+    expect(buttonOf('s-1').classList.contains('is-playing')).toBe(false);
+  });
+
+  it('stops the sentence playing when another starts', async () => {
+    mount();
+    buttonOf('s-1').click();
+    await settle();
+    buttonOf('s-2').click();
+    await settle();
+    const [el] = elements;
+    // One element, the link asked for once, sentence 2's stretch: "cat sat"
+    // only, 3-5 s.
+    expect(elements).toHaveLength(1);
+    expect(client.documents.mediaLink).toHaveBeenCalledTimes(1);
+    expect(el.currentTime).toBe(3);
+    expect(buttonOf('s-1').classList.contains('is-playing')).toBe(false);
+    expect(buttonOf('s-2').classList.contains('is-playing')).toBe(true);
+  });
+
+  it('stops when the tab goes', async () => {
+    mount();
+    buttonOf('s-1').click();
+    await settle();
+    const [el] = elements;
+    editor.destroy();
+    expect(el.paused).toBe(true);
+  });
+});

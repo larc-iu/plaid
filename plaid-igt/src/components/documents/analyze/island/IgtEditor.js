@@ -54,6 +54,7 @@ import { respell } from './editor/respell.js';
 import { redraw } from './editor/redraw.js';
 import { suggestions } from './editor/suggestions.js';
 import { analysisSuggestions } from './editor/analysisSuggestions.js';
+import { sentencePlay } from './editor/sentencePlay.js';
 import { readPageSize } from './editor/pageSize.js';
 import { sentenceLinks } from './editor/sentenceLinks.js';
 import { cellEntityIds, cellKeyParts, readCell, recutOf, shapeOf } from './editor/cellReader.js';
@@ -225,6 +226,10 @@ export class IgtEditor {
     this._copiedTimer = null;
     this._linkFlash = null;
     this._linkTimer = null;
+    // The sentence whose recording plays, and the player, made on the first
+    // press (editor/sentencePlay.js).
+    this._playingSentence = null;
+    this._stretchPlayer = null;
     // Which annotation rows are minimized, and where the row menu is anchored.
     // Minimizing is a per-project VIEW preference (a field methods course cares
     // about two of twelve rows at a time), so it lives in localStorage rather
@@ -558,6 +563,7 @@ export class IgtEditor {
     if (this._repositionRaf) cancelAnimationFrame(this._repositionRaf);
     clearTimeout(this._savedTimer);
     clearTimeout(this._copiedTimer);
+    this._stopSentencePlay();
     clearTimeout(this._linkTimer);
     clearTimeout(this._createClickTimer);
     render(nothing, this.container);
@@ -1068,6 +1074,7 @@ Object.assign(
   sentenceLinks,
   suggestions,
   analysisSuggestions,
+  sentencePlay,
 );
 
 // ---------------------------------------------------------------------------
