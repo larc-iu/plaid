@@ -10,6 +10,41 @@ const Box = ({ floor }) => {
 };
 
 describe('useFillWindow', () => {
+  it('measures again when a box it sits in changes height, as when a banner above it leaves', async () => {
+    const watched = [];
+    let changed = null;
+    const was = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(fn) {
+        changed = fn;
+      }
+      observe(el) {
+        watched.push(el);
+      }
+      disconnect() {}
+    };
+    try {
+      const view = await renderComponent(
+        <div data-holder="">
+          <Box floor={10} />
+        </div>,
+      );
+      const box = view.container.querySelector('[data-box]');
+      // The box's own holder and the body are both watched, and the box
+      // itself is not: its height is the one this sets.
+      expect(watched).toContain(view.container.querySelector('[data-holder]'));
+      expect(watched).toContain(document.body);
+      expect(watched).not.toContain(box);
+      const height = window.innerHeight;
+      window.innerHeight = height + 40;
+      await view.step(() => changed());
+      expect(box.style.height).toBe(`${height + 40 - FILL_BOTTOM_GAP}px`);
+      window.innerHeight = height;
+    } finally {
+      globalThis.ResizeObserver = was;
+    }
+  });
+
   it('fills the window under the box', async () => {
     const view = await renderComponent(<Box floor={100} />);
     const box = view.container.querySelector('[data-box]');

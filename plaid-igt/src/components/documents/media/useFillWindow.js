@@ -15,6 +15,11 @@ export const FILL_BOTTOM_GAP = 8;
 // and the box is measured again. Its own height is part of the page's, so the
 // second measure gives the same answer and the loop ends there.
 //
+// A banner that leaves is seen on the boxes the tab sits in, not on the body:
+// the app's shell is never shorter than the window, so a page that shrinks
+// inside the window leaves the body the size it was. Every box from this one
+// up to the body is watched, and whichever held the banner shrinks with it.
+//
 // Answers the ref callback for the box.
 export function useFillWindow(floor) {
   const nodeRef = useRef(null);
@@ -37,7 +42,7 @@ export function useFillWindow(floor) {
       measure();
       if (typeof ResizeObserver === 'undefined') return;
       const observer = new ResizeObserver(measure);
-      observer.observe(document.body);
+      for (let box = el.parentElement; box; box = box.parentElement) observer.observe(box);
       observerRef.current = observer;
     },
     [measure],
