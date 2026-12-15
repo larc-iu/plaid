@@ -16,8 +16,11 @@ import { t } from '../../lib/i18n.js';
 // of one step are open at a time, none when the dialog opens (the dialog
 // mounts its body each time it opens). Used by Auto-analyze and Speech-to-text.
 //
-//   lines:    [{ stepKey, label, on, disabled, spot, unavailable, help,
-//              replace, replaces }], in the order the steps run.
+//   lines:    [{ stepKey, label, on, disabled, spot, unavailable, note,
+//              help, replace, replaces }], in the order the steps run.
+//              `note` says why a step that cannot run is off, under its
+//              line, and keeps its method's picker usable, so another method
+//              that can run may be chosen.
 //              `replace` labels a method's one-run opt-in `overwrite`, drawn
 //              as a switch of its own, and `replaces` says it while the
 //              options are closed. Without `replace`, `overwrite` is one more
@@ -81,6 +84,7 @@ const StepLine = (line) => {
     spot = null,
     unavailable = null,
     help,
+    note = null,
     replace,
     idPrefix,
     optionsOpen,
@@ -92,12 +96,12 @@ const StepLine = (line) => {
   const optionsId = `${idPrefix}-options-${stepKey}`;
   const withOptions = hasOptions(line);
   const shown = optionsOpen && withOptions;
-  const fact = shown ? null : optionsFact(line);
+  const fact = note ? { text: note, note: true } : shown ? null : optionsFact(line);
   let methodShown = null;
   if (unavailable) methodShown = <p className="text-sm text-muted-foreground">{unavailable}</p>;
   else if (spot)
     methodShown = (
-      <ServiceMethodChoice spot={spot} disabled={!on} compact ariaLabel={t('Method')} />
+      <ServiceMethodChoice spot={spot} disabled={!on && !note} compact ariaLabel={t('Method')} />
     );
   return (
     <div role="group" aria-label={label} className="col-span-4 grid grid-cols-subgrid items-center">
@@ -135,7 +139,7 @@ const StepLine = (line) => {
       <StepHelp label={t('About this step')} text={help} spot={unavailable ? null : spot} />
       {fact && (
         <p
-          className={`col-start-2 col-end-5 pb-1 text-xs font-medium ${fact.error ? 'text-destructive' : 'text-foreground'}`}
+          className={`col-start-2 col-end-5 pb-1 text-xs ${fact.error ? 'font-medium text-destructive' : fact.note ? 'text-muted-foreground' : 'font-medium text-foreground'}`}
         >
           {fact.text}
         </p>

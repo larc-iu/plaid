@@ -71,6 +71,40 @@ describe('ServiceSteps', () => {
     await view.unmount();
   });
 
+  it('a step with a note says it under its line and keeps its method picker usable', async () => {
+    const view = await renderComponent(
+      <ServiceSteps
+        lines={[
+          {
+            stepKey: 'four',
+            label: 'Fourth',
+            on: false,
+            disabled: true,
+            spot: {
+              ...spot([]),
+              options: [
+                { value: 'service:x', label: 'Model X' },
+                { value: 'service:y', label: 'Model Y' },
+              ],
+            },
+            note: 'Needs another step.',
+            help: 'Does the fourth thing.',
+          },
+        ]}
+        onToggle={() => {}}
+        idPrefix="demo"
+      />,
+    );
+    const group = view.container.querySelector('[aria-label="Fourth"]');
+    expect(group.textContent).toContain('Needs another step.');
+    expect(group.textContent).toContain('Model X');
+    expect(view.container.querySelector('#demo-step-four').disabled).toBe(true);
+    const picker = group.querySelector('[aria-label="Method"]');
+    expect(picker).not.toBe(null);
+    expect(picker.disabled).toBe(false);
+    await view.unmount();
+  });
+
   it('opens one step’s options at a time, none to begin with', async () => {
     const view = await renderComponent(
       <ServiceSteps lines={lines()} onToggle={() => {}} idPrefix="demo" />,
