@@ -11,9 +11,7 @@ import { t } from '@ui/lib/i18n.js';
 // press (media/stretchPlayer.js).
 //
 // A plain button like the comment badge beside it: the grid's keys move only
-// between cells (.igt-field), so the button is never one of their stops. Its
-// click goes on to the page, so a press closes an open popover or menu as any
-// click outside them does.
+// between cells (.igt-field), so the button is never one of their stops.
 export const sentencePlay = {
   // What the sentence plays, or null for no button.
   _sentenceStretch(sentence) {
@@ -76,7 +74,10 @@ export const sentencePlay = {
         class=${on ? 'igt-play is-playing' : 'igt-play'}
         title=${label}
         aria-label=${label}
-        @click=${() => this._toggleSentencePlay(sentence)}
+        @click=${(e) => {
+          e.stopPropagation();
+          this._toggleSentencePlay(sentence);
+        }}
       >
         ${on
           ? html`<svg viewBox="0 0 10 10" width="8" height="8" aria-hidden="true">

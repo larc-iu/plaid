@@ -86,7 +86,13 @@ let host;
 let editor;
 let client;
 
-const mount = ({ segments, recording = true, readOnly = false, sentences = SENTENCES } = {}) => {
+const mount = ({
+  segments,
+  recording = true,
+  readOnly = false,
+  sentences = SENTENCES,
+  lexicon = false,
+} = {}) => {
   client = makeFakeClient();
   client.query = async () => ({ results: [] });
   client.documents.mediaLink = vi.fn(async () => ({
@@ -100,7 +106,24 @@ const mount = ({ segments, recording = true, readOnly = false, sentences = SENTE
     alignmentTokens: segments ?? [segment('a-1', 0, 3, 1, 2), segment('a-2', 4, 11, 3, 5)],
   });
   if (recording) raw.mediaUrl = '/api/v1/documents/doc-1/media?v=1';
-  const doc = makeIgtDoc({ raw, client });
+  // `lexicon`: a vocabulary, which multi-word expressions are linked to.
+  const doc = makeIgtDoc({
+    raw,
+    client,
+    ...(lexicon
+      ? {
+          project: { id: 'proj-1', vocabs: [{ id: 'v1' }], config: { plaid: {} } },
+          vocabularies: {
+            v1: {
+              id: 'v1',
+              name: 'Lexicon',
+              items: [{ id: 'i-cat', form: 'cat', metadata: { morphType: 'stem' } }],
+              vocabLinks: [],
+            },
+          },
+        }
+      : {}),
+  });
   ({ host, editor } = mountIsland(doc, { readOnly }));
   return doc;
 };
@@ -243,14 +266,32 @@ describe('playing a sentence', () => {
     expect(render.mock.calls.some(([, scope]) => scope == null)).toBe(false);
   });
 
-  it('closes an open copy menu, as any click outside it does', async () => {
-    mount();
-    host.querySelector('.igt-sentence[data-sentence-id="s-1"] .igt-copy__caret').click();
-    expect(host.querySelector('.igt-copy__menu')).not.toBeNull();
+  it('leaves an open popover and a multi-word selection under way as they were, and plays', async () => {
+    mount({ lexicon: true });
+    await settle(5);
+    const click = (el, init = {}) =>
+      el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...init }));
+    const form = (wordId) => host.querySelector(`[data-word-col="${wordId}"] .igt-token-form`);
+    const selected = () =>
+      [...host.querySelectorAll('.igt-token-form.is-selected')].map(
+        (el) => el.closest('[data-word-col]').dataset.wordCol,
+      );
+    // Words being gathered in sentence 2.
+    click(form('w-3'), { shiftKey: true });
+    click(form('w-4'), { shiftKey: true });
+    expect(selected()).toEqual(['w-3', 'w-4']);
     buttonOf('s-2').click();
     await settle();
-    expect(host.querySelector('.igt-copy__menu')).toBeNull();
+    expect(selected()).toEqual(['w-3', 'w-4']);
     expect(buttonOf('s-2').classList.contains('is-playing')).toBe(true);
+    // A word's popover open in sentence 1.
+    editor._openPopover('w-1', 'word', form('w-1'));
+    const open = editor._popover;
+    expect(open).not.toBeNull();
+    buttonOf('s-1').click();
+    await settle();
+    expect(editor._popover).toBe(open);
+    expect(buttonOf('s-1').classList.contains('is-playing')).toBe(true);
   });
 
   it('stops when the tab goes', async () => {
