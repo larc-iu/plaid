@@ -56,6 +56,7 @@ class Spy(LengthPlugin):
 
     def __init__(self, cer=(), nothing=False):
         self.cer = list(cer)
+        self.cer_ignoring_case = []
         self.nothing = nothing
         self.trained = []
 
@@ -72,6 +73,8 @@ class Spy(LengthPlugin):
         out = super().score(artifact, examples, log)
         if self.cer:
             out['cer'] = self.cer.pop(0)
+        if self.cer_ignoring_case:
+            out['cer_ignoring_case'] = self.cer_ignoring_case.pop(0)
         return out
 
 
@@ -272,6 +275,8 @@ def test_keep_the_better_takes_the_lower_cer(tmp_path):
     grow = [d for d in sdocs(60) if hash_fraction(d['id']) >= 0.1]
     client.docs.update({d['id']: d for d in grow[:30]})
     spy.cer = [0.6, 0.3]  # the candidate, then the incumbent: the candidate is worse
+    # With case ignored the candidate would be far better: that does not count.
+    spy.cer_ignoring_case = [0.05, 0.3]
     t = trainer(client, home, speech='sspy', spy=spy)
     t.run()
     assert t.decisions[F.PID][F.ALIGN].reason == planner.GREW
@@ -280,7 +285,8 @@ def test_keep_the_better_takes_the_lower_cer(tmp_path):
     u = status_of(client)['units'][F.ALIGN]
     assert u['reason'] == 'kept-incumbent'
     assert u['history'][0]['incumbent']['scores'][0] == {'key': 'cer', 'value': 0.3}
-    assert [s['key'] for s in u['history'][0]['incumbent']['scoresIgnoringCase']] == ['cer', 'wer']
+    assert u['history'][0]['incumbent']['scoresIgnoringCase'][0] == {'key': 'cer', 'value': 0.3}
+    assert u['history'][0]['scoresIgnoringCase'][0] == {'key': 'cer', 'value': 0.05}
     # Grown again: now the candidate's lower rate wins.
     client.docs.update({d['id']: d for d in grow})
     spy.cer = [0.1, 0.3]

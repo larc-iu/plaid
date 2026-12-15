@@ -192,8 +192,8 @@ TRANSLATION_SCORES = (('chrf', 'chrf'), ('bleu', 'bleu'))
 SPEECH_SCORES = (('cer', 'cer'), ('wer', 'wer'))
 TASK_SCORES = {TRANSLATION: TRANSLATION_SCORES, SPEECH: SPEECH_SCORES}
 #: A speech-to-text run's same scores with case ignored, as a second list
-#: ``scoresIgnoringCase`` under the same codes. Runs scored before round
-#: 2026-12-14 have none, and then the list is left out.
+#: ``scoresIgnoringCase`` under the same codes. Runs scored before these
+#: were recorded have none, and then the list is left out.
 SPEECH_SCORES_IGNORING_CASE = (('cer_ignoring_case', 'cer'), ('wer_ignoring_case', 'wer'))
 #: Each task's main score code, as a unit names it in ``mainScore``.
 MAIN_SCORE = {TRANSLATION: 'chrf', SPEECH: 'cer'}

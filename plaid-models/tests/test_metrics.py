@@ -156,18 +156,17 @@ def test_cer_counts_insertions_past_one_and_an_empty_prediction_as_all_deleted()
 def test_case_only_differences_are_errors_strictly_and_none_ignoring_case():
     s = speech_scores([('kafo nu', 'Kafo Nu')])
     assert (s['character_errors'], s['word_errors']) == (2, 2) and s['cer'] == pytest.approx(2 / 7)
-    assert (s['character_errors_ignoring_case'], s['word_errors_ignoring_case']) == (0, 0)
     assert (s['cer_ignoring_case'], s['wer_ignoring_case']) == (0.0, 0.0)
-    assert s['reference_characters_ignoring_case'] == 7
     assert segment_cer('kafo', 'Kafo') == 0.25 and segment_cer_ignoring_case('kafo', 'Kafo') == 0.0
+    assert not {'character_errors_ignoring_case', 'word_errors_ignoring_case',
+                'reference_characters_ignoring_case'} & set(s)
 
 
 def test_ignoring_case_still_counts_other_errors_over_the_folded_reference():
     # 'Straße' folds to 'strasse' (7 characters): 'strase' is one deletion.
     s = speech_scores([('STRASE', 'Straße')])
-    assert s['character_errors_ignoring_case'] == 1 and s['reference_characters_ignoring_case'] == 7
     assert s['cer_ignoring_case'] == pytest.approx(1 / 7) and s['wer_ignoring_case'] == 1.0
-    assert s['reference_characters'] == 6
+    assert segment_cer_ignoring_case('STRASE', 'Straße') == pytest.approx(1 / 7)
 
 
 def test_an_empty_reference_has_no_rate_either_way():

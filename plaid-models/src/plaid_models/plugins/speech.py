@@ -54,7 +54,7 @@ from plaid_client.workflows.asr import (Alignment, AlignmentProcessor, apart, re
 from plaid_client.workflows.requester import requester_of
 
 from .. import settings
-from ..metrics import segment_cer, segment_cer_ignoring_case, speech_scores
+from ..metrics import segment_cer, speech_scores
 
 #: The rate every recording is decoded to and every model hears.
 SAMPLE_RATE = 16000
@@ -112,7 +112,7 @@ def score(examples: List[dict], predictions: List[str]) -> dict:
     none) with the report's rows under ``sentences``."""
     predictions = [normalise(p) for p in predictions]
     rows = [{'id': e['id'], 'start': e['start'], 'end': e['end'], 'reference': e['text'], 'prediction': p,
-             'cer': segment_cer(p, e['text']), 'cer_ignoring_case': segment_cer_ignoring_case(p, e['text'])}
+             'cer': segment_cer(p, e['text'])}
             for e, p in zip(examples, predictions)]
     return {**speech_scores(zip(predictions, (e['text'] for e in examples))), 'sentences': rows}
 

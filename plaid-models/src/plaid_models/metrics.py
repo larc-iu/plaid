@@ -337,10 +337,8 @@ def segment_cer_ignoring_case(hypothesis: str, reference: str) -> Optional[float
 def speech_scores(pairs: Iterable[tuple]) -> dict:
     """The held-out scores of ``(prediction, reference)`` pairs: ``cer`` and
     ``wer`` (None with no reference text), the counts they are over, and how
-    many segments the model gave any text. Then the same with case ignored:
-    ``cer_ignoring_case`` and ``wer_ignoring_case``, their error counts and
-    the folded references' character count (folding may lengthen a text,
-    as "ß" becomes "ss"). The word count is the same either way."""
+    many segments the model gave any text. Then the same rates with case
+    ignored: ``cer_ignoring_case`` and ``wer_ignoring_case``."""
     pairs = [(hyp or '', ref or '') for hyp, ref in pairs]
     predicted = sum(1 for hyp, _ in pairs if hyp)
     strict = _error_counts(pairs)
@@ -349,10 +347,7 @@ def speech_scores(pairs: Iterable[tuple]) -> dict:
             'segment_count': len(pairs), 'predicted_segments': predicted,
             'reference_characters': strict['chars'], 'character_errors': strict['char_errors'],
             'reference_words': strict['words'], 'word_errors': strict['word_errors'],
-            'cer_ignoring_case': folded['cer'], 'wer_ignoring_case': folded['wer'],
-            'reference_characters_ignoring_case': folded['chars'],
-            'character_errors_ignoring_case': folded['char_errors'],
-            'word_errors_ignoring_case': folded['word_errors']}
+            'cer_ignoring_case': folded['cer'], 'wer_ignoring_case': folded['wer']}
 
 
 def _error_counts(pairs: List[tuple]) -> dict:
