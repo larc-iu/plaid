@@ -114,7 +114,7 @@ export const TrainingsTable = ({ unit, rows = unit.history, scope, href }) => {
     },
     {
       key: 'reason',
-      label: tc('training', 'Started by'),
+      label: tc('training', 'Initiated by'),
       sort: startedBy,
       className: 'p-0 text-muted-foreground',
       render: linked(startedBy),

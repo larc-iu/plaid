@@ -176,7 +176,7 @@ export const outcomeLine = (entry, task) => {
 
 /**
  * Why a training ran, the same for every task. Who started it is under
- * "Started by" (`startedBy`).
+ * "Initiated by" (`startedBy`).
  */
 const TRIGGER_LABELS = {
   'no-model': msg('First training'),

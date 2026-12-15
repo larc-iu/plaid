@@ -1237,8 +1237,8 @@ describe('a training waiting or under way', () => {
     const facts = v.container.querySelector('[data-testid="training-live"]');
     expect(texts(facts, 'p')).toEqual([
       expect.stringMatching(/^Training since /),
-      `Asked for ${dateTime(TRAINING.askedAt)}.`,
-      'Started by: Train now',
+      `Initiated on: ${dateTime(TRAINING.askedAt)}`,
+      'Initiated by: Train now',
       'It trains on 380 sentences and is tested on 20 test sentences.',
       'No scores yet.',
     ]);
@@ -1806,7 +1806,7 @@ describe("a training's page", () => {
       all(v.container.querySelector(`[data-testid="${id}"]`), 'tr').map((r) => texts(r, 'td'));
     expect(rowsOf('method-settings')).toEqual([['Learning rate', '0.00002']]);
     expect(texts(v.container, '[data-testid="training-data"] p')).toEqual([
-      'Started by: More training data',
+      'Initiated by: More training data',
       '403 sentences to train on and 21 test sentences, of 424 checked sentences.',
       '2 test documents. About 10% of the documents are set aside for testing.',
       'Always test: Pear story.',
@@ -1890,7 +1890,7 @@ describe("a training's page", () => {
     });
     await settle(v);
     expect(v.container.querySelector('[data-testid="started-by"]').textContent).toBe(
-      'Started by: Ana Ruiz',
+      'Initiated by: Ana Ruiz',
     );
     // A reason the app does not know: what happened, and no code.
     expect(await page({ outcomeReason: 'someday' })).toEqual([
@@ -2451,7 +2451,7 @@ describe('the translation section', () => {
       'Test',
       'chrF at training',
       'Result',
-      'Started by',
+      'Initiated by',
     ]);
     expect(all(b, 'tbody tr').map((r) => texts(r, 'td'))).toEqual([
       [

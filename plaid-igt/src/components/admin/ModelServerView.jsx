@@ -152,7 +152,7 @@ export const ModelServerView = ({ index, host, version, projects, failedOnly, on
   };
   const startedBy = {
     key: 'startedBy',
-    label: t('Started by'),
+    label: t('Initiated by'),
     sort: triggerLabel,
     render: triggerLabel,
   };
@@ -337,7 +337,7 @@ export const ModelServerView = ({ index, host, version, projects, failedOnly, on
                   : null
             }
             rows={[
-              [t('Started by'), PASS_KINDS[pass.kind] ? t(PASS_KINDS[pass.kind]) : ''],
+              [t('Initiated by'), PASS_KINDS[pass.kind] ? t(PASS_KINDS[pass.kind]) : ''],
               [t('State'), t(PASS_STATES[state])],
               [t('Began'), dateTime(pass.startedAt)],
               [t('End'), timeOf(pass.finishedAt)],
@@ -500,7 +500,7 @@ export const ModelServerView = ({ index, host, version, projects, failedOnly, on
           task,
           {
             key: 'asked',
-            label: t('Asked for'),
+            label: t('Initiated on'),
             sort: (e) => sortTime(e.askedAt),
             render: (e) => timeOf(e.askedAt),
           },

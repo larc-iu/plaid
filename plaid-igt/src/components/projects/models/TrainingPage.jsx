@@ -187,7 +187,7 @@ const TrainingFacts = ({ entry, task, current }) => {
       {/* Its reason is in the line above, and who asked for it here. */}
       {wasAsked(entry) && (
         <p className="text-muted-foreground" data-testid="started-by">
-          {t('Started by: {trigger}', { trigger: startedBy(entry) })}
+          {t('Initiated by: {trigger}', { trigger: startedBy(entry) })}
         </p>
       )}
       {outcome && <p data-testid="training-outcome">{outcome}</p>}
@@ -231,12 +231,12 @@ const LiveFacts = ({ live, task }) => {
       <p>{liveLine(live)}</p>
       {live.state === 'training' && live.askedAt && (
         <p className="text-muted-foreground">
-          {t('Asked for {time}.', { time: dateTime(live.askedAt) })}
+          {t('Initiated on: {time}', { time: dateTime(live.askedAt) })}
         </p>
       )}
       {who && (
         <p className="text-muted-foreground" data-testid="started-by">
-          {t('Started by: {trigger}', { trigger: who })}
+          {t('Initiated by: {trigger}', { trigger: who })}
         </p>
       )}
       {sizes && (
