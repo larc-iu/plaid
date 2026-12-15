@@ -992,12 +992,17 @@ describe('useMediaOperations: a held key', () => {
 });
 
 const SERVICES = [
-  { serviceId: 'asr-1', serviceName: 'Whisper', online: true, extras: { tasks: ['transcribe'] } },
+  {
+    serviceId: 'asr-1',
+    serviceName: 'Whisper',
+    online: true,
+    extras: { tasks: ['transcribe'], writes: ['segments', 'transcript'] },
+  },
   {
     serviceId: 'det-1',
     serviceName: 'Detector',
     online: true,
-    extras: { tasks: ['detect-speech'] },
+    extras: { tasks: ['detect-speech'], writes: ['segments'] },
   },
 ];
 
@@ -1209,8 +1214,8 @@ describe('useMediaOperations: detecting speech', () => {
   });
 });
 
-// A transcription service that takes regions is sent the proposals on
-// screen, a channel's own for a run over that channel, and one that does not
+// A transcription service that needs or accepts segments is sent the
+// proposals on screen, a channel's own for a run over that channel, and one that does not
 // is sent none (transcribeRegions.js).
 describe('useMediaOperations: transcribing inside the proposed segments', () => {
   const WITH_REGIONS = [
@@ -1218,7 +1223,7 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
       serviceId: 'asr-r',
       serviceName: 'Regional',
       online: true,
-      extras: { tasks: ['transcribe'], regions: true },
+      extras: { tasks: ['transcribe'], writes: ['transcript'], accepts: ['segments'] },
     },
     SERVICES[1],
   ];
@@ -1332,7 +1337,7 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     const h = await mountMedia({ client });
     await h.step(() => h.api.detectSpot.choose('service:det-1'));
     await h.step(async () => {
-      expect(await h.api.handleTranscribe({ detectFirst: true })).toBeNull();
+      expect(await h.api.handleTranscribe({ detectWith: h.api.detectSpot })).toBeNull();
       await settle();
     });
     const calls = client.messages.requestService.mock.calls.map((c) => c[1]);
@@ -1351,12 +1356,105 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     await h.unmount();
   });
 
+  // A fake speaker identifier that names the speaker of each segment it is
+  // handed: no such service ships, so the slot is tested with this one.
+  const LABELLER = {
+    serviceId: 'spk-1',
+    serviceName: 'Labeller',
+    online: true,
+    extras: { tasks: ['detect-speech'], writes: ['speakers'], needs: ['segments'] },
+  };
+  const labelling = (found) =>
+    fakeClient({
+      messages: {
+        discoverServices: vi.fn(async () => [...WITH_REGIONS, LABELLER]),
+        requestService: vi.fn(async (...args) => {
+          args[6]?.onAccepted?.(`req-${args[1]}`);
+          if (args[1] === 'det-1') return { segments: found };
+          if (args[1] === 'spk-1')
+            return {
+              segments: args[2].regions.map((r, i) => ({ ...r, speaker: i ? 'Ben' : 'Ana' })),
+            };
+          return { segmentsAdded: 2 };
+        }),
+      },
+    });
+  const handed = (client, id) =>
+    client.messages.requestService.mock.calls.filter((c) => c[1] === id).map((c) => c[2]);
+  const FOUND = [
+    { timeBegin: 1, timeEnd: 3 },
+    { timeBegin: 4, timeEnd: 6 },
+  ];
+
+  it('runs speaker identification between detection and transcription, each handed the last reply', async () => {
+    const client = labelling(FOUND);
+    const h = await mountMedia({ client });
+    expect(h.api.speakersSpot.service?.serviceId).toBe('spk-1');
+    // A speaker identifier is not a speech detection method.
+    expect(h.api.detectSpot.options.map((o) => o.value)).not.toContain('service:spk-1');
+    await h.step(() => h.api.detectSpot.choose('service:det-1'));
+    await h.step(async () => {
+      expect(
+        await h.api.handleTranscribe({
+          detectWith: h.api.detectSpot,
+          labelWith: h.api.speakersSpot,
+        }),
+      ).toBeNull();
+      await settle();
+    });
+    const calls = client.messages.requestService.mock.calls.map((c) => c[1]);
+    expect(calls).toEqual(['det-1', 'spk-1', 'asr-r']);
+    expect(handed(client, 'spk-1')[0].regions).toEqual(FOUND);
+    expect(transcriptions(client).at(-1).regions).toEqual([
+      { timeBegin: 1, timeEnd: 3, speaker: 'Ana' },
+      { timeBegin: 4, timeEnd: 6, speaker: 'Ben' },
+    ]);
+    const [lock] = h.locks.state.granted;
+    expect(lock.options.steps).toEqual(['Detect speech', 'Identify speakers', 'Transcribe']);
+    expect(lock.step.mock.calls.map((c) => c[0])).toEqual([0, 1, 2]);
+    expect(lock.release).toHaveBeenCalled();
+    await h.unmount();
+  });
+
+  it('without transcription, identifies the speakers of what detection found, and proposes them', async () => {
+    const client = labelling(FOUND);
+    const h = await mountMedia({ client });
+    await h.step(() => h.api.detectSpot.choose('service:det-1'));
+    await h.step(async () => {
+      await h.api.handleFindSpeech({
+        detectWith: h.api.detectSpot,
+        labelWith: h.api.speakersSpot,
+      });
+      await settle();
+    });
+    await h.step(async () => {
+      await settle();
+    });
+    expect(client.messages.requestService.mock.calls.map((c) => c[1])).toEqual(['det-1', 'spk-1']);
+    expect(h.api.vad.proposals.map((p) => p.speaker)).toEqual(['Ana', 'Ben']);
+    expect(h.api.vad.madeBy?.name).toBe('Labeller');
+    await h.unmount();
+  });
+
+  it('identifies the speakers of the proposals on the document alone', async () => {
+    const client = labelling(FOUND);
+    const h = await mountMedia({ client });
+    await detect(h);
+    await h.step(async () => {
+      await h.api.handleFindSpeech({ labelWith: h.api.speakersSpot });
+      await settle();
+    });
+    expect(handed(client, 'spk-1')[0].regions).toEqual(FOUND);
+    expect(h.api.vad.proposals.map((p) => p.speaker)).toEqual(['Ana', 'Ben']);
+    await h.unmount();
+  });
+
   it('ends the run with nothing sent when detection first proposes nothing, and says so', async () => {
     const client = serving(WITH_REGIONS, []);
     const h = await mountMedia({ client });
     await h.step(() => h.api.detectSpot.choose('service:det-1'));
     await h.step(async () => {
-      await h.api.handleTranscribe({ detectFirst: true });
+      await h.api.handleTranscribe({ detectWith: h.api.detectSpot });
       await settle();
     });
     expect(transcriptions(client)).toEqual([]);
@@ -1380,7 +1478,7 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     const h = await mountMedia({ client });
     await h.step(() => h.api.detectSpot.choose('service:det-1'));
     await h.step(async () => {
-      expect(await h.api.handleTranscribe({ detectFirst: true })).toBeNull();
+      expect(await h.api.handleTranscribe({ detectWith: h.api.detectSpot })).toBeNull();
       await settle();
     });
     const lock = h.locks.state.held;
@@ -1418,7 +1516,7 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     });
     await h.step(() => h.api.detectSpot.choose('service:det-1'));
     await h.step(async () => {
-      await h.api.handleTranscribe({ detectFirst: true });
+      await h.api.handleTranscribe({ detectWith: h.api.detectSpot });
       await settle();
     });
     const keep = h.doc.setMetadataKeys.mock.calls.findIndex((c) => c[0]?.speechDetection);
@@ -1441,7 +1539,7 @@ describe('useMediaOperations: transcribing inside the proposed segments', () => 
     const h = await mountMedia({ client, doc });
     await h.step(() => h.api.detectSpot.choose('service:det-1'));
     await h.step(async () => {
-      await h.api.handleTranscribe({ detectFirst: true });
+      await h.api.handleTranscribe({ detectWith: h.api.detectSpot });
       await settle();
     });
     expect(transcriptions(client)).toEqual([]);
@@ -3080,7 +3178,7 @@ describe('useMediaOperations: a speech detection run', () => {
             serviceId: 'asr-r',
             serviceName: 'Regional',
             online: true,
-            extras: { tasks: ['transcribe'], regions: true, detectSpeechFirst: true },
+            extras: { tasks: ['transcribe'], writes: ['transcript'], needs: ['segments'] },
           },
         ]),
         requestService: vi.fn(async () => ({ segmentsAdded: 0 })),
@@ -3089,7 +3187,7 @@ describe('useMediaOperations: a speech detection run', () => {
     const h = await mountLoaded({ client });
     let launched = 'waiting';
     await h.step(async () => {
-      h.api.handleTranscribe({ detectFirst: true }).then((r) => {
+      h.api.handleTranscribe({ detectWith: h.api.detectSpot }).then((r) => {
         launched = r;
       });
       await settle();
@@ -3123,7 +3221,7 @@ describe('useMediaOperations: a speech detection run', () => {
             serviceId: 'asr-r',
             serviceName: 'Regional',
             online: true,
-            extras: { tasks: ['transcribe'], regions: true, detectSpeechFirst: true },
+            extras: { tasks: ['transcribe'], writes: ['transcript'], needs: ['segments'] },
           },
         ]),
         requestService: vi.fn(async () => ({ segmentsAdded: 0 })),
@@ -3131,7 +3229,7 @@ describe('useMediaOperations: a speech detection run', () => {
     });
     const h = await mountLoaded({ client });
     await h.step(async () => {
-      h.api.handleTranscribe({ detectFirst: true });
+      h.api.handleTranscribe({ detectWith: h.api.detectSpot });
       await settle();
     });
     expect(h.locks.state.held).not.toBeNull();

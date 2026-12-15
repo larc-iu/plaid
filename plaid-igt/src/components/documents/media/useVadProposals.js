@@ -417,8 +417,9 @@ export function useVadProposals({
 
   // A `detect-speech` service's regions, taken as proposals like the model's.
   // Times are seconds; a region without a usable pair is dropped rather than
-  // becoming a zero-length proposal nobody can type into.
-  const acceptServiceRegions = useCallback((segments) => {
+  // becoming a zero-length proposal nobody can type into. `madeBy` is
+  // `{key, name}` of the method that made them, the chosen one unless named.
+  const acceptServiceRegions = useCallback((segments, madeBy = null) => {
     const regions = (segments || [])
       .map((s) => ({
         timeBegin: Number(s.timeBegin),
@@ -433,7 +434,7 @@ export function useVadProposals({
     setDismissed(new Set());
     setServiceRegions(regions);
     setUnchecked(null);
-    setMadeBy(methodRef.current);
+    setMadeBy(madeBy ?? methodRef.current);
     setStatus('ready');
     setError(null);
     setLanded((n) => n + 1);

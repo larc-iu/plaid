@@ -329,5 +329,12 @@
   "Replaces segments a person made, checked or annotated.": "Remplace les segments faits, vérifiés ou annotés par une personne.",
   "Left {kept, plural, one {# segment} other {# segments}} alone that a person made, checked or annotated, or whose sentence holds other text (“Replace segments a person made, checked or annotated” replaces {kept, plural, one {it} other {them}}).": "{kept, plural, one {# segment laissé intact, qu’une personne a créé, vérifié ou annoté, ou dont la phrase contient un autre texte} other {# segments laissés intacts, qu’une personne a créés, vérifiés ou annotés, ou dont la phrase contient un autre texte}} (« Remplacer les segments faits, vérifiés ou annotés par une personne » {kept, plural, one {le remplace} other {les remplace}}).",
   "The speech-to-text service finds its own segments.": "Le service de reconnaissance vocale trouve lui-même ses segments.",
-  "A speech-to-text service writes segments and their text.": "Un service de reconnaissance vocale écrit des segments et leur texte."
+  "A speech-to-text service writes segments and their text.": "Un service de reconnaissance vocale écrit des segments et leur texte.",
+  "Identify speakers": "Identifier les locuteurs",
+  "Names the speaker of each segment.": "Nomme le locuteur de chaque segment.",
+  "No speaker identification service is online.": "Aucun service d’identification des locuteurs n’est en ligne.",
+  "Works only inside proposed segments. Tick Detect speech.": "Ne fonctionne que dans des segments proposés. Cochez « Détecter la parole ».",
+  "Works only on segments with speakers. Tick Identify speakers.": "Ne fonctionne que sur des segments dont le locuteur est connu. Cochez « Identifier les locuteurs ».",
+  "By the same method as Identify speakers.": "Par la même méthode que « Identifier les locuteurs ».",
+  "By the same method as Transcribe.": "Par la même méthode que « Transcrire »."
 }

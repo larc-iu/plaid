@@ -6,7 +6,7 @@ import { mediaFingerprint } from '../src/domain/media/mediaFingerprint.js';
 
 // Transcription inside the proposed segments. The document keeps two
 // speech-detection proposals for its recording, and a transcription service
-// this spec serves declares `regions: true`. The dialog says how many
+// this spec serves accepts segments. The dialog says how many
 // proposals get text, and the request carries them with their times. The
 // service writes nothing and reports that it heard no speech, so the notice
 // names the proposals. A throwaway project, deleted afterwards.
@@ -66,7 +66,7 @@ test.beforeAll(async () => {
         segmentsEmpty: 2,
       });
     },
-    { tasks: [TASKS.TRANSCRIBE], regions: true },
+    { tasks: [TASKS.TRANSCRIBE], writes: ['transcript'], accepts: ['segments'] },
   );
   await expect
     .poll(

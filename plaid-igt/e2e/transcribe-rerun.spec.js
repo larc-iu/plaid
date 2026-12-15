@@ -129,8 +129,8 @@ test.afterAll(async () => {
 async function transcribe(page, { overwrite = false } = {}) {
   await page.getByRole('button', { name: 'Speech-to-text' }).click();
   const dialog = page.getByRole('dialog');
-  // Whisper asks for speech detection first, so Detect speech starts ticked
-  // only on a document with no segment and no proposal yet. A rerun starts
+  // Whisper hears inside proposed segments, so Detect speech starts ticked
+  // on a document with no segment and no proposal yet. A rerun starts
   // with it off, and is tested as it comes. This spec's first run hears the
   // whole recording too, so there it is turned off.
   const detectFirst = dialog.getByRole('checkbox', { name: 'Detect speech' });

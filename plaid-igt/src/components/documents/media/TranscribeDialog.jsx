@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Mic } from 'lucide-react';
-import { prefersDetectionFirst, takesRegions } from '@larc-iu/plaid-client';
 import { ServiceRunDialog } from '@ui/components/services/ServiceRunDialog.jsx';
 import { ServiceSteps } from '@ui/components/services/ServiceSteps.jsx';
 import { ServiceRunButton } from '@ui/components/services/ServiceRunButton.jsx';
@@ -10,37 +9,55 @@ import { ChannelChecklist } from './ChannelChecklist.jsx';
 import { useChosenChannels } from './useChosenChannels.js';
 import { regionCount } from './transcribeRegions.js';
 import { detectionSummary } from './detectionSummary.js';
+import { methodOf, speechSteps, takesSegments } from './speechSteps.js';
 import { t } from '@ui/lib/i18n.js';
 
 const TRANSCRIBE_STORAGE_KEY = 'plaid_igt_speech_to_text_transcribe';
-// Whether this user left Transcribe ticked last, ticked when they never
-// touched it. Detect speech is never stored: see where it starts below.
-const readTranscribe = () => {
+const SPEAKERS_STORAGE_KEY = 'plaid_igt_speech_to_text_speakers';
+// Whether this user left a box ticked last, ticked when they never touched
+// it. Detect speech is never stored: see where it starts below.
+const readBox = (key) => {
   try {
-    return localStorage.getItem(TRANSCRIBE_STORAGE_KEY) !== 'false';
+    return localStorage.getItem(key) !== 'false';
   } catch {
     return true;
   }
 };
+const storeBox = (key, on) => {
+  try {
+    localStorage.setItem(key, String(on));
+  } catch {
+    /* a blocked store only loses the choice for next time */
+  }
+};
+
+// Each line's key, and the product its step makes (speechSteps.js).
+const PRODUCT = { detect: 'segments', speakers: 'speakers', transcribe: 'transcript' };
+const KEY = { segments: 'detect', speakers: 'speakers', transcript: 'transcribe' };
 
 // The tab's one run of a model on the recording: the Speech-to-text button at
-// the end of the player row and the dialog behind it. The dialog has two
+// the end of the player row and the dialog behind it. The dialog has three
 // steps, drawn as Auto-analyze draws its own (ServiceSteps), in the order they
-// run: Detect speech, by the method chosen for it, and Transcribe, by one of
-// the transcription services online for the project. Transcribe with no
-// service online cannot be ticked and says so. Detect speech alone proposes
-// segments with no text (Detect). Both is a transcription with detection as
-// its first step. A service that finds its own segments declares no
-// `takesRegions`, and while it transcribes, Detect speech cannot be ticked.
-// The app knows a service only by what it declares.
+// run: Detect speech, by the method chosen for it, Identify speakers and
+// Transcribe, each by one of the services online for the project that makes
+// what the step makes. A step with no service online cannot be ticked and
+// says so. Which steps can run together follows fixed rules on what each
+// service declares (speechSteps.js), and nothing else: a service that also
+// makes an earlier step's product holds that step, and one that needs a
+// product runs only after a step that makes it, or on a document that has it.
+// Each step is handed what the one before it replied.
+//
+// Without Transcribe the run writes nothing: Detect speech proposes
+// segments with no text (Detect), and Identify speakers names the speaker of
+// each. With it, the steps before it are its first steps.
 //
 // The dialog closes once the run has started, and the banner over the
 // document shows it with its Stop. Refused before then (no recording loaded,
 // the service is not running, the server says no), it stays open and says
-// why. Speech detection alone writes nothing and holds nothing: its run is
-// on the banner with the document still editable, and its proposals show on
-// the timeline and in the transcript. Transcription holds the document, with
-// detection as its first step when it goes first (useMediaOperations).
+// why. A run with no transcription holds nothing: its run is on the banner
+// with the document still editable, and its proposals show on the timeline
+// and in the transcript. Transcription holds the document, with the steps
+// before it as its first steps (useMediaOperations).
 //
 // On a recording with a speaker on each channel, the channels to run are
 // listed, and each is a run of its own.
@@ -50,9 +67,10 @@ export function TranscribeDialog({ mediaOps }) {
   const {
     transcribeSpot,
     detectSpot,
+    speakersSpot,
     isDiscovering,
     handleTranscribe,
-    handleDetectSpeech,
+    handleFindSpeech,
     showTranscribeRun,
     isUploading,
     isProcessing,
@@ -69,48 +87,93 @@ export function TranscribeDialog({ mediaOps }) {
   // names their runs.
   const label = t('Transcribe');
   const name = t('Speech-to-text');
-
-  const service = transcribeSpot.service;
-  // Transcribe is remembered per user, as Auto-analyze's steps are. A box
-  // that cannot run is shown unticked, and what is stored stays.
-  const [transcribeOn, setTranscribeOn] = useState(true);
-  useEffect(() => {
-    if (open) setTranscribeOn(readTranscribe());
-  }, [open]);
-  const transcribes = !!service && transcribeOn;
-
-  // One fixed rule for where Detect speech starts, each time the dialog
-  // opens, another service is chosen or Transcribe is ticked or unticked.
-  // With Transcribe off, detection is the only thing to run, so on. With
-  // Transcribe on, on only when the service asks for it and the document has
-  // no segment and no proposal yet. Detection replaces proposals, hand edits
-  // and all, and proposes nothing over a segment, so on a document already
-  // worked on a run with it on would throw the proposals away and fill only
-  // the gaps. Off, a second run is the rerun it always was. A tick or untick
-  // of it holds for this opening alone.
-  const onDocument = vad.proposals.length;
-  const segmentCount = alignmentTokens?.length ?? 0;
-  const asks = prefersDetectionFirst(service) && onDocument === 0 && segmentCount === 0;
-  const detectStart = !transcribes || asks;
-  const [detectOn, setDetectOn] = useState(detectStart);
-  useEffect(() => {
-    if (open) setDetectOn(detectStart);
-  }, [open, service?.serviceId, detectStart]);
-
-  const toggle = (key, on) => {
-    if (key !== 'transcribe') return setDetectOn(on);
-    setTranscribeOn(on);
-    try {
-      localStorage.setItem(TRANSCRIBE_STORAGE_KEY, String(on));
-    } catch {
-      /* a blocked store only loses the choice for next time */
-    }
+  const names = {
+    segments: t('Detect speech'),
+    speakers: t('Identify speakers'),
+    transcript: label,
   };
 
-  // A service that finds its own segments takes no proposals.
-  const detectBarred = transcribes && !takesRegions(service);
-  const detects = !detectBarred && detectOn;
-  // Transcribe off: the run is speech detection alone.
+  const service = transcribeSpot.service;
+  const onDocument = vad.proposals.length;
+  const segmentCount = alignmentTokens?.length ?? 0;
+  // One fixed rule for where Detect speech starts, each time the dialog
+  // opens, another service is chosen or Transcribe is ticked or unticked.
+  // With Transcribe off or unable to run, detection is the only thing to
+  // run, so on. With it on, on only when its service hears inside segments
+  // and the document has no segment and no proposal yet. Detection replaces
+  // proposals, hand edits and all, and proposes nothing over a segment, so
+  // on a document already worked on a run with it on would throw the
+  // proposals away and fill only the gaps. Off, a second run is the rerun it
+  // always was. A tick or untick of it holds for this opening alone.
+  const detectRule = (transcribeTicked) =>
+    !(service && transcribeTicked) ||
+    (takesSegments(service) && onDocument === 0 && segmentCount === 0);
+  const ruleRef = useRef(detectRule);
+  ruleRef.current = detectRule;
+
+  // Transcribe and Identify speakers are remembered per user, as
+  // Auto-analyze's steps are. A box that cannot run is shown unticked, and
+  // what is stored stays.
+  const [transcribeOn, setTranscribeOn] = useState(true);
+  const [speakersOn, setSpeakersOn] = useState(true);
+  const [detectOn, setDetectOn] = useState(true);
+  useEffect(() => {
+    if (!open) return;
+    const transcribeTicked = readBox(TRANSCRIBE_STORAGE_KEY);
+    setTranscribeOn(transcribeTicked);
+    setSpeakersOn(readBox(SPEAKERS_STORAGE_KEY));
+    setDetectOn(ruleRef.current(transcribeTicked));
+  }, [open, service?.serviceId]);
+
+  const steps = speechSteps({
+    methods: {
+      segments: methodOf(detectSpot),
+      speakers: methodOf(speakersSpot),
+      transcript: methodOf(transcribeSpot),
+    },
+    ticks: { segments: detectOn, speakers: speakersOn, transcript: transcribeOn },
+    has: { segments: onDocument > 0 },
+  });
+
+  const setTranscribe = (on) => {
+    setTranscribeOn(on);
+    storeBox(TRANSCRIBE_STORAGE_KEY, on);
+  };
+  const setSpeakers = (on) => {
+    setSpeakersOn(on);
+    storeBox(SPEAKERS_STORAGE_KEY, on);
+  };
+  const toggle = (key, on) => {
+    const held = steps[PRODUCT[key]].held;
+    // A held step and the step holding it are one choice: unticked
+    // together, with every other step it holds. Detect speech then stays
+    // off, whatever its rule says.
+    if (held) {
+      if (steps.segments.held === held) setDetectOn(false);
+      if (steps.speakers.held === held || held === 'speakers') setSpeakers(false);
+      if (held === 'transcript') setTranscribe(false);
+      return;
+    }
+    if (key === 'transcribe') {
+      setTranscribe(on);
+      setDetectOn(detectRule(on));
+    } else if (key === 'speakers') setSpeakers(on);
+    else setDetectOn(on);
+  };
+
+  // What runs: detection by its own method, or by the speaker step's when
+  // that holds it, and speaker identification on its own when it does not.
+  const transcribes = steps.transcript.on;
+  const bySpeakers = steps.segments.held === 'speakers';
+  const detectWith =
+    steps.segments.on && steps.segments.held !== 'transcript'
+      ? bySpeakers
+        ? speakersSpot
+        : detectSpot
+      : null;
+  const labelWith = steps.speakers.on && !steps.speakers.held && !bySpeakers ? speakersSpot : null;
+  const detects = !!detectWith;
+  // Transcribe off: the run writes nothing.
   const detectOnly = !transcribes;
 
   const detectRunning = vad.status === 'running';
@@ -129,19 +192,21 @@ export function TranscribeDialog({ mediaOps }) {
         : runHeldNotice(writeLock);
   const errors = [
     ...(transcribes ? Object.values(transcribeSpot.params.errors) : []),
-    ...(detects ? Object.values(detectSpot.params.errors) : []),
+    ...(detectWith ? Object.values(detectWith.params.errors) : []),
+    ...(labelWith ? Object.values(labelWith.params.errors) : []),
   ];
   const runDisabled =
-    (!transcribes && !detects) ||
+    (!transcribes && !detectWith && !labelWith) ||
     channels.none ||
     channels.waiting ||
     errors.length > 0 ||
     (detects && (detectRunning || recordingMissing)) ||
+    (!!labelWith && detectRunning) ||
     (transcribes && (!!notice || isUploading));
 
   const filled = transcribes ? regionCount(service, vad.proposals, channels.chosen) : 0;
   const description = !transcribes
-    ? detects
+    ? detects || labelWith
       ? t(
           'Proposals show on the timeline and in the transcript, dashed. Type into one to make it a segment.',
         )
@@ -171,31 +236,65 @@ export function TranscribeDialog({ mediaOps }) {
             'Segments and their text are written to this document. A new segment replaces a machine segment under it that nobody has checked.',
           );
 
-  const steps = [
-    {
-      stepKey: 'detect',
-      label: t('Detect speech'),
-      on: detects,
-      disabled: detectBarred,
+  // Why a step that needs a product cannot run.
+  const missingText = {
+    segments: t('Works only inside proposed segments. Tick Detect speech.'),
+    speakers: t('Works only on segments with speakers. Tick Identify speakers.'),
+  };
+  // A held step's method, shown at the step holding it.
+  const sameMethod = {
+    speakers: t('By the same method as Identify speakers.'),
+    transcript: t('By the same method as Transcribe.'),
+  };
+  const noService = (none) => (isDiscovering ? t('Discovering services…') : none);
+  // One line per step. A held step shows its holder's method once, there.
+  const line = (product, own) => {
+    const step = steps[product];
+    const base = { stepKey: KEY[product], label: names[product], help: own.help };
+    if (step.held)
+      return {
+        ...base,
+        on: step.on,
+        disabled: !step.on,
+        unavailable: sameMethod[step.held],
+      };
+    if (!own.spot.options.length)
+      return { ...base, on: false, disabled: true, unavailable: noService(own.none) };
+    if (step.taken)
+      return {
+        ...base,
+        on: false,
+        disabled: true,
+        unavailable: t('The speech-to-text service finds its own segments.'),
+      };
+    if (step.missing)
+      return {
+        ...base,
+        on: false,
+        disabled: true,
+        unavailable: missingText[step.missing] ?? null,
+      };
+    return { ...base, ...own.extra, on: step.on, spot: own.spot };
+  };
+  const lines = [
+    line('segments', {
       spot: detectSpot,
-      unavailable: detectBarred ? t('The speech-to-text service finds its own segments.') : null,
       help: t('Proposes segments where there is speech, with no text.'),
-    },
-    {
-      stepKey: 'transcribe',
-      label,
-      on: transcribes,
-      disabled: !service,
+    }),
+    line('speakers', {
+      spot: speakersSpot,
+      none: t('No speaker identification service is online.'),
+      help: t('Names the speaker of each segment.'),
+    }),
+    line('transcript', {
       spot: transcribeSpot,
-      unavailable: service
-        ? null
-        : isDiscovering
-          ? t('Discovering services…')
-          : t('No speech-to-text service is online.'),
+      none: t('No speech-to-text service is online.'),
       help: t('A speech-to-text service writes segments and their text.'),
-      replace: t('Replace segments a person made, checked or annotated'),
-      replaces: t('Replaces segments a person made, checked or annotated.'),
-    },
+      extra: {
+        replace: t('Replace segments a person made, checked or annotated'),
+        replaces: t('Replaces segments a person made, checked or annotated.'),
+      },
+    }),
   ];
 
   const { foundCount, discardedCount, hasAnalysis } = vad;
@@ -224,11 +323,13 @@ export function TranscribeDialog({ mediaOps }) {
             ? detectionSummary(vad, detectSpot.options).text
             : null
         }
-        runLabel={!transcribes && !detects ? t('Run') : detectOnly ? t('Detect') : label}
+        runLabel={
+          transcribes ? label : detects ? t('Detect') : labelWith ? names.speakers : t('Run')
+        }
         onLaunch={() =>
           detectOnly
-            ? handleDetectSpeech({ channels: channels.chosen })
-            : handleTranscribe({ channels: channels.chosen, detectFirst: detects })
+            ? handleFindSpeech({ channels: channels.chosen, detectWith, labelWith })
+            : handleTranscribe({ channels: channels.chosen, detectWith, labelWith })
         }
         // Transcription holds the document while the server has not yet
         // taken it, so closed meanwhile, the banner says so, with its Stop.
@@ -241,7 +342,7 @@ export function TranscribeDialog({ mediaOps }) {
             : undefined
         }
       >
-        <ServiceSteps lines={steps} onToggle={toggle} idPrefix="speech-to-text" />
+        <ServiceSteps lines={lines} onToggle={toggle} idPrefix="speech-to-text" />
         <ChannelChecklist channels={channels} disabled={detectRunning} />
         {/* Detect starts fresh: what was discarded is proposed again. */}
         {detectOnly && discardedCount > 0 && !detectRunning && (

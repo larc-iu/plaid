@@ -20,9 +20,18 @@ const seekedTo = (page, t) =>
     .toBeCloseTo(t, 0);
 const keptRegions = async (client, documentId) =>
   ((await client.documents.get(documentId)).metadata || {}).speechDetection?.regions ?? null;
+// What each task's service here makes: a transcriber that finds its own
+// segments, and a speech detector.
+const WRITES = {
+  [TASKS.TRANSCRIBE]: ['segments', 'transcript'],
+  [TASKS.DETECT_SPEECH]: ['segments'],
+};
 // A service on the project, online before the page asks for it.
 const serve = async (client, projectId, service, handler, task) => {
-  const reg = client.messages.serve(projectId, service, handler, { tasks: [task] });
+  const reg = client.messages.serve(projectId, service, handler, {
+    tasks: [task],
+    writes: WRITES[task],
+  });
   await expect
     .poll(async () =>
       (await client.messages.discoverServices(projectId)).some(

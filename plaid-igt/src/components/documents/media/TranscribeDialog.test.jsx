@@ -1,11 +1,12 @@
-// The Media tab's one run dialog: two steps, one line each, Detect speech
-// then Transcribe, drawn as Auto-analyze's are. With no transcription service
-// online Transcribe cannot be ticked and says why, and Detect speech alone is
+// The Media tab's one run dialog: three steps, one line each, Detect speech,
+// Identify speakers and Transcribe, drawn as Auto-analyze's are. A step with
+// no service online cannot be ticked and says why, and Detect speech alone is
 // the old Speech detection dialog: Discard only when a run left something to
-// throw away, Detect starts fresh. A service that takes proposed segments may
-// detect first, ticked when it asks for it. While a service that segments
-// for itself transcribes, Detect speech cannot be ticked. The dialog closes
-// once the run has started, or stays open with why.
+// throw away, Detect starts fresh. A service that needs or accepts proposed
+// segments may detect first, ticked on a fresh document. One that needs them
+// runs only after detection or on proposals. A service that segments for
+// itself holds Detect speech while it transcribes. The dialog closes once the
+// run has started, or stays open with why.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { TranscribeDialog } from './TranscribeDialog.jsx';
@@ -15,16 +16,34 @@ vi.mock('../contexts/DocumentContext.jsx', () => ({
   useDocumentCtx: () => ({ writeLock }),
 }));
 
-const SELF = { serviceId: 'self', serviceName: 'Self ASR', extras: { tasks: ['transcribe'] } };
+const SELF = {
+  serviceId: 'self',
+  serviceName: 'Self ASR',
+  extras: { tasks: ['transcribe'], writes: ['segments', 'transcript'] },
+};
+// Hears inside proposed segments when there are some, and finds its own.
 const REGIONS = {
   serviceId: 'regions',
   serviceName: 'Regions ASR',
-  extras: { tasks: ['transcribe'], regions: true },
+  extras: { tasks: ['transcribe'], writes: ['transcript'], accepts: ['segments'] },
 };
+// Hears only inside proposed segments.
 const ASKS = {
   serviceId: 'asks',
   serviceName: 'Asks ASR',
-  extras: { tasks: ['transcribe'], regions: true, detectSpeechFirst: true },
+  extras: { tasks: ['transcribe'], writes: ['transcript'], needs: ['segments'] },
+};
+// The two kinds of speaker identification, fakes: one names the speaker of
+// each segment it is handed, the other finds segments with their speakers.
+const LABELLER = {
+  serviceId: 'labeller',
+  serviceName: 'Fake labeller',
+  extras: { tasks: ['detect-speech'], writes: ['speakers'], needs: ['segments'] },
+};
+const DIARIZER = {
+  serviceId: 'diarizer',
+  serviceName: 'Fake diarizer',
+  extras: { tasks: ['detect-speech'], writes: ['segments', 'speakers'] },
 };
 const params = (schema = [], values = {}) => ({
   schema,
@@ -36,7 +55,7 @@ const params = (schema = [], values = {}) => ({
   disarm: vi.fn(),
 });
 // A spot on `service`, or with nothing online when null.
-const transcribeSpot = (service, schema, values) => ({
+const serviceSpot = (service, schema, values) => ({
   options: service ? [{ value: `service:${service.serviceId}`, label: service.serviceName }] : [],
   selection: service ? `service:${service.serviceId}` : null,
   choose: vi.fn(),
@@ -65,17 +84,19 @@ const detectSpot = (schema = []) => ({
 });
 const mediaOps = ({
   service = null,
+  speakers = null,
   detectSchema,
   transcribeSchema,
   transcribeValues,
   vad = {},
   ...over
 } = {}) => ({
-  transcribeSpot: transcribeSpot(service, transcribeSchema, transcribeValues),
+  transcribeSpot: serviceSpot(service, transcribeSchema, transcribeValues),
   detectSpot: detectSpot(detectSchema),
+  speakersSpot: serviceSpot(speakers),
   isDiscovering: false,
   handleTranscribe: vi.fn(async () => null),
-  handleDetectSpeech: vi.fn(async () => null),
+  handleFindSpeech: vi.fn(async () => null),
   showTranscribeRun: vi.fn(),
   isUploading: false,
   isProcessing: false,
@@ -108,6 +129,10 @@ const button = (text) =>
   [...dialog().querySelectorAll('button')].find((b) => b.textContent.trim() === text);
 const detectBox = () => dialog().querySelector('#speech-to-text-step-detect');
 const transcribeBox = () => dialog().querySelector('#speech-to-text-step-transcribe');
+const speakersBox = () => dialog().querySelector('#speech-to-text-step-speakers');
+// What a run is asked to do: the spots it runs, by which step.
+const detecting = (ops) => ({ channels: null, detectWith: ops.detectSpot, labelWith: null });
+const plain = { channels: null, detectWith: null, labelWith: null };
 const line = (name) => dialog().querySelector(`[role="group"][aria-label="${name}"]`);
 const open = async (ops) => {
   view = await renderComponent(<TranscribeDialog mediaOps={ops} />);
@@ -125,27 +150,51 @@ describe('the steps', () => {
     expect(detectBox().disabled).toBe(false);
     expect(line('Detect speech').textContent).toContain('Default');
     await view.step(async () => button('Detect').click());
-    expect(ops.handleDetectSpeech).toHaveBeenCalledWith({ channels: null });
+    expect(ops.handleFindSpeech).toHaveBeenCalledWith(detecting(ops));
     expect(ops.handleTranscribe).not.toHaveBeenCalled();
+  });
+
+  it('with no speaker identification service online, Identify speakers cannot be ticked', async () => {
+    await open(mediaOps({ service: REGIONS }));
+    expect(speakersBox().checked).toBe(false);
+    expect(speakersBox().disabled).toBe(true);
+    expect(line('Identify speakers').textContent).toContain(
+      'No speaker identification service is online.',
+    );
+    // The steps in the order they run.
+    const names = [...dialog().querySelectorAll('[role="group"]')].map((g) =>
+      g.getAttribute('aria-label'),
+    );
+    expect(names).toEqual(['Detect speech', 'Identify speakers', 'Transcribe']);
   });
 
   it('says services are being looked for while they are', async () => {
     await open(mediaOps({ isDiscovering: true }));
     expect(line('Transcribe').textContent).toContain('Discovering services…');
+    expect(line('Identify speakers').textContent).toContain('Discovering services…');
   });
 
-  it('a service that segments for itself bars Detect speech while it transcribes', async () => {
+  it('a service that segments for itself holds Detect speech while it transcribes', async () => {
     const ops = await open(mediaOps({ service: SELF }));
     expect(transcribeBox().checked).toBe(true);
     expect(line('Transcribe').textContent).toContain('Self ASR');
-    expect(detectBox().checked).toBe(false);
-    expect(detectBox().disabled).toBe(true);
-    expect(line('Detect speech').textContent).toContain(
-      'The speech-to-text service finds its own segments.',
-    );
+    expect(detectBox().checked).toBe(true);
+    expect(detectBox().disabled).toBe(false);
+    expect(line('Detect speech').textContent).toContain('By the same method as Transcribe.');
+    expect(line('Detect speech').textContent).not.toContain('Default');
     expect(dialog().textContent).toContain('Segments and their text are written to this document.');
     await view.step(async () => button('Transcribe').click());
-    expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: false });
+    expect(ops.handleTranscribe).toHaveBeenCalledWith(plain);
+  });
+
+  it('unticking the held Detect speech unticks Transcribe with it', async () => {
+    await open(mediaOps({ service: SELF }));
+    await view.step(() => detectBox().click());
+    expect(transcribeBox().checked).toBe(false);
+    expect(detectBox().checked).toBe(false);
+    expect(line('Detect speech').textContent).toContain('Default');
+    expect(button('Run').disabled).toBe(true);
+    expect(localStorage.getItem('plaid_igt_speech_to_text_transcribe')).toBe('false');
   });
 
   it('with Transcribe off, Detect speech is free and ticked, and runs alone', async () => {
@@ -154,7 +203,7 @@ describe('the steps', () => {
     expect(detectBox().disabled).toBe(false);
     expect(detectBox().checked).toBe(true);
     await view.step(async () => button('Detect').click());
-    expect(ops.handleDetectSpeech).toHaveBeenCalledWith({ channels: null });
+    expect(ops.handleFindSpeech).toHaveBeenCalledWith(detecting(ops));
     expect(ops.handleTranscribe).not.toHaveBeenCalled();
   });
 
@@ -198,23 +247,40 @@ describe('the steps', () => {
     expect(dialog().textContent).toContain('Speech threshold');
   });
 
-  it('a service that takes proposed segments is offered detection, off unless it asks', async () => {
-    await open(mediaOps({ service: REGIONS }));
-    expect(detectBox().checked).toBe(false);
-    expect(detectBox().disabled).toBe(false);
-    await view.step(() => detectBox().click());
+  it('a service that accepts proposed segments starts with detection on, and runs without it', async () => {
+    const ops = await open(mediaOps({ service: REGIONS }));
     expect(detectBox().checked).toBe(true);
     expect(dialog().textContent).toContain(
       'Text is written into the segments speech detection proposes.',
     );
+    await view.step(() => detectBox().click());
+    expect(detectBox().checked).toBe(false);
+    expect(transcribeBox().disabled).toBe(false);
+    expect(dialog().textContent).toContain('Segments and their text are written to this document.');
+    await view.step(async () => button('Transcribe').click());
+    expect(ops.handleTranscribe).toHaveBeenCalledWith(plain);
   });
 
-  it('a service that asks for detection first starts with the box on, and the run detects first', async () => {
+  it('a service that needs proposed segments starts with the box on, and the run detects first', async () => {
     const ops = await open(mediaOps({ service: ASKS }));
     expect(detectBox().checked).toBe(true);
     await view.step(async () => button('Transcribe').click());
-    expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: true });
+    expect(ops.handleTranscribe).toHaveBeenCalledWith(detecting(ops));
     expect(dialog()).toBe(null);
+  });
+
+  it('a service that needs proposed segments cannot run with none and no detection', async () => {
+    await open(mediaOps({ service: ASKS }));
+    await view.step(() => detectBox().click());
+    expect(transcribeBox().checked).toBe(false);
+    expect(transcribeBox().disabled).toBe(true);
+    expect(line('Transcribe').textContent).toContain(
+      'Works only inside proposed segments. Tick Detect speech.',
+    );
+    expect(button('Run').disabled).toBe(true);
+    // Ticked again, Transcribe is back as it was.
+    await view.step(() => detectBox().click());
+    expect(transcribeBox().checked).toBe(true);
   });
 
   // Detection would replace the proposals on the document, hand edits and
@@ -226,7 +292,7 @@ describe('the steps', () => {
     expect(detectBox().checked).toBe(false);
     expect(dialog().textContent).toContain('Text is written into the 1 proposed segment.');
     await view.step(async () => button('Transcribe').click());
-    expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: false });
+    expect(ops.handleTranscribe).toHaveBeenCalledWith(plain);
   });
 
   it('turned on over proposals on the document, says detection replaces them', async () => {
@@ -240,19 +306,19 @@ describe('the steps', () => {
       'Speech detection runs again and replaces the 2 proposed segments.',
     );
     await view.step(async () => button('Transcribe').click());
-    expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: true });
+    expect(ops.handleTranscribe).toHaveBeenCalledWith(detecting(ops));
   });
 
   // A second run is the rerun it always was: on a document with segments the
   // Detect speech starts off even for a service that asks.
   it('with segments on the document the box starts off, and the run is the rerun', async () => {
-    const ops = await open(mediaOps({ service: ASKS, alignmentTokens: [{ id: 's1' }] }));
+    const ops = await open(mediaOps({ service: REGIONS, alignmentTokens: [{ id: 's1' }] }));
     expect(detectBox().checked).toBe(false);
     expect(dialog().textContent).toContain(
       'A new segment replaces a machine segment under it that nobody has checked.',
     );
     await view.step(async () => button('Transcribe').click());
-    expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: false });
+    expect(ops.handleTranscribe).toHaveBeenCalledWith(plain);
   });
 
   it('turned on over segments, says only the gaps are transcribed', async () => {
@@ -262,7 +328,7 @@ describe('the steps', () => {
       'Text is written into the segments speech detection proposes. Only the stretches between segments are transcribed, and the segments are left as they are.',
     );
     await view.step(async () => button('Transcribe').click());
-    expect(ops.handleTranscribe).toHaveBeenCalledWith({ channels: null, detectFirst: true });
+    expect(ops.handleTranscribe).toHaveBeenCalledWith(detecting(ops));
   });
 
   it('Detect speech alone closes the dialog once it has started', async () => {
@@ -273,12 +339,86 @@ describe('the steps', () => {
 
   it('stays open with the reason when the run did not start', async () => {
     const ops = mediaOps();
-    ops.handleDetectSpeech = vi.fn(async () => 'The recording has not loaded.');
+    ops.handleFindSpeech = vi.fn(async () => 'The recording has not loaded.');
     await open(ops);
     await view.step(async () => button('Detect').click());
     expect(dialog().querySelector('[role="alert"]').textContent).toBe(
       'The recording has not loaded.',
     );
+  });
+});
+
+describe('Identify speakers', () => {
+  const PROPOSALS = [{ id: 'p', timeBegin: 1, timeEnd: 2 }];
+
+  it('a service that names the speaker of each segment runs after detection, before Transcribe', async () => {
+    const ops = await open(mediaOps({ service: ASKS, speakers: LABELLER }));
+    expect(speakersBox().checked).toBe(true);
+    expect(line('Identify speakers').textContent).toContain('Fake labeller');
+    await view.step(async () => button('Transcribe').click());
+    expect(ops.handleTranscribe).toHaveBeenCalledWith({
+      channels: null,
+      detectWith: ops.detectSpot,
+      labelWith: ops.speakersSpot,
+    });
+  });
+
+  it('it needs proposed segments, and runs alone on those of the document', async () => {
+    await open(mediaOps({ speakers: LABELLER }));
+    await view.step(() => detectBox().click());
+    expect(speakersBox().disabled).toBe(true);
+    expect(line('Identify speakers').textContent).toContain(
+      'Works only inside proposed segments. Tick Detect speech.',
+    );
+    await view.unmount();
+    const withProposals = await open(
+      mediaOps({ speakers: LABELLER, vad: { proposals: PROPOSALS } }),
+    );
+    await view.step(() => detectBox().click());
+    expect(speakersBox().checked).toBe(true);
+    await view.step(async () => button('Identify speakers').click());
+    expect(withProposals.handleFindSpeech).toHaveBeenCalledWith({
+      channels: null,
+      detectWith: null,
+      labelWith: withProposals.speakersSpot,
+    });
+  });
+
+  it('a service that finds segments with their speakers holds Detect speech, and detects in its place', async () => {
+    const ops = await open(mediaOps({ speakers: DIARIZER }));
+    expect(detectBox().checked).toBe(true);
+    expect(line('Detect speech').textContent).toContain('By the same method as Identify speakers.');
+    await view.step(async () => button('Detect').click());
+    expect(ops.handleFindSpeech).toHaveBeenCalledWith({
+      channels: null,
+      detectWith: ops.speakersSpot,
+      labelWith: null,
+    });
+  });
+
+  it('unticked, the held Detect speech is its own again', async () => {
+    await open(mediaOps({ speakers: DIARIZER }));
+    await view.step(() => speakersBox().click());
+    expect(detectBox().checked).toBe(true);
+    expect(line('Detect speech').textContent).toContain('Default');
+    expect(localStorage.getItem('plaid_igt_speech_to_text_speakers')).toBe('false');
+  });
+
+  it('cannot run beside a transcription service that finds its own segments', async () => {
+    await open(mediaOps({ service: SELF, speakers: DIARIZER }));
+    expect(speakersBox().disabled).toBe(true);
+    expect(line('Identify speakers').textContent).toContain(
+      'The speech-to-text service finds its own segments.',
+    );
+    expect(line('Detect speech').textContent).toContain('By the same method as Transcribe.');
+  });
+
+  it('is remembered per user', async () => {
+    await open(mediaOps({ service: ASKS, speakers: LABELLER }));
+    await view.step(() => speakersBox().click());
+    await view.unmount();
+    await open(mediaOps({ service: ASKS, speakers: LABELLER }));
+    expect(speakersBox().checked).toBe(false);
   });
 });
 
@@ -379,7 +519,7 @@ describe('Transcribe remembered per user, Detect speech never', () => {
     expect(transcribeBox().checked).toBe(false);
     expect(detectBox().checked).toBe(true);
     await view.step(async () => button('Detect').click());
-    expect(ops.handleDetectSpeech).toHaveBeenCalledWith({ channels: null });
+    expect(ops.handleFindSpeech).toHaveBeenCalledWith(detecting(ops));
   });
 
   it('the rule decides Detect speech whatever was ticked last time', async () => {

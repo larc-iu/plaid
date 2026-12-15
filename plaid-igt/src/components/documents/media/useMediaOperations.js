@@ -2,7 +2,8 @@ import { useEffect, useCallback, useMemo, useRef, useState, useSyncExternalStore
 import { TASKS, serviceSource } from '@larc-iu/plaid-client';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { transcribeNotice } from './transcribeNotice.js';
-import { regionsFor } from './transcribeRegions.js';
+import { regionsFor, regionsOf } from './transcribeRegions.js';
+import { offersSegments, offersSpeakers, offersTranscript } from './speechSteps.js';
 import { useDocumentModel } from '@ui/domain/useDocumentModel.js';
 import {
   notifySuccess,
@@ -333,11 +334,14 @@ export const useMediaOperations = () => {
     hasServices,
   } = useServiceRequest(client);
 
-  // The two integration spots on this tab, the two steps of its one dialog.
-  // Both offer whatever services are online for their task, and speech
-  // detection also offers the in-browser model.
+  // The three integration spots on this tab, the three steps of its one
+  // dialog (speechSteps.js). Each offers the services online for its task
+  // whose last written product is its step's, and speech detection also
+  // offers the in-browser model. Speaker identification is a detect-speech
+  // service that writes speakers.
   const transcribeSpot = useServiceSpot({
     task: TASKS.TRANSCRIBE,
+    include: offersTranscript,
     project,
     services: availableServices,
     storageId: 'transcribe',
@@ -346,10 +350,18 @@ export const useMediaOperations = () => {
   const detectBuiltins = useMemo(() => [detectSpeechBuiltin()], []);
   const detectSpot = useServiceSpot({
     task: TASKS.DETECT_SPEECH,
+    include: offersSegments,
     project,
     services: availableServices,
     builtins: detectBuiltins,
     storageId: 'detect_speech',
+  });
+  const speakersSpot = useServiceSpot({
+    task: TASKS.DETECT_SPEECH,
+    include: offersSpeakers,
+    project,
+    services: availableServices,
+    storageId: 'identify_speakers',
   });
 
   // The media endpoint needs auth, and a <video src> can't carry an
@@ -918,8 +930,8 @@ export const useMediaOperations = () => {
   // What a run of speech detection found, said once its proposals are drawn:
   // a run lands them in one update, and its count is what the transcript
   // shows. Nothing found, or nothing left to propose, warns.
-  // A detection run as Transcribe's first step (`landingRef`) is handed the
-  // proposals instead, and the run's own toast says how it went: only
+  // A detection run with a step after it (`landingRef`) is handed the
+  // proposals instead, and the last step's toast says how it went: only
   // finding nothing is said here.
   const landedSeen = useRef(vad.landed);
   const landingRef = useRef(null);
@@ -929,16 +941,16 @@ export const useMediaOperations = () => {
     const landing = landingRef.current;
     landingRef.current = null;
     const { found, text } = detectionSummary(vad, detectSpot.options);
-    // As Transcribe's first step over a document whose segments already
+    // As a step of Transcribe over a document whose segments already
     // cover all it found, what is said is that there is nothing to transcribe.
-    if (!found && landing && vad.foundCount > 0) {
+    if (!found && landing?.transcribing && vad.foundCount > 0) {
       notifyWarning(
         t('Nothing left to transcribe. Every stretch speech detection found has a segment.'),
         t('Transcribe'),
       );
     } else if (!found) notifyWarning(text, t('Speech detection'));
     else if (!landing) notifySuccess(text, t('Speech detection complete'));
-    landing?.(vad.proposals);
+    landing?.onEnded(vad.proposals);
   }, [vad, detectSpot.options]);
 
   // Media playback operations. This is the player's ref callback, so it runs
@@ -1432,17 +1444,20 @@ export const useMediaOperations = () => {
   // carrying `channel` and `speaker` beside the ids, so the service hears
   // that channel alone and writes the speaker on every segment. Null runs
   // the whole recording as it always did.
-  // A service that takes regions is sent the run's proposals as `regions`
-  // (transcribeRegions.js), and fills them at their own times.
+  // A service that needs or accepts segments is sent the run's proposals as
+  // `regions` (transcribeRegions.js), and fills them at their own times.
   //
-  // `detectFirst` runs speech detection as the run's first step, with the
-  // method and options chosen for it, over the same channels, and the
-  // service is sent what it proposes. The document is held from the start,
-  // and the banner lists the two steps. A detection that is stopped, fails
+  // `detectWith` (a spot) runs speech detection as the run's first step,
+  // with the method and options chosen for it, over the same channels.
+  // `labelWith` (a spot) then has a speaker identification service name the
+  // speaker of each proposal, those detection made or else those on the
+  // document. Each step is sent what the one before it replied, and the
+  // transcription service what the last one did. The document is held from
+  // the start, and the banner lists the steps. A step that is stopped, fails
   // or proposes nothing ends the run there, and says so itself.
   const proposals = vad.proposals;
   const handleTranscribe = useCallback(
-    ({ channels = null, detectFirst = false } = {}) => {
+    ({ channels = null, detectWith = null, labelWith = null } = {}) => {
       const service = transcribeSpot.service;
       if (!service)
         return Promise.resolve(t('No transcription service is online for this project.'));
@@ -1483,12 +1498,18 @@ export const useMediaOperations = () => {
       // the service has taken it and the dialog has closed: up before then,
       // behind the open dialog, its Stop could not be reached.
       const channelSteps = runs.length > 1 ? runs.map(channelName) : null;
-      // The step a channel's request is, after detection when it goes first.
-      const firstChannelStep = detectFirst ? 1 : 0;
+      // The steps before transcription, each a detect-speech run.
+      const before = [
+        ...(detectWith ? [{ spot: detectWith, label: t('Detect speech'), labels: false }] : []),
+        ...(labelWith ? [{ spot: labelWith, label: t('Identify speakers'), labels: true }] : []),
+      ];
+      const detectFirst = before.length > 0;
+      // The step a channel's request is, after the steps before it.
+      const firstChannelStep = before.length;
       const lock = acquireWriteLock(t('Transcribe'), {
         onCancel: stopTranscribe,
         steps: detectFirst
-          ? [t('Detect speech'), ...(channelSteps ?? [t('Transcribe')])]
+          ? [...before.map((step) => step.label), ...(channelSteps ?? [t('Transcribe')])]
           : channelSteps,
         shown: false,
       });
@@ -1513,37 +1534,52 @@ export const useMediaOperations = () => {
         };
         try {
           if (detectFirst) {
-            // Started once detection has: the dialog closes, and the banner
-            // shows the run. Not started, the dialog says why. Stop stops
-            // the detection, which says so.
-            lock.step(0);
+            // Started once the first step has: the dialog closes, and the
+            // banner shows the run. Not started, the dialog says why. Stop
+            // stops the step going on, which says so.
             transcribeStopRef.current = () => {
               stopped = true;
               onStop();
               vad.cancel();
             };
-            // Stop ends the run at once, whether or not the detection has
-            // answered yet: a service slow to honour the stop, or a landing
-            // the tab went before drawing, must not keep the document held
-            // behind a Stop that does nothing.
-            const found = await Promise.race([
-              new Promise((resolve) => {
-                detectSpeechRef
-                  .current({ channels, holder: lock, onEnded: resolve })
-                  .then((reason) => launch.settle(reason));
-              }),
-              stopping.then(() => null),
-            ]);
+            let handed = filling;
+            for (const [k, step] of before.entries()) {
+              lock.step(k);
+              // Stop ends the run at once, whether or not the step has
+              // answered yet: a service slow to honour the stop, or a landing
+              // the tab went before drawing, must not keep the document held
+              // behind a Stop that does nothing.
+              const found = await Promise.race([
+                new Promise((resolve) => {
+                  detectSpeechRef
+                    .current({
+                      channels,
+                      holder: lock,
+                      onEnded: resolve,
+                      spot: step.spot,
+                      regions: step.labels ? handed : null,
+                      label: step.label,
+                    })
+                    .then((reason) => {
+                      // A later step refused: the dialog has closed.
+                      if (launch.settled && reason) notifyError(reason, step.label);
+                      else launch.settle(reason);
+                    });
+                }),
+                stopping.then(() => null),
+              ]);
+              if (!found?.length) return;
+              if (stopped) {
+                notifyInfo(t('Stopped. The transcript is unchanged.'), t('Transcribe'));
+                return;
+              }
+              handed = found;
+            }
             transcribeStopRef.current = () => {
               stopped = true;
               onStop();
             };
-            if (!found?.length) return;
-            if (stopped) {
-              notifyInfo(t('Stopped. The transcript is unchanged.'), t('Transcribe'));
-              return;
-            }
-            filling = found;
+            filling = handed;
             lock.step(firstChannelStep);
             // The banner is up, and a new step starts with a blank line.
             lock.report({ message: t('Starting the service…') });
@@ -1754,11 +1790,17 @@ export const useMediaOperations = () => {
   // and when the document's kept proposals change under it (a History version
   // opened), since what it found would be dropped. Each says so.
   //
-  // As Transcribe's first step it is given the run's lock as `holder`: its
+  // As a step of Transcribe it is given the run's lock as `holder`: its
   // progress goes on Transcribe's banner, under that run's steps, and its
-  // stop is that run's Stop. `onEnded` is then handed the proposals it
-  // landed, once they are drawn, or null when it stopped, failed or did not
-  // start. Its stops and failures are said here as ever.
+  // stop is that run's Stop. `onEnded` is handed the proposals it landed,
+  // once they are drawn, or null when it stopped, failed or did not start,
+  // for the step after it. Its stops and failures are said here as ever.
+  //
+  // `spot` is the method's spot, speech detection's unless another is named.
+  // `regions` are proposals to hand the service, which a speaker
+  // identification service that needs segments replies to with each one's
+  // speaker. Its reply takes their place. `label` names the run on its
+  // banner.
   const detection = useRef(null); // { holder, left, service } of the run going on
   const cancelRef = useRef(cancelRequest);
   cancelRef.current = cancelRequest;
@@ -1768,7 +1810,7 @@ export const useMediaOperations = () => {
       // (the tab went first) is handed none, so its run ends.
       const landing = landingRef.current;
       landingRef.current = null;
-      landing?.(null);
+      landing?.onEnded(null);
       const run = detection.current;
       if (!run) return;
       run.left = true;
@@ -1790,8 +1832,15 @@ export const useMediaOperations = () => {
     [],
   );
   const handleDetectSpeech = useCallback(
-    ({ channels = null, holder = null, onEnded = null } = {}) => {
-      const service = detectSpot.service;
+    ({
+      channels = null,
+      holder = null,
+      onEnded = null,
+      spot = detectSpot,
+      regions: handed = null,
+      label = t('Detect speech'),
+    } = {}) => {
+      const service = spot.service;
       const runs = channels?.length ? channels : [null];
       const launch = launchOf();
       const run = { holder: null, left: false, service: !!service, ended: false, step: !!holder };
@@ -1807,7 +1856,7 @@ export const useMediaOperations = () => {
           };
           holder.show();
         } else {
-          run.holder = runSlot.show(t('Detect speech'), {
+          run.holder = runSlot.show(label, {
             onCancel,
             steps: runs.length > 1 ? runs.map(channelName) : null,
           });
@@ -1817,10 +1866,10 @@ export const useMediaOperations = () => {
       };
       // What it landed is handed on by the effect on `vad.landed`, once
       // drawn. Every other ending hands on nothing.
-      if (onEnded) landingRef.current = onEnded;
+      if (onEnded) landingRef.current = { onEnded, transcribing: !!holder };
       const handOnNothing = () => {
         if (!onEnded) return;
-        if (landingRef.current === onEnded) landingRef.current = null;
+        if (landingRef.current?.onEnded === onEnded) landingRef.current = null;
         onEnded(null);
       };
       const end = () => {
@@ -1878,7 +1927,7 @@ export const useMediaOperations = () => {
         return Promise.resolve(reason);
       };
       if (isProcessing) return refuse(t('Another service run is in progress.'));
-      const missing = Object.values(detectSpot.params.errors);
+      const missing = Object.values(spot.params.errors);
       if (missing.length) return refuse(missing[0]);
 
       detection.current = run;
@@ -1897,10 +1946,11 @@ export const useMediaOperations = () => {
               doc.document.id,
               service.serviceId,
               {
-                ...detectSpot.params.coerced(),
+                ...spot.params.coerced(),
                 documentId: doc.document.id,
                 projectId: project.id,
                 ...(channel ? { channel: channel.channel, speaker: channel.speaker || '' } : {}),
+                ...(handed ? { regions: regionsOf(handed, channel) } : {}),
               },
               {
                 errorMessage: t('{name} reported an error.', { name: service.serviceName }),
@@ -1948,7 +1998,10 @@ export const useMediaOperations = () => {
           }
           if (!run.left) {
             landing = true;
-            vad.acceptServiceRegions(regions);
+            vad.acceptServiceRegions(regions, {
+              key: spot.selection,
+              name: service.serviceName || service.serviceId,
+            });
           }
         } catch (error) {
           // Refused or lost before the service took it: nothing started, and
@@ -1987,8 +2040,37 @@ export const useMediaOperations = () => {
     },
     [detectSpot, vad, runSlot, requestService, cancelRequest, isProcessing, project, doc],
   );
-  // Transcribe's first step, read when its run gets there.
+  // Transcribe's steps before it, read when its run gets there, and a step
+  // after detection.
   detectSpeechRef.current = handleDetectSpeech;
+
+  // The dialog's run with no transcription: speech detection by `detectWith`
+  // (a spot), speaker identification by `labelWith` (a spot), or the one
+  // then the other, which is handed what the first landed. Each is a run of
+  // its own on the banner. With identification alone, it is handed the
+  // proposals on the document.
+  const handleFindSpeech = useCallback(
+    ({ channels = null, detectWith = null, labelWith = null } = {}) => {
+      const label = (handed) =>
+        detectSpeechRef.current({
+          channels,
+          spot: labelWith,
+          regions: handed,
+          label: t('Identify speakers'),
+        });
+      if (!labelWith) return handleDetectSpeech({ channels, spot: detectWith ?? detectSpot });
+      if (!detectWith) return label(proposals);
+      return handleDetectSpeech({
+        channels,
+        spot: detectWith,
+        onEnded: (found) => {
+          if (!found?.length) return;
+          label(found).then((reason) => reason && notifyError(reason, t('Identify speakers')));
+        },
+      });
+    },
+    [handleDetectSpeech, detectSpot, proposals],
+  );
 
   // Deleting a segment takes its text with it by default: a segment IS its
   // utterance, and the row asks first only when annotations are built on that
@@ -2557,6 +2639,7 @@ export const useMediaOperations = () => {
     // Service spots (method + options)
     transcribeSpot,
     detectSpot,
+    speakersSpot,
     isProcessing,
 
     // Upload state
@@ -2617,6 +2700,7 @@ export const useMediaOperations = () => {
     handleTranscribe,
     showTranscribeRun,
     handleDetectSpeech,
+    handleFindSpeech,
 
     // Service discovery
     discoverServices,

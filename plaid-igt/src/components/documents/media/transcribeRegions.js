@@ -1,21 +1,20 @@
-import { takesRegions } from '@larc-iu/plaid-client';
+import { takesSegments } from './speechSteps.js';
 
 // Transcription inside the proposed segments. A transcription service that
-// declares `regions: true` is sent the speech-detection proposals on screen,
+// needs or accepts segments is sent the speech-detection proposals on screen,
 // and writes each one's text there, at the proposal's own times. One fixed
 // rule says which proposals a request carries: a run over the whole recording
 // takes every proposal, a run over one channel takes that channel's. A run
 // with none transcribes its whole audio, as before. A service that declares
-// nothing is sent nothing.
+// neither is sent nothing.
 
 /**
- * The regions one run of `service` is sent: `[{timeBegin, timeEnd, speaker?}]`.
- * @param {object|null} service  the chosen transcription service
+ * The proposals of one run as a request hands them on:
+ * `[{timeBegin, timeEnd, speaker?}]`.
  * @param {Array} proposals  the proposals on screen (useVadProposals)
  * @param {{channel: number}|null} run  the channel, or null for the recording
  */
-export function regionsFor(service, proposals, run) {
-  if (!takesRegions(service)) return [];
+export function regionsOf(proposals, run) {
   return (proposals || [])
     .filter((p) => run == null || p.channel === run.channel)
     .map((p) => ({
@@ -23,6 +22,16 @@ export function regionsFor(service, proposals, run) {
       timeEnd: p.timeEnd,
       ...(p.speaker ? { speaker: p.speaker } : {}),
     }));
+}
+
+/**
+ * The regions one run of `service` is sent.
+ * @param {object|null} service  the chosen transcription service
+ * @param {Array} proposals  the proposals on screen (useVadProposals)
+ * @param {{channel: number}|null} run  the channel, or null for the recording
+ */
+export function regionsFor(service, proposals, run) {
+  return takesSegments(service) ? regionsOf(proposals, run) : [];
 }
 
 /**

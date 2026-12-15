@@ -5,8 +5,8 @@ import { wavBytes } from './bugbash/harness.mjs';
 import { mediaFingerprint } from '../src/domain/media/mediaFingerprint.js';
 
 // Speech detection as Transcribe's first step. A transcription service this
-// spec serves declares `regions` and `detectSpeechFirst`, so the
-// Speech-to-text dialog offers Detect speech beside Transcribe. The document
+// spec serves needs segments, so the Speech-to-text dialog offers Detect
+// speech beside Transcribe. The document
 // keeps two proposals, so the box starts off, and they are what the service is sent, with no
 // detection. Turned on, a detection service served here proposes two other
 // stretches in their place,
@@ -74,7 +74,7 @@ test.beforeAll(async () => {
           ],
         });
       },
-      { tasks: [TASKS.DETECT_SPEECH] },
+      { tasks: [TASKS.DETECT_SPEECH], writes: ['segments'] },
     ),
     client.messages.serve(
       projectId,
@@ -91,7 +91,7 @@ test.beforeAll(async () => {
           segmentsEmpty: 2,
         });
       },
-      { tasks: [TASKS.TRANSCRIBE], regions: true, detectSpeechFirst: true },
+      { tasks: [TASKS.TRANSCRIBE], writes: ['transcript'], needs: ['segments'] },
     ),
   );
   await expect
