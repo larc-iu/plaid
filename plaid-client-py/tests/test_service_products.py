@@ -65,9 +65,11 @@ def test_a_speech_service_is_handed_only_what_an_earlier_step_makes(task, kwargs
         build_extras([task], **kwargs)
 
 
-def test_a_transcriber_may_need_segments_and_speakers():
-    extras = build_extras([TASKS.TRANSCRIBE], writes=['transcript'], needs=['segments', 'speakers'])
-    assert extras['needs'] == ['segments', 'speakers']
+def test_a_transcriber_may_accept_speakers_but_not_need_them():
+    extras = build_extras([TASKS.TRANSCRIBE], writes=['transcript'], needs=['segments'], accepts=['speakers'])
+    assert extras['accepts'] == ['speakers']
+    with pytest.raises(ValueError):
+        build_extras([TASKS.TRANSCRIBE], writes=['transcript'], needs=['segments', 'speakers'])
 
 
 def test_needs_and_accepts_come_with_writes():

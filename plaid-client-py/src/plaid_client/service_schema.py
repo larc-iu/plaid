@@ -242,6 +242,8 @@ def _check_products(tasks, writes, needs, accepts):
         raise ValueError('a transcribe service writes the transcript')
     if any(task in tasks for task in _SPEECH_WRITES):
         _check_speech_inputs(writes, needs + accepts)
+        if PRODUCTS.SPEAKERS in needs:
+            raise ValueError('a speech service may accept speakers, never need them: no step is sure to make them')
 
 
 # The speech steps in the order they run. A speech service is one step, the

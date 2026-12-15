@@ -2269,6 +2269,8 @@ A product is in one list at most, and `needs` or `accepts` come with `writes`.
 In Python, `build_extras(..., writes=[...], needs=[...], accepts=[...])` refuses a declaration that breaks these rules, and in JavaScript `serviceWrites`, `serviceNeeds` and `serviceAccepts` read the lists.
 
 A `transcribe` or `detect-speech` service must declare `writes`.
+Such a service needs or accepts only `segments` or `speakers`, and only what comes before its own step in the order `segments`, `speakers`, `transcript`.
+It may accept `speakers`, beside `segments`, but never needs them.
 A `transcribe` service writes `transcript`, and `segments` as well when it always finds its own segments.
 A `detect-speech` service writes `segments`, `speakers` or both, and writes nothing to the document.
 It returns `segments` in its result (see <<Service results>>), with a `speaker` on each when it writes `speakers`.
