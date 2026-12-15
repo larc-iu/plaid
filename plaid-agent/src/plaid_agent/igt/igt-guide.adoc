@@ -1927,8 +1927,9 @@ A model is used whether or not it beats the most-frequent-analysis score.
 Trainings scored before this score was recorded show neither.
 A translation model gives its scores on the test sentences, chrF and BLEU, each from 0 to 100, higher being better.
 A transcription model gives its character error rate (CER) and word error rate (WER) on the test segments, as percentages, lower being better.
-A tagger gives how many words of the test sentences it tags correctly, or morphemes for a morpheme field, a word with no value counting as right when the tagger gives it none.
-Under it are the most-frequent-value score on the same words and the tagger's score on the words with no most frequent value, as for analysis.
+A tagger gives how many words of the test sentences it tags correctly, or morphemes for a morpheme field, counting only the words that have a correct value or a value from the tagger, so a word with no value that the tagger leaves empty is not counted.
+Under it is the most-frequent-value score, counted the same way on its own values, so of its own number of words, and the tagger's score on the words with no most frequent value.
+A word whose form the training sentences most often leave empty has a most frequent value, which is no value.
 A translation field whose language is not set says so in its block, holds its **Train now**, and trains nothing.
 A translation field trains whatever its language.
 For a language the translation model has not seen before, its block says the model learns it from the project's translations alone.

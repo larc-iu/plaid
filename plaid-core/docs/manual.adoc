@@ -3240,9 +3240,11 @@ A field trains from the same number of sentences as a gloss field, and grows and
 A tag field takes no part in the choice of the project's split, so turning tagging on moves no other field's test set.
 It is split by the same rule over the project's documents and its own sentences, and keeps the project's held-out documents unless they hold too few of its sentences.
 
-A model is scored on every unit of its held-out sentences, those with no value included.
-Its score is the share it gets right, recorded under the gloss model's keys, `word_accuracy` over `words`, a morpheme field's morphemes counting as its words.
-Beside it, as for a gloss model, are the most frequent value of each form in the training sentences, none when two tie or the form is new, and the model's score on the units that baseline leaves unanswered.
+A score counts only the units of the held-out sentences whose correct value or scored answer is a value, so a miss and a value added to a blank unit are both wrong, and a blank unit left blank is not counted.
+The model's score is the share of those it gets right, recorded under the gloss model's keys, `word_accuracy` over `words`, a morpheme field's morphemes counting as its words, and none when no unit counts.
+Beside it, as for a gloss model, is the most frequent value of each form in the training sentences, scored the same way on its own answers, `baseline_correct` of its own total `baseline_words`.
+A form seen in training whose most frequent value is blank is answered "no value", and only a new form or a tie goes unanswered, which is scored as no value.
+The third figure, `correct_on_baseline_unanswered` of `baseline_unanswered`, is the model's right answers among the units the baseline leaves unanswered, counted by the same rule on the model's answers.
 A model that does not beat that baseline is still used, and one that predicts no value at all fails.
 The held-out report has a gloss report's shape, each unit's `expected` and `predicted` a value, `''` for no value, and its mix-ups pair two values.
 
