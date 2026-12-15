@@ -103,7 +103,13 @@ export const ConcordancePanel = ({ conc, selectedItem, canEdit, onAddExample }) 
                       (ex) => ex?.document === g.docId && ex?.token === tokenId,
                     );
                   return (
-                    <div key={row.sentenceId} className="group flex items-start">
+                    // The whole row shades under the pointer, the button's
+                    // end of it too, so the link's own shade is not drawn
+                    // over it.
+                    <div
+                      key={row.sentenceId}
+                      className="group flex items-start hover:bg-muted/50 [&>a:hover]:bg-transparent"
+                    >
                       <ContextRow
                         row={row}
                         to={sentenceTo(g.projectId, g.docId, row.sentenceId)}
