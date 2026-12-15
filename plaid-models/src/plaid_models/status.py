@@ -60,8 +60,11 @@ keep-the-better compares it.
 A tag unit (task ``tag``, unit id and ``layerId`` the field's span layer
 id) has ``level``, ``word`` or ``morpheme``: the field's values are on
 words or on morphemes. Its scores are a gloss unit's keys, its "words"
-being its units, words or morphemes (``plaid_models.tasks``), and its
-baseline keys the most frequent value's (``plaid_models.baseline``). Its
+being the units counted, the words or morphemes whose correct value or the
+model's answer is a value (``plaid_models.plugins.tagging``), and its
+baseline keys the most frequent value's (``plaid_models.baseline``), with
+``baselineWords`` the baseline's own total, which its
+``baselineCorrectWords`` are of. Its
 counts of "sentences" count sentences with a value a person gave.
 
 Every history entry has ``asked``: whether a person asked for that
@@ -184,7 +187,10 @@ EXTRA_SCORES = (('gloss_mer', 'glossMer'), ('segmentation_f1', 'segmentationF1')
                 # answer, and how many of those the model got right.
                 ('baseline_correct', 'baselineCorrectWords'),
                 ('baseline_unanswered', 'baselineUnansweredWords'),
-                ('correct_on_baseline_unanswered', 'correctOnBaselineUnansweredWords'))
+                ('correct_on_baseline_unanswered', 'correctOnBaselineUnansweredWords'),
+                # A tag model's baseline counts by its own answers, so its
+                # right units are of this total, not of ``heldOutWords``.
+                ('baseline_words', 'baselineWords'))
 
 
 def extra_scores(scores: Optional[dict]) -> dict:

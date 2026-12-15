@@ -21,13 +21,16 @@ lowercased forms of the units before and after it or the sentence's start
 and end, and for a morpheme its gloss (the project's first gloss field in
 layer order, any provenance) and its type, where it has them.
 
-Scores (``score``): the units of every held-out example, valued or blank,
-are scored, one right when the model's label is the unit's, ``''`` included.
-They go by the gloss task's keys: ``words`` the units scored, ``correct``
-those right, ``word_accuracy`` the share, ``predicted_words`` those the
-model gave a value. The report rows are the gloss report's, each unit a
-word whose ``expected`` and ``predicted`` are its values, ``''`` for none
-(``reports.build_tag_report``).
+Scores (``score``): a unit of a held-out example counts when its correct
+value or the model's answer is a value. A unit blank and left blank counts
+not at all, so a miss (a value given none or another value) and an
+addition (a blank given a value) are both wrong. They go by the gloss
+task's keys: ``words`` the units counted, ``correct`` those right,
+``word_accuracy`` the share (None when none counts), ``predicted_words``
+those the model gave a value. The report rows are the gloss report's, each
+unit a word whose ``expected`` and ``predicted`` are its values, ``''`` for
+none, every unit kept (so a row reads as its sentence), one blank and left
+blank marked ``counted: False`` (``reports.build_tag_report``).
 
 Write contract: a request names the document (``document_id``), with the
 project and its layers' ids as the app's Tag step sends them, which the
@@ -156,6 +159,11 @@ def features(units: List[dict]) -> List[List[str]]:
     return out
 
 
+def counted(expected: str, got: str) -> bool:
+    """Whether a unit counts in a tag score: its correct value or the answer is a value."""
+    return expected != NO_VALUE or got != NO_VALUE
+
+
 def score(examples: List[dict], predictions: List[List[str]]) -> dict:
     """The held-out scores of ``predictions`` (one label per unit of each
     example) with the report's rows under ``sentences``."""
@@ -165,10 +173,14 @@ def score(examples: List[dict], predictions: List[List[str]]) -> dict:
         row = []
         for u, got in zip(e['units'], labels):
             ok = got == u['value']
-            words += 1
-            right += ok
             given += got != NO_VALUE
-            row.append({'form': u['form'], 'expected': u['value'], 'predicted': got, 'correct': ok})
+            entry = {'form': u['form'], 'expected': u['value'], 'predicted': got, 'correct': ok}
+            if counted(u['value'], got):
+                words += 1
+                right += ok
+            else:
+                entry['counted'] = False
+            row.append(entry)
         rows.append({'id': e['id'], 'words': row})
     return {'word_accuracy': right / words if words else None, 'words': words, 'correct': right,
             'predicted_words': given, 'sentences': rows}

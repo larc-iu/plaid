@@ -173,7 +173,8 @@ export const modelScore = (entry) => {
 /**
  * The baseline's figures beside a gloss model's score, from the same entry:
  * `{right, words, share, unanswered}`, the test words the baseline analyzes
- * right of `heldOutWords`, and `unanswered` the test words it cannot answer
+ * right of `heldOutWords` (a tag model's of `baselineWords`, its own total),
+ * and `unanswered` the test words it cannot answer
  * with the model's right among them, `{right, words, share}`, or null when
  * there are none or the counts are missing. Null when the entry has no
  * baseline (a training scored before baselines were recorded) or its
@@ -181,12 +182,14 @@ export const modelScore = (entry) => {
  */
 export const baselineScore = (entry) => {
   const right = count(entry?.baselineCorrectWords);
-  const words = count(entry?.heldOutWords);
+  // A tag model's baseline is counted on its own answers, of its own total.
+  const all = count(entry?.heldOutWords);
+  const words = entry?.baselineWords !== undefined ? count(entry.baselineWords) : all;
   if (right === null || !words || right > words) return null;
   const n = count(entry?.baselineUnansweredWords);
   const got = count(entry?.correctOnBaselineUnansweredWords);
   const unanswered =
-    n && n <= words && got !== null && got <= n ? { right: got, words: n, share: got / n } : null;
+    n && n <= all && got !== null && got <= n ? { right: got, words: n, share: got / n } : null;
   return { right, words, share: right / words, unanswered };
 };
 
@@ -1091,7 +1094,8 @@ export const controlService = (services, serviceId) =>
  */
 const METRICS = [
   { key: 'heldOutCorrectWords', kind: 'count', of: 'heldOutWords' },
-  { key: 'baselineCorrectWords', kind: 'count', of: 'heldOutWords' },
+  // A tag model's baseline is of its own total (`baselineWords`), none of which is no figure.
+  { key: 'baselineCorrectWords', kind: 'count', of: 'heldOutWords', ownOf: 'baselineWords' },
   // Out of the words the baseline cannot answer, none of which is no figure.
   {
     key: 'correctOnBaselineUnansweredWords',
@@ -1117,8 +1121,9 @@ const metricOf = (m, entry) => {
   const value = metricValue(m.kind, entry[m.key]);
   if (value === null) return null;
   if (m.kind !== 'count') return { value, of: null };
-  const of = count(entry[m.of]);
-  return of !== null && value <= of && (of > 0 || !m.some) ? { value, of } : null;
+  const own = !!m.ownOf && entry[m.ownOf] !== undefined;
+  const of = count(entry[own ? m.ownOf : m.of]);
+  return of !== null && value <= of && (of > 0 || !(m.some || own)) ? { value, of } : null;
 };
 
 /**

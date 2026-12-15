@@ -5,9 +5,15 @@ sentences by the model's own whole-word measure.
 A tag model's baseline is the same rule over its units (words, or the
 morphemes of a morpheme field): each test unit gets the value its form has
 most often among the training sentences' units, ``''`` ("no value")
-counted as a value as the model learns it, and it is right when that is
-the unit's value, ``''`` included. Every unit of the test sentences is
-scored, as the model's own score counts them.
+counted as a value as the model learns it. So a seen form whose most
+frequent value is ``''`` is answered "no value", and only an unseen form
+or a tie goes unanswered, which is scored as "no value". It is scored by
+the model's own rule (``plugins.tagging.counted``) on its own answers: a
+unit counts when its correct value or the baseline's answer is a value, so
+its total, ``baseline_words``, may differ from the model's ``words``.
+``baseline_unanswered`` is the units the baseline leaves unanswered that
+count by that rule on the model's answers, and
+``correct_on_baseline_unanswered`` the model's right ones among them.
 
 For each test word, the baseline answers the analysis (morphemes and their
 glosses) its form has most often among the words of the training sentences.
@@ -103,6 +109,8 @@ def baseline_scores(plugin_name: str, train: Iterable[dict], held_out: Iterable[
     read = READERS.get(plugin_name)
     if read is None:
         return {}
+    if read is tag_units:
+        return tag_baseline_scores(train, held_out, rows)
     table = build_table(w for ex in train for w in read(ex))
     tested = [w for ex in held_out for w in read(ex)]
     right, unanswered = 0, []
@@ -116,6 +124,30 @@ def baseline_scores(plugin_name: str, train: Iterable[dict], held_out: Iterable[
     verdicts = [bool(w.get('correct')) for r in rows or [] for w in r.get('words') or []]
     if rows is not None and len(verdicts) == len(tested):
         out['correct_on_baseline_unanswered'] = sum(verdicts[i] for i in unanswered)
+    return out
+
+
+def tag_baseline_scores(train: Iterable[dict], held_out: Iterable[dict], rows: Optional[List[dict]] = None) -> dict:
+    """A tag model's baseline (see above), with ``rows`` its ``score``'s report rows."""
+    from .plugins.tagging import NO_VALUE, counted
+    table = build_table(w for ex in train for w in tag_units(ex))
+    tested = [w for ex in held_out for w in tag_units(ex)]
+    right = total = 0
+    unanswered = []
+    for i, (form, expected) in enumerate(tested):
+        got = answer(table, form)
+        if got is None:
+            unanswered.append(i)
+        said = NO_VALUE if got is None else got
+        if counted(expected, said):
+            total += 1
+            right += said == expected
+    out = {'baseline_correct': right, 'baseline_words': total}
+    units = [w for r in rows or [] for w in r.get('words') or []]
+    if rows is not None and len(units) == len(tested):
+        mine = [units[i] for i in unanswered if counted(units[i]['expected'], units[i]['predicted'])]
+        out['baseline_unanswered'] = len(mine)
+        out['correct_on_baseline_unanswered'] = sum(bool(u['correct']) for u in mine)
     return out
 
 

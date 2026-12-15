@@ -369,19 +369,19 @@ export const TAG_METRIC_LABELS = {
     heldOutCorrectWords: {
       name: msg('Words right'),
       definition: msg(
-        'Words whose value matches the correct one, no value included. Higher is better.',
+        'Of the words with a correct value or a value from the model, those whose value matches the correct one. A word with neither is not counted. Higher is better.',
       ),
     },
     baselineCorrectWords: {
       name: msg('Most frequent value: words right'),
       definition: msg(
-        'Words right when each word gets the value its form has most often in the training sentences, none when two tie or the form is new. Higher is better.',
+        'Words right when each word gets the value its form has most often in the training sentences, none when two tie or the form is new, counted the same way on these values. Higher is better.',
       ),
     },
     correctOnBaselineUnansweredWords: {
       name: msg('Model right where there is no most frequent value'),
       definition: msg(
-        'Of the words whose form is new or whose values tie in the training sentences, those the model gets right. Higher is better.',
+        'Of the words whose form is new or whose values tie in the training sentences, counted as for the model, those the model gets right. Higher is better.',
       ),
     },
   },
@@ -389,19 +389,19 @@ export const TAG_METRIC_LABELS = {
     heldOutCorrectWords: {
       name: msg('Morphemes right'),
       definition: msg(
-        'Morphemes whose value matches the correct one, no value included. Higher is better.',
+        'Of the morphemes with a correct value or a value from the model, those whose value matches the correct one. A morpheme with neither is not counted. Higher is better.',
       ),
     },
     baselineCorrectWords: {
       name: msg('Most frequent value: morphemes right'),
       definition: msg(
-        'Morphemes right when each morpheme gets the value its form has most often in the training sentences, none when two tie or the form is new. Higher is better.',
+        'Morphemes right when each morpheme gets the value its form has most often in the training sentences, none when two tie or the form is new, counted the same way on these values. Higher is better.',
       ),
     },
     correctOnBaselineUnansweredWords: {
       name: msg('Model right where there is no most frequent value'),
       definition: msg(
-        'Of the morphemes whose form is new or whose values tie in the training sentences, those the model gets right. Higher is better.',
+        'Of the morphemes whose form is new or whose values tie in the training sentences, counted as for the model, those the model gets right. Higher is better.',
       ),
     },
   },

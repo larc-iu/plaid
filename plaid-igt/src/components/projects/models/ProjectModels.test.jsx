@@ -3397,6 +3397,7 @@ describe('the Tagging section', () => {
       heldOutWords: 80,
       heldOutCorrectWords: 72,
       baselineCorrectWords: 60,
+      baselineWords: 75,
       baselineUnansweredWords: 10,
       correctOnBaselineUnansweredWords: 7,
       inUse: true,
@@ -3425,6 +3426,7 @@ describe('the Tagging section', () => {
       heldOutWords: 80,
       heldOutCorrectWords: 72,
       baselineCorrectWords: 60,
+      baselineWords: 75,
       baselineUnansweredWords: 10,
       correctOnBaselineUnansweredWords: 7,
     },
@@ -3463,6 +3465,7 @@ describe('the Tagging section', () => {
               words: [
                 { form: 'the', expected: 'DET', predicted: 'DET', correct: true },
                 { form: 'oh', expected: '', predicted: 'N', correct: false },
+                { form: 'ah', expected: '', predicted: '', correct: true, counted: false },
               ],
             },
           ],
@@ -3511,12 +3514,34 @@ describe('the Tagging section', () => {
       / on 120 sentences\. On the current 12 test sentences it tags 72 of 80 words correctly \(90%\)\. Higher is better\.$/,
     );
     expect(b.querySelector('[data-testid="baseline"]').textContent).toBe(
-      'Most frequent value: 60 of 80 words correct (75%). On the 10 words with no most frequent value, this model has 7 correct (70%).',
+      'Most frequent value: 60 of 75 words correct (80%). On the 10 words with no most frequent value, this model has 7 correct (70%).',
     );
     expect(button(b, 'Train now')).not.toBe(null);
     expect(v.container.querySelector('[data-testid="model-about"]').textContent).toContain(
       'CRF tagger',
     );
+  });
+
+  it('shows no figure where nothing was counted', async () => {
+    const none = {
+      heldOutWords: 0,
+      heldOutCorrectWords: 0,
+      wordAccuracy: null,
+      baselineCorrectWords: 0,
+      baselineWords: 0,
+      baselineUnansweredWords: 0,
+      correctOnBaselineUnansweredWords: 0,
+    };
+    const v = await mount(
+      tagProject(status({ pos: tagUnit({ model: { ...tagUnit().model, ...none } }) })),
+      { path: at },
+    );
+    await settle(v);
+    const b = block(v.container, 'pos');
+    expect(b.querySelector('[data-testid="model-in-use"]').textContent).toMatch(
+      / on 120 sentences\.$/,
+    );
+    expect(b.querySelector('[data-testid="baseline"]')).toBe(null);
   });
 
   it('counts morphemes for a morpheme field', async () => {
@@ -3532,7 +3557,7 @@ describe('the Tagging section', () => {
       'it tags 72 of 80 morphemes correctly (90%).',
     );
     expect(b.querySelector('[data-testid="baseline"]').textContent).toBe(
-      'Most frequent value: 60 of 80 morphemes correct (75%). On the 10 morphemes with no most frequent value, this model has 7 correct (70%).',
+      'Most frequent value: 60 of 75 morphemes correct (80%). On the 10 morphemes with no most frequent value, this model has 7 correct (70%).',
     );
   });
 
@@ -3546,7 +3571,7 @@ describe('the Tagging section', () => {
     const scores = v.container.querySelector('[data-testid="scores"]');
     expect(all(scores, 'tbody tr').map((r) => texts(r, 'td').slice(0, 2))).toEqual([
       ['Words right', '72 of 80 (90%)'],
-      ['Most frequent value: words right', '60 of 80 (75%)'],
+      ['Most frequent value: words right', '60 of 75 (80%)'],
       ['Model right where there is no most frequent value', '7 of 10 (70%)'],
     ]);
     const mix = v.container.querySelector('[data-testid="mix-ups"]');
@@ -3557,6 +3582,8 @@ describe('the Tagging section', () => {
     const wrong = first.querySelector('[data-wrong]');
     expect(wrong.textContent).toBe('oh wrongNo valueN');
     expect(wrong.querySelector('[data-differs]').textContent).toBe('N');
+    // A blank left blank stays in its sentence, never marked wrong.
+    expect(all(first, '[data-wrong]')).toHaveLength(1);
   });
 
   it('copies the report as values', async () => {
@@ -3572,8 +3599,8 @@ describe('the Tagging section', () => {
     await settle(v);
     expect(writeText.mock.calls[0][0]).toBe(
       'document\tsentence\tform\tcorrect value\tmodel value\twrong\n' +
-        'Pear story\t4\tthe\tDET\tDET\t\nPear story\t4\toh\t\tN\twrong\n',
+        'Pear story\t4\tthe\tDET\tDET\t\nPear story\t4\toh\t\tN\twrong\nPear story\t4\tah\t\t\t\n',
     );
-    expect(notifySuccess).toHaveBeenCalledWith('Copied 2 words.');
+    expect(notifySuccess).toHaveBeenCalledWith('Copied 3 words.');
   });
 });

@@ -161,24 +161,76 @@ def test_a_tiny_crf_trains_and_tags_on_a_cpu(tmp_path):
     artifact = plugin.train(train, tmp_path / 'work', None, lambda m: None)
     scores = plugin.score(artifact, examples([['a', 'house', 'runs', 'oh']]), lambda m: None)
     rows = scores.pop('sentences')
-    assert scores == {'word_accuracy': 1.0, 'words': 4, 'correct': 4, 'predicted_words': 3}
-    # "No value" is predicted as such, and right.
-    assert rows[0]['words'][3] == {'form': 'oh', 'expected': '', 'predicted': '', 'correct': True}
+    # "oh" is blank and left blank: it counts not at all.
+    assert scores == {'word_accuracy': 1.0, 'words': 3, 'correct': 3, 'predicted_words': 3}
+    assert rows[0]['words'][3] == {'form': 'oh', 'expected': '', 'predicted': '', 'correct': True,
+                                   'counted': False}
     model = plugin.load(artifact)
     assert plugin.predict(model, [[{'form': 'the'}, {'form': 'dog'}]]) == [['DET', 'N']]
     assert dict((g, k) for g, k, _ in plugin.recipe(train)) and ('model', 'c1', 0.1) in plugin.recipe(train)
 
 
-def test_the_score_and_the_baseline_count_every_unit_of_the_test_sentences():
+def valued(n_sentences, values_at):
+    """``n_sentences`` sentences of ten units, unit ``values_at`` of each holding the value V."""
+    return [{'id': f's{i}', 'units': [{'form': f'w{i}-{k}', 'gloss': None, 'type': None,
+                                       'value': 'V' if k == values_at else ''} for k in range(10)]}
+            for i in range(n_sentences)]
+
+
+def test_a_score_counts_only_units_with_a_correct_or_proposed_value():
+    held = valued(10, 0)  # 100 units, 10 with a value
+    nothing = tg.score(held, [[''] * 10 for _ in held])
+    nothing.pop('sentences')
+    assert nothing == {'word_accuracy': 0.0, 'words': 10, 'correct': 0, 'predicted_words': 0}
+    # All ten right, and five blanks wrongly given a value.
+    answers = [['V'] + (['X'] if i < 5 else ['']) + [''] * 8 for i in range(10)]
+    some = tg.score(held, answers)
+    rows = some.pop('sentences')
+    assert some == {'word_accuracy': 10 / 15, 'words': 15, 'correct': 10, 'predicted_words': 15}
+    # A blank left blank is kept in its sentence's row, marked not counted, and never wrong.
+    assert rows[0]['words'][2] == {'form': 'w0-2', 'expected': '', 'predicted': '', 'correct': True,
+                                   'counted': False}
+    report = build_tag_report('r1', rows, {}, {})
+    assert (report['heldOutWords'], report['heldOutCorrectWords']) == (15, 10)
+    assert report['mixUps'] == [{'expected': '', 'predicted': 'X', 'count': 5}]
+
+
+def test_the_baseline_is_scored_on_its_own_answers_with_its_own_total():
     train = examples([['the', 'cat', 'oh'], ['the', 'dog']])
     held = examples([['the', 'zzz', 'oh']])
     scores = tg.score(held, [['DET', 'N', 'N']])
     rows = scores.pop('sentences')
-    # Three units scored, the blank ones included: one right, three given a value.
+    # The model gives all three a value: three counted, one right.
     assert scores == {'word_accuracy': 1 / 3, 'words': 3, 'correct': 1, 'predicted_words': 3}
     base = baseline_scores('crf', train, held, rows)
-    # the: DET (right). zzz: unseen, unanswered. oh: '' learned as a value, right.
-    assert base == {'baseline_correct': 2, 'baseline_unanswered': 1, 'correct_on_baseline_unanswered': 0}
+    # the: DET, right. zzz: unseen, unanswered, and blank left blank. oh: seen blank, blank left blank.
+    # So the baseline counts one unit where the model counts three. zzz counts for the model (it said N),
+    # so it is the third figure's one unit, which the model got wrong.
+    assert base == {'baseline_correct': 1, 'baseline_words': 1, 'baseline_unanswered': 1,
+                    'correct_on_baseline_unanswered': 0}
+
+
+def test_a_form_the_baseline_knows_as_blank_is_answered_and_not_in_the_third_figure():
+    train = examples([['the', 'cat', 'oh'], ['a', 'dog', 'oh']])
+    held = [{'id': 'h', 'units': [{'form': 'oh', 'gloss': None, 'type': None, 'value': 'X'},
+                                  {'form': 'zzz', 'gloss': None, 'type': None, 'value': 'N'}]}]
+    scores = tg.score(held, [['X', 'N']])
+    rows = scores.pop('sentences')
+    base = baseline_scores('crf', train, held, rows)
+    # oh: the baseline says "no value", an answer, and wrong. zzz: unanswered, so wrong too.
+    assert (base['baseline_correct'], base['baseline_words']) == (0, 2)
+    # Only zzz is in the third figure, and the model got it right.
+    assert (base['baseline_unanswered'], base['correct_on_baseline_unanswered']) == (1, 1)
+
+
+def test_no_counted_unit_is_no_figure():
+    held = valued(2, None)
+    scores = tg.score(held, [[''] * 10 for _ in held])
+    rows = scores.pop('sentences')
+    assert scores == {'word_accuracy': None, 'words': 0, 'correct': 0, 'predicted_words': 0}
+    base = baseline_scores('crf', examples([['oh']]), held, rows)
+    assert base == {'baseline_correct': 0, 'baseline_words': 0, 'baseline_unanswered': 0,
+                    'correct_on_baseline_unanswered': 0}
 
 
 # --- the pass, the status and the report ------------------------------------------
@@ -196,7 +248,8 @@ def test_a_pass_trains_a_field_switched_on_and_publishes_its_status(tmp_path):
     model = unit['model']
     assert model['plugin'] == 'crf' and model['serviceId'] == f'trained-{POS}'
     assert model['wordAccuracy'] == 1.0 and model['heldOutCorrectWords'] == model['heldOutWords'] > 0
-    assert {'baselineCorrectWords', 'baselineUnansweredWords'} <= set(model)
+    assert {'baselineCorrectWords', 'baselineWords', 'baselineUnansweredWords'} <= set(model)
+    assert model['baselineCorrectWords'] <= model['baselineWords']
     assert unit['about']['name'] == 'CRF tagger'
     run = home.records.run(home.records.active(F.PID, POS).run_id)
     page = report_page(__import__('json').loads(home.report_path(F.PID, POS, run['id']).read_text()))

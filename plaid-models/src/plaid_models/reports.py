@@ -96,13 +96,17 @@ def build_tag_report(run_id: str, rows: List[dict], document_of: Dict[str, str],
         out_words = []
         for w in row.get('words') or []:
             ok = bool(w.get('correct'))
-            words += 1
-            correct += ok
             expected, predicted = str(w.get('expected') or ''), str(w.get('predicted') or '')
-            out_words.append({'form': str(w.get('form') or ''), 'expected': expected, 'predicted': predicted,
-                              'correct': ok})
-            if not ok:
-                mix[(expected, predicted)] += 1
+            word = {'form': str(w.get('form') or ''), 'expected': expected, 'predicted': predicted, 'correct': ok}
+            # A unit blank and left blank is shown with its sentence and counted nowhere.
+            if w.get('counted') is False:
+                word['counted'] = False
+            else:
+                words += 1
+                correct += ok
+                if not ok:
+                    mix[(expected, predicted)] += 1
+            out_words.append(word)
         sentence = {'documentId': document_of.get(row.get('id')), 'sentenceId': row.get('id'),
                     'wrongWords': sum(1 for w in out_words if not w['correct']), 'words': out_words}
         position = (position_of or {}).get(row.get('id'))
