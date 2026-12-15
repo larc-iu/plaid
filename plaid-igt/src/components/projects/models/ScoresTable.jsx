@@ -1,6 +1,7 @@
 import { t } from '@ui/lib/i18n.js';
 import { SPEECH_TASK, entryScores, scoreMetrics, scoreOf } from '@/domain/trainedModels';
 import { METRIC_LABELS, scoreDefinition, scoreName, scoreValue } from './labels.js';
+import { hasCaseScores, withCaseScores } from './ignoreCase.js';
 
 // A score as shown: a count out of its whole with its share, a rate or share
 // to two places.
@@ -59,15 +60,45 @@ const incumbentLabel = (incumbent, outcome, current) =>
  * the app knows, the whole-word count first. An entry with a list of scores
  * (a translation's) shows each in its order, a key the app does not know by
  * the key. Nothing at all when it carries none.
+ *
+ * Given `onIgnoreCase`, an entry with its scores with case ignored has an
+ * Ignore case checkbox by the heading, ticked as `ignoreCase` says. Ticked,
+ * the table shows those scores, and the model then in use's likewise.
  */
-export const ScoresTable = ({ entry, incumbent, task, outcome = null, current = null }) => {
-  const listed = listedRows(entry, incumbent);
+export const ScoresTable = ({
+  entry,
+  incumbent,
+  task,
+  outcome = null,
+  current = null,
+  ignoreCase = false,
+  onIgnoreCase = null,
+}) => {
+  const caseScores = !!onIgnoreCase && hasCaseScores(entry);
+  const folded = caseScores && ignoreCase;
+  const listed = folded
+    ? listedRows(withCaseScores(entry), withCaseScores(incumbent))
+    : listedRows(entry, incumbent);
   const rows = listed.length ? listed : glossRows(entry, incumbent);
   if (!rows.length) return null;
   const compared = !!incumbent;
   return (
     <section className="mt-4">
-      <h4 className="mb-2 text-sm font-semibold">{t('Scores')}</h4>
+      <div className="mb-2 flex flex-wrap items-center gap-3">
+        <h4 className="text-sm font-semibold">{t('Scores')}</h4>
+        {caseScores && (
+          <label className="flex items-center gap-1.5 text-sm">
+            <input
+              type="checkbox"
+              className="h-4 w-4 cursor-pointer accent-primary"
+              checked={ignoreCase}
+              onChange={(event) => onIgnoreCase(event.target.checked)}
+              data-testid="ignore-case"
+            />
+            {t('Ignore case')}
+          </label>
+        )}
+      </div>
       {compared && (
         <p className="mb-2 text-sm text-muted-foreground" data-testid="same-test">
           {task === SPEECH_TASK

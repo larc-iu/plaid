@@ -527,6 +527,7 @@
   "In every test sentence, the model's analysis matches the correct one.": "Dans chaque phrase de test, l’analyse du modèle correspond à l’analyse correcte.",
   "Copy sentences": "Copier les phrases",
   "Copy segments": "Copier les segments",
+  "Ignore case": "Ignorer la casse",
   "Correct gloss": "Glose correcte",
   "Model's gloss": "Glose du modèle",
   "Correct segmentation": "Segmentation correcte",

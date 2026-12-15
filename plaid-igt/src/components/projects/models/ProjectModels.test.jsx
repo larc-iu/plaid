@@ -3092,6 +3092,129 @@ describe("a speech-to-text training's page", () => {
   });
 });
 
+// A speech-to-text training scored with case ignored too.
+const SP_CASE = [
+  { key: 'cer', value: 0.121 },
+  { key: 'wer', value: 0.305 },
+];
+const spCaseUnit = () =>
+  spUnit({
+    model: { ...spUnit().model, scoresIgnoringCase: SP_CASE },
+    history: [
+      {
+        ...SP_HISTORY[0],
+        scoresIgnoringCase: SP_CASE,
+        incumbent: {
+          runId: 's1',
+          scores: [{ key: 'cer', value: 0.251 }],
+          scoresIgnoringCase: [{ key: 'cer', value: 0.2 }],
+        },
+      },
+    ],
+  });
+const spCaseAnswer = () => ({
+  ...spReportAnswer(),
+  scoresIgnoringCase: SP_CASE,
+  segments: [
+    {
+      documentId: 'd1',
+      segmentId: 'seg4',
+      start: 5,
+      end: 6,
+      reference: 'Kafo nu',
+      prediction: 'kafo nu',
+      cer: 0.143,
+      cerIgnoringCase: 0,
+    },
+    {
+      documentId: 'd1',
+      segmentId: 'seg5',
+      start: 7,
+      end: 8,
+      reference: 'Su',
+      prediction: 'zu',
+      cer: 0.5,
+      cerIgnoringCase: 0.5,
+    },
+  ],
+});
+
+describe('Ignore case on speech-to-text scores', () => {
+  const at = '/projects/p1?tab=models&training=s2';
+  const rows = (v) =>
+    all(v.container.querySelector('[data-testid="scores"]'), 'tbody tr').map((r) =>
+      texts(r, 'td').slice(0, 3),
+    );
+  const marks = (v, n) =>
+    all(v.container.querySelector(`[data-segment="${n}"]`), 'mark').map(
+      (m) => m.firstChild.textContent,
+    );
+  const segmentCer = (v, n) =>
+    v.container.querySelector(`[data-segment="${n}"] [data-testid="segment-cer"]`).textContent;
+
+  it('has no checkbox for a training scored before those scores were recorded', async () => {
+    localStorage.setItem('plaid_igt_models_ignore_case', 'true');
+    const client = fakeClient({ answer: spReportAnswer });
+    const v = await mount(project(status({ al: spUnit() }), SP_ON), { path: at, client });
+    await settle(v);
+    expect(v.container.querySelector('[data-testid="ignore-case"]')).toBe(null);
+    expect(rows(v)[0]).toEqual(['CER', '18.3%', '25.1%']);
+    expect(segmentCer(v, 1)).toBe('CER 10.0%');
+  });
+
+  it('is off by default, and ticked shows the scores and marks with case ignored, remembered', async () => {
+    const client = fakeClient({ answer: spCaseAnswer });
+    const v = await mount(project(status({ al: spCaseUnit() }), SP_ON), { path: at, client });
+    await settle(v);
+    const box = v.container.querySelector('[data-testid="ignore-case"]');
+    expect(box.closest('label').textContent).toBe('Ignore case');
+    expect(box.checked).toBe(false);
+    expect(rows(v)).toEqual([
+      ['CER', '18.3%', '25.1%'],
+      ['WER', '47.2%', ''],
+    ]);
+    expect(segmentCer(v, 1)).toBe('CER 14.3%');
+    expect(marks(v, 1)).toEqual(['K', 'k']);
+    expect(marks(v, 2)).toEqual(['S', 'z']);
+
+    await v.step(async () => box.click());
+    await settle(v);
+    expect(v.container.querySelector('[data-testid="ignore-case"]').checked).toBe(true);
+    expect(rows(v)).toEqual([
+      ['CER', '12.1%', '20.0%'],
+      ['WER', '30.5%', ''],
+    ]);
+    expect(segmentCer(v, 1)).toBe('CER 0.0%');
+    expect(marks(v, 1)).toEqual([]);
+    expect(texts(v.container.querySelector('[data-segment="1"]'), 'dd')).toEqual([
+      'Kafo nu',
+      'kafo nu',
+    ]);
+    // A difference beyond case is still marked.
+    expect(marks(v, 2)).toEqual(['S', 'z']);
+    expect(localStorage.getItem('plaid_igt_models_ignore_case')).toBe('true');
+
+    // The same choice gives the card its scores with case ignored.
+    const w = await mount(project(status({ al: spCaseUnit() }), SP_ON), {
+      path: '/projects/p1?tab=models&models=speech-to-text',
+    });
+    await settle(w);
+    expect(
+      block(w.container, 'al').querySelector('[data-testid="model-in-use"]').textContent,
+    ).toMatch(/character error rate \(CER\) 12\.1% and word error rate \(WER\) 30\.5%/);
+  });
+
+  it('leaves the card on the strict scores while it is off', async () => {
+    const v = await mount(project(status({ al: spCaseUnit() }), SP_ON), {
+      path: '/projects/p1?tab=models&models=speech-to-text',
+    });
+    await settle(v);
+    expect(
+      block(v.container, 'al').querySelector('[data-testid="model-in-use"]').textContent,
+    ).toMatch(/character error rate \(CER\) 18\.3% and word error rate \(WER\) 47\.2%/);
+  });
+});
+
 describe("a gloss model's baseline", () => {
   const BASELINE = {
     baselineCorrectWords: 52,

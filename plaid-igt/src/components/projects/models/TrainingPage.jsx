@@ -38,6 +38,7 @@ import {
   wasAsked,
 } from './labels.js';
 import { ScoresTable } from './ScoresTable.jsx';
+import { hasCaseScores, useIgnoreCase } from './ignoreCase.js';
 import { TrainingDetails } from './TrainingDetails.jsx';
 
 const PAGE_SIZE = 50;
@@ -79,6 +80,7 @@ export const TrainingPage = ({
   busy = false,
   onUse,
 }) => {
+  const [ignoreCase, setIgnoreCase] = useIgnoreCase();
   const entry = found?.entry ?? null;
   const date = entry
     ? trainingTime(entry, found.unit.history)
@@ -125,7 +127,13 @@ export const TrainingPage = ({
       </Link>
       <h3 className={TYPE.section}>{date ? t('Training of {date}', { date }) : t('Training')}</h3>
       {entry && (
-        <TrainingFacts entry={entry} task={found.unit.task} current={found.unit.model?.runId} />
+        <TrainingFacts
+          entry={entry}
+          task={found.unit.task}
+          current={found.unit.model?.runId}
+          ignoreCase={ignoreCase}
+          onIgnoreCase={setIgnoreCase}
+        />
       )}
       {canManage && entry?.canUse && <MakeCurrent enabled={enabled} busy={busy} onUse={onUse} />}
       <TrainingDetails
@@ -144,6 +152,8 @@ export const TrainingPage = ({
           names={names}
           entry={entry}
           task={found?.unit.task ?? null}
+          ignoreCase={ignoreCase}
+          onIgnoreCase={setIgnoreCase}
         />
       )}
     </div>
@@ -174,7 +184,7 @@ const MakeCurrent = ({ enabled, busy, onUse }) => {
   );
 };
 
-const TrainingFacts = ({ entry, task, current }) => {
+const TrainingFacts = ({ entry, task, current, ignoreCase, onIgnoreCase }) => {
   const when = entry.finishedAt ?? entry.startedAt;
   const result = resultLabel(entry);
   const why = triggerLabel(entry);
@@ -216,6 +226,8 @@ const TrainingFacts = ({ entry, task, current }) => {
           task={task}
           outcome={entry.outcome}
           current={current}
+          ignoreCase={ignoreCase}
+          onIgnoreCase={task === SPEECH_TASK ? onIgnoreCase : null}
         />
       )}
     </div>
@@ -326,7 +338,7 @@ const pageRows = (page) =>
 
 // `task` is the unit's, when the status knows the run. A run it does not
 // know shows as its report's `task` says.
-const Report = ({ runId, request, projectId, names, entry, task }) => {
+const Report = ({ runId, request, projectId, names, entry, task, ignoreCase, onIgnoreCase }) => {
   // No filter for a translation or a transcription: the service gives every
   // sentence or segment anyway.
   const [wrongOnly, setWrongOnly] = useState(task !== 'translation' && task !== SPEECH_TASK);
@@ -464,6 +476,8 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
         onMore={nextOffset === null ? null : () => load(nextOffset, true)}
         projectId={projectId}
         docName={docName}
+        ignoreCase={ignoreCase}
+        onIgnoreCase={onIgnoreCase}
       />
     );
   const sentences = translation
@@ -579,7 +593,9 @@ const Report = ({ runId, request, projectId, names, entry, task }) => {
 // A speech-to-text report: every held-out segment, its document and times (a
 // link to the document's Media tab), the checked transcription over the
 // model's with the characters that differ marked as a diff (Marked), and the
-// segment's CER.
+// segment's CER. With case ignored (the Ignore case checkbox by the scores,
+// where the training has those scores), each segment's CER is the one with
+// case ignored and a difference of case alone is not marked.
 const SpeechReport = ({
   head,
   segments,
@@ -591,51 +607,57 @@ const SpeechReport = ({
   onMore,
   projectId,
   docName,
-}) => (
-  <div className="mt-6 flex flex-col gap-6">
-    {!entry && <ReportScore head={head} />}
-    <section>
-      <div className="mb-3 flex flex-wrap items-center gap-3">
-        <h4 className="text-sm font-semibold">{t('Test segments')}</h4>
-        <Button
-          size="sm"
-          variant="outline"
-          className="ml-auto"
-          disabled={copying || !segments.length}
-          onClick={onCopy}
-        >
-          {t('Copy segments')}
-        </Button>
-      </div>
-      {failed && <p className="mb-2 text-sm text-muted-foreground">{failed}</p>}
-      {segments.some((s) => s.prediction) && (
-        <p className="mb-2 text-xs text-muted-foreground" data-testid="diff-legend">
-          {t('Red: left out by the model. Green: added by the model.')}
-        </p>
-      )}
-      {segments.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t('No test segments.')}</p>
-      ) : (
-        <ol className="flex flex-col gap-3" data-testid="report-segments">
-          {segments.map((s, i) => (
-            <SpeechSegment
-              key={`${s.segmentId ?? ''}:${i}`}
-              n={i + 1}
-              segment={s}
-              projectId={projectId}
-              docName={docName(s.documentId)}
-            />
-          ))}
-        </ol>
-      )}
-      {onMore && (
-        <Button size="sm" variant="outline" className="mt-3" disabled={loading} onClick={onMore}>
-          {t('Show more')}
-        </Button>
-      )}
-    </section>
-  </div>
-);
+  ignoreCase,
+  onIgnoreCase,
+}) => {
+  const folded = ignoreCase && hasCaseScores(head);
+  return (
+    <div className="mt-6 flex flex-col gap-6">
+      {!entry && <ReportScore head={head} ignoreCase={ignoreCase} onIgnoreCase={onIgnoreCase} />}
+      <section>
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <h4 className="text-sm font-semibold">{t('Test segments')}</h4>
+          <Button
+            size="sm"
+            variant="outline"
+            className="ml-auto"
+            disabled={copying || !segments.length}
+            onClick={onCopy}
+          >
+            {t('Copy segments')}
+          </Button>
+        </div>
+        {failed && <p className="mb-2 text-sm text-muted-foreground">{failed}</p>}
+        {segments.some((s) => s.prediction) && (
+          <p className="mb-2 text-xs text-muted-foreground" data-testid="diff-legend">
+            {t('Red: left out by the model. Green: added by the model.')}
+          </p>
+        )}
+        {segments.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t('No test segments.')}</p>
+        ) : (
+          <ol className="flex flex-col gap-3" data-testid="report-segments">
+            {segments.map((s, i) => (
+              <SpeechSegment
+                key={`${s.segmentId ?? ''}:${i}`}
+                n={i + 1}
+                segment={s}
+                projectId={projectId}
+                docName={docName(s.documentId)}
+                ignoreCase={folded}
+              />
+            ))}
+          </ol>
+        )}
+        {onMore && (
+          <Button size="sm" variant="outline" className="mt-3" disabled={loading} onClick={onMore}>
+            {t('Show more')}
+          </Button>
+        )}
+      </section>
+    </div>
+  );
+};
 
 // A time in a recording as the Media tab shows a segment's: minutes and
 // seconds to a tenth.
@@ -682,8 +704,11 @@ const Marked = ({ runs, kind }) =>
     ),
   );
 
-const SpeechSegment = ({ n, segment, projectId, docName }) => {
-  const diff = segment.prediction ? characterDiff(segment.reference, segment.prediction) : null;
+const SpeechSegment = ({ n, segment, projectId, docName, ignoreCase }) => {
+  const diff = segment.prediction
+    ? characterDiff(segment.reference, segment.prediction, ignoreCase)
+    : null;
+  const cer = ignoreCase ? segment.cerIgnoringCase : segment.cer;
   const times =
     segment.start !== null && segment.end !== null
       ? `${clock(segment.start)}–${clock(segment.end)}`
@@ -703,9 +728,9 @@ const SpeechSegment = ({ n, segment, projectId, docName }) => {
               : docName || t('Document')}
           </Link>
         )}
-        {segment.cer !== null && (
+        {cer !== null && (
           <span className="ms-auto tabular-nums text-muted-foreground" data-testid="segment-cer">
-            {scoreName('cer')} {scoreValue(segment.cer, 'cer')}
+            {scoreName('cer')} {scoreValue(cer, 'cer')}
           </span>
         )}
       </div>
@@ -736,7 +761,9 @@ const SpeechSegment = ({ n, segment, projectId, docName }) => {
 };
 
 // Without the training's history entry, its scores from the report itself.
-const ReportScore = ({ head }) => <ScoresTable entry={head} />;
+const ReportScore = ({ head, ignoreCase = false, onIgnoreCase = null }) => (
+  <ScoresTable entry={head} ignoreCase={ignoreCase} onIgnoreCase={onIgnoreCase} />
+);
 
 // One held-out sentence of a translation report: its place in the list, its
 // document and number there (a link to the sentence), then the sentence as

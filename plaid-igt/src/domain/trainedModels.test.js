@@ -713,6 +713,21 @@ describe('speech-to-text', () => {
     expect(e.prediction).toEqual([{ text: 'abc', changed: false }]);
   });
 
+  it('with case ignored marks no difference of case alone and keeps the texts as they are', () => {
+    const d = characterDiff('Kafo Nu', 'kafo nU', true);
+    expect(d.reference).toEqual([{ text: 'Kafo Nu', changed: false }]);
+    expect(d.prediction).toEqual([{ text: 'kafo nU', changed: false }]);
+    expect(characterDiff('Kafo', 'kafa', true).reference).toEqual([
+      { text: 'Kaf', changed: false },
+      { text: 'o', changed: true },
+    ]);
+    // İ lowercases to two characters: those texts are compared as they are.
+    expect(characterDiff('İz', 'iz', true).reference).toEqual([
+      { text: 'İ', changed: true },
+      { text: 'z', changed: false },
+    ]);
+  });
+
   it('reads a report page and copies it as tab-separated text', () => {
     const rows = speechSegments({
       segments: [
@@ -737,6 +752,7 @@ describe('speech-to-text', () => {
       reference: 'a\tb',
       prediction: '',
       cer: 0.25,
+      cerIgnoringCase: null,
     });
     expect(rows[1]).toMatchObject({ start: null, end: null, cer: null, reference: '' });
     expect(speechTsv(rows, (id) => (id === 'd1' ? 'Frog' : ''))).toBe(

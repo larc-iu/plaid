@@ -867,9 +867,11 @@ const seconds = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? 
 
 /**
  * A speech-to-text report page's segments, read: `{documentId, segmentId,
- * start, end, reference, prediction, cer}`. `start` and `end` are seconds or
- * null, `prediction` '' where the model gave nothing, `cer` the segment's
- * character error rate (a fraction) or null.
+ * start, end, reference, prediction, cer, cerIgnoringCase}`. `start` and
+ * `end` are seconds or null, `prediction` '' where the model gave nothing,
+ * `cer` the segment's character error rate (a fraction) or null, and
+ * `cerIgnoringCase` the same with case ignored, or null where the report
+ * has none.
  */
 export const speechSegments = (page) =>
   list(page?.segments)
@@ -882,6 +884,7 @@ export const speechSegments = (page) =>
       reference: text(s.reference),
       prediction: text(s.prediction),
       cer: sentenceScore(s.cer),
+      cerIgnoringCase: sentenceScore(s.cerIgnoringCase),
     }));
 
 /**
@@ -932,10 +935,19 @@ const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
  * counts), ties broken by a fixed order: keep, replace, leave out, add, then
  * widened to whole graphemes (a letter and its combining marks). Null
  * when the texts are too long to compare.
+ *
+ * With `ignoreCase`, characters are compared lowercased, so a difference of
+ * case alone is not marked, and the runs keep the texts as they are. Where
+ * lowercasing changes either text's length, the texts are compared as they are.
  */
-export const characterDiff = (reference, prediction) => {
+export const characterDiff = (reference, prediction, ignoreCase = false) => {
   const a = Array.from(reference);
   const b = Array.from(prediction);
+  const la = ignoreCase ? Array.from(reference.toLowerCase()) : a;
+  const lb = ignoreCase ? Array.from(prediction.toLowerCase()) : b;
+  const folded = la.length === a.length && lb.length === b.length;
+  const ca = folded ? la : a;
+  const cb = folded ? lb : b;
   const n = a.length;
   const m = b.length;
   if ((n + 1) * (m + 1) > DIFF_CELLS) return null;
@@ -946,7 +958,7 @@ export const characterDiff = (reference, prediction) => {
   for (let i = 1; i <= n; i++)
     for (let j = 1; j <= m; j++)
       d[i * width + j] = Math.min(
-        d[(i - 1) * width + (j - 1)] + (a[i - 1] === b[j - 1] ? 0 : 1),
+        d[(i - 1) * width + (j - 1)] + (ca[i - 1] === cb[j - 1] ? 0 : 1),
         d[(i - 1) * width + j] + 1,
         d[i * width + (j - 1)] + 1,
       );
@@ -956,7 +968,7 @@ export const characterDiff = (reference, prediction) => {
   let j = m;
   while (i > 0 || j > 0) {
     const here = d[i * width + j];
-    if (i > 0 && j > 0 && a[i - 1] === b[j - 1] && here === d[(i - 1) * width + (j - 1)]) {
+    if (i > 0 && j > 0 && ca[i - 1] === cb[j - 1] && here === d[(i - 1) * width + (j - 1)]) {
       ref.push([a[--i], false]);
       pred.push([b[--j], false]);
     } else if (i > 0 && j > 0 && here === d[(i - 1) * width + (j - 1)] + 1) {
