@@ -255,6 +255,11 @@ test('a code added in Settings works in the grid', async ({ page }) => {
   await expect(charField).toBeFocused();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  // The saved page takes the history entry its unsaved-changes guard stood in
+  // front of it out again, a moment after the save. An address typed by hand
+  // before that has landed is popped straight off (links in the app wait for
+  // it, page.goto cannot), so wait for the entry to go.
+  await page.waitForFunction(() => !window.history.state?.__plaidUnsavedDraftStop);
 
   await openAnalyze(page, projectId, documentId);
   const cell = await freshCell(page);
