@@ -13,7 +13,7 @@ describe('analyzeNotice', () => {
     expect(analyzeNotice({ wordsWritten: 3, skipped: { protected: 0, unaligned: 0 } })).toEqual({
       level: 'success',
       title: 'Auto-analyze',
-      message: 'Proposed analyses for 3 words. Shown in violet until confirmed.',
+      message: 'Proposed analyses for 3 words.',
     });
   });
 
@@ -27,7 +27,7 @@ describe('analyzeNotice', () => {
       ],
     });
     expect(notice.message).toBe(
-      'Proposed translations for 4 sentences, could not translate 1 sentence, left 2 sentences untranslated, too long for the model to translate whole. Shown in violet until confirmed.',
+      'Proposed translations for 4 sentences, could not translate 1 sentence, left 2 sentences untranslated, too long for the model to translate whole.',
     );
   });
 
@@ -66,7 +66,7 @@ describe('analyzeNotice', () => {
 describe('translateNotice', () => {
   it('words a translate step from its counts', () => {
     expect(translateNotice({ sentencesWritten: 1 }).message).toBe(
-      'Proposed translations for 1 sentence. Shown in violet until confirmed.',
+      'Proposed translations for 1 sentence.',
     );
     expect(translateParts({ sentencesNotAsked: ['s2'], glossFieldMissing: 'Gloss' }).parts).toEqual(
       [

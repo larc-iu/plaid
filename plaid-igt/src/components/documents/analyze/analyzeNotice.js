@@ -99,17 +99,12 @@ export const analyzeParts = (result) => {
   };
 };
 
-// The one toast for the parts of every step that ran. The violet line is a
-// promise about material on screen, so it is only made when something was
-// written.
+// The one toast for the parts of every step that ran. It says what was done
+// and nothing about how machine work is marked (Luke, 2026-12-15: users know).
 export const partsNotice = ({ parts, wrote }) => {
   // The clauses are a list of their own messages, so the join stays here.
   const joined = `${parts.join(', ')}.`; // i18n-ignore: punctuation joining whole clauses
-  const text = parts.length
-    ? wrote
-      ? `${joined} ${t('Shown in violet until confirmed.')}`
-      : joined
-    : t('Nothing new to apply.');
+  const text = parts.length ? joined : t('Nothing new to apply.');
   return {
     level: wrote ? 'success' : 'warning',
     title: t('Auto-analyze'),

@@ -236,9 +236,8 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     const info = doc.layerInfo;
     let stillOut = false; // the request survived our giving up on it
     // Whether anything actually landed. A run where every sentence failed still
-    // comes back `status: success` with counts of zero, and telling someone
-    // their document is "shown in violet until confirmed" when nothing was
-    // written is worse than saying plainly that nothing was.
+    // comes back `status: success` with counts of zero, and a success toast
+    // when nothing was written is worse than saying plainly that nothing was.
     let wrote = false;
     const parts = [];
     // A service step's words for its counts (analyzeNotice.js).
