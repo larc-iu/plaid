@@ -1892,7 +1892,7 @@ A sentence too long for the translation model to translate whole is left untrans
 Where the project sets no default for that step under **Settings → Services**, and you have not picked a method yourself, the dialog starts on it.
 A transcription model is offered in the **Media** tab as a transcription service (see <<_media>>).
 It transcribes inside proposed segments only, so it runs with **Detect speech** ticked, and a segment longer than the longest it was trained on stays a proposal.
-A tagger is offered as a service that writes its own field.
+A tagger is offered in **Auto-analyze** as the **Tag** step for its field, such as **Tag POS** (see <<_auto_analyze>>).
 It fills only words or morphemes with no value in that field, and never changes a value already there.
 
 === The Models tab

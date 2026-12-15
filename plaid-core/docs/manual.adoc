@@ -3247,10 +3247,11 @@ A model that does not beat that baseline is still used, and one that predicts no
 The held-out report has a gloss report's shape, each unit's `expected` and `predicted` a value, `''` for no value, and its mix-ups pair two values.
 
 The model is offered as a `tag` service that writes the field, `writes: ['field']` with `field` naming its scope, its current name and its layer id, and `needs: ['morphemes']` for a morpheme field (see <<Describing a service>>).
-A request names the document by `document_id` and nothing else.
-The model tags each sentence and writes only into units with no value in the field, and never changes a value already there.
+The IGT app offers it as the **Tag** step of **Auto-analyze** for its field, found by the layer id.
+A request is what that step sends: `document_id`, with the project and the layer ids, which the model takes from its own project.
+The model tags each sentence and writes only into units with no value in the field, a value of only spaces counting as none, and never changes a value already there.
 Each value it writes is stamped as inferred by the service, with the value in its detail, under the document lock and in one operation.
-Its result gives `written`, the values written, and `skipped`, `{filled, no_value}`, the units it left because they had a value or because it proposed none.
+Its result gives `values_written` and `sentences_failed`, as every `tag` service's, which is always empty since a document is tagged whole, and `skipped`, `{filled, no_value}`, the units it left because they had a value or because it proposed none.
 
 === The split and its overrides
 
