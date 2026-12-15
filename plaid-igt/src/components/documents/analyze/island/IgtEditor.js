@@ -390,6 +390,21 @@ export class IgtEditor {
     this._consumeFocusRequest();
   }
 
+  // Puts a sentence in the middle of the window's part below the pinned
+  // header (the page's scroll-padding-top), or its top under the header when
+  // it is too tall for that. A sentence off screen has only a guessed height
+  // until it is drawn (content-visibility), and a scroll over guesses lands
+  // in the wrong place once the real heights arrive. So every sentence of the
+  // page is drawn for the scroll, and each keeps the height it was drawn at
+  // when the rule comes back.
+  _scrollSentenceIntoView(el) {
+    this.container.classList.add('igt-editor--all-drawn');
+    const header = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    const fits = el.getBoundingClientRect().height <= window.innerHeight - header;
+    el.scrollIntoView({ block: fits ? 'center' : 'start' });
+    requestAnimationFrame(() => this.container?.classList.remove('igt-editor--all-drawn'));
+  }
+
   // Search click-through: the handoff (focusHandoff.js analyzeFocus) names a
   // sentence to focus. Page to it (it may be outside the initially rendered
   // page), scroll it into view, and flash it. The request is cleared only AFTER
@@ -416,7 +431,16 @@ export class IgtEditor {
       );
       if (!el) return; // throwaway mount already torn down — leave the key for the real one
       analyzeFocus.clear();
-      el.scrollIntoView({ block: 'center' });
+      this._scrollSentenceIntoView(el);
+      // On a page just loaded the fonts arrive after this and the sentences
+      // are sized again for them, which moves the target. It is put in view
+      // once more then, unless the reader has scrolled since.
+      const landed = window.scrollY;
+      document.fonts?.ready?.then(() => {
+        if (!this._destroyed && el.isConnected && window.scrollY === landed) {
+          this._scrollSentenceIntoView(el);
+        }
+      });
       el.classList.add('igt-sentence--flash');
       setTimeout(() => el.classList.remove('igt-sentence--flash'), 2400);
       // Land on the hit word itself so a long sentence doesn't leave the user

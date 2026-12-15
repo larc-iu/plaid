@@ -293,7 +293,10 @@
 /* What it implies would clip a menu that hangs below the sentence and would
    place a popover (position: fixed) by the sentence rather than the window:
    the sentence holding one is drawn as any other block. */
-.igt-sentence.igt-sentence--holds-pop {
+/* And every sentence is drawn while the island scrolls to one, so that the
+   scroll measures real heights (_scrollSentenceIntoView). */
+.igt-sentence.igt-sentence--holds-pop,
+.igt-editor--all-drawn .igt-sentence {
   content-visibility: visible;
 }
 @media print {
