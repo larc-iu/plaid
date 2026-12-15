@@ -1,7 +1,7 @@
 """The server (``python -m plaid_models serve``): offers each model in use as
 an ordinary Plaid service on its project, one channel per (project, unit),
-a unit being a gloss field, the translation field or the time-alignment
-layer, and keeps the channels in step with the records.
+a unit being a gloss field, the translation field, the time-alignment
+layer or a tag field, and keeps the channels in step with the records.
 
 Every ``sync_interval`` seconds it reads the records and the projects,
 works out the channels there should be (channels.py) and opens, closes or
@@ -55,7 +55,8 @@ from .reports import PAGE_DEFAULT, read_report, report_page
 from .status import (CONTROL_SERVICE_ID, asked_by, extra_scores, failure_of, publish, published_abouts,
                      published_status, score_lists, shown_run, shown_units, units_status)
 from .plugins.speech import require_regions
-from .tasks import (GLOSS, SPEECH, TRANSLATION, language_problem, project_units, same_language, task_of)
+from .tasks import (GLOSS, SPEECH, TAG, TRANSLATION, language_problem, project_units, same_language, task_field,
+                    task_of)
 from .records import is_ask, now_iso
 from .trainer import FAILED, LAST_RUN_FAILED, READY, TRAINING_FAILED
 
@@ -141,6 +142,11 @@ class ChannelService(BaseService):
                 raise Refusal('This model was trained for another language than the field\'s.')
             request_data['translation_field'] = f.name
             request_data['translation_language'] = f.language
+        elif task == TAG:
+            f = shape.tag_field(spec.field_id) if shape else None
+            if f is None:
+                raise Refusal('The field this model was trained for is no longer a word or morpheme field of '
+                              'this project.')
         else:
             f = shape.field(spec.field_id) if shape else None
             if f is None:
@@ -366,7 +372,7 @@ class Host:
                  sync_interval: float = 30.0, sync_client=None, log: Callable[[str], None] = print,
                  train_command: Optional[Callable[[str], List[str]]] = None, popen=subprocess.Popen,
                  translating: bool = False, speaking: bool = False, reach: Reach = EVERY,
-                 train_plugins=()):
+                 train_plugins=(), tagging: bool = False):
         #: The client requests are served with.
         self.client = client
         #: The client the sync loop reads and opens channels with, so its
@@ -408,6 +414,8 @@ class Host:
         self.translating = translating
         #: Whether Train now's pass trains speech-to-text (``--speech-plugin``).
         self.speaking = speaking
+        #: Whether Train now's pass trains tag fields (``--tag-plugin``).
+        self.tagging = tagging
         #: The projects the token covers (access.py). Nothing is served,
         #: registered or forgotten on any other.
         self.reach = reach
@@ -474,6 +482,9 @@ class Host:
                 except Exception as e:  # noqa: BLE001 - a plug-in that cannot load serves nothing
                     self._problem(act.PLUGIN, f'Cannot offer the {run["plugin"]} model of field {f.id}: {e}', pid,
                                   plugin=run['plugin'])
+                    continue
+                # Only a field of the model's own task: one that changed task waits for the pass to close it.
+                if task_field(shape, task_of(plugin), a.field_id) is None:
                     continue
                 if task_of(plugin) == TRANSLATION and not serves_language(plugin, f.language, run):
                     continue
@@ -832,7 +843,7 @@ class Host:
         shape = igt_shape(project)
         if shape is not None:
             self.reload_settings()
-            units = shown_units(shape, self.records, project_id, self.translating, self.speaking)
+            units = shown_units(shape, self.records, project_id, self.translating, self.speaking, self.tagging)
             publish(self.sync_client, project, units_status(self.home, project_id, units, published_abouts(project),
                                                             enabled_fields(project.get('config')), self.plugins),
                     checked_at=now_iso())
@@ -905,7 +916,7 @@ class Host:
             raise refuse(NO_UNIT)
         project = self.sync_client.projects.get(project_id) or {}
         shape = igt_shape(project)
-        eligible = project_units(shape, (GLOSS, TRANSLATION, SPEECH)) if shape is not None else []
+        eligible = project_units(shape, (GLOSS, TRANSLATION, SPEECH, TAG)) if shape is not None else []
         if not eligible:
             raise refuse(NOTHING_TO_TRAIN)
         if unit_id not in {u.id for u in eligible}:
@@ -913,8 +924,8 @@ class Host:
         on = enabled_fields(project.get('config'))
         if unit_id not in on:
             raise refuse(TRAINING_OFF)
-        units = [u for u in shown_units(shape, self.records, project_id, self.translating, self.speaking)
-                 if u.id == unit_id]
+        units = [u for u in shown_units(shape, self.records, project_id, self.translating, self.speaking,
+                                        self.tagging) if u.id == unit_id]
         if not units:
             raise refuse(NOT_TRAINED_HERE)
         [unit] = units
@@ -950,7 +961,7 @@ class Host:
                 started = [pid for pid, (proc, _ids) in self._trainings.items() if proc.poll() is None]
             pass_project = under_way[0]['project_id'] if under_way else (started[0] if started else None)
             shape = igt_shape(self.sync_client.projects.get(project_id) or {})
-            units = [u.id for u in project_units(shape, (GLOSS, TRANSLATION, SPEECH))] if shape else []
+            units = [u.id for u in project_units(shape, (GLOSS, TRANSLATION, SPEECH, TAG))] if shape else []
             places = places_ahead(project_id, waiting, len(under_way), pass_project,
                                   set(self.controls) | {project_id}, units)
         out = []

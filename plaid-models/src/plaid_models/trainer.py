@@ -1,8 +1,8 @@
 """One training pass over the projects, then exit. An operator's nightly
 timer runs it (``python -m plaid_models train``).
 
-Per IGT project and per unit (a gloss field, the translation field, or the
-time-alignment layer, each trained by the plug-in given for its task): read the eligible sentences
+Per IGT project and per unit (a gloss field, the translation field, the
+time-alignment layer, or a tag field, each trained by the plug-in given for its task): read the eligible sentences
 (from the documents that changed since the last pass, the rest from the
 cache), split them, and decide (planner.py). A unit whose field is not
 switched on is ``off``. A unit that trains gets a run in the records, a
@@ -33,19 +33,24 @@ from .cache import free_memory
 from .failures import INTERRUPTED, failure_reason
 from .home import Home, is_safe_id, safe_id
 from .planner import Active, Decision
-from .plugins import FieldContext, Plugins
+from .plugins import FieldContext, Plugins, registry
 from .plugins.base_model import OtherBase
 from .project import IgtShape, enabled_fields, igt_shape, is_igt, read_overrides
 from .recipe import code_version, plain, training_recipe
 from .records import ASKER_KEYS, is_ask, now_iso
-from .reports import build_report, build_speech_report, build_translation_report, write_report
+from .reports import build_report, build_speech_report, build_tag_report, build_translation_report, write_report
 from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, field_split, project_split, split
 from .status import CONTROL_SERVICE_ID, compared_on, publish, published_abouts, shown_units, units_status
-from .tasks import (GLOSS, SPEECH, TASKS, TRANSLATION, Unit, language_code, language_problem, new_language,
+from .tasks import (GLOSS, SPEECH, TAG, TASKS, TRANSLATION, Unit, language_code, language_problem, new_language,
                     predicts_nothing, project_units, same_language, task_of)
 
 #: Every task, in the order a project's units are listed.
-ALL_TASKS = (GLOSS, TRANSLATION, SPEECH)
+ALL_TASKS = (GLOSS, TRANSLATION, SPEECH, TAG)
+#: The tasks whose checked sentences decide the project's split. A tag
+#: field's examples take no part in it: each tag field is split by the
+#: project's rule over its own examples, so turning tagging on moves no
+#: other unit's test set.
+SPLIT_TASKS = (GLOSS, TRANSLATION, SPEECH)
 
 #: The key of a cached document's checked sentences per unit, read by the
 #: fixed rules that decide the split (``checked_sentence_ids``).
@@ -214,10 +219,11 @@ class ExampleCache:
 class Trainer:
     def __init__(self, client, home: Home, plugins: Plugins, plugin_name: Optional[str], *,
                  translation_plugin: Optional[str] = None, speech_plugin: Optional[str] = None,
-                 dry_run: bool = False, retry_failed: bool = False, force: bool = False, asked_only: bool = False,
+                 tag_plugin: Optional[str] = None, dry_run: bool = False, retry_failed: bool = False, force: bool = False, asked_only: bool = False,
                  reach: Reach = EVERY, notify: Optional[bool] = None, log: Callable[[str], None] = print):
         """``plugin_name`` trains the gloss units, ``translation_plugin`` the
-        translation unit and ``speech_plugin`` the speech-to-text unit. Any
+        translation unit, ``speech_plugin`` the speech-to-text unit and
+        ``tag_plugin`` the tag units. Any
         may be None, and a task with none is not trained (its units stay as
         the records have them). ``reach`` is the projects the token covers
         (access.py). ``notify`` posts a notice to a project's maintainers
@@ -229,7 +235,8 @@ class Trainer:
         self.plugins = plugins
         #: The plug-in of each task this pass trains.
         self.task_plugins: Dict[str, object] = {}
-        for task, name in ((GLOSS, plugin_name), (TRANSLATION, translation_plugin), (SPEECH, speech_plugin)):
+        for task, name in ((GLOSS, plugin_name), (TRANSLATION, translation_plugin), (SPEECH, speech_plugin),
+                           (TAG, tag_plugin)):
             if name is None:
                 continue
             plugin = self._plugin(name)
@@ -646,13 +653,14 @@ class Trainer:
         # eligible unit's checked sentences, whatever plug-ins this process
         # has and whatever fields are switched on.
         every = {u.id: (self._context(project, shape, u, entry_types), u.task)
-                 for u in project_units(shape, ALL_TASKS)}
+                 for u in project_units(shape, SPLIT_TASKS)}
         by_field, versions, checked, positions = self._examples(project, contexts, entry_types, every)
         overrides = read_overrides(project.get('config'))
         documents = sorted(d for d, by_unit in checked.items() if any(by_unit.values()))
-        # Each field's unit, decided by its own checked sentences.
+        # Each field's unit, decided by its own checked sentences, and a tag
+        # field's by its examples (``split``'s default).
         sentences = {uid: {d: checked[d][uid] for d in checked} for uid in every}
-        splits = {u.id: split(by_field[u.id], overrides, documents, sentences[u.id]) for u in units}
+        splits = {u.id: split(by_field[u.id], overrides, documents, sentences.get(u.id)) for u in units}
         if not self.dry_run:
             self._record_split(project_id, documents, overrides, by_field, splits, sentences)
         self.decisions[project_id] = {}
@@ -718,6 +726,8 @@ class Trainer:
         unit, held_docs = project_split(documents, overrides)
         held_set = set(held_docs)
         units = {fid: field_split(documents, overrides, by_doc)[0] for fid, by_doc in sentences.items()}
+        # A tag field's unit, decided over its own examples (``project_pass``).
+        units.update({fid: sp.unit for fid, sp in splits.items() if fid not in units})
         held_sentences = {fid: {e['id'] for e in sp.held_out} for fid, sp in splits.items()}
         facts = {}
         for d in documents:
@@ -740,22 +750,32 @@ class Trainer:
 
     def _forget_gone_fields(self, project_id: str, shape: IgtShape) -> None:
         """Close the units of a project read whole whose field is gone or
-        lost its role (a gloss field, the one translation field, or the
-        time-alignment layer), and delete their model folders."""
+        lost its role (a gloss field, the one translation field, the
+        time-alignment layer, or a tag field), or whose field is now of
+        another task than its runs' plug-ins (a gloss field whose Lexicon
+        field lost the gloss role is a tag field), and delete their model
+        folders."""
         # Every translation-role field counts, however many: two of them stop
         # training and serving, never delete what was trained.
-        live = {f.id for f in shape.gloss_fields} | set(shape.translation_field_ids)
+        kinds = {**{f.id: TAG for f in shape.tag_fields}, **{f.id: GLOSS for f in shape.gloss_fields},
+                 **dict.fromkeys(shape.translation_field_ids, TRANSLATION)}
         if shape.speech is not None:
-            live.add(shape.speech.id)
+            kinds[shape.speech.id] = SPEECH
+        classes = registry()
+
+        def gone(fid):
+            return fid not in kinds or any(
+                task_of(classes[r['plugin']]) != kinds[fid] for r in self.records.runs(project_id, fid)
+                if not r.get('closed_at') and r.get('plugin') in classes)
         folder = self.home.project_models_dir(project_id)
         on_disk = ({p.name for p in folder.iterdir() if p.is_dir() and not p.is_symlink() and is_safe_id(p.name)}
                    if folder.is_dir() else set())
-        for fid in sorted((set(self.records.field_ids(project_id)) | on_disk) - live):
+        for fid in sorted(f for f in set(self.records.field_ids(project_id)) | on_disk if gone(f)):
             if self.dry_run:
-                self.log(f'Layer {fid} is no longer a gloss, translation or time-alignment layer of project '
+                self.log(f'Layer {fid} is no longer a gloss, translation, time-alignment or tag layer of project '
                          f'{project_id}: would be closed.')
                 continue
-            self.log(f'Layer {fid} is no longer a gloss, translation or time-alignment layer of project '
+            self.log(f'Layer {fid} is no longer a gloss, translation, time-alignment or tag layer of project '
                      f'{project_id}: its models are deleted.')
             shutil.rmtree(self.home.field_models_dir(project_id, fid), ignore_errors=True)
             shutil.rmtree(self.home.reports_dir(project_id, fid), ignore_errors=True)
@@ -1103,8 +1123,8 @@ class Trainer:
         """Add to a word-analysis model's ``scores`` the baseline's
         (``plaid_models.baseline``), learned from ``train``, the sentences
         the model trained on, and tested on ``held_out``, the ones it was
-        scored on. Other tasks get none. Never raises."""
-        if task != GLOSS:
+        scored on. A tag model's likewise. Other tasks get none. Never raises."""
+        if task not in (GLOSS, TAG):
             return
         try:
             scores.update(baseline_scores(plugin_name, train, held_out, rows))
@@ -1135,7 +1155,7 @@ class Trainer:
 
     def _shown_units(self, shape: IgtShape, project_id: str) -> List[Unit]:
         return shown_units(shape, self.records, project_id, TRANSLATION in self.task_plugins,
-                           SPEECH in self.task_plugins)
+                           SPEECH in self.task_plugins, TAG in self.task_plugins)
 
     def _publish(self, project: dict, shape: IgtShape) -> None:
         if self.dry_run:
@@ -1174,6 +1194,8 @@ def _report(task: str, run_id: str, rows, document_of, positions=None) -> dict:
         return build_translation_report(run_id, rows, document_of)
     if task == SPEECH:
         return build_speech_report(run_id, rows, document_of)
+    if task == TAG:
+        return build_tag_report(run_id, rows, document_of, positions)
     return build_report(run_id, rows, document_of, positions)
 
 

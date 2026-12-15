@@ -1,6 +1,13 @@
-"""The baseline a word-analysis model's score is shown beside: the fixed
-rule of the app's suggested analyses, scored on the model's own test
+"""The baseline a word-analysis or tag model's score is shown beside: the
+fixed rule of the app's suggested analyses, scored on the model's own test
 sentences by the model's own whole-word measure.
+
+A tag model's baseline is the same rule over its units (words, or the
+morphemes of a morpheme field): each test unit gets the value its form has
+most often among the training sentences' units, ``''`` ("no value")
+counted as a value as the model learns it, and it is right when that is
+the unit's value, ``''`` included. Every unit of the test sentences is
+scored, as the model's own score counts them.
 
 For each test word, the baseline answers the analysis (morphemes and their
 glosses) its form has most often among the words of the training sentences.
@@ -57,8 +64,14 @@ def cwomp_words(example: dict) -> List[Word]:
     return [(decode_piece(w), tuple(zip(seg.split('-'), gloss.split('-')))) for w, seg, gloss in zip(t, m, g)]
 
 
-#: Each word-analysis plug-in's reader, by the plug-in's name.
-READERS: Dict[str, Callable[[dict], List[Word]]] = {'lookup': lookup_words, 'cwomp': cwomp_words}
+def tag_units(example: dict) -> List[Word]:
+    """A tag plug-in's example (``plugins.tagging``): each unit's form and value."""
+    return [(u['form'], u['value']) for u in example['units']]
+
+
+#: Each word-analysis or tag plug-in's reader, by the plug-in's name.
+READERS: Dict[str, Callable[[dict], List[Word]]] = {'lookup': lookup_words, 'cwomp': cwomp_words,
+                                                    'crf': tag_units}
 
 
 def build_table(words: Iterable[Word]) -> Dict[str, Optional[Hashable]]:

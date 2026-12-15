@@ -4,8 +4,9 @@ offered back to it as services.
   python -m plaid_models train --url URL --token-file FILE [--project ID ...] [--dry-run]
       One pass over the IGT projects the token covers, then exit. Run it
       from a nightly timer. --translation-plugin nllb also trains each
-      project's translation field, and --speech-plugin mms each project's
-      speech-to-text model, on its time-aligned segments.
+      project's translation field, --speech-plugin mms each project's
+      speech-to-text model, on its time-aligned segments, and --tag-plugin
+      crf each word or morpheme field other than a gloss field.
       Trains a field switched on when it has no model yet,
       when its eligible sentences grew by a fifth, or when its held-out set
       changed, and keeps the better of the new model and the one in use.
@@ -126,6 +127,9 @@ def parser() -> argparse.ArgumentParser:
     t.add_argument('--speech-plugin', default=None,
                    help='The model for speech-to-text on the time-alignment layer (mms or length, default: none, '
                         'so no speech-to-text is trained)')
+    t.add_argument('--tag-plugin', default=None,
+                   help='The model for word and morpheme fields other than gloss fields (crf, default: none, so '
+                        'no tagger is trained)')
     t.add_argument('--dry-run', action='store_true', help='Say what would be trained, train and write nothing')
     t.add_argument('--retry-failed', action='store_true',
                    help='Train a field again even on the data its last run failed on')
@@ -157,6 +161,9 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument('--speech-plugin', default=None,
                    help='The model Train now trains for speech-to-text (default: none). Give it as the nightly '
                         'train gets it.')
+    s.add_argument('--tag-plugin', default=None,
+                   help='The model Train now trains for word and morpheme fields (default: none). Give it as '
+                        'the nightly train gets it.')
     add_plugin_arguments(s)
 
     rs = sub.add_parser('rescore', help='Score the kept models again on their held-out sets')
@@ -168,6 +175,8 @@ def parser() -> argparse.ArgumentParser:
                     help='The plug-in whose translation models to score (default: none)')
     rs.add_argument('--speech-plugin', default=None,
                     help='The plug-in whose speech-to-text models to score (default: none)')
+    rs.add_argument('--tag-plugin', default=None,
+                    help='The plug-in whose tag models to score (default: none)')
     add_plugin_arguments(rs)
 
     u = sub.add_parser('use', help='Put one of a field\'s kept models in use')
@@ -190,9 +199,9 @@ def parser() -> argparse.ArgumentParser:
 def check_task_plugins(plugins: Plugins, args) -> None:
     """Stop with one plain line when a plug-in the options name for a task
     is no plug-in, trains another task, or lacks its libraries."""
-    from .tasks import GLOSS, SPEECH, TRANSLATION, task_of
+    from .tasks import GLOSS, SPEECH, TAG, TRANSLATION, task_of
     for task, name in ((GLOSS, gloss_plugin(args)), (TRANSLATION, args.translation_plugin),
-                       (SPEECH, args.speech_plugin)):
+                       (SPEECH, args.speech_plugin), (TAG, args.tag_plugin)):
         if name is None:
             continue
         try:
@@ -247,7 +256,7 @@ def gloss_plugin(args):
 
 
 def task_plugin_names(args) -> list:
-    return [n for n in (gloss_plugin(args), args.translation_plugin, args.speech_plugin) if n]
+    return [n for n in (gloss_plugin(args), args.translation_plugin, args.speech_plugin, args.tag_plugin) if n]
 
 
 def plugins_in_use(home: Home) -> set:
@@ -275,7 +284,7 @@ def main(argv=None) -> None:
         client = _client(args.url, args.token_file)
         Trainer(client, home, Plugins(args), gloss_plugin(args),
                 translation_plugin=args.translation_plugin, speech_plugin=args.speech_plugin,
-                dry_run=args.dry_run, retry_failed=args.retry_failed,
+                tag_plugin=args.tag_plugin, dry_run=args.dry_run, retry_failed=args.retry_failed,
                 force=args.now, asked_only=args.asked_only, notify=False if args.no_notify else None,
                 reach=_reach(client)).run(args.project)
     elif args.command == 'rescore':
@@ -284,7 +293,7 @@ def main(argv=None) -> None:
         client = _client(args.url, args.token_file)
         Trainer(client, home, Plugins(args), gloss_plugin(args),
                 translation_plugin=args.translation_plugin, speech_plugin=args.speech_plugin,
-                reach=_reach(client)).rescore(args.project)
+                tag_plugin=args.tag_plugin, reach=_reach(client)).rescore(args.project)
     elif args.command == 'serve':
         # What Train now trains with too: a server that could not train
         # would answer Train now and then train nothing.
@@ -298,6 +307,7 @@ def main(argv=None) -> None:
              train_command=lambda pid: train_argv(args, pid),
              translating=args.translation_plugin is not None,
              speaking=args.speech_plugin is not None,
+             tagging=args.tag_plugin is not None,
              reach=_reach_when_up(client, args.sync_interval),
              train_plugins=task_plugin_names(args)).run_forever()
     elif args.command == 'use':

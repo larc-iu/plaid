@@ -57,6 +57,13 @@ have ``scoresIgnoringCase``, the same list with case ignored. Its counts of
 ``mainScoreBetter``, ``"higher"`` or ``"lower"``: the direction in which
 keep-the-better compares it.
 
+A tag unit (task ``tag``, unit id and ``layerId`` the field's span layer
+id) has ``level``, ``word`` or ``morpheme``: the field's values are on
+words or on morphemes. Its scores are a gloss unit's keys, its "words"
+being its units, words or morphemes (``plaid_models.tasks``), and its
+baseline keys the most frequent value's (``plaid_models.baseline``). Its
+counts of "sentences" count sentences with a value a person gave.
+
 Every history entry has ``asked``: whether a person asked for that
 training (Train now, or a field switched on), else it was a pass's own
 (the nightly one). An asked one has ``askedByName``, the name of who asked,
@@ -119,7 +126,7 @@ from .failures import ERROR, OUT_OF_MEMORY
 from .planner import (INCUMBENT_UNSCORED, KEEP, NOTHING_TO_SCORE, TOO_FEW_SENTENCES, minimum_sentences,
                       next_training_at)
 from .project import STATUS_KEY
-from .tasks import GLOSS, SPEECH, TASKS, TRANSLATION, project_units, same_language
+from .tasks import GLOSS, SPEECH, TAG, TASKS, TRANSLATION, project_units, same_language
 
 STATUS_VERSION = 2
 SERVICE_PREFIX = 'trained-'
@@ -308,7 +315,8 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
                  layers: Optional[Dict[str, str]] = None, about: Optional[dict] = None,
                  abouts: Optional[Dict[str, dict]] = None, languages: Optional[Dict[str, str]] = None,
                  field_splits: Optional[Dict[str, dict]] = None, on: Optional[set] = None,
-                 counts: Optional[Dict[str, int]] = None, same: Optional[Dict[str, bool]] = None) -> dict:
+                 counts: Optional[Dict[str, int]] = None, same: Optional[Dict[str, bool]] = None,
+                 levels: Optional[Dict[str, str]] = None) -> dict:
     """The status of a project's units: ``states`` is the records' state by
     unit id, ``active_runs`` the run whose model block is shown, ``next_at``
     the eligible count of the next training, ``histories`` the entries of
@@ -321,7 +329,8 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
     ``on`` is the units switched on, when known, and ``counts`` each unit's
     eligible sentences as the last pass counted them: they give a unit with
     no recorded state its own (``undecided``). ``same`` is a translation
-    unit's model's ``sameLanguage``, where known."""
+    unit's model's ``sameLanguage``, where known. ``levels`` is a tag unit's
+    field's level."""
     out_units = {}
     for uid in units:
         task = (tasks or {}).get(uid, GLOSS_TASK)
@@ -335,6 +344,8 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
             entry['mainScoreBetter'] = 'higher' if TASKS[task].higher_is_better else 'lower'
         if (languages or {}).get(uid):
             entry['language'] = languages[uid]
+        if (levels or {}).get(uid):
+            entry['level'] = levels[uid]
         if st.get('reason'):
             entry['reason'] = st['reason']
         if st.get('eligible') is not None:
@@ -413,7 +424,8 @@ def shown_history(records, project_id: str, field_id: str, kept: Iterable[str]) 
 
 def project_status(home, project_id: str, field_ids: Iterable[str], about: Optional[dict] = None, *,
                    tasks: Optional[Dict[str, str]] = None, languages: Optional[Dict[str, str]] = None,
-                   abouts: Optional[Dict[str, dict]] = None, on: Optional[set] = None, plugins=None) -> dict:
+                   abouts: Optional[Dict[str, dict]] = None, on: Optional[set] = None, plugins=None,
+                   levels: Optional[Dict[str, str]] = None) -> dict:
     """The status of a project's units (``field_ids``, gloss fields unless
     ``tasks`` says otherwise) from the records and the reports in ``home``.
     ``on`` is the units switched on, when known. ``plugins`` (``.get(name)``)
@@ -454,17 +466,20 @@ def project_status(home, project_id: str, field_ids: Iterable[str], about: Optio
             counts[uid] = counts.get(uid, 0) + n
     return build_status(field_ids, records.states(project_id), actives, next_at=next_at, histories=histories,
                         split=split, about=about, tasks=tasks, languages=languages, abouts=abouts,
-                        field_splits=records.field_splits(project_id), on=on, counts=counts, same=same)
+                        field_splits=records.field_splits(project_id), on=on, counts=counts, same=same,
+                        levels=levels)
 
 
-def shown_units(shape, records, project_id: str, translating: bool = False, speaking: bool = False) -> list:
+def shown_units(shape, records, project_id: str, translating: bool = False, speaking: bool = False,
+                tagging: bool = False) -> list:
     """The units a project's status shows: every gloss field, the
-    translation field when this process trains translation, and the
-    time-alignment layer when it trains speech-to-text, or either when the
-    records already know its unit (a pass that trained it once)."""
-    units = project_units(shape, (GLOSS, TRANSLATION, SPEECH))
+    translation field when this process trains translation, the
+    time-alignment layer when it trains speech-to-text, and every tag field
+    when it trains tagging, or any of these when the records already know
+    its unit (a pass that trained it once)."""
+    units = project_units(shape, (GLOSS, TRANSLATION, SPEECH, TAG))
     known = set(records.field_ids(project_id))
-    trains = {GLOSS: True, TRANSLATION: translating, SPEECH: speaking}
+    trains = {GLOSS: True, TRANSLATION: translating, SPEECH: speaking, TAG: tagging}
     return [u for u in units if trains[u.task] or u.id in known]
 
 
@@ -473,7 +488,7 @@ def units_status(home, project_id: str, units, abouts: Optional[Dict[str, dict]]
     """``project_status`` over ``units`` (tasks.Unit)."""
     return project_status(home, project_id, [u.id for u in units], tasks={u.id: u.task for u in units},
                           languages={u.id: u.language for u in units if u.language}, abouts=abouts, on=on,
-                          plugins=plugins)
+                          plugins=plugins, levels={u.id: u.level for u in units if u.task == TAG})
 
 
 def published_status(project: dict) -> Optional[dict]:

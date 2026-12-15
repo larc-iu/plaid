@@ -28,6 +28,11 @@ error rate. Its report holds ``task: "speech-to-text"`` and those rows with
 their document ids, and each row's character error rate with case ignored
 (``cerIgnoringCase``), taken here from its two texts.
 
+A tag plug-in's ``sentences`` are the gloss shape, each word one unit (a
+word, or a morpheme of a morpheme field) whose ``expected`` and
+``predicted`` are values, ``''`` for none. Its report holds ``task: "tag"``,
+the gloss report's counts and mix-ups, with values in place of analyses.
+
 A report is kept for each run a field's history shows (``history_length``
 in ``settings``) and for the kept models, and deleted with the run's entry
 when it falls off.
@@ -79,6 +84,35 @@ def build_report(run_id: str, rows: List[dict], document_of: Dict[str, str],
 
 
 TRANSLATION = 'translation'
+TAG = 'tag'
+
+
+def build_tag_report(run_id: str, rows: List[dict], document_of: Dict[str, str],
+                     position_of: Optional[Dict[str, int]] = None) -> dict:
+    """The stored report of a tag run from the plug-in's ``sentences``."""
+    sentences, mix = [], Counter()
+    words = correct = 0
+    for row in rows or []:
+        out_words = []
+        for w in row.get('words') or []:
+            ok = bool(w.get('correct'))
+            words += 1
+            correct += ok
+            expected, predicted = str(w.get('expected') or ''), str(w.get('predicted') or '')
+            out_words.append({'form': str(w.get('form') or ''), 'expected': expected, 'predicted': predicted,
+                              'correct': ok})
+            if not ok:
+                mix[(expected, predicted)] += 1
+        sentence = {'documentId': document_of.get(row.get('id')), 'sentenceId': row.get('id'),
+                    'wrongWords': sum(1 for w in out_words if not w['correct']), 'words': out_words}
+        position = (position_of or {}).get(row.get('id'))
+        if position:
+            sentence['position'] = position
+        sentences.append(sentence)
+    mix_ups = [{'expected': e, 'predicted': p, 'count': n}
+               for (e, p), n in sorted(mix.items(), key=lambda kv: (-kv[1], kv[0]))[:settings.current().report_mix_ups]]
+    return {'version': REPORT_VERSION, 'task': TAG, 'runId': run_id, 'heldOutWords': words,
+            'heldOutCorrectWords': correct, 'mixUps': mix_ups, 'sentences': sentences}
 
 
 #: The marks a morpheme may carry itself to say how it attaches.
@@ -157,7 +191,8 @@ def report_page(report: dict, offset: int = 0, limit: int = PAGE_DEFAULT, wrong_
     task = report.get('task')
     # A translation or a transcription is scored by a rate, never simply
     # right or wrong, so wrong_only does not apply to it.
-    chosen = [s for s in all_sentences if s.get('wrongWords')] if wrong_only and not task else all_sentences
+    chosen = ([s for s in all_sentences if s.get('wrongWords')] if wrong_only and task in (None, TAG)
+              else all_sentences)
     offset = max(0, int(offset))
     limit = min(PAGE_MAX, max(1, int(limit)))
     page = chosen[offset:offset + limit]
@@ -170,7 +205,8 @@ def report_page(report: dict, offset: int = 0, limit: int = PAGE_DEFAULT, wrong_
         return {'runId': report.get('runId'), 'task': TRANSLATION, 'heldOutSentences': len(all_sentences),
                 'total': len(chosen), 'offset': offset, 'nextOffset': end if end < len(chosen) else None,
                 'sentences': page}
-    return {'runId': report.get('runId'),
+    own = {'task': TAG} if task == TAG else {}
+    return {'runId': report.get('runId'), **own,
             'heldOutSentences': len(all_sentences),
             'wrongSentences': sum(1 for s in all_sentences if s.get('wrongWords')),
             'heldOutWords': report.get('heldOutWords'),

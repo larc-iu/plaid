@@ -20,8 +20,8 @@ host looks up with ``getattr`` and skips when absent:
 - ``can_train(examples) -> bool``: False when the train side, though large
   enough, gives the model nothing to train on. The field then ends
   ``not-enough-data`` with reason ``nothing-to-score``.
-- ``task``: the task it trains, ``gloss`` (the default), ``translation`` or
-  ``speech-to-text`` (``plaid_models.tasks``). The trainer runs one plug-in
+- ``task``: the task it trains, ``gloss`` (the default), ``translation``,
+  ``speech-to-text`` or ``tag`` (``plaid_models.tasks``). The trainer runs one plug-in
   per task.
 - ``trained_recipe(artifact) -> rows``: recipe rows ``(group, key, value)``
   of what a training used, read from its model folder once it is trained.
@@ -64,6 +64,11 @@ the same rates with case ignored) and report rows ``{"id", "start",
 "end", "reference", "prediction", "cer"}``,
 and its ``handle`` writes by the transcription services' contract
 (``plugins.speech.transcribe_request``).
+
+A tag plug-in's examples are sentences of units, words or morphemes, each
+with its field's value or ``''`` for none (``plugins.tagging``), its
+``score`` gives the gloss task's keys over those units, and its ``handle``
+fills the units of its field with no value (``plugins.tagging.tag_request``).
 """
 
 import argparse
@@ -174,13 +179,15 @@ class ModelPlugin(Protocol):
 
 
 def registry() -> Dict[str, type]:
+    from .crf import CrfPlugin
     from .cwomp import CwompPlugin
     from .length import LengthPlugin
     from .lookup import LookupPlugin
     from .memory import MemoryPlugin
     from .mms import MmsPlugin
     from .nllb import NllbPlugin
-    return {c.name: c for c in (CwompPlugin, LookupPlugin, MemoryPlugin, NllbPlugin, LengthPlugin, MmsPlugin)}
+    return {c.name: c for c in (CwompPlugin, LookupPlugin, MemoryPlugin, NllbPlugin, LengthPlugin, MmsPlugin,
+                                CrfPlugin)}
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:

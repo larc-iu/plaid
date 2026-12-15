@@ -10,6 +10,10 @@ A gloss field is a Morpheme-scope span layer whose stored Lexicon field
 (``config.igt.lexiconField``) holds the ``gloss`` role in the project's
 vocabularies, as plaid-convert's ``fieldRolesOf`` reads it. A field's name
 is never read for what it is.
+
+A tag field is any other Word-scope span layer of the word token layer or
+Morpheme-scope span layer of the morpheme token layer: every one is listed,
+the gloss fields alone excepted, by id.
 """
 
 from dataclasses import dataclass
@@ -84,6 +88,11 @@ def entry_roles_by_key(vocabs) -> Dict[str, str]:
     return {k: r for k, r in out.items() if r}
 
 
+#: A tag field's level: its values are on words or on morphemes.
+WORD_LEVEL = 'word'
+MORPHEME_LEVEL = 'morpheme'
+
+
 @dataclass(frozen=True)
 class Field:
     id: str
@@ -91,6 +100,8 @@ class Field:
     #: A translation field's language as a person confirmed it, a BCP 47 tag
     #: (``config.igt.language`` on its span layer), or None. Never read from a name.
     language: Optional[str] = None
+    #: A tag field's level, ``word`` or ``morpheme``, or None for any other field.
+    level: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -109,6 +120,9 @@ class IgtShape:
     #: The time-alignment token layer of the baseline text layer, the layer
     #: a speech-to-text model writes segments to, or None.
     speech: Optional[Field] = None
+    #: Every word or morpheme field but the gloss fields, words' first, each
+    #: in layer order, with its ``level``.
+    tag_fields: Tuple[Field, ...] = ()
 
     @property
     def layers(self):
@@ -117,14 +131,17 @@ class IgtShape:
     def field(self, field_id) -> Optional[Field]:
         return next((f for f in self.gloss_fields if f.id == field_id), None)
 
+    def tag_field(self, field_id) -> Optional[Field]:
+        return next((f for f in self.tag_fields if f.id == field_id), None)
+
     def unit_field(self, unit_id) -> Optional[Field]:
-        """The layer a unit works on: a gloss field, the translation field, or
-        the time-alignment token layer."""
+        """The layer a unit works on: a gloss field, the translation field,
+        the time-alignment token layer, or a tag field."""
         if self.translation is not None and self.translation.id == unit_id:
             return self.translation
         if self.speech is not None and self.speech.id == unit_id:
             return self.speech
-        return self.field(unit_id)
+        return self.field(unit_id) or self.tag_field(unit_id)
 
 
 def read_language(config) -> Optional[str]:
@@ -150,7 +167,12 @@ def igt_shape(project) -> Optional[IgtShape]:
                     if read_scope(sl.get('config')) == 'Sentence'
                     and read_igt(sl.get('config'), 'sentenceRole') == TRANSLATION_ROLE]
     align = find_by_role(layers, ROLES.TIME_ALIGNMENT)
+    gloss_ids = {f.id for f in gloss}
+    tags = tuple(Field(sl['id'], sl['name'], level=level)
+                 for layer, scope, level in ((word, 'Word', WORD_LEVEL), (morph, 'Morpheme', MORPHEME_LEVEL))
+                 for sl in layer.get('span_layers') or []
+                 if read_scope(sl.get('config')) == scope and sl['id'] not in gloss_ids)
     # Only when one field holds the role, as the app fills a field parameter.
     return IgtShape(word['id'], morph['id'], sent['id'], gloss,
                     translations[0] if len(translations) == 1 else None, tuple(t.id for t in translations),
-                    Field(align['id'], align['name']) if align else None)
+                    Field(align['id'], align['name']) if align else None, tags)

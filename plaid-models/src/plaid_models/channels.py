@@ -2,8 +2,8 @@
 model in use should have, what to open, close or reopen to get there, and
 which of the server's own ids a project still lists that nobody serves.
 
-A channel is one ``(project, unit)``, a gloss field, the translation field or
-the time-alignment layer, with its own service id
+A channel is one ``(project, unit)``, a gloss field, the translation field,
+the time-alignment layer or a tag field, with its own service id
 (``status.service_id_for``) and its own ``extras``. Its extras ride the
 channel's query string, so a change to them (a newer model, a renamed
 field) is a reopen. A channel serving a request is left alone until the
@@ -19,9 +19,9 @@ from plaid_client import PRODUCTS, build_extras
 from plaid_client.transforms import transform_request
 
 from .planner import KEEP
-from .project import Field
+from .project import MORPHEME_LEVEL, Field
 from .status import SERVICE_PREFIX, service_id_for
-from .tasks import SPEECH, TRANSLATION, task_of
+from .tasks import SPEECH, TAG, TRANSLATION, task_of
 
 #: The extras flag saying "offer me first when the project set no default
 #: for this task". Python's snake_case goes on the wire as
@@ -148,10 +148,28 @@ def speech_summary_for(display_name: str, run: dict, current: bool = True) -> st
     return out
 
 
+def tag_summary_for(display_name: str, f: Field, run: dict, current: bool = True) -> str:
+    """A tag channel's summary, in Markdown: what it is, and its score on the
+    project's test words or morphemes, with the count of test sentences, as
+    the Models tab shows them."""
+    out = (f'**{display_name}**, trained on this project\'s values, proposes values for the {f.name} field.')
+    scores = run.get('scores') or {}
+    right, units, tested = scores.get('correct'), scores.get('words'), _tested_on(run, 'sentence')
+    noun = 'morpheme' if f.level == MORPHEME_LEVEL else 'word'
+    if isinstance(right, int) and isinstance(units, int) and 0 <= right <= units and units and tested:
+        verb = 'it tags' if current else ', it tagged'
+        out += (f'\n\n{_on(tested, current)}{" " if current else ""}{verb} {right} of {units} {noun}s correctly '
+                f'({_percent(right / units)}).')
+    out += (f'\n\nIt fills only {noun}s with no value in the field. Everything it writes is stamped machine-made '
+            'and shows as unverified until a person confirms it.')
+    return out
+
+
 def channel_spec(run: dict, f: Field, plugin, current: bool = True) -> ChannelSpec:
     """The channel a unit's model in use should have: a gloss field's
     analyzes, the translation field's translates, the time-alignment
-    layer's transcribes inside the segments a request hands it. ``current`` is
+    layer's transcribes inside the segments a request hands it, a tag
+    field's writes that field, named by its layer id. ``current`` is
     whether its scores are over today's test set (``scored_on_current_test``)."""
     name = f'{plugin.display_name} ({f.name}, trained on this project)'
     products = {}
@@ -162,6 +180,12 @@ def channel_spec(run: dict, f: Field, plugin, current: bool = True) -> ChannelSp
         extra = {PREFER_FLAG: True}
         # It hears only inside the segments a request hands it.
         products = {'writes': [PRODUCTS.TRANSCRIPT], 'needs': [PRODUCTS.SEGMENTS]}
+    elif task_of(plugin) == TAG:
+        description = f'Proposes values for {f.name}, learned from this project'
+        summary = tag_summary_for(plugin.display_name, f, run, current)
+        # Offered as the field's own step, after the analysis, never as a default of a task.
+        extra = {}
+        products = {'writes': [PRODUCTS.FIELD], 'field_layer_id': f.id}
     elif task_of(plugin) == TRANSLATION:
         description = f'Drafts free translations into {f.name}, learned from this project'
         summary = translation_summary_for(plugin.display_name, f.name, run, current)

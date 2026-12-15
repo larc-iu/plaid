@@ -15,14 +15,15 @@ One notice per training, of one of four kinds:
 the kind shows as they are. ``data`` holds what an app needs to word the
 notice itself::
 
-    {"task": "gloss",              # gloss | translation | speech-to-text
+    {"task": "gloss",              # gloss | translation | speech-to-text | tag
      "unitId": "<layer id>",       # the unit's layer, as the status names it
      "field": "Gloss",             # the field's name
      "runId": "<run id>",          # the training's id
      "metric": "wordAccuracy",     # wordAccuracy (a share), chrf (0 to 100) or cer (a share)
      "score": 0.85,                # the training's main score, kinds but a failure
      "previousScore": 0.8,         # the model in use's on the same test set, when it was scored
-     "testCount": 96,              # what the scores are over: test words (gloss), sentences or segments
+     "testCount": 96,              # what the scores are over: test words (gloss, and a tag field's
+                                   # words or morphemes), sentences or segments
      "testSentences": 12,          # gloss: the test sentences those words are in, as the Models tab counts them
      "failure": "error",           # a failure's code, as the status's history entry has it
      "failureDetail": "..."}       # an error's cleaned line, when it had one
@@ -37,7 +38,7 @@ import math
 from typing import Callable, Optional
 
 from .status import failure_of
-from .tasks import GLOSS, SPEECH, TRANSLATION
+from .tasks import GLOSS, SPEECH, TAG, TRANSLATION
 
 FAILED = 'models.training-failed'
 FIRST_MODEL = 'models.first-model'
@@ -45,12 +46,14 @@ NEW_MODEL = 'models.new-model'
 NOT_BETTER = 'models.not-better'
 
 #: Each task's main score: the record's key, and the code ``data`` names it by.
-METRICS = {GLOSS: ('word_accuracy', 'wordAccuracy'), TRANSLATION: ('chrf', 'chrf'), SPEECH: ('cer', 'cer')}
+METRICS = {GLOSS: ('word_accuracy', 'wordAccuracy'), TRANSLATION: ('chrf', 'chrf'), SPEECH: ('cer', 'cer'),
+           TAG: ('word_accuracy', 'wordAccuracy')}
 
-_TASK_NAMES = {GLOSS: 'word analysis', TRANSLATION: 'translation', SPEECH: 'speech-to-text'}
+_TASK_NAMES = {GLOSS: 'word analysis', TRANSLATION: 'translation', SPEECH: 'speech-to-text', TAG: 'tagging'}
 
 #: What each task's main score is over: the record's count key, and its noun.
-SIZES = {GLOSS: ('words', 'word'), TRANSLATION: ('sentence_count', 'sentence'), SPEECH: ('segment_count', 'segment')}
+SIZES = {GLOSS: ('words', 'word'), TRANSLATION: ('sentence_count', 'sentence'), SPEECH: ('segment_count', 'segment'),
+         TAG: ('words', 'value')}
 
 _TITLES = {
     FAILED: 'The {task} model{for_field} failed to train',
@@ -64,7 +67,8 @@ STAYS = 'The current model stays.'
 
 _NOTHING = {GLOSS: 'Its model proposed no analysis, so it will not be used.',
             TRANSLATION: 'Its model translated nothing, so it will not be used.',
-            SPEECH: 'Its model transcribed nothing, so it will not be used.'}
+            SPEECH: 'Its model transcribed nothing, so it will not be used.',
+            TAG: 'Its model proposed no value, so it will not be used.'}
 
 #: Whether this process has said its server has no notifications route.
 _said_too_old = False
@@ -84,7 +88,7 @@ def score_text(task: str, value: float) -> str:
     """A score as the Models tab shows it: a gloss unit's share of words
     right as a whole percentage, chrF to one decimal place, CER as a
     percentage to one decimal place."""
-    if task == GLOSS:
+    if task in (GLOSS, TAG):
         return f'{math.floor(value * 100 + 0.5)}%'
     if task == SPEECH:
         return f'CER {value * 100:.1f}%'

@@ -49,6 +49,11 @@ mms = [
     "safetensors",
     "numpy",
 ]
+# What the crf plug-in imports: crfsuite's Python binding, which trains and
+# tags on a CPU.
+crf = [
+    "python-crfsuite>=0.9",
+]
 
 [project.scripts]
 plaid-models = "plaid_models.cli:main"
