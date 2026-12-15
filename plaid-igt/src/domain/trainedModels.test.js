@@ -11,6 +11,7 @@ import {
   historyRows,
   humanizeCode,
   modelScore,
+  baselineScore,
   modelTasks,
   nextTraining,
   overridesValue,
@@ -794,5 +795,33 @@ describe('readTrainings', () => {
       ],
     });
     expect(t.list.map((e) => e.ahead)).toEqual([null, 1, 2, null, null]);
+  });
+});
+
+describe('baselineScore', () => {
+  it('reads the baseline and the model on the words it cannot answer', () => {
+    const entry = {
+      heldOutWords: 96,
+      baselineCorrectWords: 48,
+      baselineUnansweredWords: 30,
+      correctOnBaselineUnansweredWords: 12,
+    };
+    expect(baselineScore(entry)).toEqual({
+      right: 48,
+      words: 96,
+      share: 0.5,
+      unanswered: { right: 12, words: 30, share: 0.4 },
+    });
+    expect(baselineScore({ ...entry, baselineUnansweredWords: 0 }).unanswered).toBe(null);
+    expect(
+      baselineScore({ ...entry, correctOnBaselineUnansweredWords: undefined }).unanswered,
+    ).toBe(null);
+    expect(baselineScore({ ...entry, correctOnBaselineUnansweredWords: 31 }).unanswered).toBe(null);
+  });
+
+  it('is null with no baseline, or counts that do not add up', () => {
+    expect(baselineScore({ heldOutWords: 96, heldOutCorrectWords: 70 })).toBe(null);
+    expect(baselineScore({ heldOutWords: 96, baselineCorrectWords: 97 })).toBe(null);
+    expect(baselineScore(null)).toBe(null);
   });
 });

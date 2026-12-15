@@ -3091,3 +3091,96 @@ describe("a speech-to-text training's page", () => {
     expect(byText(v.container, 'button', 'All')).toBe(null);
   });
 });
+
+describe("a gloss model's baseline", () => {
+  const BASELINE = {
+    baselineCorrectWords: 52,
+    baselineUnansweredWords: 30,
+    correctOnBaselineUnansweredWords: 18,
+  };
+
+  it('shows the baseline and the model on the words it cannot answer on the card', async () => {
+    const v = await mount(project(status({ g1: unit({ model: { ...MODEL, ...BASELINE } }) })));
+    await settle(v);
+    const b = block(v.container);
+    expect(b.querySelector('[data-testid="baseline"]').textContent).toBe(
+      'Baseline: 52 of 96 words correct (54%). On the 30 words the baseline cannot answer, this model has 18 correct (60%).',
+    );
+    expect(b.querySelector('[data-testid="baseline-definition"]').textContent).toBe(
+      'The baseline gives each word the most frequent analysis of its form in the training sentences. A word form not in them, or whose analyses tie, gets none.',
+    );
+    // Its score line is as before, and nothing warns of a model under the baseline.
+    expect(b.querySelector('[data-testid="model-in-use"]').textContent).toBe(
+      'Current model: trained Dec 13, 2026 on 403 sentences. On the current 21 test sentences it analyzes 78 of 96 words correctly (81%). Higher is better.',
+    );
+  });
+
+  it('leaves out the words the baseline cannot answer when there are none', async () => {
+    const model = {
+      ...MODEL,
+      ...BASELINE,
+      baselineUnansweredWords: 0,
+      correctOnBaselineUnansweredWords: 0,
+    };
+    const v = await mount(project(status({ g1: unit({ model }) })));
+    await settle(v);
+    expect(block(v.container).querySelector('[data-testid="baseline"]').textContent).toBe(
+      'Baseline: 52 of 96 words correct (54%).',
+    );
+  });
+
+  it('shows no baseline for a model trained before baselines were recorded', async () => {
+    const v = await mount(project(status({ g1: unit() })));
+    await settle(v);
+    const b = block(v.container);
+    expect(b.querySelector('[data-testid="baseline"]')).toBe(null);
+    expect(b.querySelector('[data-testid="baseline-definition"]')).toBe(null);
+  });
+
+  it("shows both figures as rows of a training's scores, the model then in use's beside them", async () => {
+    const history = [
+      {
+        ...HISTORY[0],
+        ...BASELINE,
+        incumbent: { ...HISTORY[0].incumbent, baselineCorrectWords: 50 },
+      },
+      ...HISTORY.slice(1),
+    ];
+    const v = await mount(project(status({ g1: unit({ history }) })), {
+      path: '/projects/p1?tab=models&training=r3',
+    });
+    await settle(v);
+    const row = (key) =>
+      [...v.container.querySelectorAll(`[data-metric="${key}"] td`)].map((td) => td.textContent);
+    expect(row('baselineCorrectWords')).toEqual([
+      'Baseline: whole words right',
+      '52 of 96 (54%)',
+      '50 of 96 (52%)',
+      'Words whose most frequent analysis in the training sentences is the correct one. A word form not in them, or whose analyses tie, gets none. Higher is better.',
+    ]);
+    expect(row('correctOnBaselineUnansweredWords')).toEqual([
+      'Words the baseline cannot answer',
+      '18 of 30 (60%)',
+      '',
+      'Of the words whose form is not in the training sentences or whose analyses tie there, those the model analyzes right. Higher is better.',
+    ]);
+    // The whole-word count stays first, the baseline after it.
+    const keys = [...v.container.querySelectorAll('[data-metric]')].map((r) => r.dataset.metric);
+    expect(keys.slice(0, 3)).toEqual([
+      'heldOutCorrectWords',
+      'baselineCorrectWords',
+      'correctOnBaselineUnansweredWords',
+    ]);
+  });
+
+  it('shows no baseline rows for a training scored before baselines were recorded', async () => {
+    const v = await mount(project(status({ g1: unit() })), {
+      path: '/projects/p1?tab=models&training=r3',
+    });
+    await settle(v);
+    expect(v.container.querySelector('[data-metric="baselineCorrectWords"]')).toBe(null);
+    expect(v.container.querySelector('[data-metric="correctOnBaselineUnansweredWords"]')).toBe(
+      null,
+    );
+  });
+});

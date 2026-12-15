@@ -164,6 +164,26 @@ export const modelScore = (entry) => {
 };
 
 /**
+ * The baseline's figures beside a gloss model's score, from the same entry:
+ * `{right, words, share, unanswered}`, the test words the baseline analyzes
+ * right of `heldOutWords`, and `unanswered` the test words it cannot answer
+ * with the model's right among them, `{right, words, share}`, or null when
+ * there are none or the counts are missing. Null when the entry has no
+ * baseline (a training scored before baselines were recorded) or its
+ * counts do not add up.
+ */
+export const baselineScore = (entry) => {
+  const right = count(entry?.baselineCorrectWords);
+  const words = count(entry?.heldOutWords);
+  if (right === null || !words || right > words) return null;
+  const n = count(entry?.baselineUnansweredWords);
+  const got = count(entry?.correctOnBaselineUnansweredWords);
+  const unanswered =
+    n && n <= words && got !== null && got <= n ? { right: got, words: n, share: got / n } : null;
+  return { right, words, share: right / words, unanswered };
+};
+
+/**
  * A translation entry's scores (a history entry, its incumbent, a model
  * block, a report page): `[{key, value}]` in the order given, the main score
  * first, each a number. A score the run lacks, a null, or a malformed entry
@@ -991,6 +1011,14 @@ export const controlService = (services, serviceId) =>
  */
 const METRICS = [
   { key: 'heldOutCorrectWords', kind: 'count', of: 'heldOutWords' },
+  { key: 'baselineCorrectWords', kind: 'count', of: 'heldOutWords' },
+  // Out of the words the baseline cannot answer, none of which is no figure.
+  {
+    key: 'correctOnBaselineUnansweredWords',
+    kind: 'count',
+    of: 'baselineUnansweredWords',
+    some: true,
+  },
   { key: 'segmentationCorrectWords', kind: 'count', of: 'heldOutWords' },
   { key: 'glossCorrectAmongSegmentedWords', kind: 'count', of: 'segmentationCorrectWords' },
   { key: 'glossMer', kind: 'rate' },
@@ -1010,7 +1038,7 @@ const metricOf = (m, entry) => {
   if (value === null) return null;
   if (m.kind !== 'count') return { value, of: null };
   const of = count(entry[m.of]);
-  return of !== null && value <= of ? { value, of } : null;
+  return of !== null && value <= of && (of > 0 || !m.some) ? { value, of } : null;
 };
 
 /**

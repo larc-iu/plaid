@@ -302,6 +302,18 @@ export const METRIC_LABELS = {
       'Words whose morphemes and glosses both match the correct ones. Higher is better.',
     ),
   },
+  baselineCorrectWords: {
+    name: msg('Baseline: whole words right'),
+    definition: msg(
+      'Words whose most frequent analysis in the training sentences is the correct one. A word form not in them, or whose analyses tie, gets none. Higher is better.',
+    ),
+  },
+  correctOnBaselineUnansweredWords: {
+    name: msg('Words the baseline cannot answer'),
+    definition: msg(
+      'Of the words whose form is not in the training sentences or whose analyses tie there, those the model analyzes right. Higher is better.',
+    ),
+  },
   segmentationCorrectWords: {
     name: msg('Words segmented right'),
     definition: msg('Words whose morphemes match the correct ones exactly. Higher is better.'),

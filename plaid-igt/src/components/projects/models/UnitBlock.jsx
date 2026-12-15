@@ -8,6 +8,7 @@ import { language as uiLanguage, t } from '@ui/lib/i18n.js';
 import { translationLanguageName } from '@/domain/translationLanguages';
 import {
   SPEECH_TASK,
+  baselineScore,
   entryScores,
   modelScore,
   nextTraining,
@@ -174,6 +175,23 @@ export const UnitBlock = ({
                 ),
         )
       : null;
+  // A gloss model's baseline, on the same test sentences, beside its score.
+  const baseline = !unit.mainScore && score && held > 0 ? baselineScore(model) : null;
+  const baselineLine = baseline
+    ? [
+        t(
+          'Baseline: {right, number} of {words, plural, one {# word} other {# words}} correct ({share, number, percent}).',
+          { right: baseline.right, words: baseline.words, share: baseline.share },
+        ),
+        baseline.unanswered &&
+          t(
+            'On the {words, plural, one {# word} other {# words}} the baseline cannot answer, this model has {right, number} correct ({share, number, percent}).',
+            baseline.unanswered,
+          ),
+      ]
+        .filter(Boolean)
+        .join(' ')
+    : null;
   // How many more checked ones it waits for: to reach the minimum, or the
   // next growth.
   const more = next ? (next.kind === 'minimum' ? next.min - next.n : next.n) : 0;
@@ -410,6 +428,16 @@ export const UnitBlock = ({
                 {inUse && scoreLine && ' '}
                 {scoreLine}
               </p>
+            )}
+            {baselineLine && (
+              <>
+                <p data-testid="baseline">{baselineLine}</p>
+                <p className="text-muted-foreground" data-testid="baseline-definition">
+                  {t(
+                    'The baseline gives each word the most frequent analysis of its form in the training sentences. A word form not in them, or whose analyses tie, gets none.',
+                  )}
+                </p>
+              </>
             )}
             {model && reason === 'kept-incumbent' && (
               <p className="text-muted-foreground">
