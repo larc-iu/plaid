@@ -363,13 +363,15 @@ A transcription service also makes each segment's text a sentence of its own.
 
 === Machine transcription
 
-**Speech-to-text**, in the player's row, opens a dialog with two steps, each on one line with its checkbox, its name and its method: **Detect speech** and **Transcribe**.
+**Speech-to-text**, in the player's row, opens a dialog with three steps, each on one line with its checkbox, its name and its method: **Detect speech**, **Identify speakers** and **Transcribe**.
+The steps run in that order, and each step is handed what the one before it found.
 **Transcribe** has a transcription service write segments and their text into the document (see <<_services>>), and its method is chosen from the transcription services online.
-With no transcription service online, **Transcribe** cannot be ticked and its line says so.
+**Identify speakers** has a speaker identification service name the speaker of each segment (see <<_speaker_identification>>).
+A step with no service online cannot be ticked and its line says so.
 **Detect speech** alone proposes segments with no text, and its button is **Detect** (see <<_speech_detection>>).
-With both ticked, the dialog's button is **Transcribe**, and the run detects speech first.
-With neither ticked, nothing can run.
-**Transcribe** opens ticked or unticked as you left it last, and unticked when it cannot run.
+With **Transcribe** ticked, the dialog's button is **Transcribe**, and the steps ticked before it run first.
+With nothing ticked, nothing can run.
+**Transcribe** and **Identify speakers** open ticked or unticked as you left them last, and unticked when they cannot run.
 With **Transcribe** unticked, **Detect speech** starts ticked, since it is then the only thing to run.
 A step whose method has options has **Options** on its line, as in **Auto-analyze** (see <<_auto_analyze_options>>), and the information button at the end of a line says what the step does and what its method is.
 A transcription service's replace option is **Replace segments a person made, checked or annotated**, and while it is on and the options are closed, the **Transcribe** line says so.
@@ -381,13 +383,16 @@ A segment you made, changed or confirmed is plain, and unlike a value in the gri
 Rewriting a segment's text makes it yours, and trimming it or changing its speaker confirms it.
 
 With a service that can transcribe proposals, **Detect speech** can be ticked beside **Transcribe**.
-It starts ticked only when the service asks for it, as one that may write text into silence does, and the document has no segments and no proposals yet.
+It starts ticked when the document has no segments and no proposals yet, since such a service may write text into silence when it hears the whole recording.
 On a document with any segment or proposal it starts unticked, so a second run works as the first one did.
 What you tick here holds for that opening alone, and ticking or unticking **Transcribe** sets it again.
-With both ticked, the run detects speech with the method chosen on the **Detect speech** line, then transcribes the proposals it made, in one run with both steps on the banner.
+With both ticked, the run detects speech with the method chosen on the **Detect speech** line, then transcribes the proposals it made, in one run with the steps on the banner.
 Those proposals replace any already on the document, with the changes made to them.
 With **Detect speech** unticked, the service is sent the proposals already on the document, or the whole recording if there are none.
-While **Transcribe** is ticked with a service that finds the speech itself, **Detect speech** cannot be ticked and its line says so.
+Some services transcribe inside proposals only, such as a model trained on this project.
+With one of those, **Transcribe** can be ticked only beside **Detect speech** or on a document with proposals, and its line says so otherwise.
+A service that finds the speech itself does the work of **Detect speech** too.
+While it is ticked, the **Detect speech** line is ticked with it and says that it uses the same method as **Transcribe**, and unticking either unticks both.
 
 Detection proposes nothing over a segment, so if you tick **Detect speech** for a second run, only the stretches between segments are transcribed, and the segments already there stay as they are, even with **Replace segments a person made, checked or annotated**.
 If segments already cover every stretch detection finds, the run ends with nothing to transcribe.
@@ -421,6 +426,16 @@ On a recording with a speaker on each channel, each channel's run fills that cha
 To transcribe the whole recording instead, discard the proposals first and untick **Detect speech**.
 If the run fails or is stopped partway, the proposals not yet transcribed stay proposals.
 Those transcribed before then are segments, except that a stop during one very long proposal can leave them all as proposals.
+
+=== Speaker identification
+
+**Identify speakers** in the **Speech-to-text** dialog names the speaker of each segment, when a speaker identification service is online for the project.
+Plaid comes with none.
+Some such services name the speaker of each proposal they are handed, and run after **Detect speech**, or on the proposals already on the document.
+Others find the segments and their speakers at once.
+While one of those is ticked, the **Detect speech** line is ticked with it and says that it uses the same method as **Identify speakers**, and unticking either unticks both.
+With **Transcribe** unticked, what the service finds is proposed, each proposal with its speaker, as speech detection proposes.
+With **Transcribe** ticked, the proposals and their speakers are transcribed.
 
 == Timeline
 
