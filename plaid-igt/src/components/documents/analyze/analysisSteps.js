@@ -6,7 +6,10 @@ import { declaredMethod, productSteps } from '@/domain/productSteps.js';
 // unless an online service writes only one of morphemes and glosses: then it
 // is two, Segment and Gloss. A service that writes both is offered at Gloss
 // and holds Segment, as one choice. Each service that writes a named field is
-// a step of its own after them, Tag <field>.
+// a step of its own after them, Tag <field>, while the project has the field.
+// Every one of these steps writes to the document, which is read again after
+// each, so a step reads what the steps before it wrote there and is handed
+// nothing. What a service needs says only when its step can run.
 const ANALYSIS_STEPS = Object.freeze([PRODUCTS.MORPHEMES, PRODUCTS.GLOSSES]);
 
 const writes = (service, product) => serviceWrites(service).includes(product);
@@ -30,9 +33,34 @@ export const splitsAnalysis = (services) =>
     (s) => writes(s, PRODUCTS.MORPHEMES) !== writes(s, PRODUCTS.GLOSSES),
   );
 
-// The online services that each fill a named field, one Tag step each.
-export const taggersOf = (services) =>
-  online(services, TASKS.TAG).filter((s) => serviceField(s) !== null);
+/**
+ * The project's field a tagger names: by its layer id when it declares one,
+ * else the one field of its scope with exactly its name. None when there is
+ * no such field, or when two fields of the scope share the name.
+ *
+ * @param {{scope, name, id?}} declared  serviceField(service)
+ * @param {object} existing  existingFields(project): {scope: [{name, id}]}
+ * @returns {{scope, name, id} | null}
+ */
+const projectFieldOf = (declared, existing) => {
+  if (!declared) return null;
+  if (declared.id !== undefined) {
+    for (const [scope, fs] of Object.entries(existing || {})) {
+      const f = fs.find((x) => x.id === declared.id);
+      if (f) return { scope, name: f.name, id: f.id };
+    }
+    return null;
+  }
+  const named = (existing?.[declared.scope] || []).filter((f) => f.name === declared.name);
+  return named.length === 1 ? { scope: declared.scope, ...named[0] } : null;
+};
+
+// The online services that each fill a field the project has, one Tag step
+// each: `{service, field}`, the field the project's own.
+export const taggersOf = (services, existing) =>
+  online(services, TASKS.TAG)
+    .map((service) => ({ service, field: projectFieldOf(serviceField(service), existing) }))
+    .filter((t) => t.field !== null);
 
 // Each Tag step's key, under which its box is remembered.
 export const tagKey = (service) => `tag:${service.serviceId}`;
@@ -67,20 +95,3 @@ export function analysisSteps({ segment, gloss, taggers, ticked, has }) {
   }
   return { morphemes: out[PRODUCTS.MORPHEMES], glosses: out[PRODUCTS.GLOSSES], tags };
 }
-
-// What a request hands a service: each product it needs or accepts that a
-// step before it in this run replied with.
-export const handedTo = (service, handed) => {
-  const { needs, accepts } = declaredMethod(service);
-  return Object.fromEntries(
-    [...needs, ...accepts].filter((p) => Array.isArray(handed[p])).map((p) => [p, handed[p]]),
-  );
-};
-
-// What a step's reply hands on: each product its service writes that the
-// reply carries as a list.
-export const handOn = (service, result, handed) => {
-  for (const p of serviceWrites(service)) {
-    if (Array.isArray(result?.[p])) handed[p] = result[p];
-  }
-};

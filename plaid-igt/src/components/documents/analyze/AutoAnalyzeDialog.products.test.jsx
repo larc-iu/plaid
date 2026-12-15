@@ -6,8 +6,8 @@ import { AutoAnalyzeDialog } from './AutoAnalyzeDialog.jsx';
 // Auto-analyze's analysis steps by what each online service declares it
 // writes, needs and accepts, through the real service spots: one Segment and
 // gloss line unless a service writes only one of the two, a Tag line for each
-// service that fills a named field, and each step handed what the one before
-// it replied with.
+// service that fills a field the project has, and no step handed anything:
+// each reads what the steps before it wrote to the document.
 
 let services = [];
 const requestService = vi.fn();
@@ -71,13 +71,40 @@ const IDENTIFIERS = {
 };
 
 const word = (id, morphemes) => ({ id, morphemes });
-const unsegmented = [{ tokens: [word('w1', [{ id: 'virtual:w1', virtual: true }])] }];
+const virtual = (id) => word(id, [{ id: `virtual:${id}`, virtual: true }]);
+const unsegmented = [{ tokens: [virtual('w1')] }];
 const segmented = [{ tokens: [word('w1', [{ id: 'm0' }])] }];
+// A person segmented one of the two words, and glossed nothing.
+const halfSegmented = [{ tokens: [word('w1', [{ id: 'm0' }, { id: 'm1' }]), virtual('w2')] }];
 
-const mount = async ({ sentences = unsegmented, morphemes = true } = {}) => {
+// The project's fields: {scope: [[name, id]]}.
+const FIELDS = { Word: [['POS', 'l-pos']], Morpheme: [['Type', 'l-type']] };
+const projectWith = (fields) => {
+  const role = (r) => ({ plaid: { role: r } });
+  const spans = (scope) =>
+    (fields[scope] || []).map(([name, id]) => ({ id, name, config: { igt: { scope } } }));
+  return {
+    id: 'p1',
+    config: {},
+    textLayers: [
+      {
+        id: 'tl',
+        config: role('baseline'),
+        tokenLayers: [
+          { id: 'sl', config: role('sentence'), spanLayers: spans('Sentence') },
+          { id: 'wl', config: role('word'), spanLayers: spans('Word') },
+          { id: 'ml', config: role('morpheme'), spanLayers: spans('Morpheme') },
+        ],
+      },
+    ],
+  };
+};
+
+const mount = async ({ sentences = unsegmented, morphemes = true, fields = FIELDS } = {}) => {
+  let cancel = null;
   const doc = {
     id: 'd1',
-    project: { id: 'p1', config: {} },
+    project: projectWith(fields),
     vocabularies: {},
     sentences,
     layerInfo: {
@@ -92,7 +119,10 @@ const mount = async ({ sentences = unsegmented, morphemes = true } = {}) => {
     reload: vi.fn(async () => {}),
   };
   const lock = { release: vi.fn(), step: vi.fn(), report: () => {}, onProgress: () => {} };
-  const acquireWriteLock = vi.fn(() => lock);
+  const acquireWriteLock = vi.fn((_label, opts) => {
+    cancel = opts.onCancel;
+    return lock;
+  });
   const view = await renderComponent(
     <DocumentProvider value={{ doc, client: {}, acquireWriteLock, writeLock: null }}>
       <AutoAnalyzeDialog open onOpenChange={() => {}} doc={doc} />
@@ -108,7 +138,7 @@ const mount = async ({ sentences = unsegmented, morphemes = true } = {}) => {
   };
   const steps = () => acquireWriteLock.mock.calls[0][1].steps;
   const sent = () => requestService.mock.calls.map((c) => [c[2], c[3]]);
-  return { view, line, box, labels, run, steps, sent };
+  return { view, doc, line, box, labels, run, steps, sent, stop: () => cancel() };
 };
 
 const choose = (storageId, serviceId) =>
@@ -117,6 +147,7 @@ const tick = (stored) =>
   localStorage.setItem('plaid_igt_auto_analyze_steps', JSON.stringify(stored));
 
 beforeEach(() => {
+  vi.clearAllMocks();
   localStorage.clear();
   requestService.mockReset();
   requestService.mockResolvedValue({});
@@ -145,7 +176,7 @@ describe('Auto-analyze with only services that segment and gloss together', () =
 });
 
 describe('Auto-analyze with a service that writes only one of morphemes and glosses', () => {
-  it('has Segment and Gloss, and hands the morphemes Segment wrote to Gloss', async () => {
+  it('has Segment and Gloss, and hands Gloss nothing', async () => {
     services = [fused, segmenter, glosser];
     choose('segment', 'segmenter');
     choose('analyze', 'glosser');
@@ -160,7 +191,42 @@ describe('Auto-analyze with a service that writes only one of morphemes and glos
     expect(v.steps()).toEqual(['Segment', 'Gloss']);
     expect(v.sent()).toEqual([
       ['segmenter', IDENTIFIERS],
-      ['glosser', { ...IDENTIFIERS, morphemes: ['m1', 'm2'] }],
+      ['glosser', IDENTIFIERS],
+    ]);
+    await v.view.unmount();
+  });
+
+  it('runs Gloss over the whole document where a person segmented some words', async () => {
+    services = [segmenter, glosser];
+    choose('segment', 'segmenter');
+    choose('analyze', 'glosser');
+    requestService.mockImplementation(async (_p, _d, id) =>
+      id === 'segmenter' ? { wordsWritten: 1, morphemes: ['m9'] } : { wordsWritten: 2 },
+    );
+    const v = await mount({ sentences: halfSegmented });
+    expect(v.box('Segment').checked).toBe(true);
+    expect(v.box('Gloss').checked).toBe(true);
+    await v.run();
+    // Gloss is sent what it would be sent alone, and reads every morpheme,
+    // the person's unglossed ones too, from the document read after Segment.
+    expect(v.sent()).toEqual([
+      ['segmenter', IDENTIFIERS],
+      ['glosser', IDENTIFIERS],
+    ]);
+    expect(v.doc.reload).toHaveBeenCalledTimes(2);
+    await v.view.unmount();
+  });
+
+  it('still glosses with both ticked where every word is segmented', async () => {
+    services = [segmenter, glosser];
+    choose('segment', 'segmenter');
+    choose('analyze', 'glosser');
+    const v = await mount({ sentences: segmented });
+    expect(v.box('Gloss').checked).toBe(true);
+    await v.run();
+    expect(v.sent()).toEqual([
+      ['segmenter', IDENTIFIERS],
+      ['glosser', IDENTIFIERS],
     ]);
     await v.view.unmount();
   });
@@ -259,7 +325,7 @@ describe('Auto-analyze with a service that fills a named field', () => {
     await v.view.unmount();
   });
 
-  it('hands a tagger the morphemes a step before it replied with', async () => {
+  it('hands a tagger nothing a step before it replied with', async () => {
     services = [segmenter, glosser, typeTagger];
     choose('segment', 'segmenter');
     choose('analyze', 'glosser');
@@ -269,7 +335,7 @@ describe('Auto-analyze with a service that fills a named field', () => {
     const v = await mount();
     await v.run();
     expect(v.sent().map(([id]) => id)).toEqual(['segmenter', 'glosser', 'type']);
-    expect(v.sent()[2][1]).toEqual({ ...IDENTIFIERS, morphemes: ['m1'] });
+    expect(v.sent()[2][1]).toEqual(IDENTIFIERS);
     await v.view.unmount();
   });
 
@@ -277,6 +343,91 @@ describe('Auto-analyze with a service that fills a named field', () => {
     services = [posTagger, typeTagger];
     const v = await mount({ morphemes: false });
     expect(v.labels()).toEqual(['Translate', 'Tag POS']);
+    await v.view.unmount();
+  });
+});
+
+describe('a Tag line and the project’s fields', () => {
+  const tagger = (id, field) =>
+    service(id, { tasks: ['tag'], writes: ['field'], field: { scope: 'Word', ...field } });
+
+  it('matches by layer id alone when the service gives one, and shows the project’s name', async () => {
+    services = [tagger('by-id', { name: 'Part of speech', id: 'l-pos' })];
+    const v = await mount();
+    expect(v.labels()).toEqual(['Translate', 'Segment and gloss', 'Tag POS']);
+    await v.view.unmount();
+  });
+
+  it('draws no line for an id the project has no layer of, whatever the name', async () => {
+    services = [tagger('gone', { name: 'POS', id: 'l-elsewhere' })];
+    const v = await mount();
+    expect(v.labels()).toEqual(['Translate', 'Segment and gloss']);
+    await v.view.unmount();
+  });
+
+  it('matches by scope and exact name without an id', async () => {
+    services = [tagger('by-name', { name: 'POS' }), tagger('other-case', { name: 'pos' })];
+    const v = await mount();
+    expect(v.labels()).toEqual(['Translate', 'Segment and gloss', 'Tag POS']);
+    expect(v.box('Tag POS')).not.toBeNull();
+    await v.view.unmount();
+  });
+
+  it('draws no line when two fields of the scope share the name and no id is given', async () => {
+    services = [tagger('twice', { name: 'POS' })];
+    const v = await mount({
+      fields: {
+        Word: [
+          ['POS', 'l-a'],
+          ['POS', 'l-b'],
+        ],
+      },
+    });
+    expect(v.labels()).toEqual(['Translate', 'Segment and gloss']);
+    await v.view.unmount();
+  });
+});
+
+describe('Auto-analyze as before', () => {
+  it('sends a service’s parameters first, in the order it declares them, then the identifiers', async () => {
+    services = [
+      service('fused-params', {
+        writes: ['morphemes', 'glosses'],
+        parameters: [
+          { key: 'language', label: 'Language', type: 'string', default: 'Lezgian' },
+          { key: 'examples', label: 'Examples', type: 'number', default: 8, min: 0 },
+          { key: 'overwrite', label: 'Overwrite', type: 'boolean', default: false },
+        ],
+      }),
+    ];
+    const v = await mount();
+    await v.run();
+    const [[id, data]] = v.sent();
+    expect(id).toBe('fused-params');
+    expect(Object.entries(data)).toEqual([
+      ['language', 'Lezgian'],
+      ['examples', 8],
+      ['overwrite', false],
+      ...Object.entries(IDENTIFIERS),
+    ]);
+    await v.view.unmount();
+  });
+
+  it('says it stopped partway when Stop comes while the last step’s results are read', async () => {
+    const { notifyInfo, notifySuccess, notifyWarning } = await import('@/utils/feedback');
+    services = [fused];
+    requestService.mockResolvedValue({ wordsWritten: 1 });
+    const v = await mount();
+    v.doc.reload.mockImplementation(async () => {
+      await v.stop();
+    });
+    await v.run();
+    expect(notifyInfo).toHaveBeenCalledWith(
+      'Stopped partway. What ran before the stop is in the document.',
+      'Auto-analyze',
+    );
+    expect(notifySuccess).not.toHaveBeenCalled();
+    expect(notifyWarning).not.toHaveBeenCalled();
     await v.view.unmount();
   });
 });

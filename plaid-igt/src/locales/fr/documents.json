@@ -432,7 +432,7 @@
   "No glossing service is online.": "Aucun service de glosage n’est en ligne.",
   "Replace glosses a person wrote or verified": "Remplacer les gloses écrites ou vérifiées par une personne",
   "Replaces glosses a person wrote or verified.": "Remplace les gloses écrites ou vérifiées par une personne.",
-  "A model fills {field} where it is empty. Values already there are left alone.": "Un modèle remplit {field} là où le champ est vide. Les valeurs déjà présentes ne sont pas modifiées.",
+  "Fills empty {field} values.": "Remplit les valeurs vides de {field}.",
   "filled {n, plural, one {# empty {field} value} other {# empty {field} values}}": "{n, plural, one {# valeur vide de {field} remplie} other {# valeurs vides de {field} remplies}}",
   "filled {n, plural, one {# empty value} other {# empty values}}": "{n, plural, one {# valeur vide remplie} other {# valeurs vides remplies}}",
   "could not tag {n, plural, one {# sentence} other {# sentences}}": "impossible d’étiqueter {n, plural, one {# phrase} other {# phrases}}"
