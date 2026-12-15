@@ -303,15 +303,15 @@ export const METRIC_LABELS = {
     ),
   },
   baselineCorrectWords: {
-    name: msg('Baseline: whole words right'),
+    name: msg('Most frequent analysis: whole words right'),
     definition: msg(
-      'Words whose most frequent analysis in the training sentences is the correct one. A word form not in them, or whose analyses tie, gets none. Higher is better.',
+      'Words right when each word gets the analysis its form has most often in the training sentences, none when two tie or the form is new. Higher is better.',
     ),
   },
   correctOnBaselineUnansweredWords: {
-    name: msg('Words the baseline cannot answer'),
+    name: msg('Model right where there is no most frequent analysis'),
     definition: msg(
-      'Of the words whose form is not in the training sentences or whose analyses tie there, those the model analyzes right. Higher is better.',
+      'Of the words whose form is new or whose analyses tie in the training sentences, those the model analyzes right. Higher is better.',
     ),
   },
   segmentationCorrectWords: {

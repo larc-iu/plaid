@@ -175,17 +175,18 @@ export const UnitBlock = ({
                 ),
         )
       : null;
-  // A gloss model's baseline, on the same test sentences, beside its score.
+  // A gloss model's baseline (the most frequent analysis of each form), on
+  // the same test sentences, beside its score.
   const baseline = !unit.mainScore && score && held > 0 ? baselineScore(model) : null;
   const baselineLine = baseline
     ? [
         t(
-          'Baseline: {right, number} of {words, plural, one {# word} other {# words}} correct ({share, number, percent}).',
+          'Most frequent analysis: {right, number} of {words, plural, one {# word} other {# words}} correct ({share, number, percent}).',
           { right: baseline.right, words: baseline.words, share: baseline.share },
         ),
         baseline.unanswered &&
           t(
-            'On the {words, plural, one {# word} other {# words}} the baseline cannot answer, this model has {right, number} correct ({share, number, percent}).',
+            'On the {words, plural, one {# word} other {# words}} with no most frequent analysis, this model has {right, number} correct ({share, number, percent}).',
             baseline.unanswered,
           ),
       ]
@@ -429,16 +430,7 @@ export const UnitBlock = ({
                 {scoreLine}
               </p>
             )}
-            {baselineLine && (
-              <>
-                <p data-testid="baseline">{baselineLine}</p>
-                <p className="text-muted-foreground" data-testid="baseline-definition">
-                  {t(
-                    'The baseline gives each word the most frequent analysis of its form in the training sentences. A word form not in them, or whose analyses tie, gets none.',
-                  )}
-                </p>
-              </>
-            )}
+            {baselineLine && <p data-testid="baseline">{baselineLine}</p>}
             {model && reason === 'kept-incumbent' && (
               <p className="text-muted-foreground">
                 {t('The latest training did not beat this model.')}

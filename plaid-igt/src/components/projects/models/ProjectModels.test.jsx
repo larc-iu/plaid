@@ -3104,11 +3104,10 @@ describe("a gloss model's baseline", () => {
     await settle(v);
     const b = block(v.container);
     expect(b.querySelector('[data-testid="baseline"]').textContent).toBe(
-      'Baseline: 52 of 96 words correct (54%). On the 30 words the baseline cannot answer, this model has 18 correct (60%).',
+      'Most frequent analysis: 52 of 96 words correct (54%). On the 30 words with no most frequent analysis, this model has 18 correct (60%).',
     );
-    expect(b.querySelector('[data-testid="baseline-definition"]').textContent).toBe(
-      'The baseline gives each word the most frequent analysis of its form in the training sentences. A word form not in them, or whose analyses tie, gets none.',
-    );
+    // No paragraph explains the rule on the card: the guide does.
+    expect(b.querySelector('[data-testid="baseline-definition"]')).toBe(null);
     // Its score line is as before, and nothing warns of a model under the baseline.
     expect(b.querySelector('[data-testid="model-in-use"]').textContent).toBe(
       'Current model: trained Dec 13, 2026 on 403 sentences. On the current 21 test sentences it analyzes 78 of 96 words correctly (81%). Higher is better.',
@@ -3125,7 +3124,7 @@ describe("a gloss model's baseline", () => {
     const v = await mount(project(status({ g1: unit({ model }) })));
     await settle(v);
     expect(block(v.container).querySelector('[data-testid="baseline"]').textContent).toBe(
-      'Baseline: 52 of 96 words correct (54%).',
+      'Most frequent analysis: 52 of 96 words correct (54%).',
     );
   });
 
@@ -3153,16 +3152,16 @@ describe("a gloss model's baseline", () => {
     const row = (key) =>
       [...v.container.querySelectorAll(`[data-metric="${key}"] td`)].map((td) => td.textContent);
     expect(row('baselineCorrectWords')).toEqual([
-      'Baseline: whole words right',
+      'Most frequent analysis: whole words right',
       '52 of 96 (54%)',
       '50 of 96 (52%)',
-      'Words whose most frequent analysis in the training sentences is the correct one. A word form not in them, or whose analyses tie, gets none. Higher is better.',
+      'Words right when each word gets the analysis its form has most often in the training sentences, none when two tie or the form is new. Higher is better.',
     ]);
     expect(row('correctOnBaselineUnansweredWords')).toEqual([
-      'Words the baseline cannot answer',
+      'Model right where there is no most frequent analysis',
       '18 of 30 (60%)',
       '',
-      'Of the words whose form is not in the training sentences or whose analyses tie there, those the model analyzes right. Higher is better.',
+      'Of the words whose form is new or whose analyses tie in the training sentences, those the model analyzes right. Higher is better.',
     ]);
     // The whole-word count stays first, the baseline after it.
     const keys = [...v.container.querySelectorAll('[data-metric]')].map((r) => r.dataset.metric);
