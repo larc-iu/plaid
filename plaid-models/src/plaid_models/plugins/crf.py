@@ -13,6 +13,8 @@ import importlib.util
 from pathlib import Path
 from typing import List
 
+from plaid_client import TASKS
+
 from ..recipe import library_version
 from ..tasks import TAG
 from . import tagging as tg
@@ -35,8 +37,8 @@ class CrfPlugin:
     about = {'name': 'CRF tagger',
              'description': "Gives each word or morpheme a value, learned from the field's values in the "
                             'training sentences, the forms around it and, for a morpheme, its gloss and type.'}
-    #: It serves no task of the fixed list: it writes one field (``writes: [field]``).
-    tasks: List[str] = []
+    #: A ``tag`` service: it fills one field where it is empty (``writes: [field]``).
+    tasks: List[str] = [TASKS.TAG]
 
     @classmethod
     def add_arguments(cls, parser) -> None:

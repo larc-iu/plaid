@@ -169,7 +169,7 @@ def channel_spec(run: dict, f: Field, plugin, current: bool = True) -> ChannelSp
     """The channel a unit's model in use should have: a gloss field's
     analyzes, the translation field's translates, the time-alignment
     layer's transcribes inside the segments a request hands it, a tag
-    field's writes that field, named by its layer id. ``current`` is
+    field's tags that field, named by its scope, name and layer id. ``current`` is
     whether its scores are over today's test set (``scored_on_current_test``)."""
     name = f'{plugin.display_name} ({f.name}, trained on this project)'
     products = {}
@@ -185,7 +185,13 @@ def channel_spec(run: dict, f: Field, plugin, current: bool = True) -> ChannelSp
         summary = tag_summary_for(plugin.display_name, f, run, current)
         # Offered as the field's own step, after the analysis, never as a default of a task.
         extra = {}
-        products = {'writes': [PRODUCTS.FIELD], 'field_layer_id': f.id}
+        # Its field by scope, current name and layer id. A morpheme field's
+        # tagger reads the morphemes, so it needs them there.
+        products = {'writes': [PRODUCTS.FIELD],
+                    'field': {'scope': 'Morpheme' if f.level == MORPHEME_LEVEL else 'Word', 'name': f.name,
+                              'id': f.id}}
+        if f.level == MORPHEME_LEVEL:
+            products['needs'] = [PRODUCTS.MORPHEMES]
     elif task_of(plugin) == TRANSLATION:
         description = f'Drafts free translations into {f.name}, learned from this project'
         summary = translation_summary_for(plugin.display_name, f.name, run, current)

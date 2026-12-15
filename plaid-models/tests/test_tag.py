@@ -32,6 +32,7 @@ LEXICON = {'the': 'DET', 'a': 'DET', 'cat': 'N', 'dog': 'N', 'house': 'N', 'sees
 PATTERNS = [['the', 'cat', 'sees', 'a', 'dog'], ['oh', 'a', 'dog', 'runs'], ['the', 'house', 'sees', 'the', 'cat'],
             ['a', 'cat', 'runs', 'oh']]
 POS_ON = {'igt': {'trainedModels': {'fields': {POS: True}}}}
+GLOSS_ON = {'igt': {'trainedModels': {'fields': {F.GLOSS: True}}}}
 
 
 def tag_project(config=None, **kw):
@@ -85,6 +86,11 @@ def trainer(client, home, tag='crf', gloss='lookup'):
 
 def status_of(client):
     return client.project['config']['igt']['trainedModelsStatus']
+
+
+def published_units(client):
+    """The units the last status published, none where it published none."""
+    return (client.project['config'].get('igt', {}).get('trainedModelsStatus') or {}).get('units') or {}
 
 
 # --- units ----------------------------------------------------------------------
@@ -247,12 +253,15 @@ def test_the_tag_report_is_the_gloss_shape_with_values():
     assert report_page(report, wrong_only=False)['total'] == 2
 
 
-def test_a_tag_notice_counts_its_values():
+def test_a_tag_notice_counts_its_words_or_morphemes():
     args = notice(FIRST_MODEL, project_id=F.PID, task=TAG, unit_id=POS, field='POS', run_id='r1',
-                  scores={'word_accuracy': 0.9, 'words': 40}, test_sentences=8)
+                  scores={'word_accuracy': 0.9, 'words': 40}, test_sentences=8, level=WORD_LEVEL)
     assert args['title'] == 'The first tagging model for POS is in use'
     assert args['data']['metric'] == 'wordAccuracy' and args['data']['testCount'] == 40
-    assert args['body'] == 'Score: 90%. Tested on 40 values.'
+    assert args['body'] == 'Score: 90%. Tested on 40 words.'
+    morphemes = notice(FIRST_MODEL, project_id=F.PID, task=TAG, unit_id=F.NOTE, field='Morph note', run_id='r1',
+                       scores={'word_accuracy': 0.9, 'words': 1}, level=MORPHEME_LEVEL)
+    assert morphemes['body'] == 'Score: 90%. Tested on 1 morpheme.'
     assert TASKS[TAG].metric == 'word_accuracy'
 
 
@@ -269,10 +278,17 @@ def served(tmp_path):
     return host, spec, plugin, home
 
 
-def test_the_channel_writes_its_field_named_by_layer_id(tmp_path):
+#: What the Auto-analyze dialog's Tag step sends: the declared defaults (none)
+#: and the identifiers, as the client hands them to a service.
+TAG_STEP = {'document_id': 'q1', 'project_id': F.PID, 'word_token_layer_id': F.WORD,
+            'morpheme_token_layer_id': F.MORPH, 'sentence_token_layer_id': F.SENT}
+
+
+def test_the_channel_is_a_tag_service_naming_its_field(tmp_path):
     host, spec, _plugin, home = served(tmp_path)
     extras = spec.extras
-    assert extras['tasks'] == [] and extras['writes'] == ['field'] and extras['field_layer_id'] == POS
+    assert extras['tasks'] == ['tag'] and extras['writes'] == ['field'] and 'needs' not in extras
+    assert extras['field'] == {'scope': 'Word', 'name': 'POS', 'id': POS}
     assert extras['parameters'] == [] and 'prefer_when_no_default' not in extras
     assert spec.service_name == 'CRF tagger (POS, trained on this project)'
     assert 'tags' in extras['summary'] and 'words correctly' in extras['summary']
@@ -280,6 +296,15 @@ def test_the_channel_writes_its_field_named_by_layer_id(tmp_path):
     client = F.FakeClient(tag_project(), [])
     host.sync_client = client
     assert [s.field_id for s in host.desired().values()] == [POS]
+
+
+def test_a_morpheme_fields_tagger_needs_the_morphemes_and_follows_a_rename():
+    p = tag_project()
+    p['text_layers'][0]['token_layers'][2]['span_layers'][1]['name'] = 'Morph class'
+    run = {'id': 'r1', 'project_id': F.PID, 'finished_at': '2026-12-13T00:00:00Z', 'scores': {}}
+    extras = channel_spec(run, igt_shape(p).tag_field(F.NOTE), CrfPlugin()).extras
+    assert extras['field'] == {'scope': 'Morpheme', 'name': 'Morph class', 'id': F.NOTE}
+    assert extras['needs'] == ['morphemes'] and extras['writes'] == ['field'] and extras['tasks'] == ['tag']
 
 
 def test_a_request_writes_only_into_units_with_no_value(tmp_path):
@@ -292,10 +317,11 @@ def test_a_request_writes_only_into_units_with_no_value(tmp_path):
     client = servicetest.FakeClient([doc], project=tag_project(),
                                     vocabularies={F.VOCAB: {'id': F.VOCAB, 'items': [], 'project': F.PID}})
     host.client = client
-    helper = servicetest.run(ChannelService(host, spec, plugin), {'document_id': 'q1', 'project_id': F.PID})
+    helper = servicetest.run(ChannelService(host, spec, plugin), dict(TAG_STEP))
     assert helper.errors == []
     [result] = helper.results
-    assert result['written'] == 4 and result['skipped'] == {'filled': 1, 'no_value': 1}
+    assert result['values_written'] == 4 and result['sentences_failed'] == []
+    assert result['skipped'] == {'filled': 1, 'no_value': 1}
     [creates] = client.payloads('spans.bulk_create')
     assert sorted((c['tokens'][0], c['value']) for c in creates) == [
         ('q1-w0-1', 'DET'), ('q1-w0-4', 'DET'), ('q1-w0-5', 'N')]
@@ -311,8 +337,39 @@ def test_a_request_is_refused_once_the_field_is_no_tag_field(tmp_path):
     project['text_layers'][0]['token_layers'][1]['span_layers'] = []
     client = servicetest.FakeClient([tag_doc('q1', [['the']])], project=project)
     host.client = client
-    helper = servicetest.run(ChannelService(host, spec, plugin), {'document_id': 'q1'})
+    helper = servicetest.run(ChannelService(host, spec, plugin), dict(TAG_STEP))
     assert helper.results == [] and client.payloads('spans.bulk_create') == []
+    assert helper.errors == ['The field this model was trained for is no longer a word or morpheme field of '
+                             'this project.']
+
+
+def serve_one(tmp_path, doc):
+    host, spec, plugin, _home = served(tmp_path)
+    client = servicetest.FakeClient([doc], project=tag_project(),
+                                    vocabularies={F.VOCAB: {'id': F.VOCAB, 'items': [], 'project': F.PID}})
+    host.client = client
+    helper = servicetest.run(ChannelService(host, spec, plugin), dict(TAG_STEP))
+    assert helper.errors == []
+    return client, helper.results[0]
+
+
+def test_a_value_another_machine_proposed_or_a_person_verified_is_left_alone(tmp_path):
+    doc = tag_doc('q1', [[('the', 'X', 'machine'), ('cat', 'Y', 'verified'), ('the', None, 'human')]])
+    client, result = serve_one(tmp_path, doc)
+    assert result['values_written'] == 1 and result['skipped']['filled'] == 2
+    [creates] = client.payloads('spans.bulk_create')
+    assert [c['tokens'] for c in creates] == [['q1-w0-2']]
+    assert client.updates('spans') == []
+
+
+def test_a_whitespace_value_is_blank_and_its_span_is_written_into(tmp_path):
+    doc = tag_doc('q1', [[('the', None, 'human'), ('cat', 'N', 'human')]])
+    spans = doc['text_layers'][0]['token_layers'][1]['span_layers'][0]['spans']
+    spans.append({'id': 'q1-blank', 'tokens': ['q1-w0-0'], 'value': '  ', 'metadata': {'prov': 'human'}})
+    client, result = serve_one(tmp_path, doc)
+    assert result['values_written'] == 1
+    assert client.payloads('spans.bulk_create') == []
+    assert [i for i, _ in client.updates('spans')] == ['q1-blank']
 
 
 def test_train_now_passes_the_tag_plugin_on():
@@ -331,3 +388,69 @@ def test_a_project_tagged_and_not_glossed_splits_its_tag_field_by_document(tmp_p
     trainer(client, home).run()
     run = home.records.run(home.records.active(F.PID, POS).run_id)
     assert run['split']['unit'] == 'document' and status_of(client)['units'][POS]['heldOutBy'] == 'document'
+
+
+# --- inert without tagging, cheap when off, safe when broken ------------------------
+
+def test_a_gloss_field_that_lost_its_role_is_closed_on_a_server_with_no_tag_plugin(tmp_path):
+    # A home with records: Gloss trained, then switched off, then its Lexicon field lost the gloss role.
+    client = F.FakeClient(tag_project(GLOSS_ON), tdocs())
+    home = Home(tmp_path)
+    trainer(client, home, tag=None).run()
+    assert home.records.active(F.PID, F.GLOSS)
+    client.project['config']['igt']['trainedModels'] = {'fields': {}}
+    trainer(client, home, tag=None).run()
+    assert F.GLOSS in home.records.field_ids(F.PID)
+    del client.project['text_layers'][0]['token_layers'][2]['span_layers'][0]['config']['igt']['lexiconField']
+    trainer(client, home, tag=None).run()
+    assert F.GLOSS not in home.records.field_ids(F.PID)
+    assert all(r['closed_at'] for r in home.records.runs(F.PID, F.GLOSS))
+    assert not any(u['task'] == TAG for u in published_units(client).values())
+
+
+def test_a_field_with_no_runs_that_lost_the_gloss_role_publishes_no_tag_unit(tmp_path):
+    client = F.FakeClient(tag_project({}), tdocs())
+    home = Home(tmp_path)
+    trainer(client, home, tag=None).run()
+    assert F.GLOSS in home.records.field_ids(F.PID)
+    del client.project['text_layers'][0]['token_layers'][2]['span_layers'][0]['config']['igt']['lexiconField']
+    trainer(client, home, tag=None).run()
+    assert F.GLOSS not in home.records.field_ids(F.PID)
+    assert not any(u['task'] == TAG for u in published_units(client).values())
+
+
+def test_a_tag_field_switched_off_reads_no_examples(tmp_path, monkeypatch):
+    read = []
+    real = tg.tag_examples
+    monkeypatch.setattr(CrfPlugin, 'examples', lambda self, doc, ctx: read.append(ctx.field_id) or real(doc, ctx))
+    client = F.FakeClient(tag_project(), tdocs())
+    trainer(client, Home(tmp_path)).run()
+    assert read and set(read) == {POS}
+
+
+def test_a_tag_field_whose_examples_fail_stops_neither_the_pass_nor_another_task(tmp_path, monkeypatch):
+    def broken(self, doc, ctx):
+        raise KeyError('broken')
+    monkeypatch.setattr(CrfPlugin, 'examples', broken)
+    client = F.FakeClient(tag_project({'igt': {'trainedModels': {'fields': {POS: True, F.GLOSS: True}}}}), tdocs())
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    assert home.records.active(F.PID, F.GLOSS) and home.records.active(F.PID, POS) is None
+    # Nothing failed is kept: the next pass reads the documents again.
+    monkeypatch.undo()
+    trainer(client, home).run()
+    assert home.records.active(F.PID, POS)
+
+
+def test_a_document_with_only_tag_values_has_its_side(tmp_path):
+    docs = tdocs(per=24)
+    for d in docs:
+        d['text_layers'][0]['token_layers'][2]['span_layers'][0]['spans'] = []
+    client = F.FakeClient(tag_project(), docs)
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    split = home.records.project_split(F.PID)
+    sides = {d: f['side'] for d, f in split['documents'].items()}
+    assert set(sides) == {d['id'] for d in docs}
+    assert set(sides.values()) == {'train', 'held-out'}
+    assert split['held_out_documents'] == [d for d, side in sides.items() if side == 'held-out']

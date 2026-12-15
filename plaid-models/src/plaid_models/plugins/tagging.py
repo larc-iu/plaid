@@ -29,7 +29,9 @@ model gave a value. The report rows are the gloss report's, each unit a
 word whose ``expected`` and ``predicted`` are its values, ``''`` for none
 (``reports.build_tag_report``).
 
-Write contract: a request names the document (``document_id``). Every
+Write contract: a request names the document (``document_id``), with the
+project and its layers' ids as the app's Tag step sends them, which the
+channel's own shape stands in for. Every
 sentence of it is tagged, and a value is written only into a unit whose
 field holds no value, as a new span, or into an empty span already there.
 A unit with a value, whoever gave it, is left alone, and so is one the
@@ -56,17 +58,19 @@ WRITE_CHUNK = 400
 AFFIX = 3
 
 
+def _blank(span) -> bool:
+    """Whether a span holds no value: none, or only whitespace."""
+    return not str(span.get('value') or '').strip()
+
+
 def _value_span(spans, layer_id) -> Optional[dict]:
     """The first span with a value on ``layer_id`` among ``(layer id, span)``, or None."""
-    for sl, sp in spans:
-        if sl == layer_id and sp.get('value'):
-            return sp
-    return None
+    return next((sp for sl, sp in spans if sl == layer_id and not _blank(sp)), None)
 
 
 def _empty_span(spans, layer_id) -> Optional[dict]:
-    """A span on ``layer_id`` with no value, written into rather than doubled, or None."""
-    return next((sp for sl, sp in spans if sl == layer_id and not sp.get('value')), None)
+    """A span on ``layer_id`` with no value (or only whitespace), written into rather than doubled, or None."""
+    return next((sp for sl, sp in spans if sl == layer_id and _blank(sp)), None)
 
 
 def sentence_units(sentence, field_id: str, level: str, gloss_layer_id: Optional[str],
@@ -171,11 +175,13 @@ def score(examples: List[dict], predictions: List[List[str]]) -> dict:
 
 
 def tag_result(document_id, sentences: int, *, written=0, filled=0, no_value=0) -> dict:
-    """The result of a tag run: the document, its sentences, the values
-    written, and the units left alone: ``filled`` already held a value,
-    ``no_value`` the model labelled "no value"."""
-    return {'document_id': document_id, 'status': 'success', 'sentences': sentences, 'written': written,
-            'skipped': {'filled': filled, 'no_value': no_value}}
+    """The result of a tag run, as every ``tag`` service's: ``values_written``
+    the empty values filled and ``sentences_failed`` (none: the document is
+    tagged whole), beside the document, its sentences and the units left
+    alone: ``filled`` already held a value, ``no_value`` the model labelled
+    "no value"."""
+    return {'document_id': document_id, 'status': 'success', 'sentences': sentences, 'values_written': written,
+            'sentences_failed': [], 'skipped': {'filled': filled, 'no_value': no_value}}
 
 
 def tag_request(client, ctx, request_data: dict, response_helper, *,

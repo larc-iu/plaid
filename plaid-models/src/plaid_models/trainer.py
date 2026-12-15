@@ -628,8 +628,9 @@ class Trainer:
             self.log(f'{label}: no IGT word, morpheme and sentence layers. Skipped.')
             return
         self._forget_gone_fields(project_id, shape)
-        units = self._pass_units(shape)
         on = enabled_fields(project.get('config'))
+        # A tag field switched off costs nothing: no context, no examples.
+        units = [u for u in self._pass_units(shape) if u.task != TAG or u.id in on]
         if not self.dry_run:
             # Every unit the status shows, those of a task this pass does not train too.
             for u in self._shown_units(shape, project_id):
@@ -736,11 +737,19 @@ class Trainer:
         # A tag field's unit, decided over its own examples (``project_pass``).
         units.update({fid: sp.unit for fid, sp in splits.items() if fid not in units})
         held_sentences = {fid: {e['id'] for e in sp.held_out} for fid, sp in splits.items()}
+        # A document with a tag field's examples and nothing else: its side
+        # is the tag fields' (each by document, held out where one holds it).
+        tags = [fid for fid in splits if fid not in sentences]
+        tag_only = sorted({d for fid in tags for d, exs in by_field[fid].items() if exs} - set(documents))
+        tag_held = {d for fid in tags if splits[fid].unit == DOCUMENT for d in splits[fid].held_out_ids}
         facts = {}
-        for d in documents:
+        for d in list(documents) + tag_only:
             override = overrides.get(d)
             if override:
                 side = override
+            elif d in tag_only:
+                side = (SENTENCE if any(splits[fid].unit != DOCUMENT for fid in tags if by_field[fid].get(d))
+                        else HELD_OUT if d in tag_held else TRAIN)
             elif all(units[fid] == DOCUMENT for fid, by_doc in sentences.items() if by_doc.get(d)):
                 side = HELD_OUT if d in held_set else TRAIN
             else:
@@ -750,7 +759,7 @@ class Trainer:
                 'heldOutSentences': {fid: sum(1 for e in by_field[fid].get(d) or [] if e['id'] in held_sentences[fid])
                                      for fid in by_field},
                 'side': side, 'override': override}
-        self.records.set_project_split(project_id, unit, [d for d in documents if facts[d]['side'] == HELD_OUT],
+        self.records.set_project_split(project_id, unit, [d for d in facts if facts[d]['side'] == HELD_OUT],
                                        facts)
         self.records.set_field_splits(project_id, {
             fid: (u, splits[fid].held_out_ids if fid in splits else None) for fid, u in units.items()})
@@ -760,8 +769,9 @@ class Trainer:
         lost its role (a gloss field, the one translation field, the
         time-alignment layer, or a tag field), or whose field is now of
         another task than its runs' plug-ins (a gloss field whose Lexicon
-        field lost the gloss role is a tag field), and delete their model
-        folders."""
+        field lost the gloss role is a tag field), or that is a tag field on
+        a server that trains no tagging and holds no tag model, and delete
+        their model folders."""
         # Every translation-role field counts, however many: two of them stop
         # training and serving, never delete what was trained.
         kinds = {**{f.id: TAG for f in shape.tag_fields}, **{f.id: GLOSS for f in shape.gloss_fields},
@@ -771,9 +781,15 @@ class Trainer:
         classes = registry()
 
         def gone(fid):
-            return fid not in kinds or any(
-                task_of(classes[r['plugin']]) != kinds[fid] for r in self.records.runs(project_id, fid)
-                if not r.get('closed_at') and r.get('plugin') in classes)
+            if fid not in kinds:
+                return True
+            tasks = [task_of(classes[r['plugin']]) for r in self.records.runs(project_id, fid)
+                     if not r.get('closed_at') and r.get('plugin') in classes]
+            if any(t != kinds[fid] for t in tasks):
+                return True
+            # A tag field is a unit only on a server that trains tagging, or
+            # while it holds a tag model: otherwise this change is inert.
+            return kinds[fid] == TAG and TAG not in self.task_plugins and not tasks
         folder = self.home.project_models_dir(project_id)
         on_disk = ({p.name for p in folder.iterdir() if p.is_dir() and not p.is_symlink() and is_safe_id(p.name)}
                    if folder.is_dir() else set())
@@ -818,15 +834,24 @@ class Trainer:
             if got is None:
                 doc = self.client.documents.get(d['id'], include_body=True)
                 got = {}
+                failed = False
                 for fid, (ctx, plugin) in contexts.items():
                     try:
                         got[fid] = plugin.examples(doc, ctx)
                     except ValueError as e:  # a Refusal: the document lacks the field or a layer
                         self.log(f'Document {d.get("name") or d["id"]}: {e}')
                         got[fid] = []
+                    except Exception:  # noqa: BLE001 - one tag field's failure is not the pass's
+                        if task_of(plugin) != TAG:
+                            raise
+                        self.log(f'Document {d.get("name") or d["id"]}: the examples of tag field {fid} failed:\n'
+                                 f'{traceback.format_exc()}')
+                        got[fid] = []
+                        failed = True
                 got[CHECKED] = {uid: checked_sentence_ids(doc, ctx, task) for uid, (ctx, task) in every.items()}
                 got[POSITIONS] = sentence_positions(doc, shape)
-                if not self.dry_run:
+                # A failed read is tried again at the next pass, never kept.
+                if not self.dry_run and not failed:
                     cache.put(d['id'], d.get('version'), fingerprint, got)
                 fetched += 1
             for fid in field_ids:
@@ -1074,7 +1099,7 @@ class Trainer:
                 self.log('  Its previous training failed the same way: no notice.')
                 return
             args = notices.notice(kind, project_id=pid, task=u.task, unit_id=u.id, field=u.name, run_id=run_id,
-                                  **kw)
+                                  level=u.level if u.task == TAG else None, **kw)
         except Exception as e:  # noqa: BLE001 - a notice is never a reason to fail a pass
             self.log(f'  No notice for run {run_id}: {notices.one_line(e)}')
             return

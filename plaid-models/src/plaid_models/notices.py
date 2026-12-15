@@ -38,6 +38,7 @@ import math
 from typing import Callable, Optional
 
 from .status import failure_of
+from .project import MORPHEME_LEVEL
 from .tasks import GLOSS, SPEECH, TAG, TRANSLATION
 
 FAILED = 'models.training-failed'
@@ -53,7 +54,7 @@ _TASK_NAMES = {GLOSS: 'word analysis', TRANSLATION: 'translation', SPEECH: 'spee
 
 #: What each task's main score is over: the record's count key, and its noun.
 SIZES = {GLOSS: ('words', 'word'), TRANSLATION: ('sentence_count', 'sentence'), SPEECH: ('segment_count', 'segment'),
-         TAG: ('words', 'value')}
+         TAG: ('words', 'word')}
 
 _TITLES = {
     FAILED: 'The {task} model{for_field} failed to train',
@@ -105,17 +106,18 @@ def _counted(n: int, noun: str) -> str:
     return f'{n} {noun}{"" if n == 1 else "s"}'
 
 
-def tested_on(task: str, n: int, both: bool, sentences: Optional[int] = None) -> Optional[str]:
+def tested_on(task: str, n: int, both: bool, sentences: Optional[int] = None,
+              noun: Optional[str] = None) -> Optional[str]:
     """The sentence that says what the scores are over: a gloss unit's test
     sentences with their words, as the Models tab counts the test set, any
-    other unit's sentences or segments. None for a gloss unit with no
-    sentence count."""
+    other unit's sentences or segments, or a tag unit's words or morphemes
+    (``noun``). None for a gloss unit with no sentence count."""
     if task == GLOSS:
         if not sentences:
             return None
         what = f'{_counted(sentences, "sentence")} ({_counted(n, "word")})'
     else:
-        what = _counted(n, SIZES[task][1])
+        what = _counted(n, noun or SIZES[task][1])
     return f'{"Both tested" if both else "Tested"} on {what}.'
 
 
@@ -141,7 +143,8 @@ def failure_body(task: str, failure: str, detail: Optional[str]) -> str:
 
 
 def score_body(kind: str, task: str, score: Optional[float], previous: Optional[float],
-               count: Optional[int] = None, sentences: Optional[int] = None) -> Optional[str]:
+               count: Optional[int] = None, sentences: Optional[int] = None,
+               noun: Optional[str] = None) -> Optional[str]:
     """The scores' sentences, as the Models tab names its columns: a model
     kept says first that the current model stays. ``count`` is what they
     are over, said last, with a gloss unit's test ``sentences``."""
@@ -160,7 +163,7 @@ def score_body(kind: str, task: str, score: Optional[float], previous: Optional[
             parts.append(f'Score: {score_text(task, score)}.')
             if previous is not None:
                 parts.append(f'Previous model: {score_text(task, previous)}.')
-        tested = tested_on(task, count, previous is not None, sentences) if count else None
+        tested = tested_on(task, count, previous is not None, sentences, noun) if count else None
         if tested:
             parts.append(tested)
     return ' '.join(parts)
@@ -168,10 +171,12 @@ def score_body(kind: str, task: str, score: Optional[float], previous: Optional[
 
 def notice(kind: str, *, project_id: str, task: str, unit_id: str, field: str, run_id: str,
            scores: Optional[dict] = None, previous_scores: Optional[dict] = None,
-           reason: Optional[str] = None, test_sentences: Optional[int] = None) -> dict:
+           reason: Optional[str] = None, test_sentences: Optional[int] = None,
+           level: Optional[str] = None) -> dict:
     """The arguments of ``projects.notify`` for one training. ``reason`` is
     a failed run's recorded reason, ``test_sentences`` how many test
-    sentences a gloss unit's test words are in."""
+    sentences a gloss unit's test words are in, ``level`` a tag unit's
+    field's level, whose words or morphemes its scores count."""
     data = {'task': task, 'unitId': unit_id, 'field': field, 'runId': run_id}
     if kind == FAILED:
         failure, detail = failure_of(reason)
@@ -191,7 +196,8 @@ def notice(kind: str, *, project_id: str, task: str, unit_id: str, field: str, r
         sentences = test_sentences if task == GLOSS and count and test_sentences else None
         if sentences:
             data['testSentences'] = sentences
-        body = score_body(kind, task, score, previous, count, sentences)
+        noun = ('morpheme' if level == MORPHEME_LEVEL else 'word') if task == TAG else None
+        body = score_body(kind, task, score, previous, count, sentences, noun)
     out = {'kind': kind, 'title': title(kind, task, field), 'link': link(project_id, run_id), 'data': data,
            'to': 'maintainers'}
     if body:

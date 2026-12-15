@@ -431,3 +431,45 @@ describe('Auto-analyze as before', () => {
     await v.view.unmount();
   });
 });
+
+describe('a tagger trained on the project', () => {
+  // The extras plaid-models declares for a trained tagger's channel
+  // (channels.channel_spec, plaid-models/tests/test_tag.py), as the client
+  // reads them.
+  const trained = (layerId, field, extra = {}) =>
+    service(`trained-${layerId}`, {
+      tasks: ['tag'],
+      writes: ['field'],
+      field: { ...field, id: layerId },
+      parameters: [],
+      summary: '**CRF tagger**, trained on this project’s values.',
+      version: '1',
+      ...extra,
+    });
+
+  it('draws a Tag line for its own layer by id, and sends the identifiers alone', async () => {
+    services = [
+      trained('l-pos2', { scope: 'Word', name: 'POS' }),
+      trained('l-type', { scope: 'Morpheme', name: 'Type' }, { needs: ['morphemes'] }),
+    ];
+    requestService.mockResolvedValue({ valuesWritten: 1, sentencesFailed: [] });
+    // Two word fields named POS: only the id says which one.
+    const v = await mount({
+      sentences: segmented,
+      fields: {
+        Word: [
+          ['POS', 'l-pos'],
+          ['POS', 'l-pos2'],
+        ],
+        Morpheme: [['Type', 'l-type']],
+      },
+    });
+    expect(v.labels().filter((l) => l.startsWith('Tag '))).toEqual(['Tag POS', 'Tag Type']);
+    await v.run();
+    expect(v.sent().filter(([id]) => id.startsWith('trained-'))).toEqual([
+      ['trained-l-pos2', IDENTIFIERS],
+      ['trained-l-type', IDENTIFIERS],
+    ]);
+    await v.view.unmount();
+  });
+});
