@@ -3148,6 +3148,7 @@ It replaces their scores and reports and publishes the status, and trains nothin
 
 An analysis model's gloss morpheme error rate and segmentation F1 are computed as PolyGloss computes them, for each test sentence and then averaged over the sentences.
 An analysis training also scores a baseline on the same test sentences: each word gets the analysis its form has most often in the sentences the model trained on, and nothing when the form is not in them or its analyses tie.
+Those are all of the training side's sentences, CWoMP's calibration sentences included, though CWoMP's lexicon leaves them out.
 The exact form is looked up first, and its lowercase only when the exact form is not there.
 A word with no answer counts wrong.
 With it come the number of test words the baseline cannot answer and how many of those the model analyzed right.
