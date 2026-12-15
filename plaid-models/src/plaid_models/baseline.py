@@ -10,10 +10,11 @@ the exact form was never seen, as the app's rule does. A form seen in neither
 spelling gets none. A word with no answer counts wrong.
 
 The training sentences are the ones the scored model trained on (its run's
-``trained_on``), as they read today. The scores it adds to a run's:
+``trained_on``), as they read today, all of them: CWoMP's calibration
+sentences, which its lexicon leaves out, included. The scores it adds to a run's:
 
 - ``baseline_correct``: the test words whose baseline answer is their checked
-  analysis, of ``words``, and ``baseline_word_accuracy`` the share.
+  analysis, of the model's ``words``.
 - ``baseline_unanswered``: the test words the baseline gives no answer
   (an unseen form or a tie), and ``correct_on_baseline_unanswered``: how many
   of those the model analyzed right, by the model's own verdict (its
@@ -25,7 +26,9 @@ named for it in ``READERS``: the analysis is compared the way that plug-in's
 ``score`` compares the model's answer with the checked one, so the two scores
 are one measure. A plug-in with no reader gets no baseline. A word whose
 analysis cannot be read is ``(form, None)``: never learned, and wrong when
-tested. The readers live here, not in the plug-ins, so that adding the
+tested. The reader is the one of the plug-in whose examples are read (the
+new training's, also when the model in use is scored beside it). The
+readers live here, not in the plug-ins, so that adding the
 baseline changed no plug-in's code or version, and no model trains again for
 it.
 """
@@ -96,8 +99,7 @@ def baseline_scores(plugin_name: str, train: Iterable[dict], held_out: Iterable[
             unanswered.append(i)
         elif got == expected:
             right += 1
-    out = {'baseline_correct': right, 'baseline_word_accuracy': right / len(tested) if tested else None,
-           'baseline_unanswered': len(unanswered)}
+    out = {'baseline_correct': right, 'baseline_unanswered': len(unanswered)}
     verdicts = [bool(w.get('correct')) for r in rows or [] for w in r.get('words') or []]
     if rows is not None and len(verdicts) == len(tested):
         out['correct_on_baseline_unanswered'] = sum(verdicts[i] for i in unanswered)

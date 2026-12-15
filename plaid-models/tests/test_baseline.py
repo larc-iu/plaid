@@ -3,11 +3,13 @@ most frequent analysis of each word form in the training sentences, scored
 on the model's test sentences."""
 
 import igt_fake as F
-from plaid_models.baseline import answer, baseline_scores, build_table, cwomp_words, train_side
+from plaid_models.baseline import READERS, answer, baseline_scores, build_table, cwomp_words, train_side
 from plaid_models.home import Home
-from plaid_models.plugins import Plugins
+from plaid_models.plugins import Plugins, registry
+from plaid_models.plugins import cwomp_model as cw
 from plaid_models.split import hash_fraction
 from plaid_models.status import model_status
+from plaid_models.tasks import GLOSS, task_of
 from plaid_models.trainer import Trainer
 
 
@@ -48,8 +50,7 @@ def test_the_baseline_counts_right_and_unanswered_words_and_the_models_verdicts_
     rows = [{'id': 'h1', 'words': [{'correct': True}, {'correct': False}, {'correct': True}, {'correct': False}]}]
     out = baseline_scores('lookup', train, held, rows)
     # ev answers right, su wrongly, kedi is a tie and bak unseen.
-    assert out == {'baseline_correct': 1, 'baseline_word_accuracy': 0.25, 'baseline_unanswered': 2,
-                   'correct_on_baseline_unanswered': 1}
+    assert out == {'baseline_correct': 1, 'baseline_unanswered': 2, 'correct_on_baseline_unanswered': 1}
 
 
 def test_without_report_rows_or_with_rows_that_do_not_match_the_model_figure_is_left_out():
@@ -60,8 +61,39 @@ def test_without_report_rows_or_with_rows_that_do_not_match_the_model_figure_is_
         'correct_on_baseline_unanswered'] == 1
 
 
-def test_a_plugin_with_no_reader_gets_no_baseline():
-    assert baseline_scores('memory', [sentence('t', HOUSE)], [sentence('h', HOUSE)]) == {}
+def test_every_word_analysis_plugin_has_a_reader():
+    gloss = sorted(name for name, cls in registry().items() if task_of(cls) == GLOSS)
+    assert gloss and set(gloss) <= set(READERS)
+
+
+def test_the_cwomp_reader_compares_as_cwomps_own_scoring_on_a_clitic_and_a_misaligned_record():
+    """A fake CWoMP model that answers each word with the baseline's answer:
+    CWoMP's held_out_scores must count right exactly the words the baseline
+    counts right."""
+    clitic = cw.encode_form('de', 'enclitic')
+    train = [{'id': 't1', 't': 'evde su', 'm': f'ev-{clitic} su', 'g': 'house-LOC water', 'l': ''},
+             {'id': 't2', 't': 'evde', 'm': 'evde', 'g': 'at.home', 'l': ''},
+             {'id': 't3', 't': 'evde', 'm': f'ev-{clitic}', 'g': 'house-LOC', 'l': ''}]
+    held = [{'id': 'h1', 't': 'evde su kedi', 'm': f'ev-{clitic} su kedi', 'g': 'house-LOC WATER cat', 'l': ''},
+            {'id': 'h2', 't': 'evde su', 'm': f'ev-{clitic}', 'g': 'house-LOC', 'l': ''}]
+    table = build_table(w for r in train for w in cwomp_words(r))
+
+    class Model:
+        def query(self, w, t, l):
+            return w
+
+        def encode_queries(self, qs):
+            return qs
+
+        def analyze(self, emb):
+            got = answer(table, cw.decode_piece(emb))
+            return [(f, g, None) for f, g in got] if got else []
+
+    own = cw.held_out_scores(Model(), held)
+    out = baseline_scores('cwomp', train, held, own['sentences'])
+    # evde (with its clitic) right, su wrong, kedi unseen, and the misaligned h2 wrong throughout.
+    assert (own['words'], own['correct']) == (5, 1)
+    assert out == {'baseline_correct': own['correct'], 'baseline_unanswered': 1, 'correct_on_baseline_unanswered': 0}
 
 
 def test_a_cwomp_record_reads_as_its_scoring_compares_it():
@@ -111,6 +143,41 @@ def test_the_model_in_use_scored_beside_a_new_training_gets_its_own_baseline(tmp
     inc = last['incumbent_scores']
     assert inc['baseline_correct'] == inc['words'] and inc['baseline_unanswered'] == 0
     assert last['scores']['baseline_correct'] == last['scores']['words']
+
+
+def test_the_baseline_learns_from_the_training_side_only_and_rescore_gives_the_same_figures(tmp_path):
+    """A form only in the test sentences is unanswered, and a form whose
+    majority differs between the two sides answers the training side's, at a
+    training and again at a rescore."""
+    client = F.FakeClient(F.project(), docs(12))
+    home = Home(tmp_path)
+    Trainer(client, home, Plugins(), 'lookup', log=lambda m: None).run()
+    split = home.records.last_run(F.PID, F.GLOSS)['split']
+    held_ids = set(split['held_out_ids'])
+
+    def held(doc_id, si):
+        return doc_id in held_ids if split['unit'] == 'document' else f'{doc_id}-s{si}' in held_ids
+    changed, n_held = [], 0
+    for i in range(12):
+        sents = []
+        for k in range(2):
+            if held(f'd{i}', k):
+                n_held += 1
+                # New to the training side, and twice the other way round there.
+                sents.append(F.human_sentence('yeni=new', 'kus=wing', 'kus=wing'))
+            else:
+                sents.append(F.human_sentence('kus=bird', 'ev=house', 'su=water'))
+        changed.append(F.document(f'd{i}', sents, version=2))
+    assert n_held
+    client.docs.update({d['id']: d for d in changed})
+    Trainer(client, home, Plugins(), 'lookup', log=lambda m: None, force=True).run()
+    run = home.records.last_run(F.PID, F.GLOSS)
+    assert run['split']['held_out_ids'] == split['held_out_ids']
+    want = {'baseline_correct': 0, 'baseline_unanswered': n_held, 'correct_on_baseline_unanswered': 0}
+    assert {k: run['scores'][k] for k in want} == want and run['scores']['words'] == 3 * n_held
+    Trainer(client, home, Plugins(), 'lookup', log=lambda m: None).rescore()
+    again = home.records.run(run['id'])['scores']
+    assert {k: again[k] for k in want} == want
 
 
 def test_a_run_scored_without_a_baseline_publishes_none():

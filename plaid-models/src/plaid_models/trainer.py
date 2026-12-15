@@ -425,7 +425,7 @@ class Trainer:
                         continue
                     scores = dict(plugin.score(Path(run['artifact_path']), examples, self.log))
                     rows = scores.pop('sentences', None)
-                    self._add_baseline(u.task, run['plugin'], scores, train_side(everything, run), examples, rows)
+                    self._add_baseline(u.task, plugin.name, scores, train_side(everything, run), examples, rows)
                     if rows is not None:
                         document_of = {e['id']: d for d, exs in by_doc.items() for e in exs}
                         write_report(self.home.report_path(project_id, u.id, run['id']),
@@ -454,7 +454,7 @@ class Trainer:
                     elif examples and inc and inc.get('plugin') == plugin.name and not inc.get('artifact_deleted'):
                         scores = dict(plugin.score(Path(inc['artifact_path']), examples, self.log))
                         rows = scores.pop('sentences', None)
-                        self._add_baseline(u.task, inc['plugin'], scores, train_side(everything, inc), examples,
+                        self._add_baseline(u.task, plugin.name, scores, train_side(everything, inc), examples,
                                            rows)
                         self.records.update_run(last['id'], incumbent_scores=scores)
         finally:
@@ -1074,7 +1074,8 @@ class Trainer:
             scores = dict(self._plugin(active_run['plugin']).score(
                 Path(active_run['artifact_path']), list(sp.held_out), self.log))
             rows = scores.pop('sentences', None)
-            self._add_baseline(task_of(plugin), active_run['plugin'], scores, train_side(sp.train, active_run),
+            # The examples are the new training's plug-in's: its reader reads them.
+            self._add_baseline(task_of(plugin), plugin.name, scores, train_side(sp.train, active_run),
                                sp.held_out, rows)
         except OtherBase:
             self.log('  The model in use no longer loads on the base model here.')
