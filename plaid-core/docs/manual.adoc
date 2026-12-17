@@ -3239,7 +3239,7 @@ The features are few and fixed: the form in lower case, its first and last one t
 A field trains from the same number of sentences as a gloss field, and grows and trains again by the same rule.
 
 A tag field takes no part in the choice of the project's split, so turning tagging on moves no other field's test set.
-It is split by the same rule over the project's documents and its own sentences, and keeps the project's held-out documents unless they hold too few of its sentences.
+It is split by the same rule over the project's documents and its own sentences, so it keeps the project's held-out documents whenever the project is split by document.
 
 A score counts only the units of the held-out sentences whose correct value or scored answer is a value, so a miss and a value added to a blank unit are both wrong, and a blank unit left blank is not counted.
 The model's score is the share of those it gets right, recorded under the gloss model's keys, `word_accuracy` over `words`, a morpheme field's morphemes counting as its words, and none when no unit counts.
@@ -3264,13 +3264,15 @@ A project with fewer than ten documents (by default) holding checked sentences i
 A document counts when any gloss field or the translation field has a checked sentence in it, or the time-alignment layer a checked segment, whichever plug-ins the server trains with and whichever fields are switched on.
 A tag field's sentences take no part (see <<Tag models>>).
 So the split depends on the project's data alone, and switching a field on or off changes nothing for the others.
-A field whose held-out documents hold fewer than 20 of its checked sentences (by default) is split by sentence too, while the other fields keep the held-out documents.
-Split by sentence, a tenth of the field's checked sentences (by default) are held out by the hash of their id.
+Every field is split the same way.
+A field with few checked sentences in the held-out documents is scored on those few.
+A field with none on the held-out side has nothing to score.
+It trains no new model until it has one, and keeps the model it has.
+Split by sentence, a tenth of each field's checked sentences (by default) are held out by the hash of their id.
 Held-out sentences come from documents whose other sentences the model trains on, so their scores run higher than scores on documents the model never saw.
-A field moves to the held-out documents when they come to hold 20 of its checked sentences, and back when they fall below, and each move trains it again once.
 A maintainer may put a document on either side for good from the Models tab, which stores the choice in the project's settings.
 By sentence, such a choice moves the whole document to its side.
-A changed held-out set trains a field again at the next pass when the model in use trained on some of the new held-out sentences, as after a move between the two or a document set to the held-out side.
+A changed held-out set trains a field again at the next pass when the model in use trained on some of the new held-out sentences, as after the project's move from sentences to documents or a document set to the held-out side.
 Held-out sentences the model in use never trained on, new ones or ones gone, wait for the field's next growth, and until then the Models tab says that its score is over an earlier held-out set.
 
 === Test reports
@@ -3341,7 +3343,6 @@ speech_longest_segment_seconds = 30.0  # longer segments are no speech-to-text e
 ffmpeg = "ffmpeg"          # the program that decodes recordings, a name on PATH or an absolute path
 held_out_share = 0.1       # share of documents, or sentences, held out, above 0 and below 1
 minimum_documents = 10     # fewer documents with checked sentences split by sentence, at least 2
-minimum_held_out_sentences = 20  # a field whose held-out documents hold fewer of its checked sentences is split by sentence, at least 0
 report_mix_ups = 20        # mix-ups a held-out report lists, at least 0
 lock_wait_hours = 12       # how long a pass waits for another, at least 0
 idle_minutes = 15          # serve drops a model unused this long, 0 never, at least 0
@@ -3387,7 +3388,7 @@ batch_size = 4             # segments per training step and per transcription ba
 
 What a change does at the next pass:
 
-* `held_out_share` and `minimum_documents` change the held-out set of most projects, and `minimum_held_out_sentences` that of the fields it moves between the held-out documents and single sentences.
+* `held_out_share` and `minimum_documents` change the held-out set of most projects.
 A field whose model in use trained on part of its new held-out set then trains again, and its new scores are not comparable with the history's older ones, which were taken on another held-out set.
 * `growth_share`, `growth_sentences`, `minimum_sentences`, `translation_minimum_sentences` and `speech_minimum_segments` change when a field next trains, and the Models tab shows the new counts.
 `minimum_sentences` is a gloss field's minimum, `translation_minimum_sentences` the translation field's and `speech_minimum_segments` the time-alignment layer's, and a field that falls under its minimum keeps the model it has.
