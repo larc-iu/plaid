@@ -969,7 +969,10 @@ function buildGroup(files, nodes, roles, options = {}) {
       const out = [];
       for (const tier of tiersOfNodes(eaf, [node])) {
         if (tier.parentRef && tier.parentRef !== parentTier.id) continue;
-        out.push(...(placementOf(tier, parentTier).childrenOf.get(parentAnn.id) || []));
+        // A loop, not push(...): one parent may hold more children than the
+        // engine takes as arguments.
+        for (const c of placementOf(tier, parentTier).childrenOf.get(parentAnn.id) || [])
+          out.push(c);
       }
       return out.every(isTimed)
         ? out.sort((a, b) => a.beginMs - b.beginMs)
@@ -980,13 +983,13 @@ function buildGroup(files, nodes, roles, options = {}) {
       const out = [];
       for (const node of nodeList) {
         if (node.alignable && node.stereotype) {
-          out.push(...containedIn(parentAnn, parentTier, node));
+          for (const c of containedIn(parentAnn, parentTier, node)) out.push(c);
         } else {
           const ids = new Set(node.tierIds);
           const kids = (childrenByParent.get(parentAnn.id) || [])
             .filter((c) => ids.has(c.tier.id))
             .map((c) => c.ann);
-          out.push(...chainOrder(kids));
+          for (const c of chainOrder(kids)) out.push(c);
         }
       }
       return out;

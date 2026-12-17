@@ -281,6 +281,19 @@ describe('planCldfProject', () => {
     expect(run()).toBe(first);
     expect(JSON.stringify(build)).toBe(before);
   });
+
+  it('plans a lexicon of 200,000 entries', () => {
+    const build = buildOf({ vocabularies: [makeMultilingualVocab()] });
+    build.lexicon = Array.from({ length: 200000 }, (_, i) => ({
+      id: `e${i}`,
+      form: `w${i}`,
+      metadata: {},
+      senses: [],
+      vocabulary: build.lexicon[0].vocabulary,
+    }));
+    const plan = planCldfProject(build, 'Fieldwork', { mint: counter() });
+    expect(plan.project.vocabs[0].items).toHaveLength(200000);
+  });
 });
 
 describe('planCldfAddition', () => {

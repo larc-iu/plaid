@@ -258,7 +258,7 @@ function planLexicon(build, vocabs, warn, mint, missing) {
       items: [],
       fields: readVocabFields(vocab.config) ?? {},
     };
-    into.items.push(...items.map(({ id, form, metadata }) => ({ id, form, metadata })));
+    for (const { id, form, metadata } of items) into.items.push({ id, form, metadata });
     into.fields = mergeFields(into.fields, fieldKeys);
     out.set(vocab.id, into);
   }

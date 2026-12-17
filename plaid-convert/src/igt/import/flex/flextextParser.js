@@ -594,7 +594,7 @@ export function parseFlextextFiles(files) {
         },
       );
     }
-    warnings.push(...parsed.warnings);
+    for (const w of parsed.warnings) warnings.push(w);
     for (const l of parsed.languages) {
       declared.set(l.lang, (declared.get(l.lang) ?? false) || l.vernacular);
     }

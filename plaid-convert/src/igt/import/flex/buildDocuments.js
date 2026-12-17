@@ -101,7 +101,7 @@ function spelledParagraph(para, baselineWs) {
       const end = segments[i + 1] ? segments[i + 1].beginOffset : content.length;
       const r = alignSegment(content, begin, end, segments[i].analyses, baselineWs, spell);
       if (r.warnings.length) return null;
-      spans.push(...r.words);
+      for (const w of r.words) spans.push(w);
     }
     return spans;
   };
@@ -214,7 +214,7 @@ export function buildDocuments(ir, opts = {}) {
       // Said only of one that carried an analysis, which is then lost: a
       // gloss or category on the word, or a gloss, category or link on one of
       // its morphemes (a lone "--" morpheme holding nothing more is none).
-      leftOut.unaligned.push(...r.dropped);
+      for (const w of r.dropped) leftOut.unaligned.push(w);
       for (const w of r.words) {
         if (!isTokenIgnored(body.slice(w.beginU16, w.endU16), ignored)) {
           words.push(w);
