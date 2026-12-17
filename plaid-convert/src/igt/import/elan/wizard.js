@@ -29,7 +29,7 @@
 // are such a row is not asked about them, a words or morphemes question whose
 // tiers were all offered before is not asked again, and no row gets a second
 // tier question. Each other top tier with text is a tier question whose
-// choices are Sentences and Skip, and when it is taken as sentences its own
+// choices are Sentences and Skip, Skip preselected, and when it is taken as sentences its own
 // words and morphemes are asked next. A tier with no annotations, or a FLEx
 // segment number tier, is never asked about and is not imported.
 //
@@ -341,13 +341,12 @@ function replay(w, { upTo = null } = {}) {
       const id = `${QUESTION.TIER}:${row.key}`;
       const given = answers[id];
       // Another top tier with text: the sentences of its own, or nothing,
-      // as the suggestion has it. Two such tiers are never taken for one
-      // speaker's.
+      // Skip unless a person says so, so a corrected Sentences answer never
+      // imports two tiers as sentences by default. Two such tiers are never
+      // taken for one speaker's.
       if (topKeys.has(row.key)) {
         asked.add(row.key);
-        const preselected = {
-          role: s.roles[row.key] === ROLES.UTTERANCE ? ROLES.UTTERANCE : ROLES.OFF,
-        };
+        const preselected = { role: ROLES.OFF };
         const q = {
           ...base,
           id,

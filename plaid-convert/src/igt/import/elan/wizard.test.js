@@ -250,24 +250,24 @@ describe('answering', () => {
     expect(sessionProblems(wizardSession(v))).toEqual([]);
   });
 
-  it('asks about the other top tier once another tier is the sentences', () => {
+  it('asks about the other top tier once another tier is the sentences, Skip preselected', () => {
     const v = answer(w, idOf(w, QUESTION.SENTENCES), keyOf(w, 'Language'));
     const utt = tierQuestion(v, 'utt');
     expect(questionsOf(v)[1]).toEqual(utt);
     expect(utt.candidates).toEqual([{ role: ROLES.UTTERANCE }, { role: ROLES.OFF }]);
-    // Preselected as the suggestion has it, its words and morphemes asked next.
-    expect(utt.preselected).toEqual({ role: ROLES.UTTERANCE });
-    expect(kinds(v).slice(0, 4)).toEqual([
+    // The suggested sentences, corrected away from, are not imported twice.
+    expect(utt.preselected).toEqual({ role: ROLES.OFF });
+    expect(kinds(v)).toEqual([QUESTION.SENTENCES, QUESTION.TIER]);
+    expect(wizardSession(v).roles[keyOf(w, 'utt')]).toBe(ROLES.OFF);
+    // Taken as sentences, its words and morphemes are asked next.
+    const on = answer(v, utt.id, { role: ROLES.UTTERANCE });
+    expect(kinds(on).slice(0, 4)).toEqual([
       QUESTION.SENTENCES,
       QUESTION.TIER,
       QUESTION.WORDS,
       QUESTION.MORPHEMES,
     ]);
-    expect(wizardSession(v).roles[keyOf(w, 'utt')]).toBe(ROLES.UTTERANCE);
-    // Skipped, nothing under it is asked.
-    const off = answer(v, utt.id, { role: ROLES.OFF });
-    expect(kinds(off)).toEqual([QUESTION.SENTENCES, QUESTION.TIER]);
-    expect(wizardSession(off).roles[keyOf(w, 'utt')]).toBe(ROLES.OFF);
+    expect(wizardSession(on).roles[keyOf(w, 'utt')]).toBe(ROLES.UTTERANCE);
   });
 
   it('keeps an answer that no longer fits, and takes it again once it does', () => {
@@ -501,12 +501,10 @@ ${top('Bea', 'b1', 'buenas tardes')}
   );
   const w = addFiles(startWizard(), [file]);
 
-  it('is asked about on a step of its own, Sentences or Skip, as the suggestion has it', () => {
+  it('is asked about on a step of its own, Sentences or Skip, Skip preselected', () => {
     const q = tierQuestion(w, 'Bea');
     expect(q.candidates).toEqual([{ role: ROLES.UTTERANCE }, { role: ROLES.OFF }]);
-    expect(q.preselected).toEqual({
-      role: w.session.roles[keyOf(w, 'Bea')] === ROLES.UTTERANCE ? ROLES.UTTERANCE : ROLES.OFF,
-    });
+    expect(q.preselected).toEqual({ role: ROLES.OFF });
   });
 
   it('taken as sentences, has its own words asked next', () => {
