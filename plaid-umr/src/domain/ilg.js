@@ -11,8 +11,20 @@
 // Index and Words are always written and never configured.
 
 // By its real path rather than through `@ui`: the node suite, which runs
-// this file, has no alias (see sentenceGraph.js).
+// this file, has no alias (see sentenceGraph.js). How a sentence's morphemes
+// and field values are laid out word by word is plaid-ui's interlinear.js,
+// which plaid-ud's gloss line reads too. What is UMR's here is the mapping.
 import { morphemeJoiner } from '../../../plaid-ui/src/domain/morphemes.js';
+import {
+  formsPerWord,
+  hasMorphemeForm,
+  morphemeJoiners,
+  morphemeValuesPerWord,
+  morphemesPerWord as layOutMorphemes,
+  shownValue as shown,
+  valueByToken,
+  wordValuesPerWord,
+} from '../../../plaid-ui/src/domain/interlinear.js';
 
 // `header` is the .umr file format's own name for the line, as the file
 // writes it and the Settings screen names it.
@@ -189,27 +201,22 @@ export function ilgLinesFor(sentence, layerInfo, mapping) {
       // and its exporters write it (IGT's virtual morpheme, ruled 2026-09-28).
       // Its gloss lines keep `_`. A sentence where no morpheme has a form has
       // no line: it would only repeat the Words.
-      if (!morphemesByWord.flat().some((m) => shown(m.text) !== '_')) return;
-      const perWord = morphemesByWord.map((ms, i) =>
-        ms.length ? ms.map((m) => shown(m.text)) : [shown(words[i]?.text)],
-      );
+      if (!hasMorphemeForm(morphemesByWord)) return;
+      const perWord = formsPerWord(morphemesByWord, words);
       push({ ...base, items: joinedItems(perWord, morphemesByWord), perWord });
       return;
     }
     const id = String(entry.source).replace(/^layer:/, '');
     const g = glossLayers.get(id);
     if (!g) return;
-    const valueOf = valueByToken(g.layer);
     if (g.scope === 'morpheme') {
-      const perWord = morphemesByWord.map((ms) =>
-        ms.length ? ms.map((m) => shown(valueOf(m.id))) : ['_'],
-      );
+      const perWord = morphemeValuesPerWord(morphemesByWord, g.layer);
       push({ ...base, items: fileItems(perWord), perWord });
     } else if (g.scope === 'word') {
-      const perWord = words.map((w) => [shown(valueOf(w.id))]);
+      const perWord = wordValuesPerWord(words, g.layer);
       push({ ...base, items: fileItems(perWord), perWord });
     } else {
-      const text = valueOf(sentence.tokenId) ?? '';
+      const text = valueByToken(g.layer)(sentence.tokenId) ?? '';
       const items = String(text).split(/\s+/).filter(Boolean);
       push({ ...base, items, perWord: null });
     }
@@ -287,42 +294,18 @@ export function perWordStored(lines, wordCount) {
   });
 }
 
-// One item of a gloss line: the file has no quoting, so a value with a
-// space in it (`give birth`) is one item with the spaces made visible.
-// The morphemes of each word, in their order within it: one storing no
-// precedence after those that store one, as core orders them, then by id.
-const morphemesPerWord = (sentence) =>
-  (sentence.words || []).map((w) =>
-    (sentence.morphemes || [])
-      .filter((m) => m.begin >= w.begin && m.end <= w.end)
-      .sort(
-        (a, b) =>
-          a.begin - b.begin ||
-          (a.precedence == null) - (b.precedence == null) ||
-          (a.precedence ?? 0) - (b.precedence ?? 0) ||
-          (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-      ),
-  );
+// The morphemes of each word, in their order within it (interlinear.js).
+const morphemesPerWord = (sentence) => layOutMorphemes(sentence.words, sentence.morphemes);
 
 /**
  * The joint to draw BEFORE each morpheme of each word, '' for the first of a
  * word: `[['', '-'], ['', '=', '-']]`. The canvas draws it between the forms,
  * and an exported file writes it on the items (`joinedItems`).
  */
-export const morphemeJoinersFor = (sentence) =>
-  morphemesPerWord(sentence).map((ms) =>
-    ms.map((m, i) =>
-      i === 0 ? '' : morphemeJoiner(ms[i - 1]?.morphType, m.morphType, m.equalsBefore === true),
-    ),
-  );
+export const morphemeJoinersFor = (sentence) => morphemeJoiners(morphemesPerWord(sentence));
 
-// A value as the canvas shows it: its spaces are spaces (`its blood`), and
-// only the file needs them made visible.
-const shown = (value) => {
-  const v = value == null ? '' : String(value).trim().replace(/\s+/g, ' ');
-  return v || '_';
-};
-
+// One item of a gloss line: the file has no quoting, so a value with a
+// space in it (`give birth`) is one item with the spaces made visible.
 const item = (value) => shown(value).replace(/ /g, '_');
 
 // What the file writes for a line laid out word by word.
@@ -365,36 +348,3 @@ export const languageCode = (lang) => {
     .split(/[-_]/)[0];
   return /^[a-z]{2,3}$/.test(base) ? base : 'und';
 };
-
-// A span layer's value by the first token of each span. Two spans on one
-// token (another app's merge moved a sentence's translation onto the one
-// before) are joined with ` | `, their distinct values in span order, which is
-// what IGT heals them into when it next opens the document
-// (igtReconcile.js planLayerSpanDedup). Keeping the last hid the others, and
-// the two apps showed different glosses until IGT had run.
-//
-// Made once per list of spans, which is asked for every sentence, and stays
-// the same object across versions of the document while it reads the same.
-const VALUES = new WeakMap();
-function valueByToken(layer) {
-  const spans = layer.spans || [];
-  let read = VALUES.get(spans);
-  if (!read) {
-    read = valuesOf(spans);
-    VALUES.set(spans, read);
-  }
-  return read;
-}
-
-function valuesOf(spans) {
-  const map = new Map();
-  spans.forEach((span) => {
-    const first = span.tokens?.[0];
-    if (first == null || span.value == null || span.value === '') return;
-    const values = map.get(first) ?? [];
-    const value = String(span.value);
-    if (!values.includes(value)) values.push(value);
-    map.set(first, values);
-  });
-  return (tokenId) => map.get(tokenId)?.join(' | ') ?? null;
-}

@@ -59,7 +59,7 @@ import { treeEdges, serializePenman } from './format/penman.js';
 import { perWordStored } from './ilg.js';
 import { CYCLE_ROLES, DOC_CONSTANTS } from './format/inventory.js';
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
-import { equalsBefore, morphemeMorphType } from '../../../plaid-ui/src/domain/morphemes.js';
+import { readMorpheme } from '../../../plaid-ui/src/domain/interlinear.js';
 
 const umrMeta = (entity) => entity?.metadata?.[UMR_NAMESPACE] || {};
 
@@ -689,26 +689,10 @@ export function buildDocumentGraph(
     // An empty form is IGT's "emptied by hand" and is left empty rather than
     // falling back to the word: the gloss line writes it as `_`, which is
     // what a morpheme with no form is.
-    s.morphemes = morphemesIn[i].map((token) => {
-      const form = token.metadata?.form;
-      return {
-        id: token.id,
-        begin: token.begin,
-        end: token.end,
-        text: typeof form === 'string' ? form : slice(token.begin, token.end),
-        // The FLEx morph-type name, which says how this morpheme joins the
-        // one before it when the word is drawn: its entry's, else its own.
-        // Absent on every hand-entered one.
-        morphType: morphemeMorphType(
-          token.metadata,
-          entryTypes?.get(entryOf.get(token.id)) ?? null,
-        ),
-        // A "=" typed before it in igt (R47), which joins it with "="
-        // whatever the types.
-        equalsBefore: equalsBefore(token.metadata),
-        precedence: token.precedence ?? null,
-      };
-    });
+    s.morphemes = morphemesIn[i].map((token) =>
+      // The morph type an entry goes by when the morpheme names none.
+      readMorpheme(token, slice, entryTypes?.get(entryOf.get(token.id)) ?? null),
+    );
     const own = new Map(s.nodes.map((part) => [part.id, (part.node = nodeOf(part))]));
     s.edges.forEach((e) => own.get(e.source).out.push(e));
     edgesIn[i].forEach((e) => own.get(e.target).in.push(e));

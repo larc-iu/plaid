@@ -1,6 +1,7 @@
 import { ROLES, findByRole } from '@larc-iu/plaid-client';
 // Relative, not @ui: the plain-node tests load this file.
 import { msg } from '../../../plaid-ui/src/lib/i18n.js';
+import { igtGlossLayers } from '../../../plaid-ui/src/domain/interlinear.js';
 
 // The app's private config namespace. Substrate layers (text, sentences,
 // words, morphemes) are found by their shared `config.plaid.role`; everything
@@ -63,31 +64,11 @@ const findTokenLayerByRole = (textLayer, role) => findByRole(textLayer?.tokenLay
 const findFlagged = (layers, flag) => (layers || []).find((l) => hasFlag(l, flag)) || null;
 
 // Another app's annotation layers on the substrate, which the gloss lines
-// can read: IGT's fields say their scope (`config.igt.scope`, Word,
-// Morpheme or Sentence), writing system (`config.igt.lang`) and, for a
-// sentence field, what it holds (`config.igt.sentenceRole`, 'translation' for
-// the free translation); a layer that says nothing takes the scope of the
-// token layer it hangs off.
-const glossLayersOf = (sentenceLayer, wordLayer, morphemeLayer) => {
-  const out = [];
-  const take = (tokenLayer, scope) => {
-    (tokenLayer?.spanLayers || []).forEach((layer) => {
-      if (layer.config?.[UMR_NAMESPACE]) return;
-      const igt = layer.config?.igt || {};
-      const declared = String(igt.scope || '').toLowerCase();
-      out.push({
-        layer,
-        scope: declared || scope,
-        lang: igt.lang || null,
-        sentenceRole: igt.sentenceRole || null,
-      });
-    });
-  };
-  take(sentenceLayer, 'sentence');
-  take(wordLayer, 'word');
-  take(morphemeLayer, 'morpheme');
-  return out;
-};
+// can read (plaid-ui's interlinear.js): IGT's fields say their scope
+// (`config.igt.scope`, Word, Morpheme or Sentence), writing system
+// (`config.igt.lang`) and, for a sentence field, what it holds
+// (`config.igt.sentenceRole`, 'translation' for the free translation); a
+// layer that says nothing takes the scope of the token layer it hangs off.
 
 const EMPTY = Object.freeze({
   textLayer: null,
@@ -128,7 +109,12 @@ export const getUmrLayerInfo = (document) => {
     conceptLayer,
     relationLayer,
     documentGraphLayer,
-    glossLayers: glossLayersOf(sentenceTokenLayer, wordTokenLayer, morphemeTokenLayer),
+    glossLayers: igtGlossLayers(
+      sentenceTokenLayer,
+      wordTokenLayer,
+      morphemeTokenLayer,
+      UMR_NAMESPACE,
+    ),
   };
   const missingLayers = REQUIRED.filter((key) => !info[key]);
   return { ...info, missingLayers, isConfigured: missingLayers.length === 0 };
