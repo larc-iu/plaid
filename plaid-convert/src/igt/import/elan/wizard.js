@@ -19,7 +19,11 @@
 //                           words: a row key, or null to split at spaces
 //   morphemes:<layout>/<row> which tier under the word tier <row> is the
 //                           morphemes: a row key, or null
-//   tier:<row key>          what any other tier becomes: {role, name}
+//   tier:<row key>          what any other tier becomes: {role, name}, and
+//                           for a tier under the morphemes, {role, name,
+//                           gloss: true}, the gloss the import's vocabulary
+//                           is made from (at most one tier a layout's
+//                           morpheme tier, never preselected)
 //
 // Files are grouped by tier layout (compareSchemas' groups, largest first),
 // and the sentences, words and morphemes are asked once per layout. <layout>
@@ -92,6 +96,8 @@ const SCOPE_OF_ANCHOR = {
  * @param options.newName  (row) => the name a new field for the tier is
  *   given, the tier's own (defaultFieldName) unless said.
  * @param options.schema  adoptBatch's options (skipEmptyTiers, namesFor).
+ * @param options.glossField  the project's morpheme field tied to the
+ *   entries' gloss, which a Gloss answer names, or null.
  */
 export const startWizard = (options = {}) => ({
   session: emptySession(),
@@ -193,11 +199,13 @@ function layoutId(group) {
 
 /**
  * Whether a question offers an answer: Skip, or the role of one of its
- * choices, with a name where the role takes one (a field may be given any).
+ * choices, with a name where the role takes one (a field may be given any),
+ * and the gloss only where it is a choice.
  */
 function offers(q, value) {
   if (!value || typeof value !== 'object') return false;
   if (value.role === ROLES.OFF) return true;
+  if (value.gloss && !q.candidates.some((c) => c.gloss && c.role === value.role)) return false;
   if (!q.candidates.some((c) => c.role === value.role)) return false;
   return !NAMED_ROLES.has(value.role) || typeof value.name === 'string';
 }
@@ -224,7 +232,13 @@ function anchorOf(byKey, row) {
  */
 function replay(w, { upTo = null } = {}) {
   const s = w.session;
-  const out = { questions: [], roles: {}, names: { ...s.fieldNames }, textFrom: {} };
+  const out = {
+    questions: [],
+    roles: {},
+    names: { ...s.fieldNames },
+    textFrom: {},
+    gloss: new Set(),
+  };
   if (!s.comparison) return out;
   const rows = s.comparison.nodes;
   const byKey = rowsByKey(s);
@@ -269,6 +283,10 @@ function replay(w, { upTo = null } = {}) {
   const asked = new Set();
   // New field names answered so far, by scope, offered to later tiers.
   const made = { Sentence: [], Word: [], Morpheme: [] };
+  // The tier each layout's morpheme tier has as its gloss, by
+  // "<layout>:<morpheme row>", and the name the first gloss answered took.
+  const glossed = new Map();
+  let glossName = w.options.glossField ?? null;
   const groups = s.comparison.groups;
   groups.forEach((group, gi) => {
     const mine = new Set(group.rowOf.values());
@@ -406,10 +424,14 @@ function replay(w, { upTo = null } = {}) {
         !earlier.includes(suggestedName)
           ? suggestedName
           : newName(row);
+      // The gloss, under a morpheme tier whose layout has no other.
+      const glossAt = scope === 'Morpheme' ? `${gi}:${anchor.key}` : null;
+      const glossFree = glossAt && (glossed.get(glossAt) ?? row.key) === row.key;
       const candidates = [
         ...existing.map((name) => ({ role, name })),
         ...earlier.map((name) => ({ role, name })),
         ...(scope ? [{ role, name: freshName, new: true }] : []),
+        ...(glossFree ? [{ role, name: glossName ?? freshName, gloss: true }] : []),
         ...(rare ? [preselected] : []),
         { role: ROLES.OFF },
       ];
@@ -434,6 +456,11 @@ function replay(w, { upTo = null } = {}) {
           made[scope].push(picked.name);
         }
       }
+      if (picked.gloss) {
+        out.gloss.add(row.key);
+        glossed.set(glossAt, row.key);
+        glossName ??= picked.name;
+      }
     }
   });
 
@@ -445,6 +472,8 @@ function replay(w, { upTo = null } = {}) {
       if (kind === 'row') {
         roles[key] = value.role;
         if (value.name != null) out.names[key] = value.name;
+        if (value.gloss) out.gloss.add(key);
+        else out.gloss.delete(key);
       } else if (kind === 'text') out.textFrom[key] = value;
     }
   }
@@ -481,7 +510,8 @@ const splitId = (id) => {
  * files). Their candidates, and a tier question itself, carry the tier:
  * `row`, `tier` (its name in the files), `count` and `examples`. A tier
  * question has `level` ('Sentence', 'Word', 'Morpheme' or null), and its
- * candidates are `{role, name}`, `new: true` on the one a person may rename.
+ * candidates are `{role, name}`, `new: true` on the one a person may rename,
+ * `gloss: true` on the gloss.
  */
 export const questionsOf = (w) => replay(w).questions;
 
@@ -510,6 +540,9 @@ export function answer(w, id, value, { stay = false } = {}) {
     }
     if (kind === 'row' && !Object.values(ROLES).includes(value?.role)) {
       throw new Error(`Not a role: ${value?.role}`);
+    }
+    if (kind === 'row' && value.gloss && value.role !== ROLES.MORPH_FIELD) {
+      throw new Error(`Not a morpheme field: ${value.role}`);
     }
     next = { ...w, answers: { ...w.answers, [id]: value } };
   } else {
@@ -600,7 +633,16 @@ export const back = (w) => moveBy(w, w.at, -1);
 export const goTo = (w, id) => (stepsOf(w).includes(id) ? { ...w, at: id } : w);
 
 /**
- * The session the answers make, as sessionBuild builds it. With `preview`,
+ * The fields of a session (wizardSession's) answered as the gloss, by name,
+ * each once: what the import's vocabulary is made from.
+ */
+export const glossFields = (s) => [
+  ...new Set((s.gloss ?? []).map((key) => s.fieldNames?.[key]).filter(Boolean)),
+];
+
+/**
+ * The session the answers make, as sessionBuild builds it, with `gloss` the
+ * row keys answered as the gloss. With `preview`,
  * the questions after the one the wizard is at are held back: no words or
  * morphemes, no other tier, which is how far the answers have come. And at a
  * question of one layout of several, only that layout's files are in it, so
@@ -610,7 +652,7 @@ export function wizardSession(w, { preview = false } = {}) {
   const s = w.session;
   if (!s.comparison) return s;
   const upTo = preview && w.at !== REVIEW_STEP ? (w.at === FILES_STEP ? '' : w.at) : null;
-  const { roles, names, textFrom, questions } = replay(w, { upTo });
+  const { roles, names, textFrom, questions, gloss } = replay(w, { upTo });
   const keys = s.comparison.nodes.map((n) => n.key);
   const out = {
     ...s,
@@ -619,6 +661,7 @@ export function wizardSession(w, { preview = false } = {}) {
     fieldNames: names,
     namesChosen: new Set(keys),
     textFrom,
+    gloss: [...gloss].filter((key) => roles[key] === ROLES.MORPH_FIELD),
   };
   const step = upTo ? questions.find((q) => q.id === upTo) : null;
   if (step?.group == null || step.groups < 2) return out;

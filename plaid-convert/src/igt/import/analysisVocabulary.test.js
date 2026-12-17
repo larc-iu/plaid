@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   analysisCounts,
   entryKey,
+  glossFieldOf,
   groupAnalysis,
   planEntries,
   vocabularyFields,
@@ -251,5 +252,24 @@ describe('the vocabulary', () => {
       posFields: ['pos'],
       posKey: 'pos',
     });
+  });
+});
+
+describe('the project’s gloss field', () => {
+  it('is the morpheme field tied to a key of the gloss role, else none', () => {
+    const v = vocab('a', 'p', { meaning: { role: 'gloss' }, note: { role: 'definition' } });
+    expect(
+      glossFieldOf(
+        project(
+          [v],
+          [
+            ['Notes', 'note'],
+            ['Gloss', 'meaning'],
+          ],
+        ),
+      ),
+    ).toBe('Gloss');
+    expect(glossFieldOf(project([v], [['Gloss', null]]))).toBeNull();
+    expect(glossFieldOf(project([]))).toBeNull();
   });
 });

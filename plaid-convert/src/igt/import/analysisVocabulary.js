@@ -63,6 +63,19 @@ export const morphemeLexiconFields = (project) => {
 };
 
 /**
+ * The project's morpheme field tied to an entry key of the gloss role, the
+ * first of them, or null: the field a gloss answer names.
+ */
+export function glossFieldOf(project) {
+  const roles = entryRolesByKey(project?.vocabs);
+  const [name] =
+    Object.entries(morphemeLexiconFields(project)).find(
+      ([, key]) => key && roles[key] === ENTRY_ROLES.GLOSS,
+    ) ?? [];
+  return name ?? null;
+}
+
+/**
  * The vocabulary the entries go into: one of the project's own (a borrowed
  * one is another project's), not one an unfinished import is filling. Of
  * several, the first that declares, with the gloss role, a key a morpheme

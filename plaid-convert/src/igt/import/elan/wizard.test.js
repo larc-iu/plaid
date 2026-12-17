@@ -9,6 +9,7 @@ import {
   currentQuestion,
   dropFile,
   FILES_STEP,
+  glossFields,
   goTo,
   next,
   QUESTION,
@@ -645,5 +646,83 @@ describe('the preview of a step with several layouts', () => {
     expect(ids(second.id)).toEqual(['b.eaf']);
     // The review is the whole batch.
     expect(ids(REVIEW_STEP)).toEqual(['a.eaf', 'b.eaf']);
+  });
+});
+
+describe('the gloss', () => {
+  const w = addFiles(startWizard(), [eaf('a.eaf')]);
+
+  it('is a choice of a tier under the morphemes only, never preselected', () => {
+    const gl = tierQuestion(w, 'gl');
+    expect(gl.candidates).toContainEqual({ role: ROLES.MORPH_FIELD, name: 'gl', gloss: true });
+    expect(gl.preselected.gloss).toBeUndefined();
+    expect(tierQuestion(w, 'ps').candidates.some((c) => c.gloss)).toBe(false);
+    expect(tierQuestion(w, 'ft').candidates.some((c) => c.gloss)).toBe(false);
+    expect(wizardSession(nextAll(w)).gloss).toEqual([]);
+  });
+
+  it('answered, is a morpheme field the session names as the gloss', () => {
+    const v = answer(w, tierQuestion(w, 'gl').id, {
+      role: ROLES.MORPH_FIELD,
+      name: 'gl',
+      gloss: true,
+    });
+    const s = wizardSession(v);
+    expect(s.gloss).toEqual([keyOf(w, 'gl')]);
+    expect(s.roles[keyOf(w, 'gl')]).toBe(ROLES.MORPH_FIELD);
+    expect(glossFields(s)).toEqual(['gl']);
+    // The same field as a plain field is no gloss.
+    const plain = answer(w, tierQuestion(w, 'gl').id, { role: ROLES.MORPH_FIELD, name: 'gl' });
+    expect(wizardSession(plain).gloss).toEqual([]);
+  });
+
+  it('takes the name of the project’s gloss field', () => {
+    const p = addFiles(startWizard({ glossField: 'Gloss' }), [eaf('a.eaf')]);
+    expect(tierQuestion(p, 'gl').candidates).toContainEqual({
+      role: ROLES.MORPH_FIELD,
+      name: 'Gloss',
+      gloss: true,
+    });
+  });
+
+  it('is set and taken off on the review, and only as a morpheme field', () => {
+    const key = keyOf(w, 'gl');
+    const v = answer(w, `row:${key}`, { role: ROLES.MORPH_FIELD, name: 'Gloss', gloss: true });
+    expect(glossFields(wizardSession(v))).toEqual(['Gloss']);
+    const off = answer(v, `row:${key}`, { role: ROLES.MORPH_FIELD, name: 'Gloss' });
+    expect(wizardSession(off).gloss).toEqual([]);
+    expect(() =>
+      answer(w, `row:${key}`, { role: ROLES.WORD_FIELD, name: 'Gloss', gloss: true }),
+    ).toThrow();
+  });
+
+  it('is one tier a morpheme tier: a second tier under it is offered no gloss', () => {
+    // Two tiers on each morpheme, `gl` and `ge`.
+    const two = readEaf(
+      `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="u1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>perros</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="utt"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="w1" ANNOTATION_REF="u1"><ANNOTATION_VALUE>perros</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="mb" LINGUISTIC_TYPE_REF="sub" PARENT_REF="wd"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m1" ANNOTATION_REF="w1"><ANNOTATION_VALUE>perro</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m2" ANNOTATION_REF="w1" PREVIOUS_ANNOTATION="m1"><ANNOTATION_VALUE>-s</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="gl" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="g1" ANNOTATION_REF="m1"><ANNOTATION_VALUE>dog</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="ge" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="e1" ANNOTATION_REF="m1"><ANNOTATION_VALUE>Hund</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`,
+      'two.eaf',
+    );
+    let v = addFiles(startWizard(), [two]);
+    expect(tierQuestion(v, 'ge').candidates.some((c) => c.gloss)).toBe(true);
+    v = answer(v, tierQuestion(v, 'gl').id, { role: ROLES.MORPH_FIELD, name: 'gl', gloss: true });
+    expect(tierQuestion(v, 'ge').candidates.some((c) => c.gloss)).toBe(false);
+    expect(() =>
+      answer(v, tierQuestion(v, 'ge').id, { role: ROLES.MORPH_FIELD, name: 'ge', gloss: true }),
+    ).toThrow();
+    // Let go, the other tier may take it.
+    v = answer(v, tierQuestion(v, 'gl').id, { role: ROLES.OFF });
+    expect(tierQuestion(v, 'ge').candidates.some((c) => c.gloss)).toBe(true);
   });
 });
