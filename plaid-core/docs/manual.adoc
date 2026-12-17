@@ -3241,6 +3241,7 @@ A field trains from the same number of sentences as a gloss field, and grows and
 A tag field takes no part in the choice of the project's split, so turning tagging on moves no other field's test set.
 It is split by the project's unit and held-out documents like every other field.
 A document in which only a tag field has values is on the training side when the project is split by document.
+A maintainer's choice of side holds for such a document too, though it takes no part in choosing the unit.
 A project whose only checked data are tag values is split by sentence.
 
 A score counts only the units of the held-out sentences whose correct value or scored answer is a value, so a miss and a value added to a blank unit are both wrong, and a blank unit left blank is not counted.

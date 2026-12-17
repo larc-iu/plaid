@@ -723,7 +723,8 @@ class Trainer:
         else its side by the hash when the project is split by document,
         else ``sentence``. The held-out documents recorded are the ones on
         the held-out side. A document only a tag field has examples in takes
-        no part, its override neither: by document it is on the train side."""
+        no part in the unit: by document it is on the train side unless its
+        override says otherwise."""
         unit, held_docs = project_split(documents, overrides)
         held_set = set(held_docs)
         units = {**dict.fromkeys(sentences, unit), **dict.fromkeys(splits, unit)}
@@ -733,7 +734,7 @@ class Trainer:
         facts = {}
         for d in list(documents) + tag_only:
             override = overrides.get(d)
-            if override and d not in tag_only:
+            if override:
                 side = override
             elif unit == DOCUMENT:
                 side = HELD_OUT if d in held_set else TRAIN

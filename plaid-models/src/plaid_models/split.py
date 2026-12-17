@@ -15,7 +15,8 @@ held-out documents is scored on those few, and a field with none on the
 held-out side has nothing to score until it has one.
 The documents that decide the unit are the same for every field: a
 document only a tag field has examples in takes no part, and by document
-its examples are on the train side.
+its examples are on the train side unless an override puts it on the
+held-out side. Overrides hold for every document with an example.
 
 A maintainer may put a document on one side for good
 (``config.igt.trainedModelsSplit``, ``{document id: "train" | "held-out"}``).
@@ -112,13 +113,12 @@ def split(examples_by_document: Dict[str, List[dict]], overrides: Optional[Dict[
     deciding = docs if documents is None else list(documents)
     unit, held_docs = project_split(deciding, overrides)
     if unit == DOCUMENT:
-        held = set(held_docs)
-        return Split(DOCUMENT, [d for d in held_docs if examples_by_document.get(d)],
+        # An override holds for a document that does not decide the unit too.
+        held = set(held_docs) | {d for d in docs if overrides.get(d) == HELD_OUT}
+        return Split(DOCUMENT, sorted(d for d in held if examples_by_document.get(d)),
                      train=[e for d in docs if d not in held for e in examples_by_document[d]],
                      held_out=[e for d in docs if d in held for e in examples_by_document[d]])
-    # An override counts only for a document that decides the unit.
-    deciding_set = set(deciding)
-    forced = {d: overrides[d] for d in docs if d in overrides and d in deciding_set}
+    forced = {d: overrides[d] for d in docs if d in overrides}
     free = [e for d in docs if d not in forced for e in examples_by_document[d]]
     held_ids = {e['id'] for d in docs if forced.get(d) == HELD_OUT for e in examples_by_document[d]}
     held_ids |= {e['id'] for e in free if held_out_by_hash(e['id'])}

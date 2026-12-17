@@ -2019,6 +2019,7 @@ A field with none on the test side trains no new model until it has one, and kee
 Test sentences set aside from across the project come from documents whose other sentences the model learns from, so their score runs higher than it would on documents the model never saw.
 A field with a tagger takes no part in that choice and uses the same split as the other fields.
 A document in which only such a field has values is used for training when whole documents are set aside.
+**Always train** and **Always test** hold for such a document too.
 
 The **Documents** tab lists every document with what it is used for (**Training**, **Testing**, or **Split by sentence** when the project sets aside single test sentences), its assignment, and its checked sentences as of the last training.
 Before the first training, and for a document that training did not count, no number is given.

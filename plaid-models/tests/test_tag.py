@@ -579,3 +579,32 @@ def test_tag_only_documents_split_by_document_are_on_the_train_side(tmp_path):
             assert not {d['id'] for d in tagged} & set(split['held_out_documents'])
             assert not {d['id'] for d in tagged} & set(run['split']['held_out_ids'])
     assert lists[0] == lists[1]
+
+
+def test_always_test_on_a_tag_only_document_holds_all_its_sentences_out(tmp_path):
+    """A maintainer's override holds on a document only the tag field has
+    values in, by document and by sentence, and in a project with only tag
+    values, though that document takes no part in the unit."""
+    on = {'igt': {'trainedModels': {'fields': {POS: True, F.GLOSS: True}}}}
+    glossed = tdocs(per=24)
+    tagged = [tag_doc(f'x{i}', [PATTERNS[(i + k) % len(PATTERNS)] for k in range(24)]) for i in range(3)]
+    for d in tagged:
+        d['text_layers'][0]['token_layers'][2]['span_layers'][0]['spans'] = []
+    x0 = {f'x0-s{k}' for k in range(24)}
+    cases = (('document', glossed + tagged), ('sentence', glossed[:3] + tagged), ('sentence', tagged))
+    for i, (unit, docs) in enumerate(cases):
+        config = {'igt': {**on['igt'], 'trainedModelsSplit': {'x0': 'held-out'}}}
+        client = F.FakeClient(tag_project(config), copy.deepcopy(docs))
+        home = Home(tmp_path / str(i))
+        trainer(client, home).run()
+        run = home.records.last_run(F.PID, POS)
+        assert run['split']['unit'] == unit
+        sentences = {e for e in run['trained_on']['sentences']}
+        assert not x0 & sentences
+        if unit == 'document':
+            assert 'x0' in run['split']['held_out_ids']
+        else:
+            assert x0 <= set(run['split']['held_out_ids'])
+        facts = home.records.project_split(F.PID)['documents']
+        assert facts['x0']['side'] == 'held-out' and facts['x1']['side'] == ('train' if unit == 'document'
+                                                                                else 'sentence')
