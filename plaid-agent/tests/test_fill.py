@@ -164,3 +164,12 @@ def test_the_service_advertises_that_it_fills(monkeypatch):
     monkeypatch.setattr(service_cli, 'build_web_config', lambda args: None)
     svc.setup(args)
     assert svc.extras['fill'] == fill.FILL_PROTOCOL
+
+
+def test_a_service_with_a_reasoning_effort_sends_its_fill_call_without_one(monkeypatch):
+    cfg = ModelConfig(model='fake/model', reasoning_effort='high')
+    helper, fake, _client = _run(monkeypatch, _answer('{"rows": [], "why": ""}'), cfg=cfg)
+    assert helper.done and helper.errors == []
+    [kwargs] = fake.sent
+    assert 'reasoning_effort' not in kwargs and 'thinking' not in kwargs
+    assert kwargs['tool_choice'] == {'type': 'function', 'function': {'name': fill.FILL_TOOL}}

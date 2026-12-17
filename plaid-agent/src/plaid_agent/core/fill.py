@@ -59,6 +59,9 @@ FILL_SYSTEM = (
     'Use only the values the schema and the data allow.'
 )
 
+#: The provider settings a fill call leaves out: thinking of any kind.
+FILL_DROPPED = ('reasoning_effort', 'thinking')
+
 FAILED = 'The assistant gave no answer.'
 TOO_LONG = 'The request is too long.'
 BAD_REQUEST = 'The request has no task, data or schema.'
@@ -85,9 +88,14 @@ def fill_request(request_data: Dict[str, Any]) -> Optional[tuple]:
 
 
 def fill_kwargs(cfg: ModelConfig, task: str, data: str, schema: Dict[str, Any]) -> Dict[str, Any]:
-    """The one call: the model's own provider settings, with no retries, a
-    short deadline and an output cap, and the one tool it must call."""
+    """The one call: the model's own provider settings without its thinking,
+    with no retries, a short deadline and an output cap, and the one tool it
+    must call."""
     kwargs = _provider_kwargs(cfg)
+    # No thinking: a provider that refuses thinking beside a forced tool would
+    # refuse every fill of a service started with a reasoning effort.
+    for key in FILL_DROPPED:
+        kwargs.pop(key, None)
     kwargs['timeout'] = min(FILL_TIMEOUT_S, cfg.timeout) if cfg.timeout else FILL_TIMEOUT_S
     kwargs['max_tokens'] = min(FILL_MAX_TOKENS, cfg.max_tokens) if cfg.max_tokens else FILL_MAX_TOKENS
     kwargs['messages'] = [
