@@ -382,6 +382,29 @@ describe('planElanAddition', () => {
   });
 });
 
+describe('service defaults on a new ELAN project', () => {
+  const prior = () => ({ find: () => null });
+  it('are proposed from the fields the first addition makes, over none', () => {
+    const empty = planEmptyElanProject('Corpus', { mint: counter() }).project;
+    expect(empty.config.igt.serviceDefaults).toBeUndefined();
+    const plan = planElanAddition(BUILD, { project: empty, prior: prior({}) });
+    const set = plan.project.setConfig.find((c) => c.key === 'serviceDefaults');
+    expect(set).toMatchObject({ namespace: 'igt', expected: null });
+    const translation = plan.project.textLayers
+      .flatMap((tl) => tl.tokenLayers)
+      .flatMap((kl) => kl.spanLayers ?? [])
+      .find((l) => l.name === 'Translation');
+    expect(set.value.translate.fieldParams.translation_field).toBe(translation.id);
+  });
+
+  it('are left alone on a project that has some', () => {
+    const empty = planEmptyElanProject('Corpus', { mint: counter() }).project;
+    const set = { ...empty, config: { igt: { ...empty.config.igt, serviceDefaults: {} } } };
+    const plan = planElanAddition(BUILD, { project: set, prior: prior({}) });
+    expect(plan.project.setConfig.map((c) => c.key)).not.toContain('serviceDefaults');
+  });
+});
+
 describe('planEmptyElanProject', () => {
   it('plans the project setup makes, with no fields, metadata or documents', () => {
     const plan = planEmptyElanProject('Corpus', { mint: counter() });

@@ -29,6 +29,8 @@ import {
 } from '../projectSetup.js';
 import { planBuiltDocument, planNewProject } from '../projectPlan.js';
 import { missingFields } from './fieldTargets.js';
+import { proposeServiceFieldDefaults } from '../../domain/serviceFieldDefaults.js';
+import { entryRolesByKey } from '../../domain/lexiconField.js';
 
 /** The setup-wizard input a build implies. */
 export function deriveSetupData(build, projectName) {
@@ -203,6 +205,7 @@ export const planEmptyElanProject = (projectName, options) =>
  * Documents added to the project `snapshot.project` from the files: the
  * fields and orthographies the build names that the project lacks, the
  * document metadata it does not list, the languages when the project names
+ * none, the service defaults its new fields propose when the project has
  * none, and each document, with what an
  * earlier import of the same file left (`snapshot.prior`) kept, replaced or
  * copied as `priorMode` says. `done` as in `planDocuments`.
@@ -227,6 +230,29 @@ export function planElanAddition(build, snapshot, { priorMode = 'skip', done = [
       value: [...(listed ?? []), ...unlisted.map((m) => ({ name: m.name }))],
       expected: listed ?? null,
     });
+  }
+  // A project with no service defaults yet, as a new ELAN project is, gets
+  // the ones its new fields propose, as a project setup makes them.
+  const defaults = read.config?.[IGT_NAMESPACE]?.serviceDefaults;
+  if (defaults == null && added.length) {
+    const proposed = proposeServiceFieldDefaults(
+      added.map(({ field, layer }) => ({
+        name: field.name,
+        scope: field.scope,
+        id: layer.id,
+        lexiconField: field.lexiconField ?? null,
+        sentenceRole: field.sentenceRole ?? null,
+      })),
+      entryRolesByKey(read.vocabs),
+    );
+    if (Object.keys(proposed).length) {
+      setConfig.push({
+        namespace: IGT_NAMESPACE,
+        key: 'serviceDefaults',
+        value: proposed,
+        expected: null,
+      });
+    }
   }
   const languages = languagesOf(build, after);
   if (languages) {

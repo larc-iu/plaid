@@ -170,7 +170,7 @@ export function planNewFields(project, fields, { mint } = {}) {
         }),
       );
     }
-    return { parentLayerId, layer: newFieldLayer(field, project?.config, mint()) };
+    return { parentLayerId, field, layer: newFieldLayer(field, project?.config, mint()) };
   });
 }
 
