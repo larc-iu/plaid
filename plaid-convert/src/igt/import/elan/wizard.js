@@ -376,7 +376,7 @@ function rareRole(byKey, roles, row, suggested) {
 const fits = (value, scope, rare) =>
   value.role === ROLES.OFF ||
   value.role === rare ||
-  (scope != null && value.role === FIELD_ROLE_OF_SCOPE[scope] && !!String(value.name ?? '').trim());
+  (scope != null && value.role === FIELD_ROLE_OF_SCOPE[scope] && typeof value.name === 'string');
 
 const splitId = (id) => {
   const at = id.indexOf(':');

@@ -180,7 +180,21 @@ describe('the ELAN wizard', () => {
     expect(text()).toContain('1 of 2, one value per word');
     expect(radios().map((r) => r.label)).toEqual(['New field', 'Skip']);
     expect(checked()).toBe('New field');
-    expect(card().querySelector('input[aria-label="Field name"]').value).toBe('ps');
+    const box = () => card().querySelector('input[aria-label="Field name"]');
+    expect(box().value).toBe('ps');
+    // A new field with no name holds Next until it has one.
+    const typeName = (value) =>
+      view.step(async () => {
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setValue.call(box(), value);
+        box().dispatchEvent(new Event('input', { bubbles: true }));
+        await settle();
+      });
+    await typeName('');
+    expect(box().value).toBe('');
+    expect(button('Next').disabled).toBe(true);
+    await typeName('POS');
+    expect(button('Next').disabled).toBe(false);
     await press('Next');
     expect(title()).toBe('ft');
     expect(text()).toContain('2 of 2, one value per sentence');
