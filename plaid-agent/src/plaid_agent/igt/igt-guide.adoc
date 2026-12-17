@@ -2124,6 +2124,7 @@ Beside each step, and under the table on **Review**, the preview draws a sentenc
 * **Sentences** asks which tier holds the transcription.
 * **Words** and **Morphemes** ask which tier below divides each sentence, then each word. **Words** starts at a tier whose name says words, else at the tier of the most annotations among those that divide the sentences without times of their own, else at **None**. With **None** for the words, each sentence is split as **Tokenize** splits it.
 * **Other tiers** asks about each remaining tier on a step of its own: a field the project has, a new field, or **Skip**. A new field shows the name it gets, which can be changed in place, and one whose name reads like a field the project has says so.
+A tier under the morphemes also offers **Gloss**, the meaning of each morpheme, such as "house" or "PL". No step starts at it, and only one tier under a file's morphemes can be the gloss.
 Another top tier with text, such as a second speaker's transcription, is asked about as **Sentences** or **Skip**, with **Skip** chosen to start, and when it is taken as sentences its own words and morphemes are asked next.
 * **Review** shows every tier in one table, with a few of its values and what it becomes, and **Import**. A tier that is not imported is dimmed, and when the files' tiers are arranged differently, each row is under the names of the files that have its tier.
 
@@ -2166,7 +2167,14 @@ On **Review**, every row can be changed, also to a role no step asked about:
 
 | **Sentence field**, **Word field**, **Morpheme field**
 | One value per sentence, word, or morpheme, in an annotation field.
+
+| **Gloss**
+| A morpheme field from which the import makes vocabulary entries.
 |===
+
+With a gloss, **Review** has **Create vocabulary**, ticked, with the number of entries it makes, and the import links each morpheme with a form and a gloss to an entry.
+Morphemes with the same form (capitals aside), morpheme type and gloss share one entry, which takes their most frequent spelling and, from a morpheme field tied to the part of speech, their most frequent part of speech.
+In a project with a vocabulary of its own, the box reads **Add to** with its name, morphemes that match an entry there are linked to it, and only the rest make new entries. Of several, it is the vocabulary the project's gloss field is tied to, else the first.
 
 When a tier is set to Words, the Sentences row of the review also says where the text of its sentences comes from.
 **Text from this tier** reads each annotation of the sentence tier as a sentence's text.
