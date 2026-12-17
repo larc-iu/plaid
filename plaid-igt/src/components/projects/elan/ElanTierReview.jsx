@@ -460,7 +460,7 @@ export const ElanTierReview = ({
  * `plain` draws what does not hold the import (warnings, tiers not
  * imported) as plain panels, for the wizard, whose review has no Tiers part.
  */
-export const ElanProblems = ({ batch, plain = false }) => {
+export const ElanProblems = ({ batch, plain = false, skipped = true }) => {
   const { build, problems } = batch;
   return (
     <>
@@ -487,7 +487,7 @@ export const ElanProblems = ({ batch, plain = false }) => {
         </Panel>
       )}
 
-      {build && build.stats.skipped.length > 0 && (
+      {skipped && build && build.stats.skipped.length > 0 && (
         <Panel
           tone={plain ? undefined : 'warning'}
           title={(() => {

@@ -39,8 +39,8 @@ describe('ElanFiles', () => {
         <ElanFiles {...base} />
       </MemoryRouter>,
     );
-    expect(rowOf('story.eaf')).toBe('story.eaf→ Story · 2 sentences');
-    expect(rowOf('song.eaf')).toBe('song.eaf→ Song · 1 sentencerecording not chosen');
+    expect(rowOf('story.eaf')).toBe('story.eaf2 sentences');
+    expect(rowOf('song.eaf')).toBe('song.eaf1 sentencerecording not chosen');
     expect(rowOf('other.wav')).toContain('no annotation file names this file');
     // With no project to compare against, nothing claims to be new.
     expect(view.container.textContent).not.toContain('new');
@@ -63,7 +63,7 @@ describe('ElanFiles', () => {
     );
     expect(rowOf('story.eaf')).toContain('in this project as Story');
     expect(view.container.querySelector('a[href="/projects/p1/documents/d1"]')).not.toBeNull();
-    expect(rowOf('song.eaf')).toContain('new');
+    expect(rowOf('song.eaf')).not.toContain('in this project');
     expect(rowOf('story.wav')).toContain('added to the document');
     expect(view.container.textContent).toContain('1 of these files was imported before');
     await view.step(() => view.container.querySelector('input[value="copy"]').click());

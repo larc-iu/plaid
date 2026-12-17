@@ -1,0 +1,141 @@
+// The ELAN wizard's preview: one sentence of a file as the import would write
+// it, set the way interlinear text is printed. The words wrap, each with its
+// morphemes, their values and its own values under it, and the sentence's
+// values follow. Language data is in the text face, glosses as the Analyze
+// grid sets them.
+
+import { useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Button } from '@ui/components/ui/button';
+import { TYPE } from '@ui/lib/typeScale.js';
+import { cn } from '@ui/lib/utils';
+import { t } from '@ui/lib/i18n.js';
+import { glossSmallCaps } from '@ui/domain/glossCase.js';
+import { previewSentence } from '@/import/elan/preview.js';
+
+// The lines under a word, top to bottom, by what each line is of.
+const LINE_ORDER = ['orthography', 'morphemes', 'morpheme', 'word'];
+const LINE_LOOK = {
+  orthography: 'text-sm text-muted-foreground',
+  morphemes: 'text-sm',
+  morpheme: 'text-sm',
+  word: 'text-sm text-muted-foreground',
+};
+
+// A word or morpheme value, its grammatical tags in small caps.
+const Gloss = ({ value }) =>
+  glossSmallCaps(value).map((p, k) =>
+    p.smallCaps ? (
+      <span key={k} className="plaid-sc">
+        {p.text}
+      </span>
+    ) : (
+      p.text
+    ),
+  );
+
+const Heading = ({ children }) => <h2 className={TYPE.card}>{children}</h2>;
+
+/**
+ * @param build  what the answers so far build (sessionBuild)
+ * @param docId  the document shown (its .eaf's name), the first unless given
+ */
+export const ElanWizardPreview = ({ build, docId = null }) => {
+  const [at, setAt] = useState(0);
+  const doc = build?.documents?.find((d) => d.id === docId) ?? build?.documents?.[0];
+  const count = doc?.sentences?.length ?? 0;
+  // A change of answer can shorten the document under the counter.
+  const index = Math.min(at, Math.max(0, count - 1));
+  const shown = count ? previewSentence(doc, index) : null;
+  if (!shown) {
+    return (
+      <>
+        <Heading>{t('Preview')}</Heading>
+        <p className="mt-2 text-sm text-muted-foreground">{t('Nothing yet.')}</p>
+      </>
+    );
+  }
+  const lines = LINE_ORDER.flatMap((kind) => shown.rows.filter((r) => r.kind === kind));
+
+  return (
+    <section aria-label={t('Preview')} className="flex flex-col gap-3">
+      <div className="flex items-center gap-2">
+        <Heading>{t('Preview')}</Heading>
+        {count > 1 && (
+          <span className="ms-auto flex items-center gap-1.5">
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {t('Sentence {i} of {n}', { i: index + 1, n: count })}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-7 w-7"
+              aria-label={t('Previous sentence')}
+              disabled={index === 0}
+              onClick={() => setAt(index - 1)}
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-7 w-7"
+              aria-label={t('Next sentence')}
+              disabled={index === count - 1}
+              onClick={() => setAt(index + 1)}
+            >
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </span>
+        )}
+      </div>
+      {shown.words.length > 0 ? (
+        <ol className="flex flex-wrap gap-x-4 gap-y-3 font-text" dir="auto">
+          {shown.words.map((word, i) => (
+            <li key={i} className="flex flex-col leading-snug">
+              <span className="text-base font-medium">{word}</span>
+              {lines.map((line) => {
+                const value = line.cells[i];
+                return (
+                  <span
+                    key={`${line.kind}:${line.label}`}
+                    title={line.label}
+                    className={cn(
+                      LINE_LOOK[line.kind],
+                      line.kind === 'morphemes' && shown.unanalyzed[i] && 'text-muted-foreground',
+                    )}
+                  >
+                    {!value ? (
+                      ' '
+                    ) : line.kind === 'word' || line.kind === 'morpheme' ? (
+                      <Gloss value={value} />
+                    ) : (
+                      value
+                    )}
+                  </span>
+                );
+              })}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="text-sm text-muted-foreground">{t('This sentence has no words.')}</p>
+      )}
+      {shown.fields.length > 0 && (
+        <dl className="flex flex-col gap-1">
+          {shown.fields.map(([name, value]) => (
+            <div key={name} className="flex items-baseline gap-2">
+              <dt className="shrink-0 text-xs text-muted-foreground">{name}</dt>
+              <dd className="min-w-0 font-text" dir="auto">
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {build.documents.length > 1 && <p className="text-xs text-muted-foreground">{doc.name}</p>}
+    </section>
+  );
+};

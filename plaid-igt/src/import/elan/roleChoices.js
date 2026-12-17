@@ -21,7 +21,7 @@ export const ROLE_GROUPS = [
       [ROLES.WORD, msg('Words')],
       [ROLES.MORPHEME, msg('Morphemes')],
       [ROLES.MORPH_TYPE, msg('Morpheme type')],
-      [ROLES.ALIGNMENT, msg('Time alignment')],
+      [ROLES.ALIGNMENT, msg('Times only')],
       [ROLES.ORTHOGRAPHY, msg('Orthography')],
     ],
   ],

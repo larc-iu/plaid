@@ -28,7 +28,7 @@ import { notifyError, humanizeError } from '@/utils/feedback';
 import { useServerLimits } from '@/hooks/useServerLimits';
 import { FileDropZone } from '../ImportPanels.jsx';
 import { ElanFiles } from './ElanFiles.jsx';
-import { ElanPreview } from './ElanPreview.jsx';
+import { ElanWizardPreview } from './ElanWizardPreview.jsx';
 import { ElanProblems } from './ElanTierReview.jsx';
 import { RefusedFiles } from './RefusedFiles.jsx';
 import { withoutOthers } from './splitPicked.js';
@@ -188,9 +188,15 @@ const SameStep = ({ q, onAnswer }) => (
   </fieldset>
 );
 
-const levelText = (level) =>
+// A name typed in place, in a choice's own line: it reads as the name, with
+// a rule under it to say it can be changed.
+const INLINE_NAME =
+  'min-w-0 rounded-none border-0 border-b border-dashed border-muted-foreground/60 bg-transparent p-0 font-medium outline-none focus:border-solid focus:border-primary';
+
+// What a new field is, by the level it hangs at.
+const newFieldText = (level) =>
   t(
-    '{level, select, Sentence {one value per sentence} Word {one value per word} Morpheme {one value per morpheme} other {}}',
+    '{level, select, Sentence {new sentence field} Word {new word field} Morpheme {new morpheme field} other {new field}}',
     { level: level ?? 'none' },
   );
 
@@ -225,7 +231,8 @@ const TierStep = ({ q, index, count, fields, onAnswer }) => {
       ? isNew
       : // name-ok: within one project, the answer against the fields offered
         !isNew && c.role === q.value.role && (c.role !== role || c.name === q.value.name);
-  const sub = [filesLine(q), t('{i} of {n}', { i: index + 1, n: count }), levelText(q.level)]
+  const ownFields = new Set((fields[q.level] ?? []).map((f) => f.name));
+  const sub = [filesLine(q), t('{i} of {n}', { i: index + 1, n: count })]
     .filter(Boolean)
     .join(', ');
   return (
@@ -252,31 +259,39 @@ const TierStep = ({ q, index, count, fields, onAnswer }) => {
             }
           >
             {c.new ? (
-              <span className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{t('New field')}</span>
-                <Input
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <input
                   aria-label={t('Field name')}
                   value={typed}
-                  className="h-8 w-56"
+                  size={Math.max(4, typed.length + 1)}
+                  className={INLINE_NAME}
                   onChange={(e) => {
                     setTyped(e.target.value);
                     onAnswer({ role, name: e.target.value, new: true });
                   }}
                 />
+                <span className="text-xs text-muted-foreground">{newFieldText(q.level)}</span>
                 {isNew && <AlikeNote fields={fields} scope={q.level} name={typed} />}
               </span>
             ) : c.role === ROLES.OFF ? (
               <span className="font-medium">{t('Skip')}</span>
             ) : c.role === role ? (
-              <span className="font-medium">{c.name}</span>
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <span className="font-medium">{c.name}</span>
+                {/* A field an earlier step named is new as well. */}
+                {!ownFields.has(c.name) && (
+                  <span className="text-xs text-muted-foreground">{newFieldText(q.level)}</span>
+                )}
+              </span>
             ) : (
-              <span className="flex flex-wrap items-center gap-2">
+              <span className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-medium">{t(ROLE_LABEL[c.role])}</span>
                 {c.role === ROLES.ORTHOGRAPHY && (
-                  <Input
+                  <input
                     aria-label={t('Orthography name')}
                     value={chosen(c) ? (q.value.name ?? '') : (c.name ?? '')}
-                    className="h-8 w-56"
+                    size={8}
+                    className={INLINE_NAME}
                     onChange={(e) => onAnswer({ role: c.role, name: e.target.value })}
                   />
                 )}
@@ -330,118 +345,172 @@ const FieldName = ({ tier, value, scope, fields, inventory, disabled, onName }) 
   );
 };
 
+/**
+ * The rows of the table by layout, each under the file names of the first
+ * layout that has it: a tier two layouts share is one row, answered once.
+ */
+const rowsByLayout = (s) => {
+  const rows = (s.comparison?.nodes ?? []).filter((n) => n.annotationCount > 0);
+  const groups = s.comparison?.groups ?? [];
+  const placed = new Set();
+  return groups
+    .map((group) => {
+      const mine = new Set(group.rowOf.values());
+      const own = rows.filter((r) => mine.has(r.key) && !placed.has(r.key));
+      for (const r of own) placed.add(r.key);
+      return { files: group.files.map((f) => f.fileName), rows: own };
+    })
+    .filter((g) => g.rows.length);
+};
+
+const SELECT = 'h-8 rounded-md border bg-background px-2 text-sm';
+
 /** The whole mapping in one table, every row changeable. */
 const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
   const s = wiz.session;
-  const rows = (s.comparison?.nodes ?? []).filter((n) => n.annotationCount > 0);
+  const layouts = rowsByLayout(s);
   const setRow = (key, role, name) =>
     wiz.answer(`row:${key}`, name != null ? { role, name } : { role });
+  const tierRow = (row) => {
+    const role = s.roles[row.key] ?? ROLES.OFF;
+    const name = s.fieldNames[row.key] ?? '';
+    const label = nodeLabel(row);
+    const from = build?.textFrom?.[row.key];
+    const scope = SCOPE_OF_ROLE[role];
+    const examples = examplesOf(s, row).join(', ');
+    const off = role === ROLES.OFF;
+    return (
+      <tr key={row.key} className="border-b align-top">
+        <td className="py-1.5 pe-3" style={{ paddingInlineStart: `${row.depth * 12}px` }}>
+          <span
+            className={cn(
+              'block truncate leading-8',
+              off ? 'text-muted-foreground' : 'font-medium',
+            )}
+            title={label}
+          >
+            {label}
+          </span>
+        </td>
+        <td className="py-1.5 pe-3">
+          <span
+            className={cn('font-text block truncate leading-8', off && 'text-muted-foreground')}
+            dir="auto"
+            title={examples}
+          >
+            {examples}
+          </span>
+        </td>
+        <td className="py-1.5">
+          <span className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label={t('What {name} becomes', { name: label })}
+              className={SELECT}
+              disabled={disabled}
+              value={role}
+              onChange={(e) =>
+                setRow(
+                  row.key,
+                  e.target.value,
+                  NAMED_ROLES.has(e.target.value) ? name || defaultFieldName(row) : null,
+                )
+              }
+            >
+              {ROLE_CHOICES.map(([value]) => (
+                <option key={value} value={value}>
+                  {t(ROLE_LABEL[value])}
+                </option>
+              ))}
+            </select>
+            {scope && (
+              <FieldName
+                key={`${row.key}:${scope}`}
+                tier={label}
+                value={name}
+                scope={scope}
+                fields={fields}
+                inventory={inventory}
+                disabled={disabled}
+                onName={(n) => setRow(row.key, role, n)}
+              />
+            )}
+            {role === ROLES.ORTHOGRAPHY && (
+              <Input
+                aria-label={t('Orthography name for {name}', { name: label })}
+                value={name}
+                disabled={disabled}
+                className="h-8 w-44"
+                onChange={(e) => setRow(row.key, role, e.target.value)}
+              />
+            )}
+            {role === ROLES.UTTERANCE && from && (
+              <select
+                aria-label={t('Text of {name}', { name: label })}
+                className={SELECT}
+                disabled={disabled}
+                value={from.value}
+                onChange={(e) => wiz.answer(`text:${row.key}`, e.target.value)}
+              >
+                <option value={TEXT_FROM.TIER}>{t('Text from this tier')}</option>
+                <option value={TEXT_FROM.WORDS}>{t('Text from the words')}</option>
+              </select>
+            )}
+            {role === ROLES.UTTERANCE && from?.value === TEXT_FROM.WORDS && from.keepsField && (
+              <FieldName
+                key={`${row.key}:kept`}
+                tier={label}
+                value={name}
+                scope={SCOPE_OF_ROLE[ROLES.SENTENCE_FIELD]}
+                fields={fields}
+                inventory={inventory}
+                disabled={disabled}
+                onName={(n) => setRow(row.key, role, n)}
+              />
+            )}
+          </span>
+        </td>
+      </tr>
+    );
+  };
   return (
     <div>
       <StepTitle title={t('Review')} />
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left text-xs text-muted-foreground">
-              <th className="py-1.5 pe-3 font-medium">{t('Tier')}</th>
-              <th className="py-1.5 pe-3 font-medium">{t('Examples')}</th>
-              <th className="py-1.5 font-medium">{t('Becomes')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const role = s.roles[row.key] ?? ROLES.OFF;
-              const name = s.fieldNames[row.key] ?? '';
-              const label = nodeLabel(row);
-              const from = build?.textFrom?.[row.key];
-              const scope = SCOPE_OF_ROLE[role];
-              return (
-                <tr key={row.key} className="border-b align-top">
-                  <td
-                    className="py-2 pe-3 font-medium"
-                    style={{ paddingInlineStart: `${row.depth * 12}px` }}
-                  >
-                    {label}
-                  </td>
-                  <td className="font-text py-2 pe-3" dir="auto">
-                    {examplesOf(s, row).slice(0, 3).join(', ')}
-                  </td>
-                  <td className="py-2">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <select
-                        aria-label={t('What {name} becomes', { name: label })}
-                        className="h-8 rounded-md border bg-background px-2 text-sm"
-                        disabled={disabled}
-                        value={role}
-                        onChange={(e) =>
-                          setRow(
-                            row.key,
-                            e.target.value,
-                            NAMED_ROLES.has(e.target.value) ? name || defaultFieldName(row) : null,
-                          )
-                        }
-                      >
-                        {ROLE_CHOICES.map(([value, text]) => (
-                          <option key={value} value={value}>
-                            {t(text)}
-                          </option>
-                        ))}
-                      </select>
-                      {scope && (
-                        <FieldName
-                          key={`${row.key}:${scope}`}
-                          tier={label}
-                          value={name}
-                          scope={scope}
-                          fields={fields}
-                          inventory={inventory}
-                          disabled={disabled}
-                          onName={(n) => setRow(row.key, role, n)}
-                        />
-                      )}
-                      {role === ROLES.ORTHOGRAPHY && (
-                        <Input
-                          aria-label={t('Orthography name for {name}', { name: label })}
-                          value={name}
-                          disabled={disabled}
-                          className="h-8 w-44"
-                          onChange={(e) => setRow(row.key, role, e.target.value)}
-                        />
-                      )}
-                      {role === ROLES.UTTERANCE && from && (
-                        <select
-                          aria-label={t('Text of {name}', { name: label })}
-                          className="h-8 rounded-md border bg-background px-2 text-sm"
-                          disabled={disabled}
-                          value={from.value}
-                          onChange={(e) => wiz.answer(`text:${row.key}`, e.target.value)}
-                        >
-                          <option value={TEXT_FROM.TIER}>{t('Text from this tier')}</option>
-                          <option value={TEXT_FROM.WORDS}>{t('Text from the words')}</option>
-                        </select>
-                      )}
-                      {role === ROLES.UTTERANCE &&
-                        from?.value === TEXT_FROM.WORDS &&
-                        from.keepsField && (
-                          <FieldName
-                            key={`${row.key}:kept`}
-                            tier={label}
-                            value={name}
-                            scope={SCOPE_OF_ROLE[ROLES.SENTENCE_FIELD]}
-                            fields={fields}
-                            inventory={inventory}
-                            disabled={disabled}
-                            onName={(n) => setRow(row.key, role, n)}
-                          />
-                        )}
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
+      <table className="w-full table-fixed text-sm">
+        <colgroup>
+          <col className="w-[11rem]" />
+          <col />
+          <col className="w-[29rem]" />
+        </colgroup>
+        <thead>
+          <tr className="border-b text-start text-xs text-muted-foreground">
+            <th className="py-1.5 pe-3 text-start font-medium">{t('Tier')}</th>
+            <th className="py-1.5 pe-3 text-start font-medium">{t('Examples')}</th>
+            <th className="py-1.5 text-start font-medium">{t('Becomes')}</th>
+          </tr>
+        </thead>
+        {layouts.map((layout) => (
+          <tbody key={layout.files[0]}>
+            {layouts.length > 1 && (
+              <tr>
+                <th
+                  colSpan={3}
+                  scope="colgroup"
+                  className="truncate pb-1 pt-4 text-start text-xs font-medium text-muted-foreground"
+                  title={layout.files.join(', ')}
+                >
+                  {layout.files.length > 3
+                    ? t('{files} and {n} more', {
+                        files: layout.files.slice(0, 3).join(', '),
+                        n: layout.files.length - 3,
+                      })
+                    : layout.files.join(', ')}
+                </th>
+              </tr>
+            )}
+            {layout.rows.map(tierRow)}
           </tbody>
-        </table>
-      </div>
+        ))}
+      </table>
     </div>
   );
 };
@@ -563,15 +632,18 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
   const steps = [FILES_STEP, ...wiz.questions.map((x) => x.id), REVIEW_STEP];
   const editable = run.status === 'idle';
 
-  // On each new step its title has the focus, so a screen reader reads it
-  // and Tab goes on to the choices. Not on the first, which takes nothing.
+  // On each new step the focus goes into it: to the chosen answer where the
+  // step has one, else to its title, so Enter goes on from there whether
+  // Next was pressed or clicked. Not on the first step, which takes nothing.
   const firstStep = useRef(true);
   useEffect(() => {
     if (firstStep.current) {
       firstStep.current = false;
       return;
     }
-    cardRef.current?.querySelector('h2')?.focus({ preventScroll: true });
+    const card = cardRef.current;
+    const target = card?.querySelector('input[type="radio"]:checked') ?? card?.querySelector('h2');
+    target?.focus({ preventScroll: true });
   }, [at]);
 
   const handleFiles = async (picked) => {
@@ -645,7 +717,14 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
       : [];
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+    // The review's table takes the page's whole width, with the preview
+    // under it. Every other step has the preview beside it.
+    <div
+      className={cn(
+        'grid gap-6',
+        at === REVIEW_STEP ? 'grid-cols-1' : 'max-w-6xl lg:grid-cols-[minmax(0,1fr)_24rem]',
+      )}
+    >
       <input
         ref={fileInputRef}
         type="file"
@@ -667,8 +746,9 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
             goNext();
           }}
           onKeyDown={(e) => {
-            // Enter on a choice goes on, as it does in a text box.
-            if (isEnter(e) && e.target.type === 'radio') {
+            // Enter on a choice or on the step's title goes on, as it does
+            // in a text box.
+            if (isEnter(e) && (e.target.type === 'radio' || e.target.tagName === 'H2')) {
               e.preventDefault();
               goNext();
             }
@@ -774,7 +854,12 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
                   </button>
                 </p>
               )}
-              <ElanProblems batch={{ build: wiz.build, problems: wiz.problems }} plain />
+              {/* What is not imported is the table's muted rows. */}
+              <ElanProblems
+                batch={{ build: wiz.build, problems: wiz.problems }}
+                plain
+                skipped={false}
+              />
               <AdditionStatus run={run} />
             </div>
           )}
@@ -819,19 +904,11 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
       </section>
       <aside className="min-w-0">
         <div className="rounded-lg border bg-card p-4">
-          {at !== FILES_STEP && wiz.previewBuild?.documents?.length ? (
-            <ElanPreview
-              key={q?.files?.[0] ?? 'all'}
-              step={null}
-              build={wiz.previewBuild}
-              docId={q?.files?.[0] ?? null}
-            />
-          ) : (
-            <>
-              <h2 className={TYPE.card}>{t('Preview')}</h2>
-              <p className="mt-2 text-sm text-muted-foreground">{t('Nothing yet.')}</p>
-            </>
-          )}
+          <ElanWizardPreview
+            key={q?.files?.[0] ?? 'all'}
+            build={at === FILES_STEP ? null : wiz.previewBuild}
+            docId={q?.files?.[0] ?? null}
+          />
         </div>
       </aside>
     </div>

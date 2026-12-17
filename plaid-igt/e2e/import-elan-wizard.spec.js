@@ -1,6 +1,13 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient, roleOf } from './fixtureProject.js';
-import { newElanProject, openWizard, chooseFiles, toReview, importAll } from './elanWizard.js';
+import {
+  newElanProject,
+  openWizard,
+  chooseFiles,
+  toReview,
+  importAll,
+  becomes,
+} from './elanWizard.js';
 
 // A small .eaf through the ELAN import wizard, both ways in: a new project,
 // created by name and then filled by the wizard, and the same project again,
@@ -68,7 +75,9 @@ test('an .eaf goes through the wizard into a new project, then into the same pro
       await expect(page.getByRole('radio', { checked: true })).toHaveAccessibleName(/^wd/);
     }
     if (title === 'ft') {
-      await expect(page.getByRole('radio', { checked: true })).toHaveAccessibleName(/^New field/);
+      await expect(page.getByRole('radio', { checked: true })).toHaveAccessibleName(
+        /new sentence field/,
+      );
       await expect(page.getByLabel('Field name')).toHaveValue('ft');
     }
   });
@@ -91,4 +100,27 @@ test('an .eaf goes through the wizard into a new project, then into the same pro
   const docs = await client.projects.listDocuments(projectId);
   expect(docs.map((d) => d.name).sort()).toEqual(['first', 'second']);
   expect((await sentenceFields(client)).filter((n) => n === 'ft')).toHaveLength(1);
+});
+
+test('at 1100 pixels the review shows what each tier becomes, the preview wraps, and Enter goes on after a click', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await page.goto('about:blank');
+  await seedAuth(page);
+  await openWizard(page, projectId);
+  const words = 'uno dos tres cuatro cinco seis siete ocho nueve diez once doce'.split(' ');
+  await chooseFiles(page, [file('third.eaf', eaf(words.join(' '), words, 'many numbers'))]);
+  // Next clicked, then Enter: the step's chosen answer has the focus.
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.locator('form h2')).toHaveText('Sentences');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('form h2')).toHaveText('Words');
+  await toReview(page);
+  const box = await becomes(page, 'ft').boundingBox();
+  expect(box.x + box.width).toBeLessThanOrEqual(1100);
+  const preview = page.getByRole('region', { name: 'Preview' });
+  await expect(preview.getByText('doce', { exact: true })).toBeVisible();
+  expect(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });

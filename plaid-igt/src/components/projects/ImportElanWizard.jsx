@@ -12,7 +12,7 @@ import { Breadcrumb } from '@ui/components/shared/Breadcrumb.jsx';
 import { ProjectTartan } from '@ui/components/shared/ProjectTartan.jsx';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { TYPE } from '@ui/lib/typeScale.js';
-import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
+import { FORM_PAGE_WIDTH, LIST_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
 import { t } from '@ui/lib/i18n.js';
 import { useAuth } from '../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
@@ -63,8 +63,9 @@ export const ImportElanWizard = () => {
     return <UnfinishedImportScreen client={client} project={project} />;
   }
 
+  // As wide as a list page: the last step is a table of every tier.
   return (
-    <div className={FORM_PAGE_WIDTH}>
+    <div className={LIST_PAGE_WIDTH}>
       <div className="flex flex-col gap-4">
         <Breadcrumb
           items={[

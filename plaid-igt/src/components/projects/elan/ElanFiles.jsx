@@ -42,7 +42,7 @@ const Row = ({ icon, name, children, nested = false, onRemove }) => {
   return (
     <li className={`flex items-baseline gap-2 py-1 ${nested ? 'ps-6' : ''}`}>
       <Icon className="h-3.5 w-3.5 shrink-0 self-center text-muted-foreground" />
-      <span className="min-w-0 shrink truncate font-mono text-xs">{name}</span>
+      <span className="min-w-0 shrink truncate text-sm">{name}</span>
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-end gap-x-3 text-xs">
         {children}
       </span>
@@ -173,7 +173,8 @@ export const ElanFiles = ({
   const eafs = files || [];
   const listed = showAll ? eafs : eafs.slice(0, LIST_LIMIT);
   const importedCount = imported ? eafs.filter((f) => imported.has(f.fileName)).length : 0;
-  const namesRecording = eafs.some((f) => f.media?.length);
+  // The Media file field is a choice only once a recording goes with a file.
+  const namesRecording = matched.size > 0 && eafs.some((f) => f.media?.length);
 
   // `at` tells apart two recordings of one name (from two folders).
   const recordingRow = (eaf, file, track = null, at = 0) => {
@@ -222,10 +223,12 @@ export const ElanFiles = ({
     );
   };
 
-  // A recording the file names and nobody chose.
+  // A recording the file names and nobody chose. Said only beside recordings
+  // that were chosen: a batch of annotation files alone has nothing missing.
+  const anyRecording = (mediaFiles || []).length > 0;
   const missingRow = (eaf, name, at = 0) => (
     <Row key={`missing:${at}:${name}`} nested icon={Film} name={name}>
-      <span className={TONES.warn}>{t('recording not chosen')}</span>
+      {anyRecording && <span className={TONES.muted}>{t('recording not chosen')}</span>}
     </Row>
   );
 
@@ -275,8 +278,6 @@ export const ElanFiles = ({
                 >
                   {doc ? (
                     <span className={TONES.muted}>
-                      <span aria-hidden="true">→ </span>
-                      <span className="font-medium text-foreground">{doc.name}</span> ·{' '}
                       {t('{n, plural, one {# sentence} other {# sentences}}', {
                         n: doc.sentences.length,
                       })}
@@ -286,8 +287,8 @@ export const ElanFiles = ({
                       {t('{n, plural, one {# tier} other {# tiers}}', { n: eaf.tiers.length })}
                     </span>
                   )}
-                  {!recording && named && !several && (
-                    <span className={TONES.warn}>{t('recording not chosen')}</span>
+                  {!recording && named && !several && anyRecording && (
+                    <span className={TONES.muted}>{t('recording not chosen')}</span>
                   )}
                   {mixed && (
                     <span className={TONES.muted}>
@@ -296,24 +297,21 @@ export const ElanFiles = ({
                       })}
                     </span>
                   )}
-                  {imported &&
-                    (existing ? (
-                      <span className={TONES.warn}>
-                        {tx('in this project as <a>{name}</a>', {
-                          name: existing.name,
-                          a: (c) => (
-                            <Link
-                              to={`/projects/${projectId}/documents/${existing.id}`}
-                              className="underline underline-offset-2"
-                            >
-                              {c}
-                            </Link>
-                          ),
-                        })}
-                      </span>
-                    ) : (
-                      <span className={TONES.muted}>{t('new')}</span>
-                    ))}
+                  {existing && (
+                    <span className={TONES.warn}>
+                      {tx('in this project as <a>{name}</a>', {
+                        name: existing.name,
+                        a: (c) => (
+                          <Link
+                            to={`/projects/${projectId}/documents/${existing.id}`}
+                            className="underline underline-offset-2"
+                          >
+                            {c}
+                          </Link>
+                        ),
+                      })}
+                    </span>
+                  )}
                 </Row>
                 {several
                   ? several.map((tr, at) =>
@@ -530,10 +528,10 @@ export const ElanFiles = ({
   );
 };
 
-// The files with Add files above them, and nothing else of a heading.
+// The files with Add files under them, and nothing else of a heading.
 const PlainSection = ({ aside, children }) => (
   <div className="flex flex-col gap-3">
-    {aside && <div className="flex justify-end">{aside}</div>}
     {children}
+    {aside && <div>{aside}</div>}
   </div>
 );

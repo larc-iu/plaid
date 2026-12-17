@@ -210,9 +210,11 @@ describe('the ELAN wizard', () => {
     await press('Next'); // Words
     await press('Next'); // ps
     expect(title()).toBe('ps');
-    expect(text()).toContain('1 of 2, one value per word');
-    expect(radios().map((r) => r.label)).toEqual(['New field', 'Skip']);
-    expect(checked()).toBe('New field');
+    expect(text()).toContain('1 of 2');
+    expect(text()).not.toContain('one value per');
+    // The new field shows the name it gets, in place, and what it is.
+    expect(radios().map((r) => r.label)).toEqual(['new word field', 'Skip']);
+    expect(checked()).toBe('new word field');
     const box = () => card().querySelector('input[aria-label="Field name"]');
     expect(box().value).toBe('ps');
     // A new field with no name holds Next until it has one.
@@ -230,9 +232,9 @@ describe('the ELAN wizard', () => {
     expect(button('Next').disabled).toBe(false);
     await press('Next');
     expect(title()).toBe('ft');
-    expect(text()).toContain('2 of 2, one value per sentence');
-    expect(radios().map((r) => r.label)).toEqual(['Translation', 'New field', 'Skip']);
-    expect(checked()).toBe('New field');
+    expect(text()).toContain('2 of 2');
+    expect(radios().map((r) => r.label)).toEqual(['Translation', 'new sentence field', 'Skip']);
+    expect(checked()).toBe('new sentence field');
     await view.step(async () => {
       radios()[0].el.click();
       await settle();
@@ -269,7 +271,7 @@ describe('the ELAN wizard', () => {
     await openWith([new File([eaf()], 'a.eaf'), new File([eaf({ free: true })], 'b.eaf')]);
     for (let i = 0; i < 5; i += 1) await press('Next');
     expect(title()).toBe('free');
-    expect(text()).toContain('b.eaf, 1 of 1, one value per sentence');
+    expect(text()).toContain('b.eaf, 1 of 1');
     await press('Next');
     expect(title()).toBe('Review');
   });
@@ -426,7 +428,7 @@ describe('the fix round of the review', () => {
     expect(title()).toBe('translation');
     await view.step(async () => {
       radios()
-        .find((r) => r.label.startsWith('New field'))
+        .find((r) => r.label === 'new sentence field')
         .el.click();
       await settle();
     });
@@ -443,9 +445,9 @@ describe('the fix round of the review', () => {
     expect(title()).toBe('other');
     expect(radios().map((r) => r.label)).toEqual(['Sentences', 'Skip']);
     for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
-    // What is not imported is said on the review, as a plain panel.
-    expect(text()).toContain('Not imported: 1 annotation on 1 tier');
-    expect(text()).not.toContain('Set to “Don’t import” in Tiers.');
+    // What is not imported is its own row of the review, said once.
+    expect(card().querySelector('select[aria-label="What other becomes"]').value).toBe('off');
+    expect(text()).not.toContain('Not imported');
   });
 
   it('counts on Import only the files it will make a document of', async () => {
@@ -456,12 +458,36 @@ describe('the fix round of the review', () => {
     expect(button('Import 2 documents')).toBeUndefined();
   });
 
-  it('puts the focus on each new step’s title, and takes none on the first', async () => {
+  it('puts the focus on each new step’s chosen answer, or its title, and none on the first', async () => {
     await openWith();
     expect(document.activeElement.tagName).not.toBe('H2');
     await press('Next');
+    expect(title()).toBe('Sentences');
+    expect(document.activeElement).toBe(radios().find((r) => r.checked).el);
+    for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
     expect(document.activeElement).toBe(card().querySelector('h2'));
-    expect(document.activeElement.textContent).toBe('Sentences');
+  });
+
+  it('goes on with Enter after Next was clicked, and from a title', async () => {
+    await openWith();
+    const enter = () =>
+      view.step(async () => {
+        document.activeElement.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+        await settle();
+      });
+    await press('Next');
+    expect(title()).toBe('Sentences');
+    await enter();
+    expect(title()).toBe('Words');
+    // Back on the files, which have no choice: the title has the focus.
+    await press('Back');
+    await press('Back');
+    expect(title()).toBe('Files');
+    expect(document.activeElement).toBe(card().querySelector('h2'));
+    await enter();
+    expect(title()).toBe('Sentences');
   });
 });
 
@@ -523,5 +549,75 @@ describe('the screen for Praat and subtitles', () => {
       (a) => a.textContent === 'Add documents from ELAN',
     );
     expect(link.getAttribute('href')).toBe('/projects/p1/import-elan');
+  });
+});
+
+describe('the polish round', () => {
+  // A file that names its recording, `<name>.wav`.
+  const naming = (name) =>
+    new File(
+      [
+        eaf().replace(
+          '<HEADER TIME_UNITS="milliseconds"/>',
+          `<HEADER TIME_UNITS="milliseconds"><MEDIA_DESCRIPTOR MEDIA_URL="file:///x/${name}.wav" MIME_TYPE="audio/x-wav" RELATIVE_MEDIA_URL="./${name}.wav"/></HEADER>`,
+        ),
+      ],
+      `${name}.eaf`,
+    );
+  const recordingBox = () =>
+    [...card().querySelectorAll('label')].find((l) => l.textContent.includes('Media file field'));
+
+  it('lists each file with its sentences, and says nothing of recordings when none were chosen', async () => {
+    await openWith([naming('a')]);
+    const row = card().querySelector('li li');
+    expect(row.textContent).toContain('a.eaf');
+    expect(row.textContent).toContain('1 sentence');
+    expect(row.textContent).not.toContain('→');
+    expect(row.textContent).not.toMatch(/\bnew\b/);
+    expect(text()).not.toContain('recording not chosen');
+    expect(recordingBox()).toBeUndefined();
+  });
+
+  it('with a recording, offers the Media file field and names a missing one plainly', async () => {
+    await openWith([naming('a'), naming('b')]);
+    await choose([new File(['RIFF'], 'a.wav', { type: 'audio/wav' })], () =>
+      text().includes('a.wav'),
+    );
+    expect(recordingBox()).toBeDefined();
+    const missing = [...card().querySelectorAll('span')].find(
+      (s) => s.textContent === 'recording not chosen',
+    );
+    expect(missing.className).toContain('text-muted-foreground');
+    expect(missing.className).not.toContain('warning');
+  });
+
+  it('sets the preview as interlinear text: each word with its values under it', async () => {
+    await openWith();
+    for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
+    const words = [...view.container.querySelectorAll('section[aria-label="Preview"] ol > li')];
+    expect(words.map((li) => [...li.children].map((c) => c.textContent))).toEqual([
+      ['hola', 'INTJ'],
+      ['amigos', 'NOUN'],
+    ]);
+    // Language data in the text face, and the translation under the words.
+    expect(words[0].closest('ol').className).toContain('font-text');
+    expect(view.container.querySelector('section[aria-label="Preview"] dl').textContent).toBe(
+      'fthello friends',
+    );
+  });
+
+  it('groups the review’s rows by layout under the files of each', async () => {
+    await openWith([new File([eaf()], 'a.eaf'), new File([eaf({ free: true })], 'b.eaf')]);
+    for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
+    const groups = [...card().querySelectorAll('tbody')].map((tb) => ({
+      head: tb.querySelector('th')?.textContent,
+      rows: [...tb.querySelectorAll('tr')]
+        .filter((tr) => tr.querySelector('td'))
+        .map((tr) => tr.querySelector('td').textContent),
+    }));
+    expect(groups).toEqual([
+      { head: 'a.eaf', rows: ['utt', 'wd', 'ps', 'ft'] },
+      { head: 'b.eaf', rows: ['free'] },
+    ]);
   });
 });

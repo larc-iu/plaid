@@ -53,7 +53,9 @@ const storedWords = async (client, docId) => {
     .map((t) => chars.slice(t.begin, t.end).join(''));
 };
 
-const previewWords = (page) => page.locator('div.font-semibold[dir="auto"]').allTextContents();
+// The preview's words, each the first line of its column.
+const previewWords = (page) =>
+  page.locator('section[aria-label="Preview"] ol > li > :first-child').allTextContents();
 
 test('an .eaf with no word tier gets words without punctuation', async ({ page }) => {
   test.setTimeout(150_000);
