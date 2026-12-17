@@ -1,6 +1,12 @@
 import { afterEach, describe, it, expect } from 'vitest';
 import { __test as i18nTest } from '@ui/lib/i18n.js';
-import { deriveSetupData, doneForRetry, planElanAddition, planElanProject } from './plan.js';
+import {
+  deriveSetupData,
+  doneForRetry,
+  planElanAddition,
+  planElanProject,
+  planEmptyElanProject,
+} from './plan.js';
 import { defaultIgnoredTokensSetup, storedIgnoredTokens } from '../../domain/igtConfig.js';
 import { DEFAULT_LINK_LABELS, linkLayerIds } from '../../domain/sentenceLinks.js';
 import { tm } from '@ui/lib/i18n.js';
@@ -258,7 +264,9 @@ describe('planElanAddition', () => {
         expected: [{ name: 'Old' }],
       },
     ]);
-    expect(plan.project.setConfig[0]).toMatchObject({ key: 'languages', expected: null });
+    expect(plan.project.setConfig.find((c) => c.key === 'languages')).toMatchObject({
+      expected: null,
+    });
     // The documents write to the new field too.
     const words = layer(plan.documents[0], 'wl');
     expect(words.spanLayers.map((l) => l.id)).toEqual(['sl-POS']);
@@ -345,9 +353,45 @@ describe('planElanAddition', () => {
       ...PROJECT,
       config: { igt: { languages: { object: { tag: 'xx', name: 'X' }, meta: {} } } },
     };
-    expect(planElanAddition(BUILD, { project: named, prior: prior({}) }).project.setConfig).toEqual(
-      [],
-    );
+    const { setConfig } = planElanAddition(BUILD, { project: named, prior: prior({}) }).project;
+    expect(setConfig.map((c) => c.key)).toEqual(['documentMetadata']);
+  });
+
+  it('lists the metadata the documents carry after what the project lists, compared and set', () => {
+    const listed = { ...PROJECT, config: { igt: { documentMetadata: [{ name: 'Date' }] } } };
+    const build = {
+      ...BUILD,
+      schema: { ...BUILD.schema, documentMetadata: [{ name: 'Date' }, { name: 'Source' }] },
+    };
+    const plan = planElanAddition(build, { project: listed, prior: prior({}) });
+    expect(plan.project.setConfig.find((c) => c.key === 'documentMetadata')).toEqual({
+      namespace: 'igt',
+      key: 'documentMetadata',
+      value: [{ name: 'Date' }, { name: 'Source' }],
+      expected: [{ name: 'Date' }],
+    });
+    const all = {
+      ...listed,
+      config: { igt: { documentMetadata: [{ name: 'Source' }, { name: 'Date' }] } },
+    };
+    expect(
+      planElanAddition(build, { project: all, prior: prior({}) }).project.setConfig.map(
+        (c) => c.key,
+      ),
+    ).not.toContain('documentMetadata');
+  });
+});
+
+describe('planEmptyElanProject', () => {
+  it('plans the project setup makes, with no fields, metadata or documents', () => {
+    const plan = planEmptyElanProject('Corpus', { mint: counter() });
+    expect(plan.project.name).toBe('Corpus');
+    expect(plan.documents).toEqual([]);
+    expect(plan.project.config.igt).toMatchObject({ initialized: true, documentMetadata: [] });
+    const [s, w, m] = plan.project.textLayers[0].tokenLayers;
+    expect(s.spanLayers.map((l) => l.name)).toEqual(['Sentence link ends']);
+    expect([w.spanLayers, m.spanLayers]).toEqual([[], []]);
+    expect(w.config.plaid.ignoredTokens).toEqual(storedIgnoredTokens(defaultIgnoredTokensSetup()));
   });
 });
 

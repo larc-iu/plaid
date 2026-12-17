@@ -5,6 +5,7 @@ import { uuidv7 } from '../../../../plaid-client-js/src/ids.js';
 import {
   planElanProject as planElanProjectWith,
   planElanAddition as planElanAdditionWith,
+  planEmptyElanProject as planEmptyElanProjectWith,
 } from '../../../../plaid-convert/src/igt/import/elan/plan.js';
 
 export * from '../../../../plaid-convert/src/igt/import/elan/plan.js';
@@ -16,3 +17,7 @@ export const planElanProject = (build, projectName, { mint = uuidv7, ...options 
 /** The package's planElanAddition, with `mint` the client's uuidv7 unless given. */
 export const planElanAddition = (build, snapshot, { mint = uuidv7, ...options } = {}) =>
   planElanAdditionWith(build, snapshot, { ...options, mint });
+
+/** The package's planEmptyElanProject, with `mint` the client's uuidv7 unless given. */
+export const planEmptyElanProject = (projectName, { mint = uuidv7, ...options } = {}) =>
+  planEmptyElanProjectWith(projectName, { ...options, mint });

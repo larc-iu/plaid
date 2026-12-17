@@ -183,9 +183,27 @@ export function planElanProject(build, projectName, { mint, sentenceLinks } = {}
 }
 
 /**
+ * A new project with no documents, named `projectName`, as an ELAN import
+ * makes one before its files are read: the project setup makes, with no
+ * fields, orthographies or document metadata but what the files will add
+ * (planElanAddition). `mint` and `sentenceLinks` as planElanProject's.
+ */
+export const planEmptyElanProject = (projectName, options) =>
+  planElanProject(
+    {
+      schema: { orthographies: [], fields: [], documentMetadata: [] },
+      documents: [],
+      warnings: [],
+    },
+    projectName,
+    options,
+  );
+
+/**
  * Documents added to the project `snapshot.project` from the files: the
  * fields and orthographies the build names that the project lacks, the
- * languages when the project names none, and each document, with what an
+ * document metadata it does not list, the languages when the project names
+ * none, and each document, with what an
  * earlier import of the same file left (`snapshot.prior`) kept, replaced or
  * copied as `priorMode` says. `done` as in `planDocuments`.
  */
@@ -198,6 +216,18 @@ export function planElanAddition(build, snapshot, { priorMode = 'skip', done = [
   // their parents, which is what the documents' targets are read off.
   const after = withFields(read, added);
   const setConfig = [];
+  // The metadata the documents carry, listed after what the project lists.
+  const listed = read.config?.[IGT_NAMESPACE]?.documentMetadata;
+  const have = new Set((listed ?? []).map((m) => m?.name));
+  const unlisted = build.schema.documentMetadata.filter((m) => !have.has(m.name));
+  if (unlisted.length) {
+    setConfig.push({
+      namespace: IGT_NAMESPACE,
+      key: 'documentMetadata',
+      value: [...(listed ?? []), ...unlisted.map((m) => ({ name: m.name }))],
+      expected: listed ?? null,
+    });
+  }
   const languages = languagesOf(build, after);
   if (languages) {
     setConfig.push({
