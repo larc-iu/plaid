@@ -602,20 +602,30 @@ export const goTo = (w, id) => (stepsOf(w).includes(id) ? { ...w, at: id } : w);
 /**
  * The session the answers make, as sessionBuild builds it. With `preview`,
  * the questions after the one the wizard is at are held back: no words or
- * morphemes, no other tier, which is how far the answers have come.
+ * morphemes, no other tier, which is how far the answers have come. And at a
+ * question of one layout of several, only that layout's files are in it, so
+ * what another layout's answers leave refused does not empty the preview.
  */
 export function wizardSession(w, { preview = false } = {}) {
   const s = w.session;
   if (!s.comparison) return s;
   const upTo = preview && w.at !== REVIEW_STEP ? (w.at === FILES_STEP ? '' : w.at) : null;
-  const { roles, names, textFrom } = replay(w, { upTo });
+  const { roles, names, textFrom, questions } = replay(w, { upTo });
   const keys = s.comparison.nodes.map((n) => n.key);
-  return {
+  const out = {
     ...s,
     roles,
     rolesChosen: new Set(keys),
     fieldNames: names,
     namesChosen: new Set(keys),
     textFrom,
+  };
+  const step = upTo ? questions.find((q) => q.id === upTo) : null;
+  if (step?.group == null || step.groups < 2) return out;
+  const group = s.comparison.groups[step.group];
+  return {
+    ...out,
+    files: group.files,
+    comparison: { ...s.comparison, groups: [group], files: group.files },
   };
 }

@@ -625,3 +625,25 @@ ${tiers}
     expect(wordsOf(w).preselected).toBe(keyOf(w, 'Wort'));
   });
 });
+
+describe('the preview of a step with several layouts', () => {
+  // a.eaf and b.eaf differ by b.eaf's tier `x`. A layout another layout's
+  // answers leave refused (a real pair of DoReCo files does: a row both
+  // share is morphemes in one and under the morphemes in the other) must
+  // not blank the preview of the other, so a step's preview is its layout's.
+  const w = addFiles(startWizard(), [eaf('a.eaf'), eaf('b.eaf', { names: { ft: 'free' } })]);
+
+  it('builds only the files of the step’s layout', () => {
+    const v = nextAll(w);
+    const first = questionsOf(v).find((q) => q.group === 0 && q.kind === QUESTION.TIER);
+    const second = questionsOf(v).find((q) => q.group === 1);
+    const ids = (at) =>
+      sessionBuild(wizardSession(goTo(v, at), { preview: true }), { media }).documents.map(
+        (d) => d.id,
+      );
+    expect(ids(first.id)).toEqual(['a.eaf']);
+    expect(ids(second.id)).toEqual(['b.eaf']);
+    // The review is the whole batch.
+    expect(ids(REVIEW_STEP)).toEqual(['a.eaf', 'b.eaf']);
+  });
+});
