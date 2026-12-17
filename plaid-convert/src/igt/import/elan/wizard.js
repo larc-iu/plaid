@@ -1,0 +1,499 @@
+// The ELAN import as a series of questions, one at a time, on top of the
+// review session (session.js). The wizard screen of Plaid IGT holds one of
+// these, and an assistant answers the same questions through the same
+// function, so the two cannot disagree about what was asked or what an
+// answer does.
+//
+//   let w = startWizard({ fields })
+//   w = addFiles(w, parsed)
+//   for (const q of questionsOf(w)) w = answer(w, q.id, q.value)
+//   const s = wizardSession(w)            // what sessionBuild builds
+//
+// A question and its answer are plain JSON: ids, row keys, roles and field
+// names, never text written for a person. The questions, in order:
+//
+//   same:<fold>             two tier names read alike and can be merged:
+//                           'separate', or the name both are merged as
+//   sentences:<file>        which tier holds the sentences: a row key
+//   words:<file>            which tier under the sentences is the words: a
+//                           row key, or null to split at spaces
+//   morphemes:<file>        which tier under the words is the morphemes: a
+//                           row key, or null
+//   tier:<row key>          what any other tier becomes: {role, name}
+//
+// Files are grouped by tier layout (compareSchemas' groups, largest first),
+// and the sentences, words and morphemes are asked once per layout, named by
+// its first file. A tier one layout shares with an earlier one is one row
+// of the mapping table, so it is answered once: a layout whose sentences are
+// such a row is not asked about them, a words or morphemes question whose
+// tiers were all offered before is not asked again, and no row gets a
+// second tier question. A tier with no annotations is never asked about and
+// is not imported.
+//
+// Two more kinds of answer are given on the review only, where the whole
+// mapping is one table: `row:<row key>` puts any role and name on a row over
+// what the questions made of it, and `text:<row key>` says where a sentence
+// tier's text comes from (TEXT_FROM). Answering a question again takes its
+// rows back from the review.
+//
+// An answer is kept when a later choice makes it no longer fit (another
+// sentence tier, say): the question then takes its preselected value, and
+// the kept answer counts again once it fits. Back loses nothing.
+
+import { adoptBatch, chooseNearMiss, emptySession, removeFile, TEXT_FROM } from './session.js';
+import { nodeLabel, ROLES, SCOPE_OF_ROLE } from './schema.js';
+import { defaultFieldName } from './buildDocuments.js';
+
+/** The kinds of question, the prefix of each question's id. */
+export const QUESTION = Object.freeze({
+  SAME: 'same',
+  SENTENCES: 'sentences',
+  WORDS: 'words',
+  MORPHEMES: 'morphemes',
+  TIER: 'tier',
+});
+
+/** The answer to a look-alike pair that keeps both tiers. */
+export const SEPARATE = 'separate';
+
+/** The step before the questions and the step after them. */
+export const FILES_STEP = 'files';
+export const REVIEW_STEP = 'review';
+
+// How many example values a tier shows.
+const EXAMPLES = 4;
+
+const SPINE = [ROLES.UTTERANCE, ROLES.WORD, ROLES.MORPHEME];
+const FIELD_ROLE_OF_SCOPE = Object.fromEntries(
+  Object.entries(SCOPE_OF_ROLE).map(([role, scope]) => [scope, role]),
+);
+// The level a field hangs at, by the role of what it hangs from.
+const SCOPE_OF_ANCHOR = {
+  [ROLES.UTTERANCE]: 'Sentence',
+  [ROLES.WORD]: 'Word',
+  [ROLES.MORPHEME]: 'Morpheme',
+};
+
+/**
+ * A wizard with no files.
+ *
+ * @param options.fields  the project's fields by scope, `{Sentence: [name],
+ *   Word: [name], Morpheme: [name]}`, the choices a tier question offers.
+ * @param options.newName  (row) => the name a new field for the tier is
+ *   given, the tier's own (defaultFieldName) unless said.
+ * @param options.schema  adoptBatch's options (skipEmptyTiers, namesFor).
+ */
+export const startWizard = (options = {}) => ({
+  session: emptySession(),
+  answers: {},
+  at: FILES_STEP,
+  options,
+});
+
+/**
+ * Add parsed files to the batch. A file of a name the batch has is read
+ * again from the new copy. The answers stand for the rows that are still
+ * there.
+ */
+export function addFiles(w, parsed) {
+  const names = new Set(parsed.map((f) => f.fileName));
+  const kept = (w.session.files ?? []).filter((f) => !names.has(f.fileName));
+  return withSession(w, adoptBatch(w.session, [...kept, ...parsed], w.options.schema));
+}
+
+/** Drop one file from the batch. */
+export const dropFile = (w, fileName) =>
+  withSession(w, removeFile(w.session, fileName, w.options.schema));
+
+// A new session, and the cursor on a step it still has.
+function withSession(w, session) {
+  const next = { ...w, session };
+  const ids = stepsOf(next);
+  return ids.includes(w.at) ? next : { ...next, at: FILES_STEP };
+}
+
+/** Each row of the mapping table by key. */
+const rowsByKey = (s) => new Map((s.comparison?.nodes ?? []).map((n) => [n.key, n]));
+
+// The examples of each row, by the table they were read from.
+const examplesCache = new WeakMap();
+
+/** Up to EXAMPLES different values a row's tiers hold, in file order. */
+export function examplesOf(s, row) {
+  let byRow = examplesCache.get(s.comparison);
+  if (!byRow) examplesCache.set(s.comparison, (byRow = new Map()));
+  if (!byRow.has(row.key)) byRow.set(row.key, readExamples(s, row, EXAMPLES));
+  return byRow.get(row.key);
+}
+
+function readExamples(s, row, n) {
+  const out = [];
+  const refs = new Set(row.refs ?? []);
+  for (const file of s.files ?? []) {
+    for (const tier of file.tiers) {
+      if (!refs.has(`${file.fileName}\u0000${tier.id}`)) continue;
+      for (const a of tier.annotations) {
+        const v = String(a.value ?? '').trim();
+        if (v && !out.includes(v)) out.push(v);
+        if (out.length >= n) return out;
+      }
+    }
+  }
+  return out;
+}
+
+// A tier as a question offers it: its key, name, count and examples.
+const tierOf = (s, row) => ({
+  row: row.key,
+  tier: nodeLabel(row),
+  count: row.annotationCount,
+  examples: [...examplesOf(s, row)],
+});
+
+const isSubdivisionLike = (row) => row.stereotype && row.stereotype !== 'Symbolic_Association';
+
+/**
+ * The sentence, word or morpheme row a row hangs from: its parent, or up a
+ * chain of one-to-one tiers the first that is not one (as schema.js's
+ * anchorOf, on the rows). Null for a top tier.
+ */
+function anchorOf(byKey, row) {
+  let cur = row.parentKey ? byKey.get(row.parentKey) : null;
+  let guard = 0;
+  while (cur && cur.parentKey && cur.stereotype === 'Symbolic_Association' && guard++ < 50) {
+    cur = byKey.get(cur.parentKey) ?? null;
+  }
+  return cur ?? null;
+}
+
+/**
+ * Walk the questions in order with the answers given, and say what each
+ * question is and what the mapping comes to. Pure: the heart of the module.
+ * `upTo`, a question id, holds back every question after it: words and
+ * morphemes as none, other tiers as not imported (the preview of a step).
+ */
+function replay(w, { upTo = null } = {}) {
+  const s = w.session;
+  const out = { questions: [], roles: {}, names: { ...s.fieldNames }, textFrom: {} };
+  if (!s.comparison) return out;
+  const rows = s.comparison.nodes;
+  const byKey = rowsByKey(s);
+  const { answers } = w;
+  const fields = w.options.fields ?? {};
+  const newName = w.options.newName ?? defaultFieldName;
+  const roles = out.roles;
+  for (const row of rows) roles[row.key] = ROLES.OFF;
+  let held = false;
+  const ask = (q) => {
+    out.questions.push(q);
+    const value = held ? q.held : q.value;
+    if (q.id === upTo) held = true;
+    return value;
+  };
+
+  // The pairs of names that read alike: decided on the session itself, so
+  // the rows below are already merged or not.
+  for (const g of s.nearMissGroups.filter((x) => x.mergeable)) {
+    const id = `${QUESTION.SAME}:${g.fold}`;
+    const value = s.nearMissChoices[g.fold] ?? SEPARATE;
+    ask({
+      id,
+      kind: QUESTION.SAME,
+      names: g.names,
+      tiers: g.names.map((name) => {
+        const row = rows.find((r) => nodeLabel(r) === name);
+        return {
+          tier: name,
+          count: row?.annotationCount ?? 0,
+          examples: row ? examplesOf(s, row) : [],
+        };
+      }),
+      candidates: [SEPARATE, ...g.names],
+      preselected: SEPARATE,
+      value,
+      held: value,
+    });
+  }
+
+  const offered = { [QUESTION.WORDS]: new Set(), [QUESTION.MORPHEMES]: new Set() };
+  const asked = new Set();
+  // New field names answered so far, by scope, offered to later tiers.
+  const made = { Sentence: [], Word: [], Morpheme: [] };
+  const groups = s.comparison.groups;
+  groups.forEach((group, gi) => {
+    const mine = new Set(group.rowOf.values());
+    const own = rows.filter((r) => mine.has(r.key));
+    const files = group.files.map((f) => f.fileName);
+    const at = files[0];
+    const base = { group: gi, groups: groups.length, files };
+    const has = (role) => own.find((r) => roles[r.key] === role) ?? null;
+
+    // The sentences.
+    const tops = own.filter(
+      (r) =>
+        r.filledCount > 0 && (!r.parentKey || s.comparison.suggested[r.key] === ROLES.UTTERANCE),
+    );
+    if (tops.length && !has(ROLES.UTTERANCE)) {
+      const id = `${QUESTION.SENTENCES}:${at}`;
+      const preselected =
+        tops.find((r) => s.comparison.suggested[r.key] === ROLES.UTTERANCE)?.key ?? tops[0].key;
+      const given = answers[id];
+      const value = tops.some((r) => r.key === given) ? given : preselected;
+      const picked = ask({
+        ...base,
+        id,
+        kind: QUESTION.SENTENCES,
+        candidates: tops.map((r) => tierOf(s, r)),
+        preselected,
+        value,
+        held: preselected,
+      });
+      roles[picked] = ROLES.UTTERANCE;
+    }
+
+    // The words under it, then the morphemes under them.
+    const spineStep = (kind, aboveRole, role) => {
+      const above = has(aboveRole);
+      if (!above) return;
+      const under = own.filter(
+        (r) =>
+          r.parentKey === above.key &&
+          r.annotationCount > 0 &&
+          isSubdivisionLike(r) &&
+          roles[r.key] === ROLES.OFF,
+      );
+      if (!under.length || under.every((r) => offered[kind].has(r.key))) return;
+      for (const r of under) offered[kind].add(r.key);
+      const id = `${kind}:${at}`;
+      const preselected = under.find((r) => s.roles[r.key] === role)?.key ?? null;
+      const given = answers[id];
+      const value = given === null || under.some((r) => r.key === given) ? given : preselected;
+      const picked = ask({
+        ...base,
+        id,
+        kind,
+        under: above.key,
+        candidates: under.map((r) => tierOf(s, r)),
+        preselected,
+        value,
+        held: null,
+      });
+      if (picked) roles[picked] = role;
+    };
+    spineStep(QUESTION.WORDS, ROLES.UTTERANCE, ROLES.WORD);
+    spineStep(QUESTION.MORPHEMES, ROLES.WORD, ROLES.MORPHEME);
+
+    // Every other tier with something in it, once.
+    for (const row of own) {
+      if (SPINE.includes(roles[row.key]) || !row.annotationCount || asked.has(row.key)) continue;
+      const anchor = anchorOf(byKey, row);
+      const scope = SCOPE_OF_ANCHOR[roles[anchor?.key]] ?? null;
+      const suggested = s.roles[row.key];
+      const rare = rareRole(byKey, roles, row, suggested);
+      if (!scope && !rare) continue;
+      asked.add(row.key);
+      const role = FIELD_ROLE_OF_SCOPE[scope];
+      const existing = scope ? (fields[scope] ?? []) : [];
+      const earlier = scope ? made[scope].filter((n) => !existing.includes(n)) : [];
+      const suggestedName = s.fieldNames[row.key];
+      const preselected = rare
+        ? rare === ROLES.ORTHOGRAPHY
+          ? { role: rare, name: suggestedName }
+          : { role: rare }
+        : suggested === ROLES.OFF
+          ? { role: ROLES.OFF }
+          : { role, name: suggestedName };
+      // The new field: named as suggested when the suggestion is no field
+      // the project has, else as the tier.
+      const freshName =
+        preselected.role === role &&
+        !existing.includes(suggestedName) &&
+        !earlier.includes(suggestedName)
+          ? suggestedName
+          : newName(row);
+      const candidates = [
+        ...existing.map((name) => ({ role, name })),
+        ...earlier.map((name) => ({ role, name })),
+        ...(scope ? [{ role, name: freshName, new: true }] : []),
+        ...(rare ? [preselected] : []),
+        { role: ROLES.OFF },
+      ];
+      const id = `${QUESTION.TIER}:${row.key}`;
+      const given = answers[id];
+      const value = given && fits(given, scope, rare) ? given : preselected;
+      const picked = ask({
+        ...base,
+        id,
+        kind: QUESTION.TIER,
+        ...tierOf(s, row),
+        level: scope,
+        candidates,
+        preselected,
+        value,
+        held: { role: ROLES.OFF },
+      });
+      roles[row.key] = picked.role;
+      if (picked.name != null) {
+        out.names[row.key] = picked.name;
+        if (scope && picked.role === role && !made[scope].includes(picked.name)) {
+          made[scope].push(picked.name);
+        }
+      }
+    }
+  });
+
+  // The review's own answers, over all of that.
+  if (!held) {
+    for (const [id, value] of Object.entries(answers)) {
+      const [kind, key] = splitId(id);
+      if (!byKey.has(key)) continue;
+      if (kind === 'row') {
+        roles[key] = value.role;
+        if (value.name != null) out.names[key] = value.name;
+      } else if (kind === 'text') out.textFrom[key] = value;
+    }
+  }
+  return out;
+}
+
+/**
+ * The rarer role a tier is preselected for, where its place in the tree
+ * makes it certain and the suggestion gave it: finer time alignment under the
+ * sentences, an orthography under the words, a morpheme type under the
+ * morphemes. Null otherwise.
+ */
+function rareRole(byKey, roles, row, suggested) {
+  const parentRole = roles[row.parentKey];
+  if (suggested === ROLES.ALIGNMENT && parentRole === ROLES.UTTERANCE) return suggested;
+  if (suggested === ROLES.MORPH_TYPE && parentRole === ROLES.MORPHEME) return suggested;
+  if (suggested === ROLES.ORTHOGRAPHY && roles[anchorOf(byKey, row)?.key] === ROLES.WORD) {
+    return suggested;
+  }
+  return null;
+}
+
+// Whether a tier answer still fits the tier's level.
+const fits = (value, scope, rare) =>
+  value.role === ROLES.OFF ||
+  value.role === rare ||
+  (scope != null && value.role === FIELD_ROLE_OF_SCOPE[scope] && !!String(value.name ?? '').trim());
+
+const splitId = (id) => {
+  const at = id.indexOf(':');
+  return [id.slice(0, at), id.slice(at + 1)];
+};
+
+/**
+ * The open questions of the batch, in order, each with its `candidates`,
+ * its `preselected` answer and its `value` (the answer given if it still
+ * fits, else the preselected one). Every question has `id` and `kind`. The
+ * sentences, words and morphemes questions and the tier questions also
+ * have `group`, `groups` and `files` (the layout they are asked for and its
+ * files). Their candidates, and a tier question itself, carry the tier:
+ * `row`, `tier` (its name in the files), `count` and `examples`. A tier
+ * question has `level` ('Sentence', 'Word', 'Morpheme' or null), and its
+ * candidates are `{role, name}`, `new: true` on the one a person may rename.
+ */
+export const questionsOf = (w) => replay(w).questions;
+
+/** The question the wizard is at, or null on the files or the review. */
+export const currentQuestion = (w) => questionsOf(w).find((q) => q.id === w.at) ?? null;
+
+/** Every step in order: the files, each question's id, the review. */
+export const stepsOf = (w) => [FILES_STEP, ...questionsOf(w).map((q) => q.id), REVIEW_STEP];
+
+/**
+ * Answer a question, and move on from it when it is the one the wizard is
+ * at (unless `stay`). `id` is a question's id, or a review answer
+ * (`row:<key>` with `{role, name}`, `text:<key>` with a TEXT_FROM value).
+ * Answering a sentences, words or morphemes question takes the review's
+ * answer off each of its tiers, and a tier question its own tier's.
+ * Throws for a question the batch does not have or an answer it does not
+ * offer.
+ */
+export function answer(w, id, value, { stay = false } = {}) {
+  const [kind, key] = splitId(id);
+  let next;
+  if (kind === 'row' || kind === 'text') {
+    if (!rowsByKey(w.session).has(key)) throw new Error(`No tier ${key}`);
+    if (kind === 'text' && !Object.values(TEXT_FROM).includes(value)) {
+      throw new Error(`Not a text source: ${value}`);
+    }
+    if (kind === 'row' && !Object.values(ROLES).includes(value?.role)) {
+      throw new Error(`Not a role: ${value?.role}`);
+    }
+    next = { ...w, answers: { ...w.answers, [id]: value } };
+  } else {
+    const q = questionsOf(w).find((x) => x.id === id);
+    if (!q) throw new Error(`No question ${id}`);
+    if (kind === QUESTION.SAME) {
+      if (!q.candidates.includes(value)) throw new Error(`Not a choice: ${value}`);
+      const fold = id.slice(QUESTION.SAME.length + 1);
+      next = {
+        ...w,
+        session: chooseNearMiss(w.session, fold, value, w.options.schema),
+        answers: { ...w.answers, [id]: value },
+      };
+    } else {
+      if (kind === QUESTION.TIER) {
+        if (!Object.values(ROLES).includes(value?.role))
+          throw new Error(`Not a role: ${value?.role}`);
+      } else if (
+        !(value === null && kind !== QUESTION.SENTENCES) &&
+        !q.candidates.some((c) => c.row === value)
+      ) {
+        throw new Error(`Not a choice: ${value}`);
+      }
+      const answers = { ...w.answers, [id]: value };
+      const freed = kind === QUESTION.TIER ? [q.row] : q.candidates.map((c) => c.row);
+      for (const row of freed) delete answers[`row:${row}`];
+      next = { ...w, answers };
+    }
+  }
+  return w.at === id && !stay ? moveBy(next, id, 1) : next;
+}
+
+// The step `by` steps from `from` in the steps as they stand.
+function moveBy(w, from, by) {
+  const steps = stepsOf(w);
+  const at = steps.indexOf(from);
+  if (at < 0) return { ...w, at: steps[0] };
+  return { ...w, at: steps[Math.max(0, Math.min(steps.length - 1, at + by))] };
+}
+
+/**
+ * The next step: the question the wizard is at answered with its value as
+ * it stands (the preselected one unless another was given), then the step
+ * after it.
+ */
+export function next(w) {
+  const q = currentQuestion(w);
+  return q ? answer(w, q.id, q.value) : moveBy(w, w.at, 1);
+}
+
+/** The step before, every answer kept. */
+export const back = (w) => moveBy(w, w.at, -1);
+
+/** Go to a step by its id (FILES_STEP, REVIEW_STEP or a question's id). */
+export const goTo = (w, id) => (stepsOf(w).includes(id) ? { ...w, at: id } : w);
+
+/**
+ * The session the answers make, as sessionBuild builds it. With `preview`,
+ * the questions after the one the wizard is at are held back: no words or
+ * morphemes, no other tier, which is how far the answers have come.
+ */
+export function wizardSession(w, { preview = false } = {}) {
+  const s = w.session;
+  if (!s.comparison) return s;
+  const upTo = preview && w.at !== REVIEW_STEP ? (w.at === FILES_STEP ? '' : w.at) : null;
+  const { roles, names, textFrom } = replay(w, { upTo });
+  const keys = s.comparison.nodes.map((n) => n.key);
+  return {
+    ...s,
+    roles,
+    rolesChosen: new Set(keys),
+    fieldNames: names,
+    namesChosen: new Set(keys),
+    textFrom,
+  };
+}
