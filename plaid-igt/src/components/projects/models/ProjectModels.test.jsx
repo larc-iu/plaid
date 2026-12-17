@@ -1806,7 +1806,7 @@ describe("a training's page", () => {
       all(v.container.querySelector(`[data-testid="${id}"]`), 'tr').map((r) => texts(r, 'td'));
     expect(rowsOf('method-settings')).toEqual([['Learning rate', '0.00002']]);
     expect(texts(v.container, '[data-testid="training-data"] p')).toEqual([
-      'Initiated by: More training data',
+      'Reason: More training data',
       '403 sentences to train on and 21 test sentences, of 424 checked sentences.',
       '2 test documents. About 10% of the documents are set aside for testing.',
       'Always test: Pear story.',

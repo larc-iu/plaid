@@ -641,6 +641,7 @@
   "Too few checked segments to both train and test a model.": "Trop peu de segments vérifiés pour à la fois entraîner et tester un modèle.",
   "No field was named.": "Aucun champ n’a été indiqué.",
   "Initiated by: {trigger}": "Déclenché par : {trigger}",
+  "Reason: {trigger}": "Motif : {trigger}",
   "The latest training could not be compared with this model, which stays in use. The field trains again at the next training, and if this model still cannot be scored, the new one is put in use.": "Le dernier entraînement n’a pas pu être comparé à ce modèle, qui reste en service. Le champ est entraîné à nouveau au prochain entraînement, et si ce modèle ne peut toujours pas être évalué, le nouveau est mis en service.",
   "The latest training could not be compared with this model, which stays in use. Speech-to-text trains again at the next training, and if this model still cannot be scored, the new one is put in use.": "Le dernier entraînement n’a pas pu être comparé à ce modèle, qui reste en service. La reconnaissance vocale est entraînée à nouveau au prochain entraînement, et si ce modèle ne peut toujours pas être évalué, le nouveau est mis en service.",
   "The latest training was stopped before it finished. The field trains again at the next training.": "Le dernier entraînement a été arrêté avant la fin. Le champ est entraîné à nouveau au prochain entraînement.",

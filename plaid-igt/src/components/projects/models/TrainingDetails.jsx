@@ -54,7 +54,7 @@ const Rows = ({ title, rows, testId }) =>
     </section>
   );
 
-// What the training was given, in plain words: what started it, a
+// What the training was given, in plain words: why it ran, a
 // translation's language, its data and how the data was split, and the
 // documents set by hand to either side, by name.
 const DataLines = ({ details, task, names }) => {
@@ -63,7 +63,7 @@ const DataLines = ({ details, task, names }) => {
   const docs = (ids) => listOf(ids.map((id) => names?.get(id) ?? id));
   const why = triggerLabel({ trigger: details.trigger });
   const lines = [];
-  if (why) lines.push(t('Initiated by: {trigger}', { trigger: why }));
+  if (why) lines.push(t('Reason: {trigger}', { trigger: why }));
   if (details.language)
     lines.push(
       t('Translates into {language}.', {
