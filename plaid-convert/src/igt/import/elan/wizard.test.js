@@ -829,6 +829,18 @@ ${withMorphs ? `${tier('mb', 'mb', 'wd')}${tier('gl', 'gl', 'mb')}${tier('ps', '
     }
   });
 
+  it('asks the morphemes of a layout whose words an earlier layout answered', () => {
+    // a.eaf has no morphemes, b.eaf has them: both share the words.
+    const w = addFiles(startWizard(), [eaf('a.eaf', { drop: ['mb', 'gl'] }), eaf('b.eaf')]);
+    const m = questionsOf(w).find((q) => q.kind === QUESTION.MORPHEMES);
+    expect(m.files).toEqual(['b.eaf']);
+    expect(m.preselected).toBe(keyOf(w, 'mb'));
+    expect(tierQuestion(w, 'gl').level).toBe('Morpheme');
+    const built = build(nextAll(w));
+    const b = built.documents.find((d) => d.id === 'b.eaf');
+    expect(b.words[0].morphemes.length).toBe(2);
+  });
+
   it('asks the second layout its own morphemes, under its own tiers', () => {
     const w = addFiles(startWizard(), both);
     const sounds = keyOf(w, 'ph');
