@@ -288,6 +288,7 @@ export const ElanTierReview = ({
         }
         aside={
           <Button
+            type="button"
             variant="ghost"
             size="icon"
             className="h-7 w-7"
@@ -456,10 +457,10 @@ export const ElanTierReview = ({
 
 /**
  * What stands between the mapping and a good import. Nothing, usually.
- * `showSkipped` false leaves out what is not imported, which a table that
- * says it on each row has said already.
+ * `plain` draws what does not hold the import (warnings, tiers not
+ * imported) as plain panels, for the wizard, whose review has no Tiers part.
  */
-export const ElanProblems = ({ batch, showSkipped = true }) => {
+export const ElanProblems = ({ batch, plain = false }) => {
   const { build, problems } = batch;
   return (
     <>
@@ -475,7 +476,7 @@ export const ElanProblems = ({ batch, showSkipped = true }) => {
 
       {build && build.warnings.length > 0 && (
         <Panel
-          tone="warning"
+          tone={plain ? undefined : 'warning'}
           title={t('{n, plural, one {# warning} other {# warnings}}', { n: build.warnings.length })}
         >
           <ul className="mt-1 list-inside list-disc text-xs">
@@ -486,9 +487,9 @@ export const ElanProblems = ({ batch, showSkipped = true }) => {
         </Panel>
       )}
 
-      {showSkipped && build && build.stats.skipped.length > 0 && (
+      {build && build.stats.skipped.length > 0 && (
         <Panel
-          tone="warning"
+          tone={plain ? undefined : 'warning'}
           title={(() => {
             const values = build.stats.skipped.reduce((n, s) => n + s.values, 0);
             const tiers = build.stats.skipped.length;
@@ -498,7 +499,7 @@ export const ElanProblems = ({ batch, showSkipped = true }) => {
             );
           })()}
         >
-          <p className="mt-1 text-xs">{t('Set to “Don’t import” in Tiers.')}</p>
+          {!plain && <p className="mt-1 text-xs">{t('Set to “Don’t import” in Tiers.')}</p>}
           <ul className="mt-2 list-inside list-disc text-xs text-muted-foreground">
             {build.stats.skipped.map((sk) => (
               <li key={sk.label}>

@@ -25,9 +25,11 @@ vi.mock('@/utils/feedback', () => ({
   humanizeError: (e) => String(e?.message ?? e),
 }));
 vi.mock('../useMaintainersOnly.js', () => ({ useMaintainersOnly: () => true }));
+// A file an earlier import made a document of, set by a test.
+const prior = vi.hoisted(() => ({ name: null }));
 vi.mock('../../../import/stamps', async (real) => ({
   ...(await real()),
-  priorImports: async () => ({ find: () => null }),
+  priorImports: async () => ({ find: (name) => (name === prior.name ? { id: 'd0' } : null) }),
   rereadPriorImports: () => {},
 }));
 // What the project has: a translation field.
@@ -38,6 +40,23 @@ vi.mock('../../../export/exportLayers', () => ({
   discoverExportLayers: () => ({ fieldLangs: {} }),
 }));
 vi.mock('@/domain/igtConfig', async (real) => ({ ...(await real()), readImportState: () => null }));
+// The server's limits and the conversion of recordings, set by a test.
+const media = vi.hoisted(() => ({
+  limits: null,
+  converting: null,
+  convert: () => {},
+  stop: () => {},
+}));
+// A recording is taken as it is, nothing decoded.
+vi.mock('@/utils/readyRecordings', () => ({ readyRecordings: async (files) => files }));
+vi.mock('@/hooks/useServerLimits', () => ({ useServerLimits: () => media.limits }));
+vi.mock('./useRecordingConversion', () => ({
+  useRecordingConversion: () => ({
+    converting: media.converting,
+    convertRecordings: (...a) => media.convert(...a),
+    stopConverting: () => media.stop(),
+  }),
+}));
 vi.mock('@/utils/tokenizationUtils', async (real) => ({
   ...(await real()),
   getIgnoredTokensConfig: () => undefined,
@@ -72,6 +91,9 @@ let view;
 afterEach(async () => {
   await view?.unmount();
   view = null;
+  media.limits = null;
+  media.converting = null;
+  prior.name = null;
 });
 
 const mount = async (element = <ImportElanWizard />, path = 'import-elan') => {
@@ -298,6 +320,137 @@ describe('a file with no sentences', () => {
     await toReview();
     expect(text()).toContain('1 of 2 files has no tier mapped to Sentences: c.eaf.');
     expect(button('Import 2 documents').disabled).toBe(true);
+  });
+});
+
+const onSelect = (select, value) =>
+  view.step(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+  });
+const becomes = (name) => card().querySelector(`select[aria-label="What ${name} becomes"]`);
+const pressLabelled = (label) =>
+  view.step(async () => {
+    view.container.querySelector(`button[aria-label="${label}"]`).click();
+    await settle();
+  });
+
+describe('the fix round of the review', () => {
+  it('stays on Files when Add files, Remove, Convert or Stop is pressed', async () => {
+    media.limits = { mediaFileBytes: 10 };
+    const converted = vi.fn();
+    const stopped = vi.fn();
+    media.convert = converted;
+    media.stop = stopped;
+    await openWith([
+      new File([eaf()], 'a.eaf'),
+      new File([eaf({ free: true })], 'b.eaf'),
+      new File(['x'.repeat(100)], 'a.mp3', { type: 'audio/mpeg' }),
+    ]);
+    const input = view.container.querySelector('input[type="file"]');
+    const picked = vi.fn();
+    input.addEventListener('click', (e) => {
+      e.preventDefault();
+      picked();
+    });
+    await press('Add files');
+    expect(picked).toHaveBeenCalled();
+    expect(title()).toBe('Files');
+    await press('Convert to MP3');
+    expect(converted).toHaveBeenCalled();
+    expect(title()).toBe('Files');
+    await pressLabelled('Remove b.eaf');
+    expect(text()).not.toContain('b.eaf');
+    expect(title()).toBe('Files');
+    // While a conversion runs, its Stop.
+    await view.unmount();
+    media.converting = { fraction: 0.5, name: 'a.mp3', index: 0, total: 1 };
+    await openWith([
+      new File([eaf()], 'a.eaf'),
+      new File(['x'.repeat(100)], 'a.mp3', { type: 'audio/mpeg' }),
+    ]);
+    await press('Stop');
+    expect(stopped).toHaveBeenCalled();
+    expect(title()).toBe('Files');
+  });
+
+  it('keeps a change made on the review through Back and Next', async () => {
+    await openWith();
+    for (let i = 0; i < 5; i += 1) await press('Next');
+    expect(title()).toBe('Review');
+    await onSelect(becomes('ps'), 'orthography');
+    await press('Back');
+    await press('Back');
+    await press('Next');
+    await press('Next');
+    expect(title()).toBe('Review');
+    expect(becomes('ps').value).toBe('orthography');
+  });
+
+  it('keeps a look-alike merge when a file is added', async () => {
+    const upper = () => new File([eaf().replaceAll('"ft"', '"FT"')], 'b.eaf');
+    await openWith([new File([eaf()], 'a.eaf'), upper()]);
+    await press('Next');
+    expect(title()).toBe('Same tier?');
+    await view.step(async () => {
+      radios()
+        .find((r) => r.label === 'Merge as “ft”')
+        .el.click();
+      await settle();
+    });
+    await press('Next');
+    await press('Back');
+    await press('Back');
+    expect(title()).toBe('Files');
+    await choose([new File([eaf()], 'c.eaf')], () => text().includes('c.eaf'));
+    await press('Next');
+    expect(title()).toBe('Same tier?');
+    expect(checked()).toBe('Merge as “ft”');
+  });
+
+  it('names a new field that reads like one the project has', async () => {
+    await openWith([new File([eaf().replaceAll('"ft"', '"translation"')], 'a.eaf')]);
+    for (let i = 0; i < 4; i += 1) await press('Next');
+    expect(title()).toBe('translation');
+    await view.step(async () => {
+      radios()
+        .find((r) => r.label.startsWith('New field'))
+        .el.click();
+      await settle();
+    });
+    expect(text()).toContain('new field, and this project already has “Translation”');
+  });
+
+  it('asks about another top tier with text: Sentences or Skip', async () => {
+    const two = eaf().replace(
+      '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+      '<TIER TIER_ID="other" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="o1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>buenas</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+    );
+    await openWith([new File([two], 'a.eaf')]);
+    for (let i = 0; i < 10 && title() !== 'other'; i += 1) await press('Next');
+    expect(title()).toBe('other');
+    expect(radios().map((r) => r.label)).toEqual(['Sentences', 'Skip']);
+    for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
+    // What is not imported is said on the review, as a plain panel.
+    expect(text()).toContain('Not imported: 1 annotation on 1 tier');
+    expect(text()).not.toContain('Set to “Don’t import” in Tiers.');
+  });
+
+  it('counts on Import only the files it will make a document of', async () => {
+    prior.name = 'a.eaf';
+    await openWith([new File([eaf()], 'a.eaf'), new File([eaf()], 'b.eaf')]);
+    for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
+    expect(button('Import 1 document')).toBeDefined();
+    expect(button('Import 2 documents')).toBeUndefined();
+  });
+
+  it('puts the focus on each new step’s title, and takes none on the first', async () => {
+    await openWith();
+    expect(document.activeElement.tagName).not.toBe('H2');
+    await press('Next');
+    expect(document.activeElement).toBe(card().querySelector('h2'));
+    expect(document.activeElement.textContent).toBe('Sentences');
   });
 });
 

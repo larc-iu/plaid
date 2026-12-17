@@ -12,6 +12,7 @@ import {
   next,
   questionsOf,
   startWizard,
+  undecidedPairs,
   wizardSession,
 } from '@/import/elan/wizard';
 import {
@@ -20,7 +21,6 @@ import {
   RECORD_MEDIA_NAME_BY_DEFAULT,
   sessionBuild,
   sessionProblems,
-  undecidedNearMisses,
 } from '@/import/elan/session';
 import { matchMediaFiles } from '@/import/elan/buildDocuments';
 import { readyRecordings } from '@/utils/readyRecordings';
@@ -110,7 +110,7 @@ export function useElanWizard({ options, ignoredTokens = undefined, prepareOptio
     build,
     previewBuild,
     problems: useMemo(() => sessionProblems(session), [session]),
-    undecidedNearMisses: undecidedNearMisses(wizard.session),
+    undecidedPairs: undecidedPairs(wizard),
     readFiles,
     removeEaf: (fileName) => setWizard((w) => dropFile(w, fileName)),
     removeMedia: (file) => setMediaFiles((prev) => prev.filter((f) => f !== file)),

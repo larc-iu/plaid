@@ -48,6 +48,7 @@ const Row = ({ icon, name, children, nested = false, onRemove }) => {
       </span>
       {onRemove ? (
         <Button
+          type="button"
           variant="ghost"
           size="icon"
           className="h-5 w-5 shrink-0 self-center"
@@ -247,7 +248,7 @@ export const ElanFiles = ({
       aside={
         editable &&
         onAddFiles && (
-          <Button variant="outline" size="sm" onClick={onAddFiles}>
+          <Button type="button" variant="outline" size="sm" onClick={onAddFiles}>
             <Plus className="h-4 w-4" /> {t('Add files')}
           </Button>
         )
@@ -467,6 +468,7 @@ export const ElanFiles = ({
             </p>
             {onStopConverting && (
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 className="ml-auto"
@@ -502,6 +504,7 @@ export const ElanFiles = ({
             {editable && onConvert && (
               <div>
                 <Button
+                  type="button"
                   variant={required.length ? 'default' : 'outline'}
                   size="sm"
                   onClick={() => onConvert(toConvert)}

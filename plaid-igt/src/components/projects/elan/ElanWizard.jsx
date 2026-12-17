@@ -121,7 +121,9 @@ const filesLine = (q) =>
 
 const StepTitle = ({ title, sub = null }) => (
   <div className="mb-3">
-    <h2 className={TYPE.section}>{title}</h2>
+    <h2 className={cn(TYPE.section, 'outline-none')} tabIndex={-1}>
+      {title}
+    </h2>
     {sub && <p className="text-sm text-muted-foreground">{sub}</p>}
   </div>
 );
@@ -192,8 +194,21 @@ const levelText = (level) =>
     { level: level ?? 'none' },
   );
 
+/**
+ * The note under a new field's name that reads like a field the project
+ * has, so a second "Gloss" beside "gloss" is not made without a word.
+ */
+const AlikeNote = ({ fields, scope, name }) => {
+  const alike = scope && name ? similarField(fields, scope, name.trim()) : null;
+  return alike ? (
+    <span className="block text-xs text-muted-foreground">
+      {t('new field, and this project already has “{name}”', { name: alike })}
+    </span>
+  ) : null;
+};
+
 /** What one more tier becomes: a field of the project, a new one, or nothing. */
-const TierStep = ({ q, index, count, onAnswer }) => {
+const TierStep = ({ q, index, count, fields, onAnswer }) => {
   const role = FIELD_ROLE_OF_SCOPE[q.level];
   const fresh = q.candidates.find((c) => c.new);
   // The name in the new field's box: the answer's when it is the new field.
@@ -248,6 +263,7 @@ const TierStep = ({ q, index, count, onAnswer }) => {
                     onAnswer({ role, name: e.target.value, new: true });
                   }}
                 />
+                {isNew && <AlikeNote fields={fields} scope={q.level} name={typed} />}
               </span>
             ) : c.role === ROLES.OFF ? (
               <span className="font-medium">{t('Skip')}</span>
@@ -274,7 +290,7 @@ const TierStep = ({ q, index, count, onAnswer }) => {
 };
 
 /** A field name: one of the project's, or a new one typed. */
-const FieldName = ({ tier, value, scope, fields, disabled, onName }) => {
+const FieldName = ({ tier, value, scope, fields, inventory, disabled, onName }) => {
   const label = t('Field for {name}', { name: tier });
   const known = fields[scope] ?? [];
   const [creating, setCreating] = useState(!known.includes(value));
@@ -309,12 +325,13 @@ const FieldName = ({ tier, value, scope, fields, disabled, onName }) => {
           onChange={(e) => onName(e.target.value)}
         />
       )}
+      {(creating || !known.length) && <AlikeNote fields={inventory} scope={scope} name={value} />}
     </span>
   );
 };
 
 /** The whole mapping in one table, every row changeable. */
-const ReviewStep = ({ wiz, build, fields, disabled }) => {
+const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
   const s = wiz.session;
   const rows = (s.comparison?.nodes ?? []).filter((n) => n.annotationCount > 0);
   const setRow = (key, role, name) =>
@@ -377,6 +394,7 @@ const ReviewStep = ({ wiz, build, fields, disabled }) => {
                           value={name}
                           scope={scope}
                           fields={fields}
+                          inventory={inventory}
                           disabled={disabled}
                           onName={(n) => setRow(row.key, role, n)}
                         />
@@ -411,6 +429,7 @@ const ReviewStep = ({ wiz, build, fields, disabled }) => {
                             value={name}
                             scope={SCOPE_OF_ROLE[ROLES.SENTENCE_FIELD]}
                             fields={fields}
+                            inventory={inventory}
                             disabled={disabled}
                             onName={(n) => setRow(row.key, role, n)}
                           />
@@ -511,6 +530,7 @@ export const ElanWizard = ({ client, project, onProject }) => {
       return { ...fresh, ...placed };
     };
     return {
+      fields,
       names,
       options: { fields: names, newName, schema: { skipEmptyTiers: true, namesFor } },
     };
@@ -538,11 +558,15 @@ export const ElanWizard = ({ client, project, onProject }) => {
   const steps = [FILES_STEP, ...wiz.questions.map((x) => x.id), REVIEW_STEP];
   const editable = run.status === 'idle';
 
-  // On each step, the chosen answer has the focus, so the keys go on.
+  // On each new step its title has the focus, so a screen reader reads it
+  // and Tab goes on to the choices. Not on the first, which takes nothing.
+  const firstStep = useRef(true);
   useEffect(() => {
-    const card = cardRef.current;
-    const target = card?.querySelector('input:checked') ?? card?.querySelector('input, select');
-    target?.focus({ preventScroll: true });
+    if (firstStep.current) {
+      firstStep.current = false;
+      return;
+    }
+    cardRef.current?.querySelector('h2')?.focus({ preventScroll: true });
   }, [at]);
 
   const handleFiles = async (picked) => {
@@ -573,7 +597,18 @@ export const ElanWizard = ({ client, project, onProject }) => {
       : q?.kind === QUESTION.TIER && q.value.role !== ROLES.OFF && q.value.name != null
         ? !!String(q.value.name).trim()
         : at !== REVIEW_STEP;
-  const canRun = editable && at === REVIEW_STEP && !!wiz.build && !unnamed;
+  // The files the run makes a document of: an earlier import's file is
+  // left out when it is kept.
+  const toImport = (wiz.files || []).filter(
+    (f) => !(run.priorMode === 'skip' && run.imported?.has(f.fileName)),
+  ).length;
+  const canRun =
+    editable &&
+    at === REVIEW_STEP &&
+    !!wiz.build &&
+    !unnamed &&
+    !wiz.undecidedPairs.length &&
+    toImport > 0;
 
   const startImport = () =>
     run.start({
@@ -698,6 +733,7 @@ export const ElanWizard = ({ client, project, onProject }) => {
             <TierStep
               key={q.id}
               q={q}
+              fields={setup.fields}
               index={tierQuestions.indexOf(q)}
               count={tierQuestions.length}
               onAnswer={(v) => wiz.answer(q.id, v, { stay: true })}
@@ -705,11 +741,34 @@ export const ElanWizard = ({ client, project, onProject }) => {
           )}
           {at === REVIEW_STEP && (
             <div className="flex flex-col gap-4">
-              <ReviewStep wiz={wiz} build={wiz.build} fields={setup.names} disabled={!editable} />
-              <ElanProblems
-                batch={{ build: wiz.build, problems: wiz.problems }}
-                showSkipped={false}
+              <ReviewStep
+                wiz={wiz}
+                build={wiz.build}
+                fields={setup.names}
+                inventory={setup.fields}
+                disabled={!editable}
               />
+              {wiz.undecidedPairs.length > 0 && (
+                <p className="text-sm">
+                  {t('Not decided: {pairs}.', {
+                    pairs: wiz.undecidedPairs.map((names) => names.join(' / ')).join(', '),
+                  })}{' '}
+                  <button
+                    type="button"
+                    className="underline underline-offset-2"
+                    onClick={() =>
+                      wiz.goTo(
+                        wiz.questions.find(
+                          (x) => x.kind === QUESTION.SAME && !(x.id in wiz.wizard.answers),
+                        )?.id,
+                      )
+                    }
+                  >
+                    {t('Same tier?')}
+                  </button>
+                </p>
+              )}
+              <ElanProblems batch={{ build: wiz.build, problems: wiz.problems }} plain />
               <AdditionStatus run={run} />
             </div>
           )}
@@ -739,7 +798,7 @@ export const ElanWizard = ({ client, project, onProject }) => {
                     </>
                   ) : (
                     t('Import {n, plural, one {# document} other {# documents}}', {
-                      n: wiz.files?.length ?? 0,
+                      n: toImport,
                     })
                   )}
                 </Button>

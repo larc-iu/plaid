@@ -118,6 +118,7 @@
   "No text uses: {files}.": "Aucun texte n’utilise : {files}.",
   "No texts found in these files": "Aucun texte dans ces fichiers",
   "Not chosen: {names}. These texts are imported with their times and no recording.": "Non choisis : {names}. Ces textes sont importés avec leurs temps et sans enregistrement.",
+  "Not decided: {pairs}.": "Non décidé : {pairs}.",
   "Not imported: {items}.": "Non importé : {items}.",
   "Not read: {files}": "Non lus : {files}",
   "Nothing to import": "Rien à importer",

@@ -68,7 +68,11 @@ export const FileDropZone = ({
     <Upload className="h-8 w-8 text-muted-foreground" />
     {!onChoose && <p className="font-medium">{title}</p>}
     <p className="text-sm text-muted-foreground">{hint}</p>
-    {onChoose && <Button onClick={onChoose}>{chooseLabel}</Button>}
+    {onChoose && (
+      <Button type="button" onClick={onChoose}>
+        {chooseLabel}
+      </Button>
+    )}
   </FileDropzone>
 );
 
@@ -151,6 +155,7 @@ export const WarningLog = ({ log }) => {
         )}
       </div>
       <Button
+        type="button"
         variant="outline"
         size="sm"
         className="mt-2"
@@ -185,6 +190,7 @@ export const FinishPending = ({ onRetry, title = null }) => {
   return (
     <Panel tone="error" title={title ?? t('The import finished but could not be marked done.')}>
       <Button
+        type="button"
         variant="outline"
         size="sm"
         className="mt-2"
@@ -273,7 +279,7 @@ export const ImportRunPanel = ({
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">{progress?.label ?? t('Starting…')}</p>
           {onStop && (
-            <Button variant="outline" size="sm" onClick={onStop}>
+            <Button type="button" variant="outline" size="sm" onClick={onStop}>
               <Square className="h-3.5 w-3.5" /> {t('Stop')}
             </Button>
           )}
