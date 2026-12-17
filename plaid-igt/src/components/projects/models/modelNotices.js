@@ -32,6 +32,12 @@ const TITLES = {
     [NEW_MODEL]: msg('A new translation model for {field} is in use'),
     [NOT_BETTER]: msg('The translation model for {field} was trained again'),
   },
+  tag: {
+    [FAILED]: msg('The tagging model for {field} failed to train'),
+    [FIRST_MODEL]: msg('The first tagging model for {field} is in use'),
+    [NEW_MODEL]: msg('A new tagging model for {field} is in use'),
+    [NOT_BETTER]: msg('The tagging model for {field} was trained again'),
+  },
   'speech-to-text': {
     [FAILED]: msg('The speech-to-text model failed to train'),
     [FIRST_MODEL]: msg('The first speech-to-text model is in use'),
@@ -46,7 +52,9 @@ const number = (v) => typeof v === 'number' && Number.isFinite(v);
  * What the scores are over, by task, said last: test sentences and their
  * words for word analysis (`testSentences` and `testCount`), as the Models tab
  * counts the test set, sentences for translation, segments for
- * speech-to-text. `both` when the model in use was scored on them too.
+ * speech-to-text. `both` when the model in use was scored on them too. A tag
+ * notice's count is words or morphemes by its field's level, which its data
+ * does not say, so it says nothing of what it is over.
  */
 const TESTED = {
   gloss: {

@@ -104,6 +104,24 @@ describe('model notices', () => {
     ).toBe('Score: CER 18.3%.');
   });
 
+  it('word a tagging notice, its score a share of words or morphemes right', () => {
+    const tag = { task: 'tag', field: 'POS', metric: 'wordAccuracy' };
+    expect(
+      modelNoticeText(
+        notice('new-model', { ...tag, score: 0.85, previousScore: 0.8, testCount: 120 }),
+      ),
+    ).toEqual({
+      title: 'A new tagging model for POS is in use',
+      body: 'Score: 85%. Previous model: 80%.',
+    });
+    expect(
+      modelNoticeText(notice('training-failed', { ...tag, failure: 'predicts-nothing' })),
+    ).toEqual({
+      title: 'The tagging model for POS failed to train',
+      body: 'Its model proposed no value, so it will not be used.',
+    });
+  });
+
   it('say that the current model stays even with no score to show', () => {
     expect(modelNoticeText(notice('not-better', gloss)).body).toBe('The current model stays.');
     expect(modelNoticeText(notice('not-better', { ...gloss, score: 0.7 })).body).toBe(
@@ -157,6 +175,11 @@ describe('model notices', () => {
       title: 'Le modèle d’analyse des mots pour Gloss n’a pas pu être entraîné',
       body: 'Il a été arrêté avant la fin.',
     });
+    expect(
+      modelNoticeText(
+        notice('first-model', { task: 'tag', field: 'POS', metric: 'wordAccuracy', score: 0.5 }),
+      ).title,
+    ).toBe('Le premier modèle d’étiquetage pour POS est en service');
   });
 
   it('leave a notice whose data does not read to the bell, which shows it as sent', () => {
