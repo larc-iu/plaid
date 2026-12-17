@@ -44,7 +44,14 @@
 // the kept answer counts again once it fits. Back loses nothing.
 
 import { adoptBatch, chooseNearMiss, emptySession, removeFile, TEXT_FROM } from './session.js';
-import { isSegmentNumberTier, NAMED_ROLES, nodeLabel, ROLES, SCOPE_OF_ROLE } from './schema.js';
+import {
+  isSegmentNumberTier,
+  likeliestWords,
+  NAMED_ROLES,
+  nodeLabel,
+  ROLES,
+  SCOPE_OF_ROLE,
+} from './schema.js';
 import { defaultFieldName } from './buildDocuments.js';
 
 /** The kinds of question, the prefix of each question's id. */
@@ -295,9 +302,11 @@ function replay(w, { upTo = null } = {}) {
       roles[picked] = ROLES.UTTERANCE;
     }
 
-    // The words under a tier, or the morphemes under a word tier. Preselected
-    // as the suggestion has it, and when the suggestion did not take this
-    // tier for what it is now, the first tier that divides it.
+    // The words under a tier, or the morphemes under a word tier. The words
+    // are preselected by likeliestWords whenever a tier divides the sentences,
+    // so None is preselected only when there is nothing else. The morphemes
+    // are preselected as the suggestion has it, and when the suggestion did
+    // not take the word tier for words, the first tier that divides it.
     const spineStep = (kind, above, role) => {
       if (!above) return null;
       const under = own.filter(
@@ -312,7 +321,10 @@ function replay(w, { upTo = null } = {}) {
       const id = `${kind}:${layout}/${above.key}`;
       const suggestedHere = s.roles[above.key] === roles[above.key];
       const preselected =
-        under.find((r) => s.roles[r.key] === role)?.key ?? (suggestedHere ? null : under[0].key);
+        kind === QUESTION.WORDS
+          ? likeliestWords(under).key
+          : (under.find((r) => s.roles[r.key] === role)?.key ??
+            (suggestedHere ? null : under[0].key));
       const given = answers[id];
       const value = given === null || under.some((r) => r.key === given) ? given : preselected;
       const picked = ask({
@@ -375,11 +387,16 @@ function replay(w, { upTo = null } = {}) {
       const existing = scope ? (fields[scope] ?? []) : [];
       const earlier = scope ? made[scope].filter((n) => !existing.includes(n)) : [];
       const suggestedName = s.fieldNames[row.key];
+      // Skip only where the suggestion left the tier out under the same
+      // sentences, words or morphemes. Under a tier the suggestion took for
+      // something else (a word tier it read as time alignment, say), it had
+      // no level to put the tier at, and the tier is a field here.
+      const sameAnchor = anchor && s.roles[anchor.key] === roles[anchor.key];
       const preselected = rare
         ? rare === ROLES.ORTHOGRAPHY
           ? { role: rare, name: suggestedName }
           : { role: rare }
-        : suggested === ROLES.OFF
+        : suggested === ROLES.OFF && sameAnchor
           ? { role: ROLES.OFF }
           : { role, name: suggestedName };
       // The new field: named as suggested when the suggestion is no field

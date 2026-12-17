@@ -524,3 +524,62 @@ ${top('Bea', 'b1', 'buenas tardes')}
     expect(build(v).documents[0].sentences).toHaveLength(1);
   });
 });
+
+describe('a word tier in time under the sentences', () => {
+  // A corpus template's shape: the words are Included_In the sentence tier,
+  // each with its own time, and everything else hangs under them. Tier names
+  // in capitals, as such templates have them, and a second word-sized tier
+  // in time that the name hints say nothing about.
+  const ref = (id, on, v, prev) =>
+    `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${on}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+  const timed = (id, s1, s2, v) =>
+    `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${s1}" TIME_SLOT_REF2="${s2}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+  const template = ({ wordName = 'WORD' } = {}) =>
+    readEaf(
+      `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="400"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="Utt" LINGUISTIC_TYPE_REF="top">${timed('u1', 't1', 't3', 'kapo mitu')}</TIER>
+<TIER TIER_ID="${wordName}" LINGUISTIC_TYPE_REF="inside" PARENT_REF="Utt">${timed('w1', 't1', 't2', 'kapo')}${timed('w2', 't2', 't3', 'mitu')}</TIER>
+<TIER TIER_ID="BREATH" LINGUISTIC_TYPE_REF="inside" PARENT_REF="Utt">${timed('b1', 't1', 't3', 'in')}</TIER>
+<TIER TIER_ID="MB" LINGUISTIC_TYPE_REF="sub" PARENT_REF="${wordName}">${ref('m1', 'w1', 'ka')}${ref('m2', 'w1', '-po', 'm1')}${ref('m3', 'w2', 'mitu')}</TIER>
+<TIER TIER_ID="GL" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="MB">${ref('g1', 'm1', 'house')}${ref('g2', 'm2', '-LOC')}${ref('g3', 'm3', 'far')}</TIER>
+<TIER TIER_ID="POS" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="${wordName}">${ref('p1', 'w1', 'N')}${ref('p2', 'w2', 'ADV')}</TIER>
+<TIER TIER_ID="FT" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="Utt">${ref('f1', 'u1', 'far from the house')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inside" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+<CONSTRAINT DESCRIPTION="" STEREOTYPE="Included_In"/>
+<CONSTRAINT DESCRIPTION="" STEREOTYPE="Symbolic_Subdivision"/>
+<CONSTRAINT DESCRIPTION="" STEREOTYPE="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`,
+      't.eaf',
+    );
+
+  it('preselects the tier the name hints call words, and asks about everything under it', () => {
+    const w = addFiles(startWizard(), [template()]);
+    const words = questionsOf(w).find((q) => q.kind === QUESTION.WORDS);
+    expect(words.candidates.map((c) => c.tier)).toEqual(['WORD', 'BREATH']);
+    expect(words.preselected).toBe(keyOf(w, 'WORD'));
+    expect(questionsOf(w).find((q) => q.kind === QUESTION.MORPHEMES).preselected).toBe(
+      keyOf(w, 'MB'),
+    );
+    // Under the words the tiers are fields, preselected as such, though the
+    // suggestion took WORD for time alignment and so left them out.
+    expect(tierQuestion(w, 'GL').preselected).toEqual({ role: ROLES.MORPH_FIELD, name: 'GL' });
+    expect(tierQuestion(w, 'POS').preselected).toEqual({ role: ROLES.WORD_FIELD, name: 'POS' });
+    expect(tierQuestion(w, 'WORD')).toBeUndefined();
+    const [doc] = build(nextAll(w)).documents;
+    expect(doc.words.map((x) => doc.body.slice(x.begin, x.end))).toEqual(['kapo', 'mitu']);
+    expect(doc.words[0].morphemes.map((m) => m.fields.GL)).toEqual(['house', '-LOC']);
+    expect(doc.words[1].fields.POS).toBe('ADV');
+  });
+
+  it('with no name to go by, preselects the tier of more annotations', () => {
+    const w = addFiles(startWizard(), [template({ wordName: 'X1' })]);
+    const words = questionsOf(w).find((q) => q.kind === QUESTION.WORDS);
+    expect(words.preselected).toBe(keyOf(w, 'X1'));
+  });
+});

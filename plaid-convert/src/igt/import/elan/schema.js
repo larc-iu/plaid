@@ -708,6 +708,23 @@ const NAME_HINTS = [
 
 const hintFor = (node) => NAME_HINTS.find(([re]) => re.test(node.baseName))?.[1] ?? null;
 
+const isSubdivisionTier = (n) =>
+  n.stereotype === 'Symbolic_Subdivision' || n.stereotype === 'Time_Subdivision';
+
+/**
+ * The likeliest words among tiers that divide a sentence tier (the ELAN
+ * wizard's choices for its Words step): a subdivision the name hints call
+ * words, else any of them the name hints call words, else the one with the
+ * most annotations, the first of equals. Null only for none.
+ */
+export const likeliestWords = (candidates) =>
+  candidates.find((n) => isSubdivisionTier(n) && hintFor(n) === ROLES.WORD) ??
+  candidates.find((n) => hintFor(n) === ROLES.WORD) ??
+  candidates.reduce(
+    (best, n) => (!best || n.annotationCount > best.annotationCount ? n : best),
+    null,
+  );
+
 // Names that a transcription tier goes by, and names that say a tier is
 // certainly NOT the transcription. Only used to break ties between equally
 // plausible root tiers: a file whose tiers all hold one annotation gives the
@@ -769,8 +786,7 @@ export function suggestRoles(nodes) {
   const roles = {};
   for (const n of nodes) roles[n.key] = ROLES.OFF;
   const childrenOf = (key) => nodes.filter((n) => n.parentKey === key);
-  const isSubdivision = (n) =>
-    n.stereotype === 'Symbolic_Subdivision' || n.stereotype === 'Time_Subdivision';
+  const isSubdivision = isSubdivisionTier;
 
   // A top-level tier with no text holds no sentences. ELAN's own FLEx import
   // writes one (a paragraph tier of blank, time-aligned annotations) with the
