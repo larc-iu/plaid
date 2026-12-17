@@ -251,6 +251,21 @@ Move around the grid with **Tab**, **Enter**, **Escape** and the arrow keys.
 **Arrow Up** out of the top row jumps into the dependency tree.
 The full list is in <<_keyboard_shortcuts>>.
 
+== Glosses
+
+A document whose tokens also have an interlinear analysis, made in another Plaid app on the same project, shows it under the words in a **GLOSS** row, between the word forms and LEMMA.
+Each word shows the fields on its token, then its morphemes side by side, each morpheme's form above its glosses.
+A project with glosses in several languages shows one line per language.
+Hover over a line to see the name of its field.
+Grammatical glosses are set in small caps.
+
+The row is read-only: nothing in UD changes it.
+It appears only in sentences that have such an analysis.
+The words of a multi-word token show nothing in it.
+
+Click **GLOSS** to hide or show the row.
+It is shown at first, and the browser remembers the choice.
+
 == Earlier values in this project
 
 In a LEMMA, XPOS or FEATS cell, **Alt+Down** lists the values this project has already used for a word like this one, with how many times each.
