@@ -729,11 +729,24 @@ const nameScore = (name, weight) =>
 // named plausibly (`Phrase`, `phrase`, `transcription`) and all hold one
 // annotation, so without the type the winner came down to sort order and the
 // filler tier won.
-const rankRoots = (roots) =>
-  roots
-    .map((n) => ({ n, score: nameScore(n.baseName, 2) + nameScore(n.typeRef, 1) }))
-    .sort((a, b) => b.score - a.score || b.n.annotationCount - a.n.annotationCount)
+//
+// Roots still equal after both go to one that has tiers beneath it: a template
+// file's `Language` tier holds one annotation and nothing below, beside the
+// utterance tier that carries the words and glosses, and file order took it.
+const rankRoots = (roots, nodes) => {
+  const parents = new Set(nodes.map((n) => n.parentKey));
+  return roots
+    .map((n) => ({
+      n,
+      score: nameScore(n.baseName, 2) + nameScore(n.typeRef, 1),
+      children: parents.has(n.key) ? 1 : 0,
+    }))
+    .sort(
+      (a, b) =>
+        b.score - a.score || b.n.annotationCount - a.n.annotationCount || b.children - a.children,
+    )
     .map((x) => x.n);
+};
 
 /**
  * Pre-fill the mapping from the tier tree. Structure decides first: the best
@@ -774,7 +787,7 @@ export function suggestRoles(nodes) {
   // empty one. Its documents come back empty, as they were. A tier of blank
   // annotations is not empty in this sense, and still stands aside.
   const candidates = withText.length ? withText : tops.filter((n) => n.annotationCount === 0);
-  const roots = rankRoots(candidates);
+  const roots = rankRoots(candidates, nodes);
   if (!roots.length) return roles;
 
   // EXACTLY ONE utterance tier is ever suggested. Mapping several is supported

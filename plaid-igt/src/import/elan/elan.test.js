@@ -396,6 +396,32 @@ describe('tier schema', () => {
     expect(roles[nodes.find((n) => n.baseName === 'gloss').key]).not.toBe(ROLES.UTTERANCE);
   });
 
+  // A template file: a `Language` tier of one annotation with nothing under it
+  // comes first, beside the utterance tier of one annotation that carries the words.
+  it('prefers the root with tiers beneath it when root tiers still tie', () => {
+    const xml = eafXml({
+      types: { a: null, sub: 'Symbolic_Subdivision' },
+      tiers: [
+        { id: 'Language', type: 'a', anns: [['l1', 'Akan', 0, 500]] },
+        { id: 'Utt', type: 'a', anns: [['u1', 'los perros', 0, 500]] },
+        {
+          id: 'WORD',
+          type: 'sub',
+          parent: 'Utt',
+          anns: [
+            ['w1', 'los', 'u1'],
+            ['w2', 'perros', 'u1', 'w1'],
+          ],
+        },
+      ],
+    });
+    const { nodes } = compareSchemas([readEaf(xml, 'x.eaf')]);
+    const roles = suggestRoles(nodes);
+    expect(roles[nodes.find((n) => n.baseName === 'Utt').key]).toBe(ROLES.UTTERANCE);
+    expect(roles[nodes.find((n) => n.baseName === 'WORD').key]).toBe(ROLES.WORD);
+    expect(roles[nodes.find((n) => n.baseName === 'Language').key]).toBe(ROLES.OFF);
+  });
+
   it('reports an unusable mapping', () => {
     const nodes = tierSchema(readEaf(ANA, 'a.eaf'));
     const roles = suggestRoles(nodes);
