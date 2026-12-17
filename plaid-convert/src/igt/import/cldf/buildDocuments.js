@@ -155,10 +155,28 @@ function isPerWordColumn(examples, name) {
     const value = String(row[name] ?? '');
     if (words < 2 || value === '') continue;
     total += 1;
-    if (value.split('\t').length === words) agree += 1;
+    if (value.split(col.separator).length === words) agree += 1;
   }
   return total > 0 && agree > total / 2;
 }
+
+/**
+ * A custom column's value in `row` split into its per-word values, on the
+ * separator the column declares, a tab when it declares none.
+ */
+const perWordValues = (examples, row, name) => {
+  const separator = (examples?.columns || []).find((c) => c.name === name)?.separator || '\t';
+  return String(row[name] ?? '').split(separator);
+};
+
+/**
+ * The custom column a dataset without a ContributionTable names its texts by,
+ * a plain text-id column, or null.
+ */
+const textIdColumnOf = (examples) =>
+  customColumnsOf(examples).find((n) => /^text[_ ]?id$/i.test(n)) ??
+  customColumnsOf(examples).find((n) => /text[_ ]?id$/i.test(n)) ??
+  null;
 
 /**
  * Heuristic import options for a dataset: whether the gloss is morpheme- or
@@ -205,9 +223,7 @@ export function deriveImportOptions(dataset) {
       ? PER_EXAMPLE
       : examples.byTerm?.contributionReference
         ? BY_CONTRIBUTION
-        : (customColumnsOf(examples).find((n) => /^text[_ ]?id$/i.test(n)) ??
-          customColumnsOf(examples).find((n) => /text[_ ]?id$/i.test(n)) ??
-          SINGLE_TEXT);
+        : (textIdColumnOf(examples) ?? SINGLE_TEXT);
 
   const own = isOwnExport(examples);
   const customColumns = {};
@@ -269,14 +285,18 @@ export function groupingChoices(dataset) {
   // choice is the user's.
   const rows = examples.rows || [];
   const own = isOwnExport(examples);
+  // The text-id column is what deriveImportOptions groups by when there is
+  // no ContributionTable, so it stays on offer whatever its values: a
+  // dataset of one text, or of one line a text, has it as its default.
+  const textId = examples.byTerm?.contributionReference ? null : textIdColumnOf(examples);
   for (const name of customColumnsOf(examples)) {
     if (skipColumn(name, own)) continue;
     // A column that counts out per word is a word tier, and a list of tags is
     // not a document id however many times it repeats.
     if (isPerWordColumn(examples, name)) continue;
     const distinct = new Set(rows.map((r) => r[name] ?? '')).size;
-    if (distinct <= 1) continue;
-    if (rows.length >= 10 && distinct > rows.length / 2) continue;
+    if (name !== textId && distinct <= 1) continue;
+    if (name !== textId && rows.length >= 10 && distinct > rows.length / 2) continue;
     choices.push({ value: name, label: message('By {name}', { name }) });
   }
   choices.push({ value: PER_EXAMPLE, label: message('One document per example') });
@@ -462,7 +482,7 @@ export function buildCldfDocuments(dataset, options = {}) {
       const words = list(examples, row, 'analyzedWord').length;
       const value = String(row[c.column] ?? '');
       if (!words || value === '') continue;
-      if (value.split('\t').length !== words) off += 1;
+      if (perWordValues(examples, row, c.column).length !== words) off += 1;
     }
     if (off) {
       warnings.push(
@@ -754,7 +774,7 @@ export function buildCldfDocuments(dataset, options = {}) {
       // 240-word line split its tags 240 times.
       const wordColumns = custom
         .filter((c) => c.scope !== 'Sentence')
-        .map((c) => [c, (row[c.column] ?? '').split('\t')]);
+        .map((c) => [c, perWordValues(examples, row, c.column)]);
 
       analyzed.forEach((word, wi) => {
         const span = spans[wi];
@@ -811,17 +831,18 @@ export function buildCldfDocuments(dataset, options = {}) {
           }
         }
 
+        // A space beside a joint ("mi-ro -talu", "PL- child") is not part of
+        // a morpheme, nor of its gloss or other values.
         const morphemes = pieces.map((p, mi) => {
           const fields = {};
           if (aligned && o.glossScope === 'Morpheme') {
-            const g = glossPieces[mi].form;
+            const g = glossPieces[mi].form.trim();
             if (g) fields[o.glossField] = g;
           }
           for (const [name, list_] of morphemeLists) {
-            const v = list_[mi]?.form ?? '';
+            const v = (list_[mi]?.form ?? '').trim();
             if (v) fields[name] = v;
           }
-          // A space beside a joint ("mi-ro -talu") is not part of a morpheme.
           return { form: p.form.trim(), morphType: null, fields, before: p.before };
         });
         // One piece that is only the word again, with no values, is no

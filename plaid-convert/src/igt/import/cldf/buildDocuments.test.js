@@ -95,6 +95,19 @@ describe('buildCldfDocuments', () => {
     expect(miro.morphemes.map((m) => m.fields.Gloss)).toEqual(['3SG', 'run', 'FUT']);
   });
 
+  it('leaves the space beside a joint out of the gloss too', () => {
+    const { documents } = buildCldfDocuments(
+      dataset(
+        'ID,Primary_Text,Analyzed_Word,Gloss\r\n1,miro talu,mi- ro -talu,3SG- run -FUT\r\n',
+        BASIC_COLUMNS,
+      ),
+      { glossScope: 'Morpheme' },
+    );
+    const [miro] = documents[0].words;
+    expect(miro.morphemes.map((m) => m.form)).toEqual(['mi', 'ro', 'talu']);
+    expect(miro.morphemes.map((m) => m.fields.Gloss)).toEqual(['3SG', 'run', 'FUT']);
+  });
+
   it('keeps a one-piece analysis that differs from the word or carries a value', () => {
     const { documents } = buildCldfDocuments(
       dataset(
@@ -667,6 +680,32 @@ describe('deriveImportOptions — a per-word tier is not thrown away', () => {
     expect(documents[0].words.map((w) => w.fields.Part_of_Speech)).toEqual(['n', 'v', 'n', 'v']);
   });
 
+  it('splits a word tier on the separator its column declares', () => {
+    // A dataset whose lists are all split on "|", not a tab: the tier counts
+    // out per word on that separator and each word takes its own tag.
+    const bar = (name, term) => col(name, term, { separator: '|' });
+    const ds = dataset(
+      'ID,Primary_Text,Analyzed_Word,Gloss,POS\r\n' +
+        '1,perros corren,perro=s|corren,dog=PL|run,n|v\r\n' +
+        '2,gatos duermen,gato=s|duermen,cat=PL|sleep,n|\r\n',
+      [
+        col('ID', 'id'),
+        col('Primary_Text', 'primaryText'),
+        bar('Analyzed_Word', 'analyzedWord'),
+        bar('Gloss', 'gloss'),
+        bar('POS', null),
+      ],
+    );
+    expect(deriveImportOptions(ds).customColumns.POS).toEqual({
+      scope: 'Word',
+      name: 'POS',
+      enabled: true,
+    });
+    const { documents, warnings } = buildCldfDocuments(ds, deriveImportOptions(ds));
+    expect(documents[0].words.map((w) => w.fields.POS)).toEqual(['n', 'v', 'n', undefined]);
+    expect(warnings).toEqual([]);
+  });
+
   it('says so when a tier does not line up, since it is then read by position', () => {
     // Row 2 has three tags for two words. An empty tag is NOT a mismatch: it
     // is a word the source left untagged and it still aligns, which is all
@@ -1085,6 +1124,27 @@ describe('groupingChoices', () => {
       col('note', null),
     ]);
     expect(groupingChoices(ds).map((c) => c.value)).toEqual(['chapter', PER_EXAMPLE, SINGLE_TEXT]);
+  });
+
+  it('always offers the text-id column the import groups by by default', () => {
+    // One line in one text, and twelve lines in twelve texts: the column has
+    // one value, or a value a row, and is still the default grouping, so the
+    // choice offered has to hold it or an import with the defaults is refused.
+    const one = dataset('ID,Primary_Text,Analyzed_Word,Gloss,Text_ID\r\n1,uno,uno,one,story\r\n', [
+      ...BASIC_COLUMNS,
+      col('Text_ID', null),
+    ]);
+    expect(deriveImportOptions(one).groupBy).toBe('Text_ID');
+    expect(groupingChoices(one).map((c) => c.value)).toEqual(['Text_ID', PER_EXAMPLE, SINGLE_TEXT]);
+    const rows = Array.from({ length: 12 }, (_, i) => `${i},t${i},t${i},g${i},text${i}\r\n`).join(
+      '',
+    );
+    const each = dataset(`ID,Primary_Text,Analyzed_Word,Gloss,Text_ID\r\n${rows}`, [
+      ...BASIC_COLUMNS,
+      col('Text_ID', null),
+    ]);
+    expect(deriveImportOptions(each).groupBy).toBe('Text_ID');
+    expect(groupingChoices(each).map((c) => c.value)).toContain('Text_ID');
   });
 
   it('keeps every repeating column on offer, since no rule sorts them', () => {
