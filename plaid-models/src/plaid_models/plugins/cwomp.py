@@ -288,7 +288,7 @@ class CwompPlugin:
             Param.field('translation_field', 'Translation field', 'Sentence', role='translation',
                         description='The sentence-scope field holding the free translation.'),
             Param.boolean('overwrite', 'Overwrite human-edited annotations', default=False,
-                          description='Also replace analyses a person made or verified.'),
+                          description='Also replace copied analyses and ones a person made or verified.'),
         ]
 
     def handle(self, model, request_data, response_helper, ctx) -> None:

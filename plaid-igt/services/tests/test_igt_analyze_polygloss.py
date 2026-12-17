@@ -129,7 +129,7 @@ def test_an_analysis_lands_stamped_machine_made_and_never_confirmed():
     assert result['status'] == 'success'
     assert result['sentences'] == 1 and result['sentences_sent'] == 1
     assert result['words_written'] == 2 and result['words_replaced'] == 0
-    assert result['skipped'] == {'protected': 0, 'unaligned': 0}
+    assert result['skipped'] == {'protected': 0, 'precedent': 0, 'unaligned': 0}
     assert result['sentences_failed'] == []
     assert result['translation_field_missing'] is None
     assert 'stopped' not in result
@@ -184,7 +184,7 @@ def test_a_freshly_tokenized_document_is_analyzed():
     assert helper.errors == []
     [result] = helper.results
     assert result['status'] == 'success' and result['words_written'] == 2
-    assert result['skipped'] == {'protected': 0, 'unaligned': 0}
+    assert result['skipped'] == {'protected': 0, 'precedent': 0, 'unaligned': 0}
     assert not [c for kind, c in service.client.calls if kind == 'tokens.patch_metadata']
     created = [c for kind, c in service.client.calls if kind == 'tokens.create']
     assert [(c['args'][2], c['args'][3]) for c in created] == [(0, 2), (3, 10), (3, 10)]
@@ -248,7 +248,7 @@ def test_a_document_with_nothing_left_to_do_says_so_in_counts():
 
     [result] = helper.results
     assert result['words_written'] == 0 and result['sentences_sent'] == 0
-    assert result['skipped'] == {'protected': 2, 'unaligned': 0}
+    assert result['skipped'] == {'protected': 2, 'precedent': 0, 'unaligned': 0}
     assert result['sentences_failed'] == []
     assert 'message' not in result and 'notice' not in result
     assert service.client.writes == []

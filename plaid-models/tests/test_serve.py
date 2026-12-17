@@ -50,7 +50,7 @@ def test_a_request_writes_machine_values_and_leaves_a_persons_alone(tmp_path):
     helper = servicetest.run(svc, REQUEST)
     assert helper.errors == []
     [result] = helper.results
-    assert result['words_written'] == 2 and result['skipped'] == {'protected': 1, 'unaligned': 1}
+    assert result['words_written'] == 2 and result['skipped'] == {'protected': 1, 'precedent': 0, 'unaligned': 1}
     morphs = [c['kwargs']['metadata'] for kind, c in client.calls if kind == 'tokens.create']
     assert [m['form'] for m in morphs] == ['ev', 'gel', 'iyor']
     assert {m['prov'] for m in morphs} == {'inferred'}

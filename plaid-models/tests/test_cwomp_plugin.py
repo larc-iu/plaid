@@ -64,7 +64,7 @@ def test_the_channels_parameters_are_as_before():
         {'default': '', 'description': 'The sentence-scope field holding the free translation.',
          'key': 'translation_field', 'label': 'Translation field', 'required': False, 'role': 'translation',
          'scope': 'Sentence', 'type': 'field'},
-        {'default': False, 'description': 'Also replace analyses a person made or verified.',
+        {'default': False, 'description': 'Also replace copied analyses and ones a person made or verified.',
          'key': 'overwrite', 'label': 'Overwrite human-edited annotations', 'required': False,
          'type': 'boolean'}]
     assert plugin().version.startswith('cwomp@f095281+')
