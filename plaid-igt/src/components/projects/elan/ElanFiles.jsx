@@ -84,6 +84,8 @@ const PRIOR_MODES = [
  * @param sampleRates Map<File, Hz|null>, for the size a mix comes to
  * @param mixQuality  'full' or 'small', the quality of a mix of several
  *                    recordings on one document, and onMixQuality to change it
+ * @param plain       no numbered heading: the files and Add files only (the
+ *                    ELAN wizard's step, which has its own title)
  */
 export const ElanFiles = ({
   step = 1,
@@ -109,6 +111,7 @@ export const ElanFiles = ({
   sampleRates = null,
   mixQuality = 'full',
   onMixQuality = null,
+  plain = false,
 }) => {
   const [showAll, setShowAll] = useState(false);
   if (!files?.length && !mediaFiles?.length) return null;
@@ -225,8 +228,9 @@ export const ElanFiles = ({
     </Row>
   );
 
+  const Section = plain ? PlainSection : ElanSection;
   return (
-    <ElanSection
+    <Section
       step={step}
       title={t('Files')}
       note={
@@ -519,6 +523,14 @@ export const ElanFiles = ({
           </div>
         )
       )}
-    </ElanSection>
+    </Section>
   );
 };
+
+// The files with Add files above them, and nothing else of a heading.
+const PlainSection = ({ aside, children }) => (
+  <div className="flex flex-col gap-3">
+    {aside && <div className="flex justify-end">{aside}</div>}
+    {children}
+  </div>
+);

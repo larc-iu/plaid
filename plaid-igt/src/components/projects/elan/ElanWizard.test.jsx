@@ -1,0 +1,300 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { renderComponent } from '@ui/test/renderComponent.jsx';
+
+// The ELAN wizard's steps on made-up files: one question a screen with the
+// likeliest answer checked, real radios that Enter goes on from, a preview
+// of a real sentence beside each step, Back that loses nothing, the review
+// table, and the old screen and the wizard each naming the files it does
+// not read. Nothing is imported.
+
+const auth = vi.hoisted(() => ({
+  client: {
+    server: { limits: async () => null },
+    projects: { get: async () => ({ id: 'p1', name: 'Corpus' }) },
+  },
+  user: { id: 'u', isAdmin: true },
+}));
+vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => auth }));
+vi.mock('@/hooks/useClientApart', () => ({ useClientApart: (c) => c }));
+vi.mock('@/utils/feedback', () => ({
+  notifyError: vi.fn(),
+  notifySuccess: vi.fn(),
+  notifyWarning: vi.fn(),
+  notifyInfo: vi.fn(),
+  humanizeError: (e) => String(e?.message ?? e),
+}));
+vi.mock('../useMaintainersOnly.js', () => ({ useMaintainersOnly: () => true }));
+vi.mock('../../../import/stamps', async (real) => ({
+  ...(await real()),
+  priorImports: async () => ({ find: () => null }),
+  rereadPriorImports: () => {},
+}));
+// What the project has: a translation field.
+vi.mock('../../../domain/fieldInventory', () => ({
+  existingFields: () => ({ Sentence: [{ id: 'f1', name: 'Translation' }], Word: [], Morpheme: [] }),
+}));
+vi.mock('../../../export/exportLayers', () => ({
+  discoverExportLayers: () => ({ fieldLangs: {} }),
+}));
+vi.mock('@/domain/igtConfig', async (real) => ({ ...(await real()), readImportState: () => null }));
+vi.mock('@/utils/tokenizationUtils', async (real) => ({
+  ...(await real()),
+  getIgnoredTokensConfig: () => undefined,
+}));
+
+const { ImportElanWizard } = await import('../ImportElanWizard.jsx');
+const { ImportElanDocuments } = await import('../ImportElanDocuments.jsx');
+
+// Sentences `utt`, words `wd` under them, a translation `ft` of each
+// sentence, and a part of speech `ps` of each word. `ft` is `free` when
+// `free` is set, which makes a second layout.
+const eaf = ({ free = false } = {}) => {
+  const ref = (id, of, v, prev) =>
+    `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>hola amigos</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="utt">${ref('w1', 'a1', 'hola')}${ref('w2', 'a1', 'amigos', 'w1')}</TIER>
+<TIER TIER_ID="ps" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="wd">${ref('p1', 'w1', 'INTJ')}${ref('p2', 'w2', 'NOUN')}</TIER>
+<TIER TIER_ID="${free ? 'free' : 'ft'}" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref('f1', 'a1', 'hello friends')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+};
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+let view;
+afterEach(async () => {
+  await view?.unmount();
+  view = null;
+});
+
+const mount = async (element = <ImportElanWizard />, path = 'import-elan') => {
+  view = await renderComponent(
+    <MemoryRouter initialEntries={[`/projects/p1/${path}`]}>
+      <Routes>
+        <Route path={`/projects/:projectId/${path}`} element={element} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await view.step(settle);
+};
+
+const choose = async (files, until) => {
+  const input = view.container.querySelector('input[type="file"]');
+  Object.defineProperty(input, 'files', { value: files, configurable: true });
+  await view.step(async () => {
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    for (let i = 0; i < 50 && !until(); i += 1) await settle();
+  });
+};
+
+const text = () => view.container.textContent;
+const card = () => view.container.querySelector('form');
+const title = () => card().querySelector('h2').textContent;
+const button = (name) =>
+  [...view.container.querySelectorAll('button')].find((b) => b.textContent.trim() === name);
+const press = (name) =>
+  view.step(async () => {
+    button(name).click();
+    await settle();
+  });
+const radios = () =>
+  [...card().querySelectorAll('input[type="radio"]')].map((r) => ({
+    label: r.closest('label').textContent,
+    checked: r.checked,
+    el: r,
+  }));
+const checked = () => radios().find((r) => r.checked)?.label;
+const preview = () => view.container.querySelector('aside').textContent;
+
+const openWith = async (files = [new File([eaf()], 'a.eaf')]) => {
+  await mount();
+  await choose(files, () => text().includes('a.eaf'));
+};
+
+describe('the ELAN wizard', () => {
+  it('starts on the files, and goes on once there are some', async () => {
+    await mount();
+    expect(title()).toBe('Files');
+    expect(button('Next').disabled).toBe(true);
+    expect(button('Back').disabled).toBe(true);
+    expect(preview()).toContain('Nothing yet.');
+    await choose([new File([eaf()], 'a.eaf')], () => text().includes('a.eaf'));
+    expect(button('Next').disabled).toBe(false);
+  });
+
+  it('names a TextGrid it does not read, with the way to the screen that does', async () => {
+    await mount();
+    await choose([new File(['x'], 'b.TextGrid'), new File([eaf()], 'a.eaf')], () =>
+      text().includes('a.eaf'),
+    );
+    expect(text()).toContain('Not read: b.TextGrid');
+    const link = [...view.container.querySelectorAll('a')].find(
+      (a) => a.textContent === 'Add documents from Praat or subtitles',
+    );
+    expect(link.getAttribute('href')).toBe('/projects/p1/import-praat-subtitles');
+  });
+
+  it('asks the sentences, the likeliest checked, with counts and examples, and a preview', async () => {
+    await openWith();
+    await press('Next');
+    expect(title()).toBe('Sentences');
+    expect(text()).toContain('Which tier?');
+    expect(checked()).toBe('utt 1 annotationhola amigos');
+    expect(preview()).toContain('hola');
+    expect(preview()).toContain('amigos');
+  });
+
+  it('goes on with Enter on a choice, and Back loses nothing', async () => {
+    await openWith();
+    await press('Next');
+    await view.step(async () => {
+      radios()[0].el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await settle();
+    });
+    expect(title()).toBe('Words');
+    // None for the words, then back and forth.
+    await view.step(async () => {
+      radios().at(-1).el.click();
+      await settle();
+    });
+    expect(checked()).toBe('Nonesplit at spaces');
+    await press('Next');
+    await press('Back');
+    expect(title()).toBe('Words');
+    expect(checked()).toBe('Nonesplit at spaces');
+  });
+
+  it('asks each other tier on its own screen, offering the project’s fields at its level', async () => {
+    await openWith();
+    await press('Next'); // Sentences
+    await press('Next'); // Words
+    await press('Next'); // ps
+    expect(title()).toBe('ps');
+    expect(text()).toContain('1 of 2, one value per word');
+    expect(radios().map((r) => r.label)).toEqual(['New field', 'Skip']);
+    expect(checked()).toBe('New field');
+    expect(card().querySelector('input[aria-label="Field name"]').value).toBe('ps');
+    await press('Next');
+    expect(title()).toBe('ft');
+    expect(text()).toContain('2 of 2, one value per sentence');
+    expect(radios().map((r) => r.label)).toEqual(['Translation', 'New field', 'Skip']);
+    expect(checked()).toBe('New field');
+    await view.step(async () => {
+      radios()[0].el.click();
+      await settle();
+    });
+    expect(checked()).toBe('Translation');
+    expect(preview()).toContain('INTJ');
+    expect(preview()).toContain('hello friends');
+  });
+
+  it('shows the whole mapping on the review, every row changeable, then Import', async () => {
+    await openWith();
+    for (let i = 0; i < 5; i += 1) await press('Next');
+    expect(title()).toBe('Review');
+    const rows = [...card().querySelectorAll('tbody tr')].map((tr) =>
+      [...tr.querySelectorAll('td')].map((td) => td.textContent),
+    );
+    expect(rows.map((r) => r[0])).toEqual(['utt', 'wd', 'ps', 'ft']);
+    const becomes = (name) => card().querySelector(`select[aria-label="What ${name} becomes"]`);
+    expect(becomes('wd').value).toBe('word');
+    expect(becomes('ft').value).toBe('sentenceField');
+    expect(button('Import 1 document').disabled).toBe(false);
+    // The rarer roles are there too.
+    await view.step(async () => {
+      const select = becomes('ps');
+      select.value = 'orthography';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+    });
+    expect(becomes('ps').value).toBe('orthography');
+    expect(card().querySelector('input[aria-label="Orthography name for ps"]').value).toBe('ps');
+  });
+
+  it('asks a second layout only about the tier the first did not have, naming its files', async () => {
+    await openWith([new File([eaf()], 'a.eaf'), new File([eaf({ free: true })], 'b.eaf')]);
+    for (let i = 0; i < 5; i += 1) await press('Next');
+    expect(title()).toBe('free');
+    expect(text()).toContain('b.eaf, 1 of 1, one value per sentence');
+    await press('Next');
+    expect(title()).toBe('Review');
+  });
+});
+
+// Two top tiers, ID and Pause, Pause filled or left blank: one layout, whose
+// sentences are Pause, the tier of more annotations.
+const pauses = (values) => {
+  const slots = values
+    .map(
+      (_, i) =>
+        `<TIME_SLOT TIME_SLOT_ID="t${i}a" TIME_VALUE="${i * 1000}"/><TIME_SLOT TIME_SLOT_ID="t${i}b" TIME_VALUE="${i * 1000 + 900}"/>`,
+    )
+    .join('');
+  const tier = (id, vs) =>
+    `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="utt">${vs
+      .map(
+        (v, i) =>
+          `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}${i}" TIME_SLOT_REF1="t${i}a" TIME_SLOT_REF2="t${i}b"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`,
+      )
+      .join('')}</TIER>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${slots}</TIME_ORDER>
+${tier('ID', ['1', '2'])}
+${tier('Pause', values)}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`;
+};
+
+describe('a file with no sentences', () => {
+  const toReview = async () => {
+    for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
+  };
+
+  it('is named on the review, and does not stop the import', async () => {
+    await mount();
+    await choose(
+      [
+        new File([pauses(['uh', 'um', 'hm'])], 'a.eaf'),
+        new File([pauses(['ah', 'oh', 'eh'])], 'y.eaf'),
+        new File([pauses(['', '', ''])], 'z.eaf'),
+      ],
+      () => text().includes('z.eaf'),
+    );
+    await toReview();
+    expect(text()).toContain('1 of 3 files has no sentences: z.eaf.');
+    expect(button('Import 3 documents').disabled).toBe(false);
+  });
+
+  it('with nothing to be the sentences, is named and holds the import', async () => {
+    // A file whose only tier holds blank annotations: a layout of its own,
+    // with no tier to offer for the sentences.
+    const blank = eaf()
+      .replace('hola amigos', ' ')
+      .replace(/<TIER TIER_ID="(wd|ps|ft)"[^]*?<\/TIER>/g, '');
+    await openWith([new File([eaf()], 'a.eaf'), new File([blank], 'c.eaf')]);
+    await toReview();
+    expect(text()).toContain('1 of 2 files has no tier mapped to Sentences: c.eaf.');
+    expect(button('Import 2 documents').disabled).toBe(true);
+  });
+});
+
+describe('the screen for Praat and subtitles', () => {
+  it('names an .eaf it does not read, with the way to the wizard', async () => {
+    await mount(<ImportElanDocuments />, 'import-praat-subtitles');
+    await choose([new File([eaf()], 'a.eaf')], () => text().includes('Not read'));
+    expect(text()).toContain('Not read: a.eaf');
+    const link = [...view.container.querySelectorAll('a')].find(
+      (a) => a.textContent === 'Add documents from ELAN',
+    );
+    expect(link.getAttribute('href')).toBe('/projects/p1/import-elan');
+  });
+});

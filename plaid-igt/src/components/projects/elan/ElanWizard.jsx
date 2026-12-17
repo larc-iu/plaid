@@ -1,0 +1,771 @@
+// The ELAN import as a wizard: one question a screen, the likeliest answer
+// preselected, a preview of a real sentence beside every step, and a review
+// of the whole mapping in one table before Import. The questions and what
+// each answer does are the pure wizard's (import/elan/wizard.js): every
+// click here goes through its `answer`, so an assistant answering the same
+// questions gets the same import. The run is useElanAdditionRun's, which the
+// Praat and subtitle screen runs too.
+
+import { useEffect, useRef, useState } from 'react';
+import { RefreshCw, Square } from 'lucide-react';
+import { Button } from '@ui/components/ui/button';
+import { Input } from '@ui/components/ui/input';
+import { cn } from '@ui/lib/utils';
+import { TYPE } from '@ui/lib/typeScale.js';
+import { isEnter } from '@ui/lib/chords.js';
+import { t } from '@ui/lib/i18n.js';
+import { examplesOf, FILES_STEP, QUESTION, REVIEW_STEP, SEPARATE } from '@/import/elan/wizard';
+import { fieldTierEntries, TEXT_FROM } from '@/import/elan/session';
+import { NAMED_ROLES, nodeLabel, ROLES, SCOPE_OF_ROLE } from '@/import/elan/schema';
+import { defaultFieldName } from '@/import/elan/buildDocuments';
+import { ROLE_CHOICES } from '@/import/elan/roleChoices';
+import { fieldWorksFieldNames, suggestFieldNames } from '../../../import/elan/tierNaming';
+import { similarField } from '../../../import/elan/fieldTargets';
+import { existingFields } from '../../../domain/fieldInventory';
+import { discoverExportLayers } from '../../../export/exportLayers';
+import { getIgnoredTokensConfig } from '@/utils/tokenizationUtils';
+import { notifyError, humanizeError } from '@/utils/feedback';
+import { useServerLimits } from '@/hooks/useServerLimits';
+import { FileDropZone } from '../ImportPanels.jsx';
+import { ElanFiles } from './ElanFiles.jsx';
+import { ElanPreview } from './ElanPreview.jsx';
+import { ElanProblems } from './ElanTierReview.jsx';
+import { RefusedFiles } from './RefusedFiles.jsx';
+import { withoutOthers } from './splitPicked.js';
+import { useElanWizard } from './useElanWizard';
+import { useElanAdditionRun } from './useElanAdditionRun';
+import { AdditionDone, AdditionStatus } from './ElanAdditionRun.jsx';
+import { useMediaDurations } from './useMediaDurations';
+import { useMediaSampleRates } from './useMediaSampleRates';
+import { useRecordingConversion } from './useRecordingConversion';
+import { elanCounts } from '@/import/elan/preview.js';
+
+// The steps in the order they come, by kind, as the strip above names them.
+const KINDS = [
+  FILES_STEP,
+  QUESTION.SAME,
+  QUESTION.SENTENCES,
+  QUESTION.WORDS,
+  QUESTION.MORPHEMES,
+  QUESTION.TIER,
+  REVIEW_STEP,
+];
+const kindOf = (step) => step.split(':')[0];
+const kindLabel = (kind) =>
+  ({
+    [FILES_STEP]: t('Files'),
+    [QUESTION.SAME]: t('Same tier'),
+    [QUESTION.SENTENCES]: t('Sentences'),
+    [QUESTION.WORDS]: t('Words'),
+    [QUESTION.MORPHEMES]: t('Morphemes'),
+    [QUESTION.TIER]: t('Other tiers'),
+    [REVIEW_STEP]: t('Review'),
+  })[kind];
+
+const FIELD_ROLE_OF_SCOPE = Object.fromEntries(
+  Object.entries(SCOPE_OF_ROLE).map(([role, scope]) => [scope, role]),
+);
+const ROLE_LABEL = Object.fromEntries(ROLE_CHOICES);
+const NEW_FIELD = '__new__';
+
+/** A tier's example values, in the language font. */
+const Examples = ({ values }) =>
+  values.length > 0 && (
+    <span className="mt-1 flex flex-wrap gap-1">
+      {values.map((v) => (
+        <span key={v} className="font-text rounded border bg-muted/40 px-1.5 text-sm" dir="auto">
+          {v}
+        </span>
+      ))}
+    </span>
+  );
+
+/** A tier as a choice names it: name, count, examples. */
+const TierText = ({ tier, count, examples }) => (
+  <>
+    <span className="font-medium">{tier}</span>{' '}
+    <span className="text-xs text-muted-foreground">
+      {t('{n, plural, one {# annotation} other {# annotations}}', { n: count })}
+    </span>
+    <Examples values={examples} />
+  </>
+);
+
+/** One choice of a question: a real radio and its label. */
+const Option = ({ name, checked, onChoose, disabled, children }) => (
+  <label
+    className={cn(
+      'flex cursor-pointer items-start gap-3 rounded-md border px-3.5 py-2.5',
+      checked ? 'border-primary bg-primary/5' : 'hover:border-primary/60',
+    )}
+  >
+    <input
+      type="radio"
+      name={name}
+      checked={checked}
+      disabled={disabled}
+      onChange={onChoose}
+      className="mt-1 accent-primary"
+    />
+    <span className="min-w-0 flex-1">{children}</span>
+  </label>
+);
+
+/** Files, and a line saying which, for a question asked of some of them. */
+const filesLine = (q) =>
+  q.groups > 1
+    ? q.files.length > 3
+      ? t('{files} and {n} more', { files: q.files.slice(0, 3).join(', '), n: q.files.length - 3 })
+      : q.files.join(', ')
+    : null;
+
+const StepTitle = ({ title, sub = null }) => (
+  <div className="mb-3">
+    <h2 className={TYPE.section}>{title}</h2>
+    {sub && <p className="text-sm text-muted-foreground">{sub}</p>}
+  </div>
+);
+
+/** Which tier holds the sentences, the words or the morphemes. */
+const SpineStep = ({ q, onAnswer }) => {
+  const title = {
+    [QUESTION.SENTENCES]: t('Sentences'),
+    [QUESTION.WORDS]: t('Words'),
+    [QUESTION.MORPHEMES]: t('Morphemes'),
+  }[q.kind];
+  return (
+    <fieldset>
+      <legend className="sr-only">{title}</legend>
+      <StepTitle title={title} sub={filesLine(q) ?? t('Which tier?')} />
+      <div className="flex flex-col gap-2">
+        {q.candidates.map((c) => (
+          <Option
+            key={c.row}
+            name={q.id}
+            checked={q.value === c.row}
+            onChoose={() => onAnswer(c.row)}
+          >
+            <TierText {...c} />
+          </Option>
+        ))}
+        {q.kind !== QUESTION.SENTENCES && (
+          <Option name={q.id} checked={q.value === null} onChoose={() => onAnswer(null)}>
+            <span className="font-medium">{t('None')}</span>
+            {q.kind === QUESTION.WORDS && (
+              <span className="ms-2 text-xs text-muted-foreground">{t('split at spaces')}</span>
+            )}
+          </Option>
+        )}
+      </div>
+    </fieldset>
+  );
+};
+
+/** Two tier names that read alike: keep both, or merge them as one. */
+const SameStep = ({ q, onAnswer }) => (
+  <fieldset>
+    <legend className="sr-only">{t('Same tier?')}</legend>
+    <StepTitle title={t('Same tier?')} />
+    <div className="mb-3 flex flex-col gap-2">
+      {q.tiers.map((tier) => (
+        <div key={tier.tier}>
+          <TierText {...tier} />
+        </div>
+      ))}
+    </div>
+    <div className="flex flex-col gap-2">
+      <Option name={q.id} checked={q.value === SEPARATE} onChoose={() => onAnswer(SEPARATE)}>
+        {t('Keep both')}
+      </Option>
+      {q.names.map((name) => (
+        <Option key={name} name={q.id} checked={q.value === name} onChoose={() => onAnswer(name)}>
+          {t('Merge as “{name}”', { name })}
+        </Option>
+      ))}
+    </div>
+  </fieldset>
+);
+
+const levelText = (level) =>
+  t(
+    '{level, select, Sentence {one value per sentence} Word {one value per word} Morpheme {one value per morpheme} other {}}',
+    { level: level ?? 'none' },
+  );
+
+/** What one more tier becomes: a field of the project, a new one, or nothing. */
+const TierStep = ({ q, index, count, onAnswer }) => {
+  const role = FIELD_ROLE_OF_SCOPE[q.level];
+  const fresh = q.candidates.find((c) => c.new);
+  // The name in the new field's box: the answer's when it is the new field.
+  const [typed, setTyped] = useState(q.value.new ? q.value.name : (fresh?.name ?? ''));
+  // A field answer that names none of the fields listed is the new one.
+  const isNew =
+    !!q.value.new ||
+    (!!fresh &&
+      q.value.role === role &&
+      !q.candidates.some((c) => !c.new && c.role === role && c.name === q.value.name));
+  const chosen = (c) =>
+    c.new
+      ? isNew
+      : !isNew && c.role === q.value.role && (c.role !== role || c.name === q.value.name);
+  const sub = [filesLine(q), t('{i} of {n}', { i: index + 1, n: count }), levelText(q.level)]
+    .filter(Boolean)
+    .join(', ');
+  return (
+    <fieldset>
+      <legend className="sr-only">{q.tier}</legend>
+      <StepTitle title={q.tier} sub={sub} />
+      <div className="mb-3">
+        <Examples values={q.examples} />
+      </div>
+      <div className="flex flex-col gap-2">
+        {q.candidates.map((c) => (
+          <Option
+            key={c.new ? NEW_FIELD : `${c.role}:${c.name ?? ''}`}
+            name={q.id}
+            checked={chosen(c)}
+            onChoose={() =>
+              onAnswer(
+                c.new
+                  ? { role, name: typed, new: true }
+                  : c.name != null
+                    ? { role: c.role, name: c.name }
+                    : { role: c.role },
+              )
+            }
+          >
+            {c.new ? (
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{t('New field')}</span>
+                <Input
+                  aria-label={t('Field name')}
+                  value={typed}
+                  className="h-8 w-56"
+                  onChange={(e) => {
+                    setTyped(e.target.value);
+                    onAnswer({ role, name: e.target.value, new: true });
+                  }}
+                />
+              </span>
+            ) : c.role === ROLES.OFF ? (
+              <span className="font-medium">{t('Skip')}</span>
+            ) : c.role === role ? (
+              <span className="font-medium">{c.name}</span>
+            ) : (
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{t(ROLE_LABEL[c.role])}</span>
+                {c.role === ROLES.ORTHOGRAPHY && (
+                  <Input
+                    aria-label={t('Orthography name')}
+                    value={chosen(c) ? (q.value.name ?? '') : (c.name ?? '')}
+                    className="h-8 w-56"
+                    onChange={(e) => onAnswer({ role: c.role, name: e.target.value })}
+                  />
+                )}
+              </span>
+            )}
+          </Option>
+        ))}
+      </div>
+    </fieldset>
+  );
+};
+
+/** A field name: one of the project's, or a new one typed. */
+const FieldName = ({ label, value, scope, fields, disabled, onName }) => {
+  const known = fields[scope] ?? [];
+  const [creating, setCreating] = useState(!known.includes(value));
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      {known.length > 0 && (
+        <select
+          aria-label={label}
+          className="h-8 rounded-md border bg-background px-2 text-sm"
+          disabled={disabled}
+          value={creating ? NEW_FIELD : value}
+          onChange={(e) => {
+            const next = e.target.value;
+            setCreating(next === NEW_FIELD);
+            if (next !== NEW_FIELD) onName(next);
+          }}
+        >
+          {known.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+          <option value={NEW_FIELD}>{t('New field')}</option>
+        </select>
+      )}
+      {(creating || !known.length) && (
+        <Input
+          aria-label={known.length ? t('New field name for {name}', { name: label }) : label}
+          value={value}
+          disabled={disabled}
+          className="h-8 w-44"
+          onChange={(e) => onName(e.target.value)}
+        />
+      )}
+    </span>
+  );
+};
+
+/** The whole mapping in one table, every row changeable. */
+const ReviewStep = ({ wiz, build, fields, disabled }) => {
+  const s = wiz.session;
+  const rows = (s.comparison?.nodes ?? []).filter((n) => n.annotationCount > 0);
+  const setRow = (key, role, name) =>
+    wiz.answer(`row:${key}`, name != null ? { role, name } : { role });
+  return (
+    <div>
+      <StepTitle title={t('Review')} />
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b text-left text-xs text-muted-foreground">
+              <th className="py-1.5 pe-3 font-medium">{t('Tier')}</th>
+              <th className="py-1.5 pe-3 font-medium">{t('Examples')}</th>
+              <th className="py-1.5 font-medium">{t('Becomes')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const role = s.roles[row.key] ?? ROLES.OFF;
+              const name = s.fieldNames[row.key] ?? '';
+              const label = nodeLabel(row);
+              const from = build?.textFrom?.[row.key];
+              const scope = SCOPE_OF_ROLE[role];
+              return (
+                <tr key={row.key} className="border-b align-top">
+                  <td
+                    className="py-2 pe-3 font-medium"
+                    style={{ paddingInlineStart: `${row.depth * 12}px` }}
+                  >
+                    {label}
+                  </td>
+                  <td className="font-text py-2 pe-3" dir="auto">
+                    {examplesOf(s, row).slice(0, 3).join(', ')}
+                  </td>
+                  <td className="py-2">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label={t('What {name} becomes', { name: label })}
+                        className="h-8 rounded-md border bg-background px-2 text-sm"
+                        disabled={disabled}
+                        value={role}
+                        onChange={(e) =>
+                          setRow(
+                            row.key,
+                            e.target.value,
+                            NAMED_ROLES.has(e.target.value) ? name || defaultFieldName(row) : null,
+                          )
+                        }
+                      >
+                        {ROLE_CHOICES.map(([value, text]) => (
+                          <option key={value} value={value}>
+                            {t(text)}
+                          </option>
+                        ))}
+                      </select>
+                      {scope && (
+                        <FieldName
+                          key={`${row.key}:${scope}`}
+                          label={t('Field for {name}', { name: label })}
+                          value={name}
+                          scope={scope}
+                          fields={fields}
+                          disabled={disabled}
+                          onName={(n) => setRow(row.key, role, n)}
+                        />
+                      )}
+                      {role === ROLES.ORTHOGRAPHY && (
+                        <Input
+                          aria-label={t('Orthography name for {name}', { name: label })}
+                          value={name}
+                          disabled={disabled}
+                          className="h-8 w-44"
+                          onChange={(e) => setRow(row.key, role, e.target.value)}
+                        />
+                      )}
+                      {role === ROLES.UTTERANCE && from && (
+                        <select
+                          aria-label={t('Text of {name}', { name: label })}
+                          className="h-8 rounded-md border bg-background px-2 text-sm"
+                          disabled={disabled}
+                          value={from.value}
+                          onChange={(e) => wiz.answer(`text:${row.key}`, e.target.value)}
+                        >
+                          <option value={TEXT_FROM.TIER}>{t('Text from this tier')}</option>
+                          <option value={TEXT_FROM.WORDS}>{t('Text from the words')}</option>
+                        </select>
+                      )}
+                      {role === ROLES.UTTERANCE &&
+                        from?.value === TEXT_FROM.WORDS &&
+                        from.keepsField && (
+                          <FieldName
+                            key={`${row.key}:kept`}
+                            label={t('Field for {name}', { name: label })}
+                            value={name}
+                            scope={SCOPE_OF_ROLE[ROLES.SENTENCE_FIELD]}
+                            fields={fields}
+                            disabled={disabled}
+                            onName={(n) => setRow(row.key, role, n)}
+                          />
+                        )}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
+/** The strip of steps: what is done can be gone back to. */
+const StepStrip = ({ steps, at, onGo }) => {
+  const kinds = KINDS.filter((kind) => steps.some((s) => kindOf(s) === kind));
+  const here = kinds.indexOf(kindOf(at));
+  return (
+    <ol className="mb-4 flex flex-wrap gap-1.5" aria-label={t('Steps')}>
+      {kinds.map((kind, i) => {
+        const label = `${i + 1}. ${kindLabel(kind)}`;
+        const cls = 'rounded-full border px-2.5 py-0.5 text-xs';
+        return (
+          <li key={kind}>
+            {i < here ? (
+              <button
+                type="button"
+                className={cn(cls, 'border-primary text-primary hover:bg-primary/5')}
+                onClick={() => onGo(steps.find((s) => kindOf(s) === kind))}
+              >
+                {label}
+              </button>
+            ) : (
+              <span
+                aria-current={i === here ? 'step' : undefined}
+                className={cn(
+                  cls,
+                  i === here
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'text-muted-foreground',
+                )}
+              >
+                {label}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+};
+
+/**
+ * The wizard for adding .eaf files to `project`, which it was read as.
+ * `client` is the run's own client, `onProject` given the project as a run
+ * left it.
+ */
+export const ElanWizard = ({ client, project, onProject }) => {
+  const projectId = project.id;
+  const projectHref = `/projects/${projectId}`;
+  const fileInputRef = useRef(null);
+  const cardRef = useRef(null);
+  const [reading, setReading] = useState(false);
+  const [refused, setRefused] = useState([]);
+  const [mixQuality, setMixQuality] = useState('full');
+
+  // The project's fields, the choices each tier question offers.
+  const [setup] = useState(() => {
+    const fields = existingFields(project);
+    const names = Object.fromEntries(
+      Object.entries(fields).map(([scope, list]) => [scope, list.map((f) => f.name)]),
+    );
+    const fieldLangs = discoverExportLayers(project).fieldLangs;
+    // A new field is named as the FLEx importer would name it when the tier
+    // is FieldWorks-shaped, else after the tier.
+    const newName = (row) =>
+      fieldWorksFieldNames(
+        [{ key: row.key, name: defaultFieldName(row) }],
+        Object.values(fieldLangs),
+      )[row.key] ?? defaultFieldName(row);
+    // Every tier placed on the project's own fields where it can be: by the
+    // FieldWorks naming convention, then by a name that reads alike.
+    const namesFor = (nodes, roles) => {
+      const entries = fieldTierEntries(nodes, roles);
+      const placed = suggestFieldNames(entries, fields, fieldLangs);
+      for (const e of entries) {
+        if (placed[e.key]) continue;
+        const alike = similarField(fields, e.scope, e.name);
+        if (alike) placed[e.key] = alike;
+      }
+      const fresh = fieldWorksFieldNames(
+        entries.filter((e) => !placed[e.key]),
+        Object.values(fieldLangs),
+      );
+      return { ...fresh, ...placed };
+    };
+    return {
+      names,
+      options: { fields: names, newName, schema: { skipEmptyTiers: true, namesFor } },
+    };
+  });
+
+  const wiz = useElanWizard({
+    options: setup.options,
+    ignoredTokens: getIgnoredTokensConfig(project),
+  });
+  const limits = useServerLimits();
+  const conversion = useRecordingConversion(wiz.setMediaFiles);
+  const durations = useMediaDurations(wiz.mediaFiles);
+  const sampleRates = useMediaSampleRates(wiz.mediaFiles);
+  const run = useElanAdditionRun({
+    client,
+    projectId,
+    project,
+    onProject,
+    files: wiz.files,
+    limits,
+  });
+
+  const at = wiz.wizard.at;
+  const q = wiz.questions.find((x) => x.id === at) ?? null;
+  const steps = [FILES_STEP, ...wiz.questions.map((x) => x.id), REVIEW_STEP];
+  const editable = run.status === 'idle';
+
+  // On each step, the chosen answer has the focus, so the keys go on.
+  useEffect(() => {
+    const card = cardRef.current;
+    const target = card?.querySelector('input:checked') ?? card?.querySelector('input, select');
+    target?.focus({ preventScroll: true });
+  }, [at]);
+
+  const handleFiles = async (picked) => {
+    if (!picked || picked.length === 0) return;
+    const { kept, refused: others } = withoutOthers(picked);
+    setRefused(others);
+    if (!kept.length) return;
+    setReading(true);
+    try {
+      await wiz.readFiles(kept);
+    } catch (e) {
+      console.error('ELAN read failed:', e);
+      notifyError(humanizeError(e), t('Failed to read the files'));
+    } finally {
+      setReading(false);
+    }
+  };
+
+  // A field or orthography with no name cannot be imported.
+  const unnamed = (wiz.session.comparison?.nodes ?? []).some(
+    (n) =>
+      NAMED_ROLES.has(wiz.session.roles[n.key]) &&
+      !String(wiz.session.fieldNames[n.key] ?? '').trim(),
+  );
+  const canNext =
+    at === FILES_STEP
+      ? !!wiz.files?.length && !reading
+      : q?.kind === QUESTION.TIER && q.value.role !== ROLES.OFF && q.value.name != null
+        ? !!String(q.value.name).trim()
+        : at !== REVIEW_STEP;
+  const canRun = editable && at === REVIEW_STEP && !!wiz.build && !unnamed;
+
+  const startImport = () =>
+    run.start({
+      build: wiz.build,
+      mixQuality,
+      mapping: {
+        roles: wiz.session.roles,
+        fieldNames: wiz.session.fieldNames,
+        textFrom: Object.fromEntries(
+          Object.entries(wiz.build?.textFrom ?? {}).map(([key, from]) => [key, from.value]),
+        ),
+        files: (wiz.files || []).map((f) => f.fileName),
+      },
+    });
+
+  const goNext = () => {
+    if (canNext) wiz.next();
+  };
+
+  if (run.status === 'done' && run.results) {
+    return <AdditionDone run={run} projectHref={projectHref} />;
+  }
+
+  // The tier questions of the step's layout, for "2 of 5".
+  const tierQuestions =
+    q?.kind === QUESTION.TIER
+      ? wiz.questions.filter((x) => x.kind === QUESTION.TIER && x.group === q.group)
+      : [];
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".eaf,audio/*,video/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          handleFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+      <section className="min-w-0">
+        <StepStrip steps={steps} at={at} onGo={wiz.goTo} />
+        <form
+          ref={cardRef}
+          className="rounded-lg border bg-card p-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            goNext();
+          }}
+          onKeyDown={(e) => {
+            // Enter on a choice goes on, as it does in a text box.
+            if (isEnter(e) && e.target.type === 'radio') {
+              e.preventDefault();
+              goNext();
+            }
+          }}
+        >
+          {at === FILES_STEP && (
+            <div>
+              <StepTitle title={t('Files')} />
+              <div className="flex flex-col gap-3">
+                <RefusedFiles
+                  names={refused}
+                  to={`/projects/${projectId}/import-praat-subtitles`}
+                  linkLabel={t('Add documents from Praat or subtitles')}
+                />
+                {wiz.files?.length ? (
+                  <ElanFiles
+                    plain
+                    files={wiz.files}
+                    mediaFiles={wiz.mediaFiles}
+                    media={wiz.media}
+                    durations={durations}
+                    sampleRates={sampleRates}
+                    mixQuality={mixQuality}
+                    onMixQuality={setMixQuality}
+                    maxBytes={limits?.mediaFileBytes ?? null}
+                    editable={editable}
+                    converting={conversion.converting}
+                    documents={wiz.build?.documents ?? null}
+                    imported={run.imported}
+                    projectId={projectId}
+                    priorMode={run.priorMode}
+                    onPriorMode={run.setPriorMode}
+                    onAddFiles={() => fileInputRef.current?.click()}
+                    onRemoveEaf={wiz.removeEaf}
+                    onRemoveMedia={wiz.removeMedia}
+                    onConvert={conversion.convertRecordings}
+                    onStopConverting={conversion.stopConverting}
+                    recordMediaName={wiz.recordMediaName}
+                    onRecordMediaName={wiz.setRecordMediaName}
+                  />
+                ) : (
+                  <FileDropZone
+                    onFiles={handleFiles}
+                    hint={t('Drop .eaf files and their recordings here.')}
+                    onChoose={() => fileInputRef.current?.click()}
+                    chooseLabel={t('Choose files')}
+                  />
+                )}
+                {(reading || wiz.decoding) && (
+                  <p className="text-sm text-muted-foreground" aria-live="polite">
+                    {wiz.decoding
+                      ? t('Converting {name} to PCM WAV.', { name: wiz.decoding })
+                      : t('Reading files…')}
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+          {q?.kind === QUESTION.SAME && (
+            <SameStep q={q} onAnswer={(v) => wiz.answer(q.id, v, { stay: true })} />
+          )}
+          {(q?.kind === QUESTION.SENTENCES ||
+            q?.kind === QUESTION.WORDS ||
+            q?.kind === QUESTION.MORPHEMES) && (
+            <SpineStep q={q} onAnswer={(v) => wiz.answer(q.id, v, { stay: true })} />
+          )}
+          {q?.kind === QUESTION.TIER && (
+            <TierStep
+              key={q.id}
+              q={q}
+              index={tierQuestions.indexOf(q)}
+              count={tierQuestions.length}
+              onAnswer={(v) => wiz.answer(q.id, v, { stay: true })}
+            />
+          )}
+          {at === REVIEW_STEP && (
+            <div className="flex flex-col gap-4">
+              <ReviewStep wiz={wiz} build={wiz.build} fields={setup.names} disabled={!editable} />
+              <ElanProblems
+                batch={{ build: wiz.build, problems: wiz.problems }}
+                showSkipped={false}
+              />
+              <AdditionStatus run={run} />
+            </div>
+          )}
+
+          <div className="mt-5 flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={wiz.back}
+              disabled={at === FILES_STEP || !editable}
+            >
+              {t('Back')}
+            </Button>
+            <span className="flex-1" />
+            {at === REVIEW_STEP ? (
+              <>
+                <span className="text-xs text-muted-foreground">{elanCounts(wiz.build)}</span>
+                {run.running && (
+                  <Button type="button" variant="outline" onClick={run.stop}>
+                    <Square className="h-4 w-4" /> {t('Stop')}
+                  </Button>
+                )}
+                <Button type="button" onClick={startImport} disabled={!canRun}>
+                  {run.runError ? (
+                    <>
+                      <RefreshCw className="h-4 w-4" /> {t('Retry import')}
+                    </>
+                  ) : (
+                    t('Import {n, plural, one {# document} other {# documents}}', {
+                      n: wiz.files?.length ?? 0,
+                    })
+                  )}
+                </Button>
+              </>
+            ) : (
+              <Button type="submit" disabled={!canNext}>
+                {t('Next')}
+              </Button>
+            )}
+          </div>
+        </form>
+      </section>
+      <aside className="min-w-0">
+        <div className="rounded-lg border bg-card p-4">
+          {at !== FILES_STEP && wiz.previewBuild?.documents?.length ? (
+            <ElanPreview
+              key={q?.files?.[0] ?? 'all'}
+              step={null}
+              build={wiz.previewBuild}
+              docId={q?.files?.[0] ?? null}
+            />
+          ) : (
+            <>
+              <h2 className={TYPE.card}>{t('Preview')}</h2>
+              <p className="mt-2 text-sm text-muted-foreground">{t('Nothing yet.')}</p>
+            </>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+};

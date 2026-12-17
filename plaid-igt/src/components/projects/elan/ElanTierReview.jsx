@@ -454,8 +454,12 @@ export const ElanTierReview = ({
   );
 };
 
-/** What stands between the mapping and a good import. Nothing, usually. */
-export const ElanProblems = ({ batch }) => {
+/**
+ * What stands between the mapping and a good import. Nothing, usually.
+ * `showSkipped` false leaves out what is not imported, which a table that
+ * says it on each row has said already.
+ */
+export const ElanProblems = ({ batch, showSkipped = true }) => {
   const { build, problems } = batch;
   return (
     <>
@@ -482,7 +486,7 @@ export const ElanProblems = ({ batch }) => {
         </Panel>
       )}
 
-      {build && build.stats.skipped.length > 0 && (
+      {showSkipped && build && build.stats.skipped.length > 0 && (
         <Panel
           tone="warning"
           title={(() => {

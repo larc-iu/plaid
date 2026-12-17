@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { serviceCache } from '@ui/components/assistant/jobs.js';
 
-// Suggest a mapping on the Add documents screen: drawn only with an assistant
+// Suggest a mapping on the Add documents from Praat or subtitles screen: drawn only with an assistant
 // online that takes the fill request, it sends the tiers and the table's
 // choices, puts the answer's valid rows on the table, says why, and leaves
 // the table as it was, with one line, when the answer holds nothing valid or
@@ -60,18 +60,31 @@ vi.mock('@/utils/tokenizationUtils', async (real) => ({
 
 const { ImportElanDocuments } = await import('../ImportElanDocuments.jsx');
 
-// One file: the sentences "tx", a free translation "ft" under them, and a
-// "note" tier under them that the fixed rules also take as a sentence field.
-const EAF = `<?xml version="1.0" encoding="UTF-8"?>
-<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
-<HEADER TIME_UNITS="milliseconds"/>
-<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
-<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt" PARTICIPANT="Ana" ANNOTATOR="Bea"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>hola amigos</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
-<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="free" PARENT_REF="tx"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="f1" ANNOTATION_REF="a1"><ANNOTATION_VALUE>hello friends</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
-<TIER TIER_ID="note" LINGUISTIC_TYPE_REF="free" PARENT_REF="tx"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="n1" ANNOTATION_REF="a1"><ANNOTATION_VALUE>said fast</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
-<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
-<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="free" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
-</ANNOTATION_DOCUMENT>`;
+// One Praat file: the sentences "tx", a free translation "ft" on the same
+// interval, and a "note" tier on it too, which the fixed rules also take as a
+// sentence field.
+const GRID = [
+  'File type = "ooTextFile"',
+  'Object class = "TextGrid"',
+  '0',
+  '0.9',
+  '<exists>',
+  '3',
+  ...[
+    ['tx', 'hola amigos'],
+    ['ft', 'hello friends'],
+    ['note', 'said fast'],
+  ].flatMap(([name, text]) => [
+    '"IntervalTier"',
+    `"${name}"`,
+    '0',
+    '0.9',
+    '1',
+    '0',
+    '0.9',
+    `"${text}"`,
+  ]),
+].join('\n');
 
 const ASSISTANT = (id, extras = {}) => ({
   serviceId: id,
@@ -101,11 +114,14 @@ const suggestButton = () => buttonNamed('Suggest a mapping');
 const rolesShown = () =>
   [...view.container.querySelectorAll('button[role="combobox"]')].map((b) => b.textContent.trim());
 
-const open = async (files = [new File([EAF], 'a.eaf')]) => {
+const open = async (files = [new File([GRID], 'a.TextGrid')]) => {
   view = await renderComponent(
-    <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
+    <MemoryRouter initialEntries={['/projects/p1/import-praat-subtitles']}>
       <Routes>
-        <Route path="/projects/:projectId/import-elan" element={<ImportElanDocuments />} />
+        <Route
+          path="/projects/:projectId/import-praat-subtitles"
+          element={<ImportElanDocuments />}
+        />
       </Routes>
     </MemoryRouter>,
   );
@@ -176,9 +192,9 @@ describe('Suggest a mapping', () => {
       ['t3', 'note', 't1'],
     ]);
     expect(data.tiers[0]).toMatchObject({
-      type: 'utt',
-      participants: ['Ana'],
-      annotators: ['Bea'],
+      type: 'TextGrid',
+      participants: [],
+      annotators: [],
       annotations: 1,
       sample: ['hola amigos'],
     });
@@ -282,10 +298,10 @@ describe('Suggest a mapping', () => {
 
   it('drops the answer when the files change while it is out', async () => {
     services.list = [ASSISTANT('igt:assist:a')];
-    await open([new File([EAF], 'a.eaf'), new File([EAF], 'b.eaf')]);
+    await open([new File([GRID], 'a.TextGrid'), new File([GRID], 'b.TextGrid')]);
     await waitThen(async () =>
       [...view.container.querySelectorAll('button')]
-        .find((b) => b.getAttribute('aria-label') === 'Remove b.eaf')
+        .find((b) => b.getAttribute('aria-label') === 'Remove b.TextGrid')
         .click(),
     );
   });

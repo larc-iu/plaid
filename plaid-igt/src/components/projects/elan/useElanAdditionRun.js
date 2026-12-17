@@ -1,0 +1,195 @@
+// The run of documents added to a project from annotation files: what earlier
+// imports left in the project, the choice of keeping, replacing or copying
+// those files, the run itself with its progress and its warnings, and what
+// it made. Shared by the ELAN wizard and the screen for Praat TextGrids and
+// subtitles, which differ only in how the mapping is chosen.
+//
+// The run is planned against the project as the screen read it
+// (import/elan/plan.js planElanAddition), then sent in one request, or a few
+// past the server's request size. A request that fails writes nothing. No
+// unfinished-import record is written: a project with a year of work in it
+// must keep opening. A run that stops removes the document it was making.
+
+import { useEffect, useRef, useState } from 'react';
+import { holdReload } from '@ui/lib/holdReload.js';
+import { notifyError, notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
+import { doneForRetry, ELAN_OPERATION, planElanAddition } from '../../../import/elan/plan';
+import { ingestLimitsFor, ingestStructure, splitForIngest } from '../../../import/ingest';
+import { ImportCancelled, priorImports, rereadPriorImports } from '../../../import/stamps';
+import { elanTally } from '../../../import/elan/tally';
+import { mixFiles } from '@/domain/media/mixRecordings';
+import { t } from '@ui/lib/i18n.js';
+
+/**
+ * @param client     the run's own client (useClientApart)
+ * @param projectId  the project the documents go into
+ * @param project    the project as the screen read it, null until it is
+ * @param onProject  given the project as the run left it
+ * @param files      the batch's parsed files, for which were imported before
+ * @param limits     the server's limits (useServerLimits)
+ */
+export function useElanAdditionRun({ client, projectId, project, onProject, files, limits }) {
+  // idle | running | done
+  const [status, setStatus] = useState('idle');
+  const [progress, setProgress] = useState(null);
+  const [log, setLog] = useState([]);
+  const [runError, setRunError] = useState(null);
+  const [results, setResults] = useState(null);
+  // What earlier runs already imported, by .eaf file name, and what happens
+  // to a file an earlier run finished: 'skip', 'replace' or 'copy'.
+  const [prior, setPrior] = useState(null);
+  const [priorMode, setPriorMode] = useState('skip');
+  // The files a failed run here finished, with the mapping it ran with. A
+  // retry with the same mapping keeps their documents, so Add copies does not
+  // copy them twice (doneForRetry).
+  const [finished, setFinished] = useState(null);
+  const stopRef = useRef(false);
+  // The new-version dialog waits while the run goes.
+  const running = status === 'running';
+  useEffect(() => (running ? holdReload() : undefined), [running]);
+
+  // The same listing the run itself needs, read once here so the screen can
+  // name what is already imported and hand it over rather than pay twice.
+  useEffect(() => {
+    if (!project) return undefined;
+    let cancelled = false;
+    priorImports(client, projectId)
+      .then((p) => !cancelled && setPrior(p))
+      .catch((err) => console.error('Could not read what is already imported:', err));
+    return () => {
+      cancelled = true;
+    };
+  }, [client, projectId, project]);
+
+  // Files an earlier import brought in, by .eaf file name, which is what a
+  // document's mark holds. Null until the listing is read, so no row claims
+  // "new" on a guess.
+  const imported = prior
+    ? new Map(
+        (files ?? []).flatMap((eaf) => {
+          const existing = prior.find(eaf.fileName);
+          return existing ? [[eaf.fileName, existing]] : [];
+        }),
+      )
+    : null;
+
+  /**
+   * Run the import of `build`. `mapping` is what the build was made with
+   * (roles, field names, text sources, files), which a retry compares.
+   */
+  const start = async ({ build, mapping, mixQuality }) => {
+    const withMode = { ...mapping, priorMode };
+    // A retry reads the project afresh: the screen's listing may not have
+    // caught up with what the stopped run made.
+    const retrying = !!runError;
+    setStatus('running');
+    setRunError(null);
+    setLog([]);
+    stopRef.current = false;
+    // The documents of the requests that landed, by source id, for a retry.
+    const landed = [];
+    try {
+      // What the run is planned against: the project and what earlier
+      // imports left in it, as read. A change made since refuses the run.
+      // A listing the screen has not finished reading is read here.
+      const snapshot = {
+        project: retrying ? await client.projects.get(projectId) : project,
+        prior: retrying || !prior ? await priorImports(client, projectId) : prior,
+      };
+      const structure = planElanAddition(build, snapshot, {
+        priorMode,
+        done: doneForRetry(finished, withMode),
+      });
+      const onWarning = (text, { document }) => setLog((l) => [...l, { text, document }]);
+      for (const w of structure.warnings) onWarning(w.text, w);
+      const sourceOf = new Map(structure.documents.map((d, i) => [d.id, structure.sources[i]]));
+      const ingested = await ingestStructure(client, structure, {
+        operation: ELAN_OPERATION,
+        parts: splitForIngest(structure, ingestLimitsFor(limits)),
+        mix: mixFiles,
+        mixQuality,
+        shouldStop: () => stopRef.current,
+        onWarning,
+        onPart: (i, answer) => {
+          for (const d of answer.documents || []) landed.push(sourceOf.get(d.id));
+        },
+        onProgress: (p) => {
+          if (p.phase === 'ingest') {
+            setProgress({
+              label: p.doc
+                ? t('{doc}: {step} ({n}/{total})', {
+                    doc: p.doc,
+                    step: t(p.step),
+                    n: p.part + 1,
+                    total: p.parts,
+                  })
+                : t('Importing documents'),
+              pct: 10 + (p.part / p.parts) * 75,
+            });
+          } else if (p.phase === 'media') {
+            const n = (p.index ?? 0) + 1;
+            setProgress({
+              label: t('{doc}: {step} ({n}/{total})', {
+                doc: p.doc,
+                step: t(p.step),
+                n,
+                total: p.total,
+              }),
+              pct: 85 + (n / p.total) * 15,
+            });
+          }
+        },
+      });
+      // The project as this run left it (its new fields for the pickers, the
+      // languages it recorded) and what is now imported, so a next run from
+      // this screen plans from them rather than from the read before.
+      onProject(await client.projects.get(projectId));
+      rereadPriorImports(client, projectId, setPrior);
+      const res = {
+        ...structure.results,
+        recordingsAdded: structure.results.recordingsAdded + ingested.recordingsAdded,
+        warnings: [...structure.warnings.map((w) => w.text), ...ingested.warnings],
+      };
+      setResults(res);
+      setStatus('done');
+      if (res.warnings.length) {
+        notifyWarning(
+          t('Imported with {n, plural, one {# warning} other {# warnings}}.', {
+            n: res.warnings.length,
+          }),
+          t('Import finished'),
+        );
+      } else {
+        notifySuccess(elanTally(res), t('Import complete'));
+      }
+    } catch (e) {
+      console.error('ELAN import failed:', e);
+      setRunError({ message: humanizeError(e), landed: landed.length });
+      if (landed.length) {
+        const before = doneForRetry(finished, withMode);
+        setFinished({ mapping: withMode, sources: [...before, ...landed] });
+      }
+      setStatus('idle');
+      // What the run made before it stopped is in the project now, and a
+      // retry has to see it there rather than make it again.
+      rereadPriorImports(client, projectId, setPrior);
+      if (!(e instanceof ImportCancelled)) notifyError(humanizeError(e), t('Failed to import'));
+    }
+  };
+
+  return {
+    status,
+    running,
+    progress,
+    log,
+    runError,
+    results,
+    imported,
+    priorMode,
+    setPriorMode,
+    start,
+    stop: () => {
+      stopRef.current = true;
+    },
+  };
+}

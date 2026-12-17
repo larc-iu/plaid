@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 
-// H15-IGT polish: a reader who opened the setup wizard or Add ELAN documents by
+// H15-IGT polish: a reader who opened the setup wizard or an Add documents screen by
 // address saw the whole wizard. They go to the project, told why, and the
 // wizard never shows, not even while the project loads.
 
@@ -18,6 +18,7 @@ vi.mock('@/hooks/useClientApart', () => ({ useClientApart: (client) => client })
 
 const { ProjectSetup } = await import('./ProjectSetup.jsx');
 const { ImportElanDocuments } = await import('./ImportElanDocuments.jsx');
+const { ImportElanWizard } = await import('./ImportElanWizard.jsx');
 
 const PROJECT = { id: 'p1', name: 'Story', maintainers: ['m@x.com'], readers: ['r@x.com'] };
 
@@ -46,7 +47,12 @@ const settle = (view) => view.step(() => new Promise((r) => setTimeout(r, 0)));
 
 describe.each([
   ['setup', () => <ProjectSetup />, 'Project setup'],
-  ['import-elan', () => <ImportElanDocuments />, 'Add documents from ELAN, Praat or subtitles'],
+  ['import-elan', () => <ImportElanWizard />, 'Add documents from ELAN'],
+  [
+    'import-praat-subtitles',
+    () => <ImportElanDocuments />,
+    'Add documents from Praat or subtitles',
+  ],
 ])('/projects/:id/%s', (screen, element, heading) => {
   beforeEach(() => {
     notified.length = 0;

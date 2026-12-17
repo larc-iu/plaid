@@ -3,7 +3,16 @@
 // here rather than new buttons there.
 
 import { Link } from 'react-router-dom';
-import { PenLine, FileUp, FileText, Archive, Table2, AudioLines, ChevronRight } from 'lucide-react';
+import {
+  PenLine,
+  FileUp,
+  FileText,
+  Archive,
+  Table2,
+  AudioLines,
+  Captions,
+  ChevronRight,
+} from 'lucide-react';
 import { Breadcrumb } from '@ui/components/shared/Breadcrumb.jsx';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
@@ -46,9 +55,17 @@ const OPTIONS = [
   {
     to: '/projects/import-elan',
     icon: AudioLines,
-    title: msg('Import from ELAN, Praat or subtitles'),
+    title: msg('Import from ELAN'),
     description: msg(
-      'Create a project from a set of ELAN annotation files (.eaf), Praat TextGrids or subtitles (.srt, .vtt): each file becomes a document, with its tiers, speakers, and time alignment.',
+      'Create a project from ELAN annotation files (.eaf): each file becomes a document, with its tiers, speakers, and time alignment.',
+    ),
+  },
+  {
+    to: '/projects/import-praat-subtitles',
+    icon: Captions,
+    title: msg('Import from Praat or subtitles'),
+    description: msg(
+      'Create a project from Praat TextGrids or subtitles (.srt, .vtt): each file becomes a document, with its tiers and time alignment.',
     ),
   },
   {

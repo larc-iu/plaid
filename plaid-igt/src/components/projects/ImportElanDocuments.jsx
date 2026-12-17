@@ -1,36 +1,25 @@
-// "Add ELAN documents" — import .eaf files into a project that already exists.
+// "Add documents from Praat or subtitles": import Praat TextGrids and
+// subtitle files (.srt, .vtt) into a project that already exists. ELAN files
+// have a wizard of their own (ImportElanWizard), and a .eaf chosen here is
+// not read: the screen says where it goes.
 //
-// The same import as ImportElanProject, minus the project: the batch is read
-// and mapped by the shared useElanBatch + ElanTierReview, and planned against
-// the project as this screen read it (import/elan/plan.js planElanAddition),
-// then sent in one request, or a few past the server's request size. A
-// request that fails writes nothing. Three things are particular here.
+// The batch is read and mapped by the shared useElanBatch + ElanTierReview,
+// and run by useElanAdditionRun, which the ELAN wizard runs too. Two things
+// are particular here.
 //
 // FIELDS ARE THE PROJECT'S. A tier maps onto a field this project already has,
-// chosen from a list, because the usual case is a corpus and a project that
-// came from the same FieldWorks project under two naming conventions. Creating
-// a field is possible and deliberate: it is a separate choice in the picker,
-// and a name that reads like an existing field says so before the run.
+// chosen from a list. Creating a field is possible and deliberate: it is a
+// separate choice in the picker, and a name that reads like an existing field
+// says so before the run.
 //
-// NOTHING IS LOCKED. The unfinished-import record (config.igt.import) keeps a
-// project from opening until it is deleted, which is right for a project that
-// is nothing but the import and wrong for one with a year of work in it. This
-// screen writes no record. It reads the per-document marks instead: a document
-// an earlier import made is named on this screen, with the choice of keeping
-// it, replacing it, or adding a copy beside it (a sandbox to try things in was
-// the first request), and a recording chosen beside a kept one is added to it
-// when it has none. A run that stops removes the document it was making.
-//
-// EMPTY TIERS ARE OFF. A corpus template carries tiers nobody has filled in
-// yet, and in a project that already has its fields those would only add empty
-// ones.
+// EMPTY TIERS ARE OFF. A template carries tiers nobody has filled in yet, and
+// in a project that already has its fields those would only add empty ones.
 
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { RefreshCw, Square } from 'lucide-react';
 import { ProjectTartan } from '@ui/components/shared/ProjectTartan.jsx';
-import { holdReload } from '@ui/lib/holdReload.js';
-import { FileDropZone, ImportHeader, Panel, WarningLog } from './ImportPanels.jsx';
+import { FileDropZone, ImportHeader, Panel } from './ImportPanels.jsx';
 import { Button } from '@ui/components/ui/button';
 import { Input } from '@ui/components/ui/input';
 import {
@@ -42,11 +31,7 @@ import {
 } from '@ui/components/ui/select';
 import { useAuth } from '../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
-import { notifyError, notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
-import { doneForRetry, ELAN_OPERATION, planElanAddition } from '../../import/elan/plan';
-import { ingestLimitsFor, ingestStructure, splitForIngest } from '../../import/ingest';
-import { ImportCancelled, priorImports, rereadPriorImports } from '../../import/stamps';
-import { elanTally } from '../../import/elan/tally';
+import { notifyError, humanizeError } from '@/utils/feedback';
 import { missingFields, similarField } from '../../import/elan/fieldTargets';
 import { existingFields } from '../../domain/fieldInventory';
 import { missingOrthographies } from '../../import/projectSetup';
@@ -65,31 +50,23 @@ import { ElanFiles } from './elan/ElanFiles.jsx';
 import { ElanPreview } from './elan/ElanPreview.jsx';
 import { useMediaDurations } from './elan/useMediaDurations';
 import { useMediaSampleRates } from './elan/useMediaSampleRates';
-import { mixFiles } from '@/domain/media/mixRecordings';
 import { useRecordingConversion } from './elan/useRecordingConversion';
+import { useElanAdditionRun } from './elan/useElanAdditionRun';
+import { AdditionDone, AdditionStatus } from './elan/ElanAdditionRun.jsx';
+import { RefusedFiles } from './elan/RefusedFiles.jsx';
+import { withoutEaf } from './elan/splitPicked.js';
 import { useServerLimits } from '@/hooks/useServerLimits';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
 import { useMaintainersOnly } from './useMaintainersOnly.js';
 import { UnfinishedImportScreen } from './UnfinishedImport.jsx';
 import { readImportState } from '@/domain/igtConfig';
 import { getIgnoredTokensConfig } from '@/utils/tokenizationUtils';
-import { t, tx, tm } from '@ui/lib/i18n.js';
+import { t } from '@ui/lib/i18n.js';
 
 const NEW_FIELD = '__new__';
 
-const elanLink = (c) => (
-  <a
-    href="https://archive.mpi.nl/tla/elan"
-    target="_blank"
-    rel="noreferrer"
-    className="underline underline-offset-2"
-  >
-    {c}
-  </a>
-);
-
 export const ImportElanDocuments = () => {
-  useDocumentTitle(t('Add documents from ELAN, Praat or subtitles'));
+  useDocumentTitle(t('Add documents from Praat or subtitles'));
   const { client: session } = useAuth();
   // The run's own client, so a write made elsewhere in the tab meanwhile is
   // neither stamped with its document version nor filed under its operation.
@@ -98,30 +75,13 @@ export const ImportElanDocuments = () => {
   const fileInputRef = useRef(null);
   const [project, setProject] = useState(null);
   const [loadError, setLoadError] = useState('');
-  const [stage, setStage] = useState('pick'); // pick | parsing | review | running | done
-  const [progress, setProgress] = useState(null);
-  const [log, setLog] = useState([]);
-  const [runError, setRunError] = useState(null);
-  const [results, setResults] = useState(null);
+  const [stage, setStage] = useState('pick'); // pick | parsing | review
+  // The .eaf files last chosen here, which this screen does not read.
+  const [refused, setRefused] = useState([]);
   // Which tiers the user has explicitly set to a new field, by node key. A name
   // that happens to be new is not the same as asking for a new field: without
   // this, clearing the box would silently become "create a field called ''".
   const [creating, setCreating] = useState({});
-  // What earlier runs already imported, by .eaf file name, and whether this run
-  // is to replace what it finds. Without the first the run silently skipped a
-  // file it had seen before, reported "1 already there" once it was too late to
-  // act on, and left the person looking for a document that was never made.
-  const [prior, setPrior] = useState(null);
-  // What happens to a file an earlier run finished: 'skip', 'replace' or 'copy'.
-  const [priorMode, setPriorMode] = useState('skip');
-  // The files a failed run here finished, with the mapping it ran with. A
-  // retry with the same mapping keeps their documents, so Add copies does not
-  // copy them twice (doneForRetry).
-  const [finished, setFinished] = useState(null);
-  const stopRef = useRef(false);
-  // The new-version dialog waits while the run goes.
-  const running = stage === 'running';
-  useEffect(() => (running ? holdReload() : undefined), [running]);
   // Adding documents here may add fields, which is a maintainer's to do. The
   // screen waits for the project, so a reader who came by address never sees
   // the wizard.
@@ -168,6 +128,14 @@ export const ImportElanDocuments = () => {
   const sampleRates = useMediaSampleRates(batch.mediaFiles);
   // The quality of a mix of several recordings on one document, asked once.
   const [mixQuality, setMixQuality] = useState('full');
+  const run = useElanAdditionRun({
+    client,
+    projectId,
+    project,
+    onProject: setProject,
+    files: batch.files,
+    limits,
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -185,47 +153,24 @@ export const ImportElanDocuments = () => {
     };
   }, [client, projectId]);
 
-  const handleFiles = async (fileList) => {
+  const handleFiles = async (picked) => {
     // Cancelling the file dialog is not an error to report at someone.
-    if (!fileList || fileList.length === 0) return;
-    // Recordings added from the review step carry no .eaf, and re-reading is
-    // what would throw the tier mapping away.
+    if (!picked || picked.length === 0) return;
+    const { kept: fileList, refused: eafs } = withoutEaf(picked);
+    setRefused(eafs);
+    if (!fileList.length) return;
+    // Recordings added from the review step carry no annotation file, and
+    // re-reading is what would throw the tier mapping away.
     if (partitionPicked(fileList).eafs.length) setStage('parsing');
     try {
       await batch.readFiles(fileList);
       setStage('review');
     } catch (e) {
-      console.error('ELAN read failed:', e);
+      console.error('Annotation file read failed:', e);
       notifyError(humanizeError(e), t('Failed to read the files'));
       setStage(batch.files ? 'review' : 'pick');
     }
   };
-
-  // The same listing the run itself needs, read once here so the screen can
-  // name what is already imported and hand it over rather than pay twice.
-  useEffect(() => {
-    if (!project) return undefined;
-    let cancelled = false;
-    priorImports(client, projectId)
-      .then((p) => !cancelled && setPrior(p))
-      .catch((err) => console.error('Could not read what is already imported:', err));
-    return () => {
-      cancelled = true;
-    };
-  }, [client, projectId, project]);
-
-  // Files an earlier import brought in, each with the Keep, Replace or Add
-  // copies choice. Keyed by .eaf file name, which is what a document's mark
-  // holds.
-  // Null until the listing is read, so no row claims "new" on a guess.
-  const imported = prior
-    ? new Map(
-        (batch.files ?? []).flatMap((eaf) => {
-          const existing = prior.find(eaf.fileName);
-          return existing ? [[eaf.fileName, existing]] : [];
-        }),
-      )
-    : null;
 
   // What the run would add to the project, as opposed to write into it.
   const newFields = batch.build ? missingFields(project, batch.build.schema.fields) : [];
@@ -233,116 +178,22 @@ export const ImportElanDocuments = () => {
     ? missingOrthographies(project, batch.build.schema.orthographies)
     : [];
 
-  const startImport = async () => {
-    // What a failed run's finished files hold for (doneForRetry).
-    const mapping = {
-      roles: batch.roles,
-      fieldNames: batch.fieldNames,
-      textFrom: Object.fromEntries(
-        Object.entries(batch.textFrom).map(([key, from]) => [key, from.value]),
-      ),
-      files: (batch.files || []).map((f) => f.fileName),
-      priorMode,
-    };
-    // A retry reads the project afresh: the screen's listing may not have
-    // caught up with what the stopped run made.
-    const retrying = !!runError;
-    setStage('running');
-    setRunError(null);
-    setLog([]);
-    stopRef.current = false;
-    // The documents of the requests that landed, by source id, for a retry.
-    const landed = [];
-    try {
-      // What the run is planned against: the project and what earlier
-      // imports left in it, as read. A change made since refuses the run.
-      // A listing the screen has not finished reading is read here.
-      const snapshot = {
-        project: retrying ? await client.projects.get(projectId) : project,
-        prior: retrying || !prior ? await priorImports(client, projectId) : prior,
-      };
-      const structure = planElanAddition(batch.build, snapshot, {
-        priorMode,
-        done: doneForRetry(finished, mapping),
-      });
-      const onWarning = (text, { document }) => setLog((l) => [...l, { text, document }]);
-      for (const w of structure.warnings) onWarning(w.text, w);
-      const sourceOf = new Map(structure.documents.map((d, i) => [d.id, structure.sources[i]]));
-      const ingested = await ingestStructure(client, structure, {
-        operation: ELAN_OPERATION,
-        parts: splitForIngest(structure, ingestLimitsFor(limits)),
-        mix: mixFiles,
-        mixQuality,
-        shouldStop: () => stopRef.current,
-        onWarning,
-        onPart: (i, answer) => {
-          for (const d of answer.documents || []) landed.push(sourceOf.get(d.id));
-        },
-        onProgress: (p) => {
-          if (p.phase === 'ingest') {
-            setProgress({
-              label: p.doc
-                ? t('{doc}: {step} ({n}/{total})', {
-                    doc: p.doc,
-                    step: t(p.step),
-                    n: p.part + 1,
-                    total: p.parts,
-                  })
-                : t('Importing documents'),
-              pct: 10 + (p.part / p.parts) * 75,
-            });
-          } else if (p.phase === 'media') {
-            const n = (p.index ?? 0) + 1;
-            setProgress({
-              label: t('{doc}: {step} ({n}/{total})', {
-                doc: p.doc,
-                step: t(p.step),
-                n,
-                total: p.total,
-              }),
-              pct: 85 + (n / p.total) * 15,
-            });
-          }
-        },
-      });
-      // The project as this run left it (its new fields for the pickers, the
-      // languages it recorded) and what is now imported, so a next run from
-      // this screen plans from them rather than from the read before.
-      setProject(await client.projects.get(projectId));
-      rereadPriorImports(client, projectId, setPrior);
-      const res = {
-        ...structure.results,
-        recordingsAdded: structure.results.recordingsAdded + ingested.recordingsAdded,
-        warnings: [...structure.warnings.map((w) => w.text), ...ingested.warnings],
-      };
-      setResults(res);
-      setStage('done');
-      if (res.warnings.length) {
-        notifyWarning(
-          t('Imported with {n, plural, one {# warning} other {# warnings}}.', {
-            n: res.warnings.length,
-          }),
-          t('Import finished'),
-        );
-      } else {
-        notifySuccess(elanTally(res), t('Import complete'));
-      }
-    } catch (e) {
-      console.error('ELAN import failed:', e);
-      setRunError({ message: humanizeError(e), landed: landed.length });
-      if (landed.length) {
-        const before = doneForRetry(finished, mapping);
-        setFinished({ mapping, sources: [...before, ...landed] });
-      }
-      setStage('review');
-      // What the run made before it stopped is in the project now, and a
-      // retry has to see it there rather than make it again.
-      rereadPriorImports(client, projectId, setPrior);
-      if (!(e instanceof ImportCancelled)) notifyError(humanizeError(e), t('Failed to import'));
-    }
-  };
+  const startImport = () =>
+    run.start({
+      build: batch.build,
+      mixQuality,
+      // What a failed run's finished files hold for (doneForRetry).
+      mapping: {
+        roles: batch.roles,
+        fieldNames: batch.fieldNames,
+        textFrom: Object.fromEntries(
+          Object.entries(batch.textFrom).map(([key, from]) => [key, from.value]),
+        ),
+        files: (batch.files || []).map((f) => f.fileName),
+      },
+    });
 
-  const editable = stage === 'review';
+  const editable = stage === 'review' && run.status === 'idle';
   const canRun = editable && !!batch.build && batch.undecidedNearMisses.length === 0;
   const projectHref = `/projects/${projectId}`;
 
@@ -450,7 +301,7 @@ export const ImportElanDocuments = () => {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".eaf,.TextGrid,.srt,.vtt,audio/*,video/*"
+        accept=".TextGrid,.srt,.vtt,audio/*,video/*"
         multiple
         className="hidden"
         onChange={(e) => {
@@ -460,7 +311,7 @@ export const ImportElanDocuments = () => {
       />
       <div className="flex flex-col gap-6">
         <ImportHeader
-          title={t('Add documents from ELAN, Praat or subtitles')}
+          title={t('Add documents from Praat or subtitles')}
           crumbs={[
             { label: t('Projects'), to: '/projects', fixed: true },
             {
@@ -470,22 +321,23 @@ export const ImportElanDocuments = () => {
             },
           ]}
         >
-          {project?.name
-            ? tx('Import <a>ELAN</a> annotation files into “{name}”.', {
-                name: project.name,
-                a: elanLink,
-              })
-            : tx('Import <a>ELAN</a> annotation files into this project.', { a: elanLink })}
+          {t('Each Praat TextGrid or subtitle file (.srt, .vtt) becomes one document.')}
         </ImportHeader>
+
+        <RefusedFiles
+          names={refused}
+          to={`/projects/${projectId}/import-elan`}
+          linkLabel={t('Add documents from ELAN')}
+        />
 
         {stage === 'pick' && (
           <FileDropZone
             onFiles={handleFiles}
             hint={t(
-              'Drop your .eaf, Praat .TextGrid or subtitle (.srt, .vtt) files and their recordings here, or choose them below.',
+              'Drop your Praat .TextGrid or subtitle (.srt, .vtt) files and their recordings here, or choose them below.',
             )}
             onChoose={() => fileInputRef.current?.click()}
-            chooseLabel={t('Choose .eaf, .TextGrid, .srt or .vtt files and recordings')}
+            chooseLabel={t('Choose .TextGrid, .srt or .vtt files and recordings')}
           />
         )}
 
@@ -502,7 +354,7 @@ export const ImportElanDocuments = () => {
           </p>
         )}
 
-        {(stage === 'review' || stage === 'running') && batch.comparison && project && (
+        {stage === 'review' && run.status !== 'done' && batch.comparison && project && (
           <div className="flex flex-col gap-6">
             <ElanFiles
               files={batch.files}
@@ -516,10 +368,10 @@ export const ImportElanDocuments = () => {
               editable={editable}
               converting={conversion.converting}
               documents={batch.build?.documents ?? null}
-              imported={imported}
+              imported={run.imported}
               projectId={projectId}
-              priorMode={priorMode}
-              onPriorMode={setPriorMode}
+              priorMode={run.priorMode}
+              onPriorMode={run.setPriorMode}
               onAddFiles={() => fileInputRef.current?.click()}
               onRemoveEaf={batch.removeEaf}
               onRemoveMedia={batch.removeMedia}
@@ -557,37 +409,11 @@ export const ImportElanDocuments = () => {
 
             <ElanProblems batch={batch} />
 
-            {runError && (
-              <Panel tone="error" title={t('Failed to import')}>
-                <p className="mt-1 text-xs">{runError.message}</p>
-                {runError.landed > 0 && (
-                  <p className="mt-1 text-xs">
-                    {t(
-                      '{n, plural, one {# document was imported before this.} other {# documents were imported before this.}}',
-                      { n: runError.landed },
-                    )}
-                  </p>
-                )}
-              </Panel>
-            )}
-
-            {log.length > 0 && <WarningLog log={log} />}
-
-            {stage === 'running' && progress && (
-              <div className="flex flex-col gap-2">
-                <div className="h-2 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full bg-primary transition-all"
-                    style={{ width: `${Math.min(100, Math.round(progress.pct))}%` }}
-                  />
-                </div>
-                <p className="text-xs text-muted-foreground">{progress.label}</p>
-              </div>
-            )}
+            <AdditionStatus run={run} />
 
             <div className="flex flex-wrap items-center gap-2">
               <Button onClick={startImport} disabled={!canRun}>
-                {runError ? (
+                {run.runError ? (
                   <>
                     <RefreshCw className="h-4 w-4" /> {t('Retry import')}
                   </>
@@ -595,8 +421,8 @@ export const ImportElanDocuments = () => {
                   t('Import')
                 )}
               </Button>
-              {stage === 'running' && (
-                <Button variant="outline" onClick={() => (stopRef.current = true)}>
+              {run.running && (
+                <Button variant="outline" onClick={run.stop}>
                   <Square className="h-4 w-4" /> {t('Stop')}
                 </Button>
               )}
@@ -608,35 +434,8 @@ export const ImportElanDocuments = () => {
           </div>
         )}
 
-        {stage === 'done' && results && (
-          <div className="flex flex-col gap-4">
-            <Panel tone="success" title={t('Import complete')}>
-              <p className="mt-1 text-xs">{elanTally(results)}</p>
-            </Panel>
-            {log.length > 0 ? (
-              <WarningLog log={log} />
-            ) : (
-              results.warnings.length > 0 && (
-                <Panel
-                  tone="warning"
-                  title={t('{n, plural, one {# warning} other {# warnings}}', {
-                    n: results.warnings.length,
-                  })}
-                >
-                  <ul className="mt-1 list-inside list-disc text-xs">
-                    {results.warnings.map((w, i) => (
-                      <li key={i}>{tm(w)}</li>
-                    ))}
-                  </ul>
-                </Panel>
-              )
-            )}
-            <div>
-              <Button asChild>
-                <Link to={projectHref}>{t('Open project')}</Link>
-              </Button>
-            </div>
-          </div>
+        {run.status === 'done' && run.results && (
+          <AdditionDone run={run} projectHref={projectHref} />
         )}
       </div>
     </div>

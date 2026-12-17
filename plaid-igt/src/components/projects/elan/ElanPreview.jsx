@@ -33,9 +33,13 @@ const Label = ({ kind, children }) => (
   </div>
 );
 
-export const ElanPreview = ({ step = 3, build }) => {
+/**
+ * @param step   the heading's number, null for none
+ * @param docId  the document shown (its .eaf's name), the first unless given
+ */
+export const ElanPreview = ({ step = 3, build, docId = null }) => {
   const [at, setAt] = useState(0);
-  const doc = build?.documents?.[0];
+  const doc = build?.documents?.find((d) => d.id === docId) ?? build?.documents?.[0];
   if (!doc?.sentences?.length) return null;
   const count = doc.sentences.length;
   // A mapping change can shorten the document under the counter.

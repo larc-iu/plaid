@@ -39,6 +39,14 @@ const ImportElanDocuments = lazyNamed(
   () => import('./components/projects/ImportElanDocuments'),
   'ImportElanDocuments',
 );
+const ImportElanNewProject = lazyNamed(
+  () => import('./components/projects/ImportElanNewProject'),
+  'ImportElanNewProject',
+);
+const ImportElanWizard = lazyNamed(
+  () => import('./components/projects/ImportElanWizard'),
+  'ImportElanWizard',
+);
 const UserProfile = lazyNamed(() => import('@ui/components/auth/UserProfile.jsx'), 'UserProfile');
 const KeyboardSettings = lazyNamed(
   () => import('@ui/components/shared/KeyboardSettings.jsx'),
@@ -119,8 +127,13 @@ function App() {
                 />
                 <Route path="/projects/import-archive" element={<ImportNativeProject />} />
                 <Route path="/projects/import-cldf" element={<ImportCldfProject />} />
-                <Route path="/projects/import-elan" element={<ImportElanProject />} />
-                <Route path="/projects/:projectId/import-elan" element={<ImportElanDocuments />} />
+                <Route path="/projects/import-elan" element={<ImportElanNewProject />} />
+                <Route path="/projects/import-praat-subtitles" element={<ImportElanProject />} />
+                <Route path="/projects/:projectId/import-elan" element={<ImportElanWizard />} />
+                <Route
+                  path="/projects/:projectId/import-praat-subtitles"
+                  element={<ImportElanDocuments />}
+                />
                 <Route path="/projects/:projectId/setup" element={<ProjectSetup />} />
                 <Route
                   path="/projects/:projectId/documents/:documentId"

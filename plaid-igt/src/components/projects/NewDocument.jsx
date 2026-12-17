@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AudioLines, ChevronRight, PenLine, Plus } from 'lucide-react';
+import { AudioLines, Captions, ChevronRight, PenLine, Plus } from 'lucide-react';
 import { notifySuccess, notifyError } from '@/utils/feedback';
 import { Button } from '@ui/components/ui/button';
 import { Input } from '@ui/components/ui/input';
@@ -143,12 +143,27 @@ export const NewDocument = ({ projectId, client, canManage }) => {
                   <AudioLines className="h-4 w-4 text-muted-foreground" />
                 </span>
                 <span className="flex-1">
+                  <span className="block text-sm font-medium">{t('Import from ELAN')}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {t('One document per .eaf file, with its tiers, speakers and time alignment.')}
+                  </span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </Link>
+              <Link
+                to={`/projects/${projectId}/import-praat-subtitles`}
+                className="flex items-center gap-3 rounded-lg border bg-card p-3 text-left hover:bg-muted/50"
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border bg-background">
+                  <Captions className="h-4 w-4 text-muted-foreground" />
+                </span>
+                <span className="flex-1">
                   <span className="block text-sm font-medium">
-                    {t('Import from ELAN, Praat or subtitles')}
+                    {t('Import from Praat or subtitles')}
                   </span>
                   <span className="block text-xs text-muted-foreground">
                     {t(
-                      'One document per .eaf, .TextGrid, .srt or .vtt file, with its tiers, speakers and time alignment.',
+                      'One document per .TextGrid, .srt or .vtt file, with its tiers and time alignment.',
                     )}
                   </span>
                 </span>

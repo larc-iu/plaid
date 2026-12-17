@@ -1,4 +1,7 @@
-// "Import ELAN" — create a project from a folder of .eaf files.
+// "Import from Praat or subtitles": create a project from Praat TextGrids or
+// subtitle files (.srt, .vtt). ELAN files have a wizard of their own
+// (ImportElanNewProject), and a .eaf chosen here is not read: the screen says
+// where it goes.
 // Flow: pick files → read + compare tiers → review (name, the tier
 // mapping, what each tier becomes) → run (the project planned with nothing
 // written, import/elan/plan.js, then sent to core in one request, or a few
@@ -40,6 +43,8 @@ import { useProjectImportRun } from '@/hooks/useProjectImportRun';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { useElanBatch } from './elan/useElanBatch';
 import { ELAN_IMPORT_KIND, ELAN_PROJECT_NAME, partitionPicked } from '@/import/elan/session';
+import { RefusedFiles } from './elan/RefusedFiles.jsx';
+import { withoutEaf } from './elan/splitPicked.js';
 import { ElanProblems, ElanTierReview } from './elan/ElanTierReview.jsx';
 import { elanCounts } from '@/import/elan/preview.js';
 import { ElanFiles } from './elan/ElanFiles.jsx';
@@ -50,16 +55,18 @@ import { mixFiles } from '@/domain/media/mixRecordings';
 import { useRecordingConversion } from './elan/useRecordingConversion';
 import { useServerLimits } from '@/hooks/useServerLimits';
 import { FORM_PAGE_WIDTH } from '@ui/lib/pageWidth.js';
-import { t, tx, tm } from '@ui/lib/i18n.js';
+import { t, tm } from '@ui/lib/i18n.js';
 
 export const ImportElanProject = () => {
-  useDocumentTitle(t('Import from ELAN, Praat or subtitles'));
+  useDocumentTitle(t('Import from Praat or subtitles'));
   const { client: session } = useAuth();
   // The run's own client, so a write made elsewhere in the tab meanwhile is
   // neither stamped with its document version nor filed under its operation.
   const client = useClientApart(session);
   const fileInputRef = useRef(null);
   const [projectName, setProjectName] = useState('');
+  // The .eaf files last chosen here, which this screen does not read.
+  const [refused, setRefused] = useState([]);
   // Every warning the run raises, in order, kept on screen while it happens
   // rather than only tallied at the end.
   const [log, setLog] = useState([]);
@@ -87,9 +94,12 @@ export const ImportElanProject = () => {
     start,
   } = useProjectImportRun({ client, kind: ELAN_IMPORT_KIND });
 
-  const handleFiles = async (fileList) => {
+  const handleFiles = async (picked) => {
     // Cancelling the file dialog is not an error to report at someone.
-    if (!fileList || fileList.length === 0) return;
+    if (!picked || picked.length === 0) return;
+    const { kept: fileList, refused: eafs } = withoutEaf(picked);
+    setRefused(eafs);
+    if (!fileList.length) return;
     // Recordings added from the review step carry no .eaf, and re-reading is
     // what would throw the tier mapping away.
     if (partitionPicked(fileList).eafs.length) setStage('parsing');
@@ -98,7 +108,7 @@ export const ImportElanProject = () => {
       setProjectName((name) => name || ELAN_PROJECT_NAME);
       setStage('review');
     } catch (e) {
-      console.error('ELAN read failed:', e);
+      console.error('Annotation file read failed:', e);
       notifyError(humanizeError(e), t('Failed to read the files'));
       setStage(batch.files ? 'review' : 'pick');
     }
@@ -157,7 +167,7 @@ export const ImportElanProject = () => {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".eaf,.TextGrid,.srt,.vtt,audio/*,video/*"
+        accept=".TextGrid,.srt,.vtt,audio/*,video/*"
         multiple
         className="hidden"
         onChange={(e) => {
@@ -166,32 +176,26 @@ export const ImportElanProject = () => {
         }}
       />
       <div className="flex flex-col gap-6">
-        <ImportHeader title={t('Import from ELAN, Praat or subtitles')}>
-          {tx(
-            'Create a project from a set of <a>ELAN</a> annotation files, Praat TextGrids or subtitles (.srt, .vtt). Every file becomes one document.',
-            {
-              a: (c) => (
-                <a
-                  href="https://archive.mpi.nl/tla/elan"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline underline-offset-2"
-                >
-                  {c}
-                </a>
-              ),
-            },
+        <ImportHeader title={t('Import from Praat or subtitles')}>
+          {t(
+            'Create a project from Praat TextGrids or subtitles (.srt, .vtt). Every file becomes one document.',
           )}
         </ImportHeader>
+
+        <RefusedFiles
+          names={refused}
+          to="/projects/import-elan"
+          linkLabel={t('New project from ELAN')}
+        />
 
         {stage === 'pick' && (
           <FileDropZone
             onFiles={handleFiles}
             hint={t(
-              'Drop your .eaf, Praat .TextGrid or subtitle (.srt, .vtt) files and their recordings here, or choose them below.',
+              'Drop your Praat .TextGrid or subtitle (.srt, .vtt) files and their recordings here, or choose them below.',
             )}
             onChoose={() => fileInputRef.current?.click()}
-            chooseLabel={t('Choose .eaf, .TextGrid, .srt or .vtt files and recordings')}
+            chooseLabel={t('Choose .TextGrid, .srt or .vtt files and recordings')}
           />
         )}
 
