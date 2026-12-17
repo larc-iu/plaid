@@ -47,9 +47,8 @@ from .tasks import (GLOSS, SPEECH, TAG, TASKS, TRANSLATION, Unit, language_code,
 #: Every task, in the order a project's units are listed.
 ALL_TASKS = (GLOSS, TRANSLATION, SPEECH, TAG)
 #: The tasks whose checked sentences decide the project's split. A tag
-#: field's examples take no part in it: each tag field is split by the
-#: project's rule over its own examples, so turning tagging on moves no
-#: other unit's test set.
+#: field's examples take no part in it, so turning tagging on moves no
+#: other unit's test set: a tag field is split as the others are.
 SPLIT_TASKS = (GLOSS, TRANSLATION, SPEECH)
 
 #: The key of a cached document's checked sentences per unit, read by the
@@ -658,17 +657,11 @@ class Trainer:
         by_field, versions, checked, positions = self._examples(project, contexts, entry_types, every)
         overrides = read_overrides(project.get('config'))
         documents = sorted(d for d, by_unit in checked.items() if any(by_unit.values()))
-        # Every field is split by the project's rule over the project's
-        # documents, and a tag field's over the project's documents and its
-        # own, so a project tagged and not yet glossed still splits by
-        # document.
+        # Every field, a tag field's too, is split by the project's rule over
+        # the same documents, so every field has the same unit, and by
+        # document the same held-out documents.
         sentences = {uid: {d: checked[d][uid] for d in checked} for uid in every}
-
-        def deciding(u):
-            if u.id in every:
-                return documents
-            return sorted(set(documents) | {d for d, exs in by_field[u.id].items() if exs})
-        splits = {u.id: split(by_field[u.id], overrides, deciding(u)) for u in units}
+        splits = {u.id: split(by_field[u.id], overrides, documents) for u in units}
         if not self.dry_run:
             self._record_split(project_id, documents, overrides, by_field, splits, sentences)
         self.decisions[project_id] = {}
@@ -729,26 +722,19 @@ class Trainer:
         checked sentences per document. A document's side is its override,
         else its side by the hash when the project is split by document,
         else ``sentence``. The held-out documents recorded are the ones on
-        the held-out side."""
+        the held-out side. A document only a tag field has examples in takes
+        no part, its override neither: by document it is on the train side."""
         unit, held_docs = project_split(documents, overrides)
         held_set = set(held_docs)
-        units = dict.fromkeys(sentences, unit)
-        # A tag field's unit, decided over its own examples too (``project_pass``).
-        units.update({fid: sp.unit for fid, sp in splits.items() if fid not in units})
+        units = {**dict.fromkeys(sentences, unit), **dict.fromkeys(splits, unit)}
         held_sentences = {fid: {e['id'] for e in sp.held_out} for fid, sp in splits.items()}
-        # A document with a tag field's examples and nothing else: its side
-        # is the tag fields' (each by document, held out where one holds it).
-        tags = [fid for fid in splits if fid not in sentences]
-        tag_only = sorted({d for fid in tags for d, exs in by_field[fid].items() if exs} - set(documents))
-        tag_held = {d for fid in tags if splits[fid].unit == DOCUMENT for d in splits[fid].held_out_ids}
+        tag_only = sorted({d for fid in splits if fid not in sentences
+                           for d, exs in by_field[fid].items() if exs} - set(documents))
         facts = {}
         for d in list(documents) + tag_only:
             override = overrides.get(d)
-            if override:
+            if override and d not in tag_only:
                 side = override
-            elif d in tag_only:
-                side = (SENTENCE if any(splits[fid].unit != DOCUMENT for fid in tags if by_field[fid].get(d))
-                        else HELD_OUT if d in tag_held else TRAIN)
             elif unit == DOCUMENT:
                 side = HELD_OUT if d in held_set else TRAIN
             else:

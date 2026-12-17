@@ -448,7 +448,8 @@ def test_train_now_passes_the_tag_plugin_on():
     assert argv[argv.index('--tag-plugin') + 1] == 'crf'
 
 
-def test_a_project_tagged_and_not_glossed_splits_its_tag_field_by_document(tmp_path):
+def test_a_project_tagged_and_not_glossed_splits_its_tag_field_by_sentence(tmp_path):
+    # No document has a checked gloss: none decides the unit, so by sentence.
     docs = tdocs(per=24)
     for d in docs:
         d['text_layers'][0]['token_layers'][2]['span_layers'][0]['spans'] = []
@@ -456,7 +457,35 @@ def test_a_project_tagged_and_not_glossed_splits_its_tag_field_by_document(tmp_p
     home = Home(tmp_path)
     trainer(client, home).run()
     run = home.records.run(home.records.active(F.PID, POS).run_id)
-    assert run['split']['unit'] == 'document'
+    assert run['split']['unit'] == 'sentence'
+
+
+def test_a_document_only_the_tag_field_has_gives_it_no_split_of_its_own(tmp_path):
+    """The review's input: nine glossed documents, none held out by the
+    hash, and a tenth that only the tag field has, held out by the hash.
+    Both fields are split by sentence, and no sentence is a test sentence
+    for one and a training sentence for the other."""
+    from plaid_models.split import hash_fraction
+    names = [f'd{i}' for i in range(200)]
+    glossed = [n for n in names if hash_fraction(n) >= 0.1][:9]
+    tag_only = next(n for n in names if hash_fraction(n) < 0.1)
+    docs = [tag_doc(n, [PATTERNS[(i + k) % len(PATTERNS)] for k in range(5)]) for i, n in enumerate(glossed)]
+    only = tag_doc(tag_only, [PATTERNS[k % len(PATTERNS)] for k in range(5)])
+    only['text_layers'][0]['token_layers'][2]['span_layers'][0]['spans'] = []
+    on = {'igt': {'trainedModels': {'fields': {POS: True, F.GLOSS: True}}}}
+    client = F.FakeClient(tag_project(on), docs + [only])
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    g = home.records.last_run(F.PID, F.GLOSS)
+    t = home.records.last_run(F.PID, POS)
+    assert g['split']['unit'] == t['split']['unit'] == 'sentence'
+    g_held, t_held = set(g['split']['held_out_ids']), set(t['split']['held_out_ids'])
+    assert g_held
+    gloss_sentences = g_held | set(g['trained_on']['sentences'])
+    assert t_held & gloss_sentences == g_held
+    assert not g_held & set(t['trained_on']['sentences'])
+    facts = home.records.project_split(F.PID)['documents']
+    assert facts[tag_only]['side'] == 'sentence'
 
 
 # --- inert without tagging, cheap when off, safe when broken ------------------------
@@ -521,14 +550,14 @@ def test_a_document_with_only_tag_values_has_its_side(tmp_path):
     split = home.records.project_split(F.PID)
     sides = {d: f['side'] for d, f in split['documents'].items()}
     assert set(sides) == {d['id'] for d in docs}
-    assert set(sides.values()) == {'train', 'held-out'}
-    # Held out by the tag field alone: never in the project's list, which other tasks show.
+    # No document decides the unit: by sentence, and none held out whole.
+    assert set(sides.values()) == {'sentence'}
     assert split['held_out_documents'] == []
 
 
-def test_tag_only_documents_split_by_document_stay_out_of_the_projects_held_out_list(tmp_path):
-    # Twelve documents with a checked gloss, and twelve more with tag values alone, enough for the
-    # tag field to be split by document.
+def test_tag_only_documents_split_by_document_are_on_the_train_side(tmp_path):
+    # Twelve documents with a checked gloss, enough to split by document, and
+    # twelve more with tag values alone, which take no part in the split.
     glossed = tdocs(per=24)
     tagged = [tag_doc(f'x{i}', [PATTERNS[(i + k) % len(PATTERNS)] for k in range(24)]) for i in range(12)]
     for d in tagged:
@@ -546,6 +575,7 @@ def test_tag_only_documents_split_by_document_stay_out_of_the_projects_held_out_
             assert run['split']['unit'] == 'document'
             sides = {d: f['side'] for d, f in split['documents'].items()}
             assert {d['id'] for d in tagged} <= set(sides)
-            held_tagged = [d['id'] for d in tagged if sides[d['id']] == 'held-out']
-            assert held_tagged and not set(held_tagged) & set(split['held_out_documents'])
+            assert {sides[d['id']] for d in tagged} == {'train'}
+            assert not {d['id'] for d in tagged} & set(split['held_out_documents'])
+            assert not {d['id'] for d in tagged} & set(run['split']['held_out_ids'])
     assert lists[0] == lists[1]

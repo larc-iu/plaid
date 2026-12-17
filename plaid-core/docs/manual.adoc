@@ -3239,7 +3239,9 @@ The features are few and fixed: the form in lower case, its first and last one t
 A field trains from the same number of sentences as a gloss field, and grows and trains again by the same rule.
 
 A tag field takes no part in the choice of the project's split, so turning tagging on moves no other field's test set.
-It is split by the same rule over the project's documents and its own sentences, so it keeps the project's held-out documents whenever the project is split by document.
+It is split by the project's unit and held-out documents like every other field.
+A document in which only a tag field has values is on the training side when the project is split by document.
+A project whose only checked data are tag values is split by sentence.
 
 A score counts only the units of the held-out sentences whose correct value or scored answer is a value, so a miss and a value added to a blank unit are both wrong, and a blank unit left blank is not counted.
 The model's score is the share of those it gets right, recorded under the gloss model's keys, `word_accuracy` over `words`, a morpheme field's morphemes counting as its words, and none when no unit counts.
