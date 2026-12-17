@@ -99,12 +99,24 @@ export const analyzeParts = (result) => {
   };
 };
 
-// A Tag step's parts. `field` names its field in the dialog's toast. A step
-// rejoined after a reload has only the result, and says the count alone.
-export const tagParts = (result, field = null) => {
+// A Tag step's parts. `field` names its field in the dialog's toast, and
+// `level` ('Word' or 'Morpheme') is said too where the dialog's line says it.
+// A step rejoined after a reload has only the result, and says the count
+// alone.
+export const tagParts = (result, field = null, level = null) => {
   const written = count(result?.valuesWritten);
   let filled = null;
-  if (written && field) {
+  if (written && field && level === 'Word') {
+    filled = t(
+      'filled {n, plural, one {# empty {field} value on words} other {# empty {field} values on words}}',
+      { n: written, field },
+    );
+  } else if (written && field && level === 'Morpheme') {
+    filled = t(
+      'filled {n, plural, one {# empty {field} value on morphemes} other {# empty {field} values on morphemes}}',
+      { n: written, field },
+    );
+  } else if (written && field) {
     filled = t('filled {n, plural, one {# empty {field} value} other {# empty {field} values}}', {
       n: written,
       field,

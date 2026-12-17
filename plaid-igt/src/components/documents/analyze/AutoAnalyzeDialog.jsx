@@ -225,7 +225,25 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     analyze: split ? tc('verb', 'Gloss') : t('Segment and gloss'),
     link: morphemes ? t('Link to lexicon entries') : t('Link words to lexicon entries'),
   };
-  const tagName = (field) => t('Tag {field}', { field: field.name });
+  // A Tag line names its field. Two lines whose fields share a name each
+  // add the field's level, so they read apart. A lone line does not.
+  const tagLevel = ({ service, field }) =>
+    // name-ok: display only, two lines that would read the same
+    taggers.some((x) => x.service !== service && x.field.name === field.name) ? field.scope : null;
+  const tagName = (tagger) => {
+    const field = tagger.field.name;
+    const level = tagLevel(tagger);
+    if (level === 'Word') return t('Tag {field} (words)', { field });
+    if (level === 'Morpheme') return t('Tag {field} (morphemes)', { field });
+    return t('Tag {field}', { field });
+  };
+  const tagHelp = (tagger) => {
+    const field = tagger.field.name;
+    const level = tagLevel(tagger);
+    if (level === 'Word') return t('Fills empty {field} values on words.', { field });
+    if (level === 'Morpheme') return t('Fills empty {field} values on morphemes.', { field });
+    return t('Fills empty {field} values.', { field });
+  };
 
   // The steps this Run will actually take, in order: the same list the banner
   // ticks through, so what is promised and what is reported cannot drift.
@@ -236,7 +254,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
       key: 'analyze',
       label: segmentHeld ? t('Segment and gloss') : stepName.analyze,
     },
-    ...tagsOn.map(({ service, field }) => ({ key: tagKey(service), label: tagName(field) })),
+    ...tagsOn.map((tagger) => ({ key: tagKey(tagger.service), label: tagName(tagger) })),
     linkOn && { key: 'link', label: stepName.link },
   ].filter(Boolean);
   const nothingToRun = plan.length === 0;
@@ -410,15 +428,18 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         timeout: ANALYZE_TIMEOUT_MS,
         parts: analyzeParts,
       },
-      ...tagsOn.map(({ service, field }) => ({
-        key: tagKey(service),
-        service,
-        data: () => ({ ...coerceParamValues(getParamSchema(service), {}).values, ...identifiers }),
+      ...tagsOn.map((tagger) => ({
+        key: tagKey(tagger.service),
+        service: tagger.service,
+        data: () => ({
+          ...coerceParamValues(getParamSchema(tagger.service), {}).values,
+          ...identifiers,
+        }),
         successTitle: t('Tagging complete'),
         errorTitle: t('Failed to tag'),
         task: TASKS.TAG,
         timeout: ANALYZE_TIMEOUT_MS,
-        parts: (result) => tagParts(result, field.name),
+        parts: (result) => tagParts(result, tagger.field.name, tagLevel(tagger)),
       })),
       linkOn && {
         key: 'link',
@@ -584,16 +605,17 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     },
     morphemes && split && segmentLine(),
     morphemes && analyzeLine(),
-    ...taggers.map(({ service, field }) => {
+    ...taggers.map((tagger) => {
+      const { service } = tagger;
       const state = analysis.tags[tagKey(service)];
       return {
         stepKey: tagKey(service),
-        label: tagName(field),
+        label: tagName(tagger),
         on: state.on,
         disabled: !!state.missing,
         spot: tagSpot(service),
         note: state.missing ? needsMorphemes : null,
-        help: t('Fills empty {field} values.', { field: field.name }),
+        help: tagHelp(tagger),
       };
     }),
     linkOffered && {

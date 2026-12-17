@@ -426,6 +426,45 @@ describe('a Tag line and the project’s fields', () => {
     await v.view.unmount();
   });
 
+  it('adds the level to two Tag lines whose fields share a name, and to what they say', async () => {
+    const { notifySuccess } = await import('@/utils/feedback');
+    services = [
+      tagger('w-pos', { name: 'POS', id: 'l-pos' }),
+      service('m-pos', {
+        tasks: ['tag'],
+        writes: ['field'],
+        field: { scope: 'Morpheme', name: 'POS', id: 'l-mpos' },
+      }),
+    ];
+    requestService.mockImplementation(async (_p, _d, id) => ({
+      valuesWritten: id === 'w-pos' ? 2 : 3,
+    }));
+    const v = await mount({
+      sentences: segmented,
+      fields: { Word: [['POS', 'l-pos']], Morpheme: [['POS', 'l-mpos']] },
+    });
+    expect(v.labels().filter((l) => l.startsWith('Tag '))).toEqual([
+      'Tag POS (words)',
+      'Tag POS (morphemes)',
+    ]);
+    const help = async (label) => {
+      await v.view.step(() =>
+        v.line(label).querySelector('button[aria-label="About this step"]').click(),
+      );
+      return document.body.textContent;
+    };
+    expect(await help('Tag POS (words)')).toContain('Fills empty POS values on words.');
+    expect(await help('Tag POS (morphemes)')).toContain('Fills empty POS values on morphemes.');
+    await v.view.step(() => v.box('Segment and gloss').click());
+    await v.run();
+    expect(v.steps()).toEqual(['Tag POS (words)', 'Tag POS (morphemes)']);
+    expect(notifySuccess).toHaveBeenCalledWith(
+      'Filled 2 empty POS values on words, filled 3 empty POS values on morphemes.',
+      'Auto-analyze',
+    );
+    await v.view.unmount();
+  });
+
   it('draws no line when two fields of the scope share the name and no id is given', async () => {
     services = [tagger('twice', { name: 'POS' })];
     const v = await mount({
