@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { buildTextGrid, defaultTextGridOptions } from './textgrid.js';
-import { makeFixtureDoc, makeSentence, makeAlignmentToken } from './testFixtures.js';
+import {
+  makeFixtureDoc,
+  makeLongAlignedDoc,
+  makeSentence,
+  makeAlignmentToken,
+} from './testFixtures.js';
 import { formatMessage } from '../../messages.js';
 import { english } from '../../../test/english.js';
 
@@ -250,5 +255,13 @@ describe('buildTextGrid', () => {
       perSpeaker: true,
       includeMedia: true,
     });
+  });
+});
+
+describe('a long document', () => {
+  it('times 30,000 aligned sentences', () => {
+    const text = buildTextGrid(makeLongAlignedDoc(30000), OPTIONS);
+    expect(text.match(/^ {8}name = "Sentence@S[01]" $/gm)).toHaveLength(2);
+    expect(text).toContain('xmax = 29999.5 ');
   });
 });

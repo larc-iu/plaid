@@ -48,11 +48,7 @@
 // Pure functions: no DOM, no client.
 
 import { tiers as igtLines } from '../domain/igtExport.js';
-import {
-  containedAlignments,
-  sentenceSpeaker,
-  sentenceTiming,
-} from '../domain/sentenceSegments.js';
+import { containedIn, sentenceSpeaker, sentenceTiming } from '../domain/sentenceSegments.js';
 import { hasValidTimes } from '../domain/alignmentTimes.js';
 import { nameAllocator } from './elan.js';
 import { message } from '../../messages.js';
@@ -148,18 +144,21 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
   const alignment = igtDoc.alignmentTokens || [];
   const valid = alignment.filter(hasValidTimes);
 
+  const insideOf = containedIn(alignment);
+  const validInside = containedIn(valid);
   const prelim = (igtDoc.sortedSentences || []).map((sentence) => {
-    const timing = sentenceTiming(sentence, valid);
+    const inside = validInside(sentence);
+    const timing = sentenceTiming(sentence, valid, inside);
     return {
       sentence,
-      speaker: sentenceSpeaker(sentence, alignment),
+      speaker: sentenceSpeaker(sentence, alignment, insideOf(sentence)),
       // Seconds, from the segments themselves rather than the rounded
       // milliseconds an .eaf takes.
       span: timing && {
-        begin: Math.min(...containedAlignments(sentence, valid).map((t) => t.metadata.timeBegin)),
-        end: Math.max(...containedAlignments(sentence, valid).map((t) => t.metadata.timeEnd)),
+        begin: Math.min(...inside.map((t) => t.metadata.timeBegin)),
+        end: Math.max(...inside.map((t) => t.metadata.timeEnd)),
       },
-      inside: containedAlignments(sentence, valid),
+      inside,
     };
   });
 

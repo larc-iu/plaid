@@ -30,6 +30,7 @@
 import { PROV, PROVENANCE_KEYS, provState } from '../../client/provenance.js';
 import { sanitizeFilename } from '../../ui/lib/filename.js';
 import { fieldNameLang } from '../domain/fieldNames.js';
+import { containedIn } from '../domain/sentenceSegments.js';
 import { byFolded } from '../view/order.js';
 import {
   hasLanguageIdentity,
@@ -170,10 +171,31 @@ const itemStrings = (it) => [
 // A token's text, from the document's baseline split into code points once
 // (`body`): splitting it again for every token is quadratic on a long text.
 const surfaceIn = (body, t) => body.slice(t.begin, t.end).join('');
-// The segments inside a sentence, from a document's segments (`segs`), which
-// a detector lists once per document rather than once per sentence.
-const segmentsIn = (segs, sentence) =>
-  segs.filter((a) => sentence.begin <= a.begin && a.end <= sentence.end);
+// The first index of `sorted` (ascending) whose value is above `v`, or at or
+// above it when `orEqual`.
+const firstAbove = (sorted, v, orEqual = false) => {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] < v || (!orEqual && sorted[mid] === v)) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+};
+// Does any of `segs` overlap a sentence in text? The segments sorted by
+// begin once, with the latest end of each prefix, so each sentence is one
+// search and not a pass over every segment.
+const overlapsAnyOf = (segs) => {
+  const sorted = [...segs].sort((a, b) => a.begin - b.begin);
+  const begins = sorted.map((a) => a.begin);
+  const latestEnd = [];
+  for (const a of sorted) latestEnd.push(Math.max(latestEnd.at(-1) ?? -Infinity, a.end));
+  return (sn) => {
+    const n = firstAbove(begins, sn.end, true);
+    return n > 0 && latestEnd[n - 1] > sn.begin;
+  };
+};
 const PUNCT_EDGE = /^[\p{P}\p{S}]|[\p{P}\p{S}]$/u;
 
 // ---- the catalog ------------------------------------------------------------------
@@ -882,9 +904,8 @@ export const FEATURES = [
         const segs = tokensIn(d, 'time-alignment');
         if (!segs.length) return 0;
         const sentences = tokensIn(d, 'sentence');
-        const aligned = sentences.filter((sn) =>
-          segs.some((a) => a.begin < sn.end && sn.begin < a.end),
-        );
+        const overlapsAny = overlapsAnyOf(segs);
+        const aligned = sentences.filter(overlapsAny);
         return aligned.length > 0 && aligned.length < sentences.length ? 1 : 0;
       }),
   },
@@ -1153,18 +1174,24 @@ export const FEATURES = [
       sum(s, (d) => {
         const segs = tokensIn(d, 'time-alignment');
         if (!segs.length) return 0;
-        return count(tokensIn(d, 'sentence'), (sn) => segmentsIn(segs, sn).length >= 2);
+        const segmentsIn = containedIn(segs);
+        return count(tokensIn(d, 'sentence'), (sn) => segmentsIn(sn).length >= 2);
       }),
   },
   {
     key: 'alignment.straddlesSentences',
     what: 'a segment crossing a sentence boundary',
     detect: (s) =>
-      sum(s, (d) =>
-        count(tokensIn(d, 'time-alignment'), (a) =>
-          tokensIn(d, 'sentence').some((sn) => a.begin < sn.begin && sn.begin < a.end),
-        ),
-      ),
+      sum(s, (d) => {
+        const begins = tokensIn(d, 'sentence')
+          .map((sn) => sn.begin)
+          .sort((a, b) => a - b);
+        // The first sentence to begin after the segment does: inside it or not.
+        return count(tokensIn(d, 'time-alignment'), (a) => {
+          const next = begins[firstAbove(begins, a.begin)];
+          return next !== undefined && next < a.end;
+        });
+      }),
   },
   {
     key: 'alignment.mixedSpeakersInSentence',
@@ -1173,8 +1200,9 @@ export const FEATURES = [
       sum(s, (d) => {
         const all = tokensIn(d, 'time-alignment');
         if (!all.length) return 0;
+        const segmentsIn = containedIn(all);
         return count(tokensIn(d, 'sentence'), (sn) => {
-          const segs = segmentsIn(all, sn);
+          const segs = segmentsIn(sn);
           return segs.length >= 2 && new Set(segs.map((a) => a.metadata.speaker ?? '')).size > 1;
         });
       }),

@@ -113,6 +113,29 @@ export function makeLinkedFixtureDoc(links = [], words = ['one', 'two', 'three']
   return doc;
 }
 
+/**
+ * A document of `n` one-word sentences ("ab", one per line), each a
+ * time-aligned segment of its own, the speakers taking turns: for the
+ * exports' timing on a long document.
+ */
+export function makeLongAlignedDoc(n) {
+  const sentences = [];
+  const alignmentTokens = [];
+  for (let i = 0; i < n; i += 1) {
+    const begin = i * 3;
+    const word = { id: `w${i}`, begin, end: begin + 2, content: 'ab', metadata: {} };
+    Object.assign(word, { orthographies: {}, annotations: {}, vocabItem: null, morphemes: [] });
+    sentences.push({ ...makeSentence({ begin, end: begin + 2, tokens: [word] }), id: `s${i}` });
+    alignmentTokens.push(makeAlignmentToken(`a${i}`, begin, begin + 2, i, i + 0.5, `S${i % 2}`));
+  }
+  return {
+    document: { id: 'd1', name: 'Long', mediaUrl: null, metadata: {} },
+    body: 'ab\n'.repeat(n),
+    sortedSentences: sentences,
+    alignmentTokens,
+  };
+}
+
 /** A time-alignment token: char extent + {timeBegin, timeEnd} (seconds),
  * plus the optional diarization speaker the .eaf export splits tiers on. */
 export const makeAlignmentToken = (id, begin, end, timeBegin, timeEnd, speaker = null) => ({

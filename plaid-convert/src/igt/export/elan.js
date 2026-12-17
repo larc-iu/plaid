@@ -72,11 +72,7 @@ import { morphFormOf } from '../domain/igtExport.js';
 import { MEDIA_FILE_FIELD } from '../domain/igtConfig.js';
 import { equalsBefore, joinerBetween } from '../domain/affixMarkers.js';
 import { xmlEscape } from './xml.js';
-import {
-  containedAlignments,
-  sentenceSpeaker,
-  sentenceTiming,
-} from '../domain/sentenceSegments.js';
+import { containedIn, sentenceSpeaker, sentenceTiming } from '../domain/sentenceSegments.js';
 import { hasValidTimes } from '../domain/alignmentTimes.js';
 import { mediaTypeForName } from '../domain/media/mediaTypes.js';
 import {
@@ -219,12 +215,17 @@ function buildModel(igtDoc, options, nextAnn) {
   // Pass 0: speaker, timing and contained segments per sentence, before any
   // slot is allocated, because whether a timing survives depends on which tier
   // the sentence lands on.
-  const prelim = (igtDoc.sortedSentences || []).map((sentence) => ({
-    sentence,
-    speaker: sentenceSpeaker(sentence, alignmentTokens),
-    timing: sentenceTiming(sentence, validAlignment),
-    inside: containedAlignments(sentence, validAlignment),
-  }));
+  const insideOf = containedIn(alignmentTokens);
+  const validInside = containedIn(validAlignment);
+  const prelim = (igtDoc.sortedSentences || []).map((sentence) => {
+    const inside = validInside(sentence);
+    return {
+      sentence,
+      speaker: sentenceSpeaker(sentence, alignmentTokens, insideOf(sentence)),
+      timing: sentenceTiming(sentence, validAlignment, inside),
+      inside,
+    };
+  });
 
   // One tier set per speaker when asked and speakers exist; otherwise one set.
   const speakers =
@@ -309,7 +310,7 @@ function buildModel(igtDoc, options, nextAnn) {
 
   const overlapped = prelim.filter((p) => p.overlapped).length;
   // Segments that cross a sentence break: inside no sentence, so not written.
-  const placed = new Set(prelim.flatMap((p) => containedAlignments(p.sentence, validAlignment)));
+  const placed = new Set(prelim.flatMap((p) => validInside(p.sentence)));
   const straddling = validAlignment.filter((t) => !placed.has(t)).length;
   return { timeSlots, sentences, speakers, wantSegmentTier, overlapped, straddling, placeholder };
 }

@@ -7,6 +7,7 @@ import {
 } from './elan.js';
 import {
   containedAlignments,
+  containedIn,
   sentenceTiming,
   sentenceSpeaker,
 } from '../domain/sentenceSegments.js';
@@ -15,7 +16,12 @@ import {
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
 } from '../domain/elanFieldNames.js';
 import { readEaf } from '../import/elan/readEaf.js';
-import { makeFixtureDoc, makeSentence, makeAlignmentToken } from './testFixtures.js';
+import {
+  makeFixtureDoc,
+  makeLongAlignedDoc,
+  makeSentence,
+  makeAlignmentToken,
+} from './testFixtures.js';
 import { english } from '../../../test/english.js';
 
 // What these give is read in English (test/english.js).
@@ -832,6 +838,39 @@ describe('helpers', () => {
       makeAlignmentToken('outside', 16, 20, 4, 5),
     ];
     expect(containedAlignments(sentence, tokens).map((t) => t.id)).toEqual(['inside1', 'inside2']);
+  });
+
+  it('containedIn gives each sentence what containedAlignments gives it', () => {
+    const tokens = [
+      makeAlignmentToken('b', 5, 9, 1, 2),
+      makeAlignmentToken('late', 14, 15, 3, 4),
+      makeAlignmentToken('a', 5, 5, 0, 1),
+      makeAlignmentToken('straddle', 3, 8, 0, 1),
+      makeAlignmentToken('wide', 5, 16, 0, 1),
+      makeAlignmentToken('at end', 15, 15, 4, 5),
+      makeAlignmentToken('outside', 16, 20, 4, 5),
+    ];
+    const inside = containedIn(tokens);
+    for (const sentence of [
+      { begin: 5, end: 15 },
+      { begin: 0, end: 5 },
+      { begin: 15, end: 20 },
+      { begin: 0, end: 30 },
+      { begin: 21, end: 30 },
+    ]) {
+      expect(inside(sentence)).toEqual(containedAlignments(sentence, tokens));
+    }
+    expect(inside({ begin: 5, end: 15 }).map((t) => t.id)).toEqual(['b', 'a', 'late', 'at end']);
+  });
+
+  it('times a document of 30,000 aligned sentences', () => {
+    const text = buildEafDocument(
+      makeLongAlignedDoc(30000),
+      { ...OPTIONS, perSpeaker: true },
+      CONTEXT,
+    );
+    expect(text.match(/<ALIGNABLE_ANNOTATION /g)).toHaveLength(30000);
+    expect(text).toContain('TIME_VALUE="29999500"');
   });
 
   it('sentenceSpeaker falls back to a covering token when nothing is inside', () => {

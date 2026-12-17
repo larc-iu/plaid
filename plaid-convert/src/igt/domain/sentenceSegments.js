@@ -74,15 +74,39 @@ export function containedAlignments(sentence, tokens) {
 }
 
 /**
+ * containedAlignments for each sentence of one document: `tokens` sorted
+ * once, and a sentence's found from the first that begins inside it, so a
+ * document's sentences take one pass and not one pass each. The answer is
+ * containedAlignments's, in the same order.
+ */
+export function containedIn(tokens) {
+  const sorted = [...(tokens || [])].sort((a, b) => a.begin - b.begin);
+  return (sentence) => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid].begin < sentence.begin) lo = mid + 1;
+      else hi = mid;
+    }
+    const inside = [];
+    for (let i = lo; i < sorted.length && sorted[i].begin <= sentence.end; i += 1) {
+      if (sorted[i].end <= sentence.end) inside.push(sorted[i]);
+    }
+    return inside;
+  };
+}
+
+/**
  * The speaker a sentence's tiers are filed under, or null. Resolved the same way
  * as its timing, so the two never disagree: the unique speaker among the
  * alignment tokens INSIDE the sentence, falling back to the strict covering-token
  * rule the .flextext export uses when the sentence contains none (an alignment
  * wider than the sentence). Contained segments that disagree yield no speaker
- * rather than an arbitrary one.
+ * rather than an arbitrary one. `inside`, when given, is containedAlignments's
+ * answer for the sentence.
  */
-export function sentenceSpeaker(sentence, tokens) {
-  const inside = containedAlignments(sentence, tokens);
+export function sentenceSpeaker(sentence, tokens, inside = containedAlignments(sentence, tokens)) {
   if (inside.length) {
     const named = new Set(
       inside
@@ -98,9 +122,13 @@ export function sentenceSpeaker(sentence, tokens) {
 /**
  * {beginMs, endMs} for a sentence: the span of the alignment tokens inside it,
  * or null when it contains none. Milliseconds, since ELAN assumes them.
+ * `inside`, when given, is containedAlignments's answer for the sentence.
  */
-export function sentenceTiming(sentence, validTokens) {
-  const inside = containedAlignments(sentence, validTokens);
+export function sentenceTiming(
+  sentence,
+  validTokens,
+  inside = containedAlignments(sentence, validTokens),
+) {
   if (!inside.length) return null;
   return {
     beginMs: Math.round(Math.min(...inside.map((t) => t.metadata.timeBegin)) * 1000),
