@@ -174,6 +174,15 @@ describe('near misses', () => {
     expect(s.comparison.nodes.map((n) => n.baseName).sort()).toEqual(['Bo', 'Phrase', 'phrase']);
   });
 
+  it('does not wait for a pair that cannot be merged', () => {
+    const s = adoptBatch(emptySession(), files());
+    const apart = {
+      ...s,
+      nearMissGroups: s.nearMissGroups.map((g) => ({ ...g, mergeable: false })),
+    };
+    expect(undecidedNearMisses(apart)).toEqual([]);
+  });
+
   it('folds a merged pair into one tier under the chosen name', () => {
     const s = chooseNearMiss(adoptBatch(emptySession(), files()), 'phrase', 'Phrase');
     expect(s.nearMissChoices).toEqual({ phrase: 'Phrase' });

@@ -58,7 +58,7 @@ describe('a pair that cannot be merged', () => {
     const parents = { ...PAIR, mergeable: false, parentsDiffer: true };
     view = await renderComponent(
       <ElanTierReview
-        batch={batchWith({ nearMissGroups: [parents], undecidedNearMisses: [parents] })}
+        batch={batchWith({ nearMissGroups: [parents], undecidedNearMisses: [] })}
         editable
       />,
     );
@@ -70,18 +70,30 @@ describe('a pair that cannot be merged', () => {
     const types = { ...PAIR, mergeable: false };
     view = await renderComponent(
       <ElanTierReview
-        batch={batchWith({ nearMissGroups: [types], undecidedNearMisses: [types] })}
+        batch={batchWith({ nearMissGroups: [types], undecidedNearMisses: [] })}
         editable
       />,
     );
     expect(view.container.textContent).toContain('ELAN gives them different types');
   });
 
+  it('offers nothing to decide and does not hold the import', async () => {
+    const types = { ...PAIR, mergeable: false };
+    view = await renderComponent(
+      <ElanTierReview
+        batch={batchWith({ nearMissGroups: [types], undecidedNearMisses: [] })}
+        editable
+      />,
+    );
+    expect(decideBox(view.container)).toBeUndefined();
+    expect(view.container.textContent).not.toContain('Decide each pair to continue.');
+  });
+
   it('says to merge the parents first when they are a pair that can be (REV-HFM-8)', async () => {
     const first = { ...PAIR, mergeable: false, parentsDiffer: true, mergeFirst: true };
     view = await renderComponent(
       <ElanTierReview
-        batch={batchWith({ nearMissGroups: [first], undecidedNearMisses: [first] })}
+        batch={batchWith({ nearMissGroups: [first], undecidedNearMisses: [] })}
         editable
       />,
     );

@@ -139,7 +139,7 @@ const RowFiles = ({ id, files }) => {
 
 const NearMisses = ({ groups, choices, undecided, editable, onChoose }) => (
   <Panel
-    tone={undecided.length ? 'error' : 'warning'}
+    tone={undecided.length ? 'error' : 'muted'}
     title={t('{n, plural, one {# pair} other {# pairs}} of tier names read alike', {
       n: groups.length,
     })}
@@ -167,24 +167,25 @@ const NearMisses = ({ groups, choices, undecided, editable, onChoose }) => (
               },
             )}
           </span>
-          <Select
-            value={choices[g.fold] ?? ''}
-            onValueChange={(v) => onChoose(g.fold, v)}
-            disabled={!editable}
-          >
-            <SelectTrigger className="h-7 w-56 text-xs">
-              <SelectValue placeholder={t('Decide…')} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="separate">{t('Different tiers, keep both')}</SelectItem>
-              {g.mergeable &&
-                g.names.map((n) => (
+          {g.mergeable && (
+            <Select
+              value={choices[g.fold] ?? ''}
+              onValueChange={(v) => onChoose(g.fold, v)}
+              disabled={!editable}
+            >
+              <SelectTrigger className="h-7 w-56 text-xs">
+                <SelectValue placeholder={t('Decide…')} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="separate">{t('Different tiers, keep both')}</SelectItem>
+                {g.names.map((n) => (
                   <SelectItem key={n} value={n}>
                     {t('Same tier, merge as “{name}”', { name: n })}
                   </SelectItem>
                 ))}
-            </SelectContent>
-          </Select>
+              </SelectContent>
+            </Select>
+          )}
         </div>
       ))}
     </div>

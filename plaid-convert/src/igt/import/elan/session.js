@@ -387,9 +387,12 @@ export const setName = (s, key, name) => ({
 /** What refuses the mapping as it stands (validateBatch). */
 export const sessionProblems = (s) => (s.comparison ? validateBatch(s.comparison, s.roles) : []);
 
-/** The near-miss groups nobody has decided yet. The import waits for them. */
+/**
+ * The near-miss groups nobody has decided yet. The import waits for them. A
+ * pair that cannot be merged has nothing to decide: its tiers stay apart.
+ */
 export const undecidedNearMisses = (s) =>
-  s.nearMissGroups.filter((g) => !s.nearMissChoices[g.fold]);
+  s.nearMissGroups.filter((g) => g.mergeable && !s.nearMissChoices[g.fold]);
 
 /**
  * The batch the import would write, or null while the mapping is refused. `media` is matchMediaFiles over the session's files.
