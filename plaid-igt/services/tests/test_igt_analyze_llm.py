@@ -16,6 +16,12 @@ def test_first_gloss_line_strips_labels_and_prose():
     assert llm.first_gloss_line('no glosses at all') == ''
 
 
+def test_first_gloss_line_keeps_a_colon_inside_a_gloss():
+    assert llm.first_gloss_line('sbj:3(ka)-go(pi) house(in)') == 'sbj:3(ka)-go(pi) house(in)'
+    assert llm.first_gloss_line('1SG:NOM(ni) see(mi)') == '1SG:NOM(ni) see(mi)'
+    assert llm.first_gloss_line('Glosses: sbj:3(ka)-go(pi)') == 'sbj:3(ka)-go(pi)'
+
+
 def entry(form, gloss, count=0, type_=None, pos=None):
     return {'id': form, 'form': form, 'vocab': 'L', 'gloss': gloss, 'pos': pos, 'type': type_, 'count': count}
 

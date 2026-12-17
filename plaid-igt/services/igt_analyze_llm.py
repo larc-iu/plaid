@@ -43,6 +43,7 @@ Requirements (on top of plaid-client): litellm.
 """
 
 import argparse
+import re
 from typing import List, Optional
 
 from plaid_client import BaseService, PRODUCTS, TASKS, Param
@@ -122,12 +123,15 @@ def tagset_paragraph(tagset, max_values=TAGSET_BUDGET) -> str:
             'Tags (tag: meaning):\n' + '\n'.join('  ' + line for line in lines))
 
 
+#: A label before the glossed line, such as 'Glosses: '. A colon inside a gloss
+#: ('sbj:3(ka)') has no space after it, and a gloss carries '(' or a boundary.
+LABEL = re.compile(r'^[^()\-=.:]*:\s+')
+
+
 def first_gloss_line(text: str) -> str:
     """The interleaved line out of a reply that may carry a label or prose."""
     for line in text.splitlines():
-        s = line.strip().strip('`')
-        if ':' in s and '(' in s and s.index(':') < s.index('('):
-            s = s.split(':', 1)[1].strip()
+        s = LABEL.sub('', line.strip().strip('`'), count=1)
         if '(' in s:
             return s
     return ''
