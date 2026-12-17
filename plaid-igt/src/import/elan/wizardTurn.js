@@ -54,7 +54,7 @@ The data:
 
 Each turn:
 - Answer in \`answers\` every open question you are sure of. Of the rest, answer one or two with your best guess and ask about them in \`say\`. Use only the question ids and values given.
-- \`say\` is at most two short sentences, in the language whose code is \`language\`. Plain everyday words. Name a tier by its name and show what you mean with one of its example values in quotes. Your answers are already on the screen: do not list them again.
+- \`say\` is at most two short sentences, in the language whose code is \`language\`. Plain everyday words. Name a tier by its name and show what you mean with one of its example values in quotes. Your answers are already on the screen: do not list them again. When you are sure of everything you answer, ask only whether the sentence shown looks right.
 - When the person wrote to you, answer that in \`say\` and give your answers again, changed as they asked.
 - Never write the words tier type, linguistic type, stereotype, constraint, role, schema or node, and never an id such as q2 or t3. Never explain how the import or this tool works. Never greet, thank, apologise or sum up.`;
 
