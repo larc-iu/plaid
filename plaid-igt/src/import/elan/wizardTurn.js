@@ -35,7 +35,7 @@ export const CONVERSATION_ENTRIES = 16;
 /** The most characters of what the person types, in the box and as sent. */
 export const REPLY_CHARS = 500;
 /** How many file names a question carries, beside the count of the rest. */
-export const FILE_NAMES = 3;
+const FILE_NAMES = 3;
 /**
  * The most characters of task, data and schema together. plaid-agent's fill
  * refuses a request over 100,000 (FILL_MAX_CHARS in core/fill.py): this
