@@ -14,7 +14,7 @@
 // is offered first. The rest of the lexicon is reachable by typing.
 
 import { argsOf, argSummary } from './lexicon.js';
-import { entryMorphType } from '../../../plaid-ui/src/domain/morphemes.js';
+import { liveParents, vocabEntryTypes } from '../../../plaid-ui/src/domain/interlinear.js';
 
 const uniqBy = (list, key) => {
   const seen = new Set();
@@ -34,29 +34,6 @@ export const EMPTY_LEXICON = Object.freeze({
   entryTypes: new Map(),
 });
 
-// The entry each item is a sense of, or null, as plaid-igt's vocabulary
-// reads it (vocabDictionary.js validateVocabRefs): its parent while that is
-// another item of the vocabulary and the chain above it reaches an entry. An
-// item whose parent is gone, or whose chain loops, is an entry of its own.
-const liveParents = (items, byId) => {
-  const parentIn = (item) => {
-    const p = item?.metadata?.parent;
-    return typeof p === 'string' && byId.has(p) ? p : null;
-  };
-  const out = new Map();
-  items.forEach((item) => {
-    const p = parentIn(item);
-    const seen = new Set([item.id]);
-    let cur = p;
-    while (cur && !seen.has(cur)) {
-      seen.add(cur);
-      cur = parentIn(byId.get(cur));
-    }
-    out.set(item.id, p && !cur ? p : null);
-  });
-  return out;
-};
-
 // The headword an item belongs to: its own form for an entry, the form at
 // the top of its parent chain for a sense.
 const headwordOf = (item, byId, parents) => {
@@ -75,18 +52,13 @@ const headwordOf = (item, byId, parents) => {
 export function buildLexicon(vocabularies) {
   const entries = [];
   const byId = new Map();
-  const entryTypes = new Map();
+  // The type a linked morpheme is drawn with (plaid-ui interlinear.js).
+  const entryTypes = vocabEntryTypes(vocabularies);
   (vocabularies || []).forEach((vocab) => {
     const items = vocab?.items || [];
     const itemsById = new Map(items.map((it) => [it.id, it]));
     const parents = liveParents(items, itemsById);
     items.forEach((it) => {
-      const type = entryMorphType(
-        it.id,
-        (id) => itemsById.get(id)?.metadata?.morphType,
-        (id) => parents.get(id) ?? null,
-      );
-      if (type) entryTypes.set(it.id, type);
       const umr = it.metadata?.umr || {};
       const gloss = it.metadata?.gloss;
       const entry = {

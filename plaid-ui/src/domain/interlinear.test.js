@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   igtGlossLayers,
   igtLines,
+  linkedEntries,
+  readProjectVocabularies,
+  vocabEntryTypes,
   morphemeJoiners,
   morphemesPerWord,
   readMorpheme,
@@ -134,5 +137,86 @@ describe('valueByToken', () => {
     expect(valueByToken(layer)('t')).toBe('a | b');
     expect(valueByToken(layer)).toBe(valueByToken({ spans: layer.spans }));
     expect(valueByToken(layer)('none')).toBeNull();
+  });
+});
+
+describe('declaredOnly', () => {
+  it('keeps only the layers that declare a scope, and leaves the default reading alone', () => {
+    const script = { id: 'notes', config: { script: { x: true } }, spans: [] };
+    const layers = (opts) =>
+      igtGlossLayers(
+        null,
+        { spanLayers: [wordGloss, script] },
+        { spanLayers: [glossFr] },
+        'ud',
+        opts,
+      ).map((g) => g.layer.id);
+    expect(layers()).toEqual(['wg', 'notes', 'g-fr']);
+    expect(layers({ declaredOnly: true })).toEqual(['wg']);
+  });
+});
+
+describe('keepEmpty', () => {
+  it('keeps the empty lines, marked, so a reader can decide over several sentences', () => {
+    const { lines } = igtLines(words, [], igtGlossLayers(null, null, { spanLayers: [empty] }), {
+      keepEmpty: true,
+    });
+    expect(lines.map((l) => [l.key, l.empty])).toEqual([
+      ['forms', true],
+      ['pos', true],
+    ]);
+  });
+});
+
+describe('the morph types of linked morphemes', () => {
+  it('gives each entry its own type, else its headword’s', () => {
+    const types = vocabEntryTypes([
+      {
+        items: [
+          { id: 'ni', metadata: { morphType: 'enclitic' } },
+          { id: 'ni.1', metadata: { parent: 'ni' } },
+          { id: 'dog', metadata: {} },
+        ],
+      },
+    ]);
+    expect([...types]).toEqual([
+      ['ni', 'enclitic'],
+      ['ni.1', 'enclitic'],
+    ]);
+  });
+
+  it('reads the entry only from a link over one token', () => {
+    const entryOf = linkedEntries([
+      {
+        vocabLinks: [
+          { tokens: ['m1'], vocabItem: { id: 'ni' } },
+          { tokens: ['m2', 'm3'], vocabItem: { id: 'mwe' } },
+        ],
+      },
+    ]);
+    expect([...entryOf]).toEqual([['m1', 'ni']]);
+  });
+
+  it('reads every vocabulary the project lists, with its items, and leaves out one it cannot', async () => {
+    const asked = [];
+    const client = {
+      vocabLayers: {
+        get: async (id, items) => {
+          asked.push([id, items]);
+          if (id === 'bad') throw new Error('gone');
+          return { id, items: [] };
+        },
+      },
+    };
+    const warn = console.warn;
+    console.warn = () => {};
+    const read = await readProjectVocabularies(client, { vocabs: [{ id: 'v1' }, { id: 'bad' }] });
+    console.warn = warn;
+    expect(read.map((v) => v.id)).toEqual(['v1']);
+    expect(asked).toEqual([
+      ['v1', true],
+      ['bad', true],
+    ]);
+    expect(await readProjectVocabularies(client, {})).toBeNull();
   });
 });

@@ -59,7 +59,7 @@ import { treeEdges, serializePenman } from './format/penman.js';
 import { perWordStored } from './ilg.js';
 import { CYCLE_ROLES, DOC_CONSTANTS } from './format/inventory.js';
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
-import { readMorpheme } from '../../../plaid-ui/src/domain/interlinear.js';
+import { linkedEntries, readMorpheme } from '../../../plaid-ui/src/domain/interlinear.js';
 
 const umrMeta = (entity) => entity?.metadata?.[UMR_NAMESPACE] || {};
 
@@ -263,19 +263,7 @@ const recordTokensOf = (kept, list) =>
 
 // The entry each morpheme's own link names, for the type it goes by.
 const entriesOf = (kept, vocabs) =>
-  vocabs
-    ? once(kept.entries, vocabs, () => {
-        const entryOf = new Map();
-        vocabs.forEach((vocab) => {
-          (vocab.vocabLinks || []).forEach((link) => {
-            if (link?.tokens?.length === 1 && link.vocabItem?.id) {
-              entryOf.set(link.tokens[0], link.vocabItem.id);
-            }
-          });
-        });
-        return entryOf;
-      })
-    : new Map();
+  vocabs ? once(kept.entries, vocabs, () => linkedEntries(vocabs)) : new Map();
 
 // The body as code points, sliced: `cpSlicer` spreads the whole body, so the
 // last body's slicer is kept while the body is the same.

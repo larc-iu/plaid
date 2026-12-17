@@ -17,6 +17,7 @@ import { DocumentModel } from '../../../plaid-ui/src/domain/DocumentModel.js';
 import { pendingId, settledId } from '../../../plaid-ui/src/domain/pendingIds.js';
 import { isUnknownOutcome } from '../../../plaid-ui/src/lib/errors.js';
 import { applyTokenDelete } from '../../../plaid-ui/src/domain/annotationLoss.js';
+import { readProjectVocabularies } from '../../../plaid-ui/src/domain/interlinear.js';
 import { buildLexicon, vocabLinksByToken } from './vocabLexicon.js';
 import { getUmrLayerInfo, UMR_NAMESPACE, readIlgConfig } from '../utils/umrLayerUtils.js';
 import { resolveIlg, ilgLinesFor, ilgInputs } from './ilg.js';
@@ -121,17 +122,8 @@ const partlyApplied = (stage, { deletions, changes, nodes, edges }) => {
  * say which vocabularies it has.
  */
 export async function readEntryLexicon(client, project) {
-  if (!client || !Array.isArray(project?.vocabs)) return null;
-  const ids = project.vocabs.map((v) => v.id);
-  const got = await Promise.all(
-    ids.map((id) =>
-      client.vocabLayers.get(id, true).catch((err) => {
-        console.warn(`Could not read vocabulary ${id}:`, err);
-        return null;
-      }),
-    ),
-  );
-  const read = got.filter(Boolean);
+  const read = await readProjectVocabularies(client, project);
+  if (!read) return null;
   const lexicon = buildLexicon(read);
   // The vocabulary each entry is in, which a node picked from it records
   // (`entryVocab`).

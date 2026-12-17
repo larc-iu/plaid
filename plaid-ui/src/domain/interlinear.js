@@ -16,20 +16,30 @@
 //
 // Plain functions with no bare imports: the node suites of plaid-umr and
 // plaid-ud load this file by its real path.
-import { equalsBefore, morphemeJoiner, morphemeMorphType } from './morphemes.js';
+import { entryMorphType, equalsBefore, morphemeJoiner, morphemeMorphType } from './morphemes.js';
 
 /**
  * The fields on the substrate's sentence, word and morpheme layers that are
  * not the reading app's own, each `{ layer, scope, lang, sentenceRole }`, in
- * the order sentence, word, morpheme, and layer order within each.
+ * the order sentence, word, morpheme, and layer order within each. With
+ * `declaredOnly`, only the layers that declare their scope, as plaid-igt's
+ * field settings do on every field it makes, so a layer a script or another
+ * app hung on the substrate is not read as a field.
  */
-export const igtGlossLayers = (sentenceLayer, wordLayer, morphemeLayer, ownNamespace) => {
+export const igtGlossLayers = (
+  sentenceLayer,
+  wordLayer,
+  morphemeLayer,
+  ownNamespace,
+  { declaredOnly = false } = {},
+) => {
   const out = [];
   const take = (tokenLayer, scope) => {
     (tokenLayer?.spanLayers || []).forEach((layer) => {
       if (ownNamespace && layer.config?.[ownNamespace]) return;
       const igt = layer.config?.igt || {};
       const declared = String(igt.scope || '').toLowerCase();
+      if (declaredOnly && !declared) return;
       out.push({
         layer,
         scope: declared || scope,
@@ -46,9 +56,9 @@ export const igtGlossLayers = (sentenceLayer, wordLayer, morphemeLayer, ownNames
 
 /**
  * A morpheme token as the lines read it: its form (`metadata.form`, else the
- * text under it), the FLEx morph type it joins by (its own, else
- * `entryMorphType`, its lexicon entry's), whether a "=" was typed before it,
- * and its place among the morphemes of its word.
+ * text under it), the FLEx morph type it joins by (its lexicon entry's,
+ * `entryMorphType`, when the entry goes by one, else its own), whether a "="
+ * was typed before it, and its place among the morphemes of its word.
  *
  * An empty form is "emptied by hand" and stays empty, which a line shows as
  * `_`.
@@ -130,6 +140,95 @@ export const wordValuesPerWord = (words, layer) => {
   return words.map((w) => [shownValue(valueOf(w.id))]);
 };
 
+// ----- the morph types of linked morphemes -----
+//
+// A morpheme linked to a lexicon entry stores no copy of the entry's morph
+// type, so a reader that draws its joint asks the vocabularies: the entry
+// the morpheme's own link names (`linkedEntries`) and the type each entry
+// goes by, its own or its headword's (`vocabEntryTypes`).
+
+/**
+ * The project's vocabularies with their items, as `vocabLayers.get(id, true)`
+ * returns them, or null for a project with none listed. Reads only: a
+ * vocabulary that cannot be read is left out.
+ */
+export async function readProjectVocabularies(client, project) {
+  if (!client || !Array.isArray(project?.vocabs)) return null;
+  const got = await Promise.all(
+    project.vocabs.map((v) =>
+      client.vocabLayers.get(v.id, true).catch((err) => {
+        console.warn(`Could not read vocabulary ${v.id}:`, err);
+        return null;
+      }),
+    ),
+  );
+  return got.filter(Boolean);
+}
+
+/**
+ * The entry each item is a sense of, or null, as plaid-igt's vocabulary
+ * reads it (vocabDictionary.js validateVocabRefs): its parent while that is
+ * another item of the vocabulary and the chain above it reaches an entry. An
+ * item whose parent is gone, or whose chain loops, is an entry of its own.
+ */
+export const liveParents = (items, byId) => {
+  const parentIn = (item) => {
+    const p = item?.metadata?.parent;
+    return typeof p === 'string' && byId.has(p) ? p : null;
+  };
+  const out = new Map();
+  items.forEach((item) => {
+    const p = parentIn(item);
+    const seen = new Set([item.id]);
+    let cur = p;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      cur = parentIn(byId.get(cur));
+    }
+    out.set(item.id, p && !cur ? p : null);
+  });
+  return out;
+};
+
+/**
+ * The morph type each item of the vocabularies goes by, its own or its
+ * headword's, for the items that go by one.
+ */
+export const vocabEntryTypes = (vocabularies) => {
+  const types = new Map();
+  (vocabularies || []).forEach((vocab) => {
+    const items = vocab?.items || [];
+    const byId = new Map(items.map((it) => [it.id, it]));
+    const parents = liveParents(items, byId);
+    items.forEach((it) => {
+      const type = entryMorphType(
+        it.id,
+        (id) => byId.get(id)?.metadata?.morphType,
+        (id) => parents.get(id) ?? null,
+      );
+      if (type) types.set(it.id, type);
+    });
+  });
+  return types;
+};
+
+/**
+ * The entry each token's own link names, by token id, from a token layer's
+ * `vocabs` as a document body carries them. Only a link over one token
+ * names a morpheme's entry.
+ */
+export const linkedEntries = (vocabs) => {
+  const entryOf = new Map();
+  (vocabs || []).forEach((vocab) => {
+    (vocab.vocabLinks || []).forEach((link) => {
+      if (link?.tokens?.length === 1 && link.vocabItem?.id) {
+        entryOf.set(link.tokens[0], link.vocabItem.id);
+      }
+    });
+  });
+  return entryOf;
+};
+
 /** Whether a line laid out word by word shows nothing but `_`. */
 const emptyLine = (perWord) => perWord.every((items) => items.every((x) => x === '_'));
 
@@ -137,20 +236,23 @@ const emptyLine = (perWord) => perWord.every((items) => items.every((x) => x ===
  * Every line that can be laid word by word, for a reader with no mapping of
  * its own: the fields on the words, then the morphemes' forms, then the
  * fields on the morphemes, each in layer order. Each line is
- * `{ kind: 'word' | 'forms' | 'morpheme', layer, lang, perWord }` (`layer`
- * null for the forms). A line with nothing on it is left out, and the forms
- * when no morpheme has one, as plaid-umr leaves them out. `joiners` is
- * `morphemeJoiners` of the same words.
+ * `{ kind: 'word' | 'forms' | 'morpheme', key, layer, lang, perWord, empty }`
+ * (`layer` null and `key` 'forms' for the forms, `key` the layer's id
+ * otherwise). `empty` is a line with nothing on it, or the forms when no
+ * morpheme has one, which plaid-umr leaves out. They are left out here too
+ * unless `keepEmpty`, for a reader that decides over more than one sentence.
+ * `joiners` is `morphemeJoiners` of the same words.
  *
  * @param {Array} words `{ id, begin, end, text }`, in order
  * @param {Array} morphemes `readMorpheme` of the morpheme tokens among them
  * @param {Array} glossLayers `igtGlossLayers`
  */
-export const igtLines = (words, morphemes, glossLayers) => {
+export const igtLines = (words, morphemes, glossLayers, { keepEmpty = false } = {}) => {
   const byWord = morphemesPerWord(words, morphemes);
   const lines = [];
-  const push = (line) => {
-    if (words.length && !emptyLine(line.perWord)) lines.push(line);
+  const push = (line, empty = emptyLine(line.perWord)) => {
+    if (!words.length || (empty && !keepEmpty)) return;
+    lines.push({ ...line, key: line.layer ? line.layer.id : 'forms', empty });
   };
   const of = (scope) => (glossLayers || []).filter((g) => g.scope === scope);
   of('word').forEach((g) =>
@@ -161,9 +263,10 @@ export const igtLines = (words, morphemes, glossLayers) => {
       perWord: wordValuesPerWord(words, g.layer),
     }),
   );
-  if (hasMorphemeForm(byWord)) {
-    push({ kind: 'forms', layer: null, lang: null, perWord: formsPerWord(byWord, words) });
-  }
+  push(
+    { kind: 'forms', layer: null, lang: null, perWord: formsPerWord(byWord, words) },
+    !hasMorphemeForm(byWord),
+  );
   of('morpheme').forEach((g) =>
     push({
       kind: 'morpheme',
