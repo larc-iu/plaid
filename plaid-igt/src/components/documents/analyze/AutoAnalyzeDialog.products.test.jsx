@@ -258,6 +258,19 @@ describe('Auto-analyze with a service that writes only one of morphemes and glos
     await v.view.unmount();
   });
 
+  it('unticks the Segment it holds with Gloss, and runs neither', async () => {
+    services = [fused, segmenter];
+    choose('analyze', 'fused');
+    choose('segment', 'segmenter');
+    const v = await mount();
+    await v.view.step(() => v.box('Gloss').click());
+    expect(v.box('Gloss').checked).toBe(false);
+    expect(v.box('Segment').checked).toBe(false);
+    await v.run();
+    expect(v.sent()).toEqual([]);
+    await v.view.unmount();
+  });
+
   it('offers a glosser only after Segment or on a document with morphemes', async () => {
     services = [segmenter, glosser];
     choose('analyze', 'glosser');

@@ -197,9 +197,10 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     ticked,
     has: { morphemes: hasMorphemes(doc) },
   });
-  // A held Segment and the Gloss holding it are one choice: unticked together.
+  // A held Segment and the Gloss holding it are one choice: unticked together,
+  // from either box.
   const toggleStep = (key, on) => {
-    if (key === 'segment' && analysis.morphemes.held)
+    if ((key === 'segment' || (key === 'analyze' && !on)) && analysis.morphemes.held)
       storeSteps({ segment: false, analyze: false });
     else storeSteps({ [key]: on });
   };
