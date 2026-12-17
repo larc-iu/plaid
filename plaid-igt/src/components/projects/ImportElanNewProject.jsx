@@ -21,20 +21,51 @@ import { defaultLinkLabels } from '../../domain/sentenceLinks';
 import { runPlannedImport } from '@/import/runProjectImport';
 import { ProjectNameField } from './ImportPanels.jsx';
 
+// The project this tab made last, `{id, name}`, or null.
+const MADE_KEY = 'plaid-igt:elan-new-project';
+const madeBefore = () => {
+  try {
+    return JSON.parse(sessionStorage.getItem(MADE_KEY));
+  } catch {
+    return null;
+  }
+};
+const remember = (made) => sessionStorage.setItem(MADE_KEY, JSON.stringify(made));
+
+// The project this tab made, while it is still there and holds no document.
+async function emptyMade(client) {
+  const made = madeBefore();
+  if (!made?.id) return null;
+  try {
+    const docs = await client.projects.listDocuments(made.id);
+    return docs.length ? null : made;
+  } catch {
+    return null;
+  }
+}
+
 export const ImportElanNewProject = () => {
   useDocumentTitle(t('New project from ELAN'));
   const { client: session } = useAuth();
   const client = useClientApart(session);
   const navigate = useNavigate();
-  const [name, setName] = useState(ELAN_PROJECT_NAME);
+  const [name, setName] = useState(() => madeBefore()?.name ?? ELAN_PROJECT_NAME);
   const [busy, setBusy] = useState(false);
 
   const create = async (e) => {
     e.preventDefault();
     if (!name.trim() || busy) return;
     setBusy(true);
+    const projectName = name.trim();
     try {
-      const structure = planEmptyElanProject(name.trim(), {
+      const made = await emptyMade(client);
+      if (made) {
+        if (made.name !== projectName) await client.projects.update(made.id, projectName);
+        remember({ id: made.id, name: projectName });
+        navigate(`/projects/${made.id}/import-elan`);
+        return;
+      }
+      const structure = planEmptyElanProject(projectName, {
         sentenceLinks: { labels: defaultLinkLabels() },
       });
       const { projectId } = await runPlannedImport({
@@ -43,7 +74,8 @@ export const ImportElanNewProject = () => {
         structure,
         operation: ELAN_OPERATION,
       });
-      navigate(`/projects/${projectId}/import-elan`, { replace: true });
+      remember({ id: projectId, name: projectName });
+      navigate(`/projects/${projectId}/import-elan`);
     } catch (err) {
       console.error('Could not create the project:', err);
       notifyError(humanizeError(err), t('Failed to create the project'));
