@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askFill, fillAssistantAmong, FILL_PROTOCOL } from './fill.js';
+import { askFill, fillAssistantsAmong, FILL_PROTOCOL } from './fill.js';
 
 // Which assistant a form asks for one structured answer, and the request it
 // sends (plaid_agent/core/fill.py).
@@ -11,8 +11,8 @@ const assistant = (serviceId, extras = {}, more = {}) => ({
   extras: { tasks: ['assist'], app: 'igt', record: 4, fill: FILL_PROTOCOL, ...extras },
 });
 
-describe('fillAssistantAmong', () => {
-  it('takes the first by service id of this app’s assistants online that fill', () => {
+describe('fillAssistantsAmong', () => {
+  it('lists by service id this app’s assistants online that fill', () => {
     const found = [
       assistant('igt:assist:zeta'),
       assistant('igt:assist:beta'),
@@ -22,12 +22,15 @@ describe('fillAssistantAmong', () => {
       assistant('igt:assist:aa', { tasks: ['tag'] }),
       assistant('igt:assist:ab', {}, { servesYou: false }),
     ];
-    expect(fillAssistantAmong(found, 'igt').serviceId).toBe('igt:assist:beta');
+    expect(fillAssistantsAmong(found, 'igt').map((s) => s.serviceId)).toEqual([
+      'igt:assist:beta',
+      'igt:assist:zeta',
+    ]);
   });
 
-  it('is null with none', () => {
-    expect(fillAssistantAmong([assistant('igt:assist:a', { fill: 2 })], 'igt')).toBe(null);
-    expect(fillAssistantAmong(null, 'igt')).toBe(null);
+  it('is empty with none', () => {
+    expect(fillAssistantsAmong([assistant('igt:assist:a', { fill: 2 })], 'igt')).toEqual([]);
+    expect(fillAssistantsAmong(null, 'igt')).toEqual([]);
   });
 });
 

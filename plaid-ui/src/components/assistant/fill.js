@@ -17,21 +17,20 @@ export const FILL_PROTOCOL = 1;
 // deadline is shorter.
 const FILL_TIMEOUT_MS = 5 * 60 * 1000;
 
-// The assistant a form asks: of this app's assistants online for the project
-// that take the `fill` op, the first by service id. A fixed order, so the
-// same project always asks the same one, and no picker.
-export const fillAssistantAmong = (services, app) =>
+// This app's assistants online for the project that take the `fill` op, by
+// service id: a fixed order, so the same project always offers the same one
+// first.
+export const fillAssistantsAmong = (services, app) =>
   assistantsAmong(services, app)
     .filter((s) => s.extras?.fill === FILL_PROTOCOL)
-    .sort((a, b) => (a.serviceId < b.serviceId ? -1 : a.serviceId > b.serviceId ? 1 : 0))[0] ??
-  null;
+    .sort((a, b) => (a.serviceId < b.serviceId ? -1 : a.serviceId > b.serviceId ? 1 : 0));
 
-// That assistant for a project, or null while discovery has not answered and
-// when there is none. Read once, from the services the assistant panel
+// Those assistants for a project, [] while discovery has not answered and
+// when there are none. Read once, from the services the assistant panel
 // already found when it has them.
-export const useFillAssistant = (client, projectId, app) => {
+export const useFillAssistants = (client, projectId, app) => {
   const cached = projectId ? serviceCache.get(projectId) : null;
-  const [service, setService] = useState(() => (cached ? fillAssistantAmong(cached, app) : null));
+  const [services, setServices] = useState(() => (cached ? fillAssistantsAmong(cached, app) : []));
   useEffect(() => {
     if (!client || !projectId) return undefined;
     let alive = true;
@@ -39,18 +38,23 @@ export const useFillAssistant = (client, projectId, app) => {
       .then((found) => {
         if (!alive) return;
         serviceCache.set(projectId, found || []);
-        setService(fillAssistantAmong(found, app));
+        setServices(fillAssistantsAmong(found, app));
       })
       .catch(() => {
         // No list, no button: a form is whole without it.
-        if (alive && !serviceCache.has(projectId)) setService(null);
+        if (alive && !serviceCache.has(projectId)) setServices([]);
       });
     return () => {
       alive = false;
     };
   }, [client, projectId, app]);
-  return service;
+  return services;
 };
+
+// The assistant a form with one button asks: the first of those, or null. No
+// picker.
+export const useFillAssistant = (client, projectId, app) =>
+  useFillAssistants(client, projectId, app)[0] ?? null;
 
 // Ask `service` for one answer. `data` and `schema` are objects, sent as JSON
 // text because the client re-cases the keys of a request and of its result,
