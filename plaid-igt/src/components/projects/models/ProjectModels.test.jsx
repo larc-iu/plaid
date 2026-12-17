@@ -3506,6 +3506,34 @@ describe('the Tagging section', () => {
     ).toEqual(['false', 'false']);
   });
 
+  it('names the level of a field in the Documents tab, so two fields of one name read apart', async () => {
+    const client = fakeClient({
+      answer: () => ({
+        unit: 'document',
+        heldOutDocuments: ['d2'],
+        updatedAt: '2026-12-13T03:30:00Z',
+        documents: [],
+      }),
+    });
+    const v = await mount(
+      tagProject(
+        status({
+          pos: tagUnit({ heldOutBy: 'sentence' }),
+          mpos: tagUnit({ layerId: 'mpos', level: 'morpheme', heldOutBy: 'sentence' }),
+        }),
+      ),
+      { path: '/projects/p1?tab=models&models=documents', client },
+    );
+    await settle(v);
+    expect(texts(v.container, 'thead th').slice(3)).toEqual([
+      'Checked sentences (POS, word field)',
+      'Checked sentences (POS, morpheme field)',
+    ]);
+    expect(v.container.querySelector('[data-testid="documents-by-sentence"]').textContent).toBe(
+      'POS (word field) and POS (morpheme field): too few checked sentences in the test documents, split by sentence.',
+    );
+  });
+
   it("shows the model's three figures, words for a word field", async () => {
     const v = await mount(tagProject(status({ pos: tagUnit() })), { path: at });
     await settle(v);

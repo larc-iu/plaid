@@ -28,6 +28,26 @@ const sideLabel = (side) =>
         ? t('Split by sentence')
         : t('Decided at the next training');
 
+// A count column's heading where there are several: a tag unit's names its
+// field's level too, so a word field and a morpheme field of one name read
+// apart.
+const countLabel = (u) =>
+  u.task === SPEECH_TASK
+    ? t('Checked segments ({name})', { name: unitName(u) })
+    : u.level === 'word'
+      ? t('Checked sentences ({name}, word field)', { name: u.name })
+      : u.level === 'morpheme'
+        ? t('Checked sentences ({name}, morpheme field)', { name: u.name })
+        : t('Checked sentences ({name})', { name: unitName(u) ?? '' });
+
+// A field in the list of those split by sentence, a tag unit's with its level.
+const fieldName = (u) =>
+  u.level === 'word'
+    ? t('{name} (word field)', { name: u.name })
+    : u.level === 'morpheme'
+      ? t('{name} (morpheme field)', { name: u.name })
+      : (unitName(u) ?? '');
+
 // The three positions of a document's setting. Automatic is no entry.
 const AUTO = 'auto';
 
@@ -204,12 +224,10 @@ export const ModelDocuments = ({
       ? units.map((u) => ({
           key: `count:${u.unitId}`,
           label:
-            u.task === SPEECH_TASK
-              ? units.length > 1
-                ? t('Checked segments ({name})', { name: unitName(u) })
-                : t('Checked segments')
-              : units.length > 1
-                ? t('Checked sentences ({name})', { name: unitName(u) ?? '' })
+            units.length > 1
+              ? countLabel(u)
+              : u.task === SPEECH_TASK
+                ? t('Checked segments')
                 : t('Checked sentences'),
           sort: (r) => r.counts?.get(u.unitId) ?? null,
           align: 'right',
@@ -224,7 +242,7 @@ export const ModelDocuments = ({
       {sentenceFields.length > 0 && (
         <p className="text-sm text-muted-foreground" data-testid="documents-by-sentence">
           {t('{fields}: too few checked sentences in the test documents, split by sentence.', {
-            fields: listOf(sentenceFields.map((u) => unitName(u) ?? '')),
+            fields: listOf(sentenceFields.map(fieldName)),
           })}
         </p>
       )}
