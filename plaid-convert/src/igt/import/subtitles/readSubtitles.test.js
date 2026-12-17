@@ -175,6 +175,13 @@ describe('readSubtitles, SubRip', () => {
     );
     expect(() => readSubtitles('', 'a.srt')).toThrow('a.srt holds no subtitle cues.');
   });
+
+  it('reads a file of 200,000 cues', () => {
+    const cue = (i) => `${i + 1}\n00:00:01,000 --> 00:00:02,000\nhola\n`;
+    const text = Array.from({ length: 200000 }, (_, i) => cue(i)).join('\n');
+    const { tiers } = readSubtitles(text, 'big.srt');
+    expect(tiers[0].annotations).toHaveLength(200000);
+  });
 });
 
 describe('readSubtitles, WebVTT', () => {

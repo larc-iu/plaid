@@ -125,15 +125,15 @@ export function readSubtitles(text, fileName = 'file.srt') {
     .split('\n');
 
   // Blocks: runs of lines that are not blank.
-  const blocks = [];
+  const runs = [];
   let block = [];
   for (const line of lines) {
     if (line.trim() === '') {
-      if (block.length) blocks.push(block);
+      if (block.length) runs.push(block);
       block = [];
     } else block.push(line);
   }
-  if (block.length) blocks.push(block);
+  if (block.length) runs.push(block);
 
   // A later time line inside a block starts a new cue, as WebVTT rules for
   // any line holding "-->". In SubRip a bare number on the line before it is
@@ -153,9 +153,7 @@ export function readSubtitles(text, fileName = 'file.srt') {
     out.push(b.slice(start));
     return out;
   };
-  const split = blocks.flatMap(cut);
-  blocks.length = 0;
-  blocks.push(...split);
+  const blocks = runs.flatMap(cut);
 
   if (vtt && blocks.length && /^WEBVTT(?:[ \t]|$)/.test(blocks[0][0])) {
     // The header block, unless the cue right after "WEBVTT" was written with
