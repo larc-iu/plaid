@@ -570,6 +570,33 @@ describe('a morpheme written in two writing systems', () => {
   });
 });
 
+describe('a phrase with two translations in one writing system', () => {
+  const XML = `<?xml version="1.0" encoding="utf-8"?>
+<document version="2">
+  <interlinear-text>
+    <paragraphs><paragraph><phrases><phrase>
+      <words><word><item type="txt" lang="qaa">kitabu</item></word></words>
+      <item type="gls" lang="en">the book</item>
+      <item type="gls" lang="en">bukunya</item>
+    </phrase></phrases></paragraph></paragraphs>
+    <languages>
+      <language lang="qaa" vernacular="true" />
+      <language lang="en" />
+    </languages>
+  </interlinear-text>
+</document>`;
+
+  it('keeps the first and counts the other as unread', () => {
+    const ir = parseFlextextFiles([{ name: 'two.flextext', xml: XML }]);
+    const [sentence] = buildDocuments(ir).documents[0].sentences;
+    expect(sentence.freeTranslation).toEqual({ en: 'the book' });
+    expect(ir.unread).toContainEqual({
+      label: 'Translations repeated in one writing system',
+      count: 1,
+    });
+  });
+});
+
 // A tone mark that is a word of its own right after "ka" keeps "ka" and the
 // mark apart in the stored text (Luke, 2026-10-09). The phrase's line is read
 // composed, so the paragraph is read decomposed to find its words, and the

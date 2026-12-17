@@ -362,16 +362,18 @@ function readPhrase(ph, census, vernaculars = []) {
         given = valueOf(item);
         census.use('phraseText', lang);
       }
-    } else if (type === 'gls') {
-      if (v) {
-        freeTranslation[lang] = v;
-        census.use('freeTranslation', lang);
+    } else if (type === 'gls' || type === 'lit') {
+      // One translation a writing system. FLEx tags an item by the writing
+      // system of its first run, so a second line in one writing system can
+      // be another language's: the first is kept and the other counted.
+      const kept = type === 'gls' ? freeTranslation : literalTranslation;
+      if (!v) continue;
+      if (kept[lang] != null) {
+        census.skip(message('Translations repeated in one writing system'));
+        continue;
       }
-    } else if (type === 'lit') {
-      if (v) {
-        literalTranslation[lang] = v;
-        census.use('literalTranslation', lang);
-      }
+      kept[lang] = v;
+      census.use(type === 'gls' ? 'freeTranslation' : 'literalTranslation', lang);
     } else if (type === 'note') {
       if (!v) continue;
       census.use('note', lang);
