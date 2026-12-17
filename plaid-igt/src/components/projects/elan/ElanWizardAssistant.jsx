@@ -37,7 +37,7 @@ export const AssistantChoice = ({ helper, disabled }) =>
   );
 
 // What an answer makes of its tier, as the list under the turn names it.
-const becomes = (a, newFieldText) => {
+const becomes = (a, newFieldText, alikeField) => {
   switch (a.value) {
     case 'sentences':
       return t('Sentences');
@@ -65,7 +65,13 @@ const becomes = (a, newFieldText) => {
         <>
           {a.name}
           {a.fresh && (
-            <span className="ms-2 text-xs text-muted-foreground">{newFieldText(a.level)}</span>
+            <span className="ms-2 text-xs text-muted-foreground">
+              {alikeField(a.level, a.name)
+                ? t('new field, and this project already has “{name}”', {
+                    name: alikeField(a.level, a.name),
+                  })
+                : newFieldText(a.level)}
+            </span>
           )}
         </>
       );
@@ -80,8 +86,10 @@ const becomes = (a, newFieldText) => {
  * @param kindLabel  (kind) => the name of a kind of step, for a words or
  *   morphemes answer with no tier
  * @param newFieldText  (level) => what a new field at that level is called
+ * @param alikeField  (level, name) => the project's field whose name reads
+ *   like a new field's, or null
  */
-export const AssistantTurn = ({ helper, kindLabel, newFieldText }) => {
+export const AssistantTurn = ({ helper, kindLabel, newFieldText, alikeField }) => {
   const { turn } = helper;
   const [text, setText] = useState('');
   const yesRef = useRef(null);
@@ -135,7 +143,7 @@ export const AssistantTurn = ({ helper, kindLabel, newFieldText }) => {
                   <span aria-hidden className="text-muted-foreground">
                     {'→'}
                   </span>
-                  <span>{becomes(a, newFieldText)}</span>
+                  <span>{becomes(a, newFieldText, alikeField)}</span>
                 </li>
               ))}
             </ul>

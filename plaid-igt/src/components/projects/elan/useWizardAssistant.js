@@ -19,6 +19,7 @@ import { IGT_ASSISTANT } from '../assistant/adapter.js';
 import { goTo, REVIEW_STEP, stepsOf } from '@/import/elan/wizard';
 import {
   applyTurn,
+  earliest,
   furthest,
   openQuestions,
   personEntry,
@@ -38,11 +39,12 @@ export const NO_ASSISTANT = '';
 export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
   const assistants = useFillAssistants(client, projectId, IGT_ASSISTANT.app);
   // The assistant chosen, null for the first one online, NO_ASSISTANT for none.
+  // One chosen that has gone offline is none, never another in its place.
   const [chosen, setChosen] = useState(null);
   const service =
-    chosen === NO_ASSISTANT
-      ? null
-      : (assistants.find((s) => s.serviceId === chosen) ?? assistants[0] ?? null);
+    chosen == null
+      ? (assistants[0] ?? null)
+      : (assistants.find((s) => s.serviceId === chosen) ?? null);
   // Whether the assistant leads: its turn is on screen in place of a step.
   const [leading, setLeading] = useState(false);
   // The turn on screen: {waiting, reply} while it is out, then {say,
@@ -53,6 +55,10 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
   const conversation = useRef([]);
   const out = useRef(null);
   useEffect(() => () => out.current?.abort(), []);
+  // The failure line is for the step it left the person on, once.
+  useEffect(() => {
+    if (failedAt != null && wizard.at !== failedAt) setFailedAt(null);
+  }, [wizard.at, failedAt]);
 
   // The plain steps from here, at `at` when given.
   const byHand = (w, at = null) => {
@@ -110,7 +116,10 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
   const say = (entry) => {
     conversation.current = [...conversation.current, entry];
   };
-  const firstOf = (applied) => applied?.[0]?.question ?? null;
+  // The earliest step, in the wizard's order, of a turn's answers and the
+  // questions still open in `w`.
+  const firstStep = (w, applied) =>
+    earliest(w, [...(applied ?? []).map((a) => a.question), ...openQuestions(w).map((q) => q.id)]);
 
   return {
     assistants,
@@ -127,13 +136,13 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
     },
     no: () => {
       say(personEntry({ no: true }));
-      byHand(turn.before, firstOf(turn.applied) ?? openQuestions(turn.before)[0]?.id);
+      byHand(turn.before, firstStep(turn.before, turn.applied));
     },
     reply: (text) => {
       say(personEntry({ reply: text }));
       ask(turn.before, text.trim());
     },
-    byHand: () => byHand(wizard, firstOf(turn?.applied) ?? openQuestions(wizard)[0]?.id),
+    byHand: () => byHand(wizard, firstStep(wizard, turn?.applied)),
     stop: () => byHand(wizard, openQuestions(wizard)[0]?.id),
     /** A step of the strip, gone to by hand. */
     goTo: (id) => byHand(wizard, id),

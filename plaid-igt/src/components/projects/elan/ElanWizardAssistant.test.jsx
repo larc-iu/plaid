@@ -327,4 +327,71 @@ describe('the assistant in the ELAN wizard', () => {
     expect(title()).toBe('ps');
     expect(card().querySelector('input[aria-label="Field name"]').value).toBe('POS');
   });
+
+  it('opens the earliest open step with No or Choose myself, not the answer listed first', async () => {
+    const ONLY_FT = (data) => ({
+      say: 'Is “hello friends” the translation?',
+      answers: [{ question: q(data, 'ft'), value: 'skip' }],
+    });
+    requests.answers = [ONLY_FT, ONLY_FT];
+    await open();
+    await press('Next');
+    expect(proposed()).toEqual(['ft→Skip']);
+    await press('No');
+    expect(title()).toBe('Sentences');
+    await press('Ask the assistant');
+    await press('Choose myself');
+    expect(title()).toBe('Sentences');
+  });
+
+  it('titles a first turn with no answer by the first open step, with its preview', async () => {
+    requests.answers = [{ say: 'Which tier holds the sentences?', answers: [] }];
+    await open();
+    await press('Next');
+    expect(text()).toContain('Which tier holds the sentences?');
+    expect(title()).toBe('Sentences');
+    expect(preview()).toContain('amigos');
+  });
+
+  it('goes on by hand from Files after the person chose by hand', async () => {
+    requests.answers = [FIRST];
+    await open();
+    await press('Next');
+    await press('Choose myself');
+    await view.step(async () => {
+      [...view.container.querySelectorAll('ol button')]
+        .find((b) => b.textContent.includes('Files'))
+        .click();
+      await settle();
+    });
+    expect(title()).toBe('Files');
+    await press('Next');
+    expect(requests.list).toHaveLength(1);
+    expect(title()).toBe('Sentences');
+  });
+
+  it('notes a new field whose name reads like one the project has', async () => {
+    requests.answers = [
+      (data) => ({
+        say: 'ok',
+        answers: [{ question: q(data, 'ft'), value: 'sentence field', name: 'translation' }],
+      }),
+    ];
+    await open();
+    await press('Next');
+    expect(proposed()).toEqual([
+      'ft→translationnew field, and this project already has “Translation”',
+    ]);
+  });
+
+  it('says a failed turn only on its step, not when the person comes back to it', async () => {
+    requests.fail = new Error('The assistant gave no answer.');
+    await open();
+    await press('Next');
+    expect(text()).toContain('The assistant gave no answer.');
+    await press('Next');
+    await press('Back');
+    expect(title()).toBe('Sentences');
+    expect(text()).not.toContain('The assistant gave no answer.');
+  });
 });

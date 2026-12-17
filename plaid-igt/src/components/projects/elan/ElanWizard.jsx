@@ -717,9 +717,12 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
 
   const goNext = () => {
     if (leading || !canNext) return;
-    // From the files, the chosen assistant takes the first turn.
-    if (at === FILES_STEP && helper.service) helper.ask();
-    else wiz.next();
+    // From the files, the chosen assistant takes the first turn, while no
+    // question has an answer. Back at the files later, Next goes on by hand
+    // (Ask the assistant hands back).
+    if (at === FILES_STEP && helper.service && !Object.keys(wiz.wizard.answers).length) {
+      helper.ask();
+    } else wiz.next();
   };
 
   if (run.status === 'done' && run.results) {
@@ -773,7 +776,12 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
           {leading && (
             <div>
               <StepTitle title={kindLabel(kindOf(at))} />
-              <AssistantTurn helper={helper} kindLabel={kindLabel} newFieldText={newFieldText} />
+              <AssistantTurn
+                helper={helper}
+                kindLabel={kindLabel}
+                newFieldText={newFieldText}
+                alikeField={(scope, name) => similarField(setup.fields, scope, name.trim())}
+              />
             </div>
           )}
           {!leading && helper.failed && (
