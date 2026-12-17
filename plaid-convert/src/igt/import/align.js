@@ -68,6 +68,7 @@ const JOINT_RE = /([-=])/;
 /**
  * Split an analyzed word into morpheme pieces.
  * "perro=s" → [{form:'perro', before:null}, {form:'s', before:'='}]
+ * A space beside a joint ("mi-ro -talu", "PL- child") is no part of a piece.
  */
 export function splitAnalyzed(word) {
   const parts = String(word ?? '').split(JOINT_RE);
@@ -78,7 +79,7 @@ export function splitAnalyzed(word) {
       before = part;
       continue;
     }
-    pieces.push({ form: part, before });
+    pieces.push({ form: part.trim(), before });
     before = null;
   }
   return pieces.length ? pieces : [{ form: '', before: null }];

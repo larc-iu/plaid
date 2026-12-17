@@ -84,6 +84,11 @@ describe('splitAnalyzed / surfaceOf', () => {
     expect(surfaceOf('perro=s')).toBe('perros');
     expect(surfaceOf('un-break-able')).toBe('unbreakable');
   });
+
+  it('leaves a space beside a joint out of the pieces and the surface', () => {
+    expect(splitAnalyzed('mi- ro -talu').map((p) => p.form)).toEqual(['mi', 'ro', 'talu']);
+    expect(surfaceOf('ki- tabu')).toBe('kitabu');
+  });
 });
 
 describe('alignWords', () => {
@@ -222,6 +227,20 @@ describe('alignWords', () => {
       'fin',
     ]);
     // Every word is where its own characters are, so nothing is guessed.
+    expect(warnings).toEqual([]);
+  });
+
+  it('gives one run to several words when one is analyzed with a space beside a joint', () => {
+    // "ki- tabu" spells kitabu, so it and "ni" share the run kitabuni and the
+    // words after them keep their own runs.
+    const body = 'sasa kitabuni hapa';
+    const { spans, warnings } = align(body, ['sasa', 'ki- tabu', 'ni', 'hapa']);
+    expect(spans.map((s) => body.slice(s.beginU16, s.endU16))).toEqual([
+      'sasa',
+      'kitabu',
+      'ni',
+      'hapa',
+    ]);
     expect(warnings).toEqual([]);
   });
 

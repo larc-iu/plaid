@@ -831,19 +831,17 @@ export function buildCldfDocuments(dataset, options = {}) {
           }
         }
 
-        // A space beside a joint ("mi-ro -talu", "PL- child") is not part of
-        // a morpheme, nor of its gloss or other values.
         const morphemes = pieces.map((p, mi) => {
           const fields = {};
           if (aligned && o.glossScope === 'Morpheme') {
-            const g = glossPieces[mi].form.trim();
+            const g = glossPieces[mi].form;
             if (g) fields[o.glossField] = g;
           }
           for (const [name, list_] of morphemeLists) {
-            const v = (list_[mi]?.form ?? '').trim();
+            const v = list_[mi]?.form ?? '';
             if (v) fields[name] = v;
           }
-          return { form: p.form.trim(), morphType: null, fields, before: p.before };
+          return { form: p.form, morphType: null, fields, before: p.before };
         });
         // One piece that is only the word again, with no values, is no
         // segmentation: Analyzed_Word gives an unsegmented word as itself, and
