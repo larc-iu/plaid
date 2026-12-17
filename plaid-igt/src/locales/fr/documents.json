@@ -426,7 +426,7 @@
   "Tagging complete": "Étiquetage terminé",
   "Failed to tag": "Échec de l’étiquetage",
   "Works only on segmented words.": "Ne fonctionne que sur des mots segmentés.",
-  "Works only on segmented words. Tick Segment.":"Ne fonctionne que sur des mots segmentés. Cochez « Segmenter ».",
+  "Works only on segmented words. Tick Segment.": "Ne fonctionne que sur des mots segmentés. Cochez « Segmenter ».",
   "Works only on segmented words. Tick Segment and gloss.": "Ne fonctionne que sur des mots segmentés. Cochez « Segmenter et gloser ».",
   "A model splits words into morphemes. Words a person analyzed are left alone. Earlier machine proposals are refreshed.": "Un modèle découpe les mots en morphèmes. Les mots analysés par une personne ne sont pas modifiés. Les propositions automatiques précédentes sont actualisées.",
   "By the same method as Gloss.": "Par la même méthode que « Gloser ».",
