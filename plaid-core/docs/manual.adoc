@@ -3110,10 +3110,11 @@ It is one of four kinds:
 Each score is given with what it was tested on: test sentences and their words for word analysis, sentences for translation, segments for speech-to-text.
 
 A failure is sent only when the field's previous training did not fail for the same reason, so a field that fails the same way every night sends one notification.
-The reasons are out of GPU memory, interrupted, no output, no score, not started, and an error, and any two errors count as the same reason.
+The reasons are out of GPU memory, interrupted, no output, no score, and an error, and any two errors count as the same reason.
 A training stopped before it finished counts as a failure for the reason "interrupted", sent by the next pass when it finds it.
 Its link opens the training's page on the project's Models tab.
 A Train now sends one as a nightly pass does, and `rescore`, `use` and `serve` send none.
+A Train now that `serve` could not start sends none, and the Models tab says that it did not start.
 A notification that the server refuses is one line in the log and changes nothing else.
 On a Plaid server too old to have notifications, the first one a pass tries is one line in the log, and the pass sends no more.
 `--no-notify` on `train`, or `notify = false` in the settings file, sends none.
