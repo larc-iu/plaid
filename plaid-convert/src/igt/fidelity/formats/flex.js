@@ -173,7 +173,7 @@ export default {
     },
     'layers.fieldSentence': {
       carried: 'changed',
-      how: 'Each sentence field goes out as the phrase <item type="gls">, <item type="lit"> or <item type="note"> the preset maps it to (by default lit for a name with "literal", gls for one with "translation" or "gloss", note otherwise). The field name is not written, only the item type and its writing system.',
+      how: 'Each sentence field goes out as the phrase <item type="gls">, <item type="lit"> or <item type="note"> the preset maps it to (by default lit for a name with "literal", gls for one with "translation" or "gloss", note otherwise). The field name is not written, only the item type and its writing system. Two translation fields, or two literal translation fields, that record no language are both written in the analysis writing system, and the import keeps the first of them and counts the second as not read.',
     },
     'layers.fieldWord': {
       carried: 'changed',
