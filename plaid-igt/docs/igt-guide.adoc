@@ -2014,6 +2014,7 @@ Each model is scored on documents it does not learn from, its **test** documents
 Every field uses the same test documents, whose sentences are kept out of training.
 By default about one document in ten is a test document, and they are marked **Test** in the document list.
 A project with fewer documents of checked sentences than the server's minimum, ten by default, sets aside single test sentences from across the project instead.
+A segment of the time-alignment layer is then a test segment when it overlaps a test sentence.
 A field with few checked sentences in the test documents is scored on those few.
 A field with none on the test side trains no new model until it has one, and keeps the model it has.
 Test sentences set aside from across the project come from documents whose other sentences the model learns from, so their score runs higher than it would on documents the model never saw.

@@ -7,7 +7,9 @@ grows: a new document is added to one side and nothing else moves.
 A project with fewer than ``minimum_documents`` documents holding eligible
 sentences, or whose documents all fall on one side, is split by sentence
 instead, with the same hash of the sentence id (CWoMP's own rule). A
-project that crosses ``minimum_documents`` changes unit once.
+time-alignment segment is held out when any sentence it overlaps is, and
+is on the train side when it overlaps none. A project that crosses
+``minimum_documents`` changes unit once.
 
 Every field is split the same way: by the project's unit, and by document
 with the project's held-out documents. A field with few sentences in the
@@ -101,10 +103,25 @@ def project_split(documents: Iterable[str], overrides: Optional[Dict[str, str]] 
     return SENTENCE, [d for d in docs if overrides.get(d) == HELD_OUT]
 
 
+#: The key of an example that is not a sentence (a time-alignment segment):
+#: the ids of the sentences it overlaps (``trainer.segment_sentences``).
+SENTENCE_IDS = 'sentence_ids'
+
+
+def example_held_out(example: dict) -> bool:
+    """By sentence, whether an example is held out by the hash: a sentence
+    by its own id, a segment when any sentence it overlaps is, and never a
+    segment that overlaps no sentence."""
+    if SENTENCE_IDS in example:
+        return any(held_out_by_hash(s) for s in example[SENTENCE_IDS])
+    return held_out_by_hash(example['id'])
+
+
 def split(examples_by_document: Dict[str, List[dict]], overrides: Optional[Dict[str, str]] = None,
           documents: Optional[Iterable[str]] = None) -> Split:
     """Split one field's eligible examples, each a dict with the sentence id
-    as ``id``, keyed by their document's id. Documents with no example take
+    as ``id`` (or, for a segment, its own id and ``SENTENCE_IDS``), keyed by
+    their document's id. Documents with no example take
     no part. ``documents`` are the project's documents with an eligible
     sentence in any field, which decide the project's unit (by default the
     ones here with an example)."""
@@ -121,7 +138,7 @@ def split(examples_by_document: Dict[str, List[dict]], overrides: Optional[Dict[
     forced = {d: overrides[d] for d in docs if d in overrides}
     free = [e for d in docs if d not in forced for e in examples_by_document[d]]
     held_ids = {e['id'] for d in docs if forced.get(d) == HELD_OUT for e in examples_by_document[d]}
-    held_ids |= {e['id'] for e in free if held_out_by_hash(e['id'])}
+    held_ids |= {e['id'] for e in free if example_held_out(e)}
     examples = [e for d in docs for e in examples_by_document[d]]
     return Split(SENTENCE, sorted(held_ids),
                  train=[e for e in examples if e['id'] not in held_ids],

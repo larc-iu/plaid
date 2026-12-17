@@ -3272,6 +3272,7 @@ A field with few checked sentences in the held-out documents is scored on those 
 A field with none on the held-out side has nothing to score.
 It trains no new model until it has one, and keeps the model it has.
 Split by sentence, a tenth of each field's checked sentences (by default) are held out by the hash of their id.
+A time-alignment segment is then held out when it overlaps a held-out sentence, and is on the training side otherwise.
 Held-out sentences come from documents whose other sentences the model trains on, so their scores run higher than scores on documents the model never saw.
 A maintainer may put a document on either side for good from the Models tab, which stores the choice in the project's settings.
 By sentence, such a choice moves the whole document to its side.

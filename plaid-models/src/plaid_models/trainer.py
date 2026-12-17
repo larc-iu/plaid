@@ -39,7 +39,7 @@ from .project import IgtShape, enabled_fields, igt_shape, is_igt, read_overrides
 from .recipe import code_version, plain, training_recipe
 from .records import ASKER_KEYS, is_ask, now_iso
 from .reports import build_report, build_speech_report, build_tag_report, build_translation_report, write_report
-from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, project_split, split
+from .split import DOCUMENT, HELD_OUT, SENTENCE, SENTENCE_IDS, TRAIN, Split, project_split, split
 from .status import CONTROL_SERVICE_ID, compared_on, publish, published_abouts, shown_units, units_status
 from .tasks import (GLOSS, SPEECH, TAG, TASKS, TRANSLATION, Unit, language_code, language_problem, new_language,
                     predicts_nothing, project_units, same_language, task_of)
@@ -58,8 +58,9 @@ CHECKED = '__checked__'
 #: from 1 in the document's order as the Analyze editor numbers them, for
 #: the rows of a report.
 POSITIONS = '__positions__'
-#: Bumped when ``checked_sentence_ids`` reads documents differently.
-CHECKED_VERSION = 2
+#: Bumped when ``checked_sentence_ids`` reads documents differently, or
+#: what the trainer adds to examples (``segment_sentences``) changes.
+CHECKED_VERSION = 3
 
 # Field states
 #: How often a pass waiting for another (``lock_wait_hours``) looks.
@@ -169,6 +170,28 @@ def checked_sentence_ids(doc: dict, ctx, task: str) -> List[str]:
     except ValueError:  # the document lacks the field or a layer
         return []
     return [e['id'] for e in examples]
+
+
+def segment_sentences(doc: dict, segment_layer_id: str, sentence_layer_id: str) -> Dict[str, List[str]]:
+    """``{segment id: [sentence id]}``: the sentences each token of the
+    time-alignment layer overlaps in its own text, by character extent. A
+    shared boundary is no overlap."""
+    out: Dict[str, List[str]] = {}
+    for tl in doc.get('text_layers') or []:
+        layers = {tk.get('id'): tk.get('tokens') or [] for tk in tl.get('token_layers') or []}
+        if segment_layer_id not in layers:
+            continue
+        sentences = layers.get(sentence_layer_id) or []
+        for seg in layers[segment_layer_id]:
+            out[seg['id']] = [s['id'] for s in sentences if s['begin'] < seg['end'] and seg['begin'] < s['end']]
+    return out
+
+
+def with_sentences(examples: List[dict], doc: dict, ctx) -> List[dict]:
+    """A speech-to-text unit's examples, each with the sentences its segment
+    overlaps (``split.SENTENCE_IDS``), which decide its side by sentence."""
+    overlaps = segment_sentences(doc, ctx.field_id, ctx.shape.layers[2])
+    return [{**e, SENTENCE_IDS: overlaps.get(e['id'], [])} for e in examples]
 
 
 def trained_on(sp: Split, examples_by_document: Dict[str, List[dict]]) -> dict:
@@ -825,6 +848,8 @@ class Trainer:
                 for fid, (ctx, plugin) in contexts.items():
                     try:
                         got[fid] = plugin.examples(doc, ctx)
+                        if task_of(plugin) == SPEECH:
+                            got[fid] = with_sentences(got[fid], doc, ctx)
                     except ValueError as e:  # a Refusal: the document lacks the field or a layer
                         self.log(f'Document {d.get("name") or d["id"]}: {e}')
                         got[fid] = []

@@ -592,3 +592,107 @@ def test_a_run_scored_without_the_case_ignoring_figures_has_no_such_list():
         'scores': [{'key': 'cer', 'value': 0.2}, {'key': 'wer', 'value': 0.5}]}
     assert score_lists({'chrf': 40.0, 'cer_ignoring_case': 0.1}, 'translation') == {
         'scores': [{'key': 'chrf', 'value': 40.0}]}
+
+
+# --- a segment's side by the sentences it overlaps --------------------------------
+
+def held_and_train(prefix, n=400):
+    """Sentence ids of ``prefix`` that the hash holds out, and ones it does not."""
+    ids = [f'{prefix}{k}' for k in range(n)]
+    return [i for i in ids if hash_fraction(i) < 0.1], [i for i in ids if hash_fraction(i) >= 0.1]
+
+
+def seg(id_, *sentences):
+    return {'id': id_, 'text': 'x', 'sentence_ids': list(sentences)}
+
+
+def test_a_segment_is_held_out_when_a_sentence_it_overlaps_is():
+    from plaid_models import split as S
+    held, train = held_and_train('s')
+    # The segment ids hash the other way, so only the sentences can decide.
+    seg_ids = held_and_train('a')[1]
+    examples = [seg(seg_ids[0], held[0]),                  # inside a test sentence
+                seg(seg_ids[1], train[0], held[1]),        # over a test and a training sentence
+                seg(seg_ids[2], train[1]),                 # inside a training sentence
+                seg(seg_ids[3]),                           # over no sentence
+                seg(seg_ids[4], train[2], train[3], held[2]),  # one segment over three sentences
+                *[seg(seg_ids[5 + k], held[3]) for k in range(3)],  # three segments in one test sentence
+                *[seg(seg_ids[8 + k], train[4]) for k in range(3)]]  # three in one training sentence
+    sp = S.split({'d': examples}, documents=['d'])
+    assert sp.unit == S.SENTENCE
+    assert sp.held_out_ids == sorted([seg_ids[0], seg_ids[1], seg_ids[4], *seg_ids[5:8]])
+    assert {e['id'] for e in sp.train} == {seg_ids[2], seg_ids[3], *seg_ids[8:11]}
+
+
+def test_a_segment_goes_by_its_documents_override_and_by_document_by_its_document():
+    from plaid_models import split as S
+    held, train = held_and_train('s')
+    seg_ids = held_and_train('a')[1]
+    data = {'dt': [seg(seg_ids[0], held[0])], 'dh': [seg(seg_ids[1], train[0]), seg(seg_ids[2])],
+            'dx': [seg(seg_ids[3], held[1]), seg(seg_ids[4], train[1])]}
+    sp = S.split(data, {'dt': 'train', 'dh': 'held-out'})
+    assert sp.unit == S.SENTENCE
+    assert sp.held_out_ids == sorted([seg_ids[1], seg_ids[2], seg_ids[3]])
+    # By document, the sentences take no part: a segment is on its document's side.
+    many = {f'doc{i}': [seg(f'doc{i}-a0', held[0])] for i in range(40)}
+    by_doc = S.split(many)
+    assert by_doc.unit == S.DOCUMENT
+    assert {e['id'] for e in by_doc.held_out} == {f'{d}-a0' for d in by_doc.held_out_ids}
+
+
+def test_segment_sentences_reads_character_overlap_and_a_shared_boundary_is_none():
+    from plaid_models.trainer import segment_sentences
+    doc = {'text_layers': [{'token_layers': [
+        {'id': F.SENT, 'tokens': [{'id': 's0', 'begin': 0, 'end': 5}, {'id': 's1', 'begin': 5, 'end': 10},
+                                  {'id': 's2', 'begin': 11, 'end': 20}]},
+        {'id': F.ALIGN, 'tokens': [{'id': 'a0', 'begin': 0, 'end': 5}, {'id': 'a1', 'begin': 3, 'end': 12},
+                                   {'id': 'a2', 'begin': 10, 'end': 11}, {'id': 'a3', 'begin': 12, 'end': 13}]}]}]}
+    assert segment_sentences(doc, F.ALIGN, F.SENT) == {'a0': ['s0'], 'a1': ['s0', 's1', 's2'], 'a2': [],
+                                                       'a3': ['s2']}
+
+
+def recut(doc, per):
+    """``doc`` with its sentences cut ``per`` segments to a sentence, ids s0, s1, ..."""
+    layers = doc['text_layers'][0]['token_layers']
+    align = next(tl for tl in layers if tl['id'] == F.ALIGN)['tokens']
+    sents = next(tl for tl in layers if tl['id'] == F.SENT)
+    sents['tokens'] = [{'id': f'{doc["id"]}-s{k}', 'text': 't', 'begin': align[i]['begin'],
+                        'end': align[min(i + per, len(align)) - 1]['end']}
+                       for k, i in enumerate(range(0, len(align), per))]
+    return doc
+
+
+def test_a_speech_field_by_sentence_holds_out_the_segments_of_the_test_sentences(tmp_path):
+    docs = [recut(d, 3) for d in sdocs(6, per=12)]
+    client = F.FakeClient(F.project(SPEECH_ON, alignment=True), docs)
+    home = Home(tmp_path)
+    trainer(client, home).run()
+    run = home.records.last_run(F.PID, F.ALIGN)
+    assert run['split']['unit'] == 'sentence'
+    held = set(run['split']['held_out_ids'])
+    assert held
+    for d in docs:
+        for k in range(4):
+            test = hash_fraction(f'{d["id"]}-s{k}') < 0.1
+            for i in range(3 * k, 3 * k + 3):
+                assert (f'{d["id"]}-a{i}' in held) == test
+    assert not held & set(run['trained_on']['sentences'])
+
+
+def test_a_speech_model_trained_on_a_segment_now_held_out_trains_again_once(tmp_path, monkeypatch):
+    from plaid_models import split as S
+    docs = [recut(d, 3) for d in sdocs(6, per=12)]
+    client = F.FakeClient(F.project(SPEECH_ON, alignment=True), docs)
+    home = Home(tmp_path)
+    # A model trained when a segment went by the hash of its own id.
+    monkeypatch.setattr(S, 'example_held_out', lambda e: S.held_out_by_hash(e['id']))
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.ALIGN].reason == planner.NO_MODEL
+    monkeypatch.undo()
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.ALIGN] == planner.Decision(planner.TRAIN, planner.HELD_OUT_CHANGED)
+    t = trainer(client, home)
+    t.run()
+    assert t.decisions[F.PID][F.ALIGN] == planner.Decision(planner.SKIP, planner.UNCHANGED)
