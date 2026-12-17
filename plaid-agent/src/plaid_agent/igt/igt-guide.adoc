@@ -2123,11 +2123,12 @@ Beside each step, the preview draws a sentence as the import would write it.
 * **Same tier?** comes only when two tier names differ in capitalization, spacing or invisible characters alone. **Keep both** keeps two tiers, and **Merge as** reads them as one.
 * **Sentences** asks which tier holds the transcription.
 * **Words** and **Morphemes** ask which tier below divides each sentence, then each word. With **None** for the words, each sentence is split as **Tokenize** splits it.
-* **Other tiers** asks about each remaining tier on a step of its own: a field the project has, a new field, or **Skip**.
+* **Other tiers** asks about each remaining tier on a step of its own: a field the project has, a new field, or **Skip**. A new field whose name reads like one the project has says so.
+Another top tier with text, such as a second speaker's transcription, is asked about as **Sentences** or **Skip**, and when it is taken as sentences its own words and morphemes are asked next.
 * **Review** shows every tier in one table, with a few of its values and what it becomes, and **Import**.
 
 Each step starts at a suggestion, taken from the tiers' names, types and places in the file.
-A tier with no annotations is not asked about and not imported.
+A tier with no annotations, or a FLEx segment number tier, is not asked about and not imported.
 Files whose tiers are arranged differently are asked about in turn, and each step names the files it is about.
 An answer for a tier holds for every file that has that tier in the same place.
 
@@ -2165,6 +2166,9 @@ The review starts at **Text from the words** when fewer than half of the words a
 The segment numbers of such a text are not kept as a field.
 
 A choice that leaves some files without sentences, or a tier without the tier it belongs under, is listed on **Review** under **Finish the mapping**, and **Import** waits until it is changed.
+So does a pair of tier names that read alike when no step has answered **Same tier?** for it.
+**Review** also lists the tiers that are not imported.
+A change made on **Review** stays when you go back to a step and come forward again, until you answer that step differently.
 A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the review names it.
 
 An annotation or time segment that ends before or where it starts, or starts before 0, is read without its time, and the import says so.
@@ -2174,6 +2178,7 @@ The same holds for a TextGrid.
 Each document is imported whole or not at all, one after another.
 If one fails, the documents before it stay, and **Retry import** makes the rest.
 Leaving before **Import** keeps the project the import created, empty.
+Back from the import to the project's name and **Create** again opens that project again, renamed if the name changed, while nothing has been imported into it.
 A long document can take a minute or more to save, and while it does, other people's saves in the same Plaid wait for it.
 
 [[_importing_from_praat]]
