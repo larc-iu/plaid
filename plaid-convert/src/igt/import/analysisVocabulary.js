@@ -1,0 +1,227 @@
+// A vocabulary from an import's own analysis: every imported morpheme with a
+// form and a gloss linked to an entry. Morphemes with the same form (case and
+// composition aside), morpheme type and gloss share one entry, which takes
+// the most frequent spelling and, from a morpheme field whose Lexicon field
+// is the part of speech, the most frequent part of speech. In a vocabulary
+// that has entries, a morpheme whose key matches one links to it, and entries
+// are made only for the rest. What a one-off script did for one project
+// (Nafsan, 2026-12), offered on the ELAN import's review.
+//
+// Pure. It reads built documents (the shape the ELAN and CLDF builds give:
+// `words[].morphemes[].{form, morphType, fields}`), the project as
+// `projects.get` reads it and the vocabulary as `vocabLayers.get(id, true)`
+// reads it. The plan (elan/plan.js) writes the entries into the vocabulary
+// and the links into each document, as the FLEx and CLDF imports do.
+//
+//   const target = vocabularyTarget(project)          own vocabulary, or null for a new one
+//   const fields = vocabularyFields(fields, project, glossFields, vocab)
+//   const groups = groupAnalysis(documents, { ...fields, existing: vocab?.items })
+//   const { entries, links } = analysisCounts(groups)
+
+import { formKey } from './vocabBulk.js';
+import { buildSenseTree, morphTypeOf } from '../domain/vocabDictionary.js';
+import {
+  entryRolesByKey,
+  lexiconFieldChoices,
+  proposeLexiconField,
+} from '../domain/lexiconField.js';
+import { ENTRY_ROLES } from '../domain/vocabFields.js';
+import {
+  findBaselineTextLayer,
+  readLexiconField,
+  readScope,
+  readVocabFields,
+  vocabImporting,
+} from '../domain/igtConfig.js';
+import { isBorrowed } from '../../ui/domain/permissions.js';
+
+const MORPHEME = 'Morpheme';
+
+/** A value as entries are compared and stored: trimmed, composed. */
+const value = (v) =>
+  String(v ?? '')
+    .trim()
+    .normalize('NFC');
+
+/**
+ * The key morphemes and entries are matched by: the form with case and
+ * composition aside, the morpheme type, and the gloss composed.
+ */
+export const entryKey = (form, morphType, gloss) =>
+  [formKey(form, true), morphType ?? '', value(gloss)].join('\u0000');
+
+/** The project's morpheme fields, `{name: Lexicon field key or null}`. */
+export const morphemeLexiconFields = (project) => {
+  const out = {};
+  const textLayer = findBaselineTextLayer(project?.textLayers || []);
+  for (const tl of textLayer?.tokenLayers || []) {
+    for (const sl of tl.spanLayers || []) {
+      if (readScope(sl.config) === MORPHEME) out[sl.name] = readLexiconField(sl.config);
+    }
+  }
+  return out;
+};
+
+/**
+ * The vocabulary the entries go into: one of the project's own (a borrowed
+ * one is another project's), not one an unfinished import is filling. Of
+ * several, the first that declares, with the gloss role, a key a morpheme
+ * field of the project is tied to, else the first. Null when
+ * the project has none of its own: the import makes one.
+ */
+export function vocabularyTarget(project) {
+  const own = (project?.vocabs || []).filter(
+    (v) => !isBorrowed(v, project) && !vocabImporting(v.config),
+  );
+  if (!own.length) return null;
+  const tied = new Set(Object.values(morphemeLexiconFields(project)).filter(Boolean));
+  const declares = (v) =>
+    Object.entries(readVocabFields(v.config) || {}).some(
+      ([key, f]) => tied.has(key) && f?.role === ENTRY_ROLES.GLOSS,
+    );
+  return own.find(declares) ?? own[0];
+}
+
+/**
+ * Which fields the entries are read from and which entry keys they fill:
+ * `{glossFields, glossKey, posFields, posKey}`. `fields` are the build's
+ * (`schema.fields`), `glossFields` the names of the morpheme fields chosen as
+ * the gloss, `vocab` the target vocabulary as read (null for a new one).
+ *
+ * The gloss goes under the key a gloss field of the project is already tied
+ * to with the gloss role, else under the vocabulary's key of that role. The
+ * part of speech comes from the other morpheme fields whose Lexicon field
+ * holds the part-of-speech role, as the project stores it or, for a field
+ * the import makes, as the import will store it (planNewFields), and goes
+ * under that key. A word field's part of speech is the word's, not each of
+ * its morphemes', so it is not taken.
+ */
+export function vocabularyFields(fields, project, glossFields, vocab) {
+  const stored = morphemeLexiconFields(project);
+  const roles = entryRolesByKey(vocab ? [vocab] : []);
+  const projectRoles = entryRolesByKey(project?.vocabs);
+  const keyOf = (role) => Object.keys(roles).find((k) => roles[k] === role) ?? role;
+  const glossKey =
+    glossFields.map((n) => stored[n]).find((k) => k && projectRoles[k] === ENTRY_ROLES.GLOSS) ??
+    keyOf(ENTRY_ROLES.GLOSS);
+  const choices = lexiconFieldChoices(project?.vocabs);
+  const posFields = [];
+  let posKey = null;
+  for (const f of fields || []) {
+    if (f.scope !== MORPHEME || glossFields.includes(f.name) || posFields.includes(f.name)) {
+      continue;
+    }
+    const key = f.name in stored ? stored[f.name] : proposeLexiconField(f, choices);
+    if (!key || projectRoles[key] !== ENTRY_ROLES.POS) continue;
+    posFields.push(f.name);
+    posKey ??= key;
+  }
+  return { glossFields, glossKey, posFields, posKey };
+}
+
+const counted = (map, v) => map.set(v, (map.get(v) ?? 0) + 1);
+// The most frequent, the first seen of those as frequent.
+const mostFrequent = (map) => {
+  let best = null;
+  for (const [v, n] of map) if (best == null || n > map.get(best)) best = v;
+  return best;
+};
+
+/**
+ * The morphemes of `documents` grouped by entry key, in first-seen order:
+ * `[{key, item, form, morphType, gloss, pos, uses}]`. `item` is the id of the
+ * entry of `existing` (a vocabulary's items) the key matches, the first in
+ * its order, else null. `form` and `pos` are the most frequent, `uses` each
+ * morpheme as `{document, morpheme}`: the document's index and the
+ * morpheme's in the document, words in order. A morpheme with no form (its
+ * word's text when it has none of its own) or no gloss is in none. The
+ * first gloss field holding a value gives the gloss.
+ */
+export function groupAnalysis(
+  documents,
+  { glossFields, posFields = [], existing = null, glossKey },
+) {
+  const known = new Map();
+  if (existing?.length) {
+    const tree = buildSenseTree(existing);
+    for (const item of existing) {
+      const gloss = item.metadata?.[glossKey];
+      if (typeof gloss !== 'string' || !value(gloss) || !value(item.form)) continue;
+      const key = entryKey(item.form, morphTypeOf(tree, item.id), gloss);
+      if (!known.has(key)) known.set(key, item.id);
+    }
+  }
+  const groups = new Map();
+  (documents || []).forEach((doc, document) => {
+    const chars = [...(doc.body ?? '')];
+    let morpheme = 0;
+    for (const w of doc.words || []) {
+      for (const m of w.morphemes || []) {
+        const at = morpheme;
+        morpheme += 1;
+        const gloss = glossFields.map((f) => value(m.fields?.[f])).find(Boolean);
+        const form = value(m.form ?? chars.slice(w.begin, w.end).join(''));
+        if (!form || !gloss) continue;
+        const morphType = m.morphType ?? null;
+        const key = entryKey(form, morphType, gloss);
+        let g = groups.get(key);
+        if (!g) {
+          g = {
+            key,
+            item: known.get(key) ?? null,
+            morphType,
+            gloss,
+            forms: new Map(),
+            poss: new Map(),
+            uses: [],
+          };
+          groups.set(key, g);
+        }
+        counted(g.forms, form);
+        const pos = posFields.map((f) => value(m.fields?.[f])).find(Boolean);
+        if (pos) counted(g.poss, pos);
+        g.uses.push({ document, morpheme: at });
+      }
+    }
+  });
+  return [...groups.values()].map(({ forms, poss, ...g }) => ({
+    ...g,
+    form: mostFrequent(forms),
+    pos: mostFrequent(poss),
+  }));
+}
+
+/**
+ * What the groups come to: `entries`, the entries to make, and `links`, the
+ * morphemes linked to entries already in the vocabulary.
+ */
+export const analysisCounts = (groups) => ({
+  entries: groups.filter((g) => !g.item).length,
+  links: groups.filter((g) => g.item).reduce((n, g) => n + g.uses.length, 0),
+});
+
+const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * The entries to make, `[{id, form, metadata}]` in the order of their keys,
+ * and the entry of each key, made or matched (`Map<key, id>`). An entry's
+ * metadata holds the gloss under `glossKey`, its morpheme type, and its part
+ * of speech under `posKey` where it has one.
+ */
+export function planEntries(groups, { glossKey, posKey = null, mint }) {
+  const itemOf = new Map();
+  const items = [];
+  for (const g of [...groups].sort((a, b) => byCodePoint(a.key, b.key))) {
+    if (g.item) {
+      itemOf.set(g.key, g.item);
+      continue;
+    }
+    const metadata = { [glossKey]: g.gloss };
+    if (g.morphType) metadata.morphType = g.morphType;
+    if (posKey && g.pos) metadata[posKey] = g.pos;
+    const item = { id: mint(), form: g.form, metadata };
+    items.push(item);
+    itemOf.set(g.key, item.id);
+  }
+  return { items, itemOf };
+}

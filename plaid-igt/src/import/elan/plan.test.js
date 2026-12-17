@@ -446,3 +446,122 @@ describe('doneForRetry', () => {
     expect(doneForRetry(null, mapping)).toEqual([]);
   });
 });
+
+describe('planElanAddition, a vocabulary from the analysis', () => {
+  const prior = { find: () => null };
+  const named = { ...PROJECT, name: 'Story time' };
+  const VOCAB = 'v1';
+  const own = (items, fields = { gloss: { inline: true, role: 'gloss' } }) => ({
+    id: VOCAB,
+    name: 'Lexicon',
+    project: 'p1',
+    timeModified: '2026-12-17T00:00:00Z',
+    config: { igt: { fields } },
+    items,
+  });
+  const withVocab = (read) => ({ ...named, vocabs: [{ ...read, items: undefined }] });
+  const linksOf = (plan) =>
+    plan.documents.flatMap((d) => (d.vocabLinks || []).map((l) => [l.vocabItem, l.tokens]));
+  const morphemeIds = (plan) => layer(plan.documents[0], 'ml').tokens.map((t) => t.id);
+
+  it('makes a vocabulary named after the project, an entry per form, type and gloss, and links every morpheme', () => {
+    const plan = planElanAddition(
+      BUILD,
+      { project: named, prior },
+      { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
+    );
+    const [vocab] = plan.project.vocabs;
+    expect(vocab.name).toBe('Story time');
+    expect(vocab.config.igt.fields.gloss.role).toBe('gloss');
+    expect(vocab.items.map((it) => [it.form, it.metadata])).toEqual([
+      ['perro', { gloss: 'dog' }],
+      ['s', { gloss: 'PL', morphType: 'enclitic' }],
+    ]);
+    const [perro, s] = vocab.items.map((it) => it.id);
+    expect(linksOf(plan)).toEqual([
+      [perro, [morphemeIds(plan)[0]]],
+      [s, [morphemeIds(plan)[1]]],
+    ]);
+    // The links carry no mark, as the import's glosses carry none.
+    expect(plan.documents[0].vocabLinks.every((l) => !l.metadata)).toBe(true);
+    expect(plan.results).toMatchObject({ entries: 2, links: 2 });
+    // The project's Gloss field is tied to the entries' gloss.
+    const ml = plan.project.textLayers[0].tokenLayers.find((l) => l.id === 'ml');
+    expect(ml.spanLayers).toEqual([
+      {
+        id: 'sl-Gloss',
+        setConfig: [{ namespace: 'igt', key: 'lexiconField', value: 'gloss', expected: null }],
+      },
+    ]);
+  });
+
+  it('ties a new gloss field to the entries’ gloss as it is made, whatever its name', () => {
+    const build = {
+      ...BUILD,
+      schema: {
+        ...BUILD.schema,
+        fields: [...BUILD.schema.fields, { name: 'ge', scope: 'Morpheme' }],
+      },
+      documents: [
+        doc('a.eaf', 'Story', {
+          words: [
+            {
+              begin: 0,
+              end: 3,
+              fields: {},
+              morphemes: [{ form: 'los', morphType: null, fields: { ge: 'the' } }],
+            },
+          ],
+        }),
+      ],
+    };
+    const plan = planElanAddition(
+      build,
+      { project: named, prior },
+      { mint: counter(), vocabulary: { glossFields: ['ge'] } },
+    );
+    const ml = plan.project.textLayers[0].tokenLayers.find((l) => l.id === 'ml');
+    const ge = ml.spanLayers.find((l) => l.name === 'ge');
+    expect(ge.config.igt.lexiconField).toBe('gloss');
+    expect(plan.project.vocabs[0].items.map((it) => it.form)).toEqual(['los']);
+  });
+
+  it('links to the entries the project’s vocabulary has and makes only the rest, refused if it changed', () => {
+    const read = own([{ id: 'e-dog', form: 'Perro', metadata: { gloss: 'dog' } }]);
+    const project = withVocab(read);
+    const plan = planElanAddition(
+      BUILD,
+      { project, prior, vocabularies: [read] },
+      { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
+    );
+    const [vocab] = plan.project.vocabs;
+    expect(vocab.id).toBe(VOCAB);
+    expect(vocab.name).toBeUndefined();
+    expect(vocab.expected).toEqual({ timeModified: '2026-12-17T00:00:00Z' });
+    expect(vocab.items.map((it) => it.form)).toEqual(['s']);
+    expect(linksOf(plan)[0][0]).toBe('e-dog');
+    expect(plan.results).toMatchObject({ entries: 1, links: 2 });
+    expect(plan.knownItems.map((it) => it.id)).toEqual(['e-dog']);
+  });
+
+  it('makes no entry twice when the same files come again', () => {
+    const read = own([
+      { id: 'e-dog', form: 'perro', metadata: { gloss: 'dog' } },
+      { id: 'e-pl', form: 's', metadata: { gloss: 'PL', morphType: 'enclitic' } },
+    ]);
+    const plan = planElanAddition(
+      BUILD,
+      { project: withVocab(read), prior, vocabularies: [read] },
+      { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
+    );
+    expect(plan.project.vocabs).toBeUndefined();
+    expect(linksOf(plan).map(([item]) => item)).toEqual(['e-dog', 'e-pl']);
+    expect(plan.results).toMatchObject({ entries: 0, links: 2 });
+  });
+
+  it('writes no vocabulary without a gloss', () => {
+    const plan = planElanAddition(BUILD, { project: named, prior }, { mint: counter() });
+    expect(plan.project.vocabs).toBeUndefined();
+    expect(plan.documents[0].vocabLinks).toBeUndefined();
+  });
+});

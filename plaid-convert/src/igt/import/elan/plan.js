@@ -17,7 +17,6 @@
 
 import { requireMint } from '../mint.js';
 import { message } from '../../../messages.js';
-import { IGT_NAMESPACE, SENTENCE_ROLES } from '../../domain/igtConfig.js';
 import { fieldRolesOf } from '../../domain/fieldInventory.js';
 import { importStamp, withoutStamps } from '../stamps.js';
 import { languagesToRecord } from '../projectLanguages.js';
@@ -31,6 +30,24 @@ import { planBuiltDocument, planNewProject } from '../projectPlan.js';
 import { missingFields } from './fieldTargets.js';
 import { proposeServiceFieldDefaults } from '../../domain/serviceFieldDefaults.js';
 import { entryRolesByKey } from '../../domain/lexiconField.js';
+import { ENTRY_ROLES } from '../../domain/vocabFields.js';
+import {
+  IGT_NAMESPACE,
+  LEXICON_FIELD_KEY,
+  SENTENCE_ROLES,
+  readLexiconField,
+  readScope,
+  readVocabFields,
+} from '../../domain/igtConfig.js';
+import { sameConfig } from '../../../ui/domain/configCells.js';
+import { seededVocabConfig } from '../flex/lexiconPlan.js';
+import {
+  groupAnalysis,
+  morphemeLexiconFields,
+  planEntries,
+  vocabularyFields,
+  vocabularyTarget,
+} from '../analysisVocabulary.js';
 
 /** The setup-wizard input a build implies. */
 export function deriveSetupData(build, projectName) {
@@ -93,7 +110,7 @@ const emptyResults = () => ({
  * `priorMode` says. Fills `out` (`documents`, `deletedDocuments`, `media`,
  * `warnings`, `results`).
  */
-function planDocuments(build, targets, out, { prior, priorMode, done, mint }) {
+function planDocuments(build, targets, out, { prior, priorMode, done, mint, planned = [] }) {
   const warn = (text, document = null) => out.warnings.push({ text, document });
   for (const w of build.warnings) warn(w);
   for (const doc of build.documents) {
@@ -135,6 +152,7 @@ function planDocuments(build, targets, out, { prior, priorMode, done, mint }) {
     });
     out.documents.push(document);
     out.sources.push(doc.id);
+    planned.push({ doc, document });
     if (alignmentsSkipped) {
       warn(
         message(
@@ -213,11 +231,33 @@ export const planEmptyElanProject = (projectName, options) =>
 export function planElanAddition(
   build,
   snapshot,
-  { priorMode = 'skip', done = [], mint, proposeServiceDefaults = false } = {},
+  { priorMode = 'skip', done = [], mint, proposeServiceDefaults = false, vocabulary = null } = {},
 ) {
   requireMint(mint, 'planElanAddition');
   const read = snapshot.project;
-  const added = planNewFields(read, missingFields(read, build.schema.fields), { mint });
+  // The vocabulary from the analysis: the gloss fields, the vocabulary the
+  // entries go into and the keys they fill, decided before the fields are.
+  const glossFields = vocabulary?.glossFields?.length ? vocabulary.glossFields : null;
+  const target = glossFields ? vocabularyTarget(read) : null;
+  const targetRead = target ? (snapshot.vocabularies || []).find((v) => v.id === target.id) : null;
+  if (target && !targetRead) throw new Error(`The vocabulary ${target.id} was not read.`);
+  const vocabFields = glossFields
+    ? vocabularyFields(build.schema.fields, read, glossFields, targetRead)
+    : null;
+  // A new gloss field is tied to the entries' gloss as it is made, one the
+  // project has is tied to it when it is not.
+  const isGloss = (f) => !!glossFields && f.scope === 'Morpheme' && glossFields.includes(f.name);
+  const added = planNewFields(
+    read,
+    missingFields(read, build.schema.fields).map((f) =>
+      isGloss(f) ? { ...f, lexiconField: vocabFields.glossKey } : f,
+    ),
+    { mint },
+  );
+  const stored = glossFields ? morphemeLexiconFields(read) : {};
+  const ties = (glossFields ?? []).filter(
+    (name) => name in stored && stored[name] !== vocabFields.glossKey,
+  );
   const orthographies = planOrthographies(read, build.schema.orthographies);
   // The project as it will stand: the snapshot with the new fields under
   // their parents, which is what the documents' targets are read off.
@@ -271,7 +311,7 @@ export function planElanAddition(
   const project = {
     id: read.id,
     setConfig,
-    textLayers: additionLayers(read, added, orthographies),
+    textLayers: additionLayers(read, added, orthographies, ties, vocabFields?.glossKey),
   };
   const targets = resolveIgtTargets(after, build.schema.fields);
   const out = {
@@ -284,8 +324,96 @@ export function planElanAddition(
     results: emptyResults(),
     added: { fields: added.map((a) => a.layer.name), orthographies: orthographies?.missing ?? [] },
   };
-  planDocuments(build, targets, out, { prior: snapshot.prior, priorMode, done, mint });
+  const planned = [];
+  planDocuments(build, targets, out, { prior: snapshot.prior, priorMode, done, mint, planned });
+  if (vocabFields) planVocabulary(out, planned, targets, { read, targetRead, vocabFields, mint });
   return out;
+}
+
+/**
+ * The vocabulary from the documents' own analysis (analysisVocabulary.js)
+ * into `out`: its entries into the vocabulary `targetRead` (as
+ * `vocabLayers.get(id, true)` read it, refused whole if it changed since),
+ * or into a new one named after the project when it has none of its own,
+ * and a link from each morpheme to its entry in each planned document.
+ * `results.entries` counts the entries made, `results.links` the links.
+ */
+function planVocabulary(out, planned, targets, { read, targetRead, vocabFields, mint }) {
+  const groups = groupAnalysis(
+    planned.map((p) => p.doc),
+    { ...vocabFields, existing: targetRead?.items ?? null },
+  );
+  out.results.entries = 0;
+  out.results.links = 0;
+  if (!groups.length) return;
+  const { glossKey, posKey } = vocabFields;
+  const { items, itemOf } = planEntries(groups, { glossKey, posKey, mint });
+  // The morphemes of each planned document, in the order they were built.
+  const morphemeIds = planned.map(
+    ({ document }) =>
+      (document.textLayers?.[0]?.tokenLayers || [])
+        .find((l) => l.id === targets.morphemeLayerId)
+        ?.tokens.map((tok) => tok.id) ?? [],
+  );
+  const byDocument = planned.map(() => []);
+  for (const g of groups) {
+    for (const use of g.uses) byDocument[use.document].push([use.morpheme, itemOf.get(g.key)]);
+  }
+  byDocument.forEach((uses, i) => {
+    if (!uses.length) return;
+    const { document } = planned[i];
+    document.vocabLinks = uses
+      .sort((a, b) => a[0] - b[0])
+      .map(([at, item]) => ({ id: mint(), vocabItem: item, tokens: [morphemeIds[i][at]] }));
+    out.results.links += uses.length;
+  });
+  out.results.entries = items.length;
+  if (!targetRead) {
+    const { tagsets, fields } = seededVocabConfig();
+    out.project.vocabs = [
+      {
+        id: mint(),
+        name: read.name,
+        config: { [IGT_NAMESPACE]: { tagsets, fields } },
+        items,
+      },
+    ];
+    return;
+  }
+  // The keys the entries fill that the vocabulary does not declare, added
+  // to its field list.
+  const before = readVocabFields(targetRead.config);
+  const fields = { ...(before ?? {}) };
+  const declare = (key, role) => {
+    if (key && !(key in fields)) fields[key] = { inline: true, role };
+  };
+  declare(glossKey, ENTRY_ROLES.GLOSS);
+  if (items.some((it) => posKey in it.metadata)) declare(posKey, ENTRY_ROLES.POS);
+  const vocab = {
+    id: targetRead.id,
+    ...(targetRead.timeModified ? { expected: { timeModified: targetRead.timeModified } } : {}),
+    ...(items.length ? { items } : {}),
+    ...(sameConfig(before ?? {}, fields)
+      ? {}
+      : {
+          setConfig: [
+            { namespace: IGT_NAMESPACE, key: 'fields', value: fields, expected: before ?? null },
+          ],
+        }),
+  };
+  if (items.length || vocab.setConfig) out.project.vocabs = [vocab];
+  // The entries already there that the links name, for a reader of the plan
+  // with no server.
+  const named = new Set(groups.filter((g) => g.item).map((g) => g.item));
+  const known = (targetRead.items || []).filter((it) => named.has(it.id));
+  if (known.length) {
+    out.knownItems = known.map((it) => ({
+      id: it.id,
+      form: it.form,
+      vocab: targetRead.id,
+      ...(it.metadata ? { metadata: it.metadata } : {}),
+    }));
+  }
 }
 
 /** `project` with each of `added` (`planNewFields`) under its parent. */
@@ -307,15 +435,32 @@ function withFields(project, added) {
 
 /**
  * The existing layers an addition writes under or on, named by id: the new
- * fields' parents with the fields, and the word layer with its orthography
- * list when one is added.
+ * fields' parents with the fields, the word layer with its orthography list
+ * when one is added, and the morpheme fields named in `ties` (a gloss the
+ * project has) with their Lexicon field set to `lexiconField`.
  */
-function additionLayers(project, added, orthographies) {
+function additionLayers(project, added, orthographies, ties = [], lexiconField = null) {
   const out = [];
   for (const tl of project.textLayers || []) {
     const tokenLayers = [];
     for (const kl of tl.tokenLayers || []) {
-      const spanLayers = added.filter((a) => a.parentLayerId === kl.id).map((a) => a.layer);
+      const tied = (kl.spanLayers || [])
+        .filter((sl) => readScope(sl.config) === 'Morpheme' && ties.includes(sl.name))
+        .map((sl) => ({
+          id: sl.id,
+          setConfig: [
+            {
+              namespace: IGT_NAMESPACE,
+              key: LEXICON_FIELD_KEY,
+              value: lexiconField,
+              expected: readLexiconField(sl.config),
+            },
+          ],
+        }));
+      const spanLayers = [
+        ...tied,
+        ...added.filter((a) => a.parentLayerId === kl.id).map((a) => a.layer),
+      ];
       const orth = orthographies?.layerId === kl.id ? orthographies : null;
       if (!spanLayers.length && !orth) continue;
       tokenLayers.push({

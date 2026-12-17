@@ -601,7 +601,8 @@ const norm = (v) =>
     .trim()
     .normalize('NFC');
 
-const formKey = (form, caseInsensitive) => {
+/** A form as forms are compared: NFC, and case aside when `caseInsensitive`. */
+export const formKey = (form, caseInsensitive) => {
   const n = norm(form);
   return caseInsensitive ? n.toLowerCase() : n;
 };

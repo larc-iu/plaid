@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+import {
+  analysisCounts,
+  entryKey,
+  groupAnalysis,
+  planEntries,
+  vocabularyFields,
+  vocabularyTarget,
+} from './analysisVocabulary.js';
+
+// A vocabulary from the import's own analysis: the key entries are matched
+// by, the grouping of morphemes, and which vocabulary and fields it uses.
+
+// A built document of one sentence: each word `[text, [[form, gloss, type,
+// pos]...]]`, the text laid out with a space between words.
+const doc = (words) => {
+  let body = '';
+  const out = [];
+  for (const [text, morphemes] of words) {
+    if (body) body += ' ';
+    const begin = [...body].length;
+    body += text;
+    out.push({
+      begin,
+      end: begin + [...text].length,
+      fields: {},
+      morphemes: morphemes.map(([form, gloss, morphType = null, pos]) => ({
+        form,
+        morphType,
+        fields: { ...(gloss != null ? { Gloss: gloss } : {}), ...(pos ? { POS: pos } : {}) },
+      })),
+    });
+  }
+  return { body, words: out, sentences: [{ begin: 0, end: [...body].length }] };
+};
+const opts = { glossFields: ['Gloss'], glossKey: 'gloss' };
+const shape = (groups) => groups.map((g) => [g.form, g.morphType, g.gloss, g.uses.length]);
+
+describe('the entry key', () => {
+  it('sets case and composition aside in the form, and keeps the type and the gloss', () => {
+    const composed = 'café';
+    const decomposed = 'café';
+    expect(entryKey(composed, null, 'x')).toBe(entryKey(decomposed.toUpperCase(), null, 'x'));
+    expect(entryKey('s', 'suffix', 'PL')).not.toBe(entryKey('s', null, 'PL'));
+    expect(entryKey('s', null, 'PL')).not.toBe(entryKey('s', null, 'pl'));
+    expect(entryKey(' s ', null, ' PL ')).toBe(entryKey('s', null, 'PL'));
+  });
+});
+
+describe('the grouping', () => {
+  it('makes one entry of morphemes alike in form, type and gloss, with the most frequent spelling', () => {
+    const groups = groupAnalysis(
+      [
+        doc([
+          ['Kai', [['Kai', 'go']]],
+          ['kai', [['kai', 'go']]],
+        ]),
+        doc([['kai', [['kai', 'go']]]]),
+      ],
+      opts,
+    );
+    expect(shape(groups)).toEqual([['kai', null, 'go', 3]]);
+    expect(groups[0].uses).toEqual([
+      { document: 0, morpheme: 0 },
+      { document: 0, morpheme: 1 },
+      { document: 1, morpheme: 0 },
+    ]);
+  });
+
+  it('keeps homonyms with different glosses, and one form under two types, apart', () => {
+    const groups = groupAnalysis(
+      [
+        doc([
+          ['kai', [['kai', 'go']]],
+          ['kai', [['kai', 'eat']]],
+          [
+            'nas',
+            [
+              ['na', 'see'],
+              ['s', 'PL', 'suffix'],
+            ],
+          ],
+          ['s', [['s', 'PL']]],
+        ]),
+      ],
+      opts,
+    );
+    expect(shape(groups)).toEqual([
+      ['kai', null, 'go', 1],
+      ['kai', null, 'eat', 1],
+      ['na', null, 'see', 1],
+      ['s', 'suffix', 'PL', 1],
+      ['s', null, 'PL', 1],
+    ]);
+  });
+
+  it('leaves out a morpheme with no gloss or an empty one, and takes its word for a missing form', () => {
+    const d = doc([
+      ['kai', [['kai', '  ']]],
+      [
+        'nas',
+        [
+          ['na', null],
+          ['', 'PL'],
+        ],
+      ],
+      ['lo', [[null, 'the']]],
+    ]);
+    const groups = groupAnalysis([d], opts);
+    // The empty form is not its word's: only a form that is null is.
+    expect(shape(groups)).toEqual([['lo', null, 'the', 1]]);
+    expect(groups[0].uses).toEqual([{ document: 0, morpheme: 3 }]);
+  });
+
+  it('takes the first gloss field with a value, and the most frequent part of speech', () => {
+    const d = doc([
+      ['kai', [['kai', 'go', null, 'v']]],
+      ['kai', [['kai', 'go', null, 'v']]],
+      ['kai', [['kai', 'go', null, 'n']]],
+      ['kai', [['kai', 'go']]],
+    ]);
+    const [g] = groupAnalysis([d], {
+      ...opts,
+      glossFields: ['Other', 'Gloss'],
+      posFields: ['POS'],
+    });
+    expect(g.pos).toBe('v');
+    expect(g.uses).toHaveLength(4);
+  });
+
+  it('links to the entry already there of the same key, and makes the rest', () => {
+    const existing = [
+      { id: 'e1', form: 'Kai', metadata: { gloss: 'go' } },
+      { id: 'e2', form: 'kai', metadata: { gloss: 'go' } },
+      { id: 'h', form: 's', metadata: { morphType: 'suffix' } },
+      { id: 'e3', form: 's', metadata: { gloss: 'PL', parent: 'h' } },
+      { id: 'e4', form: 'na', metadata: {} },
+    ];
+    const groups = groupAnalysis(
+      [
+        doc([
+          ['kai', [['kai', 'go']]],
+          [
+            'nas',
+            [
+              ['na', 'see'],
+              ['s', 'PL', 'suffix'],
+            ],
+          ],
+        ]),
+      ],
+      { ...opts, existing },
+    );
+    // The first of two alike, and a sense going by its headword's type.
+    expect(groups.map((g) => g.item)).toEqual(['e1', null, 'e3']);
+    expect(analysisCounts(groups)).toEqual({ entries: 1, links: 2 });
+  });
+});
+
+describe('the entries', () => {
+  it('are made for the keys no entry has, in key order, with gloss, type and part of speech', () => {
+    let n = 0;
+    const mint = () => `id${(n += 1)}`;
+    const groups = groupAnalysis(
+      [
+        doc([
+          [
+            'nas',
+            [
+              ['na', 'see', null, 'v'],
+              ['s', 'PL', 'suffix'],
+            ],
+          ],
+        ]),
+      ],
+      { ...opts, posFields: ['POS'] },
+    );
+    groups.push({ ...groups[0], key: 'zz', item: 'old' });
+    const { items, itemOf } = planEntries(groups, { glossKey: 'gloss', posKey: 'pos', mint });
+    expect(items).toEqual([
+      { id: 'id1', form: 'na', metadata: { gloss: 'see', pos: 'v' } },
+      { id: 'id2', form: 's', metadata: { gloss: 'PL', morphType: 'suffix' } },
+    ]);
+    expect(itemOf.get('zz')).toBe('old');
+    expect(itemOf.get(groups[0].key)).toBe('id1');
+  });
+});
+
+// A project read: its own vocabularies and a borrowed one, and a morpheme
+// field tied to `gloss`.
+const project = (vocabs, fields = []) => ({
+  id: 'p',
+  vocabs,
+  textLayers: [
+    {
+      id: 'tl',
+      config: { plaid: { role: 'baseline' } },
+      tokenLayers: [
+        {
+          id: 'm',
+          config: { plaid: { role: 'morpheme' } },
+          spanLayers: fields.map(([name, lexiconField]) => ({
+            id: name,
+            name,
+            config: { igt: { scope: 'Morpheme', ...(lexiconField ? { lexiconField } : {}) } },
+          })),
+        },
+      ],
+    },
+  ],
+});
+const vocab = (id, home, fields = {}, extra = {}) => ({
+  id,
+  name: id,
+  project: home,
+  config: { igt: { fields, ...extra } },
+});
+
+describe('the vocabulary', () => {
+  it('is new for a project with none of its own', () => {
+    expect(vocabularyTarget(project([]))).toBeNull();
+    expect(vocabularyTarget(project([vocab('shared', 'other')]))).toBeNull();
+    expect(vocabularyTarget(project([vocab('busy', 'p', {}, { import: {} })]))).toBeNull();
+  });
+
+  it('is the first of the project’s own, else the one declaring the key its gloss field is tied to', () => {
+    const a = vocab('a', 'p', { meaning: { role: 'definition' } });
+    const b = vocab('b', 'p', { meaning: { role: 'gloss' } });
+    expect(vocabularyTarget(project([a, b])).id).toBe('a');
+    expect(vocabularyTarget(project([a, b], [['Gloss', 'meaning']])).id).toBe('b');
+  });
+
+  it('fills the gloss key the project’s gloss field is tied to, and takes part of speech from a morpheme field tied to it', () => {
+    const p = project([vocab('a', 'p', { meaning: { role: 'gloss' } })], [['Gloss', 'meaning']]);
+    const fields = [
+      { name: 'Gloss', scope: 'Morpheme' },
+      { name: 'pos', scope: 'Morpheme' },
+      { name: 'pos', scope: 'Word' },
+      { name: 'note', scope: 'Morpheme' },
+    ];
+    expect(vocabularyFields(fields, p, ['Gloss'], p.vocabs[0])).toEqual({
+      glossFields: ['Gloss'],
+      glossKey: 'meaning',
+      posFields: ['pos'],
+      posKey: 'pos',
+    });
+    // A new vocabulary: its own keys.
+    expect(vocabularyFields(fields, project([]), ['ge'], null)).toEqual({
+      glossFields: ['ge'],
+      glossKey: 'gloss',
+      posFields: ['pos'],
+      posKey: 'pos',
+    });
+  });
+});
