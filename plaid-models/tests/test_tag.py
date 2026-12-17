@@ -348,7 +348,7 @@ def test_the_channel_is_a_tag_service_naming_its_field(tmp_path):
     assert extras['tasks'] == ['tag'] and extras['writes'] == ['field'] and 'needs' not in extras
     assert extras['field'] == {'scope': 'Word', 'name': 'POS', 'id': POS}
     assert extras['parameters'] == [] and 'prefer_when_no_default' not in extras
-    assert spec.service_name == 'CRF tagger (POS, trained on this project)'
+    assert spec.service_name == 'CRF tagger (POS, words, trained on this project)'
     assert 'tags' in extras['summary'] and 'words correctly' in extras['summary']
     # The server offers it while the field is on.
     client = F.FakeClient(tag_project(), [])
@@ -363,6 +363,17 @@ def test_a_morpheme_fields_tagger_needs_the_morphemes_and_follows_a_rename():
     extras = channel_spec(run, igt_shape(p).tag_field(F.NOTE), CrfPlugin()).extras
     assert extras['field'] == {'scope': 'Morpheme', 'name': 'Morph class', 'id': F.NOTE}
     assert extras['needs'] == ['morphemes'] and extras['writes'] == ['field'] and extras['tasks'] == ['tag']
+
+
+def test_a_word_field_and_a_morpheme_field_of_one_name_get_taggers_named_apart():
+    p = tag_project()
+    p['text_layers'][0]['token_layers'][2]['span_layers'][1]['name'] = 'POS'
+    run = {'id': 'r1', 'project_id': F.PID, 'finished_at': '2026-12-13T00:00:00Z', 'scores': {}}
+    words = channel_spec(run, igt_shape(p).tag_field(POS), CrfPlugin())
+    morphemes = channel_spec(run, igt_shape(p).tag_field(F.NOTE), CrfPlugin())
+    assert words.service_name == 'CRF tagger (POS, words, trained on this project)'
+    assert morphemes.service_name == 'CRF tagger (POS, morphemes, trained on this project)'
+    assert morphemes.description == 'Proposes values for POS on each morpheme, learned from this project'
 
 
 def test_a_request_writes_only_into_units_with_no_value(tmp_path):

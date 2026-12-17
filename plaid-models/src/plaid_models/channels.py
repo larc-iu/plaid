@@ -181,7 +181,10 @@ def channel_spec(run: dict, f: Field, plugin, current: bool = True) -> ChannelSp
         # It hears only inside the segments a request hands it.
         products = {'writes': [PRODUCTS.TRANSCRIPT], 'needs': [PRODUCTS.SEGMENTS]}
     elif task_of(plugin) == TAG:
-        description = f'Proposes values for {f.name}, learned from this project'
+        # Its level too: the same name may be a word field and a morpheme field.
+        noun = 'morpheme' if f.level == MORPHEME_LEVEL else 'word'
+        name = f'{plugin.display_name} ({f.name}, {noun}s, trained on this project)'
+        description = f'Proposes values for {f.name} on each {noun}, learned from this project'
         summary = tag_summary_for(plugin.display_name, f, run, current)
         # Offered as the field's own step, after the analysis, never as a default of a task.
         extra = {}
