@@ -146,21 +146,24 @@ const INTERNAL_PROPERTIES = new Set([
 ]);
 
 /**
- * Strip a leading Leipzig joint from a morph form and read a morph type off it.
+ * Strip a leading and a trailing Leipzig joint from a morph form and read a
+ * morph type off them.
  *
- * Interlinear morph tiers write attachment markers into the form ("-s", "=lo"),
- * including the ones our own .eaf exporter emits. The marker is display-only in
- * Plaid, so it comes off here. Only "=" implies anything storable: it says a
- * clitic boundary is present, which inverts the exporter's joiner rule exactly,
- * so a round trip reproduces the same joint. "-" says a boundary exists but not
- * what sits on either side, so it asserts no type. Same reasoning, and the same
- * outcome, as the CLDF importer.
+ * Interlinear morph tiers write attachment markers into the form ("-s", "=lo",
+ * and a prefix or proclitic as "me-", "se="), including the ones our own .eaf
+ * exporter emits in front of a morpheme. The marker is display-only in Plaid,
+ * so it comes off here. Only "=" implies anything storable: it says a clitic
+ * boundary is present, an enclitic before the form and a proclitic after it,
+ * which inverts the exporter's joiner rule exactly, so a round trip reproduces
+ * the same joint. "-" says a boundary exists but not what sits on either
+ * side, so it asserts no type. Same reasoning, and the same outcome, as the
+ * CLDF importer.
  */
 export function readMorphForm(value) {
-  const raw = String(value ?? '');
-  const m = /^\s*([-=])(.*)$/.exec(raw);
-  if (!m) return { form: raw.trim(), morphType: null };
-  return { form: m[2].trim(), morphType: m[1] === '=' ? 'enclitic' : null };
+  const m = /^([-=]?)(.*?)([-=]?)$/s.exec(String(value ?? '').trim());
+  const [, lead, form, trail] = m;
+  const morphType = lead === '=' ? 'enclitic' : !lead && trail === '=' ? 'proclitic' : null;
+  return { form: form.trim(), morphType };
 }
 
 /**

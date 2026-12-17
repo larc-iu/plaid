@@ -1338,6 +1338,14 @@ describe('morph forms', () => {
     expect(readMorphForm('-s')).toEqual({ form: 's', morphType: null });
     expect(readMorphForm('=lo')).toEqual({ form: 'lo', morphType: 'enclitic' });
   });
+
+  it('strips a trailing joint too, and reads a proclitic off "="', () => {
+    expect(readMorphForm('me-')).toEqual({ form: 'me', morphType: null });
+    expect(readMorphForm('se=')).toEqual({ form: 'se', morphType: 'proclitic' });
+    expect(readMorphForm(' -a- ')).toEqual({ form: 'a', morphType: null });
+    expect(readMorphForm('-')).toEqual({ form: '', morphType: null });
+    expect(readMorphForm('N-...-i')).toEqual({ form: 'N-...-i', morphType: null });
+  });
 });
 
 describe('matchMediaFiles', () => {

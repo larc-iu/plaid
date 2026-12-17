@@ -462,7 +462,7 @@ export default {
     },
     'token.morphemeForm': {
       carried: 'changed',
-      how: 'The form comes back trimmed of leading and trailing whitespace, and loses a leading - or =, which the import reads as an affix marker. Every morpheme, not only the first: the export writes the joint the chain calls for in front of a non-initial morpheme and the import takes one leading joint off what it reads, which cancel out, but a form that spells its own joint is written with no joint in front of it (so that a marker a person typed is not doubled on screen) and the import takes that very character off. A morph tier cannot tell the two apart.',
+      how: 'The form comes back trimmed of leading and trailing whitespace, and loses a leading or trailing - or =, which the import reads as an affix marker. Every morpheme, not only the first: the export writes the joint the chain calls for in front of a non-initial morpheme and the import takes one leading joint off what it reads, which cancel out, but a form that spells its own joint is written with no joint in front of it (so that a marker a person typed is not doubled on screen) and the import takes that very character off. A morph tier cannot tell the two apart.',
     },
     'token.morphemeFormEmpty': {
       carried: false,
