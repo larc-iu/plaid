@@ -2122,10 +2122,10 @@ Beside each step, and under the table on **Review**, the preview draws a sentenc
 * **Files** takes the `.eaf` files and their recordings. A TextGrid or subtitle file chosen here is not read, and a link opens the import that reads it.
 * **Same tier?** comes only when two tier names differ in capitalization, spacing or invisible characters alone. **Keep both** keeps two tiers, and **Merge as** reads them as one.
 * **Sentences** asks which tier holds the transcription.
-* **Words** and **Morphemes** ask which tier below divides each sentence, then each word. **Words** starts at a tier whose name says words, else at the one with the most annotations, and at **None** only when no tier divides the sentences. With **None** for the words, each sentence is split as **Tokenize** splits it.
+* **Words** and **Morphemes** ask which tier below divides each sentence, then each word. **Words** starts at a tier whose name says words, else at the tier of the most annotations among those that divide the sentences without times of their own, else at **None**. With **None** for the words, each sentence is split as **Tokenize** splits it.
 * **Other tiers** asks about each remaining tier on a step of its own: a field the project has, a new field, or **Skip**. A new field shows the name it gets, which can be changed in place, and one whose name reads like a field the project has says so.
 Another top tier with text, such as a second speaker's transcription, is asked about as **Sentences** or **Skip**, with **Skip** chosen to start, and when it is taken as sentences its own words and morphemes are asked next.
-* **Review** shows every tier in one table, with a few of its values and what it becomes, and **Import**. A tier that is not imported is dimmed, and when the files' tiers are arranged differently, each arrangement's rows are under the names of its files.
+* **Review** shows every tier in one table, with a few of its values and what it becomes, and **Import**. A tier that is not imported is dimmed, and when the files' tiers are arranged differently, each row is under the names of the files that have its tier.
 
 Each step starts at a suggestion, taken from the tiers' names, types and places in the file.
 A tier with no annotations, or a FLEx segment number tier, is not asked about and not imported.
