@@ -17,6 +17,7 @@ import {
   SEPARATE,
   startWizard,
   stepsOf,
+  undecidedPairs,
   wizardSession,
 } from './wizard.js';
 
@@ -128,6 +129,8 @@ ${tier('Language', 'utt', null, tiers.Language)}
 
 const keyOf = (w, name) => w.session.comparison.nodes.find((n) => n.baseName === name)?.key;
 const kinds = (w) => questionsOf(w).map((q) => q.kind);
+// The id of the first question of a kind.
+const idOf = (w, kind) => questionsOf(w).find((q) => q.kind === kind)?.id;
 const tierQuestion = (w, name) =>
   questionsOf(w).find((q) => q.kind === QUESTION.TIER && q.tier === name);
 const media = { byFile: new Map(), tracks: new Map() };
@@ -151,12 +154,13 @@ describe('the questions of one layout', () => {
       QUESTION.TIER,
       QUESTION.TIER,
       QUESTION.TIER,
+      QUESTION.TIER,
     ]);
     expect(
       questionsOf(w)
         .filter((q) => q.kind === QUESTION.TIER)
         .map((q) => q.tier),
-    ).toEqual(['gl', 'ps', 'ft']);
+    ).toEqual(['gl', 'ps', 'ft', 'Language']);
   });
 
   it('never asks about a tier with no annotations, and does not import it', () => {
@@ -166,7 +170,7 @@ describe('the questions of one layout', () => {
 
   it('offers each candidate with its count and example values', () => {
     const q = questionsOf(w)[0];
-    expect(q.id).toBe('sentences:a.eaf');
+    expect(q.id).toMatch(/^sentences:\w+$/);
     expect(q.candidates.map((c) => c.tier)).toEqual(['utt', 'Language']);
     expect(q.candidates[0]).toEqual({
       row: keyOf(w, 'utt'),
@@ -215,28 +219,30 @@ describe('answering', () => {
   const w = addFiles(startWizard(), [eaf('a.eaf')]);
 
   it('moves through the steps with next and back, losing nothing', () => {
+    const words = idOf(w, QUESTION.WORDS);
     let v = next(w);
-    expect(v.at).toBe('sentences:a.eaf');
-    v = answer(v, 'words:a.eaf', null, { stay: true });
+    expect(v.at).toBe(idOf(w, QUESTION.SENTENCES));
+    v = answer(v, words, null, { stay: true });
     v = next(v);
-    expect(v.at).toBe('words:a.eaf');
+    expect(v.at).toBe(words);
     expect(currentQuestion(v).value).toBe(null);
     v = back(back(v));
     expect(v.at).toBe(FILES_STEP);
-    v = goTo(v, 'words:a.eaf');
+    v = goTo(v, words);
     expect(currentQuestion(v).value).toBe(null);
   });
 
   it('moves on from the question it is at, and stays on another', () => {
-    let v = goTo(w, 'sentences:a.eaf');
-    v = answer(v, 'sentences:a.eaf', keyOf(w, 'utt'));
-    expect(v.at).toBe('words:a.eaf');
-    v = answer(v, 'sentences:a.eaf', keyOf(w, 'utt'));
-    expect(v.at).toBe('words:a.eaf');
+    const sentences = idOf(w, QUESTION.SENTENCES);
+    let v = goTo(w, sentences);
+    v = answer(v, sentences, keyOf(w, 'utt'));
+    expect(v.at).toBe(idOf(w, QUESTION.WORDS));
+    v = answer(v, sentences, keyOf(w, 'utt'));
+    expect(v.at).toBe(idOf(w, QUESTION.WORDS));
   });
 
   it('asks no morphemes, and makes the tiers under the words fields of the sentence, with no words', () => {
-    const v = answer(w, 'words:a.eaf', null);
+    const v = answer(w, idOf(w, QUESTION.WORDS), null);
     expect(kinds(v)).not.toContain(QUESTION.MORPHEMES);
     expect(tierQuestion(v, 'ps')).toBeUndefined();
     const wd = tierQuestion(v, 'wd');
@@ -245,15 +251,30 @@ describe('answering', () => {
   });
 
   it('asks about the other top tier once another tier is the sentences', () => {
-    const v = answer(w, 'sentences:a.eaf', keyOf(w, 'Language'));
-    expect(kinds(v)).toEqual([QUESTION.SENTENCES]);
-    expect(wizardSession(v).roles[keyOf(w, 'utt')]).toBe(ROLES.OFF);
+    const v = answer(w, idOf(w, QUESTION.SENTENCES), keyOf(w, 'Language'));
+    const utt = tierQuestion(v, 'utt');
+    expect(questionsOf(v)[1]).toEqual(utt);
+    expect(utt.candidates).toEqual([{ role: ROLES.UTTERANCE }, { role: ROLES.OFF }]);
+    // Preselected as the suggestion has it, its words and morphemes asked next.
+    expect(utt.preselected).toEqual({ role: ROLES.UTTERANCE });
+    expect(kinds(v).slice(0, 4)).toEqual([
+      QUESTION.SENTENCES,
+      QUESTION.TIER,
+      QUESTION.WORDS,
+      QUESTION.MORPHEMES,
+    ]);
+    expect(wizardSession(v).roles[keyOf(w, 'utt')]).toBe(ROLES.UTTERANCE);
+    // Skipped, nothing under it is asked.
+    const off = answer(v, utt.id, { role: ROLES.OFF });
+    expect(kinds(off)).toEqual([QUESTION.SENTENCES, QUESTION.TIER]);
+    expect(wizardSession(off).roles[keyOf(w, 'utt')]).toBe(ROLES.OFF);
   });
 
   it('keeps an answer that no longer fits, and takes it again once it does', () => {
-    let v = answer(w, 'words:a.eaf', null);
-    v = answer(v, 'sentences:a.eaf', keyOf(w, 'Language'));
-    v = answer(v, 'sentences:a.eaf', keyOf(w, 'utt'));
+    const sentences = idOf(w, QUESTION.SENTENCES);
+    let v = answer(w, idOf(w, QUESTION.WORDS), null);
+    v = answer(v, sentences, keyOf(w, 'Language'));
+    v = answer(v, sentences, keyOf(w, 'utt'));
     expect(questionsOf(v)[1].value).toBe(null);
   });
 
@@ -272,20 +293,20 @@ describe('answering', () => {
   });
 
   it('refuses an answer a question does not offer', () => {
-    expect(() => answer(w, 'sentences:a.eaf', keyOf(w, 'ft'))).toThrow();
-    expect(() => answer(w, 'sentences:a.eaf', null)).toThrow();
+    expect(() => answer(w, idOf(w, QUESTION.SENTENCES), keyOf(w, 'ft'))).toThrow();
+    expect(() => answer(w, idOf(w, QUESTION.SENTENCES), null)).toThrow();
     expect(() => answer(w, 'nothing:here', 1)).toThrow();
   });
 
   it('holds back what comes after the step for the preview', () => {
-    const v = goTo(w, 'sentences:a.eaf');
+    const v = goTo(w, idOf(w, QUESTION.SENTENCES));
     const s = wizardSession(v, { preview: true });
     expect(s.roles[keyOf(w, 'utt')]).toBe(ROLES.UTTERANCE);
     expect(s.roles[keyOf(w, 'wd')]).toBe(ROLES.OFF);
     expect(s.roles[keyOf(w, 'ft')]).toBe(ROLES.OFF);
-    expect(wizardSession(goTo(w, 'morphemes:a.eaf'), { preview: true }).roles[keyOf(w, 'mb')]).toBe(
-      ROLES.MORPHEME,
-    );
+    expect(
+      wizardSession(goTo(w, idOf(w, QUESTION.MORPHEMES)), { preview: true }).roles[keyOf(w, 'mb')],
+    ).toBe(ROLES.MORPHEME);
     expect(wizardSession(goTo(w, REVIEW_STEP), { preview: true }).roles[keyOf(w, 'ft')]).toBe(
       ROLES.SENTENCE_FIELD,
     );
@@ -309,15 +330,17 @@ describe('files of two layouts', () => {
 
   it('asks for the second layout only what the first did not answer', () => {
     const qs = questionsOf(w);
-    expect(qs.map((q) => q.id)).toEqual([
-      'sentences:a.eaf',
-      'words:a.eaf',
-      'morphemes:a.eaf',
-      `tier:${keyOf(w, 'gl')}`,
-      `tier:${keyOf(w, 'ps')}`,
-      `tier:${keyOf(w, 'ft')}`,
-      `tier:${keyOf(w, 'free')}`,
+    expect(qs.map((q) => q.kind)).toEqual([
+      QUESTION.SENTENCES,
+      QUESTION.WORDS,
+      QUESTION.MORPHEMES,
+      QUESTION.TIER,
+      QUESTION.TIER,
+      QUESTION.TIER,
+      QUESTION.TIER,
+      QUESTION.TIER,
     ]);
+    expect(qs.slice(3).map((q) => q.tier)).toEqual(['gl', 'ps', 'ft', 'Language', 'free']);
     expect(qs.at(-1).files).toEqual(['b.eaf']);
     expect(qs.at(-1).group).toBe(1);
     expect(qs[0].files).toEqual(['a.eaf', 'a2.eaf']);
@@ -370,5 +393,136 @@ describe('tier names that read alike', () => {
       questionsOf(v).filter((q) => q.kind === QUESTION.TIER && /^f/i.test(q.tier)),
     ).toHaveLength(1);
     expect(stepsOf(v)).toContain(REVIEW_STEP);
+  });
+});
+
+describe('the fix round of the review', () => {
+  const w = addFiles(startWizard(), [eaf('a.eaf')]);
+
+  it('keeps a review answer through Back and Next', () => {
+    let v = nextAll(w);
+    v = answer(v, `row:${keyOf(w, 'ps')}`, { role: ROLES.ORTHOGRAPHY, name: 'IPA' });
+    v = answer(v, `row:${keyOf(w, 'utt')}`, { role: ROLES.UTTERANCE });
+    v = goTo(v, idOf(v, QUESTION.SENTENCES));
+    v = nextAll(v);
+    expect(wizardSession(v).roles[keyOf(w, 'ps')]).toBe(ROLES.ORTHOGRAPHY);
+    expect(wizardSession(v).fieldNames[keyOf(w, 'ps')]).toBe('IPA');
+    expect(v.answers[`row:${keyOf(w, 'utt')}`]).toEqual({ role: ROLES.UTTERANCE });
+  });
+
+  it('keeps an answer given before when Next passes its step again', () => {
+    let v = answer(w, idOf(w, QUESTION.WORDS), null);
+    v = goTo(v, idOf(v, QUESTION.SENTENCES));
+    v = nextAll(v);
+    expect(v.answers[idOf(w, QUESTION.WORDS)]).toBe(null);
+  });
+
+  it('takes back the review’s answers on a layout whose sentences, words or morphemes change', () => {
+    let v = nextAll(w);
+    v = answer(v, `row:${keyOf(w, 'gl')}`, { role: ROLES.MORPH_FIELD, name: 'Gloss' });
+    v = answer(v, idOf(v, QUESTION.MORPHEMES), null);
+    expect(v.answers[`row:${keyOf(w, 'gl')}`]).toBeUndefined();
+    expect(sessionProblems(wizardSession(v))).toEqual([]);
+  });
+
+  it('refuses a tier answer at another level, or a role the step does not offer', () => {
+    const ps = tierQuestion(w, 'ps').id;
+    expect(() => answer(w, ps, { role: ROLES.SENTENCE_FIELD, name: 'X' })).toThrow();
+    expect(() => answer(w, ps, { role: ROLES.UTTERANCE })).toThrow();
+    expect(() => answer(w, ps, { role: ROLES.WORD_FIELD })).toThrow();
+    expect(answer(w, ps, { role: ROLES.WORD_FIELD, name: 'POS' }).answers[ps]).toEqual({
+      role: ROLES.WORD_FIELD,
+      name: 'POS',
+    });
+  });
+
+  it('asks nothing about a FLEx segment number tier, and does not import it', () => {
+    const v = addFiles(startWizard(), [eaf('a.eaf', { names: { ft: 'A_phrase-segnum-en' } })]);
+    expect(tierQuestion(v, 'A_phrase-segnum-en')).toBeUndefined();
+    expect(wizardSession(v).roles[keyOf(v, 'A_phrase-segnum-en')]).toBe(ROLES.OFF);
+  });
+
+  it('keeps a layout’s answers when one of its files is removed', () => {
+    let v = addFiles(startWizard(), [eaf('a.eaf'), eaf('a2.eaf')]);
+    v = answer(v, idOf(v, QUESTION.WORDS), null);
+    v = dropFile(v, 'a.eaf');
+    expect(questionsOf(v).find((q) => q.kind === QUESTION.WORDS).value).toBe(null);
+  });
+});
+
+describe('look-alike pairs when files change', () => {
+  const a = eaf('a.eaf');
+  const b = eaf('b.eaf', { names: { ft: 'FT' } });
+  const c = eaf('c.eaf');
+
+  it('keeps a merge when a file is added', () => {
+    let v = addFiles(startWizard(), [a, b]);
+    v = answer(v, 'same:ft', 'ft');
+    v = addFiles(v, [c]);
+    expect(questionsOf(v)[0].value).toBe('ft');
+    expect(undecidedPairs(v)).toEqual([]);
+  });
+
+  it('holds the import for a pair no answer has decided', () => {
+    let v = addFiles(startWizard(), [a]);
+    v = nextAll(v);
+    v = addFiles(v, [b]);
+    expect(undecidedPairs(v)).toEqual([['FT', 'ft']]);
+    v = nextAll(goTo(v, FILES_STEP));
+    expect(undecidedPairs(v)).toEqual([]);
+  });
+
+  it('shows a pair not yet answered that comes before the next step first', () => {
+    let v = nextAll(addFiles(startWizard(), [a]));
+    v = addFiles(v, [b]);
+    v = next(goTo(v, idOf(v, QUESTION.SENTENCES)));
+    expect(v.at).toBe('same:ft');
+  });
+});
+
+describe('a second speaker', () => {
+  const ref = (id, on, v, prev) =>
+    `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${on}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+  const top = (tier, id, v) =>
+    `<TIER TIER_ID="${tier}" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>`;
+  const file = readEaf(
+    `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+${top('Ana', 'a1', 'hola amigos')}
+<TIER TIER_ID="Ana words" LINGUISTIC_TYPE_REF="sub" PARENT_REF="Ana">${ref('w1', 'a1', 'hola')}${ref('w2', 'a1', 'amigos', 'w1')}</TIER>
+${top('Bea', 'b1', 'buenas tardes')}
+<TIER TIER_ID="Bea words" LINGUISTIC_TYPE_REF="sub" PARENT_REF="Bea">${ref('v1', 'b1', 'buenas')}${ref('v2', 'b1', 'tardes', 'v1')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+</ANNOTATION_DOCUMENT>`,
+    'two.eaf',
+  );
+  const w = addFiles(startWizard(), [file]);
+
+  it('is asked about on a step of its own, Sentences or Skip, as the suggestion has it', () => {
+    const q = tierQuestion(w, 'Bea');
+    expect(q.candidates).toEqual([{ role: ROLES.UTTERANCE }, { role: ROLES.OFF }]);
+    expect(q.preselected).toEqual({
+      role: w.session.roles[keyOf(w, 'Bea')] === ROLES.UTTERANCE ? ROLES.UTTERANCE : ROLES.OFF,
+    });
+  });
+
+  it('taken as sentences, has its own words asked next', () => {
+    const q = tierQuestion(w, 'Bea');
+    const v = answer(w, q.id, { role: ROLES.UTTERANCE });
+    const qs = questionsOf(v);
+    const after = qs.slice(qs.findIndex((x) => x.tier === 'Bea') + 1);
+    expect(after[0].kind).toBe(QUESTION.WORDS);
+    expect(after[0].preselected).toBe(keyOf(w, 'Bea words'));
+    const b = build(nextAll(v));
+    expect(b.documents[0].sentences).toHaveLength(2);
+  });
+
+  it('skipped, takes nothing under it', () => {
+    const v = nextAll(answer(w, tierQuestion(w, 'Bea').id, { role: ROLES.OFF }));
+    expect(wizardSession(v).roles[keyOf(w, 'Bea words')]).toBe(ROLES.OFF);
+    expect(build(v).documents[0].sentences).toHaveLength(1);
   });
 });
