@@ -39,13 +39,15 @@ import { t } from '@ui/lib/i18n.js';
 
 // Document-wide annotation-row expansion. FEATS defaults to collapsed because its
 // vertically-stacked tags inflate column widths; users expand it via its row header.
-// Persisted across documents/sessions in localStorage.
+// GLOSS is the read-only gloss line another app's analysis gives, shown where
+// a sentence has one. Persisted across documents/sessions in localStorage.
 const FIELD_VISIBILITY_KEY = 'ud-annotation-visible-fields';
 const DEFAULT_VISIBLE_FIELDS = {
   lemma: true,
   xpos: true,
   upos: true,
   feats: false,
+  gloss: true,
 };
 
 const loadVisibleFields = () => {
@@ -142,6 +144,9 @@ export const AnnotationEditor = () => {
   const readOnly = !canEdit || !!selectedEntry || !!writeLockHeld;
 
   const layerInfo = shown?.layerInfo;
+  // Each sentence's read-only gloss line, null where it has none
+  // (interlinearRows.js). A sentence keeps its object while it reads the same.
+  const interlinear = shown?.interlinear;
   // Keyed on the rows, not the instance: a ConlluDocument mutates in place and
   // keeps its identity, and only its getters change. The document builds every
   // row anew on each change to its data, so the rows are shared with the last
@@ -618,6 +623,7 @@ export const AnnotationEditor = () => {
                     >
                       <SentenceRow
                         sentenceData={sentenceData}
+                        gloss={interlinear?.get(sentenceData.id) ?? null}
                         commentAnchorLabel={anchorCaption(anchors.get(sentenceData.id))}
                         sentenceIndex={index}
                         totalTokensBefore={tokensBefore[index] ?? 0}

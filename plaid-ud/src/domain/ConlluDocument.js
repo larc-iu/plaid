@@ -65,6 +65,7 @@ import {
   sentenceHoldsWords,
   standInTokenId,
 } from './sentenceRows.js';
+import { interlinearMemo, keptInterlinear } from './interlinearRows.js';
 import { buildConllu, conlluLosses } from './conlluSerialize.js';
 import { gapTokenize, newlineSentenceRanges } from '../utils/basicTokenize.js';
 import { normalizeFeature, featureRefusal, spaceRefusal } from '../utils/feats.js';
@@ -129,6 +130,17 @@ export class ConlluDocument extends DocumentModel {
   // ----- derived sentence/word/morpheme hierarchy (cached per version) -----
   get sentences() {
     return this._derived('sentences', () => this._buildSentences());
+  }
+
+  // The read-only gloss line of each sentence, by row id (interlinearRows.js):
+  // another app's interlinear analysis of the same tokens, or null where a
+  // sentence has none. Each sentence's value is the object it was while what
+  // it read is the same, so a row an edit did not touch is not drawn again.
+  get interlinear() {
+    return this._derived('interlinear', () => {
+      this._interlinearMemo ??= interlinearMemo();
+      return keptInterlinear(this.body, this.layerInfo, this.sentences, this._interlinearMemo);
+    });
   }
 
   // The rows `buildSentenceRows` gives, which need nothing but the body and

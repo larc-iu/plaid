@@ -18,6 +18,8 @@ import { TokenColumn } from './TokenColumn.jsx';
 import { useEditorSession } from './editorSession.js';
 import { arrowStep } from '@ui/lib/bidi.js';
 import { multiWordTokens, widenForLabels, bracketWidth } from './multiWordTokens.js';
+import { glossBlockHeight, interlinearChars } from '../../../domain/interlinearRows.js';
+import { t } from '@ui/lib/i18n.js';
 import './SentenceRow.css';
 
 // A token column's inline padding on each side, and the space after it
@@ -28,9 +30,12 @@ const COLUMN_GAP = 8;
 // and the row of actions under both. Its props are what only this row can say:
 // which sentence, where it sits in the document, what its comment thread is
 // captioned with. Everything the whole grid shares comes from the session.
+// `gloss` is the sentence's read-only gloss line (domain/interlinearRows.js),
+// null where it has none.
 export const SentenceRow = React.memo(
   ({
     sentenceData,
+    gloss = null,
     commentAnchorLabel,
     totalTokensBefore,
     // 0-based here; the assistant addresses sentences from 1, as CoNLL-U does.
@@ -50,7 +55,7 @@ export const SentenceRow = React.memo(
 
     // Calculate column widths based on max content width
     const columnWidths = useMemo(() => {
-      const widths = tokenData.map((data) => {
+      const widths = tokenData.map((data, index) => {
         const charWidth = 8; // Approximate width per character
         const padding = 16; // Account for padding
         const minWidth = 40; // Minimum width
@@ -72,13 +77,22 @@ export const SentenceRow = React.memo(
           }, '');
           candidates.push(longestFeature ? longestFeature.length * charWidth + padding : minWidth);
         }
+        // The gloss line's glosses are set a size smaller than the cells.
+        if (gloss && visibleFields.gloss) {
+          candidates.push(interlinearChars(gloss, gloss.columns[index]) * 7 + padding);
+        }
 
         // Return max width for this column
         return Math.max(...candidates);
       });
 
       return widenForLabels(widths, mwts, COLUMN_GAP);
-    }, [tokenData, visibleFields, mwts]);
+    }, [tokenData, visibleFields, mwts, gloss]);
+
+    // The gloss line under each word, the same lines in every column, and how
+    // tall it stands when shown.
+    const showGloss = Boolean(gloss) && visibleFields.gloss;
+    const glossHeight = glossBlockHeight(gloss);
 
     // The bracket under each multi-word token's words, drawn by its first
     // word's column across the rest (TokenColumn). Only the widths are needed
@@ -335,6 +349,27 @@ export const SentenceRow = React.memo(
               )}
               {hasMwt && <div className="mwt-row" aria-hidden />}
 
+              {/* The gloss line's header, only in a sentence that has one. It
+              shows and hides the line as the other headers do their rows. */}
+              {gloss && (
+                <RowLabelHeader
+                  field="gloss"
+                  label={t('GLOSS')}
+                  expanded={visibleFields.gloss}
+                  onToggle={onToggleField}
+                  style={
+                    showGloss
+                      ? {
+                          height: `${glossHeight}px`,
+                          minHeight: `${glossHeight}px`,
+                          alignItems: 'flex-start',
+                          paddingTop: '4px',
+                        }
+                      : undefined
+                  }
+                />
+              )}
+
               {/* Row headers — always visible, click to expand/collapse */}
               <RowLabelHeader
                 field="lemma"
@@ -385,6 +420,9 @@ export const SentenceRow = React.memo(
                 lowerBandHeight={lowerBand.bandHeight}
                 mwtRow={hasMwt}
                 mwt={mwtByColumn.get(index)}
+                gloss={gloss}
+                showGloss={showGloss}
+                glossHeight={glossHeight}
                 relationInferred={inferredRelTokenIds.has(data.token.id)}
               />
             ))}

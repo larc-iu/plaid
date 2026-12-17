@@ -15,7 +15,9 @@ import {
   UD_RELATION_CONFIG_KEY,
   UD_ENHANCED_RELATION_CONFIG_KEY,
   hasUdFlag,
+  UD_NAMESPACE,
 } from '../domain/udConfig.js';
+import { igtGlossLayers } from '../../../plaid-ui/src/domain/interlinear.js';
 
 // Half-open containment: a child is contained in a parent iff its range fits
 // AND the parent has non-zero remaining extent at the child's begin. This
@@ -99,6 +101,8 @@ export const getUdLayerInfo = (document) => {
       featuresLayer: null,
       relationLayer: null,
       enhancedRelationLayer: null,
+      igtMorphemeLayer: null,
+      glossLayers: [],
       vocab: {
         upos: UPOS_TAGS,
         xpos: [],
@@ -157,6 +161,19 @@ export const getUdLayerInfo = (document) => {
     : null;
   if (!enhancedRelationLayer) missingLayers.push('enhancedDependency');
 
+  // Another app's interlinear analysis of the same words, shown read-only
+  // under them when there is one: the morpheme layer by its role, and the
+  // fields on the sentence, word and morpheme layers that are not UD's
+  // (plaid-ui's interlinear.js, which plaid-umr reads them by too). Never
+  // required, never written.
+  const igtMorphemeLayer = findUdTokenLayerByRole(textLayer, ROLES.MORPHEME) ?? null;
+  const glossLayers = igtGlossLayers(
+    sentenceTokenLayer,
+    wordTokenLayer,
+    igtMorphemeLayer,
+    UD_NAMESPACE,
+  );
+
   const normalizedMissing = Array.from(new Set(missingLayers));
   const shipped = shippedDescriptions();
 
@@ -176,6 +193,8 @@ export const getUdLayerInfo = (document) => {
     featuresLayer,
     relationLayer,
     enhancedRelationLayer,
+    igtMorphemeLayer,
+    glossLayers,
     // Controlled vocabularies + color maps, parsed from each layer's `.config`.
     // UPOS is the fixed universal set; DEPREL falls back to the universal 38.
     // Rides the per-version layerInfo cache, so identity is stable across renders.

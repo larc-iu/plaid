@@ -5,6 +5,7 @@ import { provCellTitle, provDoubtful, provMark } from '../../../utils/provenance
 import { resolveColor } from '../../../utils/udVocab.js';
 import { EditableCell } from './EditableCell.jsx';
 import { FeaturesCell } from './FeaturesCell.jsx';
+import { GlossCell } from './GlossCell.jsx';
 import { useEditorSession } from './editorSession.js';
 import { isEmptyMachineLemma } from '../../../domain/reviewTargets.js';
 import { t } from '@ui/lib/i18n.js';
@@ -22,6 +23,9 @@ const Column = React.memo(
     lowerBandHeight = 0,
     mwtRow = false,
     mwt,
+    gloss = null,
+    showGloss = false,
+    glossHeight = 0,
     relationInferred,
   }) => {
     const session = useEditorSession();
@@ -142,6 +146,16 @@ const Column = React.memo(
             )}
           </div>
         )}
+
+        {/* The read-only gloss line, in every column of a sentence that has
+            one, and an empty row while it is hidden. Under the words and the
+            brackets, clear of the band the enhanced edges hang in. */}
+        {gloss &&
+          (showGloss ? (
+            <GlossCell gloss={gloss} wordIndex={gloss.columns[index]} height={glossHeight} />
+          ) : (
+            <div className="annotation-cell" />
+          ))}
 
         {/* LEMMA */}
         {visibleFields.lemma ? (

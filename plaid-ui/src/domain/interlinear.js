@@ -131,7 +131,7 @@ export const wordValuesPerWord = (words, layer) => {
 };
 
 /** Whether a line laid out word by word shows nothing but `_`. */
-export const emptyLine = (perWord) => perWord.every((items) => items.every((x) => x === '_'));
+const emptyLine = (perWord) => perWord.every((items) => items.every((x) => x === '_'));
 
 /**
  * Every line that can be laid word by word, for a reader with no mapping of
