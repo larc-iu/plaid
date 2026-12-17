@@ -26,6 +26,7 @@ const DOC = {
 describe('previewSentence', () => {
   it('lays a sentence out as the rows the Analyze tab will show', () => {
     expect(previewSentence(DOC, 0)).toEqual({
+      text: 'again fesan',
       words: ['again', 'fesan'],
       rows: [
         { kind: 'orthography', label: 'IPA', cells: ['aɡain', ''] },
@@ -41,6 +42,7 @@ describe('previewSentence', () => {
 
   it('draws no morpheme rows for a sentence nobody has segmented', () => {
     expect(previewSentence(DOC, 1)).toEqual({
+      text: 'yai',
       words: ['yai'],
       rows: [],
       unanalyzed: [false],

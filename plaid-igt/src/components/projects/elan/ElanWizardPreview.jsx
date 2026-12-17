@@ -91,6 +91,13 @@ export const ElanWizardPreview = ({ build, docId = null }) => {
           </span>
         )}
       </div>
+      {/* The sentence's own text, where it is not just its words: read from
+          the tier, with what the words leave out. */}
+      {shown.words.length > 0 && shown.text !== shown.words.join(' ') && (
+        <p className="font-text" dir="auto">
+          {shown.text}
+        </p>
+      )}
       {shown.words.length > 0 ? (
         <ol className="flex flex-wrap gap-x-4 gap-y-3 font-text" dir="auto">
           {shown.words.map((word, i) => (

@@ -606,6 +606,21 @@ describe('the polish round', () => {
     );
   });
 
+  it('shows the sentence’s own text where it is more than its words', async () => {
+    await openWith([new File([eaf().replace('>hola amigos<', '>¡hola, amigos!<')], 'a.eaf')]);
+    for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
+    expect(card().querySelector('select[aria-label="Text of utt"]').value).toBe('tier');
+    const section = view.container.querySelector('section[aria-label="Preview"]');
+    expect(section.querySelector('p.font-text').textContent).toBe('¡hola, amigos!');
+  });
+
+  it('shows no text line where the text is the words', async () => {
+    await openWith();
+    for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
+    const section = view.container.querySelector('section[aria-label="Preview"]');
+    expect(section.querySelector('p.font-text')).toBeNull();
+  });
+
   it('groups the review’s rows by layout under the files of each', async () => {
     await openWith([new File([eaf()], 'a.eaf'), new File([eaf({ free: true })], 'b.eaf')]);
     for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
@@ -615,8 +630,10 @@ describe('the polish round', () => {
         .filter((tr) => tr.querySelector('td'))
         .map((tr) => tr.querySelector('td').textContent),
     }));
+    // A tier both layouts have sits under both their files.
     expect(groups).toEqual([
-      { head: 'a.eaf', rows: ['utt', 'wd', 'ps', 'ft'] },
+      { head: 'a.eaf, b.eaf', rows: ['utt', 'wd', 'ps'] },
+      { head: 'a.eaf', rows: ['ft'] },
       { head: 'b.eaf', rows: ['free'] },
     ]);
   });

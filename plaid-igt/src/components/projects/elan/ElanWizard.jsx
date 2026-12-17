@@ -346,21 +346,22 @@ const FieldName = ({ tier, value, scope, fields, inventory, disabled, onName }) 
 };
 
 /**
- * The rows of the table by layout, each under the file names of the first
- * layout that has it: a tier two layouts share is one row, answered once.
+ * The rows of the table by the layouts that have them, each group under the
+ * names of those layouts' files: a tier two layouts share is one row,
+ * answered once for both, and sits under both their files.
  */
 const rowsByLayout = (s) => {
   const rows = (s.comparison?.nodes ?? []).filter((n) => n.annotationCount > 0);
-  const groups = s.comparison?.groups ?? [];
-  const placed = new Set();
-  return groups
-    .map((group) => {
-      const mine = new Set(group.rowOf.values());
-      const own = rows.filter((r) => mine.has(r.key) && !placed.has(r.key));
-      for (const r of own) placed.add(r.key);
-      return { files: group.files.map((f) => f.fileName), rows: own };
-    })
-    .filter((g) => g.rows.length);
+  const groups = (s.comparison?.groups ?? []).map((g) => new Set(g.rowOf.values()));
+  const files = (s.comparison?.groups ?? []).map((g) => g.files.map((f) => f.fileName));
+  const out = new Map();
+  for (const row of rows) {
+    const of = groups.flatMap((g, i) => (g.has(row.key) ? [i] : []));
+    const key = of.join(',');
+    if (!out.has(key)) out.set(key, { key, files: of.flatMap((i) => files[i]), rows: [] });
+    out.get(key).rows.push(row);
+  }
+  return [...out.values()];
 };
 
 const SELECT = 'h-8 rounded-md border bg-background px-2 text-sm';
@@ -489,7 +490,7 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
           </tr>
         </thead>
         {layouts.map((layout) => (
-          <tbody key={layout.files[0]}>
+          <tbody key={layout.key}>
             {layouts.length > 1 && (
               <tr>
                 <th

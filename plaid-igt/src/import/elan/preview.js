@@ -32,6 +32,7 @@ const joined = (morphemes, texts) =>
  * @param doc    one of buildElanDocuments' documents
  * @param index  which sentence
  * @returns {{
+ *   text: string,
  *   words: string[],
  *   rows: Array<{kind: 'orthography'|'word'|'morphemes'|'morpheme', label: string, cells: string[]}>,
  *   unanalyzed: boolean[],
@@ -92,6 +93,7 @@ export function previewSentence(doc, index = 0) {
   }
 
   return {
+    text: textOf(chars, sentence).trim(),
     words: words.map((w) => textOf(chars, w)),
     rows,
     unanalyzed: anyMorphemes ? unanalyzed : words.map(() => false),
