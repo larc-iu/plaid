@@ -285,9 +285,11 @@ def field_training(home: Home, project_id: str, unit_id) -> bool:
     holding the home's lock. Use this model waits for it: that pass ends by
     putting a model in use there or keeping the one in use, and deletes the
     unit's model folders it no longer keeps. Another unit's training, or
-    another project's, touches nothing of this unit's."""
+    another project's, touches nothing of this unit's. A pass's own waiting
+    run counts only while a pass holds the lock: one a killed pass left
+    waits for nothing."""
     runs = [r for r in home.records.runs(project_id, unit_id) if r['status'] in ('waiting', 'training')]
-    return any(r['status'] == 'waiting' for r in runs) or (bool(runs) and pass_running(home))
+    return any(r['status'] == 'waiting' and is_ask(r) for r in runs) or (bool(runs) and pass_running(home))
 
 
 #: ``extras.host`` of the control channel: the version of the ``host``
@@ -934,9 +936,14 @@ class Host:
         # ends as it does at night, its reason on the card.
         if self.train_command is None:
             raise refuse(CANNOT_TRAIN)
-        if pass_running(self.home) and any(r['field_id'] == unit.id and r['status'] == 'training'
-                                           for r in self.records.runs(project_id)):
-            return {'started': False, 'waiting': False, 'training': True, 'askedAt': now_iso()}
+        if pass_running(self.home):
+            if any(r['field_id'] == unit.id and r['status'] == 'training' for r in self.records.runs(project_id)):
+                return {'started': False, 'waiting': False, 'training': True, 'askedAt': now_iso()}
+        else:
+            # What a killed pass had decided to train on the unit and not
+            # begun: no pass will take it up, so it does not stand in for the ask.
+            self.records.drop_waiting(r['id'] for r in self.records.waiting_runs(project_id)
+                                      if r['field_id'] == unit.id and not is_ask(r))
         self.records.ask(project_id, unit.id, unit.name, task=unit.task, asked_by=requester,
                          asked_by_name=self.name_of(requester))
         self.log(f'Train now on project {project_id}, field {unit.id}, asked by {requester}.')
