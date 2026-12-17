@@ -341,7 +341,7 @@ const SPINE = [ROLES.UTTERANCE, ROLES.WORD, ROLES.MORPHEME];
 
 // What a node is across groups: its role and its name. A tier left out joins
 // only a tier of the same name AND type, since nothing about it says what it
-// is.
+// is (and only under the same parent, joinGroups).
 const identityOf = (node, role) => {
   if (role === ROLES.OFF) return `${role}\u0000${node.baseName}\u0000${node.typeRef}`;
   return `${role}\u0000${node.baseName}`;
@@ -385,7 +385,15 @@ function joinGroups(groups, order, apart = false) {
       const id = identityOf(node, role);
       const parent = node.parentKey ? (group.rowOf.get(node.parentKey) ?? null) : null;
       const all = byIdentity.get(id) ?? [];
-      const matches = apart ? all.filter((k) => underSame(rows.get(k), parent)) : all;
+      // A tier left out joins only a row under the row its parent joined.
+      // Nothing about it says what it is, so the questions may make it
+      // anything, and a row has one parent: a tier of sounds under the words
+      // in some files and under the morphemes in others is two rows.
+      const matches = all.filter((k) =>
+        role === ROLES.OFF
+          ? rows.get(k).parentKey === parent
+          : !apart || underSame(rows.get(k), parent),
+      );
       // Of several, the one made from a tier in the same place in the tree.
       const own =
         matches.length > 1 ? matches.filter((k) => madeFrom.get(k) === node.key) : matches;

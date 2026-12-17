@@ -326,6 +326,10 @@ function replay(w, { upTo = null } = {}) {
     // not take the word tier for words, the first tier that divides it.
     const spineStep = (kind, above, role) => {
       if (!above) return null;
+      // A row this layout shares with an earlier one that took it already:
+      // not asked again, and what is under it is asked here.
+      const taken = own.find((r) => r.parentKey === above.key && roles[r.key] === role);
+      if (taken) return taken;
       const under = own.filter(
         (r) =>
           r.parentKey === above.key &&

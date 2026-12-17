@@ -726,3 +726,142 @@ describe('the gloss', () => {
     expect(tierQuestion(v, 'ge').candidates.some((c) => c.gloss)).toBe(true);
   });
 });
+
+describe('two layouts that differ under the words', () => {
+  // Made-up files shaped as two DoReCo corpora are: a sentence tier `ref` in
+  // time, with `tx` and `ft` on it and words `wd` in time under it. Under the
+  // words, s.eaf has a tier of single sounds `ph` only, and m.eaf has
+  // morphemes `mb` in time with `gl` and `ps` on them and its `ph` under the
+  // morphemes.
+  const WORDS = [
+    [
+      'los',
+      0,
+      800,
+      [
+        ['lo', 'the', 'det'],
+        ['-s', 'PL', 'pl'],
+      ],
+    ],
+    [
+      'perros',
+      1000,
+      2000,
+      [
+        ['perro', 'dog', 'n'],
+        ['-s', 'PL', 'pl'],
+      ],
+    ],
+  ];
+  const timed = (withMorphs, fileName) => {
+    const slots = [];
+    const tiers = { ref: [], tx: [], ft: [], wd: [], mb: [], gl: [], ps: [], ph: [] };
+    let id = 0;
+    const span = (tier, from, to, value) => {
+      const a = `a${++id}`;
+      slots.push(`<TIME_SLOT TIME_SLOT_ID="${a}s" TIME_VALUE="${from}"/>`);
+      slots.push(`<TIME_SLOT TIME_SLOT_ID="${a}e" TIME_VALUE="${to}"/>`);
+      tiers[tier].push(
+        `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${a}" TIME_SLOT_REF1="${a}s" TIME_SLOT_REF2="${a}e"><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`,
+      );
+      return a;
+    };
+    const on = (tier, ref, value) =>
+      tiers[tier].push(
+        `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="a${++id}" ANNOTATION_REF="${ref}"><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`,
+      );
+    // Each piece's sounds, one letter each, spread over its time.
+    const sounds = (text, from, to) => {
+      const letters = [...text.replace('-', '')];
+      const step = Math.floor((to - from) / letters.length);
+      letters.forEach((l, i) => span('ph', from + i * step, from + (i + 1) * step, l));
+    };
+    const ref = span('ref', 0, 2000, '1');
+    on('tx', ref, 'los perros');
+    on('ft', ref, 'the dogs');
+    for (const [form, from, to, morphs] of WORDS) {
+      span('wd', from, to, form);
+      if (!withMorphs) {
+        sounds(form, from, to);
+        continue;
+      }
+      const half = Math.floor((to - from) / 2);
+      morphs.forEach(([m, g, p], i) => {
+        const [a, b] = [from + i * half, i ? to : from + half];
+        const mm = span('mb', a, b, m);
+        on('gl', mm, g);
+        on('ps', mm, p);
+        sounds(m, a, b);
+      });
+    }
+    const tier = (tid, type, parent) =>
+      `<TIER TIER_ID="${tid}" LINGUISTIC_TYPE_REF="${type}"${parent ? ` PARENT_REF="${parent}"` : ''}>${tiers[tid].join('')}</TIER>`;
+    return readEaf(
+      `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${slots.join('')}</TIME_ORDER>
+${tier('ref', 'ref', null)}
+${tier('tx', 'tx', 'ref')}
+${tier('ft', 'ft', 'ref')}
+${tier('wd', 'wd', 'ref')}
+${withMorphs ? `${tier('mb', 'mb', 'wd')}${tier('gl', 'gl', 'mb')}${tier('ps', 'ps', 'mb')}${tier('ph', 'ph', 'mb')}` : tier('ph', 'ph', 'wd')}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="ref" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="tx" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="ft" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="wd" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="mb" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="ph" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="gl" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="ps" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`,
+      fileName,
+    );
+  };
+  const both = [timed(false, 's.eaf'), timed(true, 'm.eaf')];
+  const ofLayout = (w, kind, files) =>
+    questionsOf(w).find((q) => q.kind === kind && q.files.join() === files);
+
+  it('each imports alone', () => {
+    for (const f of both) {
+      const v = nextAll(addFiles(startWizard(), [f]));
+      expect(sessionProblems(wizardSession(v))).toEqual([]);
+    }
+  });
+
+  it('asks the second layout its own morphemes, under its own tiers', () => {
+    const w = addFiles(startWizard(), both);
+    const sounds = keyOf(w, 'ph');
+    const m = ofLayout(w, QUESTION.MORPHEMES, 'm.eaf');
+    expect(m).toBeTruthy();
+    expect(m.candidates.map((c) => c.tier)).toContain('mb');
+    // m.eaf's sounds are a row of their own, under its morphemes.
+    const phRows = w.session.comparison.nodes.filter((n) => n.baseName === 'ph');
+    expect(phRows).toHaveLength(2);
+    expect(
+      phRows
+        .map((n) => w.session.comparison.nodes.find((p) => p.key === n.parentKey).baseName)
+        .sort(),
+    ).toEqual(['mb', 'wd']);
+    expect(sounds).toBeTruthy();
+  });
+
+  it('imports both together with the answers that import each alone', () => {
+    let w = addFiles(startWizard(), both);
+    // The words once, as both layouts share them, then each one's morphemes.
+    const words = questionsOf(w).filter((q) => q.kind === QUESTION.WORDS);
+    expect(words).toHaveLength(1);
+    w = answer(w, words[0].id, words[0].candidates.find((c) => c.tier === 'wd').row);
+    const s = ofLayout(w, QUESTION.MORPHEMES, 's.eaf');
+    w = answer(w, s.id, null);
+    const m = ofLayout(w, QUESTION.MORPHEMES, 'm.eaf');
+    w = answer(w, m.id, m.candidates.find((c) => c.tier === 'mb').row);
+    w = nextAll(goTo(w, FILES_STEP));
+    expect(sessionProblems(wizardSession(w))).toEqual([]);
+    const built = build(w);
+    expect(built.documents.map((d) => d.id)).toEqual(['s.eaf', 'm.eaf']);
+    const [sd, md] = built.documents;
+    expect(sd.words.map((x) => x.morphemes?.length ?? 0)).toEqual([0, 0]);
+    expect(md.words[1].morphemes.map((x) => x.form)).toEqual(['perro', 's']);
+  });
+});
