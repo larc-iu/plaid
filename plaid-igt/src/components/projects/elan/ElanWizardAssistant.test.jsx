@@ -278,12 +278,7 @@ describe('the assistant in the ELAN wizard', () => {
     expect(requests.list).toHaveLength(2);
     const again = requests.list[1].data;
     // The first turn's answers were not kept: the same questions again.
-    expect(again.questions.map((x) => x.tier ?? x.ask)).toEqual([
-      'sentences',
-      'words',
-      'ps',
-      'ft',
-    ]);
+    expect(again.questions.map((x) => x.tier ?? x.ask)).toEqual(['sentences', 'words', 'ps', 'ft']);
     expect(again.conversation.at(-1)).toEqual({ by: 'person', wrote: 'ps is the word class' });
     expect(text()).toContain('ps is the word class');
     expect(text()).toContain('And “hello friends” the translation?');
