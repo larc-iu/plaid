@@ -255,7 +255,8 @@ The full list is in <<_keyboard_shortcuts>>.
 
 A document whose tokens also have an interlinear analysis, made in another Plaid app on the same project, shows it under the words in a **GLOSS** row, between the word forms and LEMMA.
 Each word shows the fields on its token, then its morphemes side by side, each morpheme's form above its glosses.
-A project with glosses in several languages shows one line per language.
+Each field has a line of its own, so glosses in several languages are several lines.
+A field keeps its line in every sentence once any sentence of the document has a value in it.
 Hover over a line to see the name of its field.
 Grammatical glosses are set in small caps.
 
