@@ -130,6 +130,7 @@ function described(w, q, value) {
       value: v.value,
       name: v.name ?? null,
       level: q.level,
+      // name-ok: within one project, the answer against the fields offered
       fresh: !!value.name && !q.candidates.some((c) => !c.new && c.name === value.name),
     };
   }

@@ -4,7 +4,9 @@ import { ROLES } from './schema';
 import { addFiles, answer, QUESTION, questionsOf, startWizard, wizardSession } from './wizard';
 import {
   applyTurn,
+  CONVERSATION_ENTRIES,
   EXAMPLE_CHARS,
+  NAME_CHARS,
   openQuestions,
   personEntry,
   SAY_CHARS,
@@ -128,6 +130,15 @@ describe('the request', () => {
     ]);
   });
 
+  it('sends the latest entries of a long conversation', () => {
+    const conversation = Array.from({ length: CONVERSATION_ENTRIES + 3 }, (_, i) =>
+      personEntry({ reply: `r${i}` }),
+    );
+    const sent = turnRequest(wizard(), { conversation }).data.conversation;
+    expect(sent).toHaveLength(CONVERSATION_ENTRIES);
+    expect(sent.at(-1)).toEqual({ by: 'person', wrote: `r${CONVERSATION_ENTRIES + 2}` });
+  });
+
   it('asks about a pair of names that read alike', () => {
     const r = turnRequest(wizard({ pair: true }));
     const same = r.data.questions.find((q) => q.ask === 'same');
@@ -240,7 +251,7 @@ describe('the answer', () => {
           { question: qid(r, 'sentences'), value: 'none' },
           { question: qid(r, 'words'), value: tid(r, 'Language') },
           { question: qid(r, 'ft'), value: 'orthography' },
-          { question: qid(r, 'ft'), value: 'sentence field', name: 'x'.repeat(61) },
+          { question: qid(r, 'ft'), value: 'sentence field', name: 'x'.repeat(NAME_CHARS + 1) },
           { question: qid(r, 'gl'), value: 42 },
           null,
           'skip',
