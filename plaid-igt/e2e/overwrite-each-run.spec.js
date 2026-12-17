@@ -82,12 +82,12 @@ test('Overwrite in Auto-analyze is off again each time the dialog opens', async 
 
   let dialog = await openAutoAnalyze(page);
   const overwrite = () =>
-    dialog.getByRole('switch', { name: 'Replace analyses a person made or verified' });
+    dialog.getByRole('switch', { name: 'Replace analyses a person made, verified or copied' });
   await expect(overwrite()).not.toBeChecked();
   await overwrite().click();
   await expect(overwrite()).toBeChecked();
   // Options closed, the step's line says it.
-  const fact = 'Replaces analyses a person made or verified.';
+  const fact = 'Replaces analyses a person made, verified or copied.';
   await expect(dialog).not.toContainText(fact);
   await dialog
     .getByRole('group', { name: 'Segment and gloss' })

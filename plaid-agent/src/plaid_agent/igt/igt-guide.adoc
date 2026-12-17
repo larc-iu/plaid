@@ -1028,7 +1028,7 @@ All are closed when the dialog opens, and choosing another method shows that met
 Besides a method's own options, these steps have a replace option:
 
 * **Replace translations a person wrote or verified**, for **Translate**.
-* **Replace analyses a person made or verified**, for **Segment and gloss**, for **Segment**, and for **Gloss** by a service that also segments.
+* **Replace analyses a person made, verified or copied**, for **Segment and gloss**, for **Segment**, and for **Gloss** by a service that also segments.
 * **Replace glosses a person wrote or verified**, for **Gloss** by a service that only glosses.
 * **Replace links a person made or verified**, for a linking service that offers it.
 

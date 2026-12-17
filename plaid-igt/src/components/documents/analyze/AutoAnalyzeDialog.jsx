@@ -530,8 +530,8 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     'A model analyzes every sentence. Words a person analyzed are left alone. Earlier machine proposals are refreshed.',
   );
   const analysisReplace = {
-    replace: t('Replace analyses a person made or verified'),
-    replaces: t('Replaces analyses a person made or verified.'),
+    replace: t('Replace analyses a person made, verified or copied'),
+    replaces: t('Replaces analyses a person made, verified or copied.'),
   };
   const segmentLine = () => {
     const base = {
