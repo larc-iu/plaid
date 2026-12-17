@@ -4,6 +4,9 @@ import { ROLES } from './schema';
 import { addFiles, answer, QUESTION, questionsOf, startWizard, wizardSession } from './wizard';
 import {
   applyTurn,
+  earliest,
+  REQUEST_CHARS,
+  requestChars,
   CONVERSATION_ENTRIES,
   EXAMPLE_CHARS,
   NAME_CHARS,
@@ -25,7 +28,7 @@ import {
 // whose name reads alike.
 const ref = (id, of, v, prev) =>
   `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
-const eaf = ({ pair = false, long = false } = {}) =>
+const eaf = ({ pair = false, long = false, fileName = 'a.eaf' } = {}) =>
   readEaf(
     `<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
@@ -43,7 +46,7 @@ ${pair ? `<TIER TIER_ID="Ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref(
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
 </ANNOTATION_DOCUMENT>`,
-    'a.eaf',
+    fileName,
   );
 
 const FIELDS = { Sentence: ['Translation'], Word: [], Morpheme: [] };
@@ -85,7 +88,6 @@ describe('the request', () => {
     expect(ft.under).toBe('utt');
     expect(ft.examples).toEqual(['the dogs']);
     expect(ft.choices).toEqual([
-      { value: 'sentence field', name: 'Translation' },
       { value: 'sentence field', name: 'ft', new: true },
       { value: 'skip' },
     ]);
@@ -174,12 +176,12 @@ describe('the answer', () => {
       ['utt', 'sentences', null],
       ['wd', 'words', null],
       [null, 'none', null],
-      ['ft', 'sentence field', 'Translation'],
       ['ps', 'word field', 'Part of speech'],
+      ['ft', 'sentence field', 'Translation'],
       ['Language', 'skip', null],
     ]);
-    expect(got.applied[3].fresh).toBe(false);
-    expect(got.applied[4].fresh).toBe(true);
+    expect(got.applied[4].fresh).toBe(false);
+    expect(got.applied[3].fresh).toBe(true);
     const s = wizardSession(got.wizard);
     // With no morphemes, mb is a tier under the words, asked next.
     expect(s.roles[keyOf(w, 'mb')]).not.toBe(ROLES.MORPHEME);
@@ -205,7 +207,7 @@ describe('the answer', () => {
       },
       r,
     );
-    expect(got.wizard.at).toBe(got.applied[0].question);
+    expect(got.wizard.at).toBe(got.applied.find((a) => a.tier === 'ft').question);
   });
 
   it('gives a field with no name the name the question offers', () => {
@@ -260,7 +262,7 @@ describe('the answer', () => {
       r,
     );
     expect(got.applied).toEqual([]);
-    expect(got.wizard).toBe(w);
+    expect(got.wizard.answers).toEqual(w.answers);
     expect(got.say).toBe('ok');
   });
 
@@ -382,5 +384,170 @@ describe('the answer', () => {
     });
     expect(personEntry({ yes: true })).toEqual({ by: 'person', pressed: 'Yes' });
     expect(personEntry({ no: true })).toEqual({ by: 'person', pressed: 'No' });
+  });
+});
+
+// `n` tiers under the sentences, each with 4 values of EXAMPLE_CHARS.
+const manyTiers = (n) => {
+  const tiers = Array.from({ length: n }, (_, t) => {
+    const anns = [0, 1, 2, 3]
+      .map((i) => ref(`x${t}_${i}`, `a${i}`, `${t}-${i}-`.padEnd(EXAMPLE_CHARS, 'v')))
+      .join('');
+    return `<TIER TIER_ID="tier number ${t}" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${anns}</TIER>`;
+  });
+  const utt = [0, 1, 2, 3]
+    .map(
+      (i) =>
+        `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a${i}" TIME_SLOT_REF1="s${i}" TIME_SLOT_REF2="e${i}"><ANNOTATION_VALUE>sentence ${i}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`,
+    )
+    .join('');
+  const slots = [0, 1, 2, 3]
+    .map(
+      (i) =>
+        `<TIME_SLOT TIME_SLOT_ID="s${i}" TIME_VALUE="${i * 1000}"/><TIME_SLOT TIME_SLOT_ID="e${i}" TIME_VALUE="${i * 1000 + 900}"/>`,
+    )
+    .join('');
+  return readEaf(
+    `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${slots}</TIME_ORDER>
+<TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="utt">${utt}</TIER>
+${tiers.join('\n')}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`,
+    'many.eaf',
+  );
+};
+
+describe('answers that depend on each other', () => {
+  it('applies them in the wizard’s order, so an answer to a question an earlier one removes is dropped', () => {
+    const w = wizard();
+    const r = turnRequest(w);
+    const got = applyTurn(
+      w,
+      {
+        say: '',
+        answers: [
+          { question: qid(r, 'gl'), value: 'morpheme field', name: 'Gloss' },
+          { question: qid(r, 'morphemes'), value: 'none' },
+        ],
+      },
+      r,
+    );
+    expect(got.applied.map((a) => [a.tier, a.value])).toEqual([[null, 'none']]);
+    // The glosses are not settled behind the person's back.
+    expect(Object.keys(got.wizard.answers).some((id) => id.startsWith('tier:'))).toBe(false);
+  });
+
+  it('lists the answers in the wizard’s order, and the earliest step is the first of them', () => {
+    const w = wizard();
+    const r = turnRequest(w);
+    const got = applyTurn(
+      w,
+      {
+        say: '',
+        answers: [
+          { question: qid(r, 'ft'), value: 'skip' },
+          { question: qid(r, 'sentences'), value: tid(r, 'utt') },
+        ],
+      },
+      r,
+    );
+    expect(got.applied.map((a) => a.tier)).toEqual(['utt', 'ft']);
+    expect(earliest(w, [got.applied[1].question, got.applied[0].question])).toBe(
+      got.applied[0].question,
+    );
+  });
+
+  it('puts a turn with a sentence and no answer at the first open question', () => {
+    const w = wizard();
+    const got = applyTurn(w, { say: 'Which holds the sentences?', answers: [] }, turnRequest(w));
+    expect(got.wizard.at).toBe(questionsOf(w)[0].id);
+  });
+});
+
+describe('the size of the request', () => {
+  it('names at most 3 files of a question, with how many more', () => {
+    const name = (i) => `${'recording of a long session with a speaker'.slice(0, 40)}-${i}.eaf`;
+    const files = Array.from({ length: 60 }, (_, i) =>
+      eaf({ pair: i % 2 === 1, fileName: name(i) }),
+    );
+    const w = addFiles(startWizard({ fields: FIELDS }), files);
+    const r = turnRequest(w);
+    const withFiles = r.data.questions.filter((x) => x.files);
+    expect(withFiles.length).toBeGreaterThan(0);
+    for (const x of withFiles) {
+      expect(x.files).toHaveLength(3);
+      expect(x.moreFiles).toBe(27);
+    }
+    expect(requestChars(r)).toBeLessThanOrEqual(REQUEST_CHARS);
+  });
+
+  it('sends the project’s fields once, and offers each question only its own new field', () => {
+    const r = turnRequest(wizard());
+    expect(r.data.fields).toEqual({ sentence: ['Translation'], word: [], morpheme: [] });
+    expect(r.data.questions.find((x) => x.tier === 'ft').choices).toEqual([
+      { value: 'sentence field', name: 'ft', new: true },
+      { value: 'skip' },
+    ]);
+  });
+
+  it('at 50 tiers sends every question, with a long conversation', () => {
+    const w = addFiles(startWizard({ fields: FIELDS }), [manyTiers(50)]);
+    const conversation = Array.from({ length: 16 }, (_, i) =>
+      i % 2
+        ? personEntry({ reply: 'x'.repeat(500) })
+        : turnEntry({
+            say: 'y'.repeat(240),
+            applied: Array.from({ length: 50 }, (_, t) => ({
+              tier: `tier number ${t}`,
+              value: 'sentence field',
+              name: `field ${t}`,
+            })),
+          }),
+    );
+    const r = turnRequest(w, { conversation });
+    expect(requestChars(r)).toBeLessThanOrEqual(REQUEST_CHARS);
+    expect(r.data.questions).toHaveLength(openQuestions(w).length);
+  });
+
+  it('past the limit sends the earliest open questions that fit, the rest on a later turn', () => {
+    let w = addFiles(startWizard({ fields: FIELDS }), [manyTiers(300)]);
+    const conversation = Array.from({ length: 16 }, (_, i) =>
+      i % 2
+        ? personEntry({ reply: 'x'.repeat(500) })
+        : turnEntry({
+            say: 'y'.repeat(240),
+            applied: Array.from({ length: 50 }, (_, t) => ({
+              tier: `tier number ${t}`,
+              value: 'sentence field',
+              name: `field ${t}`,
+            })),
+          }),
+    );
+    const r = turnRequest(w, { conversation });
+    expect(requestChars(r)).toBeLessThanOrEqual(REQUEST_CHARS);
+    const open = openQuestions(w);
+    const sent = r.data.questions.length;
+    expect(sent).toBeGreaterThan(5);
+    // The earliest ones, in order.
+    expect([...r.ids.questions.values()]).toEqual(open.slice(0, sent).map((q) => q.id));
+    expect(r.schema.properties.answers.items.properties.question.enum).toHaveLength(sent);
+    // The person's last words are still sent.
+    expect(r.data.conversation.at(-1)).toEqual(conversation.at(-1));
+    // An answer to a question not sent is not taken.
+    const later = applyTurn(
+      w,
+      { say: 'x', answers: [{ question: `q${sent + 1}`, value: 'skip' }] },
+      r,
+    );
+    expect(later.applied).toEqual([]);
+    // Answered, the rest come next.
+    for (const q of open.slice(0, sent)) w = answer(w, q.id, q.value);
+    const r2 = turnRequest(w);
+    expect(r2.data.questions[0].tier).toBe(open[sent].tier);
+    expect(requestChars(r2)).toBeLessThanOrEqual(REQUEST_CHARS);
   });
 });

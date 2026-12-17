@@ -34,6 +34,14 @@ export const EXAMPLE_CHARS = 80;
 export const CONVERSATION_ENTRIES = 16;
 /** The most characters of what the person types, in the box and as sent. */
 export const REPLY_CHARS = 500;
+/** How many file names a question carries, beside the count of the rest. */
+export const FILE_NAMES = 3;
+/**
+ * The most characters of task, data and schema together. plaid-agent's fill
+ * refuses a request over 100,000 (FILL_MAX_CHARS in core/fill.py): this
+ * leaves room, and a request is cut to it (turnRequest), never refused.
+ */
+export const REQUEST_CHARS = 95_000;
 
 // The owner, 2026-12-17: "Assistant leads, also make sure to tell it in its
 // prompt to STFU: turns should be as jargon-less and short as possible while
@@ -43,12 +51,13 @@ export const REPLY_CHARS = 500;
 export const TURN_TASK = `A person is importing ELAN files into a collection of interlinear text. They may not be a linguist and may not know ELAN's words. You lead them through the questions the import asks about the files' tiers (named rows of annotations). They see your \`say\`, your answers as a list, and one sentence of their files as your answers would import it, with buttons Yes and No and a box to reply.
 
 The data:
-- \`questions\`: what is still open, each with its \`choices\` and the choice \`preselected\` now.
+- \`questions\`: what is still open, each with its \`choices\` and the choice \`preselected\` now. A preselected choice is only the tool's guess from the files' structure and is often wrong: check it against the examples. A tier of single sounds or letters is not morphemes (choose none).
   - sentences: which tier holds the sentences (the transcription).
   - words: which tier under the sentences divides them into words, or none (split at spaces).
   - morphemes: which tier under the words divides them into morphemes, or none.
-  - tier: what one more tier becomes. sentence field, word field, morpheme field: one value per sentence, word or morpheme, such as a translation, a gloss, a part of speech or a note, with \`name\` the field's name (one of the names offered, or a short new one). skip: not imported, for a tier with nothing worth keeping, such as one language name for the whole file. sentences: a second speaker's sentences. orthography: the words in another spelling. times only: a tier that only adds times. morpheme type: marks such as prefix or suffix.
+  - tier: what one more tier becomes. sentence field, word field, morpheme field: one value per sentence, word or morpheme, such as a translation, a gloss, a part of speech or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, one named in \`answered\`, or a short new one. skip: not imported, for a tier with nothing worth keeping, such as one language name for the whole file. sentences: a second speaker's sentences. orthography: the words in another spelling. times only: a tier that only adds times. morpheme type: marks such as prefix or suffix.
   - same: two tiers whose names read alike. merge (under the \`name\` given) if they are one tier spelled two ways, keep both if not.
+- \`files\`, only when the files' tiers are arranged in more than one way: a few names of the files a question is about, and \`moreFiles\`, how many others.
 - Each tier has \`examples\` of its contents and its \`annotations\` count. Decide from the contents and where the tier sits, not from its name alone.
 - \`answered\`: what is settled. \`conversation\`: this exchange so far, oldest first.
 
@@ -76,6 +85,7 @@ const NONE = 'none';
 const KEEP_BOTH = 'keep both';
 const MERGE = 'merge';
 const LEVEL = { Sentence: 'sentence', Word: 'word', Morpheme: 'morpheme' };
+const FIELD_ROLES = new Set([ROLES.SENTENCE_FIELD, ROLES.WORD_FIELD, ROLES.MORPH_FIELD]);
 
 const cut = (text, n) => {
   const chars = [...text];
@@ -173,12 +183,15 @@ export function turnRequest(w, { conversation = [], language = 'en' } = {}) {
   });
 
   const open = openQuestions(w);
-  const questions = new Map();
-  const values = new Set();
   const asked = open.map((q, i) => {
     const id = `q${i + 1}`;
-    questions.set(id, q.id);
-    const files = q.groups > 1 ? { files: q.files } : {};
+    const files =
+      q.groups > 1
+        ? {
+            files: q.files.slice(0, FILE_NAMES),
+            ...(q.files.length > FILE_NAMES ? { moreFiles: q.files.length - FILE_NAMES } : {}),
+          }
+        : {};
     let out;
     if (q.kind === QUESTION.SAME) {
       out = {
@@ -202,11 +215,15 @@ export function turnRequest(w, { conversation = [], language = 'en' } = {}) {
         level: LEVEL[q.level] ?? null,
         annotations: q.count,
         examples: examples(q.examples),
-        choices: q.candidates.map((c) => ({
-          value: VALUE_OF_ROLE[c.role],
-          ...(c.name != null ? { name: c.name } : {}),
-          ...(c.new ? { new: true } : {}),
-        })),
+        // A field the project has, or one an earlier step named, is in
+        // \`fields\` or \`answered\`, once: only the tier's own new field here.
+        choices: q.candidates
+          .filter((c) => c.new || !FIELD_ROLES.has(c.role))
+          .map((c) => ({
+            value: VALUE_OF_ROLE[c.role],
+            ...(c.name != null ? { name: c.name } : {}),
+            ...(c.new ? { new: true } : {}),
+          })),
       };
     } else {
       out = {
@@ -220,7 +237,6 @@ export function turnRequest(w, { conversation = [], language = 'en' } = {}) {
         ],
       };
     }
-    for (const c of out.choices) values.add(c.value);
     return { ...out, preselected: wireValue(q, q.preselected, tierId) };
   });
 
@@ -232,35 +248,55 @@ export function turnRequest(w, { conversation = [], language = 'en' } = {}) {
       return { ask: kind, tier, value, ...(name != null ? { name } : {}) };
     });
 
-  const data = {
-    language,
-    questions: asked,
-    answered,
-    conversation: conversation.slice(-CONVERSATION_ENTRIES),
-  };
-  const schema = {
-    type: 'object',
-    properties: {
-      say: { type: 'string', maxLength: SAY_CHARS },
-      answers: {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: {
-            question: { type: 'string', enum: [...questions.keys()] },
-            value: { type: 'string', enum: [...values] },
-            name: { type: 'string', maxLength: NAME_CHARS },
+  const fields = Object.fromEntries(
+    Object.entries(LEVEL).map(([scope, level]) => [level, [...(w.options.fields?.[scope] ?? [])]]),
+  );
+
+  // The first `n` open questions and the conversation given.
+  const make = (n, entries) => {
+    const sent = asked.slice(0, n);
+    const values = new Set(sent.flatMap((x) => x.choices.map((c) => c.value)));
+    const data = { language, fields, questions: sent, answered, conversation: entries };
+    const schema = {
+      type: 'object',
+      properties: {
+        say: { type: 'string', maxLength: SAY_CHARS },
+        answers: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string', enum: sent.map((x) => x.id) },
+              value: { type: 'string', enum: [...values] },
+              name: { type: 'string', maxLength: NAME_CHARS },
+            },
+            required: ['question', 'value'],
+            additionalProperties: false,
           },
-          required: ['question', 'value'],
-          additionalProperties: false,
         },
       },
-    },
-    required: ['say', 'answers'],
-    additionalProperties: false,
+      required: ['say', 'answers'],
+      additionalProperties: false,
+    };
+    const questions = new Map(sent.map((x, i) => [x.id, open[i].id]));
+    return { task: TURN_TASK, data, schema, ids: { questions, tiers } };
   };
-  return { task: TURN_TASK, data, schema, ids: { questions, tiers } };
+  // Over the limit, the conversation goes first down to its last exchange,
+  // then the later questions (asked on a later turn), then the rest of the
+  // conversation.
+  let n = asked.length;
+  let entries = conversation.slice(-CONVERSATION_ENTRIES);
+  let request = make(n, entries);
+  const over = () => requestChars(request) > REQUEST_CHARS;
+  while (over() && entries.length > 2) request = make(n, (entries = entries.slice(1)));
+  while (over() && n > 1) request = make((n -= 1), entries);
+  while (over() && entries.length) request = make(n, (entries = entries.slice(1)));
+  return request;
 }
+
+/** The characters of a request as plaid-agent counts them. */
+export const requestChars = ({ task, data, schema }) =>
+  task.length + JSON.stringify(data).length + JSON.stringify(schema).length;
 
 // The wizard's value for one of the assistant's answers to `q`, or undefined
 // when the answer names nothing `q` offers. `answer` checks it once more.
@@ -310,13 +346,20 @@ export function applyTurn(w, reply, request) {
   if (!reply || typeof reply !== 'object') return null;
   const say = typeof reply.say === 'string' ? cut(reply.say.trim(), SAY_CHARS) : '';
   const open = new Set(openQuestions(w).map((q) => q.id));
+  const steps = stepsOf(w);
+  // In the wizard's order, so an earlier question always decides first, and
+  // an answer to a question it takes away is dropped. The sort is stable: of
+  // two answers to one question the first given is kept.
+  const ordered = (Array.isArray(reply.answers) ? reply.answers : [])
+    .filter((a) => a && typeof a === 'object' && typeof a.value === 'string')
+    .map((a) => ({ a, id: request.ids.questions.get(a.question) }))
+    .filter(({ id }) => id && open.has(id))
+    .sort((x, y) => steps.indexOf(x.id) - steps.indexOf(y.id));
   const done = new Set();
-  const applied = [];
+  let applied = [];
   let next = w;
-  for (const given of Array.isArray(reply.answers) ? reply.answers : []) {
-    if (!given || typeof given !== 'object' || typeof given.value !== 'string') continue;
-    const id = request.ids.questions.get(given.question);
-    if (!id || !open.has(id) || done.has(id)) continue;
+  for (const { a: given, id } of ordered) {
+    if (done.has(id)) continue;
     // The question as it stands now: an earlier answer may have changed it,
     // or taken it away.
     const q = questionsOf(next).find((x) => x.id === id);
@@ -330,20 +373,27 @@ export function applyTurn(w, reply, request) {
     }
     done.add(id);
     const now = questionsOf(next).find((x) => x.id === id) ?? q;
-    applied.push({ question: id, ...described(next, now, value) });
+    applied.push({ question: id, answer: value, ...described(next, now, value) });
   }
+  // Only what is in effect once all are applied: an answer whose question is
+  // gone, or stands at another value, is neither listed nor kept.
+  const now = new Map(questionsOf(next).map((q) => [q.id, q]));
+  const inEffect = (x) =>
+    now.has(x.question) && JSON.stringify(now.get(x.question).value) === JSON.stringify(x.answer);
+  const undone = applied.filter((x) => !inEffect(x)).map((x) => x.question);
+  if (undone.length) {
+    const answers = { ...next.answers };
+    for (const id of undone) delete answers[id];
+    next = { ...next, answers };
+  }
+  applied = applied.filter(inEffect).map(({ answer: _, ...x }) => x);
   if (!say && !applied.length) return null;
-  return {
-    wizard: goTo(
+  const at =
+    furthest(
       next,
-      furthest(
-        next,
-        applied.map((a) => a.question),
-      ),
-    ),
-    say,
-    applied,
-  };
+      applied.map((x) => x.question),
+    ) ?? openQuestions(next)[0]?.id;
+  return { wizard: at ? goTo(next, at) : next, say, applied };
 }
 
 /**
@@ -357,6 +407,15 @@ export function furthest(w, ids) {
     if (steps.indexOf(id) > (best == null ? -1 : steps.indexOf(best))) best = id;
   }
   return best;
+}
+
+/** Of some steps, the one that comes first in the wizard, or null. */
+export function earliest(w, ids) {
+  const steps = stepsOf(w);
+  const known = ids.filter((id) => steps.includes(id));
+  return known.length
+    ? known.reduce((a, b) => (steps.indexOf(b) < steps.indexOf(a) ? b : a))
+    : null;
 }
 
 /** The conversation's entry for a turn of the assistant. */
