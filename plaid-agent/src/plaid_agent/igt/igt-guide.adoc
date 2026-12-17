@@ -2117,15 +2117,15 @@ In a project you already have, it is **New document → Import from ELAN** on th
 The import asks one question per step.
 The strip above the steps names them, and a step already answered opens again from the strip or with **Back**.
 **Enter** goes to the next step.
-Beside each step, the preview draws a sentence as the import would write it.
+Beside each step, and under the table on **Review**, the preview draws a sentence as the import would write it.
 
 * **Files** takes the `.eaf` files and their recordings. A TextGrid or subtitle file chosen here is not read, and a link opens the import that reads it.
 * **Same tier?** comes only when two tier names differ in capitalization, spacing or invisible characters alone. **Keep both** keeps two tiers, and **Merge as** reads them as one.
 * **Sentences** asks which tier holds the transcription.
-* **Words** and **Morphemes** ask which tier below divides each sentence, then each word. With **None** for the words, each sentence is split as **Tokenize** splits it.
-* **Other tiers** asks about each remaining tier on a step of its own: a field the project has, a new field, or **Skip**. A new field whose name reads like one the project has says so.
+* **Words** and **Morphemes** ask which tier below divides each sentence, then each word. **Words** starts at a tier whose name says words, else at the one with the most annotations, and at **None** only when no tier divides the sentences. With **None** for the words, each sentence is split as **Tokenize** splits it.
+* **Other tiers** asks about each remaining tier on a step of its own: a field the project has, a new field, or **Skip**. A new field shows the name it gets, which can be changed in place, and one whose name reads like a field the project has says so.
 Another top tier with text, such as a second speaker's transcription, is asked about as **Sentences** or **Skip**, with **Skip** chosen to start, and when it is taken as sentences its own words and morphemes are asked next.
-* **Review** shows every tier in one table, with a few of its values and what it becomes, and **Import**.
+* **Review** shows every tier in one table, with a few of its values and what it becomes, and **Import**. A tier that is not imported is dimmed, and when the files' tiers are arranged differently, each arrangement's rows are under the names of its files.
 
 Each step starts at a suggestion, taken from the tiers' names, types and places in the file.
 A tier with no annotations, or a FLEx segment number tier, is not asked about and not imported.
@@ -2147,7 +2147,7 @@ On **Review**, every row can be changed, also to a role no step asked about:
 | **Morpheme type**
 | Each morpheme's type in FLEx's terms (`stem`, `suffix`, `enclitic`).
 
-| **Time alignment**
+| **Times only**
 | The segments on the Media tab. Leave it out and the sentence tier's own times are used.
 
 | **Orthography**
@@ -2167,7 +2167,6 @@ The segment numbers of such a text are not kept as a field.
 
 A choice that leaves some files without sentences, or a tier without the tier it belongs under, is listed on **Review** under **Finish the mapping**, and **Import** waits until it is changed.
 So does a pair of tier names that read alike when no step has answered **Same tier?** for it.
-**Review** also lists the tiers that are not imported.
 A change made on **Review** stays when you go back to a step and come forward again, until you answer that step differently.
 A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the review names it.
 
