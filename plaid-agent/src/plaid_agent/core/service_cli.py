@@ -14,6 +14,7 @@ from plaid_client.workflows.llm import add_model_pool_argument, add_timeout_argu
 from .agent import (DEFAULT_MAX_OUTPUT_TOKENS, KEEP_REASONING_ENV, ModelConfig, ModelTooSlow, PING_TIMEOUT_S,
                     caches_prompts, context_window, output_cap, ping_model)
 from .limits import MAX_PROJECTS
+from .fill import FILL_PROTOCOL
 from .ops import RECORD_PROTOCOL
 from .spend_cap import SpendLedger, default_spend_file, unpriced
 from .web import BACKENDS, WebConfig, ping as ping_search
@@ -125,6 +126,8 @@ class ServiceCli:
         # Which requests it takes: the pages that send ops (and write nothing
         # of the record themselves) offer only an assistant that says so.
         self.extras['record'] = RECORD_PROTOCOL
+        # And that it fills a form with one structured answer (core/fill.py).
+        self.extras['fill'] = FILL_PROTOCOL
         # How many projects one conversation may read, its own included. The
         # browser offers to add projects only when this is here, and stops at
         # it: the one number, so the control and the service cannot disagree.

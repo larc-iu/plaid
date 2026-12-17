@@ -1,0 +1,124 @@
+"""One structured answer, apart from any conversation (request op ``fill``).
+
+An app asks its assistant to fill a form it would otherwise leave to the
+reader, such as the tier mapping of an ELAN import. The page sends what the
+model is to do, the data it reads, and a JSON schema of the answer. The
+service makes one model call, forced to call one tool whose parameters are
+that schema, and returns the tool's arguments as they came. It reads nothing
+of the project, writes nothing, keeps no record and runs no other tool.
+
+The answer is data for the page to check: the page holds the choices its form
+allows, drops what is not one of them, and shows the rest as editable rows.
+Nothing here checks the answer against the schema beyond its being a JSON
+object, so there is one checker, the page's.
+
+Request data (op ``fill``, with no conversation):
+    task     what the model is to do, plain text
+    data     what it reads, as JSON text
+    schema   the JSON schema of the answer, an object, as JSON text
+
+``data`` and ``schema`` go as text because the clients re-case the keys of a
+request and of a result, which would change a schema's own keywords.
+
+Result data:
+    {kind: 'filled', answer}   ``answer`` the tool's arguments, as JSON text
+
+A service that takes it advertises ``extras.fill`` = :data:`FILL_PROTOCOL`.
+"""
+
+import json
+from dataclasses import replace
+from typing import Any, Callable, Dict, Optional
+
+from .agent import ModelConfig, _provider_kwargs, _watched
+
+#: The op a page sends for one structured answer.
+FILL_OP = 'fill'
+
+#: Advertised as ``extras.fill``: a page offers its form's button only for an
+#: assistant that says so.
+FILL_PROTOCOL = 1
+
+#: The tool the answer is forced through.
+FILL_TOOL = 'answer'
+
+#: Seconds the call may take, or the operator's own deadline when shorter.
+FILL_TIMEOUT_S = 120
+
+#: The most the call may write, or the operator's own cap when lower.
+FILL_MAX_TOKENS = 4096
+
+#: The most characters of task, data and schema together. A form's data is
+#: small. More than this is a page that sent the wrong thing.
+FILL_MAX_CHARS = 100_000
+
+#: What the model is told before the page's task.
+FILL_SYSTEM = (
+    'You fill in a form for a person using a linguistic annotation tool. '
+    'Answer only by calling the tool `{tool}` once, with arguments that match its schema. '
+    'Use only the values the schema and the data allow.'
+)
+
+FAILED = 'The assistant gave no answer.'
+TOO_LONG = 'The request is too long.'
+BAD_REQUEST = 'The request has no task, data or schema.'
+
+
+def fill_request(request_data: Dict[str, Any]) -> Optional[tuple]:
+    """``(task, data, schema)`` of a fill request, the schema parsed, or a
+    str saying why it is refused."""
+    task = request_data.get('task')
+    data = request_data.get('data')
+    schema_text = request_data.get('schema')
+    if not all(isinstance(x, str) and x.strip() for x in (task, data, schema_text)):
+        return BAD_REQUEST
+    if len(task) + len(data) + len(schema_text) > FILL_MAX_CHARS:
+        return TOO_LONG
+    try:
+        schema = json.loads(schema_text)
+        json.loads(data)
+    except ValueError:
+        return BAD_REQUEST
+    if not isinstance(schema, dict) or schema.get('type') != 'object':
+        return BAD_REQUEST
+    return task, data, schema
+
+
+def fill_kwargs(cfg: ModelConfig, task: str, data: str, schema: Dict[str, Any]) -> Dict[str, Any]:
+    """The one call: the model's own provider settings, with no retries, a
+    short deadline and an output cap, and the one tool it must call."""
+    kwargs = _provider_kwargs(cfg)
+    kwargs['timeout'] = min(FILL_TIMEOUT_S, cfg.timeout) if cfg.timeout else FILL_TIMEOUT_S
+    kwargs['max_tokens'] = min(FILL_MAX_TOKENS, cfg.max_tokens) if cfg.max_tokens else FILL_MAX_TOKENS
+    kwargs['messages'] = [
+        {'role': 'system', 'content': FILL_SYSTEM.replace('{tool}', FILL_TOOL)},
+        {'role': 'user', 'content': f'{task}\n\nData:\n{data}'},
+    ]
+    kwargs['tools'] = [{'type': 'function', 'function': {
+        'name': FILL_TOOL, 'description': 'Give the answer.', 'parameters': schema}}]
+    kwargs['tool_choice'] = {'type': 'function', 'function': {'name': FILL_TOOL}}
+    return kwargs
+
+
+def _fill_call(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], bool]):
+    """The call: once, unstreamed, watched for a stop, and charged to the
+    operator's spending limit as every model call is (`_watched`). Tests
+    stand in for it."""
+    return _watched(replace(cfg, stream=False), kwargs, lambda t: None, cancelled)
+
+
+def fill_answer(resp) -> Optional[Dict[str, Any]]:
+    """The arguments of the answer's call of :data:`FILL_TOOL`, when they
+    are a JSON object, else None."""
+    choices = getattr(resp, 'choices', None) or []
+    msg = getattr(choices[0], 'message', None) if choices else None
+    for c in getattr(msg, 'tool_calls', None) or []:
+        fn = getattr(c, 'function', None)
+        if getattr(fn, 'name', None) != FILL_TOOL:
+            continue
+        try:
+            args = json.loads(getattr(fn, 'arguments', None) or '')
+        except (TypeError, ValueError):
+            return None
+        return args if isinstance(args, dict) else None
+    return None

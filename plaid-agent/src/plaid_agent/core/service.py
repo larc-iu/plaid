@@ -21,7 +21,8 @@ Request data:
     op               send, retry, approve, discard, attach, delete, rename, hold,
                      with the fields `ops` lists. A request with no op comes from
                      a page that writes the record itself and is refused
-                     (`ops.STALE_PAGE`).
+                     (`ops.STALE_PAGE`). ``fill`` is the one op with no
+                     conversation: one structured answer for a form (`core.fill`).
     (projects)       the other projects the user added to the conversation ride
                      on their message's display item as ``projects: [{id,
                      name}]``, and the turn may READ those as well (see
@@ -39,6 +40,7 @@ Result data:
     {kind: 'applied', applied: n, counts: [{kind, count}], message}
     {kind: 'done', meta}                    an op that needs no model
     {kind: 'refused', why, message, meta}   an op turned down, said in ``message``
+    {kind: 'filled', answer}                a fill: the tool's arguments as JSON text
 A send reports progress ``recorded: true`` once the message is in the record.
 The record is the full outcome: a page re-reads it on any of these.
 
@@ -56,6 +58,7 @@ staleness check in `staleness`) and the plans a page writes itself
 lock and busy table, the record's write and the memory of applied plans.
 """
 
+import json
 import threading
 import weakref
 import traceback
@@ -66,6 +69,9 @@ from plaid_client import BaseService, TASKS
 from .agent import ModelConfig, Toolkit
 from .conversation import ConversationStore, build_meta, pending_kept
 from .ops import OPS, RECORD_PROTOCOL, STALE_PAGE
+from . import fill as fill_mod
+from .fill import FILL_OP, FAILED as FILL_FAILED, fill_answer, fill_kwargs, fill_request
+from .spend_cap import SPEND_CAP_LINE, SPEND_UNRECORDED_LINE
 from .plan import documents_to_lock
 from .web import WebConfig
 from .version import agent_sources, agent_version
@@ -286,6 +292,10 @@ class BaseAssistantService(ServiceCli, RecordOps, Approving, PageWrites, Turn, B
         if client is None or not project_id or not user_id:
             response_helper.error('Missing project_id or requester credentials')
             return
+        if request_data.get('op') == FILL_OP:
+            # One structured answer for a form, apart from any conversation.
+            self._fill(request_data, response_helper)
+            return
         if not conv_id:
             response_helper.error('Missing conversation_id')
             return
@@ -308,6 +318,35 @@ class BaseAssistantService(ServiceCli, RecordOps, Approving, PageWrites, Turn, B
         ctx = _Op(self, request_data, response_helper, store, conv_id,
                   getattr(response_helper, 'request_id', None))
         getattr(self, f'_op_{op}')(ctx)
+
+    def _fill(self, request_data: dict, response_helper) -> None:
+        """The ``fill`` op (`core.fill`): one forced tool call, its arguments
+        returned as they came. Refused at the operator's spending limit as a
+        turn is."""
+        asked = fill_request(request_data)
+        if isinstance(asked, str):
+            response_helper.error(asked)
+            return
+        ledger = getattr(self.cfg, 'ledger', None)
+        if ledger is not None and ledger.reached():
+            response_helper.error(SPEND_CAP_LINE)
+            return
+        if ledger is not None and not ledger.writable():
+            response_helper.error(SPEND_UNRECORDED_LINE)
+            return
+        task, data, schema = asked
+        try:
+            resp = fill_mod._fill_call(self.cfg, fill_kwargs(self.cfg, task, data, schema),
+                                       lambda: bool(getattr(response_helper, 'cancelled', False)))
+        except Exception:  # noqa: BLE001 - whatever the model did, the page is told there is no answer
+            traceback.print_exc()
+            response_helper.error(FILL_FAILED)
+            return
+        answer = fill_answer(resp)
+        if answer is None:
+            response_helper.error(FILL_FAILED)
+            return
+        response_helper.complete({'kind': 'filled', 'answer': json.dumps(answer, ensure_ascii=False)})
 
     # --- one conversation, one thing at a time --------------------------------------
     #
