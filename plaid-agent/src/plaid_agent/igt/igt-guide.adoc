@@ -2132,6 +2132,16 @@ A tier with no annotations, or a FLEx segment number tier, is not asked about an
 Files whose tiers are arranged differently are asked about in turn, and each step names the files it is about.
 An answer for a tier holds for every file that has that tier in the same place.
 
+When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
+With an assistant chosen, **Next** hands the steps to it.
+It answers what it can from the tiers' values and asks about the rest a question or two at a time.
+Its answers are listed under its question, each tier with what it becomes, and the preview draws them.
+**Yes** keeps them and the assistant goes on, **No** drops them and opens the first of those steps, and a reply typed in the box goes to the assistant, which answers again.
+**Choose myself** keeps its answers and opens the steps, and **Ask the assistant** on a step hands them back.
+When no question is left, the import goes to **Review**.
+If the assistant gives no answer, the import says so and opens the next step.
+The assistant is sent each tier's name, its number of annotations, a few of its values and the answers so far.
+
 On **Review**, every row can be changed, also to a role no step asked about:
 
 [cols="1,3"]
