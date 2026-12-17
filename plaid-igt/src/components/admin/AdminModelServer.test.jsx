@@ -399,12 +399,7 @@ describe('AdminModelServer', () => {
   it('shows the requests once each, failed ones by a filter, to the second', async () => {
     const v = await mount(fakeClient());
     const counts = texts(section(v, 'Requests since the server started'), 'tbody tr');
-    expect(counts).toEqual([
-      'Speech-to-text00',
-      'Tagging73',
-      'Translation00',
-      'Word analysis21',
-    ]);
+    expect(counts).toEqual(['Speech-to-text00', 'Tagging73', 'Translation00', 'Word analysis21']);
     expect(section(v, 'Recent failures')).toBeUndefined();
     const table = section(v, 'Recent requests');
     const requests = texts(table, 'tbody tr');
