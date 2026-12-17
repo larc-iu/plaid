@@ -6,13 +6,16 @@
 // The button is drawn only when an assistant that takes the request is
 // online for the project (useFillAssistant). An answer is held to the
 // table's own choices (suggestMapping.js), and one that leaves nothing, a
-// failed request, or a batch that changed while it was out leaves the table
-// as it was and says so in one line.
+// failed request, or a batch that changed while it was out (other files, or
+// a role or field name changed by hand) leaves the table as it was and says
+// so in one line. The assistant's disclosure, when its operator wrote one, is
+// beside the button, as in the chat.
 
 import { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { AssistantMark } from '@ui/components/assistant/PlaidMarks.jsx';
+import { DisclosureButton } from '@ui/components/assistant/AssistantDisclosure.jsx';
 import { askFill, useFillAssistant } from '@ui/components/assistant/fill.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
 import { mappingRequest, readSuggestion } from '@/import/elan/suggestMapping';
@@ -41,7 +44,13 @@ export const SuggestMapping = ({ client, projectId, batch, fields, editable, onA
   if (!service) return null;
 
   const suggest = async () => {
-    const asked = batch.comparison;
+    // The table at the click. The session's objects are replaced on every
+    // change, so a change is a new object.
+    const asked = {
+      comparison: batch.comparison,
+      roles: batch.roles,
+      fieldNames: batch.fieldNames,
+    };
     const request = mappingRequest({ files: batch.files, nodes: batch.nodes, fields });
     const controller = new AbortController();
     stop.current = controller;
@@ -57,11 +66,16 @@ export const SuggestMapping = ({ client, projectId, batch, fields, editable, onA
         controller.signal,
       );
       const got = readSuggestion(answer, { ids: request.ids, fields });
-      if (!got || latest.current.comparison !== asked) {
+      const now = latest.current;
+      const moved =
+        now.comparison !== asked.comparison ||
+        now.roles !== asked.roles ||
+        now.fieldNames !== asked.fieldNames;
+      if (!got || moved) {
         setFailed(true);
         return;
       }
-      latest.current.applyMapping(got);
+      now.applyMapping(got);
       onApplied?.(got);
       setWhy(got.why);
     } catch (e) {
@@ -75,7 +89,7 @@ export const SuggestMapping = ({ client, projectId, batch, fields, editable, onA
 
   return (
     <div className="flex flex-col gap-1">
-      <div>
+      <div className="flex items-center gap-1">
         <Button
           variant="outline"
           size="sm"
@@ -90,6 +104,7 @@ export const SuggestMapping = ({ client, projectId, batch, fields, editable, onA
           )}
           {t('Suggest a mapping')}
         </Button>
+        <DisclosureButton text={service.extras?.disclosure?.trim() || null} />
       </div>
       {why && (
         <p className="text-xs text-muted-foreground" aria-live="polite">

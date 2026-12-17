@@ -101,7 +101,7 @@ const suggestButton = () => buttonNamed('Suggest a mapping');
 const rolesShown = () =>
   [...view.container.querySelectorAll('button[role="combobox"]')].map((b) => b.textContent.trim());
 
-const open = async () => {
+const open = async (files = [new File([EAF], 'a.eaf')]) => {
   view = await renderComponent(
     <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
       <Routes>
@@ -112,7 +112,7 @@ const open = async () => {
   await view.step(settle);
   const input = view.container.querySelector('input[type="file"]');
   Object.defineProperty(input, 'files', {
-    value: [new File([EAF], 'a.eaf')],
+    value: files,
     configurable: true,
   });
   await view.step(async () => {
@@ -249,5 +249,71 @@ describe('Suggest a mapping', () => {
     expect(suggestButton().disabled).toBe(false);
     expect(suggestButton().getAttribute('aria-busy')).toBe(null);
     expect(rolesShown()).toContain('Don’t import');
+  });
+
+  // The answer to a table that changed while it was out is dropped whole.
+  const waitThen = async (change) => {
+    let answer;
+    requests.pending = new Promise((resolve) => (answer = resolve));
+    await press();
+    await view.step(async () => {
+      await change();
+      await settle();
+    });
+    const before = rolesShown();
+    await view.step(async () => {
+      answer({
+        kind: 'filled',
+        answer: JSON.stringify({
+          rows: [
+            { tier: 't2', role: 'off' },
+            { tier: 't3', role: 'off' },
+          ],
+          why: 'A reason never shown.',
+        }),
+      });
+      await settle();
+    });
+    expect(rolesShown()).toEqual(before);
+    expect(rolesShown()).not.toContain('Don’t import');
+    expect(text()).toContain('No mapping was suggested.');
+    expect(text()).not.toContain('A reason never shown.');
+  };
+
+  it('drops the answer when the files change while it is out', async () => {
+    services.list = [ASSISTANT('igt:assist:a')];
+    await open([new File([EAF], 'a.eaf'), new File([EAF], 'b.eaf')]);
+    await waitThen(async () =>
+      [...view.container.querySelectorAll('button')]
+        .find((b) => b.getAttribute('aria-label') === 'Remove b.eaf')
+        .click(),
+    );
+  });
+
+  it('drops the answer when a row is changed by hand while it is out', async () => {
+    services.list = [ASSISTANT('igt:assist:a')];
+    await open();
+    await waitThen(async () => {
+      const box = view.container.querySelector('input[aria-label="New field name for ft"]');
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setValue.call(box, 'Free translation');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(view.container.querySelector('input[aria-label="New field name for ft"]').value).toBe(
+      'Free translation',
+    );
+  });
+
+  it('shows the operator’s disclosure beside the button, only when there is one', async () => {
+    services.list = [ASSISTANT('igt:assist:a')];
+    await open();
+    const about = () => view.container.querySelector('button[title="About this assistant"]');
+    expect(about()).toBe(null);
+    await view.unmount();
+    serviceCache.clear();
+    services.list = [ASSISTANT('igt:assist:a', { disclosure: 'Runs on a university server.' })];
+    await open();
+    expect(about()).not.toBe(null);
+    expect(suggestButton().parentElement.contains(about())).toBe(true);
   });
 });
