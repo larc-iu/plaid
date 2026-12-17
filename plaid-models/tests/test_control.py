@@ -11,7 +11,7 @@ import igt_fake as F
 from plaid_models.home import Home
 from plaid_models.plugins import Plugins
 from plaid_models.serve import (ALREADY_IN_USE, FIELD_TRAINING, NO_RECIPE, NO_REPORT, NOT_A_MAINTAINER,
-                                NOT_AN_ADMIN, NOT_KEPT, NOT_THIS_UNITS, ControlService, Host, control_extras,
+                                NOT_AN_ADMIN, NOT_KEPT, NOT_THIS_UNITS, NOT_TRAINED_HERE, ControlService, Host, control_extras,
                                 field_training)
 from plaid_models.trainer import Trainer
 
@@ -200,6 +200,23 @@ def test_train_now_after_a_killed_pass_is_not_lost_and_use_is_not_refused(tmp_pa
     assert out['started'] is True and started == [['train', '--project', 'pa']]
     [asked] = home.records.waiting_runs('pa')
     assert asked['id'] != stale and asked['snapshot']['asked'] is True
+
+
+def test_train_now_is_refused_for_a_task_this_servers_pass_does_not_train(tmp_path):
+    home, host, started = setup(tmp_path)
+    # A speech-only server (``--plugin none``): its pass trains no gloss field.
+    host.glossing, host.speaking = False, True
+    assert ask(host, 'pa', {'action': 'train', 'unit_id': F.GLOSS}).errors == [NOT_TRAINED_HERE]
+    # A translation field an earlier pass trained, on a server that does not train translation.
+    host.glossing, host.speaking = True, False
+    p = project('pa', language='en')
+    p['config']['igt']['trainedModels'] = {'fields': {F.GLOSS: True, F.TRANS: True}}
+    host.sync_client.projects_by_id['pa'] = p
+    home.records.add_run(project_id='pa', field_id=F.TRANS, plugin='length', status='trained')
+    assert ask(host, 'pa', {'action': 'train', 'unit_id': F.TRANS}).errors == [NOT_TRAINED_HERE]
+    assert started == [] and home.records.waiting_runs() == []
+    host.translating = True
+    assert ask(host, 'pa', {'action': 'train', 'unit_id': F.TRANS}).results[0]['started'] is True
 
 
 def test_a_field_switched_on_asks_for_its_own_training_only(tmp_path):

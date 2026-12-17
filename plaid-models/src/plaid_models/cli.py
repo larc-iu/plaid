@@ -308,6 +308,7 @@ def main(argv=None) -> None:
              translating=args.translation_plugin is not None,
              speaking=args.speech_plugin is not None,
              tagging=args.tag_plugin is not None,
+             glossing=gloss_plugin(args) is not None,
              reach=_reach_when_up(client, args.sync_interval),
              train_plugins=task_plugin_names(args)).run_forever()
     elif args.command == 'use':

@@ -374,7 +374,7 @@ class Host:
                  sync_interval: float = 30.0, sync_client=None, log: Callable[[str], None] = print,
                  train_command: Optional[Callable[[str], List[str]]] = None, popen=subprocess.Popen,
                  translating: bool = False, speaking: bool = False, reach: Reach = EVERY,
-                 train_plugins=(), tagging: bool = False):
+                 train_plugins=(), tagging: bool = False, glossing: bool = True):
         #: The client requests are served with.
         self.client = client
         #: The client the sync loop reads and opens channels with, so its
@@ -412,6 +412,8 @@ class Host:
         self._sync_lock = threading.Lock()
         #: The plug-ins Train now's pass trains with, checked at the start (preflight).
         self.train_plugins = list(train_plugins)
+        #: Whether Train now's pass trains gloss fields (``--plugin`` other than ``none``).
+        self.glossing = glossing
         #: Whether Train now's pass trains translation (``--translation-plugin``).
         self.translating = translating
         #: Whether Train now's pass trains speech-to-text (``--speech-plugin``).
@@ -926,11 +928,12 @@ class Host:
         on = enabled_fields(project.get('config'))
         if unit_id not in on:
             raise refuse(TRAINING_OFF)
-        units = [u for u in shown_units(shape, self.records, project_id, self.translating, self.speaking,
-                                        self.tagging) if u.id == unit_id]
-        if not units:
+        [unit] = [u for u in eligible if u.id == unit_id]
+        # The tasks Train now's pass trains, not the units the status shows,
+        # which keeps a unit an earlier pass trained with another plug-in.
+        if not {GLOSS: self.glossing, TRANSLATION: self.translating, SPEECH: self.speaking,
+                TAG: self.tagging}[unit.task]:
             raise refuse(NOT_TRAINED_HERE)
-        [unit] = units
         # No count here: the one the records hold is the last pass's, which
         # may be days old. The pass counts today's, and a unit with too few
         # ends as it does at night, its reason on the card.
