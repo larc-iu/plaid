@@ -4,6 +4,7 @@ published status, keep-the-better and the kept models, and that nothing
 held out reaches training."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -201,7 +202,7 @@ def test_too_few_sentences_is_not_enough_data_once(tmp_path):
     assert unit.pop('about')['name'] == 'Lookup'
     assert unit == {
         'task': 'gloss', 'layerId': F.GLOSS, 'state': 'not-enough-data', 'reason': 'too-few-sentences',
-        'eligibleSentences': 4, 'minimumSentences': 10, 'nextTrainingSentences': 10, 'heldOutBy': 'sentence', 'history': []}
+        'eligibleSentences': 4, 'minimumSentences': 10, 'nextTrainingSentences': 10, 'history': []}
 
 
 def test_machine_values_never_train(tmp_path):
@@ -297,8 +298,7 @@ def test_a_failed_run_is_recorded_and_not_tried_again_on_the_same_data(tmp_path)
     # MR-TRAINER M2: no count trains it until its data change, so the
     # status names none (the card said "Enough checked sentences").
     assert entry == {'task': 'gloss', 'layerId': F.GLOSS, 'state': 'failed', 'reason': 'training-failed',
-                     'eligibleSentences': 24, 'minimumSentences': 10, 'nextTrainingSentences': None,
-                     'heldOutBy': 'sentence'}
+                     'eligibleSentences': 24, 'minimumSentences': 10, 'nextTrainingSentences': None}
     assert failed['outcome'] == 'failed' and failed['report'] is False and 'wordAccuracy' not in failed
     t.run()
     assert t.decisions[F.PID][F.GLOSS].reason == planner.FAILED_ON_THIS_DATA
@@ -317,7 +317,7 @@ def test_a_small_project_splits_by_sentence(tmp_path, n):
     run = home.records.last_run(F.PID, F.GLOSS)
     assert run['split']['unit'] == 'sentence'
     assert status_of(client)['split'] == {'unit': 'sentence', 'heldOutDocuments': [], 'heldOutShare': 0.1,
-                                          'minimumDocuments': 10, 'minimumHeldOutSentences': 20}
+                                          'minimumDocuments': 10}
     assert status_of(client)['units'][F.GLOSS]['model']['split'] == 'sentence'
 
 
@@ -628,65 +628,57 @@ def test_a_short_field_never_moves_another_fields_held_out_set(tmp_path):
         fields = home.records.field_splits(F.PID)
         assert fields[F.GLOSS] == {'unit': 'document', 'held_out_ids': HASHED}
         # The translation field, which holds no translation in the held-out
-        # documents, is split by sentence on its own.
-        assert fields[F.TRANS]['unit'] == 'sentence'
+        # documents, keeps the project's split, with nothing to score.
+        assert fields[F.TRANS] == {'unit': 'document', 'held_out_ids': None}
         assert status_of(client)['split']['heldOutDocuments'] == HASHED
         facts = home.records.project_split(F.PID)['documents']
         assert {d for d, f in facts.items() if f['side'] == 'held-out'} == set(HASHED)
     assert len(home.records.runs(F.PID, F.GLOSS)) == 1
-    assert status_of(client)['units'][F.GLOSS]['heldOutBy'] == 'document'
+    assert 'heldOutBy' not in status_of(client)['units'][F.GLOSS]
 
 
-def test_a_document_whose_only_checked_data_are_split_by_sentence_reads_split_by_sentence(tmp_path):
+def test_a_document_with_only_another_fields_data_keeps_its_side_by_the_hash(tmp_path):
     home = Home(tmp_path)
     data = gloss_docs(60, 10)
     # doc16, held out by the hash, has translations and no gloss.
     data[16] = F.document('doc16', [[('ev', None, 'human')]] * 3, translations=[('house', 'human')] * 3)
-    data[17] = gloss_docs(60, 10)[17]
     client = F.FakeClient(F.project({'igt': {'trainedModelsSplit': {'doc5': 'train'}}}), data)
     trainer(client, home).run()
     facts = home.records.project_split(F.PID)['documents']
-    assert facts['doc16']['side'] == 'sentence' and facts['doc25']['side'] == 'held-out'
+    assert facts['doc16']['side'] == 'held-out' and facts['doc25']['side'] == 'held-out'
     assert facts['doc5']['side'] == 'train' and facts['doc4']['side'] == 'train'
-    assert status_of(client)['split']['heldOutDocuments'] == ['doc25', 'doc26', 'doc38']
+    assert status_of(client)['split']['heldOutDocuments'] == HASHED
 
 
-def test_the_change_of_unit_retrains_once_each_way(tmp_path):
+def test_a_field_with_few_sentences_in_the_test_documents_is_scored_on_those(tmp_path):
     home = Home(tmp_path)
-    # Four held-out documents of 4 sentences: 16, too few, by sentence.
+    # Four held-out documents of 4 sentences: 16, scored on those 16.
     client = F.FakeClient(F.project(), gloss_docs(40, 4))
     assert gloss_decision(client, home).reason == planner.NO_MODEL
-    first = home.records.active(F.PID, F.GLOSS).run_id
-    assert home.records.run(first)['split']['unit'] == 'sentence'
-    assert status_of(client)['units'][F.GLOSS]['heldOutBy'] == 'sentence'
+    run = home.records.last_run(F.PID, F.GLOSS)
+    assert run['split']['unit'] == 'document' and run['split']['held_out_ids'] == HASHED
+    assert status_of(client)['units'][F.GLOSS]['model']['heldOutSentences'] == 16
     assert gloss_decision(client, home) == planner.Decision(planner.SKIP, planner.UNCHANGED)
-    # A fifth checked sentence in each: 20, by document.
+    # A fifth checked sentence in each held-out document: more to score on,
+    # nothing the model trained on, so nothing to retrain for.
     for d in gloss_docs(40, 5):
         if d['id'] in HASHED:
             d['version'] = 2
             client.put(d)
-    assert gloss_decision(client, home) == planner.Decision(planner.TRAIN, planner.HELD_OUT_CHANGED)
-    second = home.records.last_run(F.PID, F.GLOSS)
-    assert second['split']['unit'] == 'document' and second['split']['held_out_ids'] == HASHED
-    # The model in use trained on most of the new held-out set: no
-    # comparison, the new one goes in, and no score of the old one is kept.
-    assert second['decision'] == 'promoted' and second['decision_reason'] == planner.INCUMBENT_SAW_HELD_OUT
-    assert second['incumbent_scores'] is None
     assert gloss_decision(client, home) == planner.Decision(planner.SKIP, planner.UNCHANGED)
-    # One sentence unchecked in a held-out document: 19, by sentence again.
-    client.put({**gloss_docs(40, 4)[16], 'version': 3})
-    assert gloss_decision(client, home) == planner.Decision(planner.TRAIN, planner.HELD_OUT_CHANGED)
-    third = home.records.last_run(F.PID, F.GLOSS)
-    assert third['split']['unit'] == 'sentence' and third['decision'] == 'promoted'
-    assert third['incumbent_scores'] is None
-    assert gloss_decision(client, home) == planner.Decision(planner.SKIP, planner.UNCHANGED)
-    assert len(home.records.runs(F.PID, F.GLOSS)) == 3
+    assert len(home.records.runs(F.PID, F.GLOSS)) == 1
+
+
+def by_sentence():
+    """Every project here is split by sentence, however many documents it has."""
+    settings.use(replace(DEFAULTS, minimum_documents=1000))
 
 
 def test_new_held_out_sentences_wait_for_growth(tmp_path):
     """By sentence, about one new checked sentence in ten is held out. The
     model in use never trained on it, so it waits for growth like the others,
     and its score reads as one over an earlier held-out set meanwhile."""
+    by_sentence()
     home = Home(tmp_path)
     client = F.FakeClient(F.project(), gloss_docs(40, 4))
     gloss_decision(client, home)
@@ -712,8 +704,8 @@ def test_new_held_out_sentences_wait_for_growth(tmp_path):
 
 
 def test_an_override_onto_a_document_the_model_trained_on_retrains_by_sentence_too(tmp_path):
+    by_sentence()
     home = Home(tmp_path)
-    # Held-out documents of 3 sentences, with the override's 15: by sentence throughout.
     client = F.FakeClient(F.project(), gloss_docs(40, 3))
     gloss_decision(client, home)
     client.project['config']['igt']['trainedModelsSplit'] = {'doc3': 'held-out'}

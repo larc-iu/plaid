@@ -6,17 +6,13 @@ grows: a new document is added to one side and nothing else moves.
 
 A project with fewer than ``minimum_documents`` documents holding eligible
 sentences, or whose documents all fall on one side, is split by sentence
-instead, with the same hash of the sentence id (CWoMP's own rule). When no
-sentence hashes under the share, the one with the smallest hash is held
-out, so the choice is still fixed by the ids alone. A project that crosses
-``minimum_documents`` changes unit once.
+instead, with the same hash of the sentence id (CWoMP's own rule). A
+project that crosses ``minimum_documents`` changes unit once.
 
-The unit is then decided per field. A field whose held-out documents hold
-fewer than ``minimum_held_out_sentences`` of its checked sentences is split
-by sentence, by the same sentence rule, whatever the other fields do. The
-held-out documents are the same for every field: only the unit moves. A
-field that reaches the minimum in its held-out documents changes unit
-once, and can change back if it falls under it again.
+Every field is split the same way: by the project's unit, and by document
+with the project's held-out documents. A field with few sentences in the
+held-out documents is scored on those few, and a field with none on the
+held-out side has nothing to score until it has one.
 
 A maintainer may put a document on one side for good
 (``config.igt.trainedModelsSplit``, ``{document id: "train" | "held-out"}``).
@@ -66,9 +62,6 @@ class Split:
     held_out_ids: List[str]
     train: List[dict] = field(default_factory=list)
     held_out: List[dict] = field(default_factory=list)
-    #: Whether the field is split by sentence while the project is split by
-    #: document: its held-out documents hold too few of its sentences.
-    too_few_held_out: bool = False
 
     @property
     def scorable(self) -> bool:
@@ -104,36 +97,17 @@ def project_split(documents: Iterable[str], overrides: Optional[Dict[str, str]] 
     return SENTENCE, [d for d in docs if overrides.get(d) == HELD_OUT]
 
 
-def field_split(documents: Iterable[str], overrides: Optional[Dict[str, str]],
-                sentences: Dict[str, Iterable]) -> Tuple[str, List[str]]:
-    """-> (unit, held-out documents) of one field: the project's
-    (``project_split``), unless that is by document and the held-out
-    documents hold fewer than ``minimum_held_out_sentences`` of the field's
-    checked sentences (``sentences``, {document id: its checked sentence
-    ids}), when the field is split by sentence."""
-    overrides = overrides or {}
-    unit, held_docs = project_split(documents, overrides)
-    if unit == DOCUMENT and sum(len(list(sentences.get(d) or ())) for d in held_docs) \
-            < settings.current().minimum_held_out_sentences:
-        return SENTENCE, [d for d in sorted(set(documents)) if overrides.get(d) == HELD_OUT]
-    return unit, held_docs
-
-
 def split(examples_by_document: Dict[str, List[dict]], overrides: Optional[Dict[str, str]] = None,
-          documents: Optional[Iterable[str]] = None, sentences: Optional[Dict[str, Iterable]] = None) -> Split:
+          documents: Optional[Iterable[str]] = None) -> Split:
     """Split one field's eligible examples, each a dict with the sentence id
     as ``id``, keyed by their document's id. Documents with no example take
     no part. ``documents`` are the project's documents with an eligible
     sentence in any field, which decide the project's unit (by default the
-    ones here with an example), and ``sentences`` the field's checked
-    sentence ids per document, which decide the field's (by default the
-    examples' ids)."""
+    ones here with an example)."""
     overrides = clean_overrides(overrides)
     docs = sorted(d for d, exs in examples_by_document.items() if exs)
-    if sentences is None:
-        sentences = {d: [e['id'] for e in exs] for d, exs in examples_by_document.items()}
     deciding = docs if documents is None else list(documents)
-    unit, held_docs = field_split(deciding, overrides, sentences)
+    unit, held_docs = project_split(deciding, overrides)
     if unit == DOCUMENT:
         held = set(held_docs)
         return Split(DOCUMENT, [d for d in held_docs if examples_by_document.get(d)],
@@ -143,13 +117,10 @@ def split(examples_by_document: Dict[str, List[dict]], overrides: Optional[Dict[
     free = [e for d in docs if d not in forced for e in examples_by_document[d]]
     held_ids = {e['id'] for d in docs if forced.get(d) == HELD_OUT for e in examples_by_document[d]}
     held_ids |= {e['id'] for e in free if held_out_by_hash(e['id'])}
-    if not held_ids and len(free) > 1:
-        held_ids = {min((e['id'] for e in free), key=hash_fraction)}
     examples = [e for d in docs for e in examples_by_document[d]]
     return Split(SENTENCE, sorted(held_ids),
                  train=[e for e in examples if e['id'] not in held_ids],
-                 held_out=[e for e in examples if e['id'] in held_ids],
-                 too_few_held_out=project_split(deciding, overrides)[0] == DOCUMENT)
+                 held_out=[e for e in examples if e['id'] in held_ids])
 
 
 def calibration_split(examples: List[dict], share: float, salt: str) -> Tuple[List[dict], List[dict]]:

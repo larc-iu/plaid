@@ -456,7 +456,7 @@ def test_a_project_tagged_and_not_glossed_splits_its_tag_field_by_document(tmp_p
     home = Home(tmp_path)
     trainer(client, home).run()
     run = home.records.run(home.records.active(F.PID, POS).run_id)
-    assert run['split']['unit'] == 'document' and status_of(client)['units'][POS]['heldOutBy'] == 'document'
+    assert run['split']['unit'] == 'document'
 
 
 # --- inert without tagging, cheap when off, safe when broken ------------------------

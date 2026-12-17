@@ -39,7 +39,7 @@ from .project import IgtShape, enabled_fields, igt_shape, is_igt, read_overrides
 from .recipe import code_version, plain, training_recipe
 from .records import ASKER_KEYS, is_ask, now_iso
 from .reports import build_report, build_speech_report, build_tag_report, build_translation_report, write_report
-from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, field_split, project_split, split
+from .split import DOCUMENT, HELD_OUT, SENTENCE, TRAIN, Split, project_split, split
 from .status import CONTROL_SERVICE_ID, compared_on, publish, published_abouts, shown_units, units_status
 from .tasks import (GLOSS, SPEECH, TAG, TASKS, TRANSLATION, Unit, language_code, language_problem, new_language,
                     predicts_nothing, project_units, same_language, task_of)
@@ -658,17 +658,17 @@ class Trainer:
         by_field, versions, checked, positions = self._examples(project, contexts, entry_types, every)
         overrides = read_overrides(project.get('config'))
         documents = sorted(d for d, by_unit in checked.items() if any(by_unit.values()))
-        # Each field's unit, decided by its own checked sentences, and a tag
-        # field's by its examples (``split``'s default) over the project's
-        # documents and its own, so a project tagged and not yet glossed
-        # still splits by document.
+        # Every field is split by the project's rule over the project's
+        # documents, and a tag field's over the project's documents and its
+        # own, so a project tagged and not yet glossed still splits by
+        # document.
         sentences = {uid: {d: checked[d][uid] for d in checked} for uid in every}
 
         def deciding(u):
             if u.id in every:
                 return documents
             return sorted(set(documents) | {d for d, exs in by_field[u.id].items() if exs})
-        splits = {u.id: split(by_field[u.id], overrides, deciding(u), sentences.get(u.id)) for u in units}
+        splits = {u.id: split(by_field[u.id], overrides, deciding(u)) for u in units}
         if not self.dry_run:
             self._record_split(project_id, documents, overrides, by_field, splits, sentences)
         self.decisions[project_id] = {}
@@ -727,14 +727,13 @@ class Trainer:
         each document's facts, as of this pass, for the status and the
         server's documents request. ``sentences`` is every eligible field's
         checked sentences per document. A document's side is its override,
-        else its side by the hash when every field with a checked sentence in
-        it is split by document, else ``sentence``: a field split by sentence
-        trains on some of its sentences. The held-out documents recorded are
-        the ones on the held-out side."""
+        else its side by the hash when the project is split by document,
+        else ``sentence``. The held-out documents recorded are the ones on
+        the held-out side."""
         unit, held_docs = project_split(documents, overrides)
         held_set = set(held_docs)
-        units = {fid: field_split(documents, overrides, by_doc)[0] for fid, by_doc in sentences.items()}
-        # A tag field's unit, decided over its own examples (``project_pass``).
+        units = dict.fromkeys(sentences, unit)
+        # A tag field's unit, decided over its own examples too (``project_pass``).
         units.update({fid: sp.unit for fid, sp in splits.items() if fid not in units})
         held_sentences = {fid: {e['id'] for e in sp.held_out} for fid, sp in splits.items()}
         # A document with a tag field's examples and nothing else: its side
@@ -750,7 +749,7 @@ class Trainer:
             elif d in tag_only:
                 side = (SENTENCE if any(splits[fid].unit != DOCUMENT for fid in tags if by_field[fid].get(d))
                         else HELD_OUT if d in tag_held else TRAIN)
-            elif all(units[fid] == DOCUMENT for fid, by_doc in sentences.items() if by_doc.get(d)):
+            elif unit == DOCUMENT:
                 side = HELD_OUT if d in held_set else TRAIN
             else:
                 side = SENTENCE

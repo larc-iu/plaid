@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS field_split (
     project_id TEXT NOT NULL,
     field_id TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    unit TEXT NOT NULL,            -- document | sentence, the field's own
+    unit TEXT NOT NULL,            -- document | sentence
     held_out_ids TEXT,             -- JSON [id], sorted, as of the last pass that split its examples
     PRIMARY KEY (project_id, field_id)
 );

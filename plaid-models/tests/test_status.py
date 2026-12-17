@@ -14,8 +14,7 @@ def test_the_status_of_a_ready_field_and_one_without_data():
                         split={'unit': 'document', 'held_out_documents': ['d3']}) == {
         'version': 2,
         'serviceId': 'trained-models',
-        'split': {'unit': 'document', 'heldOutDocuments': ['d3'], 'heldOutShare': 0.1, 'minimumDocuments': 10,
-                  'minimumHeldOutSentences': 20},
+        'split': {'unit': 'document', 'heldOutDocuments': ['d3'], 'heldOutShare': 0.1, 'minimumDocuments': 10},
         'units': {
             'f1': {'task': 'gloss', 'layerId': 'f1', 'state': 'ready', 'eligibleSentences': 132,
                    'minimumSentences': 10, 'nextTrainingSentences': 159, 'model': {

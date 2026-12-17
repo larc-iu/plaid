@@ -130,9 +130,6 @@ class Settings:
     held_out_share: float = 0.1
     #: A project with fewer documents holding checked sentences is split by sentence.
     minimum_documents: int = 10
-    #: A field whose held-out documents hold fewer of its checked sentences
-    #: is split by sentence.
-    minimum_held_out_sentences: int = 20
     #: The mix-ups a held-out report lists, most frequent first.
     report_mix_ups: int = 20
     #: How long a pass waits for another to end before it gives up.
@@ -172,7 +169,6 @@ RANGES = {
     'speech_longest_segment_seconds': (0.3, False, None, False),
     'held_out_share': (0, False, 1, False),
     'minimum_documents': (2, True, None, False),
-    'minimum_held_out_sentences': (0, True, None, False),
     'report_mix_ups': (0, True, None, False),
     'lock_wait_hours': (0, True, None, False),
     'cwomp.calibration_share': (0, False, 1, False),

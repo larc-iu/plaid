@@ -25,7 +25,6 @@ growth_sentences = 100
 minimum_sentences = 30
 held_out_share = 0.2
 minimum_documents = 15
-minimum_held_out_sentences = 30
 report_mix_ups = 40
 lock_wait_hours = 6
 
@@ -48,7 +47,7 @@ def test_no_file_and_an_empty_file_are_the_defaults(tmp_path):
     assert load(tmp_path / 'settings.toml') == DEFAULTS
     assert load(write(tmp_path, '')) == DEFAULTS
     assert DEFAULTS == Settings(other_models_kept=1, history_length=10, growth_share=0.2, minimum_sentences=10,
-                                held_out_share=0.1, minimum_documents=10, minimum_held_out_sentences=20,
+                                held_out_share=0.1, minimum_documents=10,
                                 report_mix_ups=20, lock_wait_hours=12.0,
                                 cwomp=CwompSettings(calibration_share=0.1, minimum_calibration_steps=50,
                                                     epochs=100, small_corpus_epochs=1000,
@@ -59,7 +58,7 @@ def test_the_full_example_sets_every_key(tmp_path):
     s = load(write(tmp_path, FULL))
     assert s == Settings(other_models_kept=3, history_length=20, growth_share=0.5, growth_sentences=100,
                          minimum_sentences=30,
-                         held_out_share=0.2, minimum_documents=15, minimum_held_out_sentences=30,
+                         held_out_share=0.2, minimum_documents=15,
                          report_mix_ups=40, lock_wait_hours=6,
                          cwomp=CwompSettings(calibration_share=0.15, minimum_calibration_steps=100, epochs=50,
                                              small_corpus_epochs=500, small_corpus_sentences=200))
@@ -85,8 +84,7 @@ def test_a_key_left_out_keeps_its_default(tmp_path):
     ('growth_share = 0', 'growth_share must be above 0, not 0'),
     ('held_out_share = 1', 'held_out_share must be above 0 and below 1, not 1'),
     ('report_mix_ups = -1', 'report_mix_ups must be at least 0, not -1'),
-    ('minimum_held_out_sentences = -1', 'minimum_held_out_sentences must be at least 0, not -1'),
-    ('minimum_held_out_sentences = 2.5', 'minimum_held_out_sentences must be a whole number, not 2.5'),
+    ('minimum_held_out_sentences = 20', 'unknown setting minimum_held_out_sentences'),
     ('[cwomp]\ncalibration_share = 1.5', 'cwomp.calibration_share must be above 0 and below 1, not 1.5'),
     ('history_length = ', 'is not valid TOML'),
 ])
@@ -145,16 +143,6 @@ def test_the_held_out_share_and_the_minimum_documents_change_the_split():
     assert project_split(docs)[1] == sorted(d for d in docs if hash_fraction(d) < 0.5)
     use(minimum_documents=41)
     assert project_split(docs)[0] == 'sentence'
-
-
-def test_the_minimum_of_held_out_sentences_changes_a_fields_unit():
-    from plaid_models.split import split
-    data = {f'doc{i}': [{'id': f'doc{i}-s{k}'} for k in range(5)] for i in range(40)}  # 20 held out
-    assert split(data).unit == 'document'
-    use(minimum_held_out_sentences=21)
-    assert split(data).unit == 'sentence'
-    use(minimum_held_out_sentences=0)
-    assert split({d: exs[:1] for d, exs in data.items()}).unit == 'document'
 
 
 def test_the_report_lists_the_set_number_of_mix_ups():

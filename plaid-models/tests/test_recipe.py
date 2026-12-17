@@ -36,7 +36,7 @@ def test_a_training_records_its_recipe(tmp_path):
     assert t[('plugin', 'id')] == 'lookup' and t[('plugin', 'trainingVersion')] == '1'
     assert t[('run', 'trigger')] == 'no-model' and t[('run', 'dataDigest')] == run['digest']
     assert t[('split', 'unit')] == 'document' and t[('split', 'heldOutShare')] == 0.1
-    assert t[('split', 'minimumHeldOutSentences')] == 20 and t[('split', 'tooFewHeldOut')] is False
+    assert ('split', 'minimumHeldOutSentences') not in t and ('split', 'tooFewHeldOut') not in t
     assert t[('split.overrides', 'd3')] == 'held-out'
     assert t[('split', 'heldOutIds')] == len(run['split']['held_out_ids'])
     assert t[('environment', 'device')] == 'cpu'

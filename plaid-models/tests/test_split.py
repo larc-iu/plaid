@@ -54,11 +54,11 @@ def test_documents_without_examples_take_no_part():
     assert S.split(data).unit == S.SENTENCE
 
 
-def test_with_no_sentence_under_the_share_the_smallest_hash_is_held_out():
+def test_with_no_sentence_under_the_share_nothing_is_held_out():
     ids = [f's{i}' for i in range(200) if S.hash_fraction(f's{i}') >= DEFAULTS.held_out_share][:5]
     sp = S.split({'d': [{'id': i} for i in ids]})
-    assert sp.held_out_ids == [min(ids, key=S.hash_fraction)]
-    assert len(sp.train) == 4 and sp.scorable
+    assert sp.unit == S.SENTENCE and sp.held_out_ids == [] and not sp.held_out
+    assert len(sp.train) == 5 and not sp.scorable
 
 
 def test_one_sentence_leaves_nothing_to_score():
@@ -123,11 +123,10 @@ def test_an_override_that_holds_out_every_document_splits_by_sentence():
     assert not sp.scorable
 
 
-# --- the per-field minimum of held-out sentences ---------------------------------
+# --- one split for every field --------------------------------------------------
 
-def old_split(examples_by_document, overrides=None, documents=None):
-    """The split as it was before the per-field minimum, kept here to check
-    that a field at or above the minimum is split exactly as before."""
+def expected_split(examples_by_document, overrides=None, documents=None):
+    """The project's split applied to one field, written out plainly."""
     overrides = S.clean_overrides(overrides)
     docs = sorted(d for d, exs in examples_by_document.items() if exs)
     unit, held_docs = S.project_split(docs if documents is None else documents, overrides)
@@ -136,12 +135,8 @@ def old_split(examples_by_document, overrides=None, documents=None):
         return S.Split(S.DOCUMENT, [d for d in held_docs if examples_by_document.get(d)],
                        train=[e for d in docs if d not in held for e in examples_by_document[d]],
                        held_out=[e for d in docs if d in held for e in examples_by_document[d]])
-    forced = {d: overrides[d] for d in docs if d in overrides}
-    free = [e for d in docs if d not in forced for e in examples_by_document[d]]
-    held_ids = {e['id'] for d in docs if forced.get(d) == S.HELD_OUT for e in examples_by_document[d]}
-    held_ids |= {e['id'] for e in free if S.held_out_by_hash(e['id'])}
-    if not held_ids and len(free) > 1:
-        held_ids = {min((e['id'] for e in free), key=S.hash_fraction)}
+    held_ids = {e['id'] for d in docs for e in examples_by_document[d]
+                if overrides.get(d) == S.HELD_OUT or (d not in overrides and S.held_out_by_hash(e['id']))}
     examples = [e for d in docs for e in examples_by_document[d]]
     return S.Split(S.SENTENCE, sorted(held_ids), train=[e for e in examples if e['id'] not in held_ids],
                    held_out=[e for e in examples if e['id'] in held_ids])
@@ -159,71 +154,35 @@ def random_project(rng):
     return data, overrides
 
 
-def held_sentences(data, held_docs):
-    return sum(len(data.get(d) or []) for d in held_docs)
-
-
-def test_a_field_at_or_above_the_minimum_is_split_exactly_as_before():
+def test_every_field_is_split_by_the_projects_rule():
     import random
     rng = random.Random(7)
     seen = {S.DOCUMENT: 0, S.SENTENCE: 0}
     for _ in range(3000):
         data, overrides = random_project(rng)
-        docs = [d for d, exs in data.items() if exs]
-        unit, held_docs = S.project_split(docs, S.clean_overrides(overrides))
-        if unit == S.DOCUMENT and held_sentences(data, held_docs) < DEFAULTS.minimum_held_out_sentences:
-            continue
-        new, old = S.split(data, overrides), old_split(data, overrides)
-        assert new == old
-        seen[new.unit] += 1
+        others = list(data) + [f'x{k}' for k in range(rng.randrange(0, 30))]
+        sp = S.split(data, overrides, documents=others)
+        assert sp == expected_split(data, overrides, documents=others)
+        assert sp.unit == S.project_split(others, S.clean_overrides(overrides))[0]
+        seen[sp.unit] += 1
     # Both units were reached, so the comparison covered both.
     assert seen[S.DOCUMENT] > 100 and seen[S.SENTENCE] > 100
 
 
-def test_a_field_whose_held_out_documents_hold_too_few_sentences_is_split_by_sentence():
-    import random
-    rng = random.Random(11)
-    fell_back = 0
-    for _ in range(3000):
-        data, overrides = random_project(rng)
-        docs = [d for d, exs in data.items() if exs]
-        unit, held_docs = S.project_split(docs, S.clean_overrides(overrides))
-        if unit != S.DOCUMENT or held_sentences(data, held_docs) >= DEFAULTS.minimum_held_out_sentences:
-            continue
-        fell_back += 1
-        sp = S.split(data, overrides)
-        assert sp.unit == S.SENTENCE and sp.too_few_held_out
-        # The sentence rule of a project with too few documents, exactly.
-        by_sentence = old_split(data, overrides, documents=docs[:1])
-        assert by_sentence.unit == S.SENTENCE
-        assert (sp.held_out_ids, sp.train, sp.held_out) == \
-            (by_sentence.held_out_ids, by_sentence.train, by_sentence.held_out)
-    assert fell_back > 100
-
-
-def test_the_minimum_counts_the_fields_own_checked_sentences():
+def test_a_field_with_few_sentences_in_the_held_out_documents_is_scored_on_those():
     data = corpus(40, per_doc=4)  # four held-out documents of 4 sentences: 16
     sp = S.split(data)
-    assert sp.unit == S.SENTENCE and sp.too_few_held_out
-    assert all(S.hash_fraction(i) < DEFAULTS.held_out_share for i in sp.held_out_ids)
-    # One more sentence in each held-out document: 20, by document again.
-    grown = {d: exs + ([{'id': f'{d}-s4'}] if d in ('doc16', 'doc25', 'doc26', 'doc38') else [])
-             for d, exs in data.items()}
-    sp = S.split(grown)
     assert sp.unit == S.DOCUMENT and sp.held_out_ids == ['doc16', 'doc25', 'doc26', 'doc38']
-    assert not sp.too_few_held_out
-    # The sentences that decide may be other than the examples: the checked ones.
-    assert S.split(grown, sentences=data).unit == S.SENTENCE
-    assert S.split(data, sentences=grown).unit == S.DOCUMENT
+    assert len(sp.held_out) == 16 and sp.scorable
 
 
-def test_by_sentence_for_too_few_an_override_puts_its_whole_document_on_its_side():
-    data = corpus(40, per_doc=4)
-    sp = S.split(data, {'doc3': 'held-out', 'doc16': 'train'})
-    assert sp.unit == S.SENTENCE
-    held = {e['id'] for e in sp.held_out}
-    assert {e['id'] for e in data['doc3']} <= held and not {e['id'] for e in data['doc16']} & held
-    assert sp.held_out_ids == sorted(held)
+def test_a_field_with_nothing_in_the_held_out_documents_has_nothing_to_score():
+    whole = corpus(40)
+    held = S.split(whole).held_out_ids
+    data = {d: exs for d, exs in whole.items() if d not in held}
+    sp = S.split(data, documents=sorted(whole))
+    assert sp.unit == S.DOCUMENT and sp.held_out_ids == [] and not sp.held_out
+    assert not sp.scorable
 
 
 def test_the_split_does_not_depend_on_the_order_of_its_inputs():

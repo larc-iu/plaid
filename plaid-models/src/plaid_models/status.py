@@ -10,7 +10,7 @@ Its shape, version 2::
      "split": {                             # as of the last pass with training on
        "unit": "document",                  # or "sentence", the project's
        "heldOutDocuments": ["<document id>", ...],  # by sentence: the ones held out whole
-       "heldOutShare": 0.1, "minimumDocuments": 10, "minimumHeldOutSentences": 20},
+       "heldOutShare": 0.1, "minimumDocuments": 10},
      "units": {
        "<unit id>": {                       # for task gloss, the field's span layer id
          "task": "gloss",                   # a stable code: what the model does
@@ -20,7 +20,6 @@ Its shape, version 2::
          "eligibleSentences": 132,
          "minimumSentences": 10,
          "nextTrainingSentences": 159,      # eligible sentences at which it retrains for growth, or null
-         "heldOutBy": "document",           # or "sentence": the field's own unit, as of the last pass
          "model": {...},                    # the model in use, when there is one (model_status)
          "history": [...]}}}                # its last trainings, newest first (history_entry)
 
@@ -330,7 +329,7 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
     A unit's task defaults to gloss and its layer to its own id. ``about``
     is the plug-in's word on its model, the same in every unit, and
     ``abouts`` the same per unit, before it. ``languages`` is a translation
-    unit's field's confirmed language. ``field_splits`` is each field's own
+    unit's field's confirmed language. ``field_splits`` is each field's
     ``{unit, held_out_ids}`` as of the last pass (``Records.field_splits``).
     ``on`` is the units switched on, when known, and ``counts`` each unit's
     eligible sentences as the last pass counted them: they give a unit with
@@ -361,8 +360,6 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
         entry['nextTrainingSentences'] = next_count(st.get('reason'), st.get('eligible'),
                                                     (next_at or {}).get(uid, minimum))
         own = (field_splits or {}).get(uid) or {}
-        if own.get('unit'):
-            entry['heldOutBy'] = own['unit']
         run = active_runs.get(uid)
         if run:
             entry['model'] = model_status(run, task)
@@ -382,8 +379,7 @@ def build_status(units: Iterable[str], states: Dict[str, dict], active_runs: Dic
     if split:
         status['split'] = {'unit': split['unit'], 'heldOutDocuments': list(split['held_out_documents']),
                            'heldOutShare': settings.current().held_out_share,
-                           'minimumDocuments': settings.current().minimum_documents,
-                           'minimumHeldOutSentences': settings.current().minimum_held_out_sentences}
+                           'minimumDocuments': settings.current().minimum_documents}
     status['units'] = out_units
     return status
 
