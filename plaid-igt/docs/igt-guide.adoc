@@ -120,7 +120,8 @@ A document marked **Test** is one the project's trained models are scored on and
 **New document** offers two ways to start:
 
 * **Blank document** asks for a name and opens the new, empty document on its Baseline tab.
-* **Import from ELAN, Praat or subtitles** brings `.eaf`, `.TextGrid`, `.srt` and `.vtt` files into the project (see <<_importing>>).
+* **Import from ELAN** brings `.eaf` files into the project (see <<_importing_from_elan>>).
+* **Import from Praat or subtitles** brings `.TextGrid`, `.srt` and `.vtt` files into the project (see <<_importing_from_praat>>).
 
 A member who is not a maintainer is asked for the name straight away.
 
@@ -2080,10 +2081,10 @@ Six formats are supported:
 | A Cross-Linguistic Data Formats dataset. Its examples become interlinear texts, its lexicon a vocabulary, and its language the project's identity.
 
 | **ELAN** (`.eaf`)
-| One or more annotation files, their tiers given roles once for all of them. Each file becomes a document, with its tiers, speakers, time alignment, and its recording when you choose that alongside.
+| One or more annotation files, their tiers asked about one at a time. Each file becomes a document, with its tiers, speakers, time alignment, and its recording when you choose that alongside.
 
 | **Praat** (`.TextGrid`)
-| Text files saved from Praat, imported the way ELAN files are (see <<_importing_from_praat>>).
+| Text files saved from Praat, each tier given a role in one table (see <<_importing_from_praat>>).
 
 | **Subtitles** (`.srt`, `.vtt`)
 | SubRip and WebVTT files, each cue a sentence with its time (see <<_importing_subtitles>>).
@@ -2109,23 +2110,38 @@ Choose which under **Part-of-speech language** on the review screen.
 
 === Importing from ELAN
 
-The review screen of an ELAN import has three parts, in the order you work:
+**New project → Import from ELAN** asks for the project's name and creates the project empty.
+The ELAN import then opens inside it.
+In a project you already have, it is **New document → Import from ELAN** on the Documents tab.
 
-* **Files** lists each `.eaf` with the document it becomes and its recording under it.
-* **Tiers** is where each tier is given its role. A tier is matched across files by its name and by what it becomes, so files need not have the same tiers in the same places.
-* **Preview** draws a sentence as the interlinear lines the import would write, and redraws it as you change a role.
+The import asks one question per step.
+The strip above the steps names them, and a step already answered opens again from the strip or with **Back**.
+**Enter** goes to the next step.
+Beside each step, the preview draws a sentence as the import would write it.
 
-The roles a tier can take:
+* **Files** takes the `.eaf` files and their recordings. A TextGrid or subtitle file chosen here is not read, and a link opens the import that reads it.
+* **Same tier?** comes only when two tier names differ in capitalization, spacing or invisible characters alone. **Keep both** keeps two tiers, and **Merge as** reads them as one.
+* **Sentences** asks which tier holds the transcription.
+* **Words** and **Morphemes** ask which tier below divides each sentence, then each word. With **None** for the words, each sentence is split as **Tokenize** splits it.
+* **Other tiers** asks about each remaining tier on a step of its own: a field the project has, a new field, or **Skip**.
+* **Review** shows every tier in one table, with a few of its values and what it becomes, and **Import**.
+
+Each step starts at a suggestion, taken from the tiers' names, types and places in the file.
+A tier with no annotations is not asked about and not imported.
+Files whose tiers are arranged differently are asked about in turn, and each step names the files it is about.
+An answer for a tier holds for every file that has that tier in the same place.
+
+On **Review**, every row can be changed, also to a role no step asked about:
 
 [cols="1,3"]
 |===
 | Role | What the tier becomes
 
 | **Sentences**
-| The transcription. Each annotation becomes one sentence, and their text, joined in time order, becomes the document's text. Every import needs one such tier.
+| The transcription. Each annotation becomes one sentence, and their text, joined in time order, becomes the document's text. Every file needs one such tier.
 
 | **Words**, **Morphemes**
-| Tiers below it, dividing each sentence and then each word. Without a Words tier, each sentence is split into words as **Tokenize** splits it.
+| Tiers below it, dividing each sentence and then each word.
 
 | **Morpheme type**
 | Each morpheme's type in FLEx's terms (`stem`, `suffix`, `enclitic`).
@@ -2140,48 +2156,32 @@ The roles a tier can take:
 | One value per sentence, word, or morpheme, in an annotation field.
 |===
 
-When a tier is set to Words, each Sentences row with words below it also says where the text of its sentences comes from.
+When a tier is set to Words, the Sentences row of the review also says where the text of its sentences comes from.
 **Text from this tier** reads each annotation of the sentence tier as a sentence's text.
-**Text from the words** joins the words of each sentence into its text, and keeps the sentence tier's annotations in a sentence field.
-The row then names that field as a field row does.
+**Text from the words** joins the words of each sentence into its text, and keeps the sentence tier's annotations in a sentence field named on that row.
 A field row with the same name is the same field, and where both have a value in one sentence, the field row's value is imported.
 A sentence with no words keeps its annotation as its text, and has no words and no such field.
 The review starts at **Text from the words** when fewer than half of the words are found, in order, in the sentence tier's annotations, as when that tier holds IDs, and for the phrase tier of a FLEx text that ELAN imported.
 The segment numbers of such a text are not kept as a field.
 
-Where files differ, the table has more rows.
-A tier that only some files have says in how many, and clicking that count lists them.
-A tier that becomes one thing in some files and another in the rest, such as a gloss under the words in one file and under the sentences in another, is a row for each.
-So is a sentence, word or morpheme tier called one thing in some files and another in the rest.
-Each such row takes its own role and says what the tier is in the other files.
-
-Tier names that differ only in capitalization, spacing or invisible characters are listed above the table, and each pair is kept as two tiers or merged into one before the import.
-A role that leaves some files without sentences, or that leaves a tier without the tier it belongs under, is listed under **Finish the mapping** with those files.
-A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the warnings above **Import** name it.
+A choice that leaves some files without sentences, or a tier without the tier it belongs under, is listed on **Review** under **Finish the mapping**, and **Import** waits until it is changed.
+A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the review names it.
 
 An annotation or time segment that ends before or where it starts, or starts before 0, is read without its time, and the import says so.
 A sentence whose time segments all lose their times keeps its own time.
 The same holds for a TextGrid.
 
-ELAN files can also be imported into a project you already have, with **New document → Import from ELAN, Praat or subtitles** on its Documents tab.
-Each tier is written into a field the project already has, or into a new field of its own.
-
-When an assistant is running for the project, the **Tiers** part of that screen has **Suggest a mapping**.
-The assistant reads the name, type, parent tier, speakers, annotators and number of annotations of each tier, with its first few annotations.
-It sets the role of each row, and for a field row it may choose one of the project's fields.
-A line under the button says what the suggestion rests on.
-Every row can still be changed, and nothing is imported until you press **Import**.
-A suggestion that holds no choice the table offers leaves the table as it was.
-A new project imported from ELAN files has no such button.
-
 Each document is imported whole or not at all, one after another.
-If one fails, a new project is left unfinished and offers **Delete**, and in a project you already have the documents before it stay.
+If one fails, the documents before it stay, and **Retry import** makes the rest.
+Leaving before **Import** keeps the project the import created, empty.
 A long document can take a minute or more to save, and while it does, other people's saves in the same Plaid wait for it.
 
 [[_importing_from_praat]]
 === Importing from Praat
 
-A TextGrid goes through the same review screen as an ELAN file, and can be chosen together with ELAN files and with its recording.
+**New project → Import from Praat or subtitles**, or **New document → Import from Praat or subtitles** in a project, reads TextGrids and subtitle files with their recordings.
+Its review screen gives each tier one of the roles listed under <<_importing_from_elan>>, in one table for all the files.
+An `.eaf` chosen there is not read, and a link opens the ELAN import.
 A recording is matched to the TextGrid of the same name, such as `Story.wav` to `Story.TextGrid`.
 
 A TextGrid's tiers are flat, so the import reads which tier belongs under which from their times, comparing each tier with the tiers of its speaker before it in the file:
@@ -2199,6 +2199,16 @@ Only intervals with text are read. A point tier has nothing to import and is lis
 A tier named `name@Speaker` belongs to that speaker, as in ELAN.
 A binary TextGrid is refused: save it from Praat as a text file.
 Two tiers of one name come in as `words` and `words (2)`.
+
+When an assistant is running for the project, the tier table of **Add documents from Praat or subtitles** has **Suggest a mapping**.
+The assistant reads the name, type, parent tier, speakers, annotators and number of annotations of each tier, with its first few annotations.
+It sets the role of each row, and for a field row it may choose one of the project's fields.
+A line under the button says what the suggestion rests on.
+Every row can still be changed, and nothing is imported until you press **Import**.
+A suggestion that holds no choice the table offers leaves the table as it was.
+A new project imported from Praat or subtitles has no such button.
+
+If one file fails, a new project is left unfinished and offers **Delete**, and in a project you already have the documents before it stay.
 
 [[_importing_subtitles]]
 === Importing subtitles
@@ -3458,7 +3468,7 @@ Which members' work is reviewed is not carried, since it names people.
 * A file whose times are in video frames rather than milliseconds is not imported.
 * A file Plaid exported with placeholder times (see <<_ref_exporting>>) comes in with no times while every sentence still has one of its 2-second spans, and the import says so. Deleting a sentence in ELAN changes nothing. If a time was moved, or a sentence added at other times, all the file's times are imported.
 
-**ELAN into an existing project.**
+**ELAN, Praat and subtitles into an existing project.**
 The documents a failed run finished stay.
 **Retry import** with the same choices leaves them as they are, counted as already imported, and makes the rest.
 
