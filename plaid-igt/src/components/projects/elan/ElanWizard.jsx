@@ -3,8 +3,10 @@
 // of the whole mapping in one table before Import. The questions and what
 // each answer does are the pure wizard's (import/elan/wizard.js): every
 // click here goes through its `answer`, so an assistant answering the same
-// questions gets the same import. The run is useElanAdditionRun's, which the
-// Praat and subtitle screen runs too.
+// questions gets the same import, and one does (ElanWizardAssistant.jsx): with
+// an assistant chosen on the Files step, its turns stand in for the steps
+// until the person says No or chooses by hand. The run is
+// useElanAdditionRun's, which the Praat and subtitle screen runs too.
 
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, Square } from 'lucide-react';
@@ -33,6 +35,9 @@ import { ElanProblems } from './ElanTierReview.jsx';
 import { RefusedFiles } from './RefusedFiles.jsx';
 import { withoutOthers } from './splitPicked.js';
 import { useElanWizard } from './useElanWizard';
+import { AssistantChoice, AssistantTurn } from './ElanWizardAssistant.jsx';
+import { useWizardAssistant } from './useWizardAssistant.js';
+import { AssistantMark } from '@ui/components/assistant/PlaidMarks.jsx';
 import { useElanAdditionRun } from './useElanAdditionRun';
 import { AdditionDone, AdditionStatus } from './ElanAdditionRun.jsx';
 import { useMediaDurations } from './useMediaDurations';
@@ -615,6 +620,13 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
     options: setup.options,
     ignoredTokens: getIgnoredTokensConfig(project),
   });
+  const helper = useWizardAssistant({
+    client,
+    projectId,
+    wizard: wiz.wizard,
+    setWizard: wiz.replace,
+  });
+  const leading = helper.leading;
   const limits = useServerLimits();
   const conversion = useRecordingConversion(wiz.setMediaFiles);
   const durations = useMediaDurations(wiz.mediaFiles);
@@ -704,7 +716,10 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
     });
 
   const goNext = () => {
-    if (canNext) wiz.next();
+    if (leading || !canNext) return;
+    // From the files, the chosen assistant takes the first turn.
+    if (at === FILES_STEP && helper.service) helper.ask();
+    else wiz.next();
   };
 
   if (run.status === 'done' && run.results) {
@@ -738,7 +753,7 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
         }}
       />
       <section className="min-w-0">
-        <StepStrip steps={steps} at={at} onGo={wiz.goTo} />
+        <StepStrip steps={steps} at={at} onGo={leading ? helper.goTo : wiz.goTo} />
         <form
           ref={cardRef}
           className="rounded-lg border bg-card p-5"
@@ -755,7 +770,18 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
             }
           }}
         >
-          {at === FILES_STEP && (
+          {leading && (
+            <div>
+              <StepTitle title={kindLabel(kindOf(at))} />
+              <AssistantTurn helper={helper} kindLabel={kindLabel} newFieldText={newFieldText} />
+            </div>
+          )}
+          {!leading && helper.failed && (
+            <p className="mb-3 text-sm text-muted-foreground" aria-live="polite">
+              {t('The assistant gave no answer.')}
+            </p>
+          )}
+          {!leading && at === FILES_STEP && (
             <div>
               <StepTitle title={t('Files')} />
               <div className="flex flex-col gap-3">
@@ -808,15 +834,16 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
               </div>
             </div>
           )}
-          {q?.kind === QUESTION.SAME && (
+          {!leading && q?.kind === QUESTION.SAME && (
             <SameStep q={q} onAnswer={(v) => wiz.answer(q.id, v, { stay: true })} />
           )}
-          {(q?.kind === QUESTION.SENTENCES ||
-            q?.kind === QUESTION.WORDS ||
-            q?.kind === QUESTION.MORPHEMES) && (
-            <SpineStep q={q} onAnswer={(v) => wiz.answer(q.id, v, { stay: true })} />
-          )}
-          {q?.kind === QUESTION.TIER && (
+          {!leading &&
+            (q?.kind === QUESTION.SENTENCES ||
+              q?.kind === QUESTION.WORDS ||
+              q?.kind === QUESTION.MORPHEMES) && (
+              <SpineStep q={q} onAnswer={(v) => wiz.answer(q.id, v, { stay: true })} />
+            )}
+          {!leading && q?.kind === QUESTION.TIER && (
             <TierStep
               key={q.id}
               q={q}
@@ -865,42 +892,51 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
             </div>
           )}
 
-          <div className="mt-5 flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={wiz.back}
-              disabled={at === FILES_STEP || !editable}
-            >
-              {t('Back')}
-            </Button>
-            <span className="flex-1" />
-            {at === REVIEW_STEP ? (
-              <>
-                <span className="text-xs text-muted-foreground">{elanCounts(wiz.build)}</span>
-                {run.running && (
-                  <Button type="button" variant="outline" onClick={run.stop}>
-                    <Square className="h-4 w-4" /> {t('Stop')}
-                  </Button>
-                )}
-                <Button type="button" onClick={startImport} disabled={!canRun}>
-                  {run.runError ? (
-                    <>
-                      <RefreshCw className="h-4 w-4" /> {t('Retry import')}
-                    </>
-                  ) : (
-                    t('Import {n, plural, one {# document} other {# documents}}', {
-                      n: toImport,
-                    })
-                  )}
-                </Button>
-              </>
-            ) : (
-              <Button type="submit" disabled={!canNext}>
-                {t('Next')}
+          {!leading && (
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={wiz.back}
+                disabled={at === FILES_STEP || !editable}
+              >
+                {t('Back')}
               </Button>
-            )}
-          </div>
+              {q && helper.service && (
+                <Button type="button" variant="ghost" onClick={helper.ask}>
+                  <AssistantMark className="h-4 w-4" />
+                  {t('Ask the assistant')}
+                </Button>
+              )}
+              <span className="flex-1" />
+              {at === FILES_STEP && <AssistantChoice helper={helper} disabled={!editable} />}
+              {at === REVIEW_STEP ? (
+                <>
+                  <span className="text-xs text-muted-foreground">{elanCounts(wiz.build)}</span>
+                  {run.running && (
+                    <Button type="button" variant="outline" onClick={run.stop}>
+                      <Square className="h-4 w-4" /> {t('Stop')}
+                    </Button>
+                  )}
+                  <Button type="button" onClick={startImport} disabled={!canRun}>
+                    {run.runError ? (
+                      <>
+                        <RefreshCw className="h-4 w-4" /> {t('Retry import')}
+                      </>
+                    ) : (
+                      t('Import {n, plural, one {# document} other {# documents}}', {
+                        n: toImport,
+                      })
+                    )}
+                  </Button>
+                </>
+              ) : (
+                <Button type="submit" disabled={!canNext}>
+                  {t('Next')}
+                </Button>
+              )}
+            </div>
+          )}
         </form>
       </section>
       <aside className="min-w-0">

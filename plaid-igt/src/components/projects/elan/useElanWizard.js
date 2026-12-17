@@ -115,6 +115,8 @@ export function useElanWizard({ options, ignoredTokens = undefined, prepareOptio
     removeEaf: (fileName) => setWizard((w) => dropFile(w, fileName)),
     removeMedia: (file) => setMediaFiles((prev) => prev.filter((f) => f !== file)),
     answer: (id, value, opts) => setWizard((w) => answer(w, id, value, opts)),
+    // A wizard in place of this one, as an assistant's turn makes it.
+    replace: setWizard,
     next: () => setWizard(next),
     back: () => setWizard(back),
     goTo: (id) => setWizard((w) => goTo(w, id)),

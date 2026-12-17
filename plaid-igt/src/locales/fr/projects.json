@@ -214,5 +214,10 @@
   "{name} ({scope, select, Sentence {Sentence} Word {Word} Morpheme {Morpheme} Orthography {Orthography} other {{scope}}})": "{name} ({scope, select, Sentence {Phrase} Word {Mot} Morpheme {Morphème} Orthography {Orthographe} other {{scope}}})",
   "{name} · {scope, select, Sentence {Sentence} Word {Word} Morpheme {Morpheme} other {{scope}}}": "{name} · {scope, select, Sentence {Phrase} Word {Mot} Morpheme {Morphème} other {{scope}}}",
   "{n} imported.": "{n, plural, one {{n} importé.} other {{n} importés.}}",
-  "…and {n} more": "…et {n} de plus"
+  "…and {n} more": "…et {n} de plus",
+  "The assistant gave no answer.": "L’assistant n’a pas répondu.",
+  "Ask the assistant": "Demander à l’assistant",
+  "Waiting for the assistant": "En attente de l’assistant",
+  "Reply": "Réponse",
+  "Choose myself": "Choisir moi-même"
 }
