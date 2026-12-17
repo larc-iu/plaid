@@ -35,6 +35,23 @@ describe('composeBody', () => {
   });
 });
 
+describe('composeBody on a long text', () => {
+  it('composes 40,000 words cut at every edge, one character kept decomposed', () => {
+    // "the\u0301quick" with a word ending before the mark, then "ab" words.
+    const words = ['the\u0301quick', ...Array.from({ length: 40000 }, () => 'ab')];
+    const s = words.join(' ');
+    const cuts = [3];
+    let at = 0;
+    for (const w of words) {
+      cuts.push(at, at + [...w].length);
+      at += [...w].length + 1;
+    }
+    const { text, at: placed } = composeBody(s, cuts);
+    expect(text).toBe(s);
+    expect(placed(at - 1)).toBe(at - 1);
+  });
+});
+
 describe('composeData', () => {
   it('composes keys and values at every depth, but the raw keys at the top', () => {
     expect(composeData({ 'cafe\u0301': ['e\u0301'], body: 'e\u0301' }, new Set(['body']))).toEqual({

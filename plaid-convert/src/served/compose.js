@@ -75,8 +75,11 @@ export function composeBody(s, cuts = null) {
   let text = '';
   let out = 0;
   for (const [pStart, pEnd] of pieces(cps)) {
-    const inner = [...cutAt].filter((c) => c > pStart && c < pEnd).sort((a, b) => a - b);
-    const bounds = [pStart, ...inner, pEnd];
+    // The cuts inside the piece, in order: a look at each of its positions,
+    // since the pieces cover the text once.
+    const bounds = [pStart];
+    for (let i = pStart + 1; i < pEnd; i++) if (cutAt.has(i)) bounds.push(i);
+    bounds.push(pEnd);
     for (let k = 0; k + 1 < bounds.length; k++) {
       const start = bounds[k];
       const end = bounds[k + 1];
