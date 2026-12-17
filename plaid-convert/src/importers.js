@@ -318,7 +318,7 @@ const COLUMN_SCOPE_LABELS = {
 const ROLE_LABELS = {
   [ROLES.OFF]: message('Don’t import'),
   [ROLES.UTTERANCE]: message('Sentences'),
-  [ROLES.ALIGNMENT]: message('Time alignment'),
+  [ROLES.ALIGNMENT]: message('Times only'),
   [ROLES.WORD]: message('Words'),
   [ROLES.MORPHEME]: message('Morphemes'),
   [ROLES.MORPH_TYPE]: message('Morpheme type'),

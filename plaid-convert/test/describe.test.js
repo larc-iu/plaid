@@ -451,6 +451,10 @@ group('options in words', () => {
         elan.roles.items[0].options.find((o) => o.value === ROLES.SENTENCE_FIELD).label,
       ),
     ).toBe('Sentence field');
+    // The screens' name for finer time alignment.
+    expect(
+      formatMessage(elan.roles.items[0].options.find((o) => o.value === ROLES.ALIGNMENT).label),
+    ).toBe('Times only');
   });
 
   it("each loss report target's counts is the sentence its own sentence ends with", async () => {
