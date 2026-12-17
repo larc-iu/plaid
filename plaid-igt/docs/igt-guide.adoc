@@ -2124,7 +2124,7 @@ Beside each step, the preview draws a sentence as the import would write it.
 * **Sentences** asks which tier holds the transcription.
 * **Words** and **Morphemes** ask which tier below divides each sentence, then each word. With **None** for the words, each sentence is split as **Tokenize** splits it.
 * **Other tiers** asks about each remaining tier on a step of its own: a field the project has, a new field, or **Skip**. A new field whose name reads like one the project has says so.
-Another top tier with text, such as a second speaker's transcription, is asked about as **Sentences** or **Skip**, and when it is taken as sentences its own words and morphemes are asked next.
+Another top tier with text, such as a second speaker's transcription, is asked about as **Sentences** or **Skip**, with **Skip** chosen to start, and when it is taken as sentences its own words and morphemes are asked next.
 * **Review** shows every tier in one table, with a few of its values and what it becomes, and **Import**.
 
 Each step starts at a suggestion, taken from the tiers' names, types and places in the file.

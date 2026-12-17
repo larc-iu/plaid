@@ -25,6 +25,16 @@ vi.mock('@/utils/feedback', () => ({
   humanizeError: (e) => String(e?.message ?? e),
 }));
 vi.mock('../useMaintainersOnly.js', () => ({ useMaintainersOnly: () => true }));
+// The options each import was planned with. The plan stops the run there.
+const plans = vi.hoisted(() => []);
+vi.mock('../../../import/elan/plan', async (real) => ({
+  ...(await real()),
+  planElanAddition: (build, snapshot, options) => {
+    plans.push(options);
+    throw new Error('planned');
+  },
+}));
+
 // A file an earlier import made a document of, set by a test.
 const prior = vi.hoisted(() => ({ name: null }));
 vi.mock('../../../import/stamps', async (real) => ({
@@ -94,11 +104,12 @@ afterEach(async () => {
   media.limits = null;
   media.converting = null;
   prior.name = null;
+  plans.length = 0;
 });
 
-const mount = async (element = <ImportElanWizard />, path = 'import-elan') => {
+const mount = async (element = <ImportElanWizard />, path = 'import-elan', state = null) => {
   view = await renderComponent(
-    <MemoryRouter initialEntries={[`/projects/p1/${path}`]}>
+    <MemoryRouter initialEntries={[{ pathname: `/projects/p1/${path}`, state }]}>
       <Routes>
         <Route path={`/projects/:projectId/${path}`} element={element} />
       </Routes>
@@ -451,6 +462,55 @@ describe('the fix round of the review', () => {
     await press('Next');
     expect(document.activeElement).toBe(card().querySelector('h2'));
     expect(document.activeElement.textContent).toBe('Sentences');
+  });
+});
+
+describe('the second fix round', () => {
+  // A second speaker, Bea, divided into words of her own.
+  const twoSpeakers = () =>
+    eaf().replace(
+      '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+      `<TIER TIER_ID="Bea" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="b1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>buenas tardes</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="Bea wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="Bea"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="bw1" ANNOTATION_REF="b1"><ANNOTATION_VALUE>buenas</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="bw2" ANNOTATION_REF="b1" PREVIOUS_ANNOTATION="bw1"><ANNOTATION_VALUE>tardes</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"`,
+    );
+  const strip = () =>
+    [...view.container.querySelectorAll('ol li')].map((li) => ({
+      text: li.textContent,
+      done: !!li.querySelector('button'),
+      current: !!li.querySelector('[aria-current="step"]'),
+    }));
+
+  it('shows Words as the current step and Other tiers as done on a second speaker’s words', async () => {
+    await openWith([new File([twoSpeakers()], 'a.eaf')]);
+    for (let i = 0; i < 10 && title() !== 'Bea'; i += 1) await press('Next');
+    expect(title()).toBe('Bea');
+    expect(checked()).toBe('Skip');
+    await view.step(async () => {
+      radios()
+        .find((r) => r.label === 'Sentences')
+        .el.click();
+      await settle();
+    });
+    await press('Next');
+    expect(title()).toBe('Words');
+    const chips = strip();
+    expect(chips.find((c) => c.current).text).toMatch(/Words$/);
+    expect(chips.find((c) => c.text.endsWith('Other tiers')).done).toBe(true);
+  });
+
+  it('proposes service defaults only on a project New project from ELAN just made', async () => {
+    const importOnce = async () => {
+      for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
+      await press('Import 1 document');
+    };
+    await mount(<ImportElanWizard />, 'import-elan', { newProject: true });
+    await choose([new File([eaf()], 'a.eaf')], () => text().includes('a.eaf'));
+    await importOnce();
+    await view.unmount();
+    await openWith();
+    await importOnce();
+    expect(plans.map((o) => o.proposeServiceDefaults)).toEqual([true, false]);
   });
 });
 

@@ -446,10 +446,15 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
   );
 };
 
-/** The strip of steps: what is done can be gone back to. */
+/**
+ * The strip of steps: what is done can be gone back to. A kind is done when
+ * one of its steps comes before the step the wizard is at, which holds also
+ * when a second speaker's Words follow the Other tiers.
+ */
 const StepStrip = ({ steps, at, onGo }) => {
   const kinds = KINDS.filter((kind) => steps.some((s) => kindOf(s) === kind));
-  const here = kinds.indexOf(kindOf(at));
+  const before = steps.slice(0, Math.max(0, steps.indexOf(at)));
+  const isDone = (kind) => kind !== kindOf(at) && before.some((s) => kindOf(s) === kind);
   return (
     <ol className="mb-4 flex flex-wrap gap-1.5" aria-label={t('Steps')}>
       {kinds.map((kind, i) => {
@@ -457,7 +462,7 @@ const StepStrip = ({ steps, at, onGo }) => {
         const cls = 'rounded-full border px-2.5 py-0.5 text-xs';
         return (
           <li key={kind}>
-            {i < here ? (
+            {isDone(kind) ? (
               <button
                 type="button"
                 className={cn(cls, 'border-primary text-primary hover:bg-primary/5')}
@@ -467,10 +472,10 @@ const StepStrip = ({ steps, at, onGo }) => {
               </button>
             ) : (
               <span
-                aria-current={i === here ? 'step' : undefined}
+                aria-current={kind === kindOf(at) ? 'step' : undefined}
                 className={cn(
                   cls,
-                  i === here
+                  kind === kindOf(at)
                     ? 'border-primary bg-primary text-primary-foreground'
                     : 'text-muted-foreground',
                 )}
@@ -490,7 +495,7 @@ const StepStrip = ({ steps, at, onGo }) => {
  * `client` is the run's own client, `onProject` given the project as a run
  * left it.
  */
-export const ElanWizard = ({ client, project, onProject }) => {
+export const ElanWizard = ({ client, project, onProject, newProject = false }) => {
   const projectId = project.id;
   const projectHref = `/projects/${projectId}`;
   const fileInputRef = useRef(null);
@@ -614,6 +619,7 @@ export const ElanWizard = ({ client, project, onProject }) => {
     run.start({
       build: wiz.build,
       mixQuality,
+      proposeServiceDefaults: newProject,
       mapping: {
         roles: wiz.session.roles,
         fieldNames: wiz.session.fieldNames,
