@@ -199,18 +199,18 @@ def test_word_state_votes_by_provenance():
                              'precedence': 1, 'metadata': {}}]
     assert word_state(w0) == word_state(w1) == 'unanalyzed'
     targets, skipped = select_targets(words_of(doc))
-    assert [idxs for _, idxs in targets] == [[0, 1]] and skipped == {'protected': 0, 'precedent': 0}
+    assert [idxs for _, idxs in targets] == [[0, 1]] and skipped == {'protected': 0}
 
 
 def test_select_targets_applies_the_write_contract():
     s = words_of(raw_doc())
     targets, skipped = select_targets(s, overwrite=False)
     assert [(sent['id'], idxs) for sent, idxs in targets] == [('s1', [0])]
-    assert skipped == {'protected': 1, 'precedent': 0}
+    assert skipped == {'protected': 1}
     assert s[0]['words'][1]['state'] == 'protected'
     targets, skipped = select_targets(s, overwrite=True)
     assert [idxs for _, idxs in targets] == [[0, 1]]
-    assert skipped == {'protected': 0, 'precedent': 0}
+    assert skipped == {'protected': 0}
 
 
 def test_chunk_plans_respects_the_op_budget():
@@ -558,24 +558,16 @@ def _analyzed_word(m0_meta, m1_meta, gloss_meta, link_meta, pos_meta):
                  morph_links={'m0': [{'id': 'l0', 'metadata': link_meta}]})
 
 
-def test_a_word_copied_from_precedent_is_left_to_its_precedent():
-    """Auto-analyze copies precedent first so the model only sees what
-    precedent cannot answer. The copy is machine-made, so the model step read
-    it as fair game and replaced the project's own analysis with its guess,
-    and the toast counted the word twice."""
+def test_a_word_accept_suggestions_copied_is_machine_work_a_run_refreshes():
+    """Accept suggestions writes unconfirmed machine work. The model step
+    analyzes every word no person analyzed, so it refreshes such a word as
+    it does any other machine proposal (SERVICESPY-4)."""
     w = _analyzed_word(PRECEDENT, PRECEDENT, PRECEDENT, PRECEDENT, PRECEDENT)
-    assert word_state(w) == 'precedent'
-    # a later auto-link adds its own machine link: still the precedent's word
-    w['morph_links']['m1'] = [{'id': 'l1', 'metadata': {'prov': 'inferred',
-                                                        'provSource': 'rule:precedent-or-unique'}}]
-    assert word_state(w) == 'precedent'
+    assert word_state(w) == 'machine'
     s = [{'id': 's1', 'words': [w, _word('bark', [virtual_morpheme({'id': 'w2', 'begin': 5, 'end': 9})])]}]
     targets, skipped = select_targets(s, overwrite=False)
-    assert [idxs for _, idxs in targets] == [[1]]
-    assert skipped == {'protected': 0, 'precedent': 1}
-    # Overwrite replaces it like everything else
-    targets, skipped = select_targets(s, overwrite=True)
     assert [idxs for _, idxs in targets] == [[0, 1]]
+    assert skipped == {'protected': 0}
     # a person's edit of one piece makes it a person's word
     w['morph_spans']['m0'][0] = ('glossL', {'id': 'g0', 'metadata': {}})
     assert word_state(w) == 'protected'

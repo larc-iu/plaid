@@ -81,9 +81,9 @@ each word in the baseline, and the morphemes are written in the baseline.
 - **Examples**: how many analyzed sentences to show the model per sentence.
 - **Overwrite human-edited annotations**: by default the service only writes
   words that have no analysis yet or whose analysis is entirely machine-made
-  and unverified, other than one copied from a previous analysis. Enable this
-  to replace copied, human-made and human-verified analyses too (their
-  morphemes, every morpheme field, and links are discarded).
+  and unverified. Enable this to replace human-made and human-verified
+  analyses too (their morphemes, every morpheme field, and links are
+  discarded).
 
 Everything it writes is stamped machine-made and shows as unverified until a
 person confirms it (edit, ✓, or Ctrl+Enter on the word).
@@ -403,7 +403,7 @@ class LLMAnalyzeService(BaseService):
                 Param.number('examples', 'Examples per sentence', default=DEFAULT_EXAMPLES, min=0,
                              description='How many of the most similar analyzed sentences to show the model.'),
                 Param.boolean('overwrite', 'Overwrite human-edited annotations', default=False,
-                              description='Also replace copied analyses and ones a person made or verified.'),
+                              description='Also replace analyses a person made or verified.'),
             ],
         )
         self.model: Optional[ChatModel] = None

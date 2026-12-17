@@ -94,7 +94,7 @@ class LookupPlugin:
 
     def parameters(self) -> List[dict]:
         return [Param.boolean('overwrite', 'Overwrite human-edited annotations', default=False,
-                              description='Also replace copied analyses and ones a person made or verified.')]
+                              description='Also replace analyses a person made or verified.')]
 
     def examples(self, doc: dict, ctx: FieldContext) -> List[dict]:
         sentences, gloss_layer_id = derive(doc, *ctx.shape.layers, gloss_field=ctx.field_name)

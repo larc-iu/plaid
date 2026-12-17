@@ -235,14 +235,8 @@ def gloss_of(w, m, layer_id):
 
 # --- the write contract, per word ----------------------------------------------
 
-#: The producer of an analysis copied from the project's precedent (plaid-igt
-#: analysisMemory.js ANALYSIS_COPY_SOURCE): a person's analysis of the same
-#: form elsewhere in the project.
-ANALYSIS_COPY_SOURCE = 'rule:analysis-precedent'
-
-
 def word_state(w):
-    """'unanalyzed' | 'machine' | 'precedent' | 'protected'.
+    """'unanalyzed' | 'machine' | 'protected'.
 
     Only what a write replaces votes: every non-default morpheme and every
     span and link on a morpheme, each with its provenance state. Word-scope
@@ -250,14 +244,10 @@ def word_state(w):
     left as they are by :func:`write_analyses`, so they protect nothing. A
     word is 'machine' only when every vote is machine-unverified,
     'protected' as soon as one piece is human-made, contributed or
-    verified. An all-machine word with any piece copied from precedent
-    (:data:`ANALYSIS_COPY_SOURCE`) is 'precedent': Auto-analyze copies
-    precedent before it asks a model, so the model only sees what precedent
-    cannot answer, and a model run leaves such a word alone unless told to
-    overwrite."""
+    verified. An analysis copied by Accept suggestions is machine work like
+    any other, so a model run refreshes it."""
     ms = w['morphs']
     votes = []
-    copied = False
     for m in ms:
         meta = m.get('metadata') or {}
         form = meta.get('form')
@@ -268,22 +258,20 @@ def word_state(w):
             + [link.get('metadata') for link in w['morph_links'].get(m['id'], [])]
         for piece in pieces:
             votes.append(prov_state(piece))
-            copied = copied or (piece or {}).get('provSource') == ANALYSIS_COPY_SOURCE
     if not votes:
         return 'unanalyzed'
     if not all(v == MACHINE for v in votes):
         return 'protected'
-    return 'precedent' if copied else 'machine'
+    return 'machine'
 
 
 def select_targets(sentences, overwrite=False):
     """Which words may be written: unanalyzed and entirely machine-unverified
-    ones always, protected ones and ones copied from precedent only with
-    ``overwrite``. Stamps each word's ``state``
-    and returns ``(targets, skipped)`` where targets is ``[(sentence, [word
-    indices])]`` over sentences with at least one target and skipped counts
-    ``{'protected', 'precedent'}``."""
-    skipped = {'protected': 0, 'precedent': 0}
+    ones always, protected ones only with ``overwrite``. Stamps each word's
+    ``state`` and returns ``(targets, skipped)`` where targets is
+    ``[(sentence, [word indices])]`` over sentences with at least one target
+    and skipped counts ``{'protected'}``."""
+    skipped = {'protected': 0}
     targets = []
     for s in sentences:
         idxs = []

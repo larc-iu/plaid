@@ -177,8 +177,7 @@ def analysis_result(document_id, sentences, sentences_sent, skipped, *, written=
 
     ``sentences`` is how many the document has and ``sentences_sent`` how
     many held a word the run could write. ``skipped`` counts words left
-    alone: ``protected`` (a person's analysis, Overwrite off), ``precedent``
-    (a word the requester's own copy step wrote) and ``unaligned`` (the
+    alone: ``protected`` (a person's analysis, Overwrite off) and ``unaligned`` (the
     model gave the word no analysis). ``failed`` names each sentence the run
     could not analyze as ``{'sentence_id', 'reason'}``, and ``not_asked`` the
     ids of the sentences never sent because the model stopped answering.
@@ -189,7 +188,7 @@ def analysis_result(document_id, sentences, sentences_sent, skipped, *, written=
         'document_id': document_id, 'status': 'success',
         'sentences': sentences, 'sentences_sent': sentences_sent,
         'words_written': written, 'words_replaced': replaced,
-        'skipped': {'protected': 0, 'precedent': 0, 'unaligned': 0, **(skipped or {})},
+        'skipped': {'protected': 0, 'unaligned': 0, **(skipped or {})},
         'sentences_failed': list(failed),
         'sentences_not_asked': list(not_asked),
         'translation_field_missing': translation_missing,

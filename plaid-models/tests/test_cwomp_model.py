@@ -370,7 +370,7 @@ def test_the_result_is_the_analyze_shape_and_the_run_is_held_from_the_read():
     assert helper.errors == []
     [result] = helper.results
     assert result['words_written'] == 0
-    assert result['skipped'] == {'protected': 0, 'precedent': 0, 'unaligned': 2}
+    assert result['skipped'] == {'protected': 0, 'unaligned': 2}
     assert result['sentences_failed'] == []
     assert 'message' not in result and 'notice' not in result
     kinds = service.client.kinds
