@@ -577,9 +577,51 @@ describe('a word tier in time under the sentences', () => {
     expect(doc.words[1].fields.POS).toBe('ADV');
   });
 
-  it('with no name to go by, preselects the tier of more annotations', () => {
+  it('takes a tier in time for words only by its name, else None', () => {
     const w = addFiles(startWizard(), [template({ wordName: 'X1' })]);
     const words = questionsOf(w).find((q) => q.kind === QUESTION.WORDS);
-    expect(words.preselected).toBe(keyOf(w, 'X1'));
+    expect(words.candidates.map((c) => c.tier)).toEqual(['X1', 'BREATH']);
+    expect(words.preselected).toBe(null);
+    expect(build(nextAll(w)).documents[0].body).toBe('kapo mitu');
+  });
+
+  // The review's shapes: a noise tier in time under the sentences, and a
+  // subdivision beside a busier tier of phones in time.
+  const shape = (tiers) =>
+    readEaf(
+      `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="300"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="600"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="top">${timed('u1', 't1', 't4', 'kapo mitu sena')}</TIER>
+${tiers}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inside" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<CONSTRAINT DESCRIPTION="" STEREOTYPE="Included_In"/>
+<CONSTRAINT DESCRIPTION="" STEREOTYPE="Symbolic_Subdivision"/>
+</ANNOTATION_DOCUMENT>`,
+      's.eaf',
+    );
+  const wordsOf = (w) => questionsOf(w).find((q) => q.kind === QUESTION.WORDS);
+
+  it('never takes a noise tier in time for the words', () => {
+    const w = addFiles(startWizard(), [
+      shape(
+        `<TIER TIER_ID="Noise" LINGUISTIC_TYPE_REF="inside" PARENT_REF="utt">${timed('n1', 't1', 't2', '[laugh]')}${timed('n2', 't2', 't3', '[cough]')}${timed('n3', 't3', 't4', '[pause]')}</TIER>`,
+      ),
+    ]);
+    expect(wordsOf(w).preselected).toBe(null);
+    expect(build(nextAll(w)).documents[0].body).toBe('kapo mitu sena');
+  });
+
+  it('takes a subdivision for the words over a busier tier in time', () => {
+    const w = addFiles(startWizard(), [
+      shape(
+        `<TIER TIER_ID="Wort" LINGUISTIC_TYPE_REF="sub" PARENT_REF="utt">${ref('w1', 'u1', 'kapo')}${ref('w2', 'u1', 'mitu', 'w1')}</TIER>
+<TIER TIER_ID="Phon" LINGUISTIC_TYPE_REF="inside" PARENT_REF="utt">${timed('p1', 't1', 't2', 'ka')}${timed('p2', 't2', 't3', 'po')}${timed('p3', 't3', 't4', 'mitu')}</TIER>`,
+      ),
+    ]);
+    expect(wordsOf(w).preselected).toBe(keyOf(w, 'Wort'));
   });
 });

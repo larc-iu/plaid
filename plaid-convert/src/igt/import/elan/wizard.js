@@ -303,8 +303,7 @@ function replay(w, { upTo = null } = {}) {
     }
 
     // The words under a tier, or the morphemes under a word tier. The words
-    // are preselected by likeliestWords whenever a tier divides the sentences,
-    // so None is preselected only when there is nothing else. The morphemes
+    // are preselected by likeliestWords, None when it finds none. The morphemes
     // are preselected as the suggestion has it, and when the suggestion did
     // not take the word tier for words, the first tier that divides it.
     const spineStep = (kind, above, role) => {
@@ -322,7 +321,7 @@ function replay(w, { upTo = null } = {}) {
       const suggestedHere = s.roles[above.key] === roles[above.key];
       const preselected =
         kind === QUESTION.WORDS
-          ? likeliestWords(under).key
+          ? (likeliestWords(under)?.key ?? null)
           : (under.find((r) => s.roles[r.key] === role)?.key ??
             (suggestedHere ? null : under[0].key));
       const given = answers[id];

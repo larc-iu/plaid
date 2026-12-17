@@ -714,16 +714,22 @@ const isSubdivisionTier = (n) =>
 /**
  * The likeliest words among tiers that divide a sentence tier (the ELAN
  * wizard's choices for its Words step): a subdivision the name hints call
- * words, else any of them the name hints call words, else the one with the
- * most annotations, the first of equals. Null only for none.
+ * words, else a tier in time inside the sentences (Included_In) the name
+ * hints call words, else the subdivision with the most annotations, the first
+ * of equals. A tier in time with no such name is a noise or phone tier as
+ * often as words, so it is never taken by its count. Null for none.
  */
-export const likeliestWords = (candidates) =>
-  candidates.find((n) => isSubdivisionTier(n) && hintFor(n) === ROLES.WORD) ??
-  candidates.find((n) => hintFor(n) === ROLES.WORD) ??
-  candidates.reduce(
-    (best, n) => (!best || n.annotationCount > best.annotationCount ? n : best),
-    null,
+export const likeliestWords = (candidates) => {
+  const subdivisions = candidates.filter(isSubdivisionTier);
+  return (
+    subdivisions.find((n) => hintFor(n) === ROLES.WORD) ??
+    candidates.find((n) => hintFor(n) === ROLES.WORD) ??
+    subdivisions.reduce(
+      (best, n) => (!best || n.annotationCount > best.annotationCount ? n : best),
+      null,
+    )
   );
+};
 
 // Names that a transcription tier goes by, and names that say a tier is
 // certainly NOT the transcription. Only used to break ties between equally
