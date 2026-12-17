@@ -294,3 +294,68 @@ def test_the_core_gloss_field_comes_first_among_the_fields_holding_its_role():
     assert llm.role_field(vocab['config'], 'gloss') == 'gloss' and llm.role_field(vocab['config'], 'pos') == 'Category'
     others = {'config': {'igt': {'fields': {'gloss (ru)': {'role': 'gloss'}, 'gloss (es)': {'role': 'gloss'}}}}}
     assert llm.role_field(others['config'], 'gloss') == 'gloss (ru)'
+
+
+# --- a whole run with a fake model ----------------------------------------------
+
+class _ReplyModel:
+    """Answers every sentence with ``reply``."""
+
+    def __init__(self, reply):
+        self.reply = reply
+
+    def complete(self, system, user, should_stop=None, on_busy=None):
+        return self.reply
+
+    def describe(self):
+        return {'model': 'fake/m'}
+
+    def usage_line(self):
+        return 'fake/m'
+
+
+def _run(reply):
+    """One run over the sentence 'ev geliyor', nothing analyzed, with the
+    model answering ``reply``. -> (service, result)"""
+    from plaid_client import testing as servicetest
+    doc = {'id': 'd1', 'version': 3, 'text_layers': [{
+        'id': 'textL', 'text': {'id': 't', 'body': 'ev geliyor'},
+        'token_layers': [
+            {'id': 'sentL', 'tokens': [{'id': 's1', 'begin': 0, 'end': 10}],
+             'span_layers': [{'id': 'trL', 'name': 'Translation',
+                              'config': {'igt': {'scope': 'Sentence'}}, 'spans': []}]},
+            {'id': 'wordL', 'tokens': [{'id': 'w1', 'begin': 0, 'end': 2, 'metadata': {}},
+                                       {'id': 'w2', 'begin': 3, 'end': 10, 'metadata': {}}],
+             'span_layers': [], 'vocabs': []},
+            {'id': 'morphL', 'tokens': [{'id': 'm1', 'begin': 0, 'end': 2, 'precedence': 1, 'metadata': {}},
+                                        {'id': 'm2', 'begin': 3, 'end': 10, 'precedence': 1, 'metadata': {}}],
+             'span_layers': [{'id': 'glossL', 'name': 'Gloss',
+                              'config': {'igt': {'scope': 'Morpheme'}}, 'spans': []}],
+             'vocabs': []},
+        ]}]}
+    service = llm.LLMAnalyzeService()
+    service.model = _ReplyModel(reply)
+    service.REQUEST_SECRETS = ()
+    service.client = servicetest.FakeClient([doc], project={'id': 'p1', 'config': {}, 'vocabs': []})
+    helper = servicetest.run(service, {
+        'document_id': 'd1', 'project_id': 'p1', 'word_token_layer_id': 'wordL',
+        'morpheme_token_layer_id': 'morphL', 'sentence_token_layer_id': 'sentL',
+        'language': 'Turkish', 'gloss_field': 'Gloss', 'translation_field': 'Translation'})
+    [result] = helper.results
+    return service, result
+
+
+def _glosses_written(service):
+    return [call['args'][2] for kind, call in service.client.calls if kind == 'spans.create']
+
+
+def test_the_last_word_of_a_cut_off_reply_is_not_written():
+    """A truncated reply may end inside its last word, which can still align
+    to its input word. That word is left unaligned and the sentence is named
+    as cut off."""
+    from plaid_client.workflows.llm import Reply
+    service, result = _run(Reply(text='house(ev) come(gel)', truncated=True))
+    assert _glosses_written(service) == ['house']
+    assert result['words_written'] == 1 and result['skipped']['unaligned'] == 1
+    assert result['sentences_failed'] == [{'sentence_id': 's1',
+                                           'reason': 'the reply was cut off at the token limit'}]

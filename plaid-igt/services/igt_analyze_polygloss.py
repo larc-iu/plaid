@@ -242,9 +242,13 @@ class PolyGlossService(BaseService):
                 next_pending = []
                 for (s, start), (text, truncated) in zip(pending, results):
                     outputs = parse_interleaved(text)
+                    if truncated:
+                        # The last word may be cut short, so the next pass asks for it again.
+                        outputs = outputs[:-1]
                     surfaces = [w['surface'] for w in s['words'][start:]]
                     if not outputs:
-                        failed.append({'sentence_id': s['id'], 'reason': 'empty output'})
+                        failed.append({'sentence_id': s['id'],
+                                       'reason': 'the output was cut off' if truncated else 'empty output'})
                         continue
                     mapping = align_words(surfaces, outputs)
                     for k, out in enumerate(mapping):
@@ -256,6 +260,8 @@ class PolyGlossService(BaseService):
                             next_pending.append((s, tail_start))
                 pending = next_pending
                 passes += 1
+            for s, _ in pending:
+                failed.append({'sentence_id': s['id'], 'reason': 'the output was cut off'})
 
             # Plan writes.
             plans = []

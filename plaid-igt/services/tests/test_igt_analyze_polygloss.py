@@ -371,6 +371,36 @@ def test_a_sentence_the_model_could_not_answer_is_reported_not_raised():
     assert service.client.writes == []
 
 
+def _glosses_written(service):
+    return [call['args'][2] for kind, call in service.client.calls if kind == 'spans.create']
+
+
+def test_the_last_word_of_a_cut_off_output_is_asked_for_again():
+    """A truncated output may end inside its last word, which can still align
+    to its input word: it is dropped and the next pass starts at it."""
+    service = _service(answers={'ev geliyor': ('house(ev) come(gel)', True),
+                                'geliyor': ('come(gel)-PROG(iyor)', False)})
+    helper = servicetest.run(service, REQUEST)
+
+    [result] = helper.results
+    assert [p.split('Text in Turkish: ')[1].split('\n')[0] for p in service.model.prompts] == \
+        ['ev geliyor', 'geliyor']
+    assert _glosses_written(service) == ['house', 'come', 'PROG']
+    assert result['words_written'] == 2 and result['sentences_failed'] == []
+
+
+def test_a_sentence_still_cut_off_after_the_last_pass_is_reported():
+    service = _service(answers={'ev geliyor': ('house(ev) come(gel)', True),
+                                'geliyor': ('zzz(qqq) zzz(qqq)', True)})
+    helper = servicetest.run(service, REQUEST)
+
+    [result] = helper.results
+    assert len(service.model.prompts) == 1 + polygloss.MAX_CONTINUATIONS
+    assert _glosses_written(service) == ['house']
+    assert result['skipped']['unaligned'] == 1
+    assert result['sentences_failed'] == [{'sentence_id': 's1', 'reason': 'the output was cut off'}]
+
+
 # --- progress through the long stretches -------------------------------------
 
 def test_the_model_and_the_writing_both_say_how_far_in_they_are():
