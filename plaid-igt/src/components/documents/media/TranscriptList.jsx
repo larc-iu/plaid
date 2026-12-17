@@ -951,7 +951,9 @@ const ProposalRow = memo(function ProposalRow({
   // Any other takes the last speaker saved in this document, as a new segment
   // does, and follows it when another save changes it, until a person types
   // into its speaker box. What they typed is theirs, and is what the segment
-  // is saved with.
+  // is saved with. Until then the box also follows the proposal's own
+  // speaker, which a later run (Identify speakers, a merge) can give it while
+  // its row stays mounted.
   const sticky = useStickySpeaker(documentId);
   const own = proposal.speaker || Number.isInteger(proposal.channel);
   const [speaker, setSpeakerState] = useState(() => (own ? proposal.speaker || '' : sticky));
@@ -973,10 +975,11 @@ const ProposalRow = memo(function ProposalRow({
     setSpeakerState(value);
   };
   useEffect(() => {
-    if (own || speakerTyped.current) return;
-    speakerRef.current = sticky;
-    setSpeakerState(sticky);
-  }, [own, sticky]);
+    if (speakerTyped.current) return;
+    const next = own ? proposal.speaker || '' : sticky;
+    speakerRef.current = next;
+    setSpeakerState(next);
+  }, [own, proposal.speaker, sticky]);
 
   useLayoutEffect(() => autoGrow(ref.current), [draft]);
 

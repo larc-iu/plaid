@@ -1237,6 +1237,30 @@ describe('TranscriptList proposals', () => {
     });
   });
 
+  it('a proposal that gains a speaker at the same time shows and saves that speaker', async () => {
+    // The bug this guards: Identify speakers hands back a region with its
+    // times kept, so its row stays mounted, and the row kept the speaker it
+    // started with and saved the segment with it.
+    const doc = { ...makeDoc({ body: 'the cat', tokens: TOKENS }), id: 'proposal-gains-speaker' };
+    const r = await renderComponent(element(doc, withVad({ proposals: [PROPOSALS[1]] })));
+    await r.rerender(
+      element(doc, withVad({ proposals: [{ ...PROPOSALS[1], id: 'vad-9', speaker: 'Ana' }] })),
+    );
+    expect(r.container.querySelector('[data-vad-proposal-row="vad-9"] input[list]').value).toBe(
+      'Ana',
+    );
+    const box = proposalText(r.container, 'vad-9');
+    setValue(box, 'hers');
+    press(box, 'Enter');
+    await settle();
+    expect(doc.createAlignment).toHaveBeenCalledWith({
+      text: 'hers',
+      timeBegin: 3.2,
+      timeEnd: 4.0,
+      speaker: 'Ana',
+    });
+  });
+
   it('saves what was typed into a proposal when focus leaves it', async () => {
     // The bug this guards: a proposal took Enter and nothing else, so text
     // typed into one and then navigated away from went silently: the row is
