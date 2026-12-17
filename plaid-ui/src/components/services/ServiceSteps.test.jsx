@@ -152,4 +152,22 @@ describe('ServiceSteps', () => {
     expect(fourth().textContent).toContain('Language is required.');
     await view.unmount();
   });
+
+  it('turns a step’s one-run opt-ins off when its line gains a method after it was shown', async () => {
+    const held = { stepKey: 'five', label: 'Fifth', on: true, unavailable: 'By the same method.' };
+    const freed = spot([OVERWRITE]);
+    freed.params.disarm = vi.fn();
+    const view = await renderComponent(
+      <ServiceSteps lines={[held]} onToggle={() => {}} idPrefix="demo" />,
+    );
+    await view.rerender(
+      <ServiceSteps
+        lines={[{ ...held, unavailable: null, spot: freed }]}
+        onToggle={() => {}}
+        idPrefix="demo"
+      />,
+    );
+    expect(freed.params.disarm).toHaveBeenCalledTimes(1);
+    await view.unmount();
+  });
 });

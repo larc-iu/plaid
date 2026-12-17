@@ -167,13 +167,15 @@ export function useServiceSpot({
 
 // Turns a spot's destructive opt-ins off once per showing of the component
 // that calls it, not each time the form changes. A run dialog's method row
-// calls it (ServiceMethodRow), so a ticked Overwrite covers one run.
+// calls it (ServiceMethodRow), so a ticked Overwrite covers one run. A step
+// line shown with no method (a held step) disarms the spot it gains later.
 export function useDisarmOnShow(spot) {
   const disarm = spot?.params?.disarm;
+  const shown = !!spot;
   useEffect(() => {
-    disarm?.();
+    if (shown) disarm?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [shown]);
 }
 
 const readStored = (key) => {
