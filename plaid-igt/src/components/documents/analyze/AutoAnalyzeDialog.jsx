@@ -493,10 +493,14 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
 
   const serviceHint = (spot, absent) =>
     spot.service ? null : isDiscovering ? t('Discovering services…') : absent;
-  // Why a step that needs morphemes cannot run.
-  const needsMorphemes = split
-    ? t('Works only on segmented words. Tick Segment.')
-    : t('Works only on segmented words. Tick Segment and gloss.');
+  // Why a step that needs morphemes cannot run. It names the step to tick
+  // only while that step has a service.
+  const needsMorphemes =
+    split && segmentSpot.service
+      ? t('Works only on segmented words. Tick Segment.')
+      : !split && analyzeSpot.service
+        ? t('Works only on segmented words. Tick Segment and gloss.')
+        : t('Works only on segmented words.');
 
   // The analysis lines: Segment and gloss as one line, or Segment and Gloss.
   const analysisHelp = t(

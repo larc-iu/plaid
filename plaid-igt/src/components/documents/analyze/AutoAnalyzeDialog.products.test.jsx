@@ -297,6 +297,24 @@ describe('Auto-analyze with a service that writes only one of morphemes and glos
     expect(v.line('Segment').textContent).toContain('By the same method as Gloss.');
     await v.view.unmount();
   });
+
+  it('names no step to tick when nothing is online to segment', async () => {
+    services = [fused, glosser, typeTagger];
+    choose('analyze', 'glosser');
+    let v = await mount();
+    expect(v.box('Segment').disabled).toBe(true);
+    expect(v.line('Gloss').textContent).toContain('Works only on segmented words.');
+    expect(v.line('Gloss').textContent).not.toContain('Tick');
+    await v.view.unmount();
+
+    choose('analyze', 'fused');
+    tick({ translate: false, link: false, analyze: false });
+    v = await mount();
+    expect(v.box('Tag Type').disabled).toBe(true);
+    expect(v.line('Tag Type').textContent).toContain('Works only on segmented words.');
+    expect(v.line('Tag Type').textContent).not.toContain('Tick');
+    await v.view.unmount();
+  });
 });
 
 describe('Auto-analyze with a service that fills a named field', () => {
