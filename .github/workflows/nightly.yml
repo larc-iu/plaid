@@ -3,7 +3,8 @@ name: Nightly Tests
 # Every night master moved: `bb test` (every unit suite in one job), the
 # fidelity round trips (`bb fidelity`), and, in a job of its own, the
 # Playwright suites of igt, ud and umr, each on a private core with a fresh
-# database (`bb e2e`). ci.yml runs the unit suites per push.
+# database (`bb e2e`), and the converter's npm package installed and checked
+# on Windows and macOS. ci.yml runs the unit suites per push.
 # The fidelity round trips and e2e run only here. A release needs a green run
 # of this workflow on the tagged commit with its suites run, not skipped
 # (`bb release-gate`), so before a release on a commit no night has tested,
@@ -232,3 +233,68 @@ jobs:
           name: e2e-runs
           path: ${{ runner.temp }}/e2e
           if-no-files-found: ignore
+
+  # The converter's npm package, packed on Linux and checked there on Node 24
+  # (ci.yml does this per push, with Node 22 and 20 too), then handed to the
+  # other platforms: the tarball, the inputs and Node 24's digest, so they
+  # build nothing and read no fixture from a checkout.
+  convert-package:
+    needs: check
+    if: needs.check.outputs.recent == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: DeLaGuardo/setup-clojure@13.6.1
+        with:
+          bb: latest
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: '*/package-lock.json'
+      - name: Install plaid-igt, whose tools build the package
+        working-directory: plaid-igt
+        run: npm ci
+      - name: Pack the converter and check it on Node 24
+        run: PLAID_CONVERT_CHECK="$RUNNER_TEMP/convert-check" bb convert-pack
+      - name: Gather the tarball, inputs and digest for the other platforms
+        run: cp dist-artifacts/larc-iu-plaid-convert-0.0.0.tgz "$RUNNER_TEMP/convert-check/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: convert-check
+          path: |
+            ${{ runner.temp }}/convert-check/larc-iu-plaid-convert-0.0.0.tgz
+            ${{ runner.temp }}/convert-check/inputs/
+            ${{ runner.temp }}/convert-check/node/digest.json
+          if-no-files-found: error
+
+  # The same tarball installed and checked on Windows and macOS with Node 24,
+  # the command line through npx included, with the same bytes out as on
+  # Linux. The checkout is for test/outside.mjs and test/outsideRun.mjs
+  # alone: the inputs come from the Linux job as they were written, so a
+  # checkout's line endings cannot change them. Here and in release.yml, not
+  # per push: a hosted Mac is often not free.
+  convert-platforms:
+    name: convert-package (${{ matrix.os }})
+    needs: convert-package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: plaid-convert/test
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v8
+        with:
+          name: convert-check
+          path: ${{ runner.temp }}/convert-check
+      - name: Check the Linux tarball here
+        shell: bash
+        run: node plaid-convert/test/outside.mjs check "$RUNNER_TEMP/convert-check/larc-iu-plaid-convert-0.0.0.tgz" "$RUNNER_TEMP/convert-check/inputs" "$RUNNER_TEMP/convert-check/here" --expect "$RUNNER_TEMP/convert-check/node/digest.json"
