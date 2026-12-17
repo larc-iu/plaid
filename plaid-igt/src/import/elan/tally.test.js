@@ -43,4 +43,10 @@ describe('elanTally', () => {
       '2 added, 2 added as copies, 1 kept, 1 replaced, 2 recordings added to existing documents, a recording not used.',
     );
   });
+
+  it('counts the vocabulary entries made', () => {
+    expect(elanTally({ ...zero, imported: 2, entries: 12 })).toBe('2 added, 12 entries made.');
+    expect(elanTally({ ...zero, imported: 1, entries: 1 })).toBe('1 added, 1 entry made.');
+    expect(elanTally({ ...zero, imported: 1, entries: 0 })).toBe('1 added.');
+  });
 });

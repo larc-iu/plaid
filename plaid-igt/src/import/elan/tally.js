@@ -17,6 +17,9 @@ export function elanTally(results) {
   if (results.skipped) parts.push(t('{n} kept', { n: results.skipped }));
   if (results.redone) parts.push(t('{n} replaced', { n: results.redone }));
   if (results.done) parts.push(t('{n} already imported', { n: results.done }));
+  if (results.entries) {
+    parts.push(t('{n, plural, one {# entry made} other {# entries made}}', { n: results.entries }));
+  }
   if (results.recordingsAdded) {
     parts.push(
       t(
