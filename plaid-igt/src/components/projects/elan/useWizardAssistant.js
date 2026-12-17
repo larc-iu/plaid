@@ -19,6 +19,7 @@ import { IGT_ASSISTANT } from '../assistant/adapter.js';
 import { goTo, REVIEW_STEP, stepsOf } from '@/import/elan/wizard';
 import {
   applyTurn,
+  furthest,
   openQuestions,
   personEntry,
   turnEntry,
@@ -74,7 +75,9 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
     setLeading(true);
     setFailedAt(null);
     setTurn({ waiting: true, reply });
-    setWizard(goTo(w, open[0].id));
+    // The preview while it is out: the answers so far, at least up to the
+    // first open question.
+    setWizard(goTo(w, furthest(w, [w.at, open[0].id])));
     const request = turnRequest(w, { conversation: conversation.current, language: language() });
     let got = null;
     try {
@@ -96,6 +99,7 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
       setLeading(false);
       setTurn(null);
       setFailedAt(open[0].id);
+      setWizard(goTo(w, open[0].id));
       return;
     }
     conversation.current = [...conversation.current, turnEntry(got)];
@@ -129,8 +133,8 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
       say(personEntry({ reply: text }));
       ask(turn.before, text.trim());
     },
-    byHand: () => byHand(wizard, firstOf(turn?.applied)),
-    stop: () => byHand(wizard),
+    byHand: () => byHand(wizard, firstOf(turn?.applied) ?? openQuestions(wizard)[0]?.id),
+    stop: () => byHand(wizard, openQuestions(wizard)[0]?.id),
     /** A step of the strip, gone to by hand. */
     goTo: (id) => byHand(wizard, id),
   };

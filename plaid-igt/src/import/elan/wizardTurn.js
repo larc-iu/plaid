@@ -21,7 +21,7 @@
 // Plain JavaScript with relative imports only, so a script in Node can build
 // the same request the page does.
 
-import { answer, goTo, QUESTION, questionsOf, SEPARATE } from './wizard.js';
+import { answer, goTo, QUESTION, questionsOf, SEPARATE, stepsOf } from './wizard.js';
 import { NAMED_ROLES, nodeLabel, ROLES } from './schema.js';
 
 /** The most characters of the assistant's sentence, as the schema says. */
@@ -301,7 +301,8 @@ function wizardValue(q, given, tiers) {
  *   names of a look-alike pair, null for no words or morphemes), `value` the
  *   assistant's word for it ('sentences', 'word field', 'skip', 'none',
  *   'merge', ...), `name` a field's or merged name. The wizard is at the
- *   last question answered. Null when the answer holds neither a sentence
+ *   furthest of the questions answered, so its preview shows them all
+ *   (wizardSession holds back what comes after the step). Null when the answer holds neither a sentence
  *   nor an answer that fits.
  */
 export function applyTurn(w, reply, request) {
@@ -331,8 +332,30 @@ export function applyTurn(w, reply, request) {
     applied.push({ question: id, ...described(next, now, value) });
   }
   if (!say && !applied.length) return null;
-  const at = applied.at(-1)?.question;
-  return { wizard: at ? goTo(next, at) : next, say, applied };
+  return {
+    wizard: goTo(
+      next,
+      furthest(
+        next,
+        applied.map((a) => a.question),
+      ),
+    ),
+    say,
+    applied,
+  };
+}
+
+/**
+ * Of some steps, the one that comes last in the wizard, so a preview at it
+ * shows every answer before it. Null for none of its steps.
+ */
+export function furthest(w, ids) {
+  const steps = stepsOf(w);
+  let best = null;
+  for (const id of ids) {
+    if (steps.indexOf(id) > (best == null ? -1 : steps.indexOf(best))) best = id;
+  }
+  return best;
 }
 
 /** The conversation's entry for a turn of the assistant. */

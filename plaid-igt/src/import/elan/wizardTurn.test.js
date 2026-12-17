@@ -180,6 +180,23 @@ describe('the answer', () => {
     expect(openQuestions(got.wizard).map((q) => q.tier ?? q.kind)).toEqual(['mb']);
   });
 
+  it('is at the furthest question answered, whatever the order of the answers', () => {
+    const w = wizard();
+    const r = turnRequest(w);
+    const got = applyTurn(
+      w,
+      {
+        say: '',
+        answers: [
+          { question: qid(r, 'ft'), value: 'skip' },
+          { question: qid(r, 'gl'), value: 'skip' },
+        ],
+      },
+      r,
+    );
+    expect(got.wizard.at).toBe(got.applied[0].question);
+  });
+
   it('gives a field with no name the name the question offers', () => {
     const w = wizard();
     const r = turnRequest(w);
