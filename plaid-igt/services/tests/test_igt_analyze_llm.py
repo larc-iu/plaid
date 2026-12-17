@@ -365,3 +365,13 @@ def test_the_last_word_of_a_cut_off_reply_is_not_written():
     assert result['words_written'] == 1 and result['skipped']['unaligned'] == 1
     assert result['sentences_failed'] == [{'sentence_id': 's1',
                                            'reason': 'the reply was cut off at the token limit'}]
+
+
+def test_a_cut_off_reply_with_no_glossed_line_is_one_failure():
+    from plaid_client.workflows.llm import Reply
+    service, result = _run(Reply(text='', truncated=True))
+    assert result['sentences_failed'] == [{'sentence_id': 's1',
+                                           'reason': 'the reply was cut off at the token limit'}]
+    assert _glosses_written(service) == []
+    service, result = _run(Reply(text='I cannot gloss this.'))
+    assert result['sentences_failed'] == [{'sentence_id': 's1', 'reason': 'no glossed line in the reply'}]

@@ -491,19 +491,20 @@ class LLMAnalyzeService(BaseService):
                         break
                     continue
                 unanswered.answered()
-                if reply.truncated:
-                    # The model ran out of room mid-line. What it did reach still
-                    # aligns, so the words it glossed are written and the rest are
-                    # reported: the sentence is named as one the run could not
-                    # finish rather than quietly left half done.
-                    failed.append({'sentence_id': s['id'],
-                                   'reason': 'the reply was cut off at the token limit'})
                 outputs = parse_interleaved(first_gloss_line(reply.text))
                 if reply.truncated:
                     # The last word may be cut short, so it is not written.
                     outputs = outputs[:-1]
+                    # The model ran out of room mid-line. What it did reach still
+                    # aligns, so the words it glossed are written and the rest are
+                    # reported: the sentence is named as one the run could not
+                    # finish rather than quietly left half done. It is named once,
+                    # whether or not any glossed word came before the cut.
+                    failed.append({'sentence_id': s['id'],
+                                   'reason': 'the reply was cut off at the token limit'})
                 if not outputs:
-                    failed.append({'sentence_id': s['id'], 'reason': 'no glossed line in the reply'})
+                    if not reply.truncated:
+                        failed.append({'sentence_id': s['id'], 'reason': 'no glossed line in the reply'})
                     continue
                 mapping = align_words(words, outputs)
                 for i in idxs:
