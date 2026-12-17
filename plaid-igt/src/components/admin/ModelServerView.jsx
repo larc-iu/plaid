@@ -38,7 +38,7 @@ const sortTime = (iso) => (iso ? Date.parse(iso) : null);
 const n = (v) => (v === null ? '' : new Intl.NumberFormat(language()).format(v));
 
 /** The tasks a request may be for, in the order of the Models tab. */
-const REQUEST_TASKS = ['speech-to-text', 'translation', 'gloss'];
+const REQUEST_TASKS = ['speech-to-text', 'translation', 'gloss', 'tag'];
 
 /** How a request ended. */
 const REQUEST_RESULTS = {
