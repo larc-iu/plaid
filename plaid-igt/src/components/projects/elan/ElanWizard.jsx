@@ -203,11 +203,13 @@ const TierStep = ({ q, index, count, onAnswer }) => {
     !!q.value.new ||
     (!!fresh &&
       q.value.role === role &&
+      // name-ok: within one project, the answer against the fields offered
       !q.candidates.some((c) => !c.new && c.role === role && c.name === q.value.name));
   const chosen = (c) =>
     c.new
       ? isNew
-      : !isNew && c.role === q.value.role && (c.role !== role || c.name === q.value.name);
+      : // name-ok: within one project, the answer against the fields offered
+        !isNew && c.role === q.value.role && (c.role !== role || c.name === q.value.name);
   const sub = [filesLine(q), t('{i} of {n}', { i: index + 1, n: count }), levelText(q.level)]
     .filter(Boolean)
     .join(', ');

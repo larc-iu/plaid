@@ -33,7 +33,7 @@ export const chooseFiles = async (page, files) => {
 };
 
 /** The title of the step on screen. */
-export const stepTitle = (page) => page.locator('form h2').first();
+const stepTitle = (page) => page.locator('form h2').first();
 
 // The title with the line under it: two steps may share a title, as the
 // Sentences of two layouts do, but never both.
