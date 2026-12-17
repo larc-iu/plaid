@@ -178,7 +178,7 @@ describe('the Auto-analyze lines', () => {
     // Opening another closes the first.
     await view.step(() => optionsOf('Segment and gloss').click());
     expect(line('Segment and gloss').textContent).toContain(
-      'Replace analyses a person made, verified or copied',
+      'Replace analyses a person made or verified',
     );
     expect(dialog().textContent).not.toContain('Replace translations');
     expect(optionsOf('Translate').getAttribute('aria-expanded')).toBe('false');
