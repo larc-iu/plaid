@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   adoptBatch,
+  applyMapping,
   chooseNearMiss,
   emptySession,
   newFieldNames,
@@ -281,6 +282,43 @@ describe('giving a tier a role', () => {
       ['translation', 'transcription'],
       ['notes', 'transcription'],
     ]);
+  });
+
+  it('puts a whole mapping on the rows as if each were chosen, names included', () => {
+    let s = adoptBatch(emptySession(), [readEaf(TREE, 'story.eaf')]);
+    const tx = keyOf(s, 'tx');
+    s = applyMapping(s, {
+      roles: {
+        [keyOf(s, 'ft')]: ROLES.SENTENCE_FIELD,
+        [keyOf(s, 'note')]: ROLES.OFF,
+        gone: ROLES.WORD,
+      },
+      names: { [keyOf(s, 'ft')]: 'Translation', gone: 'X' },
+    });
+    expect(s.roles).toEqual({
+      [tx]: ROLES.UTTERANCE,
+      [keyOf(s, 'ft')]: ROLES.SENTENCE_FIELD,
+      [keyOf(s, 'note')]: ROLES.OFF,
+    });
+    expect(s.fieldNames[keyOf(s, 'ft')]).toBe('Translation');
+    expect('gone' in s.fieldNames).toBe(false);
+    expect([...s.rolesChosen].sort()).toEqual([keyOf(s, 'ft'), keyOf(s, 'note')].sort());
+    expect([...s.namesChosen]).toEqual([keyOf(s, 'ft')]);
+  });
+
+  it('puts the sentences on last, so a TextGrid read again keeps the other roles of the mapping', () => {
+    let s = adoptBatch(emptySession(), [readTextGrid(SAME_TIMES, 'Story.TextGrid')]);
+    s = applyMapping(s, {
+      roles: {
+        [keyOf(s, 'transcription')]: ROLES.UTTERANCE,
+        [keyOf(s, 'notes')]: ROLES.OFF,
+      },
+    });
+    expect(roleOf(s, 'transcription')).toBe(ROLES.UTTERANCE);
+    expect(roleOf(s, 'notes')).toBe(ROLES.OFF);
+    expect(s.comparison.nodes.find((n) => n.baseName === 'notes').parentKey).toBe(
+      keyOf(s, 'transcription'),
+    );
   });
 
   it('keeps a chosen role marked chosen through a re-read, on the row of its first tier', () => {

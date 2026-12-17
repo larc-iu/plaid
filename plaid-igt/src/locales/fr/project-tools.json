@@ -672,5 +672,7 @@
   "Correct value": "Valeur correcte",
   "Model's value": "Valeur du modèle",
   "In every test sentence, the model's values match the correct ones.": "Dans chaque phrase de test, les valeurs du modèle correspondent aux valeurs correctes.",
-  "No value": "Aucune valeur"
+  "No value": "Aucune valeur",
+  "Suggest a mapping": "Suggérer une correspondance",
+  "No mapping was suggested.": "Aucune correspondance n’a été suggérée."
 }

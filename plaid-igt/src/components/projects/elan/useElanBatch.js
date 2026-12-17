@@ -11,6 +11,7 @@
 import { useMemo, useState } from 'react';
 import {
   adoptBatch,
+  applyMapping,
   chooseNearMiss,
   emptySession,
   newFieldNames,
@@ -136,6 +137,9 @@ export function useElanBatch({
       setSession((s) => chooseNearMiss(s, fold, choice, schemaOptions)),
     setRole: (key, role) => setSession((s) => setRole(s, key, role)),
     setName: (key, name) => setSession((s) => setName(s, key, name)),
+    // A whole mapping at once, {roles, names} by row key, as if chosen row by
+    // row (Suggest a mapping).
+    applyMapping: (mapping) => setSession((s) => applyMapping(s, mapping)),
     // Where each sentence tier's text comes from, by row key, as the build
     // took it (session.js sessionBuild), and the choice of it.
     textFrom: build?.textFrom ?? {},

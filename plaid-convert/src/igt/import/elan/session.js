@@ -359,6 +359,24 @@ export function suggestTextFrom(node, read) {
   return TEXT_FROM.TIER;
 }
 
+/**
+ * Put a whole mapping on the rows at once, as if a person chose each role
+ * and name: `roles` and `names` by row key. A role for the sentences goes on
+ * last, since that pick can re-read a TextGrid's tree (setRole) and every
+ * other row's role is carried through the re-read. A name goes on a row the
+ * table still has after that. A key the table does not have is passed over.
+ */
+export function applyMapping(s, { roles = {}, names = {} }) {
+  const has = (state, key) => (state.comparison?.nodes ?? []).some((n) => n.key === key);
+  const order = Object.entries(roles).sort(
+    ([, a], [, b]) => (a === ROLES.UTTERANCE ? 1 : 0) - (b === ROLES.UTTERANCE ? 1 : 0),
+  );
+  let out = s;
+  for (const [key, role] of order) if (has(out, key)) out = setRole(out, key, role);
+  for (const [key, name] of Object.entries(names)) if (has(out, key)) out = setName(out, key, name);
+  return out;
+}
+
 /** Name the field (or orthography) a tier becomes. */
 export const setName = (s, key, name) => ({
   ...s,

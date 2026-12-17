@@ -19,39 +19,13 @@ import {
   SelectLabel,
 } from '@ui/components/ui/select';
 import { NAMED_ROLES, ROLES } from '@/import/elan/schema';
+import { OFF_LABEL, ROLE_GROUPS } from '@/import/elan/roleChoices';
 import { TEXT_FROM } from '@/import/elan/session';
 import { Panel } from '../ImportPanels.jsx';
 import { ElanSection } from './ElanSection.jsx';
-import { msg, t, tx, tm } from '@ui/lib/i18n.js';
+import { t, tx, tm } from '@ui/lib/i18n.js';
 import { shownNodeLabel } from './shownNodeLabel.js';
 import { isEnter } from '@ui/lib/chords.js';
-
-// What a tier can become, grouped the way the document is built: first the
-// text and the pieces it divides into, then the values that hang off those
-// pieces. The names are the project's own (a sentence, a word, a morpheme, an
-// annotation field), not ELAN's. Each label is a message: the place that
-// shows it calls t().
-const ROLE_GROUPS = [
-  [
-    msg('Text'),
-    [
-      [ROLES.UTTERANCE, msg('Sentences')],
-      [ROLES.WORD, msg('Words')],
-      [ROLES.MORPHEME, msg('Morphemes')],
-      [ROLES.MORPH_TYPE, msg('Morpheme type')],
-      [ROLES.ALIGNMENT, msg('Time alignment')],
-      [ROLES.ORTHOGRAPHY, msg('Orthography')],
-    ],
-  ],
-  [
-    msg('Annotation fields'),
-    [
-      [ROLES.SENTENCE_FIELD, msg('Sentence field')],
-      [ROLES.WORD_FIELD, msg('Word field')],
-      [ROLES.MORPH_FIELD, msg('Morpheme field')],
-    ],
-  ],
-];
 
 // The schema's names for how two tier names differ (differenceKind), as
 // tokens a select can take.
@@ -231,6 +205,7 @@ const NearMisses = ({ groups, choices, undecided, editable, onChoose }) => (
  * @param rowNote  (node, scope) => {text, tone?}|null, what choosing this row's
  *                 name does to the project ("new field"), said on the row that
  *                 does it
+ * @param toolbar  drawn above the rows (Suggest a mapping)
  */
 export const ElanTierReview = ({
   step = 2,
@@ -238,6 +213,7 @@ export const ElanTierReview = ({
   editable,
   renderFieldControl = null,
   rowNote = null,
+  toolbar = null,
 }) => {
   const { files, nodes, roles, fieldNames } = batch;
   const [showEmpty, setShowEmpty] = useState(false);
@@ -332,6 +308,7 @@ export const ElanTierReview = ({
               ` ${t('Tiers are matched across files by name and by what they become, wherever they sit in the tree. Speaker suffixes are ignored.')}`}
           </p>
         )}
+        {toolbar}
         <div className="flex flex-col gap-2">
           {shown.map((node) => (
             <div key={node.key} className="flex flex-col gap-1">
@@ -407,7 +384,7 @@ export const ElanTierReview = ({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={ROLES.OFF}>{t('Don’t import')}</SelectItem>
+                      <SelectItem value={ROLES.OFF}>{t(OFF_LABEL)}</SelectItem>
                       {ROLE_GROUPS.map(([group, options]) => (
                         <SelectGroup key={group}>
                           <SelectLabel>{t(group)}</SelectLabel>

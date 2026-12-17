@@ -58,6 +58,7 @@ import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { useElanBatch } from './elan/useElanBatch';
 import { fieldTierEntries, partitionPicked } from '@/import/elan/session';
 import { ElanProblems, ElanTierReview } from './elan/ElanTierReview.jsx';
+import { SuggestMapping } from './elan/SuggestMapping.jsx';
 import { elanCounts } from '@/import/elan/preview.js';
 import { NAMED_ROLES, SCOPE_OF_ROLE } from '@/import/elan/schema';
 import { ElanFiles } from './elan/ElanFiles.jsx';
@@ -127,6 +128,10 @@ export const ImportElanDocuments = () => {
   const allowed = useMaintainersOnly(projectId, project);
 
   const fields = project ? existingFields(project) : { Sentence: [], Word: [], Morpheme: [] };
+  // Their names by scope, the choices a suggested mapping may name.
+  const fieldNamesByScope = Object.fromEntries(
+    Object.entries(fields).map(([scope, list]) => [scope, list.map((f) => f.name)]),
+  );
   // What those fields record about their own language, keyed "<scope>:<name>".
   const fieldLangs = project ? discoverExportLayers(project).fieldLangs : {};
 
@@ -529,6 +534,23 @@ export const ImportElanDocuments = () => {
               editable={editable}
               renderFieldControl={renderFieldControl}
               rowNote={rowNote}
+              toolbar={
+                <SuggestMapping
+                  client={session}
+                  projectId={projectId}
+                  batch={batch}
+                  fields={fieldNamesByScope}
+                  editable={editable}
+                  // A field the suggestion names is one of the project's, so
+                  // its row shows the picker rather than a new field's name.
+                  onApplied={(got) =>
+                    setCreating((c) => ({
+                      ...c,
+                      ...Object.fromEntries(Object.keys(got.names).map((k) => [k, false])),
+                    }))
+                  }
+                />
+              }
             />
 
             <ElanPreview build={batch.build} />
