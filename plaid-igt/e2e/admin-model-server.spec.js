@@ -226,6 +226,7 @@ test('an admin sees what trains, what waits and what ended, across projects', as
   await expect(requests).toHaveCount(1);
   await expect(section('Requests since the server started').locator('tbody tr')).toHaveText([
     'Speech-to-text00',
+    'Tagging00',
     'Translation00',
     'Word analysis11',
   ]);
