@@ -28,7 +28,7 @@ import {
 // whose name reads alike.
 const ref = (id, of, v, prev) =>
   `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
-const eaf = ({ pair = false, long = false, fileName = 'a.eaf' } = {}) =>
+const eaf = ({ pair = false, long = false, note = false, fileName = 'a.eaf' } = {}) =>
   readEaf(
     `<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
@@ -41,6 +41,7 @@ const eaf = ({ pair = false, long = false, fileName = 'a.eaf' } = {}) =>
 <TIER TIER_ID="ps" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="wd">${ref('p1', 'w1', 'DET')}${ref('p2', 'w2', 'N')}</TIER>
 <TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref('f1', 'a1', long ? 'x'.repeat(EXAMPLE_CHARS + 5) : 'the dogs')}</TIER>
 ${pair ? `<TIER TIER_ID="Ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref('f2', 'a1', 'dogs')}</TIER>` : ''}
+${note ? `<TIER TIER_ID="note" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref('n1', 'a1', 'told twice')}</TIER>` : ''}
 <TIER TIER_ID="Language" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="l1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>Spanish</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
@@ -549,5 +550,99 @@ describe('the size of the request', () => {
     const r2 = turnRequest(w);
     expect(r2.data.questions[0].tier).toBe(open[sent].tier);
     expect(requestChars(r2)).toBeLessThanOrEqual(REQUEST_CHARS);
+  });
+});
+
+// Two files whose tiers are arranged two ways: b.eaf has a tier `note` more.
+const twoLayouts = () =>
+  addFiles(startWizard({ fields: FIELDS }), [
+    eaf({ fileName: 'a.eaf' }),
+    eaf({ note: true, fileName: 'b.eaf' }),
+  ]);
+// Every question of a request answered as preselected.
+const asPreselected = (r) => r.data.questions.map((q) => ({ question: q.id, ...q.preselected }));
+
+describe('one layout a turn', () => {
+  it('asks only about the first layout with open questions, and names its files', () => {
+    const w = twoLayouts();
+    const r = turnRequest(w);
+    const groups = new Set(
+      [...r.ids.questions.values()].map((id) => questionsOf(w).find((q) => q.id === id).group),
+    );
+    expect([...groups]).toHaveLength(1);
+    expect(r.files).toEqual(['a.eaf']);
+    expect(r.data.questions.some((q) => q.tier === 'note')).toBe(false);
+    const got = applyTurn(w, { say: 'Right?', answers: asPreselected(r) }, r);
+    expect(got.files).toEqual(['a.eaf']);
+    // After Yes the next layout comes, alone.
+    const r2 = turnRequest(got.wizard);
+    expect(r2.files).toEqual(['b.eaf']);
+    expect(r2.data.questions.map((q) => q.tier ?? q.ask)).toContain('note');
+  });
+
+  it('sends the pairs of names that read alike before the layout', () => {
+    const w = addFiles(startWizard({ fields: FIELDS }), [
+      eaf({ fileName: 'a.eaf' }),
+      eaf({ pair: true, fileName: 'b.eaf' }),
+    ]);
+    const r = turnRequest(w);
+    expect(r.data.questions[0].ask).toBe('same');
+  });
+
+  it('names no files with one layout', () => {
+    expect(turnRequest(wizard()).files).toBeNull();
+  });
+
+  it('says more questions follow when some were cut for size', () => {
+    const w = addFiles(startWizard({ fields: FIELDS }), [manyTiers(300)]);
+    const r = turnRequest(w);
+    expect(r.data.questions.length).toBeLessThan(openQuestions(w).length);
+    expect(r.data.moreQuestions).toBe(true);
+    expect(turnRequest(wizard()).data.moreQuestions).toBe(false);
+    expect(TURN_TASK).toContain('`moreQuestions`');
+  });
+});
+
+describe('a reply', () => {
+  it('starts from the answers proposed before and lists the merged result', () => {
+    const w = wizard();
+    const r = turnRequest(w);
+    const first = applyTurn(w, { say: 'Right?', answers: asPreselected(r) }, r);
+    expect(first.proposed.length).toBe(first.applied.length);
+    // The person replies: the next request carries the proposal.
+    const r2 = turnRequest(w, { proposed: first.proposed });
+    const ft = qid(r2, 'ft');
+    expect(r2.data.proposed.find((p) => p.question === ft)).toEqual({
+      question: ft,
+      value: 'sentence field',
+      name: 'ft',
+    });
+    // The model gives only what changes.
+    const second = applyTurn(
+      w,
+      {
+        say: 'Then ft is Translation.',
+        answers: [{ question: ft, value: 'sentence field', name: 'Translation' }],
+      },
+      r2,
+    );
+    expect(second.applied.map((a) => a.question)).toEqual(first.applied.map((a) => a.question));
+    expect(second.applied.find((a) => a.tier === 'ft').name).toBe('Translation');
+    expect(wizardSession(second.wizard).fieldNames[keyOf(w, 'ft')]).toBe('Translation');
+  });
+
+  it('tells the model the proposal stands', () => {
+    expect(TURN_TASK).toContain('`proposed`');
+    expect(TURN_TASK).not.toContain('give your answers again');
+  });
+});
+
+describe('a long sentence', () => {
+  it('is cut at the last sentence end that fits', () => {
+    const w = wizard();
+    const r = turnRequest(w);
+    const one = `${'a'.repeat(100)}.`;
+    const got = applyTurn(w, { say: `${one} ${'b'.repeat(SAY_CHARS)}.`, answers: [] }, r);
+    expect(got.say).toBe(one);
   });
 });

@@ -2135,8 +2135,9 @@ An answer for a tier holds for every file that has that tier in the same place.
 When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
 With an assistant chosen, **Next** on **Files** hands the steps to it, while no step has an answer.
 It answers what it can from the tiers' values and asks about the rest a question or two at a time.
+When the files' tiers are arranged differently, it takes one arrangement at a time, and its answers are under the names of those files.
 Its answers are listed under its question, each tier with what it becomes, and the preview draws them.
-**Yes** keeps them and the assistant goes on, **No** drops them and opens the first of those steps, and a reply typed in the box goes to the assistant, which answers again.
+**Yes** keeps them and the assistant goes on, **No** drops them and opens the earliest step still open, and a reply typed in the box goes to the assistant, which answers again, its earlier answers standing unless it changes them.
 **Choose myself** keeps its answers and opens the steps, and **Ask the assistant** on a step hands them back.
 When no question is left, the import goes to **Review**.
 If the assistant gives no answer, the import says so and opens the next step.

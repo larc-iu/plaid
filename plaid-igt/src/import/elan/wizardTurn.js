@@ -57,14 +57,15 @@ The data:
   - morphemes: which tier under the words divides them into morphemes, or none.
   - tier: what one more tier becomes. sentence field, word field, morpheme field: one value per sentence, word or morpheme, such as a translation, a gloss, a part of speech or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, one named in \`answered\`, or a short new one. skip: not imported, for a tier with nothing worth keeping, such as one language name for the whole file. sentences: a second speaker's sentences. orthography: the words in another spelling. times only: a tier that only adds times. morpheme type: marks such as prefix or suffix.
   - same: two tiers whose names read alike. merge (under the \`name\` given) if they are one tier spelled two ways, keep both if not.
-- \`files\`, only when the files' tiers are arranged in more than one way: a few names of the files a question is about, and \`moreFiles\`, how many others.
+- \`files\`, only when the files' tiers are arranged in more than one way: a few names of the files the questions are about, and \`moreFiles\`, how many others. Each turn is about one arrangement: the others come on later turns.
+- \`moreQuestions\`: true when more questions about these files come on a later turn.
 - Each tier has \`examples\` of its contents and its \`annotations\` count. Decide from the contents and where the tier sits, not from its name alone.
 - \`answered\`: what is settled. \`conversation\`: this exchange so far, oldest first.
 
 Each turn:
 - Answer in \`answers\` every open question you are sure of. Of the rest, answer one or two with your best guess and ask about them in \`say\`. Use only the question ids and values given.
-- \`say\` is at most two short sentences, in the language whose code is \`language\`. Plain everyday words. Name a tier by its name and show what you mean with one of its example values in quotes. Your answers are already on the screen: do not list them again. When you are sure of everything you answer, ask only whether the sentence shown looks right.
-- When the person wrote to you, answer that in \`say\` and give your answers again, changed as they asked.
+- \`say\` is at most two short sentences, in the language whose code is \`language\`. Plain everyday words. Name a tier by its name and show what you mean with one of its example values in quotes. Your answers are already on the screen: do not list them again. When you are sure of everything you answer and \`moreQuestions\` is false, ask only whether the sentence shown looks right.
+- When the person wrote to you, \`proposed\` holds your answers from before, which stand: answer the person in \`say\` and give in \`answers\` only what changes.
 - Never write the words tier type, linguistic type, stereotype, constraint, role, schema or node, and never an id such as q2 or t3. Never explain how the import or this tool works. Never greet, thank, apologise or sum up.`;
 
 // What a tier can become, as the assistant reads and writes it.
@@ -91,6 +92,27 @@ const cut = (text, n) => {
   const chars = [...text];
   return chars.length > n ? `${chars.slice(0, n).join('')}…` : text;
 };
+
+// A sentence end: a stop, with any closing quote or bracket after it.
+const SENTENCE_END = /[.!?…。！？][\p{Pf}\p{Pe}"']*/gu;
+
+/**
+ * The assistant's words cut to SAY_CHARS: at the last sentence end that
+ * fits, or, when not even one sentence fits, mid-sentence with an ellipsis.
+ */
+export function cutSay(text) {
+  const chars = [...text];
+  if (chars.length <= SAY_CHARS) return text;
+  const head = chars.slice(0, SAY_CHARS).join('');
+  let end = 0;
+  for (const m of head.matchAll(SENTENCE_END)) {
+    const after = m.index + m[0].length;
+    // A stop inside a word (3.5, e.g.) ends nothing.
+    const next = text.slice(after, after + 1);
+    if (!next || /\s/u.test(next)) end = after;
+  }
+  return end ? head.slice(0, end) : cut(text, SAY_CHARS);
+}
 
 // The rows a question's answer is about (as the wizard's own `next` reads it).
 const rowsOf = (q) =>
@@ -160,10 +182,19 @@ function described(w, q, value) {
  * @param options.conversation  the turns so far, oldest first, as turnEntry
  *   and personEntry make them
  * @param options.language  the interface's language code ('en', 'fr')
- * @returns {{task, data, schema, ids}}  `ids.questions` maps a question's
- *   short id to its id, `ids.tiers` a tier's short id to its row key
+ * @param options.proposed  after a reply, the answers the turn before
+ *   proposed (applyTurn's `proposed`), which stand unless changed
+ * @returns {{task, data, schema, ids, files, proposed}}  `ids.questions`
+ *   maps a question's short id to its id, `ids.tiers` a tier's short id to
+ *   its row key. `files` are the files of the layout asked about when the
+ *   files have more than one layout, else null. `proposed` are those of the
+ *   given answers whose question is sent.
+ *
+ * One layout a turn: the look-alike pairs still open, and the open
+ * questions of the first layout that has any. The next layout comes on a
+ * later turn.
  */
-export function turnRequest(w, { conversation = [], language = 'en' } = {}) {
+export function turnRequest(w, { conversation = [], language = 'en', proposed = [] } = {}) {
   const rows = w.session.comparison?.nodes ?? [];
   const byKey = rowsByKey(w);
   const tierIds = new Map();
@@ -182,7 +213,9 @@ export function turnRequest(w, { conversation = [], language = 'en' } = {}) {
     examples: examples(c.examples),
   });
 
-  const open = openQuestions(w);
+  const all = openQuestions(w);
+  const layout = all.find((q) => q.group != null) ?? null;
+  const open = all.filter((q) => q.group == null || q.group === layout.group);
   const asked = open.map((q, i) => {
     const id = `q${i + 1}`;
     const files =
@@ -256,7 +289,28 @@ export function turnRequest(w, { conversation = [], language = 'en' } = {}) {
   const make = (n, entries) => {
     const sent = asked.slice(0, n);
     const values = new Set(sent.flatMap((x) => x.choices.map((c) => c.value)));
-    const data = { language, fields, questions: sent, answered, conversation: entries };
+    const shortId = new Map(sent.map((x, i) => [open[i].id, x.id]));
+    const kept = proposed.filter((p) => shortId.has(p.question));
+    const data = {
+      language,
+      fields,
+      questions: sent,
+      moreQuestions: n < open.length,
+      answered,
+      ...(kept.length
+        ? {
+            proposed: kept.map((p) => ({
+              question: shortId.get(p.question),
+              ...wireValue(
+                open.find((q) => q.id === p.question),
+                p.answer,
+                tierId,
+              ),
+            })),
+          }
+        : {}),
+      conversation: entries,
+    };
     const schema = {
       type: 'object',
       properties: {
@@ -279,7 +333,14 @@ export function turnRequest(w, { conversation = [], language = 'en' } = {}) {
       additionalProperties: false,
     };
     const questions = new Map(sent.map((x, i) => [x.id, open[i].id]));
-    return { task: TURN_TASK, data, schema, ids: { questions, tiers } };
+    return {
+      task: TURN_TASK,
+      data,
+      schema,
+      ids: { questions, tiers },
+      files: layout && layout.groups > 1 ? layout.files : null,
+      proposed: kept,
+    };
   };
   // Over the limit, the conversation goes first down to its last exchange,
   // then the later questions (asked on a later turn), then the rest of the
@@ -332,7 +393,7 @@ function wizardValue(q, given, tiers) {
  * @param w  the wizard the request was made from
  * @param reply  the assistant's answer, an object
  * @param request  turnRequest's result for `w`
- * @returns {{wizard, say, applied}|null}  `applied` lists each answer kept,
+ * @returns {{wizard, say, applied, proposed, files}|null}  `applied` lists each answer kept,
  *   in order, as `{question, kind, tier, value, name, level, fresh}`:
  *   `question` the wizard's question id, `tier` the tier's name (the two
  *   names of a look-alike pair, null for no words or morphemes), `value` the
@@ -341,30 +402,39 @@ function wizardValue(q, given, tiers) {
  *   furthest of the questions answered, so its preview shows them all
  *   (wizardSession holds back what comes after the step). Null when the answer holds neither a sentence
  *   nor an answer that fits.
+ *   `proposed` is the same answers as the wizard takes them, `{question,
+ *   answer}`, which a reply's request carries (turnRequest), and `files` the
+ *   request's.
  */
 export function applyTurn(w, reply, request) {
   if (!reply || typeof reply !== 'object') return null;
-  const say = typeof reply.say === 'string' ? cut(reply.say.trim(), SAY_CHARS) : '';
+  const say = typeof reply.say === 'string' ? cutSay(reply.say.trim()) : '';
   const open = new Set(openQuestions(w).map((q) => q.id));
   const steps = stepsOf(w);
   // In the wizard's order, so an earlier question always decides first, and
   // an answer to a question it takes away is dropped. The sort is stable: of
   // two answers to one question the first given is kept.
-  const ordered = (Array.isArray(reply.answers) ? reply.answers : [])
+  const given = (Array.isArray(reply.answers) ? reply.answers : [])
     .filter((a) => a && typeof a === 'object' && typeof a.value === 'string')
     .map((a) => ({ a, id: request.ids.questions.get(a.question) }))
-    .filter(({ id }) => id && open.has(id))
-    .sort((x, y) => steps.indexOf(x.id) - steps.indexOf(y.id));
+    .filter(({ id }) => id && open.has(id));
+  // After a reply, what the turn before proposed stands where the
+  // assistant gave nothing new.
+  const changed = new Set(given.map((x) => x.id));
+  const carried = (request.proposed ?? [])
+    .filter((p) => open.has(p.question) && !changed.has(p.question))
+    .map((p) => ({ id: p.question, value: p.answer }));
+  const ordered = [...given, ...carried].sort((x, y) => steps.indexOf(x.id) - steps.indexOf(y.id));
   const done = new Set();
   let applied = [];
   let next = w;
-  for (const { a: given, id } of ordered) {
+  for (const { a, id, value: kept } of ordered) {
     if (done.has(id)) continue;
     // The question as it stands now: an earlier answer may have changed it,
     // or taken it away.
     const q = questionsOf(next).find((x) => x.id === id);
     if (!q) continue;
-    const value = wizardValue(q, given, request.ids.tiers);
+    const value = a ? wizardValue(q, a, request.ids.tiers) : kept;
     if (value === undefined) continue;
     try {
       next = answer(next, id, value, { stay: true });
@@ -386,6 +456,9 @@ export function applyTurn(w, reply, request) {
     for (const id of undone) delete answers[id];
     next = { ...next, answers };
   }
+  const proposed = applied
+    .filter(inEffect)
+    .map((x) => ({ question: x.question, answer: x.answer }));
   applied = applied.filter(inEffect).map(({ answer: _, ...x }) => x);
   if (!say && !applied.length) return null;
   const at =
@@ -393,7 +466,13 @@ export function applyTurn(w, reply, request) {
       next,
       applied.map((x) => x.question),
     ) ?? openQuestions(next)[0]?.id;
-  return { wizard: at ? goTo(next, at) : next, say, applied };
+  return {
+    wizard: at ? goTo(next, at) : next,
+    say,
+    applied,
+    proposed,
+    files: request.files ?? null,
+  };
 }
 
 /**

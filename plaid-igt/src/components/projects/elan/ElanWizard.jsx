@@ -116,13 +116,14 @@ const Option = ({ name, checked, onChoose, disabled, children }) => (
   </label>
 );
 
+/** Some files named, the first three and how many more. */
+const filesText = (files) =>
+  files.length > 3
+    ? t('{files} and {n} more', { files: files.slice(0, 3).join(', '), n: files.length - 3 })
+    : files.join(', ');
+
 /** Files, and a line saying which, for a question asked of some of them. */
-const filesLine = (q) =>
-  q.groups > 1
-    ? q.files.length > 3
-      ? t('{files} and {n} more', { files: q.files.slice(0, 3).join(', '), n: q.files.length - 3 })
-      : q.files.join(', ')
-    : null;
+const filesLine = (q) => (q.groups > 1 ? filesText(q.files) : null);
 
 const StepTitle = ({ title, sub = null }) => (
   <div className="mb-3">
@@ -729,6 +730,10 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
     return <AdditionDone run={run} projectHref={projectHref} />;
   }
 
+  // The document the preview shows: of the layout the assistant's turn is
+  // about, else of the step's.
+  const previewDoc = (leading ? helper.turn?.files?.[0] : null) ?? q?.files?.[0] ?? null;
+
   // The tier questions of the step's layout, for "2 of 5".
   const tierQuestions =
     q?.kind === QUESTION.TIER
@@ -779,6 +784,7 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
               <AssistantTurn
                 helper={helper}
                 kindLabel={kindLabel}
+                filesText={filesText}
                 newFieldText={newFieldText}
                 alikeField={(scope, name) => similarField(setup.fields, scope, name.trim())}
               />
@@ -950,9 +956,9 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
       <aside className="min-w-0">
         <div className="rounded-lg border bg-card p-4">
           <ElanWizardPreview
-            key={q?.files?.[0] ?? 'all'}
+            key={previewDoc ?? 'all'}
             build={at === FILES_STEP ? null : wiz.previewBuild}
-            docId={q?.files?.[0] ?? null}
+            docId={previewDoc}
           />
         </div>
       </aside>

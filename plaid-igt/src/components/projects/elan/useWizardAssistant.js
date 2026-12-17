@@ -5,9 +5,11 @@
 // assistant's sentence and what its answers make, in a list and in the
 // preview, before the person says Yes.
 //
-// Yes keeps them and asks for the next turn. No drops them and opens the
-// first of those questions as a plain step. A reply drops them and sends
-// the person's words. Choose myself keeps them and opens the plain steps.
+// A turn asks about one layout of the files at a time. Yes keeps its answers
+// and asks for the next turn. No drops them and opens the first of those
+// questions as a plain step. A reply sends the person's words with the
+// answers proposed, which stand unless the next turn changes them. Choose
+// myself keeps them and opens the plain steps.
 // A turn that fails, or brings nothing that fits, says so in one line on the
 // plain step of the next open question. Nothing is retried. Once no question
 // is open the wizard goes to Review, which is the person's.
@@ -69,7 +71,7 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
     setWizard(at && stepsOf(w).includes(at) ? goTo(w, at) : w);
   };
 
-  const ask = async (w, reply = null) => {
+  const ask = async (w, reply = null, proposed = []) => {
     const open = openQuestions(w);
     if (!open.length || !service) {
       byHand(w, open[0]?.id ?? REVIEW_STEP);
@@ -84,7 +86,11 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
     // The preview while it is out: the answers so far, at least up to the
     // first open question.
     setWizard(goTo(w, furthest(w, [w.at, open[0].id])));
-    const request = turnRequest(w, { conversation: conversation.current, language: language() });
+    const request = turnRequest(w, {
+      conversation: conversation.current,
+      language: language(),
+      proposed,
+    });
     let got = null;
     try {
       const answer = await askFill(
@@ -110,7 +116,14 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
     }
     conversation.current = [...conversation.current, turnEntry(got)];
     setWizard(got.wizard);
-    setTurn({ say: got.say, applied: got.applied, before: w, reply });
+    setTurn({
+      say: got.say,
+      applied: got.applied,
+      proposed: got.proposed,
+      files: got.files,
+      before: w,
+      reply,
+    });
   };
 
   const say = (entry) => {
@@ -140,7 +153,7 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
     },
     reply: (text) => {
       say(personEntry({ reply: text }));
-      ask(turn.before, text.trim());
+      ask(turn.before, text.trim(), turn.proposed);
     },
     byHand: () => byHand(wizard, firstStep(wizard, turn?.applied)),
     stop: () => byHand(wizard, openQuestions(wizard)[0]?.id),

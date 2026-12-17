@@ -263,7 +263,7 @@ describe('the assistant in the ELAN wizard', () => {
     expect(proposed()).toEqual(['ft→Translation']);
   });
 
-  it('sends a reply as a second turn over the same open questions', async () => {
+  it('sends a reply as a second turn over the same open questions, the proposal standing', async () => {
     requests.answers = [FIRST, SECOND];
     await open();
     await press('Next');
@@ -277,12 +277,19 @@ describe('the assistant in the ELAN wizard', () => {
     await press('Send');
     expect(requests.list).toHaveLength(2);
     const again = requests.list[1].data;
-    // The first turn's answers were not kept: the same questions again.
+    // The same questions again, with the first turn's answers as proposed.
     expect(again.questions.map((x) => x.tier ?? x.ask)).toEqual(['sentences', 'words', 'ps', 'ft']);
+    expect(again.proposed.map((x) => x.value)).toEqual(['t1', 't2', 'word field']);
     expect(again.conversation.at(-1)).toEqual({ by: 'person', wrote: 'ps is the word class' });
     expect(text()).toContain('ps is the word class');
     expect(text()).toContain('And “hello friends” the translation?');
-    expect(proposed()).toEqual(['ft→Translation']);
+    // The list is the first turn's answers with the second's.
+    expect(proposed()).toEqual([
+      'utt→Sentences',
+      'wd→Words',
+      'ps→POSnew word field',
+      'ft→Translation',
+    ]);
   });
 
   it('says a failed turn in one line and opens the plain step', async () => {

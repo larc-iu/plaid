@@ -85,11 +85,12 @@ const becomes = (a, newFieldText, alikeField) => {
  *
  * @param kindLabel  (kind) => the name of a kind of step, for a words or
  *   morphemes answer with no tier
+ * @param filesText  (files) => the files a turn is about, named short
  * @param newFieldText  (level) => what a new field at that level is called
  * @param alikeField  (level, name) => the project's field whose name reads
  *   like a new field's, or null
  */
-export const AssistantTurn = ({ helper, kindLabel, newFieldText, alikeField }) => {
+export const AssistantTurn = ({ helper, kindLabel, filesText, newFieldText, alikeField }) => {
   const { turn } = helper;
   const [text, setText] = useState('');
   const yesRef = useRef(null);
@@ -134,6 +135,9 @@ export const AssistantTurn = ({ helper, kindLabel, newFieldText, alikeField }) =
                 {turn.say}
               </p>
             </div>
+          )}
+          {turn.applied.length > 0 && turn.files && (
+            <p className="-mb-2 text-xs text-muted-foreground">{filesText(turn.files)}</p>
           )}
           {turn.applied.length > 0 && (
             <ul className="flex flex-col gap-1 text-sm">
