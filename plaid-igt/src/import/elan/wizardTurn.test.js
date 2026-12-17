@@ -646,3 +646,40 @@ describe('a long sentence', () => {
     expect(got.say).toBe(one);
   });
 });
+
+describe('the gloss', () => {
+  it('is offered on a tier under the morphemes, never preselected, and the prompt says what it is', () => {
+    const r = turnRequest(wizard());
+    const gl = r.data.questions.find((q) => q.tier === 'gl');
+    expect(gl.choices).toContainEqual({ value: 'gloss', name: 'gl' });
+    expect(gl.preselected.value).not.toBe('gloss');
+    const ps = r.data.questions.find((q) => q.tier === 'ps');
+    expect(ps.choices.some((c) => c.value === 'gloss')).toBe(false);
+    expect(TURN_TASK).toContain('gloss: the meaning of each piece of a word, like "house" or "PL"');
+  });
+
+  it('answered, is the gloss on the wizard, listed as such', () => {
+    const w = wizard();
+    const r = turnRequest(w);
+    const got = applyTurn(
+      w,
+      { say: '', answers: [{ question: qid(r, 'gl'), value: 'gloss', name: 'Gloss' }] },
+      r,
+    );
+    expect(got.applied.map(({ tier, value, name }) => [tier, value, name])).toEqual([
+      ['gl', 'gloss', 'Gloss'],
+    ]);
+    expect(got.applied[0].fresh).toBe(true);
+    const s = wizardSession(got.wizard);
+    expect(s.gloss).toEqual([keyOf(w, 'gl')]);
+    expect(s.fieldNames[keyOf(w, 'gl')]).toBe('Gloss');
+  });
+
+  it('is refused on a tier that does not offer it', () => {
+    const w = wizard();
+    const r = turnRequest(w);
+    const got = applyTurn(w, { say: '', answers: [{ question: qid(r, 'ps'), value: 'gloss' }] }, r);
+    // Nothing that fits: a failed turn.
+    expect(got).toBeNull();
+  });
+});

@@ -59,6 +59,8 @@ const becomes = (a, newFieldText, alikeField) => {
       return t('Keep both');
     case 'merge':
       return t('Merge as “{name}”', { name: a.name });
+    case 'gloss':
+      return t('Gloss');
     default:
       // A field: its name, and what it is when it is new.
       return (
