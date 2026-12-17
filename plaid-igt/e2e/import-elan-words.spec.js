@@ -1,12 +1,13 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient, roleOf } from './fixtureProject.js';
+import { newElanProject, openWizard, chooseFiles, toReview, importAll } from './elanWizard.js';
 
-// An .eaf whose only tier is the transcription, so the tier screen offers it
+// An .eaf whose only tier is the transcription, so the wizard offers it for
 // Sentences and nothing divides it into words. Its words are made as the
 // Tokenize tab makes them, under the rule of the project they go into: the
 // review shows them and core stores them, punctuation left out. Through both
-// routes a person takes: a new project, then Add ELAN documents into it after
-// its rule is changed. The project is deleted afterwards.
+// ways a person takes: a new project, then the same wizard into it after its
+// rule is changed. The project is deleted afterwards.
 
 const eaf = (utterances) => {
   const slots = utterances
@@ -61,24 +62,18 @@ test('an .eaf with no word tier gets words without punctuation', async ({ page }
   const client = makeClient();
 
   // A new project: the rule every new project starts with.
-  await page.goto('/#/projects/import-elan');
-  await page.locator('input[type="file"]').setInputFiles([
+  projectId = await newElanProject(page, `elan words ${Date.now()}`);
+  await chooseFiles(page, [
     {
       name: 'story.eaf',
       mimeType: 'text/xml',
       buffer: eaf(["ama, k'a sipa. ¿tuni wari?", '(???) "puri", nina.']),
     },
   ]);
-  await expect(page.getByText('Preview')).toBeVisible();
+  await toReview(page);
   await expect.poll(() => previewWords(page)).toEqual(['ama', 'k', 'a', 'sipa', 'tuni', 'wari']);
   await expect(page.getByText(/^1 document · 2 sentences · 8 words ·/)).toBeVisible();
-  await page.getByLabel('Project name').fill(`elan words ${Date.now()}`);
-  await page.getByRole('button', { name: 'Import', exact: true }).click();
-  await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
-    timeout: 90_000,
-  });
-  const href = await page.getByRole('link', { name: 'Open project' }).getAttribute('href');
-  projectId = href.split('/').pop();
+  await importAll(page, 1);
   const [story] = await client.projects.listDocuments(projectId);
   expect(await storedWords(client, story.id)).toEqual([
     'ama',
@@ -102,22 +97,14 @@ test('an .eaf with no word tier gets words without punctuation', async ({ page }
     whitelist: ["'"],
     blacklist: [],
   });
-  await page.goto(`/#/projects/${projectId}/import-elan`);
-  await expect(
-    page.getByRole('heading', { name: 'Add documents from ELAN, Praat or subtitles' }),
-  ).toBeVisible();
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles([
-      { name: 'second.eaf', mimeType: 'text/xml', buffer: eaf(["¿k'a ama, kilu?"]) },
-    ]);
-  await expect(page.getByText('Preview')).toBeVisible();
+  await openWizard(page, projectId);
+  await chooseFiles(page, [
+    { name: 'second.eaf', mimeType: 'text/xml', buffer: eaf(["¿k'a ama, kilu?"]) },
+  ]);
+  await toReview(page);
   await expect.poll(() => previewWords(page)).toEqual(["k'a", 'ama', 'kilu']);
   await expect(page.getByText(/^1 document · 1 sentence · 3 words ·/)).toBeVisible();
-  await page.getByRole('button', { name: 'Import', exact: true }).click();
-  await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
-    timeout: 90_000,
-  });
+  await importAll(page, 1);
   const second = (await client.projects.listDocuments(projectId)).find((d) => d.id !== story.id);
   expect(await storedWords(client, second.id)).toEqual(["k'a", 'ama', 'kilu']);
 });

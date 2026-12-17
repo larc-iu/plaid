@@ -1,7 +1,8 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient } from './fixtureProject.js';
+import { newElanProject, openWizard, chooseFiles, toReview, importAll } from './elanWizard.js';
 
-// Add ELAN documents records the project's languages from tier names that
+// Add documents from ELAN records the project's languages from tier names that
 // declare one (FieldWorks' `Text-txt-abc`) when the project names none, over
 // the record as it read it. Through the screen, on a project whose record is
 // there and empty (as Settings saves one with nothing typed), then on one
@@ -30,24 +31,13 @@ test.afterAll(async () => {
 });
 
 const addFile = async (page, name, tierId) => {
-  await page.goto(`/#/projects/${projectId}/import-elan`);
-  // A fresh read of the project: the screen plans from what it read, and a
-  // change made since refuses the import (409) by design.
-  await page.reload();
-  await expect(
-    page.getByRole('heading', { name: 'Add documents from ELAN, Praat or subtitles' }),
-  ).toBeVisible();
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles([{ name, mimeType: 'text/xml', buffer: eaf(tierId, 'ama sipa') }]);
-  await expect(page.getByText('Preview')).toBeVisible();
-  await page.getByRole('button', { name: 'Import', exact: true }).click();
-  await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
-    timeout: 90_000,
-  });
+  await openWizard(page, projectId);
+  await chooseFiles(page, [{ name, mimeType: 'text/xml', buffer: eaf(tierId, 'ama sipa') }]);
+  await toReview(page);
+  await importAll(page, 1);
 };
 
-test('Add documents records the languages its tiers declare, keys as the app reads them', async ({
+test('Add documents from ELAN records the languages its tiers declare, keys as the app reads them', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -55,20 +45,12 @@ test('Add documents records the languages its tiers declare, keys as the app rea
   await seedAuth(page);
   const client = makeClient();
 
-  await page.goto('/#/projects/import-elan');
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles([
-      { name: 'first.eaf', mimeType: 'text/xml', buffer: eaf('Transcription', 'ama') },
-    ]);
-  await expect(page.getByText('Preview')).toBeVisible();
-  await page.getByLabel('Project name').fill(`elan languages ${Date.now()}`);
-  await page.getByRole('button', { name: 'Import', exact: true }).click();
-  await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
-    timeout: 90_000,
-  });
-  const href = await page.getByRole('link', { name: 'Open project' }).getAttribute('href');
-  projectId = href.split('/').pop();
+  projectId = await newElanProject(page, `elan languages ${Date.now()}`);
+  await chooseFiles(page, [
+    { name: 'first.eaf', mimeType: 'text/xml', buffer: eaf('Transcription', 'ama') },
+  ]);
+  await toReview(page);
+  await importAll(page, 1);
 
   // A record there and empty: the tiers' language is recorded over it.
   await client.projects.setConfig(projectId, 'igt', 'languages', { object: EMPTY, meta: EMPTY });

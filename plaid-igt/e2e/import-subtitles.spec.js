@@ -43,10 +43,8 @@ test('a .vtt file is imported as a time-aligned transcript with its speakers', a
   await seedAuth(page);
   const client = makeClient();
 
-  await page.goto('/#/projects/import-elan');
-  await expect(
-    page.getByRole('heading', { name: 'Import from ELAN, Praat or subtitles' }),
-  ).toBeVisible();
+  await page.goto('/#/projects/import-praat-subtitles');
+  await expect(page.getByRole('heading', { name: 'Import from Praat or subtitles' })).toBeVisible();
   await page
     .locator('input[type="file"]')
     .setInputFiles([{ name: 'talk.vtt', mimeType: 'text/vtt', buffer: VTT }]);

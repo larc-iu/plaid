@@ -57,7 +57,7 @@ test('choosing Sentences again for the suggested tier puts a tier listed before 
 }) => {
   await page.goto('about:blank');
   await seedAuth(page);
-  await page.goto('/#/projects/import-elan');
+  await page.goto('/#/projects/import-praat-subtitles');
   await upload(page);
   await expect(page.getByText('Preview')).toBeVisible();
   await expect(roleMenu(page, 'transcription')).toHaveText('Sentences');

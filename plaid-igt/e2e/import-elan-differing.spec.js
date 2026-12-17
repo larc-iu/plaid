@@ -1,13 +1,13 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient } from './fixtureProject.js';
+import { newElanProject, openWizard, chooseFiles, toReview, importAll } from './elanWizard.js';
 
 // A batch of .eaf files that differ: the sentence tier is "Phrase" in two
 // files and "utterance" in a third, and `w` divides the sentences into words
-// in one file and translates them in another. Through both routes, a new
-// project and Add ELAN documents into it, the review shows a row for each,
-// says on each what the tier is in the other files, and imports every file.
-// A file that will import with no sentences is named before the import, which
-// goes ahead. The projects are deleted afterwards.
+// in one file and translates them in another. Through the wizard, into a new
+// project and then into the same one again, every file is imported. A file
+// that will import with no sentences is named before the import, which goes
+// ahead. The projects are deleted afterwards.
 
 const eaf = (sentences, w = null) => {
   const ref = (id, of, v, prev) =>
@@ -68,59 +68,33 @@ test.afterAll(async () => {
   }
 });
 
-test('files whose tiers differ are a row each, and every file is imported', async ({ page }) => {
+test('files whose tiers differ are each asked about, and every file is imported', async ({
+  page,
+}) => {
   test.setTimeout(150_000);
   await page.goto('about:blank');
   await seedAuth(page);
   const client = makeClient();
 
-  await page.goto('/#/projects/import-elan');
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles([
-      file('a.eaf', eaf('Phrase', 'words')),
-      file('b.eaf', eaf('Phrase', 'field')),
-      file('c.eaf', eaf('utterance')),
-    ]);
-  await expect(page.getByText('Preview')).toBeVisible();
-  await expect(
-    page.getByText('In 1 other file, “utterance” is mapped to Sentences.'),
-  ).toBeVisible();
-  await expect(page.getByText('In 2 other files, “Phrase” is mapped to Sentences.')).toBeVisible();
-  await expect(page.getByText('In 1 other file, “w” is mapped to Sentence field.')).toBeVisible();
-  await expect(page.getByText('In 1 other file, “w” is mapped to Words.')).toBeVisible();
-  // The files of a row, on demand.
-  await page.getByRole('button', { name: 'in 2 of 3 files' }).click();
-  await expect(page.getByText('a.eaf, b.eaf', { exact: true })).toBeVisible();
-  await expect(page.getByText(/^3 documents · 3 sentences/)).toBeVisible();
-
-  await page.getByLabel('Project name').fill(`elan differing ${Date.now()}`);
-  await page.getByRole('button', { name: 'Import', exact: true }).click();
-  await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
-    timeout: 90_000,
-  });
-  const href = await page.getByRole('link', { name: 'Open project' }).getAttribute('href');
-  const projectId = href.split('/').pop();
+  const projectId = await newElanProject(page, `elan differing ${Date.now()}`);
   projectIds.push(projectId);
+  await chooseFiles(page, [
+    file('a.eaf', eaf('Phrase', 'words')),
+    file('b.eaf', eaf('Phrase', 'field')),
+    file('c.eaf', eaf('utterance')),
+  ]);
+  await toReview(page);
+  await expect(page.getByText(/^3 documents · 3 sentences/)).toBeVisible();
+  await importAll(page, 3);
   const docs = await client.projects.listDocuments(projectId);
   expect(docs.map((d) => d.name).sort()).toEqual(['a', 'b', 'c']);
 
-  // Added to the project: the same differences, each row with its own field.
-  await page.goto(`/#/projects/${projectId}/import-elan`);
-  await expect(
-    page.getByRole('heading', { name: 'Add documents from ELAN, Praat or subtitles' }),
-  ).toBeVisible();
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles([file('d.eaf', eaf('Phrase', 'field')), file('e.eaf', eaf('utterance'))]);
-  await expect(page.getByText('Preview')).toBeVisible();
-  await expect(
-    page.getByText('In 1 other file, “utterance” is mapped to Sentences.'),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Import', exact: true }).click();
-  await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
-    timeout: 90_000,
-  });
+  // Added to the project: the same differences.
+  await openWizard(page, projectId);
+  await chooseFiles(page, [file('d.eaf', eaf('Phrase', 'field')), file('e.eaf', eaf('utterance'))]);
+  await toReview(page);
+  await expect(page.getByText(/^2 documents · 2 sentences/)).toBeVisible();
+  await importAll(page, 2);
   expect((await client.projects.listDocuments(projectId)).map((d) => d.name).sort()).toEqual([
     'a',
     'b',
@@ -136,31 +110,23 @@ test('a file that will import with no sentences is named before the import, whic
   test.setTimeout(150_000);
   await page.goto('about:blank');
   await seedAuth(page);
-  await page.goto('/#/projects/import-elan');
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles([
-      file('x.eaf', pauses(['uh', 'um', 'hm'])),
-      file('y.eaf', pauses(['ah', 'oh', 'eh'])),
-      file('z.eaf', pauses(['', '', ''])),
-    ]);
-  await expect(page.getByText('Preview')).toBeVisible();
-  await expect(page.getByText('1 of 3 files has no sentences: z.eaf.')).toBeVisible();
-  await page.getByLabel('Project name').fill(`elan no sentences ${Date.now()}`);
-  await page.getByRole('button', { name: 'Import', exact: true }).click();
-  await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
-    timeout: 90_000,
-  });
-  const href = await page.getByRole('link', { name: 'Open project' }).getAttribute('href');
-  const projectId = href.split('/').pop();
+  const projectId = await newElanProject(page, `elan no sentences ${Date.now()}`);
   projectIds.push(projectId);
+  await chooseFiles(page, [
+    file('x.eaf', pauses(['uh', 'um', 'hm'])),
+    file('y.eaf', pauses(['ah', 'oh', 'eh'])),
+    file('z.eaf', pauses(['', '', ''])),
+  ]);
+  await toReview(page);
+  await expect(page.getByText('1 of 3 files has no sentences: z.eaf.')).toBeVisible();
+  await importAll(page, 3);
   const docs = await makeClient().projects.listDocuments(projectId);
   expect(docs.map((d) => d.name).sort()).toEqual(['x', 'y', 'z']);
 });
 
 // REV2-TIERGATE S1: three files with Pause filled, where Pause is the
 // sentences, and two with ID filled and a third tier, where ID is. Removing
-// two Pause files leaves each row with its own suggestion.
+// two Pause files leaves each layout with its own suggestion.
 const topTiers = (tiers) => {
   let slots = '';
   let n = 0;
@@ -186,7 +152,7 @@ ${body}
 </ANNOTATION_DOCUMENT>`);
 };
 
-test('removing files gives every row its own suggestion, never another row’s role', async ({
+test('removing files gives every layout its own suggestion, never another layout’s', async ({
   page,
 }) => {
   test.setTimeout(150_000);
@@ -209,30 +175,21 @@ test('removing files gives every row its own suggestion, never another row’s r
         ['Extra', ['x']],
       ]),
     );
-  await page.goto('/#/projects/import-elan');
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles([
-      paused('p1.eaf'),
-      paused('p2.eaf'),
-      paused('p3.eaf'),
-      noted('n1.eaf'),
-      noted('n2.eaf'),
-    ]);
-  await expect(page.getByText('Preview')).toBeVisible();
-  await expect(page.getByText(/^5 documents · 13 sentences/)).toBeVisible();
+  const projectId = await newElanProject(page, `elan two shapes ${Date.now()}`);
+  projectIds.push(projectId);
+  await chooseFiles(page, [
+    paused('p1.eaf'),
+    paused('p2.eaf'),
+    paused('p3.eaf'),
+    noted('n1.eaf'),
+    noted('n2.eaf'),
+  ]);
   await page.getByRole('button', { name: 'Remove p1.eaf' }).click();
   await page.getByRole('button', { name: 'Remove p2.eaf' }).click();
+  await toReview(page);
   // The noted files' ID stays their sentences, two each, and p3's Pause three.
   await expect(page.getByText(/^3 documents · 7 sentences/)).toBeVisible();
-  await page.getByLabel('Project name').fill(`elan two shapes ${Date.now()}`);
-  await page.getByRole('button', { name: 'Import', exact: true }).click();
-  await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
-    timeout: 90_000,
-  });
-  const href = await page.getByRole('link', { name: 'Open project' }).getAttribute('href');
-  const projectId = href.split('/').pop();
-  projectIds.push(projectId);
+  await importAll(page, 3);
   const docs = await makeClient().projects.listDocuments(projectId);
   expect(docs.map((d) => d.name).sort()).toEqual(['n1', 'n2', 'p3']);
 });

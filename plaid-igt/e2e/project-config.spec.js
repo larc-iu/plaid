@@ -222,9 +222,9 @@ test('C2-03 + B1-10: a reader gets no Create button and a read-only editor', asy
   await expect(page.locator('.igt-field:not([disabled])')).toHaveCount(0);
 });
 
-// H15-IGT polish: a reader met the setup wizard and Add ELAN documents by
+// H15-IGT polish: a reader met the setup wizard and Add documents from ELAN by
 // address. They land on the project, told why, and the wizard never shows.
-test('a reader who opens setup or Add ELAN documents by address lands on the project', async ({
+test('a reader who opens setup or Add documents from ELAN by address lands on the project', async ({
   page,
 }) => {
   const { token } = await PlaidClient.login(CORE, READER.email, READER.password);
@@ -236,7 +236,7 @@ test('a reader who opens setup or Add ELAN documents by address lands on the pro
     await expect(page.getByText('Config doc')).toBeVisible();
     await expect(
       page.getByRole('heading', {
-        name: /Project setup|Add documents from ELAN, Praat or subtitles/,
+        name: /Project setup|Add documents from ELAN/,
       }),
     ).toHaveCount(0);
   }

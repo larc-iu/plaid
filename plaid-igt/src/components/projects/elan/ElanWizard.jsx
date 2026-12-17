@@ -272,7 +272,8 @@ const TierStep = ({ q, index, count, onAnswer }) => {
 };
 
 /** A field name: one of the project's, or a new one typed. */
-const FieldName = ({ label, value, scope, fields, disabled, onName }) => {
+const FieldName = ({ tier, value, scope, fields, disabled, onName }) => {
+  const label = t('Field for {name}', { name: tier });
   const known = fields[scope] ?? [];
   const [creating, setCreating] = useState(!known.includes(value));
   return (
@@ -299,7 +300,7 @@ const FieldName = ({ label, value, scope, fields, disabled, onName }) => {
       )}
       {(creating || !known.length) && (
         <Input
-          aria-label={known.length ? t('New field name for {name}', { name: label }) : label}
+          aria-label={known.length ? t('New field name for {name}', { name: tier }) : label}
           value={value}
           disabled={disabled}
           className="h-8 w-44"
@@ -370,7 +371,7 @@ const ReviewStep = ({ wiz, build, fields, disabled }) => {
                       {scope && (
                         <FieldName
                           key={`${row.key}:${scope}`}
-                          label={t('Field for {name}', { name: label })}
+                          tier={label}
                           value={name}
                           scope={scope}
                           fields={fields}
@@ -404,7 +405,7 @@ const ReviewStep = ({ wiz, build, fields, disabled }) => {
                         from.keepsField && (
                           <FieldName
                             key={`${row.key}:kept`}
-                            label={t('Field for {name}', { name: label })}
+                            tier={label}
                             value={name}
                             scope={SCOPE_OF_ROLE[ROLES.SENTENCE_FIELD]}
                             fields={fields}
