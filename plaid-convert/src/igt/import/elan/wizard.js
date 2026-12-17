@@ -184,8 +184,6 @@ function layoutId(group) {
   return h.toString(36);
 }
 
-const FIELD_ROLES = new Set(Object.keys(SCOPE_OF_ROLE));
-
 /**
  * Whether a question offers an answer: Skip, or the role of one of its
  * choices, with a name where the role takes one (a field may be given any).
