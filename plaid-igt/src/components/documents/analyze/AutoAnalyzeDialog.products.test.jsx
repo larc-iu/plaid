@@ -370,6 +370,28 @@ describe('Auto-analyze with a service that fills a named field', () => {
     await v.view.unmount();
   });
 
+  it('with morphemes off, counts on no step that segments for a word tagger that needs morphemes', async () => {
+    const wordNeeds = service('wn', {
+      tasks: ['tag'],
+      writes: ['field'],
+      needs: ['morphemes'],
+      field: { scope: 'Word', name: 'POS' },
+    });
+    services = [fused, wordNeeds];
+    let v = await mount({ morphemes: false });
+    expect(v.labels()).toEqual(['Translate', 'Tag POS']);
+    expect(v.box('Tag POS').disabled).toBe(true);
+    expect(v.box('Tag POS').checked).toBe(false);
+    expect(v.line('Tag POS').textContent).toContain('Works only on segmented words.');
+    expect(v.line('Tag POS').textContent).not.toContain('Tick');
+    await v.view.unmount();
+
+    services = [wordNeeds];
+    v = await mount({ morphemes: false });
+    expect(v.line('Tag POS').textContent).not.toContain('Tick');
+    await v.view.unmount();
+  });
+
   it('draws no Tag line for a morpheme field with morphemes off', async () => {
     services = [posTagger, typeTagger];
     const v = await mount({ morphemes: false });

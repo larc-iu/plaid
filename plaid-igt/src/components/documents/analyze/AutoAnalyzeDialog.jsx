@@ -190,9 +190,11 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     }
   };
 
+  // With morphemes off, no step segments or glosses, so a Tag step counts
+  // only on the morphemes the document has.
   const analysis = analysisSteps({
-    segment: split ? segmentSpot.service : null,
-    gloss: analyzeSpot.service,
+    segment: morphemes && split ? segmentSpot.service : null,
+    gloss: morphemes ? analyzeSpot.service : null,
     taggers: taggers.map(({ service }) => service),
     ticked,
     has: { morphemes: hasMorphemes(doc) },
@@ -494,11 +496,11 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
   const serviceHint = (spot, absent) =>
     spot.service ? null : isDiscovering ? t('Discovering services…') : absent;
   // Why a step that needs morphemes cannot run. It names the step to tick
-  // only while that step has a service.
+  // only while that step is drawn and has a service.
   const needsMorphemes =
-    split && segmentSpot.service
+    morphemes && split && segmentSpot.service
       ? t('Works only on segmented words. Tick Segment.')
-      : !split && analyzeSpot.service
+      : morphemes && !split && analyzeSpot.service
         ? t('Works only on segmented words. Tick Segment and gloss.')
         : t('Works only on segmented words.');
 
