@@ -166,10 +166,35 @@ def test_the_service_advertises_that_it_fills(monkeypatch):
     assert svc.extras['fill'] == fill.FILL_PROTOCOL
 
 
-def test_a_service_with_a_reasoning_effort_sends_its_fill_call_without_one(monkeypatch):
+def test_the_fill_call_asks_for_the_least_reasoning_whatever_the_service_runs_with(monkeypatch):
     cfg = ModelConfig(model='fake/model', reasoning_effort='high')
     helper, fake, _client = _run(monkeypatch, _answer('{"rows": [], "why": ""}'), cfg=cfg)
     assert helper.done and helper.errors == []
     [kwargs] = fake.sent
-    assert 'reasoning_effort' not in kwargs and 'thinking' not in kwargs
+    assert kwargs['reasoning_effort'] == fill.FILL_EFFORT and 'thinking' not in kwargs
     assert kwargs['tool_choice'] == {'type': 'function', 'function': {'name': fill.FILL_TOOL}}
+
+
+def test_a_provider_that_refuses_the_request_is_asked_once_more_with_no_word_about_reasoning(monkeypatch):
+    refused = agent.litellm.BadRequestError('thinking beside a forced tool', model='fake/model', llm_provider='fake')
+    answers = [refused, _answer('{"rows": [], "why": ""}')]
+    sent = []
+
+    def completion(**kwargs):
+        sent.append(kwargs)
+        out = answers.pop(0)
+        if isinstance(out, BaseException):
+            raise out
+        return out
+
+    monkeypatch.setattr(agent.litellm, 'completion', completion)
+    helper = Helper()
+    _service(None).process_request(_request(FakeClient()), helper)
+    assert helper.done and helper.errors == []
+    assert [k.get('reasoning_effort') for k in sent] == [fill.FILL_EFFORT, None]
+
+
+def test_a_second_refusal_is_one_plain_failure(monkeypatch):
+    refused = agent.litellm.BadRequestError('no', model='fake/model', llm_provider='fake')
+    helper, fake, _client = _run(monkeypatch, refused)
+    assert helper.errors == [fill.FAILED] and len(fake.sent) == 2

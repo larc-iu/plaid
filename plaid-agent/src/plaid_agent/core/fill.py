@@ -30,6 +30,8 @@ import json
 from dataclasses import replace
 from typing import Any, Callable, Dict, Optional
 
+import litellm
+
 from .agent import ModelConfig, _provider_kwargs, _watched
 
 #: The op a page sends for one structured answer.
@@ -59,8 +61,15 @@ FILL_SYSTEM = (
     'Use only the values the schema and the data allow.'
 )
 
-#: The provider settings a fill call leaves out: thinking of any kind.
+#: The provider settings a fill call never takes from the service.
 FILL_DROPPED = ('reasoning_effort', 'thinking')
+
+#: How hard the model is asked to reason for a fill: as little as the provider
+#: has a word for. A model that thinks by default otherwise spends the whole
+#: output cap thinking and never calls the tool (seen 2026-12-17: three first
+#: turns of six came back empty, each after 4,096 tokens of reasoning, and the
+#: same requests answered in 8 s with this).
+FILL_EFFORT = 'low'
 
 FAILED = 'The assistant gave no answer.'
 TOO_LONG = 'The request is too long.'
@@ -92,8 +101,8 @@ def fill_kwargs(cfg: ModelConfig, task: str, data: str, schema: Dict[str, Any]) 
     with no retries, a short deadline and an output cap, and the one tool it
     must call."""
     kwargs = _provider_kwargs(cfg)
-    # No thinking: a provider that refuses thinking beside a forced tool would
-    # refuse every fill of a service started with a reasoning effort.
+    # The service's own reasoning effort is not the fill's: `fill_call` asks
+    # for the least there is.
     for key in FILL_DROPPED:
         kwargs.pop(key, None)
     kwargs['timeout'] = min(FILL_TIMEOUT_S, cfg.timeout) if cfg.timeout else FILL_TIMEOUT_S
@@ -113,6 +122,16 @@ def _fill_call(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[],
     operator's spending limit as every model call is (`_watched`). Tests
     stand in for it."""
     return _watched(replace(cfg, stream=False), kwargs, lambda t: None, cancelled)
+
+
+def fill_call(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], bool]):
+    """The fill's call with the least reasoning, and once more with no word
+    about reasoning when the provider refuses the request: some refuse
+    thinking beside a forced tool, and some do not know the setting."""
+    try:
+        return _fill_call(cfg, {**kwargs, 'reasoning_effort': FILL_EFFORT}, cancelled)
+    except litellm.BadRequestError:
+        return _fill_call(cfg, kwargs, cancelled)
 
 
 def fill_answer(resp) -> Optional[Dict[str, Any]]:

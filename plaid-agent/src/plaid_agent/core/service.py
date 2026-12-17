@@ -336,8 +336,8 @@ class BaseAssistantService(ServiceCli, RecordOps, Approving, PageWrites, Turn, B
             return
         task, data, schema = asked
         try:
-            resp = fill_mod._fill_call(self.cfg, fill_kwargs(self.cfg, task, data, schema),
-                                       lambda: bool(getattr(response_helper, 'cancelled', False)))
+            resp = fill_mod.fill_call(self.cfg, fill_kwargs(self.cfg, task, data, schema),
+                                      lambda: bool(getattr(response_helper, 'cancelled', False)))
         except Exception:  # noqa: BLE001 - whatever the model did, the page is told there is no answer
             traceback.print_exc()
             response_helper.error(FILL_FAILED)
