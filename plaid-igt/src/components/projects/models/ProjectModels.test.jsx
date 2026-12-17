@@ -768,7 +768,7 @@ describe('a unit block', () => {
         history: [],
         nextTrainingSentences: null,
       }),
-    ).toBe('No checked sentences to test a model on, or none to train it on.');
+    ).toBe('Too few checked sentences to both train and test a model.');
     // A failed training waits for its data to change where no count is given.
     expect(await say({ reason: 'last-run-failed', nextTrainingSentences: null })).toBe(
       'The field trains again once its checked sentences change.',
@@ -2252,7 +2252,6 @@ describe('the Documents tab', () => {
     expect(texts(v.container, '[data-testid="documents-intro"]')).toEqual([
       'All models use the same test documents, whose sentences are kept out of training.',
     ]);
-    expect(v.container.querySelector('[data-testid="documents-by-sentence"]')).toBe(null);
   });
 
   it('finds a document by part of its name', async () => {

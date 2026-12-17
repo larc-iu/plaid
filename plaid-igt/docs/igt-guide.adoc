@@ -1911,7 +1911,7 @@ The block says when the model in use was trained and on how many sentences, and 
 A translation field counts the sentences with a checked translation.
 Where the next training trains the field whatever the count, as after its language changed, the block says so instead.
 A mark beside the switch says when the field is training now or its last training failed.
-Where the latest training put no model in use, the block says why and when the field trains again: its training was stopped before it finished, it could not be compared with the model in use, or the field has no checked sentences to test a model on, or none to train it on.
+Where the latest training put no model in use, the block says why and when the field trains again: its training was stopped before it finished, it could not be compared with the model in use, or the field has too few checked sentences to both train and test a model.
 A field whose training was stopped, or could not be compared with the model in use, trains again at the next training, whatever started the first one, and its block gives no count of sentences until then.
 After a training that could not be compared, the next one puts its model in use when the model in use still cannot be scored.
 After a failed training, a block with no count to wait for says the field trains again once its checked sentences change.
@@ -2014,12 +2014,11 @@ Each model is scored on documents it does not learn from, its **test** documents
 Every field uses the same test documents, whose sentences are kept out of training.
 By default about one document in ten is a test document, and they are marked **Test** in the document list.
 A project with fewer documents of checked sentences than the server's minimum, ten by default, sets aside single test sentences from across the project instead.
-Every field uses the same split.
 A field with few checked sentences in the test documents is scored on those few.
 A field with none on the test side trains no new model until it has one, and keeps the model it has.
 Test sentences set aside from across the project come from documents whose other sentences the model learns from, so their score runs higher than it would on documents the model never saw.
-A field with a tagger takes no part in the other fields' choice.
-It decides by the same rule over the project's documents and its own counted sentences, so it uses the same test documents whenever the other fields do.
+A field with a tagger takes no part in that choice and uses the same split as the other fields.
+A document in which only such a field has values is used for training when whole documents are set aside.
 
 The **Documents** tab lists every document with what it is used for (**Training**, **Testing**, or **Split by sentence** when the project sets aside single test sentences), its assignment, and its checked sentences as of the last training.
 Before the first training, and for a document that training did not count, no number is given.
