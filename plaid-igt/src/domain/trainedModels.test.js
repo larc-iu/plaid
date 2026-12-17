@@ -730,6 +730,20 @@ describe('speech-to-text', () => {
     expect(characterDiff('ΟΔΟΣ', 'οδος', true).reference).toEqual([
       { text: 'ΟΔΟΣ', changed: false },
     ]);
+    // As the CER with case ignored folds case: the dotless ı is not i, ß is ss.
+    expect(characterDiff('kız', 'kiz', true).reference).toEqual([
+      { text: 'k', changed: false },
+      { text: 'ı', changed: true },
+      { text: 'z', changed: false },
+    ]);
+    const s = characterDiff('Straße', 'STRASSE', true);
+    expect(s.reference).toEqual([{ text: 'Straße', changed: false }]);
+    expect(s.prediction).toEqual([{ text: 'STRASSE', changed: false }]);
+    expect(characterDiff('Straße', 'STRASE', true).reference).toEqual([
+      { text: 'Stra', changed: false },
+      { text: 'ß', changed: true },
+      { text: 'e', changed: false },
+    ]);
   });
 
   it('reads a report page and copies it as tab-separated text', () => {

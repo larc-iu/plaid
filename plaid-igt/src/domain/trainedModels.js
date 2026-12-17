@@ -1000,6 +1000,15 @@ const DIFF_CELLS = 250000;
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /**
+ * A character as the CER with case ignored compares it: Python's
+ * `str.casefold()`, which the model server folds both texts with. Upper then
+ * lower case gives it, ß as ss and a final sigma as σ included, but for the
+ * dotless ı, which casefold keeps apart from i, and the capital ẞ, which it
+ * folds to ss.
+ */
+const caseFold = (c) => (c === 'ı' ? c : c === 'ẞ' ? 'ss' : c.toUpperCase().toLowerCase());
+
+/**
  * Where a model's text differs from the checked text, by character (code
  * point): `{reference, prediction}`, each a list of runs `{text, changed}`
  * that join back to its text. A run of `reference` is changed where the model
@@ -1009,16 +1018,29 @@ const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
  * widened to whole graphemes (a letter and its combining marks). Null
  * when the texts are too long to compare.
  *
- * With `ignoreCase`, two characters are the same when they are once
- * lowercased, so a difference of case alone is not marked. The runs keep the
+ * With `ignoreCase`, the texts are compared case folded as the CER with case
+ * ignored compares them, so a difference of case alone is not marked, and a
+ * character is changed where any of what it folds to is. The runs keep the
  * texts as they are.
  */
 export const characterDiff = (reference, prediction, ignoreCase = false) => {
-  const a = Array.from(reference);
-  const b = Array.from(prediction);
-  const same = (x, y) =>
-    x === y ||
-    (ignoreCase && (x.toLowerCase() === y.toLowerCase() || x.toUpperCase() === y.toUpperCase()));
+  // A text's characters, the code points compared, and whose each is.
+  const unfold = (text) => {
+    const chars = Array.from(text);
+    const points = [];
+    const owner = [];
+    chars.forEach((c, k) => {
+      for (const p of ignoreCase ? Array.from(caseFold(c)) : [c]) {
+        points.push(p);
+        owner.push(k);
+      }
+    });
+    return { chars, points, owner };
+  };
+  const ra = unfold(reference);
+  const rb = unfold(prediction);
+  const a = ra.points;
+  const b = rb.points;
   const n = a.length;
   const m = b.length;
   if ((n + 1) * (m + 1) > DIFF_CELLS) return null;
@@ -1029,35 +1051,38 @@ export const characterDiff = (reference, prediction, ignoreCase = false) => {
   for (let i = 1; i <= n; i++)
     for (let j = 1; j <= m; j++)
       d[i * width + j] = Math.min(
-        d[(i - 1) * width + (j - 1)] + (same(a[i - 1], b[j - 1]) ? 0 : 1),
+        d[(i - 1) * width + (j - 1)] + (a[i - 1] === b[j - 1] ? 0 : 1),
         d[(i - 1) * width + j] + 1,
         d[i * width + (j - 1)] + 1,
       );
-  const ref = [];
-  const pred = [];
+  const fa = new Array(n).fill(false);
+  const fb = new Array(m).fill(false);
   let i = n;
   let j = m;
   while (i > 0 || j > 0) {
     const here = d[i * width + j];
-    if (i > 0 && j > 0 && same(a[i - 1], b[j - 1]) && here === d[(i - 1) * width + (j - 1)]) {
-      ref.push([a[--i], false]);
-      pred.push([b[--j], false]);
+    if (i > 0 && j > 0 && a[i - 1] === b[j - 1] && here === d[(i - 1) * width + (j - 1)]) {
+      i--;
+      j--;
     } else if (i > 0 && j > 0 && here === d[(i - 1) * width + (j - 1)] + 1) {
-      ref.push([a[--i], true]);
-      pred.push([b[--j], true]);
+      fa[--i] = true;
+      fb[--j] = true;
     } else if (i > 0 && here === d[(i - 1) * width + j] + 1) {
-      ref.push([a[--i], true]);
+      fa[--i] = true;
     } else {
-      pred.push([b[--j], true]);
+      fb[--j] = true;
     }
   }
   // Runs by whole grapheme: a letter with a changed combining mark is marked
   // whole, so no mark is drawn apart from the letter it sits on.
-  const runs = (chars) => {
-    const flags = chars.reverse().map(([, changed]) => changed);
+  const runs = ({ chars, owner }, pointFlags) => {
+    const flags = chars.map(() => false);
+    pointFlags.forEach((changed, p) => {
+      if (changed) flags[owner[p]] = true;
+    });
     const out = [];
     let k = 0;
-    for (const { segment } of GRAPHEMES.segment(chars.map(([c]) => c).join(''))) {
+    for (const { segment } of GRAPHEMES.segment(chars.join(''))) {
       const size = Array.from(segment).length;
       const changed = flags.slice(k, k + size).some(Boolean);
       k += size;
@@ -1067,7 +1092,7 @@ export const characterDiff = (reference, prediction, ignoreCase = false) => {
     }
     return out;
   };
-  return { reference: runs(ref), prediction: runs(pred) };
+  return { reference: runs(ra, fa), prediction: runs(rb, fb) };
 };
 
 /**
