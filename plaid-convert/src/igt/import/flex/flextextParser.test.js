@@ -527,6 +527,49 @@ describe('a category named in more than one writing system', () => {
   });
 });
 
+describe('a morpheme written in two writing systems', () => {
+  const XML = `<?xml version="1.0" encoding="utf-8"?>
+<document version="2">
+  <interlinear-text>
+    <paragraphs><paragraph><phrases><phrase>
+      <words>
+        <word>
+          <item type="txt" lang="qaa">kitabu</item>
+          <item type="txt" lang="qaa-Latn">kitaabu</item>
+          <morphemes>
+            <morph type="prefix">
+              <item type="txt" lang="qaa">ki-</item>
+              <item type="txt" lang="qaa-Latn">ki-</item>
+              <item type="gls" lang="en">CL7</item>
+            </morph>
+            <morph type="stem">
+              <item type="txt" lang="qaa">tabu</item>
+              <item type="txt" lang="qaa-Latn">taabu</item>
+              <item type="gls" lang="en">book</item>
+            </morph>
+          </morphemes>
+        </word>
+      </words>
+    </phrase></phrases></paragraph></paragraphs>
+    <languages>
+      <language lang="qaa" vernacular="true" />
+      <language lang="qaa-Latn" vernacular="true" />
+      <language lang="en" />
+    </languages>
+  </interlinear-text>
+</document>`;
+
+  it('reads the first form and counts the other as unread', () => {
+    const ir = parseFlextextFiles([{ name: 'two.flextext', xml: XML }]);
+    const [word] = buildDocuments(ir).documents[0].words;
+    expect(word.morphemes.map((m) => m.forms)).toEqual([{ qaa: 'ki' }, { qaa: 'tabu' }]);
+    expect(ir.unread).toContainEqual({
+      label: 'Morpheme forms in another writing system',
+      count: 2,
+    });
+  });
+});
+
 // A tone mark that is a word of its own right after "ka" keeps "ka" and the
 // mark apart in the stored text (Luke, 2026-10-09). The phrase's line is read
 // composed, so the paragraph is read decomposed to find its words, and the

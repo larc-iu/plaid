@@ -181,6 +181,9 @@ function readMorph(m, census) {
       if (raw == null && v) {
         raw = v;
         formLang = lang ?? null;
+      } else if (v && (lang ?? null) !== formLang) {
+        // A morpheme has one form: the one in another writing system is left.
+        census.skip(message('Morpheme forms in another writing system'));
       }
     } else if (type === 'gls') {
       if (v) {
