@@ -458,7 +458,7 @@ export default {
     },
     'token.unanalyzedWord': {
       carried: 'changed',
-      how: 'Comes back unanalyzed. The export writes the word’s derived morpheme as a Morph annotation on purpose (plaid_igt_virtual_morpheme.md), and the import reads a word’s only morph that is the word’s text again, with no value, as no analysis. A word whose text begins with - or = comes back with one stored morpheme, precedence 1, whose metadata is {form} alone: the word’s text, trimmed, with the - or = removed (and morphType enclitic added when that was =).',
+      how: 'Comes back unanalyzed. The export writes the word’s derived morpheme as a Morph annotation on purpose (plaid_igt_virtual_morpheme.md), and the import reads a word’s only morph that is the word’s text again, with no value, as no analysis. That holds for a word that spells its own leading or trailing - or = too (a truncated “go-”), since the morph is compared as written as well as with its joints taken off.',
     },
     'token.morphemeForm': {
       carried: 'changed',
@@ -479,7 +479,7 @@ export default {
       kind: 'ruled',
       ruling: PARITY_RULING,
       wart: true,
-      why: 'Only the joint is written: with affix markers on, a morpheme written after = comes back with morphType enclitic, and no other morph type comes back. EAF could hold morph types on a tier of their own under Morph.',
+      why: 'Only the joint is written: with affix markers on, a morpheme written after = comes back with morphType enclitic, a morpheme whose form spells its own trailing = (a stored “se=”) comes back as “se” with morphType proclitic, and no other morph type comes back. EAF could hold morph types on a tier of their own under Morph.',
     },
     'token.provenance': TOKEN_PROV_LOST,
     'token.wordsInOneRun': carried,

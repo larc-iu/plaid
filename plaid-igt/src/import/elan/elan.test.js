@@ -1339,6 +1339,25 @@ describe('morph forms', () => {
     expect(readMorphForm('=lo')).toEqual({ form: 'lo', morphType: 'enclitic' });
   });
 
+  it('reads a word whose only morph spells it, joint and all, as unanalyzed', () => {
+    const file = toolboxFile('Bo', [
+      {
+        id: 'u1',
+        text: 'go- me- going',
+        begin: 0,
+        end: 1000,
+        words: [
+          { id: 'w1', form: 'go-', morphs: [{ id: 'm1', form: 'go-' }] },
+          { id: 'w2', form: 'me-', previous: 'w1', morphs: [{ id: 'm2', form: 'me' }] },
+          { id: 'w3', form: 'going', previous: 'w2', morphs: [{ id: 'm3', form: 'going' }] },
+        ],
+      },
+    ]);
+    const doc = buildFrom([[file, 'bo.eaf']]).build.documents[0];
+    // "me" is not spelled as its word, so it is a morpheme of its own.
+    expect(doc.words.map((w) => w.morphemes.map((m) => m.form))).toEqual([[], ['me'], []]);
+  });
+
   it('strips a trailing joint too, and reads a proclitic off "="', () => {
     expect(readMorphForm('me-')).toEqual({ form: 'me', morphType: null });
     expect(readMorphForm('se=')).toEqual({ form: 'se', morphType: 'proclitic' });
@@ -2750,6 +2769,32 @@ describe('reading back our own export', () => {
       // The document has no times, so the export gave it placeholder times.
       expect(english(doc.warnings ?? [])).toEqual([PLACEHOLDERS_DROPPED]);
     }
+  });
+
+  it('reads a truncated word ("go-") back unanalyzed, and a stored "se=" back as "se", a proclitic', () => {
+    // An unanalyzed word reaches the export with the morpheme the app derives
+    // for it, which spells the word.
+    const derived = (id, content) => [{ id, content, virtual: true, metadata: {} }];
+    const body = 'go- going seko';
+    const { doc } = roundTrip(body, [
+      word('w1', 0, 'go-', 'start', derived('v1', 'go-')),
+      word('w2', 4, 'going', 'go', derived('v2', 'going')),
+      word('w3', 10, 'seko', 'and.this', [
+        { id: 'm1', content: 'se', metadata: { form: 'se=' } },
+        { id: 'm2', content: 'ko', metadata: { form: 'ko' } },
+      ]),
+    ]);
+    expect(doc.words.map((w) => [doc.body.slice(w.begin, w.end), w.morphemes])).toEqual([
+      ['go-', []],
+      ['going', []],
+      [
+        'seko',
+        [
+          { form: 'se', morphType: 'proclitic', fields: {} },
+          { form: 'ko', morphType: null, fields: {} },
+        ],
+      ],
+    ]);
   });
 
   it('keeps a word that holds a space when punctuation follows it without one', () => {

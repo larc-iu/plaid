@@ -1508,7 +1508,7 @@ function buildGroup(files, nodes, roles, options = {}) {
             const v = fieldValueOn(mAnn, mTier, node);
             if (v) mFields[nameOf(node)] = v;
           }
-          return { form, morphType, fields: mFields };
+          return { form, morphType, fields: mFields, raw, named };
         });
         // A template-made corpus (FieldWorks writes one) carries a morph
         // annotation under every word whether or not anyone has segmented it.
@@ -1520,16 +1520,19 @@ function buildGroup(files, nodes, roles, options = {}) {
         const kept = read.filter((m) => m.form || m.morphType || Object.keys(m.fields).length);
         // One morph that is only the word again, with no type and no values,
         // is no segmentation: our own export writes one for every word nobody
-        // segmented, and an unsegmented word has no morpheme of its own.
+        // segmented, and an unsegmented word has no morpheme of its own. A
+        // morph spelled exactly as its word is the word again too, joint and
+        // all, so a truncated word such as "go-" stays unanalyzed.
         const [only] = kept;
+        const text = body.slice(span.beginU16, span.endU16);
         const bare =
           kept.length === 1 &&
-          !only.morphType &&
           !Object.keys(only.fields).length &&
-          sameName(only.form, body.slice(span.beginU16, span.endU16));
-        let morphemes = kept;
+          ((!only.morphType && sameName(only.form, text)) ||
+            (!only.named && sameName(only.raw, text.trim())));
+        let morphemes = kept.map(({ form, morphType, fields }) => ({ form, morphType, fields }));
         if (bare) morphemes = [];
-        else if (kept.length === 1 && !only.form) morphemes = [{ ...only, form: null }];
+        else if (kept.length === 1 && !only.form) morphemes = [{ ...morphemes[0], form: null }];
         words.push({
           begin: toCp(span.beginU16),
           end: toCp(span.endU16),
