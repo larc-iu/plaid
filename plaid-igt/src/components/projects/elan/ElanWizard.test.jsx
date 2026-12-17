@@ -638,3 +638,121 @@ describe('the polish round', () => {
     ]);
   });
 });
+
+// `utt` sentences, `wd` words, `mb` morphemes with glosses `gl`, and a part
+// of speech `ps` of each word.
+const glossed = () => {
+  const ref = (id, of, v, prev) =>
+    `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>los perros</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="utt">${ref('w1', 'a1', 'los')}${ref('w2', 'a1', 'perros', 'w1')}</TIER>
+<TIER TIER_ID="mb" LINGUISTIC_TYPE_REF="sub" PARENT_REF="wd">${ref('m1', 'w1', 'lo')}${ref('m2', 'w1', '-s', 'm1')}${ref('m3', 'w2', 'perro')}${ref('m4', 'w2', '-s', 'm3')}</TIER>
+<TIER TIER_ID="gl" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb">${ref('g1', 'm1', 'the')}${ref('g2', 'm2', 'PL')}${ref('g3', 'm3', 'dog')}${ref('g4', 'm4', 'PL')}</TIER>
+<TIER TIER_ID="ps" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="wd">${ref('p1', 'w1', 'DET')}${ref('p2', 'w2', 'N')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+};
+
+describe('the gloss and the vocabulary', () => {
+  const realGet = auth.client.projects.get;
+  afterEach(() => {
+    auth.client.projects.get = realGet;
+    delete auth.client.vocabLayers;
+  });
+  const nextTo = async (name) => {
+    for (let i = 0; i < 10 && title() !== name; i += 1) await press('Next');
+    expect(title()).toBe(name);
+  };
+  const pick = (label) =>
+    view.step(async () => {
+      radios()
+        .find((r) => r.label === label)
+        .el.click();
+      await settle();
+    });
+  const box = () =>
+    [...card().querySelectorAll('label')].find((l) => l.querySelector('input[type="checkbox"]'));
+
+  it('offers Gloss on a tier under the morphemes, unchecked, and not on a word’s', async () => {
+    await openWith([new File([glossed()], 'a.eaf')]);
+    await nextTo('gl');
+    expect(radios().map((r) => r.label)).toEqual(['new morpheme field', 'Gloss', 'Skip']);
+    expect(checked()).toBe('new morpheme field');
+    await pick('Gloss');
+    expect(checked()).toBe('Gloss');
+    await press('Next');
+    expect(title()).toBe('ps');
+    expect(radios().map((r) => r.label)).not.toContain('Gloss');
+  });
+
+  it('with a gloss, has Create vocabulary ticked on the review with its entries, and one click opts out', async () => {
+    await openWith([new File([glossed()], 'a.eaf')]);
+    await nextTo('gl');
+    await pick('Gloss');
+    await nextTo('Review');
+    const select = card().querySelector('select[aria-label="What gl becomes"]');
+    expect(select.selectedOptions[0].textContent).toBe('Gloss');
+    // lo "the", perro "dog", and one s "PL" for both.
+    expect(box().textContent).toBe('Create vocabulary3 entries');
+    expect(box().querySelector('input').checked).toBe(true);
+    await view.step(async () => {
+      box().querySelector('input').click();
+      await settle();
+    });
+    expect(box().querySelector('input').checked).toBe(false);
+    await press('Import 1 document');
+    expect(plans.at(-1).vocabulary).toBeNull();
+  });
+
+  it('imports with the vocabulary made from the gloss while the box is ticked', async () => {
+    await openWith([new File([glossed()], 'a.eaf')]);
+    await nextTo('gl');
+    await pick('Gloss');
+    await nextTo('Review');
+    await press('Import 1 document');
+    expect(plans.at(-1).vocabulary).toEqual({ glossFields: ['gl'] });
+  });
+
+  it('has no box without a gloss, and a gloss set on the review brings it', async () => {
+    await openWith([new File([glossed()], 'a.eaf')]);
+    await nextTo('Review');
+    expect(box()).toBeUndefined();
+    await view.step(async () => {
+      const select = card().querySelector('select[aria-label="What gl becomes"]');
+      select.value = '__gloss__';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+    });
+    expect(box().textContent).toBe('Create vocabulary3 entries');
+  });
+
+  it('in a project with a vocabulary, adds to it and counts the morphemes linked to its entries', async () => {
+    auth.client.projects.get = async () => ({
+      id: 'p1',
+      name: 'Corpus',
+      vocabs: [{ id: 'v1', name: 'Lexicon', project: 'p1', config: {} }],
+    });
+    auth.client.vocabLayers = {
+      get: async () => ({
+        id: 'v1',
+        name: 'Lexicon',
+        project: 'p1',
+        config: { igt: { fields: { gloss: { inline: true, role: 'gloss' } } } },
+        items: [{ id: 'e1', form: 'Perro', metadata: { gloss: 'dog' } }],
+      }),
+    };
+    await openWith([new File([glossed()], 'a.eaf')]);
+    await nextTo('gl');
+    await pick('Gloss');
+    await nextTo('Review');
+    expect(box().textContent).toBe(
+      'Add to “Lexicon”2 new entries, 1 morpheme linked to an entry already there',
+    );
+  });
+});

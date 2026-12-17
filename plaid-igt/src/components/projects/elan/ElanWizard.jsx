@@ -15,8 +15,15 @@ import { Input } from '@ui/components/ui/input';
 import { cn } from '@ui/lib/utils';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { isEnter } from '@ui/lib/chords.js';
-import { t } from '@ui/lib/i18n.js';
-import { examplesOf, FILES_STEP, QUESTION, REVIEW_STEP, SEPARATE } from '@/import/elan/wizard';
+import { msg, t } from '@ui/lib/i18n.js';
+import {
+  examplesOf,
+  FILES_STEP,
+  glossFields,
+  QUESTION,
+  REVIEW_STEP,
+  SEPARATE,
+} from '@/import/elan/wizard';
 import { fieldTierEntries, TEXT_FROM } from '@/import/elan/session';
 import { NAMED_ROLES, nodeLabel, ROLES, SCOPE_OF_ROLE } from '@/import/elan/schema';
 import { defaultFieldName } from '@/import/elan/buildDocuments';
@@ -39,6 +46,8 @@ import { AssistantChoice, AssistantTurn } from './ElanWizardAssistant.jsx';
 import { useWizardAssistant } from './useWizardAssistant.js';
 import { AssistantMark } from '@ui/components/assistant/PlaidMarks.jsx';
 import { useElanAdditionRun } from './useElanAdditionRun';
+import { useImportVocabulary } from './useImportVocabulary';
+import { glossFieldOf } from '@/import/analysisVocabulary';
 import { AdditionDone, AdditionStatus } from './ElanAdditionRun.jsx';
 import { useMediaDurations } from './useMediaDurations';
 import { useMediaSampleRates } from './useMediaSampleRates';
@@ -72,6 +81,18 @@ const FIELD_ROLE_OF_SCOPE = Object.fromEntries(
 );
 const ROLE_LABEL = Object.fromEntries(ROLE_CHOICES);
 const NEW_FIELD = '__new__';
+// The review's menu value of a tier that is the gloss: a morpheme field.
+const GLOSS = '__gloss__';
+// The menu, the gloss after the morpheme field.
+const MENU = ROLE_CHOICES.flatMap(([value, label]) =>
+  value === ROLES.MORPH_FIELD
+    ? [
+        [value, label],
+        [GLOSS, msg('Gloss')],
+      ]
+    : [[value, label]],
+);
+const MENU_LABEL = Object.fromEntries(MENU);
 
 /** A tier's example values, in the language font. */
 const Examples = ({ values }) =>
@@ -226,17 +247,21 @@ const TierStep = ({ q, index, count, fields, onAnswer }) => {
   // The name in the new field's box: the answer's when it is the new field.
   const [typed, setTyped] = useState(q.value.new ? q.value.name : (fresh?.name ?? ''));
   // A field answer that names none of the fields listed is the new one.
+  const gloss = !!q.value.gloss;
+  // name-ok: within one project, the answer against the fields offered
+  const names = (c) => c.name === q.value.name;
   const isNew =
-    !!q.value.new ||
-    (!!fresh &&
-      q.value.role === role &&
-      // name-ok: within one project, the answer against the fields offered
-      !q.candidates.some((c) => !c.new && c.role === role && c.name === q.value.name));
+    !gloss &&
+    (!!q.value.new ||
+      (!!fresh &&
+        q.value.role === role &&
+        !q.candidates.some((c) => !c.new && !c.gloss && c.role === role && names(c))));
   const chosen = (c) =>
-    c.new
-      ? isNew
-      : // name-ok: within one project, the answer against the fields offered
-        !isNew && c.role === q.value.role && (c.role !== role || c.name === q.value.name);
+    c.gloss
+      ? gloss
+      : c.new
+        ? isNew
+        : !isNew && !gloss && c.role === q.value.role && (c.role !== role || names(c));
   const ownFields = new Set((fields[q.level] ?? []).map((f) => f.name));
   const sub = [filesLine(q), t('{i} of {n}', { i: index + 1, n: count })]
     .filter(Boolean)
@@ -251,20 +276,24 @@ const TierStep = ({ q, index, count, fields, onAnswer }) => {
       <div className="flex flex-col gap-2">
         {q.candidates.map((c) => (
           <Option
-            key={c.new ? NEW_FIELD : `${c.role}:${c.name ?? ''}`}
+            key={c.new ? NEW_FIELD : c.gloss ? GLOSS : `${c.role}:${c.name ?? ''}`}
             name={q.id}
             checked={chosen(c)}
             onChoose={() =>
               onAnswer(
                 c.new
                   ? { role, name: typed, new: true }
-                  : c.name != null
-                    ? { role: c.role, name: c.name }
-                    : { role: c.role },
+                  : c.gloss
+                    ? { role: c.role, name: c.name, gloss: true }
+                    : c.name != null
+                      ? { role: c.role, name: c.name }
+                      : { role: c.role },
               )
             }
           >
-            {c.new ? (
+            {c.gloss ? (
+              <span className="font-medium">{t('Gloss')}</span>
+            ) : c.new ? (
               <span className="flex flex-wrap items-baseline gap-x-2">
                 <input
                   aria-label={t('Field name')}
@@ -376,10 +405,11 @@ const SELECT = 'h-8 rounded-md border bg-background px-2 text-sm';
 const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
   const s = wiz.session;
   const layouts = rowsByLayout(s);
-  const setRow = (key, role, name) =>
-    wiz.answer(`row:${key}`, name != null ? { role, name } : { role });
+  const setRow = (key, role, name, gloss = false) =>
+    wiz.answer(`row:${key}`, name != null ? { role, name, ...(gloss ? { gloss } : {}) } : { role });
   const tierRow = (row) => {
     const role = s.roles[row.key] ?? ROLES.OFF;
+    const isGloss = (s.gloss ?? []).includes(row.key);
     const name = s.fieldNames[row.key] ?? '';
     const label = nodeLabel(row);
     const from = build?.textFrom?.[row.key];
@@ -414,18 +444,21 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
               aria-label={t('What {name} becomes', { name: label })}
               className={SELECT}
               disabled={disabled}
-              value={role}
-              onChange={(e) =>
+              value={isGloss ? GLOSS : role}
+              onChange={(e) => {
+                const value = e.target.value;
+                const next = value === GLOSS ? ROLES.MORPH_FIELD : value;
                 setRow(
                   row.key,
-                  e.target.value,
-                  NAMED_ROLES.has(e.target.value) ? name || defaultFieldName(row) : null,
-                )
-              }
+                  next,
+                  NAMED_ROLES.has(next) ? name || defaultFieldName(row) : null,
+                  value === GLOSS,
+                );
+              }}
             >
-              {ROLE_CHOICES.map(([value]) => (
+              {MENU.map(([value]) => (
                 <option key={value} value={value}>
-                  {t(ROLE_LABEL[value])}
+                  {t(MENU_LABEL[value])}
                 </option>
               ))}
             </select>
@@ -438,7 +471,7 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
                 fields={fields}
                 inventory={inventory}
                 disabled={disabled}
-                onName={(n) => setRow(row.key, role, n)}
+                onName={(n) => setRow(row.key, role, n, isGloss)}
               />
             )}
             {role === ROLES.ORTHOGRAPHY && (
@@ -610,10 +643,13 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
       );
       return { ...fresh, ...placed };
     };
+    // The project's morpheme field tied to the entries' gloss, which the
+    // Gloss answer names.
+    const glossField = glossFieldOf(project);
     return {
       fields,
       names,
-      options: { fields: names, newName, schema: { skipEmptyTiers: true, namesFor } },
+      options: { fields: names, newName, glossField, schema: { skipEmptyTiers: true, namesFor } },
     };
   });
 
@@ -632,6 +668,14 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
   const conversion = useRecordingConversion(wiz.setMediaFiles);
   const durations = useMediaDurations(wiz.mediaFiles);
   const sampleRates = useMediaSampleRates(wiz.mediaFiles);
+  const glosses = glossFields(wiz.session);
+  const vocab = useImportVocabulary({ client, project, build: wiz.build, glossFields: glosses });
+  // The box on Review, ticked until the person says otherwise.
+  const [makeVocab, setMakeVocab] = useState(true);
+  const vocabulary =
+    makeVocab && vocab.counts && vocab.counts.entries + vocab.counts.links > 0
+      ? { glossFields: glosses }
+      : null;
   const run = useElanAdditionRun({
     client,
     projectId,
@@ -706,7 +750,9 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
       build: wiz.build,
       mixQuality,
       proposeServiceDefaults: newProject,
+      vocabulary,
       mapping: {
+        vocabulary,
         roles: wiz.session.roles,
         fieldNames: wiz.session.fieldNames,
         textFrom: Object.fromEntries(
@@ -897,6 +943,32 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
                 </p>
               )}
               {/* What is not imported is the table's muted rows. */}
+              {vocab.counts && vocab.counts.entries + vocab.counts.links > 0 && (
+                <label className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="relative top-0.5 accent-primary"
+                    checked={makeVocab}
+                    disabled={!editable}
+                    onChange={(e) => setMakeVocab(e.target.checked)}
+                  />
+                  <span className="font-medium">
+                    {vocab.target
+                      ? t('Add to “{name}”', { name: vocab.target.name })
+                      : t('Create vocabulary')}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {vocab.target
+                      ? t(
+                          '{n, plural, one {# new entry} other {# new entries}}, {m, plural, one {# morpheme linked to an entry already there} other {# morphemes linked to entries already there}}',
+                          { n: vocab.counts.entries, m: vocab.counts.links },
+                        )
+                      : t('{n, plural, one {# entry} other {# entries}}', {
+                          n: vocab.counts.entries,
+                        })}
+                  </span>
+                </label>
+              )}
               <ElanProblems
                 batch={{ build: wiz.build, problems: wiz.problems }}
                 plain

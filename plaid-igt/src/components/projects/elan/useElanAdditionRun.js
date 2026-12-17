@@ -17,6 +17,7 @@ import { doneForRetry, ELAN_OPERATION, planElanAddition } from '../../../import/
 import { ingestLimitsFor, ingestStructure, splitForIngest } from '../../../import/ingest';
 import { ImportCancelled, priorImports, rereadPriorImports } from '../../../import/stamps';
 import { elanTally } from '../../../import/elan/tally';
+import { vocabularyTarget } from '../../../import/analysisVocabulary';
 import { mixFiles } from '@/domain/media/mixRecordings';
 import { t } from '@ui/lib/i18n.js';
 
@@ -77,8 +78,16 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
    * Run the import of `build`. `mapping` is what the build was made with
    * (roles, field names, text sources, files), which a retry compares.
    * `proposeServiceDefaults` for a project made empty for this import.
+   * `vocabulary`, `{glossFields}`, makes the vocabulary from the analysis,
+   * into the project's own as read now.
    */
-  const start = async ({ build, mapping, mixQuality, proposeServiceDefaults = false }) => {
+  const start = async ({
+    build,
+    mapping,
+    mixQuality,
+    proposeServiceDefaults = false,
+    vocabulary = null,
+  }) => {
     const withMode = { ...mapping, priorMode };
     // A retry reads the project afresh: the screen's listing may not have
     // caught up with what the stopped run made.
@@ -97,10 +106,14 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
         project: retrying ? await client.projects.get(projectId) : project,
         prior: retrying || !prior ? await priorImports(client, projectId) : prior,
       };
+      // The vocabulary the entries go into, with its entries, read now.
+      const target = vocabulary ? vocabularyTarget(snapshot.project) : null;
+      if (target) snapshot.vocabularies = [await client.vocabLayers.get(target.id, true)];
       const structure = planElanAddition(build, snapshot, {
         priorMode,
         done: doneForRetry(finished, withMode),
         proposeServiceDefaults,
+        vocabulary,
       });
       const onWarning = (text, { document }) => setLog((l) => [...l, { text, document }]);
       for (const w of structure.warnings) onWarning(w.text, w);

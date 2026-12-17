@@ -219,5 +219,8 @@
   "Ask the assistant": "Demander à l’assistant",
   "Waiting for the assistant": "En attente de l’assistant",
   "Reply": "Réponse",
-  "Choose myself": "Choisir moi-même"
+  "Choose myself": "Choisir moi-même",
+  "Add to “{name}”": "Ajouter à « {name} »",
+  "{n, plural, one {# entry} other {# entries}}": "{n, plural, one {# entrée} other {# entrées}}",
+  "{n, plural, one {# new entry} other {# new entries}}, {m, plural, one {# morpheme linked to an entry already there} other {# morphemes linked to entries already there}}": "{n, plural, one {# nouvelle entrée} other {# nouvelles entrées}}, {m, plural, one {# morphème lié à une entrée existante} other {# morphèmes liés à des entrées existantes}}"
 }
