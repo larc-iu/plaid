@@ -69,7 +69,11 @@ export async function seedUdDoc(name, body, words, sentences) {
     sentenceIds,
     projectId: project.id,
     documentId: doc.id,
+    textId: text.id,
     morphIds,
+    wordIds: results[1].body.ids,
+    textLayerId: info.textLayer.id,
+    wordLayerId: info.wordTokenLayer.id,
     layers: {
       form: info.formLayer.id,
       lemma: info.lemmaLayer.id,
