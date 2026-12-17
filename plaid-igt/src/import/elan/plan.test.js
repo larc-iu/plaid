@@ -387,7 +387,11 @@ describe('service defaults on a new ELAN project', () => {
   it('are proposed from the fields the first addition makes, over none', () => {
     const empty = planEmptyElanProject('Corpus', { mint: counter() }).project;
     expect(empty.config.igt.serviceDefaults).toBeUndefined();
-    const plan = planElanAddition(BUILD, { project: empty, prior: prior({}) });
+    const plan = planElanAddition(
+      BUILD,
+      { project: empty, prior: prior({}) },
+      { proposeServiceDefaults: true },
+    );
     const set = plan.project.setConfig.find((c) => c.key === 'serviceDefaults');
     expect(set).toMatchObject({ namespace: 'igt', expected: null });
     const translation = plan.project.textLayers
@@ -400,7 +404,17 @@ describe('service defaults on a new ELAN project', () => {
   it('are left alone on a project that has some', () => {
     const empty = planEmptyElanProject('Corpus', { mint: counter() }).project;
     const set = { ...empty, config: { igt: { ...empty.config.igt, serviceDefaults: {} } } };
-    const plan = planElanAddition(BUILD, { project: set, prior: prior({}) });
+    const plan = planElanAddition(
+      BUILD,
+      { project: set, prior: prior({}) },
+      { proposeServiceDefaults: true },
+    );
+    expect(plan.project.setConfig.map((c) => c.key)).not.toContain('serviceDefaults');
+  });
+
+  it('are never written when documents are added to a project', () => {
+    const empty = planEmptyElanProject('Corpus', { mint: counter() }).project;
+    const plan = planElanAddition(BUILD, { project: empty, prior: prior({}) });
     expect(plan.project.setConfig.map((c) => c.key)).not.toContain('serviceDefaults');
   });
 });

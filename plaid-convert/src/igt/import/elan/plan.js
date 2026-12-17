@@ -205,12 +205,16 @@ export const planEmptyElanProject = (projectName, options) =>
  * Documents added to the project `snapshot.project` from the files: the
  * fields and orthographies the build names that the project lacks, the
  * document metadata it does not list, the languages when the project names
- * none, the service defaults its new fields propose when the project has
- * none, and each document, with what an
+ * none, with `proposeServiceDefaults` (a project made empty for this
+ * import) the service defaults its new fields propose, and each document, with what an
  * earlier import of the same file left (`snapshot.prior`) kept, replaced or
  * copied as `priorMode` says. `done` as in `planDocuments`.
  */
-export function planElanAddition(build, snapshot, { priorMode = 'skip', done = [], mint } = {}) {
+export function planElanAddition(
+  build,
+  snapshot,
+  { priorMode = 'skip', done = [], mint, proposeServiceDefaults = false } = {},
+) {
   requireMint(mint, 'planElanAddition');
   const read = snapshot.project;
   const added = planNewFields(read, missingFields(read, build.schema.fields), { mint });
@@ -231,10 +235,11 @@ export function planElanAddition(build, snapshot, { priorMode = 'skip', done = [
       expected: listed ?? null,
     });
   }
-  // A project with no service defaults yet, as a new ELAN project is, gets
-  // the ones its new fields propose, as a project setup makes them.
+  // A project made empty for this import gets the service defaults its new
+  // fields propose, as a project setup makes them, unless it has some.
+  // Documents added to any other project write none.
   const defaults = read.config?.[IGT_NAMESPACE]?.serviceDefaults;
-  if (defaults == null && added.length) {
+  if (proposeServiceDefaults && defaults == null && added.length) {
     const proposed = proposeServiceFieldDefaults(
       added.map(({ field, layer }) => ({
         name: field.name,

@@ -7,7 +7,7 @@
 // wizard, and a project whose import did not finish does not open here.
 
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { Breadcrumb } from '@ui/components/shared/Breadcrumb.jsx';
 import { ProjectTartan } from '@ui/components/shared/ProjectTartan.jsx';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
@@ -29,6 +29,8 @@ export const ImportElanWizard = () => {
   // neither stamped with its document version nor filed under its operation.
   const client = useClientApart(session);
   const { projectId } = useParams();
+  // Opened by New project from ELAN on the project it just made.
+  const newProject = !!useLocation().state?.newProject;
   const [project, setProject] = useState(null);
   const [loadError, setLoadError] = useState('');
   const allowed = useMaintainersOnly(projectId, project);
@@ -75,7 +77,12 @@ export const ImportElanWizard = () => {
           ]}
         />
         <h1 className={TYPE.page}>{t('Add documents from ELAN')}</h1>
-        <ElanWizard client={client} project={project} onProject={setProject} />
+        <ElanWizard
+          client={client}
+          project={project}
+          onProject={setProject}
+          newProject={newProject}
+        />
       </div>
     </div>
   );

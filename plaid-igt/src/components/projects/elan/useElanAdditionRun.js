@@ -76,8 +76,9 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
   /**
    * Run the import of `build`. `mapping` is what the build was made with
    * (roles, field names, text sources, files), which a retry compares.
+   * `proposeServiceDefaults` for a project made empty for this import.
    */
-  const start = async ({ build, mapping, mixQuality }) => {
+  const start = async ({ build, mapping, mixQuality, proposeServiceDefaults = false }) => {
     const withMode = { ...mapping, priorMode };
     // A retry reads the project afresh: the screen's listing may not have
     // caught up with what the stopped run made.
@@ -99,6 +100,7 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
       const structure = planElanAddition(build, snapshot, {
         priorMode,
         done: doneForRetry(finished, withMode),
+        proposeServiceDefaults,
       });
       const onWarning = (text, { document }) => setLog((l) => [...l, { text, document }]);
       for (const w of structure.warnings) onWarning(w.text, w);
