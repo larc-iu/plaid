@@ -5,14 +5,13 @@ import { SegmentedControl } from '@ui/components/shared/SegmentedControl.jsx';
 import { compareNames, textIncludes } from '@ui/domain/collation.js';
 import { notifyError } from '@ui/lib/notify.js';
 import { humanizeError } from '@ui/lib/errors.js';
-import { listOf, t, tc } from '@ui/lib/i18n.js';
+import { t, tc } from '@ui/lib/i18n.js';
 import { IGT_NAMESPACE, TRAINED_MODELS_SPLIT_KEY } from '@/domain/igtConfig';
 import {
   SPEECH_TASK,
   documentRows,
   overridesValue,
   readChannelDocuments,
-  readSplit,
   readSplitOverrides,
 } from '@/domain/trainedModels';
 import { unitName } from './labels.js';
@@ -39,14 +38,6 @@ const countLabel = (u) =>
       : u.level === 'morpheme'
         ? t('Checked sentences ({name}, morpheme field)', { name: u.name })
         : t('Checked sentences ({name})', { name: unitName(u) ?? '' });
-
-// A field in the list of those split by sentence, a tag unit's with its level.
-const fieldName = (u) =>
-  u.level === 'word'
-    ? t('{name} (word field)', { name: u.name })
-    : u.level === 'morpheme'
-      ? t('{name} (morpheme field)', { name: u.name })
-      : (unitName(u) ?? '');
 
 // The three positions of a document's setting. Automatic is no entry.
 const AUTO = 'auto';
@@ -153,16 +144,6 @@ export const ModelDocuments = ({
   // Counted only once a pass placed the documents: before that, or where a
   // pass did not count a document, nothing is said rather than a 0.
   const counted = channel !== null && channel.unit !== null;
-  // Fields with checked sentences, by how their test sentences are chosen. A
-  // field whose test documents hold too few of its checked sentences is
-  // split by sentence on its own, and the others keep the test documents.
-  const withData = units.filter((u) => (u.eligibleSentences ?? 0) > 0);
-  const bySentence =
-    readSplit(status).unit === 'document' ? withData.filter((u) => u.heldOutBy === 'sentence') : [];
-  // The time-alignment layer counts segments, the others sentences.
-  const sentenceFields = bySentence.filter((u) => u.task !== SPEECH_TASK);
-  const segmentFields = bySentence.filter((u) => u.task === SPEECH_TASK);
-  const byDocument = withData.some((u) => u.heldOutBy === 'document');
 
   const columns = [
     {
@@ -239,31 +220,9 @@ export const ModelDocuments = ({
 
   return (
     <div className="flex flex-col gap-3">
-      {sentenceFields.length > 0 && (
-        <p className="text-sm text-muted-foreground" data-testid="documents-by-sentence">
-          {t('{fields}: too few checked sentences in the test documents, split by sentence.', {
-            fields: listOf(sentenceFields.map(fieldName)),
-          })}
-        </p>
-      )}
-      {segmentFields.length > 0 && (
-        <p className="text-sm text-muted-foreground" data-testid="documents-by-segment">
-          {t('{fields}: too few checked segments in the test documents, split by segment.', {
-            fields: listOf(segmentFields.map((u) => unitName(u) ?? '')),
-          })}
-        </p>
-      )}
-      {(bySentence.length === 0 || byDocument) && (
-        <p className="text-sm text-muted-foreground" data-testid="documents-intro">
-          {bySentence.length
-            ? t(
-                'The other fields use the same test documents, whose sentences are kept out of training.',
-              )
-            : t(
-                'All models use the same test documents, whose sentences are kept out of training.',
-              )}
-        </p>
-      )}
+      <p className="text-sm text-muted-foreground" data-testid="documents-intro">
+        {t('All models use the same test documents, whose sentences are kept out of training.')}
+      </p>
       <DataTable
         id="model-documents"
         scope={projectId}

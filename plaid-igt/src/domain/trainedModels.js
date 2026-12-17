@@ -8,12 +8,10 @@
 //     {version: 2, checkedAt, serviceId,
 //      split?: {unit: 'document' | 'sentence', heldOutDocuments: [document id]},
 //      units: {<unit id>: {task, layerId?, state, reason?, eligibleSentences?,
-//        minimumSentences, nextTrainingSentences, heldOutBy?, model?, history: [...],
+//        minimumSentences, nextTrainingSentences, model?, history: [...],
 //        mainScore?, mainScoreBetter?, language?, about?}}}
-//     `heldOutBy` is the field's own split, 'document' or 'sentence': a field
-//     whose test documents hold too few of its checked sentences is split by
-//     sentence. A model block with `testSetChanged: true` has its score over
-//     an earlier test set.
+//     Every unit is split by the project's `split`. A model block with
+//     `testSetChanged: true` has its score over an earlier test set.
 //   config.igt.trainedModels        the switches: {fields: {<layer id>: true}},
 //                                    a field trains only when its id maps to
 //                                    exactly true.
@@ -282,7 +280,6 @@ const unknownUnit = (field) => ({
   model: null,
   history: [],
   layerId: field.id,
-  heldOutBy: null,
   about: null,
   mainScore: null,
   mainScoreBetter: null,
@@ -307,8 +304,7 @@ const alignmentLayer = (project) => {
  * shown only for a field the project still has, named by that field, in the
  * project's field order. A row is `{unitId, task, name, state, reason,
  * eligibleSentences, minimumSentences, nextTrainingSentences, model, history,
- * layerId, heldOutBy, about, mainScore, mainScoreBetter, language, level}`.
- * `heldOutBy` is `'document'`, `'sentence'` or null. `mainScore` is the
+ * layerId, about, mainScore, mainScoreBetter, language, level}`. `mainScore` is the
  * key of the score to headline, on a unit whose task gives a list of scores
  * (translation, speech-to-text), else null. `mainScoreBetter` is `'higher'`
  * or `'lower'`, the direction in which that score is better, or null.
@@ -348,7 +344,6 @@ export const modelTasks = (project) => {
       model: isObject(u.model) ? u.model : null,
       history: historyRows(u),
       layerId: str(u.layerId),
-      heldOutBy: ['document', 'sentence'].includes(u.heldOutBy) ? u.heldOutBy : null,
       about: aboutModel(u.about),
       mainScore: str(u.mainScore),
       mainScoreBetter: ['higher', 'lower'].includes(u.mainScoreBetter) ? u.mainScoreBetter : null,
@@ -1201,10 +1196,9 @@ const VERSION_KEYS = {
  * - `plugin`: the method's id (`plugin / id`), or null.
  * - `trigger`: the code of what started it, or null.
  * - `language`: a translation's target, or null.
- * - `split`: `{unit, share, eligible, train, test, testDocuments, tooFew}`,
- *   each null when not given. `share` is the share of documents set aside
- *   for testing. `tooFew` is true for a field split by sentence because the
- *   test documents held too few of its checked sentences.
+ * - `split`: `{unit, share, eligible, train, test, testDocuments}`, each
+ *   null when not given. `share` is the share of documents set aside for
+ *   testing.
  * - `overrides`: `{train, test}`, document ids set by hand to each side.
  * - `method`: `[{key, value}]`, the method's own settings and rows: settings
  *   under the method's own id (`<id>.epochs`, shown without the prefix) and
@@ -1255,7 +1249,6 @@ export const trainingDetails = (answer) => {
       train: num(value('split', 'trainSentences')),
       test: num(value('split', 'heldOutSentences')),
       testDocuments: num(value('split', 'heldOutIds')),
-      tooFew: value('split', 'tooFewHeldOut') === true,
     },
     overrides,
     method,

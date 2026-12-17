@@ -530,7 +530,7 @@ const STATE_LINES = {
   'training-failed': msg('The field trains again once its checked sentences change.'),
   'predicts-nothing': msg('The field trains again once its checked sentences change.'),
   'last-run-failed': msg('The field trains again once its checked sentences change.'),
-  'nothing-to-score': msg('Too few checked sentences to both train and test a model.'),
+  'nothing-to-score': msg('No checked sentences to test a model on, or none to train it on.'),
 };
 const SPEECH_STATE_LINES = {
   'incumbent-could-not-be-scored': msg(
@@ -545,7 +545,7 @@ const SPEECH_STATE_LINES = {
   'training-failed': msg('Training starts again once the checked segments change.'),
   'predicts-nothing': msg('Training starts again once the checked segments change.'),
   'last-run-failed': msg('Training starts again once the checked segments change.'),
-  'nothing-to-score': msg('Too few checked segments to both train and test a model.'),
+  'nothing-to-score': msg('No checked segments to test a model on, or none to train it on.'),
 };
 
 /** A unit's state reason as a sentence on its card, or null. */

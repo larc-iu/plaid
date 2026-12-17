@@ -768,7 +768,7 @@ describe('a unit block', () => {
         history: [],
         nextTrainingSentences: null,
       }),
-    ).toBe('Too few checked sentences to both train and test a model.');
+    ).toBe('No checked sentences to test a model on, or none to train it on.');
     // A failed training waits for its data to change where no count is given.
     expect(await say({ reason: 'last-run-failed', nextTrainingSentences: null })).toBe(
       'The field trains again once its checked sentences change.',
@@ -1714,36 +1714,27 @@ describe("a training's page", () => {
     );
   });
 
-  it('says why a field was split by sentence', async () => {
-    const rows = (tooFew) => [
-      { group: 'split', key: 'unit', value: 'sentence' },
-      ...(tooFew ? [{ group: 'split', key: 'tooFewHeldOut', value: true }] : []),
-    ];
-    for (const [tooFew, line] of [
-      [
-        true,
-        'Too few checked sentences in the test documents: test sentences come from across the project.',
-      ],
-      [
-        false,
-        'Too few documents to set whole ones aside: test sentences come from across the project.',
-      ],
-    ]) {
-      const client = fakeClient({
-        answer: (d) =>
-          d.action === 'recipe'
-            ? { unitId: 'g1', runId: 'r3', rows: rows(tooFew) }
-            : reportAnswer(REPORT_SENTENCES(2))(d),
-      });
-      const v = await mount(project(status({ g1: unit() })), {
-        path: '/projects/p1?tab=models&training=r3',
-        client,
-      });
-      await settle(v);
-      await v.step(async () => byText(v.container, 'button', 'Training details').click());
-      await settle(v);
-      expect(texts(v.container, '[data-testid="training-data"] p')).toContain(line);
-    }
+  it('says why a training was split by sentence', async () => {
+    const client = fakeClient({
+      answer: (d) =>
+        d.action === 'recipe'
+          ? {
+              unitId: 'g1',
+              runId: 'r3',
+              rows: [{ group: 'split', key: 'unit', value: 'sentence' }],
+            }
+          : reportAnswer(REPORT_SENTENCES(2))(d),
+    });
+    const v = await mount(project(status({ g1: unit() })), {
+      path: '/projects/p1?tab=models&training=r3',
+      client,
+    });
+    await settle(v);
+    await v.step(async () => byText(v.container, 'button', 'Training details').click());
+    await settle(v);
+    expect(texts(v.container, '[data-testid="training-data"] p')).toContain(
+      'Too few documents to set whole ones aside: test sentences come from across the project.',
+    );
   });
 
   it('shows only the scores a run carries, with no comparison column without one', async () => {
@@ -2248,49 +2239,20 @@ describe('the Documents tab', () => {
     );
   });
 
-  it('names a field split by sentence while the others use the test documents', async () => {
+  it('says once that every model uses the same test documents', async () => {
     const client = fakeClient({ answer: channel });
     const units = {
-      g1: unit({ heldOutBy: 'document' }),
-      g2: unit({ layerId: 'g2', heldOutBy: 'sentence', eligibleSentences: 30 }),
-      // No checked sentence: nothing to say of it.
-      tr: trUnit({ heldOutBy: 'sentence', eligibleSentences: 0 }),
-      // The time-alignment layer counts segments.
-      al: spUnit({ heldOutBy: 'sentence', eligibleSentences: 50 }),
+      g1: unit(),
+      g2: unit({ layerId: 'g2', eligibleSentences: 30 }),
+      tr: trUnit({ eligibleSentences: 0 }),
+      al: spUnit({ eligibleSentences: 50 }),
     };
     const v = await mount(project(status(units)), { path: at, client });
     await settle(v);
-    expect(v.container.querySelector('[data-testid="documents-by-sentence"]').textContent).toBe(
-      'Stem gloss: too few checked sentences in the test documents, split by sentence.',
-    );
-    expect(v.container.querySelector('[data-testid="documents-by-segment"]').textContent).toBe(
-      'Transcription: too few checked segments in the test documents, split by segment.',
-    );
-    expect(v.container.querySelector('[data-testid="documents-intro"]').textContent).toBe(
-      'The other fields use the same test documents, whose sentences are kept out of training.',
-    );
-    // Every field split by sentence: no test documents to speak of.
-    const w = await mount(
-      project(status({ g1: unit({ heldOutBy: 'sentence' }), g2: unit({ layerId: 'g2' }) })),
-      { path: at, client },
-    );
-    await settle(w);
-    expect(w.container.querySelector('[data-testid="documents-intro"]')).toBe(null);
-    expect(w.container.querySelector('[data-testid="documents-by-sentence"]').textContent).toBe(
-      'Gloss: too few checked sentences in the test documents, split by sentence.',
-    );
-    // A project split by sentence as a whole says nothing per field.
-    const x = await mount(
-      project(
-        status(
-          { g1: unit({ heldOutBy: 'sentence' }) },
-          { split: { unit: 'sentence', heldOutDocuments: [] } },
-        ),
-      ),
-      { path: at, client },
-    );
-    await settle(x);
-    expect(x.container.querySelector('[data-testid="documents-by-sentence"]')).toBe(null);
+    expect(texts(v.container, '[data-testid="documents-intro"]')).toEqual([
+      'All models use the same test documents, whose sentences are kept out of training.',
+    ]);
+    expect(v.container.querySelector('[data-testid="documents-by-sentence"]')).toBe(null);
   });
 
   it('finds a document by part of its name', async () => {
@@ -3518,8 +3480,8 @@ describe('the Tagging section', () => {
     const v = await mount(
       tagProject(
         status({
-          pos: tagUnit({ heldOutBy: 'sentence' }),
-          mpos: tagUnit({ layerId: 'mpos', level: 'morpheme', heldOutBy: 'sentence' }),
+          pos: tagUnit(),
+          mpos: tagUnit({ layerId: 'mpos', level: 'morpheme' }),
         }),
       ),
       { path: '/projects/p1?tab=models&models=documents', client },
@@ -3529,9 +3491,6 @@ describe('the Tagging section', () => {
       'Checked sentences (POS, word field)',
       'Checked sentences (POS, morpheme field)',
     ]);
-    expect(v.container.querySelector('[data-testid="documents-by-sentence"]').textContent).toBe(
-      'POS (word field) and POS (morpheme field): too few checked sentences in the test documents, split by sentence.',
-    );
   });
 
   it("shows the model's three figures, words for a word field", async () => {
