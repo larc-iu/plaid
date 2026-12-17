@@ -515,6 +515,16 @@ function placeChildren(childTier, parentTier) {
     .sort((a, b) => a.slotIndex - b.slotIndex || a.endSlotIndex - b.endSlotIndex);
   const childrenOf = new Map();
   const placed = new Set();
+  // A time subdivision is a chain of shared slots: the first child starts on
+  // its parent's start slot and each next one on the slot the one before it
+  // ends on. ELAN's FLEx import lists the inner slots, which have no time,
+  // after the parent's end slot in TIME_ORDER, where neither the times nor
+  // the order place them, so a child the two rules leave out is placed by
+  // the slot it starts on: the parent that starts there, or the parent of
+  // the child that ends there. It must end on a slot with no time or on its
+  // parent's end slot, so a child running on into the next parent lies in
+  // none.
+  const chain = new Map(bySlot.map((p) => [p.slotIndex, p]));
   for (const child of childTier.annotations) {
     let parent = null;
     if (isTimed(child)) {
@@ -525,7 +535,14 @@ function placeChildren(childTier, parentTier) {
       const p = lastAtOrBefore(bySlot, (a) => a.slotIndex, child.slotIndex);
       if (p && liesIn(child, p)) parent = p;
     }
+    if (!parent && isSlotted(child) && child.slotIndex !== child.endSlotIndex) {
+      const p = chain.get(child.slotIndex) ?? null;
+      if (p && (child.endMs == null || child.endSlotIndex === p.endSlotIndex)) parent = p;
+    }
     if (!parent) continue;
+    if (isSlotted(child) && child.endSlotIndex !== parent.endSlotIndex) {
+      chain.set(child.endSlotIndex, parent);
+    }
     placed.add(child);
     if (!childrenOf.has(parent.id)) childrenOf.set(parent.id, []);
     childrenOf.get(parent.id).push(child);

@@ -405,6 +405,39 @@ describe('the build', () => {
     expect(name(off)).not.toContain('story.wav');
   });
 
+  it('finds the words of a time subdivision whose inner slots TIME_ORDER lists last', () => {
+    // ELAN's FLEx import writes each word on a Time_Subdivision of its
+    // phrase: the first word starts on the phrase's start slot, each next
+    // one on the slot the one before ends on, the last ends on the phrase's
+    // end slot, and the inner slots, with no time, come after the phrase's
+    // end slot in TIME_ORDER.
+    const ann = (id, s1, s2, v) =>
+      `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${s1}" TIME_SLOT_REF2="${s2}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="3.0" FORMAT="3.0">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="ts1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="ts2" TIME_VALUE="100"/><TIME_SLOT TIME_SLOT_ID="ts3"/><TIME_SLOT TIME_SLOT_ID="ts4"/><TIME_SLOT TIME_SLOT_ID="ts5" TIME_VALUE="100"/><TIME_SLOT TIME_SLOT_ID="ts6" TIME_VALUE="200"/><TIME_SLOT TIME_SLOT_ID="ts7"/></TIME_ORDER>
+<TIER TIER_ID="phrase" LINGUISTIC_TYPE_REF="phrase">${ann('p1', 'ts1', 'ts2', '1')}${ann('p2', 'ts5', 'ts6', '2')}</TIER>
+<TIER TIER_ID="word" LINGUISTIC_TYPE_REF="word" PARENT_REF="phrase">${ann('w1', 'ts1', 'ts3', 'los')}${ann('w2', 'ts3', 'ts4', 'perros')}${ann('w3', 'ts4', 'ts2', 'corren')}${ann('w4', 'ts5', 'ts7', 'ya')}${ann('w5', 'ts7', 'ts6', 'no')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="phrase" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="word" CONSTRAINTS="Time_Subdivision" TIME_ALIGNABLE="true"/>
+<CONSTRAINT STEREOTYPE="Time_Subdivision"/>
+</ANNOTATION_DOCUMENT>`;
+    let s = adoptBatch(emptySession(), [readEaf(xml, 'flex.eaf')]);
+    s = setRole(s, keyOf(s, 'phrase'), ROLES.UTTERANCE);
+    s = setRole(s, keyOf(s, 'word'), ROLES.WORD);
+    const build = sessionBuild(s, { media: matchMediaFiles(s.files, []) });
+    const [doc] = build.documents;
+    expect(doc.words.map((w) => doc.body.slice(w.begin, w.end))).toEqual([
+      'los',
+      'perros',
+      'corren',
+      'ya',
+      'no',
+    ]);
+    expect(english(build.warnings)).toEqual([]);
+  });
+
   it('is null while the mapping is refused', () => {
     let s = adoptBatch(emptySession(), [readEaf(TREE, 'story.eaf')]);
     s = setRole(s, keyOf(s, 'tx'), ROLES.OFF);

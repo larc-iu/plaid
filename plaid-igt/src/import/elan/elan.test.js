@@ -3446,10 +3446,12 @@ describe('the rules that place a time-aligned child', () => {
     expect(doc.warnings).toContain('W: skipped 1 annotation that lies in no annotation of T.');
   });
 
-  it('places no child whose slots run backwards, rather than one in two utterances', () => {
-    // The inner slots listed after everything else, which ELAN does not do:
-    // the last word of the first utterance would otherwise run from a late
-    // slot back to its parent's end and lie in every later utterance too.
+  it('places the words of a subdivision whose inner slots are listed last by their shared slots', () => {
+    // The inner slots listed after everything else, as ELAN's FLEx import
+    // writes them: the order of TIME_ORDER cannot place the words, so each
+    // goes where its chain of shared slots starts, and the last word of the
+    // first utterance, which runs from a late slot back to its parent's end,
+    // lies in that utterance only.
     const xml = subdivided(
       [
         ['t1', 0],
@@ -3473,8 +3475,12 @@ describe('the rules that place a time-aligned child', () => {
       ],
     );
     const doc = buildFrom([[xml, 'x.eaf']]).build.documents[0];
-    expect(doc.words).toEqual([]);
-    expect(doc.warnings).toEqual(['W: skipped 5 annotations that lie in no annotation of T.']);
+    expect(wordsOf(doc)).toEqual(['aa', 'bb', 'cc', 'cc', 'ee']);
+    expect(doc.sentences.map((s) => doc.body.slice(s.begin, s.end).trim())).toEqual([
+      'aa bb cc',
+      'cc ee',
+    ]);
+    expect(doc.warnings).toEqual([]);
   });
 
   it('places a child whose middle is on the boundary of two parents in the later one only', () => {
