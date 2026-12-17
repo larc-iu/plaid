@@ -140,7 +140,8 @@ export const AssistantChat = ({
   onClearFocus,
   // A new conversation a screen asked for (subject.js `useStartConversation`),
   // as `{seq}` with `seq` new for each press, and how to let go of it once
-  // taken.
+  // taken. With `draft`, a first message put in the box for the reader to
+  // send (the Assistant tab's `assistantDraftState`), never sent for them.
   fresh = null,
   onFreshTaken,
   // Put the chat away. Rendered as the last thing in the header, where the
@@ -557,6 +558,7 @@ export const AssistantChat = ({
     if (!fresh) return;
     freshFor.current = projectIdRef.current;
     startNew();
+    if (typeof fresh.draft === 'string') setInput(fresh.draft);
     onFreshTaken?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fresh]);

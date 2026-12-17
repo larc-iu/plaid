@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, PanelRightOpen, Plus } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '../../lib/utils.js';
 import { appRoutes } from '../../lib/uiConfig.js';
 import { Badge } from '../ui/badge.jsx';
@@ -11,7 +11,7 @@ import { assistantOffered } from './assistantGate.js';
 import { useOpenAssistant } from './subject.js';
 import { runByLine, useAssistantAvailable } from './useAssistantAvailable.js';
 import { useWideEnoughToDock } from './useDock.js';
-import { useConversationParam } from './conversationParam.js';
+import { draftOf, useConversationParam } from './conversationParam.js';
 import { t } from '../../lib/i18n.js';
 import {
   AllProjectsSwitch,
@@ -75,6 +75,13 @@ export const AssistantTab = ({
   adapter,
 }) => {
   const [convId, setConvId] = useConversationParam();
+  // A first message a link handed over (assistantDraftState): a new
+  // conversation with it in the box, once.
+  const { state } = useLocation();
+  const [fresh, setFresh] = useState(() => {
+    const draft = draftOf(state);
+    return draft ? { seq: 1, draft } : null;
+  });
   // Phone width only: whether the list is unfolded. Wider, it always shows.
   const [listShown, setListShown] = useState(false);
   const listOpen = listShown || !convId;
@@ -92,6 +99,8 @@ export const AssistantTab = ({
         adapter={adapter}
         conversationId={convId}
         onConversationId={setConvId}
+        fresh={fresh}
+        onFreshTaken={() => setFresh(null)}
         renderSidebar={({ listProps, allProjects, setAllProjects, startNew }) => (
           <aside className="flex max-h-48 w-full shrink-0 flex-col rounded-lg border bg-card sm:max-h-none sm:w-64">
             <div className="flex items-center justify-between border-b px-3 py-2">
