@@ -147,6 +147,21 @@ export const AnnotationEditor = () => {
   // Each sentence's read-only gloss line, null where it has none
   // (interlinearRows.js). A sentence keeps its object while it reads the same.
   const interlinear = shown?.interlinear;
+  // The morph types of the vocabulary entries the line's morphemes are
+  // linked to, read once per document when it has another app's morphemes,
+  // and handed to a past state on screen as well. Reads, never writes.
+  useEffect(() => {
+    let live = true;
+    doc
+      ?.loadEntryTypes()
+      .then((types) => {
+        if (live && types && shown && shown !== doc) shown.setEntryTypes(types);
+      })
+      .catch((err) => console.warn('Could not read the vocabularies:', err));
+    return () => {
+      live = false;
+    };
+  }, [doc, shown]);
   // Keyed on the rows, not the instance: a ConlluDocument mutates in place and
   // keeps its identity, and only its getters change. The document builds every
   // row anew on each change to its data, so the rows are shared with the last

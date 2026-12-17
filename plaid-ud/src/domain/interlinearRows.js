@@ -10,27 +10,55 @@
 // the token's only word. The words of a multi-word token get nothing, and so
 // does a word on no token.
 //
+// A line keeps its place in every sentence while it has a value in any
+// sentence of the document, so the lines stand in the same order under every
+// sentence: a sentence the first gloss field leaves empty shows that line
+// empty rather than the second field in its place. Only a line empty in
+// every sentence is left out.
+//
+// A morpheme linked to a vocabulary entry joins by the entry's morph type
+// (`entryTypes`, read by ConlluDocument.loadEntryTypes), as plaid-igt and
+// plaid-umr draw it.
+//
 // Nothing here writes. A pure function of the rows and the layer info, kept
 // per sentence while what it read is the same.
 import { cpSlicer } from '@larc-iu/plaid-client';
 import { byPosition, tokensWithin } from './sentenceRows.js';
 // By its real path: the `node --test` suite has no `@ui` alias.
-import { igtLines, readMorpheme } from '../../../plaid-ui/src/domain/interlinear.js';
+import { igtLines, linkedEntries, readMorpheme } from '../../../plaid-ui/src/domain/interlinear.js';
 
 /** What `keptInterlinear` keeps from one reading for the next. */
-export const interlinearMemo = () => ({ body: null, slice: null, sorted: null, rows: new Map() });
+export const interlinearMemo = () => ({
+  body: null,
+  slice: null,
+  sorted: null,
+  entries: null,
+  rows: new Map(),
+  shown: new Map(),
+});
 
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
  * The gloss line of each row, by row id: `{ lines, joiners, columns }`, or
  * null for a sentence with nothing to show. `lines` and `joiners` are
- * plaid-ui's `igtLines` over the sentence's tokens, and `columns[i]` is the
- * index of the token whose column goes under the row's i-th word, or -1.
+ * plaid-ui's `igtLines` over the sentence's tokens, each line kept while it
+ * has a value in some sentence, and `columns[i]` is the index of the token
+ * whose column goes under the row's i-th word, or -1.
+ *
+ * @param {Map<string, string>|null} entryTypes the morph type each vocabulary
+ *   entry goes by, or null when not read
  */
-export function keptInterlinear(body, layerInfo, rows, memo = interlinearMemo()) {
+export function keptInterlinear(
+  body,
+  layerInfo,
+  rows,
+  memo = interlinearMemo(),
+  entryTypes = null,
+) {
   const out = new Map();
-  const morphemeTokens = layerInfo?.igtMorphemeLayer?.tokens || [];
+  const morphemeLayer = layerInfo?.igtMorphemeLayer;
+  const morphemeTokens = morphemeLayer?.tokens || [];
   const glossLayers = (layerInfo?.glossLayers || []).filter(
     (g) => g.scope === 'word' || g.scope === 'morpheme',
   );
@@ -40,9 +68,19 @@ export function keptInterlinear(body, layerInfo, rows, memo = interlinearMemo())
     memo.sorted = { list: morphemeTokens, sorted: [...morphemeTokens].sort(byPosition) };
   }
   const sorted = memo.sorted.sorted;
-  const layerInputs = glossLayers.flatMap((g) => [g.layer, g.layer.spans, g.scope, g.lang]);
+  const vocabs = morphemeLayer?.vocabs || null;
+  if (memo.entries?.vocabs !== vocabs) {
+    memo.entries = { vocabs, entryOf: linkedEntries(vocabs) };
+  }
+  const { entryOf } = memo.entries;
+  const layerInputs = [
+    vocabs,
+    entryTypes,
+    ...glossLayers.flatMap((g) => [g.layer, g.layer.spans, g.scope, g.lang]),
+  ];
 
-  for (const row of rows) {
+  // Every line of each sentence, empty ones included.
+  const read = rows.map((row) => {
     const tokens = [];
     const columns = row.tokens.map((entry) => {
       const word = entry.word;
@@ -55,25 +93,45 @@ export function keptInterlinear(body, layerInfo, rows, memo = interlinearMemo())
       : [];
     const inputs = [...layerInputs, ...tokens, '|', ...morphemes, '|', ...columns];
     const kept = memo.rows.get(row.id);
-    if (kept && sameList(kept.inputs, inputs)) {
-      out.set(row.id, kept.value);
-      continue;
-    }
+    if (kept && sameList(kept.inputs, inputs)) return kept.value;
     const words = tokens.map((w) => ({
       id: w.id,
       begin: w.begin,
       end: w.end,
       text: memo.slice(w.begin, w.end),
     }));
-    const read = igtLines(
-      words,
-      morphemes.map((m) => readMorpheme(m, memo.slice)),
-      glossLayers,
-    );
-    const value = read.lines.length ? { ...read, columns } : null;
+    const value = {
+      ...igtLines(
+        words,
+        morphemes.map((m) =>
+          readMorpheme(m, memo.slice, entryTypes?.get(entryOf.get(m.id)) ?? null),
+        ),
+        glossLayers,
+        { keepEmpty: true },
+      ),
+      columns,
+    };
     memo.rows.set(row.id, { inputs, value });
-    out.set(row.id, value);
-  }
+    return value;
+  });
+
+  // The lines with a value somewhere in the document.
+  const live = new Set();
+  read.forEach((value) => value.lines.forEach((l) => !l.empty && live.add(l.key)));
+  const liveKey = [...live].join('\u0000');
+
+  rows.forEach((row, i) => {
+    const value = read[i];
+    const kept = memo.shown.get(row.id);
+    if (kept && kept.value === value && kept.liveKey === liveKey) {
+      out.set(row.id, kept.shown);
+      return;
+    }
+    const lines = value.lines.filter((l) => live.has(l.key));
+    const shown = lines.some((l) => !l.empty) ? { ...value, lines } : null;
+    memo.shown.set(row.id, { value, liveKey, shown });
+    out.set(row.id, shown);
+  });
   return out;
 }
 

@@ -66,6 +66,10 @@ import {
   standInTokenId,
 } from './sentenceRows.js';
 import { interlinearMemo, keptInterlinear } from './interlinearRows.js';
+import {
+  readProjectVocabularies,
+  vocabEntryTypes,
+} from '../../../plaid-ui/src/domain/interlinear.js';
 import { buildConllu, conlluLosses } from './conlluSerialize.js';
 import { gapTokenize, newlineSentenceRanges } from '../utils/basicTokenize.js';
 import { normalizeFeature, featureRefusal, spaceRefusal } from '../utils/feats.js';
@@ -104,6 +108,18 @@ const sentenceFieldKeys = (sentence) =>
 const SENTENCES_NOT_CUT = msg('The text is saved. Its sentences were not split at line breaks.');
 
 export class ConlluDocument extends DocumentModel {
+  // `entryTypes` is the morph type each vocabulary entry goes by, for the
+  // gloss line's joints (loadEntryTypes), null until read.
+  constructor(options = {}) {
+    super(options);
+    this._entryTypes = options.entryTypes ?? null;
+    this._entryTypesRead = null;
+  }
+
+  _own() {
+    return { ...super._own(), entryTypes: this._entryTypes };
+  }
+
   // Import a CoNLL-U text into a new document in the given project. The work
   // is `importConlluDocument`, which reads no loaded document at all: this is
   // the name every caller knows it by.
@@ -139,8 +155,49 @@ export class ConlluDocument extends DocumentModel {
   get interlinear() {
     return this._derived('interlinear', () => {
       this._interlinearMemo ??= interlinearMemo();
-      return keptInterlinear(this.body, this.layerInfo, this.sentences, this._interlinearMemo);
+      return keptInterlinear(
+        this.body,
+        this.layerInfo,
+        this.sentences,
+        this._interlinearMemo,
+        this._entryTypes,
+      );
     });
+  }
+
+  /** The morph type each vocabulary entry goes by, or null until read. */
+  get entryTypes() {
+    return this._entryTypes;
+  }
+
+  /**
+   * Take the entries' morph types read elsewhere: a morpheme linked to an
+   * entry stores no copy of its type, and the gloss line joins it by it.
+   */
+  setEntryTypes(entryTypes) {
+    if (this._entryTypes === entryTypes) return;
+    this._entryTypes = entryTypes;
+    this._invalidate('interlinear');
+    this._emit();
+  }
+
+  /**
+   * Read the project's vocabularies, once per document, for the morph types
+   * of the entries its gloss line's morphemes are linked to. Only when the
+   * document has another app's morphemes. Reads, never writes. Resolves to
+   * the types, or null.
+   */
+  loadEntryTypes() {
+    if (!this._entryTypesRead) {
+      this._entryTypesRead = this.layerInfo.igtMorphemeLayer
+        ? readProjectVocabularies(this._client, this._project).then((read) => {
+            const types = read ? vocabEntryTypes(read) : null;
+            if (types) this.setEntryTypes(types);
+            return types;
+          })
+        : Promise.resolve(null);
+    }
+    return this._entryTypesRead;
   }
 
   // The rows `buildSentenceRows` gives, which need nothing but the body and

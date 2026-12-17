@@ -163,15 +163,17 @@ export const getUdLayerInfo = (document) => {
 
   // Another app's interlinear analysis of the same words, shown read-only
   // under them when there is one: the morpheme layer by its role, and the
-  // fields on the sentence, word and morpheme layers that are not UD's
-  // (plaid-ui's interlinear.js, which plaid-umr reads them by too). Never
-  // required, never written.
+  // fields on the sentence, word and morpheme layers that are not UD's and
+  // declare their scope, as plaid-igt's fields do (plaid-ui's
+  // interlinear.js, which plaid-umr reads them by too). Never required,
+  // never written.
   const igtMorphemeLayer = findUdTokenLayerByRole(textLayer, ROLES.MORPHEME) ?? null;
   const glossLayers = igtGlossLayers(
     sentenceTokenLayer,
     wordTokenLayer,
     igtMorphemeLayer,
     UD_NAMESPACE,
+    { declaredOnly: true },
   );
 
   const normalizedMissing = Array.from(new Set(missingLayers));

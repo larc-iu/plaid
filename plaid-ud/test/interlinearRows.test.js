@@ -28,8 +28,8 @@ const INPUT = [
 
 // IGT's analysis of the same tokens: a morpheme layer (role morpheme) beside
 // UD's words, two morpheme glosses in two languages and a word gloss.
-const withIgt = ({ glossed = true } = {}) => {
-  const raw = rawDocFromConllu(INPUT, 'igt');
+const withIgt = ({ glossed = true, input = INPUT } = {}) => {
+  const raw = rawDocFromConllu(input, 'igt');
   const layers = raw.textLayers[0].tokenLayers;
   const words = [...layers.find((l) => l.config.plaid.role === 'word').tokens].sort(
     (a, b) => a.begin - b.begin,
@@ -44,13 +44,16 @@ const withIgt = ({ glossed = true } = {}) => {
   });
   const morphemes = [
     m('m-dog', dogs, 1, 'dog', 'stem'),
-    m('m-s', dogs, 2, 's', 'suffix'),
+    m('m-s', dogs, 2, 's', null),
     m('m-del', del, 1, 'del', 'stem'),
   ];
   layers.push({
     id: 'igt-morphemes',
     config: { plaid: { role: 'morpheme' } },
     tokens: morphemes,
+    // The suffix is linked to an entry, which says what it is: its token
+    // stores no morph type of its own.
+    vocabs: [{ id: 'voc', vocabLinks: [{ tokens: ['m-s'], vocabItem: { id: 'e-s' } }] }],
     spanLayers: [
       {
         id: 'gloss-en',
@@ -79,6 +82,13 @@ const withIgt = ({ glossed = true } = {}) => {
       name: 'Word gloss',
       config: { igt: { scope: 'Word' } },
       spans: glossed ? [{ id: 's5', tokens: [bark.id], value: 'bark' }] : [],
+    },
+    // A layer a script hung on the words, declaring no scope: not a field.
+    {
+      id: 'script-notes',
+      name: 'Notes',
+      config: { script: { notes: true } },
+      spans: [{ id: 's7', tokens: [dogs.id], value: 'checked' }],
     },
   ];
   return raw;
@@ -168,4 +178,76 @@ test('opening the document writes nothing for the line', () => {
   const doc = new ConlluDocument({ raw: withIgt(), client });
   assert.ok(glossOf(doc));
   assert.equal(writes, 0);
+});
+
+test('a layer that declares no scope is not read as a field', () => {
+  const info = getUdLayerInfo(withIgt());
+  assert.ok(!info.glossLayers.some((g) => g.layer.id === 'script-notes'));
+});
+
+const ENTRY_TYPES = new Map([['e-s', 'enclitic']]);
+
+test('a morpheme linked to an entry joins by the entry’s morph type', () => {
+  assert.deepEqual(glossOf(new ConlluDocument({ raw: withIgt() })).joiners[0], ['', '-']);
+  const doc = new ConlluDocument({ raw: withIgt(), entryTypes: ENTRY_TYPES });
+  assert.deepEqual(glossOf(doc).joiners[0], ['', '=']);
+});
+
+test('the entries’ types are read from the vocabularies, once, and nothing is written', async () => {
+  const calls = [];
+  const client = {
+    vocabLayers: {
+      get: async (id, withItems) => {
+        calls.push([id, withItems]);
+        return { id, items: [{ id: 'e-s', form: 'ni', metadata: { morphType: 'enclitic' } }] };
+      },
+    },
+  };
+  const doc = new ConlluDocument({ raw: withIgt(), client, project: { vocabs: [{ id: 'voc' }] } });
+  assert.deepEqual(glossOf(doc).joiners[0], ['', '-']);
+  await doc.loadEntryTypes();
+  await doc.loadEntryTypes();
+  assert.deepEqual(calls, [['voc', true]]);
+  assert.deepEqual(glossOf(doc).joiners[0], ['', '=']);
+});
+
+test('a document with no morphemes of another app reads no vocabulary', async () => {
+  const client = { vocabLayers: { get: () => assert.fail('read a vocabulary') } };
+  const doc = new ConlluDocument({
+    raw: rawDocFromConllu(INPUT, 'plain'),
+    client,
+    project: { vocabs: [{ id: 'voc' }] },
+  });
+  assert.equal(await doc.loadEntryTypes(), null);
+});
+
+test('a line keeps its place in a sentence it leaves empty, and a line empty everywhere has none', () => {
+  // A second sentence, "cats", where only the French gloss says anything.
+  const input = `${INPUT}\n\n# text = cats\n1\tcats\tcat\tNOUN\t_\t_\t0\troot\t_\t_`;
+  const raw = withIgt({ input });
+  const layers = raw.textLayers[0].tokenLayers;
+  const cats = layers
+    .find((l) => l.config.plaid.role === 'word')
+    .tokens.find((t) => t.begin === raw.textLayers[0].text.body.indexOf('cats'));
+  const igt = layers.find((l) => l.id === 'igt-morphemes');
+  igt.tokens.push({ id: 'm-cat', begin: cats.begin, end: cats.end, precedence: 1, metadata: {} });
+  igt.spanLayers[1].spans.push({ id: 's8', tokens: ['m-cat'], value: 'chat' });
+  igt.spanLayers.push({
+    id: 'unused',
+    name: 'Unused',
+    config: { igt: { scope: 'Morpheme' } },
+    spans: [],
+  });
+  const doc = new ConlluDocument({ raw });
+  const second = doc.interlinear.get(doc.sentences[1].id);
+  assert.deepEqual(
+    second.lines.map((l) => [l.key, l.perWord]),
+    [
+      ['word-gloss', [['_']]],
+      ['forms', [['cats']]],
+      ['gloss-en', [['_']]],
+      ['gloss-fr', [['chat']]],
+    ],
+  );
+  assert.ok(!glossOf(doc).lines.some((l) => l.key === 'unused'));
 });

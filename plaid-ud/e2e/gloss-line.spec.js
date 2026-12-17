@@ -26,7 +26,9 @@ test.beforeAll(async () => {
   }
   await client.relations.create(layers.relation, lemmas[1], lemmas[0], 'nsubj');
 
-  // IGT's analysis of the same tokens: dog -s, bark, glossed.
+  // IGT's analysis of the same tokens: dog -s, bark =ni, glossed. The ni
+  // stores no morph type: it is linked to a vocabulary entry that is an
+  // enclitic, so it joins with "=".
   const morphemeLayer = await client.tokenLayers.create(
     textLayerId,
     'Morphemes',
@@ -61,12 +63,24 @@ test.beforeAll(async () => {
       precedence: 1,
       metadata: { form: 'bark' },
     },
+    {
+      tokenLayerId: morphemeLayer.id,
+      text: textId,
+      begin: 5,
+      end: 9,
+      precedence: 2,
+      metadata: { form: 'ni' },
+    },
   ]);
-  const [dog, s, bark] = made.ids;
+  const [dog, s, bark, ni] = made.ids;
+  const vocab = await client.vocabLayers.create(S.projectId, 'Lexicon');
+  const entry = await client.vocabItems.create(vocab.id, 'ni', { morphType: 'enclitic' });
+  await client.vocabLinks.create(entry.id, [ni]);
   await client.spans.bulkCreate([
     { spanLayerId: gloss.id, tokens: [dog], value: 'dog' },
     { spanLayerId: gloss.id, tokens: [s], value: 'PL' },
     { spanLayerId: gloss.id, tokens: [bark], value: 'bark' },
+    { spanLayerId: gloss.id, tokens: [ni], value: 'FOC' },
   ]);
 });
 
@@ -94,7 +108,9 @@ test('each word shows its morphemes and glosses between its form and its LEMMA',
   await expect(cells.nth(0).locator('.gloss-line--form')).toHaveText(['dog', 's']);
   await expect(cells.nth(0).locator('.gloss-joiner')).toHaveText('-');
   await expect(cells.nth(0).locator('.plaid-sc')).toHaveText('PL');
-  await expect(cells.nth(1).locator('.gloss-line--form')).toHaveText('bark');
+  await expect(cells.nth(1).locator('.gloss-line--form')).toHaveText(['bark', 'ni']);
+  // The linked enclitic joins by its entry's type.
+  await expect(cells.nth(1).locator('.gloss-joiner')).toHaveText('=');
 
   const column = page.locator('.token-column').first();
   const form = await column.locator('.token-form').boundingBox();

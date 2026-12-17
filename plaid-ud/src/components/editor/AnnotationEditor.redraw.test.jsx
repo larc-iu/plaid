@@ -66,6 +66,10 @@ class FakeDocument {
     this.direction = 'ltr';
     this.writer = { reviewable: () => false };
   }
+  // No other app's morphemes, so no vocabulary to read (ConlluDocument).
+  loadEntryTypes() {
+    return Promise.resolve(null);
+  }
   get sentences() {
     return ['s1', 's2', 's3'].map((id, i) => ({
       id,
