@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 
 // New project from ELAN: Create makes an empty project and opens the wizard
 // in it. Back to the name and Create again opens the same project, renamed,
-// while nothing has been imported into it, and a new one once something has.
+// while nothing has been imported into it. A new visit makes a new project.
 
 const state = vi.hoisted(() => ({ made: 0, docs: [], renamed: [] }));
 const auth = vi.hoisted(() => ({
@@ -24,13 +24,24 @@ vi.mock('@/import/runProjectImport', () => ({
 
 const { ImportElanNewProject } = await import('./ImportElanNewProject.jsx');
 
+// The wizard's place: says whether it was opened on a new project, and goes
+// back as the browser's Back does.
+const Wizard = () => {
+  const navigate = useNavigate();
+  const { state } = useLocation();
+  return (
+    <button type="button" onClick={() => navigate(-1)}>
+      {state?.newProject ? 'wizard, new project' : 'wizard'}
+    </button>
+  );
+};
+
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 let view;
 afterEach(async () => {
   await view?.unmount();
   view = null;
-  sessionStorage.clear();
   Object.assign(state, { made: 0, docs: [], renamed: [] });
 });
 
@@ -39,7 +50,7 @@ const open = async () => {
     <MemoryRouter initialEntries={['/projects/import-elan']}>
       <Routes>
         <Route path="/projects/import-elan" element={<ImportElanNewProject />} />
-        <Route path="/projects/:projectId/import-elan" element={<p>wizard</p>} />
+        <Route path="/projects/:projectId/import-elan" element={<Wizard />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -60,30 +71,43 @@ const create = () =>
     for (let i = 0; i < 10; i += 1) await settle();
   });
 
+const back = () =>
+  view.step(async () => {
+    view.container.querySelector('button').click();
+    await settle();
+  });
+
 describe('New project from ELAN', () => {
   it('opens the project it made again on a second Create, renamed', async () => {
     await open();
     await typeName('Stories');
     await create();
     expect(state.made).toBe(1);
-    expect(view.container.textContent).toContain('wizard');
-    // Back to the name step.
-    await view.unmount();
-    await open();
+    expect(view.container.textContent).toBe('wizard, new project');
+    await back();
     expect(nameBox().value).toBe('Stories');
     await typeName('Stories 2');
     await create();
     expect(state.made).toBe(1);
     expect(state.renamed).toEqual([['p1', 'Stories 2']]);
-    expect(view.container.textContent).toContain('wizard');
+    expect(view.container.textContent).toBe('wizard, new project');
   });
 
-  it('makes a new project once something was imported into the last', async () => {
+  it('makes a new project on a new visit', async () => {
     await open();
     await create();
     await view.unmount();
-    state.docs = [{ id: 'd1' }];
     await open();
+    expect(nameBox().value).toBe('ELAN corpus');
+    await create();
+    expect(state.made).toBe(2);
+  });
+
+  it('makes a new project once something was imported into the one it made', async () => {
+    await open();
+    await create();
+    await back();
+    state.docs = [{ id: 'd1' }];
     await create();
     expect(state.made).toBe(2);
   });

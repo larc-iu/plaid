@@ -5,7 +5,7 @@
 // and document metadata, the wizard's import adds.
 
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Button } from '@ui/components/ui/button';
 import { Breadcrumb } from '@ui/components/shared/Breadcrumb.jsx';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
@@ -21,20 +21,9 @@ import { defaultLinkLabels } from '../../domain/sentenceLinks';
 import { runPlannedImport } from '@/import/runProjectImport';
 import { ProjectNameField } from './ImportPanels.jsx';
 
-// The project this tab made last, `{id, name}`, or null.
-const MADE_KEY = 'plaid-igt:elan-new-project';
-const madeBefore = () => {
-  try {
-    return JSON.parse(sessionStorage.getItem(MADE_KEY));
-  } catch {
-    return null;
-  }
-};
-const remember = (made) => sessionStorage.setItem(MADE_KEY, JSON.stringify(made));
-
-// The project this tab made, while it is still there and holds no document.
-async function emptyMade(client) {
-  const made = madeBefore();
+// The project this visit made, kept in this screen's own history entry, so
+// Back from the wizard finds it. A new visit starts with none.
+async function emptyMade(client, made) {
   if (!made?.id) return null;
   try {
     const docs = await client.projects.listDocuments(made.id);
@@ -49,8 +38,16 @@ export const ImportElanNewProject = () => {
   const { client: session } = useAuth();
   const client = useClientApart(session);
   const navigate = useNavigate();
-  const [name, setName] = useState(() => madeBefore()?.name ?? ELAN_PROJECT_NAME);
+  const location = useLocation();
+  const madeHere = location.state?.made ?? null;
+  const [name, setName] = useState(madeHere?.name ?? ELAN_PROJECT_NAME);
   const [busy, setBusy] = useState(false);
+
+  // This entry remembers the project, and the wizard opens on top of it.
+  const open = (made) => {
+    navigate(location.pathname, { replace: true, state: { made } });
+    navigate(`/projects/${made.id}/import-elan`, { state: { newProject: true } });
+  };
 
   const create = async (e) => {
     e.preventDefault();
@@ -58,11 +55,10 @@ export const ImportElanNewProject = () => {
     setBusy(true);
     const projectName = name.trim();
     try {
-      const made = await emptyMade(client);
+      const made = await emptyMade(client, madeHere);
       if (made) {
         if (made.name !== projectName) await client.projects.update(made.id, projectName);
-        remember({ id: made.id, name: projectName });
-        navigate(`/projects/${made.id}/import-elan`);
+        open({ id: made.id, name: projectName });
         return;
       }
       const structure = planEmptyElanProject(projectName, {
@@ -74,8 +70,7 @@ export const ImportElanNewProject = () => {
         structure,
         operation: ELAN_OPERATION,
       });
-      remember({ id: projectId, name: projectName });
-      navigate(`/projects/${projectId}/import-elan`);
+      open({ id: projectId, name: projectName });
     } catch (err) {
       console.error('Could not create the project:', err);
       notifyError(humanizeError(err), t('Failed to create the project'));
