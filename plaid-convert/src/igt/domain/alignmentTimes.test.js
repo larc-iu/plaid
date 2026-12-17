@@ -4,6 +4,7 @@ import {
   clampResize,
   conflictingPairs,
   hasValidTimes,
+  keepTimeRule,
   MIN_SEGMENT,
   mayOverlap,
   rangeProblem as rangeProblemSaid,
@@ -128,5 +129,40 @@ describe('MIN_SEGMENT', () => {
     const tokens = [{ id: 'a', metadata: { timeBegin: 1, timeEnd: 2 } }];
     expect(rangeProblem(tokens, 'a', 1, 1 + MIN_SEGMENT)).toBeNull();
     expect(rangeProblem(tokens, 'a', 1, 1 + MIN_SEGMENT / 2)).toMatch(/must end after it starts/);
+  });
+});
+
+describe('keepTimeRule', () => {
+  const at = (timeBegin, timeEnd, speaker) => ({ timeBegin, timeEnd, speaker });
+
+  it('drops the later of an overlap that is not cross-talk and names the first it overlaps', () => {
+    const alignments = [
+      at(0, 4, 'A'),
+      at(1, 5, 'B'),
+      at(2, 3, 'A'),
+      at(4.5, 6, ''),
+      at(6, 7, ''),
+      at(5, 6, 'B'),
+    ];
+    const warnings = [];
+    const kept = keepTimeRule(alignments, [1, 2, 3, 4, 5, 6], warnings);
+    expect(kept).toEqual([alignments[0], alignments[1], alignments[4], alignments[5]]);
+    expect(warnings.map(formatMessage)).toEqual([
+      'Utterance 3 overlaps utterance 1 in time with the same speaker. Its time is not imported.',
+      'Utterance 4 overlaps utterance 2 in time with no speaker to tell them apart. Its time is not imported.',
+    ]);
+  });
+
+  it('keeps 200,000 segments that do not overlap', () => {
+    const alignments = Array.from({ length: 200000 }, (_, i) => at(i, i + 0.5, ''));
+    const warnings = [];
+    expect(
+      keepTimeRule(
+        alignments,
+        alignments.map((a, i) => i + 1),
+        warnings,
+      ),
+    ).toHaveLength(200000);
+    expect(warnings).toEqual([]);
   });
 });

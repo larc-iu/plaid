@@ -76,7 +76,9 @@ export function keepTimeRule(alignments, utterances, warnings) {
   });
   const tokens = alignments.map(asToken);
   const order = alignments.map((a, i) => i).sort((i, j) => byTime(tokens[i], tokens[j]) || i - j);
-  const kept = [];
+  // The kept segments still open: one that ended by a segment's begin
+  // cannot overlap it or any later one, since they come in begin order.
+  let open = [];
   const dropped = new Set();
   for (const i of order) {
     const problem = timeProblem(alignments[i]);
@@ -91,14 +93,15 @@ export function keepTimeRule(alignments, utterances, warnings) {
       continue;
     }
     const tok = tokens[i];
-    const clash = kept.find(
+    open = open.filter((k) => timeEndOf(tokens[k]) > timeBeginOf(tok));
+    const clash = open.find(
       (k) =>
         timeBeginOf(tokens[k]) < timeEndOf(tok) &&
         timeEndOf(tokens[k]) > timeBeginOf(tok) &&
         !mayOverlap(tokens[k], tok),
     );
     if (clash === undefined) {
-      kept.push(i);
+      open.push(i);
       continue;
     }
     dropped.add(i);
