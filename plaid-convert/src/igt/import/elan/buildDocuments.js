@@ -1285,6 +1285,12 @@ function buildGroup(files, nodes, roles, options = {}) {
     // Sentences whose kept value a field tier of the same name replaced.
     const keptOverwritten = { sentences: 0, fields: new Set() };
     const words = [];
+    // A word tier that carries its own times (Included_In or Time_Subdivision)
+    // gives the words and nothing finer: the sentence keeps one segment, and
+    // each word's own start and end are not kept. Left out for now by the
+    // owner's ruling of 2026-12-17. In the long term Plaid is to hold
+    // alignments arbitrarily finer than the phrase (per word and below), and
+    // this is where a timed word tier would give them.
     const alignments = [];
     // The utterance each segment is in, by number, for the time rule's warnings.
     const alignmentUtterances = [];
