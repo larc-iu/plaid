@@ -60,7 +60,7 @@ The data:
   - words: divides the sentences into words.
   - morphemes: divides the words into pieces of words.
   - glosses: the meaning of each piece of a word, like "house" or "PL", from which the import makes a dictionary. Only when a tier is clearly that.
-  - once per entry: one value for each dictionary entry, such as a part of speech ("n", "v"), kept as the most frequent value of each entry, with \`name\` the field's name.
+  - once per entry: one value for each dictionary entry, such as a part of speech ("n", "v"), kept as the most frequent value of each entry, with \`name\` the entry field it fills: one of \`entryFields\` (\`pos\` is the part of speech), or a short new one.
   - on every morpheme, on every word, on every sentence: a value on each one, such as a translation or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, or a short new one.
   - times only, spelling, morpheme type: offered where the files' structure gave them.
   - leave out: not imported, for a tier with nothing worth keeping, such as single sounds, timing marks or one language name for the whole file.
@@ -185,7 +185,14 @@ export function turnRequest(t, { group = 0, conversation = [], language = 'en' }
   };
   const make = (n, entries) => ({
     task: TURN_TASK,
-    data: { language, ...files, fields, tiers: tiers(n), conversation: entries },
+    data: {
+      language,
+      ...files,
+      fields,
+      entryFields: [...(t.options.entryFields ?? [])],
+      tiers: tiers(n),
+      conversation: entries,
+    },
     schema,
     ids,
     files: g.files,
@@ -216,8 +223,7 @@ export const requestChars = ({ task, data, schema }) =>
  * @returns {{table, say, set, dropped, noticed, group}|null}  `set` lists
  *   each setting in effect once all are put on, in table order, as `{key,
  *   tier, becomes, name}`, `tier` the tier's name. `dropped` lists the
- *   tiers whose setting did not land, by name (or the id given, for one not
- *   asked about). Null when the answer holds neither a sentence nor a
+ *   tiers asked about whose setting did not land, by name, each once. Null when the answer holds neither a sentence nor a
  *   setting that lands.
  */
 export function applyTurn(t, reply, request) {
@@ -283,9 +289,14 @@ export function applyTurn(t, reply, request) {
     ...set.map((x) => x.key),
     ...[...done].filter((k) => !tried.includes(k)),
   ]);
-  const dropped = given
-    .filter((x) => !landed.has(x.key))
-    .map((x) => (x.key && order.has(x.key) ? rowOf(t, x.key).label : String(x.a.tier ?? '')));
+  // An id not asked about names no tier, and is not listed.
+  const dropped = [
+    ...new Set(
+      given
+        .filter((x) => x.key && order.has(x.key) && !landed.has(x.key))
+        .map((x) => rowOf(t, x.key).label),
+    ),
+  ];
   if (!say && !set.length) return null;
   return {
     table: next,

@@ -29,8 +29,8 @@ import {
   likeliestMorphemes,
   likeliestWords,
   nodeLabel,
+  onTimesOf,
   ROLES,
-  tierIdsIn,
 } from './schema.js';
 import { message } from '../../../messages.js';
 import { nameKey } from '../../../ui/lib/nameKey.js';
@@ -99,6 +99,7 @@ export const LEFT_OUT = Object.freeze({
   NUMBERS: 'numbers',
   NOT_UNDER: 'notUnder',
   SEVERAL: 'several',
+  NOT_SENTENCES: 'notSentences',
 });
 
 /** Who set a row: an assistant, or a person (whose rows no assistant changes). */
@@ -109,6 +110,9 @@ export const BY = Object.freeze({ PERSON: 'person', ASSISTANT: 'assistant' });
  *
  * @param options.fields  the project's fields by level, `{Sentence: [name],
  *   Word: [name], Morpheme: [name]}`, the names a field's box suggests.
+ * @param options.entryFields  the names of the entry fields of the
+ *   vocabulary the import fills (entryFieldNames), which a row kept once per
+ *   vocabulary entry may take.
  * @param options.glossField  the project's morpheme field tied to the
  *   entries' gloss, the field a tier set to Glosses fills, or null.
  * @param options.schema  adoptBatch's options (skipEmptyTiers, namesFor).
@@ -155,32 +159,6 @@ function anchorOf(byKey, row, becomes) {
     cur = byKey.get(cur.parentKey) ?? null;
   }
   return cur ?? null;
-}
-
-// Whether every annotation of a top row sits on the very times of one of a
-// sentence row's, the same speaker's, in every file that has the row: a
-// translation written as a top tier of its own beside its transcription.
-function onTimesOf(files, row, sentences) {
-  let any = false;
-  for (const file of files) {
-    const tiers = new Map(file.tiers.map((x) => [x.id, x]));
-    for (const id of tierIdsIn(row, file.fileName)) {
-      const tier = tiers.get(id);
-      if (!tier?.annotations.length) continue;
-      const times = new Set(
-        tierIdsIn(sentences, file.fileName)
-          .map((sid) => tiers.get(sid))
-          .filter((x) => x && (x.participant ?? '') === (tier.participant ?? ''))
-          .flatMap((x) => x.annotations.map((a) => `${a.beginMs}\u0000${a.endMs}`)),
-      );
-      const on = tier.annotations.every(
-        (a) => a.beginMs != null && a.endMs != null && times.has(`${a.beginMs}\u0000${a.endMs}`),
-      );
-      if (!on) return false;
-      any = true;
-    }
-  }
-  return any;
 }
 
 // What a row may become where it sits, and why it may only be left out.
@@ -328,7 +306,14 @@ export function rowsOf(t) {
       why:
         value !== B.OUT
           ? null
-          : (why ?? (row.manyPerParent && preset === B.OUT ? LEFT_OUT.SEVERAL : null)),
+          : (why ??
+            (preset !== B.OUT
+              ? null
+              : !row.parentKey
+                ? LEFT_OUT.NOT_SENTENCES
+                : row.manyPerParent
+                  ? LEFT_OUT.SEVERAL
+                  : null)),
     };
   });
   rowsCache.set(t, out);
@@ -437,7 +422,10 @@ export function sharedNames(t) {
 
 /**
  * The names a row's field box offers: the names other rows at its level go
- * by, then the project's own fields of that level, each once.
+ * by, then the project's own fields of that level, each once, and for a row
+ * kept once per vocabulary entry the vocabulary's entry fields first (such
+ * as `pos`, the part of speech). A row fills the entry field it is named
+ * after, never one its tier's name looks like.
  */
 export function namesFor(t, key) {
   const r = rowOf(t, key);
@@ -446,7 +434,8 @@ export function namesFor(t, key) {
   const used = rowsOf(t)
     .filter((x) => x.key !== key && x.scope === scope && x.name?.trim())
     .map((x) => x.name.trim());
-  return [...new Set([...used, ...(t.options.fields?.[scope] ?? [])])];
+  const entry = r.becomes === B.ENTRY ? (t.options.entryFields ?? []) : [];
+  return [...new Set([...entry, ...used, ...(t.options.fields?.[scope] ?? [])])];
 }
 
 /**

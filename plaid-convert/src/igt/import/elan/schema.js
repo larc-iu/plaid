@@ -778,7 +778,7 @@ export function validateBatch(comparison, roles) {
     if (!group.nodes.some((n) => own[n.key] === ROLES.UTTERANCE)) {
       withoutSentences.push(...fileNames(group));
     }
-    for (const p of validateRoles(group.nodes, own, { sentences: false })) {
+    for (const p of validateRoles(group.nodes, own, { sentences: false, files: group.files })) {
       add(p, fileNames(group));
     }
   }
@@ -1053,10 +1053,50 @@ function anchorOf(nodes, node, roles = {}) {
 }
 
 /**
+ * Whether every annotation of the top tier `node` sits on the very times of
+ * one of `sentences`' annotations, the same speaker's, in every file of
+ * `files` that has it: a translation written as a top tier of its own beside
+ * its transcription. Only such a tier is a sentence field of a top tier
+ * (validateRoles), read by those times (buildDocuments.js).
+ */
+export function onTimesOf(files, node, sentences) {
+  let any = false;
+  for (const file of files) {
+    const tiers = new Map(file.tiers.map((x) => [x.id, x]));
+    for (const id of tierIdsIn(node, file.fileName)) {
+      const tier = tiers.get(id);
+      if (!tier?.annotations.length) continue;
+      const times = new Set(
+        tierIdsIn(sentences, file.fileName)
+          .map((sid) => tiers.get(sid))
+          .filter((x) => x && (x.participant ?? '') === (tier.participant ?? ''))
+          .flatMap((x) => x.annotations.map((a) => `${a.beginMs}\u0000${a.endMs}`)),
+      );
+      const on = tier.annotations.every(
+        (a) => a.beginMs != null && a.endMs != null && times.has(`${a.beginMs}\u0000${a.endMs}`),
+      );
+      if (!on) return false;
+      any = true;
+    }
+  }
+  return any;
+}
+
+/**
+ * Whether a top tier set as a sentence field is on the very times of a top
+ * tier set as the sentences (onTimesOf).
+ */
+export const topFieldOnSentences = (files, nodes, roles, node) =>
+  !node.parentKey &&
+  nodes.some((n) => !n.parentKey && roles[n.key] === ROLES.UTTERANCE && onTimesOf(files, node, n));
+
+/**
  * What refuses one tree's mapping, each a message. `sentences: false` leaves
  * out the problem of no sentences, which a batch says with its files.
+ * `files` are the tree's parsed files, which a top tier set as a sentence
+ * field is checked against (topFieldOnSentences). Without them it is refused.
  */
-export function validateRoles(nodes, roles, { sentences = true } = {}) {
+export function validateRoles(nodes, roles, { sentences = true, files = [] } = {}) {
   const problems = [];
   const of = (role) => nodes.filter((n) => roles[n.key] === role);
   if (sentences && of(ROLES.UTTERANCE).length === 0) {
@@ -1133,9 +1173,8 @@ export function validateRoles(nodes, roles, { sentences = true } = {}) {
   for (const [role, anchorRole, problem] of needs) {
     for (const node of of(role)) {
       // A top tier as a sentence field is read by the sentences' times
-      // (buildDocuments.js), which the import's table offers only for a tier
-      // on their very times.
-      if (role === ROLES.SENTENCE_FIELD && !node.parentKey && of(ROLES.UTTERANCE).length) continue;
+      // (buildDocuments.js), so it is one only on their very times.
+      if (role === ROLES.SENTENCE_FIELD && topFieldOnSentences(files, nodes, roles, node)) continue;
       if (roles[anchorOf(nodes, node, roles)?.key] !== anchorRole) {
         problems.push(message(problem, { tier: nodeLabel(node) }));
       }

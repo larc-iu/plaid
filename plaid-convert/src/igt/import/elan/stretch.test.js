@@ -83,6 +83,37 @@ describe('the opening stretch', () => {
     expect(openingOf(f, sentencesOf(f, ['tx']), [])).toBe(1);
   });
 
+  it('counts only the sentence’s own speaker, so a pause over another’s talk is not it', () => {
+    // A's pause runs over all of B's talk, B's second sentence has three
+    // words and a translation.
+    const speaker = (p, body) => body.replaceAll('<TIER ', `<TIER PARTICIPANT="${p}" `);
+    const f = file(
+      { t0: 0, t1: 1000, t2: 2000, t3: 3000, t9: 9000 },
+      speaker(
+        'A',
+        `<TIER TIER_ID="tx@A" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't0', 't9', '&lt;p:&gt;')}</TIER>
+<TIER TIER_ID="wd@A" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx@A">${ref('aw1', 'a1', '&lt;p:&gt;')}</TIER>`,
+      ) +
+        speaker(
+          'B',
+          `<TIER TIER_ID="tx@B" LINGUISTIC_TYPE_REF="utt">${timed('b1', 't1', 't2', 'x')}${timed('b2', 't2', 't3', 'b c d')}</TIER>
+<TIER TIER_ID="wd@B" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx@B">${ref('bw1', 'b1', 'x')}${ref('bw2', 'b2', 'b')}${ref('bw3', 'b2', 'c', 'bw2')}${ref('bw4', 'b2', 'd', 'bw3')}</TIER>
+<TIER TIER_ID="ft@B" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx@B">${ref('bf2', 'b2', 'B C D')}</TIER>`,
+        ),
+    );
+    const sentences = sentencesOf(f, ['tx@A', 'tx@B']);
+    expect(sentences[openingOf(f, sentences, ['wd@A', 'wd@B'])].value).toBe('b c d');
+  });
+
+  it('counts no word the ignored-tokens rule skips, such as punctuation alone', () => {
+    const f = file(
+      { t1: 0, t2: 1000, t3: 2000 },
+      `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', 'a . ,')}${timed('a2', 't2', 't3', 'b c d')}</TIER>
+<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('f1', 'a1', 'A')}</TIER>`,
+    );
+    expect(openingOf(f, sentencesOf(f, ['tx']), [])).toBe(1);
+  });
+
   it('for a tier is the first where the tier has something', () => {
     const sentences = sentencesOf(THREE, ['tx']);
     expect(firstWith(THREE, sentences, ['ft'])).toBe(1);

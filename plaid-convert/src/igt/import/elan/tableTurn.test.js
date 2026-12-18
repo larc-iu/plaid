@@ -32,7 +32,10 @@ const eaf = (ft = 'ft') => `<?xml version="1.0" encoding="UTF-8"?>
 
 const tableOf = (files) =>
   addFiles(
-    startTable({ fields: { Sentence: ['Translation'], Word: [], Morpheme: [] } }),
+    startTable({
+      fields: { Sentence: ['Translation'], Word: [], Morpheme: [] },
+      entryFields: ['pos', 'definition'],
+    }),
     files.map(([name, text]) => readEaf(text, name)),
   );
 const row = (t, label) => rowsOf(t).find((r) => r.label === label);
@@ -45,6 +48,7 @@ describe('a request', () => {
     expect(r.data.language).toBe('fr');
     expect(r.data.files).toBeUndefined();
     expect(r.data.fields.sentence).toEqual(['Translation']);
+    expect(r.data.entryFields).toEqual(['pos', 'definition']);
     const gl = r.data.tiers.find((x) => x.tier === 'gl');
     expect(gl).toEqual({
       id: gl.id,
@@ -129,7 +133,8 @@ describe('an answer', () => {
       r,
     );
     expect(got.set.map((x) => x.tier)).toEqual(['gl']);
-    expect(got.dropped.sort()).toEqual(['ft', 'ps', 't99']);
+    // t99 names no tier, so it is in no list.
+    expect(got.dropped.sort()).toEqual(['ft', 'ps']);
     expect(row(got.table, 'ps')).toMatchObject({ becomes: B.OUT, by: BY.PERSON });
   });
 

@@ -37,6 +37,7 @@ import {
 import {
   ROLES,
   nodeLabel,
+  topFieldOnSentences,
   groupRoles,
   groupValues,
   isSegmentNumberTier,
@@ -1084,6 +1085,15 @@ function buildGroup(files, nodes, roles, options = {}) {
     const onTimes = new Map();
     for (const node of sentFieldNodes) {
       if (node.parentKey) continue;
+      // Only on the very times of the sentences (validateRoles refuses the
+      // rest): never a field whose values would all be dropped.
+      if (!topFieldOnSentences(files, nodes, roles, node)) {
+        throw new FormatError(
+          message('"{tier}" is a sentence field, so it must sit under the sentences.', {
+            tier: nodeLabel(node),
+          }),
+        );
+      }
       const at = new Map();
       for (const tier of tiersOfNodes(eaf, [node])) {
         for (const a of tier.annotations) {

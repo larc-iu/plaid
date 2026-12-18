@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { markedTypeOf, readMorphForm } from './elan/buildDocuments.js';
 import {
   analysisCounts,
+  entryFieldNames,
   entryKey,
   glossFieldOf,
   groupAnalysis,
@@ -286,6 +287,24 @@ describe('the vocabulary', () => {
       vocabularyFields(q, null, { glossFields: ['gl'], entryFields: ['Gloss', 'morphType'] })
         .entryFields,
     ).toEqual([]);
+  });
+});
+
+describe('the entry fields a tier kept once per entry may fill', () => {
+  it('are a new vocabulary’s standard ones, the part of speech among them, by key', () => {
+    expect(entryFieldNames(project([]))).toEqual(['pos', 'definition', 'status']);
+    // A name chosen among them fills that very key.
+    expect(
+      vocabularyFields(project([]), null, { glossFields: ['ge'], entryFields: ['pos'] })
+        .entryFields,
+    ).toEqual([{ name: 'pos', key: 'pos' }]);
+  });
+
+  it('are the target vocabulary’s, its gloss and morpheme type left out', () => {
+    const p = project([
+      vocab('a', 'p', { meaning: { role: 'gloss' }, cat: { role: 'pos' }, morphType: {} }),
+    ]);
+    expect(entryFieldNames(p)).toEqual(['cat']);
   });
 });
 

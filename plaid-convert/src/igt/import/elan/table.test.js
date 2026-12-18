@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
-import { sessionBuild, sessionProblems, TEXT_FROM } from './session.js';
+import {
+  adoptBatch,
+  emptySession,
+  sessionBuild,
+  sessionProblems,
+  setRole,
+  TEXT_FROM,
+} from './session.js';
+import { readTextGrid } from './readTextGrid.js';
+import { buildElanBatch } from './buildDocuments.js';
+import { nodeLabel, ROLES } from './schema.js';
 import {
   addFiles,
   BECOMES,
@@ -156,6 +166,21 @@ describe('a batch of files', () => {
     expect(sessionProblems(tableSession(t))).toEqual([]);
   });
 
+  it('offers a tier kept once per entry the vocabulary’s entry fields, and keeps its own name', () => {
+    let t = tableOf([['a.eaf', eaf()]], {
+      fields: { Morpheme: ['Gloss'], Word: [], Sentence: [] },
+      entryFields: ['pos', 'definition'],
+    });
+    t = setRow(t, keyOf(t, 'ps'), { becomes: B.ENTRY });
+    // Never the field its name looks like: the name stays the tier's until
+    // one is chosen.
+    expect(row(t, 'ps').name).toBe('ps');
+    expect(namesFor(t, keyOf(t, 'ps'))).toEqual(['pos', 'definition', 'gl', 'Gloss']);
+    expect(namesFor(t, keyOf(t, 'gl'))).toEqual(['ps', 'Gloss']);
+    t = setRow(t, keyOf(t, 'ps'), { becomes: B.ENTRY, name: 'pos' });
+    expect(entryFields(tableSession(t))).toEqual(['pos']);
+  });
+
   it('refuses two tiers of one file in one field, and a field with no name, naming the rows', () => {
     let t = tableOf([['a.eaf', eaf()]]);
     t = setRow(t, keyOf(t, 'ps'), { becomes: B.ON_MORPHEME, name: 'gl' });
@@ -291,5 +316,76 @@ describe('a top tier on the very times of the sentences', () => {
     const t = tableOf([['p.eaf', text]]);
     expect(row(t, 'tl').choices).toEqual([B.SENTENCES, B.OUT]);
     expect(row(t, 'tl').becomes).toBe(B.OUT);
+  });
+});
+
+// Two interval tiers, the second's inner boundary at `at` seconds.
+const textGrid = (at) => `File type = "ooTextFile"
+Object class = "TextGrid"
+
+xmin = 0
+xmax = 3
+tiers? <exists>
+size = 2
+item []:
+    item [1]:
+        class = "IntervalTier"
+        name = "tx"
+        xmin = 0
+        xmax = 3
+        intervals: size = 2
+        intervals [1]:
+            xmin = 0
+            xmax = 1.5
+            text = "los perros"
+        intervals [2]:
+            xmin = 1.5
+            xmax = 3
+            text = "ladran mucho"
+    item [2]:
+        class = "IntervalTier"
+        name = "tr"
+        xmin = 0
+        xmax = 3
+        intervals: size = 2
+        intervals [1]:
+            xmin = 0
+            xmax = ${at}
+            text = "the dogs"
+        intervals [2]:
+            xmin = ${at}
+            xmax = 3
+            text = "bark a lot"
+`;
+
+describe('a top tier set as a sentence field outside the table', () => {
+  // The Praat screen's and the converter's way: roles set on the session.
+  const asField = (text, name) => {
+    let s = adoptBatch(emptySession(), [readTextGrid(text, name)]);
+    const key = (label) => s.comparison.nodes.find((n) => nodeLabel(n) === label).key;
+    s = setRole(s, key('tx'), ROLES.UTTERANCE);
+    return setRole(s, key('tr'), ROLES.SENTENCE_FIELD);
+  };
+
+  it('is refused 20 ms off the sentences’ times, by the problems and by the build', () => {
+    const s = asField(textGrid('1.52'), 'off.TextGrid');
+    expect(sessionProblems(s).map(english)).toEqual([
+      '"tr" is a sentence field, so it must sit under the sentences.',
+    ]);
+    expect(sessionBuild(s, { media })).toBeNull();
+    // The build refuses it too, for a caller that does not ask first.
+    expect(() => buildElanBatch(s.comparison, s.roles, {})).toThrow(/must sit under the sentences/);
+  });
+
+  it('is written on the very times', () => {
+    // An ELAN file keeps both tiers on top: the reader hangs a tier under
+    // another only where that one has tiers under it.
+    const t = tableOf([['p.eaf', pairOf({ words: false, translationFirst: true })]]);
+    const s = { ...tableSession(t) };
+    expect(sessionProblems(s)).toEqual([]);
+    expect(sessionBuild(s, { media }).documents[0].sentences.map((x) => x.fields.tl)).toEqual([
+      'one two',
+      'three',
+    ]);
   });
 });

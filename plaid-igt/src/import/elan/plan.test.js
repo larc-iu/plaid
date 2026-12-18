@@ -586,12 +586,12 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
     expect(plan.results).toMatchObject({ entries: 0, links: 2 });
   });
 
-  // The build with a morpheme field `ps` beside the gloss, `n` on perro
-  // twice and `adj` once over three documents.
-  const withPos = () => {
+  // The build with a morpheme field `ps` (or `name`) beside the gloss, `n`
+  // on perro twice and `adj` once over three documents.
+  const withPos = (ps = 'ps') => {
     const morphs = (pos) => [
-      { form: 'perro', morphType: null, fields: { Gloss: 'dog', ps: pos } },
-      { form: 's', morphType: 'enclitic', fields: { Gloss: 'PL', ps: 'pl' } },
+      { form: 'perro', morphType: null, fields: { Gloss: 'dog', [ps]: pos } },
+      { form: 's', morphType: 'enclitic', fields: { Gloss: 'PL', [ps]: 'pl' } },
     ];
     const one = (id, pos) => {
       const d = doc(id, id);
@@ -601,7 +601,7 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
       ...BUILD,
       schema: {
         ...BUILD.schema,
-        fields: [...BUILD.schema.fields, { name: 'ps', scope: 'Morpheme' }],
+        fields: [...BUILD.schema.fields, { name: ps, scope: 'Morpheme' }],
       },
       documents: [one('a.eaf', 'n'), one('b.eaf', 'adj'), one('c.eaf', 'n')],
     };
@@ -629,6 +629,22 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
       { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
     );
     expect(none.project.vocabs[0].items.every((it) => !('ps' in it.metadata))).toBe(true);
+  });
+
+  it('fills a new vocabulary’s Part of speech when the field is named pos, and only then', () => {
+    const plan = planElanAddition(
+      withPos('pos'),
+      { project: named, prior },
+      { mint: counter(), vocabulary: { glossFields: ['Gloss'], entryFields: ['pos'] } },
+    );
+    const [vocab] = plan.project.vocabs;
+    expect(vocab.items.map((it) => [it.form, it.metadata.pos])).toEqual([
+      ['perro', 'n'],
+      ['s', 'pl'],
+    ]);
+    // The standard field, its role as it is seeded, and no field beside it.
+    expect(vocab.config.igt.fields.pos).toMatchObject({ role: 'pos' });
+    expect(Object.keys(vocab.config.igt.fields)).not.toContain('ps');
   });
 
   it('declares in a new vocabulary the keys its entries fill that it does not start with', () => {

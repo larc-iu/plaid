@@ -30,6 +30,7 @@ import {
   vocabImporting,
 } from '../domain/igtConfig.js';
 import { isBorrowed } from '../../ui/domain/permissions.js';
+import { seededVocabConfig } from './flex/lexiconPlan.js';
 
 const MORPHEME = 'Morpheme';
 
@@ -98,6 +99,21 @@ export function vocabularyTarget(project) {
       ([key, f]) => tied.has(key) && f?.role === ENTRY_ROLES.GLOSS,
     );
   return own.find(declares) ?? own[0];
+}
+
+/**
+ * The entry fields of the vocabulary an import fills (vocabularyTarget's,
+ * else a new one's as it is seeded), by key: the names a field kept once per
+ * vocabulary entry may take to fill that field, such as the standard `pos`.
+ * The gloss and the morpheme type are filled otherwise, and are not among
+ * them.
+ */
+export function entryFieldNames(project) {
+  const target = vocabularyTarget(project);
+  const fields = target ? readVocabFields(target.config) : seededVocabConfig().fields;
+  return Object.entries(fields || {})
+    .filter(([key, f]) => key !== MORPH_TYPE_KEY && f?.role !== ENTRY_ROLES.GLOSS)
+    .map(([key]) => key);
 }
 
 /**

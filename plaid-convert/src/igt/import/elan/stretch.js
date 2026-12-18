@@ -11,6 +11,9 @@
 //
 // Pure, on readEaf's files.
 
+import { DEFAULT_IGNORED_TOKENS } from '../../domain/igtConfig.js';
+import { isTokenIgnored } from '../../../ui/domain/igtWordBreaks.js';
+
 // What is worked out once for each file read.
 const fileCache = new WeakMap();
 
@@ -152,15 +155,19 @@ export function stretchOf(file, sentence) {
   return { begin: null, end: null, tiers };
 }
 
+// Whether a word counts: one the import keeps as a word, not one the
+// ignored-tokens rule a new project starts with skips (punctuation alone).
+const isWord = (value) => !!value.trim() && !isTokenIgnored(value.trim(), DEFAULT_IGNORED_TOKENS);
+
 // The words of a stretch: the annotations on the word tiers, else the
 // sentence's text split at spaces.
 const wordCount = (stretch, sentence, wordTiers) =>
   wordTiers.length
     ? wordTiers.reduce(
-        (n, id) => n + (stretch.tiers[id] ?? []).filter((a) => a.value.trim()).length,
+        (n, id) => n + (stretch.tiers[id] ?? []).filter((a) => isWord(a.value)).length,
         0,
       )
-    : sentence.value.split(/\s+/u).filter(Boolean).length;
+    : sentence.value.split(/\s+/u).filter(isWord).length;
 
 // How many tiers have something in a stretch.
 const filled = (stretch) =>
@@ -174,14 +181,26 @@ const OPENING_WORDS = 3;
  * the first where the most tiers have an annotation, else the first where the
  * most do of all. 0 for a file with no sentences. `wordTiers` are the ids of
  * the tiers set to the words.
+ *
+ * Only the sentence's own speaker's tiers count, words included: in a file
+ * of several speakers a long sentence of one speaker, such as a pause, holds
+ * the others' annotations in its time, and would win on them.
  */
 export function openingOf(file, sentences, wordTiers = []) {
+  const speakerOf = new Map(file.tiers.map((x) => [x.id, x.participant ?? '']));
   let best = -1;
   let most = -1;
   let anyBest = 0;
   let anyMost = -1;
   sentences.forEach((sentence, i) => {
-    const stretch = stretchOf(file, sentence);
+    const whole = stretchOf(file, sentence);
+    const own = speakerOf.get(sentence.tier) ?? '';
+    const stretch = {
+      ...whole,
+      tiers: Object.fromEntries(
+        Object.entries(whole.tiers).filter(([id]) => (speakerOf.get(id) ?? '') === own),
+      ),
+    };
     const n = filled(stretch);
     if (n > anyMost) [anyBest, anyMost] = [i, n];
     if (wordCount(stretch, sentence, wordTiers) >= OPENING_WORDS && n > most) {
