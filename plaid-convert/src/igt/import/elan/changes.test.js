@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { readEaf } from './readEaf.js';
+import { addFiles, startTable, tableSession } from './table.js';
+import { sessionBuild } from './session.js';
+import { matchMediaFiles } from './buildDocuments.js';
+import { buildChanges, CHANGE, change, changesOf } from './changes.js';
+import { message } from '../../../messages.js';
+
+const timed = (id, s1, s2, v) =>
+  `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${s1}" TIME_SLOT_REF2="${s2}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+const ref = (id, of, v) =>
+  `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+
+// Two sentences, the second empty, a translation of the first, an annotator
+// on the sentences and a recording named.
+const eaf = (name) => `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"><MEDIA_DESCRIPTOR MEDIA_URL="file:///${name}.wav" MIME_TYPE="audio/x-wav"/></HEADER>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="1000"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="2000"/></TIME_ORDER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt" ANNOTATOR="KM">${timed('a1', 't1', 't2', 'hola amigos')}${timed('a2', 't2', 't3', '')}</TIER>
+<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('f1', 'a1', 'hello friends')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+
+describe('the changes of an import', () => {
+  it('says each kind once, summed over the files, the notes last', () => {
+    const files = ['a', 'b', 'c'].map((n) => readEaf(eaf(n), `${n}.eaf`));
+    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
+    const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
+    const changes = buildChanges(build);
+    expect(changes.map((c) => c.kind)).toEqual([
+      CHANGE.EMPTY_ANNOTATIONS,
+      CHANGE.ANNOTATORS,
+      CHANGE.NO_RECORDING,
+    ]);
+    const [empty, annotators, recording] = changes;
+    expect(empty).toMatchObject({
+      note: false,
+      n: 3,
+      items: [{ names: ['tx'], n: 3, files: ['a.eaf', 'b.eaf', 'c.eaf'] }],
+    });
+    expect(annotators).toMatchObject({ n: null, items: [{ names: ['KM'] }] });
+    expect(recording).toMatchObject({
+      note: true,
+      n: 3,
+      items: [{ files: ['a.eaf', 'b.eaf', 'c.eaf'] }],
+    });
+  });
+
+  it('sums a kind over its tiers, and keeps a warning with no kind as it is', () => {
+    const joined = (tier, n) =>
+      change(message('{tier} joined in {n} places', { tier, n }), CHANGE.SEVERAL_JOINED, {
+        n,
+        names: [tier],
+      });
+    const changes = changesOf([
+      { text: joined('gl', 2), documents: ['a'] },
+      { text: joined('ps', 1), documents: ['a'] },
+      { text: joined('gl', 3), documents: ['b'] },
+      { text: 'Something else.', documents: ['a'] },
+      { text: 'Something else.', documents: ['b'] },
+    ]);
+    expect(changes).toEqual([
+      {
+        kind: CHANGE.SEVERAL_JOINED,
+        note: false,
+        n: 6,
+        items: [
+          { names: ['gl'], n: 5, files: ['a', 'b'] },
+          { names: ['ps'], n: 1, files: ['a'] },
+        ],
+      },
+      { kind: null, note: false, n: null, items: [], text: 'Something else.' },
+    ]);
+  });
+});

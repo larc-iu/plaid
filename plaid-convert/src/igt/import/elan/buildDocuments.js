@@ -69,6 +69,7 @@ import { keepTimeRule, timeProblem } from '../../domain/alignmentTimes.js';
 import { nameKey, sameName } from '../../../ui/lib/nameKey.js';
 import { isolate } from '../../../ui/lib/bidi.js';
 import { FormatError, message } from '../../../messages.js';
+import { CHANGE, change } from './changes.js';
 
 // A value that is only punctuation (or symbols), as FLEx's punctuation is.
 const PUNCTUATION = /^[\p{P}\p{S}]+$/u;
@@ -412,23 +413,39 @@ function documentMedia(eaf, mediaByFile, mediaTracks, warnings) {
     const values = { n: notChosen.length, total: listed.length, names: notChosen.join(', ') };
     warnings.push(
       mixed
-        ? message(
-            '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). The others are mixed into its recording.',
-            values,
+        ? change(
+            message(
+              '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). The others are mixed into its recording.',
+              values,
+            ),
+            CHANGE.RECORDINGS_NOT_CHOSEN,
+            { n: notChosen.length, names: notChosen },
           )
         : chosen.length === 1
-          ? message(
-              '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). Its recording is the one chosen.',
-              values,
+          ? change(
+              message(
+                '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). Its recording is the one chosen.',
+                values,
+              ),
+              CHANGE.RECORDINGS_NOT_CHOSEN,
+              { n: notChosen.length, names: notChosen },
             )
           : chosen.length
-            ? message(
-                '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}).',
-                values,
+            ? change(
+                message(
+                  '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}).',
+                  values,
+                ),
+                CHANGE.RECORDINGS_NOT_CHOSEN,
+                { n: notChosen.length, names: notChosen },
               )
-            : message(
-                '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). The document is imported without media.',
-                values,
+            : change(
+                message(
+                  '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). The document is imported without media.',
+                  values,
+                ),
+                CHANGE.RECORDINGS_NOT_CHOSEN,
+                { n: notChosen.length, names: notChosen },
               ),
     );
   }
@@ -445,10 +462,14 @@ function documentMedia(eaf, mediaByFile, mediaTracks, warnings) {
     const unused = chosen.filter((t) => t !== own);
     if (own && unused.length) {
       warnings.push(
-        message('Its recording is {name}. Not used: {unused}.', {
-          name: own.name,
-          unused: unused.map((u) => u.name).join(', '),
-        }),
+        change(
+          message('Its recording is {name}. Not used: {unused}.', {
+            name: own.name,
+            unused: unused.map((u) => u.name).join(', '),
+          }),
+          CHANGE.RECORDING_NOT_USED,
+          { n: unused.length, names: unused.map((u) => u.name) },
+        ),
       );
     }
     return {
@@ -717,7 +738,11 @@ function lossLines(documents) {
       const line = lines.get(key);
       if (!line) lines.set(key, { text, documents: [doc.name] });
       else {
-        if (counted) line.text = message(text.message, { ...rest, n: line.text.values.n + n });
+        if (counted) {
+          const merged = message(text.message, { ...rest, n: line.text.values.n + n });
+          const c = merged.values.change;
+          line.text = c ? change(merged, c.kind, { ...c, n: merged.values.n }) : merged;
+        }
         if (!line.documents.includes(doc.name)) line.documents.push(doc.name);
       }
     }
@@ -852,9 +877,13 @@ function noSentences(parts, files) {
   const order = new Map(files.map((f, i) => [f, i]));
   const names = empty.sort((a, b) => order.get(a) - order.get(b)).map((f) => f.fileName);
   return [
-    message(
-      '{n, plural, one {# of {total} files has} other {# of {total} files have}} no sentences: {files}.',
-      { n: names.length, total: files.length, files: namedFiles(names) },
+    change(
+      message(
+        '{n, plural, one {# of {total} files has} other {# of {total} files have}} no sentences: {files}.',
+        { n: names.length, total: files.length, files: namedFiles(names) },
+      ),
+      CHANGE.NO_SENTENCES,
+      { n: names.length, files: names },
     ),
   ];
 }
@@ -869,9 +898,13 @@ function batchWarnings(files, mediaByFile) {
   ].sort(byCodePoint);
   if (annotators.length) {
     warnings.push(
-      message(
-        'The .eaf files name an annotator on some tiers ({names}). ELAN records that per tier, which has no equivalent here, so it is not imported.',
-        { names: annotators.join(', ') },
+      change(
+        message(
+          'The .eaf files name an annotator on some tiers ({names}). ELAN records that per tier, which has no equivalent here, so it is not imported.',
+          { names: annotators.join(', ') },
+        ),
+        CHANGE.ANNOTATORS,
+        { names: annotators },
       ),
     );
   }
@@ -882,12 +915,20 @@ function batchWarnings(files, mediaByFile) {
   if (unsupplied.length) {
     warnings.push(
       files.length === 1
-        ? message(
-            'This file names a recording that was not chosen. The document is imported without media, which can be attached on the Media tab afterwards.',
+        ? change(
+            message(
+              'This file names a recording that was not chosen. The document is imported without media, which can be attached on the Media tab afterwards.',
+            ),
+            CHANGE.NO_RECORDING,
+            { n: 1, files: unsupplied.map((f) => f.fileName) },
           )
-        : message(
-            '{n} of {total} files name a recording that was not chosen. Those documents are imported without media, which can be attached on the Media tab afterwards.',
-            { n: unsupplied.length, total: files.length },
+        : change(
+            message(
+              '{n} of {total} files name a recording that was not chosen. Those documents are imported without media, which can be attached on the Media tab afterwards.',
+              { n: unsupplied.length, total: files.length },
+            ),
+            CHANGE.NO_RECORDING,
+            { n: unsupplied.length, files: unsupplied.map((f) => f.fileName) },
           ),
     );
   }
@@ -1216,9 +1257,13 @@ function buildGroup(files, nodes, roles, options = {}) {
           const n = anns.filter((a) => a.kind === 'alignable' && !placed.has(a)).length;
           if (n) {
             out.push(
-              message(
-                '{tier}: skipped {n, plural, one {# annotation that lies} other {# annotations that lie}} in no annotation of {parent}.',
-                { tier: labelOf(tier), n, parent: labelOf(parent) },
+              change(
+                message(
+                  '{tier}: skipped {n, plural, one {# annotation that lies} other {# annotations that lie}} in no annotation of {parent}.',
+                  { tier: labelOf(tier), n, parent: labelOf(parent) },
+                ),
+                CHANGE.STRAY_ANNOTATIONS,
+                { n, names: [labelOf(tier)] },
               ),
             );
           }
@@ -1226,9 +1271,13 @@ function buildGroup(files, nodes, roles, options = {}) {
         const dangling = anns.filter((a) => a.ref && !tierOfAnnotation.has(a.ref)).length;
         if (dangling) {
           out.push(
-            message(
-              '{tier}: skipped {n, plural, one {# annotation that refers} other {# annotations that refer}} to an annotation the file does not have.',
-              { tier: labelOf(tier), n: dangling },
+            change(
+              message(
+                '{tier}: skipped {n, plural, one {# annotation that refers} other {# annotations that refer}} to an annotation the file does not have.',
+                { tier: labelOf(tier), n: dangling },
+              ),
+              CHANGE.STRAY_ANNOTATIONS,
+              { n: dangling, names: [labelOf(tier)] },
             ),
           );
         }
@@ -1245,9 +1294,13 @@ function buildGroup(files, nodes, roles, options = {}) {
           : 0;
         if (astray) {
           out.push(
-            message(
-              '{tier}: skipped {n, plural, one {# annotation that refers} other {# annotations that refer}} to an annotation outside {parent}.',
-              { tier: labelOf(tier), n: astray, parent: labelOf(parent) },
+            change(
+              message(
+                '{tier}: skipped {n, plural, one {# annotation that refers} other {# annotations that refer}} to an annotation outside {parent}.',
+                { tier: labelOf(tier), n: astray, parent: labelOf(parent) },
+              ),
+              CHANGE.STRAY_ANNOTATIONS,
+              { n: astray, names: [labelOf(tier)] },
             ),
           );
         }
@@ -1255,9 +1308,13 @@ function buildGroup(files, nodes, roles, options = {}) {
           const n = anns.filter((a) => a.kind === 'alignable').length;
           if (n) {
             out.push(
-              message(
-                '{tier}: skipped {n, plural, one {# annotation} other {# annotations}}. Its tier type {type} is not declared in the file.',
-                { tier: labelOf(tier), n, type: tier.typeRef },
+              change(
+                message(
+                  '{tier}: skipped {n, plural, one {# annotation} other {# annotations}}. Its tier type {type} is not declared in the file.',
+                  { tier: labelOf(tier), n, type: tier.typeRef },
+                ),
+                CHANGE.STRAY_ANNOTATIONS,
+                { n, names: [labelOf(tier)] },
               ),
             );
           }
@@ -1386,17 +1443,25 @@ function buildGroup(files, nodes, roles, options = {}) {
         file: eaf.fileName,
       };
       docWarnings.push(
-        message(
-          'Skipped {n, plural, one {# empty annotation} other {# empty annotations}} on {tierCount, plural, one {the tier} other {the tiers}} {tiers} in {file}.',
-          { n: blankUtterances.length, ...where },
+        change(
+          message(
+            'Skipped {n, plural, one {# empty annotation} other {# empty annotations}} on {tierCount, plural, one {the tier} other {the tiers}} {tiers} in {file}.',
+            { n: blankUtterances.length, ...where },
+          ),
+          CHANGE.EMPTY_ANNOTATIONS,
+          { n: blankUtterances.length, names: blankTiers },
         ),
       );
       const under = blankUtterances.reduce((n, u) => n + lostUnder(u.ann, u.tier), 0);
       if (under) {
         docWarnings.push(
-          message(
-            'Skipped {n, plural, one {# annotation} other {# annotations}} under empty annotations on {tierCount, plural, one {the tier} other {the tiers}} {tiers} in {file}.',
-            { n: under, ...where },
+          change(
+            message(
+              'Skipped {n, plural, one {# annotation} other {# annotations}} under empty annotations on {tierCount, plural, one {the tier} other {the tiers}} {tiers} in {file}.',
+              { n: under, ...where },
+            ),
+            CHANGE.UNDER_EMPTY,
+            { n: under, names: blankTiers },
           ),
         );
       }
@@ -1411,21 +1476,29 @@ function buildGroup(files, nodes, roles, options = {}) {
       if (bare.length) {
         const bareTiers = [...new Set(bare.map((u) => u.tier.id))];
         docWarnings.push(
-          message(
-            '{n, plural, one {# sentence has} other {# sentences have}} no words: no word tier divides {tierCount, plural, one {the tier} other {the tiers}} {tiers}.',
-            {
-              n: bare.length,
-              tierCount: bareTiers.length,
-              tiers: bareTiers.map((id) => `"${id}"`).join(', '),
-            },
+          change(
+            message(
+              '{n, plural, one {# sentence has} other {# sentences have}} no words: no word tier divides {tierCount, plural, one {the tier} other {the tiers}} {tiers}.',
+              {
+                n: bare.length,
+                tierCount: bareTiers.length,
+                tiers: bareTiers.map((id) => `"${id}"`).join(', '),
+              },
+            ),
+            CHANGE.NO_WORDS,
+            { n: bare.length, names: bareTiers },
           ),
         );
       }
     }
     if (unplacedWords) {
       docWarnings.push(
-        message(
-          'Skipped {n, plural, one {# empty word that is} other {# empty words that are}} not punctuation.',
+        change(
+          message(
+            'Skipped {n, plural, one {# empty word that is} other {# empty words that are}} not punctuation.',
+            { n: unplacedWords },
+          ),
+          CHANGE.EMPTY_WORDS,
           { n: unplacedWords },
         ),
       );
@@ -1582,9 +1655,13 @@ function buildGroup(files, nodes, roles, options = {}) {
         unplacedSegments += segments.length - placed - badTimes;
         if (badTimes) {
           docWarnings.push(
-            message(
-              '{bad, plural, one {Utterance {n}: # of its time segments ends before or where it starts, or starts before 0. Its time is not imported.} other {Utterance {n}: # of its time segments end before or where they start, or start before 0. Their times are not imported.}}',
-              { n: si + 1, bad: badTimes },
+            change(
+              message(
+                '{bad, plural, one {Utterance {n}: # of its time segments ends before or where it starts, or starts before 0. Its time is not imported.} other {Utterance {n}: # of its time segments end before or where they start, or start before 0. Their times are not imported.}}',
+                { n: si + 1, bad: badTimes },
+              ),
+              CHANGE.BAD_TIMES,
+              { n: badTimes },
             ),
           );
         }
@@ -1631,9 +1708,16 @@ function buildGroup(files, nodes, roles, options = {}) {
             ? exact
             : alignWords(body, piece.beginU16, piece.endU16, forms);
         wordSpans = aligned.spans;
-        for (const w of aligned.warnings) {
-          docWarnings.push(message('Utterance {n}: {warning}', { n: si + 1, warning: w }));
-        }
+        // One sentence aligned by position, however many lines it has.
+        aligned.warnings.forEach((w, k) => {
+          docWarnings.push(
+            change(
+              message('Utterance {n}: {warning}', { n: si + 1, warning: w }),
+              CHANGE.ALIGNED_BY_POSITION,
+              { n: k ? 0 : 1 },
+            ),
+          );
+        });
         // A Plaid word token is a RANGE over the baseline, not a form of its
         // own, and the matcher case-folds. So when the word tier spells a word
         // differently from the transcription it sits in, the transcription
@@ -1656,13 +1740,17 @@ function buildGroup(files, nodes, roles, options = {}) {
           });
           if (respelled.length) {
             docWarnings.push(
-              message(
-                'Utterance {n}: the word tier spells {words, plural, one {# word} other {# words}} differently from the text, and the text wins ({examples}).',
-                {
-                  n: si + 1,
-                  words: respelled.length,
-                  examples: `${respelled.slice(0, 4).join(', ')}${respelled.length > 4 ? ', …' : ''}`,
-                },
+              change(
+                message(
+                  'Utterance {n}: the word tier spells {words, plural, one {# word} other {# words}} differently from the text, and the text wins ({examples}).',
+                  {
+                    n: si + 1,
+                    words: respelled.length,
+                    examples: `${respelled.slice(0, 4).join(', ')}${respelled.length > 4 ? ', …' : ''}`,
+                  },
+                ),
+                CHANGE.RESPELLED,
+                { n: respelled.length },
               ),
             );
           }
@@ -1759,37 +1847,57 @@ function buildGroup(files, nodes, roles, options = {}) {
       differed.add(node);
       docWarnings.push(
         isSegmentNumberTier(node)
-          ? message(
-              '{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}}',
-              { n, tier: nodeLabel(node) },
+          ? change(
+              message(
+                '{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}}',
+                { n, tier: nodeLabel(node) },
+              ),
+              CHANGE.TEXT_DIFFERS,
+              { n, names: [nodeLabel(node)] },
             )
-          : message(
-              '{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}} That text is kept as the field “{field}”.',
-              { n, tier: nodeLabel(node), field: nameOf(node) },
+          : change(
+              message(
+                '{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}} That text is kept as the field “{field}”.',
+                { n, tier: nodeLabel(node), field: nameOf(node) },
+              ),
+              CHANGE.TEXT_DIFFERS,
+              { n, names: [nodeLabel(node)] },
             ),
       );
     }
     if (unplacedSegments) {
       docWarnings.push(
-        message(
-          '{n, plural, one {# time segment does not appear as words in the text of its sentence, and is} other {# time segments do not appear as words in the text of their sentences, and are}} not imported. A sentence with none placed keeps its own time.',
+        change(
+          message(
+            '{n, plural, one {# time segment does not appear as words in the text of its sentence, and is} other {# time segments do not appear as words in the text of their sentences, and are}} not imported. A sentence with none placed keeps its own time.',
+            { n: unplacedSegments },
+          ),
+          CHANGE.UNPLACED_SEGMENTS,
           { n: unplacedSegments },
         ),
       );
     }
     for (const [node, n] of severalJoined) {
       docWarnings.push(
-        message(
-          '{tier} has several values under one annotation in {n, plural, one {# place} other {# places}}. They are joined with a space.',
-          { tier: nodeLabel(node), n },
+        change(
+          message(
+            '{tier} has several values under one annotation in {n, plural, one {# place} other {# places}}. They are joined with a space.',
+            { tier: nodeLabel(node), n },
+          ),
+          CHANGE.SEVERAL_JOINED,
+          { n, names: [nodeLabel(node)] },
         ),
       );
     }
     if (keptOverwritten.sentences) {
       docWarnings.push(
-        message(
-          '{n, plural, one {# sentence has a value} other {# sentences have values}} both in the sentence tier and in the field tier “{fields}”, which name one field. The field tier’s value is imported, not the sentence tier’s.',
-          { n: keptOverwritten.sentences, fields: [...keptOverwritten.fields].join('”, “') },
+        change(
+          message(
+            '{n, plural, one {# sentence has a value} other {# sentences have values}} both in the sentence tier and in the field tier “{fields}”, which name one field. The field tier’s value is imported, not the sentence tier’s.',
+            { n: keptOverwritten.sentences, fields: [...keptOverwritten.fields].join('”, “') },
+          ),
+          CHANGE.FIELD_WINS,
+          { n: keptOverwritten.sentences, names: [...keptOverwritten.fields] },
         ),
       );
     }
@@ -1813,8 +1921,12 @@ function buildGroup(files, nodes, roles, options = {}) {
       );
       if (times.length && times.every((ms) => ms % 1000 === 0)) {
         docWarnings.push(
-          message(
-            'The file names no recording and its times all fall on whole seconds, so they are placeholders and no time alignment is imported.',
+          change(
+            message(
+              'The file names no recording and its times all fall on whole seconds, so they are placeholders and no time alignment is imported.',
+            ),
+            CHANGE.PLACEHOLDER_TIMES,
+            { n: 1 },
           ),
         );
         alignments.length = 0;
@@ -1825,8 +1937,12 @@ function buildGroup(files, nodes, roles, options = {}) {
     // since: readEaf read its slots as having no values.
     if (eaf.placeholderTimes) {
       docWarnings.push(
-        message(
-          "The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.",
+        change(
+          message(
+            "The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.",
+          ),
+          CHANGE.PLACEHOLDER_TIMES,
+          { n: 1 },
         ),
       );
     }
