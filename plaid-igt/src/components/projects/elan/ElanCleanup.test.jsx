@@ -42,7 +42,6 @@ const show = async (services, noticed = NOTICED, run = RUN) => {
         client={clientWith(services)}
         projectId="p1"
         noticed={noticed}
-        structureOf={(files) => (files[0] === 'b.eaf' ? 2 : 1)}
       />
     </MemoryRouter>,
   );
@@ -66,21 +65,25 @@ describe('the finished ELAN import', () => {
     expect(link('Open project').className).not.toContain('border');
   });
 
-  it('puts each structure’s lines under its name, where there are several', async () => {
+  it('says a line noticed the same way in several structures once, with their files', async () => {
     await show(
       [],
       [
         {
           files: ['a01.eaf', 'a02.eaf', 'a03.eaf'],
-          noticed: [{ what: 'pause marks stand as words', example: '<p:>' }],
+          noticed: [{ what: 'Pause marks stand as words', example: '<p:>' }],
         },
-        { files: ['b.eaf'], noticed: [{ what: 'pause marks standing as words', example: '<p:>' }] },
+        { files: ['b.eaf'], noticed: [{ what: 'Pause marks stand as words', example: '<p:>' }] },
+        { files: ['c.eaf'], noticed: [{ what: 'Odd times', example: '0' }] },
       ],
     );
-    const heads = [...view.container.querySelectorAll('h3')];
-    expect(heads.map((h) => h.textContent)).toEqual(['Structure 1', 'Structure 2']);
-    expect(heads[0].title).toBe('a01.eaf, a02.eaf, a03.eaf');
-    expect(text()).toContain('pause marks standing as words: “<p:>”');
+    expect(view.container.querySelectorAll('h3')).toHaveLength(0);
+    const items = [...view.container.querySelectorAll('li')].map((li) => li.textContent);
+    expect(items).toEqual([
+      'Pause marks stand as words: “<p:>” · a01.eaf and 3 more',
+      'Odd times: “0” · c.eaf',
+    ]);
+    expect(text()).not.toContain('Structure');
   });
 
   it('offers Clean up, a link to the Assistant tab, when one is online', async () => {

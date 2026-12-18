@@ -392,7 +392,6 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         client={client}
         projectId={projectId}
         noticed={helper.noticed}
-        structureOf={helper.structureOf}
         changes={importedChanges}
       />
     );

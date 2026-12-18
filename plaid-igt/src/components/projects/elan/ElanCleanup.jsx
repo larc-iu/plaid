@@ -22,6 +22,22 @@ const NAMED = 5;
 
 const line = (x) => t('{what}: “{example}”', { what: x.what, example: x.example });
 
+// Each thing noticed once, with the files of every set it was noticed in
+// (null where the import had one set): a line said the same way in several
+// structures is one line, as the structures are gone from this page.
+const byThing = (noticed) => {
+  const out = new Map();
+  for (const x of noticed) {
+    for (const y of x.noticed) {
+      const key = `${y.what}\u0000${y.example}`;
+      const at = out.get(key) ?? { ...y, files: x.files ? [] : null };
+      if (at.files && x.files) at.files.push(...x.files.filter((f) => !at.files.includes(f)));
+      out.set(key, at);
+    }
+  }
+  return [...out.values()];
+};
+
 // The first message, in the interface's language: the documents, then each
 // thing noticed on a line of its own, under its files where there are sets.
 function firstMessage(noticed, documents) {
@@ -52,21 +68,10 @@ function firstMessage(noticed, documents) {
  *
  * @param noticed  what was noticed by set of files (tableTurn.js
  *   noticedNow), `[{files, noticed: [{what, example}]}]`, `files` the set's
- *   names where the import had more than one set, said over its lines as
- *   its structure
- * @param structureOf  (files) => the number of the structure they are, or
- *   null
+ *   names where the import had more than one set, said after its lines
  * @param changes  the changes on import the screen said (AdditionDone)
  */
-export const ElanDone = ({
-  run,
-  projectHref,
-  client,
-  projectId,
-  noticed,
-  structureOf,
-  changes = null,
-}) => {
+export const ElanDone = ({ run, projectHref, client, projectId, noticed, changes = null }) => {
   const available = useAssistantAvailable(client, projectId, IGT_ASSISTANT.app);
   if (!noticed.length || !run.results.documents?.length) {
     return <AdditionDone run={run} projectHref={projectHref} changes={changes} />;
@@ -79,20 +84,19 @@ export const ElanDone = ({
           <AssistantMark className="h-4 w-4" />
           {t('To clean up')}
         </h2>
-        {noticed.map((x, i) => (
-          <div key={i} className="flex flex-col gap-1">
-            {x.files && structureOf(x.files) != null && (
-              <h3 className="text-xs font-medium text-muted-foreground" title={x.files.join(', ')}>
-                {t('Structure {i}', { i: structureOf(x.files) })}
-              </h3>
-            )}
-            <ul className="flex flex-col gap-1 text-sm">
-              {x.noticed.map((y, j) => (
-                <li key={j}>{line(y)}</li>
-              ))}
-            </ul>
-          </div>
-        ))}
+        <ul className="flex flex-col gap-1 text-sm">
+          {byThing(noticed).map((y, j) => (
+            <li key={j}>
+              {line(y)}
+              {y.files && (
+                <span className="text-muted-foreground" title={y.files.join(', ')}>
+                  {' · '}
+                  {filesText(y.files)}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
         {offered && (
           <div>
             <Button asChild>
