@@ -19,15 +19,15 @@
 
 export const MIN_EM = 1.5;
 export const CAP_EM = 8;
-export const CAP_MEDIAN = 3;
-export const BLANK_EM = 0.6;
+const CAP_MEDIAN = 3;
+const BLANK_EM = 0.6;
 export const GAP_EM = 0.3;
 // The room a box takes beyond its text: its padding, its borders and the
 // gap of 2px between boxes, with room to spare for the type's rounding, in
 // em.
 export const PAD_EM = 1;
 // The gap between boxes, which a box gives up from its column, in em.
-export const GAP_BOX_EM = 0.2;
+const GAP_BOX_EM = 0.2;
 // The least a column of a box with text takes: MIN_EM for the box and its gap.
 const LEAST_EM = MIN_EM + GAP_BOX_EM;
 

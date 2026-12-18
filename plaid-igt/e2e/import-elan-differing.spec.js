@@ -468,7 +468,7 @@ test('a top tier with no text set to Sentences stays in place with its problem, 
 
 // Every annotation box with text on the visible time line: its width, its
 // text's, and whether its text is cut on purpose (data-clipped), in px.
-export const boxWidths = (page) =>
+const boxWidths = (page) =>
   page.evaluate(() =>
     [...document.querySelectorAll('[data-annotation]')]
       .filter((b) => b.checkVisibility() && b.textContent.trim())
@@ -494,7 +494,7 @@ export const boxWidths = (page) =>
       }),
   );
 
-export const narrowBoxes = (boxes) =>
+const narrowBoxes = (boxes) =>
   boxes.filter((b) => b.width < 1.5 * b.em || (!b.clipped && b.width < b.needs));
 
 test('a Structure tab gives every annotation its text’s width, a long pause never eating the row', async ({
