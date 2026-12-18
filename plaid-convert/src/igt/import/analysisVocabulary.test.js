@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { markedTypeOf, readMorphForm } from './elan/buildDocuments.js';
 import {
   analysisCounts,
   entryKey,
@@ -11,6 +12,13 @@ import {
 
 // A vocabulary from the import's own analysis: the key entries are matched
 // by, the grouping of morphemes, and which vocabulary and fields it uses.
+
+const marked = (written) => {
+  if (written == null) return { form: written };
+  const { form } = readMorphForm(written);
+  const markedType = markedTypeOf(written);
+  return markedType ? { form, markedType } : { form };
+};
 
 // A built document of one sentence: each word `[text, [[form, gloss, type,
 // pos]...]]`, the text laid out with a space between words.
@@ -25,8 +33,10 @@ const doc = (words) => {
       begin,
       end: begin + [...text].length,
       fields: {},
-      morphemes: morphemes.map(([form, gloss, morphType = null, pos]) => ({
-        form,
+      // A form written with "-" or "=" is read as the ELAN build reads it:
+      // the markers off, the type they give as `markedType`.
+      morphemes: morphemes.map(([written, gloss, morphType = null, pos]) => ({
+        ...marked(written),
         morphType,
         fields: { ...(gloss != null ? { Gloss: gloss } : {}), ...(pos ? { POS: pos } : {}) },
       })),
@@ -271,5 +281,107 @@ describe('the project’s gloss field', () => {
     ).toBe('Gloss');
     expect(glossFieldOf(project([v], [['Gloss', null]]))).toBeNull();
     expect(glossFieldOf(project([]))).toBeNull();
+  });
+});
+
+describe('morpheme types from the dashes (owner, 2026-12-18: "Form and gloss, type from the dashes")', () => {
+  it('tells "-s" from "s-" within one import, each entry with the type its dashes give', () => {
+    const groups = groupAnalysis(
+      [
+        doc([
+          [
+            'nas',
+            [
+              ['na', 'see'],
+              ['-s', 'PL'],
+            ],
+          ],
+          [
+            'sna',
+            [
+              ['s-', 'PL'],
+              ['na', 'see'],
+            ],
+          ],
+          [
+            'nas',
+            [
+              ['na', 'see'],
+              ['-s', 'PL'],
+            ],
+          ],
+        ]),
+      ],
+      opts,
+    );
+    expect(shape(groups)).toEqual([
+      ['na', null, 'see', 3],
+      ['s', 'suffix', 'PL', 2],
+      ['s', 'prefix', 'PL', 1],
+    ]);
+    const { items } = planEntries(groups, {
+      glossKey: 'gloss',
+      mint: (() => {
+        let i = 0;
+        return () => `i${++i}`;
+      })(),
+    });
+    expect(items.map((it) => [it.form, it.metadata.morphType ?? null])).toEqual([
+      ['na', null],
+      ['s', 'prefix'],
+      ['s', 'suffix'],
+    ]);
+  });
+
+  // Entries as the FLEx importer writes them (lexiconPlan: FLEx's type in
+  // metadata, the form bare) and as the bulk import does (entryForm: "-s"
+  // the suffix "s").
+  const FLEX = [
+    { id: 'f1', form: 'kai', metadata: { gloss: 'go', morphType: 'stem' } },
+    { id: 'f2', form: 's', metadata: { gloss: 'PL', morphType: 'suffix' } },
+  ];
+  const BULK = [
+    { id: 'b1', form: 'kai', metadata: { gloss: 'go', morphType: 'root' } },
+    { id: 'b2', form: 's', metadata: { gloss: 'PL', morphType: 'prefix' } },
+    { id: 'b3', form: 's', metadata: { gloss: 'PL', morphType: 'suffix' } },
+  ];
+  const nas = [
+    doc([
+      [
+        'kaias',
+        [
+          ['kai', 'go'],
+          ['-s', 'PL'],
+        ],
+      ],
+      [
+        'skai',
+        [
+          ['s-', 'PL'],
+          ['kai', 'go'],
+        ],
+      ],
+    ]),
+  ];
+
+  it('links a morpheme with no type to the first entry of its form and gloss, whatever its type', () => {
+    expect(
+      groupAnalysis(nas, { ...opts, existing: FLEX }).map((g) => [g.form, g.morphType, g.item]),
+    ).toEqual([
+      ['kai', null, 'f1'],
+      ['s', 'suffix', 'f2'],
+      ['s', 'prefix', null],
+    ]);
+    expect(groupAnalysis(nas, { ...opts, existing: BULK }).map((g) => g.item)).toEqual([
+      'b1',
+      'b3',
+      'b2',
+    ]);
+  });
+
+  it('links a typed morpheme only to an entry of its type', () => {
+    const typed = [doc([['kai', [['kai', 'go', 'root']]]])];
+    expect(groupAnalysis(typed, { ...opts, existing: FLEX })[0].item).toBeNull();
+    expect(groupAnalysis(typed, { ...opts, existing: BULK })[0].item).toBe('b1');
   });
 });

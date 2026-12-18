@@ -43,6 +43,7 @@ import {
   namedFiles,
 } from './schema.js';
 import { readAffixMarkers } from '../../domain/affixMarkers.js';
+import { entryForm } from '../../../client/entryForms.js';
 import { joinPhrase } from '../flex/flextextParser.js';
 import {
   fieldOfMorphemeTier,
@@ -165,6 +166,15 @@ export function readMorphForm(value) {
   const morphType = lead === '=' ? 'enclitic' : !lead && trail === '=' ? 'proclitic' : null;
   return { form: form.trim(), morphType };
 }
+
+/**
+ * The type a morph form's "-" and "=" markers give an entry, as every entry
+ * writer reads them (entryForm): "-s" a suffix, "s-" a prefix. Null for a
+ * form they name no type for. The morpheme itself keeps readMorphForm's type:
+ * this is only what a vocabulary made from the import gives its entries.
+ */
+export const markedTypeOf = (value) =>
+  entryForm(null, String(value ?? '').trim()).morphType ?? null;
 
 /**
  * Place an ordered list of multi-word strings inside a slice of the body.
@@ -1517,7 +1527,8 @@ function buildGroup(files, nodes, roles, options = {}) {
             const v = fieldValueOn(mAnn, mTier, node);
             if (v) mFields[nameOf(node)] = v;
           }
-          return { form, morphType, fields: mFields, raw, named };
+          const markedType = morphType ? null : markedTypeOf(raw);
+          return { form, morphType, markedType, fields: mFields, raw, named };
         });
         // A template-made corpus (FieldWorks writes one) carries a morph
         // annotation under every word whether or not anyone has segmented it.
@@ -1539,7 +1550,12 @@ function buildGroup(files, nodes, roles, options = {}) {
           !Object.keys(only.fields).length &&
           ((!only.morphType && sameName(only.form, text)) ||
             (!only.named && sameName(only.raw, text.trim())));
-        let morphemes = kept.map(({ form, morphType, fields }) => ({ form, morphType, fields }));
+        let morphemes = kept.map(({ form, morphType, markedType, fields }) => ({
+          form,
+          morphType,
+          fields,
+          ...(markedType ? { markedType } : {}),
+        }));
         if (bare) morphemes = [];
         else if (kept.length === 1 && !only.form) morphemes = [{ ...morphemes[0], form: null }];
         words.push({

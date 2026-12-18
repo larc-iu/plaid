@@ -144,7 +144,11 @@ const mostFrequent = (map) => {
  * The morphemes of `documents` grouped by entry key, in first-seen order:
  * `[{key, item, form, morphType, gloss, pos, uses}]`. `item` is the id of the
  * entry of `existing` (a vocabulary's items) the key matches, the first in
- * its order, else null. `form` and `pos` are the most frequent, `uses` each
+ * its order, else null. A morpheme's type is its own, else the one its "-"
+ * and "=" markers give (`markedType`, as entry writers read them: the owner,
+ * 2026-12-18, "Form and gloss, type from the dashes"). A morpheme with no
+ * type at all matches the first entry of its form and gloss whatever the
+ * entry's type. `form` and `pos` are the most frequent, `uses` each
  * morpheme as `{document, morpheme}`: the document's index and the
  * morpheme's in the document, words in order. A morpheme with no form (its
  * word's text when it has none of its own) or no gloss is in none. The
@@ -155,6 +159,8 @@ export function groupAnalysis(
   { glossFields, posFields = [], existing = null, glossKey },
 ) {
   const known = new Map();
+  // The first entry of each form and gloss, any type, for an untyped morpheme.
+  const anyType = new Map();
   if (existing?.length) {
     const tree = buildSenseTree(existing);
     for (const item of existing) {
@@ -162,6 +168,8 @@ export function groupAnalysis(
       if (typeof gloss !== 'string' || !value(gloss) || !value(item.form)) continue;
       const key = entryKey(item.form, morphTypeOf(tree, item.id), gloss);
       if (!known.has(key)) known.set(key, item.id);
+      const loose = entryKey(item.form, null, gloss);
+      if (!anyType.has(loose)) anyType.set(loose, item.id);
     }
   }
   const groups = new Map();
@@ -175,13 +183,13 @@ export function groupAnalysis(
         const gloss = glossFields.map((f) => value(m.fields?.[f])).find(Boolean);
         const form = value(m.form ?? chars.slice(w.begin, w.end).join(''));
         if (!form || !gloss) continue;
-        const morphType = m.morphType ?? null;
+        const morphType = m.morphType ?? m.markedType ?? null;
         const key = entryKey(form, morphType, gloss);
         let g = groups.get(key);
         if (!g) {
           g = {
             key,
-            item: known.get(key) ?? null,
+            item: (morphType ? known.get(key) : anyType.get(key)) ?? null,
             morphType,
             gloss,
             forms: new Map(),

@@ -652,6 +652,12 @@ describe('the preview of a step with several layouts', () => {
 describe('the gloss', () => {
   const w = addFiles(startWizard(), [eaf('a.eaf')]);
 
+  it('builds morphemes with the type their dashes give an entry, their own type unchanged', () => {
+    const [m0, m1] = build(nextAll(w)).documents[0].words[0].morphemes;
+    expect(m0).not.toHaveProperty('markedType');
+    expect(m1).toMatchObject({ form: 's', morphType: null, markedType: 'suffix' });
+  });
+
   it('is a choice of a tier under the morphemes only, never preselected', () => {
     const gl = tierQuestion(w, 'gl');
     expect(gl.candidates).toContainEqual({ role: ROLES.MORPH_FIELD, name: 'gl', gloss: true });
