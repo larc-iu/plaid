@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
-import { adoptBatch, emptySession, sessionBuild, sessionProblems, setRole } from './session.js';
+import {
+  adoptBatch,
+  emptySession,
+  sessionBuild,
+  sessionProblems,
+  setName,
+  setRole,
+} from './session.js';
 import { ROLES } from './schema.js';
 import {
   addFiles,
@@ -433,5 +440,27 @@ describe('a word tier that differs from its sentence’s text', () => {
     expect(losses(build)).toEqual([
       '1 sentence takes its text from the words, since the words are not all in the text of “tx” there. That text is kept as the field “tx”.',
     ]);
+  });
+});
+
+describe('two tiers of one layout answered into one field', () => {
+  const TWO = eafOf(
+    { t1: 0, t2: 1000 },
+    [
+      tier('tx', 'top', null, [timed('a1', 't1', 't2', 'hello')]),
+      tier('ft', 'assoc', 'tx', [ref('f1', 'a1', 'a greeting')]),
+      tier('nt', 'assoc', 'tx', [ref('n1', 'a1', 'a note')]),
+    ].join('\n'),
+  );
+
+  it('is a problem naming both, and nothing is built', () => {
+    let s = sessionOf(readEaf(TWO, 'n.eaf'));
+    expect(sessionProblems(s)).toEqual([]);
+    const nt = s.comparison.nodes.find((n) => n.baseName === 'nt').key;
+    s = setName(s, nt, 'ft');
+    expect(english(sessionProblems(s))).toEqual([
+      'These tiers are read into one field, “ft”: “ft”, “nt”. The values of one would replace the others’. Choose another field for all but one.',
+    ]);
+    expect(sessionBuild(s, { media })).toBeNull();
   });
 });

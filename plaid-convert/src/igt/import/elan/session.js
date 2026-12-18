@@ -25,6 +25,8 @@ import {
   isSegmentNumberTier,
 } from './schema.js';
 import { buildElanBatch, defaultFieldName } from './buildDocuments.js';
+import { message } from '../../../messages.js';
+import { nameKey } from '../../../ui/lib/nameKey.js';
 import { fieldWorksFieldNames, parseElanFlexTierName } from './tierNaming.js';
 import { readTextFile } from '../../../ui/lib/textFile.js';
 
@@ -389,7 +391,42 @@ export const setName = (s, key, name) => ({
  * wizard found (wizardSession's `problems`).
  */
 export const sessionProblems = (s) =>
-  s.comparison ? [...validateBatch(s.comparison, s.roles), ...(s.problems ?? [])] : [];
+  s.comparison
+    ? [...validateBatch(s.comparison, s.roles), ...sharedFields(s), ...(s.problems ?? [])]
+    : [];
+
+/**
+ * Two tiers of one layout read into one field of one level: the build keeps
+ * a field's values by its name, so one tier's would replace the other's.
+ * Per-speaker tiers of one row are one tier here and never meet themselves.
+ */
+function sharedFields(s) {
+  const out = new Map();
+  for (const group of s.comparison.groups) {
+    const rowsOf = new Map();
+    for (const node of group.nodes) {
+      const row = group.rowOf.get(node.key);
+      const scope = SCOPE_OF_ROLE[s.roles[row]];
+      if (!scope) continue;
+      const name = nameKey(s.fieldNames?.[row] || defaultFieldName(node)).trim();
+      const at = `${scope}\u0000${name}`;
+      if (!rowsOf.has(at)) rowsOf.set(at, new Map());
+      rowsOf.get(at).set(row, nodeLabel(node));
+    }
+    for (const [at, rows] of rowsOf) {
+      if (rows.size < 2) continue;
+      const p = message(
+        'These tiers are read into one field, “{field}”: {tiers}. The values of one would replace the others’. Choose another field for all but one.',
+        {
+          tiers: [...rows.values()].map((t) => `“${t}”`).join(', '),
+          field: at.split('\u0000')[1],
+        },
+      );
+      out.set(JSON.stringify(p), p);
+    }
+  }
+  return [...out.values()];
+}
 
 /**
  * The near-miss groups nobody has decided yet. The import waits for them. A
