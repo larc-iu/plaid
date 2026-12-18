@@ -171,6 +171,13 @@ function placeOf(byKey, row, becomes, suggested, onSentences) {
   if (!row.parentKey) return { choices: [B.SENTENCES, B.OUT], why: null };
   if (isSegmentNumberTier(row)) return { choices: [B.OUT], why: LEFT_OUT.NUMBERS };
   const parent = becomes[row.parentKey];
+  // A time-aligned tier right under a top tier that is left out may be the
+  // sentences: a top tier of ids or of one span over the recording, and the
+  // utterances divided out under it.
+  const above = byKey.get(row.parentKey);
+  if (above && !above.parentKey && parent === B.OUT && row.alignable) {
+    return { choices: [B.SENTENCES, B.OUT], why: LEFT_OUT.NOT_UNDER };
+  }
   const anchor = anchorOf(byKey, row, becomes);
   const level = anchor ? becomes[anchor.key] : null;
   // The rarer settings, only where the fixed rules gave them and the place

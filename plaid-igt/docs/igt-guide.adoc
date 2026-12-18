@@ -2133,7 +2133,7 @@ Every row starts at the import's fixed rules, taken from the tiers' places, type
 | Becomes | Meaning
 
 | **Sentences**
-| Offered for a top tier. Each annotation becomes one sentence, and their text, joined in time order, becomes the document's text. Every file needs one such tier.
+| Offered for a top tier, and for a time-aligned tier right under a top tier set to **Leave out**, such as utterances divided out of one annotation over the whole recording. Each annotation becomes one sentence, and their text, joined in time order, becomes the document's text. Every file needs one such tier.
 
 | **Words**, **Morphemes**
 | Offered for a tier that divides the sentences, then the words.

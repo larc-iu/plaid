@@ -389,3 +389,59 @@ describe('a top tier set as a sentence field outside the table', () => {
     ]);
   });
 });
+
+describe('a top tier of one span over the recording', () => {
+  // span: one annotation over the whole recording. utt divides it in time
+  // into the utterances, wd into words, and free trans translates each
+  // utterance.
+  const spanEaf = () => `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t0" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="900"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="1800"/></TIME_ORDER>
+<TIER TIER_ID="span" LINGUISTIC_TYPE_REF="top"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="s1" TIME_SLOT_REF1="t0" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>Story of the dogs</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="time" PARENT_REF="span"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="u1" TIME_SLOT_REF1="t0" TIME_SLOT_REF2="t1"><ANNOTATION_VALUE>los perros</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="u2" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>un gato</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="utt">${ref('w1', 'u1', 'los')}${ref('w2', 'u1', 'perros', 'w1')}${ref('w3', 'u2', 'un')}${ref('w4', 'u2', 'gato', 'w3')}</TIER>
+<TIER TIER_ID="free trans" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref('f1', 'u1', 'the dogs')}${ref('f2', 'u2', 'a cat')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="time" TIME_ALIGNABLE="true" CONSTRAINTS="Time_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+
+  it('lets the time-aligned tier under it be the sentences once it is left out, and builds them', () => {
+    let t = tableOf([['a.eaf', spanEaf()]]);
+    // As the fixed rules set it: span the sentences, utt its words, and the
+    // translation under the words, with nowhere to go.
+    expect(row(t, 'span').becomes).toBe(B.SENTENCES);
+    expect(row(t, 'utt').choices).not.toContain(B.SENTENCES);
+    expect(row(t, 'free trans').choices).not.toContain(B.ON_SENTENCE);
+    t = setRow(t, keyOf(t, 'span'), { becomes: B.OUT });
+    // utt may be the sentences, and is left out until the person says so.
+    expect(row(t, 'utt').choices).toEqual([B.SENTENCES, B.OUT]);
+    expect(row(t, 'utt').becomes).toBe(B.OUT);
+    t = setRow(t, keyOf(t, 'utt'), { becomes: B.SENTENCES });
+    expect(row(t, 'wd').becomes).toBe(B.WORDS);
+    expect(row(t, 'free trans').choices).toContain(B.ON_SENTENCE);
+    t = setRow(t, keyOf(t, 'free trans'), { becomes: B.ON_SENTENCE, name: 'Translation' });
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const [doc] = sessionBuild(s, { media }).documents;
+    expect(
+      doc.sentences.map((x) => [
+        [...doc.body].slice(x.begin, x.end).join('').trim(),
+        x.fields.Translation,
+      ]),
+    ).toEqual([
+      ['los perros', 'the dogs'],
+      ['un gato', 'a cat'],
+    ]);
+  });
+
+  it('offers nothing new under a top tier kept as the sentences, nor under one not time-aligned', () => {
+    const t = tableOf([['a.eaf', eaf()]]);
+    expect(row(t, 'ft').choices).not.toContain(B.SENTENCES);
+    const out = setRow(t, keyOf(t, 'tx'), { becomes: B.OUT });
+    // wd divides tx by symbol, not in time: still only left out.
+    expect(row(out, 'wd').choices).toEqual([B.OUT]);
+  });
+});

@@ -338,6 +338,64 @@ describe('tier schema', () => {
     expect(validateRoles(nodes, roles)).toEqual([]);
   });
 
+  it('takes a time-aligned tier under a top tier left out for the sentences', () => {
+    // span is one annotation over the recording, utt divides it in time into
+    // the utterances, wd into words, ft translates each utterance.
+    const xml = eafXml({
+      types: {
+        top: null,
+        time: 'Time_Subdivision',
+        wd: 'Symbolic_Subdivision',
+        ft: 'Symbolic_Association',
+      },
+      tiers: [
+        { id: 'span', type: 'top', anns: [['s1', 'Story', 0, 1800]] },
+        {
+          id: 'utt',
+          type: 'time',
+          parent: 'span',
+          anns: [
+            ['u1', 'los perros', 0, 900],
+            ['u2', 'un gato', 900, 1800],
+          ],
+        },
+        {
+          id: 'wd',
+          type: 'wd',
+          parent: 'utt',
+          anns: [
+            ['w1', 'los', 'u1', null],
+            ['w2', 'perros', 'u1', 'w1'],
+            ['w3', 'un', 'u2', null],
+            ['w4', 'gato', 'u2', 'w3'],
+          ],
+        },
+        {
+          id: 'ft',
+          type: 'ft',
+          parent: 'utt',
+          anns: [
+            ['f1', 'the dogs', 'u1', null],
+            ['f2', 'a cat', 'u2', null],
+          ],
+        },
+      ],
+    });
+    const parsed = [readEaf(xml, 's.eaf')];
+    const nodes = tierSchema(parsed[0]);
+    const key = (name) => nodes.find((n) => n.baseName === name || n.tierIds.includes(name)).key;
+    const roles = {
+      [key('span')]: ROLES.OFF,
+      [key('utt')]: ROLES.UTTERANCE,
+      [key('wd')]: ROLES.WORD,
+      [key('ft')]: ROLES.SENTENCE_FIELD,
+    };
+    expect(validateRoles(nodes, roles)).toEqual([]);
+    const [doc] = buildElanDocuments(parsed, nodes, roles, {}).documents;
+    expect(doc.sentences.map((x) => x.fields.ft)).toEqual(['the dogs', 'a cat']);
+    expect(doc.words.length).toBe(4);
+  });
+
   // Found by running real corpora through the pipeline: the Poio sample's word
   // tier is a Time_Subdivision, and treating only Symbolic_Subdivision as words
   // collapsed the whole interlinear hierarchy beneath it to "off".
