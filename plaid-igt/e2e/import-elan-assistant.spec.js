@@ -7,12 +7,13 @@ import {
   skipUnlessAgent,
   startIgtAssistant,
 } from './assistantService.js';
-import { openWizard, chooseFiles, importAll } from './elanWizard.js';
+import { openWizard, chooseFiles, importAll, toReview, becomes } from './elanWizard.js';
 
-// The assistant leads the ELAN wizard: the real IGT assistant on a scripted
-// model answers each turn's fill request. Its first answers show before Yes,
-// a reply makes a second turn, and Yes with nothing open goes to Review,
-// which imports what the turns made. The project is deleted afterwards.
+// The assistant beside the ELAN wizard: the real IGT assistant on a scripted
+// model answers each turn's fill request. Its turns run after Files with no
+// click, its answers land as the steps' selections, its words sit in the chat
+// box beside the steps with what each turn set, a reply makes one more turn,
+// and Review imports what the turns made. The project is deleted afterwards.
 
 const eaf = ({
   sentence = 'hola amigos',
@@ -58,9 +59,9 @@ const SCRIPT = [
 ];
 
 // Two files whose translation tiers are named differently, two layouts: the
-// first turn is about a.eaf, a reply changes one answer and keeps the
-// rest, and after Yes the next turn is about b.eaf. ELAN_ASSIST_SHOTS names
-// a folder for screenshots of the reply turn and the second layout's turn.
+// first turn is about a.eaf, the second, with no click, about b.eaf, and a
+// reply then changes one answer of a.eaf's and keeps the rest.
+// ELAN_ASSIST_SHOTS names a folder for screenshots.
 const TWO_LAYOUTS = [
   answer({
     say: 'Is “hi friends” worth keeping?',
@@ -71,12 +72,12 @@ const TWO_LAYOUTS = [
     ],
   }),
   answer({
-    say: 'Then “hi friends” goes in Translation.',
-    answers: [{ question: 'q3', value: 'sentence field', name: 'Translation' }],
+    say: '“bye friends” goes in Translation.',
+    answers: [{ question: 'q1', value: 'sentence field', name: 'Translation' }],
   }),
   answer({
-    say: 'Does “bye friends” go in Translation too?',
-    answers: [{ question: 'q1', value: 'sentence field', name: 'Translation' }],
+    say: 'Then “hi friends” goes in Translation.',
+    answers: [{ question: 'q3', value: 'sentence field', name: 'Translation' }],
   }),
 ];
 // One turn over a file with pause marks standing as words: the answers and
@@ -109,7 +110,7 @@ test.beforeAll(async () => {
 
 test.afterAll(() => deleteAssistantProject(client, userId, projectId));
 
-test('the assistant leads the ELAN wizard to Review, a reply making a second turn', async ({
+test('the assistant fills the ELAN wizard’s steps from its chat, a reply making a second turn', async ({
   page,
 }) => {
   skipUnlessAgent(test);
@@ -139,23 +140,35 @@ test('the assistant leads the ELAN wizard to Review, a reply making a second tur
     await page.getByRole('button', { name: 'Next', exact: true }).click();
 
     const card = page.locator('form');
-    await expect(card.getByText('Is “hi friends” worth keeping?')).toBeVisible({
+    const chat = page.getByRole('region', { name: 'Assistant' });
+    await expect(chat.getByText('Is “hi friends” worth keeping?')).toBeVisible({
       timeout: 60_000,
     });
-    await expect(card.locator('li')).toHaveText(['tx→Sentences', 'wd→Words', 'ft→Skip']);
+    // What the turn set, from the answers applied, under its words.
+    await expect(chat.getByText('Left out', { exact: true })).toBeVisible();
+    await expect(chat).toContainText('Sentences: tx.Words: wd.Left out: ft.');
+    // The step, filled, the person's again, with nothing of the assistant's.
+    await expect(card.locator('h2').first()).toHaveText('Sentences');
+    await expect(card.getByRole('radio', { checked: true })).toHaveAccessibleName(/^tx/);
+    await expect(card.getByRole('radio', { checked: true })).toBeEnabled();
+    await expect(card.getByText('Is “hi friends” worth keeping?')).toHaveCount(0);
     const preview = page.getByRole('region', { name: 'Preview' });
     await expect(preview.getByText('amigos', { exact: true })).toBeVisible();
     await expect(preview.getByText('hi friends')).toHaveCount(0);
 
-    await card.getByLabel('Reply').fill('Keep it, it is the translation');
-    await card.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(card.getByText('Then “hi friends” goes in Translation.')).toBeVisible({
+    await chat.getByLabel('Reply').fill('Keep it, it is the translation');
+    await chat.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(chat.getByText('Then “hi friends” goes in Translation.')).toBeVisible({
       timeout: 60_000,
     });
-    await expect(card.getByText('Keep it, it is the translation')).toBeVisible();
+    await expect(chat.getByText('Keep it, it is the translation')).toBeVisible();
+    // The preview shows the steps up to the one on screen: on to Other tiers.
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(card.locator('h2').first()).toHaveText('Other tiers');
     await expect(preview.getByText('hi friends')).toBeVisible();
-    await card.getByRole('button', { name: 'Yes', exact: true }).click();
-    await expect(card.locator('h2').first()).toHaveText('Review');
+    await toReview(page);
+    await expect(becomes(page, 'ft')).toHaveValue('sentenceField');
 
     // Each turn was one forced call of the answer tool, with the reply in
     // the second.
@@ -177,7 +190,7 @@ test('the assistant leads the ELAN wizard to Review, a reply making a second tur
   }
 });
 
-test('the assistant takes two layouts one at a time, a reply keeping the answers it does not change', async ({
+test('the assistant takes two layouts one after the other with no click, a reply keeping the answers it does not change', async ({
   page,
 }) => {
   skipUnlessAgent(test);
@@ -220,40 +233,40 @@ test('the assistant takes two layouts one at a time, a reply keeping the answers
     await page.getByRole('button', { name: 'Next', exact: true }).click();
 
     const card = page.locator('form');
+    const chat = page.getByRole('region', { name: 'Assistant' });
     const preview = page.getByRole('region', { name: 'Preview' });
-    await expect(card.getByText('Is “hi friends” worth keeping?')).toBeVisible({
+    // Both layouts' turns, one after the other with no click, each message
+    // headed by its files.
+    await expect(chat.getByText('“bye friends” goes in Translation.')).toBeVisible({
       timeout: 60_000,
     });
-    await expect(card.getByText('a.eaf', { exact: true })).toBeVisible();
-    await expect(card.locator('li')).toHaveText(['tx→Sentences', 'wd→Words', 'ft→Skip']);
+    await expect(chat.getByText('Is “hi friends” worth keeping?')).toBeVisible();
+    await expect(chat.getByText('a.eaf', { exact: true })).toBeVisible();
+    await expect(chat.getByText('b.eaf', { exact: true })).toBeVisible();
+    await expect(card.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
+    await expect(card.locator('h2').first()).toHaveText('Sentences');
+    await shoot(page, '6-after-turns');
 
-    // The reply turn gives only what changes, and the list keeps the rest.
-    await card.getByLabel('Reply').fill('Keep it, it is the translation');
-    await card.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(card.getByText('Then “hi friends” goes in Translation.')).toBeVisible({
+    // The reply turn gives only what changes, and the rest stands.
+    await chat.getByLabel('Reply').fill('Keep it, it is the translation');
+    await chat.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(chat.getByText('Then “hi friends” goes in Translation.')).toBeVisible({
       timeout: 60_000,
     });
-    await expect(card.locator('li')).toHaveText(['tx→Sentences', 'wd→Words', 'ft→Translation']);
+    // A step's name in the chat goes to it.
+    await chat.getByRole('button', { name: 'Fields', exact: true }).last().click();
+    await expect(card.locator('h2').first()).toHaveText('Other tiers');
     await expect(preview.getByText('hi friends')).toBeVisible();
-    await shoot(page, '6-reply-turn');
-
-    // Yes: the next layout, its files named, its sentence in the preview.
-    await card.getByRole('button', { name: 'Yes', exact: true }).click();
-    await expect(card.getByText('Does “bye friends” go in Translation too?')).toBeVisible({
-      timeout: 60_000,
-    });
-    await expect(card.getByText('b.eaf', { exact: true })).toBeVisible();
-    await expect(card.locator('li')).toHaveText(['free→Translation']);
-    await expect(preview.getByText('adios', { exact: true })).toBeVisible();
-    await expect(preview.getByText('Nothing yet.')).toHaveCount(0);
-    await shoot(page, '7-second-layout');
-    await card.getByRole('button', { name: 'Yes', exact: true }).click();
-    await expect(card.locator('h2').first()).toHaveText('Review');
+    await expect(card.getByLabel('Field for ft')).toHaveValue('Translation');
+    await shoot(page, '7-other-tiers');
+    await toReview(page);
+    await expect(becomes(page, 'free')).toHaveValue('sentenceField');
+    await expect(becomes(page, 'ft')).toHaveValue('sentenceField');
 
     const asked = service.asked();
     expect(asked).toHaveLength(3);
-    // The reply's request carries the answers proposed before it.
-    expect(JSON.stringify(asked[1].messages)).toContain('proposed');
+    // The reply's request carries the answers that stand.
+    expect(JSON.stringify(asked[2].messages)).toContain('proposed');
   } finally {
     await service.stop();
   }
@@ -298,12 +311,11 @@ test('what the assistant noticed is offered for cleanup, the Assistant tab openi
       },
     ]);
     await page.getByRole('button', { name: 'Next', exact: true }).click();
-    const card = page.locator('form');
-    await expect(card.getByText('Does the sentence look right?')).toBeVisible({ timeout: 60_000 });
+    const chat = page.getByRole('region', { name: 'Assistant' });
+    await expect(chat.getByText('Does the sentence look right?')).toBeVisible({ timeout: 60_000 });
     // Not shown during the turns.
     await expect(page.getByText('Pause marks stand as words')).toHaveCount(0);
-    await card.getByRole('button', { name: 'Yes', exact: true }).click();
-    await expect(card.locator('h2').first()).toHaveText('Review');
+    await toReview(page);
     await importAll(page, 1);
 
     const main = page.getByRole('main');

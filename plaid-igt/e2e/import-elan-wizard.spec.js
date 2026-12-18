@@ -74,14 +74,15 @@ test('an .eaf goes through the wizard into a new project, then into the same pro
     if (title === 'Words') {
       await expect(page.getByRole('radio', { checked: true })).toHaveAccessibleName(/^wd/);
     }
-    if (title === 'ft') {
-      await expect(page.getByRole('radio', { checked: true })).toHaveAccessibleName(
-        /new sentence field/,
-      );
-      await expect(page.getByLabel('Field name')).toHaveValue('ft');
+    if (title === 'Other tiers') {
+      await expect(
+        page.getByText('Imported as shown. Change a row only if it looks wrong.'),
+      ).toBeVisible();
+      await expect(becomes(page, 'ft')).toHaveValue('sentenceField');
+      await expect(page.getByLabel('Field for ft', { exact: true })).toHaveValue('ft');
     }
   });
-  expect(seen).toEqual(['Files', 'Sentences', 'Words', 'ft']);
+  expect(seen).toEqual(['Files', 'Sentences', 'Words', 'Other tiers']);
   await expect(page.getByRole('cell', { name: 'tx', exact: true })).toBeVisible();
   await importAll(page, 1);
   const [first] = await client.projects.listDocuments(projectId);
@@ -92,8 +93,8 @@ test('an .eaf goes through the wizard into a new project, then into the same pro
   await openWizard(page, projectId);
   await chooseFiles(page, [file('second.eaf', eaf('adios', ['adios'], 'bye'))]);
   await toReview(page, async (title) => {
-    if (title === 'ft') {
-      await page.getByRole('radio', { name: 'ft', exact: true }).check();
+    if (title === 'Other tiers') {
+      await page.getByLabel('Field for ft', { exact: true }).selectOption('ft');
     }
   });
   await importAll(page, 1);

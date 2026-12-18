@@ -287,7 +287,13 @@ describe('the ELAN wizard', () => {
 
   it('asks a second layout only about the tier the first did not have, naming its files', async () => {
     await openWith([new File([eaf()], 'a.eaf'), new File([eaf({ free: true })], 'b.eaf')]);
-    for (let i = 0; i < 3; i += 1) await press('Next');
+    // Sentences and words both layouts share: asked once, under both files.
+    await press('Next');
+    expect(title()).toBe('Sentences');
+    expect(card().querySelector('h2 + p').textContent).toBe('a.eaf, b.eaf');
+    await press('Next');
+    expect(card().querySelector('h2 + p').textContent).toBe('a.eaf, b.eaf');
+    await press('Next');
     expect(title()).toBe('Other tiers');
     expect(text()).toContain('a.eaf');
     expect(becomes('free')).toBeNull();

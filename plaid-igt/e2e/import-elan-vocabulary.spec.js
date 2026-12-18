@@ -123,10 +123,12 @@ const linked = async (client, documentId, vocab) => {
 };
 
 const answerGloss = (page) => async (title) => {
-  if (title === 'ge') {
-    // Offered, never preselected.
-    await expect(page.getByRole('radio', { name: /^Gloss/ })).not.toBeChecked();
-    await page.getByRole('radio', { name: /^Gloss/ }).check();
+  if (title === 'Other tiers') {
+    // Asked, never preselected.
+    const gloss = page.getByRole('group', { name: 'Which tier is the gloss?' });
+    await expect(gloss.getByRole('radio', { checked: true })).toHaveCount(0);
+    await gloss.getByRole('radio', { name: 'ge', exact: true }).check();
+    await expect(page.getByLabel('What ge becomes', { exact: true })).toHaveValue('__gloss__');
     await shoot(page, '1-gloss-step');
   }
 };
@@ -198,10 +200,12 @@ test('glossed morphemes make a vocabulary in the same import, and a second impor
   await openWizard(page, projectId);
   await chooseFiles(page, [file('second.eaf', SECOND)]);
   await toReview(page, async (title) => {
-    if (title !== 'ge') return;
-    await expect(page.getByRole('radio', { name: /^Gloss/ })).toHaveCount(0);
+    if (title !== 'Other tiers') return;
+    await expect(page.getByRole('group', { name: 'Which tier is the gloss?' })).toHaveCount(0);
     // The project's own gloss field, marked as the gloss.
-    await expect(page.getByRole('radio', { name: /^ge\s*the gloss$/ })).toBeChecked();
+    const field = page.getByLabel('Field for ge', { exact: true });
+    await expect(field).toHaveValue('ge');
+    await expect(field.locator('option:checked')).toHaveText('ge, the gloss');
   });
   await expect(page.getByRole('checkbox', { name: `Add to “${name}”` })).toBeChecked();
   await expect(

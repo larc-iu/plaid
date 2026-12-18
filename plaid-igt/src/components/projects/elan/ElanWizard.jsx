@@ -156,7 +156,15 @@ const filesText = (files) =>
     : files.join(', ');
 
 /** Files, and a line saying which, for a question asked of some of them. */
-const filesLine = (q) => (q.groups > 1 ? filesText(q.files) : null);
+// The files a spine question's answer is for: every layout that has the tier
+// chosen, since a tier two layouts share is asked once, for both.
+const filesLine = (q, s) => {
+  if (q.groups <= 1) return null;
+  const files = (s.comparison?.groups ?? [])
+    .filter((g) => q.value != null && [...g.rowOf.values()].includes(q.value))
+    .flatMap((g) => g.files.map((f) => f.fileName));
+  return filesText(files.length ? files : q.files);
+};
 
 const StepTitle = ({ title, sub = null, help = null }) => (
   <div className="mb-3">
@@ -182,7 +190,7 @@ const spineHelp = (kind) =>
     ),
   })[kind];
 /** Which tier holds the sentences, the words or the morphemes. */
-const SpineStep = ({ q, onAnswer, marked = false }) => {
+const SpineStep = ({ q, session, onAnswer, marked = false }) => {
   const title = {
     [QUESTION.SENTENCES]: t('Sentences'),
     [QUESTION.WORDS]: t('Words'),
@@ -191,7 +199,7 @@ const SpineStep = ({ q, onAnswer, marked = false }) => {
   return (
     <fieldset>
       <legend className="sr-only">{title}</legend>
-      <StepTitle title={title} sub={filesLine(q)} help={spineHelp(q.kind)} />
+      <StepTitle title={title} sub={filesLine(q, session)} help={spineHelp(q.kind)} />
       <div className="flex flex-col gap-2">
         {q.candidates.map((c) => (
           <Option
@@ -982,6 +990,7 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
               q?.kind === QUESTION.MORPHEMES) && (
               <SpineStep
                 q={q}
+                session={wiz.session}
                 marked={helper.setByAssistant(q.id)}
                 onAnswer={(v) => wiz.answer(q.id, v, { stay: true })}
               />
