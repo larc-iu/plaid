@@ -2124,7 +2124,7 @@ Beside each step, and under the table on **Review**, the preview draws a sentenc
 * **Sentences** asks which tier holds the transcription.
 * **Words** and **Morphemes** ask which tier below divides each sentence, then each word. **Words** starts at a tier whose name says words, else at the tier of the most annotations among those that divide the sentences without times of their own, else at **None**. With **None** for the words, each sentence is split as **Tokenize** splits it.
 * **Other tiers** asks about each remaining tier on a step of its own: a field the project has, a new field, or **Skip**. A new field shows the name it gets, which can be changed in place, and one whose name reads like a field the project has says so.
-A tier under the morphemes also offers **Gloss**, the meaning of each morpheme, such as "house" or "PL". No step starts at it, and only one tier under a file's morphemes can be the gloss.
+A tier under the morphemes also offers **Gloss**, the meaning of each morpheme, such as "house" or "PL", and **Part of speech**, such as "n" or "v", each with the name of the field it fills. No step starts at either, and only one tier under a file's morphemes can be the gloss, and one the part of speech. A field the project has that one of them fills is offered only as that one.
 Another top tier with text, such as a second speaker's transcription, is asked about as **Sentences** or **Skip**, with **Skip** chosen to start, and when it is taken as sentences its own words and morphemes are asked next.
 * **Review** shows every tier in one table, with a few of its values and what it becomes, and **Import**. A tier that is not imported is dimmed, and when the files' tiers are arranged differently, each row is under the names of the files that have its tier.
 
@@ -2172,11 +2172,18 @@ On **Review**, every row can be changed, also to a role no step asked about:
 
 | **Gloss**
 | A morpheme field from which the import makes vocabulary entries.
+
+| **Part of speech**
+| A morpheme field from which those entries take their part of speech.
 |===
 
+**Gloss** and **Part of speech** are offered only on the rows under the morphemes, and choosing one on a row takes it off the other rows of the same files.
+
 With a gloss, **Review** has **Create vocabulary**, ticked, with the number of entries it makes, and the import links each morpheme with a form and a gloss to an entry.
-Morphemes with the same form (capitals aside), morpheme type and gloss share one entry, which takes their most frequent spelling and, from a morpheme field tied to the part of speech, their most frequent part of speech.
+Morphemes with the same form (capitals aside), morpheme type and gloss share one entry, which takes their most frequent spelling and, from the tier answered **Part of speech**, their most frequent part of speech.
+A morpheme written with a hyphen or an equals sign takes the type it gives, as everywhere in Plaid: `-s` is a suffix and `s-` a prefix, two entries. A morpheme with no type matches an entry of the same form and gloss whatever its type.
 In a project with a vocabulary of its own, the box reads **Add to** with its name, morphemes that match an entry there are linked to it, and only the rest make new entries. Of several, it is the vocabulary the project's gloss field is tied to, else the first.
+**Import** waits while that vocabulary is read, and when it cannot be read, **Review** says so and the import makes no entries.
 
 When a tier is set to Words, the Sentences row of the review also says where the text of its sentences comes from.
 **Text from this tier** reads each annotation of the sentence tier as a sentence's text.
@@ -2186,7 +2193,7 @@ A sentence with no words keeps its annotation as its text, and has no words and 
 The review starts at **Text from the words** when fewer than half of the words are found, in order, in the sentence tier's annotations, as when that tier holds IDs, and for the phrase tier of a FLEx text that ELAN imported.
 The segment numbers of such a text are not kept as a field.
 
-A choice that leaves some files without sentences, or a tier without the tier it belongs under, is listed on **Review** under **Finish the mapping**, and **Import** waits until it is changed.
+A choice that leaves some files without sentences, a tier without the tier it belongs under, or the tier holding some files' words answered as something else for other files, is listed on **Review** under **Finish the mapping**, and **Import** waits until it is changed.
 So does a pair of tier names that read alike when no step has answered **Same tier?** for it.
 A change made on **Review** stays when you go back to a step and come forward again, until you answer that step differently.
 A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the review names it.
