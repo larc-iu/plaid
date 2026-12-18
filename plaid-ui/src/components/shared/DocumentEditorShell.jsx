@@ -259,7 +259,7 @@ const DocumentEditor = ({ app, documentClient }) => {
   const stopJob = async () => {
     const yes = await confirm({
       title: t('Stop the job?'),
-      description: t('What it wrote stays.'),
+      description: t('Its changes stay.'),
       confirmLabel: t('Stop'),
     });
     if (!yes) return;

@@ -331,7 +331,7 @@ export const UserProfile = ({ className, children }) => {
                   id="displayName"
                   value={fields.displayName}
                   onChange={set('displayName')}
-                  placeholder={t('How you appear to your collaborators')}
+                  placeholder={t('Shown to your collaborators')}
                 />
                 {fieldError('displayName')}
               </div>
@@ -340,7 +340,7 @@ export const UserProfile = ({ className, children }) => {
                 <Label htmlFor="email">{t('Email address')}</Label>
                 <Input id="email" value={user?.id ?? ''} disabled readOnly />
                 <p className="text-xs text-muted-foreground">
-                  {t('What you sign in with. Ask an administrator to change it.')}
+                  {t('Used to sign in. Ask an administrator to change it.')}
                 </p>
               </div>
 

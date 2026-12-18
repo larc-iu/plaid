@@ -65,14 +65,14 @@ export const UserAdminDialogs = ({ controller }) => {
                 autoFocus
               />
               <p className="text-xs text-muted-foreground">
-                {t('What they sign in with. It cannot be changed later.')}
+                {t('Used to sign in. It cannot be changed later.')}
               </p>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="user-admin-display-name">{t('Display name (optional)')}</Label>
               <Input
                 id="user-admin-display-name"
-                placeholder={t('How they appear to everyone else')}
+                placeholder={t('Shown to everyone else')}
                 value={newUser.displayName}
                 onChange={(e) => setNewUser({ ...newUser, displayName: e.target.value })}
               />
@@ -161,7 +161,7 @@ export const UserAdminDialogs = ({ controller }) => {
                   <Label htmlFor="user-admin-edit-email">{t('Email address')}</Label>
                   <Input id="user-admin-edit-email" value={editingUser.id} disabled readOnly />
                   <p className="text-xs text-muted-foreground">
-                    {t('What they sign in with. It cannot be changed.')}
+                    {t('Used to sign in. It cannot be changed.')}
                   </p>
                 </div>
                 <div className="flex flex-col gap-1.5">

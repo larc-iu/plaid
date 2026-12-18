@@ -224,7 +224,7 @@ export const useServiceRequest = (client) => {
         // nor a failure. Whatever a stopped run had already written is kept, so
         // a run that writes nothing (speech detection) says something else.
         stoppedTitle,
-        stoppedMessage = t('Stopped partway. What ran before the stop is in the document.'),
+        stoppedMessage = t('Stopped partway. Earlier results are in the document.'),
         // `(result) => {level, title, message}`, for a caller that can tell a
         // real success from a run that did nothing. See `succeed`.
         notice,

@@ -72,7 +72,7 @@ describe('threads on other layers', () => {
     ],
   });
   const buttons = (container) =>
-    [...container.querySelectorAll('[aria-label="Which threads"] button')].map((b) =>
+    [...container.querySelectorAll('[aria-label="Threads"] button')].map((b) =>
       b.textContent.replace(/\s+/g, ' ').trim(),
     );
 
@@ -81,7 +81,7 @@ describe('threads on other layers', () => {
       browse({ store: withSpan(), present: new Set(['s1', 'g1']) }),
     );
     expect(buttons(view.container)).toEqual(['Current1', 'On other layers1', 'Outdated1']);
-    const other = [...view.container.querySelectorAll('[aria-label="Which threads"] button')][1];
+    const other = [...view.container.querySelectorAll('[aria-label="Threads"] button')][1];
     await view.step(() => other.click());
     expect(view.container.textContent).toContain('DOG');
     expect(view.container.textContent).not.toContain('outdated');
@@ -108,7 +108,7 @@ describe('the counts', () => {
   });
   const counts = (container) => ({
     list: container.querySelector('span.whitespace-nowrap').textContent,
-    current: container.querySelector('[aria-label="Which threads"] button').textContent,
+    current: container.querySelector('[aria-label="Threads"] button').textContent,
   });
 
   it('count the pinned thread once it has a comment', async () => {

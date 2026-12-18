@@ -111,7 +111,8 @@ describe('the card counts changes, as the line does', () => {
           : (plan.omitted?.changes ?? 0);
         expect(cardTotal(view.container) + drawn).toBe(staged(view.container));
         const button = showButton(view.container);
-        if (button && !/Show where/.test(button.textContent)) await view.step(() => button.click());
+        if (button && !/Show places/.test(button.textContent))
+          await view.step(() => button.click());
         expect(cardTotal(view.container)).toBe(staged(view.container));
         await view.unmount();
       });

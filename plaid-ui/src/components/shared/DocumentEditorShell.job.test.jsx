@@ -158,7 +158,7 @@ describe('the job banner', () => {
     await view.step(() => stopButton().click());
     await settle();
     expect(confirm.fn).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Stop the job?', description: 'What it wrote stays.' }),
+      expect.objectContaining({ title: 'Stop the job?', description: 'Its changes stay.' }),
     );
     expect(client.jobs.cancel).not.toHaveBeenCalled();
 

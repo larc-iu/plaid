@@ -311,7 +311,7 @@ const ResearchCard = ({ project, onSaved }) => {
         </label>
         <p className="text-sm text-muted-foreground">
           {t(
-            'Records when a suggestion is shown to a member, accepted or replaced, and when an assistant plan is expanded.',
+            'Records each suggestion shown to a member, accepted or replaced, and each assistant plan expanded.',
           )}
         </p>
       </CardContent>

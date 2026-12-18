@@ -160,7 +160,7 @@ describe('RedeemInvite', () => {
       submit(container);
     });
     expect(alertText(container)).toBe(
-      'This invite has already been used. Ask whoever sent it for a new link.',
+      'This invite has already been used. Ask its sender for a new link.',
     );
     expect(container.querySelector('form')).toBe(null);
   });

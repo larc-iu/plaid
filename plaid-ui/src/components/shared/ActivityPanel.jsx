@@ -259,7 +259,7 @@ export const ActivityPanel = ({
       />
 
       <DataTable
-        title={t('Who has been working')}
+        title={t('Recent work')}
         rows={tally}
         columns={tallyColumns}
         rowKey={(row) => row.user?.id || 'system'}

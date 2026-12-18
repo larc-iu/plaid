@@ -149,7 +149,7 @@ export const AuditFeed = ({
   const columns = [
     {
       key: 'time',
-      label: t('When'),
+      label: t('Time'),
       sort: (e) => (e.time ? new Date(e.time).getTime() : null),
       className: 'whitespace-nowrap text-muted-foreground',
       render: (e) => <span title={fullTimestamp(e.time)}>{timeAgo(e.time)}</span>,
@@ -179,7 +179,7 @@ export const AuditFeed = ({
     },
     {
       key: 'where',
-      label: t('Where'),
+      label: t('Place'),
       // A document's or a project's name, in number order (compareNames).
       sort: (e) => placeOf(e)?.name || '',
       compare: compareNames,

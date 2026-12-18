@@ -546,7 +546,7 @@ const RuleRow = ({ row, projectId, adapter, open: openFirst = false, written }) 
               className="ml-1.5 inline-flex items-center gap-0.5 text-muted-foreground hover:text-foreground"
             >
               <ChevronDown className={cn('h-3 w-3', open && 'rotate-180')} />
-              {open ? t('Hide') : t('Show where')}
+              {open ? t('Hide') : t('Show places')}
             </button>
           )}
         </td>

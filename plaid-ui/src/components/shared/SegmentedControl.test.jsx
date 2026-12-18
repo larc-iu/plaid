@@ -11,10 +11,10 @@ describe('SegmentedControl', () => {
 
   it('names its group, presses the chosen segment and shows each count', async () => {
     const view = await renderComponent(
-      <SegmentedControl label="Which threads" value="a" onChange={() => {}} options={options} />,
+      <SegmentedControl label="Threads" value="a" onChange={() => {}} options={options} />,
     );
     const group = view.container.querySelector('[role="group"]');
-    expect(group.getAttribute('aria-label')).toBe('Which threads');
+    expect(group.getAttribute('aria-label')).toBe('Threads');
     const buttons = [...group.querySelectorAll('button')];
     expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
     expect(buttons.map((b) => b.textContent)).toEqual(['Current3', 'Outdated0']);

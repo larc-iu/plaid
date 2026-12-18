@@ -365,7 +365,7 @@ describe('a refetch and the edits around it', () => {
     // Said once, though the refetch after b failed the same way.
     expect(errors.map((e) => e.label)).toEqual(['Failed to set a', 'Out of date']);
     expect(doc.outOfStep).toBe(true);
-    expect(errors[1].msg).toBe('Reload the page to see what is saved.');
+    expect(errors[1].msg).toBe('Reload the page to see the saved version.');
   });
 
   it('keeps the client error behind a failed write, for the screen to word', async () => {

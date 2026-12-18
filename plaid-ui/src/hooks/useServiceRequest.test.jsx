@@ -74,7 +74,7 @@ describe('a run that was stopped', () => {
     expect(notify.notifySuccess).not.toHaveBeenCalled();
     expect(notify.notifyError).not.toHaveBeenCalled();
     expect(notify.notifyInfo).toHaveBeenCalledWith(
-      'Stopped partway. What ran before the stop is in the document.',
+      'Stopped partway. Earlier results are in the document.',
       'Tokenization',
     );
     // Not 100%: nothing finished.
@@ -487,7 +487,7 @@ describe('a stopped run that reads the version', () => {
   it('keeps the hedged words when the version cannot be read', async () => {
     const r = await mount(fakeClient(() => ({ stopped: true })));
     await run(r, { ...COPY, runName: 'Draft' });
-    expect(said()).toEqual(['Stopped partway. What ran before the stop is in the document.']);
+    expect(said()).toEqual(['Stopped partway. Earlier results are in the document.']);
     await r.unmount();
   });
 });

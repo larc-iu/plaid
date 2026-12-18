@@ -241,7 +241,7 @@ export const CommentsBrowser = ({
           </SelectContent>
         </Select>
         <SegmentedControl
-          label={t('Which threads')}
+          label={t('Threads')}
           value={filter}
           onChange={setFilter}
           className="ml-auto"

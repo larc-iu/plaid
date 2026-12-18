@@ -965,7 +965,7 @@ export class DocumentModel {
   _reportOutOfStep(err) {
     console.error('The document could not be refetched:', err);
     if (this.onError)
-      this.onError(t('Reload the page to see what is saved.'), null, t('Out of date'));
+      this.onError(t('Reload the page to see the saved version.'), null, t('Out of date'));
   }
 
   // An optimistic write in two halves. The caller has already shown the edit

@@ -263,7 +263,7 @@ describe('ProjectGeneralPage', () => {
       await mount({ research: true });
       expect(cards(view.container)).toEqual(['Name', 'Research', 'Project plaid', 'Delete']);
       expect(view.container.textContent).toContain(
-        'Records when a suggestion is shown to a member, accepted or replaced, and when an assistant plan is expanded.',
+        'Records each suggestion shown to a member, accepted or replaced, and each assistant plan expanded.',
       );
     });
 

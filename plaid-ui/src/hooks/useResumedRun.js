@@ -70,10 +70,7 @@ export function useResumedRun(client, doc, acquireWriteLock, notices = {}) {
         if (result?.stopped === true) {
           // Someone stopped it — from this page's banner, or another of their
           // tabs. Not a finish, and not a failure.
-          notifyInfo(
-            t('Stopped partway. What ran before the stop is in the document.'),
-            record.label,
-          );
+          notifyInfo(t('Stopped partway. Earlier results are in the document.'), record.label);
         } else {
           // The app's words for the counts, as the page that started the run
           // would have shown them (useServiceRequest's `succeed`): a run that

@@ -193,7 +193,7 @@ describe('the Where column', () => {
       ),
     );
     const where = [...view.container.querySelectorAll('thead button')].find((b) =>
-      b.textContent.startsWith('Where'),
+      b.textContent.startsWith('Place'),
     );
     await view.step(() => where.click());
     const places = [...view.container.querySelectorAll('tbody tr')].map(

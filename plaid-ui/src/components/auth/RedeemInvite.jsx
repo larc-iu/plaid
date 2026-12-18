@@ -20,9 +20,9 @@ import { t, tx, msg } from '../../lib/i18n.js';
 // status because the holder already has the code: there is nothing left to
 // withhold, and "invalid" alone leaves them with no idea what to do next.
 const DEAD_STATUS_MESSAGE = {
-  used: msg('This invite has already been used. Ask whoever sent it for a new link.'),
-  expired: msg('This invite has expired. Ask whoever sent it for a new link.'),
-  revoked: msg('This invite has been revoked. Ask whoever sent it for a new link.'),
+  used: msg('This invite has already been used. Ask its sender for a new link.'),
+  expired: msg('This invite has expired. Ask its sender for a new link.'),
+  revoked: msg('This invite has been revoked. Ask its sender for a new link.'),
   // Its creator lost the access it grants, so they are the wrong person to ask.
   inactive: (preview) =>
     preview.projectName
@@ -303,7 +303,7 @@ export const RedeemInvite = ({ loginPath, homePath, projectPath }) => {
                     <Label htmlFor="invite-display-name">{t('Your name (optional)')}</Label>
                     <Input
                       id="invite-display-name"
-                      placeholder={t('How you appear to your collaborators')}
+                      placeholder={t('Shown to your collaborators')}
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       disabled={submitting}

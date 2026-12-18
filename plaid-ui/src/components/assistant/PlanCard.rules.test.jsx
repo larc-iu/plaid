@@ -83,7 +83,7 @@ describe('a rule on the plan card', () => {
     expect(row.textContent).toContain('1,240 changes in 14 documents, 1,100 replace accepted work');
     expect(byText(view.container, 'p', '1,100 changes replace accepted work.')).not.toBeNull();
     expect(all(view.container, 'tr[data-rule-document]')).toHaveLength(0);
-    const toggle = byText(view.container, 'button', 'Show where');
+    const toggle = byText(view.container, 'button', 'Show places');
     await view.step(() => toggle.click());
     const docs = all(view.container, 'tr[data-rule-document]');
     expect(docs).toHaveLength(10);
@@ -129,7 +129,7 @@ describe('a rule on the plan card', () => {
     ));
     expect(all(view.container, 'tr[data-rule-document]')).toHaveLength(12);
     expect(byText(view.container, 'td', 'and 2 more documents (31 changes)')).not.toBeNull();
-    expect(byText(view.container, 'button', 'Show where')).toBeNull();
+    expect(byText(view.container, 'button', 'Show places')).toBeNull();
     await view.unmount();
   });
 
