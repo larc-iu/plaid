@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
 import { adoptBatch, emptySession, sessionBuild, sessionProblems, setRole } from './session.js';
 import { ROLES } from './schema.js';
+import {
+  addFiles,
+  next,
+  QUESTION,
+  questionsOf,
+  REVIEW_STEP,
+  startWizard,
+  wizardSession,
+} from './wizard.js';
 import { english } from '../../../../test/english.js';
 
 // Shapes of real .eaf files that the importer read wrongly, each written
@@ -278,6 +287,84 @@ describe('what the build says before anything is written', () => {
     s = setRole(s, keyOf(s, 'ft'), ROLES.SENTENCE_FIELD);
     const build = sessionBuild(s, { media });
     expect(build.documentWarnings).toEqual([{ text: expect.anything(), document: 'm' }]);
-    expect(losses(build)).toEqual(['ft has 2 annotations under one parent. The first is kept.']);
+    expect(build.documents[0].sentences[0].fields.ft).toBe('one two');
+    expect(losses(build)).toEqual([
+      'ft has several values under one annotation in 1 place. They are joined with a space.',
+    ]);
+  });
+});
+
+describe('two speakers whose word tiers differ in type', () => {
+  // A's words divide A's sentences, B's words are in time inside B's.
+  const TWINS = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="1000"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="1500"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="2000"/></TIME_ORDER>
+<TIER TIER_ID="tx@A" PARTICIPANT="A" LINGUISTIC_TYPE_REF="top">${timed('a1', 't1', 't2', 'uno dos')}</TIER>
+<TIER TIER_ID="wd@A" PARTICIPANT="A" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx@A">${ref('w1', 'a1', 'uno')}${ref('w2', 'a1', 'dos', 'w1')}</TIER>
+<TIER TIER_ID="tx@B" PARTICIPANT="B" LINGUISTIC_TYPE_REF="top">${timed('b1', 't2', 't4', 'tres cuatro')}</TIER>
+<TIER TIER_ID="wd@B" PARTICIPANT="B" LINGUISTIC_TYPE_REF="inc" PARENT_REF="tx@B">${timed('v1', 't2', 't3', 'tres')}${timed('v2', 't3', 't4', 'cuatro')}</TIER>
+${Object.values(TYPES).join('')}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTRAINTS="Included_In" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`;
+
+  it('are one tier, the words of both', () => {
+    const s = sessionOf(readEaf(TWINS, 'p.eaf'));
+    const wd = s.comparison.nodes.filter((n) => n.baseName === 'wd');
+    expect(wd).toHaveLength(1);
+    expect(wd[0].annotationCount).toBe(4);
+    const build = sessionBuild(s, { media });
+    expect(build.documents[0].words).toHaveLength(4);
+  });
+});
+
+describe('a tier with several annotations under one parent', () => {
+  const SOUNDS = eafOf(
+    { t1: 0, t2: 1000 },
+    [
+      tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno')]),
+      tier('wd', 'sub', 'tx', [ref('w1', 'a1', 'uno')]),
+      tier('ph', 'sub', 'wd', [
+        ref('p1', 'w1', 'u'),
+        ref('p2', 'w1', 'n', 'p1'),
+        ref('p3', 'w1', 'o', 'p2'),
+      ]),
+      tier('ft', 'assoc', 'tx', [ref('f1', 'a1', 'one')]),
+    ].join('\n'),
+  );
+
+  it('is left out by default, and keeps every value when chosen as a field', () => {
+    let s = sessionOf(readEaf(SOUNDS, 'q.eaf'));
+    expect(roleOf(s, 'ft')).toBe(ROLES.SENTENCE_FIELD);
+    expect(s.comparison.nodes.find((n) => n.baseName === 'ph').manyPerParent).toBe(true);
+    // The morphemes are the suggestion's, so ph is taken there: as a word
+    // field it is chosen by hand.
+    s = setRole(s, keyOf(s, 'ph'), ROLES.WORD_FIELD);
+    const build = sessionBuild(s, { media });
+    expect(build.documents[0].words[0].fields.ph).toBe('u n o');
+    expect(losses(build)).toEqual([
+      'ph has several values under one annotation in 1 place. They are joined with a space.',
+    ]);
+  });
+});
+
+describe('a tier in time under the words with nothing under it', () => {
+  const PHONES = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="300"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="600"/></TIME_ORDER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="top">${timed('a1', 't1', 't3', 'no')}</TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="inc" PARENT_REF="tx">${timed('w1', 't1', 't3', 'no')}</TIER>
+<TIER TIER_ID="ph" LINGUISTIC_TYPE_REF="inc" PARENT_REF="wd">${timed('p1', 't1', 't2', 'n')}${timed('p2', 't2', 't3', 'o')}</TIER>
+${Object.values(TYPES).join('')}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTRAINTS="Included_In" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`;
+
+  it('is not preselected as the morphemes', () => {
+    let w = addFiles(startWizard(), [readEaf(PHONES, 'r.eaf')]);
+    for (let i = 0; i < 20 && w.at !== REVIEW_STEP; i += 1) w = next(w);
+    const morphemes = questionsOf(w).find((q) => q.kind === QUESTION.MORPHEMES);
+    expect(morphemes.candidates).toHaveLength(1);
+    expect(morphemes.value).toBeNull();
+    const s = wizardSession(w);
+    expect(s.roles[s.comparison.nodes.find((n) => n.baseName === 'ph').key]).toBe(ROLES.OFF);
   });
 });

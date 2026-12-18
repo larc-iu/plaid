@@ -183,7 +183,6 @@
   "{n} replaced": "{n, plural, one {{n} remplacé} other {{n} remplacés}}",
   "{path} is not UTF-8.": "{path} n’est pas en UTF-8.",
   "{path} is not valid JSON: {reason}": "{path} n’est pas un JSON valide : {reason}",
-  "{tier} has {n} annotations under one parent. The first is kept.": "{tier} a {n} annotations sous un même parent. La première est conservée.",
   "{tier}: skipped {n, plural, one {# annotation that lies} other {# annotations that lie}} in no annotation of {parent}.": "{tier} : {n, plural, one {# annotation ignorée, qui ne se trouve} other {# annotations ignorées, qui ne se trouvent}} dans aucune annotation de {parent}.",
   "{tier}: skipped {n, plural, one {# annotation that refers} other {# annotations that refer}} to an annotation the file does not have.": "{tier} : {n, plural, one {# annotation ignorée, qui renvoie} other {# annotations ignorées, qui renvoient}} à une annotation absente du fichier.",
   "{tier}: skipped {n, plural, one {# annotation} other {# annotations}}. Its tier type {type} is not declared in the file.": "{tier} : {n, plural, one {# annotation ignorée} other {# annotations ignorées}}. Son type de tier {type} n’est pas déclaré dans le fichier.",
@@ -326,5 +325,6 @@
   "Its own values": "Ses propres valeurs",
   "Its words": "Ses mots",
   "{tier}: skipped {n, plural, one {# annotation that refers} other {# annotations that refer}} to an annotation outside {parent}.": "{tier} : {n, plural, one {# annotation ignorée, qui renvoie} other {# annotations ignorées, qui renvoient}} à une annotation hors de {parent}.",
-  "{n, plural, one {# sentence has} other {# sentences have}} no words: no word tier divides {tierCount, plural, one {the tier} other {the tiers}} {tiers}.": "{n, plural, one {# phrase n’a} other {# phrases n’ont}} aucun mot : aucun tier de mots ne divise {tierCount, plural, one {le tier} other {les tiers}} {tiers}."
+  "{n, plural, one {# sentence has} other {# sentences have}} no words: no word tier divides {tierCount, plural, one {the tier} other {the tiers}} {tiers}.": "{n, plural, one {# phrase n’a} other {# phrases n’ont}} aucun mot : aucun tier de mots ne divise {tierCount, plural, one {le tier} other {les tiers}} {tiers}.",
+  "{tier} has several values under one annotation in {n, plural, one {# place} other {# places}}. They are joined with a space.": "{tier} a plusieurs valeurs sous une même annotation à {n, plural, one {# endroit} other {# endroits}}. Elles sont jointes par une espace."
 }

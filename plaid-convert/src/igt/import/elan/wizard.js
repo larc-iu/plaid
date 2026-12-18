@@ -52,6 +52,7 @@ import { adoptBatch, chooseNearMiss, emptySession, removeFile, TEXT_FROM } from 
 import {
   isSegmentNumberTier,
   likeliestWords,
+  likeliestMorphemes,
   NAMED_ROLES,
   namedFiles,
   nodeLabel,
@@ -419,7 +420,7 @@ function replay(w, { upTo = null } = {}) {
         : kind === QUESTION.WORDS
           ? (likeliestWords(under)?.key ?? null)
           : (under.find((r) => s.roles[r.key] === role)?.key ??
-            (suggestedHere ? null : under[0].key));
+            (suggestedHere ? null : (likeliestMorphemes(under, own)?.key ?? null)));
       const given = answers[id];
       const value = given === null || under.some((r) => r.key === given) ? given : preselected;
       if (sig) carry(sig, id, value ? named(byKey.get(value)) : null);
@@ -510,7 +511,7 @@ function replay(w, { upTo = null } = {}) {
         ? rare === ROLES.ORTHOGRAPHY
           ? { role: rare, name: suggestedName }
           : { role: rare }
-        : suggested === ROLES.OFF && sameAnchor
+        : (suggested === ROLES.OFF && sameAnchor) || row.manyPerParent
           ? { role: ROLES.OFF }
           : { role, name: suggestedName };
       // The new field: named as suggested when the suggestion is no field

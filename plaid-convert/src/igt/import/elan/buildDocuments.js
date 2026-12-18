@@ -982,9 +982,16 @@ function buildGroup(files, nodes, roles, options = {}) {
       if (!placements.has(key)) placements.set(key, placeChildren(childTier, parentTier));
       return placements.get(key);
     };
-    const containedIn = (parentAnn, parentTier, node) => {
+    // A tier of a node is read by its own type: tiers of one name under one
+    // parent are one node whatever their types (schema.js tierSchema), so one
+    // speaker's words may be in time and another's divide their sentences.
+    const timedTier = (tier) => {
+      const st = stereotypeOf(eaf, tier);
+      return Boolean(st) && isAlignableStereotype(st);
+    };
+    const containedIn = (parentAnn, parentTier, tiers) => {
       const out = [];
-      for (const tier of tiersOfNodes(eaf, [node])) {
+      for (const tier of tiers) {
         if (tier.parentRef && tier.parentRef !== parentTier.id) continue;
         // A loop, not push(...): one parent may hold more children than the
         // engine takes as arguments.
@@ -999,21 +1006,23 @@ function buildGroup(files, nodes, roles, options = {}) {
       if (!nodeList || !nodeList.length) return [];
       const out = [];
       for (const node of nodeList) {
-        if (node.alignable && node.stereotype) {
-          for (const c of containedIn(parentAnn, parentTier, node)) out.push(c);
-        } else {
-          const ids = new Set(node.tierIds);
-          const kids = (childrenByParent.get(parentAnn.id) || [])
-            .filter((c) => ids.has(c.tier.id))
-            .map((c) => c.ann);
-          for (const c of chainOrder(kids)) out.push(c);
-        }
+        const tiers = tiersOfNodes(eaf, [node]);
+        const timed = tiers.filter(timedTier);
+        if (timed.length) for (const c of containedIn(parentAnn, parentTier, timed)) out.push(c);
+        const ids = new Set(tiers.filter((t) => !timedTier(t)).map((t) => t.id));
+        if (!ids.size) continue;
+        const kids = (childrenByParent.get(parentAnn.id) || [])
+          .filter((c) => ids.has(c.tier.id))
+          .map((c) => c.ann);
+        for (const c of chainOrder(kids)) out.push(c);
       }
       return out;
     };
-    // A Symbolic_Association holds at most one child per parent; anything more
-    // is a subdivision being used as a field, so the first value wins and the
-    // rest are reported rather than silently concatenated.
+    // A Symbolic_Association holds at most one child per parent. A tier with
+    // more, chosen as a field, gives each parent its values joined with a
+    // space, in their order, none dropped, and is said once per tier with
+    // the number of parents (severalJoined).
+    const severalJoined = new Map();
     const fieldValueOn = (parentAnn, parentTier, node) => {
       let ann = parentAnn;
       let tier = parentTier;
@@ -1024,12 +1033,11 @@ function buildGroup(files, nodes, roles, options = {}) {
       }
       const found = childrenOn(ann, tier, [node]);
       if (found.length > 1) {
-        docWarnings.push(
-          message('{tier} has {n} annotations under one parent. The first is kept.', {
-            tier: nodeLabel(node),
-            n: found.length,
-          }),
-        );
+        severalJoined.set(node, (severalJoined.get(node) ?? 0) + 1);
+        return found
+          .map((a) => String(a.value ?? '').trim())
+          .filter(Boolean)
+          .join(' ');
       }
       return found[0]?.value?.trim() ?? '';
     };
@@ -1614,6 +1622,14 @@ function buildGroup(files, nodes, roles, options = {}) {
         stats.morphemes += morphemes.length;
       });
     });
+    for (const [node, n] of severalJoined) {
+      docWarnings.push(
+        message(
+          '{tier} has several values under one annotation in {n, plural, one {# place} other {# places}}. They are joined with a space.',
+          { tier: nodeLabel(node), n },
+        ),
+      );
+    }
     if (keptOverwritten.sentences) {
       docWarnings.push(
         message(

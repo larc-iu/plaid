@@ -1139,13 +1139,14 @@ ${TYPES}
     });
   });
 
-  it('asks the other layout its own words, and builds it with them', () => {
+  it('asks the words once, and builds each layout with its words', () => {
     // two.eaf first: its larger layout (a second copy) comes first, as
-    // guri1247 does beside port1286.
+    // guri1247 does beside port1286. Its two word tiers of one name are one
+    // tier (tierSchema), which the other layout's word tier joins.
     const twoAgain = { ...two, fileName: 'two2.eaf' };
     const w = nextAll(addFiles(startWizard(), [two, twoAgain, one]));
     const words = questionsOf(w).filter((q) => q.kind === QUESTION.WORDS);
-    expect(words.map((q) => q.files.join())).toEqual(['two.eaf,two2.eaf', 'one.eaf']);
+    expect(words.map((q) => q.files.join())).toEqual(['two.eaf,two2.eaf']);
     expect(sessionProblems(wizardSession(w))).toEqual([]);
     // Each file as it builds alone.
     const twoAlone = counts(nextAll(addFiles(startWizard(), [two])))['two.eaf'];
@@ -1246,10 +1247,10 @@ describe('a top tier whose type declares a constraint', () => {
 });
 
 describe('a later layout asked what an earlier one was', () => {
-  // Two speakers' morphemes `mb` under `wd`, one dividing the words and one
-  // in time (two tiers of one name, as DoReCo's jeju1234 has them), each
-  // with glosses `gl`. b.eaf adds a note on each sentence: another layout,
-  // whose morpheme branch joins none of a.eaf's rows, so it is asked again.
+  // Two tiers dividing the words, `mb` with glosses `gl` and `mx`. b.eaf's
+  // words divide its sentences where a.eaf's are in time inside them:
+  // another layout, whose words the suggestion reads otherwise, so its
+  // morpheme branch joins none of a.eaf's rows and is asked again.
   const file = (name, note) =>
     readEaf(
       `<?xml version="1.0" encoding="UTF-8"?>
@@ -1257,10 +1258,14 @@ describe('a later layout asked what an earlier one was', () => {
 <HEADER TIME_UNITS="milliseconds"/>
 <TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="400"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="900"/></TIME_ORDER>
 <TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="u1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>perros</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
-<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="inc" PARENT_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="w1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>perros</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
-<TIER TIER_ID="mb@A" LINGUISTIC_TYPE_REF="sub" PARENT_REF="wd"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m1" ANNOTATION_REF="w1"><ANNOTATION_VALUE>perro</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m2" ANNOTATION_REF="w1" PREVIOUS_ANNOTATION="m1"><ANNOTATION_VALUE>-s</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
-<TIER TIER_ID="gl@A" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb@A"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="g1" ANNOTATION_REF="m1"><ANNOTATION_VALUE>dog</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
-<TIER TIER_ID="mb@B" LINGUISTIC_TYPE_REF="inc" PARENT_REF="wd"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="n1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>perro</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="n2" TIME_SLOT_REF1="t2" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>-s</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+${
+  note
+    ? '<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="utt"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="w1" ANNOTATION_REF="u1"><ANNOTATION_VALUE>perros</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>'
+    : '<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="inc" PARENT_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="w1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>perros</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>'
+}
+<TIER TIER_ID="mb" LINGUISTIC_TYPE_REF="sub" PARENT_REF="wd"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m1" ANNOTATION_REF="w1"><ANNOTATION_VALUE>perro</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m2" ANNOTATION_REF="w1" PREVIOUS_ANNOTATION="m1"><ANNOTATION_VALUE>-s</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="gl" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="g1" ANNOTATION_REF="m1"><ANNOTATION_VALUE>dog</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="mx" LINGUISTIC_TYPE_REF="sub" PARENT_REF="wd"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="n1" ANNOTATION_REF="w1"><ANNOTATION_VALUE>perro</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="n2" ANNOTATION_REF="w1" PREVIOUS_ANNOTATION="n1"><ANNOTATION_VALUE>-s</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
 ${note ? '<TIER TIER_ID="note" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="x1" ANNOTATION_REF="u1"><ANNOTATION_VALUE>told twice</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>' : ''}
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
@@ -1283,8 +1288,8 @@ ${note ? '<TIER TIER_ID="note" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt"><ANN
     const other = first.candidates.find((c) => c.row !== first.preselected);
     const v = answer(w, first.id, other.row);
     const later = of(v, QUESTION.MORPHEMES)[1];
-    // Two tiers named mb: the one of the same type.
-    const type = (q, row) => v.session.comparison.nodes.find((n) => n.key === row).stereotype;
+    // The tier of the same name.
+    const type = (q, row) => v.session.comparison.nodes.find((n) => n.key === row).baseName;
     expect(later.preselected).not.toBeNull();
     expect(type(later, later.preselected)).toBe(type(first, other.row));
     const kept = of(answer(w, first.id, first.preselected), QUESTION.MORPHEMES)[1];

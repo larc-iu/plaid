@@ -114,15 +114,43 @@ export function tierSchema(eaf, canonical = null) {
 
   // A tier's key is its path from the root, so position in the tree is part of
   // identity. Cycles cannot occur in a valid file but must not hang us.
+  //
+  // Tiers of one name under one parent are one node whatever their types:
+  // two speakers' word tiers, one dividing its sentences and one in time
+  // inside them, are the words of both, and one of them taken alone lost the
+  // other's words. The node takes the type of the one with the most
+  // annotations, the first in the file of equals. Each tier is still read by
+  // its own type (buildDocuments.js childrenOn). Top tiers keep their types.
+  const twinType = new Map();
+  const typeAt = (parentKey, tier, seen) => {
+    const at = `${parentKey}\u0000${nameOf(tier)}`;
+    if (!twinType.has(at)) {
+      twinType.set(at, tier.typeRef);
+      const twins = eaf.tiers.filter((t) => {
+        const p = t.parentRef ? byId.get(t.parentRef) : null;
+        return p && nameOf(t) === nameOf(tier) && keyOf(p, new Set(seen)) === parentKey;
+      });
+      const most = twins.reduce(
+        (best, t) => (!best || t.annotations.length > best.annotations.length ? t : best),
+        null,
+      );
+      twinType.set(at, (most ?? tier).typeRef);
+    }
+    return twinType.get(at);
+  };
   const keyOf = (tier, seen = new Set()) => {
     if (keyCache.has(tier.id)) return keyCache.get(tier.id);
     if (seen.has(tier.id)) return nodeKey(null, nameOf(tier), tier.typeRef);
     seen.add(tier.id);
     const parent = tier.parentRef ? byId.get(tier.parentRef) : null;
-    const key = nodeKey(parent ? keyOf(parent, seen) : null, nameOf(tier), tier.typeRef);
+    const parentKey = parent ? keyOf(parent, seen) : null;
+    const typeRef = parentKey ? typeAt(parentKey, tier, seen) : tier.typeRef;
+    const key = nodeKey(parentKey, nameOf(tier), typeRef);
     keyCache.set(tier.id, key);
+    typeOfKey.set(key, typeRef);
     return key;
   };
+  const typeOfKey = new Map();
 
   const nodes = new Map();
   for (const tier of eaf.tiers) {
@@ -137,11 +165,12 @@ export function tierSchema(eaf, canonical = null) {
       // Symbolic_Association), which left the file with no sentence tier to
       // suggest. Any tier of the row decides (all speakers' together, an
       // empty one first among them), below.
-      const stereotype = stereotypeOf(eaf, tier);
+      const typeRef = typeOfKey.get(key) ?? tier.typeRef;
+      const stereotype = stereotypeOf(eaf, { typeRef });
       node = {
         key,
         baseName: nameOf(tier),
-        typeRef: tier.typeRef,
+        typeRef,
         stereotype,
         alignable: isAlignableStereotype(stereotype),
         parentKey: parent ? keyOf(parent) : null,
@@ -151,8 +180,12 @@ export function tierSchema(eaf, canonical = null) {
         refs: [],
         annotationCount: 0,
         filledCount: 0,
+        manyPerParent: false,
       };
       nodes.set(key, node);
+    }
+    if (parent && severalUnderOne(tier, parent, stereotypeOf(eaf, tier))) {
+      node.manyPerParent = true;
     }
     if (tier.participant && !node.participants.includes(tier.participant)) {
       node.participants.push(tier.participant);
@@ -168,6 +201,46 @@ export function tierSchema(eaf, canonical = null) {
   }
 
   return orderTree([...nodes.values()]);
+}
+
+/**
+ * Whether some annotation of `parent` holds more than one annotation of
+ * `tier`: by reference, or, on a tier whose type `stereotype` places it by
+ * time, by a child's middle inside the parent's span. A child with no time
+ * of its own is not counted.
+ */
+function severalUnderOne(tier, parent, stereotype) {
+  const byTime = Boolean(stereotype) && isAlignableStereotype(stereotype);
+  const seen = new Set();
+  const once = (id) => {
+    if (seen.has(id)) return true;
+    seen.add(id);
+    return false;
+  };
+  const spans = parent.annotations
+    .filter((a) => a.beginMs != null && a.endMs != null)
+    .sort((a, b) => a.beginMs - b.beginMs);
+  for (const ann of tier.annotations) {
+    if (ann.ref) {
+      if (once(ann.ref)) return true;
+      continue;
+    }
+    if (!byTime || ann.beginMs == null || ann.endMs == null) continue;
+    const mid = (ann.beginMs + ann.endMs) / 2;
+    // The last parent that starts at or before the middle.
+    let lo = 0;
+    let hi = spans.length - 1;
+    let at = -1;
+    while (lo <= hi) {
+      const m = (lo + hi) >> 1;
+      if (spans[m].beginMs <= mid) {
+        at = m;
+        lo = m + 1;
+      } else hi = m - 1;
+    }
+    if (at >= 0 && spans[at].endMs >= mid && once(spans[at].id)) return true;
+  }
+  return false;
 }
 
 /**
@@ -431,6 +504,7 @@ function joinGroups(groups, order, apart = false) {
         }
         row.annotationCount += node.annotationCount;
         row.filledCount += node.filledCount;
+        row.manyPerParent ||= node.manyPerParent;
       } else {
         // Named for good by keyRows, once every row is made.
         const key = `\u0000${rows.size}`;
@@ -619,6 +693,7 @@ export function compareSchemas(files, canonical = null) {
         }
         kept.annotationCount += node.annotationCount;
         kept.filledCount += node.filledCount;
+        kept.manyPerParent ||= node.manyPerParent;
       }
     }
   }
@@ -760,6 +835,24 @@ export const likeliestWords = (candidates) => {
   );
 };
 
+/**
+ * The likeliest morphemes among tiers that divide a word tier (the ELAN
+ * wizard's choices for its Morphemes step, `nodes` the rows they are among):
+ * the first that is not a tier in time with nothing under it. A tier in time
+ * under the words with no tier below it is the sounds of a forced aligner as
+ * often as morphemes: across 110 real files every phone tier taken for the
+ * morphemes was one, and every morpheme tier in time had its glosses under
+ * it. A tier that divides the words by reference stays a candidate with
+ * nothing under it, as our own export writes morphemes no one has glossed.
+ * Null for none.
+ */
+export const likeliestMorphemes = (candidates, nodes) =>
+  candidates.find(
+    (n) =>
+      !(n.alignable && n.stereotype) ||
+      nodes.some((c) => c.parentKey === n.key && c.filledCount > 0),
+  ) ?? null;
+
 // Names that a transcription tier goes by, and names that say a tier is
 // certainly NOT the transcription. Only used to break ties between equally
 // plausible root tiers: a file whose tiers all hold one annotation gives the
@@ -872,7 +965,9 @@ export function suggestRoles(nodes) {
       null;
     if (word) {
       roles[word.key] = ROLES.WORD;
-      const morphCandidates = childrenOf(word.key).filter(isSubdivision);
+      const morphCandidates = childrenOf(word.key)
+        .filter(isSubdivision)
+        .filter((n) => likeliestMorphemes([n], nodes));
       const morph =
         morphCandidates.find((n) => hintFor(n) === ROLES.MORPHEME) ?? morphCandidates[0] ?? null;
       if (morph) {
@@ -904,10 +999,14 @@ export function suggestRoles(nodes) {
     if (anchorRole === ROLES.MORPHEME) return ROLES.MORPH_FIELD;
     return null;
   };
+  // A tier with several annotations under one parent annotation (sounds
+  // under a morpheme, words under a sentence) is no one value of each and is
+  // left out: a field of it keeps them joined (buildDocuments.js), which is
+  // for a person to choose.
   for (const node of nodes) {
     if (roles[node.key] !== ROLES.OFF) continue;
     const flex = parseElanFlexTierName(node.baseName);
-    if (isSegmentNumberTier(node)) continue;
+    if (isSegmentNumberTier(node) || node.manyPerParent) continue;
     const scope = scopeOfAnchor(node);
     const spelling = flex?.level === 'word' && flex.itemType === 'txt';
     if ((spelling || hintFor(node) === ROLES.ORTHOGRAPHY) && scope === ROLES.WORD_FIELD) {

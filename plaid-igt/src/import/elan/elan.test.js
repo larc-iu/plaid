@@ -960,7 +960,7 @@ describe('buildElanDocuments', () => {
     expect(build.documents[0].metadata).toEqual({ Researcher: 'Ana' });
   });
 
-  it('keeps the first value when a field tier has several per parent', () => {
+  it('joins the values when a field tier has several per parent', () => {
     const xml = eafXml({
       types: { u: null, note: 'Symbolic_Subdivision' },
       tiers: [
@@ -981,8 +981,10 @@ describe('buildElanDocuments', () => {
       return compareSchemas(parsed).nodes.find((n) => n.baseName === 'note').key;
     })();
     const { build } = buildFrom([[xml, 'x.eaf']], { [noteKey]: ROLES.SENTENCE_FIELD });
-    expect(build.documents[0].sentences[0].fields).toEqual({ note: 'first' });
-    expect(build.documents[0].warnings[0]).toMatch(/The first is kept/);
+    expect(build.documents[0].sentences[0].fields).toEqual({ note: 'first second' });
+    expect(english(build.documents[0].warnings)).toEqual([
+      'note has several values under one annotation in 1 place. They are joined with a space.',
+    ]);
   });
 });
 
