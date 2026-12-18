@@ -159,6 +159,14 @@ describe('an answer', () => {
     expect(got.table.set[row(t, 'gl').key]).toBeUndefined();
   });
 
+  it('says whether its sentence asks the person something, by its own flag alone', () => {
+    const t = tableOf([['a.eaf', eaf()]]);
+    const r = turnRequest(t);
+    expect(r.schema.required).toContain('asks');
+    expect(applyTurn(t, { say: 'Is ft English?', asks: true, set: [] }, r).asks).toBe(true);
+    expect(applyTurn(t, { say: 'Is ft English?', set: [] }, r).asks).toBe(false);
+  });
+
   it('that is empty, or not an object, is nothing', () => {
     const t = tableOf([['a.eaf', eaf()]]);
     const r = turnRequest(t);

@@ -74,6 +74,7 @@ The data:
 Each turn:
 - In \`set\`, only the tiers whose setting should change, with a value from their \`choices\`. Nothing when the table is right.
 - \`say\` is ONE short sentence of at most 20 words, in plain everyday words, in the language whose code is \`language\`. No dashes and no semicolons. Name a tier by its name, quoting at most one short example value of a word or two. Never advise on cleaning anything after the import. The page lists every setting your \`set\` makes, and any it could not make: never list them again, and never say you changed a tier your \`set\` does not change. When the person wrote to you, answer them in \`say\`.
+- \`asks\`: true when \`say\` asks the person a question, else false. The page shows \`say\` only where your \`set\` changes a tier or \`asks\` is true.
 - \`noticed\`: only when something in the examples truly looks like it will need cleaning after the import, such as pause marks standing as words ("<p:>"), markers wrapped around words ("<<pr>O>"), two languages mixed in one tier, or glosses that do not line up with their morphemes. Each is \`what\`, a few plain words in the language whose code is \`language\`, and \`example\`, one example value as it is written. Give what these examples show, or none. You cannot change the data yourself: never offer to, and never mention this list in \`say\`.
 - Never write the words tier type, linguistic type, stereotype, constraint, role, schema, layout or node, and never an id such as t3. Never explain how the import or this tool works. Never greet, thank, apologise or sum up.`;
 
@@ -158,6 +159,7 @@ export function turnRequest(
     type: 'object',
     properties: {
       say: { type: 'string', maxLength: SAY_CHARS },
+      asks: { type: 'boolean' },
       set: {
         type: 'array',
         items: {
@@ -187,7 +189,7 @@ export function turnRequest(
         },
       },
     },
-    required: ['say', 'set', 'noticed'],
+    required: ['say', 'asks', 'set', 'noticed'],
     additionalProperties: false,
   };
   const make = (n, entries) => ({
@@ -229,7 +231,8 @@ export const requestChars = ({ task, data, schema }) =>
  * @param t  the table the request was made from
  * @param reply  the assistant's answer, an object
  * @param request  turnRequest's result for `t`
- * @returns {{table, say, set, dropped, unknown, noticed, group}|null}  `set`
+ * @returns {{table, say, asks, set, dropped, unknown, noticed, group}|null}
+ *   `asks` whether `say` asks the person something (the model's own flag). `set`
  *   lists each setting in effect once all are put on, in table order, as
  *   `{key, tier, becomes, name}`, `tier` the tier's name. `dropped` lists
  *   the tiers asked about whose setting did not land (a choice the row does
@@ -316,6 +319,7 @@ export function applyTurn(t, reply, request) {
   return {
     table: next,
     say,
+    asks: reply.asks === true,
     set,
     dropped: [...new Set(dropped)],
     unknown,
