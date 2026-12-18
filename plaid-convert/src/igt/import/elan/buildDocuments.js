@@ -1078,7 +1078,26 @@ function buildGroup(files, nodes, roles, options = {}) {
     // space, in their order, none dropped, and is said once per tier with
     // the number of parents (severalJoined).
     const severalJoined = new Map();
+    // A top tier chosen as a sentence field is on the very times of the
+    // sentences (table.js offers it only so): its value on a sentence is the
+    // one of the same speaker at the same times.
+    const onTimes = new Map();
+    for (const node of sentFieldNodes) {
+      if (node.parentKey) continue;
+      const at = new Map();
+      for (const tier of tiersOfNodes(eaf, [node])) {
+        for (const a of tier.annotations) {
+          if (a.beginMs == null || a.endMs == null) continue;
+          at.set(`${tier.participant ?? ''}\u0000${a.beginMs}\u0000${a.endMs}`, a);
+        }
+      }
+      onTimes.set(node, at);
+    }
     const fieldValueOn = (parentAnn, parentTier, node) => {
+      if (onTimes.has(node)) {
+        const key = `${parentTier.participant ?? ''}\u0000${parentAnn.beginMs}\u0000${parentAnn.endMs}`;
+        return onTimes.get(node).get(key)?.value?.trim() ?? '';
+      }
       let ann = parentAnn;
       let tier = parentTier;
       for (const step of pathTo(parentTier, node).slice(0, -1)) {
@@ -1724,13 +1743,20 @@ function buildGroup(files, nodes, roles, options = {}) {
         stats.morphemes += morphemes.length;
       });
     });
+    // A segment-number tier's own values are never kept (above), so its line
+    // names no field.
     for (const [node, n] of differing) {
       differed.add(node);
       docWarnings.push(
-        message(
-          '{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}} That text is kept as the field “{field}”.',
-          { n, tier: nodeLabel(node), field: nameOf(node) },
-        ),
+        isSegmentNumberTier(node)
+          ? message(
+              '{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}}',
+              { n, tier: nodeLabel(node) },
+            )
+          : message(
+              '{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}} That text is kept as the field “{field}”.',
+              { n, tier: nodeLabel(node), field: nameOf(node) },
+            ),
       );
     }
     if (unplacedSegments) {

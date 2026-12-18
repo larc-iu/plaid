@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
-import { sessionBuild, sessionProblems } from './session.js';
+import { sessionBuild, sessionProblems, TEXT_FROM } from './session.js';
 import {
   addFiles,
   BECOMES,
@@ -189,4 +189,106 @@ describe('the session', () => {
       why: LEFT_OUT.NUMBERS,
     });
   });
+
+  it('reads a top segment number tier as the sentences, with a line that names no field', () => {
+    // The sentence tier holds segment numbers, its words the text: each
+    // sentence takes its text from the words, and nothing keeps the numbers.
+    const seg = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="A_phrase-segnum-ru" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>1</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="A_phrase-segnum-ru">${ref('w1', 'a1', 'los')}${ref('w2', 'a1', 'perros', 'w1')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+</ANNOTATION_DOCUMENT>`;
+    const t = tableOf([['s.eaf', seg]]);
+    expect(row(t, 'A_phrase-segnum-ru')).toMatchObject({
+      becomes: B.SENTENCES,
+      choices: [B.SENTENCES, B.OUT],
+    });
+    const s = tableSession(t);
+    expect(sessionBuild(s, { media }).documents[0].sentences.map((x) => x.fields)).toEqual([{}]);
+    // Read from its own values, the sentence still takes its text from the
+    // words, and the line promises no field.
+    const own = { ...s, textFrom: { [keyOf(t, 'A_phrase-segnum-ru')]: TEXT_FROM.TIER } };
+    const build = sessionBuild(own, { media });
+    expect(build.documents[0].sentences.map((x) => x.fields)).toEqual([{}]);
+    expect(build.losses.map((l) => english(l.text))).toEqual([
+      '1 sentence of “A_phrase-segnum-ru” takes its text from the words, which are not all found in its text.',
+    ]);
+  });
 });
+
+// tx the transcription, tl its translation as a top tier of its own on the
+// same times, with or without words under tx, in either order.
+const pairOf = ({ words, translationFirst }) => {
+  const timed = (id, a, b, v) =>
+    `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${a}" TIME_SLOT_REF2="${b}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+  const tx = `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', 'uno dos')}${timed('a2', 't2', 't3', 'tres')}</TIER>`;
+  const wd = words
+    ? `<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx">${ref('w1', 'a1', 'uno')}${ref('w2', 'a1', 'dos', 'w1')}${ref('w3', 'a2', 'tres')}</TIER>`
+    : '';
+  // Another type, so the file's reader does not hang it under tx itself.
+  const tl = `<TIER TIER_ID="tl" LINGUISTIC_TYPE_REF="trans">${timed('b1', 't1', 't2', 'one two')}${timed('b2', 't2', 't3', 'three')}</TIER>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="1800"/></TIME_ORDER>
+${translationFirst ? tl + tx + wd : tx + wd + tl}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="trans" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+</ANNOTATION_DOCUMENT>`;
+};
+
+describe('a top tier on the very times of the sentences', () => {
+  it.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ])(
+    'is a value on every sentence, words under the transcription %s, translation first %s',
+    (words, translationFirst) => {
+      const t = tableOf([['p.eaf', pairOf({ words, translationFirst })]]);
+      const tl = row(t, 'tl');
+      // The file's reader hangs it under a transcription with words, as
+      // before. Where it stays a top tier the table offers it as a value.
+      if (tl.parentKey) {
+        expect(tl.becomes).toBe(B.ON_SENTENCE);
+      } else {
+        expect(row(t, 'tx').becomes).toBe(B.SENTENCES);
+        expect(tl).toMatchObject({
+          becomes: B.ON_SENTENCE,
+          choices: [B.ON_SENTENCE, B.SENTENCES, B.OUT],
+          name: 'tl',
+        });
+      }
+      expect(sessionProblems(tableSession(t))).toEqual([]);
+      const build = sessionBuild(tableSession(t), { media });
+      expect(build.documents[0].sentences.map((x) => x.fields.tl)).toEqual(['one two', 'three']);
+    },
+  );
+
+  it('follows the sentences: with the translation set as the sentences, the transcription is the value', () => {
+    const t0 = tableOf([['p.eaf', pairOf({ words: false, translationFirst: false })]]);
+    let t = setRow(t0, keyOf(t0, 'tl'), { becomes: B.SENTENCES });
+    t = setRow(t, keyOf(t, 'tx'), { becomes: B.OUT });
+    expect(row(t, 'tx').choices).toEqual([B.ON_SENTENCE, B.SENTENCES, B.OUT]);
+    t = setRow(t, keyOf(t, 'tx'), { becomes: B.ON_SENTENCE });
+    const build = sessionBuild(tableSession(t), { media });
+    expect(build.documents[0].sentences.map((x) => x.fields.tx)).toEqual(['uno dos', 'tres']);
+  });
+
+  it('is not offered as a value where one time differs', () => {
+    const text = pairOf({ words: false, translationFirst: false }).replace(
+      'TIME_SLOT_REF1="t2" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>three',
+      'TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>three',
+    );
+    const t = tableOf([['p.eaf', text]]);
+    expect(row(t, 'tl').choices).toEqual([B.SENTENCES, B.OUT]);
+    expect(row(t, 'tl').becomes).toBe(B.OUT);
+  });
+});
+

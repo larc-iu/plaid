@@ -1132,6 +1132,10 @@ export function validateRoles(nodes, roles, { sentences = true } = {}) {
   ];
   for (const [role, anchorRole, problem] of needs) {
     for (const node of of(role)) {
+      // A top tier as a sentence field is read by the sentences' times
+      // (buildDocuments.js), which the import's table offers only for a tier
+      // on their very times.
+      if (role === ROLES.SENTENCE_FIELD && !node.parentKey && of(ROLES.UTTERANCE).length) continue;
       if (roles[anchorOf(nodes, node, roles)?.key] !== anchorRole) {
         problems.push(message(problem, { tier: nodeLabel(node) }));
       }

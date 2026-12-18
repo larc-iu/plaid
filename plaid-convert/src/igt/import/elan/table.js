@@ -30,6 +30,7 @@ import {
   likeliestWords,
   nodeLabel,
   ROLES,
+  tierIdsIn,
 } from './schema.js';
 import { message } from '../../../messages.js';
 import { nameKey } from '../../../ui/lib/nameKey.js';
@@ -156,11 +157,41 @@ function anchorOf(byKey, row, becomes) {
   return cur ?? null;
 }
 
+// Whether every annotation of a top row sits on the very times of one of a
+// sentence row's, the same speaker's, in every file that has the row: a
+// translation written as a top tier of its own beside its transcription.
+function onTimesOf(files, row, sentences) {
+  let any = false;
+  for (const file of files) {
+    const tiers = new Map(file.tiers.map((x) => [x.id, x]));
+    for (const id of tierIdsIn(row, file.fileName)) {
+      const tier = tiers.get(id);
+      if (!tier?.annotations.length) continue;
+      const times = new Set(
+        tierIdsIn(sentences, file.fileName)
+          .map((sid) => tiers.get(sid))
+          .filter((x) => x && (x.participant ?? '') === (tier.participant ?? ''))
+          .flatMap((x) => x.annotations.map((a) => `${a.beginMs}\u0000${a.endMs}`)),
+      );
+      const on = tier.annotations.every(
+        (a) => a.beginMs != null && a.endMs != null && times.has(`${a.beginMs}\u0000${a.endMs}`),
+      );
+      if (!on) return false;
+      any = true;
+    }
+  }
+  return any;
+}
+
 // What a row may become where it sits, and why it may only be left out.
-function placeOf(byKey, row, becomes, suggested) {
+// `onSentences` says a top row is on the very times of the sentences.
+function placeOf(byKey, row, becomes, suggested, onSentences) {
   if (!row.annotationCount) return { choices: [B.OUT], why: LEFT_OUT.EMPTY };
-  if (isSegmentNumberTier(row)) return { choices: [B.OUT], why: LEFT_OUT.NUMBERS };
+  if (!row.parentKey && onSentences) {
+    return { choices: [B.ON_SENTENCE, B.SENTENCES, B.OUT], why: null };
+  }
   if (!row.parentKey) return { choices: [B.SENTENCES, B.OUT], why: null };
+  if (isSegmentNumberTier(row)) return { choices: [B.OUT], why: LEFT_OUT.NUMBERS };
   const parent = becomes[row.parentKey];
   const anchor = anchorOf(byKey, row, becomes);
   const level = anchor ? becomes[anchor.key] : null;
@@ -236,27 +267,46 @@ export function rowsOf(t) {
         kind === B.WORDS
           ? (likeliestWords(under)?.key ?? null)
           : (under.find((n) => s.roles[n.key] === ROLES.MORPHEME)?.key ??
-              (s.roles[key] === ROLES.WORD ? null : (likeliestMorphemes(under, nodes)?.key ?? null))),
+              (s.roles[key] === ROLES.WORD
+                ? null
+                : (likeliestMorphemes(under, nodes)?.key ?? null))),
       );
     }
     return picks.get(at);
   };
+  // The top rows that are the sentences, decided first, so that a top row
+  // on their very times is a value on each sentence whatever the order of
+  // the tiers.
+  const tops = nodes.filter((n) => !n.parentKey && n.annotationCount > 0);
+  const isSentences = (n) =>
+    t.set[n.key] ? t.set[n.key].becomes === B.SENTENCES : s.roles[n.key] === ROLES.UTTERANCE;
+  const sentenceTops = tops.filter(isSentences);
+  const files = s.files ?? [];
+  const onSentences = new Set(
+    tops
+      .filter((n) => !sentenceTops.includes(n))
+      .filter((n) => sentenceTops.some((x) => onTimesOf(files, n, x)))
+      .map((n) => n.key),
+  );
   const out = nodes.map((row) => {
     const suggested = s.roles[row.key] ?? ROLES.OFF;
-    const { choices, why } = placeOf(byKey, row, becomes, suggested);
+    const on = onSentences.has(row.key);
+    const { choices, why } = placeOf(byKey, row, becomes, suggested, on);
     const spine = [B.WORDS, B.MORPHEMES].find((c) => choices.includes(c));
     const anchor = anchorOf(byKey, row, becomes);
     const sameAnchor =
       !anchor || (BECOMES_OF_ROLE[s.roles[anchor.key]] ?? B.OUT) === becomes[anchor.key];
-    const preset = !spine
-      ? defaultOf(choices, suggested, sameAnchor)
-      : pickOf(spine, row.parentKey) === row.key
-        ? spine
-        : defaultOf(
-            choices.filter((c) => c !== spine),
-            suggested,
-            sameAnchor,
-          );
+    const preset = on
+      ? B.ON_SENTENCE
+      : !spine
+        ? defaultOf(choices, suggested, sameAnchor)
+        : pickOf(spine, row.parentKey) === row.key
+          ? spine
+          : defaultOf(
+              choices.filter((c) => c !== spine),
+              suggested,
+              sameAnchor,
+            );
     const given = t.set[row.key];
     const value = given && choices.includes(given.becomes) ? given.becomes : preset;
     becomes[row.key] = value;
