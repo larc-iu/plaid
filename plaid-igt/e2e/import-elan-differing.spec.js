@@ -308,3 +308,25 @@ test('two kinds of file that differ under the words each get their own morphemes
   expect(await morphemesOf('m')).toBe(4);
   expect(await morphemesOf('s')).toBe(0);
 });
+
+test('a tier of one file alone is shown on arrival, with the count of its files', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.goto('about:blank');
+  await seedAuth(page);
+  const projectId = await newElanProject(page, `elan one file's tier ${Date.now()}`);
+  projectIds.push(projectId);
+  await chooseFiles(page, [
+    file('a.eaf', eaf('Phrase')),
+    file('b.eaf', eaf('Phrase')),
+    file('c.eaf', eaf('Phrase', 'field')),
+  ]);
+  await toTable(page);
+  await expect(page.getByRole('button', { name: 'All 3 files', pressed: true })).toBeVisible();
+  await expect(becomes(page, 'w')).toBeVisible();
+  const count = page.getByText('1 of 3 files', { exact: true });
+  await expect(count).toBeVisible();
+  await expect(count).toHaveAttribute('title', 'c.eaf');
+  await expect(page.getByText('hello friends', { exact: true })).toBeVisible();
+});

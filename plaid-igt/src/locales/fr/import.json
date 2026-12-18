@@ -358,5 +358,11 @@
   "{tiers} could not be set.": "Impossible de régler {tiers}.",
   "{n, plural, one {# setting named no tier.} other {# settings named no tier.}}": "{n, plural, one {# réglage ne nommait aucun tier.} other {# réglages ne nommaient aucun tier.}}",
   "{n, plural, one {# file was imported before and is kept.} other {# files were imported before and are kept.}}": "{n, plural, one {# fichier a déjà été importé et est conservé.} other {# fichiers ont déjà été importés et sont conservés.}}",
-  "First annotation of {tier}, {n, plural, one {# speaker} other {# speakers}}": "Première annotation de {tier}, {n, plural, one {# locuteur} other {# locuteurs}}"
+  "First annotation of {tier}, {n, plural, one {# speaker} other {# speakers}}": "Première annotation de {tier}, {n, plural, one {# locuteur} other {# locuteurs}}",
+  "The first annotation of each tier": "La première annotation de chaque tier",
+  "{file}, {begin} to {end}": "{file}, {begin} à {end}",
+  "No annotations": "Aucune annotation",
+  "{k} of {n, plural, one {# file} other {# files}}": "{k} sur {n, plural, one {# fichier} other {# fichiers}}",
+  "Example": "Exemple",
+  "{n, plural, one {All # file} other {All # files}}": "{n, plural, one {Le fichier} other {Les # fichiers}}"
 }

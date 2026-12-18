@@ -23,6 +23,7 @@ import {
   sharedNames,
 } from '@/import/elan/table';
 import { firstWith, openingOf, sentencesOf, stretchOf } from '@/import/elan/stretch';
+import { batchOpening, rowSamples } from '@/import/elan/samples';
 import { fieldTierEntries, TEXT_FROM } from '@/import/elan/session';
 import { tierIdsIn } from '@/import/elan/schema';
 import { fieldWorksFieldNames, suggestFieldNames } from '../../../import/elan/tierNaming';
@@ -54,6 +55,14 @@ import { elanCounts } from '@/import/elan/preview.js';
 
 const CARD = 'rounded-lg border bg-card p-4';
 const CAPTION = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
+
+// The view of every tier of the batch, before the sets of files.
+const ALL = 'all';
+
+// A chip choosing the files shown, and the chosen one.
+const CHIP = 'rounded-full border px-3 py-0.5 text-sm';
+const CHIP_ON = 'border-primary bg-primary text-primary-foreground';
+const CHIP_OFF = 'bg-background hover:border-primary/60';
 
 // The line of the preview a row is, for lighting it.
 const litOf = (r) => {
@@ -151,13 +160,25 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   });
   const editable = run.status === 'idle' && !frozen;
 
-  // The files shown: a set of files with the same tiers, one of its files,
-  // and one of that file's sentences (null for the opening one).
+  // The files shown: every tier of the batch (ALL), or a set of files with
+  // the same tiers, one of its files and one of that file's sentences (null
+  // for the opening one). With one set of files there is no ALL.
   const groups = useMemo(() => groupsOf(tbl.table), [tbl.table]);
   const rows = rowsOf(tbl.table);
-  const [view, setView] = useState({ group: 0, file: null, index: null });
+  const [view, setView] = useState({ group: ALL, file: null, index: null });
   const [pointed, setPointed] = useState(null);
-  const group = groups[Math.min(view.group, Math.max(0, groups.length - 1))] ?? null;
+  // The row last pointed at or focused, which In Plaid follows in ALL.
+  const [lastRow, setLastRow] = useState(null);
+  const point = (key) => {
+    setPointed(key);
+    if (key) setLastRow(key);
+  };
+  const several = groups.length > 1;
+  const all = several && view.group === ALL;
+  const group = all
+    ? null
+    : (groups[Math.min(view.group === ALL ? 0 : view.group, Math.max(0, groups.length - 1))] ??
+      null);
   const fileName = group?.files.includes(view.file) ? view.file : (group?.files[0] ?? null);
   const file = (tbl.files ?? []).find((f) => f.fileName === fileName) ?? null;
   const mine = new Set(group?.rows ?? []);
@@ -184,11 +205,32 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     () => (file && sentence ? stretchOf(file, sentence) : null),
     [file, sentence],
   );
-  const doc = tbl.build?.documents.find((d) => d.id === fileName) ?? null;
+  // Every tier of the batch: each row's example, and In Plaid on the row
+  // last pointed at, else on the batch's opening stretch.
+  const samples = useMemo(() => (all ? rowSamples(tbl.table) : null), [all, tbl.table]);
+  const batchStart = useMemo(() => (all ? batchOpening(tbl.table) : null), [all, tbl.table]);
+  const allSpeakers = {};
+  for (const g of groups) {
+    for (const [k, n] of Object.entries(g.speakers))
+      allSpeakers[k] = Math.max(allSpeakers[k] ?? 1, n);
+  }
+  const shown = all ? (samples?.[lastRow]?.sentence ? samples[lastRow] : batchStart) : null;
+  const plaidFile = all ? (shown?.file ?? null) : fileName;
+  const plaidSentence = all ? (shown?.sentence ?? null) : sentence;
+  const doc = tbl.build?.documents.find((d) => d.id === plaidFile) ?? null;
   const docIndex =
-    doc && sentence ? doc.sentences.findIndex((s) => s.annotation === sentence.id) : -1;
+    doc && plaidSentence ? doc.sentences.findIndex((s) => s.annotation === plaidSentence.id) : -1;
 
   const jump = (key) => {
+    if (all) {
+      // To the row's first annotation in its own set of files.
+      const sample = samples?.[key];
+      const gi = groups.findIndex((g) => g.files.includes(sample?.file));
+      if (gi >= 0) {
+        setView({ group: gi, file: sample.file, index: sample.index >= 0 ? sample.index : null });
+      }
+      return;
+    }
     const r = groupRows.find((x) => x.key === key);
     if (!r || !file) return;
     const i = firstWith(file, sentences, tierIdsIn(r.row, file.fileName));
@@ -253,7 +295,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const goOn = () => {
     if (!tbl.files?.length || reading) return;
     setAt('table');
-    setView({ group: 0, file: null, index: null });
+    setView({ group: ALL, file: null, index: null });
+    setLastRow(null);
     helper.start(tbl.table);
   };
 
@@ -353,7 +396,6 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     );
   }
 
-  const several = groups.length > 1;
   const nFiles = tbl.files?.length ?? 0;
   const hasGloss = glosses.length > 0;
   // The sentences whose text the build writes from their words, counted
@@ -387,7 +429,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       ]
     : [];
   const tiersInFile = file?.tiers.length ?? 0;
-  const anySpeakers = groupRows.some((r) => (group?.speakers[r.key] ?? 1) > 1);
+  const anySpeakers = !all && groupRows.some((r) => (group?.speakers[r.key] ?? 1) > 1);
 
   return (
     // Left, the file as ELAN shows it over the same stretch in Plaid, read
@@ -415,17 +457,20 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                   )}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    aria-pressed={all}
+                    className={cn(CHIP, all ? CHIP_ON : CHIP_OFF)}
+                    onClick={() => setView({ group: ALL, file: null, index: null })}
+                  >
+                    {t('{n, plural, one {All # file} other {All # files}}', { n: nFiles })}
+                  </button>
                   {groups.map((g, i) => (
                     <button
                       key={g.id}
                       type="button"
                       aria-pressed={g === group}
-                      className={cn(
-                        'rounded-full border px-3 py-0.5 text-sm',
-                        g === group
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : 'bg-background hover:border-primary/60',
-                      )}
+                      className={cn(CHIP, g === group ? CHIP_ON : CHIP_OFF)}
                       onClick={() => setView({ group: i, file: null, index: null })}
                     >
                       {filesText(g.files)}
@@ -435,8 +480,9 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               </div>
             )}
             <ElanInElan
-              rows={groupRows}
-              speakers={group?.speakers ?? {}}
+              rows={all ? rows : groupRows}
+              speakers={all ? allSpeakers : (group?.speakers ?? {})}
+              samples={samples}
               file={file}
               files={group?.files ?? []}
               sentences={sentences}
@@ -449,7 +495,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               onFile={(name) => setView((v) => ({ ...v, file: name, index: null }))}
               onIndex={(i) => setView((v) => ({ ...v, file: fileName, index: i }))}
               onRow={tbl.setRow}
-              onPoint={setPointed}
+              onPoint={point}
               onJump={jump}
             />
             <div className="mt-2 flex flex-col gap-1">
@@ -466,13 +512,18 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           </section>
         </fieldset>
         <section className={CARD}>
-          <div className="mb-2">
+          <div className="mb-2 flex min-w-0 items-center gap-2">
             <PlaidHeading />
+            {several && plaidFile && (
+              <span className="min-w-0 truncate text-xs text-muted-foreground" title={plaidFile}>
+                {plaidFile}
+              </span>
+            )}
           </div>
           <ElanPlaidPreview
             doc={doc}
             index={docIndex}
-            lit={litOf(groupRows.find((r) => r.key === pointed))}
+            lit={litOf((all ? rows : groupRows).find((r) => r.key === pointed))}
             problems={tbl.problems.map(tm)}
           />
         </section>

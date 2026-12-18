@@ -3,6 +3,10 @@
 // the end of each tier's row what it becomes in Plaid (import/elan/table.js).
 // A row is a tier across the batch's files and speakers. The tiers left out
 // when first shown fold into one line, which opens to show them.
+//
+// Every tier of a batch is drawn the same way, in one table, each row with
+// its own first annotation (import/elan/samples.js) in place of a stretch of
+// one file.
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
@@ -35,9 +39,6 @@ const ticksOf = (begin, end) => {
 
 // The tier names and Becomes stay in place while the annotations between
 // them scroll sideways, as ELAN's own time line does: the middle column is
-// at least --track wide (trackOf).
-// The tier names and Becomes stay in place while the annotations between
-// them scroll sideways, as ELAN's own time line does: the middle column is
 // at least --track wide (trackOf), the names' column --names (namesWidth).
 const GRID =
   'grid grid-cols-[var(--names)_minmax(var(--track),1fr)_17rem] max-md:grid-cols-[var(--names)_minmax(var(--track),1fr)_15rem]';
@@ -62,16 +63,18 @@ const trackOf = (stretch, tierIds) => {
 };
 
 // The names' column, in the width of the name's characters (ch): at least
-// NAMES_LEAST, at most NAMES_MOST, a name longer than that cut. Each level
-// of indent is about INDENT_CH, the cell's own room PAD_CH, and the count
-// of speakers after a name SPEAKERS_CH, shown only where the column has
-// room for it beside the name, else in the name's title.
+// NAMES_LEAST, at most NAMES_MOST, a name longer than that cut. A letter
+// of a name, set bold, is at most LETTER_CH, each level of indent INDENT_CH,
+// the cell's own room PAD_CH, and the count of speakers after a name
+// SPEAKERS_CH, shown only where the column has room for it beside the name,
+// else in the name's title.
 const NAMES_LEAST = 9;
-const NAMES_MOST = 24;
-const INDENT_CH = 0.8;
-const PAD_CH = 2;
-const SPEAKERS_CH = 8.5;
-const nameCh = (r) => [...r.label].length + r.depth * INDENT_CH + PAD_CH;
+const NAMES_MOST = 28;
+const LETTER_CH = 1.3;
+const INDENT_CH = 1.6;
+const PAD_CH = 2.5;
+const SPEAKERS_CH = 10;
+const nameCh = (r) => [...r.label].length * LETTER_CH + r.depth * INDENT_CH + PAD_CH;
 
 /** The names' column in ch, to fit every name, and each count where it fits. */
 const namesWidth = (rows, speakers) =>
@@ -83,6 +86,64 @@ const namesWidth = (rows, speakers) =>
     ),
   );
 
+// The middle column of every tier of a batch, where each row shows its own
+// example in its own width.
+const SAMPLE_TRACK = '16rem';
+
+/**
+ * A row's example in the table of every tier: its annotations in the
+ * stretch of its first file, one after another as ELAN boxes them, cut at
+ * the end of the line, and the count of the files that have it where not
+ * every file does.
+ */
+const Sample = ({ sample, off }) => {
+  const annotations = sample.tiers
+    .flatMap((id) => sample.stretch?.tiers[id] ?? [])
+    .filter((a) => a.value.trim())
+    .sort((a, b) => a.from - b.from);
+  const where =
+    sample.stretch?.begin != null
+      ? t('{file}, {begin} to {end}', {
+          file: sample.file,
+          begin: clock(sample.stretch.begin),
+          end: clock(sample.stretch.end),
+        })
+      : sample.file;
+  return (
+    <div className="flex min-w-0 items-center gap-2 px-1">
+      <div
+        className={cn('flex min-w-0 flex-1 gap-px overflow-hidden', off && 'opacity-50')}
+        title={where}
+      >
+        {annotations.length ? (
+          annotations.map((a) => (
+            <span
+              key={a.id}
+              className="shrink-0 border-x border-b border-[#333] px-1 font-text text-[12.5px] leading-[14px]"
+              dir="auto"
+            >
+              {a.value}
+            </span>
+          ))
+        ) : (
+          <span className="text-[11px] text-muted-foreground">{t('No annotations')}</span>
+        )}
+      </div>
+      {sample.files.length < sample.total && (
+        <span
+          className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
+          title={listOf(sample.files)}
+        >
+          {t('{k} of {n, plural, one {# file} other {# files}}', {
+            k: sample.files.length,
+            n: sample.total,
+          })}
+        </span>
+      )}
+    </div>
+  );
+};
+
 /** One tier's row: its name, its annotations in the stretch, what it becomes. */
 const TierRow = ({
   r,
@@ -90,6 +151,7 @@ const TierRow = ({
   namesCh,
   file,
   stretch,
+  sample,
   names,
   problems,
   lit,
@@ -129,7 +191,7 @@ const TierRow = ({
           STUCK,
           'start-0 flex min-w-0 items-center border-e border-[#d6d6d6] py-0.5 pe-1.5',
         )}
-        style={{ paddingInlineStart: `${6 + r.depth * 10}px` }}
+        style={{ paddingInlineStart: `calc(6px + ${r.depth * INDENT_CH}ch)` }}
       >
         <button
           type="button"
@@ -149,25 +211,29 @@ const TierRow = ({
           </span>
         )}
       </div>
-      <div className={cn('relative min-w-0 overflow-hidden', off && 'opacity-50')} aria-hidden>
-        {annotations.map((a) => (
-          <span
-            key={a.id}
-            title={a.value}
-            className={cn(
-              'absolute top-1 h-4 truncate border-x border-b px-0.5 font-text text-[12.5px] leading-[14px]',
-              a.value ? 'border-[#333]' : 'border-[#bbb]',
-            )}
-            style={{
-              insetInlineStart: `calc(${a.from * 100}% + 1px)`,
-              width: `calc(${(a.to - a.from) * 100}% - 2px)`,
-            }}
-            dir="auto"
-          >
-            {a.value}
-          </span>
-        ))}
-      </div>
+      {sample ? (
+        <Sample sample={sample} off={off} />
+      ) : (
+        <div className={cn('relative min-w-0 overflow-hidden', off && 'opacity-50')} aria-hidden>
+          {annotations.map((a) => (
+            <span
+              key={a.id}
+              title={a.value}
+              className={cn(
+                'absolute top-1 h-4 truncate border-x border-b px-0.5 font-text text-[12.5px] leading-[14px]',
+                a.value ? 'border-[#333]' : 'border-[#bbb]',
+              )}
+              style={{
+                insetInlineStart: `calc(${a.from * 100}% + 1px)`,
+                width: `calc(${(a.to - a.from) * 100}% - 2px)`,
+              }}
+              dir="auto"
+            >
+              {a.value}
+            </span>
+          ))}
+        </div>
+      )}
       <div
         className={cn(
           STUCK,
@@ -237,6 +303,9 @@ const TierRow = ({
  * @param namesFor  (key) => the names a field box offers
  * @param problemsOf  (key) => the problems said beside a row, as text
  * @param pointed  the key of the row pointed at, or null
+ * @param samples  for every tier of a batch, each row's example by key
+ *   (samples.js rowSamples), drawn in place of a stretch of `file`: no file
+ *   is chosen and no sentence is stepped through. Null for a set of files.
  */
 export const ElanInElan = ({
   rows,
@@ -249,6 +318,7 @@ export const ElanInElan = ({
   namesFor,
   problemsOf,
   pointed,
+  samples = null,
   disabled,
   onFile,
   onIndex,
@@ -269,7 +339,7 @@ export const ElanInElan = ({
   const reasons = [...new Set(out.map((r) => r.why).filter(Boolean))].map((w) =>
     t(LEFT_OUT_LABEL[w]),
   );
-  const ticks = ticksOf(stretch?.begin, stretch?.end);
+  const ticks = samples ? [] : ticksOf(stretch?.begin, stretch?.end);
   const namesCh = namesWidth(rows, speakers);
   const wordIds = file
     ? rows
@@ -289,6 +359,7 @@ export const ElanInElan = ({
       namesCh={namesCh}
       file={file}
       stretch={stretch}
+      sample={samples?.[r.key] ?? null}
       names={namesFor(r.key)}
       problems={problemsOf(r.key)}
       lit={pointed === r.key}
@@ -301,7 +372,9 @@ export const ElanInElan = ({
   return (
     <div className="overflow-hidden rounded-md border border-[#c9c9c9] bg-[#f7f7f7] text-[12.5px] leading-snug">
       <div className="flex flex-wrap items-center gap-2 border-b border-[#c9c9c9] bg-[#e9e9e9] px-2 py-1 text-[#555]">
-        {files.length > 1 ? (
+        {samples ? (
+          <span>{t('The first annotation of each tier')}</span>
+        ) : files.length > 1 ? (
           <select
             aria-label={t('File')}
             className="h-7 rounded-md border bg-background px-1 text-[12.5px] text-foreground"
@@ -317,52 +390,58 @@ export const ElanInElan = ({
         ) : (
           <span>{file?.fileName}</span>
         )}
-        <span className="ms-auto flex items-center gap-1.5">
-          {stretch?.begin != null && (
-            <span className="tabular-nums">
-              {t('{begin} to {end}', { begin: clock(stretch.begin), end: clock(stretch.end) })}
-            </span>
-          )}
-          {sentences.length > 0 && (
-            <span className="tabular-nums">
-              {t('Sentence {i} of {n}', { i: index + 1, n: sentences.length })}
-            </span>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-6 w-6"
-            aria-label={t('Previous sentence')}
-            disabled={index <= 0}
-            onClick={() => onIndex(index - 1)}
-          >
-            <ChevronLeft className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-6 w-6"
-            aria-label={t('Next sentence')}
-            disabled={index >= sentences.length - 1}
-            onClick={() => onIndex(index + 1)}
-          >
-            <ChevronRight className="h-3.5 w-3.5" />
-          </Button>
-        </span>
+        {!samples && (
+          <span className="ms-auto flex items-center gap-1.5">
+            {stretch?.begin != null && (
+              <span className="tabular-nums">
+                {t('{begin} to {end}', { begin: clock(stretch.begin), end: clock(stretch.end) })}
+              </span>
+            )}
+            {sentences.length > 0 && (
+              <span className="tabular-nums">
+                {t('Sentence {i} of {n}', { i: index + 1, n: sentences.length })}
+              </span>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-6 w-6"
+              aria-label={t('Previous sentence')}
+              disabled={index <= 0}
+              onClick={() => onIndex(index - 1)}
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-6 w-6"
+              aria-label={t('Next sentence')}
+              disabled={index >= sentences.length - 1}
+              onClick={() => onIndex(index + 1)}
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
+          </span>
+        )}
       </div>
       <div
         ref={scroller}
         className="overflow-x-auto"
-        style={{ '--track': trackOf(stretch, wordIds), '--names': `${namesCh}ch` }}
+        style={{
+          '--track': samples ? SAMPLE_TRACK : trackOf(stretch, wordIds),
+          '--names': `${namesCh}ch`,
+        }}
       >
         <div className="w-max min-w-full">
           <div
             className={cn(GRID, 'border-b border-[#d6d6d6] bg-[#f7f7f7] text-[11px] text-[#777]')}
           >
             <div className={cn(STUCK, 'start-0 px-1.5 py-0.5')}>{t('Tier')}</div>
-            <div className="relative overflow-hidden" aria-hidden>
+            <div className="relative overflow-hidden" aria-hidden={!samples}>
+              {samples && <span className="block px-1 py-0.5">{t('Example')}</span>}
               {ticks.map((tick) => (
                 <span
                   key={tick.ms}

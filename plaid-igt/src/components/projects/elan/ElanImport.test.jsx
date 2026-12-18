@@ -291,7 +291,7 @@ describe('the ELAN import', () => {
     const scroller = view.container.querySelector('[style*="--names"]');
     // The longest name with its count is over the most, so the column is
     // the most, and that name keeps its count in its title.
-    expect(scroller.style.getPropertyValue('--names')).toBe('24ch');
+    expect(scroller.style.getPropertyValue('--names')).toBe('28ch');
     const named = (tier) =>
       [...view.container.querySelectorAll('button[aria-label^="First annotation of"]')].find(
         (b) => b.textContent === tier,
@@ -349,9 +349,32 @@ describe('the ELAN import', () => {
     ]);
     expect(text()).toContain('3 files. Files with the same tiers share one view.');
     const chips = [...view.container.querySelectorAll('button[aria-pressed]')];
-    expect(chips.map((c) => c.textContent)).toEqual(['a.eaf and 1 more', 'c.eaf']);
-    expect(view.container.querySelector('select[aria-label="File"]').value).toBe('a.eaf');
+    expect(chips.map((c) => c.textContent)).toEqual(['All 3 files', 'a.eaf and 1 more', 'c.eaf']);
+    // Every tier of the batch first, each with the count of its files.
+    expect(chips[0].getAttribute('aria-pressed')).toBe('true');
+    expect(view.container.querySelector('select[aria-label="File"]')).toBeNull();
+    expect(becomes('ft').value).toBe('onSentence');
+    expect(becomes('free').value).toBe('onSentence');
+    const count = [...view.container.querySelectorAll('span')].find(
+      (x) => x.textContent === '1 of 3 files',
+    );
+    expect(count.title).toBe('c.eaf');
+    expect(text()).toContain('2 of 3 files');
+    // In Plaid opens on the largest set's first file, then follows the row
+    // pointed at.
+    const caption = () =>
+      [...view.container.querySelectorAll('h2')]
+        .find((h) => h.textContent === 'In Plaid')
+        .closest('div.mb-2')
+        .querySelector('span[title]');
+    expect(caption().textContent).toBe('a.eaf');
+    await view.step(() => becomes('free').focus());
+    expect(caption().textContent).toBe('c.eaf');
+    // A set's chip shows that set's file, as before.
     await click(chips[1]);
+    expect(view.container.querySelector('select[aria-label="File"]').value).toBe('a.eaf');
+    expect(becomes('free')).toBeNull();
+    await click(chips[2]);
     expect(becomes('free').value).toBe('onSentence');
     expect(becomes('ft')).toBeNull();
   });
