@@ -288,12 +288,12 @@ test('two kinds of file that differ under the words each get their own morphemes
   projectIds.push(projectId);
   await chooseFiles(page, [file('s.eaf', timed(false)), file('m.eaf', timed(true))]);
   await toTable(page);
-  // Each set of files shown on its own: m.eaf's mb is the morphemes, and
-  // s.eaf's tier of sounds is not.
-  const chip = (name) => page.getByRole('button', { name, exact: true });
-  await chip('m.eaf').click();
+  // Each structure in its own tab, its files in the tab's title: m.eaf's mb
+  // is the morphemes, and s.eaf's tier of sounds is not.
+  const tab = (name) => page.locator(`[role="tab"][title="${name}"]`);
+  await tab('m.eaf').click();
   await expect(becomes(page, 'mb')).toHaveValue('morphemes');
-  await chip('s.eaf').click();
+  await tab('s.eaf').click();
   await expect(becomes(page, 'ph')).not.toHaveValue('morphemes');
   await importAll(page, 2);
   const client = makeClient();
@@ -325,7 +325,7 @@ test('a tier of one file alone is shown on arrival, with the count of its files'
     file('c.eaf', eaf('Phrase', 'field')),
   ]);
   await toTable(page);
-  await expect(page.getByRole('button', { name: 'All 3 files', pressed: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
   await expect(becomes(page, 'w')).toBeVisible();
   const count = page.getByText('1 of 3 files', { exact: true });
   await expect(count).toBeVisible();

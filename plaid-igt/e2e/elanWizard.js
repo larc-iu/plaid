@@ -33,7 +33,7 @@ export const chooseFiles = async (page, files) => {
 /** Go on from the files to the one screen of tiers. */
 export const toTable = async (page) => {
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'In ELAN', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'In ELAN', exact: true })).toBeVisible();
 };
 
 /** Press Import and wait for the run to finish. */

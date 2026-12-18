@@ -127,7 +127,7 @@ test('the assistant sets the ELAN import’s rows from its chat, a reply making 
       timeout: 60_000,
     });
     // What the turn set, from the settings applied, before its words.
-    await expect(chat).toContainText('Set ft to Leave out.');
+    await expect(chat).toContainText('Structure 1: ft to Leave out.');
     // The row, set and marked, the person's to change.
     // Left out after the table was shown, it stays in its place.
     await expect(becomes(page, 'ft')).toHaveValue('out');
@@ -210,31 +210,31 @@ test('the assistant takes two kinds of file one after the other with no click, a
     await page.getByRole('button', { name: 'Next', exact: true }).click();
 
     const chat = page.getByRole('region', { name: 'Assistant' });
-    // Both turns, one after the other with no click, each message headed by
-    // its files.
+    // Both turns, one after the other with no click, in one message, a line
+    // for each structure.
     await expect(chat.getByText('“bye friends” goes in Translation.')).toBeVisible({
       timeout: 60_000,
     });
     await expect(chat.getByText('Is “hi friends” worth keeping?')).toBeVisible();
-    await expect(chat.getByText('a.eaf', { exact: true })).toBeVisible();
-    await expect(chat.getByText('b.eaf', { exact: true })).toBeVisible();
+    await expect(chat.getByText(/^Structure 1: ft to Leave out/)).toBeVisible();
+    await expect(chat.getByText(/^Structure 2: free to On every sentence/)).toBeVisible();
     await expect(page.getByRole('button', { name: /^Import/ })).toBeEnabled();
     await shoot(page, '6-after-turns');
 
     // A person sets b.eaf's free by hand: the mark goes, and no turn
     // changes it.
-    await page.getByRole('button', { name: 'b.eaf', exact: true }).click();
+    await page.locator('[role="tab"][title="b.eaf"]').click();
     await expect(becomes(page, 'free')).toHaveValue('onSentence');
     await becomes(page, 'free').selectOption('out');
     await chat.getByLabel('Reply').fill('Keep it, it is the translation');
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(chat.getByText('Nothing to change here.')).toBeVisible({ timeout: 60_000 });
+    await expect(chat.getByText('No change: Structure 2')).toBeVisible({ timeout: 60_000 });
     // The run over, the reply field has the focus back.
     await expect(chat.getByLabel('Reply')).toBeEnabled();
     await expect(chat.getByLabel('Reply')).toBeFocused();
     await expect(becomes(page, 'free')).toHaveValue('out');
     await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'a.eaf', exact: true }).click();
+    await page.locator('[role="tab"][title="a.eaf"]').click();
     await expect(becomes(page, 'ft')).toHaveValue('onSentence');
     await expect(fieldName(page, 'ft')).toHaveValue('Translation');
     await shoot(page, '7-after-reply');

@@ -1,23 +1,26 @@
 // The assistant beside the ELAN import's table. Each turn is one fill
-// request (plaid-ui components/assistant/fill.js) about one set of files with
-// the same tiers (import/elan/tableTurn.js), and its settings go on the table
-// through the table's own `setRow`, marked as the assistant's until a person
-// changes the row. Its sentence goes in a chat of its own, never in the
-// table.
+// request (plaid-ui components/assistant/fill.js) about one structure, a set
+// of files with the same tiers (import/elan/tableTurn.js), and its settings
+// go on the table through the table's own `setRow`, marked as the
+// assistant's until a person changes the row. What it set goes in a chat of
+// its own, never in the table.
 //
-// On arrival at the table, one turn for each set of files that has not had
-// one, in order. A reply runs one turn for every set, the person's words and
-// the table as it stands in each. While a turn is out the table is frozen.
-// A turn that fails or gives nothing says so in the chat and leaves the
-// table as it was. Stop ends the run and keeps what it set.
+// On arrival at the table, the first read: one turn for each structure that
+// has not had one, in order, while the page shows only a waiting view
+// (`firstRead`). Stop there puts back the table of the fixed rules. A reply
+// runs one turn for every structure, the person's words and the table as it
+// stands in each, the table shown and frozen. Each run is ONE message in the
+// chat, a part for each structure as its turn ends. A turn that fails or
+// gives nothing leaves the table as it was, and its structure can be read
+// again (Retry). Stop on a reply ends the run and keeps what it set.
 //
 // A turn may also list things in the files that look like they need
-// cleaning. The latest list of each set is kept, and none once None is
-// chosen. The finished import offers them to the project's assistant
+// cleaning. The latest list of each structure is kept, and none once None
+// is chosen. The finished import offers them to the project's assistant
 // (ElanCleanup.jsx).
 
 import { useEffect, useRef, useState } from 'react';
-import { askFill, useFillAssistants } from '@ui/components/assistant/fill.js';
+import { askFill, NoAnswer, useFillAssistants } from '@ui/components/assistant/fill.js';
 import { language } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
 import { groupsOf } from '@/import/elan/table';
@@ -46,35 +49,66 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
     chosen == null
       ? (assistants[0] ?? null)
       : (assistants.find((s) => s.serviceId === chosen) ?? null);
-  // The chat, oldest first: {by: 'person', text}, {by: 'assistant', text,
-  // set, dropped, files}, or {by: 'failed', files}: `set` what the turn set
-  // (applyTurn's), `files` the set of files' names when there are several.
+  // The chat, oldest first: {by: 'person', text}, {by: 'stopped'}, or
+  // {by: 'assistant', turns}, one run's message, `turns` a part for each
+  // structure read: {id, files, set, dropped, unknown, say, asks} for an
+  // answer, {id, files, failed: true, why} for none (`why` the service's
+  // code, or null).
   const [messages, setMessages] = useState([]);
-  // Whether a turn is out, and the files it reads ({files}).
+  // Whether a turn is out, whether it is the first read, and the structure
+  // it reads ({id, files, index, total}).
   const [working, setWorking] = useState(false);
+  const [firstRead, setFirstRead] = useState(false);
   const [reading, setReading] = useState(null);
-  // What the turns noticed, by set of files, each turn adding.
+  // What the turns noticed, by structure, each turn adding.
   const [noticed, setNoticed] = useState({});
-  // The sets of files that have had their turn, by id.
+  // The structures that have had their turn, by id.
   const turned = useRef(new Set());
   const conversation = useRef([]);
   const out = useRef(null);
+  const nextRun = useRef(0);
+  // All as it was before the first read, put back by its Stop: the table,
+  // the conversation, what was noticed, the structures read and the chat.
+  const before = useRef(null);
   const latest = useRef(table);
   latest.current = table;
   useEffect(() => () => out.current?.abort(), []);
 
   /**
-   * One turn for each set of files `ids` names, in order. `replied`: the
-   * turns answer the person's reply, and may change a row they set.
+   * One turn for each structure `ids` names, in order, the run one message.
+   * `replied`: the turns answer the person's reply, and may change a row
+   * they set. `first`: the first read.
    */
-  const run = async (ids, { replied = false } = {}) => {
+  const run = async (ids, { replied = false, first = false } = {}) => {
     if (!service || !ids.length) return;
     out.current?.abort();
     const controller = new AbortController();
     out.current = controller;
     setWorking(true);
+    setFirstRead(first);
+    if (first) {
+      before.current = {
+        table: latest.current,
+        conversation: conversation.current,
+        noticed,
+        turned: new Set(turned.current),
+        messages,
+      };
+    }
+    const turns = [];
+    // The run's message, in place as each turn ends, found by its own id:
+    // the updater stays pure, as React may call it twice.
+    const runId = (nextRun.current += 1);
+    const show = () => {
+      const message = { by: 'assistant', run: runId, turns: [...turns] };
+      setMessages((m) =>
+        m.some((x) => x.run === runId)
+          ? m.map((x) => (x.run === runId ? message : x))
+          : [...m, message],
+      );
+    };
     try {
-      for (const id of ids) {
+      for (const [index, id] of ids.entries()) {
         // The table as it stands: frozen while the run goes, so the last
         // turn's.
         const t = latest.current;
@@ -87,9 +121,9 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
           language: language(),
           replied,
         });
-        const files = groups.length > 1 ? request.files : null;
-        setReading({ files: request.files });
+        setReading({ id, files: request.files, index, total: ids.length });
         let got = null;
+        let why = null;
         try {
           const answer = await askFill(
             client,
@@ -102,33 +136,35 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
           got = applyTurn(t, answer, request);
         } catch (e) {
           if (controller.signal.aborted) return;
-          console.error('The assistant’s turn failed:', e);
+          if (e instanceof NoAnswer) why = e.why;
+          else console.error('The assistant’s turn failed:', e);
         }
         turned.current.add(id);
         if (!got) {
-          setMessages((m) => [...m, { by: 'failed', files }]);
+          turns.push({ id, files: request.files, failed: true, why });
+          show();
           continue;
         }
         conversation.current = [...conversation.current, turnEntry(got)];
         setNoticed((byGroup) => keepNoticed(byGroup, got));
         latest.current = got.table;
         setTable(got.table);
-        setMessages((m) => [
-          ...m,
-          {
-            by: 'assistant',
-            text: got.say,
-            set: got.set,
-            dropped: got.dropped,
-            unknown: got.unknown,
-            files,
-          },
-        ]);
+        turns.push({
+          id,
+          files: request.files,
+          say: got.say,
+          asks: got.asks,
+          set: got.set,
+          dropped: got.dropped,
+          unknown: got.unknown,
+        });
+        show();
       }
     } finally {
       if (out.current === controller) {
         out.current = null;
         setWorking(false);
+        setFirstRead(false);
         setReading(null);
       }
     }
@@ -142,6 +178,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
     setMessages([]);
     setNoticed({});
     setWorking(false);
+    setFirstRead(false);
     setReading(null);
   };
 
@@ -158,13 +195,26 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
     noticed: Object.keys(noticed).length ? noticedNow(noticed, table) : [],
     messages,
     working,
+    firstRead,
     reading,
-    /** A turn for every set of files of `t` that has not had one. */
+    /** The number of the structure `files` are of, counted from 1, or null. */
+    structureOf: (files) => {
+      const i = groupsOf(table).findIndex((g) => g.files.includes(files?.[0]));
+      return i < 0 ? null : i + 1;
+    },
+    /** A turn for every structure of `t` that has not had one. */
     start: (t) => {
       latest.current = t;
-      run(groupsOf(t).flatMap((g) => (turned.current.has(g.id) ? [] : [g.id])));
+      run(
+        groupsOf(t).flatMap((g) => (turned.current.has(g.id) ? [] : [g.id])),
+        { first: true },
+      );
     },
-    /** The person's words, and a turn for every set of files. */
+    /** The structures `ids` read again. */
+    retry: (ids) => {
+      if (!working) run(ids);
+    },
+    /** The person's words, and a turn for every structure. */
     reply: (text) => {
       const said = String(text).trim();
       if (!said || working) return;
@@ -175,11 +225,24 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
         { replied: true },
       );
     },
-    /** No more turns: the table keeps what was set. */
+    /**
+     * No more turns. A first read stopped puts back the table of the fixed
+     * rules, and says so. Any other run keeps what it set.
+     */
     stop: () => {
       out.current?.abort();
       out.current = null;
+      if (firstRead && before.current) {
+        const was = before.current;
+        latest.current = was.table;
+        setTable(was.table);
+        conversation.current = was.conversation;
+        turned.current = was.turned;
+        setNoticed(was.noticed);
+        setMessages([...was.messages, { by: 'stopped' }]);
+      }
       setWorking(false);
+      setFirstRead(false);
       setReading(null);
     },
   };

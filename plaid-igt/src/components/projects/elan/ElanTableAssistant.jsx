@@ -14,7 +14,7 @@ import { isEnter } from '@ui/lib/chords.js';
 import { NAMED } from '@/import/elan/table';
 import { REPLY_CHARS } from '@/import/elan/tableTurn';
 import { NO_ASSISTANT } from './useTableAssistant.js';
-import { becomesLabel, filesText } from './becomesLabels.js';
+import { becomesLabel } from './becomesLabels.js';
 
 /** The choice of assistant, with None, and what its operator says of it. */
 export const AssistantChoice = ({ helper, disabled }) =>
@@ -57,22 +57,124 @@ export const SetByAssistant = () => (
  * What a turn set, as the page says it from the settings applied, never
  * from the assistant's words.
  */
-const setLine = (set) =>
-  set.length
-    ? t('Set {list}.', {
-        list: listOf(
-          set.map((x) =>
-            NAMED.has(x.becomes)
-              ? t('{tier} to {becomes}, “{name}”', {
-                  tier: x.tier,
-                  becomes: becomesLabel(x.becomes),
-                  name: x.name,
+const settingsText = (set) =>
+  listOf(
+    set.map((x) =>
+      NAMED.has(x.becomes)
+        ? t('{tier} to {becomes}, “{name}”', {
+            tier: x.tier,
+            becomes: becomesLabel(x.becomes),
+            name: x.name,
+          })
+        : t('{tier} to {becomes}', { tier: x.tier, becomes: becomesLabel(x.becomes) }),
+    ),
+  );
+
+// Several structures by number: "Structures 2 and 5".
+const structuresText = (nums) =>
+  t('{n, plural, one {Structure {list}} other {Structures {list}}}', {
+    n: nums.length,
+    list: listOf(nums.map(String)),
+  });
+
+// Why a structure had no answer, from the service's code (plaid-agent
+// core/fill.py WHY), or null where the page has no words for it.
+const WHY = {
+  busy: () => t('busy'),
+  'too-long': () => t('too long'),
+  timeout: () => t('no reply in time'),
+  empty: () => t('empty answer'),
+  cut: () => t('answer cut off'),
+  unreadable: () => t('unreadable answer'),
+  'spend-limit': () => t('spending limit reached'),
+};
+
+/**
+ * One run's message: a line for each structure where something was set or
+ * the assistant asks something, its sentence under it, then one line for
+ * the structures with no change and one for each reason of no answer, with
+ * Retry for those.
+ */
+const RunMessage = ({ turns, helper }) => {
+  const numbered = turns
+    .map((x) => ({ ...x, n: helper.structureOf(x.files) }))
+    .filter((x) => x.n != null);
+  const answered = numbered.filter((x) => !x.failed);
+  const said = answered.filter((x) => x.set.length || x.dropped.length || x.unknown || x.asks);
+  const unchanged = answered.filter((x) => !said.includes(x)).map((x) => x.n);
+  const failed = numbered.filter((x) => x.failed);
+  const reasons = [...new Set(failed.map((x) => (WHY[x.why] ? x.why : null)))];
+  return (
+    <div className="flex max-w-[92%] flex-col gap-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-sm">
+      {said.map((x) => (
+        <div key={x.id}>
+          <p>
+            {x.set.length
+              ? t('Structure {i}: {settings}.', { i: x.n, settings: settingsText(x.set) })
+              : t('Structure {i}: no change.', { i: x.n })}
+            {x.dropped.length > 0 &&
+              ` ${t('{tiers} could not be set.', { tiers: listOf(x.dropped) })}`}
+            {x.unknown > 0 &&
+              ` ${t('{n, plural, one {# setting named no tier.} other {# settings named no tier.}}', { n: x.unknown })}`}
+          </p>
+          {/* i18n-ignore: the model's words, whole, as they came */}
+          {x.say && (
+            <p className="whitespace-pre-line text-muted-foreground" dir="auto">
+              {x.say}
+            </p>
+          )}
+        </div>
+      ))}
+      {unchanged.length > 0 && (
+        <p>{t('No change: {structures}', { structures: structuresText(unchanged) })}</p>
+      )}
+      {reasons.map((why) => {
+        const nums = failed.filter((x) => (WHY[x.why] ? x.why : null) === why).map((x) => x.n);
+        return (
+          <p key={why ?? ''}>
+            {why
+              ? t('No answer ({why}): {structures}', {
+                  why: WHY[why](),
+                  structures: structuresText(nums),
                 })
-              : t('{tier} to {becomes}', { tier: x.tier, becomes: becomesLabel(x.becomes) }),
-          ),
-        ),
-      })
-    : t('No tier changed.');
+              : t('No answer: {structures}', { structures: structuresText(nums) })}
+          </p>
+        );
+      })}
+      {failed.length > 0 && (
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={helper.working}
+            onClick={() => helper.retry(failed.map((x) => x.id))}
+          >
+            {t('Retry')}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** The working line: the structure read, of how many, and Stop. */
+const ReadingLine = ({ helper }) => (
+  <span className="flex items-center gap-2" aria-busy="true">
+    <Loader2 aria-hidden className="h-4 w-4 animate-spin text-muted-foreground" />
+    <span className="text-sm text-muted-foreground" role="status">
+      {helper.reading
+        ? t('Reading Structure {i} of {n}', {
+            i: helper.reading.index + 1,
+            n: helper.reading.total,
+          })
+        : t('Waiting for the assistant')}
+    </span>
+    <Button type="button" variant="outline" size="sm" data-assistant-stop onClick={helper.stop}>
+      <Square className="h-3.5 w-3.5" /> {t('Stop')}
+    </Button>
+  </span>
+);
 
 /**
  * The chat with the assistant, a box of its own under the preview: what each
@@ -109,7 +211,7 @@ export const AssistantChat = ({ helper }) => {
         <AssistantMark className="h-4 w-4" />
         {t('Assistant')}
       </h2>
-      <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
+      <div className="flex max-h-64 flex-col gap-2 overflow-y-auto">
         <div className="flex flex-col gap-2" aria-live="polite">
           {helper.messages.map((m, i) =>
             m.by === 'person' ? (
@@ -120,56 +222,16 @@ export const AssistantChat = ({ helper }) => {
               >
                 {m.text}
               </p>
+            ) : m.by === 'stopped' ? (
+              <p key={i} className="text-sm text-muted-foreground">
+                {t('Stopped. No tier changed.')}
+              </p>
             ) : (
-              <div
-                key={i}
-                className="flex max-w-[92%] flex-col gap-1 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-sm"
-              >
-                {m.files && (
-                  <p className="text-xs font-medium text-muted-foreground">{filesText(m.files)}</p>
-                )}
-                {m.by === 'failed' ? (
-                  <p>{t('No answer. The table is as it was.')}</p>
-                ) : (
-                  <>
-                    <p>
-                      {setLine(m.set)}
-                      {m.dropped.length > 0 &&
-                        ` ${t('{tiers} could not be set.', { tiers: listOf(m.dropped) })}`}
-                      {m.unknown > 0 &&
-                        ` ${t('{n, plural, one {# setting named no tier.} other {# settings named no tier.}}', { n: m.unknown })}`}
-                    </p>
-                    {/* i18n-ignore: the model's words, whole, as they came */}
-                    {m.text && (
-                      <p className="whitespace-pre-line" dir="auto">
-                        {m.text}
-                      </p>
-                    )}
-                  </>
-                )}
-              </div>
+              <RunMessage key={i} turns={m.turns} helper={helper} />
             ),
           )}
         </div>
-        {helper.working && (
-          <span className="flex items-center gap-2" aria-busy="true">
-            <Loader2 aria-hidden className="h-4 w-4 animate-spin text-muted-foreground" />
-            <span className="text-sm text-muted-foreground" role="status">
-              {helper.reading?.files?.length
-                ? t('Reading {files}', { files: filesText(helper.reading.files) })
-                : t('Waiting for the assistant')}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-assistant-stop
-              onClick={helper.stop}
-            >
-              <Square className="h-3.5 w-3.5" /> {t('Stop')}
-            </Button>
-          </span>
-        )}
+        {helper.working && <ReadingLine helper={helper} />}
         <span ref={end} />
       </div>
       <div className="flex gap-2">

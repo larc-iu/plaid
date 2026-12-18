@@ -1,8 +1,8 @@
 // "In ELAN": one file drawn as ELAN shows it, the tier names down the side
 // indented by parent, the annotations of one stretch along its time, and at
 // the end of each tier's row what it becomes in Plaid (import/elan/table.js).
-// A row is a tier across the batch's files and speakers. The tiers left out
-// when first shown fold into one line, which opens to show them.
+// A row is a tier across the batch's files and speakers. The tiers the fixed
+// rules leave out fold into one line, which opens to show them.
 //
 // Every tier of a batch is drawn the same way, in one table, each row with
 // its own first annotation (import/elan/samples.js) in place of a stretch of
@@ -327,15 +327,11 @@ export const ElanInElan = ({
   onJump,
 }) => {
   const [open, setOpen] = useState(false);
-  // Whether each row was left out when first shown: those fold, and stay
-  // folded whatever they are set to. A row set to Leave out later stays in
-  // place, dimmed, so that no row moves under the hand.
-  const startedOut = useRef(new Map());
-  for (const r of rows) {
-    if (!startedOut.current.has(r.key)) startedOut.current.set(r.key, r.becomes === BECOMES.OUT);
-  }
-  const kept = rows.filter((r) => !startedOut.current.get(r.key));
-  const out = rows.filter((r) => startedOut.current.get(r.key));
+  // The rows the fixed rules leave out fold, whatever they are set to. A row
+  // set to Leave out by a person or the assistant stays in place, dimmed,
+  // so that no row moves under the hand.
+  const kept = rows.filter((r) => r.preset !== BECOMES.OUT);
+  const out = rows.filter((r) => r.preset === BECOMES.OUT);
   const reasons = [...new Set(out.map((r) => r.why).filter(Boolean))].map((w) =>
     t(LEFT_OUT_LABEL[w]),
   );

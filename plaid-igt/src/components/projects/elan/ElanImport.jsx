@@ -8,6 +8,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Square } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
+import { Tabs, TabsList, TabsTrigger } from '@ui/components/ui/tabs';
+import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
 import { TYPE } from '@ui/lib/typeScale.js';
@@ -43,7 +46,6 @@ import { withoutOthers } from './splitPicked.js';
 import { useElanTable } from './useElanTable';
 import { AssistantChat, AssistantChoice } from './ElanTableAssistant.jsx';
 import { ChangesOnImport } from './ElanChanges.jsx';
-import { filesText } from './becomesLabels.js';
 import { useTableAssistant } from './useTableAssistant.js';
 import { useElanAdditionRun } from './useElanAdditionRun';
 import { useImportVocabulary } from './useImportVocabulary';
@@ -56,17 +58,54 @@ import { useRecordingConversion } from './useRecordingConversion';
 import { elanCounts } from '@/import/elan/preview.js';
 
 const CARD = 'rounded-lg border bg-card p-4';
-const CAPTION = 'text-xs font-semibold uppercase tracking-wide text-muted-foreground';
 
-// The view of every tier of the batch, before the sets of files.
-const ALL = 'all';
-
-// A chip choosing the files shown, and the chosen one.
-const CHIP = 'rounded-full border px-3 py-0.5 text-sm';
-const CHIP_ON = 'border-primary bg-primary text-primary-foreground';
-const CHIP_OFF = 'bg-background hover:border-primary/60';
+// The tabs of In ELAN: the Overview of every tier of the batch, then one
+// for each structure (a set of files with the same tiers), `s1`, `s2`, …,
+// largest first. Kept in the address as `?view=`.
+const OVERVIEW = 'overview';
+const structureTab = (i) => `s${i + 1}`;
 
 // The line of the preview a row is, for lighting it.
+/** How to read the Overview, above its rows. */
+const OverviewNote = ({ structures, files }) => (
+  <p className="mb-2 text-xs text-muted-foreground">
+    {structures > 1
+      ? t(
+          'Each row is a tier of the files, and Becomes is its place in Plaid. A count such as “1 of {n} files” marks a tier only some files have. Each Structure tab draws one set of files with the same tiers, as ELAN shows them.',
+          { n: files },
+        )
+      : t(
+          'Each row is a tier of the files, and Becomes is its place in Plaid. The Structure 1 tab draws the files as ELAN shows them.',
+        )}
+  </p>
+);
+
+// The room a sticky column keeps above and below it, in px (top-4 and a
+// margin of the same).
+const STICKY_ROOM = 32;
+
+/**
+ * Whether the element `ref` holds is no taller than the window, measured
+ * again as it or the window changes size. `shown` says when it is there.
+ */
+const useFitsWindow = (ref, shown) => {
+  const [fits, setFits] = useState(true);
+  useEffect(() => {
+    const el = ref.current;
+    if (!shown || !el) return undefined;
+    const check = () => setFits(el.offsetHeight + STICKY_ROOM <= window.innerHeight);
+    check();
+    const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check);
+    seen?.observe(el);
+    window.addEventListener('resize', check);
+    return () => {
+      seen?.disconnect();
+      window.removeEventListener('resize', check);
+    };
+  }, [ref, shown]);
+  return fits;
+};
+
 const litOf = (r) => {
   if (!r) return null;
   if (r.becomes === BECOMES.SENTENCES) return { kind: 'sentence' };
@@ -118,6 +157,9 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const projectHref = `/projects/${projectId}`;
   const fileInputRef = useRef(null);
   const tableRef = useRef(null);
+  // The column of the chat and Import: it never scrolls on its own, and
+  // stays in view only when the window is tall enough for all of it.
+  const aside = useRef(null);
   const [reading, setReading] = useState(false);
   const [refused, setRefused] = useState([]);
   const [mixQuality, setMixQuality] = useState('full');
@@ -131,6 +173,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     table: tbl.table,
     setTable: tbl.replace,
   });
+  const fits = useFitsWindow(aside, at === 'table' && !helper.firstRead);
   // While a turn is out the table stays as it is, frozen.
   const frozen = helper.working;
   const limits = useServerLimits();
@@ -167,7 +210,18 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   // for the opening one). With one set of files there is no ALL.
   const groups = useMemo(() => groupsOf(tbl.table), [tbl.table]);
   const rows = rowsOf(tbl.table);
-  const [view, setView] = useState({ group: ALL, file: null, index: null });
+  const tabs = useMemo(() => [OVERVIEW, ...groups.map((_, i) => structureTab(i))], [groups]);
+  const [tab, setTab, tabHref] = useTabParam(tabs, OVERVIEW, {
+    param: 'view',
+    ready: at === 'table' && groups.length > 0,
+  });
+  const location = useLocation();
+  // In a structure's tab, its file shown and that file's sentence.
+  const [view, setView] = useState({ file: null, index: null });
+  const toTab = (value, shown = { file: null, index: null }) => {
+    setView(shown);
+    setTab(value);
+  };
   const [pointed, setPointed] = useState(null);
   // The row last pointed at or focused, which In Plaid follows in ALL.
   const [lastRow, setLastRow] = useState(null);
@@ -175,12 +229,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     setPointed(key);
     if (key) setLastRow(key);
   };
-  const several = groups.length > 1;
-  const all = several && view.group === ALL;
-  const group = all
-    ? null
-    : (groups[Math.min(view.group === ALL ? 0 : view.group, Math.max(0, groups.length - 1))] ??
-      null);
+  const all = tab === OVERVIEW;
+  const group = all ? null : (groups[tabs.indexOf(tab) - 1] ?? null);
   const fileName = group?.files.includes(view.file) ? view.file : (group?.files[0] ?? null);
   const file = (tbl.files ?? []).find((f) => f.fileName === fileName) ?? null;
   const mine = new Set(group?.rows ?? []);
@@ -229,14 +279,17 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       const sample = samples?.[key];
       const gi = groups.findIndex((g) => g.files.includes(sample?.file));
       if (gi >= 0) {
-        setView({ group: gi, file: sample.file, index: sample.index >= 0 ? sample.index : null });
+        toTab(structureTab(gi), {
+          file: sample.file,
+          index: sample.index >= 0 ? sample.index : null,
+        });
       }
       return;
     }
     const r = groupRows.find((x) => x.key === key);
     if (!r || !file) return;
     const i = firstWith(file, sentences, tierIdsIn(r.row, file.fileName));
-    if (i >= 0) setView((v) => ({ ...v, file: fileName, index: i }));
+    if (i >= 0) setView({ file: fileName, index: i });
   };
 
   // The problems the pure module reports: beside the rows they name, the
@@ -297,7 +350,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const goOn = () => {
     if (!tbl.files?.length || reading) return;
     setAt('table');
-    setView({ group: ALL, file: null, index: null });
+    toTab(OVERVIEW);
     setLastRow(null);
     helper.start(tbl.table);
   };
@@ -310,6 +363,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         client={client}
         projectId={projectId}
         noticed={helper.noticed}
+        structureOf={helper.structureOf}
       />
     );
   }
@@ -398,10 +452,41 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     );
   }
 
-  const nFiles = tbl.files?.length ?? 0;
   const hasGloss = glosses.length > 0;
   // What the import drops or alters, one line for each kind.
   const changes = buildChanges(tbl.build, (key) => rowOf(tbl.table, key)?.label ?? key);
+  // The assistant's first read: a waiting view alone, until it ends.
+  if (helper.firstRead) {
+    const r = helper.reading;
+    return (
+      <section
+        className={cn(CARD, 'flex max-w-xl flex-col gap-3 p-5')}
+        aria-label={t('Assistant')}
+        aria-busy="true"
+      >
+        <h2 className={TYPE.card}>
+          {t('Reading {n, plural, one {# file} other {# files}}', { n: tbl.files?.length ?? 0 })}
+        </h2>
+        <p className="text-sm text-muted-foreground" role="status">
+          {r
+            ? t('Structure {i} of {n}', { i: r.index + 1, n: r.total })
+            : t('Waiting for the assistant')}
+        </p>
+        <div className="h-2 overflow-hidden rounded-full bg-muted">
+          <div
+            className="h-full bg-primary transition-all"
+            style={{ width: `${r ? Math.round((100 * r.index) / r.total) : 0}%` }}
+          />
+        </div>
+        <div>
+          <Button type="button" variant="outline" data-assistant-stop onClick={helper.stop}>
+            <Square className="h-3.5 w-3.5" /> {t('Stop')}
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
   const tiersInFile = file?.tiers.length ?? 0;
   const anySpeakers = !all && groupRows.some((r) => (group?.speakers[r.key] ?? 1) > 1);
 
@@ -413,46 +498,38 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       {fileInput}
       <div className="flex min-w-0 flex-col gap-4">
         <fieldset disabled={frozen} className="contents">
-          <section className={CARD} aria-labelledby="in-elan">
-            <h2
-              id="in-elan"
-              ref={tableRef}
-              tabIndex={-1}
-              className={cn(CAPTION, 'mb-2 outline-none')}
-            >
-              {t('In ELAN')}
-            </h2>
-            {several && (
-              <div className="mb-3 flex flex-col gap-1.5">
-                <p className="text-sm text-muted-foreground">
-                  {t(
-                    '{n, plural, one {# file.} other {# files.}} Files with the same tiers share one view.',
-                    { n: nFiles },
-                  )}
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    aria-pressed={all}
-                    className={cn(CHIP, all ? CHIP_ON : CHIP_OFF)}
-                    onClick={() => setView({ group: ALL, file: null, index: null })}
+          <section
+            ref={tableRef}
+            tabIndex={-1}
+            className={cn(CARD, 'outline-none')}
+            aria-label={t('In ELAN')}
+          >
+            <Tabs value={tab} onValueChange={(v) => toTab(v)}>
+              <TabsList aria-label={t('Views')} className="mb-3">
+                <TabsTrigger value={OVERVIEW} to={tabHref(location.pathname, OVERVIEW)}>
+                  {t('Overview')}
+                </TabsTrigger>
+                {groups.map((g, i) => (
+                  <TabsTrigger
+                    key={g.id}
+                    value={structureTab(i)}
+                    to={tabHref(location.pathname, structureTab(i))}
+                    title={g.files.join(', ')}
                   >
-                    {t('{n, plural, one {All # file} other {All # files}}', { n: nFiles })}
-                  </button>
-                  {groups.map((g, i) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      aria-pressed={g === group}
-                      className={cn(CHIP, g === group ? CHIP_ON : CHIP_OFF)}
-                      onClick={() => setView({ group: i, file: null, index: null })}
+                    {t('Structure {i}', { i: i + 1 })}
+                    <span
+                      className="ms-1.5 rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground"
+                      aria-label={t('{n, plural, one {# file} other {# files}}', {
+                        n: g.files.length,
+                      })}
                     >
-                      {filesText(g.files)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+                      {g.files.length}
+                    </span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            {all && <OverviewNote structures={groups.length} files={tbl.files?.length ?? 0} />}
             <ElanInElan
               rows={all ? rows : groupRows}
               speakers={all ? allSpeakers : (group?.speakers ?? {})}
@@ -466,8 +543,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               problemsOf={(key) => rowProblems.get(key) ?? []}
               pointed={pointed}
               disabled={!editable}
-              onFile={(name) => setView((v) => ({ ...v, file: name, index: null }))}
-              onIndex={(i) => setView((v) => ({ ...v, file: fileName, index: i }))}
+              onFile={(name) => setView({ file: name, index: null })}
+              onIndex={(i) => setView({ file: fileName, index: i })}
               onRow={tbl.setRow}
               onPoint={point}
               onJump={jump}
@@ -488,7 +565,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         <section className={CARD}>
           <div className="mb-2 flex min-w-0 items-center gap-2">
             <PlaidHeading />
-            {several && plaidFile && (
+            {plaidFile && (
               <span className="min-w-0 truncate text-xs text-muted-foreground" title={plaidFile}>
                 {plaidFile}
               </span>
@@ -502,7 +579,10 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           />
         </section>
       </div>
-      <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:self-start lg:overflow-y-auto">
+      <aside
+        ref={aside}
+        className={cn('flex min-w-0 flex-col gap-4 lg:self-start', fits && 'lg:sticky lg:top-4')}
+      >
         {/* The chat, a box of its own: nothing of it is in the table. */}
         {helper.service && (
           <section className={CARD}>

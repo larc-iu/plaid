@@ -30,6 +30,8 @@ const auth = vi.hoisted(() => ({
         if (requests.fail) return Promise.reject(requests.fail);
         const answer = requests.answers.shift();
         const reply = typeof answer === 'function' ? answer(requests.list.at(-1).data) : answer;
+        // No answer, as the service says it, with its reason.
+        if (reply?.unfilled) return Promise.resolve({ kind: 'unfilled', why: reply.unfilled });
         return Promise.resolve({ kind: 'filled', answer: JSON.stringify(reply) });
       },
     },
@@ -130,6 +132,14 @@ const click = (el) =>
     await settle();
   });
 const press = (name) => click(button(name));
+const tabNamed = (name) =>
+  [...view.container.querySelectorAll('[role="tab"]')].find((x) => x.textContent.startsWith(name));
+// A tab switches on the mouse's press, as Radix has it.
+const toTab = (name) =>
+  view.step(async () => {
+    tabNamed(name).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    await settle();
+  });
 const becomes = (tier) => view.container.querySelector(`select[aria-label="${tier} becomes"]`);
 const nameBox = (tier) =>
   view.container.querySelector(`input[aria-label="Field name for ${tier}"]`);
@@ -170,12 +180,12 @@ const open = async (files = [new File([eaf()], 'a.eaf')]) => {
 describe('the ELAN import', () => {
   it('shows every tier with what it becomes, filled by the fixed rules, never as glosses', async () => {
     await open();
-    expect(text()).toContain('In ELAN');
+    // In ELAN is named for a screen reader, with no heading on screen.
+    const inElan = view.container.querySelector('section[aria-label="In ELAN"]');
+    expect(inElan.textContent).not.toContain('In ELAN');
     // Top to bottom, one column below lg: In ELAN, In Plaid, then Import,
     // the last in the narrow column beside the first two.
-    const order = ['in-elan', null, 'import-card'].map((id) =>
-      id ? view.container.querySelector(`#${id}`) : preview(),
-    );
+    const order = [inElan, preview(), view.container.querySelector('#import-card')];
     const before = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(before(order[0], order[1]) && before(order[1], order[2])).toBe(true);
     expect(order[2].closest('aside')).not.toBeNull();
@@ -250,6 +260,7 @@ describe('the ELAN import', () => {
 
   it('gives each word 3.5em at least, the time line scrolling between the names and Becomes', async () => {
     await open();
+    await toTab('Structure 1');
     const scroller = view.container.querySelector('[style*="--track"]');
     // Three words over the sentence, each 3.5em at least.
     expect(scroller.style.getPropertyValue('--track')).toBe('10.5em');
@@ -380,11 +391,15 @@ describe('the ELAN import', () => {
       new File([eaf()], 'b.eaf'),
       new File([eaf({ ft: 'free' })], 'c.eaf'),
     ]);
-    expect(text()).toContain('3 files. Files with the same tiers share one view.');
-    const chips = [...view.container.querySelectorAll('button[aria-pressed]')];
-    expect(chips.map((c) => c.textContent)).toEqual(['All 3 files', 'a.eaf and 1 more', 'c.eaf']);
+    expect(text()).not.toContain('Files with the same tiers');
+    // Tabs: the Overview, then each structure with the count of its files,
+    // largest first, their names in its title.
+    const tabs = [...view.container.querySelectorAll('[role="tab"]')];
+    expect(tabs.map((x) => x.textContent)).toEqual(['Overview', 'Structure 12', 'Structure 21']);
+    expect(tabs.map((x) => x.title)).toEqual(['', 'a.eaf, b.eaf', 'c.eaf']);
     // Every tier of the batch first, each with the count of its files.
-    expect(chips[0].getAttribute('aria-pressed')).toBe('true');
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+    expect(text()).toContain('A count such as “1 of 3 files” marks a tier only some files have.');
     expect(view.container.querySelector('select[aria-label="File"]')).toBeNull();
     expect(becomes('ft').value).toBe('onSentence');
     expect(becomes('free').value).toBe('onSentence');
@@ -403,11 +418,11 @@ describe('the ELAN import', () => {
     expect(caption().textContent).toBe('a.eaf');
     await view.step(() => becomes('free').focus());
     expect(caption().textContent).toBe('c.eaf');
-    // A set's chip shows that set's file, as before.
-    await click(chips[1]);
+    // A structure's tab shows its files as ELAN draws them.
+    await toTab('Structure 1');
     expect(view.container.querySelector('select[aria-label="File"]').value).toBe('a.eaf');
     expect(becomes('free')).toBeNull();
-    await click(chips[2]);
+    await toTab('Structure 2');
     expect(becomes('free').value).toBe('onSentence');
     expect(becomes('ft')).toBeNull();
   });
@@ -415,40 +430,50 @@ describe('the ELAN import', () => {
 
 describe('the ELAN import with an assistant', () => {
   const tierId = (data, name) => data.tiers.find((x) => x.tier === name).id;
+  const waitFor = async (ok) => {
+    for (let i = 0; i < 30 && !ok(); i += 1) await view.step(settle);
+  };
+  const reply = async (words) => {
+    const box = chat().querySelector('input[aria-label="Reply"]');
+    box.focus();
+    await view.step(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(box, words);
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+    });
+    await press('Send');
+    return box;
+  };
+  // The chat's messages of the assistant's runs.
+  const runs = () => [...chat().querySelectorAll('div.rounded-xl')];
 
   it('reads the files on arrival, sets rows, marks them and says what it set', async () => {
     services.list = [ASSISTANT];
     requests.answers.push((data) => ({
       say: 'The glosses are in English.',
+      asks: false,
       set: [{ tier: tierId(data, 'ge'), becomes: 'glosses' }],
       noticed: [],
     }));
     await open();
-    for (let i = 0; i < 20 && !requests.list.length; i += 1) await view.step(settle);
-    for (let i = 0; i < 20 && becomes('ge').value !== 'glosses'; i += 1) await view.step(settle);
+    await waitFor(() => becomes('ge')?.value === 'glosses');
     expect(requests.list).toHaveLength(1);
     expect(becomes('ge').value).toBe('glosses');
     expect(marked()).toEqual(['ge becomes']);
-    expect(chat().textContent).toContain('Set ge to Glosses.');
+    expect(chat().textContent).toContain('Structure 1: ge to Glosses.');
     expect(chat().textContent).toContain('The glosses are in English.');
     // A person's change takes the mark away, and the next request says so.
     await onSelect(becomes('ge'), 'onMorpheme');
     expect(marked()).toEqual([]);
     requests.answers.push((data) => ({
       say: 'Done.',
+      asks: false,
       set: [{ tier: tierId(data, 'ft'), becomes: 'leave out' }],
       noticed: [],
     }));
-    const box = chat().querySelector('input[aria-label="Reply"]');
-    box.focus();
-    await view.step(async () => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      set.call(box, 'Leave out the translation.');
-      box.dispatchEvent(new Event('input', { bubbles: true }));
-      await settle();
-    });
-    await press('Send');
-    for (let i = 0; i < 20 && becomes('ft').value !== 'out'; i += 1) await view.step(settle);
+    const box = await reply('Leave out the translation.');
+    await waitFor(() => becomes('ft').value === 'out');
     // Left out by the assistant, it stays in its place.
     expect(becomes('ft').value).toBe('out');
     // The run over, the reply field has the focus back.
@@ -457,13 +482,55 @@ describe('the ELAN import with an assistant', () => {
     expect(sent.tiers.find((x) => x.tier === 'ge').fixed).toBe(true);
     expect(becomes('ge').value).toBe('onMorpheme');
     expect(chat().textContent).toContain('Leave out the translation.');
+    // Each run one message.
+    expect(runs()).toHaveLength(2);
+  });
+
+  it('shows only a waiting view while it first reads, and Stop goes to the table as the files set it', async () => {
+    services.list = [ASSISTANT];
+    requests.hold = true;
+    await open();
+    await waitFor(() => requests.list.length > 0);
+    const waiting = view.container.querySelector('section[aria-label="Assistant"][aria-busy]');
+    expect(waiting.textContent).toContain('Reading 1 file');
+    expect(waiting.textContent).toContain('Structure 1 of 1');
+    expect(becomes('ge')).toBeNull();
+    await click(waiting.querySelector('[data-assistant-stop]'));
+    expect(becomes('ge').value).toBe('onMorpheme');
+    expect(marked()).toEqual([]);
+    expect(chat().textContent).toContain('Stopped. No tier changed.');
+  });
+
+  it('says one message for the first read: what each structure set, and those with no change', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push((data) => ({
+      say: 'The glosses are in English.',
+      asks: false,
+      set: [{ tier: tierId(data, 'ge'), becomes: 'glosses' }],
+      noticed: [],
+    }));
+    requests.answers.push(() => ({ say: 'All good here.', asks: false, set: [], noticed: [] }));
+    await open([
+      new File([eaf()], 'a.eaf'),
+      new File([eaf()], 'b.eaf'),
+      new File([eaf({ ft: 'free' })], 'c.eaf'),
+    ]);
+    await waitFor(() => chat()?.textContent.includes('No change'));
+    expect(runs()).toHaveLength(1);
+    const [run] = runs();
+    expect([...run.querySelectorAll('p')].map((x) => x.textContent)).toEqual([
+      'Structure 1: ge to Glosses.',
+      'The glosses are in English.',
+      'No change: Structure 2',
+    ]);
   });
 
   it('lists every row one reply changes', async () => {
     services.list = [ASSISTANT];
-    requests.answers.push(() => ({ say: 'Fine.', set: [], noticed: [] }));
+    requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
     requests.answers.push((data) => ({
       say: 'Done.',
+      asks: false,
       set: [
         { tier: tierId(data, 'ge'), becomes: 'glosses' },
         { tier: tierId(data, 'ft'), becomes: 'leave out' },
@@ -471,29 +538,28 @@ describe('the ELAN import with an assistant', () => {
       noticed: [],
     }));
     await open();
-    for (let i = 0; i < 20 && !chat()?.textContent.includes('Fine.'); i += 1) {
-      await view.step(settle);
-    }
-    const box = chat().querySelector('input[aria-label="Reply"]');
-    await view.step(async () => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      set.call(box, 'Glosses in ge, and no translation.');
-      box.dispatchEvent(new Event('input', { bubbles: true }));
-      await settle();
-    });
-    await press('Send');
-    for (let i = 0; i < 20 && !chat().textContent.includes('Done.'); i += 1) {
-      await view.step(settle);
-    }
-    expect(chat().textContent).toContain('Set ge to Glosses and ft to Leave out.');
+    await waitFor(() => chat()?.textContent.includes('No change: Structure 1'));
+    await reply('Glosses in ge, and no translation.');
+    await waitFor(() => chat().textContent.includes('Done.'));
+    expect(chat().textContent).toContain('Structure 1: ge to Glosses and ft to Leave out.');
     expect(marked().sort()).toEqual(['ft becomes', 'ge becomes']);
+  });
+
+  it('shows the sentence of a turn that asks something, though it set nothing', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push(() => ({ say: 'Is ft in English?', asks: true, set: [], noticed: [] }));
+    await open();
+    await waitFor(() => chat()?.textContent.includes('Is ft in English?'));
+    expect(chat().textContent).toContain('Structure 1: no change.');
+    expect(chat().textContent).not.toContain('No change:');
   });
 
   it('follows a reply on a row the person set, and says what could not be set', async () => {
     services.list = [ASSISTANT];
-    requests.answers.push(() => ({ say: 'Fine.', set: [], noticed: [] }));
+    requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
     requests.answers.push((data) => ({
       say: 'Done, I left out ge.',
+      asks: false,
       set: [
         { tier: tierId(data, 'ge'), becomes: 'leave out' },
         { tier: tierId(data, 'ft'), becomes: 'glosses' },
@@ -502,24 +568,13 @@ describe('the ELAN import with an assistant', () => {
       noticed: [],
     }));
     await open();
-    for (let i = 0; i < 20 && !chat()?.textContent.includes('Fine.'); i += 1) {
-      await view.step(settle);
-    }
+    await waitFor(() => chat()?.textContent.includes('No change: Structure 1'));
     // The person sets ge by hand, then asks in a reply to leave it out.
     await onSelect(becomes('ge'), 'glosses');
-    const box = chat().querySelector('input[aria-label="Reply"]');
-    await view.step(async () => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      set.call(box, 'ge is not needed');
-      box.dispatchEvent(new Event('input', { bubbles: true }));
-      await settle();
-    });
-    await press('Send');
-    for (let i = 0; i < 20 && !chat().textContent.includes('Done,'); i += 1) {
-      await view.step(settle);
-    }
+    await reply('ge is not needed');
+    await waitFor(() => chat().textContent.includes('Done,'));
     // The reply is the person's own word: ge follows it.
-    expect(chat().textContent).toContain('Set ge to Leave out.');
+    expect(chat().textContent).toContain('Structure 1: ge to Leave out.');
     expect(becomes('ge').value).toBe('out');
     expect(marked()).toContain('ge becomes');
     // A choice ft does not offer, and a tier that is not there, are said.
@@ -531,39 +586,58 @@ describe('the ELAN import with an assistant', () => {
   it('counts no row as the person’s for files imported before or tiers shared by two sets', async () => {
     services.list = [ASSISTANT];
     prior.names = ['a.eaf'];
-    requests.answers.push(() => ({ say: 'Fine.', set: [], noticed: [] }));
-    requests.answers.push(() => ({ say: 'Fine.', set: [], noticed: [] }));
+    requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
+    requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
     await open([
       new File([eaf()], 'a.eaf'),
       new File([eaf()], 'b.eaf'),
       new File([eaf({ ft: 'free' })], 'c.eaf'),
     ]);
-    for (let i = 0; i < 20 && requests.list.length < 2; i += 1) await view.step(settle);
+    await waitFor(() => requests.list.length >= 2);
     expect(requests.list).toHaveLength(2);
     for (const { data } of requests.list) {
       expect(data.tiers.filter((x) => x.fixed)).toEqual([]);
     }
   });
 
-  it('leaves the table as it was when a turn fails, and says so', async () => {
+  it('leaves the table as it was when a turn fails, says so, and reads that structure again on Retry', async () => {
     services.list = [ASSISTANT];
     requests.fail = new Error('down');
     await open();
-    for (let i = 0; i < 20 && !chat()?.textContent.includes('No answer'); i += 1) {
-      await view.step(settle);
-    }
-    expect(chat().textContent).toContain('No answer. The table is as it was.');
+    await waitFor(() => chat()?.textContent.includes('No answer'));
+    expect(chat().textContent).toContain('No answer: Structure 1');
     expect(becomes('ge').value).toBe('onMorpheme');
     expect(marked()).toEqual([]);
+    requests.fail = null;
+    requests.answers.push((data) => ({
+      say: '',
+      asks: false,
+      set: [{ tier: tierId(data, 'ge'), becomes: 'glosses' }],
+      noticed: [],
+    }));
+    await press('Retry');
+    await waitFor(() => becomes('ge').value === 'glosses');
+    expect(chat().textContent).toContain('Structure 1: ge to Glosses.');
   });
 
-  it('freezes the table while a turn is out, and Stop ends it', async () => {
+  it('says why there is no answer where the service says it', async () => {
     services.list = [ASSISTANT];
-    requests.hold = true;
+    requests.answers.push({ unfilled: 'busy' });
     await open();
-    for (let i = 0; i < 20 && !requests.list.length; i += 1) await view.step(settle);
+    await waitFor(() => chat()?.textContent.includes('No answer'));
+    expect(chat().textContent).toContain('No answer (busy): Structure 1');
+  });
+
+  it('freezes the table while a reply’s turn is out, and Stop ends it', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
+    await open();
+    await waitFor(() => chat()?.textContent.includes('No change: Structure 1'));
+    requests.hold = true;
+    await reply('Anything else?');
+    await waitFor(() => chat().textContent.includes('Reading'));
     expect(frozen(becomes('ge'))).toBe(true);
-    expect(chat().textContent).toContain('Reading a.eaf');
+    expect(chat().textContent).toContain('Reading Structure 1 of 1');
     // The reply field and Send wait too.
     expect(chat().querySelector('input[aria-label="Reply"]').disabled).toBe(true);
     expect(button('Send').disabled).toBe(true);

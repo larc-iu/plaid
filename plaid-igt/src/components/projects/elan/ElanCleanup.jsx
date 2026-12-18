@@ -52,9 +52,12 @@ function firstMessage(noticed, documents) {
  *
  * @param noticed  what was noticed by set of files (tableTurn.js
  *   noticedNow), `[{files, noticed: [{what, example}]}]`, `files` the set's
- *   names where the import had more than one set, said over its lines
+ *   names where the import had more than one set, said over its lines as
+ *   its structure
+ * @param structureOf  (files) => the number of the structure they are, or
+ *   null
  */
-export const ElanDone = ({ run, projectHref, client, projectId, noticed }) => {
+export const ElanDone = ({ run, projectHref, client, projectId, noticed, structureOf }) => {
   const available = useAssistantAvailable(client, projectId, IGT_ASSISTANT.app);
   if (!noticed.length || !run.results.documents?.length) {
     return <AdditionDone run={run} projectHref={projectHref} />;
@@ -69,8 +72,10 @@ export const ElanDone = ({ run, projectHref, client, projectId, noticed }) => {
         </h2>
         {noticed.map((x, i) => (
           <div key={i} className="flex flex-col gap-1">
-            {x.files && (
-              <h3 className="text-xs font-medium text-muted-foreground">{filesText(x.files)}</h3>
+            {x.files && structureOf(x.files) != null && (
+              <h3 className="text-xs font-medium text-muted-foreground" title={x.files.join(', ')}>
+                {t('Structure {i}', { i: structureOf(x.files) })}
+              </h3>
             )}
             <ul className="flex flex-col gap-1 text-sm">
               {x.noticed.map((y, j) => (

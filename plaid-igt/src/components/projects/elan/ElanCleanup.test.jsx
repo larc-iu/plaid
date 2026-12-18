@@ -42,6 +42,7 @@ const show = async (services, noticed = NOTICED, run = RUN) => {
         client={clientWith(services)}
         projectId="p1"
         noticed={noticed}
+        structureOf={(files) => (files[0] === 'b.eaf' ? 2 : 1)}
       />
     </MemoryRouter>,
   );
@@ -65,7 +66,7 @@ describe('the finished ELAN import', () => {
     expect(link('Open project').className).not.toContain('border');
   });
 
-  it('puts each set of files’ lines under its files, where there are several', async () => {
+  it('puts each structure’s lines under its name, where there are several', async () => {
     await show(
       [],
       [
@@ -76,8 +77,9 @@ describe('the finished ELAN import', () => {
         { files: ['b.eaf'], noticed: [{ what: 'pause marks standing as words', example: '<p:>' }] },
       ],
     );
-    const heads = [...view.container.querySelectorAll('h3')].map((h) => h.textContent);
-    expect(heads).toEqual(['a01.eaf and 2 more', 'b.eaf']);
+    const heads = [...view.container.querySelectorAll('h3')];
+    expect(heads.map((h) => h.textContent)).toEqual(['Structure 1', 'Structure 2']);
+    expect(heads[0].title).toBe('a01.eaf, a02.eaf, a03.eaf');
     expect(text()).toContain('pause marks standing as words: “<p:>”');
   });
 
