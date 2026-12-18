@@ -435,8 +435,12 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
       : (s.pos ?? []).includes(row.key)
         ? 'pos'
         : null;
-    // Gloss and Part of speech only on a row under a layout's morphemes.
-    const menu = lexical.has(row.key) ? MENU : MENU.filter(([value]) => !FLAG_OF[value]);
+    // Gloss and Part of speech only on a row under a layout's morphemes, and
+    // only where the project has no field of it: its own field is the way.
+    const own = { gloss: wiz.wizard.options?.glossField, pos: wiz.wizard.options?.posField };
+    const menu = MENU.filter(
+      ([value]) => !FLAG_OF[value] || (lexical.has(row.key) && !own[FLAG_OF[value]]),
+    );
     const name = s.fieldNames[row.key] ?? '';
     const label = nodeLabel(row);
     const from = build?.textFrom?.[row.key];

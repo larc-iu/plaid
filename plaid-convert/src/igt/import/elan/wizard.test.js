@@ -704,13 +704,15 @@ describe('the gloss', () => {
     expect(wizardSession(plain).gloss).toEqual([]);
   });
 
-  it('takes the name of the project’s gloss field', () => {
-    const p = addFiles(startWizard({ glossField: 'Gloss' }), [eaf('a.eaf')]);
-    expect(tierQuestion(p, 'gl').candidates).toContainEqual({
-      role: ROLES.MORPH_FIELD,
-      name: 'Gloss',
-      gloss: true,
-    });
+  it('is the project’s gloss field where it has one, offered as that field alone', () => {
+    const p = addFiles(startWizard({ glossField: 'Gloss', fields: { Morpheme: ['Gloss'] } }), [
+      eaf('a.eaf'),
+    ]);
+    const gl = tierQuestion(p, 'gl');
+    expect(gl.candidates.some((c) => c.gloss)).toBe(false);
+    expect(gl.candidates).toContainEqual({ role: ROLES.MORPH_FIELD, name: 'Gloss' });
+    const v = answer(p, gl.id, { role: ROLES.MORPH_FIELD, name: 'Gloss' });
+    expect(glossFields(wizardSession(v))).toEqual(['Gloss']);
   });
 
   it('is set and taken off on the review, and only as a morpheme field', () => {
@@ -744,9 +746,14 @@ describe('the part of speech', () => {
   const w = addFiles(startWizard(), [twoOnMorphemes()]);
   const field = (name, flag) => ({ role: ROLES.MORPH_FIELD, name, ...flag });
 
-  it('takes the name of the project’s part-of-speech field', () => {
-    const p = addFiles(startWizard({ posField: 'POS' }), [twoOnMorphemes()]);
-    expect(tierQuestion(p, 'ge').candidates).toContainEqual(field('POS', { pos: true }));
+  it('is the project’s part-of-speech field where it has one, offered as that field alone', () => {
+    const p = addFiles(startWizard({ posField: 'POS', fields: { Morpheme: ['POS'] } }), [
+      twoOnMorphemes(),
+    ]);
+    const ge = tierQuestion(p, 'ge');
+    expect(ge.candidates.some((c) => c.pos)).toBe(false);
+    const v = answer(p, ge.id, field('POS'));
+    expect(posFields(wizardSession(v))).toEqual(['POS']);
   });
 
   it('answered, is a morpheme field the session names as the part of speech, one in a layout', () => {
@@ -812,14 +819,26 @@ describe('a field the gloss fills', () => {
   };
   const w = addFiles(startWizard(options), [eaf('a.eaf')]);
 
-  it('is offered once, as the gloss, and the tier is preselected as a new field', () => {
+  it('is offered once, as the project’s field, preselected where the import places the tier, which makes it the gloss', () => {
     const gl = tierQuestion(w, 'gl');
     expect(gl.candidates.filter((c) => c.name === 'Gloss')).toEqual([
-      { role: ROLES.MORPH_FIELD, name: 'Gloss', gloss: true },
+      { role: ROLES.MORPH_FIELD, name: 'Gloss' },
     ]);
-    const fresh = gl.candidates.find((c) => c.new);
-    expect(gl.preselected).toEqual({ role: ROLES.MORPH_FIELD, name: fresh.name });
-    expect(fresh.name).not.toBe('Gloss');
+    expect(gl.preselected).toEqual({ role: ROLES.MORPH_FIELD, name: 'Gloss' });
+    // Next all the way: the glosses go into "Gloss", no second field.
+    const s = wizardSession(nextAll(w));
+    expect(s.fieldNames[keyOf(w, 'gl')]).toBe('Gloss');
+    expect(glossFields(s)).toEqual(['Gloss']);
+  });
+
+  it('is the gloss when Review names it, once in a layout', () => {
+    const v = nextAll(addFiles(startWizard(options), [twoOnMorphemes()]));
+    const field = (name) => ({ role: ROLES.MORPH_FIELD, name });
+    let u = answer(v, `row:${keyOf(v, 'ge')}`, field('Gloss'));
+    expect(wizardSession(u).gloss).toEqual([keyOf(v, 'ge')]);
+    // Let go, the gloss is gl's again, as its step answered.
+    u = answer(u, `row:${keyOf(v, 'ge')}`, field('ge'));
+    expect(wizardSession(u).gloss).toEqual([keyOf(v, 'gl')]);
   });
 });
 

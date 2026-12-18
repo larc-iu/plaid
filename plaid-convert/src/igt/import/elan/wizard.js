@@ -303,9 +303,18 @@ function replay(w, { upTo = null } = {}) {
   // of speech, by "<layout>:<morpheme row>", and the name the first such
   // answer took (the project's field of it before that).
   const lexical = {
-    gloss: { taken: new Map(), name: w.options.glossField ?? null },
-    pos: { taken: new Map(), name: w.options.posField ?? null },
+    gloss: { taken: new Map(), name: null, field: w.options.glossField ?? null },
+    pos: { taken: new Map(), name: null, field: w.options.posField ?? null },
   };
+  // The flags an answer at a slot carries: those it says, and where the
+  // project has a field of the gloss or the part of speech, that one for
+  // the field (the project's own field is how to say it, the one way).
+  const flagsOf = (value, slot) =>
+    slot && value.role === ROLES.MORPH_FIELD
+      ? LEXICAL.filter(
+          (f) => value[f] || (lexical[f].field != null && value.name === lexical[f].field),
+        )
+      : [];
   const groups = s.comparison.groups;
   // The likeliest words of layouts whose Words step another layout's was.
   const lost = [];
@@ -462,11 +471,13 @@ function replay(w, { upTo = null } = {}) {
           ? suggestedName
           : newName(row);
       // The gloss and the part of speech, under a morpheme tier whose
-      // layout has no other.
+      // layout has no other, where the project has no field of it: where it
+      // has one, that field is the choice.
       const slot = scope === 'Morpheme' ? `${gi}:${anchor.key}` : null;
       if (slot && !out.lexical.has(row.key)) out.lexical.set(row.key, slot);
+      const free = (f) => (lexical[f].taken.get(slot) ?? row.key) === row.key;
       const flagged = slot
-        ? LEXICAL.filter((f) => (lexical[f].taken.get(slot) ?? row.key) === row.key).map((f) => ({
+        ? LEXICAL.filter((f) => lexical[f].field == null && free(f)).map((f) => ({
             role,
             name: lexical[f].name ?? freshName,
             [f]: true,
@@ -509,8 +520,8 @@ function replay(w, { upTo = null } = {}) {
           made[scope].push(picked.name);
         }
       }
-      for (const f of LEXICAL) {
-        if (!picked[f]) continue;
+      for (const f of flagsOf(picked, slot)) {
+        if (!free(f)) continue;
         out[f].add(row.key);
         lexical[f].taken.set(slot, row.key);
         lexical[f].name ??= picked.name;
@@ -529,9 +540,10 @@ function replay(w, { upTo = null } = {}) {
         // The gloss or the part of speech, on a row under a layout's
         // morphemes only, taken off the other rows of that layout.
         const slot = out.lexical.get(key);
+        const flags = flagsOf(value, slot);
         for (const f of LEXICAL) {
           out[f].delete(key);
-          if (!value[f] || !slot) continue;
+          if (!flags.includes(f)) continue;
           for (const k of out[f]) if (out.lexical.get(k) === slot) out[f].delete(k);
           out[f].add(key);
         }
