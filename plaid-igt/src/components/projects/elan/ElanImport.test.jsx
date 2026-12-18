@@ -279,6 +279,12 @@ describe('the ELAN import', () => {
     expect(new Set(tracks)).toEqual(new Set(['rtl']));
   });
 
+  it('names each line under the words in In Plaid', async () => {
+    await open();
+    const labels = preview().querySelector('ol > li');
+    expect([...labels.children].map((x) => x.textContent)).toEqual(['Words', 'Morphemes', 'ge']);
+  });
+
   it('says no tier can be Glosses where none is on every morpheme', async () => {
     const plain = eaf()
       .split('\n')

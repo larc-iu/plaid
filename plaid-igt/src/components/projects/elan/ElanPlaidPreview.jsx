@@ -114,6 +114,20 @@ export const ElanPlaidPreview = ({ doc, index, lit = null, problems = [] }) => {
           )}
           dir="auto"
         >
+          {/* Each line's name, first, as the sentence fields below have theirs. */}
+          {lines.length > 0 && (
+            <li className="flex flex-col font-sans leading-snug text-muted-foreground" aria-hidden>
+              <span className="text-base">{t('Words')}</span>
+              {lines.map((line) => (
+                <span
+                  key={`${line.kind}:${line.label}`}
+                  className={cn(LINE_LOOK[line.kind], 'text-muted-foreground')}
+                >
+                  {line.label}
+                </span>
+              ))}
+            </li>
+          )}
           {shown.words.map((word, i) => (
             <li key={i} className="flex flex-col leading-snug">
               <span className={cn('text-base font-medium', isLit('words') && LIT)}>{word}</span>
