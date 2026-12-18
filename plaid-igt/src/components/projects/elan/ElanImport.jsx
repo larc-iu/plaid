@@ -666,7 +666,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               onJump={jump}
             />
             <div className="mt-2 flex flex-col gap-1">
-              <SharedNames shared={sharedNames(tbl.table)} />
+              <SharedNames shared={sharedNames(tbl.table, all ? null : group?.rows)} />
               {anySpeakers && (
                 <p className="text-xs text-muted-foreground">
                   {t(

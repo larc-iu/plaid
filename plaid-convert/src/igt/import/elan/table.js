@@ -638,18 +638,21 @@ export function examplesOf(t, key, n = 4, fileNames = null) {
 /**
  * The names given to more than one tier at one level: `[{name, scope,
  * tiers}]`, `tiers` the tiers' names. Tiers given one field name are one
- * field: in different files their values meet in it.
+ * field: in different files their values meet in it. With `keys`, only the
+ * names one of those rows has (a structure's).
  */
-export function sharedNames(t) {
+export function sharedNames(t, keys = null) {
   const at = new Map();
+  const touched = new Set();
   for (const r of rowsOf(t)) {
     if (!r.scope || !r.name?.trim()) continue;
     const k = `${r.scope}\u0000${nameKey(r.name).trim()}`;
     if (!at.has(k)) at.set(k, { name: r.name.trim(), scope: r.scope, tiers: [] });
     const entry = at.get(k);
     if (!entry.tiers.includes(r.label)) entry.tiers.push(r.label);
+    if (keys?.includes(r.key)) touched.add(entry);
   }
-  return [...at.values()].filter((x) => x.tiers.length > 1);
+  return [...at.values()].filter((x) => x.tiers.length > 1 && (!keys || touched.has(x)));
 }
 
 /**

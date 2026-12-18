@@ -231,6 +231,9 @@ describe('a batch of files', () => {
     expect(sharedNames(t)).toEqual([]);
     t = setRow(t, keyOf(t, 'gloss-en'), { becomes: B.ON_MORPHEME, name: 'gl' });
     expect(sharedNames(t)).toEqual([{ name: 'gl', scope: 'Morpheme', tiers: ['gl', 'gloss-en'] }]);
+    // On a structure's tab, only the names of its own rows.
+    expect(sharedNames(t, [keyOf(t, 'gloss-en')])).toHaveLength(1);
+    expect(sharedNames(t, [keyOf(t, 'ft')])).toEqual([]);
     expect(namesFor(t, keyOf(t, 'ps'))).toEqual(['gl', 'Gloss']);
     expect(namesFor(t, keyOf(t, 'ft'))).toEqual([]);
     // In different files, one field holds both, and nothing refuses it.
