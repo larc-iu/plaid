@@ -861,6 +861,38 @@ describe('a file in a batch', () => {
     expect(row(t, 'orthw').why).toBe(LEFT_OUT.UNDER_FIELD);
   });
 
+  it('joins a top tier to the row of its own name and type, whatever other types of that name came before', () => {
+    // RP12 F10, RP9 F4: Evenki's `ev` of several types made a row for
+    // every file after the second type.
+    const file = (name, type) =>
+      readEaf(
+        eaf([
+          [
+            'ev',
+            type,
+            null,
+            [
+              ['a', 0, 900],
+              ['b', 1000, 1900],
+            ],
+            null,
+          ],
+          // A tier of its own, so that each file is a pattern of its own.
+          [`own${name.replace(/\W/g, '')}`, 'top', null, [['z', 0, 900]], null],
+        ]),
+        name,
+        { structural: true },
+      );
+    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [
+      file('1.eaf', 'top'),
+      file('2.eaf', 'label'),
+      file('3.eaf', 'top'),
+      file('4.eaf', 'label'),
+      file('5.eaf', 'top'),
+    ]);
+    expect(rowsOf(t).filter((r) => r.label === 'ev')).toHaveLength(2);
+  });
+
   it('offers no value on each sentence for a translation on times of its own', () => {
     const t = pick(tableOf(['own-times-ft.eaf']), { ref: B.SENTENCES });
     const mft = row(t, 'Mft');

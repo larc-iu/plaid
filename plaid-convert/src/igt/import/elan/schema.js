@@ -474,7 +474,7 @@ const identityOf = (node, role) => {
  * row then joins only a row under that same row, so each is drawn under the
  * parent it has in its files.
  */
-function joinGroups(groups, order, apart = false) {
+function joinGroups(groups, order, apart = false, structural = false) {
   const rows = new Map();
   const byIdentity = new Map();
   const suggested = {};
@@ -507,9 +507,16 @@ function joinGroups(groups, order, apart = false) {
       // tier of that name joins none of them, and none of them joins
       // another layout's row. Which one it is is not for the name to say,
       // and a row has one role.
+      // Read structurally (the ELAN screen's table), only rows of the same
+      // name AND type count: a top tier named `ev` of another type in other
+      // files is another row, and does not part every later `ev` from its own.
       const twice =
-        [...rows.values()].filter((r) => r.parentKey === parent && r.baseName === node.baseName)
-          .length > 1 ||
+        [...rows.values()].filter(
+          (r) =>
+            r.parentKey === parent &&
+            r.baseName === node.baseName &&
+            (!structural || r.typeRef === node.typeRef),
+        ).length > 1 ||
         group.nodes.filter((n) => n.parentKey === node.parentKey && n.baseName === node.baseName)
           .length > 1;
       let row = gi > 0 && own.length === 1 && !twice ? rows.get(own[0]) : null;
@@ -739,8 +746,9 @@ export function compareSchemas(files, canonical = null, options = {}) {
   // exactly what splits a batch in two, and that pair is the one worth showing.
   const misses = nearMisses(list.flatMap((g) => g.nodes));
   const order = new Map(files.map((f, i) => [f.fileName, i]));
-  let joined = joinGroups(list, order);
-  if (splitRoles(joined.suggested)) joined = joinGroups(list, order, true);
+  const structural = Boolean(options.structural);
+  let joined = joinGroups(list, order, false, structural);
+  if (splitRoles(joined.suggested)) joined = joinGroups(list, order, true, structural);
   const { rows, suggested } = joined;
   markOthers(rows, suggested);
   return {
