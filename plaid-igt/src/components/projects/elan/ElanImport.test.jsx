@@ -444,6 +444,8 @@ describe('the ELAN import', () => {
     // has every tier, on the file's own tab.
     await toTab('Structure 1');
     expect(text()).toContain('the same tier of every speaker on one row.');
+    // The tab opens on the file's first sentence.
+    expect(text()).toMatch(/Sentence 1 of \d/);
     // The two speakers' annotations of a row are on two lines, never on
     // top of each other.
     const tops = [...view.container.querySelectorAll('[data-elan-row]')]
@@ -880,6 +882,9 @@ describe('the ELAN import with an assistant', () => {
     expect(stateText({ phase: 'done', set: 2 })).toBe('done, 2 tiers set');
     expect(stateText({ phase: 'failed', why: null })).toBe('no answer');
     expect(stateText({ phase: 'writing', chars: 9 }, { counts: false })).toBe('writing');
+    // Asked again, the second answer's characters count as it streams.
+    expect(stateText({ phase: 'again', chars: 0 })).toBe('asking again');
+    expect(stateText({ phase: 'again', chars: 40 })).toBe('asking again, 40 characters');
   });
 
   it('keeps a row set to Sentences that holds no text in place, its problem beside it, never in the fold', async () => {

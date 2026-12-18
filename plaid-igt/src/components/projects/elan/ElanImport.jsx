@@ -25,7 +25,7 @@ import {
   rowsOf,
   sharedNames,
 } from '@/import/elan/table';
-import { firstWith, openingOf, sentencesOf, stretchOf } from '@/import/elan/stretch';
+import { firstWith, sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { batchOpening, rowSamples } from '@/import/elan/samples';
 import { buildChanges } from '@/import/elan/changes';
 import { fieldTierEntries } from '@/import/elan/session';
@@ -241,7 +241,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
 
   // The files shown: every tier of the batch (ALL), or a set of files with
   // the same tiers, one of its files and one of that file's sentences (null
-  // for the opening one). With one set of files there is no ALL.
+  // for the first). With one set of files there is no ALL.
   const groups = useMemo(() => groupsOf(tbl.table), [tbl.table]);
   const rows = rowsOf(tbl.table);
   const tabs = useMemo(() => [OVERVIEW, ...groups.map((_, i) => structureTab(i))], [groups]);
@@ -282,8 +282,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [file, sentenceKey],
   );
-  const opening = useMemo(() => (file ? openingOf(file, sentences) : 0), [file, sentences]);
-  const index = Math.min(view.index ?? opening, Math.max(0, sentences.length - 1));
+  // A file opens on its first sentence, as the counter says.
+  const index = Math.min(view.index ?? 0, Math.max(0, sentences.length - 1));
   const sentence = sentences[index] ?? null;
   const stretch = useMemo(
     () => (file && sentence ? stretchOf(file, sentence) : null),

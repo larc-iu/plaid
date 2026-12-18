@@ -105,10 +105,15 @@ const Sample = ({ sample, off, annotations: count }) => {
     <div className="flex min-w-0 items-center overflow-hidden px-1">
       <div className={cn('flex min-w-0 gap-px overflow-hidden', off && 'opacity-50')} title={where}>
         {annotations.length ? (
-          annotations.map((a) => (
+          annotations.map((a, i) => (
             <span
               key={a.id}
-              className="shrink-0 border-x border-b border-[#333] px-1 font-text text-[12.5px] leading-[14px]"
+              // The last one gives way at the column's edge, with an ellipsis.
+              className={cn(
+                'border-x border-b border-[#333] px-1 font-text text-[12.5px] leading-[14px]',
+                i === annotations.length - 1 ? 'min-w-0 truncate' : 'shrink-0',
+              )}
+              title={a.value}
               dir="auto"
             >
               {a.value}

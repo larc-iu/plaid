@@ -378,7 +378,7 @@
   "{n, plural, one {# invalid time not imported} other {# invalid times not imported}}": "{n, plural, one {# temps invalide non importé} other {# temps invalides non importés}}",
   "{n, plural, one {# file: placeholder times not imported} other {# files: placeholder times not imported}}": "{n, plural, one {# fichier : temps provisoires non importés} other {# fichiers : temps provisoires non importés}}",
   "Annotator names not imported": "Noms des annotateurs non importés",
-  "{n, plural, one {# file without recording} other {# files without recording}}": "{n, plural, one {# fichier sans enregistrement} other {# fichiers sans enregistrement}}",
+  "{n, plural, one {# file: recording not chosen} other {# files: recording not chosen}}": "{n, plural, one {# fichier : enregistrement non choisi} other {# fichiers : enregistrement non choisi}}",
   "{n, plural, one {# recording not chosen} other {# recordings not chosen}}": "{n, plural, one {# enregistrement non choisi} other {# enregistrements non choisis}}",
   "{n, plural, one {# recording not used} other {# recordings not used}}": "{n, plural, one {# enregistrement non utilisé} other {# enregistrements non utilisés}}",
   "Changes on import ({n})": "Changements à l’import ({n})",
@@ -433,5 +433,7 @@
   "Structures": "Structures",
   "Reading Structure {i} of {n}: {state}": "Lecture de la structure {i} sur {n} : {state}",
   "Stopped. No tier changed.": "Arrêté. Aucun tier changé.",
-  "{n, plural, one {# row of the table needs a change before Import.} other {# rows of the table need a change before Import.}}": "{n, plural, one {# ligne du tableau doit changer avant l’import.} other {# lignes du tableau doivent changer avant l’import.}}"
+  "{n, plural, one {# row of the table needs a change before Import.} other {# rows of the table need a change before Import.}}": "{n, plural, one {# ligne du tableau doit changer avant l’import.} other {# lignes du tableau doivent changer avant l’import.}}",
+  "{files} and {n, plural, one {# other file} other {# other files}}": "{files} et {n, plural, one {# autre fichier} other {# autres fichiers}}",
+  "asking again, {n, plural, one {# character} other {# characters}}": "nouvelle demande, {n, plural, one {# caractère} other {# caractères}}"
 }

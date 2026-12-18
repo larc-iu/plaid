@@ -35,7 +35,11 @@ export const stateText = (line, { counts = true } = {}) => {
         ? t('writing, {n, plural, one {# character} other {# characters}}', { n: line.chars })
         : t('writing');
     case 'again':
-      return t('asking again');
+      return counts && line.chars
+        ? t('asking again, {n, plural, one {# character} other {# characters}}', {
+            n: line.chars,
+          })
+        : t('asking again');
     case 'done':
       return line.set
         ? t('done, {n, plural, one {# tier set} other {# tiers set}}', { n: line.set })

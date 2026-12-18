@@ -82,7 +82,9 @@ const LINE = {
       { n },
     ),
   [CHANGE.NO_RECORDING]: (n) =>
-    t('{n, plural, one {# file without recording} other {# files without recording}}', { n }),
+    t('{n, plural, one {# file: recording not chosen} other {# files: recording not chosen}}', {
+      n,
+    }),
   [CHANGE.RECORDINGS_NOT_CHOSEN]: (n) =>
     t('{n, plural, one {# recording not chosen} other {# recordings not chosen}}', { n }),
   [CHANGE.RECORDING_NOT_USED]: (n) =>
@@ -100,6 +102,15 @@ const Triangle = ({ open }) =>
   );
 
 // A kind's line, which opens to its tiers, counts and files, each named.
+const FILES_NAMED = 3;
+const filesText = (files) =>
+  files.length <= FILES_NAMED + 1
+    ? listOf(files)
+    : t('{files} and {n, plural, one {# other file} other {# other files}}', {
+        files: files.slice(0, FILES_NAMED).join(', '),
+        n: files.length - FILES_NAMED,
+      });
+
 const Kind = ({ c }) => {
   const [open, setOpen] = useState(false);
   const line = changeLine(c);
@@ -126,8 +137,8 @@ const Kind = ({ c }) => {
                 c.n != null && x.n != null && c.items.length > 1
                   ? new Intl.NumberFormat(language()).format(x.n)
                   : null,
-                // Every file by name: the line was opened to see them.
-                x.files.length ? listOf(x.files) : null,
+                // A few files by name, the rest counted: the card stays short.
+                x.files.length ? filesText(x.files) : null,
               ]
                 .filter(Boolean)
                 .join(' · ')}
