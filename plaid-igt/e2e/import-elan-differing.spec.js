@@ -362,3 +362,84 @@ test('past 25 rows the Overview opens only the section of the top tier in the mo
   await expect(ref).toHaveAttribute('aria-expanded', 'true');
   await expect(becomes(page, 'r1')).toBeVisible();
 });
+
+// Where each header label starts against its column's first cell's content,
+// px: the label's text against the cell's left edge past border and padding.
+const headerGaps = (page) =>
+  page.evaluate(() => {
+    const LABELS = ['Tier', 'Example', 'Files', 'Becomes'];
+    const contentLeft = (el) => {
+      const cs = getComputedStyle(el);
+      return (
+        el.getBoundingClientRect().left +
+        parseFloat(cs.borderLeftWidth) +
+        parseFloat(cs.paddingLeft)
+      );
+    };
+    const textLeft = (el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (LABELS.includes(n.textContent.trim())) {
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          return { label: n.textContent.trim(), left: range.getBoundingClientRect().left };
+        }
+      }
+      return null;
+    };
+    const out = [];
+    for (const header of document.querySelectorAll('[data-elan-header]')) {
+      if (!header.checkVisibility()) continue;
+      const row = header.parentElement.querySelector('[data-elan-row]');
+      [...header.children].forEach((cell, i) => {
+        const label = textLeft(cell);
+        if (label) out.push({ label: label.label, gap: label.left - contentLeft(row.children[i]) });
+      });
+    }
+    return out;
+  });
+
+test('the Overview’s and a Structure tab’s header labels start where their columns do', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  const projectId = await newElanProject(page, `elan header ${Date.now()}`);
+  projectIds.push(projectId);
+  const names = (prefix, n) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`);
+  const big = treesEaf([{ top: 'Utt', under: names('u', 19) }]);
+  await chooseFiles(page, [
+    file('a.eaf', big),
+    file('b.eaf', big),
+    file('c.eaf', treesEaf([{ top: 'ref', under: names('r', 10) }])),
+  ]);
+  await toTable(page);
+  for (const width of [1280, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    // ref folded, Utt open: the header against the first row shown.
+    await expect(page.getByRole('button', { name: /^ref, 11 tiers/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    const overview = await headerGaps(page);
+    expect(overview.map((g) => g.label)).toEqual(['Tier', 'Example', 'Files', 'Becomes']);
+    for (const g of overview)
+      expect(Math.abs(g.gap), `${g.label} at ${width}`).toBeLessThanOrEqual(1);
+    await page.getByRole('tab', { name: /^Structure 1/ }).click();
+    await expect
+      .poll(async () => (await headerGaps(page)).map((g) => g.label))
+      .toEqual(['Tier', 'Becomes']);
+    const structure = await headerGaps(page);
+    for (const g of structure)
+      expect(Math.abs(g.gap), `${g.label} at ${width}`).toBeLessThanOrEqual(1);
+    await page.getByRole('tab', { name: 'Overview' }).click();
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const shots = process.env.ELAN_HEADER_SHOTS || test.info().outputDir;
+  await expect
+    .poll(async () => (await headerGaps(page)).map((g) => g.label))
+    .toEqual(['Tier', 'Example', 'Files', 'Becomes']);
+  await page.screenshot({ path: `${shots}/header-1280-overview.png` });
+  await page.getByRole('tab', { name: /^Structure 1/ }).click();
+  await expect.poll(async () => (await headerGaps(page)).length).toBe(2);
+  await page.screenshot({ path: `${shots}/header-1280-structure.png` });
+});

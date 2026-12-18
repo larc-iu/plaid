@@ -180,6 +180,7 @@ const TierRow = ({
   const named = NAMED.has(r.becomes);
   return (
     <div
+      data-elan-row
       className={cn(
         sample ? SAMPLE_GRID : GRID,
         'min-h-[1.9rem] items-stretch border-b border-[#e2e2e2] last:border-b-0',
@@ -449,14 +450,23 @@ export const ElanInElan = ({
         {/* For every tier of a batch the examples never widen the table,
             each is cut in its cell, so the table is as wide as the card. */}
         <div className={cn('min-w-full', samples ? 'w-fit' : 'w-max')}>
+          {/* The header's tracks are the rows': its type is set small on
+              each cell, never on the grid, as the tracks are in ch and em
+              of the grid's own type. Each label sits where its column's
+              content does, the side cells with the rows' borders. */}
           <div
+            data-elan-header
             className={cn(
               samples ? SAMPLE_GRID : GRID,
-              'border-b border-[#d6d6d6] bg-[#f7f7f7] text-[11px] text-[#777]',
+              'border-b border-[#d6d6d6] bg-[#f7f7f7] text-[#777]',
             )}
           >
-            <div className={cn(STUCK, 'start-0 px-1.5 py-0.5')}>{t('Tier')}</div>
-            <div className="relative overflow-hidden" aria-hidden={!samples}>
+            <div
+              className={cn(STUCK, 'start-0 border-e border-transparent px-1.5 py-0.5 text-[11px]')}
+            >
+              {t('Tier')}
+            </div>
+            <div className="relative overflow-hidden text-[11px]" aria-hidden={!samples}>
               {samples && <span className="block px-1 py-0.5">{t('Example')}</span>}
               {ticks.map((tick) => (
                 <span
@@ -468,8 +478,12 @@ export const ElanInElan = ({
                 </span>
               ))}
             </div>
-            {samples && <div className="px-1 py-0.5">{t('Files')}</div>}
-            <div className={cn(STUCK, 'end-0 px-1.5 py-0.5')}>{t('Becomes')}</div>
+            {samples && <div className="px-1 py-0.5 text-[11px]">{t('Files')}</div>}
+            <div
+              className={cn(STUCK, 'end-0 border-s border-transparent px-1.5 py-0.5 text-[11px]')}
+            >
+              {t('Becomes')}
+            </div>
           </div>
           {samples ? (
             <Sections
