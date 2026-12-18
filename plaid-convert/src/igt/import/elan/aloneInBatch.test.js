@@ -808,6 +808,21 @@ describe('a file in a batch', () => {
     expect(row(renamed, 'ft').fromPrior).toBe(false);
   });
 
+  it('keeps a record only where every tier above it in the file is recorded too', () => {
+    // RP11 H1: Plaid's own export of a document, imported back under the
+    // file's name. The record names ft as the sentences and gl, but not tx,
+    // wd or mb above them: tx stays free to be the sentences.
+    const priorTiers = (name) =>
+      name === 'plain.eaf' ? { ft: ['sentences'], gl: ['glosses', 'GL'] } : null;
+    const t = addFiles(startTable({ schema: { skipEmptyTiers: true }, priorTiers }), [
+      parsed['plain.eaf'],
+    ]);
+    expect(row(t, 'tx').choices).toContain(B.SENTENCES);
+    expect(row(t, 'ft').fromPrior).toBe(false);
+    expect(row(t, 'gl').fromPrior).toBe(false);
+    expect(row(t, 'tx').becomes).toBeNull();
+  });
+
   it('offers no value on each sentence for a translation on times of its own', () => {
     const t = pick(tableOf(['own-times-ft.eaf']), { ref: B.SENTENCES });
     const mft = row(t, 'Mft');

@@ -324,10 +324,24 @@ export function rowsOf(t) {
     if (!get) return null;
     // The row's tiers an earlier import recorded: a file new to the
     // project shares the row, and the setting, with them.
+    // A tier's record counts only where each tier above it in that file is
+    // recorded too: a file of the same name with other tiers, such as
+    // Plaid's own export of the document, keeps the records of its tiers in
+    // the same place and starts the others as the structure sets them.
+    const recordOf = (r, file) => {
+      const ref = (r.refs ?? []).find((x) => x.startsWith(`${file}\u0000`));
+      return ref ? (get(file)?.[ref.slice(file.length + 1)] ?? null) : null;
+    };
     const seen = (row.refs ?? [])
       .map((ref) => {
-        const at = ref.indexOf('\u0000');
-        return get(ref.slice(0, at))?.[ref.slice(at + 1)] ?? null;
+        const file = ref.slice(0, ref.indexOf('\u0000'));
+        const own = recordOf(row, file);
+        let up = row.parentKey ? byKey.get(row.parentKey) : null;
+        for (let guard = 0; own && up && guard < 50; guard += 1) {
+          if (!recordOf(up, file)) return null;
+          up = up.parentKey ? byKey.get(up.parentKey) : null;
+        }
+        return own;
       })
       .filter(Boolean);
     if (!seen.length || !seen.every((x) => Array.isArray(x) && typeof x[0] === 'string')) {
