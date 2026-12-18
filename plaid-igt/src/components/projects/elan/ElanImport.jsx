@@ -489,6 +489,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   }
 
   const hasGloss = glosses.length > 0;
+  // Whether any row can be set to Glosses at all: a tier on every morpheme.
+  const canGloss = rows.some((r) => r.choices.includes(BECOMES.GLOSSES));
   // What the import drops or alters, one line for each kind.
   const changes = buildChanges(tbl.build, (key) => rowOf(tbl.table, key)?.label ?? key);
   // The assistant's first read: a waiting view alone, until it ends.
@@ -659,7 +661,9 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               </span>
               <span className="text-xs text-muted-foreground">
                 {!hasGloss
-                  ? t('Needs a tier set to Glosses')
+                  ? canGloss
+                    ? t('Needs a tier set to Glosses')
+                    : t('No tier here can be Glosses: none is on every morpheme')
                   : vocab.counts
                     ? vocab.target
                       ? t(

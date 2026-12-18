@@ -401,6 +401,7 @@
   "{structures}: {settings}.": "{structures} : {settings}.",
   "{n, plural, one {# sentence is} other {# sentences are}} only a mark, such as {marks}, on {tierCount, plural, one {the tier} other {the tiers}} {tiers}.": "{n, plural, one {# phrase n’est} other {# phrases ne sont}} qu’une marque, comme {marks}, sur {tierCount, plural, one {le tier} other {les tiers}} {tiers}.",
   "{n, plural, one {# sentence that is only a mark, such as a pause} other {# sentences that are only a mark, such as a pause}}": "{n, plural, one {# phrase qui n’est qu’une marque, comme une pause} other {# phrases qui ne sont qu’une marque, comme une pause}}",
+  "No tier here can be Glosses: none is on every morpheme": "Aucun tier ici ne peut être Gloses : aucun n’est sur chaque morphème",
   "Stopped. Not read: {structures}": "Arrêté. Non lues : {structures}",
   "{n, plural, one {Not an ELAN file or a recording.} other {Not ELAN files or recordings.}}": "{n, plural, one {Ni un fichier ELAN ni un enregistrement.} other {Ni des fichiers ELAN ni des enregistrements.}}",
   "The files you chose and their settings are not imported. Leaving loses them.": "Les fichiers choisis et leurs réglages ne sont pas importés. Quitter la page les perd.",

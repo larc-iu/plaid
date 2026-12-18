@@ -246,6 +246,16 @@ describe('the ELAN import', () => {
     expect(text()).not.toMatch(/layout/i);
   });
 
+  it('says no tier can be Glosses where none is on every morpheme', async () => {
+    const plain = eaf()
+      .split('\n')
+      .filter((l) => !/TIER_ID="(wd|mb|ge)"/.test(l))
+      .join('\n');
+    await open([new File([plain], 'a.eaf')]);
+    expect(text()).toContain('No tier here can be Glosses: none is on every morpheme');
+    expect(text()).not.toContain('Needs a tier set to Glosses');
+  });
+
   it('ticks Create vocabulary once a tier is Glosses, and imports with it', async () => {
     await open();
     const box = () =>
