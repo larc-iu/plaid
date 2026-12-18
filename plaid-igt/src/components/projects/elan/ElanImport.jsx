@@ -753,6 +753,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                 )}
               </p>
             )}
+            {rows.some((r) => r.fromPrior) && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t('Settings from the earlier import of these files')}
+              </p>
+            )}
             <ChangesOnImport changes={changes} className="mt-3" />
             {(otherProblems.length > 0 || rowProblems.size > 0) && (
               <ul className="mt-3 flex flex-col gap-1 text-sm text-destructive">

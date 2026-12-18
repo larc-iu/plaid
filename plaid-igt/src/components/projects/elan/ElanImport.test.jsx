@@ -22,7 +22,7 @@ const requests = vi.hoisted(() => ({
 }));
 const services = vi.hoisted(() => ({ list: [] }));
 // The files an earlier import brought in, by name.
-const prior = vi.hoisted(() => ({ names: [] }));
+const prior = vi.hoisted(() => ({ names: [], metadata: {} }));
 const auth = vi.hoisted(() => ({
   client: {
     server: { limits: async () => null },
@@ -74,7 +74,10 @@ vi.mock('../../../import/elan/plan', async (real) => ({
 vi.mock('../../../import/stamps', async (real) => ({
   ...(await real()),
   priorImports: async () => ({
-    find: (name) => (prior.names.includes(name) ? { id: `d-${name}`, name } : null),
+    find: (name) =>
+      prior.names.includes(name)
+        ? { id: `d-${name}`, name, metadata: prior.metadata[name] ?? null }
+        : null,
   }),
   rereadPriorImports: () => {},
 }));
@@ -137,6 +140,7 @@ beforeEach(() => {
   });
   services.list = [];
   prior.names = [];
+  prior.metadata = {};
   plans.length = 0;
 });
 afterEach(async () => {
@@ -498,6 +502,30 @@ describe('the ELAN import', () => {
     expect(text()).toContain('Keep it');
     expect(text()).toContain('Replace it');
     expect(text()).not.toContain('Keep them');
+  });
+
+  it('says when rows start as an earlier import of the files set them, never from a field renamed since', async () => {
+    prior.names = ['a.eaf'];
+    const replaced = async (tiers) => {
+      prior.metadata = { 'a.eaf': { plaid: { elanTiers: tiers } } };
+      await open([new File([eaf()], 'a.eaf')]);
+      // Every file kept: the import stays on its files, with the choice.
+      const radio = () => view.container.querySelector('input[name="prior-mode"][value="replace"]');
+      for (let i = 0; i < 20 && !radio(); i += 1) await view.step(settle);
+      await click(radio());
+      await press('Next');
+      for (let i = 0; i < 20 && !becomes('ft'); i += 1) await view.step(settle);
+    };
+    // The project's "Translation", recorded for ft.
+    await replaced({ ft: ['onSentence', 'Translation'] });
+    expect(text()).toContain('Settings from the earlier import of these files');
+    expect(nameBox('ft').value).toBe('Translation');
+    await view.unmount();
+    view = null;
+    // A field the project has no more: ft as if never imported.
+    await replaced({ ft: ['onSentence', 'Old name'] });
+    expect(text()).not.toContain('Settings from the earlier import');
+    expect(nameBox('ft').value).not.toBe('Old name');
   });
 
   it('leaves a kept file out of the table, and goes no further when every file is kept', async () => {

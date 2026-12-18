@@ -174,11 +174,15 @@ export const dropFile = (t, fileName) => {
 const tableSchemas = new WeakMap();
 const NO_SCHEMA = {};
 const NO_PRIOR = () => null;
-const tableSchema = (schema = NO_SCHEMA, priorTiers = NO_PRIOR) => {
+// The project's fields ride along, for a file's tiers alone to check an
+// earlier import's field names against them as the table does.
+const tableSchema = (schema = NO_SCHEMA, priorTiers = NO_PRIOR, options = {}) => {
   if (!tableSchemas.has(schema)) tableSchemas.set(schema, new WeakMap());
   const byPrior = tableSchemas.get(schema);
-  if (!byPrior.has(priorTiers))
-    byPrior.set(priorTiers, { ...schema, everySpeaker: true, priorTiers });
+  if (!byPrior.has(priorTiers)) {
+    const { fields, entryFields } = options;
+    byPrior.set(priorTiers, { ...schema, everySpeaker: true, priorTiers, fields, entryFields });
+  }
   return byPrior.get(priorTiers);
 };
 
@@ -190,7 +194,12 @@ function aloneDefaults(file, schema) {
   if (!bySchema) aloneCache.set(file, (bySchema = new Map()));
   if (!bySchema.has(schema)) {
     const t = {
-      ...startTable({ schema, priorTiers: schema.priorTiers }),
+      ...startTable({
+        schema,
+        priorTiers: schema.priorTiers,
+        fields: schema.fields,
+        entryFields: schema.entryFields,
+      }),
       session: adoptBatch(emptySession(), [file], schema),
     };
     const out = new Map();
@@ -209,7 +218,7 @@ function aloneDefaults(file, schema) {
 // alone, so that a file's tiers are set in the batch as they are alone
 // (compareSchemas' `defaults`). One file is its own default.
 function schemaOf(t, files) {
-  const schema = tableSchema(t.options.schema, t.options.priorTiers);
+  const schema = tableSchema(t.options.schema, t.options.priorTiers, t.options);
   if (files.length < 2) return schema;
   const byName = new Map(files.map((f) => [f.fileName, f]));
   return {
@@ -395,7 +404,19 @@ export function rowsOf(t) {
       return null;
     }
     const first = JSON.stringify(seen[0]);
-    return seen.every((x) => JSON.stringify(x) === first) ? seen[0] : null;
+    if (!seen.every((x) => JSON.stringify(x) === first)) return null;
+    // A field the project no longer has (renamed since) is not filled by
+    // that name: the row starts from the fixed rules. Glosses take the
+    // vocabulary's field, never the recorded name.
+    const [as, field] = seen[0];
+    const known =
+      as === B.GLOSSES || !NAMED.has(as) || !field
+        ? null
+        : as === B.ENTRY
+          ? t.options.entryFields
+          : t.options.fields?.[SCOPE_OF[as]];
+    if (known && !known.includes(field)) return null;
+    return seen[0];
   };
   const aloneAsOf = (n) => n.alone?.split('\u0000')[0];
   const isSentences = (n) =>
@@ -505,6 +526,8 @@ export function rowsOf(t) {
       becomes: value,
       preset,
       name,
+      // Started as an earlier import of its files set it.
+      fromPrior: !given && !!fromPrior && value === fromPrior[0],
       scope: SCOPE_OF[value] ?? null,
       by: given && choices.includes(given.becomes) ? (t.by[row.key] ?? null) : null,
       why:

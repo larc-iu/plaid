@@ -741,9 +741,10 @@ describe('a file in a batch', () => {
     // "Translation": a second import lands on the same fields.
     const priorTiers = (name) =>
       name === 'plain.eaf' ? { gl: ['glosses', 'GL'], ft: ['onSentence', 'Translation'] } : null;
-    const withPrior = (names) =>
+    const fields = { Sentence: ['Translation'], Word: [], Morpheme: ['GL'] };
+    const withPrior = (names, f = fields) =>
       addFiles(
-        startTable({ schema: { skipEmptyTiers: true }, priorTiers }),
+        startTable({ schema: { skipEmptyTiers: true }, priorTiers, fields: f }),
         names.map((n) => parsed[n]),
       );
     for (const t of [withPrior(['plain.eaf']), withPrior(['plain.eaf', 'speakers.eaf'])]) {
@@ -753,10 +754,18 @@ describe('a file in a batch', () => {
         ['onSentence', 'Translation'],
       ]);
     }
+    expect(rowsOf(withPrior(['plain.eaf'])).find((r) => r.label === 'ft').fromPrior).toBe(true);
     // A file not imported before is untouched.
     expect(defaultsIn(withPrior(['plain.eaf', 'speakers.eaf']), 'speakers.eaf')).toEqual(
       defaultsIn(tableOf(['speakers.eaf']), 'speakers.eaf'),
     );
+    // The project's "Translation" renamed since: ft starts from the fixed
+    // rules, never a new field of the old name, and gl as recorded.
+    const renamed = withPrior(['plain.eaf'], { ...fields, Sentence: ['Free'] });
+    const d = defaultsIn(renamed, 'plain.eaf');
+    expect(d.ft).toEqual(defaultsIn(tableOf(['plain.eaf']), 'plain.eaf').ft);
+    expect(d.gl).toEqual(['glosses', 'GL']);
+    expect(rowsOf(renamed).find((r) => r.label === 'ft').fromPrior).toBe(false);
   });
 
   it('leaves out a translation on times of its own of a speaker with sentences, as before', () => {

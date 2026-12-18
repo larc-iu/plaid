@@ -442,5 +442,6 @@
   "Structure {i}:": "Structure {i} :",
   "No sentences: the document is imported empty.": "Aucune phrase : le document est importé vide.",
   "{n, plural, one {Also set in Structure {list}.} other {Also set in Structures {list}.}}": "{n, plural, one {Réglé aussi dans la structure {list}.} other {Réglé aussi dans les structures {list}.}}",
-  "Set in this structure only": "Régler dans cette structure seulement"
+  "Set in this structure only": "Régler dans cette structure seulement",
+  "Settings from the earlier import of these files": "Réglages de l’import précédent de ces fichiers"
 }
