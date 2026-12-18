@@ -2119,18 +2119,18 @@ The strip above the steps names them, and a step already answered opens again fr
 **Enter** goes to the next step.
 Beside each step, and under the table on **Review**, the preview draws a sentence as the import would write it.
 
-* **Files** takes the `.eaf` files and their recordings. A TextGrid or subtitle file chosen here is not read, and a link opens the import that reads it.
+* **Files** takes the `.eaf` files and their recordings. Choose all of them at once: the files are compared, each question is asked once for the files that share a tier layout, and one vocabulary is made from all of them. A TextGrid or subtitle file chosen here is not read, and a link opens the import that reads it.
 * **Same tier?** comes only when two tier names differ in capitalization, spacing or invisible characters alone. **Keep both** keeps two tiers, and **Merge as** reads them as one.
 * **Sentences** asks which tier holds the transcription.
 * **Words** and **Morphemes** ask which tier below divides each sentence, then each word. **Words** starts at a tier whose name says words, else at the tier of the most annotations among those that divide the sentences without times of their own, else at **None**. With **None** for the words, each sentence is split as **Tokenize** splits it.
 * **Other tiers** asks about each remaining tier on a step of its own: a field the project has, a new field, or **Skip**. A new field shows the name it gets, which can be changed in place, and one whose name reads like a field the project has says so.
-A tier under the morphemes also offers **Gloss**, the meaning of each morpheme, such as "house" or "PL", and **Part of speech**, such as "n" or "v", each with the name of the field it fills. No step starts at either, and only one tier under a file's morphemes can be the gloss, and one the part of speech. A field the project has that one of them fills is offered only as that one.
+A tier under the morphemes also offers **Gloss**, the meaning of each morpheme, such as "house" or "PL", and **Part of speech**, such as "n" or "v", each with the name of the field it fills. No step starts at either, and only one tier under a file's morphemes can be the gloss, and one the part of speech. In a project that already has a gloss field tied to its vocabulary, that field is the gloss and **Gloss** is not offered: a tier the import places on it starts there. The same holds for a part-of-speech field.
 Another top tier with text, such as a second speaker's transcription, is asked about as **Sentences** or **Skip**, with **Skip** chosen to start, and when it is taken as sentences its own words and morphemes are asked next.
 * **Review** shows every tier in one table, with a few of its values and what it becomes, and **Import**. A tier that is not imported is dimmed, and when the files' tiers are arranged differently, each row is under the names of the files that have its tier.
 
 Each step starts at a suggestion, taken from the tiers' names, types and places in the file.
 A tier with no annotations, or a FLEx segment number tier, is not asked about and not imported.
-Files whose tiers are arranged differently are asked about in turn, and each step names the files it is about.
+Files whose tiers are arranged differently are asked about in turn, and each step names the files it is about. A question with the same tiers and choices as one already answered starts at that answer, except for **Gloss** and **Part of speech**.
 An answer for a tier holds for every file that has that tier in the same place.
 
 When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
@@ -2193,7 +2193,7 @@ A sentence with no words keeps its annotation as its text, and has no words and 
 The review starts at **Text from the words** when fewer than half of the words are found, in order, in the sentence tier's annotations, as when that tier holds IDs, and for the phrase tier of a FLEx text that ELAN imported.
 The segment numbers of such a text are not kept as a field.
 
-A choice that leaves some files without sentences, a tier without the tier it belongs under, or the tier holding some files' words answered as something else for other files, is listed on **Review** under **Finish the mapping**, and **Import** waits until it is changed.
+A choice that leaves some files without sentences, a tier without the tier it belongs under, the tier holding some files' words answered as something else for other files, or a tier that may hold some files' morphemes that no step asked about, is listed on **Review** under **Finish the mapping**, and **Import** waits until it is changed.
 So does a pair of tier names that read alike when no step has answered **Same tier?** for it.
 A change made on **Review** stays when you go back to a step and come forward again, until you answer that step differently.
 A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the review names it.
