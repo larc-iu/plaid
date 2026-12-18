@@ -120,7 +120,7 @@
   "Universal Dependencies tree editor": "Éditeur d’arbres Universal Dependencies",
   "Unsaved changes": "Modifications non enregistrées",
   "Use “{value}” as typed": "Utiliser « {value} » tel que saisi",
-  "What it is for": "À quoi sert cette valeur",
+  "Purpose": "Usage",
   "Which words in this project still have no lemma?": "Quels mots de ce projet n’ont toujours pas de lemme ?",
   "Word {n}": "Mot {n}",
   "Words (multi-word token)": "Mots (token multi-mots)",

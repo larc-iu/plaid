@@ -41,7 +41,7 @@
   "Determiner attached to its noun.": "Déterminant rattaché à son nom.",
   "Determiner. Specifies a noun phrase: articles, demonstratives, possessives.": "Déterminant. Précise un syntagme nominal : articles, démonstratifs, possessifs.",
   "Direct object. The most affected core argument after the subject.": "Objet direct. L’argument central le plus affecté après le sujet.",
-  "Disfluency the speaker replaced, attached to what replaced it.": "Disfluence que le locuteur a remplacée, rattachée à ce qui l’a remplacée.",
+  "Disfluency the speaker replaced, attached to its replacement.": "Disfluence que le locuteur a remplacée, rattachée à son remplacement.",
   "Document name is required": "Le nom du document est obligatoire",
   "Document not modified": "Document non modifié",
   "Empty FORM in {named, select, yes {sentence {n} (sent_id {sentId})} other {sentence {n}}}, ID {id}.": "FORM vide dans {named, select, yes {la phrase {n} (sent_id {sentId})} other {la phrase {n}}}, ID {id}.",

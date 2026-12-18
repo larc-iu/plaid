@@ -60,7 +60,7 @@ test('the Activity tab shows who has been working, and what they changed', async
   await seedAuth(page);
   await page.goto(`/#/projects/${S.projectId}/activity`);
 
-  await expect(page.getByText('Who has been working')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Recent work')).toBeVisible({ timeout: 15000 });
   await expect(page.getByText('Recent changes')).toBeVisible();
   // The seeding above is this project's whole history, so the feed has rows.
   await expect(page.getByText('Create UD project', { exact: false })).toBeVisible({
@@ -118,6 +118,6 @@ test('a writer is not, and the route gives them nothing', async ({ page }) => {
   expect(await moreTabNames(page)).toEqual([]);
 
   await page.goto(`/#/projects/${S.projectId}/activity`);
-  await expect(page.getByText('Who has been working')).toHaveCount(0);
+  await expect(page.getByText('Recent work')).toHaveCount(0);
   await expect(page.getByText('Recent changes')).toHaveCount(0);
 });

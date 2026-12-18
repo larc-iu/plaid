@@ -365,7 +365,7 @@ export const ProjectCustomization = () => {
         <CardContent className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">
             {t(
-              'Part-of-speech tags offered while annotating. The 17 universal tags by default. Off-list values are accepted unless refused below. Imports and parsers may write values outside the list. The Validation tab lists what is off-list.',
+              'Part-of-speech tags offered while annotating. The 17 universal tags by default. Off-list values are accepted unless refused below. Imports and parsers may write values outside the list. The Validation tab lists off-list values.',
             )}
           </p>
           <TagList
@@ -589,7 +589,7 @@ export const ProjectCustomization = () => {
         <CardContent className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">
             {tx(
-              'Notes kept about each document as a whole, edited on its Details tab. A treebank usually records where a text came from and what it may be used for, as <code>source</code>, <code>genre</code> or <code>license</code>.',
+              'Notes kept about each document as a whole, edited on its Details tab. A treebank usually records a text’s origin and permitted uses, as <code>source</code>, <code>genre</code> or <code>license</code>.',
               { code },
             )}
           </p>

@@ -72,7 +72,7 @@ export const DEPREL_DESCRIPTIONS = Object.freeze({
   parataxis: msg('Clause juxtaposed without a conjunction or subordination.'),
   punct: msg('Punctuation, attached to the head of the phrase it belongs with.'),
   ref: msg('Referent. Enhanced graph only: attaches a relative pronoun to the noun it stands for.'),
-  reparandum: msg('Disfluency the speaker replaced, attached to what replaced it.'),
+  reparandum: msg('Disfluency the speaker replaced, attached to its replacement.'),
   root: msg('Head of the sentence. Exactly one per sentence.'),
   vocative: msg('Addressee named in the sentence.'),
   xcomp: msg('Clausal complement whose subject is supplied by the main clause.'),

@@ -24,7 +24,7 @@ export const DescriptionList = ({ values, descriptions, onChange, disabled }) =>
             value={descriptions?.[value] || ''}
             disabled={disabled}
             aria-label={t('{value} description', { value })}
-            placeholder={t('What it is for')}
+            placeholder={t('Purpose')}
             onChange={(e) => onChange(value, e.target.value)}
           />
         </div>

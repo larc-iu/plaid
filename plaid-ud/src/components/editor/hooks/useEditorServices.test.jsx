@@ -430,7 +430,7 @@ describe('a run someone stopped', () => {
       {
         kind: 'info',
         title: 'Parse',
-        message: 'Stopped partway. What ran before the stop is in the document.',
+        message: 'Stopped partway. Earlier results are in the document.',
       },
     ]);
     expect(toasts.some((t) => t.kind === 'success')).toBe(false);
@@ -449,7 +449,7 @@ describe('a run someone stopped', () => {
       {
         kind: 'info',
         title: 'Tokenize',
-        message: 'Stopped partway. What ran before the stop is in the document.',
+        message: 'Stopped partway. Earlier results are in the document.',
       },
     ]);
     await view.unmount();

@@ -61,11 +61,11 @@ const openSearch = async (page) => {
 };
 
 const quickSearch = async (page, field, match, text) => {
-  await page.getByLabel('Which field').click();
+  await page.getByLabel('Field').click();
   await page.getByRole('option', { name: field, exact: true }).click();
-  await page.getByLabel('How to match').click();
+  await page.getByLabel('Matching').click();
   await page.getByRole('option', { name: match, exact: true }).click();
-  await page.getByLabel('What to look for').fill(text);
+  await page.getByLabel('Text to find').fill(text);
   await page.getByRole('button', { name: 'Search', exact: true }).first().click();
 };
 

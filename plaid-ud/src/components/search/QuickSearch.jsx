@@ -32,7 +32,7 @@ export const QuickSearch = ({ onSearch, disabled }) => {
     <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-3 py-2">
       <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
       <Select value={field} onValueChange={setField} disabled={disabled}>
-        <SelectTrigger className="w-44" aria-label={t('Which field')}>
+        <SelectTrigger className="w-44" aria-label={t('Field')}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -44,7 +44,7 @@ export const QuickSearch = ({ onSearch, disabled }) => {
         </SelectContent>
       </Select>
       <Select value={match} onValueChange={setMatch} disabled={disabled}>
-        <SelectTrigger className="w-28" aria-label={t('How to match')}>
+        <SelectTrigger className="w-28" aria-label={t('Matching')}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -57,8 +57,8 @@ export const QuickSearch = ({ onSearch, disabled }) => {
       </Select>
       <Input
         className="w-56"
-        placeholder={t('What to look for')}
-        aria-label={t('What to look for')}
+        placeholder={t('Text to find')}
+        aria-label={t('Text to find')}
         spellCheck={false}
         value={text}
         disabled={disabled}

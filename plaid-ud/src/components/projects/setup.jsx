@@ -57,7 +57,7 @@ export const SETUP = {
           </li>
           <li>
             {tx(
-              '<span>Words</span> token layer (overlap allowed, nested in tokens): where annotations live. A token splits into one or more words (multi-word tokens)',
+              '<span>Words</span> token layer (overlap allowed, nested in tokens): holds the annotations. A token splits into one or more words (multi-word tokens)',
               { span },
             )}
           </li>
