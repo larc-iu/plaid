@@ -131,7 +131,9 @@ const RunMessage = ({ turns, replied, helper, last }) => {
                     }),
                   )
                   .join(' ')
-              : t('Structure {i}: no change.', { i: x.n })}
+              : reached.has(x.n)
+                ? t('Structure {i}:', { i: x.n })
+                : t('Structure {i}: no change.', { i: x.n })}
             {x.dropped.length > 0 &&
               ` ${t('{tiers} could not be set.', { tiers: listOf(x.dropped) })}`}
             {x.unknown > 0 &&

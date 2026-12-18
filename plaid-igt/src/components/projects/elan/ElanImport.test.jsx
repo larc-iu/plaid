@@ -870,13 +870,14 @@ describe('the ELAN import with an assistant', () => {
     await waitFor(() => requests.held.length === 2);
     expect(lines()[0].slice(2)).toEqual(['done, 1 tier set', '']);
     expect(said()).toBe('Structure 1: done, 1 tier set');
-    await answer({ unfilled: 'busy' });
-    await waitFor(() => requests.held.length === 3);
-    expect(lines().map((l) => l[2])).toEqual(['done, 1 tier set', 'no answer (busy)', 'waiting']);
-    expect(said()).toBe('Structure 2: no answer (busy)');
+    // Structure 2 sets nothing of its own, but ge is its row too: set, as
+    // the chat says it.
     await answer(() => ({ say: '', asks: false, set: [], noticed: [] }));
+    await waitFor(() => requests.held.length === 3);
+    expect(lines().map((l) => l[2])).toEqual(['done, 1 tier set', 'done, 1 tier set', 'waiting']);
+    await answer({ unfilled: 'busy' });
     await waitFor(() => !waiting());
-    expect(chat().textContent).toContain('No answer (busy): Structure 2');
+    expect(chat().textContent).toContain('No answer (busy): Structure 3');
   });
 
   it('says a structure with an answer that set nothing as done with no change', async () => {

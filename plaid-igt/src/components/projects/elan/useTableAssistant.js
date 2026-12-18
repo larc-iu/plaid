@@ -122,6 +122,8 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       };
     }
     const turns = [];
+    // The rows the run's turns have set.
+    const setKeys = new Set();
     // The structures not yet read, which a Stop names.
     unread.current = { ids: [...ids], replied, first };
     const startGroups = groupsOf(latest.current);
@@ -203,7 +205,18 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
         setNoticed((byGroup) => keepNoticed(byGroup, got));
         latest.current = got.table;
         setTable(got.table);
-        mark(id, n, { phase: 'done', set: got.set.length, ended: Date.now() });
+        mark(id, n, { phase: 'done', ended: Date.now() });
+        // Each structure done counts the rows of its own that the run has set
+        // so far, by any turn, as the chat says them.
+        for (const x of got.set) setKeys.add(x.key);
+        const rowsNow = new Map(groupsOf(got.table).map((g) => [g.id, new Set(g.rows)]));
+        setLines((ls) =>
+          ls.map((l) =>
+            l.phase === 'done' || l.id === id
+              ? { ...l, set: [...setKeys].filter((k) => rowsNow.get(l.id)?.has(k)).length }
+              : l,
+          ),
+        );
         turns.push({
           id,
           files: request.files,
