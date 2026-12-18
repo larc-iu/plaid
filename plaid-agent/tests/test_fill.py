@@ -249,3 +249,106 @@ def test_a_provider_still_at_capacity_after_the_waits_is_busy(monkeypatch):
     helper, fake, _client = _run(monkeypatch, full)
     assert _unfilled(helper) == 'busy'
     assert len(fake.sent) == len(fill.FILL_WAITS) + 1 and waits == list(fill.FILL_WAITS)
+
+
+# The ELAN table's schema, as tableTurn.js sends it: a setting's tier is one of
+# the tier ids, its setting one of the settings.
+TABLE = {'type': 'object', 'properties': {
+    'say': {'type': 'string', 'maxLength': 40},
+    'set': {'type': 'array', 'items': {
+        'type': 'object',
+        'properties': {'tier': {'type': 'string', 'enum': ['t1', 't2']},
+                       'becomes': {'type': 'string', 'enum': ['sentences', 'out']}},
+        'required': ['tier', 'becomes'], 'additionalProperties': False}}},
+    'required': ['say', 'set'], 'additionalProperties': False}
+
+
+class Answers(Completion):
+    """The model's answers, one for each call, in order."""
+
+    def __call__(self, **kwargs):
+        self.sent.append(kwargs)
+        return self.out[len(self.sent) - 1]
+
+
+def _run_answers(monkeypatch, outs):
+    fake = Answers(outs)
+    monkeypatch.setattr(agent.litellm, 'completion', fake)
+    helper = Helper()
+    _service().process_request(_request(FakeClient(), schema=json.dumps(TABLE)), helper)
+    return helper, fake
+
+
+def test_schema_errors_name_each_place_and_keyword():
+    good = {'say': 'tx', 'set': [{'tier': 't1', 'becomes': 'sentences'}]}
+    assert fill.schema_errors(good, TABLE) == []
+    bad = {'say': 'x' * 41, 'set': [{'tier': 'tx', 'becomes': 'sentences'}, {'becomes': 'out', 'why': 1}, 3],
+           'extra': True}
+    assert fill.schema_errors(bad, TABLE) == [
+        'say: longer than 40 characters',
+        'set[0].tier: not one of the values its enum allows',
+        'set[1]: no \'tier\', which is required',
+        'set[1].why: not a property its schema has',
+        'set[2]: not of type object',
+        'extra: not a property its schema has',
+    ]
+    assert fill.schema_errors(True, {'type': 'integer'}) == ['the answer: not of type integer']
+    # A keyword a form does not use is not checked.
+    assert fill.schema_errors('a', {'type': 'string', 'pattern': '^b$'}) == []
+
+
+def test_an_answer_that_matches_its_schema_is_one_call(monkeypatch, caplog):
+    good = {'say': 'tx', 'set': [{'tier': 't1', 'becomes': 'sentences'}]}
+    with caplog.at_level(logging.WARNING, logger='plaid_agent.core.fill'):
+        helper, fake = _run_answers(monkeypatch, [_answer(json.dumps(good))])
+    assert len(fake.sent) == 1 and json.loads(helper.done[0]['answer']) == good
+    assert [r for r in caplog.records if r.name == 'plaid_agent.core.fill'] == []
+
+
+def test_an_answer_that_does_not_match_is_sent_back_once_with_where_and_the_second_returned(monkeypatch, caplog):
+    # A tier named by its name, not its id: what "settings named no tier" was.
+    bad = {'say': 'tx', 'set': [{'tier': 'tx', 'becomes': 'sentences'}]}
+    good = {'say': 'tx', 'set': [{'tier': 't1', 'becomes': 'sentences'}]}
+    with caplog.at_level(logging.WARNING, logger='plaid_agent.core.fill'):
+        helper, fake = _run_answers(monkeypatch, [_answer(json.dumps(bad)), _answer(json.dumps(good))])
+    assert helper.done == [{'kind': 'filled', 'answer': json.dumps(good)}]
+    first, second = fake.sent
+    # The second call is the first with the answer and what does not match.
+    assert second['messages'][:2] == first['messages']
+    said, result = second['messages'][2:]
+    assert said['role'] == 'assistant' and said['tool_calls'][0]['id'] == 'a1'
+    assert json.loads(said['tool_calls'][0]['function']['arguments']) == bad
+    assert result == {'role': 'tool', 'tool_call_id': 'a1', 'content': (
+        'These arguments do not match the schema:\n'
+        'set[0].tier: not one of the values its enum allows\n'
+        f'Call the tool `{fill.FILL_TOOL}` again with arguments that match it.')}
+    assert second['tools'] == first['tools'] and second['tool_choice'] == first['tool_choice']
+    assert [r for r in caplog.records if r.name == 'plaid_agent.core.fill'] == []
+
+
+@pytest.mark.parametrize('again', ['mismatch', 'unreadable', 'raises'])
+def test_a_second_answer_is_never_asked_for_again_and_a_mismatch_kept_is_one_line(monkeypatch, caplog, again):
+    bad = {'say': 'tx', 'set': [{'tier': 'tx', 'becomes': 'sentences'}]}
+    worse = {'say': 'tx', 'set': [{'tier': 'tx', 'becomes': 'words'}]}
+    second = {'mismatch': _answer(json.dumps(worse)), 'unreadable': _answer('not json'),
+              'raises': None}[again]
+    outs = [_answer(json.dumps(bad)), second]
+    fake = Answers(outs)
+    if again == 'raises':
+        def fake_call(**kwargs):
+            fake.sent.append(kwargs)
+            if len(fake.sent) == 2:
+                raise RuntimeError('provider down')
+            return outs[0]
+        monkeypatch.setattr(agent.litellm, 'completion', fake_call)
+    else:
+        monkeypatch.setattr(agent.litellm, 'completion', fake)
+    helper = Helper()
+    with caplog.at_level(logging.WARNING, logger='plaid_agent.core.fill'):
+        _service().process_request(_request(FakeClient(), schema=json.dumps(TABLE)), helper)
+    assert len(fake.sent) == 2
+    # The second answer where it is one, else the first: what the model has.
+    kept = worse if again == 'mismatch' else bad
+    assert helper.done == [{'kind': 'filled', 'answer': json.dumps(kept)}]
+    [line] = [r.getMessage() for r in caplog.records if r.name == 'plaid_agent.core.fill']
+    assert line == 'fill: answer does not match its schema (mismatch)'

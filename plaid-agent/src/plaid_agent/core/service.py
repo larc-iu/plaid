@@ -70,7 +70,7 @@ from .agent import ModelConfig, Toolkit
 from .conversation import ConversationStore, build_meta, pending_kept
 from .ops import OPS, RECORD_PROTOCOL, STALE_PAGE
 from . import fill as fill_mod
-from .fill import (FILL_OP, TOO_LONG as FILL_TOO_LONG, failure_why, fill_kwargs, fill_outcome,
+from .fill import (FILL_OP, TOO_LONG as FILL_TOO_LONG, failure_why, fill_kwargs,
                    fill_request, unfilled)
 from .plan import documents_to_lock
 from .web import WebConfig
@@ -321,7 +321,7 @@ class BaseAssistantService(ServiceCli, RecordOps, Approving, PageWrites, Turn, B
 
     def _fill(self, request_data: dict, response_helper) -> None:
         """The ``fill`` op (`core.fill`): one forced tool call, its arguments
-        returned as they came. Refused at the operator's spending limit as a
+        checked against the schema and asked once more on a mismatch. Refused at the operator's spending limit as a
         turn is. A request with no answer is one line in the log and an
         ``unfilled`` result naming why."""
         asked = fill_request(request_data)
@@ -334,13 +334,13 @@ class BaseAssistantService(ServiceCli, RecordOps, Approving, PageWrites, Turn, B
             return
         task, data, schema = asked
         try:
-            resp = fill_mod.fill_call(self.cfg, fill_kwargs(self.cfg, task, data, schema),
-                                      lambda: bool(getattr(response_helper, 'cancelled', False)))
+            answer, why = fill_mod.fill_answer(
+                self.cfg, fill_kwargs(self.cfg, task, data, schema), schema,
+                lambda: bool(getattr(response_helper, 'cancelled', False)))
         except Exception as e:  # noqa: BLE001 - whatever the model did, the page is told there is no answer
             traceback.print_exc()
             unfilled(response_helper, failure_why(e))
             return
-        answer, why = fill_outcome(resp)
         if answer is None:
             unfilled(response_helper, why)
             return

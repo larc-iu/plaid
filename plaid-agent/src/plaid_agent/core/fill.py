@@ -7,10 +7,11 @@ service makes one model call, forced to call one tool whose parameters are
 that schema, and returns the tool's arguments as they came. It reads nothing
 of the project, writes nothing, keeps no record and runs no other tool.
 
-The answer is data for the page to check: the page holds the choices its form
-allows, drops what is not one of them, and shows the rest as editable rows.
-Nothing here checks the answer against the schema beyond its being a JSON
-object, so there is one checker, the page's.
+The answer is checked against the schema (:func:`schema_errors`). One that
+does not match it is sent back to the model once with what does not match,
+and the second answer is returned, matching or not, a mismatch logged as
+``fill: answer does not match its schema (mismatch)``. The page still holds
+the choices its form allows and drops what is not one of them.
 
 Request data (op ``fill``, with no conversation):
     task     what the model is to do, plain text
@@ -26,7 +27,8 @@ Result data:
                                page to say in its own words
 
 Each request with no answer is one line in the service's log, its ``why``
-and nothing of the request or the answer.
+and nothing of the request or the answer, and so is an answer returned that
+does not match its schema.
 
 A service that takes it advertises ``extras.fill`` = :data:`FILL_PROTOCOL`.
 """
@@ -188,6 +190,109 @@ def fill_outcome(resp) -> tuple:
             return None, 'cut' if cut else 'unreadable'
         return (args, None) if isinstance(args, dict) else (None, 'unreadable')
     return None, 'cut' if cut else 'empty'
+
+
+#: The JSON types of the schema's ``type`` keyword, as Python types. A bool
+#: is no number nor integer.
+_TYPES = {
+    'object': (dict,), 'array': (list,), 'string': (str,), 'boolean': (bool,),
+    'number': (int, float), 'integer': (int,), 'null': (type(None),),
+}
+
+
+def schema_errors(value: Any, schema: Dict[str, Any], at: str = '') -> list:
+    """Where ``value`` does not match ``schema``, one line each, naming the
+    place in the value and the keyword. Only the keywords a form's schema
+    uses: type, enum, const, properties, required, additionalProperties
+    (false), items, minItems, maxItems, minLength and maxLength. Any other
+    keyword is not checked."""
+    if not isinstance(schema, dict):
+        return []
+    where = at or 'the answer'
+    kind = schema.get('type')
+    if isinstance(kind, str) and kind in _TYPES:
+        is_bool = isinstance(value, bool)
+        if not isinstance(value, _TYPES[kind]) or (is_bool and kind != 'boolean'):
+            return [f'{where}: not of type {kind}']
+    errors = []
+    if 'enum' in schema and value not in schema['enum']:
+        errors.append(f'{where}: not one of the values its enum allows')
+    if 'const' in schema and value != schema['const']:
+        errors.append(f'{where}: not its const')
+    if isinstance(value, str):
+        if isinstance(schema.get('maxLength'), int) and len(value) > schema['maxLength']:
+            errors.append(f'{where}: longer than {schema["maxLength"]} characters')
+        if isinstance(schema.get('minLength'), int) and len(value) < schema['minLength']:
+            errors.append(f'{where}: shorter than {schema["minLength"]} characters')
+    if isinstance(value, list):
+        if isinstance(schema.get('maxItems'), int) and len(value) > schema['maxItems']:
+            errors.append(f'{where}: more than {schema["maxItems"]} items')
+        if isinstance(schema.get('minItems'), int) and len(value) < schema['minItems']:
+            errors.append(f'{where}: fewer than {schema["minItems"]} items')
+        for i, item in enumerate(value):
+            errors.extend(schema_errors(item, schema.get('items'), f'{at}[{i}]'))
+    if isinstance(value, dict):
+        props = schema.get('properties') or {}
+        for key in schema.get('required') or []:
+            if key not in value:
+                errors.append(f'{where}: no {key!r}, which is required')
+        for key, item in value.items():
+            path = f'{at}.{key}' if at else key
+            if key in props:
+                errors.extend(schema_errors(item, props[key], path))
+            elif schema.get('additionalProperties') is False:
+                errors.append(f'{path}: not a property its schema has')
+    return errors
+
+
+#: What the model is told of an answer that does not match the schema, with
+#: one line for each place, before it is asked once more.
+FILL_MISMATCH = ('These arguments do not match the schema:\n{errors}\n'
+                 'Call the tool `{tool}` again with arguments that match it.')
+
+
+def fill_answer(cfg: ModelConfig, kwargs: Dict[str, Any], schema: Dict[str, Any],
+                cancelled: Callable[[], bool]) -> tuple:
+    """``(answer, why)`` as :func:`fill_outcome` gives it, the answer checked
+    against ``schema``. An answer that does not match is sent back once as the
+    tool's result with :func:`schema_errors`, and the second answer is taken
+    if it is a JSON object, else the first, matching or not. A mismatch kept
+    is one line in the log. The call raises as :func:`fill_call` does."""
+    resp = fill_call(cfg, kwargs, cancelled)
+    answer, why = fill_outcome(resp)
+    if answer is None:
+        return None, why
+    errors = schema_errors(answer, schema)
+    if not errors:
+        return answer, None
+    call_id = _call_id(resp) or 'answer-1'
+    again = {**kwargs, 'messages': [
+        *kwargs['messages'],
+        {'role': 'assistant', 'content': None, 'tool_calls': [{
+            'id': call_id, 'type': 'function',
+            'function': {'name': FILL_TOOL, 'arguments': json.dumps(answer, ensure_ascii=False)}}]},
+        {'role': 'tool', 'tool_call_id': call_id,
+         'content': FILL_MISMATCH.replace('{errors}', '\n'.join(errors)).replace('{tool}', FILL_TOOL)},
+    ]}
+    try:
+        second, _why = fill_outcome(fill_call(cfg, again, cancelled))
+    except Exception:  # noqa: BLE001 - the first answer stands, as it came
+        second = None
+    if second is not None:
+        answer = second
+    if schema_errors(answer, schema):
+        logger.warning('fill: answer does not match its schema (mismatch)')
+    return answer, None
+
+
+def _call_id(resp) -> Optional[str]:
+    """The id of the answer's call of :data:`FILL_TOOL`, if it has one."""
+    choices = getattr(resp, 'choices', None) or []
+    msg = getattr(choices[0], 'message', None) if choices else None
+    for c in getattr(msg, 'tool_calls', None) or []:
+        if getattr(getattr(c, 'function', None), 'name', None) == FILL_TOOL:
+            return getattr(c, 'id', None)
+    return None
 
 
 def failure_why(e: BaseException) -> str:
