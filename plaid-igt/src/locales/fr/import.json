@@ -355,6 +355,7 @@
   "No annotations": "Aucune annotation",
   "{k} of {n, plural, one {# file} other {# files}}": "{k} sur {n, plural, one {# fichier} other {# fichiers}}",
   "Files": "Fichiers",
+  "{n, plural, one {# tier} other {# tiers}}": "{n, plural, one {# tier} other {# tiers}}",
   "Example": "Exemple",
   "{n, plural, one {# sentence: text from words} other {# sentences: text from words}}": "{n, plural, one {# phrase : texte tiré des mots} other {# phrases : texte tiré des mots}}",
   "{n, plural, one {# sentence: words differ from text} other {# sentences: words differ from text}}": "{n, plural, one {# phrase : mots différents du texte} other {# phrases : mots différents du texte}}",

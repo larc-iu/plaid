@@ -15,6 +15,7 @@ import { cn } from '@ui/lib/utils';
 import { listOf, t } from '@ui/lib/i18n.js';
 import { BECOMES, BY, NAMED } from '@/import/elan/table';
 import { tierIdsIn } from '@/import/elan/schema';
+import { openAtFirst, overviewSections } from '@/import/elan/samples';
 import { SetByAssistant } from './ElanTableAssistant.jsx';
 import { becomesLabel, LEFT_OUT_LABEL } from './becomesLabels.js';
 
@@ -312,6 +313,12 @@ const TierRow = ({
  * @param samples  for every tier of a batch, each row's example by key
  *   (samples.js rowSamples), drawn in place of a stretch of `file`: no file
  *   is chosen and no sentence is stepped through. Null for a set of files.
+ *   The rows are then drawn in one section for each top tier
+ *   (samples.js overviewSections), each folding under its header line.
+ * @param sectionsOpen  for every tier of a batch, which sections the person
+ *   opened (true) or folded (false), by the top tier's key. A section not in
+ *   it is as openAtFirst says, and one with a problem on a row is open.
+ * @param onSection  (key, open) => the person opened or folded a section
  */
 export const ElanInElan = ({
   rows,
@@ -325,6 +332,8 @@ export const ElanInElan = ({
   problemsOf,
   pointed,
   samples = null,
+  sectionsOpen = {},
+  onSection = () => {},
   disabled,
   onFile,
   onIndex,
@@ -462,7 +471,18 @@ export const ElanInElan = ({
             {samples && <div className="px-1 py-0.5">{t('Files')}</div>}
             <div className={cn(STUCK, 'end-0 px-1.5 py-0.5')}>{t('Becomes')}</div>
           </div>
-          {kept.map(row)}
+          {samples ? (
+            <Sections
+              rows={rows}
+              samples={samples}
+              problemsOf={problemsOf}
+              sectionsOpen={sectionsOpen}
+              onSection={onSection}
+              row={row}
+            />
+          ) : (
+            kept.map(row)
+          )}
           {out.length > 0 && (
             <button
               type="button"
@@ -490,6 +510,62 @@ export const ElanInElan = ({
       </div>
     </div>
   );
+};
+
+/**
+ * For every tier of a batch, a section for each top tier: a header line with
+ * the top tier's name, how many tiers it holds, how many files have it where
+ * not every file does, and the assistant's mark where it set a row in it.
+ * The header's triangle folds and opens the rows. A section with a problem
+ * on a row stays open, its triangle off.
+ */
+const Sections = ({ rows, samples, problemsOf, sectionsOpen, onSection, row }) => {
+  const sections = overviewSections(rows);
+  const first = openAtFirst(sections, (key) => samples[key]?.files.length ?? 0);
+  return sections.map((s) => {
+    const forced = s.rows.some((r) => problemsOf(r.key).length > 0);
+    const open = forced || (sectionsOpen[s.key] ?? first.has(s.key));
+    const sample = samples[s.key];
+    const some = sample && sample.files.length < sample.total;
+    const tiers = t('{n, plural, one {# tier} other {# tiers}}', { n: s.rows.length });
+    const files = some
+      ? t('{k} of {n, plural, one {# file} other {# files}}', {
+          k: sample.files.length,
+          n: sample.total,
+        })
+      : null;
+    const marked = s.rows.some((r) => r.by === BY.ASSISTANT);
+    const label = [s.label, tiers, files, marked ? t('Set by assistant') : null]
+      .filter(Boolean)
+      .join(', ');
+    return (
+      <div key={s.key} className="border-b border-[#d6d6d6] last:border-b-0">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={label}
+          disabled={forced}
+          className="sticky start-0 flex w-full items-center gap-2 bg-[#ececec] px-2 py-1 text-start text-[12px] text-[#444] enabled:hover:underline disabled:cursor-default"
+          onClick={() => onSection(s.key, !open)}
+        >
+          {open ? (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          ) : (
+            <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          )}
+          <span className="font-semibold text-[#b0271f]">{s.label}</span>
+          <span className="text-muted-foreground">{tiers}</span>
+          {files && (
+            <span className="tabular-nums text-muted-foreground" title={listOf(sample.files)}>
+              {files}
+            </span>
+          )}
+          {marked && <SetByAssistant />}
+        </button>
+        {open && s.rows.map(row)}
+      </div>
+    );
+  });
 };
 
 /** The line under the table: the tiers one field name joins. */

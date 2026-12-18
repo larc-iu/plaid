@@ -50,3 +50,32 @@ export const becomes = (page, tier) => page.getByLabel(`${tier} becomes`, { exac
 
 /** The field-name box of a tier kept as a field. */
 export const fieldName = (page, tier) => page.getByLabel(`Field name for ${tier}`, { exact: true });
+
+/**
+ * An .eaf of one sentence with several top tiers, each with the tiers under
+ * it: `trees` is `[{top, under: [names]}]`. Each top tier holds the sentence
+ * "one two three", each tier under it one value of its own.
+ */
+export const treesEaf = (trees) => {
+  const ref = (id, of, v) =>
+    `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+  const tiers = trees
+    .map(({ top, under }, i) =>
+      [
+        `<TIER TIER_ID="${top}" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="top${i}" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>one two three</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>`,
+        ...under.map(
+          (name, j) =>
+            `<TIER TIER_ID="${name}" LINGUISTIC_TYPE_REF="free" PARENT_REF="${top}">${ref(`u${i}_${j}`, `top${i}`, `${name} of ${top}`)}</TIER>`,
+        ),
+      ].join('\n'),
+    )
+    .join('\n');
+  return Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+${tiers}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="free" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`);
+};

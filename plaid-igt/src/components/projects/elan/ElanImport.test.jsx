@@ -145,11 +145,14 @@ const nameBox = (tier) =>
   view.container.querySelector(`input[aria-label="Field name for ${tier}"]`);
 const preview = () => view.container.querySelector('section[aria-label="In Plaid"]');
 const chat = () => view.container.querySelector('section[aria-label="Assistant"]');
+// The rows' marks, not a section header's.
 const marked = () =>
-  [...view.container.querySelectorAll('[aria-label="Set by assistant"]')].map((m) =>
-    // The mark sits in a slot at the far end of the row's controls.
-    m.parentElement.parentElement.querySelector('select').getAttribute('aria-label'),
-  );
+  [...view.container.querySelectorAll('[aria-label="Set by assistant"]')]
+    .filter((m) => !m.closest('button'))
+    .map((m) =>
+      // The mark sits in a slot at the far end of the row's controls.
+      m.parentElement.parentElement.querySelector('select').getAttribute('aria-label'),
+    );
 const frozen = (el) => el.matches(':disabled') || !!el.closest('fieldset[disabled]');
 const onSelect = (el, value) =>
   view.step(async () => {
@@ -207,7 +210,9 @@ describe('the ELAN import', () => {
     expect([...list.options].map((o) => o.value)).toContain('Translation');
     // The empty tier folds into one line, which opens.
     expect(becomes('nt')).toBeNull();
-    const fold = view.container.querySelector('button[aria-expanded]');
+    const fold = [...view.container.querySelectorAll('button[aria-expanded]')].find((x) =>
+      x.textContent.includes('left out'),
+    );
     expect(fold.textContent).toContain('1 tier left out');
     expect(fold.textContent).toContain('empty');
     await click(fold);
@@ -256,6 +261,56 @@ describe('the ELAN import', () => {
     // preview.
     expect(text().split('“ge” needs a name.')).toHaveLength(3);
     expect(text()).not.toContain('Nothing to show.');
+  });
+
+  it('draws the Overview in one section for each top tier, folded past 25 rows but the one in the most files', async () => {
+    // c.eaf: a top tier ref with 25 notes under it, 26 rows, and a.eaf and
+    // b.eaf the usual tree of 5 rows kept: 31 in all.
+    const notes = Array.from({ length: 25 }, (_, i) => `n${i + 1}`);
+    const wide = eaf().replace(
+      /<TIER TIER_ID="utt"[\s\S]*<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"/,
+      () =>
+        [
+          '<TIER TIER_ID="ref" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="r1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>one two three</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>',
+          ...notes.map(
+            (n) =>
+              `<TIER TIER_ID="${n}" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="ref"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${n}a" ANNOTATION_REF="r1"><ANNOTATION_VALUE>note ${n}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>`,
+          ),
+          '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+        ].join('\n'),
+    );
+    await open([new File([eaf()], 'a.eaf'), new File([eaf()], 'b.eaf'), new File([wide], 'c.eaf')]);
+    const header = (label) =>
+      [...view.container.querySelectorAll('button[aria-expanded]')].find((x) =>
+        x.textContent.startsWith(label),
+      );
+    expect(header('utt').textContent).toBe('utt5 tiers2 of 3 files');
+    expect(header('ref').textContent).toBe('ref26 tiers1 of 3 files');
+    // The section in the most files is open, the other folded.
+    expect(header('utt').getAttribute('aria-expanded')).toBe('true');
+    expect(header('ref').getAttribute('aria-expanded')).toBe('false');
+    expect(becomes('ft')).not.toBeNull();
+    expect(becomes('n1')).toBeNull();
+    await click(header('ref'));
+    expect(becomes('n1')).not.toBeNull();
+    await click(header('utt'));
+    expect(becomes('ft')).toBeNull();
+    // Kept while on the screen: a Structure tab and back.
+    await toTab('Structure 1');
+    await toTab('Overview');
+    expect(header('utt').getAttribute('aria-expanded')).toBe('false');
+    expect(header('ref').getAttribute('aria-expanded')).toBe('true');
+    // A section with a problem stays open.
+    await view.step(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(nameBox('n1'), '');
+      nameBox('n1').dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+    });
+    expect(text()).toContain('“n1” needs a name.');
+    expect(header('ref').disabled).toBe(true);
+    await click(header('ref'));
+    expect(becomes('n1')).not.toBeNull();
   });
 
   it('gives each word 3.5em at least, the time line scrolling between the names and Becomes', async () => {
@@ -496,6 +551,12 @@ describe('the ELAN import with an assistant', () => {
     expect(requests.list).toHaveLength(1);
     expect(becomes('ge').value).toBe('glosses');
     expect(marked()).toEqual(['ge becomes']);
+    // The section of a row the assistant set has its mark on its header.
+    expect(
+      [...view.container.querySelectorAll('button[aria-expanded]')]
+        .find((x) => x.textContent.startsWith('utt'))
+        .querySelector('[aria-label="Set by assistant"]'),
+    ).not.toBeNull();
     expect(chat().textContent).toContain('Structure 1: ge to Glosses.');
     expect(chat().textContent).toContain('The glosses are in English.');
     // A person's change takes the mark away, and the next request says so.

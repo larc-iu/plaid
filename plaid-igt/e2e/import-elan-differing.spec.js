@@ -7,6 +7,7 @@ import {
   toTable,
   importAll,
   becomes,
+  treesEaf,
 } from './elanWizard.js';
 
 // A batch of .eaf files that differ: the sentence tier is "Phrase" in two
@@ -330,5 +331,34 @@ test('a tier of one file alone is shown on arrival, with the count of its files'
   const count = page.getByText('1 of 3 files', { exact: true });
   await expect(count).toBeVisible();
   await expect(count).toHaveAttribute('title', 'c.eaf');
-  await expect(page.getByText('hello friends', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'In ELAN' }).getByText('hello friends', { exact: true }),
+  ).toBeVisible();
+});
+
+test('past 25 rows the Overview opens only the section of the top tier in the most files', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  const projectId = await newElanProject(page, `elan sections ${Date.now()}`);
+  projectIds.push(projectId);
+  const names = (prefix, n) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`);
+  const big = treesEaf([{ top: 'Utt', under: names('u', 19) }]);
+  await chooseFiles(page, [
+    file('a.eaf', big),
+    file('b.eaf', big),
+    file('c.eaf', treesEaf([{ top: 'ref', under: names('r', 10) }])),
+  ]);
+  await toTable(page);
+  const utt = page.getByRole('button', { name: /^Utt, 20 tiers/ });
+  const ref = page.getByRole('button', { name: /^ref, 11 tiers/ });
+  await expect(utt).toHaveAttribute('aria-expanded', 'true');
+  await expect(ref).toHaveAttribute('aria-expanded', 'false');
+  await expect(ref).toContainText('1 of 3 files');
+  await expect(becomes(page, 'r1')).toHaveCount(0);
+  // The triangle is reached by the keyboard.
+  await ref.focus();
+  await page.keyboard.press('Enter');
+  await expect(ref).toHaveAttribute('aria-expanded', 'true');
+  await expect(becomes(page, 'r1')).toBeVisible();
 });

@@ -226,6 +226,9 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const [pointed, setPointed] = useState(null);
   // The row last pointed at or focused, which In Plaid follows in ALL.
   const [lastRow, setLastRow] = useState(null);
+  // The Overview's sections the person opened or folded, kept while the
+  // screen is up.
+  const [sectionsOpen, setSectionsOpen] = useState({});
   const point = (key) => {
     setPointed(key);
     if (key) setLastRow(key);
@@ -558,6 +561,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               stretch={stretch}
               namesFor={(key) => namesFor(tbl.table, key)}
               problemsOf={(key) => rowProblems.get(key) ?? []}
+              sectionsOpen={sectionsOpen}
+              onSection={(key, open) => setSectionsOpen((o) => ({ ...o, [key]: open }))}
               pointed={pointed}
               disabled={!editable}
               onFile={(name) => setView({ file: name, index: null })}
