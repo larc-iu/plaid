@@ -200,7 +200,8 @@ test('glossed morphemes make a vocabulary in the same import, and a second impor
   await toReview(page, async (title) => {
     if (title !== 'ge') return;
     await expect(page.getByRole('radio', { name: /^Gloss/ })).toHaveCount(0);
-    await expect(page.getByRole('radio', { name: 'ge', exact: true })).toBeChecked();
+    // The project's own gloss field, marked as the gloss.
+    await expect(page.getByRole('radio', { name: /^ge\s*the gloss$/ })).toBeChecked();
   });
   await expect(page.getByRole('checkbox', { name: `Add to “${name}”` })).toBeChecked();
   await expect(
