@@ -133,3 +133,47 @@ export function batchOpening(t) {
   if (!opening) return { file: file.fileName, index: -1, sentence: null };
   return { file: file.fileName, index: opening.index, sentence: opening.sentence };
 }
+
+/** The most rows the Overview shows with every section open at first. */
+export const OVERVIEW_OPEN_ROWS = 25;
+
+/**
+ * The Overview's sections: one for each top tier, with every row under it,
+ * in tree order, `[{key, label, rows}]`, `key` and `label` the top tier's.
+ * Only the rows the fixed rules keep (`preset` not Leave out): those they
+ * leave out fold apart, under the sections. `rows` are rowsOf's, all of them.
+ */
+export function overviewSections(rows) {
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const topOf = (r) => {
+    let at = r;
+    while (at.parentKey && byKey.has(at.parentKey)) at = byKey.get(at.parentKey);
+    return at;
+  };
+  const out = [];
+  const at = new Map();
+  for (const r of rows) {
+    if (r.preset === BECOMES.OUT) continue;
+    const top = topOf(r);
+    if (!at.has(top.key)) {
+      at.set(top.key, { key: top.key, label: top.label, rows: [] });
+      out.push(at.get(top.key));
+    }
+    at.get(top.key).rows.push(r);
+  }
+  return out;
+}
+
+/**
+ * The sections open when the Overview is first shown, by key: all of them
+ * where they hold OVERVIEW_OPEN_ROWS rows or fewer in all, else only the one
+ * whose top tier is in the most files, the first of those on a tie.
+ * `filesOf(key)` is how many files have a row.
+ */
+export function openAtFirst(sections, filesOf) {
+  const rows = sections.reduce((n, s) => n + s.rows.length, 0);
+  if (rows <= OVERVIEW_OPEN_ROWS) return new Set(sections.map((s) => s.key));
+  let best = null;
+  for (const s of sections) if (!best || filesOf(s.key) > filesOf(best.key)) best = s;
+  return new Set(best ? [best.key] : []);
+}

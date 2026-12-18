@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
 import { addFiles, rowsOf, startTable } from './table.js';
-import { batchOpening, rowSamples } from './samples.js';
+import {
+  batchOpening,
+  openAtFirst,
+  overviewSections,
+  OVERVIEW_OPEN_ROWS,
+  rowSamples,
+} from './samples.js';
 
 const ref = (id, of, v, prev) =>
   `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
@@ -137,5 +143,46 @@ describe('a file whose every tier starts with pauses', () => {
 
   it('shows a pause only for a row with nothing else', () => {
     expect(sentenceOf('mk')).toBe('<p:>');
+  });
+});
+
+describe('the Overview’s sections', () => {
+  // r(key, parent, preset): a row as rowsOf gives it, as far as sections go.
+  const r = (key, parentKey = null, preset = 'onSentence') => ({
+    key,
+    label: key,
+    parentKey,
+    preset,
+  });
+
+  it('are one for each top tier with every row under it, without the rows left out', () => {
+    const rows = [
+      r('tx', null, 'sentences'),
+      r('wd', 'tx', 'words'),
+      r('mb', 'wd', 'morphemes'),
+      r('ft', 'tx'),
+      r('id', null, 'out'),
+      r('ref', null, 'sentences'),
+      r('nt', 'ref', 'out'),
+      r('gl', 'ref'),
+    ];
+    const s = overviewSections(rows);
+    expect(s.map((x) => [x.label, x.rows.map((y) => y.key)])).toEqual([
+      ['tx', ['tx', 'wd', 'mb', 'ft']],
+      ['ref', ['ref', 'gl']],
+    ]);
+  });
+
+  it('are all open at first with 25 rows or fewer, else only the one in the most files', () => {
+    const section = (key, n) => ({ key, label: key, rows: Array.from({ length: n }, (_, i) => i) });
+    const files = { a: 3, b: 12, c: 12 };
+    expect(openAtFirst([section('a', 10), section('b', 15)], (k) => files[k])).toEqual(
+      new Set(['a', 'b']),
+    );
+    // 26 rows: b is in the most files, and before c on the tie.
+    expect(
+      openAtFirst([section('a', 10), section('b', 8), section('c', 8)], (k) => files[k]),
+    ).toEqual(new Set(['b']));
+    expect(OVERVIEW_OPEN_ROWS).toBe(25);
   });
 });
