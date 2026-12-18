@@ -12,7 +12,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { holdReload } from '@ui/lib/holdReload.js';
-import { notifyError, notifySuccess, notifyWarning, humanizeError } from '@/utils/feedback';
+import { notifyError, notifySuccess, humanizeError } from '@/utils/feedback';
 import { doneForRetry, ELAN_OPERATION, planElanAddition } from '../../../import/elan/plan';
 import { ingestLimitsFor, ingestStructure, splitForIngest } from '../../../import/ingest';
 import { ImportCancelled, priorImports, rereadPriorImports } from '../../../import/stamps';
@@ -186,14 +186,9 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
           }),
           t('Import finished'),
         );
-      } else if (res.warnings.length) {
-        notifyWarning(
-          t('Imported with {n, plural, one {# warning} other {# warnings}}.', {
-            n: res.warnings.length,
-          }),
-          t('Import finished'),
-        );
       } else {
+        // The changes on import are on the page, counted as it counts them:
+        // the toast says what was made, never a count of its own.
         notifySuccess(elanTally(res), t('Import complete'));
       }
     } catch (e) {

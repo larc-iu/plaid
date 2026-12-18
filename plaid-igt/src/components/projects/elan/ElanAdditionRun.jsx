@@ -34,7 +34,10 @@ const RunLog = ({ log, changes: given = null }) => {
   );
 };
 
-/** The failure of the last run, the warnings so far, and the progress bar. */
+/**
+ * The failure of the last run, the documents that failed so far, and the
+ * progress bar. The changes on import are the Import card's, said once.
+ */
 export const AdditionStatus = ({ run }) => (
   <>
     {run.runError && (
@@ -51,7 +54,7 @@ export const AdditionStatus = ({ run }) => (
       </Panel>
     )}
 
-    {run.log.length > 0 && <RunLog log={run.log} />}
+    {run.log.some((e) => e.failed) && <WarningLog log={run.log.filter((e) => e.failed)} />}
 
     {run.running && run.progress && (
       <div className="flex flex-col gap-2">
