@@ -2124,7 +2124,7 @@ In a project you already have, it is **New document → Import from ELAN** on th
 
 A row is one tier across all the files that have it in the same place. The copies of a tier that each speaker has are one row, marked with the number of speakers, and a line under the table gives the number of tiers in the file. A setting holds for that tier in every file.
 When the files' tiers differ, the files with the same tiers share one view, and a button for each set names its first file and how many more. A file menu shows the other files of the set.
-Tiers that are not imported fold into one line under the others, with their number and the reasons, such as an empty tier or FLEx segment numbers. The line opens to show them.
+Tiers that start as not imported fold into one line under the others, with their number and the reasons, such as an empty tier or FLEx segment numbers. The line opens to show them. A tier set to **Leave out** later stays in its place, dimmed.
 
 Every row starts at the import's fixed rules, taken from the tiers' places, types and names. The settings of a tier depend only on its place:
 
@@ -2145,7 +2145,7 @@ Every row starts at the import's fixed rules, taken from the tiers' places, type
 | Offered under the morphemes. A morpheme field from which the import makes vocabulary entries.
 
 | **Once per vocabulary entry**
-| Offered under the morphemes. Each vocabulary entry keeps the most frequent value of its morphemes in the field named on the row, such as a part of speech.
+| Offered under the morphemes. Each vocabulary entry keeps the most frequent value of its morphemes in the entry field named on the row. The box suggests the vocabulary's entry fields, among them `pos`, its part of speech, which is filled only when chosen.
 
 | **Times only**, **Orthography**, **Morpheme type**
 | Offered only where the fixed rules find them: the segments on the Media tab, an alternate spelling of each word, and each morpheme's type in FLEx's terms.
@@ -2157,7 +2157,7 @@ Every row starts at the import's fixed rules, taken from the tiers' places, type
 No tier starts as **Glosses** or **Once per vocabulary entry**.
 A field row has a box for the field's name. It starts as the name the import gives the tier, usually the tier's own, and suggests the names in use and the project's fields. Tiers with the same field name are one field, and a line under the table says so. In a project with a gloss field tied to its vocabulary, a tier set to **Glosses** fills that field.
 A tier with more than one value under one annotation of the tier above it starts as left out. Set to a field, its values there are joined with a space.
-A setting the files cannot take, such as two tiers of one file in one field or a field with no name, is said beside its row, and **Import** waits until it is changed.
+A setting the files cannot take, such as two tiers of one file in one field or a field with no name, is said beside its row and in place of the preview, and **Import** waits until it is changed.
 
 With a tier set to **Glosses**, **Create vocabulary** is ticked, with the number of entries it makes, and the import links each morpheme with a form and a gloss to an entry. Without one, the box is off and says so.
 Morphemes with the same form (capitals aside), morpheme type and gloss share one entry, which takes their most frequent spelling and the most frequent value of each tier set to **Once per vocabulary entry**.

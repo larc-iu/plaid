@@ -82,16 +82,31 @@ const setLine = (set) =>
 export const AssistantChat = ({ helper }) => {
   const [text, setText] = useState('');
   const end = useRef(null);
+  const field = useRef(null);
   const count = helper.messages.length;
   // The newest line in view, the box scrolling, never the page.
   useEffect(() => {
     const box = end.current?.parentElement;
     if (box) box.scrollTop = box.scrollHeight;
   }, [count, helper.working]);
+  // A run over, the reply field takes the focus where the page had lost it
+  // (the Stop button gone, Send disabled).
+  const wasWorking = useRef(false);
+  useEffect(() => {
+    const ended = wasWorking.current && !helper.working;
+    wasWorking.current = helper.working;
+    const at = document.activeElement;
+    if (ended && (!at || at === document.body)) field.current?.focus({ preventScroll: true });
+  }, [helper.working]);
   const send = () => {
     if (!text.trim() || helper.working) return;
     helper.reply(text);
     setText('');
+    field.current?.focus({ preventScroll: true });
+  };
+  const stop = () => {
+    helper.stop();
+    field.current?.focus({ preventScroll: true });
   };
   return (
     <section aria-label={t('Assistant')} className="flex flex-col gap-3">
@@ -147,13 +162,7 @@ export const AssistantChat = ({ helper }) => {
                 ? t('Reading {files}', { files: filesText(helper.reading.files) })
                 : t('Waiting for the assistant')}
             </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-assistant-stop
-              onClick={helper.stop}
-            >
+            <Button type="button" variant="outline" size="sm" data-assistant-stop onClick={stop}>
               <Square className="h-3.5 w-3.5" /> {t('Stop')}
             </Button>
           </span>
@@ -162,6 +171,7 @@ export const AssistantChat = ({ helper }) => {
       </div>
       <div className="flex gap-2">
         <Input
+          ref={field}
           value={text}
           maxLength={REPLY_CHARS}
           placeholder={t('Reply')}

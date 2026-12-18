@@ -44,7 +44,7 @@ import { filesText } from './becomesLabels.js';
 import { useTableAssistant } from './useTableAssistant.js';
 import { useElanAdditionRun } from './useElanAdditionRun';
 import { useImportVocabulary } from './useImportVocabulary';
-import { glossFieldOf } from '@/import/analysisVocabulary';
+import { entryFieldNames, glossFieldOf } from '@/import/analysisVocabulary';
 import { AdditionStatus } from './ElanAdditionRun.jsx';
 import { ElanDone } from './ElanCleanup.jsx';
 import { useMediaDurations } from './useMediaDurations';
@@ -92,6 +92,7 @@ const setupOf = (project) => {
   };
   return {
     fields: names,
+    entryFields: entryFieldNames(project),
     glossField: glossFieldOf(project),
     schema: { skipEmptyTiers: true, namesFor: namesForTiers },
   };
@@ -469,6 +470,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
             doc={doc}
             index={docIndex}
             lit={litOf(groupRows.find((r) => r.key === pointed))}
+            problems={tbl.problems.map(tm)}
           />
         </section>
       </div>

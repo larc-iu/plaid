@@ -31,6 +31,7 @@ export const LEFT_OUT_LABEL = Object.freeze({
   [LEFT_OUT.NUMBERS]: msg('segment numbers'),
   [LEFT_OUT.NOT_UNDER]: msg('nothing imported above'),
   [LEFT_OUT.SEVERAL]: msg('several values under one annotation'),
+  [LEFT_OUT.NOT_SENTENCES]: msg('not the sentences'),
 });
 
 /** Some files named: the first, and how many more. */

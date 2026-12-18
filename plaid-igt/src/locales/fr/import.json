@@ -325,7 +325,7 @@
   "In ELAN": "Dans ELAN",
   "In Plaid": "Dans Plaid",
   "Leave out [tier]": "Ne pas importer",
-  "Needs a tier set to Glosses": "Demande un tier réglé sur Gloses",
+  "Needs a tier set to Glosses": "Nécessite un tier réglé sur Gloses",
   "No answer. The table is as it was.": "Aucune réponse. Le tableau reste tel quel.",
   "No tier changed.": "Aucun tier changé.",
   "Not imported.": "Non importé.",
@@ -343,7 +343,7 @@
   "segment numbers": "numéros de segment",
   "several values under one annotation": "plusieurs valeurs sous une annotation",
   "{begin} to {end}": "{begin} à {end}",
-  "{file} and {n} more": "{file} et {n} de plus",
+  "{file} and {n} more": "{file} et {n} autres",
   "{line} ({documents})": "{line} ({documents})",
   "{n, plural, one {# file.} other {# files.}} Files with the same tiers share one view.": "{n, plural, one {# fichier.} other {# fichiers.}} Les fichiers aux mêmes tiers partagent une vue.",
   "{n, plural, one {# speaker} other {# speakers}}": "{n, plural, one {# locuteur} other {# locuteurs}}",
@@ -353,8 +353,10 @@
   "{tier} becomes": "{tier} devient",
   "{tier} to {becomes}": "{tier} en {becomes}",
   "{tier} to {becomes}, “{name}”": "{tier} en {becomes}, « {name} »",
-  "“{tier}” needs a name.": "« {tier} » demande un nom.",
+  "“{tier}” needs a name.": "« {tier} » doit avoir un nom.",
   "{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}}": "{n, plural, one {# phrase de « {tier} » prend son texte des mots, qui ne se trouvent pas tous dans son texte.} other {# phrases de « {tier} » prennent leur texte des mots, qui ne se trouvent pas tous dans leur texte.}}",
   "{n, plural, one {# sentence of “{tier}” takes its text from the words.} other {# sentences of “{tier}” take their text from the words.}} The values of the tier are kept as a sentence field.": "{n, plural, one {# phrase de « {tier} » prend son texte des mots.} other {# phrases de « {tier} » prennent leur texte des mots.}} Les valeurs du tier sont conservées dans un champ de phrase.",
-  "{n, plural, one {# sentence of “{tier}” takes its text from the words.} other {# sentences of “{tier}” take their text from the words.}}": "{n, plural, one {# phrase de « {tier} » prend son texte des mots.} other {# phrases de « {tier} » prennent leur texte des mots.}}"
+  "{n, plural, one {# sentence of “{tier}” takes its text from the words.} other {# sentences of “{tier}” take their text from the words.}}": "{n, plural, one {# phrase de « {tier} » prend son texte des mots.} other {# phrases de « {tier} » prennent leur texte des mots.}}",
+  "not the sentences": "pas les phrases",
+  "Fills the entry field of this name.": "Remplit le champ d’entrée de ce nom."
 }

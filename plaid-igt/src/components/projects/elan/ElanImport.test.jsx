@@ -236,6 +236,24 @@ describe('the ELAN import', () => {
     });
     expect(text()).toContain('“ge” needs a name.');
     expect(button('Import 1 document').disabled).toBe(true);
+    // In Plaid says it too, beside the row's own line, in place of a
+    // preview.
+    expect(text().split('“ge” needs a name.')).toHaveLength(3);
+    expect(text()).not.toContain('Nothing to show.');
+  });
+
+  it('keeps a row set to Leave out in its place, dimmed, and folds only rows left out at first', async () => {
+    await open();
+    const order = () =>
+      [...view.container.querySelectorAll('select[aria-label$=" becomes"]')].map((x) =>
+        x.getAttribute('aria-label'),
+      );
+    const before = order();
+    await onSelect(becomes('ft'), 'out');
+    expect(order()).toEqual(before);
+    expect(becomes('ft').value).toBe('out');
+    // The fold still holds only the empty tier, left out from the start.
+    expect(text()).toContain('1 tier left out · empty');
   });
 
   it('lights the line of the tier pointed at in the preview, and says what the preview is', async () => {
@@ -301,7 +319,11 @@ describe('the ELAN import with an assistant', () => {
       await settle();
     });
     await press('Send');
-    for (let i = 0; i < 20 && becomes('ft'); i += 1) await view.step(settle);
+    for (let i = 0; i < 20 && becomes('ft').value !== 'out'; i += 1) await view.step(settle);
+    // Left out by the assistant, it stays in its place.
+    expect(becomes('ft').value).toBe('out');
+    // The run over, the reply field has the focus back.
+    expect(document.activeElement).toBe(box);
     const sent = requests.list.at(-1).data;
     expect(sent.tiers.find((x) => x.tier === 'ge').fixed).toBe(true);
     expect(becomes('ge').value).toBe('onMorpheme');
@@ -329,6 +351,8 @@ describe('the ELAN import with an assistant', () => {
     expect(chat().textContent).toContain('Reading a.eaf');
     await click(chat().querySelector('[data-assistant-stop]'));
     expect(frozen(becomes('ge'))).toBe(false);
+    // The Stop button gone, the reply field has the focus, never the page.
+    expect(document.activeElement).toBe(chat().querySelector('input[aria-label="Reply"]'));
   });
 
   it('can be left out on the Files step', async () => {

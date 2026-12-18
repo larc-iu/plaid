@@ -70,9 +70,20 @@ export const PlaidHeading = () => (
  *   import
  * @param lit  the line to light: `{kind: 'sentence'|'words'|'morphemes'|
  *   'field', name}`, or null
+ * @param problems  what refuses the import as it is set, as text: said in
+ *   place of a document the settings do not build
  */
-export const ElanPlaidPreview = ({ doc, index, lit = null }) => {
+export const ElanPlaidPreview = ({ doc, index, lit = null, problems = [] }) => {
   const shown = doc && index >= 0 ? previewSentence(doc, index) : null;
+  if (!doc && problems.length) {
+    return (
+      <ul className="flex flex-col gap-1 text-sm text-destructive">
+        {problems.map((p) => (
+          <li key={p}>{p}</li>
+        ))}
+      </ul>
+    );
+  }
   if (!shown) {
     return (
       <p className="text-sm text-muted-foreground">

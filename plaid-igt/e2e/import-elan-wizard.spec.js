@@ -105,7 +105,7 @@ test('at 1000 pixels each tier’s Becomes control is on screen, the preview wra
   await expect(preview.getByText('doce', { exact: true })).toBeVisible();
   expect(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   // A tier's name is a button, and Tab goes on to its Becomes control.
-  await page.getByRole('button', { name: 'ft', exact: true }).focus();
+  await page.getByRole('button', { name: 'First annotation of ft' }).focus();
   await page.keyboard.press('Tab');
   await expect(becomes(page, 'ft')).toBeFocused();
   await page.keyboard.press('ArrowDown');

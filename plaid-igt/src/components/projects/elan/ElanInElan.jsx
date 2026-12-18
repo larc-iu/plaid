@@ -2,9 +2,9 @@
 // indented by parent, the annotations of one stretch along its time, and at
 // the end of each tier's row what it becomes in Plaid (import/elan/table.js).
 // A row is a tier across the batch's files and speakers. The tiers left out
-// fold into one line, which opens to show them.
+// when first shown fold into one line, which opens to show them.
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
@@ -78,6 +78,7 @@ const TierRow = ({
             off && 'opacity-60',
           )}
           title={t('First annotation of {tier}', { tier: r.label })}
+          aria-label={t('First annotation of {tier}', { tier: r.label })}
           onClick={() => onJump(r.key)}
         >
           {r.label}
@@ -141,6 +142,11 @@ const TierRow = ({
             </>
           )}
         </span>
+        {r.becomes === BECOMES.ENTRY && (
+          <span className="text-[11px] text-muted-foreground">
+            {t('Fills the entry field of this name.')}
+          </span>
+        )}
         {problems.map((p) => (
           <span key={p} className="text-xs text-destructive">
             {p}
@@ -182,8 +188,15 @@ export const ElanInElan = ({
   onJump,
 }) => {
   const [open, setOpen] = useState(false);
-  const kept = rows.filter((r) => r.becomes !== BECOMES.OUT);
-  const out = rows.filter((r) => r.becomes === BECOMES.OUT);
+  // Whether each row was left out when first shown: those fold, and stay
+  // folded whatever they are set to. A row set to Leave out later stays in
+  // place, dimmed, so that no row moves under the hand.
+  const startedOut = useRef(new Map());
+  for (const r of rows) {
+    if (!startedOut.current.has(r.key)) startedOut.current.set(r.key, r.becomes === BECOMES.OUT);
+  }
+  const kept = rows.filter((r) => !startedOut.current.get(r.key));
+  const out = rows.filter((r) => startedOut.current.get(r.key));
   const reasons = [...new Set(out.map((r) => r.why).filter(Boolean))].map((w) =>
     t(LEFT_OUT_LABEL[w]),
   );
@@ -261,7 +274,7 @@ export const ElanInElan = ({
       <div className="min-w-[32rem]">
         <div className={cn(GRID, 'border-b border-[#d6d6d6] text-[11px] text-[#777]')}>
           <div className="px-1.5 py-0.5">{t('Tier')}</div>
-          <div className="relative" aria-hidden>
+          <div className="relative overflow-hidden" aria-hidden>
             {ticks.map((tick) => (
               <span
                 key={tick.ms}
