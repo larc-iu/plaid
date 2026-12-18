@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
-import { addFiles, BECOMES, BY, rowsOf, setRow, startTable } from './table.js';
+import { addFiles, BECOMES, BY, groupsOf, rowsOf, setRow, startTable } from './table.js';
 import {
   applyTurn,
   keepNoticed,
@@ -88,6 +88,21 @@ describe('a request', () => {
     expect(second.data.files).toEqual(['c.eaf']);
     expect(second.data.tiers.map((x) => x.tier)).toContain('free');
     expect(second.data.tiers.map((x) => x.tier)).not.toContain('ft');
+  });
+
+  it('carries only its own files’ examples and annotation counts', () => {
+    const other = eaf('free').replace('los perros', 'gatos').replace(/>los</g, '>gatos<');
+    const t = tableOf([
+      ['a.eaf', eaf()],
+      ['b.eaf', eaf()],
+      ['c.eaf', other],
+    ]);
+    const tx = (r) => r.data.tiers.find((x) => x.tier === 'tx');
+    const second = turnRequest(t, { group: 1 });
+    expect(tx(second)).toMatchObject({ annotations: 1, examples: ['gatos'] });
+    const first = turnRequest(t, { group: 0 });
+    expect(tx(first)).toMatchObject({ annotations: 2, examples: ['los perros'] });
+    expect(first.data.tiers.find((x) => x.tier === 'wd').examples).toEqual(['los', 'perros']);
   });
 });
 
@@ -391,6 +406,20 @@ ${speaker('B', wordEaf('B'))}
       ['b.eaf', file()],
       ['c.eaf', file()],
     ]);
+
+  it('counts the speakers of the file with the most, not of all files together', () => {
+    const one = (p) =>
+      file()
+        .replace(/\n<TIER[^\n]*@B"[\s\S]*?(?=\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt")/, '')
+        .replaceAll('@A', `@${p}`)
+        .replaceAll('"A"', `"${p}"`);
+    const solo = tableOf([
+      ['a.eaf', one('A')],
+      ['b.eaf', one('C')],
+    ]);
+    expect(Object.values(groupsOf(solo)[0].speakers)).toEqual([1, 1, 1]);
+    expect(Object.values(groupsOf(three())[0].speakers)).toEqual([2, 2, 2]);
+  });
 
   it('is asked about with its choices, and an answer for it lands and is listed', () => {
     const t = three();

@@ -152,13 +152,30 @@ export function turnRequest(
   const counts = new Map();
   for (const r of rows) counts.set(r.label, (counts.get(r.label) ?? 0) + 1);
   for (const r of rows) if (counts.get(r.label) === 1 && !ids.has(r.label)) ids.set(r.label, r.key);
+  // A structure's turn reads its own files alone: their examples, and their
+  // annotations counted.
+  const own = new Set(g.files);
+  const ownCount = (r) => {
+    let sum = 0;
+    for (const file of t.session.files ?? []) {
+      if (groups.length > 1 && !own.has(file.fileName)) continue;
+      for (const tier of file.tiers) {
+        if ((r.row.refs ?? []).includes(`${file.fileName}\u0000${tier.id}`)) {
+          sum += tier.annotations.length;
+        }
+      }
+    }
+    return sum;
+  };
   const tiers = (n) =>
     rows.map((r) => ({
       id: idOf.get(r.key),
       tier: r.label,
       under: r.parentKey ? (labelOf.get(r.parentKey) ?? null) : null,
-      annotations: r.row.annotationCount,
-      examples: examplesOf(t, r.key, n).map((v) => cut(v, EXAMPLE_CHARS)),
+      annotations: ownCount(r),
+      examples: examplesOf(t, r.key, n, groups.length > 1 ? g.files : null).map((v) =>
+        cut(v, EXAMPLE_CHARS),
+      ),
       choices: r.choices.map((c) => VALUE_OF[c]),
       becomes: VALUE_OF[r.becomes],
       ...(r.name != null ? { name: r.name } : {}),

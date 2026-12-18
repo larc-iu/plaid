@@ -31,6 +31,7 @@ import {
   nodeLabel,
   onTimesOf,
   ROLES,
+  tierIdsIn,
 } from './schema.js';
 import { message } from '../../../messages.js';
 import { nameKey } from '../../../ui/lib/nameKey.js';
@@ -555,8 +556,22 @@ function groupId(group) {
  * with the same tiers (compareSchemas' groups, largest first), `{id, files,
  * rows, speakers}`, `id` a short name that stays while their tiers do,
  * `files` their names, `rows` the keys of their rows in tree order,
- * `speakers` how many speakers each row has in them.
+ * `speakers` how many speakers each row has in the file of them with the
+ * most (one tier for each speaker).
  */
+// How many speakers each row has in the most of any one file of `g`: its
+// tiers in that file, one per speaker.
+function speakersIn(nodes, g) {
+  const out = {};
+  const mine = new Set(g.rowOf.values());
+  for (const n of nodes) {
+    if (!mine.has(n.key)) continue;
+    const most = Math.max(0, ...g.files.map((f) => tierIdsIn(n, f.fileName).length));
+    out[n.key] = Math.max(1, most);
+  }
+  return out;
+}
+
 export function groupsOf(t) {
   const c = t.session.comparison;
   if (!c) return [];
@@ -566,23 +581,24 @@ export function groupsOf(t) {
       id: groupId(g),
       files: g.files.map((f) => f.fileName),
       rows: c.nodes.filter((n) => mine.has(n.key)).map((n) => n.key),
-      speakers: Object.fromEntries(
-        g.nodes.map((n) => [g.rowOf.get(n.key), Math.max(1, n.participants?.length ?? 0)]),
-      ),
+      speakers: speakersIn(c.nodes, g),
     };
   });
 }
 
 /**
  * Up to `n` different values a row's tiers hold, in file order: what the
- * tier is, for someone who cannot see the files.
+ * tier is, for someone who cannot see the files. With `fileNames`, of those
+ * files alone.
  */
-export function examplesOf(t, key, n = 4) {
+export function examplesOf(t, key, n = 4, fileNames = null) {
   const r = rowOf(t, key);
   const out = [];
   if (!r) return out;
   const refs = new Set(r.row.refs ?? []);
+  const only = fileNames ? new Set(fileNames) : null;
   for (const file of t.session.files ?? []) {
+    if (only && !only.has(file.fileName)) continue;
     for (const tier of file.tiers) {
       if (!refs.has(`${file.fileName}\u0000${tier.id}`)) continue;
       for (const a of tier.annotations) {
