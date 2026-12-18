@@ -212,7 +212,6 @@ export const ReadingList = ({ helper }) => {
               className={cn(
                 'tabular-nums',
                 active(l) ? 'text-foreground' : 'text-muted-foreground',
-                l.phase === 'failed' && 'text-[#b0271f]',
               )}
             >
               {stateText(l)}

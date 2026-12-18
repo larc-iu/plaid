@@ -59,7 +59,11 @@ export function skipUnlessAgent(test) {
 // once it runs out. A reply `{busy: seconds}` refuses that call as the IU
 // endpoint does when its key has every request slot in use: HTTP 429 with
 // `Retry-After: seconds`. `asked` collects the body of every call but the
-// ping, in order, so a spec can read what the model was sent.
+// ping, in order, so a spec can read what the model was sent. A streamed
+// reply with `pace` (ms) is sent slowly: its `reasoning` first, then the
+// text, then each call's arguments, each in `pieces` parts, one part every
+// `pace` ms, so a page sees the service's progress, after `wait` ms of
+// nothing.
 function startFakeModel(script = [], asked = []) {
   const left = [...script];
   let n = 0;
@@ -113,10 +117,41 @@ function startFakeModel(script = [], asked = []) {
               choices: [{ index: 0, delta, finish_reason: finish }],
             })}\n\n`,
           );
-        chunk({ role: 'assistant', content: reply.content || '' });
-        calls.forEach((c, index) => chunk({ tool_calls: [{ index, ...c }] }));
-        chunk({}, calls.length ? 'tool_calls' : 'stop');
-        res.end('data: [DONE]\n\n');
+        const parts = (text) => {
+          const k = Math.max(1, reply.pieces ?? 1);
+          const size = Math.ceil(text.length / k) || 1;
+          const out = [];
+          for (let i = 0; i < text.length; i += size) out.push(text.slice(i, i + size));
+          return out.length ? out : [''];
+        };
+        const steps = [
+          ...(reply.reasoning ? parts(reply.reasoning).map((r) => [{ reasoning_content: r }]) : []),
+          [{ role: 'assistant', content: reply.content || '' }],
+          ...calls.flatMap((c, index) =>
+            parts(c.function.arguments).map((a, i) => [
+              {
+                tool_calls: [
+                  i === 0
+                    ? { index, ...c, function: { name: c.function.name, arguments: a } }
+                    : { index, function: { arguments: a } },
+                ],
+              },
+            ]),
+          ),
+          [{}, calls.length ? 'tool_calls' : 'stop'],
+        ];
+        const send = () => {
+          const step = steps.shift();
+          if (!step) {
+            res.end('data: [DONE]\n\n');
+            return;
+          }
+          chunk(...step);
+          if (reply.pace) setTimeout(send, reply.pace);
+          else send();
+        };
+        if (reply.wait) setTimeout(send, reply.wait);
+        else send();
         return;
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });

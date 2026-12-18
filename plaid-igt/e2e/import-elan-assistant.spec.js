@@ -323,3 +323,81 @@ test('what the assistant noticed is offered for cleanup, the Assistant tab openi
     await service.stop();
   }
 });
+
+// Four structures read one after the other, the third slowly: some
+// reasoning, then an answer naming no tier, asked again, then the answer.
+const SLOW = { wait: 1500, pace: 700, pieces: 6 };
+const LIVE = [
+  answer({ say: '', set: [{ tier: 't3', becomes: 'leave out' }] }),
+  { content: 'Hmm.' },
+  {
+    ...answer({ say: '', set: [{ tier: 'nope', becomes: 'leave out' }] }),
+    ...SLOW,
+    reasoning: 'The third tier holds a translation. '.repeat(12),
+  },
+  { ...answer({ say: '', set: [{ tier: 't3', becomes: 'leave out' }] }), ...SLOW, wait: 0 },
+  answer({ say: '', set: [] }),
+];
+
+test('while the assistant first reads, each structure says how far its turn is, live from the service', async ({
+  page,
+}) => {
+  skipUnlessAgent(test);
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const serviceId = 'igt:assist:e2e-elan-live';
+  const service = await startIgtAssistant({
+    token: readToken().token,
+    projectId,
+    serviceId,
+    script: LIVE,
+  });
+  try {
+    await expect
+      .poll(
+        async () =>
+          (await client.messages.discoverServices(projectId)).some(
+            (s) => s.serviceId === serviceId && s.online,
+          ),
+        { timeout: 90_000, message: () => `the assistant never came online:\n${service.log()}` },
+      )
+      .toBe(true);
+    await page.goto('about:blank');
+    await seedAuth(page);
+    await openWizard(page, projectId);
+    await page.getByLabel('Assistant').selectOption(serviceId);
+    await chooseFiles(
+      page,
+      ['ft', 'free', 'tr', 'gl'].map((free, i) => ({
+        name: `${'abcd'[i]}.eaf`,
+        mimeType: 'text/xml',
+        buffer: eaf({ free }),
+      })),
+    );
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    const waiting = page.locator('section[aria-label="Assistant"][aria-busy]');
+    const state = (n) => waiting.locator(`li[data-structure="${n}"] > span:nth-child(3)`);
+    await expect(state(1)).toHaveText('done, 1 tier set', { timeout: 60_000 });
+    await expect(state(2)).toHaveText('no answer (empty answer)', { timeout: 30_000 });
+    await expect(state(3)).toHaveText('sent, no reply yet', { timeout: 30_000 });
+    await expect(state(4)).toHaveText('waiting');
+    await shoot(page, 'live-1-sent');
+    await expect(state(3)).toHaveText(/^thinking, \d+ characters$/);
+    await expect(waiting.getByRole('status')).toHaveText('Structure 3: thinking');
+    await shoot(page, 'live-2-thinking');
+    await expect(state(3)).toHaveText(/^writing, \d+ characters$/, { timeout: 15_000 });
+    await shoot(page, 'live-3-writing');
+    await expect(state(3)).toHaveText('asking again', { timeout: 15_000 });
+    await shoot(page, 'live-4-again');
+    // Seconds on the structure read alone.
+    await expect(waiting.locator('li[data-structure="3"] > span:nth-child(4)')).toHaveText(
+      /^\d+ s$/,
+    );
+    await expect(waiting.locator('li[data-structure="4"] > span:nth-child(4)')).toHaveText('');
+    // The read over, the table.
+    await expect(waiting).toHaveCount(0, { timeout: 30_000 });
+    await expect(becomes(page, 'ft')).toHaveValue('out');
+  } finally {
+    await service.stop();
+  }
+});
