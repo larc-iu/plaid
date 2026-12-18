@@ -307,8 +307,11 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   // start and end slots' positions in TIME_ORDER (see orderUtterances and
   // liesIn in buildDocuments.js).
   const slotIndexOf = new Map([...timeSlots.keys()].map((id, i) => [id, i]));
+  // Annotations naming a time slot TIME_ORDER does not have: no time.
+  let missingSlots = 0;
   for (const tier of tiers) {
     for (const ann of tier.annotations) {
+      if ([ann.slot1, ann.slot2].some((id) => id && !timeSlots.has(id))) missingSlots += 1;
       ann.slotIndex = ann.slot1 ? (slotIndexOf.get(ann.slot1) ?? null) : null;
       ann.endSlotIndex = ann.slot2 ? (slotIndexOf.get(ann.slot2) ?? null) : null;
       ann.beginMs = ann.slot1 ? (timeSlots.get(ann.slot1) ?? null) : null;
@@ -337,6 +340,8 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     // The file carries our exporter's placeholder mark and its times are still
     // all the export's, so they were dropped.
     placeholderTimes,
+    // How many annotations name a time slot the file does not have.
+    missingSlots,
   };
 }
 

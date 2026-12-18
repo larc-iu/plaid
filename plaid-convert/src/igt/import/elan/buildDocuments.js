@@ -2049,6 +2049,19 @@ function buildGroup(files, nodes, roles, options = {}) {
       );
     }
 
+    if (eaf.missingSlots) {
+      docWarnings.push(
+        change(
+          message(
+            '{n, plural, one {# annotation names a time slot the file does not have. Its time is not imported.} other {# annotations name a time slot the file does not have. Their times are not imported.}}',
+            { n: eaf.missingSlots },
+          ),
+          CHANGE.BAD_TIMES,
+          { n: eaf.missingSlots },
+        ),
+      );
+    }
+
     stats.sentences += sentences.length;
     stats.words += words.length;
 

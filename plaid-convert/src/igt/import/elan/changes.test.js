@@ -24,6 +24,18 @@ const eaf = (name) => `<?xml version="1.0" encoding="UTF-8"?>
 </ANNOTATION_DOCUMENT>`;
 
 describe('the changes of an import', () => {
+  it('counts an annotation naming a time slot the file does not have', () => {
+    const missing = eaf('a').replace(
+      'TIME_SLOT_REF1="t2" TIME_SLOT_REF2="t3"',
+      'TIME_SLOT_REF1="t9" TIME_SLOT_REF2="t3"',
+    );
+    const files = [readEaf(missing, 'a.eaf')];
+    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
+    const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
+    const bad = buildChanges(build).find((c) => c.kind === CHANGE.BAD_TIMES);
+    expect(bad).toMatchObject({ n: 1, items: [{ files: ['a.eaf'] }] });
+  });
+
   it('counts a sentence time that ends where it starts under its kind, with its file, and counts only the times kept', () => {
     const zero = eaf('a')
       .replace(
