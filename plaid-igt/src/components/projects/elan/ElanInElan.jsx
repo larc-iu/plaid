@@ -149,6 +149,7 @@ const TierRow = ({
   file,
   stretch,
   layout,
+  rtl,
   sample,
   names,
   problems,
@@ -224,6 +225,7 @@ const TierRow = ({
         <div
           className={cn('relative min-w-0 overflow-hidden', off && 'opacity-50')}
           style={lanes.length > 1 ? { minHeight: `${lanes.length * 18 + 6}px` } : undefined}
+          dir={rtl ? 'rtl' : undefined}
           aria-hidden
         >
           {annotations.map((a) => {
@@ -390,10 +392,18 @@ export const ElanInElan = ({
   useEffect(() => {
     if (scroller.current) scroller.current.scrollLeft = 0;
   }, [stretch]);
+  // A sentence whose first letter is of a right-to-left script is drawn
+  // from the right, every tier alike, as In Plaid shows it.
+  const first = String(sentences?.[index]?.value ?? '').match(/\p{L}/u)?.[0] ?? '';
+  const rtl =
+    /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(
+      first,
+    );
   const row = (r) => (
     <TierRow
       key={r.key}
       r={r}
+      rtl={rtl}
       speakers={speakers[r.key] ?? 1}
       namesCh={namesCh}
       file={file}

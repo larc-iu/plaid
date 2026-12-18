@@ -269,6 +269,17 @@ describe('the ELAN import', () => {
     expect(document.activeElement).toBe(nav('Previous sentence'));
   });
 
+  it('draws a right-to-left sentence from the right on every tier of a Structure tab', async () => {
+    const arabic = eaf().replace('hola mis amigos', 'كتب الولد رسالة');
+    await open([new File([arabic], 'a.eaf')]);
+    await toTab('Structure 1');
+    const tracks = [...view.container.querySelectorAll('[data-annotation]')].map((x) =>
+      x.parentElement.getAttribute('dir'),
+    );
+    expect(tracks.length).toBeGreaterThan(2);
+    expect(new Set(tracks)).toEqual(new Set(['rtl']));
+  });
+
   it('says no tier can be Glosses where none is on every morpheme', async () => {
     const plain = eaf()
       .split('\n')
