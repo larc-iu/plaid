@@ -321,7 +321,8 @@ class BaseAssistantService(ServiceCli, RecordOps, Approving, PageWrites, Turn, B
 
     def _fill(self, request_data: dict, response_helper) -> None:
         """The ``fill`` op (`core.fill`): one forced tool call, its arguments
-        checked against the schema and asked once more on a mismatch. Refused at the operator's spending limit as a
+        checked against the schema and asked once more on a mismatch, the
+        page told how far the call is through the progress channel. Refused at the operator's spending limit as a
         turn is. A request with no answer is one line in the log and an
         ``unfilled`` result naming why."""
         asked = fill_request(request_data)
@@ -336,7 +337,8 @@ class BaseAssistantService(ServiceCli, RecordOps, Approving, PageWrites, Turn, B
         try:
             answer, why = fill_mod.fill_answer(
                 self.cfg, fill_kwargs(self.cfg, task, data, schema), schema,
-                lambda: bool(getattr(response_helper, 'cancelled', False)))
+                lambda: bool(getattr(response_helper, 'cancelled', False)),
+                lambda state: response_helper.progress(0, '', **state))
         except Exception as e:  # noqa: BLE001 - whatever the model did, the page is told there is no answer
             traceback.print_exc()
             unfilled(response_helper, failure_why(e))

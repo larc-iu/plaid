@@ -35,7 +35,10 @@ class Helper:
     cancelled = False
 
     def __init__(self):
-        self.done, self.errors = [], []
+        self.done, self.errors, self.beats = [], [], []
+
+    def progress(self, percent, msg='', **extra):
+        self.beats.append(extra)
 
     def complete(self, data=None):
         self.done.append(data)
@@ -102,12 +105,12 @@ def test_the_answer_is_the_forced_tools_arguments_as_json_text(monkeypatch):
     assert done['kind'] == 'filled'
     assert json.loads(done['answer']) == rows
     # One call, forced to the one tool whose parameters are the page's schema,
-    # unstreamed, with no retries of the SDK's own.
+    # streamed, with no retries of the SDK's own.
     [kwargs] = fake.sent
     assert kwargs['tools'] == [{'type': 'function', 'function': {
         'name': fill.FILL_TOOL, 'description': 'Give the answer.', 'parameters': SCHEMA}}]
     assert kwargs['tool_choice'] == {'type': 'function', 'function': {'name': fill.FILL_TOOL}}
-    assert kwargs['max_retries'] == 0 and 'stream' not in kwargs
+    assert kwargs['max_retries'] == 0 and kwargs['stream'] is True
     assert kwargs['timeout'] == fill.FILL_TIMEOUT_S and kwargs['max_tokens'] == fill.FILL_MAX_TOKENS
     system, user = kwargs['messages']
     assert system['role'] == 'system' and fill.FILL_TOOL in system['content']
@@ -199,7 +202,9 @@ def test_the_fill_call_asks_for_the_least_reasoning_whatever_the_service_runs_wi
 
 def test_a_provider_that_refuses_the_request_is_asked_once_more_with_no_word_about_reasoning(monkeypatch):
     refused = agent.litellm.BadRequestError('thinking beside a forced tool', model='fake/model', llm_provider='fake')
-    answers = [refused, _answer('{"rows": [], "why": ""}')]
+    # Refused streamed, then unstreamed (an endpoint that refuses to stream is
+    # asked so), then asked again with no word about reasoning.
+    answers = [refused, refused, _answer('{"rows": [], "why": ""}')]
     sent = []
 
     def completion(**kwargs):
@@ -213,13 +218,15 @@ def test_a_provider_that_refuses_the_request_is_asked_once_more_with_no_word_abo
     helper = Helper()
     _service(None).process_request(_request(FakeClient()), helper)
     assert helper.done and helper.errors == []
-    assert [k.get('reasoning_effort') for k in sent] == [fill.FILL_EFFORT, None]
+    assert [k.get('reasoning_effort') for k in sent] == [fill.FILL_EFFORT, fill.FILL_EFFORT, None]
+    assert [k.get('stream', False) for k in sent] == [True, False, True]
 
 
 def test_a_second_refusal_is_an_answer_refused(monkeypatch):
     refused = agent.litellm.BadRequestError('no', model='fake/model', llm_provider='fake')
     helper, fake, _client = _run(monkeypatch, refused)
-    assert _unfilled(helper) == 'refused' and len(fake.sent) == 2
+    # Each ask streamed, then unstreamed.
+    assert _unfilled(helper) == 'refused' and len(fake.sent) == 4
 
 
 def test_a_provider_at_capacity_is_asked_again_after_a_wait(monkeypatch):
@@ -337,7 +344,7 @@ def test_a_second_answer_is_never_asked_for_again_and_a_mismatch_kept_is_one_lin
     if again == 'raises':
         def fake_call(**kwargs):
             fake.sent.append(kwargs)
-            if len(fake.sent) == 2:
+            if len(fake.sent) >= 2:
                 raise RuntimeError('provider down')
             return outs[0]
         monkeypatch.setattr(agent.litellm, 'completion', fake_call)
@@ -346,9 +353,153 @@ def test_a_second_answer_is_never_asked_for_again_and_a_mismatch_kept_is_one_lin
     helper = Helper()
     with caplog.at_level(logging.WARNING, logger='plaid_agent.core.fill'):
         _service().process_request(_request(FakeClient(), schema=json.dumps(TABLE)), helper)
-    assert len(fake.sent) == 2
+    # One ask more, streamed (a failed stream is asked once unstreamed).
+    assert [k.get('stream', False) for k in fake.sent].count(True) == 2
     # The second answer where it is one, else the first: what the model has.
     kept = worse if again == 'mismatch' else bad
     assert helper.done == [{'kind': 'filled', 'answer': json.dumps(kept)}]
     [line] = [r.getMessage() for r in caplog.records if r.name == 'plaid_agent.core.fill']
     assert line == 'fill: answer does not match its schema (mismatch)'
+
+
+# --- how far a fill is, told to the page while it runs ---------------------------
+
+def _chunk(reasoning=None, arguments=None, name=None, finish=None):
+    """One streamed chunk: some reasoning, or a piece of the tool's arguments."""
+    calls = None
+    if arguments is not None:
+        calls = [NS(index=0, id='a1' if name else None, function=NS(name=name, arguments=arguments))]
+    delta = NS(content=None, reasoning_content=reasoning, tool_calls=calls)
+    return NS(choices=[NS(delta=delta, finish_reason=finish)], usage=None, model='fake/model')
+
+
+class Streamed:
+    """The model's answers, each a list of chunks streamed with a pause
+    between them, one list for each call; or an exception to raise."""
+
+    def __init__(self, *answers, pause=0.12, refuse_stream=False):
+        self.answers = list(answers)
+        self.pause = pause
+        self.refuse_stream = refuse_stream
+        self.sent = []
+
+    def __call__(self, **kwargs):
+        self.sent.append(kwargs)
+        if kwargs.get('stream') and self.refuse_stream:
+            raise RuntimeError('streaming is not supported')
+        out = self.answers.pop(0)
+        if isinstance(out, BaseException):
+            raise out
+        if not kwargs.get('stream'):
+            args = ''.join(c.choices[0].delta.tool_calls[0].function.arguments
+                           for c in out if c.choices[0].delta.tool_calls)
+            return _answer(args)
+        return self._stream(out)
+
+    def _stream(self, chunks):
+        import time
+        for c in chunks:
+            time.sleep(self.pause)
+            yield c
+
+
+def _pieces(answer, reasoning=()):
+    """An answer streamed after some reasoning, the arguments in three pieces."""
+    text = json.dumps(answer)
+    third = len(text) // 3
+    return ([_chunk(reasoning=r) for r in reasoning]
+            + [_chunk(arguments=text[:third], name=fill.FILL_TOOL), _chunk(arguments=text[third:2 * third]),
+               _chunk(arguments=text[2 * third:], finish='tool_calls')])
+
+
+@pytest.fixture
+def quick_polls(monkeypatch):
+    # The waiting thread reads the counts at each look for a stop.
+    monkeypatch.setattr(agent, 'STOP_POLL_S', 0.05)
+
+
+def _run_streamed(monkeypatch, fake, schema=SCHEMA):
+    monkeypatch.setattr(agent.litellm, 'completion', fake)
+    helper = Helper()
+    _service().process_request(_request(FakeClient(), schema=json.dumps(schema)), helper)
+    return helper
+
+
+def _phases(beats):
+    out = []
+    for b in beats:
+        if not out or out[-1] != b['phase']:
+            out.append(b['phase'])
+    return out
+
+
+def test_the_page_hears_sent_then_thinking_then_writing_with_counts_and_no_text(monkeypatch, quick_polls):
+    answer = {'rows': [{'tier': 't1'}], 'why': 'tx holds the text.'}
+    fake = Streamed(_pieces(answer, reasoning=['The tiers ', 'are these.']))
+    helper = _run_streamed(monkeypatch, fake)
+    assert helper.done == [{'kind': 'filled', 'answer': json.dumps(answer)}]
+    assert _phases(helper.beats) == ['sent', 'thinking', 'writing']
+    assert helper.beats[0] == {'phase': 'sent'}
+    # Only a phase and a count: nothing of the model's text.
+    assert all(set(b) <= {'phase', 'chars'} for b in helper.beats)
+    thinking = [b['chars'] for b in helper.beats if b['phase'] == 'thinking']
+    writing = [b['chars'] for b in helper.beats if b['phase'] == 'writing']
+    assert thinking == sorted(thinking) and thinking[-1] <= len('The tiers are these.')
+    assert writing == sorted(writing) and 0 < writing[-1] <= len(json.dumps(answer))
+    # Each beat a change: never the same state twice in a row.
+    assert all(a != b for a, b in zip(helper.beats, helper.beats[1:]))
+
+
+def test_the_counts_reach_the_page_at_most_twice_a_second(monkeypatch):
+    # The real look for a stop, half a second, and a chunk every 50 ms.
+    answer = {'rows': [], 'why': 'x' * 60}
+    text = json.dumps(answer)
+    chunks = [_chunk(arguments=text[i:i + 3], name=fill.FILL_TOOL if i == 0 else None)
+              for i in range(0, len(text), 3)]
+    fake = Streamed(chunks, pause=0.05)
+    import time
+    began = time.monotonic()
+    helper = _run_streamed(monkeypatch, fake)
+    took = time.monotonic() - began
+    assert helper.done[0]['kind'] == 'filled'
+    writing = [b for b in helper.beats if b['phase'] == 'writing']
+    assert len(chunks) > 20 and len(writing) <= took * 2 + 1
+
+
+def test_an_endpoint_that_will_not_stream_leaves_the_page_at_sent_until_the_result(monkeypatch, quick_polls):
+    answer = {'rows': [], 'why': ''}
+    fake = Streamed(_pieces(answer), refuse_stream=True)
+    helper = _run_streamed(monkeypatch, fake)
+    assert helper.done == [{'kind': 'filled', 'answer': json.dumps(answer)}]
+    assert helper.beats == [{'phase': 'sent'}]
+    assert [k.get('stream', False) for k in fake.sent] == [True, False]
+
+
+def test_a_second_ask_is_its_own_phase_with_its_own_count(monkeypatch, quick_polls):
+    bad = {'say': 'tx', 'set': [{'tier': 'tx', 'becomes': 'sentences'}]}
+    good = {'say': 'tx', 'set': [{'tier': 't1', 'becomes': 'sentences'}]}
+    fake = Streamed(_pieces(bad), _pieces(good))
+    helper = _run_streamed(monkeypatch, fake, schema=TABLE)
+    assert helper.done == [{'kind': 'filled', 'answer': json.dumps(good)}]
+    assert _phases(helper.beats) == ['sent', 'writing', 'again']
+    again = [b['chars'] for b in helper.beats if b['phase'] == 'again']
+    assert again[0] == 0 and again == sorted(again)
+
+
+def test_a_stop_while_the_model_writes_ends_the_request_stopped(monkeypatch, quick_polls):
+    from plaid_client.services import ServiceCancelled
+
+    class Stopping(Helper):
+        def progress(self, percent, msg='', **extra):
+            super().progress(percent, msg, **extra)
+            if extra['phase'] == 'writing':
+                raise ServiceCancelled('stopped')
+
+    answer = {'rows': [], 'why': 'x' * 40}
+    fake = Streamed(_pieces(answer))
+    monkeypatch.setattr(agent.litellm, 'completion', fake)
+    helper = Stopping()
+    with pytest.raises(ServiceCancelled):
+        _service().process_request(_request(FakeClient()), helper)
+    # Asked once, and nothing told the page an answer or a failure.
+    assert len(fake.sent) == 1 and helper.done == [] and helper.errors == []

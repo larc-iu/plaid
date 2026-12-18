@@ -4,7 +4,7 @@ An app asks its assistant to fill a form it would otherwise leave to the
 reader, such as the tier mapping of an ELAN import. The page sends what the
 model is to do, the data it reads, and a JSON schema of the answer. The
 service makes one model call, forced to call one tool whose parameters are
-that schema, and returns the tool's arguments as they came. It reads nothing
+that schema, and returns the tool's arguments. It reads nothing
 of the project, writes nothing, keeps no record and runs no other tool.
 
 The answer is checked against the schema (:func:`schema_errors`). One that
@@ -26,6 +26,10 @@ Result data:
     {kind: 'unfilled', why}    no answer, ``why`` one of :data:`WHY`, for the
                                page to say in its own words
 
+While the call runs, the page is told how far it is through the service's
+progress channel (:class:`FillProgress`): a phase and a count, never any of
+the model's text.
+
 Each request with no answer is one line in the service's log, its ``why``
 and nothing of the request or the answer, and so is an answer returned that
 does not match its schema.
@@ -36,12 +40,11 @@ A service that takes it advertises ``extras.fill`` = :data:`FILL_PROTOCOL`.
 import json
 import logging
 import time
-from dataclasses import replace
 from typing import Any, Callable, Dict, Optional
 
 import litellm
 
-from .agent import ModelConfig, _provider_kwargs, _watched
+from .agent import ModelConfig, TurnCancelled, _provider_kwargs, _watched
 
 logger = logging.getLogger(__name__)
 
@@ -136,11 +139,96 @@ def fill_kwargs(cfg: ModelConfig, task: str, data: str, schema: Dict[str, Any]) 
     return kwargs
 
 
-def _fill_call(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], bool]):
-    """The call: once, unstreamed, watched for a stop, and charged to the
-    operator's spending limit as every model call is (`_watched`). Tests
-    stand in for it."""
-    return _watched(replace(cfg, stream=False), kwargs, lambda t: None, cancelled)
+class FillProgress:
+    """What the page is told while a fill's call runs, through ``report``
+    (the service's progress channel), each time it changes: a phase and a
+    count, never any of the model's text.
+
+    - ``{phase: 'sent'}``: the request went to the model, nothing back yet.
+      A call the endpoint would not stream stays so until it ends.
+    - ``{phase: 'thinking', chars}``: the characters of reasoning the endpoint
+      streams apart from the answer, before any of the answer.
+    - ``{phase: 'writing', chars}``: the characters of the answer so far, the
+      tool's arguments and any text.
+    - ``{phase: 'again', chars}``: the model asked once more after an answer
+      that does not match the schema, ``chars`` that answer's so far.
+
+    The counts are read where the call waits for a stop, every
+    ``STOP_POLL_S`` (half a second), so at most two a second reach the page.
+    The result ends it as before."""
+
+    def __init__(self, report: Callable[[Dict[str, Any]], None]):
+        self._report = report
+        self._last: Optional[Dict[str, Any]] = None
+        self.again = False
+        #: The stop the progress channel raised, kept to raise once the call
+        #: is let go.
+        self.stop: Optional[BaseException] = None
+        self.chars = self.thought = 0
+
+    def state(self) -> Dict[str, Any]:
+        """The phase and count now."""
+        if self.again:
+            return {'phase': 'again', 'chars': self.chars}
+        if self.chars:
+            return {'phase': 'writing', 'chars': self.chars}
+        if self.thought:
+            return {'phase': 'thinking', 'chars': self.thought}
+        return {'phase': 'sent'}
+
+    def emit(self) -> None:
+        """Tell the page the state when it changed. Raises as the channel
+        does: a stop is a checkpoint."""
+        now = self.state()
+        if now != self._last:
+            self._last = now
+            self._report(now)
+
+    def delta(self, d: Any) -> None:
+        """Count one streamed delta, on the call's thread."""
+        reasoning = getattr(d, 'reasoning_content', None)
+        if isinstance(reasoning, str):
+            self.thought += len(reasoning)
+        content = getattr(d, 'content', None)
+        if isinstance(content, str):
+            self.chars += len(content)
+        for c in getattr(d, 'tool_calls', None) or []:
+            args = getattr(getattr(c, 'function', None), 'arguments', None)
+            if isinstance(args, str):
+                self.chars += len(args)
+
+    def call(self, cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], bool]):
+        """One try, its counts from nothing, the page told as it goes. A stop
+        the channel raises lets the call go, as a stop does, and is raised
+        once it is let go."""
+        self.chars = self.thought = 0
+        self.emit()
+
+        def watch() -> bool:
+            if self.stop is None:
+                try:
+                    self.emit()
+                except BaseException as e:  # noqa: BLE001 - the channel's stop, raised below
+                    self.stop = e
+            return self.stop is not None or cancelled()
+
+        try:
+            return _watched(cfg, kwargs, lambda t: None, watch, on_delta=self.delta)
+        except TurnCancelled:
+            if self.stop is not None:
+                raise self.stop
+            raise
+
+
+def _fill_call(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], bool],
+               progress: Optional[FillProgress] = None):
+    """The call: once, streamed unless the operator turned streaming off,
+    watched for a stop, and charged to the operator's spending limit as
+    every model call is (`_watched`). An endpoint that refuses to stream is
+    asked again unstreamed (`_complete_once`). ``progress`` hears it go."""
+    if progress is None:
+        return _watched(cfg, kwargs, lambda t: None, cancelled)
+    return progress.call(cfg, kwargs, cancelled)
 
 
 #: The waits, in seconds, before a fill is sent again after the provider
@@ -148,28 +236,30 @@ def _fill_call(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[],
 FILL_WAITS = (3, 6, 12)
 
 
-def _fill_patient(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], bool]):
+def _fill_patient(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], bool],
+                  progress: Optional[FillProgress] = None):
     """The call, sent again after each of :data:`FILL_WAITS` while the
     provider answers that it is at capacity."""
     for wait in FILL_WAITS:
         try:
-            return _fill_call(cfg, kwargs, cancelled)
+            return _fill_call(cfg, kwargs, cancelled, progress)
         except litellm.RateLimitError:
             if cancelled():
                 raise
             time.sleep(wait)
-    return _fill_call(cfg, kwargs, cancelled)
+    return _fill_call(cfg, kwargs, cancelled, progress)
 
 
-def fill_call(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], bool]):
+def fill_call(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], bool],
+              progress: Optional[FillProgress] = None):
     """The fill's call with the least reasoning, and once more with no word
     about reasoning when the provider refuses the request: some refuse
     thinking beside a forced tool, and some do not know the setting. A
     provider at capacity is asked again after a wait."""
     try:
-        return _fill_patient(cfg, {**kwargs, 'reasoning_effort': FILL_EFFORT}, cancelled)
+        return _fill_patient(cfg, {**kwargs, 'reasoning_effort': FILL_EFFORT}, cancelled, progress)
     except litellm.BadRequestError:
-        return _fill_patient(cfg, kwargs, cancelled)
+        return _fill_patient(cfg, kwargs, cancelled, progress)
 
 
 def fill_outcome(resp) -> tuple:
@@ -252,13 +342,16 @@ FILL_MISMATCH = ('These arguments do not match the schema:\n{errors}\n'
 
 
 def fill_answer(cfg: ModelConfig, kwargs: Dict[str, Any], schema: Dict[str, Any],
-                cancelled: Callable[[], bool]) -> tuple:
+                cancelled: Callable[[], bool],
+                report: Optional[Callable[[Dict[str, Any]], None]] = None) -> tuple:
     """``(answer, why)`` as :func:`fill_outcome` gives it, the answer checked
     against ``schema``. An answer that does not match is sent back once as the
     tool's result with :func:`schema_errors`, and the second answer is taken
     if it is a JSON object, else the first, matching or not. A mismatch kept
-    is one line in the log. The call raises as :func:`fill_call` does."""
-    resp = fill_call(cfg, kwargs, cancelled)
+    is one line in the log. The call raises as :func:`fill_call` does.
+    ``report`` hears how far the calls are (:class:`FillProgress`)."""
+    progress = FillProgress(report) if report is not None else None
+    resp = fill_call(cfg, kwargs, cancelled, progress)
     answer, why = fill_outcome(resp)
     if answer is None:
         return None, why
@@ -274,8 +367,10 @@ def fill_answer(cfg: ModelConfig, kwargs: Dict[str, Any], schema: Dict[str, Any]
         {'role': 'tool', 'tool_call_id': call_id,
          'content': FILL_MISMATCH.replace('{errors}', '\n'.join(errors)).replace('{tool}', FILL_TOOL)},
     ]}
+    if progress is not None:
+        progress.again = True
     try:
-        second, _why = fill_outcome(fill_call(cfg, again, cancelled))
+        second, _why = fill_outcome(fill_call(cfg, again, cancelled, progress))
     except Exception:  # noqa: BLE001 - the first answer stands, as it came
         second = None
     if second is not None:

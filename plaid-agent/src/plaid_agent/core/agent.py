@@ -413,7 +413,8 @@ STOP_POLL_S = 0.5
 
 
 def _watched(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str], None],
-             cancelled: Callable[[], bool], on_thinking: Callable[[str], None] = lambda t: None):
+             cancelled: Callable[[], bool], on_thinking: Callable[[str], None] = lambda t: None,
+             on_delta: Optional[Callable[[Any], None]] = None):
     """One model call on a worker thread, so a stop is seen while the model
     is silent, as the model services see it (``plaid_client.workflows.llm``).
     Without this a stop waited for the call to end, up to two deadlines.
@@ -425,7 +426,10 @@ def _watched(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str], 
 
     Every try is charged to the operator's spending limit here, where it
     ends, whatever the turn does after (`charge_try`): a stopped call too,
-    once its answer arrives or its stream is closed."""
+    once its answer arrives or its stream is closed.
+
+    ``on_delta`` receives each streamed chunk's delta as it arrives, on the
+    call's thread, and none after a stop."""
     if cancelled():
         raise TurnCancelled()
     abandoned = threading.Event()
@@ -443,10 +447,16 @@ def _watched(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str], 
             if not abandoned.is_set():
                 on_thinking(t)
 
+    def delta(d: Any) -> None:
+        with gate:
+            if not abandoned.is_set() and on_delta is not None:
+                on_delta(d)
+
     def work():
         seen: Dict[str, Any] = {}
         try:
-            box['value'] = _complete_once(cfg, kwargs, text, abandoned, thinking, seen)
+            box['value'] = _complete_once(cfg, kwargs, text, abandoned, thinking, seen,
+                                          delta if on_delta is not None else None)
         except BaseException as e:  # handed to the waiting thread as is
             box['error'] = e
         finally:
@@ -569,7 +579,8 @@ def charge_try(cfg: ModelConfig, kwargs: Dict[str, Any], value: Any, error: Opti
 def _complete_once(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[str], None],
                    abandoned: Optional[threading.Event] = None,
                    on_thinking: Callable[[str], None] = lambda t: None,
-                   seen: Optional[Dict[str, Any]] = None):
+                   seen: Optional[Dict[str, Any]] = None,
+                   on_delta: Optional[Callable[[Any], None]] = None):
     """One model call. Streamed when configured: the text so far goes to
     ``on_text`` at intervals and the full response is rebuilt from the
     chunks at the end (tool calls included), so the caller reads it as it
@@ -595,7 +606,8 @@ def _complete_once(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[
     output cap. The stream is closed on every way out of this function.
 
     ``seen['chunks']`` is the stream's chunks as they arrive, for the charge
-    of a call that ends partway (`charge_try`)."""
+    of a call that ends partway (`charge_try`). ``on_delta`` receives each
+    chunk's delta as it is read, tool calls and all."""
     if not cfg.stream:
         return litellm.completion(**kwargs)
     chunks: List[Any] = []
@@ -622,6 +634,8 @@ def _complete_once(cfg: ModelConfig, kwargs: Dict[str, Any], on_text: Callable[[
             chunks.append(chunk)
             choices = getattr(chunk, 'choices', None) or []
             delta = getattr(choices[0], 'delta', None) if choices else None
+            if delta is not None and on_delta is not None:
+                on_delta(delta)
             piece = getattr(delta, 'content', None) if delta is not None else None
             if delta is not None and any(getattr(delta, k, None) for k in _NOT_TEXT_DELTAS):
                 seam = True
