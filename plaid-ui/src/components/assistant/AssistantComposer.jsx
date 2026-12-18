@@ -21,6 +21,19 @@ import { t, tx } from '../../lib/i18n.js';
 // Enter that sends: with the `@` list open Enter takes the highlighted row and
 // Escape closes the list, and neither sends. That is the one real risk in the
 // gesture, and both apps' specs assert it directly.
+// The most rows the box opens to for a first message handed to it.
+export const DRAFT_ROWS = 10;
+// Characters of a row, about, at the box's widest.
+const ROW_CHARS = 90;
+
+/** The rows a text takes in the box, its lines wrapped, 2 to DRAFT_ROWS. */
+const rowsFor = (text) => {
+  const rows = String(text ?? '')
+    .split('\n')
+    .reduce((n, line) => n + Math.max(1, Math.ceil([...line].length / ROW_CHARS)), 0);
+  return Math.min(DRAFT_ROWS, Math.max(2, rows));
+};
+
 export const AssistantComposer = ({
   client,
   projectId,
@@ -31,6 +44,9 @@ export const AssistantComposer = ({
   // Ask writes a reference into it from outside.
   text,
   setText,
+  // A first message was handed to the box: it opens tall enough to show it,
+  // up to DRAFT_ROWS.
+  tall = false,
   // The textarea itself, so the chat can put the caret back when a turn lands.
   inputRef,
   canSend,
@@ -298,7 +314,7 @@ export const AssistantComposer = ({
           // again after every answer.
           readOnly={!canSend}
           aria-disabled={!canSend || undefined}
-          rows={2}
+          rows={tall ? rowsFor(text) : 2}
           className="min-h-[2.5rem] flex-1 resize-none border-0 bg-transparent p-1 shadow-none focus-visible:ring-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         />
         {onAttach && (

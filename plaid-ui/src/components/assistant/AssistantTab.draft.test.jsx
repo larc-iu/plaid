@@ -16,6 +16,7 @@ const { renderComponent } = await import('../../test/renderComponent.jsx');
 const { ADAPTER, chatClient, flush } = await import('../../test/assistantChat.jsx');
 const { AssistantTab } = await import('./AssistantTab.jsx');
 const { assistantDraftState } = await import('./conversationParam.js');
+const { DRAFT_ROWS } = await import('./AssistantComposer.jsx');
 const { jobs, lastOpen, serviceCache } = await import('./jobs.js');
 
 const mount = (client, state) =>
@@ -50,6 +51,22 @@ describe('a first message handed to the Assistant tab', () => {
     expect(box(m).value).toBe(text);
     expect(client.messages.requestService).not.toHaveBeenCalled();
     await m.unmount();
+  });
+
+  it('opens the box tall enough to show it, up to the box’s most', async () => {
+    const client = chatClient({});
+    const text = ['Help me clean up “Story 1”.', 'What looks odd:', '- a: “x”', '- b: “y”'].join(
+      '\n',
+    );
+    const m = await mount(client, assistantDraftState(text));
+    await flush(m, 10);
+    expect(Number(box(m).getAttribute('rows'))).toBe(4);
+    await m.unmount();
+    const long = Array.from({ length: 30 }, (_, i) => `- line ${i}`).join('\n');
+    const n = await mount(chatClient({}), assistantDraftState(long));
+    await flush(n, 10);
+    expect(Number(box(n).getAttribute('rows'))).toBe(DRAFT_ROWS);
+    await n.unmount();
   });
 
   it('is not there when the link handed none', async () => {

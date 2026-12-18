@@ -241,6 +241,9 @@ export const AssistantChat = ({
 
   // --- the job in flight for the shown conversation ----------------------
   const [input, setInput] = useState('');
+  // A first message was handed over (`fresh.draft`): the box opens to show
+  // it, until a message is sent.
+  const [tall, setTall] = useState(false);
   // The files picked for the message being typed, each holding its own text
   // until the message is sent. Nothing of them is stored before that: a file
   // picked and then thought better of leaves nothing behind, and the parts are
@@ -558,7 +561,10 @@ export const AssistantChat = ({
     if (!fresh) return;
     freshFor.current = projectIdRef.current;
     startNew();
-    if (typeof fresh.draft === 'string') setInput(fresh.draft);
+    if (typeof fresh.draft === 'string') {
+      setInput(fresh.draft);
+      setTall(true);
+    }
     onFreshTaken?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fresh]);
@@ -728,6 +734,7 @@ export const AssistantChat = ({
       if (activeRef.current?.id !== base.id) return;
     }
     setInput('');
+    setTall(false);
     setAttachments([]);
     onClearFocus?.();
     // The display item carries the place as data, for the chip on the message.
@@ -1353,6 +1360,7 @@ export const AssistantChat = ({
           choice={choice}
           text={input}
           setText={setInput}
+          tall={tall}
           inputRef={inputRef}
           canSend={canSend}
           pendingPlan={pendingPlan}
