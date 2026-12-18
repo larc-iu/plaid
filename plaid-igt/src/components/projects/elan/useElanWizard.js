@@ -27,6 +27,7 @@ import {
 } from '@/import/elan/session';
 import { matchMediaFiles } from '@/import/elan/buildDocuments';
 import { readyRecordings } from '@/utils/readyRecordings';
+import { FormatError, joined, messageOf } from '../../../../../plaid-convert/src/messages.js';
 
 // sessionBuild, or null when it throws (a file it cannot build is said by
 // the problems and warnings the screen shows).
@@ -95,9 +96,20 @@ export function useElanWizard({ options, ignoredTokens = undefined, prepareOptio
         return [...prev, ...picked.filter((f) => !seen.has(`${f.name}:${f.size}`))];
       });
     }
+    // A file that cannot be read is said by its own error, which names it,
+    // and keeps none of the others out: they are added first.
     const parsed = [];
-    for (const file of eafs) parsed.push(await readAnnotationFile(file));
+    const refused = [];
+    for (const file of eafs) {
+      try {
+        parsed.push(await readAnnotationFile(file));
+      } catch (e) {
+        refused.push(e);
+      }
+    }
     if (parsed.length) setWizard((w) => addFiles(w, parsed));
+    if (refused.length === 1) throw refused[0];
+    if (refused.length) throw new FormatError(joined(refused.map(messageOf), ' '));
   };
 
   return {
