@@ -100,6 +100,8 @@ export const LEFT_OUT = Object.freeze({
   NOT_UNDER: 'notUnder',
   SEVERAL: 'several',
   NOT_SENTENCES: 'notSentences',
+  ABOVE: 'above',
+  NO_PARENT: 'noParent',
 });
 
 /** Who set a row: an assistant, or a person (whose rows an assistant changes only when answering their reply). */
@@ -197,26 +199,38 @@ function anchorOf(byKey, row, becomes) {
 
 // What a row may become where it sits, and why it may only be left out.
 // `onSentences` says a top row is on the very times of the sentences.
-function placeOf(byKey, row, becomes, suggested, onSentences) {
+// `above` says the row is above a row that is the sentences, and `aboveOn`
+// that it is a top row on that row's very times: a value on each sentence.
+// A tier with times of its own or dividing its parent's time may be the
+// sentences, whatever its parent is set to.
+function placeOf(byKey, row, becomes, suggested, { onSentences, above, aboveOn }) {
   // A file with no annotations at all keeps its top tier as the sentences:
   // it is a file without sentences, said so, alone and in a batch alike.
   if (!row.annotationCount && !row.parentKey && suggested === ROLES.UTTERANCE) {
     return { choices: [B.SENTENCES, B.OUT], why: null };
   }
   if (!row.annotationCount) return { choices: [B.OUT], why: LEFT_OUT.EMPTY };
+  if (row.orphan) return { choices: [B.OUT], why: LEFT_OUT.NO_PARENT };
+  if (above) {
+    return aboveOn
+      ? { choices: [B.ON_SENTENCE, B.OUT], why: null }
+      : { choices: [B.OUT], why: LEFT_OUT.ABOVE };
+  }
+  const place = placeUnder(byKey, row, becomes, suggested, onSentences);
+  if (!row.parentKey || !row.alignable || !row.stereotype || place.choices.includes(B.SENTENCES)) {
+    return place;
+  }
+  return { choices: [...place.choices.filter((c) => c !== B.OUT), B.SENTENCES, B.OUT], why: null };
+}
+
+function placeUnder(byKey, row, becomes, suggested, onSentences) {
   if (!row.parentKey && onSentences) {
     return { choices: [B.ON_SENTENCE, B.SENTENCES, B.OUT], why: null };
   }
   if (!row.parentKey) return { choices: [B.SENTENCES, B.OUT], why: null };
   if (isSegmentNumberTier(row)) return { choices: [B.OUT], why: LEFT_OUT.NUMBERS };
   const parent = becomes[row.parentKey];
-  // A time-aligned tier right under a top tier that is left out may be the
-  // sentences: a top tier of ids or of one span over the recording, and the
-  // utterances divided out under it.
   const above = byKey.get(row.parentKey);
-  if (above && !above.parentKey && parent === B.OUT && row.alignable) {
-    return { choices: [B.SENTENCES, B.OUT], why: LEFT_OUT.NOT_UNDER };
-  }
   const anchor = anchorOf(byKey, row, becomes);
   const level = anchor ? becomes[anchor.key] : null;
   // The rarer settings, only where the fixed rules gave them and the place
@@ -229,7 +243,13 @@ function placeOf(byKey, row, becomes, suggested, onSentences) {
         : suggested === ROLES.ORTHOGRAPHY && level === B.WORDS
           ? [B.SPELLING]
           : [];
-  if (isSubdivisionLike(row) && parent === B.SENTENCES) {
+  // The words may also divide a one-to-one tier of the sentences (a text
+  // under a tier of ids), read through it (buildDocuments.js wordsOn).
+  const viaOne =
+    above?.stereotype === 'Symbolic_Association' &&
+    above.parentKey &&
+    becomes[above.parentKey] === B.SENTENCES;
+  if (isSubdivisionLike(row) && (parent === B.SENTENCES || viaOne)) {
     return { choices: [B.WORDS, B.ON_SENTENCE, ...rare, B.OUT], why: null };
   }
   if (isSubdivisionLike(row) && parent === B.WORDS) {
@@ -298,39 +318,65 @@ export function rowsOf(t) {
     }
     return picks.get(at);
   };
+  // The words of a one-to-one tier of the sentences only where the
+  // sentences have no tier dividing them of their own.
+  const besideWords = (row, spine) =>
+    spine === B.WORDS &&
+    becomes[row.parentKey] !== B.SENTENCES &&
+    dividing(byKey.get(row.parentKey)?.parentKey).length > 0;
   // The top rows that are the sentences, decided first, so that a top row
   // on their very times is a value on each sentence whatever the order of
   // the tiers.
+  // So are the rows above a row that is the sentences, which can only be a
+  // value on each sentence (a top row on its very times) or left out.
   const tops = nodes.filter((n) => !n.parentKey && n.annotationCount > 0);
+  const aloneAsOf = (n) => n.alone?.split('\u0000')[0];
   const isSentences = (n) =>
-    t.set[n.key] ? t.set[n.key].becomes === B.SENTENCES : s.roles[n.key] === ROLES.UTTERANCE;
-  const sentenceTops = tops.filter(isSentences);
+    t.set[n.key]
+      ? t.set[n.key].becomes === B.SENTENCES
+      : aloneAsOf(n)
+        ? aloneAsOf(n) === B.SENTENCES
+        : s.roles[n.key] === ROLES.UTTERANCE;
   const files = s.files ?? [];
+  const above = new Map();
+  for (const n of nodes.filter((x) => x.parentKey && x.annotationCount > 0 && isSentences(x))) {
+    let up = byKey.get(n.parentKey);
+    for (let guard = 0; up && guard < 50; guard += 1) {
+      const on = !up.parentKey && onTimesOf(files, up, n);
+      above.set(up.key, (above.get(up.key) ?? true) && on);
+      up = up.parentKey ? byKey.get(up.parentKey) : null;
+    }
+  }
+  const sentenceTops = tops.filter((n) => isSentences(n) && !above.has(n.key));
   const onSentences = new Set(
     tops
-      .filter((n) => !sentenceTops.includes(n))
-      .filter((n) => sentenceTops.some((x) => onTimesOf(files, n, x)))
+      .filter((n) => sentenceTops.some((x) => x !== n && onTimesOf(files, n, x)))
       .map((n) => n.key),
   );
   const out = nodes.map((row) => {
     const suggested = s.roles[row.key] ?? ROLES.OFF;
     const on = onSentences.has(row.key);
-    const { choices, why } = placeOf(byKey, row, becomes, suggested, on);
+    const { choices, why } = placeOf(byKey, row, becomes, suggested, {
+      onSentences: on,
+      above: above.has(row.key),
+      aboveOn: above.get(row.key) === true,
+    });
     const spine = [B.WORDS, B.MORPHEMES].find((c) => choices.includes(c));
     const anchor = anchorOf(byKey, row, becomes);
     const sameAnchor =
       !anchor || (BECOMES_OF_ROLE[s.roles[anchor.key]] ?? B.OUT) === becomes[anchor.key];
-    const worked = on
-      ? B.ON_SENTENCE
-      : !spine
-        ? defaultOf(choices, suggested, sameAnchor)
-        : pickOf(spine, row.parentKey) === row.key
-          ? spine
-          : defaultOf(
-              choices.filter((c) => c !== spine),
-              suggested,
-              sameAnchor,
-            );
+    const worked =
+      (on && suggested !== ROLES.UTTERANCE) || above.get(row.key) === true
+        ? B.ON_SENTENCE
+        : !spine
+          ? defaultOf(choices, suggested, sameAnchor)
+          : pickOf(spine, row.parentKey) === row.key && !besideWords(row, spine)
+            ? spine
+            : defaultOf(
+                choices.filter((c) => c !== spine),
+                suggested,
+                sameAnchor,
+              );
     // A file's tiers are set in a batch as they are alone: a row's tiers
     // agree on that default (compareSchemas), and it stands.
     const [aloneAs, aloneName] = row.alone ? row.alone.split('\u0000') : [];

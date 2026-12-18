@@ -308,14 +308,15 @@ describe('a top tier on the very times of the sentences', () => {
     expect(build.documents[0].sentences.map((x) => x.fields.tx)).toEqual(['uno dos', 'tres']);
   });
 
-  it('is not offered as a value where one time differs', () => {
+  it('is not offered as a value where one time differs, and is its own sentences', () => {
     const text = pairOf({ words: false, translationFirst: false }).replace(
       'TIME_SLOT_REF1="t2" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>three',
       'TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>three',
     );
     const t = tableOf([['p.eaf', text]]);
     expect(row(t, 'tl').choices).toEqual([B.SENTENCES, B.OUT]);
-    expect(row(t, 'tl').becomes).toBe(B.OUT);
+    // Every top tier with text off the sentences' times is sentences.
+    expect(row(t, 'tl').becomes).toBe(B.SENTENCES);
   });
 });
 
@@ -408,18 +409,18 @@ describe('a top tier of one span over the recording', () => {
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
 </ANNOTATION_DOCUMENT>`;
 
-  it('lets the time-aligned tier under it be the sentences once it is left out, and builds them', () => {
+  it('lets the time-aligned tier under it be the sentences, leaving the span out, and builds them', () => {
     let t = tableOf([['a.eaf', spanEaf()]]);
     // As the fixed rules set it: span the sentences, utt its words, and the
-    // translation under the words, with nowhere to go.
+    // translation under the words, with nowhere to go. utt may be the
+    // sentences all the same.
     expect(row(t, 'span').becomes).toBe(B.SENTENCES);
-    expect(row(t, 'utt').choices).not.toContain(B.SENTENCES);
+    expect(row(t, 'utt').choices).toContain(B.SENTENCES);
     expect(row(t, 'free trans').choices).not.toContain(B.ON_SENTENCE);
-    t = setRow(t, keyOf(t, 'span'), { becomes: B.OUT });
-    // utt may be the sentences, and is left out until the person says so.
-    expect(row(t, 'utt').choices).toEqual([B.SENTENCES, B.OUT]);
-    expect(row(t, 'utt').becomes).toBe(B.OUT);
     t = setRow(t, keyOf(t, 'utt'), { becomes: B.SENTENCES });
+    // The span above them is no value of each: left out, and why.
+    expect(row(t, 'span').choices).toEqual([B.OUT]);
+    expect(row(t, 'span').why).toBe(LEFT_OUT.ABOVE);
     expect(row(t, 'wd').becomes).toBe(B.WORDS);
     expect(row(t, 'free trans').choices).toContain(B.ON_SENTENCE);
     t = setRow(t, keyOf(t, 'free trans'), { becomes: B.ON_SENTENCE, name: 'Translation' });

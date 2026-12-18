@@ -402,19 +402,29 @@ export const sessionProblems = (s) =>
 /**
  * Two tiers of one layout read into one field of one level: the build keeps
  * a field's values by its name, so one tier's would replace the other's.
- * Per-speaker tiers of one row are one tier here and never meet themselves.
+ * Per-speaker tiers of one row are one tier here and never meet themselves,
+ * nor do tiers under two different sentence tiers (two speakers'), as a
+ * sentence is of one of them.
  * Each problem's values carry `rows`, the row keys it names.
  */
 function sharedFields(s) {
   const out = new Map();
   for (const group of s.comparison.groups) {
     const rowsOf = new Map();
+    const byKey = new Map(group.nodes.map((n) => [n.key, n]));
+    const sentencesOf = (node) => {
+      for (let up = byKey.get(node.parentKey); up; up = byKey.get(up.parentKey)) {
+        const row = group.rowOf.get(up.key);
+        if (s.roles[row] === ROLES.UTTERANCE) return row;
+      }
+      return '';
+    };
     for (const node of group.nodes) {
       const row = group.rowOf.get(node.key);
       const scope = SCOPE_OF_ROLE[s.roles[row]];
       if (!scope) continue;
       const name = nameKey(s.fieldNames?.[row] || defaultFieldName(node)).trim();
-      const at = `${scope}\u0000${name}`;
+      const at = `${scope}\u0000${name}\u0000${sentencesOf(node)}`;
       if (!rowsOf.has(at)) rowsOf.set(at, new Map());
       rowsOf.get(at).set(row, nodeLabel(node));
     }

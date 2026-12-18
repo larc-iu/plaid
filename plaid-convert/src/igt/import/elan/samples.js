@@ -5,7 +5,7 @@
 //
 // Pure, on the table and the files it read.
 
-import { BECOMES, groupsOf, rowsOf } from './table.js';
+import { BECOMES, groupsOf, LEFT_OUT, rowsOf } from './table.js';
 import { tierIdsIn } from './schema.js';
 import { firstWith, openingOf, openings, sentencesOf, stretchOf } from './stretch.js';
 
@@ -161,7 +161,11 @@ export const OVERVIEW_OPEN_ROWS = 25;
  * row set to anything else, or with a problem, is shown in place.
  */
 export const foldedOut = (row, problems = []) =>
-  row.preset === BECOMES.OUT && row.becomes === BECOMES.OUT && problems.length === 0;
+  row.preset === BECOMES.OUT &&
+  row.becomes === BECOMES.OUT &&
+  problems.length === 0 &&
+  // A tier above the sentences stays at the head of its tree.
+  row.why !== LEFT_OUT.ABOVE;
 
 /**
  * The Overview's sections: one for each top tier, with every row under it,

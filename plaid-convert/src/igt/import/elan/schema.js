@@ -181,6 +181,8 @@ export function tierSchema(eaf, canonical = null) {
         annotationCount: 0,
         filledCount: 0,
         manyPerParent: false,
+        // It names a parent tier the file does not have.
+        orphan: Boolean(tier.parentRef && !parent),
       };
       nodes.set(key, node);
     }
@@ -723,7 +725,7 @@ export function compareSchemas(files, canonical = null, defaults = null) {
   const list = [...groups.values()].sort(
     (a, b) => b.files.length - a.files.length || byCodePoint(firstName(a), firstName(b)),
   );
-  for (const group of list) group.roles = suggestRoles(group.nodes);
+  for (const group of list) group.roles = suggestRoles(group.nodes, group.files);
   // Across every group, not just the largest: a name misspelled in one file is
   // exactly what splits a batch in two, and that pair is the one worth showing.
   const misses = nearMisses(list.flatMap((g) => g.nodes));
@@ -942,11 +944,27 @@ const rankRoots = (roots, nodes) => {
  * (`W-Spch`, `K-Spch`) rather than by `@participant`, and dropping the others
  * would silently discard a speaker.
  */
-export function suggestRoles(nodes) {
+export function suggestRoles(nodes, files = []) {
   const roles = {};
   for (const n of nodes) roles[n.key] = ROLES.OFF;
   const childrenOf = (key) => nodes.filter((n) => n.parentKey === key);
   const isSubdivision = isSubdivisionTier;
+  // A top tier of one annotation in each file over every sentence of the
+  // tiers taken (a title, a span over the recording) is no speaker's.
+  const spansAll = (n, taken) =>
+    files.every((file) => {
+      const byId = new Map(file.tiers.map((x) => [x.id, x]));
+      const own = tierIdsIn(n, file.fileName).flatMap((id) => byId.get(id)?.annotations ?? []);
+      if (!own.length) return true;
+      if (own.length > 1 || own[0].beginMs == null || own[0].endMs == null) return false;
+      return taken.every((u) =>
+        tierIdsIn(u, file.fileName).every((id) =>
+          (byId.get(id)?.annotations ?? []).every(
+            (a) => a.beginMs == null || (a.beginMs >= own[0].beginMs && a.endMs <= own[0].endMs),
+          ),
+        ),
+      );
+    });
 
   // A top-level tier with no text holds no sentences. ELAN's own FLEx import
   // writes one (a paragraph tier of blank, time-aligned annotations) with the
@@ -967,15 +985,23 @@ export function suggestRoles(nodes) {
   const roots = rankRoots(candidates, nodes);
   if (!roots.length) return roles;
 
-  // EXACTLY ONE utterance tier is ever suggested. Mapping several is supported
-  // (a corpus may give each speaker a whole tier tree named by prefix rather
-  // than by @participant), but that is a decision the user makes in the mapping
-  // table, never a guess made here. An earlier version took every sibling root
-  // of the same shape. Across twelve real files that rule never once found a
-  // second speaker, and it did merge two unrelated tiers into one utterance
-  // stream: an Abui fixture's `Phrase` and `phrase`, which differ only in case.
-  // Guessing that two tiers are the same voice is not ours to do.
+  // The best of them is the sentences, and so is every other one that is
+  // not on the times of one taken (onTimesOf: that is a field of each
+  // sentence): each speaker's sentences, whatever the tier is named. A
+  // speaker's sentences are never left out by default (ruled 2026-12-18).
+  // Two names that differ only in case (an Abui fixture's `Phrase` and
+  // `phrase`) are a near miss the person decides on first.
   const utterances = [roots[0]];
+  for (const n of roots.slice(1)) {
+    if (
+      !n.parentKey &&
+      n.filledCount > 0 &&
+      !utterances.some((u) => onTimesOf(files, n, u)) &&
+      !spansAll(n, utterances)
+    ) {
+      utterances.push(n);
+    }
+  }
 
   for (const utterance of utterances) {
     roles[utterance.key] = ROLES.UTTERANCE;
@@ -1099,12 +1125,12 @@ export function onTimesOf(files, node, sentences) {
 }
 
 /**
- * Whether a top tier set as a sentence field is on the very times of a top
- * tier set as the sentences (onTimesOf).
+ * Whether a top tier set as a sentence field is on the very times of a tier
+ * set as the sentences, a top tier or one under it (onTimesOf).
  */
 export const topFieldOnSentences = (files, nodes, roles, node) =>
   !node.parentKey &&
-  nodes.some((n) => !n.parentKey && roles[n.key] === ROLES.UTTERANCE && onTimesOf(files, node, n));
+  nodes.some((n) => roles[n.key] === ROLES.UTTERANCE && onTimesOf(files, node, n));
 
 /**
  * What refuses one tree's mapping, each a message. `sentences: false` leaves
@@ -1126,8 +1152,18 @@ export function validateRoles(nodes, roles, { sentences = true, files = [] } = {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   const roleOfParent = (node) =>
     node.parentKey ? roles[byKey.get(node.parentKey)?.key] : undefined;
+  // The words divide the sentences, or a one-to-one tier of them (a text
+  // under a tier of ids), read through it.
+  const viaOne = (node) => {
+    const parent = node.parentKey ? byKey.get(node.parentKey) : null;
+    return (
+      parent?.stereotype === 'Symbolic_Association' &&
+      parent.parentKey &&
+      roles[parent.parentKey] === ROLES.UTTERANCE
+    );
+  };
   for (const node of of(ROLES.WORD)) {
-    if (roleOfParent(node) !== ROLES.UTTERANCE) {
+    if (roleOfParent(node) !== ROLES.UTTERANCE && !viaOne(node)) {
       problems.push(
         message('"{tier}" is words, so its parent tier must be sentences.', {
           tier: nodeLabel(node),

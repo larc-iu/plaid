@@ -1158,6 +1158,22 @@ function buildGroup(files, nodes, roles, options = {}) {
       }
       return out;
     };
+    // The words of a sentence: on its tier, or on a one-to-one tier under it
+    // (a text under a tier of ids), read through that tier (pathTo).
+    const wordsOn = (ann, tier) => {
+      const out = [];
+      for (const node of wordNodes) {
+        let a = ann;
+        let at = tier;
+        for (const step of pathTo(tier, node).slice(0, -1)) {
+          a = childrenOn(a, at, [step])[0];
+          if (!a) break;
+          at = tierOfAnnotation.get(a.id) ?? at;
+        }
+        if (a) for (const w of childrenOn(a, at, [node])) out.push(w);
+      }
+      return out;
+    };
     // A Symbolic_Association holds at most one child per parent. A tier with
     // more, chosen as a field, gives each parent its values joined with a
     // space, in their order, none dropped, and is said once per tier with
@@ -1220,7 +1236,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       const pieces = [];
       const words = [];
       let unplaced = 0;
-      for (const w of childrenOn(uttAnn, uttTier, wordNodes)) {
+      for (const w of wordsOn(uttAnn, uttTier)) {
         const form = String(w.value ?? '')
           .replace(SPACES, ' ')
           .trim();
@@ -1448,7 +1464,7 @@ function buildGroup(files, nodes, roles, options = {}) {
             .replace(SPACES, ' ')
             .trim();
           if (own) {
-            const forms = formsOf(childrenOn(ann, tier, wordNodes));
+            const forms = formsOf(wordsOn(ann, tier));
             countFound(nodeOfTier.get(tier.id).key, own, forms);
             const named = forms.filter(Boolean);
             differs = named.length > 0 && !placesExactly(own, named);
@@ -1568,7 +1584,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       // (placingSpelling), and the piece is then read decomposed throughout.
       let decomposed = false;
       if (!u.rebuilt && wordNodes.length && text) {
-        const forms = formsOf(childrenOn(u.ann, u.tier, wordNodes));
+        const forms = formsOf(wordsOn(u.ann, u.tier));
         const spelled = placingSpelling(text, forms, exactly);
         ({ text, decomposed } = spelled);
       }
@@ -1749,7 +1765,7 @@ function buildGroup(files, nodes, roles, options = {}) {
           endU16: piece.beginU16 + w.at + w.length,
         }));
       } else if (wordNodes.length) {
-        wordAnns = childrenOn(piece.ann, piece.tier, wordNodes);
+        wordAnns = wordsOn(piece.ann, piece.tier);
         const forms = formsOf(wordAnns).map((f) => spelledAs(piece, f));
         // Our own export writes each word as it stands in the text, so a word
         // that holds a space ("West Bengal") is placed where its text is. When

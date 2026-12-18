@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
 import { sessionBuild } from './session.js';
-import { addFiles, rowsOf, startTable, tableSession } from './table.js';
+import { addFiles, BECOMES, LEFT_OUT, rowsOf, setRow, startTable, tableSession } from './table.js';
 
 // An .eaf of tiers given as `[id, type, parent, annotations, participant]`,
 // each annotation `[value, from, to]` (ms) on a time-aligned tier, else
@@ -269,6 +269,130 @@ const FILES = {
     ['RoySam', 'top', null, [['3', 2000, 2900]]],
     ['utt-rs', 'timesub', 'RoySam', [['hola', 2000, 2900]]],
   ]),
+  // Sentences of ids, the text under them and the words under the text
+  // (RP4 H2).
+  'ids-text.eaf': eaf([
+    [
+      'ref',
+      'top',
+      null,
+      [
+        ['001', 0, 900],
+        ['002', 1000, 1900],
+      ],
+    ],
+    [
+      'tx',
+      'assoc',
+      'ref',
+      [
+        ['los perros', 0],
+        ['ladran', 1],
+      ],
+    ],
+    [
+      'wd',
+      'sub',
+      'tx',
+      [
+        ['los', 0],
+        ['perros', 0],
+        ['ladran', 1],
+      ],
+    ],
+    [
+      'ft',
+      'assoc',
+      'ref',
+      [
+        ['the dogs', 0],
+        ['bark', 1],
+      ],
+    ],
+  ]),
+  // Two speakers' tiers named apart, overlapping (RP4 H1).
+  'tx-ab.eaf': eaf([
+    [
+      'tx-A',
+      'top',
+      null,
+      [
+        ['los perros', 0, 900],
+        ['ladran', 1000, 1900],
+      ],
+      'A',
+    ],
+    [
+      'wd-A',
+      'sub',
+      'tx-A',
+      [
+        ['los', 0],
+        ['perros', 0],
+        ['ladran', 1],
+      ],
+      'A',
+    ],
+    [
+      'tx-B',
+      'top',
+      null,
+      [
+        ['un gato', 500, 1400],
+        ['maúlla', 1500, 2400],
+      ],
+      'B',
+    ],
+    [
+      'wd-B',
+      'sub',
+      'tx-B',
+      [
+        ['un', 0],
+        ['gato', 0],
+        ['maúlla', 1],
+      ],
+      'B',
+    ],
+  ]),
+  // One annotation over the recording, the utterances under it (RP4 H3).
+  'span.eaf': eaf([
+    ['recording', 'top', null, [['', 0, 2000]]],
+    [
+      'utterance',
+      'timesub',
+      'recording',
+      [
+        ['los perros', 0, 900],
+        ['un gato', 900, 2000],
+      ],
+    ],
+    [
+      'translation',
+      'assoc',
+      'utterance',
+      [
+        ['the dogs', 0],
+        ['a cat', 1],
+      ],
+    ],
+  ]),
+  // Two top tiers on the same times, one with a translation, one with
+  // morphemes (RP3 F9).
+  'parallel.eaf': eaf([
+    ['text0', 'top', null, [['los perros', 0, 900]]],
+    ['trans', 'assoc', 'text0', [['the dogs', 0]]],
+    ['text1', 'top', null, [['los perros', 0, 900]]],
+    [
+      'morph',
+      'sub',
+      'text1',
+      [
+        ['lo', 0],
+        ['-s', 0],
+      ],
+    ],
+  ]),
   // A blank sentence over words with text.
   'blank.eaf': eaf([
     ['tx', 'top', null, [['', 0, 900]]],
@@ -338,5 +462,70 @@ describe('a file in a batch', () => {
     const d = defaultsIn(tableOf(['ref-doreco.eaf', 'ref-orth.eaf']), 'ref-orth.eaf');
     expect(d.orth[0]).toBe('words');
     expect(d.morph[0]).toBe('morphemes');
+  });
+
+  it('takes every speaker’s top tier as sentences, whatever its name', () => {
+    const t = tableOf(['tx-ab.eaf']);
+    const d = defaultsIn(t, 'tx-ab.eaf');
+    expect([d['tx-A'][0], d['tx-B'][0], d['wd-B'][0]]).toEqual(['sentences', 'sentences', 'words']);
+    expect(documentIn(t, 'tx-ab.eaf').sentences).toHaveLength(4);
+  });
+
+  it('reads the words under the text of a tier of ids, keeping the ids', () => {
+    const t = tableOf(['ids-text.eaf']);
+    expect(defaultsIn(t, 'ids-text.eaf').wd[0]).toBe('words');
+    const doc = documentIn(t, 'ids-text.eaf');
+    expect(doc.body).toBe('los perros\nladran');
+    expect(doc.sentences.map((x) => x.fields.ref)).toEqual(['001', '002']);
+    expect(doc.words.map((w) => [...doc.body].slice(w.begin, w.end).join(''))).toEqual([
+      'los',
+      'perros',
+      'ladran',
+    ]);
+  });
+
+  it('offers Sentences on a time-aligned tier under a span, and leaves the span out, saying why', () => {
+    let t = tableOf(['span.eaf']);
+    const key = (label) => rowsOf(t).find((r) => r.label === label).key;
+    expect(rowsOf(t).find((r) => r.label === 'utterance').choices).toContain(BECOMES.SENTENCES);
+    t = setRow(t, key('utterance'), { becomes: BECOMES.SENTENCES });
+    const span = rowsOf(t).find((r) => r.label === 'recording');
+    expect([span.choices, span.why]).toEqual([[BECOMES.OUT], LEFT_OUT.ABOVE]);
+    const translation = rowsOf(t).find((r) => r.label === 'translation');
+    expect(translation.becomes).toBe(BECOMES.ON_SENTENCE);
+    const doc = documentIn(t, 'span.eaf');
+    expect(doc.sentences.map((x) => x.fields.translation)).toEqual(['the dogs', 'a cat']);
+  });
+
+  it('makes a top tier above the sentences a value of each where it has their times', () => {
+    let t = tableOf(['two-tops.eaf']);
+    const key = (label) => rowsOf(t).find((r) => r.label === label).key;
+    t = setRow(t, key('utt'), { becomes: BECOMES.SENTENCES });
+    const top = rowsOf(t).find((r) => r.label === 'AvisSam');
+    expect([top.choices, top.becomes]).toEqual([
+      [BECOMES.ON_SENTENCE, BECOMES.OUT],
+      BECOMES.ON_SENTENCE,
+    ]);
+    const doc = documentIn(t, 'two-tops.eaf');
+    expect(doc.sentences.map((x) => x.fields.AvisSam ?? null)).toEqual(['1', '2', null]);
+  });
+
+  it('offers a top tier set to Sentences on the times of another its value again', () => {
+    let t = tableOf(['parallel.eaf']);
+    const key = (label) => rowsOf(t).find((r) => r.label === label).key;
+    expect(rowsOf(t).find((r) => r.label === 'text1').becomes).toBe(BECOMES.ON_SENTENCE);
+    t = setRow(t, key('text1'), { becomes: BECOMES.SENTENCES });
+    expect(rowsOf(t).find((r) => r.label === 'text1').choices).toContain(BECOMES.ON_SENTENCE);
+    expect(rowsOf(t).find((r) => r.label === 'text0').becomes).toBe(BECOMES.SENTENCES);
+  });
+
+  it('leaves out a tier whose parent the file lacks, saying so, and counts its values', () => {
+    const text = FILES['plain.eaf'].replace(
+      'TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx"',
+      'TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="gone"',
+    );
+    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [readEaf(text, 'o.eaf')]);
+    const ft = rowsOf(t).find((r) => r.label === 'ft');
+    expect([ft.choices, ft.why]).toEqual([[BECOMES.OUT], LEFT_OUT.NO_PARENT]);
   });
 });

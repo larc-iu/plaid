@@ -281,6 +281,8 @@ describe('the "left out" fold', () => {
     // A problem to fix: in place.
     expect(foldedOut(r('a', 'out', 'out'), ['“a” holds no text.'])).toBe(false);
     expect(foldedOut(r('a', 'onSentence', 'onSentence'))).toBe(false);
+    // Above the sentences: at the head of its tree.
+    expect(foldedOut({ ...r('a', 'out', 'out'), why: 'above' })).toBe(false);
   });
 
   it('gives a section to a top row a person set, though the rules leave it out', () => {
