@@ -17,14 +17,14 @@ import {
  * @param project  the project as the screen read it
  * @param build  what the answers build, or null
  * @param glossFields  the names of the fields answered as the gloss
- * @param posFields  the names of the fields answered as the part of speech
+ * @param entryFields  the names of the fields kept once per vocabulary entry
  * @returns {{target, counts, reading, failed}}  `target` the project's
  *   vocabulary the entries go into, null for a new one, `counts`
  *   `{entries, links}`, null while there is no gloss or the vocabulary is
  *   being read or could not be, `reading` while it is being read for a
  *   gloss, and `failed` when it could not be
  */
-export function useImportVocabulary({ client, project, build, glossFields, posFields }) {
+export function useImportVocabulary({ client, project, build, glossFields, entryFields }) {
   const target = useMemo(() => vocabularyTarget(project), [project]);
   const [read, setRead] = useState(null);
   const [failed, setFailed] = useState(null);
@@ -43,12 +43,12 @@ export function useImportVocabulary({ client, project, build, glossFields, posFi
       cancelled = true;
     };
   }, [client, target]);
-  const key = [...glossFields, '', ...posFields].join('\u0000');
+  const key = [...glossFields, '', ...entryFields].join('\u0000');
   const wanted = !!build && glossFields.length > 0;
   const missing = !!target && read?.id !== target.id;
   const counts = useMemo(() => {
     if (!wanted || missing) return null;
-    const fields = vocabularyFields(project, read, { glossFields, posFields });
+    const fields = vocabularyFields(project, read, { glossFields, entryFields });
     return analysisCounts(groupAnalysis(build.documents, { ...fields, existing: read?.items }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [build, key, project, target, read]);

@@ -1,23 +1,10 @@
-// The ELAN wizard's state in React: the pure wizard (import/elan/wizard.js),
-// the recordings picked beside the files, and what the answers build. Every
-// answer goes through the wizard's own `answer`, as an assistant's would.
+// The ELAN import's state in React: the pure table (import/elan/table.js),
+// the recordings picked beside the files, and what the table builds. Every
+// change of a row goes through the table's own `setRow`, as an assistant's
+// does.
 
 import { useMemo, useState } from 'react';
-import {
-  addFiles,
-  answer,
-  answerRow,
-  back,
-  chooseLexical,
-  dropFile,
-  goTo,
-  next,
-  pagesOf,
-  questionsOf,
-  startWizard,
-  undecidedPairs,
-  wizardSession,
-} from '@/import/elan/wizard';
+import { addFiles, dropFile, setRow, startTable, tableSession } from '@/import/elan/table';
 import {
   partitionPicked,
   readAnnotationFile,
@@ -41,38 +28,26 @@ const buildOf = (session, options) => {
 };
 
 /**
- * @param options  the wizard's (startWizard): the project's `fields` by
- *   scope, `newName`, and `schema` (adoptBatch's skipEmptyTiers, namesFor).
- *   Read once.
+ * @param options  the table's (startTable): the project's `fields` by
+ *   level, `glossField`, and `schema` (adoptBatch's skipEmptyTiers,
+ *   namesFor). Read once.
  * @param ignoredTokens  the stored ignored-tokens rule of the project.
  * @param prepareOptions  prepareRecording's, for a test to say what the
  *   browser plays.
  */
-export function useElanWizard({ options, ignoredTokens = undefined, prepareOptions = undefined }) {
-  const [wizard, setWizard] = useState(() => startWizard(options));
+export function useElanTable({ options, ignoredTokens = undefined, prepareOptions = undefined }) {
+  const [table, setTable] = useState(() => startTable(options));
   const [mediaFiles, setMediaFiles] = useState([]);
   // The recording being converted to PCM WAV, by name, or null.
   const [decoding, setDecoding] = useState(null);
   const [recordMediaName, setRecordMediaName] = useState(RECORD_MEDIA_NAME_BY_DEFAULT);
 
-  const files = wizard.session.files;
+  const files = table.session.files;
   const media = useMemo(() => matchMediaFiles(files || [], mediaFiles), [files, mediaFiles]);
-  const questions = useMemo(() => questionsOf(wizard), [wizard]);
-  const pages = useMemo(() => pagesOf(wizard), [wizard]);
-  const session = useMemo(() => wizardSession(wizard), [wizard]);
-  const shown = useMemo(() => wizardSession(wizard, { preview: true }), [wizard]);
-  const buildOptions = { media, recordMediaName, ignoredTokens };
-  // What the import builds, and what the step's preview builds: the answers
-  // up to the step.
+  const session = useMemo(() => tableSession(table), [table]);
   const build = useMemo(
-    () => buildOf(session, buildOptions),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => buildOf(session, { media, recordMediaName, ignoredTokens }),
     [session, media, recordMediaName, ignoredTokens],
-  );
-  const previewBuild = useMemo(
-    () => (shown === session ? build : buildOf(shown, buildOptions)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [shown, session, build, media, recordMediaName, ignoredTokens],
   );
 
   /**
@@ -107,15 +82,13 @@ export function useElanWizard({ options, ignoredTokens = undefined, prepareOptio
         refused.push(e);
       }
     }
-    if (parsed.length) setWizard((w) => addFiles(w, parsed));
+    if (parsed.length) setTable((t) => addFiles(t, parsed));
     if (refused.length === 1) throw refused[0];
     if (refused.length) throw new FormatError(joined(refused.map(messageOf), ' '));
   };
 
   return {
-    wizard,
-    questions,
-    pages,
+    table,
     files,
     mediaFiles,
     setMediaFiles,
@@ -125,20 +98,13 @@ export function useElanWizard({ options, ignoredTokens = undefined, prepareOptio
     setRecordMediaName,
     session,
     build,
-    previewBuild,
     problems: useMemo(() => sessionProblems(session), [session]),
-    undecidedPairs: undecidedPairs(wizard),
     readFiles,
-    removeEaf: (fileName) => setWizard((w) => dropFile(w, fileName)),
+    removeEaf: (fileName) => setTable((t) => dropFile(t, fileName)),
     removeMedia: (file) => setMediaFiles((prev) => prev.filter((f) => f !== file)),
-    answer: (id, value, opts) => setWizard((w) => answer(w, id, value, opts)),
-    // A row of the Other tiers page, and its gloss and part-of-speech question.
-    answerRow: (key, value) => setWizard((w) => answerRow(w, key, value)),
-    chooseLexical: (pageId, flag, row) => setWizard((w) => chooseLexical(w, pageId, flag, row)),
-    // A wizard in place of this one, as an assistant's turn makes it.
-    replace: setWizard,
-    next: () => setWizard(next),
-    back: () => setWizard(back),
-    goTo: (id) => setWizard((w) => goTo(w, id)),
+    /** A person's setting of a row, `{becomes, name}`. */
+    setRow: (key, value) => setTable((t) => setRow(t, key, value)),
+    // A table in place of this one, as an assistant's turn makes it.
+    replace: setTable,
   };
 }

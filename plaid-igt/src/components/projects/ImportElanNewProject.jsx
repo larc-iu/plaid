@@ -1,8 +1,8 @@
 // "New project from ELAN": the project is made first, with a name and
 // nothing else (import/elan/plan.js planEmptyElanProject), and the ELAN
-// wizard then opens inside it (ImportElanWizard), the same wizard that adds
+// import then opens inside it (ImportElanWizard), the same import that adds
 // documents to any project. What the files need, fields and orthographies
-// and document metadata, the wizard's import adds.
+// and document metadata, the import adds.
 
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';

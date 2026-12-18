@@ -1,10 +1,10 @@
-// What the wizard's assistant noticed in the files, on the finished import:
+// What the import's assistant noticed in the files, on the finished import:
 // each thing with one example, and a link to the project's Assistant tab with
 // a first message written from them, for the person to send there. The
-// wizard's assistant never edits data: a cleanup goes through the project's
+// import's assistant never edits data: a cleanup goes through the project's
 // assistant and its plans. With no assistant online for the project, the
 // lines alone. The assistant's words in its turns are never read for this:
-// the lines come from its structured list (wizardTurn.js `noticed`).
+// the lines come from its structured list (tableTurn.js `noticed`).
 
 import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/ui/button';
@@ -40,7 +40,7 @@ function firstMessage(noticed, documents) {
 }
 
 /**
- * The finished import of the wizard: AdditionDone, and under its result what
+ * The finished ELAN import: AdditionDone, and under its result what
  * the assistant noticed, with Clean up as the page's first action when the
  * project's assistant is online. With nothing noticed, or no document made
  * (every file kept as an earlier import left it), AdditionDone alone.

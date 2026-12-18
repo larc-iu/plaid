@@ -1,10 +1,10 @@
-// "Add documents from ELAN": the ELAN wizard (elan/ElanWizard.jsx) inside a
+// "Add documents from ELAN": the ELAN import (elan/ElanImport.jsx) inside a
 // project that already exists, which a new project from ELAN also opens
 // once it has made the project (ImportElanNewProject).
 //
 // Adding documents may add fields, which is a maintainer's to do. The screen
 // waits for the project, so a reader who came by address never sees the
-// wizard, and a project whose import did not finish does not open here.
+// import, and a project whose import did not finish does not open here.
 
 import { useEffect, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
@@ -20,7 +20,7 @@ import { readImportState } from '@/domain/igtConfig';
 import { Panel } from './ImportPanels.jsx';
 import { useMaintainersOnly } from './useMaintainersOnly.js';
 import { UnfinishedImportScreen } from './UnfinishedImport.jsx';
-import { ElanWizard } from './elan/ElanWizard.jsx';
+import { ElanImport } from './elan/ElanImport.jsx';
 
 export const ImportElanWizard = () => {
   useDocumentTitle(t('Add documents from ELAN'));
@@ -63,7 +63,7 @@ export const ImportElanWizard = () => {
     return <UnfinishedImportScreen client={client} project={project} />;
   }
 
-  // As wide as a list page: the last step is a table of every tier.
+  // As wide as a list page: the file drawn as ELAN shows it beside the preview.
   return (
     <div className={LIST_PAGE_WIDTH}>
       <div className="flex flex-col gap-4">
@@ -78,7 +78,7 @@ export const ImportElanWizard = () => {
           ]}
         />
         <h1 className={TYPE.page}>{t('Add documents from ELAN')}</h1>
-        <ElanWizard
+        <ElanImport
           client={client}
           project={project}
           onProject={setProject}

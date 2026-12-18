@@ -1,10 +1,10 @@
 // "Add documents from Praat or subtitles": import Praat TextGrids and
 // subtitle files (.srt, .vtt) into a project that already exists. ELAN files
-// have a wizard of their own (ImportElanWizard), and a .eaf chosen here is
+// have a screen of their own (ImportElanWizard), and a .eaf chosen here is
 // not read: the screen says where it goes.
 //
 // The batch is read and mapped by the shared useElanBatch + ElanTierReview,
-// and run by useElanAdditionRun, which the ELAN wizard runs too. Two things
+// and run by useElanAdditionRun, which the ELAN import runs too. Two things
 // are particular here.
 //
 // FIELDS ARE THE PROJECT'S. A tier maps onto a field this project already has,
