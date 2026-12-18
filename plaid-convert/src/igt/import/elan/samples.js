@@ -206,6 +206,13 @@ export function overviewSections(rows, problemsOf = () => [], first = null) {
     }
     at.get(top.key).rows.push(r);
   }
+  // Sections of one name, their top tiers of different types, each say
+  // their type, so that they can be told apart (RP12 F9).
+  const named = new Map();
+  for (const s of out) named.set(s.label, (named.get(s.label) ?? 0) + 1);
+  for (const s of out) {
+    if (named.get(s.label) > 1) s.type = byKey.get(s.key)?.row?.typeRef ?? null;
+  }
   if (first?.size) {
     for (const s of out) {
       s.rows = [
@@ -227,7 +234,10 @@ export function overviewSections(rows, problemsOf = () => [], first = null) {
  */
 export function openAtFirst(sections, filesOf) {
   const rows = sections.reduce((n, s) => n + s.rows.length, 0);
-  if (rows <= OVERVIEW_OPEN_ROWS) return new Set(sections.map((s) => s.key));
+  // One section is all there is: it is open, however long (RP10 F8).
+  if (rows <= OVERVIEW_OPEN_ROWS || sections.length === 1) {
+    return new Set(sections.map((s) => s.key));
+  }
   let best = null;
   for (const s of sections) {
     const more = best ? filesOf(s.key) - filesOf(best.key) : 1;

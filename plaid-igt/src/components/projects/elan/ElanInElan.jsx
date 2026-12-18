@@ -654,7 +654,8 @@ const Sections = ({ rows, samples, problemsOf, firstToChoose, sectionsOpen, onSe
         })
       : null;
     const marked = s.rows.some((r) => r.by === BY.ASSISTANT);
-    const label = [s.label, tiers, files, marked ? t('Set by assistant') : null]
+    const type = s.type ? t('tier type {type}', { type: s.type }) : null;
+    const label = [s.label, type, tiers, files, marked ? t('Set by assistant') : null]
       .filter(Boolean)
       .join(', ');
     return (
@@ -673,6 +674,7 @@ const Sections = ({ rows, samples, problemsOf, firstToChoose, sectionsOpen, onSe
             <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
           )}
           <span className="font-semibold text-[#b0271f]">{s.label}</span>
+          {type && <span className="text-[#444]">{type}</span>}
           <span className="text-muted-foreground">{tiers}</span>
           {files && (
             <span className="tabular-nums text-muted-foreground" title={listOf(sample.files)}>

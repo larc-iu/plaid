@@ -183,6 +183,20 @@ describe('the Overview’s sections', () => {
     ]);
   });
 
+  it('of one name say their top tier’s type, and only those (RP12 F9)', () => {
+    const typed = (key, label, typeRef) => ({ ...r(key), label, row: { typeRef } });
+    const s = overviewSections([
+      typed('a', 'ev', 'txt'),
+      typed('b', 'ev', 'default'),
+      typed('c', 'id', 'x'),
+    ]);
+    expect(s.map((x) => [x.label, x.type ?? null])).toEqual([
+      ['ev', 'txt'],
+      ['ev', 'default'],
+      ['id', null],
+    ]);
+  });
+
   it('put the rows not chosen when the screen opened first in their section, each part in tree order', () => {
     const rows = [r('tx', null, 'sentences'), r('wd', 'tx', 'words'), r('ft', 'tx'), r('nt', 'tx')];
     const s = overviewSections(rows, () => [], new Set(['ft', 'nt']));
@@ -203,8 +217,9 @@ describe('the Overview’s sections', () => {
     expect(
       openAtFirst([section('a', 10), section('b', 1), section('c', 15)], (k) => files[k]),
     ).toEqual(new Set(['c']));
-    // One section of 150 rows is not opened at first.
-    expect(openAtFirst([section('a', 150)], () => 1)).toEqual(new Set());
+    // One section of 150 rows, when it is all there is, is open (RP10 F8).
+    expect(openAtFirst([section('a', 150)], () => 1)).toEqual(new Set(['a']));
+    expect(openAtFirst([section('a', 150), section('b', 1)], () => 1)).toEqual(new Set());
     expect(OVERVIEW_OPEN_ROWS).toBe(25);
   });
 });
