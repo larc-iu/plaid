@@ -1,5 +1,5 @@
 import { test, expect, seedAuth } from './fixtures.js';
-import { makeClient } from './fixtureProject.js';
+import { makeClient, roleOf } from './fixtureProject.js';
 import { newElanProject, openWizard, chooseFiles, toReview, importAll } from './elanWizard.js';
 
 // A batch of .eaf files that differ: the sentence tier is "Phrase" in two
@@ -192,4 +192,118 @@ test('removing files gives every layout its own suggestion, never another layout
   await importAll(page, 3);
   const docs = await makeClient().projects.listDocuments(projectId);
   expect(docs.map((d) => d.name).sort()).toEqual(['n1', 'n2', 'p3']);
+});
+
+// Two files shaped as two DoReCo corpora are, made up: sentences `ref` in
+// time with `tx` and `ft` on them and words `wd` in time under them. Under the
+// words, s.eaf has a tier of single sounds `ph` only, and m.eaf has morphemes
+// `mb` in time with `gl` on them and its `ph` under the morphemes.
+const timed = (withMorphs) => {
+  const words = [
+    [
+      'los',
+      0,
+      800,
+      [
+        ['lo', 'the'],
+        ['-s', 'PL'],
+      ],
+    ],
+    [
+      'perros',
+      1000,
+      2000,
+      [
+        ['perro', 'dog'],
+        ['-s', 'PL'],
+      ],
+    ],
+  ];
+  const slots = [];
+  const tiers = { ref: [], tx: [], ft: [], wd: [], mb: [], gl: [], ph: [] };
+  let id = 0;
+  const span = (tier, from, to, value) => {
+    const a = `a${++id}`;
+    slots.push(
+      `<TIME_SLOT TIME_SLOT_ID="${a}s" TIME_VALUE="${from}"/><TIME_SLOT TIME_SLOT_ID="${a}e" TIME_VALUE="${to}"/>`,
+    );
+    tiers[tier].push(
+      `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${a}" TIME_SLOT_REF1="${a}s" TIME_SLOT_REF2="${a}e"><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`,
+    );
+    return a;
+  };
+  const on = (tier, of, value) =>
+    tiers[tier].push(
+      `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="a${++id}" ANNOTATION_REF="${of}"><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`,
+    );
+  const sounds = (text, from, to) => {
+    const letters = [...text.replace('-', '')];
+    const step = Math.floor((to - from) / letters.length);
+    letters.forEach((l, i) => span('ph', from + i * step, from + (i + 1) * step, l));
+  };
+  const ref = span('ref', 0, 2000, '1');
+  on('tx', ref, 'los perros');
+  on('ft', ref, 'the dogs');
+  for (const [form, from, to, morphs] of words) {
+    span('wd', from, to, form);
+    if (!withMorphs) {
+      sounds(form, from, to);
+      continue;
+    }
+    const half = Math.floor((to - from) / 2);
+    morphs.forEach(([m, g], i) => {
+      const [a, b] = [from + i * half, i ? to : from + half];
+      on('gl', span('mb', a, b, m), g);
+      sounds(m, a, b);
+    });
+  }
+  const tier = (t, parent) =>
+    `<TIER TIER_ID="${t}" LINGUISTIC_TYPE_REF="${t}"${parent ? ` PARENT_REF="${parent}"` : ''}>${tiers[t].join('')}</TIER>`;
+  const type = (t, c) =>
+    `<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="${t}" TIME_ALIGNABLE="${!c || c === 'Included_In'}"${c ? ` CONSTRAINTS="${c}"` : ''}/>`;
+  return Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${slots.join('')}</TIME_ORDER>
+${tier('ref')}${tier('tx', 'ref')}${tier('ft', 'ref')}${tier('wd', 'ref')}
+${withMorphs ? `${tier('mb', 'wd')}${tier('gl', 'mb')}${tier('ph', 'mb')}` : tier('ph', 'wd')}
+${type('ref')}${type('tx', 'Symbolic_Association')}${type('ft', 'Symbolic_Association')}${type('wd', 'Included_In')}${type('mb', 'Included_In')}${type('ph', 'Included_In')}${type('gl', 'Symbolic_Association')}
+</ANNOTATION_DOCUMENT>`);
+};
+
+test('two layouts that differ under the words are each asked their morphemes, and import together', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await page.goto('about:blank');
+  await seedAuth(page);
+  const projectId = await newElanProject(page, `elan under the words ${Date.now()}`);
+  projectIds.push(projectId);
+  await chooseFiles(page, [file('s.eaf', timed(false)), file('m.eaf', timed(true))]);
+  // Each layout's Morphemes step, with its own tiers: m.eaf's morphemes,
+  // and None for s.eaf, whose tier of sounds is no morphemes.
+  const morphemes = [];
+  await toReview(page, async (title) => {
+    if (title !== 'Morphemes') return;
+    const card = page.locator('form');
+    const files = (await card.textContent()).includes('m.eaf') ? 'm' : 's';
+    morphemes.push(files);
+    if (files === 's') await card.getByRole('radio', { name: /^None/ }).check();
+    else await card.getByRole('radio', { name: /^mb/ }).check();
+  });
+  expect(morphemes.sort()).toEqual(['m', 's']);
+  await importAll(page, 2);
+  const client = makeClient();
+  const docs = await client.projects.listDocuments(projectId);
+  expect(docs.map((d) => d.name).sort()).toEqual(['m', 's']);
+  // m.eaf's four morphemes, and none for s.eaf.
+  const morphemesOf = async (name) => {
+    const doc = await client.documents.get(docs.find((d) => d.name === name).id, true);
+    const layer = doc.textLayers
+      .flatMap((t) => t.tokenLayers)
+      .find((l) => roleOf(l) === 'morpheme');
+    return (layer?.tokens ?? []).length;
+  };
+  expect(await morphemesOf('m')).toBe(4);
+  expect(await morphemesOf('s')).toBe(0);
 });
