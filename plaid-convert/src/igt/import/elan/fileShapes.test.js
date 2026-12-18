@@ -303,7 +303,7 @@ describe('a top tier on the times of another', () => {
 });
 
 describe('a speaker with no word tier', () => {
-  it('is said', () => {
+  it('gets words from the text, as a file with no word tier does', () => {
     const TWO = `<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
 <HEADER TIME_UNITS="milliseconds"/>
@@ -314,10 +314,14 @@ describe('a speaker with no word tier', () => {
 ${Object.values(TYPES).join('')}
 </ANNOTATION_DOCUMENT>`;
     const build = sessionBuild(sessionOf(readEaf(TWO, 'l.eaf')), { media });
-    expect(build.documents[0].words).toHaveLength(2);
-    expect(losses(build)).toContain(
-      '1 sentence has no words: no word tier divides the tier "tx@B".',
-    );
+    const doc = build.documents[0];
+    expect(doc.words.map((w) => [...doc.body].slice(w.begin, w.end).join(''))).toEqual([
+      'uno',
+      'dos',
+      'tres',
+      'cuatro',
+    ]);
+    expect(losses(build).join('\n')).not.toContain('no words');
   });
 });
 

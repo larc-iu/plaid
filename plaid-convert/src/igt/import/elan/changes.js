@@ -16,7 +16,6 @@ export const CHANGE = Object.freeze({
   TEXT_FROM_WORDS: 'textFromWords',
   TEXT_DIFFERS: 'textDiffers',
   NO_SENTENCES: 'noSentences',
-  NO_WORDS: 'noWords',
   EMPTY_ANNOTATIONS: 'emptyAnnotations',
   UNDER_EMPTY: 'underEmpty',
   STRAY_ANNOTATIONS: 'strayAnnotations',

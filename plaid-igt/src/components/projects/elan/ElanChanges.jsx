@@ -23,8 +23,6 @@ const LINE = {
     ),
   [CHANGE.NO_SENTENCES]: (n) =>
     t('{n, plural, one {# file without sentences} other {# files without sentences}}', { n }),
-  [CHANGE.NO_WORDS]: (n) =>
-    t('{n, plural, one {# sentence without words} other {# sentences without words}}', { n }),
   [CHANGE.EMPTY_ANNOTATIONS]: (n) =>
     t('{n, plural, one {# empty annotation skipped} other {# empty annotations skipped}}', { n }),
   [CHANGE.UNDER_EMPTY]: (n) =>

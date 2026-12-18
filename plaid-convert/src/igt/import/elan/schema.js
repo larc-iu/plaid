@@ -1161,6 +1161,21 @@ export const topFieldOnSentences = (files, nodes, roles, node) =>
   nodes.some((n) => roles[n.key] === ROLES.UTTERANCE && onTimesOf(files, node, n));
 
 /**
+ * Whether a sentence field is a one-to-one tier (Symbolic_Association) of a
+ * top tier set as a sentence field on the sentences' very times: read
+ * through it, its value is on the same sentence.
+ */
+export const underTopField = (files, nodes, roles, node) => {
+  if (node.stereotype !== 'Symbolic_Association' || !node.parentKey) return false;
+  const parent = nodes.find((n) => n.key === node.parentKey);
+  return (
+    !!parent &&
+    roles[parent.key] === ROLES.SENTENCE_FIELD &&
+    topFieldOnSentences(files, nodes, roles, parent)
+  );
+};
+
+/**
  * What refuses one tree's mapping, each a message. `sentences: false` leaves
  * out the problem of no sentences, which a batch says with its files.
  * `files` are the tree's parsed files, which a top tier set as a sentence
@@ -1265,6 +1280,9 @@ export function validateRoles(
       // A top tier as a sentence field is read by the sentences' times
       // (buildDocuments.js), so it is one only on their very times.
       if (role === ROLES.SENTENCE_FIELD && topFieldOnSentences(files, nodes, roles, node)) continue;
+      // So is a one-to-one tier of such a top tier (a comment on an id),
+      // read through it.
+      if (role === ROLES.SENTENCE_FIELD && underTopField(files, nodes, roles, node)) continue;
       if (roles[anchorOf(nodes, node, roles)?.key] !== anchorRole) {
         problems.push(message(problem, { tier: nodeLabel(node) }));
       }

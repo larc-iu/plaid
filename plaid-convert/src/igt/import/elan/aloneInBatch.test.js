@@ -295,6 +295,51 @@ const FILES = {
       ],
     ],
   ]),
+  // The Upper Tanana shape: a top tier of ids, the utterance dividing its
+  // time, a translation of the utterance and a comment on the id (RP5 F1,
+  // F2, the review's D).
+  'ids-utt.eaf': eaf([
+    [
+      'AvisSam',
+      'top',
+      null,
+      [
+        ['1', 0, 900],
+        ['2', 1000, 1900],
+      ],
+      'W',
+    ],
+    [
+      'utt',
+      'timesub',
+      'AvisSam',
+      [
+        ['los perros', 0, 900],
+        ['ladran', 1000, 1900],
+      ],
+      'W',
+    ],
+    [
+      'free trans',
+      'assoc',
+      'utt',
+      [
+        ['the dogs', 0],
+        ['bark', 1],
+      ],
+      'W',
+    ],
+    [
+      'utt cmt',
+      'assoc',
+      'AvisSam',
+      [
+        ['a comment', 0],
+        ['', 1],
+      ],
+      'W',
+    ],
+  ]),
   'two-tops.eaf': eaf([
     [
       'AvisSam',
@@ -574,6 +619,32 @@ describe('a file in a batch', () => {
     expect([d.ID[0], d.Pause[0]]).toEqual(['onSentence', 'sentences']);
     expect(sessionProblems(tableSession(t))).toEqual([]);
     expect(documentIn(t, 'ids-blank.eaf').sentences).toEqual([]);
+  });
+
+  it('reads the Upper Tanana shape with its utterances set to Sentences: words from the text, every field kept', () => {
+    let t = tableOf(['ids-utt.eaf']);
+    const key = (label) => rowsOf(t).find((r) => r.label === label).key;
+    t = setRow(t, key('utt'), { becomes: BECOMES.SENTENCES });
+    const at = (label) => rowsOf(t).find((r) => r.label === label);
+    expect(at('AvisSam').becomes).toBe(BECOMES.ON_SENTENCE);
+    expect(at('free trans').becomes).toBe(BECOMES.ON_SENTENCE);
+    expect(at('utt cmt').becomes).toBe(BECOMES.ON_SENTENCE);
+    expect(sessionProblems(tableSession(t))).toEqual([]);
+    const doc = documentIn(t, 'ids-utt.eaf');
+    expect(doc.body).toBe('los perros\nladran');
+    expect(doc.words.map((w) => [...doc.body].slice(w.begin, w.end).join(''))).toEqual([
+      'los',
+      'perros',
+      'ladran',
+    ]);
+    expect(doc.sentences.map((x) => x.fields)).toEqual([
+      { AvisSam: '1', 'free trans': 'the dogs', 'utt cmt': 'a comment' },
+      { AvisSam: '2', 'free trans': 'bark' },
+    ]);
+    expect(doc.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([
+      [0, 0.9],
+      [1, 1.9],
+    ]);
   });
 
   it('makes a top tier above the sentences a value of each where it has their times', () => {

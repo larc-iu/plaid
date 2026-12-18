@@ -212,7 +212,7 @@ function anchorOf(byKey, row, becomes) {
 // that it is a top row on that row's very times: a value on each sentence.
 // A tier with times of its own or dividing its parent's time may be the
 // sentences, whatever its parent is set to.
-function placeOf(byKey, row, becomes, suggested, { onSentences, above, aboveOn }) {
+function placeOf(byKey, row, becomes, suggested, { onSentences, above, aboveOn, underAboveOn }) {
   // A file with no annotations at all keeps its top tier as the sentences:
   // it is a file without sentences, said so, alone and in a batch alike.
   if (!row.annotationCount && !row.parentKey && suggested === ROLES.UTTERANCE) {
@@ -225,6 +225,9 @@ function placeOf(byKey, row, becomes, suggested, { onSentences, above, aboveOn }
       ? { choices: [B.ON_SENTENCE, B.OUT], why: null }
       : { choices: [B.OUT], why: LEFT_OUT.ABOVE };
   }
+  // A one-to-one tier of a top tier above the sentences on their times (a
+  // comment on an id) is a value on each sentence too, read through it.
+  if (underAboveOn) return { choices: [B.ON_SENTENCE, B.OUT], why: null };
   const place = placeUnder(byKey, row, becomes, suggested, onSentences);
   if (!row.parentKey || !row.alignable || !row.stereotype || place.choices.includes(B.SENTENCES)) {
     return place;
@@ -363,17 +366,23 @@ export function rowsOf(t) {
   const out = nodes.map((row) => {
     const suggested = s.roles[row.key] ?? ROLES.OFF;
     const on = onSentences.has(row.key);
+    const underAboveOn =
+      row.stereotype === 'Symbolic_Association' &&
+      !!row.parentKey &&
+      above.get(row.parentKey) === true &&
+      becomes[row.parentKey] === B.ON_SENTENCE;
     const { choices, why } = placeOf(byKey, row, becomes, suggested, {
       onSentences: on,
       above: above.has(row.key),
       aboveOn: above.get(row.key) === true,
+      underAboveOn,
     });
     const spine = [B.WORDS, B.MORPHEMES].find((c) => choices.includes(c));
     const anchor = anchorOf(byKey, row, becomes);
     const sameAnchor =
       !anchor || (BECOMES_OF_ROLE[s.roles[anchor.key]] ?? B.OUT) === becomes[anchor.key];
     const worked =
-      (on && suggested !== ROLES.UTTERANCE) || above.get(row.key) === true
+      (on && suggested !== ROLES.UTTERANCE) || above.get(row.key) === true || underAboveOn
         ? B.ON_SENTENCE
         : !spine
           ? defaultOf(choices, suggested, sameAnchor)

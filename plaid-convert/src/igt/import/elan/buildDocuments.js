@@ -1205,12 +1205,21 @@ function buildGroup(files, nodes, roles, options = {}) {
       onTimes.set(node, at);
     }
     const fieldValueOn = (parentAnn, parentTier, node) => {
+      const timesKey = `${parentTier.participant ?? ''}\u0000${parentAnn.beginMs}\u0000${parentAnn.endMs}`;
       if (onTimes.has(node)) {
-        const key = `${parentTier.participant ?? ''}\u0000${parentAnn.beginMs}\u0000${parentAnn.endMs}`;
-        return onTimes.get(node).get(key)?.value?.trim() ?? '';
+        return onTimes.get(node).get(timesKey)?.value?.trim() ?? '';
       }
       let ann = parentAnn;
       let tier = parentTier;
+      // A one-to-one tier of such a top tier (a comment on an id) is read
+      // through that tier's annotation on the sentence's times.
+      const top = node.parentKey ? nodeByKey.get(node.parentKey) : null;
+      if (top && onTimes.has(top) && node.stereotype === 'Symbolic_Association') {
+        const topAnn = onTimes.get(top).get(timesKey);
+        if (!topAnn) return '';
+        ann = topAnn;
+        tier = tierOfAnnotation.get(topAnn.id) ?? tier;
+      }
       for (const step of pathTo(parentTier, node).slice(0, -1)) {
         ann = childrenOn(ann, tier, [step])[0];
         if (!ann) return '';
@@ -1455,6 +1464,16 @@ function buildGroup(files, nodes, roles, options = {}) {
     const differing = new Map();
     let unplacedWords = 0;
     const utteranceTiers = tiersOfNodes(eaf, utteranceNodes);
+    // A sentence tier with a word tier somewhere under it.
+    const underWords = new Set();
+    for (const w of tiersOfNodes(eaf, wordNodes)) {
+      let up = w.parentRef ? tierById.get(w.parentRef) : null;
+      for (let guard = 0; up && guard < 50; guard += 1) {
+        underWords.add(up.id);
+        up = up.parentRef ? tierById.get(up.parentRef) : null;
+      }
+    }
+    const hasWordTier = (tier) => underWords.has(tier.id);
     const speakerOfTier = tierSpeakers(utteranceTiers);
     for (const tier of utteranceTiers) {
       const ownTier = !fromWordsTiers.has(tier.id) && wordNodes.length > 0;
@@ -1534,30 +1553,6 @@ function buildGroup(files, nodes, roles, options = {}) {
       }
     }
     docWarnings.push(...unreadAnnotations());
-    // Where some tier is the words, a sentence tier of this file that no
-    // word tier divides (one speaker's tree has words, another's has none)
-    // gives sentences with no words.
-    if (wordNodes.length) {
-      const divided = new Set(tiersOfNodes(eaf, wordNodes).map((t) => t.parentRef));
-      const bare = utterances.filter((u) => !divided.has(u.tier.id));
-      if (bare.length) {
-        const bareTiers = [...new Set(bare.map((u) => u.tier.id))];
-        docWarnings.push(
-          change(
-            message(
-              '{n, plural, one {# sentence has} other {# sentences have}} no words: no word tier divides {tierCount, plural, one {the tier} other {the tiers}} {tiers}.',
-              {
-                n: bare.length,
-                tierCount: bareTiers.length,
-                tiers: bareTiers.map((id) => `"${id}"`).join(', '),
-              },
-            ),
-            CHANGE.NO_WORDS,
-            { n: bare.length, names: bareTiers },
-          ),
-        );
-      }
-    }
     // A sentence that is only a mark, of no letter or digit or all in angle
     // brackets as a pause mark ("<p:>") is, is kept as it is, and said, with
     // the marks it is made of.
@@ -1798,7 +1793,7 @@ function buildGroup(files, nodes, roles, options = {}) {
           beginU16: piece.beginU16 + w.at,
           endU16: piece.beginU16 + w.at + w.length,
         }));
-      } else if (wordNodes.length) {
+      } else if (wordNodes.length && hasWordTier(piece.tier)) {
         wordAnns = wordsOn(piece.ann, piece.tier);
         const forms = formsOf(wordAnns).map((f) => spelledAs(piece, f));
         // Our own export writes each word as it stands in the text, so a word
@@ -1860,7 +1855,10 @@ function buildGroup(files, nodes, roles, options = {}) {
         }
       } else {
         // The words the Tokenize tab would make of the utterance, under the
-        // rule of the project the import writes into.
+        // rule of the project the import writes into. So too where some
+        // tier is the words but none is under this sentence's tier (one
+        // speaker's tree has words, another's has none): its sentences are
+        // read as in a file with no word tier, never left without words.
         const whole = [{ start: 0, end: cpLength(piece.text) }];
         const u16 = (cp) => piece.beginU16 + cpSlice(piece.text, 0, cp).length;
         wordSpans = tokenizeText(piece.text, ignoredTokens, whole).map((t) => ({
