@@ -8,6 +8,8 @@ import {
   personEntry,
   REQUEST_CHARS,
   requestChars,
+  SAY_CHARS,
+  sayOf,
   turnEntry,
   turnRequest,
 } from './tableTurn.js';
@@ -165,6 +167,79 @@ describe('an answer', () => {
     expect(r.schema.required).toContain('asks');
     expect(applyTurn(t, { say: 'Is ft English?', asks: true, set: [] }, r).asks).toBe(true);
     expect(applyTurn(t, { say: 'Is ft English?', set: [] }, r).asks).toBe(false);
+  });
+
+  it('puts a setting with a field name on a tier whose name has a space', () => {
+    const t = tableOf([['a.eaf', eaf('free trans')]]);
+    const r = turnRequest(t);
+    const got = applyTurn(
+      t,
+      {
+        say: 'free trans is the translation.',
+        asks: false,
+        set: [{ tier: idOf(r, 'free trans'), becomes: 'on every sentence', name: 'Translation' }],
+        noticed: [],
+      },
+      r,
+    );
+    expect(got.set.map((x) => [x.tier, x.becomes, x.name])).toEqual([
+      ['free trans', B.ON_SENTENCE, 'Translation'],
+    ]);
+    expect(got.dropped).toEqual([]);
+    expect(row(got.table, 'free trans')).toMatchObject({ name: 'Translation', by: BY.ASSISTANT });
+  });
+
+  // The shape of a real file: utt divides the top tier in time, so the fixed
+  // rules make it the words, and free trans under it is a value on each word.
+  it('cannot put a tier under the words on every sentence, and says so', () => {
+    const timed = (id, s1, s2, v) =>
+      `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${s1}" TIME_SLOT_REF2="${s2}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+    const text = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="AvisSam" LINGUISTIC_TYPE_REF="top">${timed('a1', 't1', 't2', 'UTOLAF:001')}</TIER>
+<TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="utterance" PARENT_REF="AvisSam">${timed('u1', 't1', 't2', 'we hunt')}</TIER>
+<TIER TIER_ID="free trans" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref('f1', 'u1', 'We hunt.')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utterance" TIME_ALIGNABLE="true" CONSTRAINTS="Time_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+    const t = tableOf([['a.eaf', text]]);
+    expect(row(t, 'utt').becomes).toBe(B.WORDS);
+    const r = turnRequest(t);
+    expect(r.data.tiers.find((x) => x.tier === 'free trans').choices).not.toContain(
+      'on every sentence',
+    );
+    const got = applyTurn(
+      t,
+      {
+        say: 'I set free trans to a translation on each sentence.',
+        asks: false,
+        set: [{ tier: idOf(r, 'free trans'), becomes: 'on every sentence', name: 'ft' }],
+        noticed: [],
+      },
+      r,
+    );
+    expect(got.set).toEqual([]);
+    expect(got.dropped).toEqual(['free trans']);
+  });
+
+  it('keeps a sentence of at most 140 characters, and cuts a longer one at a word with nothing added', () => {
+    expect(SAY_CHARS).toBe(140);
+    const t = tableOf([['a.eaf', eaf()]]);
+    const r = turnRequest(t);
+    expect(r.schema.properties.say.maxLength).toBe(140);
+    const short = 'gl holds the meanings.';
+    expect(applyTurn(t, { say: ` ${short} `, set: [] }, r).say).toBe(short);
+    const long = `${'word '.repeat(27)}and then a second sentence nobody asked for.`;
+    const said = applyTurn(t, { say: long, set: [] }, r).say;
+    expect([...said].length).toBeLessThanOrEqual(140);
+    expect(said).toBe('word '.repeat(27) + 'and');
+    expect(long.startsWith(said)).toBe(true);
+    expect(sayOf('x'.repeat(150))).toBe('x'.repeat(140));
+    expect(sayOf(`${'é'.repeat(139)} ab`)).toBe('é'.repeat(139));
+    expect(sayOf(null)).toBe('');
   });
 
   it('that is empty, or not an object, is nothing', () => {
