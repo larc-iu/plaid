@@ -794,9 +794,10 @@ export function buildElanBatch(comparison, roles, options = {}) {
     built: buildGroup(group.files, group.nodes, groupRoles(group, roles), {
       ...options,
       fieldNames: groupValues(group, options.fieldNames || {}),
-      // The ELAN screen's table counts a Times only tier's text, which no
-      // document keeps, among the values left out.
-      timesTextLeftOut: Boolean(comparison.structural),
+      // The ELAN screen's table (structural): a Times only tier's text, which
+      // no document keeps, is counted among the values left out, and no tier
+      // is told by its name (a segment-number tier keeps its values too).
+      structural: Boolean(comparison.structural),
       notChosen: groupValues(
         group,
         Object.fromEntries([...(options.notChosen ?? [])].map((k) => [k, true])),
@@ -991,6 +992,9 @@ function batchWarnings(files, mediaByFile) {
 }
 
 function buildGroup(files, nodes, roles, options = {}) {
+  // A segment-number tier, told by its name, is not kept as a field, except
+  // on the ELAN screen's table, which tells no tier by its name.
+  const segmentNumbers = (node) => !options.structural && isSegmentNumberTier(node);
   const fieldNames = options.fieldNames || {};
   const mediaByFile = options.mediaByFile || null;
   const mediaTracks = options.mediaTracks || null;
@@ -1027,7 +1031,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     (n) =>
       fromWordsKeys.has(n.key) || files.some((f) => fromWordsIn.has(`${f.fileName}\u0000${n.key}`)),
   );
-  const keptNodes = fromWordsNodes.filter((n) => !isSegmentNumberTier(n));
+  const keptNodes = fromWordsNodes.filter((n) => !segmentNumbers(n));
   // The tiers written from their words in one file, and those kept.
   const fromWordsTiersIn = (eaf) =>
     new Set(
@@ -1098,7 +1102,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       const node = nodes.find((n) => n.tierIds?.includes(tier.id));
       const key = node ? node.key : null;
       const role = key ? (roles[key] ?? ROLES.OFF) : ROLES.OFF;
-      if (role !== ROLES.OFF && !(options.timesTextLeftOut && role === ROLES.ALIGNMENT)) continue;
+      if (role !== ROLES.OFF && !(options.structural && role === ROLES.ALIGNMENT)) continue;
       // A row not chosen yet is not left out: the import waits for it.
       if (key && options.notChosen?.[key]) continue;
       const filled = tier.annotations.filter((a) => String(a.value ?? '').trim()).length;
@@ -1120,7 +1124,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     const docWarnings = [...(eaf.warnings || [])];
     const fromWordsTiers = fromWordsTiersIn(eaf);
     const keptTiers = new Set(
-      [...fromWordsTiers].filter((id) => !isSegmentNumberTier(nodeOfTier.get(id))),
+      [...fromWordsTiers].filter((id) => !segmentNumbers(nodeOfTier.get(id))),
     );
 
     // Both indexes are built ONCE per file. tierOfAnnotation used to be rebuilt
@@ -1740,7 +1744,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       if (
         piece.rebuilt &&
         (keptTiers.has(piece.tier.id) ||
-          (piece.differs && !isSegmentNumberTier(nodeOfTier.get(piece.tier.id))))
+          (piece.differs && !segmentNumbers(nodeOfTier.get(piece.tier.id))))
       ) {
         const own = String(piece.ann.value ?? '').trim();
         kept = nameOf(nodeOfTier.get(piece.tier.id));
@@ -2037,7 +2041,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     for (const [node, n] of differing) {
       differed.add(node);
       docWarnings.push(
-        isSegmentNumberTier(node)
+        segmentNumbers(node)
           ? change(
               message(
                 '{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}}',
@@ -2286,7 +2290,7 @@ function buildGroup(files, nodes, roles, options = {}) {
         ...fieldsOf(keptNodes, 'Sentence'),
         ...fieldsOf(
           utteranceNodes.filter(
-            (n) => differed.has(n) && !keptNodes.includes(n) && !isSegmentNumberTier(n),
+            (n) => differed.has(n) && !keptNodes.includes(n) && !segmentNumbers(n),
           ),
           'Sentence',
         ),

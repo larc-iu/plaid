@@ -550,7 +550,10 @@ export function sessionBuild(
         : suggestTextFrom(n, first.read[n.key]);
       const isChosen = Object.hasOwn(chosen, n.key);
       const value = isChosen ? chosen[n.key] : suggested;
-      return [n.key, { value, suggested, chosen: isChosen, keepsField: keepsField(n) }];
+      // The ELAN screen's table tells no tier by its name: every sentence
+      // tier keeps its values as a field.
+      const keeps = blank || keepsField(n);
+      return [n.key, { value, suggested, chosen: isChosen, keepsField: keeps }];
     }),
   );
   // A row a person chose for takes the choice in every file. Otherwise each

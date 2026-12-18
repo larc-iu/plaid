@@ -428,7 +428,7 @@ describe('the session', () => {
       chosen: false,
     });
     expect(own.losses.map((l) => english(l.text))).toEqual([
-      '1 sentence of “A_phrase-segnum-ru” takes its text from the words, which are not all found in its text.',
+      '1 sentence of “A_phrase-segnum-ru” takes its text from the words, which are not all found in its text. That text is kept as the field “A_phrase-segnum-ru”.',
     ]);
     // Chosen from the words, every sentence is.
     t = setTextFrom(t, keyOf(t, 'A_phrase-segnum-ru'), TEXT_FROM.WORDS);
@@ -438,6 +438,9 @@ describe('the session', () => {
       chosen: true,
     });
     expect(fromWords.documents[0].body).toBe('los perros');
+    // Its numbers kept as a field like any tier's: no tier is told by its
+    // name on this screen.
+    expect(fromWords.documents[0].sentences[0].fields).toMatchObject({ 'A_phrase-segnum-ru': '1' });
   });
 
   it('takes a sentence’s text from its words where the sentence tier is blank', () => {
