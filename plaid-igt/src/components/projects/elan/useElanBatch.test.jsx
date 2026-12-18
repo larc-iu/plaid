@@ -64,12 +64,12 @@ const mount = async (options) => {
 const keyOf = (batch, baseName) => batch.nodes.find((n) => n.baseName === baseName)?.key;
 
 describe('useElanBatch mapping', () => {
-  it('suggests each speaker’s top tier as sentences', async () => {
+  it('suggests a role for one speaker only', async () => {
     const v = await mount();
     await v.step(() => v.read().readFiles(picked(TWO_SPEAKERS)));
     const batch = v.read();
     expect(batch.roles[keyOf(batch, 'Ana')]).toBe(ROLES.UTTERANCE);
-    expect(batch.roles[keyOf(batch, 'Bo')]).toBe(ROLES.UTTERANCE);
+    expect(batch.roles[keyOf(batch, 'Bo')]).toBe(ROLES.OFF);
     await v.unmount();
   });
 
