@@ -356,18 +356,21 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   // from the build: the screen never says a sentence's text comes from a
   // tier when it does not. (Those of a tier read from its own values have
   // their line among the build's losses.)
-  const fromWords = Object.entries(tbl.build?.textFrom ?? {}).flatMap(([key, e]) =>
-    e.value === TEXT_FROM.WORDS && e.fromWords > 0
-      ? [
-          t(
-            e.keepsField
-              ? '{n, plural, one {# sentence of “{tier}” takes its text from the words.} other {# sentences of “{tier}” take their text from the words.}} The values of the tier are kept as a sentence field.'
-              : '{n, plural, one {# sentence of “{tier}” takes its text from the words.} other {# sentences of “{tier}” take their text from the words.}}',
-            { n: e.fromWords, tier: rowOf(tbl.table, key)?.label ?? key },
+  const fromWords = Object.entries(tbl.build?.textFrom ?? {}).flatMap(([key, e]) => {
+    if (e.value !== TEXT_FROM.WORDS || !e.fromWords) return [];
+    const values = { n: e.fromWords, tier: rowOf(tbl.table, key)?.label ?? key };
+    return [
+      e.keepsField
+        ? t(
+            '{n, plural, one {# sentence of “{tier}” takes its text from the words.} other {# sentences of “{tier}” take their text from the words.}} The values of the tier are kept as a sentence field.',
+            values,
+          )
+        : t(
+            '{n, plural, one {# sentence of “{tier}” takes its text from the words.} other {# sentences of “{tier}” take their text from the words.}}',
+            values,
           ),
-        ]
-      : [],
-  );
+    ];
+  });
   const losses = tbl.build
     ? [
         ...fromWords,
