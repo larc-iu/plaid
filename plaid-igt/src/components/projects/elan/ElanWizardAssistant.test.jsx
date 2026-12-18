@@ -449,6 +449,8 @@ describe('the assistant in the ELAN wizard', () => {
     expect(title()).toBe('Sentences');
     expect(checked()).toContain('utt');
     expect(frozen(radios()[0])).toBe(false);
+    expect(frozen(button('Next'))).toBe(false);
+    expect(button('Next').disabled).toBe(false);
     requests.fail = null;
     requests.answers = [FIRST, SECOND];
     await press('Retry');
