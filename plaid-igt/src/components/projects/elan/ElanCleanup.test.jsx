@@ -11,7 +11,9 @@ const RUN = {
   results: { imported: 2, redone: 0, entries: 3, warnings: [], documents: ['Story 1', 'Story 2'] },
   log: [],
 };
-const NOTICED = [{ what: 'Pause marks stand as words', example: '<p:>' }];
+const NOTICED = [
+  { files: null, noticed: [{ what: 'Pause marks stand as words', example: '<p:>' }] },
+];
 const ASSISTANT = {
   serviceId: 'igt:assist:one',
   serviceName: 'Helper',
@@ -61,6 +63,22 @@ describe('the finished ELAN import', () => {
     expect(text()).toContain('Pause marks stand as words: “<p:>”');
     expect(link('Clean up')).toBeUndefined();
     expect(link('Open project').className).not.toContain('border');
+  });
+
+  it('puts each set of files’ lines under its files, where there are several', async () => {
+    await show(
+      [],
+      [
+        {
+          files: ['a01.eaf', 'a02.eaf', 'a03.eaf'],
+          noticed: [{ what: 'pause marks stand as words', example: '<p:>' }],
+        },
+        { files: ['b.eaf'], noticed: [{ what: 'pause marks standing as words', example: '<p:>' }] },
+      ],
+    );
+    const heads = [...view.container.querySelectorAll('h3')].map((h) => h.textContent);
+    expect(heads).toEqual(['a01.eaf and 2 more', 'b.eaf']);
+    expect(text()).toContain('pause marks standing as words: “<p:>”');
   });
 
   it('offers Clean up, a link to the Assistant tab, when one is online', async () => {

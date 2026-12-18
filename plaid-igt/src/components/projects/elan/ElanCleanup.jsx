@@ -15,6 +15,7 @@ import { useAssistantAvailable } from '@ui/components/assistant/useAssistantAvai
 import { IGT_ASSISTANT, assistantTabPath } from '../assistant/adapter.js';
 import { AdditionDone } from './ElanAdditionRun.jsx';
 import { t } from '@ui/lib/i18n.js';
+import { filesText } from './becomesLabels.js';
 
 // The most document names the message gives, then how many more.
 const NAMED = 5;
@@ -22,7 +23,7 @@ const NAMED = 5;
 const line = (x) => t('{what}: “{example}”', { what: x.what, example: x.example });
 
 // The first message, in the interface's language: the documents, then each
-// thing noticed on a line of its own.
+// thing noticed on a line of its own, under its files where there are sets.
 function firstMessage(noticed, documents) {
   const quoted = documents.map((name) => t('“{name}”', { name }));
   const names =
@@ -36,7 +37,11 @@ function firstMessage(noticed, documents) {
     '{n, plural, one {Help me clean up {documents}, a document just imported from ELAN.} other {Help me clean up {documents}, documents just imported from ELAN.}}',
     { n: documents.length, documents: names },
   );
-  return [head, t('What looks odd:'), ...noticed.map((x) => `- ${line(x)}`)].join('\n');
+  const lines = noticed.flatMap((x) => [
+    ...(x.files ? [filesText(x.files)] : []),
+    ...x.noticed.map((y) => `- ${line(y)}`),
+  ]);
+  return [head, t('What looks odd:'), ...lines].join('\n');
 }
 
 /**
@@ -45,7 +50,9 @@ function firstMessage(noticed, documents) {
  * project's assistant is online. With nothing noticed, or no document made
  * (every file kept as an earlier import left it), AdditionDone alone.
  *
- * @param noticed  [{what, example}]
+ * @param noticed  what was noticed by set of files (tableTurn.js
+ *   noticedNow), `[{files, noticed: [{what, example}]}]`, `files` the set's
+ *   names where the import had more than one set, said over its lines
  */
 export const ElanDone = ({ run, projectHref, client, projectId, noticed }) => {
   const available = useAssistantAvailable(client, projectId, IGT_ASSISTANT.app);
@@ -60,11 +67,18 @@ export const ElanDone = ({ run, projectHref, client, projectId, noticed }) => {
           <AssistantMark className="h-4 w-4" />
           {t('To clean up')}
         </h2>
-        <ul className="flex flex-col gap-1 text-sm">
-          {noticed.map((x, i) => (
-            <li key={i}>{line(x)}</li>
-          ))}
-        </ul>
+        {noticed.map((x, i) => (
+          <div key={i} className="flex flex-col gap-1">
+            {x.files && (
+              <h3 className="text-xs font-medium text-muted-foreground">{filesText(x.files)}</h3>
+            )}
+            <ul className="flex flex-col gap-1 text-sm">
+              {x.noticed.map((y, j) => (
+                <li key={j}>{line(y)}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
         {offered && (
           <div>
             <Button asChild>

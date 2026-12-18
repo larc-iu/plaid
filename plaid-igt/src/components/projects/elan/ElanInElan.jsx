@@ -4,7 +4,7 @@
 // A row is a tier across the batch's files and speakers. The tiers left out
 // when first shown fold into one line, which opens to show them.
 
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
@@ -33,8 +33,29 @@ const ticksOf = (begin, end) => {
   return out;
 };
 
+// The tier names and Becomes stay in place while the annotations between
+// them scroll sideways, as ELAN's own time line does: the middle column is
+// at least --track wide (trackOf).
 const GRID =
-  'grid grid-cols-[8.5rem_minmax(5rem,1fr)_17rem] max-md:grid-cols-[7rem_minmax(4rem,1fr)_15rem]';
+  'grid grid-cols-[8.5rem_minmax(var(--track),1fr)_17rem] max-md:grid-cols-[7rem_minmax(var(--track),1fr)_15rem]';
+// The side columns, over the annotations scrolled under them.
+const STUCK = 'sticky z-10 bg-inherit';
+
+// The width the smallest annotation of a stretch is given at least, in em,
+// and the most the time line is ever made, so that one sliver of a
+// millisecond cannot make it endless.
+const UNIT_EM = 3.5;
+const TRACK_MOST_EM = 600;
+
+/** How wide the time line is at least: each annotation of `stretch` UNIT_EM wide. */
+const trackOf = (stretch) => {
+  const widths = Object.values(stretch?.tiers ?? {})
+    .flat()
+    .map((a) => a.to - a.from)
+    .filter((w) => w > 0);
+  if (!widths.length) return '5rem';
+  return `${Math.min(TRACK_MOST_EM, Math.round((10 * UNIT_EM) / Math.min(...widths)) / 10)}em`;
+};
 
 /** One tier's row: its name, its annotations in the stretch, what it becomes. */
 const TierRow = ({
@@ -60,7 +81,7 @@ const TierRow = ({
       className={cn(
         GRID,
         'min-h-[1.9rem] items-stretch border-b border-[#e2e2e2] last:border-b-0',
-        lit && 'bg-primary/5',
+        lit ? 'bg-[#edf1f0]' : 'bg-[#f7f7f7]',
       )}
       onMouseEnter={() => onPoint(r.key)}
       onMouseLeave={() => onPoint(null)}
@@ -68,7 +89,10 @@ const TierRow = ({
       onBlur={() => onPoint(null)}
     >
       <div
-        className="flex min-w-0 items-center border-e border-[#d6d6d6] py-0.5 pe-1.5"
+        className={cn(
+          STUCK,
+          'start-0 flex min-w-0 items-center border-e border-[#d6d6d6] py-0.5 pe-1.5',
+        )}
         style={{ paddingInlineStart: `${6 + r.depth * 10}px` }}
       >
         <button
@@ -108,7 +132,12 @@ const TierRow = ({
           </span>
         ))}
       </div>
-      <div className="flex min-w-0 flex-col justify-center gap-0.5 border-s border-[#d6d6d6] px-1.5 py-0.5">
+      <div
+        className={cn(
+          STUCK,
+          'end-0 flex min-w-0 flex-col justify-center gap-0.5 border-s border-[#d6d6d6] px-1.5 py-0.5',
+        )}
+      >
         <span className="flex min-w-0 items-center gap-1">
           {r.by === BY.ASSISTANT && <SetByAssistant />}
           <select
@@ -201,6 +230,11 @@ export const ElanInElan = ({
     t(LEFT_OUT_LABEL[w]),
   );
   const ticks = ticksOf(stretch?.begin, stretch?.end);
+  // Another stretch is seen from its start.
+  const scroller = useRef(null);
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollLeft = 0;
+  }, [stretch]);
   const row = (r) => (
     <TierRow
       key={r.key}
@@ -218,8 +252,8 @@ export const ElanInElan = ({
     />
   );
   return (
-    <div className="overflow-x-auto rounded-md border border-[#c9c9c9] bg-[#f7f7f7] text-[12.5px] leading-snug">
-      <div className="flex min-w-[32rem] flex-wrap items-center gap-2 border-b border-[#c9c9c9] bg-[#e9e9e9] px-2 py-1 text-[#555]">
+    <div className="overflow-hidden rounded-md border border-[#c9c9c9] bg-[#f7f7f7] text-[12.5px] leading-snug">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[#c9c9c9] bg-[#e9e9e9] px-2 py-1 text-[#555]">
         {files.length > 1 ? (
           <select
             aria-label={t('File')}
@@ -271,40 +305,50 @@ export const ElanInElan = ({
           </Button>
         </span>
       </div>
-      <div className="min-w-[32rem]">
-        <div className={cn(GRID, 'border-b border-[#d6d6d6] text-[11px] text-[#777]')}>
-          <div className="px-1.5 py-0.5">{t('Tier')}</div>
-          <div className="relative overflow-hidden" aria-hidden>
-            {ticks.map((tick) => (
-              <span
-                key={tick.ms}
-                className="absolute top-0.5 border-s border-[#bbb] ps-0.5 tabular-nums"
-                style={{ insetInlineStart: `${tick.at * 100}%` }}
-              >
-                {clock(tick.ms).slice(0, 8)}
-              </span>
-            ))}
-          </div>
-          <div className="px-1.5 py-0.5">{t('Becomes')}</div>
-        </div>
-        {kept.map(row)}
-        {out.length > 0 && (
-          <button
-            type="button"
-            aria-expanded={open}
-            className="flex w-full items-center gap-1.5 px-2 py-1.5 text-start text-[#555] hover:bg-primary/5"
-            onClick={() => setOpen((o) => !o)}
+      <div ref={scroller} className="overflow-x-auto" style={{ '--track': trackOf(stretch) }}>
+        <div className="w-max min-w-full">
+          <div
+            className={cn(GRID, 'border-b border-[#d6d6d6] bg-[#f7f7f7] text-[11px] text-[#777]')}
           >
-            {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-            <span>
-              {t('{n, plural, one {# tier left out} other {# tiers left out}}', { n: out.length })}
-              {reasons.length > 0 && (
-                <span className="text-muted-foreground"> · {reasons.join(', ')}</span>
+            <div className={cn(STUCK, 'start-0 px-1.5 py-0.5')}>{t('Tier')}</div>
+            <div className="relative overflow-hidden" aria-hidden>
+              {ticks.map((tick) => (
+                <span
+                  key={tick.ms}
+                  className="absolute top-0.5 border-s border-[#bbb] ps-0.5 tabular-nums"
+                  style={{ insetInlineStart: `${tick.at * 100}%` }}
+                >
+                  {clock(tick.ms).slice(0, 8)}
+                </span>
+              ))}
+            </div>
+            <div className={cn(STUCK, 'end-0 px-1.5 py-0.5')}>{t('Becomes')}</div>
+          </div>
+          {kept.map(row)}
+          {out.length > 0 && (
+            <button
+              type="button"
+              aria-expanded={open}
+              className="sticky start-0 flex items-center gap-1.5 px-2 py-1.5 text-start text-[#555] hover:underline"
+              onClick={() => setOpen((o) => !o)}
+            >
+              {open ? (
+                <ChevronUp className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" />
               )}
-            </span>
-          </button>
-        )}
-        {open && out.map(row)}
+              <span>
+                {t('{n, plural, one {# tier left out} other {# tiers left out}}', {
+                  n: out.length,
+                })}
+                {reasons.length > 0 && (
+                  <span className="text-muted-foreground"> · {reasons.join(', ')}</span>
+                )}
+              </span>
+            </button>
+          )}
+          {open && out.map(row)}
+        </div>
       </div>
     </div>
   );

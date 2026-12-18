@@ -242,6 +242,17 @@ describe('the ELAN import', () => {
     expect(text()).not.toContain('Nothing to show.');
   });
 
+  it('gives the smallest annotation 3.5em at least, the time line scrolling between the names and Becomes', async () => {
+    await open();
+    const scroller = view.container.querySelector('[style*="--track"]');
+    // Six morphemes over the sentence, the smallest a sixth of it.
+    expect(scroller.style.getPropertyValue('--track')).toBe('21em');
+    expect(scroller.className).toContain('overflow-x-auto');
+    const name = view.container.querySelector('button[aria-label="First annotation of ft"]');
+    expect(name.parentElement.className).toContain('sticky');
+    expect(becomes('ft').closest('.sticky')).not.toBeNull();
+  });
+
   it('keeps a row set to Leave out in its place, dimmed, and folds only rows left out at first', async () => {
     await open();
     const order = () =>
@@ -312,6 +323,7 @@ describe('the ELAN import with an assistant', () => {
       noticed: [],
     }));
     const box = chat().querySelector('input[aria-label="Reply"]');
+    box.focus();
     await view.step(async () => {
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       set.call(box, 'Leave out the translation.');
@@ -328,6 +340,36 @@ describe('the ELAN import with an assistant', () => {
     expect(sent.tiers.find((x) => x.tier === 'ge').fixed).toBe(true);
     expect(becomes('ge').value).toBe('onMorpheme');
     expect(chat().textContent).toContain('Leave out the translation.');
+  });
+
+  it('lists every row one reply changes', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push(() => ({ say: 'Fine.', set: [], noticed: [] }));
+    requests.answers.push((data) => ({
+      say: 'Done.',
+      set: [
+        { tier: tierId(data, 'ge'), becomes: 'glosses' },
+        { tier: tierId(data, 'ft'), becomes: 'leave out' },
+      ],
+      noticed: [],
+    }));
+    await open();
+    for (let i = 0; i < 20 && !chat()?.textContent.includes('Fine.'); i += 1) {
+      await view.step(settle);
+    }
+    const box = chat().querySelector('input[aria-label="Reply"]');
+    await view.step(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(box, 'Glosses in ge, and no translation.');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+    });
+    await press('Send');
+    for (let i = 0; i < 20 && !chat().textContent.includes('Done.'); i += 1) {
+      await view.step(settle);
+    }
+    expect(chat().textContent).toContain('Set ge to Glosses and ft to Leave out.');
+    expect(marked().sort()).toEqual(['ft becomes', 'ge becomes']);
   });
 
   it('leaves the table as it was when a turn fails, and says so', async () => {
@@ -349,7 +391,13 @@ describe('the ELAN import with an assistant', () => {
     for (let i = 0; i < 20 && !requests.list.length; i += 1) await view.step(settle);
     expect(frozen(becomes('ge'))).toBe(true);
     expect(chat().textContent).toContain('Reading a.eaf');
+    // The reply field and Send wait too.
+    expect(chat().querySelector('input[aria-label="Reply"]').disabled).toBe(true);
+    expect(button('Send').disabled).toBe(true);
+    // Pressed, Stop has the focus, as a click gives it.
+    chat().querySelector('[data-assistant-stop]').focus();
     await click(chat().querySelector('[data-assistant-stop]'));
+    expect(chat().querySelector('input[aria-label="Reply"]').disabled).toBe(false);
     expect(frozen(becomes('ge'))).toBe(false);
     // The Stop button gone, the reply field has the focus, never the page.
     expect(document.activeElement).toBe(chat().querySelector('input[aria-label="Reply"]'));

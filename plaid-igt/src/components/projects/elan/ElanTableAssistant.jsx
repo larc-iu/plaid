@@ -90,7 +90,7 @@ export const AssistantChat = ({ helper }) => {
     if (box) box.scrollTop = box.scrollHeight;
   }, [count, helper.working]);
   // A run over, the reply field takes the focus where the page had lost it
-  // (the Stop button gone, Send disabled).
+  // (the field and Send disabled while it ran, the Stop button gone).
   const wasWorking = useRef(false);
   useEffect(() => {
     const ended = wasWorking.current && !helper.working;
@@ -102,11 +102,6 @@ export const AssistantChat = ({ helper }) => {
     if (!text.trim() || helper.working) return;
     helper.reply(text);
     setText('');
-    field.current?.focus({ preventScroll: true });
-  };
-  const stop = () => {
-    helper.stop();
-    field.current?.focus({ preventScroll: true });
   };
   return (
     <section aria-label={t('Assistant')} className="flex flex-col gap-3">
@@ -162,7 +157,13 @@ export const AssistantChat = ({ helper }) => {
                 ? t('Reading {files}', { files: filesText(helper.reading.files) })
                 : t('Waiting for the assistant')}
             </span>
-            <Button type="button" variant="outline" size="sm" data-assistant-stop onClick={stop}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-assistant-stop
+              onClick={helper.stop}
+            >
               <Square className="h-3.5 w-3.5" /> {t('Stop')}
             </Button>
           </span>
@@ -173,6 +174,7 @@ export const AssistantChat = ({ helper }) => {
         <Input
           ref={field}
           value={text}
+          disabled={helper.working}
           maxLength={REPLY_CHARS}
           placeholder={t('Reply')}
           aria-label={t('Reply')}

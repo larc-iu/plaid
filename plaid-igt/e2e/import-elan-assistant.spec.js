@@ -229,6 +229,9 @@ test('the assistant takes two kinds of file one after the other with no click, a
     await chat.getByLabel('Reply').fill('Keep it, it is the translation');
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(chat.getByText('Nothing to change here.')).toBeVisible({ timeout: 60_000 });
+    // The run over, the reply field has the focus back.
+    await expect(chat.getByLabel('Reply')).toBeEnabled();
+    await expect(chat.getByLabel('Reply')).toBeFocused();
     await expect(becomes(page, 'free')).toHaveValue('out');
     await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(0);
     await page.getByRole('button', { name: 'a.eaf', exact: true }).click();
