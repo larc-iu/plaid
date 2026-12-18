@@ -64,7 +64,7 @@ The data:
   - sentences: which tier holds the sentences (the transcription).
   - words: which tier under the sentences divides them into words, or none (split at spaces).
   - morphemes: which tier under the words divides them into morphemes, or none.
-  - tier: what one more tier becomes. sentence field, word field, morpheme field: one value per sentence, word or morpheme, such as a translation, a gloss, a part of speech or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, one named in \`answered\`, or a short new one. skip: not imported, for a tier with nothing worth keeping, such as one language name for the whole file. sentences: a second speaker's sentences. orthography: the words in another spelling. times only: a tier that only adds times. morpheme type: marks such as prefix or suffix. gloss: the meaning of each piece of a word, like "house" or "PL", from which the import makes a dictionary: offered once under the morphemes, and only when a tier is clearly that.
+  - tier: what one more tier becomes. sentence field, word field, morpheme field: one value per sentence, word or morpheme, such as a translation, a gloss, a part of speech or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, one named in \`answered\`, or a short new one. skip: not imported, for a tier with nothing worth keeping, such as one language name for the whole file. sentences: a second speaker's sentences. orthography: the words in another spelling. times only: a tier that only adds times. morpheme type: marks such as prefix or suffix. gloss: the meaning of each piece of a word, like "house" or "PL", from which the import makes a dictionary: offered once under the morphemes, and only when a tier is clearly that. part of speech: the class of each piece of a word, like "n" or "v", which that dictionary's entries take: offered once under the morphemes, and only when a tier is clearly that.
   - same: two tiers whose names read alike. merge (under the \`name\` given) if they are one tier spelled two ways, keep both if not.
 - \`files\`, only when the files' tiers are arranged in more than one way: a few names of the files the questions are about, and \`moreFiles\`, how many others. Each turn is about one arrangement: the others come on later turns.
 - \`moreQuestions\`: true when more questions about these files come on a later turn.
@@ -94,6 +94,10 @@ const ROLE_OF_VALUE = Object.fromEntries(
 );
 const NONE = 'none';
 const GLOSS = 'gloss';
+const PART_OF_SPEECH = 'part of speech';
+// The assistant's word for a gloss or part-of-speech choice, and back.
+const flagValue = (c) => (c.gloss ? GLOSS : c.pos ? PART_OF_SPEECH : null);
+const FLAG_OF_VALUE = { [GLOSS]: 'gloss', [PART_OF_SPEECH]: 'pos' };
 const KEEP_BOTH = 'keep both';
 const MERGE = 'merge';
 const LEVEL = { Sentence: 'sentence', Word: 'word', Morpheme: 'morpheme' };
@@ -150,7 +154,7 @@ function wireValue(q, value, tierId) {
     return value === SEPARATE ? { value: KEEP_BOTH } : { value: MERGE, name: value };
   }
   if (q.kind === QUESTION.TIER) {
-    if (value.gloss) return { value: GLOSS, name: value.name };
+    if (flagValue(value)) return { value: flagValue(value), name: value.name };
     return value.name != null
       ? { value: VALUE_OF_ROLE[value.role], name: value.name }
       : { value: VALUE_OF_ROLE[value.role] };
@@ -177,7 +181,7 @@ function described(w, q, value) {
       fresh:
         !!value.name &&
         // name-ok: within one project, the answer against the fields offered
-        !q.candidates.some((c) => !c.new && !c.gloss && c.name === value.name),
+        !q.candidates.some((c) => !c.new && !flagValue(c) && c.name === value.name),
     };
   }
   const row = value == null ? null : byKey.get(value);
@@ -267,9 +271,9 @@ export function turnRequest(w, { conversation = [], language = 'en', proposed = 
         // A field the project has, or one an earlier step named, is in
         // \`fields\` or \`answered\`, once: only the tier's own new field here.
         choices: q.candidates
-          .filter((c) => c.new || c.gloss || !FIELD_ROLES.has(c.role))
+          .filter((c) => c.new || flagValue(c) || !FIELD_ROLES.has(c.role))
           .map((c) => ({
-            value: c.gloss ? GLOSS : VALUE_OF_ROLE[c.role],
+            value: flagValue(c) ?? VALUE_OF_ROLE[c.role],
             ...(c.name != null ? { name: c.name } : {}),
             ...(c.new ? { new: true } : {}),
           })),
@@ -398,15 +402,17 @@ function wizardValue(q, given, tiers) {
     return given.value === MERGE && q.names.includes(name) ? name : undefined;
   }
   if (q.kind === QUESTION.TIER) {
-    if (given.value === GLOSS) {
-      const c = q.candidates.find((x) => x.gloss);
-      if (!c || [...name].length > NAME_CHARS) return undefined;
-      return { role: c.role, name: name || c.name, gloss: true };
+    // The gloss or the part of speech: the field the choice names, whatever
+    // name the answer gives.
+    const flag = FLAG_OF_VALUE[given.value];
+    if (flag) {
+      const c = q.candidates.find((x) => x[flag]);
+      return c ? { role: c.role, name: c.name, [flag]: true } : undefined;
     }
     const role = ROLE_OF_VALUE[given.value];
     if (!role) return undefined;
     if (role === ROLES.OFF) return { role };
-    const offered = q.candidates.filter((c) => c.role === role && !c.gloss);
+    const offered = q.candidates.filter((c) => c.role === role && !flagValue(c));
     if (!offered.length) return undefined;
     if (!NAMED_ROLES.has(role)) return { role };
     if ([...name].length > NAME_CHARS) return undefined;

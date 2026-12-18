@@ -664,7 +664,7 @@ describe('the gloss', () => {
     expect(TURN_TASK).toContain('gloss: the meaning of each piece of a word, like "house" or "PL"');
   });
 
-  it('answered, is the gloss on the wizard, listed as such', () => {
+  it('answered, is the gloss on the wizard under the name the choice gives, whatever name the assistant gives', () => {
     const w = wizard();
     const r = turnRequest(w);
     const got = applyTurn(
@@ -673,12 +673,12 @@ describe('the gloss', () => {
       r,
     );
     expect(got.applied.map(({ tier, value, name }) => [tier, value, name])).toEqual([
-      ['gl', 'gloss', 'Gloss'],
+      ['gl', 'gloss', 'gl'],
     ]);
     expect(got.applied[0].fresh).toBe(true);
     const s = wizardSession(got.wizard);
     expect(s.gloss).toEqual([keyOf(w, 'gl')]);
-    expect(s.fieldNames[keyOf(w, 'gl')]).toBe('Gloss');
+    expect(s.fieldNames[keyOf(w, 'gl')]).toBe('gl');
   });
 
   it('is refused on a tier that does not offer it', () => {
@@ -687,6 +687,33 @@ describe('the gloss', () => {
     const got = applyTurn(w, { say: '', answers: [{ question: qid(r, 'ps'), value: 'gloss' }] }, r);
     // Nothing that fits: a failed turn.
     expect(got).toBeNull();
+  });
+});
+
+describe('the part of speech', () => {
+  it('is offered beside the gloss under the morphemes, never preselected, and the prompt says what it is', () => {
+    const r = turnRequest(wizard());
+    const gl = r.data.questions.find((q) => q.tier === 'gl');
+    expect(gl.choices).toContainEqual({ value: 'part of speech', name: 'gl' });
+    expect(gl.preselected.value).not.toBe('part of speech');
+    const ps = r.data.questions.find((q) => q.tier === 'ps');
+    expect(ps.choices.some((c) => c.value === 'part of speech')).toBe(false);
+    expect(TURN_TASK).toContain('part of speech: the class of each piece of a word');
+  });
+
+  it('answered, is the part of speech on the wizard under the choice’s name', () => {
+    const w = wizard();
+    const r = turnRequest(w);
+    const got = applyTurn(
+      w,
+      { say: '', answers: [{ question: qid(r, 'gl'), value: 'part of speech', name: 'POS' }] },
+      r,
+    );
+    expect(got.applied.map(({ tier, value, name }) => [tier, value, name])).toEqual([
+      ['gl', 'part of speech', 'gl'],
+    ]);
+    const s = wizardSession(got.wizard);
+    expect(s.pos).toEqual([keyOf(w, 'gl')]);
   });
 });
 

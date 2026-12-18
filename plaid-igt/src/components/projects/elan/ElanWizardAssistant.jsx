@@ -61,7 +61,16 @@ const becomes = (a, newFieldText, alikeField) => {
     case 'merge':
       return t('Merge as “{name}”', { name: a.name });
     case 'gloss':
-      return t('Gloss');
+    case 'part of speech':
+      // The field it fills beside it, as on the step.
+      return (
+        <>
+          {a.value === 'gloss' ? t('Gloss') : t('Part of speech')}
+          <span className="ms-2 text-xs text-muted-foreground">
+            {t('field “{name}”', { name: a.name })}
+          </span>
+        </>
+      );
     default:
       // A field: its name, and what it is when it is new.
       return (
