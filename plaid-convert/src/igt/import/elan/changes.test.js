@@ -24,6 +24,25 @@ const eaf = (name) => `<?xml version="1.0" encoding="UTF-8"?>
 </ANNOTATION_DOCUMENT>`;
 
 describe('the changes of an import', () => {
+  it('counts a sentence time that ends where it starts under its kind, with its file, and counts only the times kept', () => {
+    const zero = eaf('a')
+      .replace(
+        '<TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="2000"/>',
+        '<TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="1000"/>',
+      )
+      .replace(
+        '<ANNOTATION_VALUE></ANNOTATION_VALUE>',
+        '<ANNOTATION_VALUE>otra</ANNOTATION_VALUE>',
+      );
+    const files = [readEaf(zero, 'a.eaf')];
+    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
+    const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
+    const bad = buildChanges(build).find((c) => c.kind === CHANGE.BAD_TIMES);
+    expect(bad).toMatchObject({ n: 1, items: [{ n: 1, files: ['a.eaf'] }] });
+    expect(build.stats.alignments).toBe(1);
+    expect(build.documents[0].alignments).toHaveLength(1);
+  });
+
   it('says the sentences that are only a mark, such as a pause, as a note', () => {
     const paused = eaf('a')
       .replace("timed('a2'", '')

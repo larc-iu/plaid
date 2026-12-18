@@ -2051,7 +2051,6 @@ function buildGroup(files, nodes, roles, options = {}) {
 
     stats.sentences += sentences.length;
     stats.words += words.length;
-    stats.alignments += alignments.length;
 
     // Document metadata: the HEADER properties, minus the one that is the name
     // and minus ELAN's own bookkeeping, which means nothing outside ELAN.
@@ -2067,7 +2066,16 @@ function buildGroup(files, nodes, roles, options = {}) {
 
     // Composed as the server stores it with these tokens on it: an utterance
     // read decomposed keeps only the character a word edge falls inside so.
-    const kept = keepTimeRule(alignments, alignmentUtterances, docWarnings);
+    // The times not kept are counted under Changes on import, by kind: a
+    // time that is no stretch of the recording, or one overlapping another.
+    const timeWarnings = [];
+    const kept = keepTimeRule(alignments, alignmentUtterances, timeWarnings);
+    for (const w of timeWarnings) {
+      docWarnings.push(
+        change(w, w.values?.problem ? CHANGE.BAD_TIMES : CHANGE.UNPLACED_SEGMENTS, { n: 1 }),
+      );
+    }
+    stats.alignments += kept.length;
     const composed = composeOnEdges(
       body,
       [...sentences, ...words, ...kept].flatMap((t) => [t.begin, t.end]),
