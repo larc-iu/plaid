@@ -1,0 +1,331 @@
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { renderComponent } from '@ui/test/renderComponent.jsx';
+import { serviceCache } from '@ui/components/assistant/jobs.js';
+
+// The ELAN import on made-up files: the files, then one screen with the file
+// drawn as ELAN shows it, a Becomes control on each tier's row, the same
+// stretch as Plaid will show it, and the Import card. With a faked assistant:
+// its turn on arrival sets rows and marks them, the chat says what it set, a
+// person's change takes the mark away, a failed turn leaves the table, and
+// Stop ends a turn. Nothing is imported: the plan stops the run.
+
+const requests = vi.hoisted(() => ({ list: [], answers: [], fail: null, hold: false }));
+const services = vi.hoisted(() => ({ list: [] }));
+const auth = vi.hoisted(() => ({
+  client: {
+    server: { limits: async () => null },
+    projects: { get: async () => ({ id: 'p1', name: 'Corpus' }) },
+    messages: {
+      discoverServices: async () => services.list,
+      requestService: (projectId, serviceId, data, timeout, onProgress, signal) => {
+        requests.list.push({ data: JSON.parse(data.data), schema: JSON.parse(data.schema) });
+        if (requests.hold) {
+          return new Promise((resolve, reject) =>
+            signal.addEventListener('abort', () => reject(new Error('stopped'))),
+          );
+        }
+        if (requests.fail) return Promise.reject(requests.fail);
+        const answer = requests.answers.shift();
+        const reply = typeof answer === 'function' ? answer(requests.list.at(-1).data) : answer;
+        return Promise.resolve({ kind: 'filled', answer: JSON.stringify(reply) });
+      },
+    },
+  },
+  user: { id: 'u', isAdmin: true },
+}));
+vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => auth }));
+vi.mock('@/hooks/useClientApart', () => ({ useClientApart: (c) => c }));
+vi.mock('@/utils/feedback', () => ({
+  notifyError: vi.fn(),
+  notifySuccess: vi.fn(),
+  notifyWarning: vi.fn(),
+  notifyInfo: vi.fn(),
+  humanizeError: (e) => String(e?.message ?? e),
+}));
+vi.mock('../useMaintainersOnly.js', () => ({ useMaintainersOnly: () => true }));
+// The options each import was planned with. The plan stops the run there.
+const plans = vi.hoisted(() => []);
+vi.mock('../../../import/elan/plan', async (real) => ({
+  ...(await real()),
+  planElanAddition: (build, snapshot, options) => {
+    plans.push(options);
+    throw new Error('planned');
+  },
+}));
+vi.mock('../../../import/stamps', async (real) => ({
+  ...(await real()),
+  priorImports: async () => ({ find: () => null }),
+  rereadPriorImports: () => {},
+}));
+vi.mock('../../../domain/fieldInventory', () => ({
+  existingFields: () => ({ Sentence: [{ id: 'f1', name: 'Translation' }], Word: [], Morpheme: [] }),
+}));
+vi.mock('../../../export/exportLayers', () => ({
+  discoverExportLayers: () => ({ fieldLangs: {} }),
+}));
+vi.mock('@/domain/igtConfig', async (real) => ({ ...(await real()), readImportState: () => null }));
+vi.mock('@/utils/readyRecordings', () => ({ readyRecordings: async (files) => files }));
+vi.mock('@/hooks/useServerLimits', () => ({ useServerLimits: () => null }));
+vi.mock('@/utils/tokenizationUtils', async (real) => ({
+  ...(await real()),
+  getIgnoredTokensConfig: () => undefined,
+}));
+
+const { ImportElanWizard } = await import('../ImportElanWizard.jsx');
+
+// Sentences `utt` of three words `wd`, morphemes `mb` with glosses `ge`
+// under them, a translation `ft` and an empty tier `nt`. `tier` renames ft.
+const eaf = ({ ft = 'ft' } = {}) => {
+  const ref = (id, of, v, prev) =>
+    `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="1800"/></TIME_ORDER>
+<TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>hola mis amigos</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="utt">${ref('w1', 'a1', 'hola')}${ref('w2', 'a1', 'mis', 'w1')}${ref('w3', 'a1', 'amigos', 'w2')}</TIER>
+<TIER TIER_ID="mb" LINGUISTIC_TYPE_REF="sub" PARENT_REF="wd">${ref('m1', 'w1', 'hola')}${ref('m2', 'w2', 'mi')}${ref('m3', 'w2', '-s', 'm2')}${ref('m4', 'w3', 'amigo')}${ref('m5', 'w3', '-s', 'm4')}</TIER>
+<TIER TIER_ID="ge" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb">${ref('g1', 'm1', 'hello')}${ref('g2', 'm2', 'my')}${ref('g3', 'm3', 'PL')}${ref('g4', 'm4', 'friend')}${ref('g5', 'm5', 'PL')}</TIER>
+<TIER TIER_ID="${ft}" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref('f1', 'a1', 'hello my friends')}</TIER>
+<TIER TIER_ID="nt" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt"></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+};
+
+const ASSISTANT = {
+  serviceId: 'igt:assist:one',
+  serviceName: 'Helper',
+  online: true,
+  extras: { tasks: ['assist'], app: 'igt', record: 4, fill: 1 },
+};
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+let view;
+beforeEach(() => {
+  serviceCache.clear();
+  Object.assign(requests, { list: [], answers: [], fail: null, hold: false });
+  services.list = [];
+  plans.length = 0;
+});
+afterEach(async () => {
+  await view?.unmount();
+  view = null;
+});
+
+const text = () => view.container.textContent;
+const button = (name) =>
+  [...view.container.querySelectorAll('button')].find((b) => b.textContent.trim() === name);
+const click = (el) =>
+  view.step(async () => {
+    el.click();
+    await settle();
+  });
+const press = (name) => click(button(name));
+const becomes = (tier) => view.container.querySelector(`select[aria-label="${tier} becomes"]`);
+const nameBox = (tier) =>
+  view.container.querySelector(`input[aria-label="Field name for ${tier}"]`);
+const preview = () => view.container.querySelector('aside section[aria-label="In Plaid"]');
+const chat = () => view.container.querySelector('section[aria-label="Assistant"]');
+const marked = () =>
+  [...view.container.querySelectorAll('[aria-label="Set by assistant"]')].map((m) =>
+    m.closest('select') ? null : m.parentElement.querySelector('select').getAttribute('aria-label'),
+  );
+const frozen = (el) => el.matches(':disabled') || !!el.closest('fieldset[disabled]');
+const onSelect = (el, value) =>
+  view.step(async () => {
+    el.value = value;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+  });
+
+const open = async (files = [new File([eaf()], 'a.eaf')]) => {
+  view = await renderComponent(
+    <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
+      <Routes>
+        <Route path="/projects/:projectId/import-elan" element={<ImportElanWizard />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await view.step(settle);
+  const input = view.container.querySelector('input[type="file"]');
+  Object.defineProperty(input, 'files', { value: files, configurable: true });
+  await view.step(async () => {
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    for (let i = 0; i < 50 && !text().includes(files[0].name); i += 1) await settle();
+  });
+  await press('Next');
+  for (let i = 0; i < 20 && !becomes('utt'); i += 1) await view.step(settle);
+};
+
+describe('the ELAN import', () => {
+  it('shows every tier with what it becomes, filled by the fixed rules, never as glosses', async () => {
+    await open();
+    expect(text()).toContain('In ELAN');
+    expect(becomes('utt').value).toBe('sentences');
+    expect(becomes('wd').value).toBe('words');
+    expect(becomes('mb').value).toBe('morphemes');
+    expect(becomes('ge').value).toBe('onMorpheme');
+    expect(becomes('ft').value).toBe('onSentence');
+    expect([...becomes('ge').options].map((o) => o.textContent)).toEqual([
+      'Glosses',
+      'Once per vocabulary entry',
+      'On every morpheme',
+      'Leave out',
+    ]);
+    // The box starts as the tier's name and offers the project's fields.
+    expect(nameBox('ft').value).toBe('ft');
+    const list = document.getElementById(nameBox('ft').getAttribute('list'));
+    expect([...list.options].map((o) => o.value)).toContain('Translation');
+    // The empty tier folds into one line, which opens.
+    expect(becomes('nt')).toBeNull();
+    const fold = view.container.querySelector('button[aria-expanded]');
+    expect(fold.textContent).toContain('1 tier left out');
+    expect(fold.textContent).toContain('empty');
+    await click(fold);
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    expect(becomes('nt').disabled).toBe(true);
+    // The annotations of the stretch, and the same sentence in Plaid.
+    expect(text()).toContain('hello my friends');
+    expect(preview().textContent).toContain('amigos');
+    expect(text()).not.toMatch(/layout/i);
+  });
+
+  it('ticks Create vocabulary once a tier is Glosses, and imports with it', async () => {
+    await open();
+    const box = () =>
+      [...view.container.querySelectorAll('label')]
+        .find((l) => l.textContent.includes('Create vocabulary'))
+        .querySelector('input');
+    expect(box().disabled).toBe(true);
+    expect(text()).toContain('Needs a tier set to Glosses');
+    await onSelect(becomes('ge'), 'glosses');
+    expect(box().disabled).toBe(false);
+    expect(box().checked).toBe(true);
+    await press('Import 1 document');
+    for (let i = 0; i < 20 && !plans.length; i += 1) await view.step(settle);
+    expect(plans[0].vocabulary).toMatchObject({ glossFields: ['ge'] });
+  });
+
+  it('keeps a value once per vocabulary entry under the name in its box', async () => {
+    await open();
+    await onSelect(becomes('ge'), 'glosses');
+    // ft can only be on the sentence: the entry setting is for morphemes.
+    expect([...becomes('ft').options].map((o) => o.value)).not.toContain('entry');
+    await onSelect(becomes('ge'), 'entry');
+    expect(nameBox('ge').value).toBe('ge');
+    expect(text()).toContain('Needs a tier set to Glosses');
+  });
+
+  it('lights the line of the tier pointed at in the preview, and says what the preview is', async () => {
+    await open();
+    const row = becomes('ft').closest('div.grid');
+    await view.step(async () => {
+      row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      await settle();
+    });
+    expect(preview().querySelector('.ring-1').textContent).toContain('hello my friends');
+    const info = view.container.querySelector('button[aria-label="About the preview"]');
+    await click(info);
+    expect(document.body.textContent).toContain('Nothing is imported before Import.');
+  });
+
+  it('names the files that share their tiers, and shows each set', async () => {
+    await open([
+      new File([eaf()], 'a.eaf'),
+      new File([eaf()], 'b.eaf'),
+      new File([eaf({ ft: 'free' })], 'c.eaf'),
+    ]);
+    expect(text()).toContain('3 files. Files with the same tiers share one view.');
+    const chips = [...view.container.querySelectorAll('button[aria-pressed]')];
+    expect(chips.map((c) => c.textContent)).toEqual(['a.eaf and 1 more', 'c.eaf']);
+    expect(view.container.querySelector('select[aria-label="File"]').value).toBe('a.eaf');
+    await click(chips[1]);
+    expect(becomes('free').value).toBe('onSentence');
+    expect(becomes('ft')).toBeNull();
+  });
+});
+
+describe('the ELAN import with an assistant', () => {
+  const tierId = (data, name) => data.tiers.find((x) => x.tier === name).id;
+
+  it('reads the files on arrival, sets rows, marks them and says what it set', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push((data) => ({
+      say: 'The glosses are in English.',
+      set: [{ tier: tierId(data, 'ge'), becomes: 'glosses' }],
+      noticed: [],
+    }));
+    await open();
+    for (let i = 0; i < 20 && !requests.list.length; i += 1) await view.step(settle);
+    for (let i = 0; i < 20 && becomes('ge').value !== 'glosses'; i += 1) await view.step(settle);
+    expect(requests.list).toHaveLength(1);
+    expect(becomes('ge').value).toBe('glosses');
+    expect(marked()).toEqual(['ge becomes']);
+    expect(chat().textContent).toContain('Set ge to Glosses.');
+    expect(chat().textContent).toContain('The glosses are in English.');
+    // A person's change takes the mark away, and a reply never changes it.
+    await onSelect(becomes('ge'), 'onMorpheme');
+    expect(marked()).toEqual([]);
+    requests.answers.push((data) => ({
+      say: 'Done.',
+      set: [{ tier: tierId(data, 'ft'), becomes: 'leave out' }],
+      noticed: [],
+    }));
+    const box = chat().querySelector('input[aria-label="Reply"]');
+    await view.step(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(box, 'Leave out the translation.');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+    });
+    await press('Send');
+    for (let i = 0; i < 20 && becomes('ft'); i += 1) await view.step(settle);
+    const sent = requests.list.at(-1).data;
+    expect(sent.tiers.find((x) => x.tier === 'ge').fixed).toBe(true);
+    expect(becomes('ge').value).toBe('onMorpheme');
+    expect(chat().textContent).toContain('Leave out the translation.');
+  });
+
+  it('leaves the table as it was when a turn fails, and says so', async () => {
+    services.list = [ASSISTANT];
+    requests.fail = new Error('down');
+    await open();
+    for (let i = 0; i < 20 && !chat()?.textContent.includes('No answer'); i += 1) {
+      await view.step(settle);
+    }
+    expect(chat().textContent).toContain('No answer. The table is as it was.');
+    expect(becomes('ge').value).toBe('onMorpheme');
+    expect(marked()).toEqual([]);
+  });
+
+  it('freezes the table while a turn is out, and Stop ends it', async () => {
+    services.list = [ASSISTANT];
+    requests.hold = true;
+    await open();
+    for (let i = 0; i < 20 && !requests.list.length; i += 1) await view.step(settle);
+    expect(frozen(becomes('ge'))).toBe(true);
+    expect(chat().textContent).toContain('Reading a.eaf');
+    await click(chat().querySelector('[data-assistant-stop]'));
+    expect(frozen(becomes('ge'))).toBe(false);
+  });
+
+  it('can be left out on the Files step', async () => {
+    services.list = [ASSISTANT];
+    view = await renderComponent(
+      <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
+        <Routes>
+          <Route path="/projects/:projectId/import-elan" element={<ImportElanWizard />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    for (let i = 0; i < 20 && !view.container.querySelector('select'); i += 1) {
+      await view.step(settle);
+    }
+    const choice = view.container.querySelector('select');
+    expect([...choice.options].map((o) => o.textContent)).toEqual(['Helper', 'None']);
+  });
+});

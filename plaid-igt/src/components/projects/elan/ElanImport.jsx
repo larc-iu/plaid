@@ -183,7 +183,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     [file, sentence],
   );
   const doc = tbl.build?.documents.find((d) => d.id === fileName) ?? null;
-  const docIndex = doc && sentence ? doc.sentences.findIndex((s) => s.annotation === sentence.id) : -1;
+  const docIndex =
+    doc && sentence ? doc.sentences.findIndex((s) => s.annotation === sentence.id) : -1;
 
   const jump = (key) => {
     const r = groupRows.find((x) => x.key === key);
@@ -369,7 +370,12 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       <div className="flex min-w-0 flex-col gap-4">
         <fieldset disabled={frozen} className="contents">
           <section className={CARD} aria-labelledby="in-elan">
-            <h2 id="in-elan" ref={tableRef} tabIndex={-1} className={cn(CAPTION, 'mb-2 outline-none')}>
+            <h2
+              id="in-elan"
+              ref={tableRef}
+              tabIndex={-1}
+              className={cn(CAPTION, 'mb-2 outline-none')}
+            >
               {t('In ELAN')}
             </h2>
             {several && (
@@ -490,7 +496,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
             )}
             {!!tbl.files?.length && toImport === 0 && !run.running && (
               <p className="mt-2 text-sm text-muted-foreground">
-                {t('Nothing to add: every file was imported before and is kept.')}
+                {t('Nothing will be added: every file was imported before and is kept.')}
               </p>
             )}
             <div className="mt-3">

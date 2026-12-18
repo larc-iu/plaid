@@ -4,7 +4,7 @@
 import { msg, t, tc } from '@ui/lib/i18n.js';
 import { BECOMES, LEFT_OUT } from '@/import/elan/table';
 
-export const BECOMES_LABEL = Object.freeze({
+const BECOMES_LABEL = Object.freeze({
   [BECOMES.SENTENCES]: msg('Sentences'),
   [BECOMES.WORDS]: msg('Words'),
   [BECOMES.MORPHEMES]: msg('Morphemes'),

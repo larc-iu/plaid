@@ -33,7 +33,8 @@ const ticksOf = (begin, end) => {
   return out;
 };
 
-const GRID = 'grid grid-cols-[8.5rem_minmax(5rem,1fr)_17rem] max-md:grid-cols-[7rem_minmax(4rem,1fr)_15rem]';
+const GRID =
+  'grid grid-cols-[8.5rem_minmax(5rem,1fr)_17rem] max-md:grid-cols-[7rem_minmax(4rem,1fr)_15rem]';
 
 /** One tier's row: its name, its annotations in the stretch, what it becomes. */
 const TierRow = ({

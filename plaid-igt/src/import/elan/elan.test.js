@@ -472,7 +472,9 @@ describe('buildElanDocuments', () => {
     const { build } = buildFrom([[ANA, 'ana.eaf']]);
     const doc = build.documents[0];
     expect(doc.body).toBe('los perros corren');
-    expect(doc.sentences).toEqual([{ begin: 0, end: 17, fields: { ft: 'the dogs run' } }]);
+    expect(doc.sentences).toEqual([
+      { begin: 0, end: 17, annotation: 'a1', fields: { ft: 'the dogs run' } },
+    ]);
     expect(doc.words.map((w) => [w.begin, w.end])).toEqual([
       [0, 3],
       [4, 10],
