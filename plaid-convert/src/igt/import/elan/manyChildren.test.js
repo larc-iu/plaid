@@ -47,9 +47,13 @@ const read = (constraint) => {
   return buildElanDocuments(parsed, nodes, roles).documents[0];
 };
 
+// Each read takes about 3 s alone, so vitest's 5 s limit failed it under a
+// loaded machine. What it guards is the engine's stack, not the time: the
+// limit is 60 s, which a read slower by a power of N (minutes at this size)
+// still fails.
 describe('an ELAN sentence of 200,000 words', () => {
   for (const constraint of ['Symbolic_Subdivision', 'Included_In']) {
-    it(`reads, on a ${constraint} word tier`, () => {
+    it(`reads, on a ${constraint} word tier`, { timeout: 60_000 }, () => {
       const doc = read(constraint);
       expect(doc.sentences).toHaveLength(1);
       expect(doc.words).toHaveLength(N);
