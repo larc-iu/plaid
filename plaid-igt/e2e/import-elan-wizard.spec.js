@@ -113,3 +113,25 @@ test('at 1000 pixels each tier’s Becomes control is on screen, the preview wra
   await expect(becomes(page, 'ft')).toBeFocused();
   await page.keyboard.press('ArrowDown');
 });
+
+test('browser Back from the table goes to the Files step with the files kept, and Forward comes back', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('about:blank');
+  await seedAuth(page);
+  await openWizard(page, projectId);
+  await chooseFiles(page, [file('fourth.eaf', eaf('uno dos', ['uno', 'dos'], 'one two'))]);
+  await toTable(page);
+  await page.goBack();
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
+  await expect(page.getByText('fourth.eaf')).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole('region', { name: 'In ELAN', exact: true })).toBeVisible();
+  await expect(becomes(page, 'ft')).toBeVisible();
+  // The name box shows a whole name: it is as wide as what it holds.
+  const box = fieldName(page, 'ft');
+  if (await box.count()) {
+    expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+});

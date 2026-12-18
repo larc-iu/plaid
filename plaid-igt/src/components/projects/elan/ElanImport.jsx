@@ -8,10 +8,9 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Square } from 'lucide-react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { Tabs, TabsList, TabsTrigger } from '@ui/components/ui/tabs';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
-import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
 import { TYPE } from '@ui/lib/typeScale.js';
@@ -167,10 +166,27 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   // The files of the last choice not read, `[{name, why}]`, until the next.
   const [unread, setUnread] = useState([]);
   const [mixQuality, setMixQuality] = useState('full');
-  const [at, setAt] = useState('files');
+  // The step is in the address (`?step=table`), so the browser's Back from
+  // the table goes to the Files step with the files still there, and Forward
+  // comes back. The table needs files: an address naming it with none, a
+  // reload or a new tab, is the Files step.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const asked = searchParams.get('step') === 'table' ? 'table' : 'files';
+  const setAt = (step) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      // Either step opens on its first view: the Overview, or the files.
+      next.delete('view');
+      if (step === 'table') next.set('step', 'table');
+      else next.delete('step');
+      return next;
+    });
   const [options] = useState(() => setupOf(project));
 
   const tbl = useElanTable({ options, ignoredTokens: getIgnoredTokensConfig(project) });
+  const at = asked === 'table' && tbl.files?.length ? 'table' : 'files';
+  // The address names the table and no files are chosen: said on the Files step.
+  const startedOver = asked === 'table' && !tbl.files?.length;
   const helper = useTableAssistant({
     client,
     projectId,
@@ -366,13 +382,20 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     tbl.setKept(keptKey ? keptKey.split('\u0000') : []);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keptKey]);
-  // Files chosen and not imported: a reload, Back, a link or a change of
-  // language (which reloads the page) asks before they and their settings
-  // are lost.
+  // Files chosen and not imported: a reload, a closed tab or a change of
+  // language (which reloads the page) asks first, the browser's own
+  // question. Back and Forward move between the steps (`?step`), the files
+  // kept.
   const unsaved = !!tbl.files?.length && !run.running && run.status !== 'done';
-  useUnsavedDraft(unsaved ? 'The files you chose' : null, null, {
-    one: t('The files you chose and their settings are not imported. Leaving loses them.'),
-  });
+  useEffect(() => {
+    if (!unsaved) return undefined;
+    const ask = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [unsaved]);
   const canRun = editable && !!tbl.build && !tbl.problems.length && !vocab.reading && toImport > 0;
 
   // The changes on import as the Import card says them, said again when the
@@ -396,8 +419,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
 
   const goOn = () => {
     if (!tbl.files?.length || reading || toImport === 0) return;
+    setView({ file: null, index: null });
     setAt('table');
-    toTab(OVERVIEW);
     setLastRow(null);
     helper.start(tbl.table);
   };
@@ -449,6 +472,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
             linkLabel={t('Add documents from Praat or subtitles')}
           />
           <UnreadFiles files={unread} />
+          {startedOver && (
+            <p className="text-sm text-muted-foreground">
+              {t('No files chosen. A reload or a new tab starts the import over.')}
+            </p>
+          )}
           {tbl.files?.length ? (
             <ElanFiles
               plain

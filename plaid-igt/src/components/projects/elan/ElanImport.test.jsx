@@ -2,7 +2,6 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { serviceCache } from '@ui/components/assistant/jobs.js';
-import { hasUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 
 // The ELAN import on made-up files: the files, then one screen with the file
 // drawn as ELAN shows it, a Becomes control on each tier's row, the same
@@ -606,10 +605,28 @@ describe('the ELAN import', () => {
     expect(text()).toContain('recording not chosen');
   });
 
-  it('asks before a reload, Back or a change of language loses the chosen files', async () => {
-    expect(hasUnsavedDraft()).toBeNull();
+  it('is the Files step, saying why, at an address naming the table with no files chosen', async () => {
+    view = await renderComponent(
+      <MemoryRouter initialEntries={['/projects/p1/import-elan?step=table&view=s1']}>
+        <Routes>
+          <Route path="/projects/:projectId/import-elan" element={<ImportElanWizard />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await view.step(settle);
+    expect(text()).toContain('No files chosen. A reload or a new tab starts the import over.');
+    expect(view.container.querySelector('input[type="file"]')).not.toBeNull();
+  });
+
+  it('asks before a reload or a change of language loses the chosen files', async () => {
+    const unload = () => {
+      const e = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(unload()).toBe(false);
     await open();
-    expect(hasUnsavedDraft()).toBe('The files you chose');
+    expect(unload()).toBe(true);
   });
 
   it('names two files in full, and says a file without sentences outside the fold', async () => {
