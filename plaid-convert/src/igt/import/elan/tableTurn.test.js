@@ -180,8 +180,81 @@ describe('an answer', () => {
       r,
     );
     const kept = keepNoticed({}, got);
-    expect(noticedNow(kept, t)).toEqual([{ what: 'pause marks', example: '<p:>' }]);
+    // One set of files: no file names over its lines.
+    expect(noticedNow(kept, t)).toEqual([
+      { files: null, noticed: [{ what: 'pause marks', example: '<p:>' }] },
+    ]);
     expect(turnEntry(got)).toEqual({ by: 'assistant', say: 'x', set: [] });
     expect(personEntry({ reply: ' hi ' })).toEqual({ by: 'person', wrote: 'hi' });
+  });
+});
+
+describe('two sets of files', () => {
+  // a.eaf with ft, b.eaf with free: two sets, sharing their other tiers.
+  const two = () =>
+    tableOf([
+      ['a.eaf', eaf()],
+      ['b.eaf', eaf('free')],
+    ]);
+
+  it('lists every row one answer changes, each turn its own', () => {
+    let t = two();
+    const r0 = turnRequest(t, { group: 0 });
+    const first = applyTurn(
+      t,
+      {
+        say: 'x',
+        set: [
+          { tier: idOf(r0, 'ps'), becomes: 'leave out' },
+          { tier: idOf(r0, 'ft'), becomes: 'leave out' },
+        ],
+      },
+      r0,
+    );
+    expect(first.set.map((x) => [x.tier, x.becomes])).toEqual([
+      ['ps', B.OUT],
+      ['ft', B.OUT],
+    ]);
+    t = first.table;
+    // The second set's turn: ps is already left out, so only its own
+    // changes are listed, two of them.
+    const r1 = turnRequest(t, { group: 1 });
+    const second = applyTurn(
+      t,
+      {
+        say: 'y',
+        set: [
+          { tier: idOf(r1, 'ps'), becomes: 'leave out' },
+          { tier: idOf(r1, 'gl'), becomes: 'glosses' },
+          { tier: idOf(r1, 'free'), becomes: 'leave out' },
+        ],
+      },
+      r1,
+    );
+    expect(second.set.map((x) => [x.tier, x.becomes])).toEqual([
+      ['gl', B.GLOSSES],
+      ['free', B.OUT],
+    ]);
+    expect(second.dropped).toEqual([]);
+    for (const label of ['ps', 'ft', 'gl', 'free']) {
+      expect(row(second.table, label).by).toBe(BY.ASSISTANT);
+    }
+  });
+
+  it('keeps what was noticed under each set’s files, the same thing under each', () => {
+    const t = two();
+    let kept = {};
+    for (const group of [0, 1]) {
+      const r = turnRequest(t, { group });
+      const got = applyTurn(
+        t,
+        { say: 'x', set: [], noticed: [{ what: 'pause marks', example: '<p:>' }] },
+        r,
+      );
+      kept = keepNoticed(kept, got);
+    }
+    const now = noticedNow(kept, t);
+    expect(now.map((x) => x.files)).toEqual([['a.eaf'], ['b.eaf']]);
+    expect(now.map((x) => x.noticed.length)).toEqual([1, 1]);
   });
 });

@@ -292,7 +292,8 @@ describe('the vocabulary', () => {
 
 describe('the entry fields a tier kept once per entry may fill', () => {
   it('are a new vocabulary’s standard ones, the part of speech among them, by key', () => {
-    expect(entryFieldNames(project([]))).toEqual(['pos', 'definition', 'status']);
+    // Never the status, a closed list a tier's values would not fit.
+    expect(entryFieldNames(project([]))).toEqual(['pos', 'definition']);
     // A name chosen among them fills that very key.
     expect(
       vocabularyFields(project([]), null, { glossFields: ['ge'], entryFields: ['pos'] })
@@ -305,6 +306,16 @@ describe('the entry fields a tier kept once per entry may fill', () => {
       vocab('a', 'p', { meaning: { role: 'gloss' }, cat: { role: 'pos' }, morphType: {} }),
     ]);
     expect(entryFieldNames(p)).toEqual(['cat']);
+  });
+
+  it('leave out a field of a closed list, and keep one of a list open to more', () => {
+    const v = vocab('a', 'p', {
+      gloss: { role: 'gloss' },
+      cat: { tagset: 'cats' },
+      kind: { tagset: 'kinds' },
+    });
+    v.config.igt.tagsets = { cats: { mode: 'closed', values: [] }, kinds: { mode: 'suggest' } };
+    expect(entryFieldNames(project([v]))).toEqual(['kind']);
   });
 });
 

@@ -105,6 +105,22 @@ describe('the opening stretch', () => {
     expect(sentences[openingOf(f, sentences, ['wd@A', 'wd@B'])].value).toBe('b c d');
   });
 
+  it('is a sentence of three to eight words where there is one, though a longer has more tiers', () => {
+    const long = 'a b c d e f g h i';
+    const f = file(
+      { t1: 0, t2: 1000, t3: 2000 },
+      `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', long)}${timed('a2', 't2', 't3', 'b c d')}</TIER>
+<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('f1', 'a1', 'A')}</TIER>`,
+    );
+    expect(openingOf(f, sentencesOf(f, ['tx']), [])).toBe(1);
+    // With none that short, the longer.
+    const g = file(
+      { t1: 0, t2: 1000, t3: 2000 },
+      `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', long)}${timed('a2', 't2', 't3', 'b')}</TIER>`,
+    );
+    expect(openingOf(g, sentencesOf(g, ['tx']), [])).toBe(0);
+  });
+
   it('counts no word the ignored-tokens rule skips, such as punctuation alone', () => {
     const f = file(
       { t1: 0, t2: 1000, t3: 2000 },

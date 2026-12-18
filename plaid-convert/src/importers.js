@@ -57,8 +57,6 @@ import {
   sessionProblems,
   setName,
   setRole,
-  setTextFrom,
-  TEXT_FROM,
   undecidedNearMisses,
 } from './igt/import/elan/session.js';
 import { nodeLabel, ROLES } from './igt/import/elan/schema.js';
@@ -669,32 +667,9 @@ function reviewElan(source, answers, { mint }) {
     notes.push(`No file names these recordings: ${media.unmatched.map((f) => f.name).join(', ')}`);
   }
 
-  let build = problems.length ? null : sessionBuild(s, { media, recordMediaName });
-  // Where each sentence tier's text comes from, asked where some tier is the
-  // words, of the rows as the session now has them.
-  const offered = Object.entries(build?.textFrom ?? {});
-  const rowNow = new Map(s.comparison.nodes.map((n) => [n.key, n]));
-  const textSpec = {
-    type: 'each',
-    label: message(
-      'Where the text of each sentence tier comes from: its own values (tier) or its words (words)',
-    ),
-    items: offered.map(([key]) => ({
-      key,
-      label: nodeLabel(rowNow.get(key)),
-      options: [
-        { value: TEXT_FROM.TIER, label: message('Its own values') },
-        { value: TEXT_FROM.WORDS, label: message('Its words') },
-      ],
-    })),
-    value: Object.fromEntries(offered.map(([key, t]) => [key, t.value])),
-  };
-  const textGiven = answers.answer('textFrom', textSpec) ?? {};
-  answers.take('textFrom', textSpec);
-  for (const [key, from] of Object.entries(textGiven)) s = setTextFrom(s, key, from);
-  if (offered.some(([key, t]) => Object.hasOwn(textGiven, key) && textGiven[key] !== t.value)) {
-    build = sessionBuild(s, { media, recordMediaName });
-  }
+  // Where each sentence tier's text comes from is the fixed rule's, as on the
+  // import screen, which asks nothing of it (import/elan/session.js).
+  const build = problems.length ? null : sessionBuild(s, { media, recordMediaName });
   // The tiers given no role, by their values, as the review screen counts them.
   const skipped = build?.stats.skipped ?? [];
   const replaced = build?.stats.keptReplaced ?? { values: 0, fields: [] };

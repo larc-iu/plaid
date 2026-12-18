@@ -24,6 +24,7 @@ import { entryRolesByKey } from '../domain/lexiconField.js';
 import { ENTRY_ROLES } from '../domain/vocabFields.js';
 import {
   findBaselineTextLayer,
+  IGT_NAMESPACE,
   readLexiconField,
   readScope,
   readVocabFields,
@@ -31,6 +32,7 @@ import {
 } from '../domain/igtConfig.js';
 import { isBorrowed } from '../../ui/domain/permissions.js';
 import { seededVocabConfig } from './flex/lexiconPlan.js';
+import { MODES, readTagsets } from '../domain/tagsets.js';
 
 const MORPHEME = 'Morpheme';
 
@@ -105,14 +107,21 @@ export function vocabularyTarget(project) {
  * The entry fields of the vocabulary an import fills (vocabularyTarget's,
  * else a new one's as it is seeded), by key: the names a field kept once per
  * vocabulary entry may take to fill that field, such as the standard `pos`.
- * The gloss and the morpheme type are filled otherwise, and are not among
+ * The gloss and the morpheme type are filled otherwise, and a field of a
+ * closed list (the status) takes no tier's values: none of them are among
  * them.
  */
 export function entryFieldNames(project) {
   const target = vocabularyTarget(project);
-  const fields = target ? readVocabFields(target.config) : seededVocabConfig().fields;
+  const seeded = target ? null : seededVocabConfig();
+  const fields = target ? readVocabFields(target.config) : seeded.fields;
+  const tagsets = readTagsets(
+    target ? target.config : { [IGT_NAMESPACE]: { tagsets: seeded.tagsets } },
+  );
+  // A field of a closed list takes none of a tier's own values.
+  const closed = (f) => tagsets[f?.tagset]?.mode === MODES.CLOSED;
   return Object.entries(fields || {})
-    .filter(([key, f]) => key !== MORPH_TYPE_KEY && f?.role !== ENTRY_ROLES.GLOSS)
+    .filter(([key, f]) => key !== MORPH_TYPE_KEY && f?.role !== ENTRY_ROLES.GLOSS && !closed(f))
     .map(([key]) => key);
 }
 

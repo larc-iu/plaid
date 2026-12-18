@@ -173,14 +173,17 @@ const wordCount = (stretch, sentence, wordTiers) =>
 const filled = (stretch) =>
   Object.values(stretch.tiers).filter((list) => list.some((a) => a.value.trim())).length;
 
-// The words a sentence opened on has at least, where one has as many.
+// The words a sentence opened on has at least, and at most where one has
+// that few: a short sentence, which the drawing shows whole.
 const OPENING_WORDS = 3;
+const OPENING_MOST = 8;
 
 /**
- * The sentence a file opens on: of those with OPENING_WORDS words or more,
- * the first where the most tiers have an annotation, else the first where the
- * most do of all. 0 for a file with no sentences. `wordTiers` are the ids of
- * the tiers set to the words.
+ * The sentence a file opens on: of those with OPENING_WORDS to OPENING_MOST
+ * words, the first where the most tiers have an annotation, else the same of
+ * those with OPENING_WORDS words or more, else the first where the most do of
+ * all. 0 for a file with no sentences. `wordTiers` are the ids of the tiers
+ * set to the words.
  *
  * Only the sentence's own speaker's tiers count, words included: in a file
  * of several speakers a long sentence of one speaker, such as a pause, holds
@@ -188,10 +191,10 @@ const OPENING_WORDS = 3;
  */
 export function openingOf(file, sentences, wordTiers = []) {
   const speakerOf = new Map(file.tiers.map((x) => [x.id, x.participant ?? '']));
-  let best = -1;
-  let most = -1;
-  let anyBest = 0;
-  let anyMost = -1;
+  // The best of each kind: 2 of a short sentence, 1 of a longer one, 0 of
+  // any.
+  const best = [0, -1, -1];
+  const most = [-1, -1, -1];
   sentences.forEach((sentence, i) => {
     const whole = stretchOf(file, sentence);
     const own = speakerOf.get(sentence.tier) ?? '';
@@ -202,12 +205,13 @@ export function openingOf(file, sentences, wordTiers = []) {
       ),
     };
     const n = filled(stretch);
-    if (n > anyMost) [anyBest, anyMost] = [i, n];
-    if (wordCount(stretch, sentence, wordTiers) >= OPENING_WORDS && n > most) {
-      [best, most] = [i, n];
-    }
+    const words = wordCount(stretch, sentence, wordTiers);
+    const kinds = [true, words >= OPENING_WORDS, words >= OPENING_WORDS && words <= OPENING_MOST];
+    kinds.forEach((is, k) => {
+      if (is && n > most[k]) [best[k], most[k]] = [i, n];
+    });
   });
-  return best >= 0 ? best : anyBest;
+  return best[2] >= 0 ? best[2] : best[1] >= 0 ? best[1] : best[0];
 }
 
 /**

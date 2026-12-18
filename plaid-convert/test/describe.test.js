@@ -252,7 +252,7 @@ group('a changed answer does what the screen does with it', () => {
     expect(textOf(out)).toMatch(/The\s+fish\s+swim/);
   });
 
-  it('eaf: a sentence tier of ids takes its text from the words, even when asked to take it from itself', async () => {
+  it('eaf: a sentence tier of ids takes its text from the words, and nothing asks where from', async () => {
     const slot = (i, ms) => `<TIME_SLOT TIME_SLOT_ID="t${i}" TIME_VALUE="${ms}"/>`;
     const aligned = (id, a, b, v) =>
       `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="t${a}" TIME_SLOT_REF2="t${b}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
@@ -274,7 +274,7 @@ group('a changed answer does what the screen does with it', () => {
     const [ref, wd] = Object.keys(first.choices.roles.value);
     const roles = { roles: { value: { [ref]: ROLES.UTTERANCE, [wd]: ROLES.WORD } } };
     const described = await describe(files, { from: 'eaf', choices: roles });
-    expect(described.choices.textFrom.value).toEqual({ [ref]: 'words' });
+    expect(described.choices.textFrom).toBeUndefined();
     expect((await describe(files, { from: 'eaf', choices: described.choices })).choices).toEqual(
       described.choices,
     );
@@ -292,15 +292,14 @@ group('a changed answer does what the screen does with it', () => {
       choices: changed(described, { fieldNames: { [ref]: 'kept id' } }),
     });
     expect(textOf(renamed)).toContain('TIER_ID="kept id"');
-    const own = await convert(files, {
-      from: 'eaf',
-      to: 'plaintext',
-      choices: changed(described, { textFrom: { [ref]: 'tier' } }),
-    });
-    // Asked to take the text from the ids, the import still writes the
-    // words' text, as an analysis is never placed on text it does not match,
-    // and the ids stay a field.
-    expect(textOf(own)).toBe(textOf(out));
+    // No choice of where the text comes from: one given is refused.
+    await expect(
+      convert(files, {
+        from: 'eaf',
+        to: 'plaintext',
+        choices: { ...described.choices, textFrom: { value: { [ref]: 'tier' } } },
+      }),
+    ).rejects.toThrow(/has no choice "textFrom"/);
   });
 
   it('eaf: tier names that read alike wait for a decision, then import', async () => {
