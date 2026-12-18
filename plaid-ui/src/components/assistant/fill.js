@@ -77,9 +77,12 @@ export const useFillAssistant = (client, projectId, app) =>
  * 'busy', 'too-long', 'timeout', ...), or null where it gave none.
  */
 export class NoAnswer extends Error {
-  constructor(why = null) {
+  // `said`: what the model wrote where it called no tool, its words whole
+  // (plaid-agent core/fill.py said_of), or null.
+  constructor(why = null, said = null) {
     super('The assistant gave no answer.');
     this.why = why;
+    this.said = said;
   }
 }
 
@@ -107,7 +110,9 @@ export const askFill = async (
     signal,
     { requestId: uuidv4(), noOperation: true },
   );
-  if (result?.kind === 'unfilled') throw new NoAnswer(result.why ?? null);
+  if (result?.kind === 'unfilled') {
+    throw new NoAnswer(result.why ?? null, typeof result.said === 'string' ? result.said : null);
+  }
   const answer = result?.kind === 'filled' ? JSON.parse(result.answer) : null;
   if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw new NoAnswer();
   return answer;

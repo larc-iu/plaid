@@ -135,7 +135,7 @@ def _cut(arguments):
     (_answer('[1, 2]'), 'unreadable'),
     (_cut('{"rows": [{"ti'), 'cut'),
     (_answer('{"rows": []}', name='other'), 'empty'),
-    (NS(choices=[NS(message=NS(content='Tier tx is the text.', tool_calls=None), finish_reason='stop')],
+    (NS(choices=[NS(message=NS(content='', tool_calls=None), finish_reason='stop')],
         usage=None), 'empty'),
     (RuntimeError('provider down'), 'failed'),
     (agent.litellm.Timeout('slow', model='fake/model', llm_provider='fake'), 'timeout'),
@@ -148,6 +148,24 @@ def test_a_request_with_no_answer_says_why_and_logs_one_line_of_it(monkeypatch, 
     [line] = [r.getMessage() for r in caplog.records if r.name == 'plaid_agent.core.fill']
     assert line == f'fill: no answer ({why})'
     assert 'tiers' not in line and 'Tier tx' not in line
+
+
+def test_a_model_that_writes_text_and_calls_no_tool_is_said_to_the_page_and_never_logged(monkeypatch, caplog):
+    out = NS(choices=[NS(message=NS(content='  I think this looks fine.\n', tool_calls=None),
+                         finish_reason='stop')], usage=None)
+    with caplog.at_level(logging.WARNING, logger='plaid_agent.core.fill'):
+        helper, _fake, _client = _run(monkeypatch, out)
+    assert helper.errors == []
+    assert helper.done == [{'kind': 'unfilled', 'why': 'empty', 'said': 'I think this looks fine.'}]
+    [line] = [r.getMessage() for r in caplog.records if r.name == 'plaid_agent.core.fill']
+    assert line == 'fill: no answer (empty)'
+
+
+def test_the_text_said_is_cut_to_its_limit(monkeypatch):
+    out = NS(choices=[NS(message=NS(content='x' * (fill.SAID_CHARS + 50), tool_calls=None),
+                         finish_reason='stop')], usage=None)
+    helper, _fake, _client = _run(monkeypatch, out)
+    assert len(helper.done[0]['said']) == fill.SAID_CHARS
 
 
 @pytest.mark.parametrize('over', [

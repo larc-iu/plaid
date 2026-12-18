@@ -25,6 +25,11 @@ Result data:
     {kind: 'filled', answer}   ``answer`` the tool's arguments, as JSON text
     {kind: 'unfilled', why}    no answer, ``why`` one of :data:`WHY`, for the
                                page to say in its own words
+    {kind: 'unfilled', why: 'empty', said}
+                               the model wrote to the person and called no
+                               tool: ``said`` is its text, whole up to
+                               :data:`SAID_CHARS`, for the page to show as
+                               the model's words (the transparency ruling)
 
 While the call runs, the page is told how far it is through the service's
 progress channel (:class:`FillProgress`): a phase and a count, never any of
@@ -349,12 +354,15 @@ def fill_answer(cfg: ModelConfig, kwargs: Dict[str, Any], schema: Dict[str, Any]
     tool's result with :func:`schema_errors`, and the second answer is taken
     if it is a JSON object, else the first, matching or not. A mismatch kept
     is one line in the log. The call raises as :func:`fill_call` does.
-    ``report`` hears how far the calls are (:class:`FillProgress`)."""
+    ``report`` hears how far the calls are (:class:`FillProgress`). Where the
+    model called no tool and wrote text, ``why`` is ``('empty', said)``
+    (:func:`said_of`)."""
     progress = FillProgress(report) if report is not None else None
     resp = fill_call(cfg, kwargs, cancelled, progress)
     answer, why = fill_outcome(resp)
     if answer is None:
-        return None, why
+        said = said_of(resp) if why == 'empty' else None
+        return None, (why, said) if said else why
     errors = schema_errors(answer, schema)
     if not errors:
         return answer, None
@@ -380,6 +388,22 @@ def fill_answer(cfg: ModelConfig, kwargs: Dict[str, Any], schema: Dict[str, Any]
     return answer, None
 
 
+#: The most characters of the text of a model that called no tool, kept for
+#: the page (``said``).
+SAID_CHARS = 2000
+
+
+def said_of(resp) -> Optional[str]:
+    """The text the model wrote where it called no tool, trimmed and cut to
+    :data:`SAID_CHARS`, or None when it wrote none."""
+    choices = getattr(resp, 'choices', None) or []
+    msg = getattr(choices[0], 'message', None) if choices else None
+    text = getattr(msg, 'content', None)
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return text.strip()[:SAID_CHARS]
+
+
 def _call_id(resp) -> Optional[str]:
     """The id of the answer's call of :data:`FILL_TOOL`, if it has one."""
     choices = getattr(resp, 'choices', None) or []
@@ -403,7 +427,10 @@ def failure_why(e: BaseException) -> str:
     return 'failed'
 
 
-def unfilled(response_helper, why: str) -> None:
-    """No answer: one line in the log, and the page told why."""
+def unfilled(response_helper, why) -> None:
+    """No answer: one line in the log, and the page told why. ``why`` may be
+    ``(why, said)``, the model's text where it called no tool, which the page
+    is given and the log never."""
+    why, said = why if isinstance(why, tuple) else (why, None)
     logger.warning('fill: no answer (%s)', why)
-    response_helper.complete({'kind': 'unfilled', 'why': why})
+    response_helper.complete({'kind': 'unfilled', 'why': why, **({'said': said} if said else {})})

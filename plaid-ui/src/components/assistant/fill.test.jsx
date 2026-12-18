@@ -4,6 +4,7 @@ import { discoverServices } from '../../lib/discoverServices.js';
 import {
   askFill,
   fillAssistantsAmong,
+  NoAnswer,
   FILL_PROTOCOL,
   lookAgain,
   useFillAssistants,
@@ -74,6 +75,20 @@ describe('askFill', () => {
     });
     expect(opts.noOperation).toBe(true);
     expect(opts.requestId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('rejects with the reason, and the model’s words where it wrote and called no tool', async () => {
+    const ask = (result) =>
+      askFill(clientAnswering(result, []), 'p1', assistant('igt:assist:a'), {
+        task: 't',
+        data: {},
+        schema: { type: 'object' },
+      }).catch((e) => e);
+    const said = await ask({ kind: 'unfilled', why: 'empty', said: 'Looks fine.' });
+    expect(said).toBeInstanceOf(NoAnswer);
+    expect([said.why, said.said]).toEqual(['empty', 'Looks fine.']);
+    const busy = await ask({ kind: 'unfilled', why: 'busy' });
+    expect([busy.why, busy.said]).toEqual(['busy', null]);
   });
 
   it('rejects an answer that is not an object', async () => {
