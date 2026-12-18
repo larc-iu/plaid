@@ -4,7 +4,7 @@
 
 import { Link } from 'react-router-dom';
 import { Panel } from '../ImportPanels.jsx';
-import { t } from '@ui/lib/i18n.js';
+import { t, tm } from '@ui/lib/i18n.js';
 
 /**
  * The files of the other kind last chosen, by name, and a link to the
@@ -20,3 +20,33 @@ export const RefusedFiles = ({ names, to, linkLabel }) =>
       </p>
     </Panel>
   ) : null;
+
+/**
+ * The files of the last choice that were not read, each `{name, why}`: one
+ * line for those neither ELAN files nor recordings, and one for each file
+ * that could not be read, with its reason. Nothing when there are none.
+ */
+export const UnreadFiles = ({ files }) => {
+  const other = files.filter((f) => !f.why).map((f) => f.name);
+  const broken = files.filter((f) => f.why);
+  if (!files.length) return null;
+  return (
+    <>
+      {other.length > 0 && (
+        <Panel title={t('Not read: {files}', { files: other.join(', ') })}>
+          <p className="mt-1 text-xs">
+            {t(
+              '{n, plural, one {Not an ELAN file or a recording.} other {Not ELAN files or recordings.}}',
+              { n: other.length },
+            )}
+          </p>
+        </Panel>
+      )}
+      {broken.map((f) => (
+        <Panel key={f.name} title={t('Not read: {files}', { files: f.name })}>
+          <p className="mt-1 text-xs">{tm(f.why)}</p>
+        </Panel>
+      ))}
+    </>
+  );
+};

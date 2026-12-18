@@ -464,6 +464,35 @@ describe('the ELAN import', () => {
     expect(detail.firstElementChild.title).toBe('a.eaf, b.eaf, c.eaf');
   });
 
+  it('lists the files it did not read on the Files card: those not ELAN or recordings, and a damaged one with why', async () => {
+    view = await renderComponent(
+      <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
+        <Routes>
+          <Route path="/projects/:projectId/import-elan" element={<ImportElanWizard />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await view.step(settle);
+    const input = view.container.querySelector('input[type="file"]');
+    const files = [
+      new File([eaf()], 'a.eaf'),
+      new File(['# notes'], 'README.md', { type: 'text/markdown' }),
+      new File(['<x/>'], 's.pfsx'),
+      new File(['<ANNOTATION_DOCUMENT><TIER></TIR>'], 'broken.eaf'),
+    ];
+    Object.defineProperty(input, 'files', { value: files, configurable: true });
+    await view.step(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      for (let i = 0; i < 50 && !text().includes('broken.eaf'); i += 1) await settle();
+    });
+    expect(text()).toContain('Not read: README.md, s.pfsx');
+    expect(text()).toContain('Not ELAN files or recordings.');
+    expect(text()).toContain('Not read: broken.eaf');
+    expect(text()).toContain('broken.eaf is damaged and cannot be read');
+    expect(text()).not.toContain('cannot be played');
+    expect(text()).toContain('a.eaf');
+  });
+
   it('asks before a reload, Back or a change of language loses the chosen files', async () => {
     expect(hasUnsavedDraft()).toBeNull();
     await open();

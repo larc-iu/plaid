@@ -113,7 +113,10 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
 
   parser.on('error', (err) => {
     throw new EafError(
-      message('{file} is not well-formed XML: {reason}', { file: fileName, reason: err.message }),
+      message('{file} is damaged and cannot be read ({reason}).', {
+        file: fileName,
+        reason: err.message,
+      }),
     );
   });
 

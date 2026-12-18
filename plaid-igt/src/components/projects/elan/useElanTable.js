@@ -14,7 +14,7 @@ import {
 } from '@/import/elan/session';
 import { matchMediaFiles } from '@/import/elan/buildDocuments';
 import { readyRecordings } from '@/utils/readyRecordings';
-import { FormatError, joined, messageOf } from '../../../../../plaid-convert/src/messages.js';
+import { messageOf } from '../../../../../plaid-convert/src/messages.js';
 
 // sessionBuild, or null when it throws (a file it cannot build is said by
 // the problems and warnings the screen shows).
@@ -54,8 +54,19 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
    * Read a picked file list: recordings kept aside, .eaf files parsed and
    * added to the batch. Throws with a message fit to show.
    */
+  /**
+   * Read the chosen files: the annotation files into the table, the
+   * recordings staged. Gives back those not read, `[{name, why}]`: a file
+   * the browser types as neither audio nor video is no recording, and an
+   * annotation file that cannot be read says why by its own error.
+   */
   const readFiles = async (fileList) => {
-    const { eafs, media: chosen } = partitionPicked(fileList);
+    const { eafs, media: rest } = partitionPicked(fileList);
+    const isRecording = (f) => /^(audio|video)\//.test(f.type ?? '');
+    const chosen = rest.filter(isRecording);
+    const unread = rest
+      .filter((f) => !isRecording(f))
+      .map((f) => ({ name: f.name, why: null }));
     let picked = [];
     if (chosen.length) {
       try {
@@ -72,19 +83,17 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
       });
     }
     // A file that cannot be read is said by its own error, which names it,
-    // and keeps none of the others out: they are added first.
+    // and keeps none of the others out.
     const parsed = [];
-    const refused = [];
     for (const file of eafs) {
       try {
         parsed.push(await readAnnotationFile(file));
       } catch (e) {
-        refused.push(e);
+        unread.push({ name: file.name, why: messageOf(e) });
       }
     }
     if (parsed.length) setTable((t) => addFiles(t, parsed));
-    if (refused.length === 1) throw refused[0];
-    if (refused.length) throw new FormatError(joined(refused.map(messageOf), ' '));
+    return unread;
   };
 
   return {

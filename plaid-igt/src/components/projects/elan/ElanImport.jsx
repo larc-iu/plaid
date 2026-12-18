@@ -42,7 +42,7 @@ import { FileDropZone } from '../ImportPanels.jsx';
 import { ElanFiles } from './ElanFiles.jsx';
 import { ElanPlaidPreview, PlaidHeading } from './ElanPlaidPreview.jsx';
 import { ElanInElan, SharedNames } from './ElanInElan.jsx';
-import { RefusedFiles } from './RefusedFiles.jsx';
+import { RefusedFiles, UnreadFiles } from './RefusedFiles.jsx';
 import { withoutOthers } from './splitPicked.js';
 import { useElanTable } from './useElanTable';
 import { AssistantChat, AssistantChoice, ReadingList } from './ElanTableAssistant.jsx';
@@ -164,6 +164,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const aside = useRef(null);
   const [reading, setReading] = useState(false);
   const [refused, setRefused] = useState([]);
+  // The files of the last choice not read, `[{name, why}]`, until the next.
+  const [unread, setUnread] = useState([]);
   const [mixQuality, setMixQuality] = useState('full');
   const [at, setAt] = useState('files');
   const [options] = useState(() => setupOf(project));
@@ -320,10 +322,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     if (!picked || picked.length === 0) return;
     const { kept, refused: others } = withoutOthers(picked);
     setRefused(others);
+    setUnread([]);
     if (!kept.length) return;
     setReading(true);
     try {
-      await tbl.readFiles(kept);
+      setUnread(await tbl.readFiles(kept));
     } catch (e) {
       console.error('ELAN read failed:', e);
       notifyError(humanizeError(e), t('Failed to read the files'));
@@ -421,6 +424,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
             to={`/projects/${projectId}/import-praat-subtitles`}
             linkLabel={t('Add documents from Praat or subtitles')}
           />
+          <UnreadFiles files={unread} />
           {tbl.files?.length ? (
             <ElanFiles
               plain
