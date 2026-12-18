@@ -190,20 +190,13 @@ const OPENING_MOST = 8;
  * the others' annotations in its time, and would win on them.
  */
 export function openingOf(file, sentences, wordTiers = []) {
-  const speakerOf = new Map(file.tiers.map((x) => [x.id, x.participant ?? '']));
+  const speakerOf = speakersOf(file);
   // The best of each kind: 2 of a short sentence, 1 of a longer one, 0 of
   // any.
   const best = [0, -1, -1];
   const most = [-1, -1, -1];
   sentences.forEach((sentence, i) => {
-    const whole = stretchOf(file, sentence);
-    const own = speakerOf.get(sentence.tier) ?? '';
-    const stretch = {
-      ...whole,
-      tiers: Object.fromEntries(
-        Object.entries(whole.tiers).filter(([id]) => (speakerOf.get(id) ?? '') === own),
-      ),
-    };
+    const stretch = ownStretch(file, sentence, speakerOf);
     const n = filled(stretch);
     const words = wordCount(stretch, sentence, wordTiers);
     const kinds = [true, words >= OPENING_WORDS, words >= OPENING_WORDS && words <= OPENING_MOST];
@@ -214,15 +207,45 @@ export function openingOf(file, sentences, wordTiers = []) {
   return best[2] >= 0 ? best[2] : best[1] >= 0 ? best[1] : best[0];
 }
 
+const speakersOf = (file) => new Map(file.tiers.map((x) => [x.id, x.participant ?? '']));
+
+// A sentence's stretch with only its own speaker's tiers.
+function ownStretch(file, sentence, speakerOf) {
+  const whole = stretchOf(file, sentence);
+  const own = speakerOf.get(sentence.tier) ?? '';
+  return {
+    ...whole,
+    tiers: Object.fromEntries(
+      Object.entries(whole.tiers).filter(([id]) => (speakerOf.get(id) ?? '') === own),
+    ),
+  };
+}
+
+/**
+ * Whether each sentence is one a file could open on: OPENING_WORDS to
+ * OPENING_MOST words of its own speaker (openingOf's short sentence). A
+ * pause or a stretch of ids is not.
+ */
+export function openings(file, sentences, wordTiers = []) {
+  const speakerOf = speakersOf(file);
+  return sentences.map((sentence) => {
+    const words = wordCount(ownStretch(file, sentence, speakerOf), sentence, wordTiers);
+    return words >= OPENING_WORDS && words <= OPENING_MOST;
+  });
+}
+
 /**
  * The first sentence whose stretch has an annotation with text on one of the
- * tiers `tierIds`, or -1.
+ * tiers `tierIds`, or -1. With `only`, one flag for each sentence, only of
+ * the sentences flagged.
  */
-export function firstWith(file, sentences, tierIds) {
+export function firstWith(file, sentences, tierIds, only = null) {
   const ids = new Set(tierIds);
-  return sentences.findIndex((sentence) =>
-    Object.entries(stretchOf(file, sentence).tiers).some(
-      ([tier, list]) => ids.has(tier) && list.some((a) => a.value.trim()),
-    ),
+  return sentences.findIndex(
+    (sentence, i) =>
+      (!only || only[i]) &&
+      Object.entries(stretchOf(file, sentence).tiers).some(
+        ([tier, list]) => ids.has(tier) && list.some((a) => a.value.trim()),
+      ),
   );
 }

@@ -40,24 +40,48 @@ describe('every tier of a batch', () => {
       ['c.eaf', eaf(ft + nt)],
     ]);
 
-  it('gives each row its files and a stretch of the first file where it has an annotation', () => {
+  it('shows every row of a set of files at the set’s one opening stretch, so rows line up', () => {
     const t = batch();
     const samples = rowSamples(t);
     const tx = samples[keyOf(t, 'tx')];
     expect(tx).toMatchObject({ files: ['a.eaf', 'b.eaf', 'c.eaf'], total: 3, file: 'a.eaf' });
-    expect(tx.sentence.value).toBe('ya');
-    // The translation's first annotation is in the second sentence.
+    // The opening is the second sentence, and the sentence, its words and
+    // its translation are all shown there, in the same file.
+    for (const label of ['tx', 'wd', 'ft']) {
+      const s = samples[keyOf(t, label)];
+      expect(s.file).toBe('a.eaf');
+      expect(s.sentence.value).toBe('los perros ladran');
+    }
     const f = samples[keyOf(t, 'ft')];
-    expect(f.sentence.value).toBe('los perros ladran');
     expect(f.tiers.flatMap((id) => f.stretch.tiers[id] ?? []).map((a) => a.value)).toEqual([
       'the dogs bark',
     ]);
-    // A tier of one file alone: that file, 1 of 3.
-    const n = samples[keyOf(t, 'nt')];
-    expect(n).toMatchObject({ files: ['c.eaf'], total: 3, file: 'c.eaf' });
+  });
+
+  it('takes a row with nothing at the opening from its first annotation in that set', () => {
+    const t = batch();
+    // The note is in c.eaf alone, its own set, on the first sentence only.
+    const n = rowSamples(t)[keyOf(t, 'nt')];
+    expect(n).toMatchObject({ files: ['c.eaf'], total: 3, file: 'c.eaf', index: 0 });
+    expect(n.sentence.value).toBe('ya');
     expect(n.tiers.flatMap((id) => n.stretch.tiers[id] ?? []).map((a) => a.value)).toEqual([
       'a note',
     ]);
+  });
+
+  it('takes a row from the largest set that has it, never a later file of another set', () => {
+    // The translation is in b.eaf and c.eaf, c.eaf with a note too, so b.eaf
+    // and a.eaf are not one set. b.eaf's set is larger (a.eaf and b.eaf
+    // differ, so take two b-like files against one c).
+    const t = tableOf([
+      ['a.eaf', eaf(nt)],
+      ['b.eaf', eaf(ft)],
+      ['d.eaf', eaf(ft)],
+      ['c.eaf', eaf(ft + nt)],
+    ]);
+    const f = rowSamples(t)[keyOf(t, 'ft')];
+    expect(f.files).toEqual(['b.eaf', 'd.eaf', 'c.eaf']);
+    expect(f.file).toBe('b.eaf');
   });
 
   it('opens on the opening sentence of the largest set’s first file', () => {
@@ -65,5 +89,53 @@ describe('every tier of a batch', () => {
     expect(batchOpening(t)).toMatchObject({ file: 'a.eaf' });
     expect(batchOpening(t).sentence.value).toBe('los perros ladran');
     expect(batchOpening(tableOf([]))).toBeNull();
+  });
+});
+
+describe('a file whose every tier starts with pauses', () => {
+  // Four sentences: two pauses, one of five words, one of four. The words
+  // and the translation start with the pauses too. Of the notes, nt has
+  // text on a pause and the third sentence, nb on a pause and the last, and
+  // the mark on a pause only.
+  const words = (s, list) =>
+    list.map((w, i) => ref(`${s}w${i}`, s, w, i ? `${s}w${i - 1}` : null)).join('');
+  // A pause mark, as the XML writes it.
+  const P = '&lt;p:&gt;';
+  const SENT = [
+    ['s1', P],
+    ['s2', P],
+    ['s3', 'the big dog barks loud'],
+    ['s4', 'ok well so then'],
+  ];
+  const text = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${[0, 1, 2, 3, 4].map((i) => `<TIME_SLOT TIME_SLOT_ID="t${i}" TIME_VALUE="${i * 1000}"/>`).join('')}</TIME_ORDER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${SENT.map(([id, v], i) => timed(id, `t${i}`, `t${i + 1}`, v)).join('')}</TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx">${SENT.map(([id, v]) => words(id, v.split(' '))).join('')}</TIER>
+<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('f1', 's1', P)}${ref('f2', 's2', P)}${ref('f3', 's3', 'the big dog barks loudly')}${ref('f4', 's4', 'ok well so then')}</TIER>
+<TIER TIER_ID="nt" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('n1', 's1', P)}${ref('n3', 's3', 'a note')}</TIER>
+<TIER TIER_ID="nb" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('b1', 's1', P)}${ref('b4', 's4', 'a later note')}</TIER>
+<TIER TIER_ID="mk" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('k2', 's2', P)}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+  const t = tableOf([['p.eaf', text]]);
+  const samples = rowSamples(t);
+  const sentenceOf = (label) => samples[keyOf(t, label)].sentence?.value;
+
+  it('shows the sentence, its words and its translation at the opening, never a pause', () => {
+    expect(batchOpening(t).sentence.value).toBe('the big dog barks loud');
+    for (const label of ['tx', 'wd', 'ft', 'nt'])
+      expect(sentenceOf(label)).toBe('the big dog barks loud');
+  });
+
+  it('takes a row with nothing at the opening from a sentence a file could open on, before a pause', () => {
+    expect(sentenceOf('nb')).toBe('ok well so then');
+  });
+
+  it('shows a pause only for a row with nothing else', () => {
+    expect(sentenceOf('mk')).toBe('<p:>');
   });
 });

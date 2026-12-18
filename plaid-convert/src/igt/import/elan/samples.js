@@ -7,7 +7,7 @@
 
 import { BECOMES, groupsOf, rowsOf } from './table.js';
 import { tierIdsIn } from './schema.js';
-import { firstWith, openingOf, sentencesOf, stretchOf } from './stretch.js';
+import { firstWith, openingOf, openings, sentencesOf, stretchOf } from './stretch.js';
 
 // The sentences of a file as its set of files shows them: the tiers set to
 // Sentences, else the top tiers. And the tiers set to Words.
@@ -35,25 +35,45 @@ function setsOf(t) {
   });
 }
 
+// The one stretch a set of files is shown at: the opening sentence of its
+// first file, `{file, index, sentence}` with the parsed file, or null for a
+// set with no parsed file or no sentences.
+function openingIn(set) {
+  const file = set.parsed[0];
+  if (!file) return null;
+  const { sentences, words } = viewOf(file, set.rowsOf);
+  if (!sentences.length) return null;
+  const index = openingOf(file, sentences, words);
+  return { file, sentences, index, sentence: sentences[index] };
+}
+
+const hasText = (stretch, tiers) =>
+  tiers.some((id) => (stretch.tiers[id] ?? []).some((a) => a.value.trim()));
+
 /**
  * For each row of the table, by key: `{files, total, file, index,
- * sentence, stretch, tiers}`. `files` are the names of the files that have the row,
- * in the batch's order, `total` how many files the batch has. `file` is the
- * first of them where the row's tiers have an annotation with text, its
- * name, `sentence` the first of its sentences where they do (stretch.js
- * firstWith) and `index` its place among them, `stretch` that sentence's stretch and `tiers` the ids of the
- * row's tiers in that file. With no such annotation anywhere, `file` is the
- * first file that has the row, `index` is -1 and `sentence` and `stretch`
- * are null.
+ * sentence, stretch, tiers}`. `files` are the names of the files that have
+ * the row, in the batch's order, `total` how many files the batch has.
+ *
+ * The example comes from the first set of files, largest first, that has
+ * the row. Each set is shown at one stretch, the opening of its first file
+ * (batchOpening's rule), so a row and the rows under it line up. Where the
+ * row's tiers have no annotation with text in that stretch, the example is
+ * the row's first annotation in that set in a sentence a file could open on
+ * (stretch.js openings), its files in order, else its first annotation in
+ * that set at all. `file` is the file's name, `index` the sentence's place among
+ * its sentences, `stretch` that sentence's stretch and `tiers` the ids of
+ * the row's tiers in that file. With no annotation in that set, `file` is
+ * the set's first file, `index` is -1 and `sentence` and `stretch` are null.
  */
 export function rowSamples(t) {
   const sets = setsOf(t);
   const order = new Map((t.session.files ?? []).map((f, i) => [f.fileName, i]));
   const total = order.size;
-  const views = new Map();
-  const viewIn = (set, file) => {
-    if (!views.has(file)) views.set(file, viewOf(file, set.rowsOf));
-    return views.get(file);
+  const openings = new Map();
+  const openingOfSet = (set) => {
+    if (!openings.has(set.id)) openings.set(set.id, openingIn(set));
+    return openings.get(set.id);
   };
   const out = {};
   for (const r of rowsOf(t)) {
@@ -61,37 +81,45 @@ export function rowSamples(t) {
     const files = having
       .flatMap((s) => s.files)
       .sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
-    let found = null;
-    for (const name of files) {
-      const set = having.find((s) => s.files.includes(name));
-      const file = set.parsed.find((f) => f.fileName === name);
-      if (!file) continue;
-      const tiers = tierIdsIn(r.row, name);
-      const { sentences } = viewIn(set, file);
-      const i = firstWith(file, sentences, tiers);
+    const set = having[0];
+    out[r.key] = { files, total, ...(set ? sampleIn(set, r, openingOfSet(set)) : none(null, [])) };
+  }
+  return out;
+}
+
+const none = (file, tiers) => ({ file, index: -1, sentence: null, stretch: null, tiers });
+
+// A row's example in one set of files: at the set's opening if the row has
+// text there, else at its first annotation in a sentence a file could open
+// on (stretch.js openings), its files in order, else at its first annotation
+// at all. So a pause is an example only of a row with nothing else.
+function sampleIn(set, r, opening) {
+  if (opening) {
+    const name = opening.file.fileName;
+    const tiers = tierIdsIn(r.row, name);
+    const stretch = stretchOf(opening.file, opening.sentence);
+    if (hasText(stretch, tiers)) {
+      return { file: name, index: opening.index, sentence: opening.sentence, stretch, tiers };
+    }
+  }
+  for (const pass of ['opening', 'any']) {
+    for (const file of set.parsed) {
+      const tiers = tierIdsIn(r.row, file.fileName);
+      const { sentences, words } = viewOf(file, set.rowsOf);
+      const only = pass === 'opening' ? openings(file, sentences, words) : null;
+      const i = firstWith(file, sentences, tiers, only);
       if (i < 0) continue;
-      found = {
-        file: name,
+      return {
+        file: file.fileName,
         index: i,
         sentence: sentences[i],
         stretch: stretchOf(file, sentences[i]),
         tiers,
       };
-      break;
     }
-    out[r.key] = found
-      ? { files, total, ...found }
-      : {
-          files,
-          total,
-          file: files[0] ?? null,
-          index: -1,
-          sentence: null,
-          stretch: null,
-          tiers: files[0] ? tierIdsIn(r.row, files[0]) : [],
-        };
   }
-  return out;
+  const first = set.files[0] ?? null;
+  return none(first, first ? tierIdsIn(r.row, first) : []);
 }
 
 /**
@@ -103,8 +131,7 @@ export function batchOpening(t) {
   const [set] = setsOf(t);
   const file = set?.parsed[0];
   if (!file) return null;
-  const { sentences, words } = viewOf(file, set.rowsOf);
-  if (!sentences.length) return { file: file.fileName, index: -1, sentence: null };
-  const index = openingOf(file, sentences, words);
-  return { file: file.fileName, index, sentence: sentences[index] };
+  const opening = openingIn(set);
+  if (!opening) return { file: file.fileName, index: -1, sentence: null };
+  return { file: file.fileName, index: opening.index, sentence: opening.sentence };
 }
