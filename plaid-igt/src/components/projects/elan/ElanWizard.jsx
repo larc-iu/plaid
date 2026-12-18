@@ -929,7 +929,7 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
                 ) : (
                   <FileDropZone
                     onFiles={handleFiles}
-                    hint={t('Drop .eaf files and their recordings here.')}
+                    hint={t('Drop all your .eaf files and their recordings here.')}
                     onChoose={() => fileInputRef.current?.click()}
                     chooseLabel={t('Choose files')}
                   />

@@ -33,6 +33,8 @@ export const SAY_CHARS = 240;
 export const NAME_CHARS = 60;
 /** The most characters of a tier's example value the assistant sees. */
 export const EXAMPLE_CHARS = 80;
+/** The most tier names a choice lists as beneath it. */
+const BENEATH_TIERS = 12;
 /** The most entries of the conversation the assistant sees, the latest. */
 export const CONVERSATION_ENTRIES = 16;
 /** The most characters of what the person types, in the box and as sent. */
@@ -60,7 +62,7 @@ export const REQUEST_CHARS = 95_000;
 export const TURN_TASK = `A person is importing ELAN files into a collection of interlinear text. They may not be a linguist and may not know ELAN's words. You lead them through the questions the import asks about the files' tiers (named rows of annotations). They see your \`say\`, your answers as a list, and one sentence of their files as your answers would import it, with buttons Yes and No and a box to reply.
 
 The data:
-- \`questions\`: what is still open, each with its \`choices\` and the choice \`preselected\` now. A preselected choice is only the tool's guess from the files' structure and is often wrong: check it against the examples. A tier of single sounds or letters is not morphemes (choose none).
+- \`questions\`: what is still open, each with its \`choices\` and the choice \`preselected\` now. A preselected choice is the tool's guess from the files' structure: keep it unless the examples plainly say otherwise. A tier of single sounds or letters is not morphemes (choose none). \`beneath\` names the tiers under a choice: a tier that holds only record numbers but has the words and glosses beneath it is still the sentences, and is never skipped.
   - sentences: which tier holds the sentences (the transcription).
   - words: which tier under the sentences divides them into words, or none (split at spaces).
   - morphemes: which tier under the words divides them into morphemes, or none.
@@ -227,12 +229,30 @@ export function turnRequest(w, { conversation = [], language = 'en', proposed = 
   const tierId = (key) => tierIds.get(key);
   const nameOf = (key) => (byKey.has(key) ? nodeLabel(byKey.get(key)) : null);
   const examples = (values) => values.map((v) => cut(v, EXAMPLE_CHARS));
-  const tierChoice = (c) => ({
-    value: tierId(c.row),
-    tier: c.tier,
-    annotations: c.count,
-    examples: examples(c.examples),
-  });
+  // The tiers under a tier, by name, a few of them: a tier of record numbers
+  // with the words and glosses under it is still the sentences, and the
+  // assistant cannot know that from the tier's own values.
+  const beneath = (key) => {
+    const names = [];
+    const walk = (k) =>
+      rows.forEach((r) => {
+        if (r.parentKey !== k) return;
+        names.push(nodeLabel(r));
+        walk(r.key);
+      });
+    walk(key);
+    return names.slice(0, BENEATH_TIERS);
+  };
+  const tierChoice = (c) => {
+    const under = beneath(c.row);
+    return {
+      value: tierId(c.row),
+      tier: c.tier,
+      annotations: c.count,
+      examples: examples(c.examples),
+      ...(under.length ? { beneath: under } : {}),
+    };
+  };
 
   const all = openQuestions(w);
   const layout = all.find((q) => q.group != null) ?? null;

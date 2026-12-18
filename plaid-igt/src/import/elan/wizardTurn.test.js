@@ -86,7 +86,10 @@ describe('the request', () => {
       tier: 'utt',
       annotations: 1,
       examples: ['los perros'],
+      beneath: expect.arrayContaining(['wd', 'mb', 'gl', 'ft']),
     });
+    // A tier with nothing under it says nothing about what is beneath.
+    expect(sentences.choices.find((c) => c.tier === 'Language')).not.toHaveProperty('beneath');
     expect(sentences.preselected).toEqual({ value: 't1' });
     expect(words.under).toBe('utt');
     expect(words.choices.at(-1)).toEqual({ value: 'none' });

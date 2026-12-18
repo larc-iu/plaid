@@ -1128,3 +1128,36 @@ describe('words another layout answered as something else', () => {
     expect(sessionProblems(wizardSession(nextAll(w)))).toEqual([]);
   });
 });
+
+describe('a top tier whose type declares a constraint', () => {
+  // A file cut by script: the sentence tier has no parent and carries its own
+  // times, yet its type says Symbolic_Association.
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT>
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>
+<TIME_SLOT TIME_SLOT_ID="ts1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="ts2" TIME_VALUE="1000"/>
+<TIME_SLOT TIME_SLOT_ID="ts3" TIME_VALUE="1000"/><TIME_SLOT TIME_SLOT_ID="ts4" TIME_VALUE="2000"/>
+</TIME_ORDER>
+<TIER TIER_ID="ref" LINGUISTIC_TYPE_REF="ref">
+<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="ts1" TIME_SLOT_REF2="ts2"><ANNOTATION_VALUE>0001</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>
+<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a2" TIME_SLOT_REF1="ts3" TIME_SLOT_REF2="ts4"><ANNOTATION_VALUE>0002</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>
+</TIER>
+<TIER TIER_ID="tx" PARENT_REF="ref" LINGUISTIC_TYPE_REF="tx">
+<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="a3" ANNOTATION_REF="a1"><ANNOTATION_VALUE>los perros</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>
+<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="a4" ANNOTATION_REF="a2"><ANNOTATION_VALUE>corren</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>
+</TIER>
+<TIER TIER_ID="title" LINGUISTIC_TYPE_REF="plain">
+<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a5" TIME_SLOT_REF1="ts1" TIME_SLOT_REF2="ts4"><ANNOTATION_VALUE>****</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>
+</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="ref" CONSTRAINTS="Symbolic_Association" TIME_ALIGNABLE="false"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="tx" CONSTRAINTS="Symbolic_Association" TIME_ALIGNABLE="false"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="plain" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`;
+
+  it('is still the sentences when its annotations carry their own times', () => {
+    const w = addFiles(startWizard(), [readEaf(xml, 'cut.eaf')]);
+    const q = questionsOf(w).find((x) => x.kind === QUESTION.SENTENCES);
+    expect(q.value).toBe(keyOf(w, 'ref'));
+  });
+});

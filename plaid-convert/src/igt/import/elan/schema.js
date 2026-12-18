@@ -130,7 +130,15 @@ export function tierSchema(eaf, canonical = null) {
     const parent = tier.parentRef ? byId.get(tier.parentRef) : null;
     let node = nodes.get(key);
     if (!node) {
-      const stereotype = stereotypeOf(eaf, tier);
+      // A tier with no parent whose annotations carry their own times is
+      // time-aligned whatever its type declares: a constraint says how a
+      // tier depends on its parent, and some tools write one on a top tier
+      // all the same (a DoReCo file cut by script gives its `ref` tier
+      // Symbolic_Association), which left the file with no sentence tier to
+      // suggest.
+      const declared = stereotypeOf(eaf, tier);
+      const timedTop = !parent && tier.annotations.some((a) => a.kind === 'alignable');
+      const stereotype = timedTop ? null : declared;
       node = {
         key,
         baseName: nameOf(tier),
