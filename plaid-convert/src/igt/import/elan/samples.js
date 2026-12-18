@@ -197,13 +197,18 @@ export function overviewSections(rows, problemsOf = () => []) {
 /**
  * The sections open when the Overview is first shown, by key: all of them
  * where they hold OVERVIEW_OPEN_ROWS rows or fewer in all, else only the one
- * whose top tier is in the most files, the first of those on a tie.
+ * whose top tier is in the most files, of those the one of the most rows,
+ * the first of those on a tie. None where that one alone holds more than
+ * OVERVIEW_OPEN_ROWS rows: a long section opens when the person opens it.
  * `filesOf(key)` is how many files have a row.
  */
 export function openAtFirst(sections, filesOf) {
   const rows = sections.reduce((n, s) => n + s.rows.length, 0);
   if (rows <= OVERVIEW_OPEN_ROWS) return new Set(sections.map((s) => s.key));
   let best = null;
-  for (const s of sections) if (!best || filesOf(s.key) > filesOf(best.key)) best = s;
-  return new Set(best ? [best.key] : []);
+  for (const s of sections) {
+    const more = best ? filesOf(s.key) - filesOf(best.key) : 1;
+    if (more > 0 || (more === 0 && s.rows.length > best.rows.length)) best = s;
+  }
+  return new Set(best && best.rows.length <= OVERVIEW_OPEN_ROWS ? [best.key] : []);
 }

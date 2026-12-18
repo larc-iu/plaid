@@ -175,7 +175,7 @@ describe('the Overview’s sections', () => {
     ]);
   });
 
-  it('are all open at first with 25 rows or fewer, else only the one in the most files', () => {
+  it('are all open at first with 25 rows or fewer, else only the one in the most files and of the most rows, if 25 or fewer', () => {
     const section = (key, n) => ({ key, label: key, rows: Array.from({ length: n }, (_, i) => i) });
     const files = { a: 3, b: 12, c: 12 };
     expect(openAtFirst([section('a', 10), section('b', 15)], (k) => files[k])).toEqual(
@@ -185,6 +185,12 @@ describe('the Overview’s sections', () => {
     expect(
       openAtFirst([section('a', 10), section('b', 8), section('c', 8)], (k) => files[k]),
     ).toEqual(new Set(['b']));
+    // Of two in as many files, the one of more rows, not one tier alone.
+    expect(
+      openAtFirst([section('a', 10), section('b', 1), section('c', 15)], (k) => files[k]),
+    ).toEqual(new Set(['c']));
+    // One section of 150 rows is not opened at first.
+    expect(openAtFirst([section('a', 150)], () => 1)).toEqual(new Set());
     expect(OVERVIEW_OPEN_ROWS).toBe(25);
   });
 });
