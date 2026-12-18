@@ -1,0 +1,373 @@
+// One turn of the assistant beside the ELAN import's table (table.js). Two
+// pure halves around one fill request (plaid-ui components/assistant/fill.js):
+//
+// turnRequest says what the assistant is given about one set of files with
+// the same tiers: each tier with where it sits, its examples, its annotation
+// count, the settings its place offers and the one it has now, the project's
+// fields, the conversation so far and the language of the interface, and the
+// schema of its answer: `say`, one short sentence for the person, `set`, a
+// list of {tier, becomes, name}, and `noticed`, a list of {what, example}:
+// things in the contents that look like they need cleaning after the import,
+// which the finished import offers to take to the project's assistant (this
+// one never edits data).
+//
+// applyTurn puts the answer on the table through the table's own `setRow`,
+// rows above first, and drops each setting it refuses: a tier not asked
+// about, one a person set, a setting the tier's place does not offer.
+// What was set comes back as plain data, for the page to say.
+//
+// Tiers are given as short ids (t1, t2, ...), mapped back through the
+// request's own `ids`. Settings are plain words: 'glosses', 'leave out'.
+// Nothing here reads what the assistant says: `say` is shown whole.
+
+import { BECOMES, BY, examplesOf, groupsOf, NAMED, rowOf, rowsOf, setRow } from './table.js';
+
+/** The most characters of the assistant's sentence, as the schema says. */
+export const SAY_CHARS = 240;
+/** The most characters of a field name the assistant gives. */
+export const NAME_CHARS = 60;
+/** The most characters of a tier's example value the assistant sees. */
+export const EXAMPLE_CHARS = 80;
+/** The most entries of the conversation the assistant sees, the latest. */
+export const CONVERSATION_ENTRIES = 16;
+/** The most characters of what the person types, in the box and as sent. */
+export const REPLY_CHARS = 500;
+/** The most things noticed a turn gives, and the characters of each part. */
+export const NOTICED_ITEMS = 4;
+export const NOTICED_CHARS = 100;
+export const NOTICED_EXAMPLE_CHARS = 40;
+/** The most things noticed kept in all, over every set of files. */
+export const NOTICED_TOTAL = 8;
+/** How many file names a request carries, beside the count of the rest. */
+const FILE_NAMES = 3;
+/**
+ * The most characters of task, data and schema together. plaid-agent's fill
+ * refuses a request over 100,000 (FILL_MAX_CHARS in core/fill.py): this
+ * leaves room, and a request is cut to it (turnRequest), never refused.
+ */
+export const REQUEST_CHARS = 95_000;
+
+// The owner, 2026-12-17: "make sure to tell it in its prompt to STFU: turns
+// should be as jargon-less and short as possible while still advancing the
+// task." This text is the whole of what the assistant is told about the
+// table, beside plaid-agent's fixed line about the tool.
+// i18n-ignore: sent to the model, which answers in `language`.
+export const TURN_TASK = `A person is importing ELAN files into a collection of interlinear text. They may not be a linguist and may not know ELAN's words. Beside you is a table with one row for each tier (a named row of annotations) of their files, and what each tier becomes in the import. The tool filled every row from the files' structure. You set rows where the contents plainly say otherwise, and they see your settings in the table, where they may change any. Your \`say\` goes in a chat beside the table, where they may reply.
+
+The data:
+- \`tiers\`: each tier of these files, with \`under\` (the tier above it), \`annotations\` (how many), \`examples\` of its contents, \`choices\` (what it may become where it sits) and \`becomes\` (what it becomes now). Decide from the contents and where the tier sits, not from its name alone.
+  - sentences: the transcription, one annotation a sentence.
+  - words: divides the sentences into words.
+  - morphemes: divides the words into pieces of words.
+  - glosses: the meaning of each piece of a word, like "house" or "PL", from which the import makes a dictionary. Only when a tier is clearly that.
+  - once per entry: one value for each dictionary entry, such as a part of speech ("n", "v"), kept as the most frequent value of each entry, with \`name\` the field's name.
+  - on every morpheme, on every word, on every sentence: a value on each one, such as a translation or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, or a short new one.
+  - times only, spelling, morpheme type: offered where the files' structure gave them.
+  - leave out: not imported, for a tier with nothing worth keeping, such as single sounds, timing marks or one language name for the whole file.
+  - \`fixed\`: the person set this tier. Never set it.
+  - \`severalPerUnit\`: the tier has more than one value under one annotation of the tier above it. As a value on each unit, its values there are joined with a space.
+  - \`speakers\`: how many speakers have this tier, all set alike.
+- \`files\`: a few names of these files, and \`moreFiles\`, how many others. Other files with other tiers come on other turns.
+- \`conversation\`: this exchange so far, oldest first.
+
+Each turn:
+- In \`set\`, only the tiers whose setting should change, with a value from their \`choices\`. Nothing when the table is right.
+- \`say\` is one short sentence in plain everyday words, in the language whose code is \`language\`. Name a tier by its name and show what you mean with one of its example values in quotes. The page lists every setting you made: never list them again. When the person wrote to you, answer them in \`say\`.
+- \`noticed\`: only when something in the examples truly looks like it will need cleaning after the import, such as pause marks standing as words ("<p:>"), markers wrapped around words ("<<pr>O>"), two languages mixed in one tier, or glosses that do not line up with their morphemes. Each is \`what\`, a few plain words in the language whose code is \`language\`, and \`example\`, one example value as it is written. Give what these examples show, or none. You cannot change the data yourself: never offer to, and never mention this list in \`say\`.
+- Never write the words tier type, linguistic type, stereotype, constraint, role, schema, layout or node, and never an id such as t3. Never explain how the import or this tool works. Never greet, thank, apologise or sum up.`;
+
+// What a setting is, as the assistant reads and writes it.
+const VALUE_OF = {
+  [BECOMES.SENTENCES]: 'sentences',
+  [BECOMES.WORDS]: 'words',
+  [BECOMES.MORPHEMES]: 'morphemes',
+  [BECOMES.GLOSSES]: 'glosses',
+  [BECOMES.ENTRY]: 'once per entry',
+  [BECOMES.ON_MORPHEME]: 'on every morpheme',
+  [BECOMES.ON_WORD]: 'on every word',
+  [BECOMES.ON_SENTENCE]: 'on every sentence',
+  [BECOMES.TIMES]: 'times only',
+  [BECOMES.SPELLING]: 'spelling',
+  [BECOMES.MORPH_TYPE]: 'morpheme type',
+  [BECOMES.OUT]: 'leave out',
+};
+const BECOMES_OF = Object.fromEntries(Object.entries(VALUE_OF).map(([b, v]) => [v, b]));
+
+const LEVEL = { Sentence: 'sentence', Word: 'word', Morpheme: 'morpheme' };
+
+const cut = (text, n) => {
+  const chars = [...text];
+  return chars.length > n ? `${chars.slice(0, n).join('')}…` : text;
+};
+
+/**
+ * What the assistant is asked for one turn about the files of group `group`
+ * (an index into groupsOf).
+ *
+ * @param t  the table
+ * @param options.group  which set of files with the same tiers
+ * @param options.conversation  the turns so far, oldest first, as turnEntry
+ *   and personEntry make them
+ * @param options.language  the interface's language code ('en', 'fr')
+ * @returns {{task, data, schema, ids, files, group}}  `ids` maps a tier's
+ *   short id to its row key. `files` are the group's files.
+ */
+export function turnRequest(t, { group = 0, conversation = [], language = 'en' } = {}) {
+  const groups = groupsOf(t);
+  const g = groups[group] ?? { id: null, files: [], rows: [], speakers: {} };
+  const mine = new Set(g.rows);
+  const rows = rowsOf(t).filter((r) => mine.has(r.key));
+  const ids = new Map();
+  const idOf = new Map();
+  rows.forEach((r, i) => {
+    ids.set(`t${i + 1}`, r.key);
+    idOf.set(r.key, `t${i + 1}`);
+  });
+  const labelOf = new Map(rows.map((r) => [r.key, r.label]));
+  const tiers = (n) =>
+    rows.map((r) => ({
+      id: idOf.get(r.key),
+      tier: r.label,
+      under: r.parentKey ? (labelOf.get(r.parentKey) ?? null) : null,
+      annotations: r.row.annotationCount,
+      examples: examplesOf(t, r.key, n).map((v) => cut(v, EXAMPLE_CHARS)),
+      choices: r.choices.map((c) => VALUE_OF[c]),
+      becomes: VALUE_OF[r.becomes],
+      ...(r.name != null ? { name: r.name } : {}),
+      ...(r.by === BY.PERSON ? { fixed: true } : {}),
+      ...(r.row.manyPerParent ? { severalPerUnit: true } : {}),
+      ...((g.speakers[r.key] ?? 1) > 1 ? { speakers: g.speakers[r.key] } : {}),
+    }));
+  const open = rows.filter((r) => r.by !== BY.PERSON && r.choices.length > 1);
+  const fields = Object.fromEntries(
+    Object.entries(LEVEL).map(([scope, level]) => [level, [...(t.options.fields?.[scope] ?? [])]]),
+  );
+  const files =
+    groups.length > 1
+      ? {
+          files: g.files.slice(0, FILE_NAMES),
+          ...(g.files.length > FILE_NAMES ? { moreFiles: g.files.length - FILE_NAMES } : {}),
+        }
+      : {};
+  const schema = {
+    type: 'object',
+    properties: {
+      say: { type: 'string', maxLength: SAY_CHARS },
+      set: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            tier: { type: 'string', enum: open.map((r) => idOf.get(r.key)) },
+            becomes: { type: 'string', enum: Object.values(VALUE_OF) },
+            name: { type: 'string', maxLength: NAME_CHARS },
+          },
+          required: ['tier', 'becomes'],
+          additionalProperties: false,
+        },
+      },
+      noticed: {
+        type: 'array',
+        maxItems: NOTICED_ITEMS,
+        items: {
+          type: 'object',
+          properties: {
+            what: { type: 'string', maxLength: NOTICED_CHARS },
+            example: { type: 'string', maxLength: NOTICED_EXAMPLE_CHARS },
+          },
+          required: ['what', 'example'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['say', 'set', 'noticed'],
+    additionalProperties: false,
+  };
+  const make = (n, entries) => ({
+    task: TURN_TASK,
+    data: { language, ...files, fields, tiers: tiers(n), conversation: entries },
+    schema,
+    ids,
+    files: g.files,
+    group: g.id,
+  });
+  // Over the limit, the conversation goes first down to its last exchange,
+  // then the examples down to one a tier, then the rest of the conversation.
+  let entries = conversation.slice(-CONVERSATION_ENTRIES);
+  let n = 4;
+  let request = make(n, entries);
+  const over = () => requestChars(request) > REQUEST_CHARS;
+  while (over() && entries.length > 2) request = make(n, (entries = entries.slice(1)));
+  while (over() && n > 1) request = make((n -= 1), entries);
+  while (over() && entries.length) request = make(n, (entries = entries.slice(1)));
+  return request;
+}
+
+/** The characters of a request as plaid-agent counts them. */
+export const requestChars = ({ task, data, schema }) =>
+  task.length + JSON.stringify(data).length + JSON.stringify(schema).length;
+
+/**
+ * The assistant's answer put on the table.
+ *
+ * @param t  the table the request was made from
+ * @param reply  the assistant's answer, an object
+ * @param request  turnRequest's result for `t`
+ * @returns {{table, say, set, dropped, noticed, group}|null}  `set` lists
+ *   each setting in effect once all are put on, in table order, as `{key,
+ *   tier, becomes, name}`, `tier` the tier's name. `dropped` lists the
+ *   tiers whose setting did not land, by name (or the id given, for one not
+ *   asked about). Null when the answer holds neither a sentence nor a
+ *   setting that lands.
+ */
+export function applyTurn(t, reply, request) {
+  if (!reply || typeof reply !== 'object') return null;
+  // Kept whole: every word the model wrote is shown.
+  const say = typeof reply.say === 'string' ? reply.say.trim() : '';
+  const order = new Map(rowsOf(t).map((r, i) => [r.key, i]));
+  const given = (Array.isArray(reply.set) ? reply.set : [])
+    .filter((a) => a && typeof a === 'object' && typeof a.becomes === 'string')
+    .map((a) => ({ a, key: request.ids.get(a.tier) }));
+  // Rows above first, so a tier set to the words is in place before what is
+  // under it. The sort is stable: of two settings of one tier the first given
+  // is kept.
+  const known = given.filter((x) => x.key && order.has(x.key));
+  known.sort((x, y) => order.get(x.key) - order.get(y.key));
+  const done = new Set();
+  const tried = [];
+  let next = t;
+  for (const { a, key } of known) {
+    if (done.has(key)) continue;
+    const becomes = BECOMES_OF[a.becomes];
+    const r = rowOf(next, key);
+    if (!becomes || !r || !r.choices.includes(becomes)) continue;
+    const name = typeof a.name === 'string' ? a.name.trim() : '';
+    if ([...name].length > NAME_CHARS) continue;
+    // A setting the row has already is no change, and leaves it unmarked.
+    if (becomes === r.becomes && (!NAMED.has(becomes) || !name || name === r.name)) {
+      done.add(key);
+      continue;
+    }
+    try {
+      next = setRow(
+        next,
+        key,
+        NAMED.has(becomes) && name ? { becomes, name } : { becomes },
+        { by: BY.ASSISTANT },
+      );
+    } catch {
+      continue;
+    }
+    done.add(key);
+    tried.push(key);
+  }
+  // Only what is in effect once all are put on: a setting a later one took
+  // away is neither listed nor kept.
+  const set = [];
+  const undone = [];
+  for (const key of tried) {
+    const r = rowOf(next, key);
+    if (r && r.by === BY.ASSISTANT && r.becomes === next.set[key]?.becomes) {
+      set.push({ key, tier: r.label, becomes: r.becomes, name: r.name });
+    } else undone.push(key);
+  }
+  if (undone.length) {
+    const s = { ...next.set };
+    const by = { ...next.by };
+    for (const key of undone) {
+      if (t.set[key]) s[key] = t.set[key];
+      else delete s[key];
+      if (t.by[key]) by[key] = t.by[key];
+      else delete by[key];
+    }
+    next = { ...next, set: s, by };
+  }
+  const landed = new Set([...set.map((x) => x.key), ...[...done].filter((k) => !tried.includes(k))]);
+  const dropped = given
+    .filter((x) => !landed.has(x.key))
+    .map((x) => (x.key && order.has(x.key) ? rowOf(t, x.key).label : String(x.a.tier ?? '')));
+  if (!say && !set.length) return null;
+  return {
+    table: next,
+    say,
+    set,
+    dropped: [...new Set(dropped)],
+    noticed: noticedOf(reply.noticed),
+    group: request.group ?? null,
+  };
+}
+
+/** The conversation's entry for a turn of the assistant. */
+export const turnEntry = ({ say, set }) => ({
+  by: 'assistant',
+  say,
+  set: set.map(({ tier, becomes, name }) => ({
+    tier,
+    becomes: VALUE_OF[becomes],
+    ...(name != null ? { name } : {}),
+  })),
+});
+
+/** The conversation's entry for the person: `{reply}` is what they wrote. */
+export const personEntry = ({ reply }) => ({
+  by: 'person',
+  wrote: cut(String(reply).trim(), REPLY_CHARS),
+});
+
+// Control characters and the characters that turn the writing direction.
+const UNSEEN = /[\p{Cc}؜‎‏‪-‮⁦-⁩]/gu;
+/** A text as one line: no control or direction characters, spaces as one. */
+const oneLine = (text) => text.replace(UNSEEN, ' ').replace(/\s+/gu, ' ').trim();
+
+/**
+ * The things an answer noticed, as plain `{what, example}`: at most
+ * NOTICED_ITEMS, each part one line cut to its length, one without words or
+ * without an example dropped, and each once.
+ */
+function noticedOf(given) {
+  const out = [];
+  for (const x of Array.isArray(given) ? given : []) {
+    if (!x || typeof x.what !== 'string' || typeof x.example !== 'string') continue;
+    const what = cut(oneLine(x.what), NOTICED_CHARS);
+    const example = cut(oneLine(x.example), NOTICED_EXAMPLE_CHARS);
+    if (!what || !example) continue;
+    if (out.some((y) => y.what === what && y.example === example)) continue;
+    out.push({ what, example });
+    if (out.length === NOTICED_ITEMS) break;
+  }
+  return out;
+}
+
+// `list` with each of `more` it does not have, up to `max` in all.
+const joined = (list, more, max) => {
+  const out = [...list];
+  for (const x of more) {
+    if (out.length >= max) break;
+    if (!out.some((y) => y.what === x.what && y.example === x.example)) out.push(x);
+  }
+  return out;
+};
+
+/**
+ * What was noticed, by set of files (its id), with a turn's list added to
+ * what the turns before noticed about those files, each thing once, the first
+ * NOTICED_ITEMS kept (`turn` is applyTurn's result).
+ */
+export const keepNoticed = (byGroup, turn) => {
+  const group = turn.group ?? '';
+  return {
+    ...byGroup,
+    [group]: joined(byGroup[group] ?? [], turn.noticed ?? [], NOTICED_ITEMS),
+  };
+};
+
+/**
+ * Everything noticed about the files the table has now, in the order of
+ * their sets, each thing once, the first NOTICED_TOTAL. A set whose files are
+ * gone is left out.
+ */
+export function noticedNow(byGroup, t) {
+  let out = [];
+  for (const g of groupsOf(t)) out = joined(out, byGroup[g.id] ?? [], NOTICED_TOTAL);
+  return out;
+}

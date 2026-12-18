@@ -24,7 +24,13 @@
 // per entry are never a row's default.
 
 import { adoptBatch, emptySession, removeFile } from './session.js';
-import { isSegmentNumberTier, nodeLabel, ROLES } from './schema.js';
+import {
+  isSegmentNumberTier,
+  likeliestMorphemes,
+  likeliestWords,
+  nodeLabel,
+  ROLES,
+} from './schema.js';
 import { message } from '../../../messages.js';
 import { nameKey } from '../../../ui/lib/nameKey.js';
 
@@ -184,11 +190,15 @@ function placeOf(byKey, row, becomes, suggested) {
 
 // What the fixed rules make a row where it sits: its suggested role where
 // the place offers it, a value on each unit there where the rules took the
-// tier for a value of another level, else left out.
-function defaultOf(choices, suggested) {
+// tier for a value of another level, else left out. Left out by the rules
+// under the same sentences, words or morphemes, it stays left out: under a
+// row the rules took for something else they had no level to put it at, and
+// it is a value on each unit there. The words and morphemes are picked apart
+// (rowsOf).
+function defaultOf(choices, suggested, sameAnchor) {
   const wanted = BECOMES_OF_ROLE[suggested] ?? B.OUT;
-  if (choices.includes(wanted)) return wanted;
-  if (wanted === B.OUT) return B.OUT;
+  if (wanted === B.OUT && sameAnchor) return B.OUT;
+  if (wanted !== B.OUT && choices.includes(wanted)) return wanted;
   return choices.find((c) => SCOPE_OF[c] && c !== B.GLOSSES && c !== B.ENTRY) ?? B.OUT;
 }
 
@@ -210,10 +220,43 @@ export function rowsOf(t) {
   const nodes = s.comparison?.nodes ?? [];
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   const becomes = {};
+  // The words of each sentence row and the morphemes of each word row, as
+  // the fixed rules pick them among the tiers dividing it: likeliestWords,
+  // and the suggested morphemes, else likeliestMorphemes where the
+  // suggestion did not take that row for the words.
+  const picks = new Map();
+  const dividing = (key) =>
+    nodes.filter((n) => n.parentKey === key && n.annotationCount > 0 && isSubdivisionLike(n));
+  const pickOf = (kind, key) => {
+    const at = `${kind}\u0000${key}`;
+    if (!picks.has(at)) {
+      const under = dividing(key);
+      picks.set(
+        at,
+        kind === B.WORDS
+          ? (likeliestWords(under)?.key ?? null)
+          : (under.find((n) => s.roles[n.key] === ROLES.MORPHEME)?.key ??
+              (s.roles[key] === ROLES.WORD ? null : (likeliestMorphemes(under, nodes)?.key ?? null))),
+      );
+    }
+    return picks.get(at);
+  };
   const out = nodes.map((row) => {
     const suggested = s.roles[row.key] ?? ROLES.OFF;
     const { choices, why } = placeOf(byKey, row, becomes, suggested);
-    const preset = defaultOf(choices, suggested);
+    const spine = [B.WORDS, B.MORPHEMES].find((c) => choices.includes(c));
+    const anchor = anchorOf(byKey, row, becomes);
+    const sameAnchor =
+      !anchor || (BECOMES_OF_ROLE[s.roles[anchor.key]] ?? B.OUT) === becomes[anchor.key];
+    const preset = !spine
+      ? defaultOf(choices, suggested, sameAnchor)
+      : pickOf(spine, row.parentKey) === row.key
+        ? spine
+        : defaultOf(
+            choices.filter((c) => c !== spine),
+            suggested,
+            sameAnchor,
+          );
     const given = t.set[row.key];
     const value = given && choices.includes(given.becomes) ? given.becomes : preset;
     becomes[row.key] = value;
@@ -269,10 +312,23 @@ export function setRow(t, key, { becomes, name }, { by = BY.PERSON } = {}) {
   };
 }
 
+// A short name of a set of files that stays while their tiers do (FNV-1a
+// over compareSchemas' signature).
+function groupId(group) {
+  let h = 0x811c9dc5;
+  for (const ch of group.signature) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36);
+}
+
 /**
  * The files of the batch by their tiers: one entry for each set of files
- * with the same tiers (compareSchemas' groups, largest first), `{files,
- * rows}`, `files` their names, `rows` the keys of their rows in tree order.
+ * with the same tiers (compareSchemas' groups, largest first), `{id, files,
+ * rows, speakers}`, `id` a short name that stays while their tiers do,
+ * `files` their names, `rows` the keys of their rows in tree order,
+ * `speakers` how many speakers each row has in them.
  */
 export function groupsOf(t) {
   const c = t.session.comparison;
@@ -280,14 +336,36 @@ export function groupsOf(t) {
   return c.groups.map((g) => {
     const mine = new Set(g.rowOf.values());
     return {
+      id: groupId(g),
       files: g.files.map((f) => f.fileName),
       rows: c.nodes.filter((n) => mine.has(n.key)).map((n) => n.key),
-      // How many speakers each row has in these files.
       speakers: Object.fromEntries(
         g.nodes.map((n) => [g.rowOf.get(n.key), Math.max(1, n.participants?.length ?? 0)]),
       ),
     };
   });
+}
+
+/**
+ * Up to `n` different values a row's tiers hold, in file order: what the
+ * tier is, for someone who cannot see the files.
+ */
+export function examplesOf(t, key, n = 4) {
+  const r = rowOf(t, key);
+  const out = [];
+  if (!r) return out;
+  const refs = new Set(r.row.refs ?? []);
+  for (const file of t.session.files ?? []) {
+    for (const tier of file.tiers) {
+      if (!refs.has(`${file.fileName}\u0000${tier.id}`)) continue;
+      for (const a of tier.annotations) {
+        const v = String(a.value ?? '').trim();
+        if (v && !out.includes(v)) out.push(v);
+        if (out.length >= n) return out;
+      }
+    }
+  }
+  return out;
 }
 
 /**

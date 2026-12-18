@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+import { readEaf } from './readEaf.js';
+import { addFiles, BECOMES, BY, rowsOf, setRow, startTable } from './table.js';
+import {
+  applyTurn,
+  keepNoticed,
+  noticedNow,
+  personEntry,
+  REQUEST_CHARS,
+  requestChars,
+  turnEntry,
+  turnRequest,
+} from './tableTurn.js';
+
+const B = BECOMES;
+const ref = (id, of, v, prev) =>
+  `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+const eaf = (ft = 'ft') => `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>los perros</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx">${ref('w1', 'a1', 'los')}${ref('w2', 'a1', 'perros', 'w1')}</TIER>
+<TIER TIER_ID="mb" LINGUISTIC_TYPE_REF="sub" PARENT_REF="wd">${ref('m1', 'w1', 'lo')}${ref('m2', 'w1', '-s', 'm1')}${ref('m3', 'w2', 'perro')}${ref('m4', 'w2', '-s', 'm3')}</TIER>
+<TIER TIER_ID="gl" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb">${ref('g1', 'm1', 'the')}${ref('g2', 'm2', 'PL')}${ref('g3', 'm3', 'dog')}${ref('g4', 'm4', 'PL')}</TIER>
+<TIER TIER_ID="ps" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb">${ref('p1', 'm1', 'det')}${ref('p2', 'm2', 'sfx')}${ref('p3', 'm3', 'n')}${ref('p4', 'm4', 'sfx')}</TIER>
+<TIER TIER_ID="${ft}" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('f1', 'a1', 'the dogs')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+
+const tableOf = (files) =>
+  addFiles(
+    startTable({ fields: { Sentence: ['Translation'], Word: [], Morpheme: [] } }),
+    files.map(([name, text]) => readEaf(text, name)),
+  );
+const row = (t, label) => rowsOf(t).find((r) => r.label === label);
+const idOf = (request, label) =>
+  request.data.tiers.find((x) => x.tier === label).id;
+
+describe('a request', () => {
+  it('gives each tier of the files with its place, examples, choices and setting', () => {
+    const t = tableOf([['a.eaf', eaf()]]);
+    const r = turnRequest(t, { language: 'fr' });
+    expect(r.data.language).toBe('fr');
+    expect(r.data.files).toBeUndefined();
+    expect(r.data.fields.sentence).toEqual(['Translation']);
+    const gl = r.data.tiers.find((x) => x.tier === 'gl');
+    expect(gl).toEqual({
+      id: gl.id,
+      tier: 'gl',
+      under: 'mb',
+      annotations: 4,
+      examples: ['the', 'PL', 'dog'],
+      choices: ['glosses', 'once per entry', 'on every morpheme', 'leave out'],
+      becomes: 'on every morpheme',
+      name: 'gl',
+    });
+    expect(r.ids.get(gl.id)).toBe(row(t, 'gl').key);
+    expect(requestChars(r)).toBeLessThan(REQUEST_CHARS);
+  });
+
+  it('marks a tier a person set, and asks only about the others', () => {
+    let t = tableOf([['a.eaf', eaf()]]);
+    t = setRow(t, row(t, 'ps').key, { becomes: B.OUT });
+    const r = turnRequest(t);
+    expect(r.data.tiers.find((x) => x.tier === 'ps').fixed).toBe(true);
+    expect(r.schema.properties.set.items.properties.tier.enum).not.toContain(idOf(r, 'ps'));
+  });
+
+  it('is about one set of files with the same tiers, naming a few of them', () => {
+    const t = tableOf([
+      ['a.eaf', eaf()],
+      ['b.eaf', eaf()],
+      ['c.eaf', eaf('free')],
+    ]);
+    const first = turnRequest(t, { group: 0 });
+    expect(first.data.files).toEqual(['a.eaf', 'b.eaf']);
+    const second = turnRequest(t, { group: 1 });
+    expect(second.data.files).toEqual(['c.eaf']);
+    expect(second.data.tiers.map((x) => x.tier)).toContain('free');
+    expect(second.data.tiers.map((x) => x.tier)).not.toContain('ft');
+  });
+});
+
+describe('an answer', () => {
+  it('sets the rows it names and marks them, and lists what it set', () => {
+    const t = tableOf([['a.eaf', eaf()]]);
+    const r = turnRequest(t);
+    const got = applyTurn(
+      t,
+      {
+        say: 'gl holds the meanings, like “dog”.',
+        set: [
+          { tier: idOf(r, 'ps'), becomes: 'once per entry', name: 'POS' },
+          { tier: idOf(r, 'gl'), becomes: 'glosses' },
+          // No change: not marked, not listed.
+          { tier: idOf(r, 'ft'), becomes: 'on every sentence' },
+        ],
+        noticed: [],
+      },
+      r,
+    );
+    expect(got.say).toBe('gl holds the meanings, like “dog”.');
+    expect(got.set.map((x) => [x.tier, x.becomes, x.name])).toEqual([
+      ['gl', B.GLOSSES, 'gl'],
+      ['ps', B.ENTRY, 'POS'],
+    ]);
+    expect(row(got.table, 'gl').by).toBe(BY.ASSISTANT);
+    expect(row(got.table, 'ft').by).toBeNull();
+    expect(got.dropped).toEqual([]);
+  });
+
+  it('drops a setting a tier’s place does not offer, a tier not asked about, and a person’s row', () => {
+    let t = tableOf([['a.eaf', eaf()]]);
+    t = setRow(t, row(t, 'ps').key, { becomes: B.OUT });
+    const r = turnRequest(t);
+    const got = applyTurn(
+      t,
+      {
+        say: '',
+        set: [
+          { tier: idOf(r, 'ft'), becomes: 'glosses' },
+          { tier: 't99', becomes: 'leave out' },
+          { tier: idOf(r, 'ps'), becomes: 'glosses' },
+          { tier: idOf(r, 'gl'), becomes: 'glosses' },
+        ],
+      },
+      r,
+    );
+    expect(got.set.map((x) => x.tier)).toEqual(['gl']);
+    expect(got.dropped.sort()).toEqual(['ft', 'ps', 't99']);
+    expect(row(got.table, 'ps')).toMatchObject({ becomes: B.OUT, by: BY.PERSON });
+  });
+
+  it('keeps only what is in effect once all are set: the words left out take their glosses with them', () => {
+    const t = tableOf([['a.eaf', eaf()]]);
+    const r = turnRequest(t);
+    const got = applyTurn(
+      t,
+      {
+        say: 'x',
+        set: [
+          { tier: idOf(r, 'gl'), becomes: 'glosses' },
+          { tier: idOf(r, 'wd'), becomes: 'leave out' },
+        ],
+      },
+      r,
+    );
+    expect(got.set.map((x) => x.tier)).toEqual(['wd']);
+    expect(got.table.set[row(t, 'gl').key]).toBeUndefined();
+  });
+
+  it('that is empty, or not an object, is nothing', () => {
+    const t = tableOf([['a.eaf', eaf()]]);
+    const r = turnRequest(t);
+    expect(applyTurn(t, { say: ' ', set: [] }, r)).toBeNull();
+    expect(applyTurn(t, null, r)).toBeNull();
+  });
+
+  it('keeps what it noticed, each once, by set of files', () => {
+    const t = tableOf([['a.eaf', eaf()]]);
+    const r = turnRequest(t);
+    const got = applyTurn(
+      t,
+      {
+        say: 'x',
+        set: [],
+        noticed: [
+          { what: 'pause marks', example: '<p:>' },
+          { what: 'pause marks', example: '<p:>' },
+          { what: '', example: 'y' },
+        ],
+      },
+      r,
+    );
+    const kept = keepNoticed({}, got);
+    expect(noticedNow(kept, t)).toEqual([{ what: 'pause marks', example: '<p:>' }]);
+    expect(turnEntry(got)).toEqual({ by: 'assistant', say: 'x', set: [] });
+    expect(personEntry({ reply: ' hi ' })).toEqual({ by: 'person', wrote: 'hi' });
+  });
+});

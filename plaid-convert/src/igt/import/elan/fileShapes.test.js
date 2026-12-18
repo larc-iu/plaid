@@ -11,16 +11,7 @@ import {
   TEXT_FROM,
 } from './session.js';
 import { nodeLabel, ROLES } from './schema.js';
-import {
-  addFiles,
-  answer,
-  next,
-  QUESTION,
-  questionsOf,
-  REVIEW_STEP,
-  startWizard,
-  wizardSession,
-} from './wizard.js';
+import { addFiles, BECOMES, rowsOf, startTable, tableSession } from './table.js';
 import { english } from '../../../../test/english.js';
 
 // Shapes of real .eaf files that the importer read wrongly, each written
@@ -414,13 +405,12 @@ describe('a tier in time under the words with nothing under it', () => {
 ${Object.values(TYPES).join('')}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTRAINTS="Included_In" TIME_ALIGNABLE="true"/>
 </ANNOTATION_DOCUMENT>`;
 
-  it('is not preselected as the morphemes', () => {
-    let w = addFiles(startWizard(), [readEaf(PHONES, 'r.eaf')]);
-    for (let i = 0; i < 20 && w.at !== REVIEW_STEP; i += 1) w = next(w);
-    const morphemes = questionsOf(w).find((q) => q.kind === QUESTION.MORPHEMES);
-    expect(morphemes.candidates).toHaveLength(1);
-    expect(morphemes.value).toBeNull();
-    const s = wizardSession(w);
+  it('is not set as the morphemes', () => {
+    const t = addFiles(startTable(), [readEaf(PHONES, 'r.eaf')]);
+    const ph = rowsOf(t).find((r) => r.label === 'ph');
+    expect(ph.choices).toContain(BECOMES.MORPHEMES);
+    expect(ph.becomes).not.toBe(BECOMES.MORPHEMES);
+    const s = tableSession(t);
     // A word field instead, its sounds under each word joined.
     expect(s.roles[s.comparison.nodes.find((n) => n.baseName === 'ph').key]).toBe(ROLES.WORD_FIELD);
   });
@@ -517,38 +507,8 @@ describe('two tiers of one layout answered into one field', () => {
   });
 });
 
-describe('two tiers of one layout, a field taken', () => {
-  const TWO = (top) =>
-    eafOf(
-      { t1: 0, t2: 1000 },
-      [
-        tier(top, 'top', null, [timed('a1', 't1', 't2', 'hello')]),
-        tier('ft', 'assoc', top, [ref('f1', 'a1', 'a greeting')]),
-        tier('nt', 'assoc', top, [ref('n1', 'a1', 'a note')]),
-      ].join('\n'),
-    );
-
-  it('is never preselected for the other', () => {
-    let w = addFiles(startWizard({ fields: { Sentence: ['Translation'] } }), [
-      readEaf(TWO('tx'), 'a.eaf'),
-      readEaf(TWO('ty'), 'b.eaf'),
-    ]);
-    const tierIn = (file, name) =>
-      questionsOf(w).find(
-        (q) => q.kind === QUESTION.TIER && q.tier === name && q.files.includes(file),
-      );
-    const into = { role: ROLES.SENTENCE_FIELD, name: 'Translation' };
-    // On a.eaf, both into Translation by hand (a problem, sessionProblems).
-    w = answer(w, tierIn('a.eaf', 'ft').id, into);
-    w = answer(w, tierIn('a.eaf', 'nt').id, into);
-    // On b.eaf, carried: ft takes Translation, nt a new field of its own.
-    expect(tierIn('b.eaf', 'ft').preselected).toEqual(into);
-    expect(tierIn('b.eaf', 'nt').preselected).toEqual({ role: ROLES.SENTENCE_FIELD, name: 'nt' });
-  });
-});
-
-describe('a tier with several values per unit, as the wizard asks it', () => {
-  it('is asked as any other, and says so', () => {
+describe('a tier with several values per unit, in the table', () => {
+  it('is set as any other', () => {
     const SOUNDS = eafOf(
       { t1: 0, t2: 1000 },
       [
@@ -559,11 +519,11 @@ describe('a tier with several values per unit, as the wizard asks it', () => {
         tier('ph', 'sub', 'ft', [ref('p1', 'f1', 'o'), ref('p2', 'f1', 'n', 'p1')]),
       ].join('\n'),
     );
-    const w = addFiles(startWizard(), [readEaf(SOUNDS, 'q.eaf')]);
-    const q = questionsOf(w).find((x) => x.kind === QUESTION.TIER && x.tier === 'ph');
-    expect(q?.several).toBe(true);
-    expect(q.value).toEqual({ role: ROLES.SENTENCE_FIELD, name: 'ph' });
-    expect(questionsOf(w).find((x) => x.tier === 'ps').several).toBeUndefined();
+    const t = addFiles(startTable(), [readEaf(SOUNDS, 'q.eaf')]);
+    const ph = rowsOf(t).find((r) => r.label === 'ph');
+    expect(ph.row.manyPerParent).toBe(true);
+    expect([ph.becomes, ph.name]).toEqual([BECOMES.ON_SENTENCE, 'ph']);
+    expect(rowsOf(t).find((r) => r.label === 'ps').row.manyPerParent).toBeFalsy();
   });
 });
 
@@ -645,9 +605,7 @@ describe('a gloss tier with two values under one morpheme', () => {
   );
 
   it('keeps its preselection, its values joined and counted', () => {
-    let w = addFiles(startWizard(), [readEaf(DOUBLED, 'g.eaf')]);
-    for (let i = 0; i < 20 && w.at !== REVIEW_STEP; i += 1) w = next(w);
-    const s = wizardSession(w);
+    const s = tableSession(addFiles(startTable(), [readEaf(DOUBLED, 'g.eaf')]));
     expect(roleOf(s, 'gl')).toBe(ROLES.MORPH_FIELD);
     expect(roleOf(sessionOf(readEaf(DOUBLED, 'g.eaf')), 'gl')).toBe(ROLES.MORPH_FIELD);
     const build = sessionBuild(s, { media });
