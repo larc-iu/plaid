@@ -557,11 +557,25 @@ export function setRow(t, key, { becomes, name }, { by = BY.PERSON, overPerson =
   const was = r.becomes !== becomes ? r.becomes : (t.set[key]?.was ?? null);
   const entry = kept != null ? { becomes, name: kept } : { becomes };
   if (was) entry.was = was;
-  return {
+  let next = {
     ...t,
     set: { ...t.set, [key]: entry },
     by: { ...t.by, [key]: by },
   };
+  // A person's setting follows the tier's name into the other rows of that
+  // name that were set as this one was and offer it, one row at a time.
+  if (by !== BY.PERSON) return next;
+  const alike = rowsOf(t)
+    .filter((x) => x.key !== key && x.label === r.label && x.becomes === r.becomes)
+    .map((x) => x.key);
+  for (const k of alike) {
+    const x = rowOf(next, k);
+    if (!x || !x.choices.includes(becomes) || x.becomes === becomes) continue;
+    const e = kept != null && NAMED.has(becomes) ? { becomes, name: kept } : { becomes };
+    e.was = x.becomes;
+    next = { ...next, set: { ...next.set, [k]: e }, by: { ...next.by, [k]: by } };
+  }
+  return next;
 }
 
 // A short name of a set of files that stays while their tiers do (FNV-1a

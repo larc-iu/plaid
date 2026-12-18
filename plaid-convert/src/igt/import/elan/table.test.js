@@ -171,6 +171,23 @@ describe('the counts', () => {
   });
 });
 
+describe('a setting', () => {
+  it('follows the tier’s name into the other rows of that name set as it was', () => {
+    const other = eaf()
+      .replace('TIER_ID="wd"', 'TIER_ID="words"')
+      .replace('PARENT_REF="wd"', 'PARENT_REF="words"');
+    let t = tableOf([
+      ['a.eaf', eaf()],
+      ['b.eaf', other],
+    ]);
+    const ps = () => rowsOf(t).filter((r) => r.label === 'ps');
+    expect(ps()).toHaveLength(2);
+    expect(new Set(ps().map((r) => r.becomes)).size).toBe(1);
+    t = setRow(t, ps()[0].key, { becomes: B.OUT });
+    expect(ps().map((r) => r.becomes)).toEqual([B.OUT, B.OUT]);
+  });
+});
+
 describe('tiers named after their speakers', () => {
   it('make a row named by their tier ids', () => {
     const top = (id, v, from) =>
