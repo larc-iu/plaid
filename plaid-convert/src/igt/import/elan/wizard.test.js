@@ -1206,3 +1206,61 @@ describe('a top tier whose type declares a constraint', () => {
     expect(q.value).toBe(keyOf(w, 'ref'));
   });
 });
+
+describe('a later layout asked what an earlier one was', () => {
+  // Two speakers' morphemes `mb` under `wd`, one dividing the words and one
+  // in time (two tiers of one name, as DoReCo's jeju1234 has them), each
+  // with glosses `gl`. b.eaf adds a note on each sentence: another layout,
+  // whose morpheme branch joins none of a.eaf's rows, so it is asked again.
+  const file = (name, note) =>
+    readEaf(
+      `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="400"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="u1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>perros</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="inc" PARENT_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="w1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>perros</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="mb@A" LINGUISTIC_TYPE_REF="sub" PARENT_REF="wd"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m1" ANNOTATION_REF="w1"><ANNOTATION_VALUE>perro</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m2" ANNOTATION_REF="w1" PREVIOUS_ANNOTATION="m1"><ANNOTATION_VALUE>-s</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="gl@A" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb@A"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="g1" ANNOTATION_REF="m1"><ANNOTATION_VALUE>dog</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="mb@B" LINGUISTIC_TYPE_REF="inc" PARENT_REF="wd"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="n1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>perro</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="n2" TIME_SLOT_REF1="t2" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>-s</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+${note ? '<TIER TIER_ID="note" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="x1" ANNOTATION_REF="u1"><ANNOTATION_VALUE>told twice</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>' : ''}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`,
+      name,
+    );
+  const w = addFiles(startWizard(), [
+    file('a.eaf', false),
+    file('a2.eaf', false),
+    file('b.eaf', true),
+  ]);
+  const of = (v, kind) => questionsOf(v).filter((q) => q.kind === kind);
+
+  it('starts at the earlier answer where the question has the same tiers and choices', () => {
+    const morphemes = of(w, QUESTION.MORPHEMES);
+    expect(morphemes).toHaveLength(2);
+    const [first] = morphemes;
+    const other = first.candidates.find((c) => c.row !== first.preselected);
+    const v = answer(w, first.id, other.row);
+    const later = of(v, QUESTION.MORPHEMES)[1];
+    expect(later.candidates.find((c) => c.row === later.preselected)?.tier).toBe(other.tier);
+    // None carries too.
+    const none = answer(w, first.id, null);
+    expect(of(none, QUESTION.MORPHEMES)[1].preselected).toBeNull();
+    // Not answered, each starts at its own suggestion.
+    expect(of(w, QUESTION.MORPHEMES)[1].preselected).not.toBeUndefined();
+  });
+
+  it('carries a field answer to the same tier of a later layout, but never the gloss', () => {
+    const v = nextAll(w);
+    const gls = questionsOf(v).filter((q) => q.kind === QUESTION.TIER && q.tier.startsWith('gl'));
+    expect(gls).toHaveLength(2);
+    const u = answer(v, gls[0].id, { role: ROLES.OFF });
+    const later = questionsOf(u).find((q) => q.id === gls[1].id);
+    expect(later.preselected).toEqual({ role: ROLES.OFF });
+    const g = answer(v, gls[0].id, { ...gls[0].candidates.find((c) => c.gloss) });
+    expect(questionsOf(g).find((q) => q.id === gls[1].id).preselected.gloss).toBeUndefined();
+  });
+});

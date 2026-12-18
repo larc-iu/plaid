@@ -320,6 +320,13 @@ function replay(w, { upTo = null } = {}) {
   const lost = [];
   // Each layout's rows and files, for what Review's answers leave unasked.
   const layouts = [];
+  // The answers given to questions so far, by what the question looks like
+  // (its kind, its tiers by name and its choices): a later layout's question
+  // that looks the same starts at that answer. A tier as its name.
+  const carried = new Map();
+  const carry = (sig, id, value) => {
+    if (id in answers && !carried.has(sig)) carried.set(sig, value);
+  };
   groups.forEach((group, gi) => {
     const mine = new Set(group.rowOf.values());
     const own = rows.filter((r) => mine.has(r.key));
@@ -374,13 +381,16 @@ function replay(w, { upTo = null } = {}) {
       for (const r of under) offered[kind].add(r.key);
       const id = `${kind}:${layout}/${above.key}`;
       const suggestedHere = s.roles[above.key] === roles[above.key];
-      const preselected =
-        kind === QUESTION.WORDS
+      const sig = [kind, nodeLabel(above), ...under.map(nodeLabel)].join('\u0000');
+      const preselected = carried.has(sig)
+        ? (under.find((r) => nodeLabel(r) === carried.get(sig))?.key ?? null)
+        : kind === QUESTION.WORDS
           ? (likeliestWords(under)?.key ?? null)
           : (under.find((r) => s.roles[r.key] === role)?.key ??
             (suggestedHere ? null : under[0].key));
       const given = answers[id];
       const value = given === null || under.some((r) => r.key === given) ? given : preselected;
+      carry(sig, id, value ? nodeLabel(byKey.get(value)) : null);
       const picked = ask({
         ...base,
         id,
@@ -502,6 +512,11 @@ function replay(w, { upTo = null } = {}) {
         ...(rare ? [preselected] : []),
         { role: ROLES.OFF },
       ];
+      // An earlier answer to a tier of this name with these choices, the
+      // gloss and the part of speech aside: they are never preselected.
+      const sig = [QUESTION.TIER, nodeLabel(row), scope, JSON.stringify(candidates)].join('\u0000');
+      const before = carried.get(sig);
+      if (before && offers({ candidates }, before)) preselected = before;
       const q = {
         ...base,
         id,
@@ -516,6 +531,7 @@ function replay(w, { upTo = null } = {}) {
         value: given && offers(q, given) ? given : preselected,
         held: { role: ROLES.OFF },
       });
+      if (given && offers(q, given) && !LEXICAL.some((f) => given[f])) carry(sig, id, given);
       roles[row.key] = picked.role;
       if (picked.name != null) {
         out.names[row.key] = picked.name;
