@@ -3,7 +3,7 @@
 // pair of them (table.js schemaOf, compareSchemas' `defaults`).
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
-import { sessionBuild } from './session.js';
+import { sessionBuild, sessionProblems } from './session.js';
 import { addFiles, BECOMES, LEFT_OUT, rowsOf, setRow, startTable, tableSession } from './table.js';
 
 // An .eaf of tiers given as `[id, type, parent, annotations, participant]`,
@@ -11,6 +11,7 @@ import { addFiles, BECOMES, LEFT_OUT, rowsOf, setRow, startTable, tableSession }
 // `[value, parentIndex]` (the parent tier's annotation it refers to).
 const TYPES = {
   top: 'TIME_ALIGNABLE="true"',
+  label: 'TIME_ALIGNABLE="true"',
   timesub: 'TIME_ALIGNABLE="true" CONSTRAINTS="Time_Subdivision"',
   incl: 'TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"',
   sub: 'TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"',
@@ -245,6 +246,55 @@ const FILES = {
     ['free translation', 'assoc', 'tx', [['the dogs', 0]]],
   ]),
   // A second top tier in a gap of the first (RP1).
+  // Two speakers' tiers of one type, a second tier of the first speaker,
+  // a title of another type and a tier of no one (RP7 F1, the review's B).
+  'people.eaf': eaf([
+    [
+      'A-tx',
+      'top',
+      null,
+      [
+        ['los perros', 0, 900],
+        ['ladran', 1000, 1900],
+      ],
+      'A',
+    ],
+    ['B-tx', 'top', null, [['hola', 500, 1500]], 'B'],
+    [
+      'A-hand',
+      'top',
+      null,
+      [
+        ['PERRO', 100, 800],
+        ['LADRAR', 1100, 1800],
+      ],
+      'A',
+    ],
+    ['title', 'label', null, [['The dogs', 0, 1900]], 'UNK'],
+    ['notes', 'top', null, [['a note', 200, 700]]],
+  ]),
+  // Ids on the times of a tier not transcribed yet (the e2e's z.eaf).
+  'ids-blank.eaf': eaf([
+    [
+      'ID',
+      'top',
+      null,
+      [
+        ['1', 0, 900],
+        ['2', 1000, 1900],
+      ],
+    ],
+    [
+      'Pause',
+      'top',
+      null,
+      [
+        ['', 0, 900],
+        ['', 1000, 1900],
+        ['', 2000, 2900],
+      ],
+    ],
+  ]),
   'two-tops.eaf': eaf([
     [
       'AvisSam',
@@ -471,9 +521,11 @@ describe('a file in a batch', () => {
     expect(documentIn(t, 'tx-ab.eaf').sentences).toHaveLength(4);
   });
 
-  it('reads the words under the text of a tier of ids, keeping the ids', () => {
-    const t = tableOf(['ids-text.eaf']);
-    expect(defaultsIn(t, 'ids-text.eaf').wd[0]).toBe('words');
+  it('reads the words under the text of a tier of ids once set so, keeping the ids', () => {
+    let t = tableOf(['ids-text.eaf']);
+    // A choice, not the default: the file imports as it did before.
+    expect(defaultsIn(t, 'ids-text.eaf').wd[0]).toBe('onSentence');
+    t = setRow(t, rowsOf(t).find((r) => r.label === 'wd').key, { becomes: BECOMES.WORDS });
     const doc = documentIn(t, 'ids-text.eaf');
     expect(doc.body).toBe('los perros\nladran');
     expect(doc.sentences.map((x) => x.fields.ref)).toEqual(['001', '002']);
@@ -497,6 +549,33 @@ describe('a file in a batch', () => {
     expect(doc.sentences.map((x) => x.fields.translation)).toEqual(['the dogs', 'a cat']);
   });
 
+  it('starts as Sentences one tier of each speaker of the first one’s type, every sentence timed', () => {
+    const t = tableOf(['people.eaf']);
+    const d = defaultsIn(t, 'people.eaf');
+    expect(Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v[0]]))).toEqual({
+      'A-tx': 'sentences',
+      'B-tx': 'sentences',
+      'A-hand': 'out',
+      title: 'out',
+      notes: 'out',
+    });
+    // Each keeps its annotation's times, the two speakers overlapping.
+    const doc = documentIn(t, 'people.eaf');
+    expect(doc.alignments.map((a) => [a.timeBegin, a.timeEnd, a.speaker])).toEqual([
+      [0, 0.9, 'A'],
+      [0.5, 1.5, 'B'],
+      [1, 1.9, 'A'],
+    ]);
+  });
+
+  it('reads ids on the times of a blank tier as its values: a file without sentences, never a problem', () => {
+    const t = tableOf(['ids-blank.eaf']);
+    const d = defaultsIn(t, 'ids-blank.eaf');
+    expect([d.ID[0], d.Pause[0]]).toEqual(['onSentence', 'sentences']);
+    expect(sessionProblems(tableSession(t))).toEqual([]);
+    expect(documentIn(t, 'ids-blank.eaf').sentences).toEqual([]);
+  });
+
   it('makes a top tier above the sentences a value of each where it has their times', () => {
     let t = tableOf(['two-tops.eaf']);
     const key = (label) => rowsOf(t).find((r) => r.label === label).key;
@@ -507,7 +586,8 @@ describe('a file in a batch', () => {
       BECOMES.ON_SENTENCE,
     ]);
     const doc = documentIn(t, 'two-tops.eaf');
-    expect(doc.sentences.map((x) => x.fields.AvisSam ?? null)).toEqual(['1', '2', null]);
+    // RoySam names no speaker, so it is not a sentence tier by default.
+    expect(doc.sentences.map((x) => x.fields.AvisSam ?? null)).toEqual(['1', '2']);
   });
 
   it('offers a top tier set to Sentences on the times of another its value again', () => {

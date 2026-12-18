@@ -327,12 +327,10 @@ export function rowsOf(t) {
     }
     return picks.get(at);
   };
-  // The words of a one-to-one tier of the sentences only where the
-  // sentences have no tier dividing them of their own.
-  const besideWords = (row, spine) =>
-    spine === B.WORDS &&
-    becomes[row.parentKey] !== B.SENTENCES &&
-    dividing(byKey.get(row.parentKey)?.parentKey).length > 0;
+  // The words of a one-to-one tier of the sentences (a text under a tier
+  // of ids) are a choice, never the default: they were not before it was
+  // offered, and a file that imported well imports the same.
+  const besideWords = (row, spine) => spine === B.WORDS && becomes[row.parentKey] !== B.SENTENCES;
   // The top rows that are the sentences, decided first, so that a top row
   // on their very times is a value on each sentence whatever the order of
   // the tiers.

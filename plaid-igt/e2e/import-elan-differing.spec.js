@@ -121,15 +121,7 @@ test('a file that will import with no sentences is named before the import, whic
   await chooseFiles(page, [
     file('x.eaf', pauses(['uh', 'um', 'hm'])),
     file('y.eaf', pauses(['ah', 'oh', 'eh'])),
-    // z.eaf with nothing in any tier: alone it has no sentences, as here.
-    file(
-      'z.eaf',
-      Buffer.from(
-        pauses(['', '', ''])
-          .toString()
-          .replace(/<ANNOTATION_VALUE>[12]</g, '<ANNOTATION_VALUE><'),
-      ),
-    ),
+    file('z.eaf', pauses(['', '', ''])),
   ]);
   await toTable(page);
   // Said outside the fold: the file imports as an empty document.

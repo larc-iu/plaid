@@ -354,15 +354,16 @@ describe('a top tier on the very times of the sentences', () => {
     expect(build.documents[0].sentences.map((x) => x.fields.tx)).toEqual(['uno dos', 'tres']);
   });
 
-  it('is not offered as a value where one time differs, and is its own sentences', () => {
+  it('is not offered as a value where one time differs, and offers Sentences', () => {
     const text = pairOf({ words: false, translationFirst: false }).replace(
       'TIME_SLOT_REF1="t2" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>three',
       'TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>three',
     );
     const t = tableOf([['p.eaf', text]]);
     expect(row(t, 'tl').choices).toEqual([B.SENTENCES, B.OUT]);
-    // Every top tier with text off the sentences' times is sentences.
-    expect(row(t, 'tl').becomes).toBe(B.SENTENCES);
+    // Of no speaker of its own, it is left out by default, as before, and
+    // counted.
+    expect(row(t, 'tl')).toMatchObject({ becomes: B.OUT, why: LEFT_OUT.NOT_SENTENCES });
   });
 });
 

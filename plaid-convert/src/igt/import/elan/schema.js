@@ -738,7 +738,14 @@ export function compareSchemas(files, canonical = null, defaults = null, options
   if (splitRoles(joined.suggested)) joined = joinGroups(list, order, true);
   const { rows, suggested } = joined;
   markOthers(rows, suggested);
-  return { files, nodes: rows, suggested, groups: list, nearMisses: misses };
+  return {
+    files,
+    nodes: rows,
+    suggested,
+    groups: list,
+    nearMisses: misses,
+    everySpeaker: Boolean(options.everySpeaker),
+  };
 }
 
 /** A mapping chosen on the rows, as one group's own: its node keys to roles. */
@@ -799,7 +806,14 @@ export function validateBatch(comparison, roles) {
     if (!group.nodes.some((n) => own[n.key] === ROLES.UTTERANCE)) {
       withoutSentences.push(...fileNames(group));
     }
-    for (const p of validateRoles(group.nodes, own, { sentences: false, files: group.files })) {
+    // On the ELAN screen's table a blank sentence tier is a file without
+    // sentences, said so before the import, alone as among other files.
+    const blankIsEmpty = comparison.everySpeaker;
+    for (const p of validateRoles(group.nodes, own, {
+      sentences: false,
+      files: group.files,
+      blankIsEmpty,
+    })) {
       add(p, fileNames(group));
     }
   }
@@ -953,28 +967,24 @@ export function suggestRoles(nodes, files = [], { everySpeaker = false } = {}) {
   for (const n of nodes) roles[n.key] = ROLES.OFF;
   const childrenOf = (key) => nodes.filter((n) => n.parentKey === key);
   const isSubdivision = isSubdivisionTier;
-  // A top tier of one annotation in each file over every sentence of the
-  // tiers taken (a title, a span over the recording) is no speaker's.
-  const spansAll = (n, taken) =>
-    files.every((file) => {
-      const byId = new Map(file.tiers.map((x) => [x.id, x]));
-      const own = tierIdsIn(n, file.fileName).flatMap((id) => byId.get(id)?.annotations ?? []);
-      if (!own.length) return true;
-      if (own.length > 1 || own[0].beginMs == null || own[0].endMs == null) return false;
-      return taken.every((u) =>
-        tierIdsIn(u, file.fileName).every((id) =>
-          (byId.get(id)?.annotations ?? []).every(
-            (a) => a.beginMs == null || (a.beginMs >= own[0].beginMs && a.endMs <= own[0].endMs),
-          ),
-        ),
-      );
-    });
 
   // A top-level tier with no text holds no sentences. ELAN's own FLEx import
   // writes one (a paragraph tier of blank, time-aligned annotations) with the
   // phrases Included_In it, and taking it gave a document of nothing. Such a
   // tier stands aside for its time-aligned children that do hold text.
-  const tops = nodes.filter((n) => !n.parentKey && n.alignable);
+  // On the ELAN screen's table, a top tier on the very times of a top tier
+  // of more annotations, all of them blank, is that tier's value (the ids of
+  // segments not transcribed yet): the blank tier is the sentences, and the
+  // file a file without sentences, as its siblings that are transcribed
+  // read it.
+  const allTops = nodes.filter((n) => !n.parentKey && n.alignable);
+  const blankTops = allTops.filter((n) => n.annotationCount > 0 && n.filledCount === 0);
+  const tops = everySpeaker
+    ? allTops.filter(
+        (n) =>
+          !blankTops.some((m) => m.annotationCount > n.annotationCount && onTimesOf(files, n, m)),
+      )
+    : allTops;
   const withText = tops.flatMap((n) =>
     n.filledCount > 0
       ? [n]
@@ -996,23 +1006,28 @@ export function suggestRoles(nodes, files = [], { everySpeaker = false } = {}) {
   const roots = rankRoots(candidates, nodes);
   if (!roots.length) return roles;
 
-  // The best of them is the sentences, and so is every other one that is
-  // not on the times of one taken (onTimesOf: that is a field of each
-  // sentence): each speaker's sentences, whatever the tier is named. A
-  // speaker's sentences are never left out by default (ruled 2026-12-18).
-  // Two names that differ only in case (an Abui fixture's `Phrase` and
-  // `phrase`) are a near miss the person decides on first.
-  // Only the ELAN screen's table does: elsewhere EXACTLY ONE sentence tier
-  // is suggested, as before, and mapping several is the person's choice.
+  // The best of them is the sentences, as everywhere. On the ELAN screen's
+  // table another top tier is too, but only one of a speaker who has no
+  // sentence tier otherwise: of the first one's linguistic type (one
+  // template's tier for each speaker), of a PARTICIPANT no tier taken has (a
+  // tier with none is no one's), with text, and not on the times of a tier
+  // taken (onTimesOf: that is a field of each sentence). Two tiers of one
+  // person (a signer's two hands, a transcription and its comments), a title
+  // or a markup tier stay as they were. Elsewhere EXACTLY ONE sentence tier
+  // is suggested, and mapping several is the person's choice.
   const utterances = [roots[0]];
+  const speakers = new Set(roots[0].participants);
   for (const n of everySpeaker ? roots.slice(1) : []) {
     if (
       !n.parentKey &&
+      n.typeRef === roots[0].typeRef &&
       n.filledCount > 0 &&
-      !utterances.some((u) => onTimesOf(files, n, u)) &&
-      !spansAll(n, utterances)
+      n.participants.length > 0 &&
+      !n.participants.some((p) => speakers.has(p)) &&
+      !utterances.some((u) => onTimesOf(files, n, u))
     ) {
       utterances.push(n);
+      for (const p of n.participants) speakers.add(p);
     }
   }
 
@@ -1151,7 +1166,11 @@ export const topFieldOnSentences = (files, nodes, roles, node) =>
  * `files` are the tree's parsed files, which a top tier set as a sentence
  * field is checked against (topFieldOnSentences). Without them it is refused.
  */
-export function validateRoles(nodes, roles, { sentences = true, files = [] } = {}) {
+export function validateRoles(
+  nodes,
+  roles,
+  { sentences = true, files = [], blankIsEmpty = false } = {},
+) {
   const problems = [];
   const of = (role) => nodes.filter((n) => roles[n.key] === role);
   if (sentences && of(ROLES.UTTERANCE).length === 0) {
@@ -1206,7 +1225,10 @@ export function validateRoles(nodes, roles, { sentences = true, files = [] } = {
   // which the batch says (validateBatch), alone as among other files.
   const hasWords = (node) => of(ROLES.WORD).some((w) => w.parentKey === node.key);
   for (const node of of(ROLES.UTTERANCE)) {
-    if (node.annotationCount > 0 && node.filledCount === 0 && !hasWords(node)) {
+    // A file's one sentence tier blank is a file without sentences where
+    // `blankIsEmpty`. One beside another sentence tier is a mistake to say.
+    const without = blankIsEmpty && of(ROLES.UTTERANCE).length === 1;
+    if (!without && node.annotationCount > 0 && node.filledCount === 0 && !hasWords(node)) {
       problems.push(
         message('"{tier}" holds no text. Choose the tier that holds the sentences.', {
           tier: nodeLabel(node),
