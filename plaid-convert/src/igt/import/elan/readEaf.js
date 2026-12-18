@@ -398,19 +398,23 @@ function referToParentTier(tiers) {
 }
 
 /**
- * Hang a top tier on the times of an earlier top tier under it, one value per
+ * Hang a top tier on the times of another top tier under it, one value per
  * annotation, as the TextGrid reader does (readTextGrid.js): a translation
  * written as a top tier of its own, as ELAN's import of delimited text writes
- * one, is then a sentence field of the transcription. Fixed rules, all of:
+ * one, is then a sentence field of the transcription. Fixed rules, all of,
+ * whatever the order of the tiers in the file:
  *
  *   - the tier has no parent and no tier under it;
- *   - the tier and the earlier tier each have more than one annotation
- *     holding text, every annotation with both its times, no two at the
- *     same times;
- *   - the earlier tier has no parent, is of the same participant, and has
- *     as many annotations;
- *   - every annotation of the tier has the very times of one of the earlier
+ *   - the other tier has no parent and has tiers under it (the words of the
+ *     transcription). Where neither has, both stay top tiers, for a person
+ *     to choose between;
+ *   - both have more than one annotation holding text, every annotation
+ *     with both its times, no two at the same times;
+ *   - the other tier is of the same participant and has as many
+ *     annotations;
+ *   - every annotation of the tier has the very times of one of the other
  *     tier's;
+ *   - every other top tier of its type with nothing under it is hung so too;
  *   - no third top tier is on those times too. Three tiers on one set of
  *     times (a template's language, source and utterance tiers, each line
  *     at one time) say nothing about which one the others belong to.
@@ -453,12 +457,20 @@ function hangSameTimes(tiers, linguisticTypes) {
   const hosts = new Map(
     tiers.map((tier) => [tier, !parents.has(tier.id) && byTimes(tier) ? on(tier) : []]),
   );
-  tiers.forEach((tier, i) => {
+  const hostOf = new Map();
+  for (const tier of tiers) {
     const [host, ...more] = hosts.get(tier);
-    if (!host || more.length || tiers.indexOf(host) > i) return;
+    if (host && !more.length && parents.has(host.id)) hostOf.set(tier, host);
+  }
+  for (const [tier, host] of hostOf) {
+    // Every top tier of its type with nothing under it, or none: one
+    // signer's or speaker's tier of a type is not a field where another's of
+    // that type is a tier of its own.
+    const alike = (t) => t.typeRef === tier.typeRef && !t.parentRef && !parents.has(t.id);
+    if (tiers.some((t) => alike(t) && !hostOf.has(t))) continue;
     const type = `${tier.typeRef} (same times)`; // i18n-ignore: a tier type's name, as a file's are
     const taken = linguisticTypes[type];
-    if (taken && taken.constraint !== STEREOTYPES.SYMBOLIC_ASSOCIATION) return;
+    if (taken && taken.constraint !== STEREOTYPES.SYMBOLIC_ASSOCIATION) continue;
     linguisticTypes[type] = { constraint: STEREOTYPES.SYMBOLIC_ASSOCIATION, timeAlignable: false };
     const at = byTimes(host);
     tier.parentRef = host.id;
@@ -474,7 +486,7 @@ function hangSameTimes(tiers, linguisticTypes) {
       beginMs: null,
       endMs: null,
     }));
-  });
+  }
 }
 
 /** The stereotype governing a tier, or null for an unconstrained top tier. */

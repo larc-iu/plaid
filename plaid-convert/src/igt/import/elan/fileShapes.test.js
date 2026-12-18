@@ -192,14 +192,60 @@ describe('the suggested sentence tier', () => {
   });
 });
 
-describe('a top tier on the times of an earlier one', () => {
-  const PAIR = eafOf(
-    { t1: 0, t2: 1000, t3: 2000 },
-    [
-      tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno'), timed('a2', 't2', 't3', 'dos')]),
-      tier('tl', 'top', null, [timed('b1', 't1', 't2', 'one'), timed('b2', 't2', 't3', 'two')]),
-    ].join('\n'),
-  );
+describe('a top tier on the times of another', () => {
+  const TX = tier('tx', 'top', null, [
+    timed('a1', 't1', 't2', 'uno'),
+    timed('a2', 't2', 't3', 'dos'),
+  ]);
+  const WD = tier('wd', 'sub', 'tx', [ref('w1', 'a1', 'uno'), ref('w2', 'a2', 'dos')]);
+  const TL = tier('tl', 'top', null, [
+    timed('b1', 't1', 't2', 'one'),
+    timed('b2', 't2', 't3', 'two'),
+  ]);
+  const PAIR = eafOf({ t1: 0, t2: 1000, t3: 2000 }, [TX, WD, TL].join('\n'));
+
+  it('hangs under the one with words, whichever comes first, and not where neither has', () => {
+    const first = readEaf(eafOf({ t1: 0, t2: 1000, t3: 2000 }, [TL, TX, WD].join('\n')), 'o.eaf');
+    expect(first.tiers.find((t) => t.id === 'tl').parentRef).toBe('tx');
+    expect(first.tiers.find((t) => t.id === 'tx').parentRef).toBeNull();
+    expect(roleOf(sessionOf(first), 'tx')).toBe(ROLES.UTTERANCE);
+    const neither = readEaf(eafOf({ t1: 0, t2: 1000, t3: 2000 }, [TL, TX].join('\n')), 'p.eaf');
+    expect(neither.tiers.map((t) => t.parentRef)).toEqual([null, null]);
+  });
+
+  it('stays a top tier where another tier of its type is not on its sentences’ times', () => {
+    // Two speakers' extra tiers of one type: B's on the times of B's
+    // sentences, A's not.
+    const speaker = (p, times) =>
+      [
+        tier(`tx@${p}`, 'top', null, [
+          timed(`${p}a1`, 't1', 't2', 'uno'),
+          timed(`${p}a2`, 't2', 't3', 'dos'),
+        ]),
+        tier(`wd@${p}`, 'sub', `tx@${p}`, [
+          ref(`${p}w1`, `${p}a1`, 'uno'),
+          ref(`${p}w2`, `${p}a2`, 'dos'),
+        ]),
+        tier(`ex@${p}`, 'ext', null, [
+          timed(`${p}e1`, 't1', 't2', 'x'),
+          timed(`${p}e2`, 't2', times, 'y'),
+        ]),
+      ]
+        .join('\n')
+        .replaceAll('<TIER ', `<TIER PARTICIPANT="${p}" `);
+    const two = eafOf(
+      { t1: 0, t2: 1000, t3: 2000, t4: 1500 },
+      [speaker('A', 't4'), speaker('B', 't3')].join('\n'),
+    ).replace(
+      '</ANNOTATION_DOCUMENT>',
+      '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="ext" TIME_ALIGNABLE="true"/></ANNOTATION_DOCUMENT>',
+    );
+    const parsed = readEaf(two, 'q.eaf');
+    expect(parsed.tiers.filter((t) => t.id.startsWith('ex')).map((t) => t.parentRef)).toEqual([
+      null,
+      null,
+    ]);
+  });
 
   it('hangs under it as a sentence field', () => {
     const parsed = readEaf(PAIR, 'h.eaf');
