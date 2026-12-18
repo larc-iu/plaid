@@ -151,18 +151,31 @@ export const nameAllocator = () => {
   };
 };
 
-// Per-morpheme display form. Non-initial morphemes carry the boundary marker on
-// their leading edge ("perro", "-s"), the FLEx/ELAN morph-tier convention;
-// markers are display-only and never stored (see domain/affixMarkers.js).
+// Per-morpheme display form, each joint written once, on the side of the
+// bound form as FLEx's morph tiers write it: after a proclitic or a prefix
+// ("s=", "me-"), else in front of the next morpheme ("-s", "=lo"). The
+// importer reads "s=" back as a proclitic and "=lo" as an enclitic
+// (import/elan buildDocuments.js readMorphForm), so a round trip keeps the
+// forms, the joints and the clitics' kinds. Markers are display-only and
+// never stored (see domain/affixMarkers.js).
+// The joint each type writes after itself.
+const AFTER = { proclitic: '=', prefix: '-' };
 const morphText = (morphemes, i, withMarkers) => {
   const form = morphFormOf(morphemes[i]);
-  if (!withMarkers || i === 0) return form;
+  if (!withMarkers) return form;
   const piece = (j) => ({
     text: morphFormOf(morphemes[j]),
     morphType: morphemes[j]?.morphType ?? null,
     equalsBefore: equalsBefore(morphemes[j]?.metadata),
   });
-  return joinerBetween(piece(i - 1), piece(i)) + form;
+  // The joint between j and j + 1, and whether it is written after j.
+  const joint = (j) => {
+    const joiner = joinerBetween(piece(j), piece(j + 1));
+    return { joiner, after: !!joiner && AFTER[piece(j).morphType] === joiner };
+  };
+  const before = i > 0 ? joint(i - 1) : null;
+  const after = i < morphemes.length - 1 ? joint(i) : null;
+  return (before && !before.after ? before.joiner : '') + form + (after?.after ? after.joiner : '');
 };
 
 // MIME_TYPE is required on MEDIA_DESCRIPTOR. When the caller has the served

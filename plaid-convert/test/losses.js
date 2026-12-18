@@ -78,10 +78,10 @@ export const DISAGREEMENTS = [
   },
   {
     from: '.*',
-    to: 'cldf|elan',
+    to: 'cldf',
     id: 'token.procliticBeforeMorpheme',
     seenIn: 'kitchen sink',
-    why: 'Lost with the morph types (token.morphTypeOnMorpheme), and the reader\u2019s "=" rule gives the piece before a "=" the type proclitic, so a proclitic written before one comes back as one. In ELAN the "=" must be in the form itself: the kitchen sink\u2019s proclitic is stored as "s=", the export writes it so, and the import takes the trailing "=" off and reads "s" as a proclitic (readMorphForm). A proclitic stored as "s" is written "s" with the "=" in front of the next morpheme, which comes back an enclitic, and "s" untyped.',
+    why: 'Lost with the morph types (token.morphTypeOnMorpheme), and the reader\u2019s "=" rule gives the piece before a "=" the type proclitic, so a proclitic written before one comes back as one.',
   },
   {
     from: 'native-main',

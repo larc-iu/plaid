@@ -16,6 +16,7 @@ import {
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
 } from '../domain/elanFieldNames.js';
 import { readEaf } from '../import/elan/readEaf.js';
+import { readMorphForm } from '../import/elan/buildDocuments.js';
 import {
   makeFixtureDoc,
   makeLongAlignedDoc,
@@ -167,6 +168,40 @@ describe('buildEafDocument', () => {
     expect(valuesOf(tierNamed(dom, 'Morph'))).toEqual(['perro', '=s']);
     expect(valuesOf(tierNamed(dom, 'Gloss'))).toEqual(['dog', 'PL']);
     expect(valuesOf(tierNamed(dom, 'POS'))).toEqual(['NOUN', 'VERB']);
+  });
+
+  it('writes each joint on the side of the bound form, so the import reads the clitics back', () => {
+    // "sin": the proclitic "s" and the stem "in". "melarikan": the prefix
+    // "me", the stem "lari", the suffix "kan".
+    const morph = (id, form, morphType) => ({
+      id,
+      content: form,
+      metadata: { form, morphType },
+      morphType,
+      annotations: {},
+      vocabItem: null,
+    });
+    const doc = twoSentenceDoc();
+    doc.sortedSentences[0].tokens[0].morphemes = [
+      morph('a', 's', 'proclitic'),
+      morph('b', 'in', 'stem'),
+    ];
+    doc.sortedSentences[0].tokens[1].morphemes = [
+      morph('c', 'me', 'prefix'),
+      morph('d', 'lari', 'stem'),
+      morph('e', 'kan', 'suffix'),
+    ];
+    const dom = build(doc);
+    const forms = valuesOf(tierNamed(dom, 'Morph'));
+    expect(forms).toEqual(['s=', 'in', 'me-', 'lari', '-kan']);
+    // As the import reads them: the proclitic typed, the stem not an enclitic.
+    expect(forms.map((f) => readMorphForm(f))).toEqual([
+      { form: 's', morphType: 'proclitic' },
+      { form: 'in', morphType: null },
+      { form: 'me', morphType: null },
+      { form: 'lari', morphType: null },
+      { form: 'kan', morphType: null },
+    ]);
   });
 
   it('omits affix markers when asked, for exact-form searching', () => {
