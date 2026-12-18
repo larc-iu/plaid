@@ -227,8 +227,8 @@ describe('readSubtitles, WebVTT', () => {
     ]);
     expect(segments(doc)).toEqual([
       ['Tom & Jerry <3', 1, 2, 'Ana'],
-      // A no-break space is whitespace, and the build makes it a space.
-      ['sí no ☺☃&bogus;', 2, 3, 'Ben'],
+      // A no-break space is part of the text, and the build keeps it.
+      ['sí no\u00A0☺☃&bogus;', 2, 3, 'Ben'],
       ['class only', 3, 4, null],
     ]);
   });

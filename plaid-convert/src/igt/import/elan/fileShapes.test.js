@@ -464,3 +464,22 @@ describe('two tiers of one layout answered into one field', () => {
     expect(sessionBuild(s, { media })).toBeNull();
   });
 });
+
+describe('no-break spaces in the text', () => {
+  const NBSP = eafOf(
+    { t1: 0, t2: 1000 },
+    [
+      tier('tx', 'top', null, [timed('a1', 't1', 't2', 'quoi\u00A0?  ab\u202Fcd')]),
+      tier('wd', 'sub', 'tx', [ref('w1', 'a1', 'quoi'), ref('w2', 'a1', 'ab\u202Fcd', 'w1')]),
+    ].join('\n'),
+  );
+
+  it('are kept, and only ordinary whitespace is collapsed', () => {
+    const doc = sessionBuild(sessionOf(readEaf(NBSP, 'b.eaf')), { media }).documents[0];
+    expect(doc.body).toBe('quoi\u00A0? ab\u202Fcd');
+    expect(doc.words.map((w) => [...doc.body].slice(w.begin, w.end).join(''))).toEqual([
+      'quoi',
+      'ab\u202Fcd',
+    ]);
+  });
+});

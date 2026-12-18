@@ -77,6 +77,10 @@ const PUNCTUATION = /^[\p{P}\p{S}]+$/u;
 // word has letters on both sides and only the forms divide the text.
 const UNSPACED =
   '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}\\p{Script=Tibetan}';
+// Ordinary whitespace, collapsed to one space in a text: a no-break space
+// (French punctuation) and a narrow one (which joins a Mongolian stem and
+// its suffix) are part of the text and stay.
+const SPACES = /[^\S\u00A0\u202F]+/g;
 const ENDS_IN_WORD = new RegExp(`(?![${UNSPACED}])[\\p{L}\\p{M}\\p{N}\\p{Pc}]$`, 'u');
 const STARTS_IN_WORD = new RegExp(`^(?![${UNSPACED}])[\\p{L}\\p{M}\\p{N}\\p{Pc}]`, 'u');
 
@@ -1075,7 +1079,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       let unplaced = 0;
       for (const w of childrenOn(uttAnn, uttTier, wordNodes)) {
         const form = String(w.value ?? '')
-          .replace(/\s+/g, ' ')
+          .replace(SPACES, ' ')
           .trim();
         if (form) {
           pieces.push({ kind: 'word', text: form });
@@ -1208,7 +1212,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     const formsOf = (anns) =>
       anns.map((a) =>
         String(a.value ?? '')
-          .replace(/\s+/g, ' ')
+          .replace(SPACES, ' ')
           .trim(),
       );
     // The words a sentence tier holds and how many of their forms its text
@@ -1274,7 +1278,7 @@ function buildGroup(files, nodes, roles, options = {}) {
         let differs = false;
         if (!fromWords && wordNodes.length && !chosenTier.has(tier.id)) {
           const own = String(ann.value ?? '')
-            .replace(/\s+/g, ' ')
+            .replace(SPACES, ' ')
             .trim();
           const forms = formsOf(childrenOn(ann, tier, wordNodes));
           if (own) countFound(nodeOfTier.get(tier.id).key, own, forms);
@@ -1367,7 +1371,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       let text = u.rebuilt
         ? u.rebuilt.text
         : String(u.ann.value ?? '')
-            .replace(/\s+/g, ' ')
+            .replace(SPACES, ' ')
             .trim();
       // A word that begins or ends inside a character of the utterance (a
       // tone mark that is a word of its own) is found in it only decomposed
