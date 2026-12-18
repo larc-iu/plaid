@@ -2157,7 +2157,7 @@ The settings of a tier depend only on its place:
 | Offered under the morphemes. Each vocabulary entry keeps the most frequent value of its morphemes in the entry field named on the row. The box suggests the vocabulary's entry fields, among them `pos`, its part of speech, which is filled only when chosen.
 
 | **Times only**, **Orthography**, **Morpheme type**
-| Offered by a tier's place: **Times only** for a tier in time under the sentences, its segments on the Media tab, **Orthography** for a tier at the level of the words, an alternate spelling of each word, and **Morpheme type** for a tier under the morphemes, each morpheme's type in FLEx's terms.
+| Offered by a tier's place: **Times only** for a tier in time under the sentences, its segments on the Media tab with its text left out and counted under **Changes on import**, **Orthography** for a tier at the level of the words, an alternate spelling of each word, and **Morpheme type** for a tier under the morphemes, each morpheme's type in FLEx's terms.
 
 | **Leave out**
 | Not imported.
