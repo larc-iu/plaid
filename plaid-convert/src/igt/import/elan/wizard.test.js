@@ -10,6 +10,7 @@ import {
   dropFile,
   FILES_STEP,
   glossFields,
+  posFields,
   goTo,
   next,
   QUESTION,
@@ -649,6 +650,25 @@ describe('the preview of a step with several layouts', () => {
   });
 });
 
+// Two tiers on each morpheme, `gl` and `ge`.
+const twoOnMorphemes = () =>
+  readEaf(
+    `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="u1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>perros</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="utt"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="w1" ANNOTATION_REF="u1"><ANNOTATION_VALUE>perros</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="mb" LINGUISTIC_TYPE_REF="sub" PARENT_REF="wd"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m1" ANNOTATION_REF="w1"><ANNOTATION_VALUE>perro</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m2" ANNOTATION_REF="w1" PREVIOUS_ANNOTATION="m1"><ANNOTATION_VALUE>-s</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="gl" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="g1" ANNOTATION_REF="m1"><ANNOTATION_VALUE>dog</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="ge" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="e1" ANNOTATION_REF="m1"><ANNOTATION_VALUE>Hund</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`,
+    'two.eaf',
+  );
+
 describe('the gloss', () => {
   const w = addFiles(startWizard(), [eaf('a.eaf')]);
 
@@ -661,9 +681,11 @@ describe('the gloss', () => {
   it('is a choice of a tier under the morphemes only, never preselected', () => {
     const gl = tierQuestion(w, 'gl');
     expect(gl.candidates).toContainEqual({ role: ROLES.MORPH_FIELD, name: 'gl', gloss: true });
+    expect(gl.candidates).toContainEqual({ role: ROLES.MORPH_FIELD, name: 'gl', pos: true });
     expect(gl.preselected.gloss).toBeUndefined();
-    expect(tierQuestion(w, 'ps').candidates.some((c) => c.gloss)).toBe(false);
-    expect(tierQuestion(w, 'ft').candidates.some((c) => c.gloss)).toBe(false);
+    expect(gl.preselected.pos).toBeUndefined();
+    expect(tierQuestion(w, 'ps').candidates.some((c) => c.gloss || c.pos)).toBe(false);
+    expect(tierQuestion(w, 'ft').candidates.some((c) => c.gloss || c.pos)).toBe(false);
     expect(wizardSession(nextAll(w)).gloss).toEqual([]);
   });
 
@@ -704,22 +726,7 @@ describe('the gloss', () => {
 
   it('is one tier a morpheme tier: a second tier under it is offered no gloss', () => {
     // Two tiers on each morpheme, `gl` and `ge`.
-    const two = readEaf(
-      `<?xml version="1.0" encoding="UTF-8"?>
-<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
-<HEADER TIME_UNITS="milliseconds"/>
-<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
-<TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="u1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>perros</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
-<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="utt"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="w1" ANNOTATION_REF="u1"><ANNOTATION_VALUE>perros</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
-<TIER TIER_ID="mb" LINGUISTIC_TYPE_REF="sub" PARENT_REF="wd"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m1" ANNOTATION_REF="w1"><ANNOTATION_VALUE>perro</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m2" ANNOTATION_REF="w1" PREVIOUS_ANNOTATION="m1"><ANNOTATION_VALUE>-s</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
-<TIER TIER_ID="gl" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="g1" ANNOTATION_REF="m1"><ANNOTATION_VALUE>dog</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
-<TIER TIER_ID="ge" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="e1" ANNOTATION_REF="m1"><ANNOTATION_VALUE>Hund</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
-<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
-<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
-<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
-</ANNOTATION_DOCUMENT>`,
-      'two.eaf',
-    );
+    const two = twoOnMorphemes();
     let v = addFiles(startWizard(), [two]);
     expect(tierQuestion(v, 'ge').candidates.some((c) => c.gloss)).toBe(true);
     v = answer(v, tierQuestion(v, 'gl').id, { role: ROLES.MORPH_FIELD, name: 'gl', gloss: true });
@@ -730,6 +737,89 @@ describe('the gloss', () => {
     // Let go, the other tier may take it.
     v = answer(v, tierQuestion(v, 'gl').id, { role: ROLES.OFF });
     expect(tierQuestion(v, 'ge').candidates.some((c) => c.gloss)).toBe(true);
+  });
+});
+
+describe('the part of speech', () => {
+  const w = addFiles(startWizard(), [twoOnMorphemes()]);
+  const field = (name, flag) => ({ role: ROLES.MORPH_FIELD, name, ...flag });
+
+  it('takes the name of the project’s part-of-speech field', () => {
+    const p = addFiles(startWizard({ posField: 'POS' }), [twoOnMorphemes()]);
+    expect(tierQuestion(p, 'ge').candidates).toContainEqual(field('POS', { pos: true }));
+  });
+
+  it('answered, is a morpheme field the session names as the part of speech, one in a layout', () => {
+    let v = answer(w, tierQuestion(w, 'gl').id, field('gl', { gloss: true }));
+    // The gloss taken, the part of speech is still a choice of the other tier.
+    expect(tierQuestion(v, 'ge').candidates.some((c) => c.gloss)).toBe(false);
+    expect(tierQuestion(v, 'ge').candidates).toContainEqual(field('ge', { pos: true }));
+    v = answer(v, tierQuestion(v, 'ge').id, field('ge', { pos: true }));
+    const s = wizardSession(v);
+    expect(s.pos).toEqual([keyOf(w, 'ge')]);
+    expect(posFields(s)).toEqual(['ge']);
+    expect(glossFields(s)).toEqual(['gl']);
+    // Taken by gl, ge is offered neither.
+    const u = answer(w, tierQuestion(w, 'gl').id, field('gl', { pos: true }));
+    expect(tierQuestion(u, 'ge').candidates.some((c) => c.pos)).toBe(false);
+  });
+
+  it('is never one tier’s with the gloss', () => {
+    expect(() =>
+      answer(w, tierQuestion(w, 'gl').id, field('gl', { gloss: true, pos: true })),
+    ).toThrow();
+    expect(() =>
+      answer(w, `row:${keyOf(w, 'gl')}`, field('gl', { gloss: true, pos: true })),
+    ).toThrow();
+  });
+});
+
+describe('the gloss and the part of speech on the review', () => {
+  const w = addFiles(startWizard(), [twoOnMorphemes()]);
+  const field = (name, flag) => ({ role: ROLES.MORPH_FIELD, name, ...flag });
+
+  it('are offered only on the tiers under a layout’s morphemes', () => {
+    const s = wizardSession(nextAll(w));
+    expect(new Set(s.lexical)).toEqual(new Set([keyOf(w, 'gl'), keyOf(w, 'ge')]));
+    // A tier off the morphemes made a morpheme field there is no gloss.
+    const v = answer(nextAll(w), `row:${keyOf(w, 'wd')}`, field('wd', { gloss: true }));
+    expect(wizardSession(v).gloss).toEqual([]);
+  });
+
+  it('moves to the row last chosen, taken off the other row of its layout', () => {
+    let v = answer(w, tierQuestion(w, 'gl').id, field('gl', { gloss: true }));
+    v = answer(nextAll(v), `row:${keyOf(w, 'ge')}`, field('ge', { gloss: true }));
+    expect(wizardSession(v).gloss).toEqual([keyOf(w, 'ge')]);
+    v = answer(v, `row:${keyOf(w, 'gl')}`, field('gl', { pos: true }));
+    v = answer(v, `row:${keyOf(w, 'ge')}`, field('ge', { pos: true }));
+    const s = wizardSession(v);
+    expect(s.pos).toEqual([keyOf(w, 'ge')]);
+    // ge's last answer is the part of speech: the gloss went with it.
+    expect(s.gloss).toEqual([]);
+  });
+});
+
+describe('a field the gloss fills', () => {
+  // The project has a morpheme field "Gloss" tied to the entries' gloss, and
+  // the import places gl on it, as a FieldWorks-shaped file is placed.
+  const options = {
+    glossField: 'Gloss',
+    fields: { Morpheme: ['Gloss'] },
+    schema: {
+      namesFor: (nodes) =>
+        Object.fromEntries(nodes.filter((n) => n.baseName === 'gl').map((n) => [n.key, 'Gloss'])),
+    },
+  };
+  const w = addFiles(startWizard(options), [eaf('a.eaf')]);
+
+  it('is offered once, as the gloss, and the tier is preselected as a new field', () => {
+    const gl = tierQuestion(w, 'gl');
+    expect(gl.candidates.filter((c) => c.name === 'Gloss')).toEqual([
+      { role: ROLES.MORPH_FIELD, name: 'Gloss', gloss: true },
+    ]);
+    const fresh = gl.candidates.find((c) => c.new);
+    expect(gl.preselected).toEqual({ role: ROLES.MORPH_FIELD, name: fresh.name });
+    expect(fresh.name).not.toBe('Gloss');
   });
 });
 
