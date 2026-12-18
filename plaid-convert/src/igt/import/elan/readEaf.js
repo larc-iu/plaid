@@ -384,7 +384,7 @@ function referToParentTier(tiers) {
   // An annotation and those it refers to in turn, as written.
   const chain = (id) => {
     const out = [];
-    for (let cur = id; cur && byId.has(cur) && !out.includes(cur) && out.length < 50; ) {
+    for (let cur = id; cur && byId.has(cur) && !out.includes(cur) && out.length < 50;) {
       out.push(cur);
       cur = written.get(cur);
     }
@@ -498,16 +498,19 @@ function hangSameTimes(tiers, linguisticTypes) {
     const at = byTimes(host);
     tier.parentRef = host.id;
     tier.typeRef = type;
+    // It keeps its times, so a person may still take it for the sentences
+    // in place of the tier it hangs from (table.js).
+    tier.sameTimes = true;
     tier.annotations = tier.annotations.map((a) => ({
       id: a.id,
       kind: 'ref',
       value: a.value,
       ref: at.get(timesOf(a)).id,
       previous: null,
-      slotIndex: null,
-      endSlotIndex: null,
-      beginMs: null,
-      endMs: null,
+      slotIndex: a.slotIndex ?? null,
+      endSlotIndex: a.endSlotIndex ?? null,
+      beginMs: a.beginMs,
+      endMs: a.endMs,
     }));
   }
 }

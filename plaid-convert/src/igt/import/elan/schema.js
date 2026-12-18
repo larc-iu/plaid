@@ -183,6 +183,8 @@ export function tierSchema(eaf, canonical = null) {
         manyPerParent: false,
         // It names a parent tier the file does not have.
         orphan: Boolean(tier.parentRef && !parent),
+        // A top tier hung on another's very times (readEaf.js hangSameTimes).
+        sameTimes: Boolean(tier.sameTimes),
       };
       nodes.set(key, node);
     }

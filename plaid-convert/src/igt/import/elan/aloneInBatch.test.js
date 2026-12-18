@@ -347,6 +347,41 @@ const FILES = {
     ['A-hand', 'top', null, [['PERRO', 0, 900]], 'A'],
     ['A-ft', 'top', null, [['the dogs', 0, 900]], 'A'],
   ]),
+  // An orthographic line with words and a phonetic line on its very times
+  // (RP6 H1).
+  'orth-phon.eaf': eaf([
+    [
+      'orth',
+      'top',
+      null,
+      [
+        ['los perros', 0, 900],
+        ['ladran', 1000, 1900],
+      ],
+      'A',
+    ],
+    [
+      'orth-words',
+      'sub',
+      'orth',
+      [
+        ['los', 0],
+        ['perros', 0],
+        ['ladran', 1],
+      ],
+      'A',
+    ],
+    [
+      'phon',
+      'top',
+      null,
+      [
+        ['lo pero', 0, 900],
+        ['laðran', 1000, 1900],
+      ],
+      'A',
+    ],
+  ]),
   'two-tops.eaf': eaf([
     [
       'AvisSam',
@@ -652,6 +687,28 @@ describe('a file in a batch', () => {
       [0, 0.9],
       [1, 1.9],
     ]);
+  });
+
+  it('takes a line on the very times of the sentences for the sentences in their place', () => {
+    let t = tableOf(['orth-phon.eaf']);
+    const row = (label) => rowsOf(t).find((r) => r.label === label);
+    expect([row('orth').becomes, row('phon').becomes]).toEqual(['sentences', 'onSentence']);
+    expect(row('phon').choices).toContain(BECOMES.SENTENCES);
+    t = setRow(t, row('phon').key, { becomes: BECOMES.SENTENCES });
+    expect([row('orth').becomes, row('phon').becomes]).toEqual(['onSentence', 'sentences']);
+    expect(sessionProblems(tableSession(t))).toEqual([]);
+    const doc = documentIn(t, 'orth-phon.eaf');
+    expect(doc.body).toBe('lo pero\nlaðran');
+    expect(doc.sentences.map((x) => x.fields.orth)).toEqual(['los perros', 'ladran']);
+    expect(doc.words).toHaveLength(3);
+    expect(doc.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([
+      [0, 0.9],
+      [1, 1.9],
+    ]);
+    // Leaving the first line out leaves the other offering Sentences.
+    t = setRow(t, row('phon').key, { becomes: BECOMES.OUT });
+    t = setRow(t, row('orth').key, { becomes: BECOMES.OUT });
+    expect(row('phon').choices).toContain(BECOMES.SENTENCES);
   });
 
   it('puts a value on the times of two sentences on the first only, and says so', () => {

@@ -227,8 +227,17 @@ function placeOf(byKey, row, becomes, suggested, { onSentences, above, aboveOn, 
   }
   // A one-to-one tier of a top tier above the sentences on their times (a
   // comment on an id) is a value on each sentence too, read through it.
-  if (underAboveOn) return { choices: [B.ON_SENTENCE, B.OUT], why: null };
+  if (underAboveOn && !row.sameTimes) return { choices: [B.ON_SENTENCE, B.OUT], why: null };
   const place = placeUnder(byKey, row, becomes, suggested, onSentences);
+  // A top tier hung on another's very times may be the sentences in its
+  // place (an IPA line beside the orthography), whatever its parent is set
+  // to, and the parent is then a value on each.
+  if (row.sameTimes && !place.choices.includes(B.SENTENCES)) {
+    return {
+      choices: [...place.choices.filter((c) => c !== B.OUT), B.SENTENCES, B.OUT],
+      why: null,
+    };
+  }
   if (!row.parentKey || !row.alignable || !row.stereotype || place.choices.includes(B.SENTENCES)) {
     return place;
   }
