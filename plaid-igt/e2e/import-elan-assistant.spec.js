@@ -237,7 +237,9 @@ test('the assistant takes two kinds of file one after the other with no click, a
     await becomes(page, 'free').selectOption('out');
     await chat.getByLabel('Reply').fill('Keep it, it is the translation');
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(chat.getByText('No change: Structure 2')).toBeVisible({ timeout: 60_000 });
+    // The answer to the reply is shown, though it set nothing there.
+    await expect(chat.getByText('Nothing to change here.')).toBeVisible({ timeout: 60_000 });
+    await expect(chat.getByText('Structure 2: no change.')).toBeVisible();
     // The run over, the reply field has the focus back.
     await expect(chat.getByLabel('Reply')).toBeEnabled();
     await expect(chat.getByLabel('Reply')).toBeFocused();

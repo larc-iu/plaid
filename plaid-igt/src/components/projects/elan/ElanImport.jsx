@@ -379,10 +379,13 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   );
   const toImport = (tbl.files || []).length - keptFiles.size;
   const keptKey = [...keptFiles].sort().join('\u0000');
+  // Read before the import only: the run and its finished view keep the
+  // table it was started from.
   useEffect(() => {
+    if (run.status !== 'idle') return;
     tbl.setKept(keptKey ? keptKey.split('\u0000') : []);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keptKey]);
+  }, [keptKey, run.status]);
   // Files chosen and not imported: a reload, a closed tab or a change of
   // language (which reloads the page) asks first, the browser's own
   // question. Back and Forward move between the steps (`?step`), the files
