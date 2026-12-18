@@ -30,6 +30,7 @@ import { batchOpening, rowSamples } from '@/import/elan/samples';
 import { buildChanges } from '@/import/elan/changes';
 import { fieldTierEntries } from '@/import/elan/session';
 import { tierIdsIn } from '@/import/elan/schema';
+import { readElanTiers } from '@ui/domain/textDirection.js';
 import { fieldWorksFieldNames, suggestFieldNames } from '../../../import/elan/tierNaming';
 import { similarField } from '../../../import/elan/fieldTargets';
 import { existingFields } from '../../../domain/fieldInventory';
@@ -225,6 +226,18 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     limits,
   });
   const editable = run.status === 'idle' && !frozen;
+  // A file an earlier import brought in starts as that import set its tiers
+  // (readElanTiers), so a second import lands on the same fields.
+  const priorKey = JSON.stringify(
+    [...(run.imported ?? new Map())]
+      .map(([name, doc]) => [name, readElanTiers(doc?.metadata)])
+      .filter(([, tiers]) => tiers),
+  );
+  useEffect(() => {
+    const byName = new Map(JSON.parse(priorKey));
+    tbl.setPriorTiers(byName.size ? (name) => byName.get(name) ?? null : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [priorKey]);
 
   // The files shown: every tier of the batch (ALL), or a set of files with
   // the same tiers, one of its files and one of that file's sentences (null
@@ -407,8 +420,24 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const [importedChanges, setImportedChanges] = useState(null);
   const startImport = () => {
     setImportedChanges(buildChanges(tbl.build, (key) => rowOf(tbl.table, key)?.label ?? key));
+    // What each file's tiers were set to, kept on its document.
+    const tiersOf = new Map();
+    for (const r of rows) {
+      for (const ref of r.row.refs ?? []) {
+        const at = ref.indexOf('\u0000');
+        const file = ref.slice(0, at);
+        if (!tiersOf.has(file)) tiersOf.set(file, {});
+        tiersOf.get(file)[ref.slice(at + 1)] = [r.becomes, r.name ?? ''];
+      }
+    }
     run.start({
-      build: tbl.build,
+      build: {
+        ...tbl.build,
+        documents: tbl.build.documents.map((d) => ({
+          ...d,
+          importTiers: tiersOf.get(d.id) ?? null,
+        })),
+      },
       mixQuality,
       proposeServiceDefaults: newProject,
       vocabulary,

@@ -19,6 +19,7 @@ import { requireMint } from '../mint.js';
 import { message } from '../../../messages.js';
 import { fieldRolesOf } from '../../domain/fieldInventory.js';
 import { importStamp, withoutStamps } from '../stamps.js';
+import { withElanTiers } from '../../../ui/domain/textDirection.js';
 import { languagesToRecord } from '../projectLanguages.js';
 import {
   planNewFields,
@@ -149,7 +150,9 @@ function planDocuments(build, targets, out, { prior, priorMode, done, mint, plan
       // A copy's metadata is the file's own less any key named like one of
       // the import's marks (an .eaf header property may be), which would let
       // a later run take the copy for a document it made.
-      metadata: copy ? withoutStamps(doc.metadata) : (id) => importStamp(doc.metadata, doc.id, id),
+      metadata: copy
+        ? withoutStamps(doc.metadata)
+        : (id) => importStamp(withElanTiers(doc.metadata, doc.importTiers), doc.id, id),
       mint,
     });
     out.documents.push(document);

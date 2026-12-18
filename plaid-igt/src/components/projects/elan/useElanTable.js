@@ -124,5 +124,16 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
     // A table in place of this one, as an assistant's turn makes it: its
     // settings, the batch's files staying as they are.
     replace: (next) => setTable((t) => ({ ...t, set: next.set, by: next.by })),
+    /**
+     * What an earlier import set each file's tiers to, `(fileName) =>
+     * {tierId: [becomes, name]}` or null (startTable's priorTiers): the
+     * files are read again with it.
+     */
+    setPriorTiers: (priorTiers) =>
+      setTable((t) => {
+        if ((t.options.priorTiers ?? null) === (priorTiers ?? null)) return t;
+        const next = { ...t, options: { ...t.options, priorTiers: priorTiers ?? undefined } };
+        return next.session.files?.length ? addFiles(next, next.session.files) : next;
+      }),
   };
 }

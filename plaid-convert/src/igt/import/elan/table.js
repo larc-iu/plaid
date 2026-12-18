@@ -145,11 +145,16 @@ export const dropFile = (t, fileName) => {
 
 // The table's schema options: each speaker's sentences (suggestRoles'
 // everySpeaker), read once for each options object so the caches below hold.
+// With `priorTiers`, what an earlier import set each file's tiers to.
 const tableSchemas = new WeakMap();
 const NO_SCHEMA = {};
-const tableSchema = (schema = NO_SCHEMA) => {
-  if (!tableSchemas.has(schema)) tableSchemas.set(schema, { ...schema, everySpeaker: true });
-  return tableSchemas.get(schema);
+const NO_PRIOR = () => null;
+const tableSchema = (schema = NO_SCHEMA, priorTiers = NO_PRIOR) => {
+  if (!tableSchemas.has(schema)) tableSchemas.set(schema, new WeakMap());
+  const byPrior = tableSchemas.get(schema);
+  if (!byPrior.has(priorTiers))
+    byPrior.set(priorTiers, { ...schema, everySpeaker: true, priorTiers });
+  return byPrior.get(priorTiers);
 };
 
 // What each tier of a file becomes with the file alone, by tier id, read
@@ -159,11 +164,14 @@ function aloneDefaults(file, schema) {
   let bySchema = aloneCache.get(file);
   if (!bySchema) aloneCache.set(file, (bySchema = new Map()));
   if (!bySchema.has(schema)) {
-    const t = { ...startTable({ schema }), session: adoptBatch(emptySession(), [file], schema) };
+    const t = {
+      ...startTable({ schema, priorTiers: schema.priorTiers }),
+      session: adoptBatch(emptySession(), [file], schema),
+    };
     const out = new Map();
     for (const r of rowsOf(t)) {
       // What it becomes, and its name where that takes one.
-      const name = NAMED.has(r.preset) ? (t.session.fieldNames[r.key] ?? '') : '';
+      const name = NAMED.has(r.preset) ? (r.name ?? '') : '';
       const alone = name ? `${r.preset}\u0000${name}` : r.preset;
       for (const ref of r.row.refs ?? []) out.set(ref.slice(ref.indexOf('\u0000') + 1), alone);
     }
@@ -176,7 +184,7 @@ function aloneDefaults(file, schema) {
 // alone, so that a file's tiers are set in the batch as they are alone
 // (compareSchemas' `defaults`). One file is its own default.
 function schemaOf(t, files) {
-  const schema = tableSchema(t.options.schema);
+  const schema = tableSchema(t.options.schema, t.options.priorTiers);
   if (files.length < 2) return schema;
   const byName = new Map(files.map((f) => [f.fileName, f]));
   return {
@@ -349,13 +357,30 @@ export function rowsOf(t) {
   // So are the rows above a row that is the sentences, which can only be a
   // value on each sentence (a top row on its very times) or left out.
   const tops = nodes.filter((n) => !n.parentKey && n.annotationCount > 0);
+  // What an earlier import set the row's tiers to, `[becomes, name]`, where
+  // every tier of it has one and they agree (startTable's priorTiers).
+  const priorOf = (row) => {
+    const get = t.options.priorTiers;
+    if (!get) return null;
+    const seen = (row.refs ?? []).map((ref) => {
+      const at = ref.indexOf('\u0000');
+      return get(ref.slice(0, at))?.[ref.slice(at + 1)] ?? null;
+    });
+    if (!seen.length || !seen.every((x) => Array.isArray(x) && typeof x[0] === 'string')) {
+      return null;
+    }
+    const first = JSON.stringify(seen[0]);
+    return seen.every((x) => JSON.stringify(x) === first) ? seen[0] : null;
+  };
   const aloneAsOf = (n) => n.alone?.split('\u0000')[0];
   const isSentences = (n) =>
     t.set[n.key]
       ? t.set[n.key].becomes === B.SENTENCES
-      : aloneAsOf(n)
-        ? aloneAsOf(n) === B.SENTENCES
-        : s.roles[n.key] === ROLES.UTTERANCE;
+      : priorOf(n)
+        ? priorOf(n)[0] === B.SENTENCES
+        : aloneAsOf(n)
+          ? aloneAsOf(n) === B.SENTENCES
+          : s.roles[n.key] === ROLES.UTTERANCE;
   const files = s.files ?? [];
   const above = new Map();
   for (const n of nodes.filter((x) => x.parentKey && x.annotationCount > 0 && isSentences(x))) {
@@ -405,12 +430,22 @@ export function rowsOf(t) {
     // A file's tiers are set in a batch as they are alone: a row's tiers
     // agree on that default (compareSchemas), and it stands.
     const [aloneAs, aloneName] = row.alone ? row.alone.split('\u0000') : [];
-    const alone = aloneAs && choices.includes(aloneAs) ? aloneAs : worked;
+    // A file an earlier import brought into the project starts as that
+    // import set it, where every file of the row agrees and the place
+    // offers it: a second import lands on the same fields.
+    const prior = priorOf(row);
+    const fromPrior = prior && choices.includes(prior[0]) ? prior : null;
+    const alone = fromPrior
+      ? fromPrior[0]
+      : aloneAs && choices.includes(aloneAs)
+        ? aloneAs
+        : worked;
     // A tier kept on every morpheme in the project's gloss field is its
     // glosses: it starts as Glosses, as the project already reads that field.
     const glossField = t.options.glossField;
-    const named = aloneName ?? s.fieldNames[row.key] ?? '';
+    const named = (fromPrior?.[1] || aloneName) ?? s.fieldNames[row.key] ?? '';
     const preset =
+      !fromPrior &&
       alone === B.ON_MORPHEME &&
       choices.includes(B.GLOSSES) &&
       glossField &&

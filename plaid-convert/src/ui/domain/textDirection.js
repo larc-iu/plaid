@@ -169,3 +169,22 @@ export const withTextDirection = (metadata, value) => {
   out[METADATA_NAMESPACE] = ns;
   return out;
 };
+
+/**
+ * What an ELAN import set each tier of its file to, kept on the document it
+ * made, `{tierId: [becomes, fieldName]}`, or null: a second import of the
+ * file into the project starts its tiers so, landing on the same fields.
+ */
+export const readElanTiers = (metadata) => {
+  const v = metadata?.[METADATA_NAMESPACE]?.elanTiers;
+  return isObject(v) ? v : null;
+};
+
+/** `metadata` with `tiers` (readElanTiers) kept in the namespace. */
+export const withElanTiers = (metadata, tiers) => {
+  const out = { ...(metadata || {}) };
+  if (!tiers) return out;
+  const current = out[METADATA_NAMESPACE];
+  out[METADATA_NAMESPACE] = { ...(isObject(current) ? current : {}), elanTiers: tiers };
+  return out;
+};

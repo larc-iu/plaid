@@ -10,6 +10,7 @@ import {
 import { defaultIgnoredTokensSetup, storedIgnoredTokens } from '../../domain/igtConfig.js';
 import { DEFAULT_LINK_LABELS, linkLayerIds } from '../../domain/sentenceLinks.js';
 import { tm } from '@ui/lib/i18n.js';
+import { readElanTiers } from '@ui/domain/textDirection.js';
 
 const role = (r) => ({ plaid: { role: r } });
 const scoped = (name, scope, extra = {}) => ({
@@ -300,6 +301,15 @@ describe('planElanAddition', () => {
     );
     expect(plan.deletedDocuments).toEqual(['d-old']);
     expect(plan.results).toMatchObject({ redone: 1, imported: 1 });
+  });
+
+  it('keeps what each tier was set to on the document, in the app’s namespace', () => {
+    const tiers = { gl: ['glosses', 'GL'], ft: ['onSentence', 'Translation'] };
+    const build = { ...BUILD, documents: [{ ...doc('a.eaf', 'Story'), importTiers: tiers }] };
+    const plan = planElanAddition(build, { project: PROJECT, prior: prior({}) });
+    const { metadata } = plan.documents[0];
+    expect(metadata.plaid).toEqual({ elanTiers: tiers });
+    expect(readElanTiers(metadata)).toEqual(tiers);
   });
 
   it('adds a copy beside it with no mark, a header property named like one dropped', () => {

@@ -711,6 +711,29 @@ describe('a file in a batch', () => {
     expect(row('phon').choices).toContain(BECOMES.SENTENCES);
   });
 
+  it('starts a file imported before as that import set it, alone and in a batch', () => {
+    // The first import set gl to Glosses filling "GL", and ft to the field
+    // "Translation": a second import lands on the same fields.
+    const priorTiers = (name) =>
+      name === 'plain.eaf' ? { gl: ['glosses', 'GL'], ft: ['onSentence', 'Translation'] } : null;
+    const withPrior = (names) =>
+      addFiles(
+        startTable({ schema: { skipEmptyTiers: true }, priorTiers }),
+        names.map((n) => parsed[n]),
+      );
+    for (const t of [withPrior(['plain.eaf']), withPrior(['plain.eaf', 'speakers.eaf'])]) {
+      const d = defaultsIn(t, 'plain.eaf');
+      expect([d.gl, d.ft]).toEqual([
+        ['glosses', 'GL'],
+        ['onSentence', 'Translation'],
+      ]);
+    }
+    // A file not imported before is untouched.
+    expect(defaultsIn(withPrior(['plain.eaf', 'speakers.eaf']), 'speakers.eaf')).toEqual(
+      defaultsIn(tableOf(['speakers.eaf']), 'speakers.eaf'),
+    );
+  });
+
   it('puts a value on the times of two sentences on the first only, and says so', () => {
     let t = tableOf(['two-on-times.eaf']);
     const key = (label) => rowsOf(t).find((r) => r.label === label).key;
