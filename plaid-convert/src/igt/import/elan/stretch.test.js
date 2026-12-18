@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+import { readEaf } from './readEaf.js';
+import { firstWith, openingOf, sentencesOf, stretchOf } from './stretch.js';
+
+const ref = (id, of, v, prev) =>
+  `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+const timed = (id, s1, s2, v) =>
+  `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${s1}" TIME_SLOT_REF2="${s2}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+const file = (slots, tiers) =>
+  readEaf(
+    `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${Object.entries(slots)
+      .map(([id, ms]) => `<TIME_SLOT TIME_SLOT_ID="${id}"${ms == null ? '' : ` TIME_VALUE="${ms}"`}/>`)
+      .join('')}</TIME_ORDER>
+${tiers}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`,
+    'f.eaf',
+  );
+
+// Three sentences: one word, three words with a translation, three words
+// with a translation and a note.
+const THREE = file(
+  { t1: 1000, t2: 2000, t3: 3000, t4: 4000 },
+  `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a2', 't2', 't3', 'b c d')}${timed('a1', 't1', 't2', 'a')}${timed('a3', 't3', 't4', 'e f g')}</TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx">${ref('w1', 'a1', 'a')}${ref('w2', 'a2', 'b')}${ref('w3', 'a2', 'c', 'w2')}${ref('w4', 'a2', 'd', 'w3')}${ref('w5', 'a3', 'e')}${ref('w6', 'a3', 'f', 'w5')}${ref('w7', 'a3', 'g', 'w6')}</TIER>
+<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('f2', 'a2', 'B C D')}${ref('f3', 'a3', 'E F G')}</TIER>
+<TIER TIER_ID="nt" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('n3', 'a3', 'note')}</TIER>`,
+);
+
+describe('a stretch', () => {
+  it('holds the sentences in time order, and each tier’s annotations along it', () => {
+    const sentences = sentencesOf(THREE, ['tx']);
+    expect(sentences.map((s) => s.id)).toEqual(['a1', 'a2', 'a3']);
+    const s = stretchOf(THREE, sentences[1]);
+    expect(s).toMatchObject({ begin: 2000, end: 3000 });
+    expect(s.tiers.tx).toEqual([{ id: 'a2', value: 'b c d', from: 0, to: 1 }]);
+    // Words share out their sentence's span, a translation takes it whole.
+    expect(s.tiers.wd.map((a) => [a.value, +a.from.toFixed(3), +a.to.toFixed(3)])).toEqual([
+      ['b', 0, 0.333],
+      ['c', 0.333, 0.667],
+      ['d', 0.667, 1],
+    ]);
+    expect(s.tiers.ft).toEqual([{ id: 'f2', value: 'B C D', from: 0, to: 1 }]);
+    expect(s.tiers.nt).toBeUndefined();
+  });
+
+  it('of a sentence with no times holds what refers to it, over the whole width', () => {
+    const f = file(
+      { t1: null, t2: null },
+      `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', 'x y')}</TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx">${ref('w1', 'a1', 'x')}${ref('w2', 'a1', 'y', 'w1')}</TIER>`,
+    );
+    const [s] = sentencesOf(f, ['tx']);
+    expect(s.begin).toBeNull();
+    expect(stretchOf(f, s).tiers.wd.map((a) => [a.value, a.from, a.to])).toEqual([
+      ['x', 0, 0.5],
+      ['y', 0.5, 1],
+    ]);
+  });
+});
+
+describe('the opening stretch', () => {
+  it('is the first of three words or more where the most tiers have something', () => {
+    const sentences = sentencesOf(THREE, ['tx']);
+    expect(openingOf(THREE, sentences, ['wd'])).toBe(2);
+    // With no word tier, the words are the text's.
+    expect(openingOf(THREE, sentences, [])).toBe(2);
+  });
+
+  it('is the first with the most tiers where none has three words', () => {
+    const f = file(
+      { t1: 0, t2: 1000, t3: 2000 },
+      `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', 'a')}${timed('a2', 't2', 't3', 'b')}</TIER>
+<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('f2', 'a2', 'B')}</TIER>`,
+    );
+    expect(openingOf(f, sentencesOf(f, ['tx']), [])).toBe(1);
+  });
+
+  it('for a tier is the first where the tier has something', () => {
+    const sentences = sentencesOf(THREE, ['tx']);
+    expect(firstWith(THREE, sentences, ['ft'])).toBe(1);
+    expect(firstWith(THREE, sentences, ['nt'])).toBe(2);
+    expect(firstWith(THREE, sentences, ['none'])).toBe(-1);
+  });
+});

@@ -1494,7 +1494,14 @@ function buildGroup(files, nodes, roles, options = {}) {
         }
         fields[name] = v;
       }
-      sentences.push({ begin: toCp(piece.beginU16), end: toCp(piece.sentEndU16), fields });
+      // `annotation` names the file's annotation the sentence is, which the
+      // import screen draws beside it. The plan writes none of it.
+      sentences.push({
+        begin: toCp(piece.beginU16),
+        end: toCp(piece.sentEndU16),
+        fields,
+        annotation: piece.ann.id,
+      });
       if (piece.speaker) stats.speakers.add(piece.speaker);
 
       // Time alignment: a dedicated tier when one is mapped, else the utterance

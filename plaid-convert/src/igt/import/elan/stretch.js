@@ -1,0 +1,205 @@
+// One stretch of an ELAN file as ELAN draws it: the annotations of every
+// tier inside one sentence's time, each with where it starts and ends along
+// that time. The import screen draws a file this way beside the same stretch
+// as Plaid will show it.
+//
+// An annotation with times is placed by them. One that refers to another
+// takes the span of the one it refers to, shared out in order among the
+// annotations of its tier that refer to that same one, as ELAN shows a
+// subdivision. A sentence with no times shows what refers to it, in turn,
+// shared out the same way over the whole width.
+//
+// Pure, on readEaf's files.
+
+// What is worked out once for each file read.
+const fileCache = new WeakMap();
+
+function indexOf(file) {
+  let index = fileCache.get(file);
+  if (index) return index;
+  const byId = new Map();
+  const tierOf = new Map();
+  for (const tier of file.tiers) {
+    for (const a of tier.annotations) {
+      byId.set(a.id, a);
+      tierOf.set(a.id, tier);
+    }
+  }
+  // The annotations of each tier that refer to one annotation, in order.
+  const children = new Map();
+  for (const tier of file.tiers) {
+    for (const a of tier.annotations) {
+      if (a.kind !== 'ref' || !a.ref) continue;
+      const k = `${a.ref}\u0000${tier.id}`;
+      if (!children.has(k)) children.set(k, []);
+      children.get(k).push(a);
+    }
+  }
+  const spans = new Map();
+  const spanOf = (a, depth = 0) => {
+    if (spans.has(a.id)) return spans.get(a.id);
+    let span = null;
+    if (a.kind !== 'ref') {
+      span = a.beginMs != null && a.endMs != null ? [a.beginMs, a.endMs] : null;
+    } else if (depth < 50 && byId.has(a.ref)) {
+      const parent = spanOf(byId.get(a.ref), depth + 1);
+      if (parent) {
+        const sibs = children.get(`${a.ref}\u0000${tierOf.get(a.id).id}`) ?? [a];
+        const i = sibs.indexOf(a);
+        const w = (parent[1] - parent[0]) / sibs.length;
+        span = [parent[0] + w * i, parent[0] + w * (i + 1)];
+      }
+    }
+    spans.set(a.id, span);
+    return span;
+  };
+  // Every placed annotation by the middle of its span, earliest first.
+  const placed = [];
+  for (const tier of file.tiers) {
+    for (const a of tier.annotations) {
+      const span = spanOf(a);
+      if (span) placed.push({ mid: (span[0] + span[1]) / 2, span, tier: tier.id, a });
+    }
+  }
+  placed.sort((x, y) => x.mid - y.mid);
+  index = { byId, tierOf, children, placed };
+  fileCache.set(file, index);
+  return index;
+}
+
+/**
+ * The sentences of a file: the annotations of its tiers `tierIds`, earliest
+ * first (those with no times after, in file order), each `{id, tier, value,
+ * begin, end}`, times in milliseconds or null.
+ */
+export function sentencesOf(file, tierIds) {
+  const ids = new Set(tierIds);
+  const out = [];
+  file.tiers.forEach((tier) => {
+    if (!ids.has(tier.id)) return;
+    for (const a of tier.annotations) {
+      out.push({
+        id: a.id,
+        tier: tier.id,
+        value: String(a.value ?? ''),
+        begin: a.beginMs ?? null,
+        end: a.endMs ?? null,
+      });
+    }
+  });
+  const timed = out.filter((x) => x.begin != null && x.end != null);
+  const untimed = out.filter((x) => !(x.begin != null && x.end != null));
+  timed.sort((a, b) => a.begin - b.begin || a.end - b.end);
+  return [...timed, ...untimed];
+}
+
+// The first index of `placed` whose middle is at or after `ms`.
+function firstFrom(placed, ms) {
+  let lo = 0;
+  let hi = placed.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (placed[mid].mid < ms) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * The stretch of `sentence` (one of sentencesOf's): `{begin, end, tiers}`,
+ * `tiers` by tier id, each a list of `{id, value, from, to}`, `from` and `to`
+ * where it starts and ends along the stretch, 0 to 1. An annotation is in
+ * the stretch when the middle of its span is.
+ */
+export function stretchOf(file, sentence) {
+  const index = indexOf(file);
+  const tiers = {};
+  const put = (tier, a, from, to) => {
+    (tiers[tier] ??= []).push({
+      id: a.id,
+      value: String(a.value ?? ''),
+      from: Math.max(0, Math.min(1, from)),
+      to: Math.max(0, Math.min(1, to)),
+    });
+  };
+  const { begin, end } = sentence;
+  if (begin != null && end != null && end > begin) {
+    const w = end - begin;
+    for (let i = firstFrom(index.placed, begin); i < index.placed.length; i += 1) {
+      const p = index.placed[i];
+      if (p.mid >= end) break;
+      put(p.tier, p.a, (p.span[0] - begin) / w, (p.span[1] - begin) / w);
+    }
+    return { begin, end, tiers };
+  }
+  // No times: what refers to the sentence, in turn, over the whole width.
+  const root = index.byId.get(sentence.id);
+  if (!root) return { begin: null, end: null, tiers };
+  put(sentence.tier, root, 0, 1);
+  const walk = (a, from, to, depth) => {
+    if (depth > 50) return;
+    for (const tier of file.tiers) {
+      const kids = index.children.get(`${a.id}\u0000${tier.id}`);
+      if (!kids) continue;
+      const w = (to - from) / kids.length;
+      kids.forEach((k, i) => {
+        put(tier.id, k, from + w * i, from + w * (i + 1));
+        walk(k, from + w * i, from + w * (i + 1), depth + 1);
+      });
+    }
+  };
+  walk(root, 0, 1, 0);
+  return { begin: null, end: null, tiers };
+}
+
+// The words of a stretch: the annotations on the word tiers, else the
+// sentence's text split at spaces.
+const wordCount = (stretch, sentence, wordTiers) =>
+  wordTiers.length
+    ? wordTiers.reduce(
+        (n, id) => n + (stretch.tiers[id] ?? []).filter((a) => a.value.trim()).length,
+        0,
+      )
+    : sentence.value.split(/\s+/u).filter(Boolean).length;
+
+// How many tiers have something in a stretch.
+const filled = (stretch) =>
+  Object.values(stretch.tiers).filter((list) => list.some((a) => a.value.trim())).length;
+
+// The words a sentence opened on has at least, where one has as many.
+const OPENING_WORDS = 3;
+
+/**
+ * The sentence a file opens on: of those with OPENING_WORDS words or more,
+ * the first where the most tiers have an annotation, else the first where the
+ * most do of all. 0 for a file with no sentences. `wordTiers` are the ids of
+ * the tiers set to the words.
+ */
+export function openingOf(file, sentences, wordTiers = []) {
+  let best = -1;
+  let most = -1;
+  let anyBest = 0;
+  let anyMost = -1;
+  sentences.forEach((sentence, i) => {
+    const stretch = stretchOf(file, sentence);
+    const n = filled(stretch);
+    if (n > anyMost) [anyBest, anyMost] = [i, n];
+    if (wordCount(stretch, sentence, wordTiers) >= OPENING_WORDS && n > most) {
+      [best, most] = [i, n];
+    }
+  });
+  return best >= 0 ? best : anyBest;
+}
+
+/**
+ * The first sentence whose stretch has an annotation with text on one of the
+ * tiers `tierIds`, or -1.
+ */
+export function firstWith(file, sentences, tierIds) {
+  const ids = new Set(tierIds);
+  return sentences.findIndex((sentence) =>
+    Object.entries(stretchOf(file, sentence).tiers).some(
+      ([tier, list]) => ids.has(tier) && list.some((a) => a.value.trim()),
+    ),
+  );
+}

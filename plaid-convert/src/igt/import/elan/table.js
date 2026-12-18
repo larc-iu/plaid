@@ -1,0 +1,367 @@
+// The ELAN import as one table: a row for each tier of the batch (the rows of
+// compareSchemas, one for a tier across files and speakers), each with what
+// it becomes. The importer's fixed rules fill every row (the session's
+// suggested roles and field names), and a person or an assistant changes a
+// row through `setRow`, the one way in. Plaid IGT's import screen holds one of
+// these, and an assistant's answer goes through the same function, so the
+// two cannot disagree about what a setting does.
+//
+//   let t = startTable({ fields })
+//   t = addFiles(t, parsed)
+//   t = setRow(t, key, { becomes: BECOMES.GLOSSES })
+//   const s = tableSession(t)             // what sessionBuild builds
+//
+// What a row may become depends only on where its tier sits: a top tier is
+// the sentences or left out, a tier dividing the sentences the words, one
+// dividing the words the morphemes, and a tier under the sentences, words or
+// morphemes a value on each of them (under the morphemes also the glosses, or
+// a value kept once per vocabulary entry). A tier under nothing imported can
+// only be left out. So a row's choices follow from the rows above it, and a
+// setting that no longer fits is kept and counts again once it fits.
+//
+// A setting is filed under the row's key, so it holds for that tier in every
+// file of the batch. Nothing is guessed: the glosses and the values kept once
+// per entry are never a row's default.
+
+import { adoptBatch, emptySession, removeFile } from './session.js';
+import { isSegmentNumberTier, nodeLabel, ROLES } from './schema.js';
+import { message } from '../../../messages.js';
+import { nameKey } from '../../../ui/lib/nameKey.js';
+
+/** What a row can become. Plain ids, never text for a person. */
+export const BECOMES = Object.freeze({
+  SENTENCES: 'sentences',
+  WORDS: 'words',
+  MORPHEMES: 'morphemes',
+  GLOSSES: 'glosses',
+  ENTRY: 'entry',
+  ON_MORPHEME: 'onMorpheme',
+  ON_WORD: 'onWord',
+  ON_SENTENCE: 'onSentence',
+  TIMES: 'times',
+  SPELLING: 'spelling',
+  MORPH_TYPE: 'morphType',
+  OUT: 'out',
+});
+
+const B = BECOMES;
+
+/** The settings that take a name: a field's, or a spelling's. */
+export const NAMED = new Set([B.ENTRY, B.ON_MORPHEME, B.ON_WORD, B.ON_SENTENCE, B.SPELLING]);
+
+/** The level of the field a setting fills, null for none. */
+export const SCOPE_OF = Object.freeze({
+  [B.GLOSSES]: 'Morpheme',
+  [B.ENTRY]: 'Morpheme',
+  [B.ON_MORPHEME]: 'Morpheme',
+  [B.ON_WORD]: 'Word',
+  [B.ON_SENTENCE]: 'Sentence',
+});
+
+const ROLE_OF = {
+  [B.SENTENCES]: ROLES.UTTERANCE,
+  [B.WORDS]: ROLES.WORD,
+  [B.MORPHEMES]: ROLES.MORPHEME,
+  [B.GLOSSES]: ROLES.MORPH_FIELD,
+  [B.ENTRY]: ROLES.MORPH_FIELD,
+  [B.ON_MORPHEME]: ROLES.MORPH_FIELD,
+  [B.ON_WORD]: ROLES.WORD_FIELD,
+  [B.ON_SENTENCE]: ROLES.SENTENCE_FIELD,
+  [B.TIMES]: ROLES.ALIGNMENT,
+  [B.SPELLING]: ROLES.ORTHOGRAPHY,
+  [B.MORPH_TYPE]: ROLES.MORPH_TYPE,
+  [B.OUT]: ROLES.OFF,
+};
+
+const BECOMES_OF_ROLE = {
+  [ROLES.UTTERANCE]: B.SENTENCES,
+  [ROLES.WORD]: B.WORDS,
+  [ROLES.MORPHEME]: B.MORPHEMES,
+  [ROLES.MORPH_FIELD]: B.ON_MORPHEME,
+  [ROLES.WORD_FIELD]: B.ON_WORD,
+  [ROLES.SENTENCE_FIELD]: B.ON_SENTENCE,
+  [ROLES.ALIGNMENT]: B.TIMES,
+  [ROLES.ORTHOGRAPHY]: B.SPELLING,
+  [ROLES.MORPH_TYPE]: B.MORPH_TYPE,
+  [ROLES.OFF]: B.OUT,
+};
+
+/** Why a row is left out, where a fixed rule says so. */
+export const LEFT_OUT = Object.freeze({
+  EMPTY: 'empty',
+  NUMBERS: 'numbers',
+  NOT_UNDER: 'notUnder',
+  SEVERAL: 'several',
+});
+
+/** Who set a row: an assistant, or a person (whose rows no assistant changes). */
+export const BY = Object.freeze({ PERSON: 'person', ASSISTANT: 'assistant' });
+
+/**
+ * A table with no files.
+ *
+ * @param options.fields  the project's fields by level, `{Sentence: [name],
+ *   Word: [name], Morpheme: [name]}`, the names a field's box suggests.
+ * @param options.glossField  the project's morpheme field tied to the
+ *   entries' gloss, the field a tier set to Glosses fills, or null.
+ * @param options.schema  adoptBatch's options (skipEmptyTiers, namesFor).
+ */
+export const startTable = (options = {}) => ({
+  session: emptySession(),
+  set: {},
+  by: {},
+  options,
+});
+
+/**
+ * Add parsed files to the batch. A file of a name the batch has is read
+ * again from the new copy. The settings stand for the rows still there.
+ */
+export function addFiles(t, parsed) {
+  const names = new Set(parsed.map((f) => f.fileName));
+  const kept = (t.session.files ?? []).filter((f) => !names.has(f.fileName));
+  return { ...t, session: adoptBatch(t.session, [...kept, ...parsed], t.options.schema) };
+}
+
+/** Drop one file from the batch. */
+export const dropFile = (t, fileName) => ({
+  ...t,
+  session: removeFile(t.session, fileName, t.options.schema),
+});
+
+const isSubdivisionLike = (row) => !!row.stereotype && row.stereotype !== 'Symbolic_Association';
+
+// The row a row hangs from for its level: its parent, or up a chain of
+// one-to-one tiers the first that is not one, never past a top tier nor past
+// a row that is the sentences, words or morphemes (schema.js's anchorOf, on
+// the rows as they are set).
+function anchorOf(byKey, row, becomes) {
+  let cur = row.parentKey ? byKey.get(row.parentKey) : null;
+  let guard = 0;
+  while (
+    cur &&
+    cur.parentKey &&
+    cur.stereotype === 'Symbolic_Association' &&
+    ![B.SENTENCES, B.WORDS, B.MORPHEMES].includes(becomes[cur.key]) &&
+    guard++ < 50
+  ) {
+    cur = byKey.get(cur.parentKey) ?? null;
+  }
+  return cur ?? null;
+}
+
+// What a row may become where it sits, and why it may only be left out.
+function placeOf(byKey, row, becomes, suggested) {
+  if (!row.annotationCount) return { choices: [B.OUT], why: LEFT_OUT.EMPTY };
+  if (isSegmentNumberTier(row)) return { choices: [B.OUT], why: LEFT_OUT.NUMBERS };
+  if (!row.parentKey) return { choices: [B.SENTENCES, B.OUT], why: null };
+  const parent = becomes[row.parentKey];
+  const anchor = anchorOf(byKey, row, becomes);
+  const level = anchor ? becomes[anchor.key] : null;
+  // The rarer settings, only where the fixed rules gave them and the place
+  // makes them certain.
+  const rare =
+    suggested === ROLES.ALIGNMENT && parent === B.SENTENCES
+      ? [B.TIMES]
+      : suggested === ROLES.MORPH_TYPE && parent === B.MORPHEMES
+        ? [B.MORPH_TYPE]
+        : suggested === ROLES.ORTHOGRAPHY && level === B.WORDS
+          ? [B.SPELLING]
+          : [];
+  if (isSubdivisionLike(row) && parent === B.SENTENCES) {
+    return { choices: [B.WORDS, B.ON_SENTENCE, ...rare, B.OUT], why: null };
+  }
+  if (isSubdivisionLike(row) && parent === B.WORDS) {
+    return { choices: [B.MORPHEMES, B.ON_WORD, ...rare, B.OUT], why: null };
+  }
+  if (level === B.SENTENCES) return { choices: [B.ON_SENTENCE, ...rare, B.OUT], why: null };
+  if (level === B.WORDS) return { choices: [B.ON_WORD, ...rare, B.OUT], why: null };
+  if (level === B.MORPHEMES) {
+    return { choices: [B.GLOSSES, B.ENTRY, B.ON_MORPHEME, ...rare, B.OUT], why: null };
+  }
+  return { choices: [B.OUT], why: LEFT_OUT.NOT_UNDER };
+}
+
+// What the fixed rules make a row where it sits: its suggested role where
+// the place offers it, a value on each unit there where the rules took the
+// tier for a value of another level, else left out.
+function defaultOf(choices, suggested) {
+  const wanted = BECOMES_OF_ROLE[suggested] ?? B.OUT;
+  if (choices.includes(wanted)) return wanted;
+  if (wanted === B.OUT) return B.OUT;
+  return choices.find((c) => SCOPE_OF[c] && c !== B.GLOSSES && c !== B.ENTRY) ?? B.OUT;
+}
+
+const rowsCache = new WeakMap();
+
+/**
+ * Every row of the table in tree order, parents first: `{key, row, label,
+ * depth, parentKey, choices, becomes, name, scope, by, why, preset}`.
+ * `becomes` is the row's setting where its place offers it, else the fixed
+ * rules' (`preset`). `name` is the field's or spelling's name for a setting
+ * that takes one, and for the glosses the field they fill. `by` says who set
+ * the row (BY), null for the fixed rules. `why` says why a left-out row is
+ * left out (LEFT_OUT), null where nothing fixed says.
+ */
+export function rowsOf(t) {
+  const cached = rowsCache.get(t);
+  if (cached) return cached;
+  const s = t.session;
+  const nodes = s.comparison?.nodes ?? [];
+  const byKey = new Map(nodes.map((n) => [n.key, n]));
+  const becomes = {};
+  const out = nodes.map((row) => {
+    const suggested = s.roles[row.key] ?? ROLES.OFF;
+    const { choices, why } = placeOf(byKey, row, becomes, suggested);
+    const preset = defaultOf(choices, suggested);
+    const given = t.set[row.key];
+    const value = given && choices.includes(given.becomes) ? given.becomes : preset;
+    becomes[row.key] = value;
+    const own = given?.name ?? s.fieldNames[row.key] ?? '';
+    const name =
+      value === B.GLOSSES ? (t.options.glossField ?? own) : NAMED.has(value) ? own : null;
+    return {
+      key: row.key,
+      row,
+      label: nodeLabel(row),
+      depth: row.depth ?? 0,
+      parentKey: row.parentKey ?? null,
+      choices,
+      becomes: value,
+      preset,
+      name,
+      scope: SCOPE_OF[value] ?? null,
+      by: given && choices.includes(given.becomes) ? (t.by[row.key] ?? null) : null,
+      why:
+        value !== B.OUT
+          ? null
+          : (why ?? (row.manyPerParent && preset === B.OUT ? LEFT_OUT.SEVERAL : null)),
+    };
+  });
+  rowsCache.set(t, out);
+  return out;
+}
+
+/** One row by key, or null. */
+export const rowOf = (t, key) => rowsOf(t).find((r) => r.key === key) ?? null;
+
+/**
+ * Set a row: `{becomes, name}`, `name` for a setting that takes one (kept
+ * from before when not given). By a person unless said: a row a person set
+ * is never changed by an assistant (`by: BY.ASSISTANT` throws for it).
+ * Throws for a row the table does not have or a setting its place does not
+ * offer.
+ */
+export function setRow(t, key, { becomes, name }, { by = BY.PERSON } = {}) {
+  const r = rowOf(t, key);
+  if (!r) throw new Error(`No tier ${key}`);
+  if (!r.choices.includes(becomes)) throw new Error(`Not a choice for ${r.label}: ${becomes}`);
+  if (by === BY.ASSISTANT && t.by[key] === BY.PERSON) {
+    throw new Error(`${r.label} was set by a person`);
+  }
+  if (name != null && typeof name !== 'string') throw new Error(`Not a name: ${name}`);
+  const before = t.set[key]?.name;
+  const kept = name ?? before;
+  return {
+    ...t,
+    set: { ...t.set, [key]: kept != null ? { becomes, name: kept } : { becomes } },
+    by: { ...t.by, [key]: by },
+  };
+}
+
+/**
+ * The files of the batch by their tiers: one entry for each set of files
+ * with the same tiers (compareSchemas' groups, largest first), `{files,
+ * rows}`, `files` their names, `rows` the keys of their rows in tree order.
+ */
+export function groupsOf(t) {
+  const c = t.session.comparison;
+  if (!c) return [];
+  return c.groups.map((g) => {
+    const mine = new Set(g.rowOf.values());
+    return {
+      files: g.files.map((f) => f.fileName),
+      rows: c.nodes.filter((n) => mine.has(n.key)).map((n) => n.key),
+      // How many speakers each row has in these files.
+      speakers: Object.fromEntries(
+        g.nodes.map((n) => [g.rowOf.get(n.key), Math.max(1, n.participants?.length ?? 0)]),
+      ),
+    };
+  });
+}
+
+/**
+ * The names given to more than one tier at one level: `[{name, scope,
+ * tiers}]`, `tiers` the tiers' names. Tiers given one field name are one
+ * field: in different files their values meet in it.
+ */
+export function sharedNames(t) {
+  const at = new Map();
+  for (const r of rowsOf(t)) {
+    if (!r.scope || !r.name?.trim()) continue;
+    const k = `${r.scope}\u0000${nameKey(r.name).trim()}`;
+    if (!at.has(k)) at.set(k, { name: r.name.trim(), scope: r.scope, tiers: [] });
+    const entry = at.get(k);
+    if (!entry.tiers.includes(r.label)) entry.tiers.push(r.label);
+  }
+  return [...at.values()].filter((x) => x.tiers.length > 1);
+}
+
+/**
+ * The names a row's field box offers: the names other rows at its level go
+ * by, then the project's own fields of that level, each once.
+ */
+export function namesFor(t, key) {
+  const r = rowOf(t, key);
+  const scope = r?.scope;
+  if (!scope) return [];
+  const used = rowsOf(t)
+    .filter((x) => x.key !== key && x.scope === scope && x.name?.trim())
+    .map((x) => x.name.trim());
+  return [...new Set([...used, ...(t.options.fields?.[scope] ?? [])])];
+}
+
+/**
+ * The session the rows make, as sessionBuild builds it, with `gloss` the row
+ * keys set to Glosses, `entry` those kept once per vocabulary entry, and
+ * `problems` the rows the table itself refuses (a field with no name), each
+ * with the row keys it is about as `rows`.
+ */
+export function tableSession(t) {
+  const s = t.session;
+  if (!s.comparison) return s;
+  const rows = rowsOf(t);
+  const roles = {};
+  const fieldNames = { ...s.fieldNames };
+  const problems = [];
+  for (const r of rows) {
+    roles[r.key] = ROLE_OF[r.becomes];
+    if (r.name != null) fieldNames[r.key] = r.name.trim();
+    if (r.name != null && !r.name.trim()) {
+      problems.push(message('“{tier}” needs a name.', { tier: r.label, rows: [r.key] }));
+    }
+  }
+  const keys = rows.map((r) => r.key);
+  return {
+    ...s,
+    roles,
+    rolesChosen: new Set(keys),
+    fieldNames,
+    namesChosen: new Set(keys),
+    textFrom: {},
+    gloss: rows.filter((r) => r.becomes === B.GLOSSES).map((r) => r.key),
+    entry: rows.filter((r) => r.becomes === B.ENTRY).map((r) => r.key),
+    problems,
+  };
+}
+
+// The field names of some row keys of a session, each once.
+const namesOf = (s, keys) => [
+  ...new Set((keys ?? []).map((key) => s.fieldNames?.[key]).filter(Boolean)),
+];
+
+/** The fields of a session (tableSession's) set to Glosses, by name. */
+export const glossFields = (s) => namesOf(s, s.gloss);
+
+/** The fields kept once per vocabulary entry, by name. */
+export const entryFields = (s) => namesOf(s, s.entry);
