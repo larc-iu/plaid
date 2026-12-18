@@ -19,6 +19,13 @@ import {
   SEPARATE,
   startWizard,
   stepsOf,
+  pagesOf,
+  phaseOf,
+  PHASES,
+  TIERS_PAGE,
+  answerRow,
+  lexicalChoice,
+  chooseLexical,
   undecidedPairs,
   wizardSession,
 } from './wizard.js';
@@ -474,11 +481,12 @@ describe('look-alike pairs when files change', () => {
     expect(undecidedPairs(v)).toEqual([]);
   });
 
-  it('shows a pair not yet answered that comes before the next step first', () => {
+  it('never goes back to a pair from a later step: the review names it', () => {
     let v = nextAll(addFiles(startWizard(), [a]));
     v = addFiles(v, [b]);
     v = next(goTo(v, idOf(v, QUESTION.SENTENCES)));
-    expect(v.at).toBe('same:ft');
+    expect(v.at).not.toBe('same:ft');
+    expect(undecidedPairs(v)).toEqual([['FT', 'ft']]);
   });
 });
 
@@ -1293,5 +1301,115 @@ ${note ? '<TIER TIER_ID="note" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt"><ANN
     expect(later.preselected).toEqual({ role: ROLES.OFF });
     const g = answer(v, gls[0].id, { ...gls[0].candidates.find((c) => c.gloss) });
     expect(questionsOf(g).find((q) => q.id === gls[1].id).preselected.gloss).toBeUndefined();
+  });
+});
+
+describe('the steps of several layouts', () => {
+  // Three layouts, each its own tier names, and a look-alike pair (ft, FT).
+  const files = () => [
+    eaf('a.eaf'),
+    eaf('b.eaf', { names: { ft: 'FT' } }),
+    eaf('c.eaf', { names: { utt: 'U3', wd: 'W3', mb: 'M3', gl: 'G3', ps: 'P3', ft: 'tr' } }),
+  ];
+  const chip = (v) => PHASES.indexOf(phaseOf(v, v.at));
+
+  it('come by phase: pairs, sentences, words, morphemes, then each layout’s other tiers', () => {
+    const v = addFiles(startWizard(), files());
+    expect(v.session.comparison.groups).toHaveLength(3);
+    const phases = pagesOf(v).map((p) => p.phase);
+    expect(phases).toEqual([...phases].sort((x, y) => PHASES.indexOf(x) - PHASES.indexOf(y)));
+    expect(pagesOf(v).filter((p) => p.phase === TIERS_PAGE)).toHaveLength(3);
+  });
+
+  it('move the strip forward only on Next, and back only on Back', () => {
+    let v = addFiles(startWizard(), files());
+    const seen = [chip(v)];
+    for (let i = 0; i < 100 && v.at !== REVIEW_STEP; i += 1) {
+      v = next(v);
+      seen.push(chip(v));
+    }
+    expect(v.at).toBe(REVIEW_STEP);
+    seen.forEach((c, i) => i && expect(c).toBeGreaterThanOrEqual(seen[i - 1]));
+    const back_ = [chip(v)];
+    for (let i = 0; i < 100 && v.at !== FILES_STEP; i += 1) {
+      v = back(v);
+      back_.push(chip(v));
+    }
+    expect(v.at).toBe(FILES_STEP);
+    back_.forEach((c, i) => i && expect(c).toBeLessThanOrEqual(back_[i - 1]));
+  });
+
+  it('hold a merge answered first, and the pair stays in its place', () => {
+    let v = addFiles(startWizard(), files());
+    expect(v.at).toBe(FILES_STEP);
+    v = next(v);
+    expect(phaseOf(v, v.at)).toBe(QUESTION.SAME);
+    v = answer(v, v.at, 'ft');
+    expect(phaseOf(v, v.at)).toBe(QUESTION.SENTENCES);
+  });
+});
+
+describe('a layout’s other tiers on one page', () => {
+  const w = addFiles(startWizard(), [eaf('a.eaf')]);
+  const page = () => pagesOf(w).find((p) => p.phase === TIERS_PAGE);
+
+  it('hold every tier question of the layout, and Next answers each as it stands', () => {
+    const tiers = page().questions.map((q) => q.tier);
+    expect(tiers).toEqual(expect.arrayContaining(['gl', 'ps', 'ft']));
+    expect(page().questions.every((q) => q.kind === QUESTION.TIER)).toBe(true);
+    let v = goTo(w, page().id);
+    expect(v.at).toBe(page().id);
+    v = next(v);
+    expect(v.at).toBe(REVIEW_STEP);
+    for (const q of page().questions) expect(q.id in v.answers).toBe(true);
+    // A tier question's id goes to its page.
+    expect(goTo(w, page().questions[0].id).at).toBe(page().id);
+  });
+
+  it('take a row’s answer as its tier question’s where the question offers it', () => {
+    const gl = page().questions.find((q) => q.tier === 'gl');
+    const v = answerRow(w, gl.row, { role: ROLES.OFF });
+    expect(v.answers[gl.id]).toEqual({ role: ROLES.OFF });
+    // A role the question does not offer: the review's answer on the row.
+    const u = answerRow(w, gl.row, { role: ROLES.WORD_FIELD, name: 'x' });
+    expect(u.answers[`row:${gl.row}`]).toEqual({ role: ROLES.WORD_FIELD, name: 'x' });
+  });
+
+  it('ask which tier is the gloss, never preselected, one state with the rows', () => {
+    const id = page().id;
+    const gl = page().questions.find((q) => q.tier === 'gl');
+    expect(lexicalChoice(w, id, 'gloss')).toEqual({
+      rows: [{ row: gl.row, tier: 'gl' }],
+      value: null,
+    });
+    let v = chooseLexical(w, id, 'gloss', gl.row);
+    expect(lexicalChoice(v, id, 'gloss').value).toBe(gl.row);
+    expect(glossFields(wizardSession(v))).toEqual(['gl']);
+    // The row made something else: the gloss is none.
+    const off = answerRow(v, gl.row, { role: ROLES.OFF });
+    expect(lexicalChoice(off, id, 'gloss').value).toBeNull();
+    // None: the row stays a field, no gloss.
+    v = chooseLexical(v, id, 'gloss', null);
+    expect(lexicalChoice(v, id, 'gloss').value).toBeNull();
+    expect(wizardSession(v).roles[gl.row]).toBe(ROLES.MORPH_FIELD);
+    // A row that was skipped becomes the gloss field.
+    const skipped = answerRow(w, gl.row, { role: ROLES.OFF });
+    const g = chooseLexical(skipped, id, 'gloss', gl.row);
+    expect(glossFields(wizardSession(g))).toEqual(['gl']);
+  });
+
+  it('do not ask it where the project has a gloss field of its own', () => {
+    const p = addFiles(startWizard({ glossField: 'Gloss', fields: { Morpheme: ['Gloss'] } }), [
+      eaf('a.eaf'),
+    ]);
+    const id = pagesOf(p).find((x) => x.phase === TIERS_PAGE).id;
+    expect(lexicalChoice(p, id, 'gloss')).toBeNull();
+    expect(lexicalChoice(p, id, 'pos')).not.toBeNull();
+  });
+
+  it('are not asked where the layout has no morphemes', () => {
+    const v = addFiles(startWizard(), [eaf('a.eaf', { drop: ['mb', 'gl'] })]);
+    const id = pagesOf(v).find((x) => x.phase === TIERS_PAGE).id;
+    expect(lexicalChoice(v, id, 'gloss')).toBeNull();
   });
 });

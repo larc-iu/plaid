@@ -24,7 +24,7 @@
 // Plain JavaScript with relative imports only, so a script in Node can build
 // the same request the page does.
 
-import { answer, goTo, QUESTION, questionsOf, SEPARATE, stepsOf } from './wizard.js';
+import { answer, goTo, pageOf, QUESTION, questionsOf, SEPARATE, stepsOf } from './wizard.js';
 import { NAMED_ROLES, nodeLabel, ROLES } from './schema.js';
 
 /** The most characters of the assistant's sentence, as the schema says. */
@@ -476,7 +476,8 @@ export function applyTurn(w, reply, request) {
   if (!reply || typeof reply !== 'object') return null;
   const say = typeof reply.say === 'string' ? cutSay(reply.say.trim()) : '';
   const open = new Set(openQuestions(w).map((q) => q.id));
-  const steps = stepsOf(w);
+  // The order the questions are asked in, which is the order they decide in.
+  const order = questionsOf(w).map((q) => q.id);
   // In the wizard's order, so an earlier question always decides first, and
   // an answer to a question it takes away is dropped. The sort is stable: of
   // two answers to one question the first given is kept.
@@ -490,7 +491,7 @@ export function applyTurn(w, reply, request) {
   const carried = (request.proposed ?? [])
     .filter((p) => open.has(p.question) && !changed.has(p.question))
     .map((p) => ({ id: p.question, value: p.answer }));
-  const ordered = [...given, ...carried].sort((x, y) => steps.indexOf(x.id) - steps.indexOf(y.id));
+  const ordered = [...given, ...carried].sort((x, y) => order.indexOf(x.id) - order.indexOf(y.id));
   const done = new Set();
   let applied = [];
   let next = w;
@@ -613,21 +614,25 @@ export function noticedNow(byLayout, w) {
  * shows every answer before it. Null for none of its steps.
  */
 export function furthest(w, ids) {
-  const steps = stepsOf(w);
   let best = null;
   for (const id of ids) {
-    if (steps.indexOf(id) > (best == null ? -1 : steps.indexOf(best))) best = id;
+    if (stepIndex(w, id) > (best == null ? -1 : stepIndex(w, best))) best = id;
   }
   return best;
 }
 
+// Where a step, or the page a question is on, comes among the steps; -1
+// for none.
+function stepIndex(w, id) {
+  const steps = stepsOf(w);
+  const at = steps.indexOf(id);
+  return at >= 0 ? at : steps.indexOf(pageOf(w, id)?.id);
+}
+
 /** Of some steps, the one that comes first in the wizard, or null. */
 export function earliest(w, ids) {
-  const steps = stepsOf(w);
-  const known = ids.filter((id) => steps.includes(id));
-  return known.length
-    ? known.reduce((a, b) => (steps.indexOf(b) < steps.indexOf(a) ? b : a))
-    : null;
+  const known = ids.filter((id) => stepIndex(w, id) >= 0);
+  return known.length ? known.reduce((a, b) => (stepIndex(w, b) < stepIndex(w, a) ? b : a)) : null;
 }
 
 /** The conversation's entry for a turn of the assistant. */

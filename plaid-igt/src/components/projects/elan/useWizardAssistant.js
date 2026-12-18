@@ -23,7 +23,7 @@ import { useEffect, useRef, useState } from 'react';
 import { askFill, useFillAssistants } from '@ui/components/assistant/fill.js';
 import { language } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
-import { goTo, REVIEW_STEP, stepsOf } from '@/import/elan/wizard';
+import { goTo, REVIEW_STEP } from '@/import/elan/wizard';
 import {
   applyTurn,
   earliest,
@@ -77,7 +77,7 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
     out.current = null;
     setLeading(false);
     setTurn(null);
-    setWizard(at && stepsOf(w).includes(at) ? goTo(w, at) : w);
+    setWizard(at ? goTo(w, at) : w);
   };
 
   const ask = async (w, reply = null, proposed = []) => {

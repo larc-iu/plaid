@@ -77,6 +77,28 @@ export const SEPARATE = 'separate';
 export const FILES_STEP = 'files';
 export const REVIEW_STEP = 'review';
 
+/**
+ * The page of a layout's other tiers, `tiers:<layout>`: every tier question
+ * of the layout on one step.
+ */
+export const TIERS_PAGE = 'tiers';
+
+/**
+ * The phases of the steps, in the order they come: every layout's
+ * look-alike pairs, then sentences, words and morphemes, then each layout's
+ * other tiers. The step strip names them, and it only ever moves forward on
+ * Next.
+ */
+export const PHASES = Object.freeze([
+  FILES_STEP,
+  QUESTION.SAME,
+  QUESTION.SENTENCES,
+  QUESTION.WORDS,
+  QUESTION.MORPHEMES,
+  TIERS_PAGE,
+  REVIEW_STEP,
+]);
+
 // How many example values a tier shows.
 const EXAMPLES = 4;
 
@@ -279,6 +301,8 @@ function replay(w, { upTo = null } = {}) {
     ask({
       id,
       kind: QUESTION.SAME,
+      phase: QUESTION.SAME,
+      page: id,
       names: g.names,
       tiers: g.names.map((name) => {
         const row = rows.find((r) => nodeLabel(r) === name);
@@ -352,6 +376,8 @@ function replay(w, { upTo = null } = {}) {
         ...base,
         id,
         kind: QUESTION.SENTENCES,
+        phase: QUESTION.SENTENCES,
+        page: id,
         candidates: tops.map((r) => tierOf(s, r)),
         preselected,
         value,
@@ -364,7 +390,7 @@ function replay(w, { upTo = null } = {}) {
     // are preselected by likeliestWords, None when it finds none. The morphemes
     // are preselected as the suggestion has it, and when the suggestion did
     // not take the word tier for words, the first tier that divides it.
-    const spineStep = (kind, above, role) => {
+    const spineStep = (kind, above, role, spawned) => {
       if (!above) return null;
       // A row this layout shares with an earlier one that took it already:
       // not asked again, and what is under it is asked here.
@@ -401,6 +427,10 @@ function replay(w, { upTo = null } = {}) {
         ...base,
         id,
         kind,
+        // Asked for a second sentence tier the Other tiers page took: shown
+        // after that page, among the other tiers.
+        phase: spawned ? TIERS_PAGE : kind,
+        page: id,
         under: above.key,
         candidates: under.map((r) => tierOf(s, r)),
         preselected,
@@ -410,9 +440,9 @@ function replay(w, { upTo = null } = {}) {
       if (picked) roles[picked] = role;
       return picked ? byKey.get(picked) : null;
     };
-    const spineUnder = (sentence) => {
-      const words = spineStep(QUESTION.WORDS, sentence, ROLES.WORD);
-      spineStep(QUESTION.MORPHEMES, words, ROLES.MORPHEME);
+    const spineUnder = (sentence, spawned = false) => {
+      const words = spineStep(QUESTION.WORDS, sentence, ROLES.WORD, spawned);
+      spineStep(QUESTION.MORPHEMES, words, ROLES.MORPHEME, spawned);
       // Words this layout was not asked about, since an earlier layout's
       // step offered its tiers, and that came to no words here: the tier
       // that would be its words is a problem, never words lost unsaid.
@@ -445,6 +475,8 @@ function replay(w, { upTo = null } = {}) {
           ...base,
           id,
           kind: QUESTION.TIER,
+          phase: TIERS_PAGE,
+          page: `${TIERS_PAGE}:${layout}`,
           ...tierOf(s, row),
           level: null,
           candidates: [{ role: ROLES.UTTERANCE }, { role: ROLES.OFF }],
@@ -456,7 +488,7 @@ function replay(w, { upTo = null } = {}) {
           held: { role: ROLES.OFF },
         });
         roles[row.key] = picked.role;
-        if (picked.role === ROLES.UTTERANCE) spineUnder(row);
+        if (picked.role === ROLES.UTTERANCE) spineUnder(row, true);
         continue;
       }
       const anchor = anchorOf(byKey, row);
@@ -528,6 +560,8 @@ function replay(w, { upTo = null } = {}) {
         ...base,
         id,
         kind: QUESTION.TIER,
+        phase: TIERS_PAGE,
+        page: `${TIERS_PAGE}:${layout}`,
         ...tierOf(s, row),
         level: scope,
         candidates,
@@ -652,11 +686,69 @@ const splitId = (id) => {
  */
 export const questionsOf = (w) => replay(w).questions;
 
-/** The question the wizard is at, or null on the files or the review. */
-export const currentQuestion = (w) => questionsOf(w).find((q) => q.id === w.at) ?? null;
+/**
+ * The pages between the files and the review, in the order they are shown:
+ * each a step, `{id, phase, questions, group, groups, files, layout}`. A
+ * look-alike pair, a sentences, words or morphemes question is a page of its
+ * own, its id the question's. A layout's tier questions are one page,
+ * `tiers:<layout>`. The pages come by phase (PHASES), so the step strip only
+ * ever moves forward: every layout's sentences, then words, then morphemes,
+ * then each layout's other tiers, the words and morphemes of a second
+ * sentence tier taken there right after its layout's page. Within a phase,
+ * in the order the questions are asked, which is the order they decide in.
+ */
+export function pagesOf(w) {
+  const questions = questionsOf(w);
+  const pages = new Map();
+  questions.forEach((q, i) => {
+    if (!pages.has(q.page)) {
+      pages.set(q.page, {
+        id: q.page,
+        phase: q.phase,
+        questions: [],
+        group: q.group ?? null,
+        groups: q.groups ?? 1,
+        files: q.files ?? [],
+        layout: q.layout ?? null,
+        first: i,
+        own: q.page.startsWith(`${TIERS_PAGE}:`) ? 0 : 1,
+      });
+    }
+    pages.get(q.page).questions.push(q);
+  });
+  const rank = (p) => [
+    PHASES.indexOf(p.phase),
+    p.phase === TIERS_PAGE ? (p.group ?? 0) : 0,
+    p.phase === TIERS_PAGE ? p.own : 0,
+    p.first,
+  ];
+  const before = (a, b) => {
+    const [x, y] = [rank(a), rank(b)];
+    for (let i = 0; i < x.length; i += 1) if (x[i] !== y[i]) return x[i] - y[i];
+    return 0;
+  };
+  return [...pages.values()].sort(before).map(({ first: _, own: __, ...page }) => page);
+}
 
-/** Every step in order: the files, each question's id, the review. */
-export const stepsOf = (w) => [FILES_STEP, ...questionsOf(w).map((q) => q.id), REVIEW_STEP];
+/** The page a step or question id is on, or null (the files, the review). */
+export const pageOf = (w, id) =>
+  pagesOf(w).find((p) => p.id === id || p.questions.some((q) => q.id === id)) ?? null;
+
+/** The phase of a step or question id (PHASES), null for none the batch has. */
+export function phaseOf(w, id) {
+  if (id === FILES_STEP || id === REVIEW_STEP) return id;
+  return pageOf(w, id)?.phase ?? null;
+}
+
+/**
+ * The question the wizard is at, or null on the files, the review or a
+ * layout's other tiers (pageOf has those).
+ */
+export const currentQuestion = (w) =>
+  w.at.startsWith(`${TIERS_PAGE}:`) ? null : (questionsOf(w).find((q) => q.id === w.at) ?? null);
+
+/** Every step in order: the files, each page's id, the review. */
+export const stepsOf = (w) => [FILES_STEP, ...pagesOf(w).map((p) => p.id), REVIEW_STEP];
 
 /**
  * Answer a question, and move on from it when it is the one the wizard is
@@ -722,17 +814,79 @@ export function answer(w, id, value, { stay = false } = {}) {
   return w.at === id && !stay ? moveBy(next, id, 1) : next;
 }
 
+/**
+ * Put `value` (`{role, name}`, `gloss` or `pos` on a morpheme field) on a
+ * row from the Other tiers page: as its tier question's answer where the
+ * question offers it, so the page, the assistant and the question read one
+ * answer, else as the review's answer on the row (a role no tier question
+ * offers there).
+ */
+export function answerRow(w, key, value) {
+  const q = questionsOf(w).find((x) => x.kind === QUESTION.TIER && x.row === key);
+  return q && offers(q, value)
+    ? answer(w, q.id, value, { stay: true })
+    : answer(w, `row:${key}`, value);
+}
+
+/**
+ * The gloss or the part of speech (`flag`) of a layout's other tiers, as a
+ * question of its own on that page: `{rows, value}`, `rows` the tiers under
+ * the layout's morphemes that may be it (each `{row, tier}`), `value` the one
+ * that is, or null. Null where the page has no such tier, or where the
+ * project has a field of it (that field, a choice of each row, is the way to
+ * say it). Never preselected: it is the rows' own answers, read.
+ */
+export function lexicalChoice(w, pageId, flag) {
+  if (w.options[flag === 'gloss' ? 'glossField' : 'posField'] != null) return null;
+  const page = pagesOf(w).find((p) => p.id === pageId);
+  const rows = (page?.questions ?? [])
+    .filter((q) => q.kind === QUESTION.TIER && q.level === 'Morpheme')
+    .map((q) => ({ row: q.row, tier: q.tier }));
+  if (!rows.length) return null;
+  const s = wizardSession(w);
+  return { rows, value: rows.find((r) => s[flag].includes(r.row))?.row ?? null };
+}
+
+/**
+ * Answer lexicalChoice: `row` becomes the gloss or the part of speech (a
+ * morpheme field, under its name, or its new field's when it was not one),
+ * and every other row of the page that was is a plain field again. Null for
+ * none of them.
+ */
+export function chooseLexical(w, pageId, flag, row) {
+  const choice = lexicalChoice(w, pageId, flag);
+  if (!choice) throw new Error(`No ${flag} question on ${pageId}`);
+  if (row != null && !choice.rows.some((r) => r.row === row))
+    throw new Error(`Not a choice: ${row}`);
+  let next = w;
+  for (const r of choice.rows) {
+    const s = wizardSession(next);
+    if (r.row === row || !s[flag].includes(r.row)) continue;
+    next = answerRow(next, r.row, { role: ROLES.MORPH_FIELD, name: s.fieldNames[r.row] });
+  }
+  if (row == null) return next;
+  const s = wizardSession(next);
+  const q = questionsOf(next).find((x) => x.kind === QUESTION.TIER && x.row === row);
+  const fresh = q?.candidates.find((c) => c[flag])?.name ?? q?.candidates.find((c) => c.new)?.name;
+  const name =
+    s.roles[row] === ROLES.MORPH_FIELD && s.fieldNames[row] ? s.fieldNames[row] : (fresh ?? '');
+  return answerRow(next, row, { role: ROLES.MORPH_FIELD, name, [flag]: true });
+}
+
 // The step `by` steps from `from` in the steps as they stand. Going on, a
 // look-alike pair not yet answered that now comes before that step is shown
 // first: an earlier merge can make one mergeable.
 function moveBy(w, from, by) {
   const steps = stepsOf(w);
-  const at = steps.indexOf(from);
+  const at = steps.indexOf(pageOf(w, from)?.id ?? from);
   if (at < 0) return { ...w, at: steps[0] };
   const to = Math.max(0, Math.min(steps.length - 1, at + by));
-  if (by > 0) {
+  // On from a look-alike pair, one an earlier merge made mergeable comes
+  // next, wherever it is among the pairs: they are one phase, so the strip
+  // does not move back. From any later step, the review names it.
+  if (by > 0 && phaseOf(w, from) === QUESTION.SAME) {
     const pending = undecided(w).find((q) => q.id !== from);
-    if (pending && steps.indexOf(pending.id) < to) return { ...w, at: pending.id };
+    if (pending) return { ...w, at: pending.id };
   }
   return { ...w, at: steps[to] };
 }
@@ -761,17 +915,37 @@ const rowsOf = (q) =>
  * Back and Next lose nothing.
  */
 export function next(w) {
+  const kept = (v, q) => q.id in v.answers || rowsOf(q).some((row) => `row:${row}` in v.answers);
+  if (w.at.startsWith(`${TIERS_PAGE}:`)) {
+    // Each tier of the page as it stands, in order: an answer can change
+    // the tiers after it.
+    let v = w;
+    for (let guard = 0; guard < 500; guard += 1) {
+      const open = pagesOf(v)
+        .find((p) => p.id === w.at)
+        ?.questions.find((q) => !kept(v, q));
+      if (!open) break;
+      v = answer(v, open.id, open.value, { stay: true });
+    }
+    return moveBy(v, w.at, 1);
+  }
   const q = currentQuestion(w);
   if (!q) return moveBy(w, w.at, 1);
-  const kept = q.id in w.answers || rowsOf(q).some((row) => `row:${row}` in w.answers);
-  return kept ? moveBy(w, q.id, 1) : answer(w, q.id, q.value);
+  return kept(w, q) ? moveBy(w, q.id, 1) : answer(w, q.id, q.value);
 }
 
 /** The step before, every answer kept. */
 export const back = (w) => moveBy(w, w.at, -1);
 
-/** Go to a step by its id (FILES_STEP, REVIEW_STEP or a question's id). */
-export const goTo = (w, id) => (stepsOf(w).includes(id) ? { ...w, at: id } : w);
+/**
+ * Go to a step by its id (FILES_STEP, REVIEW_STEP or a page's id), or to the
+ * page a question is on. Unchanged for an id the batch does not have.
+ */
+export function goTo(w, id) {
+  if (id === FILES_STEP || id === REVIEW_STEP) return { ...w, at: id };
+  const page = id == null ? null : pageOf(w, id);
+  return page ? { ...w, at: page.id } : w;
+}
 
 /**
  * The fields of a session (wizardSession's) answered as the gloss, by name,
@@ -798,7 +972,15 @@ export const posFields = (s) => [
 export function wizardSession(w, { preview = false } = {}) {
   const s = w.session;
   if (!s.comparison) return s;
-  const upTo = preview && w.at !== REVIEW_STEP ? (w.at === FILES_STEP ? '' : w.at) : null;
+  // A page's preview shows its questions' answers: up to its last question.
+  const upTo =
+    preview && w.at !== REVIEW_STEP
+      ? w.at === FILES_STEP
+        ? ''
+        : (pagesOf(w)
+            .find((p) => p.id === w.at)
+            ?.questions.at(-1).id ?? w.at)
+      : null;
   const { roles, names, textFrom, questions, gloss, pos, lexical, problems } = replay(w, {
     upTo,
   });

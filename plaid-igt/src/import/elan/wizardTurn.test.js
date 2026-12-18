@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf';
 import { ROLES } from './schema';
-import { addFiles, answer, QUESTION, questionsOf, startWizard, wizardSession } from './wizard';
+import {
+  addFiles,
+  answer,
+  goTo,
+  QUESTION,
+  questionsOf,
+  startWizard,
+  wizardSession,
+} from './wizard';
 import {
   applyTurn,
   earliest,
@@ -198,8 +206,9 @@ describe('the answer', () => {
     expect(s.roles[keyOf(w, 'ft')]).toBe(ROLES.SENTENCE_FIELD);
     expect(s.fieldNames[keyOf(w, 'ft')]).toBe('Translation');
     expect(s.fieldNames[keyOf(w, 'ps')]).toBe('Part of speech');
-    // The wizard is at the last question answered, and what is left is open.
-    expect(got.wizard.at).toBe(got.applied.at(-1).question);
+    // The wizard is at the page of the last question answered, and what is
+    // left is open.
+    expect(got.wizard.at).toBe(goTo(got.wizard, got.applied.at(-1).question).at);
     expect(openQuestions(got.wizard).map((q) => q.tier ?? q.kind)).toEqual(['mb']);
   });
 
@@ -217,7 +226,9 @@ describe('the answer', () => {
       },
       r,
     );
-    expect(got.wizard.at).toBe(got.applied.find((a) => a.tier === 'ft').question);
+    expect(got.wizard.at).toBe(
+      goTo(got.wizard, got.applied.find((a) => a.tier === 'ft').question).at,
+    );
   });
 
   it('gives a field with no name the name the question offers', () => {
