@@ -632,6 +632,18 @@ describe('the ELAN import', () => {
     await view.step(settle);
     expect(text()).toContain('No files chosen. A reload or a new tab starts the import over.');
     expect(view.container.querySelector('input[type="file"]')).not.toBeNull();
+    // Files chosen then are listed on the Files step, not taken to the table.
+    const input = view.container.querySelector('input[type="file"]');
+    Object.defineProperty(input, 'files', {
+      value: [new File([eaf()], 'a.eaf')],
+      configurable: true,
+    });
+    await view.step(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      for (let i = 0; i < 50 && !text().includes('a.eaf'); i += 1) await settle();
+    });
+    expect(view.container.querySelector('[data-elan-row]')).toBeNull();
+    expect(text()).toContain('a.eaf');
   });
 
   it('asks before a reload or a change of language loses the chosen files', async () => {

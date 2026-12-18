@@ -372,6 +372,9 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     setRefused(others);
     setUnread([]);
     if (!kept.length) return;
+    // Files chosen after a reload on the table's address are listed first,
+    // with the choice for files imported before.
+    if (startedOver) setAt('files');
     setReading(true);
     try {
       setUnread(await tbl.readFiles(kept));
