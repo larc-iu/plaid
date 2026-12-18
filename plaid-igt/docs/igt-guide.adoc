@@ -2135,10 +2135,10 @@ An answer for a tier holds for every file that has that tier in the same place.
 
 When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
 With an assistant chosen, a box headed **Assistant** stands beside the steps, under the preview. It holds the assistant's messages and your replies, and nothing else.
-**Next** on **Files** opens the first step, and the assistant answers the steps, one arrangement of tiers at a time, with no click between them. Meanwhile the steps, the strip, **Back** and **Next** wait, and the box says which file it is reading, with **Stop**.
+**Next** on **Files** opens the first step, and the assistant answers the steps, one arrangement of tiers at a time, each once and in order, with no click between them. A question it leaves open stays open for you. Files added later get their turn at the next **Next** on **Files**. Meanwhile the steps, the strip, **Back** and **Next** wait, and the box says which file it is reading, with **Stop**.
 Its answers are put on the steps as their chosen answers, each marked with the assistant's mark until you change it, and you go through the steps as usual.
-Under each of its messages, the box lists what that turn set, by step, and each step's name opens that step. An answer that did not fit any question is counted as not applied.
-A reply typed in the box goes to the assistant, which answers again about the files of the step on screen, the answers the steps show standing unless it changes them.
+Under each of its messages, the box lists what that turn set, by step, the answers that did not fit, by tier or step, and the steps still open. Each step's name opens that step. After the last arrangement, the box says it is done.
+A reply typed in the box goes to the assistant, which answers again about each arrangement with a question still open, else about the files of the step on screen, the answers the steps show standing unless it changes them.
 **Stop** ends its turns and keeps what it set. If it gives no answer, the box says so, with **Retry**, and the steps are yours.
 The assistant does not change the files' contents.
 What looks to it like it needs cleaning, such as pause marks standing as words, is listed under **To clean up** when the import is complete, and **Clean up** opens the project's **Assistant** tab with a first message written from that list, to send there.

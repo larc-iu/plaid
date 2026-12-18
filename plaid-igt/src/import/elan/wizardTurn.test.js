@@ -703,7 +703,7 @@ describe('the gloss', () => {
     const gl = r.data.questions.find((q) => q.tier === 'gl');
     expect(gl.choices).toContainEqual({ value: 'gloss', name: 'Gloss' });
     const got = applyTurn(w, { say: '', answers: [{ question: qid(r, 'gl'), value: 'gloss' }] }, r);
-    expect(got.dropped).toBe(0);
+    expect(got.dropped).toEqual([]);
     const s = wizardSession(got.wizard);
     expect(s.gloss).toEqual([keyOf(w, 'gl')]);
     expect(s.fieldNames[keyOf(w, 'gl')]).toBe('Gloss');
@@ -879,7 +879,7 @@ describe('the account of a turn', () => {
         value: 'skip',
       })),
     ];
-    expect(turnAccount(applied, 1)).toEqual({
+    expect(turnAccount(applied, [{ id: 'q9' }])).toEqual({
       parts: [
         { part: 'sentences', question: 's', names: ['ref'], more: 0 },
         { part: 'words', question: 'w', names: [], more: 0 },
@@ -888,11 +888,11 @@ describe('the account of a turn', () => {
         { part: 'fields', question: 't3', names: ['ft'], more: 0 },
         { part: 'skip', question: 'xa', names: ['a', 'b', 'c'], more: 2 },
       ],
-      dropped: 1,
+      dropped: [{ id: 'q9' }],
     });
   });
 
-  it('counts the answers that did not land', () => {
+  it('names the answers that did not land, by their question', () => {
     const w = wizard();
     const r = turnRequest(w);
     const got = applyTurn(
@@ -908,10 +908,27 @@ describe('the account of a turn', () => {
       r,
     );
     expect(got.applied).toHaveLength(1);
-    expect(got.dropped).toBe(2);
+    expect(got.dropped).toEqual([{ id: 'q999' }, { tier: 'gl' }]);
   });
 
   it('is asked for: the sentence says what was decided and what was unsure', () => {
     expect(TURN_TASK).toContain('name what you were unsure of');
+  });
+});
+
+describe('a turn about one layout', () => {
+  it('asks only that layout’s open questions, named by its files', () => {
+    const w = addFiles(startWizard({ fields: FIELDS }), [
+      eaf(),
+      eaf({ note: true, fileName: 'b.eaf' }),
+    ]);
+    const layouts = [...new Set(questionsOf(w).map((q) => q.layout))];
+    expect(layouts).toHaveLength(2);
+    const r = turnRequest(w, { layout: layouts[1] });
+    expect(r.layout).toBe(layouts[1]);
+    expect(r.files).toEqual(['b.eaf']);
+    expect(r.data.questions.map((q) => q.tier)).toEqual(['note']);
+    // Without one, the first layout's.
+    expect(turnRequest(w).layout).toBe(layouts[0]);
   });
 });

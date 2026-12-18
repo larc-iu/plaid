@@ -23,6 +23,7 @@ import {
   glossFields,
   lexicalChoice,
   next as nextStep,
+  pageOf,
   PHASES,
   posFields,
   QUESTION,
@@ -834,6 +835,27 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
     target?.focus({ preventScroll: true });
   }, [at]);
 
+  // While a turn is out the steps are frozen: the focus, when it was in them
+  // (or fell to the page), goes to the chat's Stop, and back into the step
+  // when the turns are over.
+  const tookFocus = useRef(false);
+  useEffect(() => {
+    const active = document.activeElement;
+    const inSteps = !active || active === document.body || !!cardRef.current?.contains(active);
+    if (frozen) {
+      if (!inSteps) return;
+      tookFocus.current = true;
+      document.querySelector('[data-assistant-stop]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (!tookFocus.current) return;
+    tookFocus.current = false;
+    if (active && active !== document.body && !active.matches('[data-assistant-stop]')) return;
+    const card = cardRef.current;
+    const target = card?.querySelector('input[type="radio"]:checked') ?? card?.querySelector('h2');
+    target?.focus({ preventScroll: true });
+  }, [frozen]);
+
   const handleFiles = async (picked) => {
     if (!picked || picked.length === 0) return;
     const { kept, refused: others } = withoutOthers(picked);
@@ -890,9 +912,9 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
 
   const goNext = () => {
     if (frozen || !canNext) return;
-    // From the files to the first step, and while no question has an answer
-    // the chosen assistant's turns fill the steps, one layout after another.
-    if (at === FILES_STEP && helper.service && !Object.keys(wiz.wizard.answers).length) {
+    // From the files to the first step, and the chosen assistant's turns fill
+    // the steps, one for each layout that has not had one.
+    if (at === FILES_STEP && helper.pending(wiz.wizard)) {
       const first = nextStep(wiz.wizard);
       wiz.replace(first);
       helper.start(first);
@@ -1159,7 +1181,12 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
         {/* The chat, a box of its own: nothing of it is in the steps. */}
         {helper.service && at !== FILES_STEP && (
           <div className="mt-4 rounded-lg border bg-card p-4">
-            <AssistantChat helper={helper} onGo={wiz.goTo} filesText={filesText} />
+            <AssistantChat
+              helper={helper}
+              onGo={wiz.goTo}
+              has={(id) => !!pageOf(wiz.wizard, id)}
+              filesText={filesText}
+            />
           </div>
         )}
       </aside>

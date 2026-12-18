@@ -192,10 +192,13 @@ function described(w, q, value) {
  *   whose question is still open, sent or cut for size.
  *
  * One layout a turn: the look-alike pairs still open, and the open
- * questions of the first layout that has any. The next layout comes on a
- * later turn.
+ * questions of `options.layout` (a layout's short name), else of the first
+ * layout that has any. The next layout comes on a later turn.
  */
-export function turnRequest(w, { conversation = [], language = 'en', proposed = [] } = {}) {
+export function turnRequest(
+  w,
+  { conversation = [], language = 'en', proposed = [], layout: target = null } = {},
+) {
   const rows = w.session.comparison?.nodes ?? [];
   const byKey = rowsByKey(w);
   const tierIds = new Map();
@@ -233,8 +236,9 @@ export function turnRequest(w, { conversation = [], language = 'en', proposed = 
   };
 
   const all = openQuestions(w);
-  const layout = all.find((q) => q.group != null) ?? null;
-  const open = all.filter((q) => q.group == null || q.group === layout.group);
+  const layout =
+    all.find((q) => q.group != null && (target == null || q.layout === target)) ?? null;
+  const open = all.filter((q) => q.group == null || q.group === layout?.group);
   const asked = open.map((q, i) => {
     const id = `q${i + 1}`;
     const files =
@@ -450,7 +454,8 @@ function wizardValue(q, given, tiers) {
  *   `layout` the request's. `noticed` is the assistant's list of things to
  *   clean up (noticedOf). `set` is the part of `applied` this turn's own
  *   answers made (a reply's standing answers aside), `mine` the same as
- *   `{question, answer}`, and `dropped` how many of its answers did not land.
+ *   `{question, answer}`, and `dropped` its answers that did not land, each
+ *   `{tier}`, `{kind}` (a step's) or `{id}` (no question asked).
  */
 export function applyTurn(w, reply, request) {
   if (!reply || typeof reply !== 'object') return null;
@@ -510,10 +515,19 @@ export function applyTurn(w, reply, request) {
   applied = applied.filter(inEffect).map(({ answer: _, ...x }) => x);
   // The assistant's answers that did not land: not a question asked, not a
   // choice offered, or undone by a later one.
-  const given_ = Array.isArray(reply.answers) ? reply.answers.length : 0;
   // What this turn's own answers set, the standing ones of a reply aside.
   const set = applied.filter((x) => changed.has(x.question));
-  const dropped = Math.max(0, given_ - set.length);
+  // The answers that did not land, each by its question: the tier, the
+  // step, or, for no question asked, the id it gave.
+  const landed = new Set(set.map((x) => x.question));
+  const sentOf = new Map((request.data?.questions ?? []).map((x) => [x.id, x]));
+  const dropped = (Array.isArray(reply.answers) ? reply.answers : [])
+    .filter((a) => !landed.has(request.ids.questions.get(a?.question)))
+    .map((a) => {
+      const x = sentOf.get(a?.question);
+      if (!x) return { id: String(a?.question ?? '') };
+      return x.ask === 'tier' ? { tier: x.tier } : { kind: x.ask };
+    });
   if (!say && !applied.length) return null;
   const at =
     furthest(
@@ -541,12 +555,13 @@ const ACCOUNT_NAMES = 3;
 
 /**
  * What a turn set, from the answers that were applied (applyTurn's
- * `applied`), never from the assistant's words: `{parts, dropped}`, each part
+ * `applied`), never from the assistant's words: `{parts, dropped}`, `dropped`
+ * as applyTurn gives it, each part
  * `{part, question, names, more}`, `part` one of ACCOUNT, `question` the
  * first of its answers (the step to go to), `names` the tiers (none for no
  * words or morphemes), `more` how many past ACCOUNT_NAMES.
  */
-export function turnAccount(applied, dropped = 0) {
+export function turnAccount(applied, dropped = []) {
   const byPart = new Map();
   for (const a of applied ?? []) {
     const part =

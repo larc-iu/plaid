@@ -305,7 +305,6 @@
   "{files} and {n} more": "{files} et {n} autres",
   "Set by the assistant": "Choisi par l’assistant",
   "{names} and {n} more": "{names} et {n} autres",
-  "Not applied: {n, plural, one {# answer} other {# answers}}.": "Non appliqué : {n, plural, one {# réponse} other {# réponses}}.",
   "Reading {file} ({i} of {n, plural, one {# layout} other {# layouts}})": "Lecture de {file} ({i} sur {n, plural, one {# disposition} other {# dispositions}})",
   "About the preview": "À propos de l’aperçu",
   "This is how one sentence of your files will look in Plaid with the choices made so far. It changes as you answer, and the arrows show other sentences. Nothing is imported until you press Import.": "Voici comment une phrase de vos fichiers apparaîtra dans Plaid avec les choix faits jusqu’ici. Elle change à mesure que vous répondez, et les flèches montrent d’autres phrases. Rien n’est importé avant que vous appuyiez sur Importer.",
@@ -328,5 +327,9 @@
   "{tier} has several values under one annotation in {n, plural, one {# place} other {# places}}. They are joined with a space.": "{tier} a plusieurs valeurs sous une même annotation à {n, plural, one {# endroit} other {# endroits}}. Elles sont jointes par une espace.",
   "{n, plural, one {# sentence takes its} other {# sentences take their}} text from the words, since the words are not all in the text of “{tier}” there. That text is kept as the field “{field}”.": "{n, plural, one {# phrase prend son} other {# phrases prennent leur}} texte des mots, car les mots n’y sont pas tous dans le texte de « {tier} ». Ce texte est conservé dans le champ « {field} ».",
   "These tiers are read into one field, “{field}”: {tiers}. The values of one would replace the others’. Choose another field for all but one.": "Ces tiers sont lus dans un même champ, « {field} » : {tiers}. Les valeurs de l’un remplaceraient celles des autres. Choisissez un autre champ pour tous sauf un.",
-  "{n, plural, one {# time segment does not appear as words in the text of its sentence, and is} other {# time segments do not appear as words in the text of their sentences, and are}} not imported. A sentence with none placed keeps its own time.": "{n, plural, one {# segment de temps n’apparaît pas comme mots dans le texte de sa phrase, et n’est pas importé} other {# segments de temps n’apparaissent pas comme mots dans le texte de leurs phrases, et ne sont pas importés}}. Une phrase où aucun n’est placé garde son propre temps."
+  "{n, plural, one {# time segment does not appear as words in the text of its sentence, and is} other {# time segments do not appear as words in the text of their sentences, and are}} not imported. A sentence with none placed keeps its own time.": "{n, plural, one {# segment de temps n’apparaît pas comme mots dans le texte de sa phrase, et n’est pas importé} other {# segments de temps n’apparaissent pas comme mots dans le texte de leurs phrases, et ne sont pas importés}}. Une phrase où aucun n’est placé garde son propre temps.",
+  "“{id}”, no question asked": "« {id} », aucune question posée",
+  "Not applied: {list}.": "Non appliqué : {list}.",
+  "Still open:": "Encore ouvert :",
+  "Done: every file has had its turn. The steps are yours to check.": "Terminé : chaque fichier a eu son tour. À vous de vérifier les étapes."
 }

@@ -5,13 +5,18 @@
 // as the steps' chosen radios and rows, changeable like any answer, and the
 // assistant's sentence goes in the chat beside the steps, never in them.
 //
-// After Files the turns run for each layout in order, one layout a turn,
-// with no click between them, while the steps stay as they are, frozen. A
-// reply in the chat runs one more turn over the layout of the step on
-// screen, its answers as the steps show them now (the person's own changes
-// included) sent as standing. Stop ends the turns and keeps what they
-// applied. A turn that fails says so in the chat, with Retry, and the steps
-// are the person's again.
+// A run is one turn per layout, in order, each layout once, whatever the
+// answers: a question a turn leaves open stays open for the person, and the
+// chat says so under that turn. A layout already answered still has its
+// turn, its answers sent as standing. After Files, the run covers every layout
+// that has not had a turn yet (files added later, a new batch), with no click
+// between turns, while the steps stay as they are, frozen. A reply in the
+// chat runs one turn for each layout with an open question, else for the
+// layout of the step on screen, else (on Review, all answered) for every
+// layout, its answers as the steps show them now (the person's own changes
+// included) sent as standing. Stop ends the run and keeps what it applied.
+// A turn that fails says so in the chat, with Retry, which goes on from that
+// layout, and the steps are the person's again.
 //
 // A turn may also list things in the files that look like they need cleaning.
 // The latest list of each layout is kept, and none once None is chosen. The
@@ -36,19 +41,26 @@ import {
 // The value of None in the choice of assistant.
 export const NO_ASSISTANT = '';
 
-// The most turns one run takes: a layout a turn, and a turn that answers
-// nothing new ends the run.
-const MAX_TURNS = 50;
+// The layouts of the wizard's questions, by short name, in order.
+const layoutsOf = (w) => [
+  ...new Set(questionsOf(w).flatMap((q) => (q.layout == null ? [] : [q.layout]))),
+];
+
+// The open questions of a layout, each step once: what a turn left open.
+const stillOpen = (w, layout) => {
+  const seen = new Set();
+  return openQuestions(w)
+    .filter((q) => q.layout === layout)
+    .filter((q) => !seen.has(q.phase) && seen.add(q.phase))
+    .map((q) => ({ phase: q.phase, question: q.id }));
+};
 
 /**
- * The questions of the layout of the step on screen (else of the first
- * layout), their answers taken off and sent as standing: what a reply's turn
- * is about. `{base, proposed}`.
+ * A layout's questions, their answers taken off and sent as standing: what a
+ * reply's turn about it is about. `{base, proposed}`.
  */
-function reopened(w) {
-  const all = questionsOf(w);
-  const group = pageOf(w, w.at)?.group ?? all.find((q) => q.group != null)?.group ?? null;
-  const mine = all.filter((q) => q.group != null && q.group === group);
+function reopened(w, layout) {
+  const mine = questionsOf(w).filter((q) => q.layout === layout);
   const answers = { ...w.answers };
   for (const q of mine) delete answers[q.id];
   return {
@@ -70,13 +82,13 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
     chosen == null
       ? (assistants[0] ?? null)
       : (assistants.find((s) => s.serviceId === chosen) ?? null);
-  // The chat, oldest first: {by: 'person', text}, or {by: 'assistant', text,
-  // account, files}, `account` what the turn set (turnAccount, from the
-  // answers applied), `files` the layout's when there are several.
+  // The chat, oldest first: {by: 'person', text}, {by: 'done'} once a run is
+  // through, or {by: 'assistant', text, account, open, files}: `account`
+  // what the turn set (turnAccount, from the answers applied), `open` what
+  // of its layout is still open, `files` the layout's when there are several.
   const [messages, setMessages] = useState([]);
   // Whether a turn is out, what it reads ({file, at, of}, the layout's
-  // first file and its place among the layouts asked about), and whether
-  // the last one failed.
+  // first file and its place in the run), and whether the last one failed.
   const [working, setWorking] = useState(false);
   const [reading, setReading] = useState(null);
   // The answers the assistant set, by question: a step marks a choice while
@@ -85,47 +97,54 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
   const [failed, setFailed] = useState(false);
   // What the turns noticed, by layout, each turn adding (keepNoticed).
   const [noticed, setNoticed] = useState({});
+  // The layouts that have had their turn.
+  const turned = useRef(new Set());
   const conversation = useRef([]);
   const out = useRef(null);
-  // What Retry asks again: the reply of the run that failed, or none.
-  const last = useRef(null);
+  // What Retry asks again: the layouts left of the run that failed, and its
+  // reply.
+  const left = useRef(null);
   const latest = useRef(wizard);
   latest.current = wizard;
   useEffect(() => () => out.current?.abort(), []);
 
-  const run = async (w0, reply = null) => {
-    if (!service) return;
+  /** One turn for each of `layouts`, in order, from `w0`. */
+  const run = async (w0, layouts, reply = null) => {
+    if (!service || !layouts.length) return;
     out.current?.abort();
     const controller = new AbortController();
     out.current = controller;
-    last.current = reply;
+    left.current = null;
     setWorking(true);
     setFailed(false);
     // The step on screen stays where it is while the answers land.
     const at = w0.at;
     let w = w0;
-    // The layouts this run asks about, in order, for "2 of 3".
-    const groupOf = (v) => openQuestions(v).find((q) => q.group != null)?.group ?? null;
-    const groups =
-      reply != null
-        ? [groupOf(reopened(w0).base)]
-        : [...new Set(openQuestions(w0).flatMap((q) => (q.group == null ? [] : [q.group])))];
+    let turns = 0;
     try {
-      for (let i = 0; i < MAX_TURNS; i += 1) {
-        const once = reply != null && i === 0;
-        const { base, proposed } = once ? reopened(w) : { base: w, proposed: [] };
-        const open = openQuestions(base).length;
-        if (!open) break;
+      for (let i = 0; i < layouts.length; i += 1) {
+        const layout = layouts[i];
+        // A reply's turn, or one about a layout already answered (by the
+        // person, or by an earlier layout's turn): its answers go as
+        // standing, for the assistant to check.
+        const answered = !openQuestions(w).some((q) => q.layout === layout);
+        const { base, proposed } =
+          reply != null || answered ? reopened(w, layout) : { base: w, proposed: [] };
+        const mine = openQuestions(base).filter((q) => q.layout === layout);
+        if (!mine.length) {
+          turned.current.add(layout);
+          continue;
+        }
         const request = turnRequest(base, {
           conversation: conversation.current,
           language: language(),
           proposed,
+          layout,
         });
-        const first = openQuestions(base).find((q) => q.files?.length);
         setReading({
-          file: request.files?.[0] ?? first?.files?.[0] ?? base.session.files?.[0]?.fileName ?? '',
-          at: Math.max(1, groups.indexOf(groupOf(base)) + 1),
-          of: Math.max(1, groups.length),
+          file: request.files?.[0] ?? mine[0].files?.[0] ?? '',
+          at: i + 1,
+          of: layouts.length,
         });
         let got = null;
         try {
@@ -144,30 +163,30 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
         }
         if (!got) {
           setFailed(true);
-          break;
+          left.current = { layouts: layouts.slice(i), reply };
+          return;
         }
+        turns += 1;
+        turned.current.add(layout);
         conversation.current = [...conversation.current, turnEntry(got)];
         setNoticed((byLayout) => keepNoticed(byLayout, got));
+        w = { ...got.wizard, at };
         const several = (base.session.comparison?.groups?.length ?? 1) > 1;
-        setMessages((m) => [
-          ...m,
-          {
-            by: 'assistant',
-            text: got.say,
-            account: turnAccount(got.set, got.dropped),
-            files: several ? (got.files ?? null) : null,
-          },
-        ]);
-        setMachine((mine) => ({
-          ...mine,
+        const message = {
+          by: 'assistant',
+          text: got.say,
+          account: turnAccount(got.set, got.dropped),
+          open: stillOpen(w, layout),
+          files: several ? (got.files ?? mine[0].files ?? null) : null,
+        };
+        setMessages((m) => [...m, message]);
+        setMachine((before) => ({
+          ...before,
           ...Object.fromEntries(got.mine.map((x) => [x.question, x.answer])),
         }));
-        w = { ...got.wizard, at };
         setWizard(w);
-        // One turn for a reply. Otherwise on to the next layout, unless this
-        // turn answered nothing new.
-        if (once || openQuestions(w).length >= open) break;
       }
+      if (turns) setMessages((m) => [...m, { by: 'done' }]);
     } finally {
       if (out.current === controller) {
         out.current = null;
@@ -177,12 +196,37 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
     }
   };
 
+  // The layouts a reply's turns are about.
+  const replyLayouts = (w) => {
+    const all = layoutsOf(w);
+    const open = all.filter((l) => openQuestions(w).some((q) => q.layout === l));
+    if (open.length) return open;
+    const here = pageOf(w, w.at)?.layout;
+    return here != null ? [here] : all;
+  };
+
+  const forget = () => {
+    out.current?.abort();
+    out.current = null;
+    turned.current = new Set();
+    conversation.current = [];
+    left.current = null;
+    setMessages([]);
+    setMachine({});
+    setNoticed({});
+    setFailed(false);
+    setWorking(false);
+    setReading(null);
+  };
+
   return {
     assistants,
     service,
     choose: (id) => {
       setChosen(id);
-      if (id === NO_ASSISTANT) setNoticed({});
+      // None: the chat, the marks and what was noticed go, and an assistant
+      // chosen again starts afresh.
+      if (id === NO_ASSISTANT) forget();
     },
     /** What the turns noticed about the files the wizard has now. */
     noticed: Object.keys(noticed).length ? noticedNow(noticed, wizard) : [],
@@ -198,18 +242,27 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
       id in wizard.answers &&
       JSON.stringify(wizard.answers[id]) === JSON.stringify(machine[id]),
     failed: failed && !working,
-    /** The turns over every open question, from `w` (the wizard after Files). */
-    start: (w) => run(w),
-    /** The person's words, and one more turn over the step's layout. */
+    /** Whether `w` has a layout that has not had its turn. */
+    pending: (w) => !!service && layoutsOf(w).some((l) => !turned.current.has(l)),
+    /** A turn for every layout of `w` that has not had one. */
+    start: (w) =>
+      run(
+        w,
+        layoutsOf(w).filter((l) => !turned.current.has(l)),
+      ),
+    /** The person's words, and the turns they call for. */
     reply: (text) => {
       const said = String(text).trim();
       if (!said || working) return;
       conversation.current = [...conversation.current, personEntry({ reply: said })];
       setMessages((m) => [...m, { by: 'person', text: said }]);
-      run(latest.current, said);
+      run(latest.current, replyLayouts(latest.current), said);
     },
-    /** The turn that failed, asked again. */
-    retry: () => run(latest.current, last.current),
+    /** The turns that failed, asked again from where they stopped. */
+    retry: () => {
+      const again = left.current;
+      if (again) run(latest.current, again.layouts, again.reply);
+    },
     /** No more turns: the steps keep what was applied. */
     stop: () => {
       out.current?.abort();

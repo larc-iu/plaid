@@ -228,7 +228,8 @@ const q = (data, pick) =>
 const tier = (data, name) =>
   data.questions.flatMap((x) => x.choices).find((c) => c.tier === name)?.value;
 
-// The first turn: sentences, words and the part of speech.
+// A turn that leaves the translation open: sentences, words and the part of
+// speech.
 const FIRST = (data) => ({
   say: 'Is “INTJ” a part of speech?',
   answers: [
@@ -237,11 +238,25 @@ const FIRST = (data) => ({
     { question: q(data, 'ps'), value: 'word field', name: 'POS' },
   ],
 });
-// The second: the translation into the project's field.
-const SECOND = (data) => ({
-  say: 'And “hello friends” the translation?',
-  answers: [{ question: q(data, 'ft'), value: 'sentence field', name: 'Translation' }],
+// A turn that answers everything: the same and the translation into the
+// project's field.
+const FULL = (data) => ({
+  say: 'All set. I was unsure of ps.',
+  answers: [
+    ...FIRST(data).answers,
+    { question: q(data, 'ft'), value: 'sentence field', name: 'Translation' },
+  ],
 });
+// A turn that answers nothing, only says something.
+const SAYS = (say) => () => ({ say, answers: [] });
+// Three files of three layouts: the translation tier named ft, free, trans.
+const THREE = () => [
+  new File([EAF], 'a.eaf'),
+  new File([EAF.replaceAll('"ft"', '"free"')], 'b.eaf'),
+  new File([EAF.replaceAll('"ft"', '"trans"')], 'c.eaf'),
+];
+const DONE = 'Done: every file has had its turn. The steps are yours to check.';
+const files = (r) => r.data.questions.flatMap((x) => x.files ?? []);
 
 describe('the assistant in the ELAN wizard', () => {
   it('offers no choice and goes on by hand with no assistant online', async () => {
@@ -276,12 +291,12 @@ describe('the assistant in the ELAN wizard', () => {
     expect(chat()).toBeNull();
   });
 
-  it('runs the turns after Files with no click, the answers landing as the steps’ selections', async () => {
-    requests.answers = [FIRST, SECOND];
+  it('runs one turn after Files with no click, the answers landing as the steps’ selections', async () => {
+    requests.answers = [FULL];
     await open();
     await press('Next');
-    expect(requests.list).toHaveLength(2);
-    const [first, second] = requests.list;
+    expect(requests.list).toHaveLength(1);
+    const [first] = requests.list;
     expect(first.op).toBe('fill');
     expect(first.serviceId).toBe('igt:assist:one');
     expect(first.data.language).toBe('en');
@@ -291,12 +306,7 @@ describe('the assistant in the ELAN wizard', () => {
       'ps',
       'ft',
     ]);
-    // The second turn asks what is left, the first's answers as answered.
-    expect(second.data.questions.map((x) => x.tier)).toEqual(['ft']);
-    expect(second.data.answered.map((x) => x.tier)).toEqual(['utt', 'wd', 'ps']);
-    expect(second.data.conversation).toEqual([
-      expect.objectContaining({ by: 'assistant', say: 'Is “INTJ” a part of speech?' }),
-    ]);
+    expect(chat().textContent).toContain(DONE);
     // On the first step, filled, the person's again.
     expect(title()).toBe('Sentences');
     expect(checked()).toContain('utt');
@@ -313,55 +323,78 @@ describe('the assistant in the ELAN wizard', () => {
     expect(preview()).toContain('hello friends');
     await press('Next');
     expect(title()).toBe('Review');
-    expect(requests.list).toHaveLength(2);
+    expect(requests.list).toHaveLength(1);
+  });
+
+  it('gives each layout one turn, in order, whatever a turn leaves open, and says what is open', async () => {
+    requests.answers = [FIRST, SAYS('Nothing I can tell.'), SAYS('The same as before.')];
+    await open(THREE());
+    await press('Next');
+    // a.eaf with its open translation asked once, then b.eaf, then c.eaf.
+    expect(requests.list).toHaveLength(3);
+    expect(requests.list.map((r) => files(r).at(-1))).toEqual(['a.eaf', 'b.eaf', 'c.eaf']);
+    const heads = [...chat().querySelectorAll('div > p.font-medium')].map((p) => p.textContent);
+    expect(heads).toEqual(['a.eaf', 'b.eaf', 'c.eaf']);
+    const accounts = [...chat().querySelectorAll('p.text-xs:not(.font-medium)')]
+      .map((p) => p.textContent)
+      .filter((x) => x !== DONE);
+    expect(accounts[0]).toBe('Sentences: utt.Words: wd.Fields: ps.Still open: Other tiers.');
+    expect(accounts[1]).toBe('Still open: Other tiers.');
+    expect(chat().textContent).toContain(DONE);
+    // The open question is the person's: the step is there to answer.
+    await view.step(async () => {
+      [...chat().querySelectorAll('button')].find((b) => b.textContent === 'Other tiers').click();
+      await settle();
+    });
+    expect(title()).toBe('Other tiers');
   });
 
   it('keeps every word of the assistant in the chat, none in the steps', async () => {
     const long = `${'All is clear. '.repeat(30)}Only ps was unsure.`;
-    requests.answers = [(data) => ({ ...FIRST(data), say: long }), SECOND];
+    requests.answers = [(data) => ({ ...FULL(data), say: long })];
     await open();
     await press('Next');
     expect(chat().textContent).toContain(long.trim());
-    expect(chat().textContent).toContain('And “hello friends” the translation?');
     for (let i = 0; i < 4; i += 1) {
       if (i) await press('Next');
       expect(card().textContent).not.toContain('Only ps was unsure');
-      expect(card().textContent).not.toContain('hello friends” the translation');
       expect(card().textContent).not.toContain('Ask the assistant');
     }
     expect(title()).toBe('Review');
   });
 
-  it('says under each message what the turn set, from the answers applied, each step a link', async () => {
+  it('says under each message what the turn set, from the answers applied, each step a link, and names what did not apply', async () => {
     requests.answers = [
       (data) => ({
         ...FIRST(data),
-        answers: [...FIRST(data).answers, { question: 'q99', value: 'skip' }],
+        answers: [
+          ...FIRST(data).answers,
+          { question: 'q99', value: 'skip' },
+          { question: q(data, 'ft'), value: 'no such value' },
+        ],
       }),
-      SECOND,
     ];
     await open();
     await press('Next');
-    const accounts = [...chat().querySelectorAll('p.text-xs')].map((p) => p.textContent);
-    expect(accounts).toEqual([
-      'Sentences: utt.Words: wd.Fields: ps.Not applied: 1 answer.',
-      'Fields: ft.',
-    ]);
+    const [account] = [...chat().querySelectorAll('p.text-xs')].map((p) => p.textContent);
+    expect(account).toBe(
+      'Sentences: utt.Words: wd.Fields: ps.Not applied: “q99”, no question asked, ft.Still open: Other tiers.',
+    );
     // The chat's controls: its links to the steps, the reply and Send.
-    expect(controls()).toEqual(['Sentences', 'Words', 'Fields', 'Fields', 'Reply', 'Send']);
-    const go = (name, k = 0) =>
+    expect(controls()).toEqual(['Sentences', 'Words', 'Fields', 'Other tiers', 'Reply', 'Send']);
+    const go = (name) =>
       view.step(async () => {
-        [...chat().querySelectorAll('button')].filter((b) => b.textContent === name)[k].click();
+        [...chat().querySelectorAll('button')].find((b) => b.textContent === name).click();
         await settle();
       });
-    await go('Fields', 1);
+    await go('Fields');
     expect(title()).toBe('Other tiers');
     await go('Words');
     expect(title()).toBe('Words');
   });
 
   it('marks a choice the assistant set until the person changes it', async () => {
-    requests.answers = [FIRST, SECOND];
+    requests.answers = [FULL];
     await open();
     await press('Next');
     expect(marked()).toEqual([expect.stringContaining('utt')]);
@@ -405,30 +438,117 @@ describe('the assistant in the ELAN wizard', () => {
     expect(text()).not.toContain('The assistant gave no answer.');
   });
 
-  it('turns over each layout in order, the messages headed by their files', async () => {
+  it('moves the focus to Stop while the steps are frozen, and back into the step after', async () => {
+    requests.hold = true;
+    await open();
+    button('Next').focus();
+    await press('Next');
+    expect(document.activeElement).toBe(button('Stop'));
+    await press('Stop');
+    expect(document.activeElement).toBe(radios().find((r) => r.checked));
+  });
+
+  it('reads out the messages, not the buttons', async () => {
+    requests.hold = true;
+    await open();
+    await press('Next');
+    const live = chat().querySelector('[aria-live]');
+    expect(live.querySelector('button')).toBeNull();
+    expect(chat().querySelector('[role="status"]').textContent).toContain('Reading a.eaf');
+  });
+
+  it('heads each layout’s turn by its files while it reads them', async () => {
     const other = EAF.replaceAll('"ft"', '"free"');
-    requests.answers = [FIRST, SECOND];
-    requests.holdFrom = 2;
+    requests.answers = [FULL];
+    requests.holdFrom = 1;
     await open([new File([EAF], 'a.eaf'), new File([other], 'b.eaf')]);
     await press('Next');
-    expect(requests.list).toHaveLength(3);
+    expect(requests.list).toHaveLength(2);
     expect(chat().textContent).toContain('Reading b.eaf (2 of 2 layouts)');
-    expect(chat().querySelector('div p.font-medium').textContent).toBe('a.eaf');
+    expect(chat().querySelector('div > p.font-medium').textContent).toBe('a.eaf');
     expect(frozen(radios()[0])).toBe(true);
     await press('Stop');
     expect(frozen(radios()[0])).toBe(false);
   });
 
+  it('gives a turn to a file added later, and none again to the files that had theirs', async () => {
+    requests.answers = [FULL, SAYS('free is the translation too.')];
+    await open();
+    await press('Next');
+    expect(requests.list).toHaveLength(1);
+    // Back to Files and on: no more turns.
+    await press('Back');
+    expect(title()).toBe('Files');
+    await press('Next');
+    expect(requests.list).toHaveLength(1);
+    // A file of another layout: its turn.
+    await press('Back');
+    const input = view.container.querySelector('input[type="file"]');
+    Object.defineProperty(input, 'files', {
+      value: [new File([EAF.replaceAll('"ft"', '"free"')], 'b.eaf')],
+      configurable: true,
+    });
+    await view.step(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      for (let i = 0; i < 50 && !text().includes('b.eaf'); i += 1) await settle();
+    });
+    await press('Next');
+    expect(requests.list).toHaveLength(2);
+    expect(files(requests.list[1]).at(-1)).toBe('b.eaf');
+    expect(chat().textContent).toContain('free is the translation too.');
+  });
+
+  it('keeps a removed file’s message, its steps no longer links', async () => {
+    requests.answers = [FULL, SAYS('x')];
+    await open([new File([EAF], 'a.eaf'), new File([EAF.replaceAll('"ft"', '"free"')], 'b.eaf')]);
+    await press('Next');
+    await press('Back');
+    await view.step(async () => {
+      view.container.querySelector('button[aria-label="Remove b.eaf"]').click();
+      await settle();
+    });
+    await press('Next');
+    expect(requests.list).toHaveLength(2);
+    // b.eaf's message stays, its "Still open" step now plain text.
+    expect(chat().textContent).toContain('b.eaf');
+    const links = [...chat().querySelectorAll('button')].map((b) => b.textContent);
+    expect(links).not.toContain('Other tiers');
+    expect(links).toContain('Sentences');
+  });
+
+  it('forgets the chat and the marks with None, and starts afresh when chosen again', async () => {
+    requests.answers = [FULL, FULL];
+    await open();
+    await press('Next');
+    expect(marked()).toHaveLength(1);
+    await press('Back');
+    const setChoice = (value) =>
+      view.step(async () => {
+        choice().value = value;
+        choice().dispatchEvent(new Event('change', { bubbles: true }));
+        await settle();
+      });
+    await setChoice('');
+    await press('Next');
+    expect(chat()).toBeNull();
+    expect(marked()).toEqual([]);
+    await press('Back');
+    await setChoice('igt:assist:one');
+    await press('Next');
+    expect(requests.list).toHaveLength(2);
+    expect(marked()).toHaveLength(1);
+  });
+
   it('sends a reply as one more turn over the step’s layout, the person’s changes standing', async () => {
-    requests.answers = [FIRST, SECOND, { say: 'Kept.', answers: [] }];
+    requests.answers = [FULL, SAYS('Kept.')];
     await open();
     await press('Next');
     await press('Next');
     await pick('None'); // no words, the person's
     await typeReply('ps is the word class');
     await press('Send');
-    expect(requests.list).toHaveLength(3);
-    const again = requests.list[2].data;
+    expect(requests.list).toHaveLength(2);
+    const again = requests.list[1].data;
     // ps is under no words now: not asked.
     expect(again.questions.map((x) => x.tier ?? x.ask)).toEqual(['sentences', 'words', 'ft']);
     const words = again.proposed.find((x) => x.question === q(again, 'words'));
@@ -438,6 +558,23 @@ describe('the assistant in the ELAN wizard', () => {
     expect(chat().textContent).toContain('Kept.');
     // The person's answer stands.
     expect(checked()).toContain('None');
+  });
+
+  it('sends a reply on Review to every layout with a question open', async () => {
+    requests.answers = [
+      FIRST,
+      SAYS('b'),
+      SAYS('c'),
+      SAYS('again a'),
+      SAYS('again b'),
+      SAYS('again c'),
+    ];
+    await open(THREE());
+    await press('Next');
+    await toReview();
+    await typeReply('the translations go in Translation');
+    await press('Send');
+    expect(requests.list.slice(3).map((r) => files(r).at(-1))).toEqual(['a.eaf', 'b.eaf', 'c.eaf']);
   });
 
   it('says a failed turn in the chat with Retry, and leaves the steps usable', async () => {
@@ -452,11 +589,11 @@ describe('the assistant in the ELAN wizard', () => {
     expect(frozen(button('Next'))).toBe(false);
     expect(button('Next').disabled).toBe(false);
     requests.fail = null;
-    requests.answers = [FIRST, SECOND];
+    requests.answers = [FULL];
     await press('Retry');
-    expect(requests.list).toHaveLength(3);
+    expect(requests.list).toHaveLength(2);
     expect(chat().textContent).not.toContain('The assistant gave no answer.');
-    expect(chat().textContent).toContain('Is “INTJ” a part of speech?');
+    expect(chat().textContent).toContain('All set. I was unsure of ps.');
   });
 
   it('takes an answer with nothing that fits as a failed turn', async () => {
@@ -507,12 +644,14 @@ describe('the assistant in the ELAN wizard', () => {
         (data) => ({ ...FIRST(data), noticed: [PAUSE, MIXED] }),
         // A later turn about the same files sees other examples: what the
         // first noticed stays.
-        (data) => ({ ...SECOND(data), noticed: [PAUSE] }),
+        () => ({ say: 'Translation it is.', answers: [], noticed: [PAUSE] }),
       ];
       await open();
       await press('Next');
       // Never shown during the turns.
       expect(text()).not.toContain('Pause marks');
+      await typeReply('ft is the translation');
+      await press('Send');
       await importAll();
       expect(text()).toContain('To clean up');
       expect(text()).toContain('Pause marks stand as words: “<p:>”');
@@ -533,10 +672,7 @@ describe('the assistant in the ELAN wizard', () => {
     });
 
     it('names the documents by the names core gave them, a failed attempt’s too', async () => {
-      requests.answers = [
-        (data) => ({ ...FIRST(data), noticed: [PAUSE] }),
-        (data) => ({ ...SECOND(data), noticed: [] }),
-      ];
+      requests.answers = [(data) => ({ ...FULL(data), noticed: [PAUSE] })];
       ingest.runs = [{ names: ['a (2)'], fail: true }, { names: ['b'] }];
       await open();
       await press('Next');
@@ -570,10 +706,7 @@ describe('the assistant in the ELAN wizard', () => {
     });
 
     it('shows the finished import as before when nothing was noticed', async () => {
-      requests.answers = [
-        (data) => ({ ...FIRST(data), noticed: [] }),
-        (data) => ({ ...SECOND(data), noticed: [] }),
-      ];
+      requests.answers = [(data) => ({ ...FULL(data), noticed: [] })];
       await open();
       await press('Next');
       await importAll();
