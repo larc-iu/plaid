@@ -70,7 +70,8 @@ The data:
   - same: two tiers whose names read alike. merge (under the \`name\` given) if they are one tier spelled two ways, keep both if not.
 - \`files\`, only when the files' tiers are arranged in more than one way: a few names of the files the questions are about, and \`moreFiles\`, how many others. Each turn is about one arrangement: the others come on later turns.
 - \`moreQuestions\`: true when more questions about these files come on a later turn.
-- Each tier has \`examples\` of its contents and its \`annotations\` count. Decide from the contents and where the tier sits, not from its name alone.
+- Each tier has \`examples\` of its contents and its \`annotations\` count. Decide from the contents and where the tier sits, not from its name alone. Tiers of one name under one tier are one tier, their count summed.
+- \`severalPerUnit\`: the tier has more than one value under one annotation of the tier above it, so skip is preselected. As a field, its values there are joined with a space: choose that only when the examples show they belong together.
 - \`answered\`: what is settled. \`conversation\`: this exchange so far, oldest first.
 
 Each turn:
@@ -271,6 +272,7 @@ export function turnRequest(
         level: LEVEL[q.level] ?? null,
         annotations: q.count,
         examples: examples(q.examples),
+        ...(q.several ? { severalPerUnit: true } : {}),
         // A field the project has, or one an earlier step named, is in
         // \`fields\` or \`answered\`, once: only the tier's own new field here.
         choices: q.candidates

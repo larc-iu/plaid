@@ -8,9 +8,10 @@ import {
   setName,
   setRole,
 } from './session.js';
-import { ROLES } from './schema.js';
+import { nodeLabel, ROLES } from './schema.js';
 import {
   addFiles,
+  answer,
   next,
   QUESTION,
   questionsOf,
@@ -462,6 +463,72 @@ describe('two tiers of one layout answered into one field', () => {
       'These tiers are read into one field, “ft”: “ft”, “nt”. The values of one would replace the others’. Choose another field for all but one.',
     ]);
     expect(sessionBuild(s, { media })).toBeNull();
+    // The rows it is about, for the step that made it.
+    expect(sessionProblems(s)[0].values.rows).toEqual([keyOf(s, 'ft'), nt]);
+  });
+});
+
+describe('two tiers of one layout, a field taken', () => {
+  const TWO = (top) =>
+    eafOf(
+      { t1: 0, t2: 1000 },
+      [
+        tier(top, 'top', null, [timed('a1', 't1', 't2', 'hello')]),
+        tier('ft', 'assoc', top, [ref('f1', 'a1', 'a greeting')]),
+        tier('nt', 'assoc', top, [ref('n1', 'a1', 'a note')]),
+      ].join('\n'),
+    );
+
+  it('is never preselected for the other', () => {
+    let w = addFiles(startWizard({ fields: { Sentence: ['Translation'] } }), [
+      readEaf(TWO('tx'), 'a.eaf'),
+      readEaf(TWO('ty'), 'b.eaf'),
+    ]);
+    const tierIn = (file, name) =>
+      questionsOf(w).find(
+        (q) => q.kind === QUESTION.TIER && q.tier === name && q.files.includes(file),
+      );
+    const into = { role: ROLES.SENTENCE_FIELD, name: 'Translation' };
+    // On a.eaf, both into Translation by hand (a problem, sessionProblems).
+    w = answer(w, tierIn('a.eaf', 'ft').id, into);
+    w = answer(w, tierIn('a.eaf', 'nt').id, into);
+    // On b.eaf, carried: ft takes Translation, nt a new field of its own.
+    expect(tierIn('b.eaf', 'ft').preselected).toEqual(into);
+    expect(tierIn('b.eaf', 'nt').preselected).toEqual({ role: ROLES.SENTENCE_FIELD, name: 'nt' });
+  });
+});
+
+describe('a tier with several values per unit, as the wizard asks it', () => {
+  it('is asked left out, and says why', () => {
+    const SOUNDS = eafOf(
+      { t1: 0, t2: 1000 },
+      [
+        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno')]),
+        tier('wd', 'sub', 'tx', [ref('w1', 'a1', 'uno')]),
+        tier('ps', 'assoc', 'wd', [ref('s1', 'w1', 'N')]),
+        tier('ft', 'assoc', 'tx', [ref('f1', 'a1', 'one')]),
+        tier('ph', 'sub', 'ft', [ref('p1', 'f1', 'o'), ref('p2', 'f1', 'n', 'p1')]),
+      ].join('\n'),
+    );
+    const w = addFiles(startWizard(), [readEaf(SOUNDS, 'q.eaf')]);
+    const q = questionsOf(w).find((x) => x.kind === QUESTION.TIER && x.tier === 'ph');
+    expect(q?.several).toBe(true);
+    expect(q.value).toEqual({ role: ROLES.OFF });
+    expect(questionsOf(w).find((x) => x.tier === 'ps').several).toBeUndefined();
+  });
+});
+
+describe('a tier named after its own participant', () => {
+  it('is called by its id when it is the only one of its row', () => {
+    const ONE = eafOf(
+      { t1: 0, t2: 1000 },
+      tier('Remember-me', 'top', null, [timed('a1', 't1', 't2', 'FA1')]).replace(
+        '<TIER ',
+        '<TIER PARTICIPANT="Remember-me" ',
+      ),
+    );
+    const s = sessionOf(readEaf(ONE, 'p.eaf'));
+    expect(s.comparison.nodes.map(nodeLabel)).toEqual(['Remember-me']);
   });
 });
 

@@ -42,7 +42,13 @@ import {
 // whose name reads alike.
 const ref = (id, of, v, prev) =>
   `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
-const eaf = ({ pair = false, long = false, note = false, fileName = 'a.eaf' } = {}) =>
+const eaf = ({
+  pair = false,
+  long = false,
+  note = false,
+  several = false,
+  fileName = 'a.eaf',
+} = {}) =>
   readEaf(
     `<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
@@ -55,6 +61,7 @@ const eaf = ({ pair = false, long = false, note = false, fileName = 'a.eaf' } = 
 <TIER TIER_ID="ps" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="wd">${ref('p1', 'w1', 'DET')}${ref('p2', 'w2', 'N')}</TIER>
 <TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref('f1', 'a1', long ? 'x'.repeat(EXAMPLE_CHARS + 5) : 'the dogs')}</TIER>
 ${pair ? `<TIER TIER_ID="Ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref('f2', 'a1', 'dogs')}</TIER>` : ''}
+${several ? `<TIER TIER_ID="sv" LINGUISTIC_TYPE_REF="sub" PARENT_REF="ft">${ref('s1', 'f1', 'the')}${ref('s2', 'f1', 'dogs', 's1')}</TIER>` : ''}
 ${note ? `<TIER TIER_ID="note" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref('n1', 'a1', 'told twice')}</TIER>` : ''}
 <TIER TIER_ID="Language" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="l1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>Spanish</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
@@ -930,5 +937,16 @@ describe('a turn about one layout', () => {
     expect(r.data.questions.map((q) => q.tier)).toEqual(['note']);
     // Without one, the first layout's.
     expect(turnRequest(w).layout).toBe(layouts[0]);
+  });
+});
+
+describe('a tier with several values per unit', () => {
+  it('is sent so, left out as preselected', () => {
+    const r = turnRequest(wizard({ several: true }));
+    const sv = r.data.questions.find((q) => q.tier === 'sv');
+    expect(sv.severalPerUnit).toBe(true);
+    expect(sv.preselected).toEqual({ value: 'skip' });
+    expect(r.data.questions.find((q) => q.tier === 'ft').severalPerUnit).toBeUndefined();
+    expect(TURN_TASK).toContain('`severalPerUnit`');
   });
 });

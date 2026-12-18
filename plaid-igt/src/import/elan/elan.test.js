@@ -261,8 +261,9 @@ describe('readEaf', () => {
 describe('tier schema', () => {
   it('collapses participants into one node per tier position', () => {
     const eaf = readEaf(ANA, 'ana.eaf');
+    // The speaker tier, the only one of its row, is called by its id.
     const nodes = tierSchema(eaf);
-    expect(nodes.map(nodeLabel).sort()).toEqual(['(speaker tier)', 'ft', 'ge', 'mb', 'wd']);
+    expect(nodes.map(nodeLabel).sort()).toEqual(['Ana', 'ft', 'ge', 'mb', 'wd']);
     const wd = nodes.find((n) => n.baseName === 'wd');
     expect(wd.stereotype).toBe('Symbolic_Subdivision');
     expect(wd.participants).toEqual(['Ana']);

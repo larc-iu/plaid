@@ -6,4 +6,7 @@ import { t } from '@ui/lib/i18n.js';
  * tier with no name of its own stays English there, because it can become a
  * stored field name. Only what is drawn on screen is translated.
  */
-export const shownNodeLabel = (node) => (node.baseName ? nodeLabel(node) : t('(speaker tier)'));
+export const shownNodeLabel = (node) => {
+  const label = nodeLabel(node);
+  return label === nodeLabel({}) ? t('(speaker tier)') : label;
+};

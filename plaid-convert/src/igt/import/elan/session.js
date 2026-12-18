@@ -399,6 +399,7 @@ export const sessionProblems = (s) =>
  * Two tiers of one layout read into one field of one level: the build keeps
  * a field's values by its name, so one tier's would replace the other's.
  * Per-speaker tiers of one row are one tier here and never meet themselves.
+ * Each problem's values carry `rows`, the row keys it names.
  */
 function sharedFields(s) {
   const out = new Map();
@@ -420,6 +421,8 @@ function sharedFields(s) {
         {
           tiers: [...rows.values()].map((t) => `“${t}”`).join(', '),
           field: at.split('\u0000')[1],
+          // The rows it is about, for the step that made it to say so.
+          rows: [...rows.keys()],
         },
       );
       out.set(JSON.stringify(p), p);

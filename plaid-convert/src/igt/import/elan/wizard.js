@@ -203,13 +203,21 @@ function readExamples(s, row, n) {
   return out;
 }
 
-// A tier as a question offers it: its key, name, count and examples.
-const tierOf = (s, row) => ({
-  row: row.key,
-  tier: nodeLabel(row),
-  count: row.annotationCount,
-  examples: [...examplesOf(s, row)],
-});
+// A tier as a question offers it: its key, name, count and examples. With
+// `group`, as a candidate of that layout's step, the count is the layout's
+// own, not the row's across layouts (a tier question covers the row).
+// `several` where the tier has more than one value under one annotation of
+// its parent (left out unless chosen).
+const tierOf = (s, row, group) => {
+  const node = group?.nodes.find((n) => group.rowOf.get(n.key) === row.key);
+  return {
+    row: row.key,
+    tier: nodeLabel(row),
+    count: node?.annotationCount ?? row.annotationCount,
+    examples: [...examplesOf(s, row)],
+    ...(row.manyPerParent ? { several: true } : {}),
+  };
+};
 
 const isSubdivisionLike = (row) => row.stereotype && row.stereotype !== 'Symbolic_Association';
 
@@ -359,6 +367,10 @@ function replay(w, { upTo = null } = {}) {
     const layout = layoutId(group);
     layouts.push({ own, files });
     const base = { group: gi, groups: groups.length, files, layout };
+    // The fields this layout's tiers are read into so far, by level: one
+    // taken is never another tier's preselection (two tiers in one field
+    // are a problem, sessionProblems).
+    const taken = { Sentence: new Set(), Word: new Set(), Morpheme: new Set() };
     const has = (role) => own.find((r) => roles[r.key] === role) ?? null;
 
     // The sentences.
@@ -379,7 +391,7 @@ function replay(w, { upTo = null } = {}) {
         kind: QUESTION.SENTENCES,
         phase: QUESTION.SENTENCES,
         page: id,
-        candidates: tops.map((r) => tierOf(s, r)),
+        candidates: tops.map((r) => tierOf(s, r, group)),
         preselected,
         value,
         held: preselected,
@@ -433,7 +445,7 @@ function replay(w, { upTo = null } = {}) {
         phase: spawned ? TIERS_PAGE : kind,
         page: id,
         under: above.key,
-        candidates: under.map((r) => tierOf(s, r)),
+        candidates: under.map((r) => tierOf(s, r, group)),
         preselected,
         value,
         held: null,
@@ -541,6 +553,8 @@ function replay(w, { upTo = null } = {}) {
             .filter(
               (c) => !own.has(c.name) || LEXICAL.some((f) => c[f] && lexical[f].field === c.name),
             )
+            // Nor under the name the other already fills.
+            .filter((c) => !LEXICAL.some((f) => !c[f] && lexical[f].name === c.name))
         : [];
       // A field the gloss or the part of speech fills is offered as that
       // alone, so no two choices read alike and do different things. A tier
@@ -570,6 +584,9 @@ function replay(w, { upTo = null } = {}) {
       const sig = [QUESTION.TIER, nodeLabel(row), scope, JSON.stringify(candidates)].join('\u0000');
       const before = carried.get(sig);
       if (before && offers({ candidates }, before)) preselected = before;
+      if (scope && preselected.role === role && taken[scope].has(preselected.name)) {
+        preselected = { role, name: freshName };
+      }
       const q = {
         ...base,
         id,
@@ -588,6 +605,7 @@ function replay(w, { upTo = null } = {}) {
       });
       if (given && offers(q, given) && !LEXICAL.some((f) => given[f])) carry(sig, id, given);
       roles[row.key] = picked.role;
+      if (scope && picked.role === role && picked.name != null) taken[scope].add(picked.name);
       if (picked.name != null) {
         out.names[row.key] = picked.name;
         if (scope && picked.role === role && !made[scope].includes(picked.name)) {

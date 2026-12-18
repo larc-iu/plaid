@@ -1443,3 +1443,30 @@ describe('a layout’s other tiers on one page', () => {
     expect(lexicalChoice(v, id, 'gloss')).toBeNull();
   });
 });
+
+describe('a layout’s other tiers, among others', () => {
+  it('count a candidate’s annotations in the layout’s own files, not the whole batch', () => {
+    // b.eaf's sentences are its own row, its Language top tier shared with a.eaf.
+    const v = addFiles(startWizard(), [eaf('a.eaf'), eaf('b.eaf', { names: { utt: 'U2' } })]);
+    const sentences = questionsOf(v).filter((q) => q.kind === QUESTION.SENTENCES);
+    expect(sentences).toHaveLength(2);
+    const language = sentences[1].candidates.find((c) => c.tier === 'Language');
+    expect(language.count).toBe(1);
+    expect(v.session.comparison.nodes.find((n) => n.key === language.row).annotationCount).toBe(2);
+  });
+
+  // b.eaf's tiers sit under another sentence tier: rows of their own.
+  const other = { names: { utt: 'U2', Language: 'nt' }, drop: ['ps'] };
+
+  it('offer no part of speech under the name the gloss fills', () => {
+    let v = addFiles(startWizard(), [eaf('a.eaf'), eaf('b.eaf', other)]);
+    const glIn = (file) =>
+      questionsOf(v).find(
+        (q) => q.kind === QUESTION.TIER && q.tier === 'gl' && q.files.includes(file),
+      );
+    v = answer(v, glIn('a.eaf').id, { role: ROLES.MORPH_FIELD, name: 'gl', gloss: true });
+    const offered = glIn('b.eaf').candidates;
+    expect(offered.some((c) => c.gloss && c.name === 'gl')).toBe(true);
+    expect(offered.some((c) => c.pos)).toBe(false);
+  });
+});
