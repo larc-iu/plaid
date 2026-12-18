@@ -123,6 +123,19 @@ describe('the rows', () => {
     t = setRow(t, keyOf(t, 'gl'), { becomes: B.GLOSSES });
     expect(row(t, 'gl').name).toBe('Gloss');
   });
+
+  it('start a tier kept in the project’s gloss field as Glosses, alone and in a batch', () => {
+    expect(row(tableOf([['a.eaf', eaf()]], { glossField: 'Gloss' }), 'gl').becomes).toBe(
+      B.ON_MORPHEME,
+    );
+    for (const files of [[['a.eaf', eaf()]], [['a.eaf', eaf()], ['b.eaf', eaf({ gl: 'ge' })]]]) {
+      const t = tableOf(files, { glossField: 'gl' });
+      expect(row(t, 'gl').becomes).toBe(B.GLOSSES);
+      expect(row(t, 'gl').preset).toBe(B.GLOSSES);
+      expect(row(t, 'gl').name).toBe('gl');
+      expect(glossFields(tableSession(t))).toEqual(['gl']);
+    }
+  });
 });
 
 describe('a batch of files', () => {

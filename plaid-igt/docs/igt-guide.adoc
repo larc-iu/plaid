@@ -2155,7 +2155,7 @@ Every row starts at the import's fixed rules, taken from the tiers' places, type
 |===
 
 No tier starts as **Glosses** or **Once per vocabulary entry**.
-A field row has a box for the field's name. It starts as the name the import gives the tier, usually the tier's own, and suggests the names in use and the project's fields. Tiers with the same field name are one field, and a line under the table says so. In a project with a gloss field tied to its vocabulary, a tier set to **Glosses** fills that field.
+A field row has a box for the field's name. It starts as the name the import gives the tier, usually the tier's own, and suggests the names in use and the project's fields. Tiers with the same field name are one field, and a line under the table says so. In a project with a gloss field tied to its vocabulary, a tier set to **Glosses** fills that field. A per-morpheme tier the import would keep in that field starts as **Glosses**.
 A tier with more than one value under one annotation of the tier above it starts as left out. Set to a field, its values there are joined with a space.
 A setting the files cannot take, such as two tiers of one file in one field or a field with no name, is said beside its row and in place of the preview, and **Import** waits until it is changed.
 

@@ -380,11 +380,22 @@ export function rowsOf(t) {
     // A file's tiers are set in a batch as they are alone: a row's tiers
     // agree on that default (compareSchemas), and it stands.
     const [aloneAs, aloneName] = row.alone ? row.alone.split('\u0000') : [];
-    const preset = aloneAs && choices.includes(aloneAs) ? aloneAs : worked;
+    const alone = aloneAs && choices.includes(aloneAs) ? aloneAs : worked;
+    // A tier kept on every morpheme in the project's gloss field is its
+    // glosses: it starts as Glosses, as the project already reads that field.
+    const glossField = t.options.glossField;
+    const named = aloneName ?? s.fieldNames[row.key] ?? '';
+    const preset =
+      alone === B.ON_MORPHEME &&
+      choices.includes(B.GLOSSES) &&
+      glossField &&
+      nameKey(named).trim() === nameKey(glossField).trim()
+        ? B.GLOSSES
+        : alone;
     const given = t.set[row.key];
     const value = given && choices.includes(given.becomes) ? given.becomes : preset;
     becomes[row.key] = value;
-    const own = given?.name ?? aloneName ?? s.fieldNames[row.key] ?? '';
+    const own = given?.name ?? named;
     const name =
       value === B.GLOSSES ? (t.options.glossField ?? own) : NAMED.has(value) ? own : null;
     return {
