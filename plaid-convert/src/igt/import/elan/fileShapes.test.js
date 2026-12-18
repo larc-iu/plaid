@@ -368,3 +368,25 @@ ${Object.values(TYPES).join('')}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTR
     expect(s.roles[s.comparison.nodes.find((n) => n.baseName === 'ph').key]).toBe(ROLES.OFF);
   });
 });
+
+describe('a time segment whose text is not a word of its sentence', () => {
+  const SEGMENT = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="300"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="600"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="1000"/></TIME_ORDER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="top">${timed('a1', 't1', 't4', 'id_svan_0058')}</TIER>
+<TIER TIER_ID="seg" LINGUISTIC_TYPE_REF="inc" PARENT_REF="tx">${timed('s1', 't2', 't3', 'a')}</TIER>
+${Object.values(TYPES).join('')}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTRAINTS="Included_In" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`;
+
+  it('is not matched inside a word, and the sentence keeps its own time', () => {
+    const s = sessionOf(readEaf(SEGMENT, 's.eaf'));
+    expect(roleOf(s, 'seg')).toBe(ROLES.ALIGNMENT);
+    const build = sessionBuild(s, { media });
+    const [a] = build.documents[0].alignments;
+    expect([a.begin, a.end, a.timeBegin, a.timeEnd]).toEqual([0, 12, 0, 1]);
+    expect(losses(build)).toEqual([
+      '1 time segment does not appear as words in the text of its sentence, and is not imported. A sentence with none placed keeps its own time.',
+    ]);
+  });
+});

@@ -185,8 +185,9 @@ export const markedTypeOf = (value) =>
  * order, so a forward scan from a cursor is enough, case-folded through
  * matchesAt for the same reasons the word matcher folds.
  *
- * A segment whose text is not in the utterance at all gets a null span: its
- * time is real but no character range can be claimed for it truthfully.
+ * A segment whose text is not in the utterance as whole words gets a null
+ * span: its time is real but no character range can be claimed for it
+ * truthfully.
  */
 export function alignSegments(body, begin, end, texts) {
   const spans = [];
@@ -197,10 +198,17 @@ export function alignSegments(body, begin, end, texts) {
       spans.push(null);
       continue;
     }
+    // Only on whole words of the text: a segment "a" is not the a of
+    // "svan" in a sentence whose text is an id.
     let found = null;
     for (let at = cursor; at < end; at += 1) {
       const past = matchesAt(body, at, form);
-      if (past && past <= end) {
+      if (
+        past &&
+        past <= end &&
+        !ENDS_IN_WORD.test(body.slice(Math.max(begin, at - 4), at)) &&
+        !STARTS_IN_WORD.test(body.slice(past, Math.min(end, past + 4)))
+      ) {
         found = { beginU16: at, endU16: past };
         break;
       }
@@ -1358,6 +1366,8 @@ function buildGroup(files, nodes, roles, options = {}) {
     const alignments = [];
     // The utterance each segment is in, by number, for the time rule's warnings.
     const alignmentUtterances = [];
+    // Time segments whose text is not in their sentence's, said once.
+    const unplacedSegments = { sentences: 0, segments: 0 };
     const pushAlignment = (si, a) => {
       alignments.push(a);
       alignmentUtterances.push(si + 1);
@@ -1438,16 +1448,8 @@ function buildGroup(files, nodes, roles, options = {}) {
           });
         });
         if (placed + badTimes < segments.length) {
-          docWarnings.push(
-            message(
-              'Utterance {n}: {missing} of {total} time segments do not appear in its text.',
-              {
-                n: si + 1,
-                missing: segments.length - placed - badTimes,
-                total: segments.length,
-              },
-            ),
-          );
+          unplacedSegments.sentences += 1;
+          unplacedSegments.segments += segments.length - placed - badTimes;
         }
         if (badTimes) {
           docWarnings.push(
@@ -1622,6 +1624,14 @@ function buildGroup(files, nodes, roles, options = {}) {
         stats.morphemes += morphemes.length;
       });
     });
+    if (unplacedSegments.segments) {
+      docWarnings.push(
+        message(
+          '{n, plural, one {# time segment does} other {# time segments do}} not appear as words in the text of {sentences, plural, one {its sentence} other {their # sentences}}, and {n, plural, one {is} other {are}} not imported. A sentence with none placed keeps its own time.',
+          { n: unplacedSegments.segments, sentences: unplacedSegments.sentences },
+        ),
+      );
+    }
     for (const [node, n] of severalJoined) {
       docWarnings.push(
         message(
