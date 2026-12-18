@@ -293,6 +293,13 @@ const FieldName = ({ tier, value, scope, fields, marks = {}, inventory, disabled
   const label = t('Field for {name}', { name: tier });
   const known = fields[scope] ?? [];
   const [creating, setCreating] = useState(!known.includes(value));
+  // Put in a field the project has from elsewhere (the gloss question, say):
+  // that field, no longer a new one.
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    if (known.includes(value)) setCreating(false);
+  }
   return (
     <span className="flex flex-wrap items-center gap-2">
       {known.length > 0 && (
@@ -437,7 +444,8 @@ const MappingTable = ({
               aria-label={t('What {name} becomes', { name: label })}
               className={SELECT}
               disabled={disabled}
-              value={flag === 'gloss' ? GLOSS : flag === 'pos' ? POS : role}
+              // In the project's own field of it, the row is that field.
+              value={flag && !own[flag] ? (flag === 'gloss' ? GLOSS : POS) : role}
               onChange={(e) => {
                 const value = e.target.value;
                 const next = FLAG_OF[value] ? ROLES.MORPH_FIELD : value;
@@ -465,7 +473,7 @@ const MappingTable = ({
                 marks={marks}
                 inventory={inventory}
                 disabled={disabled}
-                onName={(n) => setRow(row.key, role, n, flag)}
+                onName={(n) => setRow(row.key, role, n, flag && !own[flag] ? flag : null)}
               />
             )}
             {role === ROLES.ORTHOGRAPHY && (

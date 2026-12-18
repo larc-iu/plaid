@@ -720,19 +720,33 @@ describe('the gloss and the vocabulary', () => {
     });
   const pickGloss = () => answerQ(GLOSS_Q, 'gl');
 
-  it('marks the project’s own gloss and part-of-speech fields as such where it has them, and asks no question', async () => {
+  it('asks which tier is the gloss where the project has its own gloss field, the answer filling it', async () => {
     Object.assign(own, { morpheme: ['Gloss', 'Cat', 'Note'], gloss: 'Gloss', pos: 'Cat' });
     await openWith([new File([glossed()], 'a.eaf')]);
     await nextTo('Other tiers');
-    const field = card().querySelector('select[aria-label="Field for gl"]');
-    expect([...field.options].map((o) => o.textContent)).toEqual([
+    const field = () => card().querySelector('select[aria-label="Field for gl"]');
+    expect([...field().options].map((o) => o.textContent)).toEqual([
       'Gloss, the gloss',
       'Cat, the part of speech',
       'Note',
       'New field',
     ]);
-    expect(asked(GLOSS_Q)).toBeNull();
-    expect(asked(POS_Q)).toBeNull();
+    // Asked, nothing checked.
+    expect(asked(GLOSS_Q).map((r) => [r.label, r.checked])).toEqual([
+      ['gl', false],
+      ['None', false],
+    ]);
+    await pickGloss();
+    expect(becomes('gl').value).toBe('morphField');
+    expect(field().value).toBe('Gloss');
+    expect(field().selectedOptions[0].textContent).toBe('Gloss, the gloss');
+    // The row put in another field: the question is open again.
+    await onSelect(field(), 'Note');
+    expect(asked(GLOSS_Q).some((r) => r.checked)).toBe(false);
+    await answerQ(GLOSS_Q, 'None');
+    expect(asked(GLOSS_Q).find((r) => r.checked).label).toBe('None');
+    await answerQ(POS_Q, 'gl');
+    expect(field().value).toBe('Cat');
   });
 
   it('asks which tier is the gloss and the part of speech, none checked, one state with the rows', async () => {

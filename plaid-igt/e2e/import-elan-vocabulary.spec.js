@@ -201,7 +201,9 @@ test('glossed morphemes make a vocabulary in the same import, and a second impor
   await chooseFiles(page, [file('second.eaf', SECOND)]);
   await toReview(page, async (title) => {
     if (title !== 'Other tiers') return;
-    await expect(page.getByRole('group', { name: 'Which tier is the gloss?' })).toHaveCount(0);
+    // Asked here too: ge, placed in the project's own gloss field, is it.
+    const gloss = page.getByRole('group', { name: 'Which tier is the gloss?' });
+    await expect(gloss.getByRole('radio', { name: 'ge', exact: true })).toBeChecked();
     // The project's own gloss field, marked as the gloss.
     const field = page.getByLabel('Field for ge', { exact: true });
     await expect(field).toHaveValue('ge');

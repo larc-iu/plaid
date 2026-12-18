@@ -522,8 +522,8 @@ function replay(w, { upTo = null } = {}) {
           ? suggestedName
           : newName(row);
       // The gloss and the part of speech, under a morpheme tier whose
-      // layout has no other, where the project has no field of it: where it
-      // has one, that field is the choice.
+      // layout has no other: the project's own field of it where it has one,
+      // else a new field.
       const slot = scope === 'Morpheme' ? `${gi}:${anchor.key}` : null;
       if (slot && !out.lexical.has(row.key)) out.lexical.set(row.key, slot);
       const free = (f) => (lexical[f].taken.get(slot) ?? row.key) === row.key;
@@ -531,17 +531,30 @@ function replay(w, { upTo = null } = {}) {
       // field: that field is already the other.
       const own = new Set(LEXICAL.map((f) => lexical[f].field).filter((n) => n != null));
       const flagged = slot
-        ? LEXICAL.filter((f) => lexical[f].field == null && free(f))
-            .map((f) => ({ role, name: lexical[f].name ?? freshName, [f]: true }))
-            .filter((c) => !own.has(c.name))
+        ? LEXICAL.filter((f) => free(f))
+            .map((f) => ({
+              role,
+              name: lexical[f].field ?? lexical[f].name ?? freshName,
+              [f]: true,
+            }))
+            .filter(
+              (c) => !own.has(c.name) || LEXICAL.some((f) => c[f] && lexical[f].field === c.name),
+            )
         : [];
       // A field the gloss or the part of speech fills is offered as that
       // alone, so no two choices read alike and do different things. A tier
       // placed on it is preselected as a new field.
       const fills = new Set(flagged.map((c) => c.name));
-      const plain = (name) => !fills.has(name);
+      // The project's own gloss or part-of-speech field is never a plain
+      // field: a tier in it is that.
+      const plain = (name) => !fills.has(name) && !own.has(name);
       if (preselected.role === role && !plain(preselected.name)) {
-        preselected = { role, name: freshName };
+        // Placed on the project's own field by the import: that field, as
+        // it was before. Placed on a field a new gloss would fill: the new
+        // field.
+        // name-ok: within one project, the field placed on against its own field
+        const mine = slot && flagged.find((c) => c.name === preselected.name && own.has(c.name));
+        preselected = mine ?? { role, name: freshName };
       }
       const candidates = [
         ...existing.filter(plain).map((name) => ({ role, name })),
@@ -833,12 +846,11 @@ export function answerRow(w, key, value) {
  * question of its own on that page: `{rows, value}`, `rows` the tiers under
  * the layout's morphemes that may be it (each `{row, tier}`), `value` the one
  * that is, null for None chosen, undefined while neither is. Null where the
- * page has no such tier, or where the project has a field of it (that field,
- * a choice of each row, is the way to say it). Never preselected: a tier is
- * the rows' own answers, read, and None is chosen only by choosing it.
+ * page has no such tier. Asked also where the project has a field of it:
+ * the answer puts the tier in that field. Never preselected: a tier is the
+ * rows' own answers, read, and None is chosen only by choosing it.
  */
 export function lexicalChoice(w, pageId, flag) {
-  if (w.options[flag === 'gloss' ? 'glossField' : 'posField'] != null) return null;
   const page = pagesOf(w).find((p) => p.id === pageId);
   const rows = (page?.questions ?? [])
     .filter((q) => q.kind === QUESTION.TIER && q.level === 'Morpheme')
@@ -854,21 +866,32 @@ export function lexicalChoice(w, pageId, flag) {
 const lexicalId = (pageId, flag) => `lexical:${pageId}/${flag}`;
 
 /**
- * Answer lexicalChoice: `row` becomes the gloss or the part of speech (a
- * morpheme field, under its name, or its new field's when it was not one),
- * and every other row of the page that was is a plain field again. Null for
- * none of them.
+ * Answer lexicalChoice: `row` becomes the gloss or the part of speech (the
+ * project's own field of it where it has one, else a morpheme field under
+ * its name, or its new field's when it was not one), and every other row of
+ * the page that was is a plain field again, a new one where it was in the
+ * project's field. Null for none of them.
  */
 export function chooseLexical(w, pageId, flag, row) {
   const choice = lexicalChoice(w, pageId, flag);
   if (!choice) throw new Error(`No ${flag} question on ${pageId}`);
   if (row != null && !choice.rows.some((r) => r.row === row))
     throw new Error(`Not a choice: ${row}`);
+  const field = w.options[flag === 'gloss' ? 'glossField' : 'posField'] ?? null;
+  // A row's own new field, as its question names it.
+  const freshOf = (key) =>
+    questionsOf(w)
+      .find((x) => x.kind === QUESTION.TIER && x.row === key)
+      ?.candidates.find((c) => c.new)?.name;
   let next = w;
   for (const r of choice.rows) {
     const s = wizardSession(next);
     if (r.row === row || !s[flag].includes(r.row)) continue;
-    next = answerRow(next, r.row, { role: ROLES.MORPH_FIELD, name: s.fieldNames[r.row] });
+    const name =
+      field != null && s.fieldNames[r.row] === field
+        ? (freshOf(r.row) ?? r.tier)
+        : s.fieldNames[r.row];
+    next = answerRow(next, r.row, { role: ROLES.MORPH_FIELD, name });
   }
   const { [lexicalId(pageId, flag)]: _, ...answers } = next.answers;
   if (row == null) return { ...next, answers: { ...answers, [lexicalId(pageId, flag)]: true } };
@@ -877,7 +900,8 @@ export function chooseLexical(w, pageId, flag, row) {
   const q = questionsOf(next).find((x) => x.kind === QUESTION.TIER && x.row === row);
   const fresh = q?.candidates.find((c) => c[flag])?.name ?? q?.candidates.find((c) => c.new)?.name;
   const name =
-    s.roles[row] === ROLES.MORPH_FIELD && s.fieldNames[row] ? s.fieldNames[row] : (fresh ?? '');
+    field ??
+    (s.roles[row] === ROLES.MORPH_FIELD && s.fieldNames[row] ? s.fieldNames[row] : (fresh ?? ''));
   return answerRow(next, row, { role: ROLES.MORPH_FIELD, name, [flag]: true });
 }
 

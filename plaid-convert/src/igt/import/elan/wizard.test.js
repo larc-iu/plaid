@@ -712,13 +712,15 @@ describe('the gloss', () => {
     expect(wizardSession(plain).gloss).toEqual([]);
   });
 
-  it('is the project’s gloss field where it has one, offered as that field alone', () => {
+  it('is the project’s gloss field where it has one, offered as that field, flagged, alone', () => {
     const p = addFiles(startWizard({ glossField: 'Gloss', fields: { Morpheme: ['Gloss'] } }), [
       eaf('a.eaf'),
     ]);
     const gl = tierQuestion(p, 'gl');
-    expect(gl.candidates.some((c) => c.gloss)).toBe(false);
-    expect(gl.candidates).toContainEqual({ role: ROLES.MORPH_FIELD, name: 'Gloss' });
+    expect(gl.candidates.filter((c) => c.gloss || c.name === 'Gloss')).toEqual([
+      { role: ROLES.MORPH_FIELD, name: 'Gloss', gloss: true },
+    ]);
+    // The field by name alone is the same answer.
     const v = answer(p, gl.id, { role: ROLES.MORPH_FIELD, name: 'Gloss' });
     expect(glossFields(wizardSession(v))).toEqual(['Gloss']);
   });
@@ -728,8 +730,8 @@ describe('the gloss', () => {
       eaf('a.eaf'),
     ]);
     const gl = tierQuestion(p, 'gl');
-    expect(gl.preselected).toEqual({ role: ROLES.MORPH_FIELD, name: 'gl' });
-    expect(gl.candidates).toContainEqual({ role: ROLES.MORPH_FIELD, name: 'gl' });
+    expect(gl.preselected).toEqual({ role: ROLES.MORPH_FIELD, name: 'gl', gloss: true });
+    expect(gl.candidates).toContainEqual({ role: ROLES.MORPH_FIELD, name: 'gl', gloss: true });
     expect(gl.candidates.some((c) => c.pos && c.name === 'gl')).toBe(false);
     expect(glossFields(wizardSession(nextAll(p)))).toEqual(['gl']);
   });
@@ -765,12 +767,14 @@ describe('the part of speech', () => {
   const w = addFiles(startWizard(), [twoOnMorphemes()]);
   const field = (name, flag) => ({ role: ROLES.MORPH_FIELD, name, ...flag });
 
-  it('is the project’s part-of-speech field where it has one, offered as that field alone', () => {
+  it('is the project’s part-of-speech field where it has one, offered as that field, flagged, alone', () => {
     const p = addFiles(startWizard({ posField: 'POS', fields: { Morpheme: ['POS'] } }), [
       twoOnMorphemes(),
     ]);
     const ge = tierQuestion(p, 'ge');
-    expect(ge.candidates.some((c) => c.pos)).toBe(false);
+    expect(ge.candidates.filter((c) => c.pos || c.name === 'POS')).toEqual([
+      { role: ROLES.MORPH_FIELD, name: 'POS', pos: true },
+    ]);
     const v = answer(p, ge.id, field('POS'));
     expect(posFields(wizardSession(v))).toEqual(['POS']);
   });
@@ -841,9 +845,9 @@ describe('a field the gloss fills', () => {
   it('is offered once, as the project’s field, preselected where the import places the tier, which makes it the gloss', () => {
     const gl = tierQuestion(w, 'gl');
     expect(gl.candidates.filter((c) => c.name === 'Gloss')).toEqual([
-      { role: ROLES.MORPH_FIELD, name: 'Gloss' },
+      { role: ROLES.MORPH_FIELD, name: 'Gloss', gloss: true },
     ]);
-    expect(gl.preselected).toEqual({ role: ROLES.MORPH_FIELD, name: 'Gloss' });
+    expect(gl.preselected).toEqual({ role: ROLES.MORPH_FIELD, name: 'Gloss', gloss: true });
     // Next all the way: the glosses go into "Gloss", no second field.
     const s = wizardSession(nextAll(w));
     expect(s.fieldNames[keyOf(w, 'gl')]).toBe('Gloss');
@@ -1403,13 +1407,29 @@ describe('a layout’s other tiers on one page', () => {
     expect(glossFields(wizardSession(g))).toEqual(['gl']);
   });
 
-  it('do not ask it where the project has a gloss field of its own', () => {
+  it('ask it where the project has a gloss field of its own, the answer filling that field', () => {
     const p = addFiles(startWizard({ glossField: 'Gloss', fields: { Morpheme: ['Gloss'] } }), [
       eaf('a.eaf'),
     ]);
     const id = pagesOf(p).find((x) => x.phase === TIERS_PAGE).id;
-    expect(lexicalChoice(p, id, 'gloss')).toBeNull();
-    expect(lexicalChoice(p, id, 'pos')).not.toBeNull();
+    const gl = pagesOf(p)
+      .find((x) => x.id === id)
+      .questions.find((q) => q.tier === 'gl');
+    expect(lexicalChoice(p, id, 'gloss').value).toBeUndefined();
+    // Next with no answer: a new field, never a second gloss.
+    expect(glossFields(wizardSession(nextAll(p)))).toEqual([]);
+    const v = chooseLexical(p, id, 'gloss', gl.row);
+    expect(wizardSession(v).fieldNames[gl.row]).toBe('Gloss');
+    expect(glossFields(wizardSession(v))).toEqual(['Gloss']);
+    expect(lexicalChoice(v, id, 'gloss').value).toBe(gl.row);
+    // None: the tier leaves the project's field for its own new one.
+    const u = chooseLexical(v, id, 'gloss', null);
+    expect(wizardSession(u).fieldNames[gl.row]).toBe('gl');
+    expect(glossFields(wizardSession(u))).toEqual([]);
+    expect(lexicalChoice(u, id, 'gloss').value).toBeNull();
+    // The row put in the project's field is the same answer.
+    const r = answerRow(p, gl.row, { role: ROLES.MORPH_FIELD, name: 'Gloss' });
+    expect(lexicalChoice(r, id, 'gloss').value).toBe(gl.row);
   });
 
   it('are not asked where the layout has no morphemes', () => {

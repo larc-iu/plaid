@@ -694,6 +694,21 @@ describe('the gloss', () => {
     expect(s.fieldNames[keyOf(w, 'gl')]).toBe('gl');
   });
 
+  it('answered in a project with a gloss field of its own, fills that field', () => {
+    const w = addFiles(
+      startWizard({ fields: { ...FIELDS, Morpheme: ['Gloss'] }, glossField: 'Gloss' }),
+      [eaf()],
+    );
+    const r = turnRequest(w);
+    const gl = r.data.questions.find((q) => q.tier === 'gl');
+    expect(gl.choices).toContainEqual({ value: 'gloss', name: 'Gloss' });
+    const got = applyTurn(w, { say: '', answers: [{ question: qid(r, 'gl'), value: 'gloss' }] }, r);
+    expect(got.dropped).toBe(0);
+    const s = wizardSession(got.wizard);
+    expect(s.gloss).toEqual([keyOf(w, 'gl')]);
+    expect(s.fieldNames[keyOf(w, 'gl')]).toBe('Gloss');
+  });
+
   it('is refused on a tier that does not offer it', () => {
     const w = wizard();
     const r = turnRequest(w);
