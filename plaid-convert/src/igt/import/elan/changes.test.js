@@ -118,6 +118,40 @@ describe('the changes of an import', () => {
     });
   });
 
+  it('counts a change said once for each file, its message with no count, in every file', () => {
+    // RP12 F12: "1 file: placeholder times not imported" named five files.
+    const files = ['a', 'b', 'c'].map((n) => ({
+      ...readEaf(eaf(n), `${n}.eaf`),
+      placeholderTimes: true,
+    }));
+    const build = sessionBuild(tableSession(picked(files)), {
+      media: matchMediaFiles(files, []),
+    });
+    const times = buildChanges(build).find((c) => c.kind === CHANGE.PLACEHOLDER_TIMES);
+    expect(times).toMatchObject({ n: 3, items: [{ n: 3, files: ['a.eaf', 'b.eaf', 'c.eaf'] }] });
+  });
+
+  it('counts the text of a tier set to Times only among the values left out', () => {
+    // RP12 F2: a Times only tier's times are kept, its text nowhere.
+    const xml = eaf('a')
+      .replace(
+        '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+        '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="incl" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+      )
+      .replace(
+        '<TIER TIER_ID="ft"',
+        `<TIER TIER_ID="voice" LINGUISTIC_TYPE_REF="incl" PARENT_REF="tx">${timed('v1', 't1', 't2', 'creaky')}</TIER>\n<TIER TIER_ID="ft"`,
+      );
+    const files = [readEaf(xml, 'a.eaf')];
+    let t = picked(files);
+    const voice = rowsOf(t).find((r) => r.label === 'voice');
+    expect(voice.choices).toContain(BECOMES.TIMES);
+    t = setRow(t, voice.key, { becomes: BECOMES.TIMES });
+    const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
+    const out = buildChanges(build).find((c) => c.kind === CHANGE.LEFT_OUT);
+    expect(out.items).toContainEqual({ names: ['voice'], n: 1, files: ['a.eaf'] });
+  });
+
   it('sums a kind over its tiers, and keeps a warning with no kind as it is', () => {
     const joined = (tier, n) =>
       change(message('{tier} joined in {n} places', { tier, n }), CHANGE.SEVERAL_JOINED, {

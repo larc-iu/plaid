@@ -743,7 +743,12 @@ function lossLines(documents) {
       const plain = typeof text === 'string';
       const { n, ...rest } = plain ? {} : text.values;
       const counted = !plain && typeof n === 'number' && text.message.includes('{n, plural');
-      const key = JSON.stringify(plain ? text : [text.message, counted ? rest : text.values]);
+      // A kind counted once for each file, its message with no count of its
+      // own (placeholder times): the line's count is the files'.
+      const own = plain ? null : text.values.change;
+      const perFile = !counted && typeof own?.n === 'number';
+      const values = perFile ? { ...text.values, change: { ...own, n: null } } : text.values;
+      const key = JSON.stringify(plain ? text : [text.message, counted ? rest : values]);
       const line = lines.get(key);
       if (!line) lines.set(key, { text, documents: [doc.name] });
       else {
@@ -751,6 +756,9 @@ function lossLines(documents) {
           const merged = message(text.message, { ...rest, n: line.text.values.n + n });
           const c = merged.values.change;
           line.text = c ? change(merged, c.kind, { ...c, n: merged.values.n }) : merged;
+        } else if (perFile) {
+          const c = line.text.values.change;
+          line.text = change(line.text, c.kind, { ...c, n: c.n + own.n });
         }
         if (!line.documents.includes(doc.name)) line.documents.push(doc.name);
       }
@@ -786,6 +794,9 @@ export function buildElanBatch(comparison, roles, options = {}) {
     built: buildGroup(group.files, group.nodes, groupRoles(group, roles), {
       ...options,
       fieldNames: groupValues(group, options.fieldNames || {}),
+      // The ELAN screen's table counts a Times only tier's text, which no
+      // document keeps, among the values left out.
+      timesTextLeftOut: Boolean(comparison.structural),
       notChosen: groupValues(
         group,
         Object.fromEntries([...(options.notChosen ?? [])].map((k) => [k, true])),
@@ -1086,7 +1097,8 @@ function buildGroup(files, nodes, roles, options = {}) {
     for (const tier of eaf.tiers) {
       const node = nodes.find((n) => n.tierIds?.includes(tier.id));
       const key = node ? node.key : null;
-      if (key && (roles[key] ?? ROLES.OFF) !== ROLES.OFF) continue;
+      const role = key ? (roles[key] ?? ROLES.OFF) : ROLES.OFF;
+      if (role !== ROLES.OFF && !(options.timesTextLeftOut && role === ROLES.ALIGNMENT)) continue;
       // A row not chosen yet is not left out: the import waits for it.
       if (key && options.notChosen?.[key]) continue;
       const filled = tier.annotations.filter((a) => String(a.value ?? '').trim()).length;
