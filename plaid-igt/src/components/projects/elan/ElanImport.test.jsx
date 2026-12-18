@@ -704,6 +704,25 @@ describe('the ELAN import with an assistant', () => {
     expect(stateText({ phase: 'writing', chars: 9 }, { counts: false })).toBe('writing');
   });
 
+  it('keeps a row set to Sentences that holds no text in place, its problem beside it, never in the fold', async () => {
+    // code: a top tier on the sentences' times with a blank annotation.
+    const blank = eaf().replace(
+      '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+      '<TIER TIER_ID="code" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="c1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE> </ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+    );
+    await open([new File([blank], 'a.eaf')]);
+    expect(becomes('code')).not.toBeNull();
+    // Its one annotation holds no text: never "No annotations", which is
+    // for a tier with none.
+    expect(text()).toContain('Empty annotations');
+    expect(text()).not.toContain('No annotations');
+    await onSelect(becomes('code'), 'sentences');
+    expect(text()).toContain('holds no text');
+    // In place, not in the closed fold.
+    expect(becomes('code')).not.toBeNull();
+    expect(becomes('code').value).toBe('sentences');
+  });
+
   it('says one message for the first read: what each structure set, and those with no change', async () => {
     services.list = [ASSISTANT];
     requests.answers.push((data) => ({

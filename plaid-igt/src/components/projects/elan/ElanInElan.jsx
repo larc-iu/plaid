@@ -15,7 +15,7 @@ import { cn } from '@ui/lib/utils';
 import { listOf, t } from '@ui/lib/i18n.js';
 import { BECOMES, BY, NAMED } from '@/import/elan/table';
 import { tierIdsIn } from '@/import/elan/schema';
-import { openAtFirst, overviewSections } from '@/import/elan/samples';
+import { foldedOut, openAtFirst, overviewSections } from '@/import/elan/samples';
 import { SetByAssistant } from './ElanTableAssistant.jsx';
 import { becomesLabel, LEFT_OUT_LABEL } from './becomesLabels.js';
 
@@ -100,7 +100,7 @@ const SAMPLE_TRACK = '16rem';
  * stretch (samples.js rowSamples), one after another as ELAN boxes them, cut at
  * the end of its cell.
  */
-const Sample = ({ sample, off }) => {
+const Sample = ({ sample, off, annotations: count }) => {
   const annotations = sample.tiers
     .flatMap((id) => sample.stretch?.tiers[id] ?? [])
     .filter((a) => a.value.trim())
@@ -127,7 +127,12 @@ const Sample = ({ sample, off }) => {
             </span>
           ))
         ) : (
-          <span className="text-[11px] text-muted-foreground">{t('No annotations')}</span>
+          // "No annotations" only for a tier with none in any file: one
+          // whose annotations hold no text says so (samples.js shows any
+          // annotation with text).
+          <span className="text-[11px] text-muted-foreground">
+            {count ? t('Empty annotations') : t('No annotations')}
+          </span>
         )}
       </div>
     </div>
@@ -218,7 +223,7 @@ const TierRow = ({
       </div>
       {sample ? (
         <>
-          <Sample sample={sample} off={off} />
+          <Sample sample={sample} off={off} annotations={r.row.annotationCount} />
           <FileCount sample={sample} />
         </>
       ) : (
@@ -346,8 +351,9 @@ export const ElanInElan = ({
   // The rows the fixed rules leave out fold, whatever they are set to. A row
   // set to Leave out by a person or the assistant stays in place, dimmed,
   // so that no row moves under the hand.
-  const kept = rows.filter((r) => r.preset !== BECOMES.OUT);
-  const out = rows.filter((r) => r.preset === BECOMES.OUT);
+  // A row set to something, or with a problem, is never in the closed fold.
+  const out = rows.filter((r) => foldedOut(r, problemsOf(r.key)));
+  const kept = rows.filter((r) => !out.includes(r));
   const reasons = [...new Set(out.map((r) => r.why).filter(Boolean))].map((w) =>
     t(LEFT_OUT_LABEL[w]),
   );
@@ -534,7 +540,7 @@ export const ElanInElan = ({
  * on a row stays open, its triangle off.
  */
 const Sections = ({ rows, samples, problemsOf, sectionsOpen, onSection, row }) => {
-  const sections = overviewSections(rows);
+  const sections = overviewSections(rows, problemsOf);
   const first = openAtFirst(sections, (key) => samples[key]?.files.length ?? 0);
   return sections.map((s) => {
     const forced = s.rows.some((r) => problemsOf(r.key).length > 0);

@@ -156,12 +156,20 @@ export function batchOpening(t) {
 export const OVERVIEW_OPEN_ROWS = 25;
 
 /**
+ * Whether a row folds into "left out": the fixed rules leave it out and it
+ * is still set so, with no problem to fix (`problems`, its blocking ones). A
+ * row set to anything else, or with a problem, is shown in place.
+ */
+export const foldedOut = (row, problems = []) =>
+  row.preset === BECOMES.OUT && row.becomes === BECOMES.OUT && problems.length === 0;
+
+/**
  * The Overview's sections: one for each top tier, with every row under it,
  * in tree order, `[{key, label, rows}]`, `key` and `label` the top tier's.
- * Only the rows the fixed rules keep (`preset` not Leave out): those they
- * leave out fold apart, under the sections. `rows` are rowsOf's, all of them.
+ * Only the rows not folded into "left out" (foldedOut, `problemsOf(key)`
+ * a row's blocking problems). `rows` are rowsOf's, all of them.
  */
-export function overviewSections(rows) {
+export function overviewSections(rows, problemsOf = () => []) {
   const byKey = new Map(rows.map((r) => [r.key, r]));
   const topOf = (r) => {
     let at = r;
@@ -171,7 +179,7 @@ export function overviewSections(rows) {
   const out = [];
   const at = new Map();
   for (const r of rows) {
-    if (r.preset === BECOMES.OUT) continue;
+    if (foldedOut(r, problemsOf(r.key))) continue;
     const top = topOf(r);
     if (!at.has(top.key)) {
       at.set(top.key, { key: top.key, label: top.label, rows: [] });

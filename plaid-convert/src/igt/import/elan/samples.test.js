@@ -3,6 +3,7 @@ import { readEaf } from './readEaf.js';
 import { addFiles, rowsOf, startTable } from './table.js';
 import {
   batchOpening,
+  foldedOut,
   openAtFirst,
   overviewSections,
   OVERVIEW_OPEN_ROWS,
@@ -153,6 +154,7 @@ describe('the Overview’s sections', () => {
     label: key,
     parentKey,
     preset,
+    becomes: preset,
   });
 
   it('are one for each top tier with every row under it, without the rows left out', () => {
@@ -260,5 +262,38 @@ describe('a FLEx-shaped file, its words on time slots with no time', () => {
     const samples = rowSamples(t);
     expect(shown(samples[keyOf(t, 'pos')]).length).toBeGreaterThan(0);
     expect(shown(samples[keyOf(t, 'gl')]).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the "left out" fold', () => {
+  const r = (key, preset, becomes, parentKey = null) => ({
+    key,
+    label: key,
+    parentKey,
+    preset,
+    becomes,
+  });
+
+  it('holds only a row left out by the rules and still so, with no problem', () => {
+    expect(foldedOut(r('a', 'out', 'out'))).toBe(true);
+    // Set to something else by a person: in place.
+    expect(foldedOut(r('a', 'out', 'sentences'))).toBe(false);
+    // A problem to fix: in place.
+    expect(foldedOut(r('a', 'out', 'out'), ['“a” holds no text.'])).toBe(false);
+    expect(foldedOut(r('a', 'onSentence', 'onSentence'))).toBe(false);
+  });
+
+  it('gives a section to a top row a person set, though the rules leave it out', () => {
+    const rows = [
+      r('tx', 'sentences', 'sentences'),
+      r('code', 'out', 'sentences'),
+      r('id', 'out', 'out'),
+    ];
+    expect(overviewSections(rows).map((x) => x.key)).toEqual(['tx', 'code']);
+    expect(overviewSections(rows, (k) => (k === 'id' ? ['x'] : [])).map((x) => x.key)).toEqual([
+      'tx',
+      'code',
+      'id',
+    ]);
   });
 });

@@ -443,3 +443,25 @@ test('the Overview’s and a Structure tab’s header labels start where their c
   await expect.poll(async () => (await headerGaps(page)).length).toBe(2);
   await page.screenshot({ path: `${shots}/header-1280-structure.png` });
 });
+
+test('a top tier with no text set to Sentences stays in place with its problem, never in the closed fold', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  const projectId = await newElanProject(page, `elan blank top ${Date.now()}`);
+  projectIds.push(projectId);
+  const blank = Buffer.from(
+    eaf('Phrase')
+      .toString()
+      .replace(
+        '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+        '<TIER TIER_ID="code" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="c1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE> </ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+      ),
+  );
+  await chooseFiles(page, [file('a.eaf', blank), file('b.eaf', eaf('Phrase'))]);
+  await toTable(page);
+  await becomes(page, 'code').selectOption('sentences');
+  await expect(page.getByText(/.code. holds no text/).first()).toBeVisible();
+  await expect(becomes(page, 'code')).toBeVisible();
+  await expect(becomes(page, 'code')).toHaveValue('sentences');
+});
