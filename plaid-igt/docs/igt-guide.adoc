@@ -2142,6 +2142,8 @@ Its answers are listed under its question, each tier with what it becomes, and t
 **Choose myself** keeps its answers and opens the steps, and **Ask the assistant** on a step hands them back.
 When no question is left, the import goes to **Review**.
 If the assistant gives no answer, the import says so and opens the next step.
+The assistant does not change the files' contents.
+What looks to it like it needs cleaning, such as pause marks standing as words, is listed under **To clean up** when the import is complete, and **Clean up** opens the project's **Assistant** tab with a first message written from that list, to send there.
 The assistant is sent each tier's name, its number of annotations, a few of its values, the project's field names, the names of up to three files a question is about when the files' tiers differ, and the answers so far.
 
 On **Review**, every row can be changed, also to a role no step asked about:
