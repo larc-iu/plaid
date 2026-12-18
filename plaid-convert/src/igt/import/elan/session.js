@@ -384,8 +384,12 @@ export const setName = (s, key, name) => ({
   namesChosen: new Set([...s.namesChosen, key]),
 });
 
-/** What refuses the mapping as it stands (validateBatch). */
-export const sessionProblems = (s) => (s.comparison ? validateBatch(s.comparison, s.roles) : []);
+/**
+ * What refuses the mapping as it stands (validateBatch), and the problems the
+ * wizard found (wizardSession's `problems`).
+ */
+export const sessionProblems = (s) =>
+  s.comparison ? [...validateBatch(s.comparison, s.roles), ...(s.problems ?? [])] : [];
 
 /**
  * The near-miss groups nobody has decided yet. The import waits for them. A

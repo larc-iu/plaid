@@ -883,3 +883,140 @@ ${withMorphs ? `${tier('mb', 'mb', 'wd')}${tier('gl', 'gl', 'mb')}${tier('ps', '
     expect(md.words[1].morphemes.map((x) => x.form)).toEqual(['perro', 's']);
   });
 });
+
+describe('a layout with two word tiers of one name beside a layout with one', () => {
+  // Made up, shaped as DoReCo's guri1247 FM14 and port1286 files are. In
+  // two.eaf speaker A's words `wd@A` are in time with sounds `ph@A` under
+  // them and speaker B's words `wd@B` divide B's sentences: two tiers `wd`
+  // of different types under the sentences `ref`. In one.eaf the words `wd`
+  // are in time, of A's type, with morphemes `mb` and glosses `gl` under them.
+  const slot = [];
+  let n = 0;
+  const span = (from, to, value) => {
+    const id = `s${++n}`;
+    slot.push(
+      `<TIME_SLOT TIME_SLOT_ID="${id}a" TIME_VALUE="${from}"/><TIME_SLOT TIME_SLOT_ID="${id}b" TIME_VALUE="${to}"/>`,
+    );
+    return `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${id}a" TIME_SLOT_REF2="${id}b"><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+  };
+  const on = (ref, value) =>
+    `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="r${++n}" ANNOTATION_REF="${ref}"><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+  const sub = (ref, value, prev) =>
+    `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="d${++n}" ANNOTATION_REF="${ref}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+  const TYPES = `<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="ref" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="tx" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="wd" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="subd" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="mb" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="ph" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="gl" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>`;
+  const doc = (name, tiers) => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${slot.join('')}</TIME_ORDER>
+${tiers}
+${TYPES}
+</ANNOTATION_DOCUMENT>`;
+    slot.length = 0;
+    return readEaf(xml, name);
+  };
+  const tier = (id, type, parent, anns) =>
+    `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="${type}"${parent ? ` PARENT_REF="${parent}"` : ''}${id.includes('@') ? ` PARTICIPANT="${id.split('@')[1]}"` : ''}>${anns.join('')}</TIER>`;
+  const two = (() => {
+    const refA = span(0, 2000, '1');
+    const idA = `s${n}`;
+    const txA = on(idA, 'los perros');
+    const wdA = [span(0, 900, 'los'), span(1000, 2000, 'perros')];
+    const phA = [
+      span(0, 300, 'l'),
+      span(300, 600, 'o'),
+      span(600, 900, 's'),
+      span(1000, 1500, 'p'),
+    ];
+    const refB = span(3000, 4000, '2');
+    const idB = `s${n}`;
+    const txB = on(idB, 'el gato');
+    const w1 = sub(idB, 'el');
+    const w2 = sub(idB, 'gato', `d${n}`);
+    return doc(
+      'two.eaf',
+      [
+        tier('ref@A', 'ref', null, [refA]),
+        tier('tx@A', 'tx', 'ref@A', [txA]),
+        tier('wd@A', 'wd', 'ref@A', wdA),
+        tier('ph@A', 'ph', 'wd@A', phA),
+        tier('ref@B', 'ref', null, [refB]),
+        tier('tx@B', 'tx', 'ref@B', [txB]),
+        tier('wd@B', 'subd', 'ref@B', [w1, w2]),
+      ].join('\n'),
+    );
+  })();
+  const one = (() => {
+    const ref = span(0, 2000, '1');
+    const id = `s${n}`;
+    const tx = on(id, 'los perros');
+    const wd = [span(0, 900, 'los'), span(1000, 2000, 'perros')];
+    const mb = [
+      span(0, 400, 'lo'),
+      span(400, 900, '-s'),
+      span(1000, 1600, 'perro'),
+      span(1600, 2000, '-s'),
+    ];
+    const gl = ['the', 'PL', 'dog', 'PL'].map((g, i) => on(`s${n - 3 + i}`, g));
+    return doc(
+      'one.eaf',
+      [
+        tier('ref', 'ref', null, [ref]),
+        tier('tx', 'tx', 'ref', [tx]),
+        tier('wd', 'wd', 'ref', wd),
+        tier('mb', 'mb', 'wd', mb),
+        tier('gl', 'gl', 'mb', gl),
+      ].join('\n'),
+    );
+  })();
+  const counts = (w) =>
+    Object.fromEntries(
+      build(w).documents.map((d) => [
+        d.id,
+        [d.words.length, d.words.reduce((k, x) => k + (x.morphemes?.length ?? 0), 0)],
+      ]),
+    );
+
+  it('builds each file alone with its words', () => {
+    expect(counts(nextAll(addFiles(startWizard(), [one])))['one.eaf']).toEqual([2, 4]);
+    const alone = nextAll(addFiles(startWizard(), [two]));
+    expect(sessionProblems(wizardSession(alone))).toEqual([]);
+  });
+
+  it('asks the other layout its own words, and builds it with them', () => {
+    // two.eaf first: its larger layout (a second copy) comes first, as
+    // guri1247 does beside port1286.
+    const twoAgain = { ...two, fileName: 'two2.eaf' };
+    const w = nextAll(addFiles(startWizard(), [two, twoAgain, one]));
+    const words = questionsOf(w).filter((q) => q.kind === QUESTION.WORDS);
+    expect(words.map((q) => q.files.join())).toEqual(['two.eaf,two2.eaf', 'one.eaf']);
+    expect(sessionProblems(wizardSession(w))).toEqual([]);
+    // Each file as it builds alone.
+    const twoAlone = counts(nextAll(addFiles(startWizard(), [two])))['two.eaf'];
+    expect(counts(w)).toEqual({ 'two.eaf': twoAlone, 'two2.eaf': twoAlone, 'one.eaf': [2, 4] });
+  });
+});
+
+describe('words another layout answered as something else', () => {
+  // a.eaf has no morphemes, b.eaf has them: both share `utt` and `wd`, and
+  // the Words step is asked once, for a.eaf.
+  const w = addFiles(startWizard(), [eaf('a.eaf', { drop: ['mb', 'gl'] }), eaf('b.eaf')]);
+
+  it('is a problem naming the tier and the files, never words lost without a word', () => {
+    const words = questionsOf(w).filter((q) => q.kind === QUESTION.WORDS);
+    expect(words.map((q) => q.files)).toEqual([['a.eaf']]);
+    const v = nextAll(answer(w, words[0].id, null));
+    const problems = sessionProblems(wizardSession(v));
+    expect(problems).toHaveLength(1);
+    expect(problems[0].values).toEqual({ tier: 'wd', files: 'b.eaf' });
+    expect(build(v)).toBeNull();
+    // Words again, and there is none.
+    expect(sessionProblems(wizardSession(nextAll(w)))).toEqual([]);
+  });
+});

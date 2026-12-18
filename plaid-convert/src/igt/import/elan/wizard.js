@@ -52,11 +52,13 @@ import {
   isSegmentNumberTier,
   likeliestWords,
   NAMED_ROLES,
+  namedFiles,
   nodeLabel,
   ROLES,
   SCOPE_OF_ROLE,
 } from './schema.js';
 import { defaultFieldName } from './buildDocuments.js';
+import { message } from '../../../messages.js';
 
 /** The kinds of question, the prefix of each question's id. */
 export const QUESTION = Object.freeze({
@@ -238,6 +240,7 @@ function replay(w, { upTo = null } = {}) {
     names: { ...s.fieldNames },
     textFrom: {},
     gloss: new Set(),
+    problems: [],
   };
   if (!s.comparison) return out;
   const rows = s.comparison.nodes;
@@ -288,6 +291,8 @@ function replay(w, { upTo = null } = {}) {
   const glossed = new Map();
   let glossName = w.options.glossField ?? null;
   const groups = s.comparison.groups;
+  // The likeliest words of layouts whose Words step another layout's was.
+  const lost = [];
   groups.forEach((group, gi) => {
     const mine = new Set(group.rowOf.values());
     const own = rows.filter((r) => mine.has(r.key));
@@ -364,6 +369,18 @@ function replay(w, { upTo = null } = {}) {
     const spineUnder = (sentence) => {
       const words = spineStep(QUESTION.WORDS, sentence, ROLES.WORD);
       spineStep(QUESTION.MORPHEMES, words, ROLES.MORPHEME);
+      // Words this layout was not asked about, since an earlier layout's
+      // step offered its tiers, and that came to no words here: the tier
+      // that would be its words is a problem, never words lost unsaid.
+      if (words || !sentence) return;
+      const id = `${QUESTION.WORDS}:${layout}/${sentence.key}`;
+      if (out.questions.some((q) => q.id === id)) return;
+      const likely = likeliestWords(
+        own.filter(
+          (r) => r.parentKey === sentence.key && r.annotationCount > 0 && isSubdivisionLike(r),
+        ),
+      );
+      if (likely) lost.push({ row: likely.key, files });
     };
     spineUnder(has(ROLES.UTTERANCE));
 
@@ -479,6 +496,18 @@ function replay(w, { upTo = null } = {}) {
         if (value.gloss) out.gloss.add(key);
         else out.gloss.delete(key);
       } else if (kind === 'text') out.textFrom[key] = value;
+    }
+    for (const { row, files } of lost) {
+      if (roles[row] === ROLES.WORD) continue;
+      out.problems.push(
+        message(
+          '“{tier}” holds the words of {files}, but is answered as something else for other files.',
+          {
+            tier: nodeLabel(byKey.get(row)),
+            files: namedFiles(files),
+          },
+        ),
+      );
     }
   }
   return out;
@@ -656,7 +685,7 @@ export function wizardSession(w, { preview = false } = {}) {
   const s = w.session;
   if (!s.comparison) return s;
   const upTo = preview && w.at !== REVIEW_STEP ? (w.at === FILES_STEP ? '' : w.at) : null;
-  const { roles, names, textFrom, questions, gloss } = replay(w, { upTo });
+  const { roles, names, textFrom, questions, gloss, problems } = replay(w, { upTo });
   const keys = s.comparison.nodes.map((n) => n.key);
   const out = {
     ...s,
@@ -666,6 +695,7 @@ export function wizardSession(w, { preview = false } = {}) {
     namesChosen: new Set(keys),
     textFrom,
     gloss: [...gloss].filter((key) => roles[key] === ROLES.MORPH_FIELD),
+    problems,
   };
   const step = upTo ? questions.find((q) => q.id === upTo) : null;
   if (step?.group == null || step.groups < 2) return out;
