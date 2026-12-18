@@ -1005,13 +1005,12 @@ export function suggestRoles(nodes) {
     return null;
   };
   // A tier with several annotations under one parent annotation (sounds
-  // under a morpheme, words under a sentence) is no one value of each and is
-  // left out: a field of it keeps them joined (buildDocuments.js), which is
-  // for a person to choose.
+  // under a morpheme, a doubled gloss) is suggested as any other: a field of
+  // it keeps them joined, and the build says so (buildDocuments.js).
   for (const node of nodes) {
     if (roles[node.key] !== ROLES.OFF) continue;
     const flex = parseElanFlexTierName(node.baseName);
-    if (isSegmentNumberTier(node) || node.manyPerParent) continue;
+    if (isSegmentNumberTier(node)) continue;
     const scope = scopeOfAnchor(node);
     const spelling = flex?.level === 'word' && flex.itemType === 'txt';
     if ((spelling || hintFor(node) === ROLES.ORTHOGRAPHY) && scope === ROLES.WORD_FIELD) {

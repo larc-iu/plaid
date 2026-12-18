@@ -340,7 +340,7 @@ describe('a tier with several annotations under one parent', () => {
     ].join('\n'),
   );
 
-  it('is left out by default, and keeps every value when chosen as a field', () => {
+  it('keeps every value, joined, as a field', () => {
     let s = sessionOf(readEaf(SOUNDS, 'q.eaf'));
     expect(roleOf(s, 'ft')).toBe(ROLES.SENTENCE_FIELD);
     expect(s.comparison.nodes.find((n) => n.baseName === 'ph').manyPerParent).toBe(true);
@@ -373,7 +373,8 @@ ${Object.values(TYPES).join('')}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTR
     expect(morphemes.candidates).toHaveLength(1);
     expect(morphemes.value).toBeNull();
     const s = wizardSession(w);
-    expect(s.roles[s.comparison.nodes.find((n) => n.baseName === 'ph').key]).toBe(ROLES.OFF);
+    // A word field instead, its sounds under each word joined.
+    expect(s.roles[s.comparison.nodes.find((n) => n.baseName === 'ph').key]).toBe(ROLES.WORD_FIELD);
   });
 });
 
@@ -499,7 +500,7 @@ describe('two tiers of one layout, a field taken', () => {
 });
 
 describe('a tier with several values per unit, as the wizard asks it', () => {
-  it('is asked left out, and says why', () => {
+  it('is asked as any other, and says so', () => {
     const SOUNDS = eafOf(
       { t1: 0, t2: 1000 },
       [
@@ -513,7 +514,7 @@ describe('a tier with several values per unit, as the wizard asks it', () => {
     const w = addFiles(startWizard(), [readEaf(SOUNDS, 'q.eaf')]);
     const q = questionsOf(w).find((x) => x.kind === QUESTION.TIER && x.tier === 'ph');
     expect(q?.several).toBe(true);
-    expect(q.value).toEqual({ role: ROLES.OFF });
+    expect(q.value).toEqual({ role: ROLES.SENTENCE_FIELD, name: 'ph' });
     expect(questionsOf(w).find((x) => x.tier === 'ps').several).toBeUndefined();
   });
 });
@@ -577,5 +578,37 @@ describe('the losses of a batch', () => {
         ['a', 'b'],
       ],
     ]);
+  });
+});
+
+describe('a gloss tier with two values under one morpheme', () => {
+  const DOUBLED = eafOf(
+    { t1: 0, t2: 1000 },
+    [
+      tier('tx', 'top', null, [timed('a1', 't1', 't2', 'ab c')]),
+      tier('wd', 'sub', 'tx', [ref('w1', 'a1', 'ab'), ref('w2', 'a1', 'c', 'w1')]),
+      tier('mb', 'sub', 'wd', [ref('m1', 'w1', 'ab'), ref('m2', 'w2', 'c')]),
+      tier('gl', 'sub', 'mb', [
+        ref('g1', 'm1', 'one'),
+        ref('g2', 'm1', 'two', 'g1'),
+        ref('g3', 'm2', 'three'),
+      ]),
+    ].join('\n'),
+  );
+
+  it('keeps its preselection, its values joined and counted', () => {
+    let w = addFiles(startWizard(), [readEaf(DOUBLED, 'g.eaf')]);
+    for (let i = 0; i < 20 && w.at !== REVIEW_STEP; i += 1) w = next(w);
+    const s = wizardSession(w);
+    expect(roleOf(s, 'gl')).toBe(ROLES.MORPH_FIELD);
+    expect(roleOf(sessionOf(readEaf(DOUBLED, 'g.eaf')), 'gl')).toBe(ROLES.MORPH_FIELD);
+    const build = sessionBuild(s, { media });
+    expect(build.documents[0].words.map((x) => x.morphemes[0]?.fields.gl ?? null)).toEqual([
+      'one two',
+      'three',
+    ]);
+    expect(losses(build)).toContain(
+      'gl has several values under one annotation in 1 place. They are joined with a space.',
+    );
   });
 });

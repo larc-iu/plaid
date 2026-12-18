@@ -207,7 +207,7 @@ function readExamples(s, row, n) {
 // `group`, as a candidate of that layout's step, the count is the layout's
 // own, not the row's across layouts (a tier question covers the row).
 // `several` where the tier has more than one value under one annotation of
-// its parent (left out unless chosen).
+// its parent (a field of it joins them).
 const tierOf = (s, row, group) => {
   const node = group?.nodes.find((n) => group.rowOf.get(n.key) === row.key);
   return {
@@ -523,7 +523,7 @@ function replay(w, { upTo = null } = {}) {
         ? rare === ROLES.ORTHOGRAPHY
           ? { role: rare, name: suggestedName }
           : { role: rare }
-        : (suggested === ROLES.OFF && sameAnchor) || row.manyPerParent
+        : suggested === ROLES.OFF && sameAnchor
           ? { role: ROLES.OFF }
           : { role, name: suggestedName };
       // The new field: named as suggested when the suggestion is no field

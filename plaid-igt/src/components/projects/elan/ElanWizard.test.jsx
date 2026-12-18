@@ -530,14 +530,12 @@ describe('the fix round of the review', () => {
     expect(card().textContent).not.toContain('These tiers are read into one field');
   });
 
-  it('says why a tier with several values per unit is left out', async () => {
+  it('imports a tier with several values per unit as preselected, unmarked', async () => {
     await openWith([new File([eaf({ several: true })], 'a.eaf')]);
     for (let i = 0; i < 10 && title() !== 'Other tiers'; i += 1) await press('Next');
     const rows = [...card().querySelectorAll('tbody')];
-    const left = rows.find((b) => b.textContent.startsWith('Left out'));
-    expect(left.textContent).toContain('sv');
-    expect(left.textContent).toContain('several values per unit');
     const imported = rows.find((b) => b.textContent.startsWith('Imported'));
+    expect(imported.textContent).toContain('sv');
     expect(imported.textContent).not.toContain('several values per unit');
   });
 

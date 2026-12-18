@@ -941,11 +941,11 @@ describe('a turn about one layout', () => {
 });
 
 describe('a tier with several values per unit', () => {
-  it('is sent so, left out as preselected', () => {
+  it('is sent so, a field as preselected', () => {
     const r = turnRequest(wizard({ several: true }));
     const sv = r.data.questions.find((q) => q.tier === 'sv');
     expect(sv.severalPerUnit).toBe(true);
-    expect(sv.preselected).toEqual({ value: 'skip' });
+    expect(sv.preselected).toEqual({ value: 'sentence field', name: 'sv' });
     expect(r.data.questions.find((q) => q.tier === 'ft').severalPerUnit).toBeUndefined();
     expect(TURN_TASK).toContain('`severalPerUnit`');
   });
