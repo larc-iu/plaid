@@ -62,7 +62,7 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
   // The step a failed turn left the person on, where the line says so.
   const [failedAt, setFailedAt] = useState(null);
   const conversation = useRef([]);
-  // What the turns noticed, the latest list of each layout (keepNoticed).
+  // What the turns noticed, by layout, each turn adding (keepNoticed).
   const [noticed, setNoticed] = useState({});
   const out = useRef(null);
   useEffect(() => () => out.current?.abort(), []);

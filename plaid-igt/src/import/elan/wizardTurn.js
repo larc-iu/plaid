@@ -41,6 +41,8 @@ export const REPLY_CHARS = 500;
 export const NOTICED_ITEMS = 4;
 export const NOTICED_CHARS = 100;
 export const NOTICED_EXAMPLE_CHARS = 40;
+/** The most things noticed kept in all, over every layout. */
+export const NOTICED_TOTAL = 8;
 /** How many file names a question carries, beside the count of the rest. */
 const FILE_NAMES = 3;
 /**
@@ -73,7 +75,7 @@ Each turn:
 - Answer in \`answers\` every open question you are sure of. Of the rest, answer one or two with your best guess and ask about them in \`say\`. Use only the question ids and values given.
 - \`say\` is at most two short sentences, in the language whose code is \`language\`. Plain everyday words. Name a tier by its name and show what you mean with one of its example values in quotes. Your answers are already on the screen: do not list them again. When you are sure of everything you answer and \`moreQuestions\` is false, ask only whether the sentence shown looks right.
 - When the person wrote to you, \`proposed\` holds your answers from before, which stand: answer the person in \`say\` and give in \`answers\` only what changes.
-- \`noticed\`: only when something in the examples truly looks like it will need cleaning after the import, such as pause marks standing as words ("<p:>"), markers wrapped around words ("<<pr>O>"), two languages mixed in one tier, or glosses that do not line up with their morphemes. Each is \`what\`, a few plain words in the language whose code is \`language\`, and \`example\`, one example value as it is written. Give the whole list for these files on each turn, or none. You cannot change the data yourself: never offer to, and never mention this list in \`say\`.
+- \`noticed\`: only when something in the examples truly looks like it will need cleaning after the import, such as pause marks standing as words ("<p:>"), markers wrapped around words ("<<pr>O>"), two languages mixed in one tier, or glosses that do not line up with their morphemes. Each is \`what\`, a few plain words in the language whose code is \`language\`, and \`example\`, one example value as it is written. Give what these examples show, or none: what earlier turns noticed is kept. You cannot change the data yourself: never offer to, and never mention this list in \`say\`.
 - Never write the words tier type, linguistic type, stereotype, constraint, role, schema or node, and never an id such as q2 or t3. Never explain how the import or this tool works. Never greet, thank, apologise or sum up.`;
 
 // What a tier can become, as the assistant reads and writes it.
@@ -512,17 +514,22 @@ export function applyTurn(w, reply, request) {
   };
 }
 
+// Control characters and the characters that turn the writing direction.
+const UNSEEN = /[\p{Cc}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+/** A text as one line: no control or direction characters, spaces as one. */
+const oneLine = (text) => text.replace(UNSEEN, ' ').replace(/\s+/gu, ' ').trim();
+
 /**
  * The things an answer noticed, as plain `{what, example}`: at most
- * NOTICED_ITEMS, each part trimmed and cut to its length, one without words
- * or without an example dropped, and each once.
+ * NOTICED_ITEMS, each part one line (oneLine) cut to its length, one without
+ * words or without an example dropped, and each once.
  */
 function noticedOf(given) {
   const out = [];
   for (const x of Array.isArray(given) ? given : []) {
     if (!x || typeof x.what !== 'string' || typeof x.example !== 'string') continue;
-    const what = cut(x.what.trim(), NOTICED_CHARS);
-    const example = cut(x.example.trim(), NOTICED_EXAMPLE_CHARS);
+    const what = cut(oneLine(x.what), NOTICED_CHARS);
+    const example = cut(oneLine(x.example), NOTICED_EXAMPLE_CHARS);
     if (!what || !example) continue;
     if (out.some((y) => y.what === what && y.example === example)) continue;
     out.push({ what, example });
@@ -531,26 +538,43 @@ function noticedOf(given) {
   return out;
 }
 
+// `list` with each of `more` it does not have, up to `max` in all.
+const joined = (list, more, max) => {
+  const out = [...list];
+  for (const x of more) {
+    if (out.length >= max) break;
+    if (!out.some((y) => y.what === x.what && y.example === x.example)) out.push(x);
+  }
+  return out;
+};
+
 /**
- * What was noticed, by layout, with a turn's list in place of what the turns
- * before said about its layout (`turn` is applyTurn's result).
+ * What was noticed, by layout, with a turn's list added to what the turns
+ * before noticed about its layout, each thing once, the first NOTICED_ITEMS
+ * kept (`turn` is applyTurn's result). Only None clears it, or the layout's
+ * files leaving the batch (noticedNow).
  */
-export const keepNoticed = (byLayout, turn) => ({
-  ...byLayout,
-  [turn.layout ?? '']: turn.noticed ?? [],
-});
+export const keepNoticed = (byLayout, turn) => {
+  const layout = turn.layout ?? '';
+  return {
+    ...byLayout,
+    [layout]: joined(byLayout[layout] ?? [], turn.noticed ?? [], NOTICED_ITEMS),
+  };
+};
 
 /**
  * Everything noticed about the files the wizard has now, in the order of
- * their layouts, each thing once. A layout whose files are gone is left out.
+ * their layouts, each thing once, the first NOTICED_TOTAL. A layout whose
+ * files are gone is left out, and a turn about the look-alike pairs alone
+ * once the batch has no such pair.
  */
 export function noticedNow(byLayout, w) {
-  const layouts = [...new Set(questionsOf(w).map((q) => q.layout ?? ''))];
-  const out = [];
-  for (const layout of ['', ...layouts]) {
-    for (const x of byLayout[layout] ?? []) {
-      if (!out.some((y) => y.what === x.what && y.example === x.example)) out.push(x);
-    }
+  const questions = questionsOf(w);
+  const layouts = [...new Set(questions.filter((q) => q.layout).map((q) => q.layout))];
+  const pairs = questions.some((q) => q.kind === QUESTION.SAME) ? [''] : [];
+  let out = [];
+  for (const layout of [...pairs, ...layouts]) {
+    out = joined(out, byLayout[layout] ?? [], NOTICED_TOTAL);
   }
   return out;
 }
