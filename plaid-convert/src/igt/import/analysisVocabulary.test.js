@@ -396,7 +396,21 @@ describe('morpheme types from the dashes (owner, 2026-12-18: "Form and gloss, ty
     ]);
   });
 
-  it('links a typed morpheme only to an entry of its type', () => {
+  it('links a typed morpheme to an entry of its form and gloss with no type, its own type first', () => {
+    const untyped = [
+      { id: 'u1', form: 's', metadata: { gloss: 'PL' } },
+      { id: 'u2', form: 's', metadata: { gloss: 'PL', morphType: 'prefix' } },
+    ];
+    const one = [doc([['nas', [['-s', 'PL']]]])];
+    expect(groupAnalysis(one, { ...opts, existing: untyped })[0].item).toBe('u1');
+    const typedToo = [
+      ...untyped,
+      { id: 'u3', form: 's', metadata: { gloss: 'PL', morphType: 'suffix' } },
+    ];
+    expect(groupAnalysis(one, { ...opts, existing: typedToo })[0].item).toBe('u3');
+  });
+
+  it('never links a typed morpheme to an entry of another type', () => {
     const typed = [doc([['kai', [['kai', 'go', 'root']]]])];
     expect(groupAnalysis(typed, { ...opts, existing: FLEX })[0].item).toBeNull();
     expect(groupAnalysis(typed, { ...opts, existing: BULK })[0].item).toBe('b1');

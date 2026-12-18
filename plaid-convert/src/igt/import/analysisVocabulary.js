@@ -144,7 +144,8 @@ const mostFrequent = (map) => {
  * and "=" markers give (`markedType`, as entry writers read them: the owner,
  * 2026-12-18, "Form and gloss, type from the dashes"). A morpheme with no
  * type at all matches the first entry of its form and gloss whatever the
- * entry's type. `form` and `pos` are the most frequent, `uses` each
+ * entry's type, and a typed one with no entry of its type matches the first
+ * of its form and gloss with no type. `form` and `pos` are the most frequent, `uses` each
  * morpheme as `{document, morpheme}`: the document's index and the
  * morpheme's in the document, words in order. A morpheme with no form (its
  * word's text when it has none of its own) or no gloss is in none. The
@@ -155,8 +156,11 @@ export function groupAnalysis(
   { glossFields, posFields = [], existing = null, glossKey },
 ) {
   const known = new Map();
-  // The first entry of each form and gloss, any type, for an untyped morpheme.
+  // The first entry of each form and gloss, any type, for an untyped
+  // morpheme, and the first with no type, for a typed one with no entry of
+  // its type.
   const anyType = new Map();
+  const noType = new Map();
   if (existing?.length) {
     const tree = buildSenseTree(existing);
     for (const item of existing) {
@@ -166,6 +170,7 @@ export function groupAnalysis(
       if (!known.has(key)) known.set(key, item.id);
       const loose = entryKey(item.form, null, gloss);
       if (!anyType.has(loose)) anyType.set(loose, item.id);
+      if (!morphTypeOf(tree, item.id) && !noType.has(loose)) noType.set(loose, item.id);
     }
   }
   const groups = new Map();
@@ -185,7 +190,10 @@ export function groupAnalysis(
         if (!g) {
           g = {
             key,
-            item: (morphType ? known.get(key) : anyType.get(key)) ?? null,
+            item:
+              (morphType
+                ? (known.get(key) ?? noType.get(entryKey(form, null, gloss)))
+                : anyType.get(key)) ?? null,
             morphType,
             gloss,
             forms: new Map(),
