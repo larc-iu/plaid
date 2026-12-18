@@ -87,7 +87,11 @@ export const ElanPlaidPreview = ({ doc, index, lit = null, problems = [] }) => {
   if (!shown) {
     return (
       <p className="text-sm text-muted-foreground">
-        {doc ? t('Not imported.') : t('Nothing to show.')}
+        {!doc
+          ? t('Nothing to show.')
+          : doc.sentences?.length
+            ? t('Not imported.')
+            : t('No sentences: the document is imported empty.')}
       </p>
     );
   }

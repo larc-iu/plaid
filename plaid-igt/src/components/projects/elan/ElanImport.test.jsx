@@ -681,6 +681,16 @@ describe('the ELAN import', () => {
     }
   });
 
+  it('says a file with no sentences is imported empty, in place of the preview', async () => {
+    const empty = eaf().replace(
+      /<ANNOTATION_VALUE>[^<]*<\/ANNOTATION_VALUE><\/ALIGNABLE_ANNOTATION>/,
+      '<ANNOTATION_VALUE></ANNOTATION_VALUE></ALIGNABLE_ANNOTATION>',
+    );
+    await open([new File([empty], 'b.eaf')]);
+    expect(text()).toContain('No sentences: the document is imported empty.');
+    expect(text()).not.toContain('Not imported.');
+  });
+
   it('names the files that share their tiers, and shows each set', async () => {
     await open([
       new File([eaf()], 'a.eaf'),
