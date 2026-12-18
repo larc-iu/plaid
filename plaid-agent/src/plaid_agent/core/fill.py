@@ -22,11 +22,17 @@ request and of a result, which would change a schema's own keywords.
 
 Result data:
     {kind: 'filled', answer}   ``answer`` the tool's arguments, as JSON text
+    {kind: 'unfilled', why}    no answer, ``why`` one of :data:`WHY`, for the
+                               page to say in its own words
+
+Each request with no answer is one line in the service's log, its ``why``
+and nothing of the request or the answer.
 
 A service that takes it advertises ``extras.fill`` = :data:`FILL_PROTOCOL`.
 """
 
 import json
+import logging
 import time
 from dataclasses import replace
 from typing import Any, Callable, Dict, Optional
@@ -34,6 +40,8 @@ from typing import Any, Callable, Dict, Optional
 import litellm
 
 from .agent import ModelConfig, _provider_kwargs, _watched
+
+logger = logging.getLogger(__name__)
 
 #: The op a page sends for one structured answer.
 FILL_OP = 'fill'
@@ -72,14 +80,22 @@ FILL_DROPPED = ('reasoning_effort', 'thinking')
 #: same requests answered in 8 s with this).
 FILL_EFFORT = 'low'
 
-FAILED = 'The assistant gave no answer.'
+#: Why a fill has no answer. ``busy``: the provider was at capacity after
+#: every wait. ``refused``: the provider refused the request. ``timeout``:
+#: no reply in time. ``empty``: the model called no tool. ``cut``: the
+#: answer stopped at the output cap. ``unreadable``: the tool's arguments
+#: are not a JSON object. ``too-long`` and ``bad-request``: the page's
+#: request, refused before any call. ``spend-limit``: the operator's limit.
+#: ``failed``: anything else.
+WHY = ('busy', 'refused', 'timeout', 'empty', 'cut', 'unreadable', 'too-long', 'bad-request',
+       'spend-limit', 'failed')
 TOO_LONG = 'The request is too long.'
 BAD_REQUEST = 'The request has no task, data or schema.'
 
 
 def fill_request(request_data: Dict[str, Any]) -> Optional[tuple]:
     """``(task, data, schema)`` of a fill request, the schema parsed, or a
-    str saying why it is refused."""
+    str saying why it is refused (:data:`TOO_LONG` or :data:`BAD_REQUEST`)."""
     task = request_data.get('task')
     data = request_data.get('data')
     schema_text = request_data.get('schema')
@@ -154,11 +170,14 @@ def fill_call(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], 
         return _fill_patient(cfg, kwargs, cancelled)
 
 
-def fill_answer(resp) -> Optional[Dict[str, Any]]:
-    """The arguments of the answer's call of :data:`FILL_TOOL`, when they
-    are a JSON object, else None."""
+def fill_outcome(resp) -> tuple:
+    """``(answer, None)`` for the arguments of the answer's call of
+    :data:`FILL_TOOL` when they are a JSON object, else ``(None, why)``:
+    ``cut`` for an answer stopped at the output cap, ``unreadable`` for
+    arguments that are not a JSON object, ``empty`` for no call of it."""
     choices = getattr(resp, 'choices', None) or []
     msg = getattr(choices[0], 'message', None) if choices else None
+    cut = bool(choices) and getattr(choices[0], 'finish_reason', None) == 'length'
     for c in getattr(msg, 'tool_calls', None) or []:
         fn = getattr(c, 'function', None)
         if getattr(fn, 'name', None) != FILL_TOOL:
@@ -166,6 +185,25 @@ def fill_answer(resp) -> Optional[Dict[str, Any]]:
         try:
             args = json.loads(getattr(fn, 'arguments', None) or '')
         except (TypeError, ValueError):
-            return None
-        return args if isinstance(args, dict) else None
-    return None
+            return None, 'cut' if cut else 'unreadable'
+        return (args, None) if isinstance(args, dict) else (None, 'unreadable')
+    return None, 'cut' if cut else 'empty'
+
+
+def failure_why(e: BaseException) -> str:
+    """Why a fill's call raised ``e``, one of :data:`WHY`."""
+    if isinstance(e, litellm.RateLimitError):
+        return 'busy'
+    if isinstance(e, litellm.Timeout):
+        return 'timeout'
+    if isinstance(e, litellm.ContextWindowExceededError):
+        return 'too-long'
+    if isinstance(e, litellm.BadRequestError):
+        return 'refused'
+    return 'failed'
+
+
+def unfilled(response_helper, why: str) -> None:
+    """No answer: one line in the log, and the page told why."""
+    logger.warning('fill: no answer (%s)', why)
+    response_helper.complete({'kind': 'unfilled', 'why': why})

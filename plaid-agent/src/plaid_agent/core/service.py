@@ -70,8 +70,8 @@ from .agent import ModelConfig, Toolkit
 from .conversation import ConversationStore, build_meta, pending_kept
 from .ops import OPS, RECORD_PROTOCOL, STALE_PAGE
 from . import fill as fill_mod
-from .fill import FILL_OP, FAILED as FILL_FAILED, fill_answer, fill_kwargs, fill_request
-from .spend_cap import SPEND_CAP_LINE, SPEND_UNRECORDED_LINE
+from .fill import (FILL_OP, TOO_LONG as FILL_TOO_LONG, failure_why, fill_kwargs, fill_outcome,
+                   fill_request, unfilled)
 from .plan import documents_to_lock
 from .web import WebConfig
 from .version import agent_sources, agent_version
@@ -322,29 +322,27 @@ class BaseAssistantService(ServiceCli, RecordOps, Approving, PageWrites, Turn, B
     def _fill(self, request_data: dict, response_helper) -> None:
         """The ``fill`` op (`core.fill`): one forced tool call, its arguments
         returned as they came. Refused at the operator's spending limit as a
-        turn is."""
+        turn is. A request with no answer is one line in the log and an
+        ``unfilled`` result naming why."""
         asked = fill_request(request_data)
         if isinstance(asked, str):
-            response_helper.error(asked)
+            unfilled(response_helper, 'too-long' if asked == FILL_TOO_LONG else 'bad-request')
             return
         ledger = getattr(self.cfg, 'ledger', None)
-        if ledger is not None and ledger.reached():
-            response_helper.error(SPEND_CAP_LINE)
-            return
-        if ledger is not None and not ledger.writable():
-            response_helper.error(SPEND_UNRECORDED_LINE)
+        if ledger is not None and (ledger.reached() or not ledger.writable()):
+            unfilled(response_helper, 'spend-limit')
             return
         task, data, schema = asked
         try:
             resp = fill_mod.fill_call(self.cfg, fill_kwargs(self.cfg, task, data, schema),
                                       lambda: bool(getattr(response_helper, 'cancelled', False)))
-        except Exception:  # noqa: BLE001 - whatever the model did, the page is told there is no answer
+        except Exception as e:  # noqa: BLE001 - whatever the model did, the page is told there is no answer
             traceback.print_exc()
-            response_helper.error(FILL_FAILED)
+            unfilled(response_helper, failure_why(e))
             return
-        answer = fill_answer(resp)
+        answer, why = fill_outcome(resp)
         if answer is None:
-            response_helper.error(FILL_FAILED)
+            unfilled(response_helper, why)
             return
         response_helper.complete({'kind': 'filled', 'answer': json.dumps(answer, ensure_ascii=False)})
 
