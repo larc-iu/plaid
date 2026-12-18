@@ -131,14 +131,48 @@ export const startTable = (options = {}) => ({
 export function addFiles(t, parsed) {
   const names = new Set(parsed.map((f) => f.fileName));
   const kept = (t.session.files ?? []).filter((f) => !names.has(f.fileName));
-  return { ...t, session: adoptBatch(t.session, [...kept, ...parsed], t.options.schema) };
+  const files = [...kept, ...parsed];
+  return { ...t, session: adoptBatch(t.session, files, schemaOf(t, files)) };
 }
 
 /** Drop one file from the batch. */
-export const dropFile = (t, fileName) => ({
-  ...t,
-  session: removeFile(t.session, fileName, t.options.schema),
-});
+export const dropFile = (t, fileName) => {
+  const files = (t.session.files ?? []).filter((f) => f.fileName !== fileName);
+  return { ...t, session: removeFile(t.session, fileName, schemaOf(t, files)) };
+};
+
+// What each tier of a file becomes with the file alone, by tier id, read
+// once for each parsed file and schema options.
+const aloneCache = new WeakMap();
+function aloneDefaults(file, schema) {
+  let bySchema = aloneCache.get(file);
+  if (!bySchema) aloneCache.set(file, (bySchema = new Map()));
+  if (!bySchema.has(schema)) {
+    const t = { ...startTable({ schema }), session: adoptBatch(emptySession(), [file], schema) };
+    const out = new Map();
+    for (const r of rowsOf(t)) {
+      // What it becomes, and its name where that takes one.
+      const name = NAMED.has(r.preset) ? (t.session.fieldNames[r.key] ?? '') : '';
+      const alone = name ? `${r.preset}\u0000${name}` : r.preset;
+      for (const ref of r.row.refs ?? []) out.set(ref.slice(ref.indexOf('\u0000') + 1), alone);
+    }
+    bySchema.set(schema, out);
+  }
+  return bySchema.get(schema);
+}
+
+// The schema options a batch of `files` is read with: each tier's default
+// alone, so that a file's tiers are set in the batch as they are alone
+// (compareSchemas' `defaults`). One file is its own default.
+function schemaOf(t, files) {
+  const schema = t.options.schema;
+  if (files.length < 2) return schema;
+  const byName = new Map(files.map((f) => [f.fileName, f]));
+  return {
+    ...schema,
+    defaults: (fileName, tierId) => aloneDefaults(byName.get(fileName), schema).get(tierId),
+  };
+}
 
 const isSubdivisionLike = (row) => !!row.stereotype && row.stereotype !== 'Symbolic_Association';
 
@@ -164,6 +198,11 @@ function anchorOf(byKey, row, becomes) {
 // What a row may become where it sits, and why it may only be left out.
 // `onSentences` says a top row is on the very times of the sentences.
 function placeOf(byKey, row, becomes, suggested, onSentences) {
+  // A file with no annotations at all keeps its top tier as the sentences:
+  // it is a file without sentences, said so, alone and in a batch alike.
+  if (!row.annotationCount && !row.parentKey && suggested === ROLES.UTTERANCE) {
+    return { choices: [B.SENTENCES, B.OUT], why: null };
+  }
   if (!row.annotationCount) return { choices: [B.OUT], why: LEFT_OUT.EMPTY };
   if (!row.parentKey && onSentences) {
     return { choices: [B.ON_SENTENCE, B.SENTENCES, B.OUT], why: null };
@@ -281,7 +320,7 @@ export function rowsOf(t) {
     const anchor = anchorOf(byKey, row, becomes);
     const sameAnchor =
       !anchor || (BECOMES_OF_ROLE[s.roles[anchor.key]] ?? B.OUT) === becomes[anchor.key];
-    const preset = on
+    const worked = on
       ? B.ON_SENTENCE
       : !spine
         ? defaultOf(choices, suggested, sameAnchor)
@@ -292,10 +331,14 @@ export function rowsOf(t) {
               suggested,
               sameAnchor,
             );
+    // A file's tiers are set in a batch as they are alone: a row's tiers
+    // agree on that default (compareSchemas), and it stands.
+    const [aloneAs, aloneName] = row.alone ? row.alone.split('\u0000') : [];
+    const preset = aloneAs && choices.includes(aloneAs) ? aloneAs : worked;
     const given = t.set[row.key];
     const value = given && choices.includes(given.becomes) ? given.becomes : preset;
     becomes[row.key] = value;
-    const own = given?.name ?? s.fieldNames[row.key] ?? '';
+    const own = given?.name ?? aloneName ?? s.fieldNames[row.key] ?? '';
     const name =
       value === B.GLOSSES ? (t.options.glossField ?? own) : NAMED.has(value) ? own : null;
     return {

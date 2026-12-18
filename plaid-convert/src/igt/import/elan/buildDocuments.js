@@ -764,6 +764,7 @@ function lossLines(documents) {
  */
 export function buildElanBatch(comparison, roles, options = {}) {
   const fromWords = new Set(options.textFromWords ?? []);
+  const fromWordsIn = new Set(options.textFromWordsIn ?? []);
   const parts = comparison.groups.map((group) => ({
     group,
     built: buildGroup(group.files, group.nodes, groupRoles(group, roles), {
@@ -772,15 +773,25 @@ export function buildElanBatch(comparison, roles, options = {}) {
       textFromWords: group.nodes
         .filter((n) => fromWords.has(group.rowOf.get(n.key)))
         .map((n) => n.key),
+      textFromWordsIn: group.files.flatMap((f) =>
+        group.nodes
+          .filter((n) => fromWordsIn.has(`${f.fileName}\u0000${group.rowOf.get(n.key)}`))
+          .map((n) => `${f.fileName}\u0000${n.key}`),
+      ),
     }),
   }));
   const textRead = {};
+  const textReadIn = {};
   const textSource = {};
   for (const { group, built } of parts) {
     for (const [nodeKey, read] of Object.entries(built.stats.textRead)) {
       const row = group.rowOf.get(nodeKey);
       const sum = textRead[row] ?? { words: 0, found: 0 };
       textRead[row] = { words: sum.words + read.words, found: sum.found + read.found };
+    }
+    for (const [at, read] of Object.entries(built.stats.textReadIn)) {
+      const [file, nodeKey] = at.split('\u0000');
+      textReadIn[`${file}\u0000${group.rowOf.get(nodeKey)}`] = read;
     }
     for (const [nodeKey, text] of Object.entries(built.stats.textSource)) {
       const row = group.rowOf.get(nodeKey);
@@ -815,9 +826,15 @@ export function buildElanBatch(comparison, roles, options = {}) {
   const sum = (key) => stats.reduce((n, s) => n + s[key], 0);
   const skipped = new Map();
   for (const s of stats.flatMap((x) => x.skipped)) {
-    const prev = skipped.get(s.label) || { label: s.label, values: 0, tiers: new Set() };
+    const prev = skipped.get(s.label) || {
+      label: s.label,
+      values: 0,
+      tiers: new Set(),
+      files: new Set(),
+    };
     prev.values += s.values;
     for (const t of s.tiers) prev.tiers.add(t);
+    for (const f of s.files) prev.files.add(f);
     skipped.set(s.label, prev);
   }
   return {
@@ -838,6 +855,7 @@ export function buildElanBatch(comparison, roles, options = {}) {
       morphemes: sum('morphemes'),
       alignments: sum('alignments'),
       textRead,
+      textReadIn,
       textSource,
       keptReplaced: {
         values: stats.reduce((n, s) => n + s.keptReplaced.values, 0),
@@ -845,7 +863,12 @@ export function buildElanBatch(comparison, roles, options = {}) {
       },
       speakers: [...new Set(stats.flatMap((s) => s.speakers))].sort(byCodePoint),
       skipped: [...skipped.values()]
-        .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort(byCodePoint) }))
+        .map((x) => ({
+          label: x.label,
+          values: x.values,
+          tiers: [...x.tiers].sort(byCodePoint),
+          files: comparison.files.map((f) => f.fileName).filter((f) => x.files.has(f)),
+        }))
         .sort((a, b) => b.values - a.values),
     },
     warnings: [
@@ -964,11 +987,23 @@ function buildGroup(files, nodes, roles, options = {}) {
   // where some tier is the words. Their own values are kept as a sentence
   // field, named as a field tier is (nameOf), except a segment-number tier's,
   // which the review leaves out as a field too (schema.js suggestRoles).
+  // `textFromWordsIn` names them for one file, `${fileName}\u0000${key}`:
+  // a tier written from its words in some files of the row and not others,
+  // as each file reads alone (session.js).
   const fromWordsKeys = new Set(wordNodes.length ? (options.textFromWords ?? []) : []);
-  const fromWordsNodes = utteranceNodes.filter((n) => fromWordsKeys.has(n.key));
-  const fromWordsTiers = new Set(fromWordsNodes.flatMap((n) => n.tierIds));
+  const fromWordsIn = new Set(wordNodes.length ? (options.textFromWordsIn ?? []) : []);
+  const fromWordsNodes = utteranceNodes.filter(
+    (n) =>
+      fromWordsKeys.has(n.key) || files.some((f) => fromWordsIn.has(`${f.fileName}\u0000${n.key}`)),
+  );
   const keptNodes = fromWordsNodes.filter((n) => !isSegmentNumberTier(n));
-  const keptTiers = new Set(keptNodes.flatMap((n) => n.tierIds));
+  // The tiers written from their words in one file, and those kept.
+  const fromWordsTiersIn = (eaf) =>
+    new Set(
+      utteranceNodes
+        .filter((n) => fromWordsKeys.has(n.key) || fromWordsIn.has(`${eaf.fileName}\u0000${n.key}`))
+        .flatMap((n) => n.tierIds),
+    );
   const nodeOfTier = new Map(utteranceNodes.flatMap((n) => n.tierIds.map((id) => [id, n])));
   // A field below another field (validateRoles, anchorOf) is reached from its
   // sentence, word or morpheme through the tiers between: the path of nodes
@@ -1012,6 +1047,8 @@ function buildGroup(files, nodes, roles, options = {}) {
     // the word tier under its sentences and how many of them are found, in
     // order, in the sentence's text. What the text's source is suggested by.
     textRead: {},
+    // The same by file, `${fileName}\u0000${key}`.
+    textReadIn: {},
     // Each sentence tier's sentences, how many of them take their text from
     // their words, and the files of those.
     textSource: {},
@@ -1033,9 +1070,10 @@ function buildGroup(files, nodes, roles, options = {}) {
       const filled = tier.annotations.filter((a) => String(a.value ?? '').trim()).length;
       if (!filled) continue;
       const label = node ? nodeLabel(node) : tier.baseName || tier.id;
-      const prev = skipped.get(label) || { label, values: 0, tiers: new Set() };
+      const prev = skipped.get(label) || { label, values: 0, tiers: new Set(), files: new Set() };
       prev.values += filled;
       prev.tiers.add(tier.id);
+      prev.files.add(eaf.fileName);
       skipped.set(label, prev);
     }
   }
@@ -1046,6 +1084,10 @@ function buildGroup(files, nodes, roles, options = {}) {
   for (const eaf of files) {
     // What the reader of a subtitle file could not read comes first.
     const docWarnings = [...(eaf.warnings || [])];
+    const fromWordsTiers = fromWordsTiersIn(eaf);
+    const keptTiers = new Set(
+      [...fromWordsTiers].filter((id) => !isSegmentNumberTier(nodeOfTier.get(id))),
+    );
 
     // Both indexes are built ONCE per file. tierOfAnnotation used to be rebuilt
     // inside the per-utterance loop, which re-scanned every annotation in the
@@ -1337,6 +1379,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     // found after the one before it, case aside.
     const countFound = (key, text, forms) => {
       const read = stats.textRead[key] ?? { words: 0, found: 0 };
+      const before = { ...read };
       const folded = text.normalize('NFC').toLowerCase();
       let at = 0;
       for (const form of forms) {
@@ -1356,6 +1399,12 @@ function buildGroup(files, nodes, roles, options = {}) {
         at = i + want.length;
       }
       stats.textRead[key] = read;
+      const own = `${eaf.fileName}\u0000${key}`;
+      const mine = stats.textReadIn[own] ?? { words: 0, found: 0 };
+      stats.textReadIn[own] = {
+        words: mine.words + (read.words - before.words),
+        found: mine.found + (read.found - before.found),
+      };
     };
     // Whether the word forms that hold text are all found in `text`, in
     // order, none cutting a word of it (as the words are then placed).
@@ -2062,7 +2111,12 @@ function buildGroup(files, nodes, roles, options = {}) {
       },
       speakers: [...stats.speakers].sort(byCodePoint),
       skipped: [...skipped.values()]
-        .map((x) => ({ label: x.label, values: x.values, tiers: [...x.tiers].sort(byCodePoint) }))
+        .map((x) => ({
+          label: x.label,
+          values: x.values,
+          tiers: [...x.tiers].sort(byCodePoint),
+          files: [...x.files],
+        }))
         .sort((a, b) => b.values - a.values),
     },
   };

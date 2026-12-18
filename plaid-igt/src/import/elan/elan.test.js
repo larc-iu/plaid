@@ -1003,7 +1003,9 @@ describe('buildElanDocuments', () => {
     const gestureNode = nodes.find((n) => n.baseName === 'gesture');
     // Whatever the suggestion did with it, pin it off: that is the case at issue.
     const build = buildElanDocuments(parsed, nodes, { ...roles, [gestureNode.key]: ROLES.OFF });
-    expect(build.stats.skipped).toEqual([{ label: 'gesture', values: 1, tiers: ['gesture'] }]);
+    expect(build.stats.skipped).toEqual([
+      { label: 'gesture', values: 1, tiers: ['gesture'], files: ['x.eaf'] },
+    ]);
   });
 
   it('reports nothing skipped when every tier carrying values is mapped', () => {

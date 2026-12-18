@@ -358,6 +358,7 @@
   "Empty annotations": "Annotations vides",
   "{n, plural, one {# tier} other {# tiers}}": "{n, plural, one {# tier} other {# tiers}}",
   "Example": "Exemple",
+  "{n, plural, one {# value left out} other {# values left out}}": "{n, plural, one {# valeur laissée de côté} other {# valeurs laissées de côté}}",
   "{n, plural, one {# sentence: text from words} other {# sentences: text from words}}": "{n, plural, one {# phrase : texte tiré des mots} other {# phrases : texte tiré des mots}}",
   "{n, plural, one {# sentence: words differ from text} other {# sentences: words differ from text}}": "{n, plural, one {# phrase : mots différents du texte} other {# phrases : mots différents du texte}}",
   "{n, plural, one {# file without sentences} other {# files without sentences}}": "{n, plural, one {# fichier sans phrases} other {# fichiers sans phrases}}",

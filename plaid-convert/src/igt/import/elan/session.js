@@ -110,10 +110,12 @@ const textReadCache = new WeakMap();
 const textReadOf = (s, options) => {
   const rolesKey = JSON.stringify(s.roles);
   const cached = textReadCache.get(s.comparison);
-  if (cached?.rolesKey === rolesKey) return { read: cached.read, build: null };
+  if (cached?.rolesKey === rolesKey)
+    return { read: cached.read, readIn: cached.readIn, build: null };
   const build = buildElanBatch(s.comparison, s.roles, options);
-  textReadCache.set(s.comparison, { rolesKey, read: build.stats.textRead });
-  return { read: build.stats.textRead, build };
+  const { textRead: read, textReadIn: readIn } = build.stats;
+  textReadCache.set(s.comparison, { rolesKey, read, readIn });
+  return { read, readIn, build };
 };
 
 /**
@@ -162,7 +164,9 @@ function applySchema(s, result, { skipEmptyTiers = false, namesFor = newFieldNam
   const suggested = result.suggested;
   const roleOf = { ...suggested };
   if (skipEmptyTiers) {
-    for (const n of result.nodes) if (!n.annotationCount) roleOf[n.key] = ROLES.OFF;
+    for (const n of result.nodes) {
+      if (!n.annotationCount && suggested[n.key] !== ROLES.UTTERANCE) roleOf[n.key] = ROLES.OFF;
+    }
   }
   const keys = new Set(result.nodes.map((n) => n.key));
   const rolesChosen = new Set([...s.rolesChosen].filter((k) => keys.has(k)));
@@ -189,7 +193,7 @@ function applySchema(s, result, { skipEmptyTiers = false, namesFor = newFieldNam
  * them is decided.
  */
 export function adoptBatch(s, parsed, options) {
-  const result = compareSchemas(parsed);
+  const result = compareSchemas(parsed, null, options?.defaults);
   return applySchema(
     {
       ...s,
@@ -214,7 +218,7 @@ export function chooseNearMiss(s, fold, choice, options) {
   });
   return applySchema(
     { ...s, nearMissGroups: under.groups, nearMissChoices: under.choices },
-    compareSchemas(s.files, canonicalOf(under.choices)),
+    compareSchemas(s.files, canonicalOf(under.choices), options?.defaults),
     options,
   );
 }
@@ -228,7 +232,7 @@ export function removeFile(s, fileName, options) {
   if (!kept.length) {
     return { ...s, files: null, comparison: null, nearMissGroups: [], nearMissChoices: {} };
   }
-  const result = compareSchemas(kept);
+  const result = compareSchemas(kept, null, options?.defaults);
   // The merge decisions stand for every pair the batch still has: dropping
   // them would un-fold the tiers the mapping is filed under.
   const folds = new Set(result.nearMisses.map((g) => g.fold));
@@ -240,7 +244,7 @@ export function removeFile(s, fileName, options) {
   const canonical = canonicalOf(under.choices);
   return applySchema(
     { ...s, files: kept, nearMissGroups: under.groups, nearMissChoices: under.choices },
-    canonical ? compareSchemas(kept, canonical) : result,
+    canonical ? compareSchemas(kept, canonical, options?.defaults) : result,
     options,
   );
 }
@@ -490,11 +494,26 @@ export function sessionBuild(
       return [n.key, { value, suggested, chosen: isChosen, keepsField: keepsField(n) }];
     }),
   );
-  const fromWords = Object.keys(textFrom).filter((k) => textFrom[k].value === TEXT_FROM.WORDS);
+  // A row a person chose for takes the choice in every file. Otherwise each
+  // file takes the suggestion it has alone, from its own words.
+  const fromWords = Object.keys(textFrom).filter(
+    (k) => textFrom[k].chosen && textFrom[k].value === TEXT_FROM.WORDS,
+  );
+  const fromWordsIn = sentences
+    .filter((n) => !textFrom[n.key].chosen)
+    .flatMap((n) =>
+      n.files
+        .filter((f) => suggestTextFrom(n, first.readIn[`${f}\u0000${n.key}`]) === TEXT_FROM.WORDS)
+        .map((f) => `${f}\u0000${n.key}`),
+    );
   const build =
-    !fromWords.length && first.build
+    !fromWords.length && !fromWordsIn.length && first.build
       ? first.build
-      : buildElanBatch(s.comparison, s.roles, { ...options, textFromWords: fromWords });
+      : buildElanBatch(s.comparison, s.roles, {
+          ...options,
+          textFromWords: fromWords,
+          textFromWordsIn: fromWordsIn,
+        });
   // What the build did, whatever the choice: how many of the tier's
   // sentences take their text from the words (all, with "Text from the
   // words", those of the documents where the words are not in the text, with

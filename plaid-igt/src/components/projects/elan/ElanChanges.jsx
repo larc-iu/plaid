@@ -11,6 +11,8 @@ import { filesText } from './becomesLabels.js';
 
 // One line for each kind, its count first.
 const LINE = {
+  [CHANGE.LEFT_OUT]: (n) =>
+    t('{n, plural, one {# value left out} other {# values left out}}', { n }),
   [CHANGE.TEXT_FROM_WORDS]: (n) =>
     t('{n, plural, one {# sentence: text from words} other {# sentences: text from words}}', {
       n,
@@ -174,4 +176,3 @@ export const ChangesOnImport = ({ changes, className = '' }) => {
     </div>
   );
 };
-

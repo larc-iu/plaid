@@ -12,6 +12,7 @@ import { message } from '../../../messages.js';
 
 /** The kinds of change, in the order they are said. */
 export const CHANGE = Object.freeze({
+  LEFT_OUT: 'leftOut',
   TEXT_FROM_WORDS: 'textFromWords',
   TEXT_DIFFERS: 'textDiffers',
   NO_SENTENCES: 'noSentences',
@@ -118,8 +119,14 @@ export function buildChanges(build, labelOf = (key) => key) {
         ]
       : [],
   );
+  // The values of every tier set to Leave out, by tier: nothing with text is
+  // left out without a line.
+  const leftOut = (build.stats?.skipped ?? []).map((x) => ({
+    change: { kind: CHANGE.LEFT_OUT, n: x.values, names: [x.label], files: x.files ?? [] },
+  }));
   return changesOf(
     [
+      ...leftOut,
       ...fromWords,
       ...build.warnings.map((text) => ({ text, documents: null })),
       ...build.losses.map((l) => ({ text: l.text, documents: l.documents })),

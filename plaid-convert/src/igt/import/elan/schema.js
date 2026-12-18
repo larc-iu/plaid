@@ -412,7 +412,7 @@ export function nearMissesUnder(files, groups, choices) {
 /** A stable string identifying a schema, for grouping files. */
 export const signatureOf = (nodes) =>
   nodes
-    .map((n) => `${n.key}|${n.stereotype ?? ''}`)
+    .map((n) => `${n.key}|${n.stereotype ?? ''}|${n.alone ?? ''}`)
     .sort()
     .join('\n');
 
@@ -431,9 +431,13 @@ const SPINE = [ROLES.UTTERANCE, ROLES.WORD, ROLES.MORPHEME];
 // What a node is across groups: its role and its name. A tier left out joins
 // only a tier of the same name AND type, since nothing about it says what it
 // is (and only under the same parent, joinGroups).
+// A node's default alone (`alone`, compareSchemas' `defaults`) is part of
+// it: tiers that would be set differently each in its own file are never
+// one row.
 const identityOf = (node, role) => {
-  if (role === ROLES.OFF) return `${role}\u0000${node.baseName}\u0000${node.typeRef}`;
-  return `${role}\u0000${node.baseName}`;
+  const alone = node.alone ?? '';
+  if (role === ROLES.OFF) return `${role}\u0000${node.baseName}\u0000${node.typeRef}\u0000${alone}`;
+  return `${role}\u0000${node.baseName}\u0000${alone}`;
 };
 
 /**
@@ -560,6 +564,9 @@ function keyRows(rows, madeFrom, suggested, groups) {
     const place = madeFrom.get(tmp);
     const role = suggested[tmp];
     let key = rowsAt.get(place) > 1 ? `${place} (${role})` : place;
+    // Two rows of one place and role differ in their default alone.
+    const alone = rows.get(tmp).alone?.split('\u0000')[0];
+    if (taken.has(key) && alone) key = `${place} (${role}, ${alone})`;
     while (taken.has(key)) key = `${key} (${role})`;
     taken.add(key);
     keyOf.set(tmp, key);
@@ -668,12 +675,20 @@ const fileNames = (group) => group.files.map((f) => f.fileName);
  * (validateBatch, buildElanBatch), since a field is found through its own
  * file's tree.
  *
+ * `defaults(fileName, tierId)`, where given, is what each tier becomes in
+ * its file alone (table.js). A node carries it as `alone`, and files or
+ * tiers that differ in it are never grouped or joined: a file's tiers are
+ * set in a batch as they are alone.
+ *
  * @returns {{files, nodes, suggested, groups, nearMisses}}
  */
-export function compareSchemas(files, canonical = null) {
+export function compareSchemas(files, canonical = null, defaults = null) {
   const groups = new Map();
   for (const eaf of files) {
     const nodes = tierSchema(eaf, canonical);
+    if (defaults) {
+      for (const n of nodes) n.alone = defaults(eaf.fileName, n.tierIds[0]) ?? null;
+    }
     const signature = signatureOf(nodes);
     if (!groups.has(signature)) groups.set(signature, { signature, nodes, files: [] });
     const group = groups.get(signature);
@@ -943,11 +958,12 @@ export function suggestRoles(nodes) {
       ? [n]
       : childrenOf(n.key).filter((c) => c.alignable && c.stereotype && c.filledCount > 0),
   );
-  // A batch in which no tier holds any annotation at all, such as our own
-  // export of documents that have no text yet, still has a sentence tier: the
-  // empty one. Its documents come back empty, as they were. A tier of blank
-  // annotations is not empty in this sense, and still stands aside.
-  const candidates = withText.length ? withText : tops.filter((n) => n.annotationCount === 0);
+  // A file in which no tier that could be the sentences holds text, such as
+  // our own export of documents that have no text yet, or a file whose only
+  // sentence is blank, still has a sentence tier: its top tier. Its
+  // documents come back with no sentences, as they were, and the screen
+  // says so. Alone and in a batch alike (table.js).
+  const candidates = withText.length ? withText : tops;
   const roots = rankRoots(candidates, nodes);
   if (!roots.length) return roles;
 
@@ -1137,8 +1153,11 @@ export function validateRoles(nodes, roles, { sentences = true, files = [] } = {
       );
     }
   }
+  // A blank sentence tier with words under it is a file without sentences,
+  // which the batch says (validateBatch), alone as among other files.
+  const hasWords = (node) => of(ROLES.WORD).some((w) => w.parentKey === node.key);
   for (const node of of(ROLES.UTTERANCE)) {
-    if (node.annotationCount > 0 && node.filledCount === 0) {
+    if (node.annotationCount > 0 && node.filledCount === 0 && !hasWords(node)) {
       problems.push(
         message('"{tier}" holds no text. Choose the tier that holds the sentences.', {
           tier: nodeLabel(node),
