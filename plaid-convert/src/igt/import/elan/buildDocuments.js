@@ -738,7 +738,6 @@ function lossLines(documents) {
  */
 export function buildElanBatch(comparison, roles, options = {}) {
   const fromWords = new Set(options.textFromWords ?? []);
-  const fromTier = new Set(options.textFromTier ?? []);
   const parts = comparison.groups.map((group) => ({
     group,
     built: buildGroup(group.files, group.nodes, groupRoles(group, roles), {
@@ -747,17 +746,23 @@ export function buildElanBatch(comparison, roles, options = {}) {
       textFromWords: group.nodes
         .filter((n) => fromWords.has(group.rowOf.get(n.key)))
         .map((n) => n.key),
-      textFromTier: group.nodes
-        .filter((n) => fromTier.has(group.rowOf.get(n.key)))
-        .map((n) => n.key),
     }),
   }));
   const textRead = {};
+  const textSource = {};
   for (const { group, built } of parts) {
     for (const [nodeKey, read] of Object.entries(built.stats.textRead)) {
       const row = group.rowOf.get(nodeKey);
       const sum = textRead[row] ?? { words: 0, found: 0 };
       textRead[row] = { words: sum.words + read.words, found: sum.found + read.found };
+    }
+    for (const [nodeKey, text] of Object.entries(built.stats.textSource)) {
+      const row = group.rowOf.get(nodeKey);
+      const sum = textSource[row] ?? { sentences: 0, fromWords: 0 };
+      textSource[row] = {
+        sentences: sum.sentences + text.sentences,
+        fromWords: sum.fromWords + text.fromWords,
+      };
     }
   }
   const order = new Map(comparison.files.map((f, i) => [f, i]));
@@ -806,6 +811,7 @@ export function buildElanBatch(comparison, roles, options = {}) {
       morphemes: sum('morphemes'),
       alignments: sum('alignments'),
       textRead,
+      textSource,
       keptReplaced: {
         values: stats.reduce((n, s) => n + s.keptReplaced.values, 0),
         fields: [...new Set(stats.flatMap((s) => s.keptReplaced.fields))].sort(byCodePoint),
@@ -920,12 +926,6 @@ function buildGroup(files, nodes, roles, options = {}) {
   const fromWordsTiers = new Set(fromWordsNodes.flatMap((n) => n.tierIds));
   const keptNodes = fromWordsNodes.filter((n) => !isSegmentNumberTier(n));
   const keptTiers = new Set(keptNodes.flatMap((n) => n.tierIds));
-  // The sentence tiers a person chose to read as they stand in every
-  // sentence (session.js sessionBuild), whatever their words.
-  const chosenKeys = new Set(options.textFromTier ?? []);
-  const chosenTier = new Set(
-    utteranceNodes.filter((n) => chosenKeys.has(n.key)).flatMap((n) => n.tierIds),
-  );
   const nodeOfTier = new Map(utteranceNodes.flatMap((n) => n.tierIds.map((id) => [id, n])));
   // A field below another field (validateRoles, anchorOf) is reached from its
   // sentence, word or morpheme through the tiers between: the path of nodes
@@ -969,6 +969,9 @@ function buildGroup(files, nodes, roles, options = {}) {
     // the word tier under its sentences and how many of them are found, in
     // order, in the sentence's text. What the text's source is suggested by.
     textRead: {},
+    // Each sentence tier's sentences, and how many of them take their text
+    // from their words.
+    textSource: {},
     // The kept values of a sentence tier written from its words that a
     // field tier of the same name replaced, and the fields.
     keptReplaced: { values: 0, fields: new Set() },
@@ -1288,10 +1291,12 @@ function buildGroup(files, nodes, roles, options = {}) {
     // with no words takes its own value as its text.
     //
     // A sentence of a tier read from its own values whose words are not all
-    // found in its text, in order, takes its text from its words too: a word
-    // is never placed by position on text it does not match, which put
-    // glosses under the wrong words and dropped the last ones. Its own value
-    // is kept as a field, and the sentences are counted (differing).
+    // found in its text, in order, takes its text from its words, whatever a
+    // person chose: a word is never placed by position on text it does not
+    // match, which put glosses under the wrong words and dropped the last
+    // ones. Its own value is kept as a field, and the sentences are counted
+    // (differing). Only that sentence: a word tier that leaves a word blank
+    // in another sentence still has it placed in that sentence's text.
     const utterances = [];
     const blankUtterances = [];
     const differing = new Map();
@@ -1299,26 +1304,25 @@ function buildGroup(files, nodes, roles, options = {}) {
     const utteranceTiers = tiersOfNodes(eaf, utteranceNodes);
     const speakerOfTier = tierSpeakers(utteranceTiers);
     for (const tier of utteranceTiers) {
-      const fromWords = fromWordsTiers.has(tier.id);
+      const ownTier = !fromWordsTiers.has(tier.id) && wordNodes.length > 0;
       for (const ann of tier.annotations) {
-        let built = fromWords ? rebuildFromWords(ann, tier) : null;
         let differs = false;
-        if (!fromWords && wordNodes.length && !chosenTier.has(tier.id)) {
+        if (ownTier) {
           const own = String(ann.value ?? '')
             .replace(SPACES, ' ')
             .trim();
-          const forms = formsOf(childrenOn(ann, tier, wordNodes));
-          if (own) countFound(nodeOfTier.get(tier.id).key, own, forms);
-          const named = forms.filter(Boolean);
-          if (own && named.length && !placesExactly(own, named)) {
-            const words = rebuildFromWords(ann, tier);
-            if (words.text) {
-              built = words;
-              differs = true;
-              const node = nodeOfTier.get(tier.id);
-              differing.set(node, (differing.get(node) ?? 0) + 1);
-            }
+          if (own) {
+            const forms = formsOf(childrenOn(ann, tier, wordNodes));
+            countFound(nodeOfTier.get(tier.id).key, own, forms);
+            const named = forms.filter(Boolean);
+            differs = named.length > 0 && !placesExactly(own, named);
           }
+        }
+        const fromWords = fromWordsTiers.has(tier.id) || differs;
+        const built = fromWords ? rebuildFromWords(ann, tier) : null;
+        if (differs && built?.text) {
+          const node = nodeOfTier.get(tier.id);
+          differing.set(node, (differing.get(node) ?? 0) + 1);
         }
         if (built) unplacedWords += built.unplaced;
         const rebuilt = built?.text ? built : null;
@@ -1333,7 +1337,14 @@ function buildGroup(files, nodes, roles, options = {}) {
         const speaker = tier.participant || speakerOfTier.get(tier.id) || null;
         // A sentence of such a tier with no words takes its own value as its
         // text, and has no words: its value is not lined up with a blank word.
-        utterances.push({ ann, tier, speaker, rebuilt, ownText: fromWords && !rebuilt, differs });
+        utterances.push({
+          ann,
+          tier,
+          speaker,
+          rebuilt,
+          ownText: fromWords && !rebuilt,
+          differs: differs && !!rebuilt,
+        });
       }
     }
     if (blankUtterances.length) {
@@ -1416,6 +1427,12 @@ function buildGroup(files, nodes, roles, options = {}) {
     }
     // As the piece is spelled: decomposed where it was read so.
     const spelledAs = (piece, s) => (piece.decomposed ? String(s ?? '').normalize('NFD') : s);
+    for (const piece of pieces) {
+      const key = nodeOfTier.get(piece.tier.id).key;
+      const text = (stats.textSource[key] ??= { sentences: 0, fromWords: 0 });
+      text.sentences += 1;
+      if (piece.rebuilt) text.fromWords += 1;
+    }
     const body = bodyU16.replace(/\n$/, '');
     const toCp = makeCpIndexer(body);
     // The sentence layer PARTITIONS the text, so the sentence tokens have to
@@ -1704,7 +1721,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       differed.add(node);
       docWarnings.push(
         message(
-          '{n, plural, one {# sentence takes its} other {# sentences take their}} text from the words, since the words are not all in the text of “{tier}” there. That text is kept as the field “{field}”.',
+          '{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}} That text is kept as the field “{field}”.',
           { n, tier: nodeLabel(node), field: nameOf(node) },
         ),
       );

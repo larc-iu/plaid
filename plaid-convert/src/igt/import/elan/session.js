@@ -446,7 +446,10 @@ export const undecidedNearMisses = (s) =>
  * values or from its words, as `textFrom` says or else as suggestTextFrom
  * suggests from a first build that reads every sentence tier's own values,
  * which is the build when no text comes from the words. The build
- * says what it took in `textFrom`, by row key, `{value, suggested, chosen}`,
+ * says what it took in `textFrom`, by row key, `{value, suggested, chosen,
+ * sentences, fromWords}`: `fromWords` of the row's `sentences` take their
+ * text from the words, which with "Text from this tier" are those of the
+ * documents where the words are not all found in the tier's text.
  * `keepsField` says whether its own values are then kept as a sentence field
  * (keepsField), named by its `fieldNames` entry. One entry for each sentence
  * row with a row of words below it, none where there is none.
@@ -477,9 +480,6 @@ export function sessionBuild(
     return { ...buildElanBatch(s.comparison, s.roles, options), textFrom: {} };
   }
   const chosen = s.textFrom ?? {};
-  // A sentence tier a person chose to read as it stands is read so in every
-  // sentence, its words placed as they can be (buildDocuments.js differing).
-  options.textFromTier = Object.keys(chosen).filter((k) => chosen[k] === TEXT_FROM.TIER);
   // Every tier read as it stands: what the suggestion goes by.
   const first = textReadOf(s, options);
   const textFrom = Object.fromEntries(
@@ -495,5 +495,14 @@ export function sessionBuild(
     !fromWords.length && first.build
       ? first.build
       : buildElanBatch(s.comparison, s.roles, { ...options, textFromWords: fromWords });
+  // What the build did, whatever the choice: how many of the tier's
+  // sentences take their text from the words (all, with "Text from the
+  // words", those of the documents where the words are not in the text, with
+  // "Text from this tier").
+  for (const [key, entry] of Object.entries(textFrom)) {
+    const source = build.stats.textSource[key] ?? { sentences: 0, fromWords: 0 };
+    entry.sentences = source.sentences;
+    entry.fromWords = source.fromWords;
+  }
   return { ...build, textFrom };
 }

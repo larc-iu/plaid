@@ -112,7 +112,7 @@ describe('useElanBatch where the text comes from', () => {
     },
   ];
 
-  it('suggests the words, and reads the tier once a person chooses it', async () => {
+  it('suggests the words, and never places them on the ids a person chooses', async () => {
     const v = await mount();
     await v.step(() => v.read().readFiles(picked(IDS)));
     const ref = keyOf(v.read(), 'ref');
@@ -122,6 +122,8 @@ describe('useElanBatch where the text comes from', () => {
       suggested: 'words',
       chosen: false,
       keepsField: true,
+      sentences: 1,
+      fromWords: 1,
     });
     expect(v.read().build.documents[0].body).toBe('ko lotupa');
     expect(v.read().build.documents[0].sentences[0].fields).toEqual({ ref: 'k01' });
@@ -134,8 +136,10 @@ describe('useElanBatch where the text comes from', () => {
       suggested: 'words',
       chosen: true,
       keepsField: true,
+      sentences: 1,
+      fromWords: 1,
     });
-    expect(v.read().build.documents[0].body).toBe('k01');
+    expect(v.read().build.documents[0].body).toBe('ko lotupa');
     await v.unmount();
   });
 });

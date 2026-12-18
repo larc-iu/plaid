@@ -497,7 +497,7 @@ describe('the fix round of the review', () => {
     ]);
     for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
     const line =
-      '2 sentences take their text from the words, since the words are not all in the text of “utt” there. That text is kept as the field “utt”. (a, b)';
+      '2 sentences of “utt” take their text from the words, which are not all found in their text. That text is kept as the field “utt”. (a, b)';
     const panel = [...card().querySelectorAll('li')].find((li) => li.textContent === line);
     expect(panel).toBeDefined();
     // Plain, not a warm or red banner, and above Import.

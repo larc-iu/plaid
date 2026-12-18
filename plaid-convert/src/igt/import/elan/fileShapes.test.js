@@ -7,6 +7,8 @@ import {
   sessionProblems,
   setName,
   setRole,
+  setTextFrom,
+  TEXT_FROM,
 } from './session.js';
 import { nodeLabel, ROLES } from './schema.js';
 import {
@@ -440,7 +442,7 @@ describe('a word tier that differs from its sentence’s text', () => {
     ]);
     expect(doc.sentences[0].fields.tx).toBe('the cats sat on mats');
     expect(losses(build)).toEqual([
-      '1 sentence takes its text from the words, since the words are not all in the text of “tx” there. That text is kept as the field “tx”.',
+      '1 sentence of “tx” takes its text from the words, which are not all found in its text. That text is kept as the field “tx”.',
     ]);
   });
 });
@@ -610,5 +612,69 @@ describe('a gloss tier with two values under one morpheme', () => {
     expect(losses(build)).toContain(
       'gl has several values under one annotation in 1 place. They are joined with a space.',
     );
+  });
+});
+
+describe('a sentence tier whose words are not all in its text, read from the tier', () => {
+  // Two sentences: the words of the first are in its text, the second's not.
+  const MIXED = eafOf(
+    { t1: 0, t2: 1000, t3: 2000 },
+    [
+      tier('tx', 'top', null, [
+        timed('a1', 't1', 't2', 'the dog'),
+        timed('a2', 't2', 't3', 'the cats sat'),
+      ]),
+      tier('wd', 'sub', 'tx', [
+        ref('w1', 'a1', 'the'),
+        ref('w2', 'a1', 'dog', 'w1'),
+        ref('w3', 'a2', 'the'),
+        ref('w4', 'a2', 'kat', 'w3'),
+        ref('w5', 'a2', 's', 'w4'),
+        ref('w6', 'a2', 'sat', 'w5'),
+      ]),
+      tier('ge', 'assoc', 'wd', [
+        ref('g1', 'w1', 'DEF'),
+        ref('g2', 'w2', 'dog'),
+        ref('g3', 'w3', 'DEF'),
+        ref('g4', 'w4', 'cat'),
+        ref('g5', 'w5', 'PL'),
+        ref('g6', 'w6', 'sit.PST'),
+      ]),
+    ].join('\n'),
+  );
+  const glossed = (doc) =>
+    doc.words.map((w) => [[...doc.body].slice(w.begin, w.end).join(''), w.fields.ge]);
+  const all = [
+    ['the', 'DEF'],
+    ['dog', 'dog'],
+    ['the', 'DEF'],
+    ['kat', 'cat'],
+    ['s', 'PL'],
+    ['sat', 'sit.PST'],
+  ];
+
+  it('takes only that sentence from the words', () => {
+    const build = sessionBuild(sessionOf(readEaf(MIXED, 'm.eaf')), { media });
+    const doc = build.documents[0];
+    expect(doc.body).toBe('the dog\nthe kat s sat');
+    expect(glossed(doc)).toEqual(all);
+    expect(doc.sentences.map((s) => s.fields.tx ?? null)).toEqual([null, 'the cats sat']);
+    expect(losses(build)).toEqual([
+      '1 sentence of “tx” takes its text from the words, which are not all found in its text. That text is kept as the field “tx”.',
+    ]);
+  });
+
+  it('does so too when a person chooses the tier’s text, and says how many', () => {
+    let s = sessionOf(readEaf(MIXED, 'm.eaf'));
+    const key = keyOf(s, 'tx');
+    s = setTextFrom(s, key, TEXT_FROM.TIER);
+    const build = sessionBuild(s, { media });
+    expect(glossed(build.documents[0])).toEqual(all);
+    expect(build.textFrom[key]).toMatchObject({
+      value: TEXT_FROM.TIER,
+      chosen: true,
+      sentences: 2,
+      fromWords: 1,
+    });
   });
 });

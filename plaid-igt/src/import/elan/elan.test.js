@@ -2031,9 +2031,12 @@ describe('a FLEx text brought in with ELAN', () => {
     const doc = buildElanDocuments(parsed, nodes, roles).documents[0];
     // The second phrase line says only "sat", the words "[0] sat".
     expect(doc.body).toBe('Joy walked\n[0] sat.');
-    expect(doc.sentences[1].fields['A_phrase-txt-qaa-x-dim']).toBe('sat');
+    expect(doc.sentences.map((s) => s.fields['A_phrase-txt-qaa-x-dim'] ?? null)).toEqual([
+      null,
+      'sat',
+    ]);
     expect(english(doc.warnings)).toContain(
-      '1 sentence takes its text from the words, since the words are not all in the text of “A_phrase-txt-qaa-x-dim” there. That text is kept as the field “A_phrase-txt-qaa-x-dim”.',
+      '1 sentence of “A_phrase-txt-qaa-x-dim” takes its text from the words, which are not all found in its text. That text is kept as the field “A_phrase-txt-qaa-x-dim”.',
     );
   });
 
@@ -2047,6 +2050,8 @@ describe('a FLEx text brought in with ELAN', () => {
       suggested: TEXT_FROM.WORDS,
       chosen: false,
       keepsField: true,
+      sentences: 2,
+      fromWords: 2,
     });
     expect(build.documents[0].body).toBe('Joy walked\n[0] sat.');
     // The phrase line is kept as a field, named as the FLEx importer names
@@ -2063,9 +2068,13 @@ describe('a FLEx text brought in with ELAN', () => {
       suggested: TEXT_FROM.WORDS,
       chosen: true,
       keepsField: true,
+      sentences: 2,
+      fromWords: 1,
     });
-    expect(own.documents[0].body).toBe('Joy walked\nsat');
-    expect('Text' in own.documents[0].sentences[1].fields).toBe(false);
+    // The words are not all in the second phrase line, so that sentence
+    // still takes its text from the words, and keeps the phrase line.
+    expect(own.documents[0].body).toBe('Joy walked\n[0] sat.');
+    expect(own.documents[0].sentences[1].fields.Text).toBe('sat');
   });
 
   it('reads a field below the segment number, and names the fields as the FLEx importer does', () => {
@@ -2171,7 +2180,11 @@ describe('a batch of FLEx texts exported in different shapes', () => {
     });
     const shapeOf = ({ body, sentences, words }) => ({ body, sentences, words });
     expect(built.documents.map(shapeOf)).toEqual(alone.map(shapeOf));
-    expect(built.documents[3].sentences[0].fields).toEqual(alone[0].sentences[0].fields);
+    // The segment number is no field.
+    expect(built.documents[3].sentences[0].fields).toEqual({
+      Translation: 'Joy walked.',
+      Mood: 'declarative',
+    });
     expect(built.stats.files).toBe(4);
     expect(built.stats.sentences).toBe(8);
     expect(built.schema.fields.filter((f) => f.name === 'Mood')).toHaveLength(1);
@@ -2279,6 +2292,8 @@ describe('a top tier of ids over the words', () => {
       suggested: TEXT_FROM.WORDS,
       chosen: false,
       keepsField: true,
+      sentences: 2,
+      fromWords: 2,
     });
     const [doc] = build.documents;
     expect(doc.body).toBe('ko lotupa seri\npa mi');
@@ -2298,11 +2313,15 @@ describe('a top tier of ids over the words', () => {
     expect(build.schema.fields.map((f) => f.name)).toEqual(['ref', 'tx', 'ft']);
   });
 
-  it('reads the ids as the text when a person says so', () => {
+  it('never places the words on the ids, even when a person chooses them as the text', () => {
     const { s, ref } = mapped();
     const build = sessionBuild(setTextFrom(s, ref, TEXT_FROM.TIER), { media });
-    expect(build.documents[0].body).toBe('k01\nk02');
-    expect(build.schema.fields.map((f) => f.name)).toEqual(['tx', 'ft']);
+    expect(build.documents[0].body).toBe('ko lotupa seri\npa mi');
+    expect(build.textFrom[ref]).toMatchObject({
+      value: TEXT_FROM.TIER,
+      sentences: 2,
+      fromWords: 2,
+    });
   });
 
   it('gives a sentence with no words its own value as its text', () => {
