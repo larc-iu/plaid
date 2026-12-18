@@ -305,6 +305,8 @@
   "A row that disagrees with an entry": "Une ligne en désaccord avec une entrée",
   "A row that matches several entries": "Une ligne qui correspond à plusieurs entrées",
   "{files} and {n} more": "{files} et {n} autres",
+  "the gloss": "la glose",
+  "the part of speech": "la partie du discours",
   "“{tier}” may hold the morphemes of {files}, and no step asked about it. Set it on Review.": "« {tier} » contient peut-être les morphèmes de {files}, et aucune étape ne l’a demandé. Choisissez-le dans la relecture.",
   "“{tier}” holds the words of {files}, but is answered as something else for other files.": "« {tier} » contient les mots de {files}, mais a une autre réponse pour d’autres fichiers.",
   "{n, plural, one {# of {total} files has} other {# of {total} files have}} no tier mapped to Sentences: {files}.": "{n, plural, one {# fichier sur {total} n’a} other {# fichiers sur {total} n’ont}} aucun tier associé à Phrases : {files}.",

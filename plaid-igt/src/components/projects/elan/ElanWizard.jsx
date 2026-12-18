@@ -254,8 +254,12 @@ const AlikeNote = ({ fields, scope, name }) => {
   ) : null;
 };
 
-/** What one more tier becomes: a field of the project, a new one, or nothing. */
-const TierStep = ({ q, index, count, fields, onAnswer }) => {
+/**
+ * What one more tier becomes: a field of the project, a new one, or nothing.
+ * `own` names the project's gloss and part-of-speech fields, `{gloss, pos}`,
+ * each marked as such among the morpheme fields.
+ */
+const TierStep = ({ q, index, count, fields, own = {}, onAnswer }) => {
   const role = FIELD_ROLE_OF_SCOPE[q.level];
   const fresh = q.candidates.find((c) => c.new);
   // The name in the new field's box: the answer's when it is the new field.
@@ -331,9 +335,13 @@ const TierStep = ({ q, index, count, fields, onAnswer }) => {
               <span className="flex flex-wrap items-baseline gap-x-2">
                 <span className="font-medium">{c.name}</span>
                 {/* A field an earlier step named is new as well. */}
-                {!ownFields.has(c.name) && (
+                {!ownFields.has(c.name) ? (
                   <span className="text-xs text-muted-foreground">{newFieldText(q.level)}</span>
-                )}
+                ) : q.level === 'Morpheme' && c.name === own.gloss ? (
+                  <span className="text-xs text-muted-foreground">{t('the gloss')}</span>
+                ) : q.level === 'Morpheme' && c.name === own.pos ? (
+                  <span className="text-xs text-muted-foreground">{t('the part of speech')}</span>
+                ) : null}
               </span>
             ) : (
               <span className="flex flex-wrap items-baseline gap-x-2">
@@ -962,6 +970,7 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
               key={q.id}
               q={q}
               fields={setup.fields}
+              own={{ gloss: setup.options.glossField, pos: setup.options.posField }}
               index={tierQuestions.indexOf(q)}
               count={tierQuestions.length}
               onAnswer={(v) => wiz.answer(q.id, v, { stay: true })}

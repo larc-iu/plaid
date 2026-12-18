@@ -42,9 +42,20 @@ vi.mock('../../../import/stamps', async (real) => ({
   priorImports: async () => ({ find: (name) => (name === prior.name ? { id: 'd0' } : null) }),
   rereadPriorImports: () => {},
 }));
-// What the project has: a translation field.
+// What the project has: a translation field, and the morpheme fields and the
+// gloss and part-of-speech fields a test sets.
+const own = vi.hoisted(() => ({ morpheme: [], gloss: null, pos: null }));
 vi.mock('../../../domain/fieldInventory', () => ({
-  existingFields: () => ({ Sentence: [{ id: 'f1', name: 'Translation' }], Word: [], Morpheme: [] }),
+  existingFields: () => ({
+    Sentence: [{ id: 'f1', name: 'Translation' }],
+    Word: [],
+    Morpheme: own.morpheme.map((name, i) => ({ id: `m${i}`, name })),
+  }),
+}));
+vi.mock('@/import/analysisVocabulary', async (real) => ({
+  ...(await real()),
+  glossFieldOf: () => own.gloss,
+  posFieldOf: () => own.pos,
 }));
 vi.mock('../../../export/exportLayers', () => ({
   discoverExportLayers: () => ({ fieldLangs: {} }),
@@ -105,6 +116,7 @@ afterEach(async () => {
   media.converting = null;
   prior.name = null;
   plans.length = 0;
+  Object.assign(own, { morpheme: [], gloss: null, pos: null });
 });
 
 const mount = async (element = <ImportElanWizard />, path = 'import-elan', state = null) => {
@@ -681,6 +693,19 @@ describe('the gloss and the vocabulary', () => {
 
   const GLOSS = 'Glossfield “gl”';
   const POS = 'Part of speechfield “gl”';
+
+  it('marks the project’s own gloss and part-of-speech fields as such where it has them', async () => {
+    Object.assign(own, { morpheme: ['Gloss', 'Cat', 'Note'], gloss: 'Gloss', pos: 'Cat' });
+    await openWith([new File([glossed()], 'a.eaf')]);
+    await nextTo('gl');
+    expect(radios().map((r) => r.label)).toEqual([
+      'Glossthe gloss',
+      'Catthe part of speech',
+      'Note',
+      'new morpheme field',
+      'Skip',
+    ]);
+  });
 
   it('offers Gloss and Part of speech on a tier under the morphemes, unchecked, with the field each fills, and not on a word’s', async () => {
     await openWith([new File([glossed()], 'a.eaf')]);
