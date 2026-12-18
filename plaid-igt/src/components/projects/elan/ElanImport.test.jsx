@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { serviceCache } from '@ui/components/assistant/jobs.js';
+import { hasUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 
 // The ELAN import on made-up files: the files, then one screen with the file
 // drawn as ELAN shows it, a Becomes control on each tier's row, the same
@@ -461,6 +462,12 @@ describe('the ELAN import', () => {
     const detail = button('3 empty annotations skipped').nextElementSibling;
     expect(detail.textContent).toBe('utt · a.eaf and 2 more');
     expect(detail.firstElementChild.title).toBe('a.eaf, b.eaf, c.eaf');
+  });
+
+  it('asks before a reload, Back or a change of language loses the chosen files', async () => {
+    expect(hasUnsavedDraft()).toBeNull();
+    await open();
+    expect(hasUnsavedDraft()).toBe('The files you chose');
   });
 
   it('names two files in full, and says a file without sentences outside the fold', async () => {

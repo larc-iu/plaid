@@ -400,6 +400,7 @@
   "spending limit reached": "plafond de dépenses atteint",
   "{structures}: {settings}.": "{structures} : {settings}.",
   "Stopped. Not read: {structures}": "Arrêté. Non lues : {structures}",
+  "The files you chose and their settings are not imported. Leaving loses them.": "Les fichiers choisis et leurs réglages ne sont pas importés. Quitter la page les perd.",
   "Structure {i}: no change.": "Structure {i} : aucun changement.",
   "No change: {structures}": "Aucun changement : {structures}",
   "No answer ({why}): {structures}": "Pas de réponse ({why}) : {structures}",

@@ -11,6 +11,7 @@ import { RefreshCw, Square } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { Tabs, TabsList, TabsTrigger } from '@ui/components/ui/tabs';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
+import { useUnsavedDraft } from '@ui/hooks/useUnsavedDraft.js';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
 import { TYPE } from '@ui/lib/typeScale.js';
@@ -339,6 +340,13 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       : [],
   );
   const toImport = (tbl.files || []).length - keptFiles.size;
+  // Files chosen and not imported: a reload, Back, a link or a change of
+  // language (which reloads the page) asks before they and their settings
+  // are lost.
+  const unsaved = !!tbl.files?.length && !run.running && run.status !== 'done';
+  useUnsavedDraft(unsaved ? 'The files you chose' : null, null, {
+    one: t('The files you chose and their settings are not imported. Leaving loses them.'),
+  });
   const canRun = editable && !!tbl.build && !tbl.problems.length && !vocab.reading && toImport > 0;
 
   // The changes on import as the Import card says them, said again when the
