@@ -560,7 +560,12 @@ const Sections = ({ rows, samples, problemsOf, sectionsOpen, onSection, row }) =
               {files}
             </span>
           )}
-          {marked && <SetByAssistant />}
+          {/* The header's label says it: the mark is only seen. */}
+          {marked && (
+            <span aria-hidden className="inline-flex">
+              <SetByAssistant />
+            </span>
+          )}
         </button>
         {open && s.rows.map(row)}
       </div>
