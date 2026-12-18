@@ -31,6 +31,23 @@ describe('WarningLog', () => {
     await unmount();
   });
 
+  it('heads a line of several documents by their names', async () => {
+    const { container, unmount } = await renderComponent(
+      <WarningLog
+        log={[
+          { text: '3 things lost.', document: null, documents: ['a', 'b'] },
+          { text: '9 more lost.', document: null, documents: ['a', 'b', 'c', 'd', 'e'] },
+          { text: 'Only c.', document: 'c', documents: ['c'] },
+        ]}
+      />,
+    );
+    expect(texts(container, 'p')).toEqual(
+      expect.arrayContaining(['a, b', 'a, b, c and 2 more', 'c']),
+    );
+    expect(texts(container, 'p')).not.toContain('The corpus as a whole');
+    await unmount();
+  });
+
   it('counts every warning in the title, including ones it does not draw', async () => {
     const log = Array.from({ length: 250 }, (_, i) => entry(`Warning ${i + 1}.`, 'big.eaf'));
     const { container, unmount } = await renderComponent(<WarningLog log={log} />);

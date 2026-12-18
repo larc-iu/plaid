@@ -16,7 +16,7 @@ import { Input } from '@ui/components/ui/input';
 import { cn } from '@ui/lib/utils';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { isEnter } from '@ui/lib/chords.js';
-import { msg, t } from '@ui/lib/i18n.js';
+import { msg, t, tm } from '@ui/lib/i18n.js';
 import {
   examplesOf,
   FILES_STEP,
@@ -42,7 +42,7 @@ import { discoverExportLayers } from '../../../export/exportLayers';
 import { getIgnoredTokensConfig } from '@/utils/tokenizationUtils';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { useServerLimits } from '@/hooks/useServerLimits';
-import { FileDropZone } from '../ImportPanels.jsx';
+import { FileDropZone, Panel } from '../ImportPanels.jsx';
 import { ElanFiles } from './ElanFiles.jsx';
 import { ElanWizardPreview } from './ElanWizardPreview.jsx';
 import { ElanProblems } from './ElanTierReview.jsx';
@@ -376,6 +376,7 @@ const MappingTable = ({
   onRow,
   smallTitles,
   marked = () => false,
+  why = () => null,
 }) => {
   const s = wiz.session;
   const setRow = (key, role, name, flag = null) =>
@@ -429,6 +430,9 @@ const MappingTable = ({
           >
             {label}
           </span>
+          {why(row.key) && (
+            <span className="block text-xs text-muted-foreground">{why(row.key)}</span>
+          )}
         </td>
         <td className="py-1.5 pe-3 max-sm:block max-sm:py-0">
           <span
@@ -617,7 +621,7 @@ const LexicalQuestion = ({ wiz, page, flag, disabled }) => {
  * A layout's leftover tiers on one page: imported as shown, each row
  * changeable, and which is the gloss and the part of speech.
  */
-const TiersPage = ({ wiz, page, build, fields, inventory, disabled, setByAssistant }) => {
+const TiersPage = ({ wiz, page, build, fields, inventory, disabled, setByAssistant, problems }) => {
   const s = wiz.session;
   const byKey = new Map((s.comparison?.nodes ?? []).map((n) => [n.key, n]));
   const rows = page.questions.map((q) => byKey.get(q.row)).filter(Boolean);
@@ -650,11 +654,30 @@ const TiersPage = ({ wiz, page, build, fields, inventory, disabled, setByAssista
           const q = page.questions.find((x) => x.row === key);
           return !!q && setByAssistant(q.id) && !(`row:${key}` in wiz.wizard.answers);
         }}
+        // Left out by default for having several values per unit: a choice
+        // to see, since a gloss or part-of-speech tier can be one.
+        why={(key) =>
+          (s.roles[key] ?? ROLES.OFF) === ROLES.OFF &&
+          page.questions.find((x) => x.row === key)?.several
+            ? t('several values per unit')
+            : null
+        }
         sections={[
           { key: 'imported', title: t('Imported'), rows: imported },
           { key: 'left', title: t('Left out'), rows: left },
         ].filter((x) => x.rows.length)}
       />
+      {problems.length > 0 && (
+        <div className="mt-4">
+          <Panel tone="warning" title={t('Finish the mapping')}>
+            <ul className="mt-1 list-inside list-disc text-xs">
+              {problems.map(tm).map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          </Panel>
+        </div>
+      )}
       <div className="mt-4 flex flex-col gap-2">
         <LexicalQuestion wiz={wiz} page={page} flag="gloss" disabled={disabled} />
         <LexicalQuestion wiz={wiz} page={page} flag="pos" disabled={disabled} />
@@ -878,7 +901,14 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
       NAMED_ROLES.has(wiz.session.roles[n.key]) &&
       !String(wiz.session.fieldNames[n.key] ?? '').trim(),
   );
-  const canNext = at === FILES_STEP ? !!wiz.files?.length && !reading : at !== REVIEW_STEP;
+  // The problems a list page's rows make (two of its tiers in one field):
+  // said there, and Next waits for them.
+  const pageRows = new Set(list ? page.questions.map((x) => x.row) : []);
+  const pageProblems = wiz.problems.filter((p) => p.values?.rows?.some((r) => pageRows.has(r)));
+  const canNext =
+    at === FILES_STEP
+      ? !!wiz.files?.length && !reading
+      : at !== REVIEW_STEP && !pageProblems.length;
   // The files the run makes a document of: an earlier import's file is
   // left out when it is kept.
   const toImport = (wiz.files || []).filter(
@@ -1054,6 +1084,7 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
                 inventory={setup.fields}
                 disabled={!editable}
                 setByAssistant={helper.setByAssistant}
+                problems={pageProblems}
               />
             )}
             {at === REVIEW_STEP && (
@@ -1124,6 +1155,11 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
                   plain
                   skipped={false}
                 />
+                {!!wiz.files?.length && toImport === 0 && !run.running && (
+                  <p className="text-sm text-muted-foreground">
+                    {t('Nothing will be added: every file was imported before and is kept.')}
+                  </p>
+                )}
                 <AdditionStatus run={run} />
               </div>
             )}

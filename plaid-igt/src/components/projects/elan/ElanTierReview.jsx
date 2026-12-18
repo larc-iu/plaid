@@ -22,6 +22,7 @@ import { NAMED_ROLES, ROLES } from '@/import/elan/schema';
 import { OFF_LABEL, ROLE_GROUPS } from '@/import/elan/roleChoices';
 import { TEXT_FROM } from '@/import/elan/session';
 import { Panel } from '../ImportPanels.jsx';
+import { documentNames } from '../documentNames.js';
 import { ElanSection } from './ElanSection.jsx';
 import { t, tx, tm } from '@ui/lib/i18n.js';
 import { shownNodeLabel } from './shownNodeLabel.js';
@@ -462,6 +463,17 @@ export const ElanTierReview = ({
  */
 export const ElanProblems = ({ batch, plain = false, skipped = true }) => {
   const { build, problems } = batch;
+  // The batch's warnings, then the documents' losses, each with its
+  // documents where the batch makes several.
+  const several = (build?.documents.length ?? 0) > 1;
+  const lines = build
+    ? [
+        ...build.warnings.map(tm),
+        ...build.losses.map((l) =>
+          several ? `${tm(l.text)} (${documentNames(l.documents)})` : tm(l.text),
+        ),
+      ]
+    : [];
   return (
     <>
       {problems.length > 0 && (
@@ -474,13 +486,13 @@ export const ElanProblems = ({ batch, plain = false, skipped = true }) => {
         </Panel>
       )}
 
-      {build && build.warnings.length > 0 && (
-        // Plain: the import goes through, and warm tones mean broken.
-        <Panel
-          title={t('{n, plural, one {# warning} other {# warnings}}', { n: build.warnings.length })}
-        >
+      {build && lines.length > 0 && (
+        // Plain: the import goes through, and warm tones mean broken. What
+        // the documents lose is said here, before the import, one line for
+        // each kind with its count, never after it.
+        <Panel title={t('{n, plural, one {# warning} other {# warnings}}', { n: lines.length })}>
           <ul className="mt-1 list-inside list-disc text-xs">
-            {build.warnings.map(tm).map((w) => (
+            {lines.map((w) => (
               <li key={w}>{w}</li>
             ))}
           </ul>

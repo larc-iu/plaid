@@ -20,6 +20,7 @@ import { Breadcrumb } from '@ui/components/shared/Breadcrumb.jsx';
 import { Loading } from '@ui/components/shared/Loading.jsx';
 import { notifySuccess } from '@/utils/feedback';
 import { TYPE } from '@ui/lib/typeScale.js';
+import { documentNames } from './documentNames.js';
 import { t, tm } from '@ui/lib/i18n.js';
 import { UnfinishedImport } from './UnfinishedImport.jsx';
 
@@ -150,15 +151,20 @@ export const WarningLog = ({ log }) => {
 
 const LogPanel = ({ log, tone, title, copied }) => {
   const groups = [];
+  // An entry of several documents (one line for each kind) is headed by
+  // their names.
+  const headOf = (entry) =>
+    entry.documents?.length > 1 ? documentNames(entry.documents) : (entry.document ?? null);
   for (const entry of log.slice(0, LOG_RENDER_LIMIT)) {
     const last = groups[groups.length - 1];
-    if (last && last.document === entry.document) last.items.push(tm(entry.text));
-    else groups.push({ document: entry.document, items: [tm(entry.text)] });
+    const head = headOf(entry);
+    if (last && last.document === head) last.items.push(tm(entry.text));
+    else groups.push({ document: head, items: [tm(entry.text)] });
   }
   const hidden = log.length - Math.min(log.length, LOG_RENDER_LIMIT);
   // Copy takes the whole log, not just the part on screen: the cap is about
   // what is readable, not about what was recorded.
-  const asText = () => log.map((e) => `${e.document ?? t('Corpus')}\t${tm(e.text)}`).join('\n');
+  const asText = () => log.map((e) => `${headOf(e) ?? t('Corpus')}\t${tm(e.text)}`).join('\n');
   return (
     <Panel tone={tone} title={title}>
       <div className="mt-2 max-h-64 overflow-y-auto rounded-md border bg-background/60 p-2">

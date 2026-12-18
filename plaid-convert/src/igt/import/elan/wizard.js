@@ -554,6 +554,7 @@ function replay(w, { upTo = null } = {}) {
               (c) => !own.has(c.name) || LEXICAL.some((f) => c[f] && lexical[f].field === c.name),
             )
             // Nor under the name the other already fills.
+            // name-ok: a field's name against the field the other fills, in one import
             .filter((c) => !LEXICAL.some((f) => !c[f] && lexical[f].name === c.name))
         : [];
       // A field the gloss or the part of speech fills is offered as that

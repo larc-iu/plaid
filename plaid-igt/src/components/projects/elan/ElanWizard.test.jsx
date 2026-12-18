@@ -88,8 +88,10 @@ const { ImportElanDocuments } = await import('../ImportElanDocuments.jsx');
 
 // Sentences `utt`, words `wd` under them, a translation `ft` of each
 // sentence, and a part of speech `ps` of each word. `ft` is `free` when
-// `free` is set, which makes a second layout.
-const eaf = ({ free = false } = {}) => {
+// `free` is set, which makes a second layout. `note` adds a note `nt` on each
+// sentence, `several` a tier `sv` of two values under the translation, and
+// `stray` a word that is not in the sentence's text.
+const eaf = ({ free = false, note = false, several = false, stray = false } = {}) => {
   const ref = (id, of, v, prev) =>
     `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -97,9 +99,11 @@ const eaf = ({ free = false } = {}) => {
 <HEADER TIME_UNITS="milliseconds"/>
 <TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
 <TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>hola amigos</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
-<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="utt">${ref('w1', 'a1', 'hola')}${ref('w2', 'a1', 'amigos', 'w1')}</TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="utt">${ref('w1', 'a1', 'hola')}${ref('w2', 'a1', stray ? 'amigas' : 'amigos', 'w1')}</TIER>
 <TIER TIER_ID="ps" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="wd">${ref('p1', 'w1', 'INTJ')}${ref('p2', 'w2', 'NOUN')}</TIER>
 <TIER TIER_ID="${free ? 'free' : 'ft'}" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref('f1', 'a1', 'hello friends')}</TIER>
+${note ? `<TIER TIER_ID="nt" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref('n1', 'a1', 'a greeting')}</TIER>` : ''}
+${several ? `<TIER TIER_ID="sv" LINGUISTIC_TYPE_REF="sub" PARENT_REF="${free ? 'free' : 'ft'}">${ref('s1', 'f1', 'hello')}${ref('s2', 'f1', 'friends', 's1')}</TIER>` : ''}
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
@@ -484,6 +488,66 @@ describe('the fix round of the review', () => {
     for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
     expect(button('Import 1 document')).toBeDefined();
     expect(button('Import 2 documents')).toBeUndefined();
+  });
+
+  it('says on Review, before Import, what the build loses, one line a kind with its count and documents', async () => {
+    await openWith([
+      new File([eaf({ stray: true })], 'a.eaf'),
+      new File([eaf({ stray: true })], 'b.eaf'),
+    ]);
+    for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
+    const line =
+      '2 sentences take their text from the words, since the words are not all in the text of “utt” there. That text is kept as the field “utt”. (a, b)';
+    const panel = [...card().querySelectorAll('li')].find((li) => li.textContent === line);
+    expect(panel).toBeDefined();
+    // Plain, not a warm or red banner, and above Import.
+    expect(panel.closest('[class*="destructive"],[class*="warning"],[class*="amber"]')).toBeNull();
+    const importButton = button('Import 2 documents');
+    expect(
+      panel.compareDocumentPosition(importButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('holds Next on Other tiers while two tiers are read into one field, naming both', async () => {
+    await openWith([new File([eaf({ note: true })], 'a.eaf')]);
+    for (let i = 0; i < 10 && title() !== 'Other tiers'; i += 1) await press('Next');
+    const field = (name) => card().querySelector(`select[aria-label="Field for ${name}"]`);
+    const into = (name, value) =>
+      view.step(async () => {
+        field(name).value = value;
+        field(name).dispatchEvent(new Event('change', { bubbles: true }));
+        await settle();
+      });
+    await into('ft', 'Translation');
+    expect(button('Next').disabled).toBe(false);
+    await into('nt', 'Translation');
+    expect(card().textContent).toContain(
+      'These tiers are read into one field, “Translation”: “ft”, “nt”. The values of one would replace the others’. Choose another field for all but one.',
+    );
+    expect(button('Next').disabled).toBe(true);
+    await into('nt', '__new__');
+    expect(button('Next').disabled).toBe(false);
+    expect(card().textContent).not.toContain('These tiers are read into one field');
+  });
+
+  it('says why a tier with several values per unit is left out', async () => {
+    await openWith([new File([eaf({ several: true })], 'a.eaf')]);
+    for (let i = 0; i < 10 && title() !== 'Other tiers'; i += 1) await press('Next');
+    const rows = [...card().querySelectorAll('tbody')];
+    const left = rows.find((b) => b.textContent.startsWith('Left out'));
+    expect(left.textContent).toContain('sv');
+    expect(left.textContent).toContain('several values per unit');
+    const imported = rows.find((b) => b.textContent.startsWith('Imported'));
+    expect(imported.textContent).not.toContain('several values per unit');
+  });
+
+  it('says on Review that nothing will be added when every file is kept as imported', async () => {
+    prior.name = 'a.eaf';
+    await openWith([new File([eaf()], 'a.eaf')]);
+    for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
+    expect(card().textContent).toContain(
+      'Nothing will be added: every file was imported before and is kept.',
+    );
   });
 
   it('puts the focus on each new step’s chosen answer, or its title, and none on the first', async () => {

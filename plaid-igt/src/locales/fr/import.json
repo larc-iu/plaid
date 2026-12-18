@@ -331,5 +331,7 @@
   "“{id}”, no question asked": "« {id} », aucune question posée",
   "Not applied: {list}.": "Non appliqué : {list}.",
   "Still open:": "Encore ouvert :",
-  "Done: every file has had its turn. The steps are yours to check.": "Terminé : chaque fichier a eu son tour. À vous de vérifier les étapes."
+  "Done: every file has had its turn. The steps are yours to check.": "Terminé : chaque fichier a eu son tour. À vous de vérifier les étapes.",
+  "several values per unit": "plusieurs valeurs par unité",
+  "Nothing will be added: every file was imported before and is kept.": "Rien ne sera ajouté : chaque fichier a déjà été importé et est conservé."
 }

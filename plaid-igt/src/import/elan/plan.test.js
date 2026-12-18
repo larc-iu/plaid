@@ -331,6 +331,33 @@ describe('planElanAddition', () => {
     expect(plan.results.done).toBe(1);
   });
 
+  it('says the build’s losses one line for each kind, as Review did, for the documents it writes', () => {
+    const lost = { message: '{n, plural, one {# thing} other {# things}} lost.', values: { n: 3 } };
+    const only = { message: 'Only b.', values: {} };
+    const build = {
+      ...BUILD,
+      documents: [
+        doc('a.eaf', 'A', { warnings: [{ ...lost, values: { n: 1 } }] }),
+        doc('b.eaf', 'B', { warnings: [{ ...lost, values: { n: 2 } }, only] }),
+        doc('c.eaf', 'C', { warnings: ['Only c.'] }),
+      ],
+      losses: [
+        { text: lost, documents: ['A', 'B'] },
+        { text: only, documents: ['B'] },
+        { text: 'Only c.', documents: ['C'] },
+      ],
+    };
+    // c.eaf was imported before and is kept: its line goes.
+    const plan = planElanAddition(build, {
+      project: PROJECT,
+      prior: prior({ 'c.eaf': { id: 'd-c', name: 'C' } }),
+    });
+    expect(plan.warnings.filter((w) => w.text !== 'a batch warning')).toEqual([
+      { text: lost, document: null, documents: ['A', 'B'] },
+      { text: only, document: 'B', documents: ['B'] },
+    ]);
+  });
+
   it('says so when the project has no alignment layer', () => {
     const noAlign = {
       ...PROJECT,
