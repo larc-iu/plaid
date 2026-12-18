@@ -12,6 +12,7 @@ import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
 import { glossSmallCaps } from '@ui/domain/glossCase.js';
 import { previewSentence } from '@/import/elan/preview.js';
+import { startsRightToLeft } from './timeLayout.js';
 
 // The lines under a word, top to bottom, by what each line is of.
 const LINE_ORDER = ['orthography', 'morphemes', 'morpheme', 'word'];
@@ -72,29 +73,52 @@ export const PlaidHeading = () => (
  *   'field', name}`, or null
  * @param problems  what refuses the import as it is set, as text: said in
  *   place of a document the settings do not build
+ * @param notChosen  the names of the tiers of the file not chosen yet, each
+ *   a grey line after the sentence
  */
-export const ElanPlaidPreview = ({ doc, index, lit = null, problems = [] }) => {
+export const ElanPlaidPreview = ({ doc, index, lit = null, problems = [], notChosen = [] }) => {
   const shown = doc && index >= 0 ? previewSentence(doc, index) : null;
+  const open = notChosen.length > 0 && (
+    <ul
+      className="flex flex-col gap-0.5 text-xs text-muted-foreground"
+      aria-label={t('Not chosen')}
+    >
+      {notChosen.map((name) => (
+        <li key={name}>{t('{tier}: not chosen', { tier: name })}</li>
+      ))}
+    </ul>
+  );
   if (!doc && problems.length) {
     return (
-      <ul className="flex flex-col gap-1 text-sm text-destructive">
-        {problems.map((p) => (
-          <li key={p}>{p}</li>
-        ))}
-      </ul>
+      <div className="flex flex-col gap-3">
+        <ul className="flex flex-col gap-1 text-sm text-destructive">
+          {problems.map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+        {open}
+      </div>
     );
   }
   if (!shown) {
     return (
-      <p className="text-sm text-muted-foreground">
-        {!doc
-          ? t('Nothing to show.')
-          : doc.sentences?.length
-            ? t('Not imported.')
-            : t('No sentences: the document is imported empty.')}
-      </p>
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-muted-foreground">
+          {!doc
+            ? notChosen.length
+              ? t('No tier set to Sentences yet.')
+              : t('Nothing to show.')
+            : doc.sentences?.length
+              ? t('Not imported.')
+              : t('No sentences: the document is imported empty.')}
+        </p>
+        {open}
+      </div>
     );
   }
+  // The words run from the right where the sentence's first letter is of a
+  // right-to-left script, whatever the lines' names are written in.
+  const dir = startsRightToLeft(shown.text) ? 'rtl' : 'ltr';
   const lines = LINE_ORDER.flatMap((kind) => shown.rows.filter((r) => r.kind === kind));
   const isLit = (kind, name = null) =>
     !!lit && lit.kind === kind && (name == null || lit.name === name);
@@ -106,7 +130,7 @@ export const ElanPlaidPreview = ({ doc, index, lit = null, problems = [] }) => {
     <section aria-label={t('In Plaid')} className="flex flex-col gap-3">
       {/* The sentence's own text, where it is not just its words. */}
       {ownText && (
-        <p className={cn('font-text', isLit('sentence') && LIT)} dir="auto">
+        <p className={cn('font-text', isLit('sentence') && LIT)} dir={dir}>
           {shown.text}
         </p>
       )}
@@ -116,7 +140,7 @@ export const ElanPlaidPreview = ({ doc, index, lit = null, problems = [] }) => {
             'flex flex-wrap gap-x-4 gap-y-3 font-text',
             isLit('sentence') && !ownText && LIT,
           )}
-          dir="auto"
+          dir={dir}
         >
           {/* Each line's name, first, as the sentence fields below have theirs. */}
           {lines.length > 0 && (
@@ -178,6 +202,7 @@ export const ElanPlaidPreview = ({ doc, index, lit = null, problems = [] }) => {
           ))}
         </dl>
       )}
+      {open}
     </section>
   );
 };

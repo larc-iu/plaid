@@ -29,7 +29,7 @@ import { useEffect, useRef, useState } from 'react';
 import { askFill, NoAnswer, useFillAssistants } from '@ui/components/assistant/fill.js';
 import { language } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
-import { groupsOf } from '@/import/elan/table';
+import { groupsOf, unchosenOf } from '@/import/elan/table';
 import {
   applyTurn,
   keepNoticed,
@@ -141,7 +141,9 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
     const runId = (nextRun.current += 1);
     // A retry of a reply's structures is that reply's turn again.
     const show = () => {
-      const message = { by: 'assistant', run: runId, replied, turns: [...turns] };
+      // With the rows each pattern still has not chosen, as the run left them.
+      const open = unchosenOf(latest.current).map((g) => ({ n: g.index, rows: g.rows.length }));
+      const message = { by: 'assistant', run: runId, replied, turns: [...turns], open };
       setMessages((m) =>
         m.some((x) => x.run === runId)
           ? m.map((x) => (x.run === runId ? message : x))

@@ -25,6 +25,7 @@ import {
   namesFor,
   rowsOf,
   setRow,
+  setTextFrom,
   sharedNames,
   startTable,
   tableSession,
@@ -55,16 +56,36 @@ ${extra}
 </ANNOTATION_DOCUMENT>`;
 
 const media = { byFile: new Map(), tracks: new Map() };
-const tableOf = (files, options = {}) =>
-  addFiles(
+// The files' table with the top rows named in `sentences` set to Sentences
+// by a person, as the table sets no top tier itself.
+const tableOf = (files, { sentences = ['tx'], ...options } = {}) => {
+  let t = addFiles(
     startTable({ schema: { skipEmptyTiers: true }, ...options }),
-    files.map(([name, text]) => readEaf(text, name)),
+    files.map(([name, text]) => readEaf(text, name, { structural: true })),
   );
+  for (const r of rowsOf(t)) {
+    if (!r.parentKey && sentences.includes(r.label) && r.choices.includes(B.SENTENCES)) {
+      t = setRow(t, r.key, { becomes: B.SENTENCES }, { by: BY.ASSISTANT });
+    }
+  }
+  return t;
+};
 const row = (t, label) => rowsOf(t).find((r) => r.label === label);
 const keyOf = (t, label) => row(t, label).key;
 
 describe('the rows', () => {
-  it('are filled by the fixed rules, never as glosses or entry fields', () => {
+  it('start not chosen at the top, and below the sentences as ELAN states, never as glosses or entry fields', () => {
+    const open = tableOf([['a.eaf', eaf()]], { sentences: [] });
+    expect(rowsOf(open).map((r) => [r.label, r.becomes])).toEqual([
+      ['tx', null],
+      ['wd', B.OUT],
+      ['mb', B.OUT],
+      ['gl', B.OUT],
+      ['ps', B.OUT],
+      ['ft', B.OUT],
+      ['nt', B.OUT],
+    ]);
+    expect(row(open, 'wd').why).toBe(LEFT_OUT.NOT_UNDER);
     const t = tableOf([['a.eaf', eaf()]]);
     expect(rowsOf(t).map((r) => [r.label, r.becomes, r.name])).toEqual([
       ['tx', B.SENTENCES, null],
@@ -76,15 +97,15 @@ describe('the rows', () => {
       ['nt', B.OUT, null],
     ]);
     expect(row(t, 'nt').why).toBe(LEFT_OUT.EMPTY);
-    expect(rowsOf(t).every((r) => r.by === null)).toBe(true);
+    expect(rowsOf(t).every((r) => r.by === null || r.label === 'tx')).toBe(true);
   });
 
   it('offer what the place of their tier allows', () => {
     const t = tableOf([['a.eaf', eaf()]]);
     expect(row(t, 'tx').choices).toEqual([B.SENTENCES, B.OUT]);
     expect(row(t, 'wd').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.OUT]);
-    expect(row(t, 'mb').choices).toEqual([B.MORPHEMES, B.ON_WORD, B.OUT]);
-    expect(row(t, 'gl').choices).toEqual([B.GLOSSES, B.ENTRY, B.ON_MORPHEME, B.OUT]);
+    expect(row(t, 'mb').choices).toEqual([B.MORPHEMES, B.ON_WORD, B.SPELLING, B.OUT]);
+    expect(row(t, 'gl').choices).toEqual([B.GLOSSES, B.ENTRY, B.ON_MORPHEME, B.MORPH_TYPE, B.OUT]);
     expect(row(t, 'ft').choices).toEqual([B.ON_SENTENCE, B.OUT]);
     expect(row(t, 'nt').choices).toEqual([B.OUT]);
   });
@@ -138,23 +159,10 @@ describe('the rows', () => {
     expect(sessionProblems(tableSession(t))).toEqual([]);
   });
 
-  it('start a tier kept in the project’s gloss field as Glosses, alone and in a batch', () => {
-    expect(row(tableOf([['a.eaf', eaf()]], { glossField: 'Gloss' }), 'gl').becomes).toBe(
-      B.ON_MORPHEME,
-    );
-    for (const files of [
-      [['a.eaf', eaf()]],
-      [
-        ['a.eaf', eaf()],
-        ['b.eaf', eaf({ gl: 'ge' })],
-      ],
-    ]) {
-      const t = tableOf(files, { glossField: 'gl' });
-      expect(row(t, 'gl').becomes).toBe(B.GLOSSES);
-      expect(row(t, 'gl').preset).toBe(B.GLOSSES);
-      expect(row(t, 'gl').name).toBe('gl');
-      expect(glossFields(tableSession(t))).toEqual(['gl']);
-    }
+  it('start a tier named as the project’s gloss field on every morpheme, never as Glosses', () => {
+    const t = tableOf([['a.eaf', eaf()]], { glossField: 'gl' });
+    expect(row(t, 'gl').becomes).toBe(B.ON_MORPHEME);
+    expect(glossFields(tableSession(t))).toEqual([]);
   });
 });
 
@@ -328,19 +336,17 @@ describe('the session', () => {
     expect(build.documents[0].sentences.map((x) => x.annotation)).toEqual(['a1']);
   });
 
-  it('leaves out a segment number tier, whatever is above it', () => {
+  it('starts a segment number tier as any one-to-one tier, by its place and never its name', () => {
     const seg = `<TIER TIER_ID="A_phrase-segnum-en" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('s1', 'a1', '1')}</TIER>`;
     const t = tableOf([['a.eaf', eaf({ extra: seg })]]);
     expect(row(t, 'A_phrase-segnum-en')).toMatchObject({
-      becomes: B.OUT,
-      choices: [B.OUT],
-      why: LEFT_OUT.NUMBERS,
+      becomes: B.ON_SENTENCE,
+      name: 'A_phrase-segnum-en',
     });
   });
 
-  it('reads a top segment number tier as the sentences, with a line that names no field', () => {
-    // The sentence tier holds segment numbers, its words the text: each
-    // sentence takes its text from the words, and nothing keeps the numbers.
+  it('reads a sentence tier’s own text, and its words’ only when a person chooses so', () => {
+    // The sentence tier holds segment numbers, its words the text.
     const seg = `<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
 <HEADER TIME_UNITS="milliseconds"/>
@@ -350,21 +356,38 @@ describe('the session', () => {
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
 </ANNOTATION_DOCUMENT>`;
-    const t = tableOf([['s.eaf', seg]]);
+    let t = tableOf([['s.eaf', seg]], { sentences: ['A_phrase-segnum-ru'] });
     expect(row(t, 'A_phrase-segnum-ru')).toMatchObject({
       becomes: B.SENTENCES,
       choices: [B.SENTENCES, B.OUT],
     });
-    const s = tableSession(t);
-    expect(sessionBuild(s, { media }).documents[0].sentences.map((x) => x.fields)).toEqual([{}]);
-    // Read from its own values, the sentence still takes its text from the
-    // words, and the line promises no field.
-    const own = { ...s, textFrom: { [keyOf(t, 'A_phrase-segnum-ru')]: TEXT_FROM.TIER } };
-    const build = sessionBuild(own, { media });
-    expect(build.documents[0].sentences.map((x) => x.fields)).toEqual([{}]);
-    expect(build.losses.map((l) => english(l.text))).toEqual([
+    expect(row(t, 'wd').becomes).toBe(B.WORDS);
+    // Its own text, where the words are not found: that sentence is
+    // written from its words, and said.
+    const own = sessionBuild(tableSession(t), { media });
+    expect(own.textFrom[keyOf(t, 'A_phrase-segnum-ru')]).toMatchObject({
+      value: TEXT_FROM.TIER,
+      chosen: false,
+    });
+    expect(own.losses.map((l) => english(l.text))).toEqual([
       '1 sentence of “A_phrase-segnum-ru” takes its text from the words, which are not all found in its text.',
     ]);
+    // Chosen from the words, every sentence is.
+    t = setTextFrom(t, keyOf(t, 'A_phrase-segnum-ru'), TEXT_FROM.WORDS);
+    const fromWords = sessionBuild(tableSession(t), { media });
+    expect(fromWords.textFrom[keyOf(t, 'A_phrase-segnum-ru')]).toMatchObject({
+      value: TEXT_FROM.WORDS,
+      chosen: true,
+    });
+    expect(fromWords.documents[0].body).toBe('los perros');
+  });
+
+  it('takes a sentence’s text from its words where the sentence tier is blank', () => {
+    const blank = eaf().replace('>los perros<', '><');
+    const t = tableOf([['a.eaf', blank]]);
+    const build = sessionBuild(tableSession(t), { media });
+    expect(build.textFrom[keyOf(t, 'tx')]).toMatchObject({ value: TEXT_FROM.WORDS });
+    expect(build.documents[0].body).toBe('los perros');
   });
 });
 
@@ -397,22 +420,18 @@ describe('a top tier on the very times of the sentences', () => {
     [true, false],
     [true, true],
   ])(
-    'is a value on every sentence, words under the transcription %s, translation first %s',
+    'is offered as a value on every sentence, words under the transcription %s, translation first %s',
     (words, translationFirst) => {
-      const t = tableOf([['p.eaf', pairOf({ words, translationFirst })]]);
-      const tl = row(t, 'tl');
-      // The file's reader hangs it under a transcription with words, as
-      // before. Where it stays a top tier the table offers it as a value.
-      if (tl.parentKey) {
-        expect(tl.becomes).toBe(B.ON_SENTENCE);
-      } else {
-        expect(row(t, 'tx').becomes).toBe(B.SENTENCES);
-        expect(tl).toMatchObject({
-          becomes: B.ON_SENTENCE,
-          choices: [B.ON_SENTENCE, B.SENTENCES, B.OUT],
-          name: 'tl',
-        });
-      }
+      let t = tableOf([['p.eaf', pairOf({ words, translationFirst })]]);
+      // A top tier stays a top tier, not chosen: it is offered as a value.
+      expect(row(t, 'tx').becomes).toBe(B.SENTENCES);
+      expect(row(t, 'tl')).toMatchObject({
+        parentKey: null,
+        becomes: null,
+        choices: [B.ON_SENTENCE, B.SENTENCES, B.OUT],
+      });
+      t = setRow(t, keyOf(t, 'tl'), { becomes: B.ON_SENTENCE });
+      expect(row(t, 'tl').name).toBe('tl');
       expect(sessionProblems(tableSession(t))).toEqual([]);
       const build = sessionBuild(tableSession(t), { media });
       expect(build.documents[0].sentences.map((x) => x.fields.tl)).toEqual(['one two', 'three']);
@@ -436,9 +455,7 @@ describe('a top tier on the very times of the sentences', () => {
     );
     const t = tableOf([['p.eaf', text]]);
     expect(row(t, 'tl').choices).toEqual([B.SENTENCES, B.OUT]);
-    // Of no speaker of its own, it is left out by default, as before, and
-    // counted.
-    expect(row(t, 'tl')).toMatchObject({ becomes: B.OUT, why: LEFT_OUT.NOT_SENTENCES });
+    expect(row(t, 'tl').becomes).toBeNull();
   });
 });
 
@@ -503,7 +520,8 @@ describe('a top tier set as a sentence field outside the table', () => {
   it('is written on the very times', () => {
     // An ELAN file keeps both tiers on top: the reader hangs a tier under
     // another only where that one has tiers under it.
-    const t = tableOf([['p.eaf', pairOf({ words: false, translationFirst: true })]]);
+    let t = tableOf([['p.eaf', pairOf({ words: false, translationFirst: true })]]);
+    t = setRow(t, keyOf(t, 'tl'), { becomes: B.ON_SENTENCE });
     const s = { ...tableSession(t) };
     expect(sessionProblems(s)).toEqual([]);
     expect(sessionBuild(s, { media }).documents[0].sentences.map((x) => x.fields.tl)).toEqual([
@@ -532,11 +550,10 @@ describe('a top tier of one span over the recording', () => {
 </ANNOTATION_DOCUMENT>`;
 
   it('lets the time-aligned tier under it be the sentences, leaving the span out, and builds them', () => {
-    let t = tableOf([['a.eaf', spanEaf()]]);
-    // As the fixed rules set it: span the sentences, utt its words, and the
-    // translation under the words, with nowhere to go. utt may be the
-    // sentences all the same.
-    expect(row(t, 'span').becomes).toBe(B.SENTENCES);
+    let t = tableOf([['a.eaf', spanEaf()]], { sentences: [] });
+    // Not chosen: span, and utt in time inside it. utt may be the sentences.
+    expect(row(t, 'span').becomes).toBeNull();
+    expect(row(t, 'utt').becomes).toBeNull();
     expect(row(t, 'utt').choices).toContain(B.SENTENCES);
     expect(row(t, 'free trans').choices).not.toContain(B.ON_SENTENCE);
     t = setRow(t, keyOf(t, 'utt'), { becomes: B.SENTENCES });

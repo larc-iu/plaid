@@ -7,8 +7,11 @@ import { useMemo, useState } from 'react';
 import {
   addFiles,
   dropFile,
+  keepRest,
   keepToRow,
+  leaveOutRest,
   setRow,
+  setTextFrom,
   startTable,
   tableSession,
 } from '@/import/elan/table';
@@ -99,7 +102,7 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
     const parsed = [];
     for (const file of eafs) {
       try {
-        parsed.push(await readAnnotationFile(file));
+        parsed.push(await readAnnotationFile(file, { structural: true }));
       } catch (e) {
         unread.push({ name: file.name, why: messageOf(e) });
       }
@@ -130,9 +133,16 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
     setRow: (key, value) => setTable((t) => setRow(t, key, value)),
     // A table in place of this one, as an assistant's turn makes it: its
     // settings, the batch's files staying as they are.
-    replace: (next) => setTable((t) => ({ ...t, set: next.set, by: next.by, followed: null })),
+    replace: (next) =>
+      setTable((t) => ({ ...t, set: next.set, by: next.by, followed: null, rest: null })),
+    /** Where a Sentences row's text comes from (setTextFrom, TEXT_FROM). */
+    setTextFrom: (key, from) => setTable((t) => setTextFrom(t, key, from)),
     /** The last setting kept to its own row (keepToRow). */
     keepToRow: () => setTable((t) => keepToRow(t)),
+    /** Every row of pattern `index` not chosen left out (leaveOutRest). */
+    leaveOutRest: (index) => setTable((t) => leaveOutRest(t, index)),
+    /** The last leaveOutRest undone (keepRest). */
+    keepRest: () => setTable((t) => keepRest(t)),
     /**
      * What an earlier import set each file's tiers to, `(fileName) =>
      * {tierId: [becomes, name]}` or null (startTable's priorTiers): the

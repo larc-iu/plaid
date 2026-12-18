@@ -59,7 +59,7 @@ export const isAlignableStereotype = (s) =>
  * separator, so this reads ELAN's own record of who is speaking rather than
  * guessing at a naming style.
  */
-export function baseTierName(id, participant) {
+export function baseTierName(id, participant, { bareAt = true } = {}) {
   const tierId = String(id ?? '');
   const who = String(participant ?? '').trim();
   if (who) {
@@ -71,6 +71,7 @@ export function baseTierName(id, participant) {
       return tierId.slice(who.length + 1);
     }
   }
+  if (!bareAt) return tierId;
   const at = tierId.lastIndexOf('@');
   return at > 0 ? tierId.slice(0, at) : tierId;
 }
@@ -89,8 +90,13 @@ export function baseTierName(id, participant) {
  *   tiers: Array<{id, baseName, participant, typeRef, parentRef, annotator, annotations}>,
  *   placeholderTimes: boolean,
  * }}
+ * @param options.structural  read only what the file states, for the ELAN
+ *   screen's table: a tier's name loses only its stated participant (no
+ *   `@` taken off a tier of no participant), and no top tier is hung on
+ *   another's times (hangSameTimes). The Praat and subtitle screens and the
+ *   converter read as before.
  */
-export function readEaf(xmlText, fileName = 'file.eaf') {
+export function readEaf(xmlText, fileName = 'file.eaf', { structural = false } = {}) {
   const parser = new SaxesParser({ xmlns: false });
   const timeSlots = new Map(); // id → ms | null
   const linguisticTypes = {};
@@ -163,7 +169,9 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
           parentRef: a.PARENT_REF ?? null,
           annotations: [],
         };
-        currentTier.baseName = baseTierName(currentTier.id, currentTier.participant);
+        currentTier.baseName = baseTierName(currentTier.id, currentTier.participant, {
+          bareAt: !structural,
+        });
         tiers.push(currentTier);
         break;
       case 'ALIGNABLE_ANNOTATION':
@@ -335,7 +343,7 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   }
 
   referToParentTier(tiers);
-  hangSameTimes(tiers, linguisticTypes);
+  if (!structural) hangSameTimes(tiers, linguisticTypes);
 
   const stem = String(fileName)
     .split('/')

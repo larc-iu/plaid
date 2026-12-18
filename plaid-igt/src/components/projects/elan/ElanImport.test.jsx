@@ -186,7 +186,9 @@ const onSelect = (el, value) =>
     await settle();
   });
 
-const open = async (files = [new File([eaf()], 'a.eaf')]) => {
+// The files chosen, Next, and the tiers of `pick` set as a person sets
+// them: only what ELAN states is set before, so the sentences are chosen.
+const open = async (files = [new File([eaf()], 'a.eaf')], { pick = { utt: 'sentences' } } = {}) => {
   view = await renderComponent(
     <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
       <Routes>
@@ -203,6 +205,9 @@ const open = async (files = [new File([eaf()], 'a.eaf')]) => {
   });
   await press('Next');
   for (let i = 0; i < 20 && !becomes('utt'); i += 1) await view.step(settle);
+  for (const [tier, value] of Object.entries(pick)) {
+    if (becomes(tier)?.value === '') await onSelect(becomes(tier), value);
+  }
 };
 
 describe('the ELAN import', () => {
@@ -227,6 +232,7 @@ describe('the ELAN import', () => {
       'Glosses',
       'Once per vocabulary entry',
       'On every morpheme',
+      'Morpheme type',
       'Leave out',
     ]);
     // The box starts as the tier's name and offers the project's fields.
@@ -249,6 +255,51 @@ describe('the ELAN import', () => {
     expect(text()).not.toMatch(/layout/i);
   });
 
+  it('starts the sentences not chosen, Import waiting, a link to the row and Leave out the rest', async () => {
+    // b.eaf has a second top tier, notes, which is not chosen either.
+    const notes = eaf().replace(
+      '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+      '<TIER TIER_ID="notes" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="n1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>a note</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+    );
+    await open([new File([eaf()], 'a.eaf'), new File([notes], 'b.eaf')], { pick: {} });
+    const importButton = () =>
+      [...view.container.querySelectorAll('#import-card ~ * button, button')].find((b) =>
+        b.textContent.startsWith('Import '),
+      );
+    // An empty menu saying Choose, a quiet mark, never red, and nothing
+    // under it to set yet.
+    expect(becomes('utt').value).toBe('');
+    expect(becomes('utt').options[0].textContent).toBe('Choose');
+    const row = becomes('utt').closest('[data-elan-row]');
+    expect(row.querySelector('[aria-label="Not chosen"]')).not.toBeNull();
+    expect(row.querySelector('.text-destructive')).toBeNull();
+    expect(becomes('wd')).toBeNull();
+    // Import waits, with a link for each pattern to its rows to choose.
+    expect(importButton().disabled).toBe(true);
+    const links = [...view.container.querySelectorAll('ul[aria-label="Tiers to choose"] a')];
+    expect(links.map((a) => a.textContent)).toEqual([
+      'Pattern 1: 1 tier to choose',
+      'Pattern 2: 2 tiers to choose',
+    ]);
+    // Nothing red for a row not chosen, and a grey line for it In Plaid.
+    expect(view.container.querySelector('.text-destructive')).toBeNull();
+    expect(preview()?.textContent ?? text()).toContain('utt: not chosen');
+    await click(links[1]);
+    expect(tabNamed('Pattern 2').getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(becomes('utt'));
+    // Leave out the rest of this pattern: one step, said, and undone.
+    await onSelect(becomes('utt'), 'sentences');
+    expect(text()).toContain('1 tier to choose.');
+    await press('Leave out the rest');
+    expect(becomes('notes').value).toBe('out');
+    expect(text()).toContain('1 tier left out in this pattern.');
+    await press('Undo');
+    expect(becomes('notes').value).toBe('');
+    expect(text()).not.toContain('left out in this pattern');
+    await press('Leave out the rest');
+    expect(importButton().disabled).toBe(false);
+  });
+
   it('moves the focus to Previous when Next sentence reaches the last, never to the page', async () => {
     const two = eaf()
       .split('\n')
@@ -263,7 +314,7 @@ describe('the ELAN import', () => {
         '</ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a2" TIME_SLOT_REF1="t2" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>adios</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>',
       );
     await open([new File([two], 'a.eaf')]);
-    await toTab('Structure 1');
+    await toTab('Pattern 1');
     const nav = (name) => view.container.querySelector(`button[aria-label="${name}"]`);
     if (nav('Next sentence').disabled) await click(nav('Previous sentence'));
     nav('Next sentence').focus();
@@ -272,10 +323,10 @@ describe('the ELAN import', () => {
     expect(document.activeElement).toBe(nav('Previous sentence'));
   });
 
-  it('draws a right-to-left sentence from the right on every tier of a Structure tab', async () => {
+  it('draws a right-to-left sentence from the right on every tier of a Pattern tab', async () => {
     const arabic = eaf().replace('hola mis amigos', 'كتب الولد رسالة');
     await open([new File([arabic], 'a.eaf')]);
-    await toTab('Structure 1');
+    await toTab('Pattern 1');
     const tracks = [...view.container.querySelectorAll('[data-annotation]')].map((x) =>
       x.parentElement.getAttribute('dir'),
     );
@@ -357,7 +408,12 @@ describe('the ELAN import', () => {
           '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
         ].join('\n'),
     );
-    await open([new File([eaf()], 'a.eaf'), new File([eaf()], 'b.eaf'), new File([wide], 'c.eaf')]);
+    await open(
+      [new File([eaf()], 'a.eaf'), new File([eaf()], 'b.eaf'), new File([wide], 'c.eaf')],
+      {
+        pick: { utt: 'sentences', ref: 'sentences' },
+      },
+    );
     const header = (label) =>
       [...view.container.querySelectorAll('button[aria-expanded]')].find((x) =>
         x.textContent.startsWith(label),
@@ -373,8 +429,8 @@ describe('the ELAN import', () => {
     expect(becomes('n1')).not.toBeNull();
     await click(header('utt'));
     expect(becomes('ft')).toBeNull();
-    // Kept while on the screen: a Structure tab and back.
-    await toTab('Structure 1');
+    // Kept while on the screen: a Pattern tab and back.
+    await toTab('Pattern 1');
     await toTab('Overview');
     expect(header('utt').getAttribute('aria-expanded')).toBe('false');
     expect(header('ref').getAttribute('aria-expanded')).toBe('true');
@@ -393,7 +449,7 @@ describe('the ELAN import', () => {
 
   it('gives each annotation its text’s width, the time line scrolling between the names and Becomes', async () => {
     await open();
-    await toTab('Structure 1');
+    await toTab('Pattern 1');
     const scroller = view.container.querySelector('[style*="--track"]');
     // As wide as the boxes' text together (timeLayout), in px.
     expect(scroller.style.getPropertyValue('--track')).toMatch(/^\d+px$/);
@@ -449,7 +505,7 @@ describe('the ELAN import', () => {
     expect(named('wd').parentElement.textContent).toBe('wd2 speakers');
     // Why there are fewer rows than tiers, with no claim that each speaker
     // has every tier, on the file's own tab.
-    await toTab('Structure 1');
+    await toTab('Pattern 1');
     expect(text()).toContain('the same tier of every speaker on one row.');
     // The tab opens on the file's first sentence.
     expect(text()).toMatch(/Sentence 1 of \d/);
@@ -514,7 +570,8 @@ describe('the ELAN import', () => {
       for (let i = 0; i < 20 && !radio(); i += 1) await view.step(settle);
       await click(radio());
       await press('Next');
-      for (let i = 0; i < 20 && !becomes('ft'); i += 1) await view.step(settle);
+      for (let i = 0; i < 20 && !becomes('utt'); i += 1) await view.step(settle);
+      await onSelect(becomes('utt'), 'sentences');
     };
     // The project's "Translation", recorded for ft.
     await replaced({ ft: ['onSentence', 'Translation'] });
@@ -692,11 +749,16 @@ describe('the ELAN import', () => {
   });
 
   it('names two files in full, and says a file without sentences outside the fold', async () => {
-    // b.eaf's only sentence is empty: it has no sentences.
-    const empty = eaf().replace(
-      /<ANNOTATION_VALUE>[^<]*<\/ANNOTATION_VALUE><\/ALIGNABLE_ANNOTATION>/,
-      '<ANNOTATION_VALUE></ANNOTATION_VALUE></ALIGNABLE_ANNOTATION>',
-    );
+    // b.eaf's only sentence is empty, with no words: it has no sentences.
+    const empty = eaf()
+      .replace(
+        /<ANNOTATION_VALUE>[^<]*<\/ANNOTATION_VALUE><\/ALIGNABLE_ANNOTATION>/,
+        '<ANNOTATION_VALUE></ANNOTATION_VALUE></ALIGNABLE_ANNOTATION>',
+      )
+      // No words either: a blank tier with words takes its text from them.
+      .split('\n')
+      .filter((l) => !/TIER_ID="(wd|mb|ge)"/.test(l))
+      .join('\n');
     await open([
       new File([eaf()], 'a.eaf'),
       new File([empty], 'b.eaf'),
@@ -716,33 +778,38 @@ describe('the ELAN import', () => {
   });
 
   it('says a file with no sentences is imported empty, in place of the preview', async () => {
-    const empty = eaf().replace(
-      /<ANNOTATION_VALUE>[^<]*<\/ANNOTATION_VALUE><\/ALIGNABLE_ANNOTATION>/,
-      '<ANNOTATION_VALUE></ANNOTATION_VALUE></ALIGNABLE_ANNOTATION>',
-    );
+    const empty = eaf()
+      .replace(
+        /<ANNOTATION_VALUE>[^<]*<\/ANNOTATION_VALUE><\/ALIGNABLE_ANNOTATION>/,
+        '<ANNOTATION_VALUE></ANNOTATION_VALUE></ALIGNABLE_ANNOTATION>',
+      )
+      // No words either: a blank tier with words takes its text from them.
+      .split('\n')
+      .filter((l) => !/TIER_ID="(wd|mb|ge)"/.test(l))
+      .join('\n');
     await open([new File([empty], 'b.eaf')]);
     expect(text()).toContain('No sentences: the document is imported empty.');
     expect(text()).not.toContain('Not imported.');
   });
 
-  it('says under a structure the other structures a setting reached by the tier’s name, and keeps it to this one on request', async () => {
+  it('says under a pattern the other patterns a setting reached by the tier’s name, and keeps it to this one on request', async () => {
     const words = eaf()
       .replaceAll('TIER_ID="wd"', 'TIER_ID="words"')
       .replaceAll('PARENT_REF="wd"', 'PARENT_REF="words"');
     await open([new File([eaf()], 'a.eaf'), new File([words], 'b.eaf')]);
-    await toTab('Structure 1');
+    await toTab('Pattern 1');
     const was = becomes('ge').value;
     await onSelect(becomes('ge'), 'out');
-    expect(text()).toContain('Also set in Structure 2.');
-    await toTab('Structure 2');
+    expect(text()).toContain('Also set in Pattern 2.');
+    await toTab('Pattern 2');
     expect(becomes('ge').value).toBe('out');
-    // Said where the setting was made, not on the other structure.
+    // Said where the setting was made, not on the other pattern.
     expect(text()).not.toContain('Also set in');
-    await toTab('Structure 1');
-    await click(button('Set in this structure only'));
+    await toTab('Pattern 1');
+    await click(button('Set in this pattern only'));
     expect(text()).not.toContain('Also set in');
     expect(becomes('ge').value).toBe('out');
-    await toTab('Structure 2');
+    await toTab('Pattern 2');
     expect(becomes('ge').value).toBe(was);
   });
 
@@ -753,10 +820,10 @@ describe('the ELAN import', () => {
       new File([eaf({ ft: 'free' })], 'c.eaf'),
     ]);
     expect(text()).not.toContain('Files with the same tiers');
-    // Tabs: the Overview, then each structure with the count of its files,
+    // Tabs: the Overview, then each pattern with the count of its files,
     // largest first, their names in its title.
     const tabs = [...view.container.querySelectorAll('[role="tab"]')];
-    expect(tabs.map((x) => x.textContent)).toEqual(['Overview', 'Structure 12', 'Structure 21']);
+    expect(tabs.map((x) => x.textContent)).toEqual(['Overview', 'Pattern 12', 'Pattern 21']);
     expect(tabs.map((x) => x.title)).toEqual(['', 'a.eaf, b.eaf', 'c.eaf']);
     // Every tier of the batch first, each with the count of its files.
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
@@ -789,11 +856,11 @@ describe('the ELAN import', () => {
     expect(caption().textContent).toBe('a.eaf');
     await view.step(() => becomes('free').focus());
     expect(caption().textContent).toBe('c.eaf');
-    // A structure's tab shows its files as ELAN draws them.
-    await toTab('Structure 1');
+    // A pattern's tab shows its files as ELAN draws them.
+    await toTab('Pattern 1');
     expect(view.container.querySelector('select[aria-label="File"]').value).toBe('a.eaf');
     expect(becomes('free')).toBeNull();
-    await toTab('Structure 2');
+    await toTab('Pattern 2');
     expect(becomes('free').value).toBe('onSentence');
     expect(becomes('ft')).toBeNull();
   });
@@ -824,25 +891,34 @@ describe('the ELAN import with an assistant', () => {
     requests.answers.push((data) => ({
       say: 'The glosses are in English.',
       asks: false,
-      set: [{ tier: tierId(data, 'ge'), becomes: 'glosses' }],
+      set: [
+        { tier: tierId(data, 'ge'), becomes: 'glosses' },
+        { tier: tierId(data, 'utt'), becomes: 'sentences' },
+      ],
       noticed: [],
     }));
     await open();
     await waitFor(() => becomes('ge')?.value === 'glosses');
     expect(requests.list).toHaveLength(1);
+    // Asked about the row not chosen, with every setting its place may take.
+    const first = requests.list[0].data.tiers.find((x) => x.tier === 'utt');
+    expect(first.becomes).toBe('not chosen');
+    expect(first.choices).toEqual(['sentences', 'on every sentence', 'leave out']);
     expect(becomes('ge').value).toBe('glosses');
-    expect(marked()).toEqual(['ge becomes']);
+    expect(marked()).toEqual(['utt becomes', 'ge becomes']);
     // The section of a row the assistant set has its mark on its header.
     expect(
       [...view.container.querySelectorAll('button[aria-expanded]')]
         .find((x) => x.textContent.startsWith('utt'))
         .querySelector('[aria-label="Set by assistant"]'),
     ).not.toBeNull();
-    expect(chat().textContent).toContain('Structure 1: ge set to “Glosses”.');
+    expect(chat().textContent).toContain(
+      'Pattern 1: utt set to “Sentences” and ge set to “Glosses”.',
+    );
     expect(chat().textContent).toContain('The glosses are in English.');
     // A person's change takes the mark away, and the next request says so.
     await onSelect(becomes('ge'), 'onMorpheme');
-    expect(marked()).toEqual([]);
+    expect(marked()).toEqual(['utt becomes']);
     requests.answers.push((data) => ({
       say: 'Done.',
       asks: false,
@@ -870,20 +946,25 @@ describe('the ELAN import with an assistant', () => {
     await waitFor(() => requests.list.length > 0);
     const waiting = view.container.querySelector('section[aria-label="Assistant"][aria-busy]');
     expect(waiting.textContent).toContain('Reading 1 file');
+    expect(waiting.querySelector('h2').nextElementSibling.textContent).toBe(
+      'The assistant is inspecting your files and choosing a place in Plaid for each tier. You will review its choices next.',
+    );
     const [line] = waiting.querySelectorAll('li[data-structure]');
-    expect(line.textContent).toMatch(/^Structure 11 filewaiting\d+ s$/);
+    expect(line.textContent).toMatch(/^Pattern 11 filewaiting\d+ s$/);
     expect(becomes('ge')).toBeNull();
     // Stop has the focus, and after it the open tab, never the page.
     const stop = waiting.querySelector('[data-assistant-stop]');
     expect(document.activeElement).toBe(stop);
     await click(stop);
-    expect(becomes('ge').value).toBe('onMorpheme');
+    // As the files set it: the sentences not chosen, nothing under them.
+    expect(becomes('utt').value).toBe('');
+    expect(becomes('ge')).toBeNull();
     expect(document.activeElement).toBe(tabNamed('Overview'));
     expect(marked()).toEqual([]);
     expect(chat().textContent).toContain('Stopped. No tier changed.');
   });
 
-  it('lists each structure while it first reads, with what the service says of its call', async () => {
+  it('lists each pattern while it first reads, with what the service says of its call', async () => {
     services.list = [ASSISTANT];
     requests.scripted = true;
     await open([
@@ -900,11 +981,11 @@ describe('the ELAN import with an assistant', () => {
       );
     const said = () => waiting().querySelector('[role="status"]').textContent;
     expect(lines().map((l) => l.slice(0, 3))).toEqual([
-      ['Structure 1', '1 file', 'waiting'],
-      ['Structure 2', '1 file', 'waiting'],
-      ['Structure 3', '1 file', 'waiting'],
+      ['Pattern 1', '1 file', 'waiting'],
+      ['Pattern 2', '1 file', 'waiting'],
+      ['Pattern 3', '1 file', 'waiting'],
     ]);
-    // Seconds on the structure read alone.
+    // Seconds on the pattern read alone.
     expect(lines()[0][3]).toMatch(/^\d+ s$/);
     expect(lines()[1][3]).toBe('');
     const tell = (p) =>
@@ -914,15 +995,15 @@ describe('the ELAN import with an assistant', () => {
       });
     await tell({ phase: 'sent' });
     expect(lines()[0][2]).toBe('sent, no reply yet');
-    expect(said()).toBe('Structure 1: sent, no reply yet');
+    expect(said()).toBe('Pattern 1: sent, no reply yet');
     await tell({ phase: 'thinking', chars: 120 });
     expect(lines()[0][2]).toBe('thinking, 120 characters');
-    expect(said()).toBe('Structure 1: thinking');
+    expect(said()).toBe('Pattern 1: thinking');
     await tell({ phase: 'writing', chars: 40 });
     await tell({ phase: 'writing', chars: 1 });
     expect(lines()[0][2]).toBe('writing, 1 character');
     // A count that grows is not said again.
-    expect(said()).toBe('Structure 1: writing');
+    expect(said()).toBe('Pattern 1: writing');
     await tell({ phase: 'again', chars: 0 });
     expect(lines()[0][2]).toBe('asking again');
     // A phase the page does not know changes nothing.
@@ -941,23 +1022,26 @@ describe('the ELAN import with an assistant', () => {
     await answer((data) => ({
       say: '',
       asks: false,
-      set: [{ tier: tierId(data, 'ge'), becomes: 'glosses' }],
+      set: [
+        { tier: tierId(data, 'utt'), becomes: 'sentences' },
+        { tier: tierId(data, 'ge'), becomes: 'glosses' },
+      ],
       noticed: [],
     }));
     await waitFor(() => requests.held.length === 2);
-    expect(lines()[0].slice(2)).toEqual(['done, 1 tier set', '']);
-    expect(said()).toBe('Structure 1: done, 1 tier set');
-    // Structure 2 sets nothing of its own, but ge is its row too: set, as
-    // the chat says it.
+    expect(lines()[0].slice(2)).toEqual(['done, 2 tiers set', '']);
+    expect(said()).toBe('Pattern 1: done, 2 tiers set');
+    // Pattern 2 sets nothing of its own, but utt and ge are its rows too:
+    // set, as the chat says it.
     await answer(() => ({ say: '', asks: false, set: [], noticed: [] }));
     await waitFor(() => requests.held.length === 3);
-    expect(lines().map((l) => l[2])).toEqual(['done, 1 tier set', 'done, 1 tier set', 'waiting']);
+    expect(lines().map((l) => l[2])).toEqual(['done, 2 tiers set', 'done, 2 tiers set', 'waiting']);
     await answer({ unfilled: 'busy' });
     await waitFor(() => !waiting());
-    expect(chat().textContent).toContain('No answer (busy): Structure 3');
+    expect(chat().textContent).toContain('No answer (busy): Pattern 3');
   });
 
-  it('says a structure with an answer that set nothing as done with no change', async () => {
+  it('says a pattern with an answer that set nothing as done with no change', async () => {
     const { stateText } = await import('./runStates.js');
     expect(stateText({ phase: 'done', set: 0 })).toBe('done, no change');
     expect(stateText({ phase: 'done', set: 2 })).toBe('done, 2 tiers set');
@@ -987,12 +1071,15 @@ describe('the ELAN import with an assistant', () => {
     expect(becomes('code').value).toBe('sentences');
   });
 
-  it('says one message for the first read: what each structure set, and those with no change', async () => {
+  it('says one message for the first read: what each pattern set, and those with no change', async () => {
     services.list = [ASSISTANT];
     requests.answers.push((data) => ({
       say: 'The glosses are in English.',
       asks: false,
-      set: [{ tier: tierId(data, 'ge'), becomes: 'glosses' }],
+      set: [
+        { tier: tierId(data, 'utt'), becomes: 'sentences' },
+        { tier: tierId(data, 'ge'), becomes: 'glosses' },
+      ],
       noticed: [],
     }));
     requests.answers.push(() => ({ say: 'All good here.', asks: false, set: [], noticed: [] }));
@@ -1004,10 +1091,10 @@ describe('the ELAN import with an assistant', () => {
     await waitFor(() => document.activeElement === tabNamed('Overview'));
     expect(runs()).toHaveLength(1);
     const [run] = runs();
-    // ge is a row of both structures: the setting is said where it holds,
-    // and Structure 2 is not said to have no change.
+    // utt and ge are rows of both patterns: the setting is said where it
+    // holds, and Pattern 2 is not said to have no change.
     expect([...run.querySelectorAll('p')].map((x) => x.textContent)).toEqual([
-      'Structures 1 and 2: ge set to “Glosses”.',
+      'Patterns 1 and 2: utt set to “Sentences” and ge set to “Glosses”.',
       'The glosses are in English.',
     ]);
     // The read over, the open tab has the focus.
@@ -1027,11 +1114,11 @@ describe('the ELAN import with an assistant', () => {
       noticed: [],
     }));
     await open();
-    await waitFor(() => chat()?.textContent.includes('No change: Structure 1'));
+    await waitFor(() => chat()?.textContent.includes('No change: Pattern 1'));
     await reply('Glosses in ge, and no translation.');
     await waitFor(() => chat().textContent.includes('Done.'));
     expect(chat().textContent).toContain(
-      'Structure 1: ge set to “Glosses” and ft set to “Leave out”.',
+      'Pattern 1: ge set to “Glosses” and ft set to “Leave out”.',
     );
     expect(marked().sort()).toEqual(['ft becomes', 'ge becomes']);
   });
@@ -1041,7 +1128,7 @@ describe('the ELAN import with an assistant', () => {
     requests.answers.push(() => ({ say: 'Is ft in English?', asks: true, set: [], noticed: [] }));
     await open();
     await waitFor(() => chat()?.textContent.includes('Is ft in English?'));
-    expect(chat().textContent).toContain('Structure 1: no change.');
+    expect(chat().textContent).toContain('Pattern 1: no change.');
     expect(chat().textContent).not.toContain('No change:');
   });
 
@@ -1055,7 +1142,7 @@ describe('the ELAN import with an assistant', () => {
     }));
     await open();
     await waitFor(() => chat()?.textContent.includes('could not be set'));
-    expect(chat().textContent).toContain('Structure 1: no change. ft could not be set.');
+    expect(chat().textContent).toContain('Pattern 1: no change. ft could not be set.');
     expect(chat().textContent).not.toContain('I set ft to glosses.');
     expect(becomes('ft').value).toBe('onSentence');
   });
@@ -1074,13 +1161,13 @@ describe('the ELAN import with an assistant', () => {
       noticed: [],
     }));
     await open();
-    await waitFor(() => chat()?.textContent.includes('No change: Structure 1'));
+    await waitFor(() => chat()?.textContent.includes('No change: Pattern 1'));
     // The person sets ge by hand, then asks in a reply to leave it out.
     await onSelect(becomes('ge'), 'glosses');
     await reply('ge is not needed');
     await waitFor(() => chat().textContent.includes('Done,'));
     // The reply is the person's own word: ge follows it.
-    expect(chat().textContent).toContain('Structure 1: ge set to “Leave out”.');
+    expect(chat().textContent).toContain('Pattern 1: ge set to “Leave out”.');
     expect(becomes('ge').value).toBe('out');
     expect(marked()).toContain('ge becomes');
     // A choice ft does not offer, and a tier that is not there, are said.
@@ -1106,12 +1193,12 @@ describe('the ELAN import with an assistant', () => {
     }
   });
 
-  it('leaves the table as it was when a turn fails, says so, and reads that structure again on Retry', async () => {
+  it('leaves the table as it was when a turn fails, says so, and reads that pattern again on Retry', async () => {
     services.list = [ASSISTANT];
     requests.fail = new Error('down');
     await open();
     await waitFor(() => chat()?.textContent.includes('No answer'));
-    expect(chat().textContent).toContain('No answer: Structure 1');
+    expect(chat().textContent).toContain('No answer: Pattern 1');
     expect(becomes('ge').value).toBe('onMorpheme');
     expect(marked()).toEqual([]);
     requests.fail = null;
@@ -1123,7 +1210,7 @@ describe('the ELAN import with an assistant', () => {
     }));
     await press('Retry');
     await waitFor(() => becomes('ge').value === 'glosses');
-    expect(chat().textContent).toContain('Structure 1: ge set to “Glosses”.');
+    expect(chat().textContent).toContain('Pattern 1: ge set to “Glosses”.');
   });
 
   it('says why there is no answer where the service says it', async () => {
@@ -1131,19 +1218,19 @@ describe('the ELAN import with an assistant', () => {
     requests.answers.push({ unfilled: 'busy' });
     await open();
     await waitFor(() => chat()?.textContent.includes('No answer'));
-    expect(chat().textContent).toContain('No answer (busy): Structure 1');
+    expect(chat().textContent).toContain('No answer (busy): Pattern 1');
   });
 
   it('freezes the table while a reply’s turn is out, and Stop ends it', async () => {
     services.list = [ASSISTANT];
     requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
     await open();
-    await waitFor(() => chat()?.textContent.includes('No change: Structure 1'));
+    await waitFor(() => chat()?.textContent.includes('No change: Pattern 1'));
     requests.hold = true;
     await reply('Anything else?');
     await waitFor(() => chat().textContent.includes('Reading'));
     expect(frozen(becomes('ge'))).toBe(true);
-    expect(chat().textContent).toContain('Reading Structure 1 of 1: waiting');
+    expect(chat().textContent).toContain('Reading Pattern 1 of 1: waiting');
     // The reply field and Send wait too.
     expect(chat().querySelector('input[aria-label="Reply"]').disabled).toBe(true);
     expect(button('Send').disabled).toBe(true);
@@ -1155,7 +1242,7 @@ describe('the ELAN import with an assistant', () => {
     // The Stop button gone, the reply field has the focus, never the page.
     expect(document.activeElement).toBe(chat().querySelector('input[aria-label="Reply"]'));
     // What it did not read is said, with Retry, as a turn of that reply.
-    expect(chat().textContent).toContain('Stopped. Not read: Structure 1');
+    expect(chat().textContent).toContain('Stopped. Not read: Pattern 1');
     requests.hold = false;
     requests.answers.push(() => ({ say: 'Nothing else.', asks: false, set: [], noticed: [] }));
     await press('Retry');
@@ -1163,11 +1250,11 @@ describe('the ELAN import with an assistant', () => {
     expect(requests.list.at(-1).data.replied).toBe(true);
   });
 
-  it('reads a reply’s structure again on Retry as a turn of that reply', async () => {
+  it('reads a reply’s pattern again on Retry as a turn of that reply', async () => {
     services.list = [ASSISTANT];
     requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
     await open();
-    await waitFor(() => chat()?.textContent.includes('No change: Structure 1'));
+    await waitFor(() => chat()?.textContent.includes('No change: Pattern 1'));
     requests.answers.push({ unfilled: 'busy' });
     await reply('Keep ge on every morpheme.');
     await waitFor(() => chat().textContent.includes('No answer (busy)'));
@@ -1182,7 +1269,7 @@ describe('the ELAN import with an assistant', () => {
     requests.answers.push(() => ({ say: '', asks: false, set: [], noticed: [] }));
     await open();
     await waitFor(() => chat()?.textContent.includes('No change'));
-    expect(chat().textContent).toContain('No change: Structure 1');
+    expect(chat().textContent).toContain('No change: Pattern 1');
     expect(chat().textContent).not.toContain('No answer');
     expect([...chat().querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Retry');
     requests.answers.push(() => ({

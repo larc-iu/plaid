@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
-import { addFiles, startTable, tableSession } from './table.js';
+import { addFiles, BECOMES, BY, rowsOf, setRow, startTable, tableSession } from './table.js';
 import { sessionBuild } from './session.js';
 import { matchMediaFiles } from './buildDocuments.js';
 import { buildChanges, CHANGE, change, changesOf } from './changes.js';
@@ -23,6 +23,17 @@ const eaf = (name) => `<?xml version="1.0" encoding="UTF-8"?>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
 </ANNOTATION_DOCUMENT>`;
 
+// The files' table with each top tier `tx` set to Sentences.
+const picked = (files) => {
+  let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
+  for (const r of rowsOf(t)) {
+    if (!r.parentKey && r.label === 'tx') {
+      t = setRow(t, r.key, { becomes: BECOMES.SENTENCES }, { by: BY.ASSISTANT });
+    }
+  }
+  return t;
+};
+
 describe('the changes of an import', () => {
   it('counts the values of a second tier of an id another tier has as left out', () => {
     const twice = eaf('a').replace(
@@ -31,7 +42,7 @@ describe('the changes of an import', () => {
     );
     const files = [readEaf(twice, 'a.eaf')];
     expect(files[0].duplicateTiers).toEqual([{ id: 'ft', values: 1 }]);
-    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
+    const t = picked(files);
     const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
     const out = buildChanges(build).find((c) => c.kind === CHANGE.LEFT_OUT);
     expect(out).toMatchObject({ n: 1, items: [{ names: ['ft'], files: ['a.eaf'] }] });
@@ -43,7 +54,7 @@ describe('the changes of an import', () => {
       'TIME_SLOT_REF1="t9" TIME_SLOT_REF2="t3"',
     );
     const files = [readEaf(missing, 'a.eaf')];
-    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
+    const t = picked(files);
     const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
     const bad = buildChanges(build).find((c) => c.kind === CHANGE.BAD_TIMES);
     expect(bad).toMatchObject({ n: 1, items: [{ files: ['a.eaf'] }] });
@@ -60,7 +71,7 @@ describe('the changes of an import', () => {
         '<ANNOTATION_VALUE>otra</ANNOTATION_VALUE>',
       );
     const files = [readEaf(zero, 'a.eaf')];
-    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
+    const t = picked(files);
     const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
     const bad = buildChanges(build).find((c) => c.kind === CHANGE.BAD_TIMES);
     expect(bad).toMatchObject({ n: 1, items: [{ n: 1, files: ['a.eaf'] }] });
@@ -76,7 +87,7 @@ describe('the changes of an import', () => {
         '<ANNOTATION_VALUE>&lt;p:&gt;</ANNOTATION_VALUE>',
       );
     const files = [readEaf(paused, 'a.eaf')];
-    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
+    const t = picked(files);
     const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
     const marks = buildChanges(build).find((c) => c.kind === CHANGE.MARKS_ONLY);
     expect(marks).toMatchObject({ note: true, n: 1, items: [{ names: ['tx'], n: 1 }] });
@@ -85,7 +96,7 @@ describe('the changes of an import', () => {
 
   it('says each kind once, summed over the files, the notes last', () => {
     const files = ['a', 'b', 'c'].map((n) => readEaf(eaf(n), `${n}.eaf`));
-    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
+    const t = picked(files);
     const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
     const changes = buildChanges(build);
     expect(changes.map((c) => c.kind)).toEqual([

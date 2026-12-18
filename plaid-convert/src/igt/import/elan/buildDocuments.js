@@ -774,11 +774,22 @@ function lossLines(documents) {
 export function buildElanBatch(comparison, roles, options = {}) {
   const fromWords = new Set(options.textFromWords ?? []);
   const fromWordsIn = new Set(options.textFromWordsIn ?? []);
-  const parts = comparison.groups.map((group) => ({
+  // Files whose sentences are not chosen yet are built once they are: the
+  // preview shows the rest (sessionBuild's `notChosen`).
+  const ready = options.notChosen
+    ? comparison.groups.filter((group) =>
+        Object.values(groupRoles(group, roles)).includes(ROLES.UTTERANCE),
+      )
+    : comparison.groups;
+  const parts = ready.map((group) => ({
     group,
     built: buildGroup(group.files, group.nodes, groupRoles(group, roles), {
       ...options,
       fieldNames: groupValues(group, options.fieldNames || {}),
+      notChosen: groupValues(
+        group,
+        Object.fromEntries([...(options.notChosen ?? [])].map((k) => [k, true])),
+      ),
       textFromWords: group.nodes
         .filter((n) => fromWords.has(group.rowOf.get(n.key)))
         .map((n) => n.key),
@@ -1076,6 +1087,8 @@ function buildGroup(files, nodes, roles, options = {}) {
       const node = nodes.find((n) => n.tierIds?.includes(tier.id));
       const key = node ? node.key : null;
       if (key && (roles[key] ?? ROLES.OFF) !== ROLES.OFF) continue;
+      // A row not chosen yet is not left out: the import waits for it.
+      if (key && options.notChosen?.[key]) continue;
       const filled = tier.annotations.filter((a) => String(a.value ?? '').trim()).length;
       if (!filled) continue;
       const label = node ? nodeLabel(node) : tier.baseName || tier.id;

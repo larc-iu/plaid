@@ -67,31 +67,32 @@ export const REQUEST_CHARS = 95_000;
 // task." This text is the whole of what the assistant is told about the
 // table, beside plaid-agent's fixed line about the tool.
 // i18n-ignore: sent to the model, which answers in `language`.
-export const TURN_TASK = `A person is importing ELAN files into a collection of interlinear text. They may not be a linguist and may not know ELAN's words. Beside you is a table with one row for each tier (a named row of annotations) of their files, and what each tier becomes in the import. The tool filled every row from the files' structure. You set rows where the contents plainly say otherwise, and they see your settings in the table, where they may change any. Your \`say\` goes in a chat beside the table, where they may reply.
+export const TURN_TASK = `A person is importing ELAN files into a collection of interlinear text. They may not be a linguist and may not know ELAN's words. Beside you is a table with one row for each tier (a named row of annotations) of their files, and what each tier becomes in the import. The tool set only what the files' structure states for certain. Every tier whose \`becomes\` is "not chosen" is yours to set: the import waits until each one is set, and anything you leave is left for the person. Set those, and change another tier only where its contents plainly say otherwise. They see your settings in the table, where they may change any. Your \`say\` goes in a chat beside the table, where they may reply.
+
+Decide from the contents and where each tier sits, not from its name alone:
+- sentences: the transcription, one annotation a sentence. Where each speaker has a tier of their own, each of those.
+- words: divides the sentences into words. morphemes: divides the words into pieces of words.
+- glosses: the meaning of each piece of a word, like "house" or "PL", from which the import makes a dictionary. Only when a tier is clearly that.
+- once per entry: one value for each dictionary entry, such as a part of speech ("n", "v"), with \`name\` the entry field it fills: one of \`entryFields\` (\`pos\` is the part of speech), or a short new one.
+- on every morpheme, on every word, on every sentence: a value on each one, such as a translation or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, or a short new one.
+- times only: the times of pieces of a sentence, their text not kept. spelling: another spelling of each word. morpheme type: the kind of each morpheme.
+- leave out: what is not language data, such as ids and numbers, pause or timing marks, single sounds, or one name for the whole file.
 
 The data:
-- \`tiers\`: each tier of these files, with \`under\` (the tier above it), \`annotations\` (how many), \`examples\` of its contents, \`choices\` (what it may become where it sits) and \`becomes\` (what it becomes now). Decide from the contents and where the tier sits, not from its name alone.
-  - sentences: the transcription, one annotation a sentence.
-  - words: divides the sentences into words.
-  - morphemes: divides the words into pieces of words.
-  - glosses: the meaning of each piece of a word, like "house" or "PL", from which the import makes a dictionary. Only when a tier is clearly that.
-  - once per entry: one value for each dictionary entry, such as a part of speech ("n", "v"), kept as the most frequent value of each entry, with \`name\` the entry field it fills: one of \`entryFields\` (\`pos\` is the part of speech), or a short new one.
-  - on every morpheme, on every word, on every sentence: a value on each one, such as a translation or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, or a short new one.
-  - times only, spelling, morpheme type: offered where the files' structure gave them.
-  - leave out: not imported, for a tier with nothing worth keeping, such as single sounds, timing marks or one language name for the whole file.
+- \`tiers\`: each tier of these files, with \`under\` (the tier above it), \`annotations\` (how many), \`examples\` of its contents, \`choices\` (what it may become where it sits, once the tiers above it are set) and \`becomes\` (what it becomes now). A choice also needs the tiers above it set to fit: words under sentences, morphemes under words, glosses under morphemes.
   - \`fixed\`: the person set this tier. Change it only when the person asks for that in their reply (\`replied\` is true).
-  - \`severalPerUnit\`: the tier has more than one value under one annotation of the tier above it. As a value on each unit, its values there are joined with a space.
+  - \`severalPerUnit\`: more than one value under one annotation of the tier above. As a value on each unit, they are joined with a space.
   - \`speakers\`: how many speakers have this tier, all set alike.
 - \`replied\`: true when this turn answers the person's reply.
 - \`files\`: a few names of these files, and \`moreFiles\`, how many others. Other files with other tiers come on other turns.
 - \`conversation\`: this exchange so far, oldest first. An entry of yours has \`set\`, what your answer changed, and \`notSet\`, the tiers it named that could not be set.
 
 Each turn:
-- In \`set\`, only the tiers whose setting should change, with a value from their \`choices\`. Nothing when the table is right.
+- In \`set\`, each tier whose setting should change, with a value from its \`choices\`, every "not chosen" tier among them.
 - \`say\` is ONE short sentence of at most 20 words and 140 characters, in plain everyday words, in the language whose code is \`language\`. No dashes and no semicolons. Name a tier by its name, quoting at most one short example value of a word or two. Never advise on cleaning anything after the import. The page lists every setting your \`set\` makes, and any it could not make: never list them again, and never say you changed a tier your \`set\` does not change. When the person wrote to you, answer them in \`say\`.
 - \`asks\`: true when \`say\` asks the person a question, else false. The page shows \`say\` only where your \`set\` changes a tier or \`asks\` is true.
 - \`noticed\`: only when something in the examples truly looks like it will need cleaning after the import, such as pause marks standing as words ("<p:>"), markers wrapped around words ("<<pr>O>"), two languages mixed in one tier, or glosses that do not line up with their morphemes. Each is \`what\`, a few plain words in the language whose code is \`language\`, and \`example\`, one example value as it is written. Give what these examples show, or none. You cannot change the data yourself: never offer to, and never mention this list in \`say\`.
-- Never write the words tier type, linguistic type, stereotype, constraint, role, schema, layout or node, and never an id such as t3. Never explain how the import or this tool works. Never greet, thank, apologise or sum up.`;
+- Never write the words tier type, linguistic type, stereotype, constraint, role, schema, layout, structure, pattern or node, and never an id such as t3. Never explain how the import or this tool works. Never greet, thank, apologise or sum up.`;
 
 // What a setting is, as the assistant reads and writes it.
 const VALUE_OF = {
@@ -109,8 +110,38 @@ const VALUE_OF = {
   [BECOMES.OUT]: 'leave out',
 };
 const BECOMES_OF = Object.fromEntries(Object.entries(VALUE_OF).map(([b, v]) => [v, b]));
+// A row not chosen yet, as the assistant reads it. Never a setting.
+const NOT_CHOSEN = 'not chosen';
 
 const LEVEL = { Sentence: 'sentence', Word: 'word', Morpheme: 'morpheme' };
+
+const B = BECOMES;
+const SUBDIVISIONS = new Set(['Symbolic_Subdivision', 'Time_Subdivision']);
+/**
+ * What a row may become once the rows above it are set, by what ELAN states
+ * of it alone (table.js placeOf, over every setting of the rows above): the
+ * assistant sets a row and those under it in one answer. With its choices
+ * now, so nothing it may be now is missing.
+ */
+export function possibleChoices(r) {
+  const row = r.row;
+  const out = new Set(r.choices);
+  if (!row.annotationCount || row.orphan) return [...out];
+  if (!row.parentKey) {
+    [B.SENTENCES, B.ON_SENTENCE, B.OUT].forEach((c) => out.add(c));
+  } else {
+    [B.ON_SENTENCE, B.ON_WORD, B.ON_MORPHEME, B.GLOSSES, B.ENTRY, B.SPELLING, B.MORPH_TYPE].forEach(
+      (c) => out.add(c),
+    );
+    if (row.stereotype && row.stereotype !== 'Symbolic_Association') {
+      [B.WORDS, B.MORPHEMES].forEach((c) => out.add(c));
+    }
+    if (row.alignable && row.stereotype) [B.TIMES, B.SENTENCES].forEach((c) => out.add(c));
+    if (SUBDIVISIONS.has(row.stereotype) && !row.alignable) out.delete(B.SENTENCES);
+    out.add(B.OUT);
+  }
+  return Object.values(B).filter((c) => out.has(c));
+}
 
 const cut = (text, n) => {
   const chars = [...text];
@@ -176,8 +207,8 @@ export function turnRequest(
       examples: examplesOf(t, r.key, n, groups.length > 1 ? g.files : null).map((v) =>
         cut(v, EXAMPLE_CHARS),
       ),
-      choices: r.choices.map((c) => VALUE_OF[c]),
-      becomes: VALUE_OF[r.becomes],
+      choices: possibleChoices(r).map((c) => VALUE_OF[c]),
+      becomes: r.becomes == null ? NOT_CHOSEN : VALUE_OF[r.becomes],
       ...(r.name != null ? { name: r.name } : {}),
       ...(r.by === BY.PERSON ? { fixed: true } : {}),
       ...(r.row.manyPerParent ? { severalPerUnit: true } : {}),
@@ -202,15 +233,20 @@ export function turnRequest(
         type: 'array',
         items: {
           type: 'object',
-          properties: {
-            // Every tier shown, the person's too: one that cannot be set as
-            // answered is said so on the page (applyTurn's `dropped`).
-            tier: { type: 'string', enum: rows.map((r) => idOf.get(r.key)) },
-            becomes: { type: 'string', enum: Object.values(VALUE_OF) },
-            name: { type: 'string', maxLength: NAME_CHARS },
-          },
-          required: ['tier', 'becomes'],
-          additionalProperties: false,
+          // Every tier shown, the person's too, each with the settings its
+          // place may offer once the tiers above it are set (possibleChoices):
+          // one that cannot be set as answered is said so on the page
+          // (applyTurn's `dropped`).
+          anyOf: rows.map((r) => ({
+            type: 'object',
+            properties: {
+              tier: { type: 'string', const: idOf.get(r.key) },
+              becomes: { type: 'string', enum: possibleChoices(r).map((c) => VALUE_OF[c]) },
+              name: { type: 'string', maxLength: NAME_CHARS },
+            },
+            required: ['tier', 'becomes'],
+            additionalProperties: false,
+          })),
         },
       },
       noticed: {

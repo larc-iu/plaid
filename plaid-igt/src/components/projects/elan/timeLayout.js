@@ -103,3 +103,9 @@ export function timeLayout(stretch, measure, em) {
   }
   return { width: total, at, clipped };
 }
+
+/** Whether a text's first letter is of a right-to-left script. */
+export const startsRightToLeft = (text) =>
+  /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(
+    String(text ?? '').match(/\p{L}/u)?.[0] ?? '',
+  );

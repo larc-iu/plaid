@@ -9,16 +9,17 @@
 // one file.
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, CircleDashed } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
 import { listOf, t } from '@ui/lib/i18n.js';
 import { BECOMES, BY, NAMED } from '@/import/elan/table';
+import { TEXT_FROM } from '@/import/elan/session';
 import { tierIdsIn } from '@/import/elan/schema';
 import { foldedOut, openAtFirst, overviewSections } from '@/import/elan/samples';
 import { SetByAssistant } from './ElanTableAssistant.jsx';
 import { becomesLabel, LEFT_OUT_LABEL } from './becomesLabels.js';
-import { timeLayout } from './timeLayout.js';
+import { startsRightToLeft, timeLayout } from './timeLayout.js';
 
 const pad = (n, w = 2) => String(Math.floor(n)).padStart(w, '0');
 
@@ -164,7 +165,9 @@ const TierRow = ({
   problems,
   lit,
   disabled,
+  textFrom,
   onRow,
+  onTextFrom,
   onPoint,
   onJump,
 }) => {
@@ -187,9 +190,13 @@ const TierRow = ({
   );
   const off = r.becomes === BECOMES.OUT;
   const named = NAMED.has(r.becomes);
+  // Not chosen yet: an empty menu that says so, and Import waits for it.
+  const open = r.becomes == null;
   return (
     <div
       data-elan-row
+      data-row-key={r.key}
+      data-unchosen={open || undefined}
       className={cn(
         sample ? SAMPLE_GRID : GRID,
         'min-h-[1.9rem] items-stretch border-b border-[#e2e2e2] last:border-b-0',
@@ -276,11 +283,19 @@ const TierRow = ({
         <span className="flex min-w-0 flex-wrap items-center gap-1">
           <select
             aria-label={t('{tier} becomes', { tier: r.label })}
-            className="h-7 min-w-0 max-w-[calc(100%-1.25rem)] rounded-md border bg-background px-1 text-[12.5px]"
-            disabled={disabled || r.choices.length < 2}
-            value={r.becomes}
+            className={cn(
+              'h-7 min-w-0 max-w-[calc(100%-1.25rem)] rounded-md border bg-background px-1 text-[12.5px]',
+              open && 'border-dashed border-muted-foreground/60 text-muted-foreground',
+            )}
+            disabled={disabled || (!open && r.choices.length < 2)}
+            value={r.becomes ?? ''}
             onChange={(e) => onRow(r.key, { becomes: e.target.value })}
           >
+            {open && (
+              <option value="" disabled>
+                {t('Choose')}
+              </option>
+            )}
             {r.choices.map((c) => (
               <option key={c} value={c}>
                 {becomesLabel(c)}
@@ -309,8 +324,31 @@ const TierRow = ({
               keeps, so the controls line up whether or not a row has it. */}
           <span className="ms-auto flex w-3.5 shrink-0 justify-center">
             {r.by === BY.ASSISTANT && <SetByAssistant />}
+            {open && (
+              <CircleDashed
+                className="h-3.5 w-3.5 text-muted-foreground"
+                role="img"
+                aria-label={t('Not chosen')}
+              >
+                <title>{t('Not chosen')}</title>
+              </CircleDashed>
+            )}
           </span>
         </span>
+        {/* The sentences' text is the tier's own, from the words only where
+            its annotations are blank, unless chosen here. */}
+        {r.becomes === BECOMES.SENTENCES && textFrom && (
+          <select
+            aria-label={t('Text of the sentences of {tier}', { tier: r.label })}
+            className="h-6 min-w-0 self-start rounded-md border bg-background px-1 text-[11px]"
+            disabled={disabled}
+            value={textFrom.value}
+            onChange={(e) => onTextFrom(r.key, e.target.value)}
+          >
+            <option value={TEXT_FROM.TIER}>{t('Text from this tier')}</option>
+            <option value={TEXT_FROM.WORDS}>{t('Text from the words')}</option>
+          </select>
+        )}
         {r.becomes === BECOMES.ENTRY && (
           <span className="text-[11px] text-muted-foreground">
             {t('Fills the entry field of this name.')}
@@ -346,6 +384,10 @@ const TierRow = ({
  *   opened (true) or folded (false), by the top tier's key. A section not in
  *   it is as openAtFirst says, and one with a problem on a row is open.
  * @param onSection  (key, open) => the person opened or folded a section
+ * @param firstToChoose  for every tier of a batch, the keys of the rows not
+ *   chosen when the screen opened: first in their sections (overviewSections)
+ * @param textFrom  where each Sentences row's text comes from, by key
+ *   (sessionBuild's textFrom), and `onTextFrom(key, from)` to choose
  */
 export const ElanInElan = ({
   rows,
@@ -359,12 +401,15 @@ export const ElanInElan = ({
   problemsOf,
   pointed,
   samples = null,
+  firstToChoose = null,
   sectionsOpen = {},
   onSection = () => {},
   disabled,
+  textFrom = {},
   onFile,
   onIndex,
   onRow,
+  onTextFrom = () => {},
   onPoint,
   onJump,
 }) => {
@@ -401,16 +446,15 @@ export const ElanInElan = ({
     focusAfter.current?.current?.focus();
     focusAfter.current = null;
   }, [index]);
-  useEffect(() => {
-    if (scroller.current) scroller.current.scrollLeft = 0;
-  }, [stretch]);
   // A sentence whose first letter is of a right-to-left script is drawn
   // from the right, every tier alike, as In Plaid shows it.
-  const first = String(sentences?.[index]?.value ?? '').match(/\p{L}/u)?.[0] ?? '';
-  const rtl =
-    /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(
-      first,
-    );
+  const rtl = startsRightToLeft(sentences?.[index]?.value);
+  // Another stretch is seen from its start: the right end of one drawn from
+  // the right.
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollLeft = rtl ? el.scrollWidth : 0;
+  }, [stretch, rtl]);
   const row = (r) => (
     <TierRow
       key={r.key}
@@ -426,7 +470,9 @@ export const ElanInElan = ({
       problems={problemsOf(r.key)}
       lit={pointed === r.key}
       disabled={disabled}
+      textFrom={textFrom[r.key] ?? null}
       onRow={onRow}
+      onTextFrom={onTextFrom}
       onPoint={onPoint}
       onJump={onJump}
     />
@@ -545,6 +591,7 @@ export const ElanInElan = ({
               rows={rows}
               samples={samples}
               problemsOf={problemsOf}
+              firstToChoose={firstToChoose}
               sectionsOpen={sectionsOpen}
               onSection={onSection}
               row={row}
@@ -589,12 +636,14 @@ export const ElanInElan = ({
  * The header's triangle folds and opens the rows. A section with a problem
  * on a row stays open, its triangle off.
  */
-const Sections = ({ rows, samples, problemsOf, sectionsOpen, onSection, row }) => {
-  const sections = overviewSections(rows, problemsOf);
+const Sections = ({ rows, samples, problemsOf, firstToChoose, sectionsOpen, onSection, row }) => {
+  const sections = overviewSections(rows, problemsOf, firstToChoose);
   const first = openAtFirst(sections, (key) => samples[key]?.files.length ?? 0);
   return sections.map((s) => {
     const forced = s.rows.some((r) => problemsOf(r.key).length > 0);
-    const open = forced || (sectionsOpen[s.key] ?? first.has(s.key));
+    // A section with a row not chosen opens at first.
+    const toChoose = s.rows.some((r) => r.becomes == null);
+    const open = forced || (sectionsOpen[s.key] ?? (toChoose || first.has(s.key)));
     const sample = samples[s.key];
     const some = sample && sample.files.length < sample.total;
     const tiers = t('{n, plural, one {# tier} other {# tiers}}', { n: s.rows.length });

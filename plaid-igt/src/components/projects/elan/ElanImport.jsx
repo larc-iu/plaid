@@ -22,20 +22,18 @@ import {
   glossFields,
   groupsOf,
   namesFor,
+  restLeftOut,
   rowOf,
   rowsOf,
   sharedNames,
+  unchosenOf,
 } from '@/import/elan/table';
 import { firstWith, sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { batchOpening, rowSamples } from '@/import/elan/samples';
 import { buildChanges } from '@/import/elan/changes';
-import { fieldTierEntries } from '@/import/elan/session';
 import { tierIdsIn } from '@/import/elan/schema';
 import { readElanTiers } from '@ui/domain/textDirection.js';
-import { fieldWorksFieldNames, suggestFieldNames } from '../../../import/elan/tierNaming';
-import { similarField } from '../../../import/elan/fieldTargets';
 import { existingFields } from '../../../domain/fieldInventory';
-import { discoverExportLayers } from '../../../export/exportLayers';
 import { getIgnoredTokensConfig } from '@/utils/tokenizationUtils';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { useServerLimits } from '@/hooks/useServerLimits';
@@ -62,22 +60,21 @@ import { elanCounts } from '@/import/elan/preview.js';
 const CARD = 'rounded-lg border bg-card p-4';
 
 // The tabs of In ELAN: the Overview of every tier of the batch, then one
-// for each structure (a set of files with the same tiers), `s1`, `s2`, …,
+// for each pattern (a set of files with the same tiers), `s1`, `s2`, …,
 // largest first. Kept in the address as `?view=`.
 const OVERVIEW = 'overview';
 const structureTab = (i) => `s${i + 1}`;
 
-// The line of the preview a row is, for lighting it.
 /** How to read the Overview, above its rows. */
 const OverviewNote = ({ structures, files }) => (
   <p className="mb-2 text-xs text-muted-foreground">
     {structures > 1
       ? t(
-          'Each row is a tier of the files, and Becomes is its place in Plaid. A count such as “1 of {n} files” marks a tier only some files have. Each Structure tab draws one set of files with the same tiers, as ELAN shows them.',
+          'Each row is a tier of the files, and Becomes is its place in Plaid. A count such as “1 of {n} files” marks a tier only some files have. Each Pattern tab draws one set of files with the same tiers, as ELAN shows them.',
           { n: files },
         )
       : t(
-          'Each row is a tier of the files, and Becomes is its place in Plaid. The Structure 1 tab draws the files as ELAN shows them.',
+          'Each row is a tier of the files, and Becomes is its place in Plaid. The Pattern 1 tab draws the files as ELAN shows them.',
         )}
   </p>
 );
@@ -119,35 +116,19 @@ const litOf = (r) => {
 
 /**
  * The project's fields and the table's options, read once: the names a
- * field's box offers, a new field named as the FLEx importer would name a
- * FieldWorks-shaped tier, and every tier placed on the project's own fields
- * where it can be.
+ * field's box offers. A field is named after its tier (table.js), never
+ * matched to a project field by how its name looks.
  */
 const setupOf = (project) => {
   const fields = existingFields(project);
   const names = Object.fromEntries(
     Object.entries(fields).map(([scope, list]) => [scope, list.map((f) => f.name)]),
   );
-  const fieldLangs = discoverExportLayers(project).fieldLangs;
-  const namesForTiers = (nodes, roles) => {
-    const entries = fieldTierEntries(nodes, roles);
-    const placed = suggestFieldNames(entries, fields, fieldLangs);
-    for (const e of entries) {
-      if (placed[e.key]) continue;
-      const alike = similarField(fields, e.scope, e.name);
-      if (alike) placed[e.key] = alike;
-    }
-    const fresh = fieldWorksFieldNames(
-      entries.filter((e) => !placed[e.key]),
-      Object.values(fieldLangs),
-    );
-    return { ...fresh, ...placed };
-  };
   return {
     fields: names,
     entryFields: entryFieldNames(project),
     glossField: glossFieldOf(project),
-    schema: { skipEmptyTiers: true, namesFor: namesForTiers },
+    schema: { skipEmptyTiers: true },
   };
 };
 
@@ -263,6 +244,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   // The Overview's sections the person opened or folded, kept while the
   // screen is up.
   const [sectionsOpen, setSectionsOpen] = useState({});
+  // The rows not chosen when the screen opened, first in the Overview's
+  // sections (overviewSections), so a row stays in its place once chosen.
+  const [firstToChoose, setFirstToChoose] = useState(null);
+  // The row to focus once its pattern's tab is drawn, by key.
+  const focusRow = useRef(null);
   const point = (key) => {
     setPointed(key);
     if (key) setLastRow(key);
@@ -347,7 +333,28 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     const section = tableRef.current;
     const tab = section?.querySelector('[role="tab"][aria-selected="true"]');
     (tab ?? section)?.focus({ preventScroll: true });
+    setFirstToChoose(new Set(rows.filter((r) => r.becomes == null).map((r) => r.key)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at, helper.firstRead]);
+
+  // A pattern's link on the Import card opens its tab, then focuses the
+  // menu of its first row not chosen.
+  const focusChoice = () => {
+    const key = focusRow.current;
+    if (!key) return;
+    focusRow.current = null;
+    const row = [...(tableRef.current?.querySelectorAll('[data-row-key]') ?? [])].find(
+      (el) => el.dataset.rowKey === key,
+    );
+    row?.querySelector('select')?.focus();
+  };
+  useEffect(focusChoice, [tab]);
+  const toChoose = (g) => {
+    focusRow.current = g.rows[0];
+    const to = structureTab(g.index - 1);
+    if (tab === to) focusChoice();
+    else toTab(to);
+  };
 
   // Where a step's change took away the control that had the focus (files
   // chosen or removed, Back, Import pressed, the import done), the focus goes
@@ -417,7 +424,15 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     window.addEventListener('beforeunload', ask);
     return () => window.removeEventListener('beforeunload', ask);
   }, [unsaved]);
-  const canRun = editable && !!tbl.build && !tbl.problems.length && !vocab.reading && toImport > 0;
+  // The rows not chosen yet, by pattern: Import waits for each.
+  const unchosen = unchosenOf(tbl.table);
+  const canRun =
+    editable &&
+    !!tbl.build &&
+    !tbl.problems.length &&
+    !unchosen.length &&
+    !vocab.reading &&
+    toImport > 0;
 
   // The changes on import as the Import card says them, said again when the
   // import is done.
@@ -589,6 +604,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         <h2 className={TYPE.card}>
           {t('Reading {n, plural, one {# file} other {# files}}', { n: tbl.files?.length ?? 0 })}
         </h2>
+        <p className="text-sm text-muted-foreground">
+          {t(
+            'The assistant is inspecting your files and choosing a place in Plaid for each tier. You will review its choices next.',
+          )}
+        </p>
         <ReadingList helper={helper} />
         <div>
           <Button
@@ -615,6 +635,18 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           .filter(Boolean)
       : [];
   const tiersInFile = file?.tiers.length ?? 0;
+  // This pattern's rows not chosen, and the rows the last Leave out the rest
+  // set.
+  const openHere = group ? (unchosen.find((g) => g.id === group.id) ?? null) : null;
+  const rest = restLeftOut(tbl.table);
+  const restHere = rest && group && rest.index === groups.indexOf(group) + 1 ? rest : null;
+  // The tiers of the file In Plaid shows not chosen yet, by name.
+  const plaidGroup = groups.find((g) => g.files.includes(plaidFile));
+  const notChosen = plaidGroup
+    ? (unchosen.find((g) => g.id === plaidGroup.id)?.rows ?? []).map(
+        (k) => rowOf(tbl.table, k)?.label ?? k,
+      )
+    : [];
   const anySpeakers = !all && groupRows.some((r) => (group?.speakers[r.key] ?? 1) > 1);
 
   return (
@@ -643,7 +675,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                     to={tabHref(location.pathname, structureTab(i))}
                     title={g.files.join(', ')}
                   >
-                    {t('Structure {i}', { i: i + 1 })}
+                    {t('Pattern {i}', { i: i + 1 })}
                     <span
                       className="ms-1.5 rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground"
                       aria-label={t('{n, plural, one {# file} other {# files}}', {
@@ -661,6 +693,9 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               rows={all ? rows : groupRows}
               speakers={all ? allSpeakers : (group?.speakers ?? {})}
               samples={samples}
+              firstToChoose={firstToChoose}
+              textFrom={tbl.build?.textFrom ?? {}}
+              onTextFrom={tbl.setTextFrom}
               file={file}
               files={group?.files ?? []}
               sentences={sentences}
@@ -679,11 +714,46 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               onJump={jump}
             />
             <div className="mt-2 flex flex-col gap-1">
+              {openHere && (
+                <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                  <span>
+                    {t('{n, plural, one {# tier to choose.} other {# tiers to choose.}}', {
+                      n: openHere.rows.length,
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    className="underline underline-offset-2 hover:text-foreground"
+                    disabled={!editable}
+                    onClick={() => tbl.leaveOutRest(openHere.index)}
+                  >
+                    {t('Leave out the rest')}
+                  </button>
+                </p>
+              )}
+              {restHere && (
+                <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                  <span>
+                    {t(
+                      '{n, plural, one {# tier left out in this pattern.} other {# tiers left out in this pattern.}}',
+                      { n: restHere.rows.length },
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="underline underline-offset-2 hover:text-foreground"
+                    disabled={!editable}
+                    onClick={tbl.keepRest}
+                  >
+                    {t('Undo')}
+                  </button>
+                </p>
+              )}
               {followedIn.length > 0 && (
                 <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
                   <span>
                     {t(
-                      '{n, plural, one {Also set in Structure {list}.} other {Also set in Structures {list}.}}',
+                      '{n, plural, one {Also set in Pattern {list}.} other {Also set in Patterns {list}.}}',
                       { n: followedIn.length, list: listOf(followedIn.map(String)) },
                     )}
                   </span>
@@ -693,7 +763,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                     disabled={!editable}
                     onClick={tbl.keepToRow}
                   >
-                    {t('Set in this structure only')}
+                    {t('Set in this pattern only')}
                   </button>
                 </p>
               )}
@@ -709,7 +779,14 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
             </div>
           </section>
         </fieldset>
-        <section className={CARD}>
+        {/* Kept in view at the foot of the column, its own height and scroll,
+            so each choice above is seen at once. */}
+        <section
+          className={cn(
+            CARD,
+            'lg:sticky lg:bottom-4 lg:z-20 lg:h-64 lg:overflow-y-auto lg:shadow-[0_-4px_12px_rgba(0,0,0,0.06)]',
+          )}
+        >
           <div className="mb-2 flex min-w-0 items-center gap-2">
             <PlaidHeading />
             {plaidFile && (
@@ -723,6 +800,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
             index={docIndex}
             lit={litOf((all ? rows : groupRows).find((r) => r.key === pointed))}
             problems={tbl.problems.map(tm)}
+            notChosen={notChosen}
           />
         </section>
       </div>
@@ -757,6 +835,28 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               <p className="mt-1 text-sm text-muted-foreground">
                 {t('Settings from the earlier import of these files')}
               </p>
+            )}
+            {/* Each pattern with rows not chosen, a link to its first. */}
+            {unchosen.length > 0 && (
+              <ul className="mt-2 flex flex-col gap-0.5 text-sm" aria-label={t('Tiers to choose')}>
+                {unchosen.map((g) => (
+                  <li key={g.id}>
+                    <a
+                      href={tabHref(location.pathname, structureTab(g.index - 1))}
+                      className="underline underline-offset-2 hover:text-foreground"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        toChoose(g);
+                      }}
+                    >
+                      {t(
+                        'Pattern {i}: {n, plural, one {# tier to choose} other {# tiers to choose}}',
+                        { i: g.index, n: g.rows.length },
+                      )}
+                    </a>
+                  </li>
+                ))}
+              </ul>
             )}
             <ChangesOnImport changes={changes} className="mt-3" />
             {(otherProblems.length > 0 || rowProblems.size > 0) && (

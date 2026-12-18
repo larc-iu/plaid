@@ -11,7 +11,15 @@ import {
   TEXT_FROM,
 } from './session.js';
 import { nodeLabel, ROLES } from './schema.js';
-import { addFiles, BECOMES, rowsOf, startTable, tableSession } from './table.js';
+import { addFiles, BECOMES, BY, rowsOf, setRow, startTable, tableSession } from './table.js';
+
+// A file's table as the ELAN screen reads it, `tx` set to Sentences.
+const tableWith = (text, name) => {
+  let t = addFiles(startTable(), [readEaf(text, name, { structural: true })]);
+  const tx = rowsOf(t).find((r) => r.label === 'tx' && !r.parentKey);
+  t = setRow(t, tx.key, { becomes: BECOMES.SENTENCES }, { by: BY.ASSISTANT });
+  return t;
+};
 import { english } from '../../../../test/english.js';
 
 // Shapes of real .eaf files that the importer read wrongly, each written
@@ -441,14 +449,14 @@ describe('a tier in time under the words with nothing under it', () => {
 ${Object.values(TYPES).join('')}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTRAINTS="Included_In" TIME_ALIGNABLE="true"/>
 </ANNOTATION_DOCUMENT>`;
 
-  it('is not set as the morphemes', () => {
-    const t = addFiles(startTable(), [readEaf(PHONES, 'r.eaf')]);
-    const ph = rowsOf(t).find((r) => r.label === 'ph');
-    expect(ph.choices).toContain(BECOMES.MORPHEMES);
-    expect(ph.becomes).not.toBe(BECOMES.MORPHEMES);
-    const s = tableSession(t);
-    // A word field instead, its sounds under each word joined.
-    expect(s.roles[s.comparison.nodes.find((n) => n.baseName === 'ph').key]).toBe(ROLES.WORD_FIELD);
+  it('is not chosen on the table, nor are the words in time, and may be the morphemes', () => {
+    let t = tableWith(PHONES, 'r.eaf');
+    const row = (label) => rowsOf(t).find((r) => r.label === label);
+    // Included_In says a tier has times, not what it is.
+    expect(row('wd').becomes).toBeNull();
+    t = setRow(t, row('wd').key, { becomes: BECOMES.WORDS });
+    expect(row('ph').choices).toContain(BECOMES.MORPHEMES);
+    expect(row('ph').becomes).toBeNull();
   });
 });
 
@@ -555,10 +563,13 @@ describe('a tier with several values per unit, in the table', () => {
         tier('ph', 'sub', 'ft', [ref('p1', 'f1', 'o'), ref('p2', 'f1', 'n', 'p1')]),
       ].join('\n'),
     );
-    const t = addFiles(startTable(), [readEaf(SOUNDS, 'q.eaf')]);
-    const ph = rowsOf(t).find((r) => r.label === 'ph');
-    expect(ph.row.manyPerParent).toBe(true);
-    expect([ph.becomes, ph.name]).toEqual([BECOMES.ON_SENTENCE, 'ph']);
+    let t = tableWith(SOUNDS, 'q.eaf');
+    const ph = () => rowsOf(t).find((r) => r.label === 'ph');
+    expect(ph().row.manyPerParent).toBe(true);
+    // A subdivision of a value: not chosen, and a value of the sentence once set.
+    expect(ph().becomes).toBeNull();
+    t = setRow(t, ph().key, { becomes: BECOMES.ON_SENTENCE });
+    expect([ph().becomes, ph().name]).toEqual([BECOMES.ON_SENTENCE, 'ph']);
     expect(rowsOf(t).find((r) => r.label === 'ps').row.manyPerParent).toBeFalsy();
   });
 });
@@ -641,7 +652,12 @@ describe('a gloss tier with two values under one morpheme', () => {
   );
 
   it('keeps its preselection, its values joined and counted', () => {
-    const s = tableSession(addFiles(startTable(), [readEaf(DOUBLED, 'g.eaf')]));
+    let t = tableWith(DOUBLED, 'g.eaf');
+    // A subdivision of the morphemes: not chosen, set here.
+    const gl = rowsOf(t).find((r) => r.label === 'gl');
+    expect(gl.becomes).toBeNull();
+    t = setRow(t, gl.key, { becomes: BECOMES.ON_MORPHEME });
+    const s = tableSession(t);
     expect(roleOf(s, 'gl')).toBe(ROLES.MORPH_FIELD);
     expect(roleOf(sessionOf(readEaf(DOUBLED, 'g.eaf')), 'gl')).toBe(ROLES.MORPH_FIELD);
     const build = sessionBuild(s, { media });

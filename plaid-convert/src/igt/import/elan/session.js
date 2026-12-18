@@ -60,13 +60,16 @@ export const partitionPicked = (fileList) => {
   };
 };
 
-/** Read one annotation file (a File) by its name: .eaf, .TextGrid, .srt or .vtt. */
-export const readAnnotationFile = async (file) =>
+/**
+ * Read one annotation file (a File) by its name: .eaf, .TextGrid, .srt or
+ * .vtt. `options` are readEaf's (`structural` for the ELAN screen's table).
+ */
+export const readAnnotationFile = async (file, options = undefined) =>
   TEXTGRID.test(file.name)
     ? readTextGridFile(file)
     : SUBTITLES.test(file.name)
       ? readSubtitles(await readTextFile(file, file.name), file.name)
-      : readEaf(await readTextFile(file, file.name), file.name);
+      : readEaf(await readTextFile(file, file.name), file.name, options);
 
 /**
  * Whether a sentence tier whose text comes from its words keeps its own
@@ -193,7 +196,7 @@ function applySchema(s, result, { skipEmptyTiers = false, namesFor = newFieldNam
  * them is decided.
  */
 export function adoptBatch(s, parsed, options) {
-  const result = compareSchemas(parsed, null, options?.defaults, options);
+  const result = compareSchemas(parsed, null, options);
   return applySchema(
     {
       ...s,
@@ -218,7 +221,7 @@ export function chooseNearMiss(s, fold, choice, options) {
   });
   return applySchema(
     { ...s, nearMissGroups: under.groups, nearMissChoices: under.choices },
-    compareSchemas(s.files, canonicalOf(under.choices), options?.defaults, options),
+    compareSchemas(s.files, canonicalOf(under.choices), options),
     options,
   );
 }
@@ -232,7 +235,7 @@ export function removeFile(s, fileName, options) {
   if (!kept.length) {
     return { ...s, files: null, comparison: null, nearMissGroups: [], nearMissChoices: {} };
   }
-  const result = compareSchemas(kept, null, options?.defaults, options);
+  const result = compareSchemas(kept, null, options);
   // The merge decisions stand for every pair the batch still has: dropping
   // them would un-fold the tiers the mapping is filed under.
   const folds = new Set(result.nearMisses.map((g) => g.fold));
@@ -244,7 +247,7 @@ export function removeFile(s, fileName, options) {
   const canonical = canonicalOf(under.choices);
   return applySchema(
     { ...s, files: kept, nearMissGroups: under.groups, nearMissChoices: under.choices },
-    canonical ? compareSchemas(kept, canonical, options?.defaults, options) : result,
+    canonical ? compareSchemas(kept, canonical, options) : result,
     options,
   );
 }
@@ -396,7 +399,11 @@ export const setName = (s, key, name) => ({
  */
 export const sessionProblems = (s) =>
   s.comparison
-    ? [...validateBatch(s.comparison, s.roles), ...sharedFields(s), ...(s.problems ?? [])]
+    ? [
+        ...validateBatch(s.comparison, s.roles, { notChosen: s.notChosen ?? null }),
+        ...sharedFields(s),
+        ...(s.problems ?? []),
+      ]
     : [];
 
 /**
@@ -487,6 +494,7 @@ export function sessionBuild(
     mediaTracks: media.tracks,
     recordMediaName,
     ignoredTokens,
+    notChosen: s.notChosen ?? null,
   };
   const rows = s.comparison.nodes;
   const sentences = rows.filter(
@@ -496,11 +504,30 @@ export function sessionBuild(
     return { ...buildElanBatch(s.comparison, s.roles, options), textFrom: {} };
   }
   const chosen = s.textFrom ?? {};
-  // Every tier read as it stands: what the suggestion goes by.
-  const first = textReadOf(s, options);
+  // The ELAN screen's table (`textRule: 'blank'`): a tier's text is its
+  // own, from the words only where its annotations are all blank, in each
+  // file. Otherwise the suggestion goes by every tier read as it stands.
+  const blank = s.textRule === 'blank';
+  const first = blank ? { read: {}, readIn: {}, build: null } : textReadOf(s, options);
+  const blankIn = (n, fileName) => {
+    const file = s.files.find((f) => f.fileName === fileName);
+    const tiers = new Set(tierIdsIn(n, fileName));
+    const anns = (file?.tiers ?? []).filter((x) => tiers.has(x.id)).flatMap((x) => x.annotations);
+    return anns.length > 0 && anns.every((a) => !String(a.value ?? '').trim());
+  };
+  const suggestIn = (n, fileName) =>
+    blank
+      ? blankIn(n, fileName)
+        ? TEXT_FROM.WORDS
+        : TEXT_FROM.TIER
+      : suggestTextFrom(n, first.readIn[`${fileName}\u0000${n.key}`]);
   const textFrom = Object.fromEntries(
     sentences.map((n) => {
-      const suggested = suggestTextFrom(n, first.read[n.key]);
+      const suggested = blank
+        ? n.files.length && n.files.every((f) => blankIn(n, f))
+          ? TEXT_FROM.WORDS
+          : TEXT_FROM.TIER
+        : suggestTextFrom(n, first.read[n.key]);
       const isChosen = Object.hasOwn(chosen, n.key);
       const value = isChosen ? chosen[n.key] : suggested;
       return [n.key, { value, suggested, chosen: isChosen, keepsField: keepsField(n) }];
@@ -514,9 +541,7 @@ export function sessionBuild(
   const fromWordsIn = sentences
     .filter((n) => !textFrom[n.key].chosen)
     .flatMap((n) =>
-      n.files
-        .filter((f) => suggestTextFrom(n, first.readIn[`${f}\u0000${n.key}`]) === TEXT_FROM.WORDS)
-        .map((f) => `${f}\u0000${n.key}`),
+      n.files.filter((f) => suggestIn(n, f) === TEXT_FROM.WORDS).map((f) => `${f}\u0000${n.key}`),
     );
   const build =
     !fromWords.length && !fromWordsIn.length && first.build

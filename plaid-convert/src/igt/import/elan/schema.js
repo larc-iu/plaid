@@ -104,7 +104,7 @@ const nodeKey = (parentKey, baseName, typeRef) =>
  *   refOf names them, file and tier id: a tier id alone is shared by every
  *   file that has a tier of that name.
  */
-export function tierSchema(eaf, canonical = null) {
+export function tierSchema(eaf, canonical = null, { twinTypes = true } = {}) {
   const byId = new Map(eaf.tiers.map((t) => [t.id, t]));
   const keyCache = new Map();
   // `canonical` folds a near-miss group onto one agreed name, which is how the
@@ -121,6 +121,11 @@ export function tierSchema(eaf, canonical = null) {
   // other's words. The node takes the type of the one with the most
   // annotations, the first in the file of equals. Each tier is still read by
   // its own type (buildDocuments.js childrenOn). Top tiers keep their types.
+  //
+  // Read structurally (`twinTypes` false, the ELAN screen's table), the node
+  // takes the first one's type in the file, never one picked by a count.
+  // Two rows of one name under one parent would be one speaker's morphemes
+  // or glosses apart from another's, which no setting puts together.
   const twinType = new Map();
   const typeAt = (parentKey, tier, seen) => {
     const at = `${parentKey}\u0000${nameOf(tier)}`;
@@ -130,11 +135,15 @@ export function tierSchema(eaf, canonical = null) {
         const p = t.parentRef ? byId.get(t.parentRef) : null;
         return p && nameOf(t) === nameOf(tier) && keyOf(p, new Set(seen)) === parentKey;
       });
-      const most = twins.reduce(
-        (best, t) => (!best || t.annotations.length > best.annotations.length ? t : best),
-        null,
-      );
-      twinType.set(at, (most ?? tier).typeRef);
+      if (!twinTypes) {
+        twinType.set(at, (twins[0] ?? tier).typeRef);
+      } else {
+        const most = twins.reduce(
+          (best, t) => (!best || t.annotations.length > best.annotations.length ? t : best),
+          null,
+        );
+        twinType.set(at, (most ?? tier).typeRef);
+      }
     }
     return twinType.get(at);
   };
@@ -416,7 +425,7 @@ export function nearMissesUnder(files, groups, choices) {
 /** A stable string identifying a schema, for grouping files. */
 export const signatureOf = (nodes) =>
   nodes
-    .map((n) => `${n.key}|${n.stereotype ?? ''}|${n.alone ?? ''}`)
+    .map((n) => `${n.key}|${n.stereotype ?? ''}`)
     .sort()
     .join('\n');
 
@@ -438,13 +447,9 @@ const SPINE = [ROLES.UTTERANCE, ROLES.WORD, ROLES.MORPHEME];
 // What a node is across groups: its role and its name. A tier left out joins
 // only a tier of the same name AND type, since nothing about it says what it
 // is (and only under the same parent, joinGroups).
-// A node's default alone (`alone`, compareSchemas' `defaults`) is part of
-// it: tiers that would be set differently each in its own file are never
-// one row.
 const identityOf = (node, role) => {
-  const alone = node.alone ?? '';
-  if (role === ROLES.OFF) return `${role}\u0000${node.baseName}\u0000${node.typeRef}\u0000${alone}`;
-  return `${role}\u0000${node.baseName}\u0000${alone}`;
+  if (role === ROLES.OFF) return `${role}\u0000${node.baseName}\u0000${node.typeRef}`;
+  return `${role}\u0000${node.baseName}`;
 };
 
 /**
@@ -571,9 +576,6 @@ function keyRows(rows, madeFrom, suggested, groups) {
     const place = madeFrom.get(tmp);
     const role = suggested[tmp];
     let key = rowsAt.get(place) > 1 ? `${place} (${role})` : place;
-    // Two rows of one place and role differ in their default alone.
-    const alone = rows.get(tmp).alone?.split('\u0000')[0];
-    if (taken.has(key) && alone) key = `${place} (${role}, ${alone})`;
     while (taken.has(key)) key = `${key} (${role})`;
     taken.add(key);
     keyOf.set(tmp, key);
@@ -682,22 +684,15 @@ const fileNames = (group) => group.files.map((f) => f.fileName);
  * (validateBatch, buildElanBatch), since a field is found through its own
  * file's tree.
  *
- * `defaults(fileName, tierId)`, where given, is what each tier becomes in
- * its file alone (table.js). A node carries it as `alone`, and files or
- * tiers that differ in it are never grouped or joined: a file's tiers are
- * set in a batch as they are alone.
- *
- * `options.everySpeaker` is the ELAN screen's table's (suggestRoles).
+ * `options.structural` is the ELAN screen's table's: no role is suggested,
+ * and tiers of one name and different types are different rows.
  *
  * @returns {{files, nodes, suggested, groups, nearMisses}}
  */
-export function compareSchemas(files, canonical = null, defaults = null, options = {}) {
+export function compareSchemas(files, canonical = null, options = {}) {
   const groups = new Map();
   for (const eaf of files) {
-    const nodes = tierSchema(eaf, canonical);
-    if (defaults) {
-      for (const n of nodes) n.alone = defaults(eaf.fileName, n.tierIds[0]) ?? null;
-    }
+    const nodes = tierSchema(eaf, canonical, { twinTypes: !options.structural });
     const signature = signatureOf(nodes);
     if (!groups.has(signature)) groups.set(signature, { signature, nodes, files: [] });
     const group = groups.get(signature);
@@ -732,8 +727,13 @@ export function compareSchemas(files, canonical = null, defaults = null, options
   const list = [...groups.values()].sort(
     (a, b) => b.files.length - a.files.length || byCodePoint(firstName(a), firstName(b)),
   );
+  // Read structurally (the ELAN screen's table), no role is suggested: the
+  // rows join by their place in the tree, name and type alone, and the
+  // table sets what ELAN states (table.js structuralOf).
   for (const group of list) {
-    group.roles = suggestRoles(group.nodes, group.files, options);
+    group.roles = options.structural
+      ? Object.fromEntries(group.nodes.map((n) => [n.key, ROLES.OFF]))
+      : suggestRoles(group.nodes);
   }
   // Across every group, not just the largest: a name misspelled in one file is
   // exactly what splits a batch in two, and that pair is the one worth showing.
@@ -749,7 +749,7 @@ export function compareSchemas(files, canonical = null, defaults = null, options
     suggested,
     groups: list,
     nearMisses: misses,
-    everySpeaker: Boolean(options.everySpeaker),
+    structural: Boolean(options.structural),
   };
 }
 
@@ -795,7 +795,7 @@ const problemIn = (problem, names, total) =>
  * problem that holds in some files only names them. A mapping that gives
  * some files no sentences says how many and which.
  */
-export function validateBatch(comparison, roles) {
+export function validateBatch(comparison, roles, { notChosen = null } = {}) {
   const order = new Map(comparison.files.map((f, i) => [f.fileName, i]));
   const inOrder = (names) => [...names].sort((a, b) => order.get(a) - order.get(b));
   // Each message by what it says, since each is made anew, with its files.
@@ -809,11 +809,14 @@ export function validateBatch(comparison, roles) {
   for (const group of comparison.groups) {
     const own = groupRoles(group, roles);
     if (!group.nodes.some((n) => own[n.key] === ROLES.UTTERANCE)) {
+      // Files whose sentences are not chosen yet: Import waits for the
+      // choice (the table's unchosenOf), which says so itself.
+      if (notChosen && group.nodes.some((n) => notChosen.has(group.rowOf.get(n.key)))) continue;
       withoutSentences.push(...fileNames(group));
     }
     // On the ELAN screen's table a blank sentence tier is a file without
     // sentences, said so before the import, alone as among other files.
-    const blankIsEmpty = comparison.everySpeaker;
+    const blankIsEmpty = comparison.structural;
     for (const p of validateRoles(group.nodes, own, {
       sentences: false,
       files: group.files,
@@ -859,26 +862,6 @@ const hintFor = (node) => NAME_HINTS.find(([re]) => re.test(node.baseName))?.[1]
 
 const isSubdivisionTier = (n) =>
   n.stereotype === 'Symbolic_Subdivision' || n.stereotype === 'Time_Subdivision';
-
-/**
- * The likeliest words among tiers that divide a sentence tier (the ELAN
- * wizard's choices for its Words step): a subdivision the name hints call
- * words, else a tier in time inside the sentences (Included_In) the name
- * hints call words, else the subdivision with the most annotations, the first
- * of equals. A tier in time with no such name is a noise or phone tier as
- * often as words, so it is never taken by its count. Null for none.
- */
-export const likeliestWords = (candidates) => {
-  const subdivisions = candidates.filter(isSubdivisionTier);
-  return (
-    subdivisions.find((n) => hintFor(n) === ROLES.WORD) ??
-    candidates.find((n) => hintFor(n) === ROLES.WORD) ??
-    subdivisions.reduce(
-      (best, n) => (!best || n.annotationCount > best.annotationCount ? n : best),
-      null,
-    )
-  );
-};
 
 /**
  * The likeliest morphemes among tiers that divide a word tier (the ELAN
@@ -967,7 +950,7 @@ const rankRoots = (roots, nodes) => {
  * (`W-Spch`, `K-Spch`) rather than by `@participant`, and dropping the others
  * would silently discard a speaker.
  */
-export function suggestRoles(nodes, files = [], { everySpeaker = false } = {}) {
+export function suggestRoles(nodes) {
   const roles = {};
   for (const n of nodes) roles[n.key] = ROLES.OFF;
   const childrenOf = (key) => nodes.filter((n) => n.parentKey === key);
@@ -977,64 +960,22 @@ export function suggestRoles(nodes, files = [], { everySpeaker = false } = {}) {
   // writes one (a paragraph tier of blank, time-aligned annotations) with the
   // phrases Included_In it, and taking it gave a document of nothing. Such a
   // tier stands aside for its time-aligned children that do hold text.
-  // On the ELAN screen's table, a top tier on the very times of a top tier
-  // of more annotations, all of them blank, is that tier's value (the ids of
-  // segments not transcribed yet): the blank tier is the sentences, and the
-  // file a file without sentences, as its siblings that are transcribed
-  // read it.
-  const allTops = nodes.filter((n) => !n.parentKey && n.alignable);
-  const blankTops = allTops.filter((n) => n.annotationCount > 0 && n.filledCount === 0);
-  const tops = everySpeaker
-    ? allTops.filter(
-        (n) =>
-          !blankTops.some((m) => m.annotationCount > n.annotationCount && onTimesOf(files, n, m)),
-      )
-    : allTops;
+  const tops = nodes.filter((n) => !n.parentKey && n.alignable);
   const withText = tops.flatMap((n) =>
     n.filledCount > 0
       ? [n]
       : childrenOf(n.key).filter((c) => c.alignable && c.stereotype && c.filledCount > 0),
   );
-  // A file in which no tier that could be the sentences holds text, such as
-  // our own export of documents that have no text yet, or a file whose only
-  // sentence is blank, still has a sentence tier: its top tier. Its
-  // documents come back with no sentences, as they were, and the screen
-  // says so. Alone and in a batch alike (table.js).
-  // Elsewhere (Praat, subtitles, the importers' own reading) a batch in
-  // which no tier holds any annotation at all still has a sentence tier:
-  // the empty one, and a tier of blank annotations still stands aside.
-  const candidates = withText.length
-    ? withText
-    : everySpeaker
-      ? tops
-      : tops.filter((n) => n.annotationCount === 0);
+  // A batch in which no tier holds any annotation at all still has a
+  // sentence tier: the empty one, and a tier of blank annotations still
+  // stands aside.
+  const candidates = withText.length ? withText : tops.filter((n) => n.annotationCount === 0);
   const roots = rankRoots(candidates, nodes);
   if (!roots.length) return roles;
 
-  // The best of them is the sentences, as everywhere. On the ELAN screen's
-  // table another top tier is too, but only one of a speaker who has no
-  // sentence tier otherwise: of the first one's linguistic type (one
-  // template's tier for each speaker), of a PARTICIPANT no tier taken has (a
-  // tier with none is no one's), with text, and not on the times of a tier
-  // taken (onTimesOf: that is a field of each sentence). Two tiers of one
-  // person (a signer's two hands, a transcription and its comments), a title
-  // or a markup tier stay as they were. Elsewhere EXACTLY ONE sentence tier
-  // is suggested, and mapping several is the person's choice.
+  // The best of them is the sentences. EXACTLY ONE sentence tier is
+  // suggested, and mapping several is the person's choice.
   const utterances = [roots[0]];
-  const speakers = new Set(roots[0].participants);
-  for (const n of everySpeaker ? roots.slice(1) : []) {
-    if (
-      !n.parentKey &&
-      n.typeRef === roots[0].typeRef &&
-      n.filledCount > 0 &&
-      n.participants.length > 0 &&
-      !n.participants.some((p) => speakers.has(p)) &&
-      !utterances.some((u) => onTimesOf(files, n, u))
-    ) {
-      utterances.push(n);
-      for (const p of n.participants) speakers.add(p);
-    }
-  }
 
   for (const utterance of utterances) {
     roles[utterance.key] = ROLES.UTTERANCE;

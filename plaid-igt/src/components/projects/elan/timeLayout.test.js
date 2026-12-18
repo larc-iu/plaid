@@ -10,7 +10,7 @@ const box = (layout, id) => {
 };
 const a = (id, from, to, value) => ({ id, from, to, value });
 
-describe('the time line of a Structure tab', () => {
+describe('the time line of a Pattern tab', () => {
   // Two words, a long pause between them, morphemes and glosses under the
   // words, a sentence-wide translation.
   const stretch = {

@@ -42,13 +42,21 @@ const eaf = (ft = 'ft') => `<?xml version="1.0" encoding="UTF-8"?>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
 </ANNOTATION_DOCUMENT>`;
 
+// The files' table, `tx` started as Sentences as an earlier import set it,
+// so no row is marked as anyone's.
 const tableOf = (files) =>
   addFiles(
     startTable({
       fields: { Sentence: ['Translation'], Word: [], Morpheme: [] },
       entryFields: ['pos', 'definition'],
+      priorTiers: () => ({
+        tx: ['sentences'],
+        'tx@A': ['sentences'],
+        'tx@B': ['sentences'],
+        AvisSam: ['sentences'],
+      }),
     }),
-    files.map(([name, text]) => readEaf(text, name)),
+    files.map(([name, text]) => readEaf(text, name, { structural: true })),
   );
 const row = (t, label) => rowsOf(t).find((r) => r.label === label);
 const idOf = (request, label) => request.data.tiers.find((x) => x.tier === label).id;
@@ -68,7 +76,16 @@ describe('a request', () => {
       under: 'mb',
       annotations: 4,
       examples: ['the', 'PL', 'dog'],
-      choices: ['glosses', 'once per entry', 'on every morpheme', 'leave out'],
+      choices: [
+        'glosses',
+        'once per entry',
+        'on every morpheme',
+        'on every word',
+        'on every sentence',
+        'spelling',
+        'morpheme type',
+        'leave out',
+      ],
       becomes: 'on every morpheme',
       name: 'gl',
     });
@@ -81,9 +98,10 @@ describe('a request', () => {
     t = setRow(t, row(t, 'ps').key, { becomes: B.OUT });
     const r = turnRequest(t);
     expect(r.data.tiers.find((x) => x.tier === 'ps').fixed).toBe(true);
-    expect(r.schema.properties.set.items.properties.tier.enum).toEqual(
-      r.data.tiers.map((x) => x.id),
-    );
+    const each = r.schema.properties.set.items.anyOf;
+    expect(each.map((x) => x.properties.tier.const)).toEqual(r.data.tiers.map((x) => x.id));
+    // Each tier's settings as the schema says them: those its place may offer.
+    expect(each.map((x) => x.properties.becomes.enum)).toEqual(r.data.tiers.map((x) => x.choices));
   });
 
   it('is about one set of files with the same tiers, naming a few of them', () => {
@@ -256,9 +274,8 @@ describe('an answer', () => {
     const t = tableOf([['a.eaf', text]]);
     expect(row(t, 'utt').becomes).toBe(B.WORDS);
     const r = turnRequest(t);
-    expect(r.data.tiers.find((x) => x.tier === 'free trans').choices).not.toContain(
-      'on every sentence',
-    );
+    // Possible once utt is the sentences, not where it is the words.
+    expect(row(t, 'free trans').choices).not.toContain(B.ON_SENTENCE);
     const got = applyTurn(
       t,
       {
@@ -448,7 +465,9 @@ ${speaker('B', wordEaf('B'))}
     const ps = r.data.tiers.find((x) => x.tier === 'ps');
     expect(ps).toMatchObject({ speakers: 2, becomes: 'on every word' });
     expect(ps.choices).toContain('leave out');
-    expect(r.schema.properties.set.items.properties.tier.enum).toContain(ps.id);
+    expect(r.schema.properties.set.items.anyOf.map((x) => x.properties.tier.const)).toContain(
+      ps.id,
+    );
     const got = applyTurn(t, { say: 'x', set: [{ tier: ps.id, becomes: 'leave out' }] }, r);
     expect(got.set.map((x) => [x.tier, x.becomes])).toEqual([['ps', B.OUT]]);
     expect(row(got.table, 'ps')).toMatchObject({ becomes: B.OUT, by: BY.ASSISTANT });

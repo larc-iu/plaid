@@ -28,10 +28,8 @@ export const becomesLabel = (becomes) =>
 /** Why a tier is left out, in the line of tiers left out. */
 export const LEFT_OUT_LABEL = Object.freeze({
   [LEFT_OUT.EMPTY]: msg('empty'),
-  [LEFT_OUT.NUMBERS]: msg('segment numbers'),
   [LEFT_OUT.NOT_UNDER]: msg('nothing imported above'),
   [LEFT_OUT.SEVERAL]: msg('several values under one annotation'),
-  [LEFT_OUT.NOT_SENTENCES]: msg('not the sentences'),
   [LEFT_OUT.ABOVE]: msg('above the sentences, not one per sentence'),
   [LEFT_OUT.NO_PARENT]: msg('its parent tier is not in the file'),
 });

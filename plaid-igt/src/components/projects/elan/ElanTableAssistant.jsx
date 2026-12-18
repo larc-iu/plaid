@@ -72,9 +72,9 @@ const settingsText = (set) =>
     ),
   );
 
-// Several structures by number: "Structures 2 and 5".
+// Several patterns by number: "Patterns 2 and 5".
 const structuresText = (nums) =>
-  t('{n, plural, one {Structure {list}} other {Structures {list}}}', {
+  t('{n, plural, one {Pattern {list}} other {Patterns {list}}}', {
     n: nums.length,
     list: listOf(nums.map(String)),
   });
@@ -100,7 +100,7 @@ const byStructures = (turn, helper) => {
  * the structures with no change and one for each reason of no answer, with
  * Retry for those on the last message alone.
  */
-const RunMessage = ({ turns, replied, helper, last }) => {
+const RunMessage = ({ turns, replied, open = [], helper, last }) => {
   const numbered = turns
     .map((x) => ({ ...x, n: helper.structureOf(x.files) }))
     .filter((x) => x.n != null);
@@ -132,8 +132,8 @@ const RunMessage = ({ turns, replied, helper, last }) => {
                   )
                   .join(' ')
               : reached.has(x.n)
-                ? t('Structure {i}:', { i: x.n })
-                : t('Structure {i}: no change.', { i: x.n })}
+                ? t('Pattern {i}:', { i: x.n })
+                : t('Pattern {i}: no change.', { i: x.n })}
             {x.dropped.length > 0 &&
               ` ${t('{tiers} could not be set.', { tiers: listOf(x.dropped) })}`}
             {x.unknown > 0 &&
@@ -163,6 +163,19 @@ const RunMessage = ({ turns, replied, helper, last }) => {
           </p>
         );
       })}
+      {/* What each pattern still has to choose once the run is over. */}
+      {open.length > 0 && (
+        <p>
+          {`${open
+            .map((o) =>
+              t('Pattern {i}: {n, plural, one {# tier to choose} other {# tiers to choose}}', {
+                i: o.n,
+                n: o.rows,
+              }),
+            )
+            .join('. ')}.`}
+        </p>
+      )}
       {failed.length > 0 && last && (
         <div>
           <Button
@@ -213,7 +226,7 @@ const StateChange = ({ helper }) => {
   return (
     <p role="status" className="sr-only">
       {line
-        ? t('Structure {i}: {state}', {
+        ? t('Pattern {i}: {state}', {
             i: c.n,
             state: stateText({ ...line, phase: c.phase }, { counts: false }),
           })
@@ -230,7 +243,7 @@ export const ReadingList = ({ helper }) => {
   const now = useNow(helper.lines.some(active));
   return (
     <>
-      <ol className="flex flex-col gap-1 text-sm" aria-label={t('Structures')}>
+      <ol className="flex flex-col gap-1 text-sm" aria-label={t('Patterns')}>
         {helper.lines.map((l) => (
           <li
             key={l.id}
@@ -239,7 +252,7 @@ export const ReadingList = ({ helper }) => {
             className="grid grid-cols-[6.5rem_5rem_minmax(0,1fr)_3rem] items-baseline gap-x-3"
           >
             <span className={cn('font-medium', !active(l) && 'text-muted-foreground')}>
-              {t('Structure {i}', { i: l.n })}
+              {t('Pattern {i}', { i: l.n })}
             </span>
             <span className="tabular-nums text-muted-foreground">
               {t('{n, plural, one {# file} other {# files}}', { n: l.files.length })}
@@ -272,7 +285,7 @@ const ReadingLine = ({ helper }) => {
       <Loader2 aria-hidden className="h-4 w-4 animate-spin text-muted-foreground" />
       <span className="text-sm tabular-nums text-muted-foreground" data-reading-line>
         {helper.reading
-          ? t('Reading Structure {i} of {n}: {state}', {
+          ? t('Reading Pattern {i} of {n}: {state}', {
               i: helper.reading.index + 1,
               n: helper.reading.total,
               state: line ? stateText(line) : t('waiting'),
@@ -372,6 +385,7 @@ export const AssistantChat = ({ helper }) => {
                 key={i}
                 turns={m.turns}
                 replied={m.replied}
+                open={m.open}
                 helper={helper}
                 last={i === helper.messages.length - 1}
               />

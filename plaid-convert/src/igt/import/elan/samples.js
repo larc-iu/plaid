@@ -183,9 +183,12 @@ export const foldedOut = (row, problems = []) =>
  * The Overview's sections: one for each top tier, with every row under it,
  * in tree order, `[{key, label, rows}]`, `key` and `label` the top tier's.
  * Only the rows not folded into "left out" (foldedOut, `problemsOf(key)`
- * a row's blocking problems). `rows` are rowsOf's, all of them.
+ * a row's blocking problems). `rows` are rowsOf's, all of them. In a
+ * section the rows of `first` (keys: those not chosen when the screen
+ * opened) come first, each part in tree order, so a row stays in its place
+ * once chosen.
  */
-export function overviewSections(rows, problemsOf = () => []) {
+export function overviewSections(rows, problemsOf = () => [], first = null) {
   const byKey = new Map(rows.map((r) => [r.key, r]));
   const topOf = (r) => {
     let at = r;
@@ -202,6 +205,14 @@ export function overviewSections(rows, problemsOf = () => []) {
       out.push(at.get(top.key));
     }
     at.get(top.key).rows.push(r);
+  }
+  if (first?.size) {
+    for (const s of out) {
+      s.rows = [
+        ...s.rows.filter((r) => first.has(r.key)),
+        ...s.rows.filter((r) => !first.has(r.key)),
+      ];
+    }
   }
   return out;
 }
