@@ -739,13 +739,14 @@ describe('the ELAN import with an assistant', () => {
       new File([eaf()], 'b.eaf'),
       new File([eaf({ ft: 'free' })], 'c.eaf'),
     ]);
-    await waitFor(() => chat()?.textContent.includes('No change'));
+    await waitFor(() => document.activeElement === tabNamed('Overview'));
     expect(runs()).toHaveLength(1);
     const [run] = runs();
+    // ge is a row of both structures: the setting is said where it holds,
+    // and Structure 2 is not said to have no change.
     expect([...run.querySelectorAll('p')].map((x) => x.textContent)).toEqual([
-      'Structure 1: ge to Glosses.',
+      'Structures 1 and 2: ge to Glosses.',
       'The glosses are in English.',
-      'No change: Structure 2',
     ]);
     // The read over, the open tab has the focus.
     expect(document.activeElement).toBe(tabNamed('Overview'));
@@ -889,6 +890,43 @@ describe('the ELAN import with an assistant', () => {
     expect(frozen(becomes('ge'))).toBe(false);
     // The Stop button gone, the reply field has the focus, never the page.
     expect(document.activeElement).toBe(chat().querySelector('input[aria-label="Reply"]'));
+    // What it did not read is said, with Retry, as a turn of that reply.
+    expect(chat().textContent).toContain('Stopped. Not read: Structure 1');
+    requests.hold = false;
+    requests.answers.push(() => ({ say: 'Nothing else.', asks: false, set: [], noticed: [] }));
+    await press('Retry');
+    await waitFor(() => chat().textContent.includes('Nothing else.'));
+    expect(requests.list.at(-1).data.replied).toBe(true);
+  });
+
+  it('reads a reply’s structure again on Retry as a turn of that reply', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
+    await open();
+    await waitFor(() => chat()?.textContent.includes('No change: Structure 1'));
+    requests.answers.push({ unfilled: 'busy' });
+    await reply('Keep ge on every morpheme.');
+    await waitFor(() => chat().textContent.includes('No answer (busy)'));
+    requests.answers.push(() => ({ say: 'Kept.', asks: false, set: [], noticed: [] }));
+    await press('Retry');
+    await waitFor(() => chat().textContent.includes('Kept.'));
+    expect(requests.list.at(-1).data.replied).toBe(true);
+  });
+
+  it('shows the answer to a reply though it set nothing, and why an empty answer is none', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push(() => ({ say: '', asks: false, set: [], noticed: [] }));
+    await open();
+    await waitFor(() => chat()?.textContent.includes('No answer'));
+    expect(chat().textContent).toContain('No answer (empty answer): Structure 1');
+    requests.answers.push(() => ({
+      say: 'The table looks right to me.',
+      asks: false,
+      set: [],
+      noticed: [],
+    }));
+    await reply('Can you make the rest look better?');
+    await waitFor(() => chat().textContent.includes('The table looks right to me.'));
   });
 
   it('can be left out on the Files step', async () => {

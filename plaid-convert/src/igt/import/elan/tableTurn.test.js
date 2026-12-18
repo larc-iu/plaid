@@ -237,7 +237,7 @@ describe('an answer', () => {
     expect(got.dropped).toEqual(['free trans']);
   });
 
-  it('keeps a sentence of at most 140 characters, and cuts a longer one at a word with nothing added', () => {
+  it('keeps a sentence of at most 140 characters, and cuts a longer one at a word with an ellipsis', () => {
     expect(SAY_CHARS).toBe(140);
     const t = tableOf([['a.eaf', eaf()]]);
     const r = turnRequest(t);
@@ -246,11 +246,11 @@ describe('an answer', () => {
     expect(applyTurn(t, { say: ` ${short} `, set: [] }, r).say).toBe(short);
     const long = `${'word '.repeat(27)}and then a second sentence nobody asked for.`;
     const said = applyTurn(t, { say: long, set: [] }, r).say;
-    expect([...said].length).toBeLessThanOrEqual(140);
-    expect(said).toBe('word '.repeat(27) + 'and');
-    expect(long.startsWith(said)).toBe(true);
-    expect(sayOf('x'.repeat(150))).toBe('x'.repeat(140));
-    expect(sayOf(`${'é'.repeat(139)} ab`)).toBe('é'.repeat(139));
+    expect([...said].length).toBeLessThanOrEqual(141);
+    expect(said).toBe(`${'word '.repeat(27)}and…`);
+    expect(long.startsWith(said.slice(0, -1))).toBe(true);
+    expect(sayOf('x'.repeat(150))).toBe(`${'x'.repeat(140)}…`);
+    expect(sayOf(`${'é'.repeat(139)} ab`)).toBe(`${'é'.repeat(139)}…`);
     expect(sayOf(null)).toBe('');
   });
 

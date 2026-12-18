@@ -92,6 +92,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
   const conversation = useRef([]);
   const out = useRef(null);
   const nextRun = useRef(0);
+  const unread = useRef(null);
   // All as it was before the first read, put back by its Stop: the table,
   // the conversation, what was noticed, the structures read and the chat.
   const before = useRef(null);
@@ -121,6 +122,8 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       };
     }
     const turns = [];
+    // The structures not yet read, which a Stop names.
+    unread.current = { ids: [...ids], replied, first };
     const startGroups = groupsOf(latest.current);
     const numberOf = (id) => startGroups.findIndex((g) => g.id === id) + 1;
     phases.current = {};
@@ -134,8 +137,9 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
     // The run's message, in place as each turn ends, found by its own id:
     // the updater stays pure, as React may call it twice.
     const runId = (nextRun.current += 1);
+    // A retry of a reply's structures is that reply's turn again.
     const show = () => {
-      const message = { by: 'assistant', run: runId, turns: [...turns] };
+      const message = { by: 'assistant', run: runId, replied, turns: [...turns] };
       setMessages((m) =>
         m.some((x) => x.run === runId)
           ? m.map((x) => (x.run === runId ? message : x))
@@ -179,6 +183,8 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
           settled = true;
           if (controller.signal.aborted) return;
           got = applyTurn(t, answer, request);
+          // An answer with nothing in it, said as such.
+          if (!got) why = 'empty';
         } catch (e) {
           settled = true;
           if (controller.signal.aborted) return;
@@ -186,6 +192,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
           else console.error('The assistant’s turn failed:', e);
         }
         turned.current.add(id);
+        unread.current = { ...unread.current, ids: unread.current.ids.filter((x) => x !== id) };
         if (!got) {
           mark(id, n, { phase: 'failed', why, ended: Date.now() });
           turns.push({ id, files: request.files, failed: true, why });
@@ -254,6 +261,13 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       const i = groupsOf(table).findIndex((g) => g.files.includes(files?.[0]));
       return i < 0 ? null : i + 1;
     },
+    /** The numbers of the structures that have the row `key`, from 1. */
+    structuresOf: (key) => groupsOf(table).flatMap((g, i) => (g.rows.includes(key) ? [i + 1] : [])),
+    /** The number of the structure of id `id`, from 1, or null. */
+    numberOf: (id) => {
+      const i = groupsOf(table).findIndex((g) => g.id === id);
+      return i < 0 ? null : i + 1;
+    },
     /** A turn for every structure of `t` that has not had one. */
     start: (t) => {
       latest.current = t;
@@ -262,9 +276,9 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
         { first: true },
       );
     },
-    /** The structures `ids` read again. */
-    retry: (ids) => {
-      if (!working) run(ids);
+    /** The structures `ids` read again, as a turn answering the reply where `replied`. */
+    retry: (ids, replied = false) => {
+      if (!working) run(ids, { replied });
     },
     /** The person's words, and a turn for every structure. */
     reply: (text) => {
@@ -292,6 +306,10 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
         turned.current = was.turned;
         setNoticed(was.noticed);
         setMessages([...was.messages, { by: 'stopped' }]);
+      } else if (unread.current?.ids.length) {
+        // Any other run keeps what it set, and says what it did not read.
+        const { ids, replied } = unread.current;
+        setMessages((m) => [...m, { by: 'stopped', ids, replied }]);
       }
       setWorking(false);
       setFirstRead(false);

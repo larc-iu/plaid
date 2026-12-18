@@ -19,7 +19,7 @@
 // Tiers are given as short ids (t1, t2, ...), mapped back through the
 // request's own `ids`. Settings are plain words: 'glosses', 'leave out'.
 // Nothing here reads what the assistant says. `say` is shown as it came, cut
-// at a word to SAY_CHARS where the model wrote more (sayOf).
+// at a word to SAY_CHARS where the model wrote more, with an ellipsis (sayOf).
 
 import { BECOMES, BY, examplesOf, groupsOf, NAMED, rowOf, rowsOf, setRow } from './table.js';
 
@@ -28,15 +28,16 @@ export const SAY_CHARS = 140;
 
 /**
  * The assistant's sentence as the page shows it: trimmed, and where longer
- * than SAY_CHARS cut at the last space within them, with nothing added. A
- * first word longer than that is cut at SAY_CHARS.
+ * than SAY_CHARS cut at the last space within them, an ellipsis after it
+ * saying so. A first word longer than that is cut at SAY_CHARS.
  */
 export function sayOf(text) {
   const chars = [...(typeof text === 'string' ? text.trim() : '')];
   if (chars.length <= SAY_CHARS) return chars.join('');
   const head = chars.slice(0, SAY_CHARS + 1).join('');
   const space = head.search(/\s\S*$/u);
-  return (space > 0 ? head.slice(0, space) : chars.slice(0, SAY_CHARS).join('')).trimEnd();
+  const cut = space > 0 ? head.slice(0, space) : chars.slice(0, SAY_CHARS).join('');
+  return `${cut.trimEnd()}…`;
 }
 /** The most characters of a field name the assistant gives. */
 export const NAME_CHARS = 60;

@@ -79,6 +79,20 @@ const structuresText = (nums) =>
     list: listOf(nums.map(String)),
   });
 
+// A turn's settings by the structures each lands in, its own first: a row's
+// setting holds in every structure that has the row.
+const byStructures = (turn, helper) => {
+  const out = [];
+  for (const y of turn.set) {
+    const nums = helper.structuresOf(y.key);
+    const list = nums.length ? nums : [turn.n];
+    const at = out.find((o) => o.nums.join() === list.join());
+    if (at) at.set.push(y);
+    else out.push({ nums: list, set: [y] });
+  }
+  return out;
+};
+
 /**
  * One run's message: a line for each structure where something was set, could
  * not be set or the assistant asks something, its sentence under it only
@@ -86,13 +100,21 @@ const structuresText = (nums) =>
  * the structures with no change and one for each reason of no answer, with
  * Retry for those.
  */
-const RunMessage = ({ turns, helper }) => {
+const RunMessage = ({ turns, replied, helper }) => {
   const numbered = turns
     .map((x) => ({ ...x, n: helper.structureOf(x.files) }))
     .filter((x) => x.n != null);
   const answered = numbered.filter((x) => !x.failed);
-  const said = answered.filter((x) => x.set.length || x.dropped.length || x.unknown || x.asks);
-  const unchanged = answered.filter((x) => !said.includes(x)).map((x) => x.n);
+  // On a reply, the assistant's answer to the person, whatever it set.
+  const said = answered.filter(
+    (x) => x.set.length || x.dropped.length || x.unknown || x.asks || (replied && x.say),
+  );
+  // A setting holds in every structure with its row: never "no change" for
+  // one another turn's setting reached.
+  const reached = new Set(
+    answered.flatMap((x) => x.set.flatMap((y) => helper.structuresOf(y.key))),
+  );
+  const unchanged = answered.filter((x) => !said.includes(x) && !reached.has(x.n)).map((x) => x.n);
   const failed = numbered.filter((x) => x.failed);
   const reasons = [...new Set(failed.map((x) => (WHY[x.why] ? x.why : null)))];
   return (
@@ -101,7 +123,14 @@ const RunMessage = ({ turns, helper }) => {
         <div key={x.id}>
           <p>
             {x.set.length
-              ? t('Structure {i}: {settings}.', { i: x.n, settings: settingsText(x.set) })
+              ? byStructures(x, helper)
+                  .map(({ nums, set }) =>
+                    t('{structures}: {settings}.', {
+                      structures: structuresText(nums),
+                      settings: settingsText(set),
+                    }),
+                  )
+                  .join(' ')
               : t('Structure {i}: no change.', { i: x.n })}
             {x.dropped.length > 0 &&
               ` ${t('{tiers} could not be set.', { tiers: listOf(x.dropped) })}`}
@@ -109,7 +138,7 @@ const RunMessage = ({ turns, helper }) => {
               ` ${t('{n, plural, one {# setting named no tier.} other {# settings named no tier.}}', { n: x.unknown })}`}
           </p>
           {/* i18n-ignore: the model's words, whole, as they came */}
-          {x.say && (x.set.length > 0 || x.asks) && (
+          {x.say && (x.set.length > 0 || x.asks || replied) && (
             <p className="whitespace-pre-line text-muted-foreground" dir="auto">
               {x.say}
             </p>
@@ -139,7 +168,12 @@ const RunMessage = ({ turns, helper }) => {
             variant="outline"
             size="sm"
             disabled={helper.working}
-            onClick={() => helper.retry(failed.map((x) => x.id))}
+            onClick={() =>
+              helper.retry(
+                failed.map((x) => x.id),
+                replied,
+              )
+            }
           >
             {t('Retry')}
           </Button>
@@ -253,6 +287,36 @@ const ReadingLine = ({ helper }) => {
 };
 
 /**
+ * A run stopped: on the first read, the table put back. On any other, what
+ * it set kept and the structures it did not read named, with Retry.
+ */
+const StoppedLine = ({ message, helper }) => {
+  if (!message.ids) {
+    return <p className="text-sm text-muted-foreground">{t('Stopped. No tier changed.')}</p>;
+  }
+  const nums = message.ids
+    .map((id) => helper.numberOf(id))
+    .filter((n) => n != null)
+    .sort((a, b) => a - b);
+  return (
+    <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
+      <p>{t('Stopped. Not read: {structures}', { structures: structuresText(nums) })}</p>
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={helper.working}
+          onClick={() => helper.retry(message.ids, message.replied)}
+        >
+          {t('Retry')}
+        </Button>
+      </div>
+    </div>
+  );
+};
+
+/**
  * The chat with the assistant, a box of its own under the preview: what each
  * turn set and its sentence, the person's replies, a line while a turn is
  * out, and the reply field.
@@ -262,11 +326,12 @@ export const AssistantChat = ({ helper }) => {
   const end = useRef(null);
   const field = useRef(null);
   const count = helper.messages.length;
-  // The newest line in view, the box scrolling, never the page.
+  // The newest line in view, the working line and Stop with it as a message
+  // grows, the box scrolling, never the page.
   useEffect(() => {
     const box = end.current?.parentElement;
     if (box) box.scrollTop = box.scrollHeight;
-  }, [count, helper.working]);
+  }, [count, helper.messages, helper.working, helper.reading]);
   // A run over, the reply field takes the focus where the page had lost it
   // (the field and Send disabled while it ran, the Stop button gone).
   const wasWorking = useRef(false);
@@ -299,11 +364,9 @@ export const AssistantChat = ({ helper }) => {
                 {m.text}
               </p>
             ) : m.by === 'stopped' ? (
-              <p key={i} className="text-sm text-muted-foreground">
-                {t('Stopped. No tier changed.')}
-              </p>
+              <StoppedLine key={i} message={m} helper={helper} />
             ) : (
-              <RunMessage key={i} turns={m.turns} helper={helper} />
+              <RunMessage key={i} turns={m.turns} replied={m.replied} helper={helper} />
             ),
           )}
         </div>
