@@ -457,8 +457,8 @@ export const ElanTierReview = ({
 
 /**
  * What stands between the mapping and a good import. Nothing, usually.
- * `plain` draws what does not hold the import (warnings, tiers not
- * imported) as plain panels, for the wizard, whose review has no Tiers part.
+ * What does not hold the import (warnings, tiers not imported) is plain, and
+ * `plain` leaves out the pointer to Tiers, for the wizard, whose review has none.
  */
 export const ElanProblems = ({ batch, plain = false, skipped = true }) => {
   const { build, problems } = batch;
@@ -475,8 +475,8 @@ export const ElanProblems = ({ batch, plain = false, skipped = true }) => {
       )}
 
       {build && build.warnings.length > 0 && (
+        // Plain: the import goes through, and warm tones mean broken.
         <Panel
-          tone={plain ? undefined : 'warning'}
           title={t('{n, plural, one {# warning} other {# warnings}}', { n: build.warnings.length })}
         >
           <ul className="mt-1 list-inside list-disc text-xs">
@@ -489,7 +489,6 @@ export const ElanProblems = ({ batch, plain = false, skipped = true }) => {
 
       {skipped && build && build.stats.skipped.length > 0 && (
         <Panel
-          tone={plain ? undefined : 'warning'}
           title={(() => {
             const values = build.stats.skipped.reduce((n, s) => n + s.values, 0);
             const tiers = build.stats.skipped.length;

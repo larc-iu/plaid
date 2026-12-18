@@ -29,17 +29,18 @@ describe('the import wizards’ notices', () => {
     await view.unmount();
   });
 
-  it('puts the warning log and a failed run in those tones', async () => {
+  it('draws the warning log plain, the import having gone through, and a failed run as an error', async () => {
     const view = await renderComponent(
       <div>
         <WarningLog log={[{ text: 'Word "Dog" capitalised.', document: 'a.eaf' }]} />
         <ImportRunPanel stage="review" runError="Could not reach the server" />
       </div>,
     );
+    // Warm tones mean broken: a warning of an import that went through is not.
     expect(all(view.container, '[data-tone]').map((n) => n.getAttribute('data-tone'))).toEqual([
-      'warning',
       'error',
     ]);
+    expect(view.container.textContent).toContain('1 warning');
     await view.unmount();
   });
 });

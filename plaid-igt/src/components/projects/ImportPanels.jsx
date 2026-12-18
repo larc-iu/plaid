@@ -132,11 +132,9 @@ export const WarningLog = ({ log }) => {
   // Copy takes the whole log, not just the part on screen: the cap is about
   // what is readable, not about what was recorded.
   const asText = () => log.map((e) => `${e.document ?? t('Corpus')}\t${tm(e.text)}`).join('\n');
+  // Plain: the import goes through, and warm tones mean broken.
   return (
-    <Panel
-      tone="warning"
-      title={t('{n, plural, one {# warning} other {# warnings}}', { n: log.length })}
-    >
+    <Panel title={t('{n, plural, one {# warning} other {# warnings}}', { n: log.length })}>
       <div className="mt-2 max-h-64 overflow-y-auto rounded-md border bg-background/60 p-2">
         {groups.map((g, gi) => (
           <div key={gi} className={gi ? 'mt-2' : ''}>

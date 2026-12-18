@@ -11,7 +11,7 @@
 import { Fragment, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
-import { previewSentence } from '@/import/elan/preview.js';
+import { openingSentence, previewSentence } from '@/import/elan/preview.js';
 import { ElanSection } from './ElanSection.jsx';
 import { t } from '@ui/lib/i18n.js';
 
@@ -38,12 +38,13 @@ const Label = ({ kind, children }) => (
  * @param docId  the document shown (its .eaf's name), the first unless given
  */
 export const ElanPreview = ({ step = 3, build, docId = null }) => {
-  const [at, setAt] = useState(0);
+  // Null until the pager moves: the opening sentence (openingSentence).
+  const [at, setAt] = useState(null);
   const doc = build?.documents?.find((d) => d.id === docId) ?? build?.documents?.[0];
   if (!doc?.sentences?.length) return null;
   const count = doc.sentences.length;
   // A mapping change can shorten the document under the counter.
-  const index = Math.min(at, count - 1);
+  const index = Math.min(at ?? openingSentence(doc), count - 1);
   const shown = previewSentence(doc, index);
   if (!shown) return null;
 

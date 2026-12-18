@@ -283,7 +283,6 @@ export const ImportElanProject = () => {
             ) : (
               results.warnings.length > 0 && (
                 <Panel
-                  tone="warning"
                   title={t('{n, plural, one {# warning} other {# warnings}}', {
                     n: results.warnings.length,
                   })}

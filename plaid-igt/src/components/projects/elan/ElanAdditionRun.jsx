@@ -55,7 +55,6 @@ export const AdditionDone = ({ run, projectHref, children = null, quiet = false 
     ) : (
       run.results.warnings.length > 0 && (
         <Panel
-          tone="warning"
           title={t('{n, plural, one {# warning} other {# warnings}}', {
             n: run.results.warnings.length,
           })}

@@ -421,7 +421,6 @@ export const ElanFiles = ({
 
       {importedCount > 0 && onPriorMode && (
         <Panel
-          tone="warning"
           title={t(
             '{n, plural, one {{n} of these files was} other {{n} of these files were}} imported before',
             { n: importedCount },

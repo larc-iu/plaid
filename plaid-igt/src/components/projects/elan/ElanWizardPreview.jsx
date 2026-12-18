@@ -11,7 +11,7 @@ import { TYPE } from '@ui/lib/typeScale.js';
 import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
 import { glossSmallCaps } from '@ui/domain/glossCase.js';
-import { previewSentence } from '@/import/elan/preview.js';
+import { openingSentence, previewSentence } from '@/import/elan/preview.js';
 
 // The lines under a word, top to bottom, by what each line is of.
 const LINE_ORDER = ['orthography', 'morphemes', 'morpheme', 'word'];
@@ -41,11 +41,12 @@ const Heading = ({ children }) => <h2 className={TYPE.card}>{children}</h2>;
  * @param docId  the document shown (its .eaf's name), the first unless given
  */
 export const ElanWizardPreview = ({ build, docId = null }) => {
-  const [at, setAt] = useState(0);
+  // Null until the pager moves: the opening sentence (openingSentence).
+  const [at, setAt] = useState(null);
   const doc = build?.documents?.find((d) => d.id === docId) ?? build?.documents?.[0];
   const count = doc?.sentences?.length ?? 0;
   // A change of answer can shorten the document under the counter.
-  const index = Math.min(at, Math.max(0, count - 1));
+  const index = Math.min(at ?? openingSentence(doc), Math.max(0, count - 1));
   const shown = count ? previewSentence(doc, index) : null;
   if (!shown) {
     return (
