@@ -309,6 +309,19 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   const slotIndexOf = new Map([...timeSlots.keys()].map((id, i) => [id, i]));
   // Annotations naming a time slot TIME_ORDER does not have: no time.
   let missingSlots = 0;
+  // A tier of an id an earlier tier has: ELAN keeps tier ids apart, so it is
+  // read under the first, and its values are said as not imported.
+  const seenIds = new Set();
+  const duplicateTiers = [];
+  for (const tier of tiers) {
+    if (seenIds.has(tier.id)) {
+      duplicateTiers.push({
+        id: tier.id,
+        values: tier.annotations.filter((a) => String(a.value ?? '').trim()).length,
+      });
+    }
+    seenIds.add(tier.id);
+  }
   for (const tier of tiers) {
     for (const ann of tier.annotations) {
       if ([ann.slot1, ann.slot2].some((id) => id && !timeSlots.has(id))) missingSlots += 1;
@@ -342,6 +355,8 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     placeholderTimes,
     // How many annotations name a time slot the file does not have.
     missingSlots,
+    // The later tiers of an id an earlier one has, `{id, values}`.
+    duplicateTiers,
   };
 }
 

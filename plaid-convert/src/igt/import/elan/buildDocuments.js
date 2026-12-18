@@ -2049,6 +2049,18 @@ function buildGroup(files, nodes, roles, options = {}) {
       );
     }
 
+    for (const d of eaf.duplicateTiers ?? []) {
+      docWarnings.push(
+        change(
+          message(
+            'Two tiers are named “{tier}”: the {n, plural, one {# value} other {# values}} of the second {n, plural, one {is} other {are}} not imported.',
+            { tier: d.id, n: d.values },
+          ),
+          CHANGE.LEFT_OUT,
+          { n: d.values, names: [d.id] },
+        ),
+      );
+    }
     if (eaf.missingSlots) {
       docWarnings.push(
         change(

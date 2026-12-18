@@ -24,6 +24,19 @@ const eaf = (name) => `<?xml version="1.0" encoding="UTF-8"?>
 </ANNOTATION_DOCUMENT>`;
 
 describe('the changes of an import', () => {
+  it('counts the values of a second tier of an id another tier has as left out', () => {
+    const twice = eaf('a').replace(
+      '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+      `<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('f9', 'a1', 'hi')}</TIER>\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"`,
+    );
+    const files = [readEaf(twice, 'a.eaf')];
+    expect(files[0].duplicateTiers).toEqual([{ id: 'ft', values: 1 }]);
+    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
+    const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
+    const out = buildChanges(build).find((c) => c.kind === CHANGE.LEFT_OUT);
+    expect(out).toMatchObject({ n: 1, items: [{ names: ['ft'], files: ['a.eaf'] }] });
+  });
+
   it('counts an annotation naming a time slot the file does not have', () => {
     const missing = eaf('a').replace(
       'TIME_SLOT_REF1="t2" TIME_SLOT_REF2="t3"',
