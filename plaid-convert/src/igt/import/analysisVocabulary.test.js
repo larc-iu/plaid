@@ -127,7 +127,7 @@ describe('the grouping', () => {
     expect(groups[0].uses).toEqual([{ document: 0, morpheme: 3 }]);
   });
 
-  it('takes the first gloss field with a value, and the most frequent part of speech', () => {
+  it('takes the first gloss field with a value, and each entry field’s most frequent value', () => {
     const d = doc([
       ['kai', [['kai', 'go', null, 'v']]],
       ['kai', [['kai', 'go', null, 'v']]],
@@ -137,9 +137,9 @@ describe('the grouping', () => {
     const [g] = groupAnalysis([d], {
       ...opts,
       glossFields: ['Other', 'Gloss'],
-      posFields: ['POS'],
+      entryFields: [{ name: 'POS', key: 'pos' }],
     });
-    expect(g.pos).toBe('v');
+    expect(g.values).toEqual({ pos: 'v' });
     expect(g.uses).toHaveLength(4);
   });
 
@@ -173,7 +173,7 @@ describe('the grouping', () => {
 });
 
 describe('the entries', () => {
-  it('are made for the keys no entry has, in key order, with gloss, type and part of speech', () => {
+  it('are made for the keys no entry has, in key order, with gloss, type and entry fields', () => {
     let n = 0;
     const mint = () => `id${(n += 1)}`;
     const groups = groupAnalysis(
@@ -188,10 +188,10 @@ describe('the entries', () => {
           ],
         ]),
       ],
-      { ...opts, posFields: ['POS'] },
+      { ...opts, entryFields: [{ name: 'POS', key: 'pos' }] },
     );
     groups.push({ ...groups[0], key: 'zz', item: 'old' });
-    const { items, itemOf } = planEntries(groups, { glossKey: 'gloss', posKey: 'pos', mint });
+    const { items, itemOf } = planEntries(groups, { glossKey: 'gloss', mint });
     expect(items).toEqual([
       { id: 'id1', form: 'na', metadata: { gloss: 'see', pos: 'v' } },
       { id: 'id2', form: 's', metadata: { gloss: 'PL', morphType: 'suffix' } },
@@ -245,7 +245,7 @@ describe('the vocabulary', () => {
     expect(vocabularyTarget(project([a, b], [['Gloss', 'meaning']])).id).toBe('b');
   });
 
-  it('fills the keys the chosen fields are tied to, else the vocabulary’s own of each role', () => {
+  it('fills the keys the chosen fields are tied to, else the vocabulary’s gloss key and each field’s own name', () => {
     const p = project(
       [vocab('a', 'p', { meaning: { role: 'gloss' }, cat: { role: 'pos' } })],
       [
@@ -254,31 +254,38 @@ describe('the vocabulary', () => {
       ],
     );
     expect(
-      vocabularyFields(p, p.vocabs[0], { glossFields: ['Gloss'], posFields: ['Cat'] }),
-    ).toEqual({ glossFields: ['Gloss'], glossKey: 'meaning', posFields: ['Cat'], posKey: 'cat' });
-    // Fields tied to nothing: the vocabulary's key of each role, the one it
-    // declares before a new vocabulary's.
+      vocabularyFields(p, p.vocabs[0], { glossFields: ['Gloss'], entryFields: ['Cat'] }),
+    ).toEqual({
+      glossFields: ['Gloss'],
+      glossKey: 'meaning',
+      entryFields: [{ name: 'Cat', key: 'cat' }],
+    });
+    // Fields tied to nothing: the vocabulary's gloss key, and each entry
+    // field under its own name.
     const q = project([vocab('a', 'p', { Gloss: { role: 'gloss' }, Kind: { role: 'pos' } })]);
     expect(
-      vocabularyFields(q, q.vocabs[0], { glossFields: ['gl'], posFields: ['ps'] }),
-    ).toMatchObject({ glossKey: 'Gloss', posKey: 'Kind' });
-    // A new vocabulary: its own keys.
-    expect(vocabularyFields(project([]), null, { glossFields: ['ge'], posFields: ['ps'] })).toEqual(
-      {
-        glossFields: ['ge'],
-        glossKey: 'gloss',
-        posFields: ['ps'],
-        posKey: 'pos',
-      },
-    );
+      vocabularyFields(q, q.vocabs[0], { glossFields: ['gl'], entryFields: ['ps'] }),
+    ).toMatchObject({ glossKey: 'Gloss', entryFields: [{ name: 'ps', key: 'ps' }] });
+    // A new vocabulary: its own gloss key.
+    expect(
+      vocabularyFields(project([]), null, { glossFields: ['ge'], entryFields: ['ps'] }),
+    ).toEqual({
+      glossFields: ['ge'],
+      glossKey: 'gloss',
+      entryFields: [{ name: 'ps', key: 'ps' }],
+    });
   });
 
-  it('takes no part of speech unless a field is chosen as it, whatever the fields are called', () => {
+  it('takes no entry field unless one is chosen, nor one tied to the gloss or the morpheme type', () => {
     const p = project([vocab('a', 'p', { pos: { role: 'pos' } })], [['pos', 'pos']]);
     expect(vocabularyFields(p, p.vocabs[0], { glossFields: ['gl'] })).toMatchObject({
-      posFields: [],
-      posKey: null,
+      entryFields: [],
     });
+    const q = project([], [['Gloss', 'gloss']]);
+    expect(
+      vocabularyFields(q, null, { glossFields: ['gl'], entryFields: ['Gloss', 'morphType'] })
+        .entryFields,
+    ).toEqual([]);
   });
 });
 

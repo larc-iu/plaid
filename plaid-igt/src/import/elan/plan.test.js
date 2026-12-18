@@ -607,27 +607,28 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
     };
   };
 
-  it('takes each entry’s most frequent part of speech from the field chosen as it, tied as it is made', () => {
+  it('takes each entry’s most frequent value of a field kept once per entry, tied as it is made', () => {
     const plan = planElanAddition(
       withPos(),
       { project: named, prior },
-      { mint: counter(), vocabulary: { glossFields: ['Gloss'], posFields: ['ps'] } },
+      { mint: counter(), vocabulary: { glossFields: ['Gloss'], entryFields: ['ps'] } },
     );
     const [vocab] = plan.project.vocabs;
-    expect(vocab.items.map((it) => [it.form, it.metadata.pos])).toEqual([
+    expect(vocab.items.map((it) => [it.form, it.metadata.ps])).toEqual([
       ['perro', 'n'],
       ['s', 'pl'],
     ]);
-    expect(vocab.config.igt.fields.pos.role).toBe('pos');
+    // Declared under its own name, with no role: the name says nothing.
+    expect(vocab.config.igt.fields.ps).toEqual({ inline: true });
     const ml = plan.project.textLayers[0].tokenLayers.find((l) => l.id === 'ml');
-    expect(ml.spanLayers.find((l) => l.name === 'ps').config.igt.lexiconField).toBe('pos');
-    // Not chosen, no part of speech, though the field is there.
+    expect(ml.spanLayers.find((l) => l.name === 'ps').config.igt.lexiconField).toBe('ps');
+    // Not chosen, no entry field, though the field is there.
     const none = planElanAddition(
       withPos(),
       { project: named, prior },
       { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
     );
-    expect(none.project.vocabs[0].items.every((it) => !('pos' in it.metadata))).toBe(true);
+    expect(none.project.vocabs[0].items.every((it) => !('ps' in it.metadata))).toBe(true);
   });
 
   it('declares in a new vocabulary the keys its entries fill that it does not start with', () => {

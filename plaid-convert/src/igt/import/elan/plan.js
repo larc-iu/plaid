@@ -257,15 +257,15 @@ export function planElanAddition(
   const vocabFields = glossFields
     ? vocabularyFields(read, targetRead, {
         glossFields,
-        posFields: vocabulary.posFields ?? [],
+        entryFields: vocabulary.entryFields ?? [],
       })
     : null;
-  // The entry key each field chosen as the gloss or the part of speech is
-  // tied to: a new one as it is made, one the project has when it is not.
+  // The entry key each field chosen as the gloss or as kept once per entry
+  // is tied to: a new one as it is made, one the project has when it is not.
   const tieOf = new Map(
     vocabFields
       ? [
-          ...vocabFields.posFields.map((name) => [name, vocabFields.posKey]),
+          ...vocabFields.entryFields.map(({ name, key }) => [name, key]),
           ...vocabFields.glossFields.map((name) => [name, vocabFields.glossKey]),
         ]
       : [],
@@ -367,8 +367,8 @@ function planVocabulary(out, planned, targets, { read, targetRead, vocabFields, 
   out.results.entries = 0;
   out.results.links = 0;
   if (!groups.length) return;
-  const { glossKey, posKey } = vocabFields;
-  const { items, itemOf } = planEntries(groups, { glossKey, posKey, mint });
+  const { glossKey } = vocabFields;
+  const { items, itemOf } = planEntries(groups, { glossKey, mint });
   // The morphemes of each planned document, in the order they were built.
   const morphemeIds = planned.map(
     ({ document }) =>
@@ -394,11 +394,13 @@ function planVocabulary(out, planned, targets, { read, targetRead, vocabFields, 
   const seeded = targetRead ? null : seededVocabConfig();
   const before = targetRead ? readVocabFields(targetRead.config) : seeded.fields;
   const fields = { ...(before ?? {}) };
-  const declare = (key, role) => {
-    if (key && !(key in fields)) fields[key] = { inline: true, role };
+  const declare = (key, role = null) => {
+    if (key && !(key in fields)) fields[key] = { inline: true, ...(role ? { role } : {}) };
   };
   declare(glossKey, ENTRY_ROLES.GLOSS);
-  if (items.some((it) => posKey in it.metadata)) declare(posKey, ENTRY_ROLES.POS);
+  for (const { key } of vocabFields.entryFields) {
+    if (items.some((it) => key in it.metadata)) declare(key);
+  }
   if (!targetRead) {
     out.project.vocabs = [
       {
