@@ -246,12 +246,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [file, sentenceKey],
   );
-  const wordTiers = idsOf((r) => r.becomes === BECOMES.WORDS);
-  const wordKey = wordTiers.join('\u0000');
-  const opening = useMemo(
-    () => (file ? openingOf(file, sentences, wordKey ? wordKey.split('\u0000') : []) : 0),
-    [file, sentences, wordKey],
-  );
+  const opening = useMemo(() => (file ? openingOf(file, sentences) : 0), [file, sentences]);
   const index = Math.min(view.index ?? opening, Math.max(0, sentences.length - 1));
   const sentence = sentences[index] ?? null;
   const stretch = useMemo(

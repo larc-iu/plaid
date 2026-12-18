@@ -9,16 +9,14 @@ import { BECOMES, groupsOf, rowsOf } from './table.js';
 import { tierIdsIn } from './schema.js';
 import { firstWith, openingOf, openings, sentencesOf, stretchOf } from './stretch.js';
 
-// The sentences of a file as its set of files shows them: the tiers set to
-// Sentences, else the top tiers. And the tiers set to Words.
+// The sentences of a file as its set of files shows them, as In Plaid
+// draws them: the tiers set to Sentences, else the top tiers. Which of them
+// is a file's opening is decided from the tiers alone (stretch.js).
 function viewOf(file, rows) {
   const idsOf = (pred) => rows.filter(pred).flatMap((r) => tierIdsIn(r.row, file.fileName));
   const sentenceTiers = idsOf((r) => r.becomes === BECOMES.SENTENCES);
   const shown = sentenceTiers.length ? sentenceTiers : idsOf((r) => !r.parentKey);
-  return {
-    sentences: sentencesOf(file, shown),
-    words: idsOf((r) => r.becomes === BECOMES.WORDS),
-  };
+  return { sentences: sentencesOf(file, shown) };
 }
 
 // Each set of files with its rows, as table rows, and its parsed files.
@@ -41,9 +39,9 @@ function setsOf(t) {
 function openingIn(set) {
   const file = set.parsed[0];
   if (!file) return null;
-  const { sentences, words } = viewOf(file, set.rowsOf);
+  const { sentences } = viewOf(file, set.rowsOf);
   if (!sentences.length) return null;
-  const index = openingOf(file, sentences, words);
+  const index = openingOf(file, sentences);
   return { file, sentences, index, sentence: sentences[index] };
 }
 
@@ -105,8 +103,8 @@ function sampleIn(set, r, opening) {
   for (const pass of ['opening', 'any']) {
     for (const file of set.parsed) {
       const tiers = tierIdsIn(r.row, file.fileName);
-      const { sentences, words } = viewOf(file, set.rowsOf);
-      const only = pass === 'opening' ? openings(file, sentences, words) : null;
+      const { sentences } = viewOf(file, set.rowsOf);
+      const only = pass === 'opening' ? openings(file, sentences) : null;
       const i = firstWith(file, sentences, tiers, only);
       if (i < 0) continue;
       return {

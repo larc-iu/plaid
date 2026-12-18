@@ -159,15 +159,20 @@ export function stretchOf(file, sentence) {
 // ignored-tokens rule a new project starts with skips (punctuation alone).
 const isWord = (value) => !!value.trim() && !isTokenIgnored(value.trim(), DEFAULT_IGNORED_TOKENS);
 
-// The words of a stretch: the annotations on the word tiers, else the
-// sentence's text split at spaces.
-const wordCount = (stretch, sentence, wordTiers) =>
-  wordTiers.length
-    ? wordTiers.reduce(
-        (n, id) => n + (stretch.tiers[id] ?? []).filter((a) => isWord(a.value)).length,
-        0,
-      )
-    : sentence.value.split(/\s+/u).filter(isWord).length;
+// The words of a sentence, from the tiers and their times alone, never a
+// row's setting: the most words, split at spaces, of the sentence's own text
+// and of each tier of its speaker with a single annotation in its span (a
+// text tier under an id, a translation). A pause or an id is one word, so it
+// is never a sentence of OPENING_WORDS words.
+function wordCount(stretch, sentence) {
+  const count = (value) => String(value).split(/\s+/u).filter(isWord).length;
+  let most = count(sentence.value);
+  for (const list of Object.values(stretch.tiers)) {
+    const filledIn = list.filter((a) => a.value.trim());
+    if (filledIn.length === 1) most = Math.max(most, count(filledIn[0].value));
+  }
+  return most;
+}
 
 // How many tiers have something in a stretch.
 const filled = (stretch) =>
@@ -180,16 +185,16 @@ const OPENING_MOST = 8;
 
 /**
  * The sentence a file opens on: of those with OPENING_WORDS to OPENING_MOST
- * words, the first where the most tiers have an annotation, else the same of
- * those with OPENING_WORDS words or more, else the first where the most do of
- * all. 0 for a file with no sentences. `wordTiers` are the ids of the tiers
- * set to the words.
+ * words (wordCount), the first where the most tiers have an annotation, else
+ * the same of those with OPENING_WORDS words or more, else the first where
+ * the most do of all. 0 for a file with no sentences. It depends on the
+ * tiers and their times alone, never on what a row is set to.
  *
  * Only the sentence's own speaker's tiers count, words included: in a file
  * of several speakers a long sentence of one speaker, such as a pause, holds
  * the others' annotations in its time, and would win on them.
  */
-export function openingOf(file, sentences, wordTiers = []) {
+export function openingOf(file, sentences) {
   const speakerOf = speakersOf(file);
   // The best of each kind: 2 of a short sentence, 1 of a longer one, 0 of
   // any.
@@ -198,7 +203,7 @@ export function openingOf(file, sentences, wordTiers = []) {
   sentences.forEach((sentence, i) => {
     const stretch = ownStretch(file, sentence, speakerOf);
     const n = filled(stretch);
-    const words = wordCount(stretch, sentence, wordTiers);
+    const words = wordCount(stretch, sentence);
     const kinds = [true, words >= OPENING_WORDS, words >= OPENING_WORDS && words <= OPENING_MOST];
     kinds.forEach((is, k) => {
       if (is && n > most[k]) [best[k], most[k]] = [i, n];
@@ -226,10 +231,10 @@ function ownStretch(file, sentence, speakerOf) {
  * OPENING_MOST words of its own speaker (openingOf's short sentence). A
  * pause or a stretch of ids is not.
  */
-export function openings(file, sentences, wordTiers = []) {
+export function openings(file, sentences) {
   const speakerOf = speakersOf(file);
   return sentences.map((sentence) => {
-    const words = wordCount(ownStretch(file, sentence, speakerOf), sentence, wordTiers);
+    const words = wordCount(ownStretch(file, sentence, speakerOf), sentence);
     return words >= OPENING_WORDS && words <= OPENING_MOST;
   });
 }
