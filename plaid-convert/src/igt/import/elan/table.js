@@ -405,12 +405,14 @@ export function rowsOf(t) {
       !!row.parentKey &&
       above.get(row.parentKey) === true &&
       becomes[row.parentKey] === B.ON_SENTENCE;
-    const { choices, why } = placeOf(byKey, row, becomes, suggested, {
+    const placed = placeOf(byKey, row, becomes, suggested, {
       onSentences: on,
       above: above.has(row.key),
       aboveOn: above.get(row.key) === true,
       underAboveOn,
     });
+    let { choices } = placed;
+    const { why } = placed;
     const spine = [B.WORDS, B.MORPHEMES].find((c) => choices.includes(c));
     const anchor = anchorOf(byKey, row, becomes);
     const sameAnchor =
@@ -453,6 +455,16 @@ export function rowsOf(t) {
         ? B.GLOSSES
         : alone;
     const given = t.set[row.key];
+    // A row set by hand keeps what it was in its menu: choosing it again
+    // undoes the setting in one step.
+    if (
+      given?.was &&
+      choices.includes(given.becomes) &&
+      !choices.includes(given.was) &&
+      Object.values(B).includes(given.was)
+    ) {
+      choices = [...choices.filter((c) => c !== B.OUT), given.was, B.OUT];
+    }
     const value = given && choices.includes(given.becomes) ? given.becomes : preset;
     becomes[row.key] = value;
     const own = given?.name ?? named;
@@ -515,9 +527,14 @@ export function setRow(t, key, { becomes, name }, { by = BY.PERSON, overPerson =
   if (name != null && typeof name !== 'string') throw new Error(`Not a name: ${name}`);
   const before = t.set[key]?.name;
   const kept = name ?? before;
+  // What the row was, kept in its menu while this setting stands, so one
+  // step undoes one step (rowsOf).
+  const was = r.becomes !== becomes ? r.becomes : (t.set[key]?.was ?? null);
+  const entry = kept != null ? { becomes, name: kept } : { becomes };
+  if (was) entry.was = was;
   return {
     ...t,
-    set: { ...t.set, [key]: kept != null ? { becomes, name: kept } : { becomes } },
+    set: { ...t.set, [key]: entry },
     by: { ...t.by, [key]: by },
   };
 }

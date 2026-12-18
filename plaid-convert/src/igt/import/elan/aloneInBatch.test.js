@@ -734,6 +734,18 @@ describe('a file in a batch', () => {
     );
   });
 
+  it('keeps a row’s previous choice in its menu, so one step undoes one step', () => {
+    const t0 = tableOf(['ref-doreco.eaf']);
+    const wd = rowsOf(t0).find((r) => r.label === 'wd');
+    expect(wd.becomes).toBe(BECOMES.WORDS);
+    let t = setRow(t0, wd.key, { becomes: BECOMES.SENTENCES });
+    expect(rowsOf(t).find((r) => r.label === 'wd').choices).toContain(BECOMES.WORDS);
+    t = setRow(t, wd.key, { becomes: BECOMES.WORDS });
+    expect(rowsOf(t).map((r) => [r.label, r.becomes])).toEqual(
+      rowsOf(t0).map((r) => [r.label, r.becomes]),
+    );
+  });
+
   it('puts a value on the times of two sentences on the first only, and says so', () => {
     let t = tableOf(['two-on-times.eaf']);
     const key = (label) => rowsOf(t).find((r) => r.label === label).key;
