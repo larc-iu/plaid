@@ -637,6 +637,20 @@ describe('a reply', () => {
     expect(wizardSession(second.wizard).fieldNames[keyOf(w, 'ft')]).toBe('Translation');
   });
 
+  it('keeps standing what was proposed for a question cut from the request for size', () => {
+    const w = addFiles(startWizard({ fields: FIELDS }), [manyTiers(300)]);
+    const open = openQuestions(w);
+    // A proposal for the last open question, which a reply's request leaves
+    // out for size.
+    const last = open.at(-1);
+    const proposed = [{ question: last.id, answer: { role: ROLES.OFF } }];
+    const r = turnRequest(w, { proposed });
+    expect(r.data.questions.length).toBeLessThan(open.length);
+    expect(r.data.proposed).toBeUndefined();
+    const got = applyTurn(w, { say: 'Fine.', answers: [] }, r);
+    expect(got.proposed.map((p) => p.question)).toContain(last.id);
+  });
+
   it('tells the model the proposal stands', () => {
     expect(TURN_TASK).toContain('`proposed`');
     expect(TURN_TASK).not.toContain('give your answers again');

@@ -208,7 +208,7 @@ function described(w, q, value) {
  *   asked about when the files have more than one layout, else null.
  *   `layout` is that layout's short name (the wizard's), null for a turn
  *   about look-alike pairs only. `proposed` are those of the given answers
- *   whose question is sent.
+ *   whose question is still open, sent or cut for size.
  *
  * One layout a turn: the look-alike pairs still open, and the open
  * questions of the first layout that has any. The next layout comes on a
@@ -373,7 +373,9 @@ export function turnRequest(w, { conversation = [], language = 'en', proposed = 
       ids: { questions, tiers },
       files: layout && layout.groups > 1 ? layout.files : null,
       layout: layout?.layout ?? null,
-      proposed: kept,
+      // Every proposal still open, those of questions cut for size too: they
+      // stand until a later turn asks them.
+      proposed: proposed.filter((p) => all.some((q) => q.id === p.question)),
     };
   };
   // Over the limit, the conversation goes first down to its last exchange,
