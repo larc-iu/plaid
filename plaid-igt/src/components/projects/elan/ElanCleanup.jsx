@@ -56,15 +56,24 @@ function firstMessage(noticed, documents) {
  *   its structure
  * @param structureOf  (files) => the number of the structure they are, or
  *   null
+ * @param changes  the changes on import the screen said (AdditionDone)
  */
-export const ElanDone = ({ run, projectHref, client, projectId, noticed, structureOf }) => {
+export const ElanDone = ({
+  run,
+  projectHref,
+  client,
+  projectId,
+  noticed,
+  structureOf,
+  changes = null,
+}) => {
   const available = useAssistantAvailable(client, projectId, IGT_ASSISTANT.app);
   if (!noticed.length || !run.results.documents?.length) {
-    return <AdditionDone run={run} projectHref={projectHref} />;
+    return <AdditionDone run={run} projectHref={projectHref} changes={changes} />;
   }
   const offered = assistantOffered(projectId, available);
   return (
-    <AdditionDone run={run} projectHref={projectHref} quiet={offered}>
+    <AdditionDone run={run} projectHref={projectHref} quiet={offered} changes={changes}>
       <section className="flex flex-col gap-3 rounded-lg border bg-card p-4">
         <h2 className="flex items-center gap-2 text-sm font-semibold">
           <AssistantMark className="h-4 w-4" />

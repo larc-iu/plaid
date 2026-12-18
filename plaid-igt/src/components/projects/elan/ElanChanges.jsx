@@ -110,7 +110,7 @@ const Kind = ({ c }) => {
           {detail.map((x) => (
             <li
               key={`${x.names.join('\u0000')}|${x.files.join('\u0000')}`}
-              title={x.files.length > 1 ? x.files.join(', ') : undefined}
+              title={x.files.length > 2 ? x.files.join(', ') : undefined}
             >
               {[
                 x.names.join(', '),
@@ -127,30 +127,51 @@ const Kind = ({ c }) => {
   );
 };
 
+// The other kinds, under one line that opens to them.
+const Folded = ({ changes, open, setOpen }) => (
+  <div>
+    <button
+      type="button"
+      aria-expanded={open}
+      className="flex items-center gap-1.5 text-start font-medium hover:underline"
+      onClick={() => setOpen((o) => !o)}
+    >
+      <Triangle open={open} />
+      {t('Changes on import ({n})', { n: changes.length })}
+    </button>
+    {open && (
+      <ul className="mt-1 flex flex-col gap-1">
+        {changes.map((c) => (
+          <Kind key={c.kind ?? JSON.stringify(c.text)} c={c} />
+        ))}
+      </ul>
+    )}
+  </div>
+);
+
+// Said outside the fold: a file without sentences imports as an empty
+// document, nothing a person expects.
+const OUTSIDE = new Set([CHANGE.NO_SENTENCES]);
+
 /**
  * @param changes  changesOf's entries, one for each kind
  */
 export const ChangesOnImport = ({ changes, className = '' }) => {
   const [open, setOpen] = useState(false);
   if (!changes.length) return null;
+  const outside = changes.filter((c) => OUTSIDE.has(c.kind));
+  const folded = changes.filter((c) => !OUTSIDE.has(c.kind));
   return (
-    <div className={cn('text-sm', className)}>
-      <button
-        type="button"
-        aria-expanded={open}
-        className="flex items-center gap-1.5 text-start font-medium hover:underline"
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Triangle open={open} />
-        {t('Changes on import ({n})', { n: changes.length })}
-      </button>
-      {open && (
-        <ul className="mt-1 flex flex-col gap-1">
-          {changes.map((c) => (
-            <Kind key={c.kind ?? JSON.stringify(c.text)} c={c} />
+    <div className={cn('flex flex-col gap-1 text-sm', className)}>
+      {outside.length > 0 && (
+        <ul className="flex flex-col gap-1">
+          {outside.map((c) => (
+            <Kind key={c.kind} c={c} />
           ))}
         </ul>
       )}
+      {folded.length > 0 && <Folded changes={folded} open={open} setOpen={setOpen} />}
     </div>
   );
 };
+

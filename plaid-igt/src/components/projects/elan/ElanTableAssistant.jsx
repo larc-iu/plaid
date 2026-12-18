@@ -87,11 +87,15 @@ const WHY = {
   cut: () => t('answer cut off'),
   unreadable: () => t('unreadable answer'),
   'spend-limit': () => t('spending limit reached'),
+  refused: () => t('request refused'),
+  'bad-request': () => t('request not valid'),
+  failed: () => t('service error'),
 };
 
 /**
- * One run's message: a line for each structure where something was set or
- * the assistant asks something, its sentence under it, then one line for
+ * One run's message: a line for each structure where something was set, could
+ * not be set or the assistant asks something, its sentence under it only
+ * where something was set or it asks, then one line for
  * the structures with no change and one for each reason of no answer, with
  * Retry for those.
  */
@@ -118,7 +122,7 @@ const RunMessage = ({ turns, helper }) => {
               ` ${t('{n, plural, one {# setting named no tier.} other {# settings named no tier.}}', { n: x.unknown })}`}
           </p>
           {/* i18n-ignore: the model's words, whole, as they came */}
-          {x.say && (
+          {x.say && (x.set.length > 0 || x.asks) && (
             <p className="whitespace-pre-line text-muted-foreground" dir="auto">
               {x.say}
             </p>

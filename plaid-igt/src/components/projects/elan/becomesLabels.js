@@ -1,7 +1,7 @@
 // What each setting of the ELAN import's table is called on screen. Each
 // label is a message: the place that shows it calls t().
 
-import { msg, t, tc } from '@ui/lib/i18n.js';
+import { listOf, msg, t, tc } from '@ui/lib/i18n.js';
 import { BECOMES, LEFT_OUT } from '@/import/elan/table';
 
 const BECOMES_LABEL = Object.freeze({
@@ -34,8 +34,8 @@ export const LEFT_OUT_LABEL = Object.freeze({
   [LEFT_OUT.NOT_SENTENCES]: msg('not the sentences'),
 });
 
-/** Some files named: the first, and how many more. */
+/** Some files named: one or two in full, of three or more the first and how many more. */
 export const filesText = (files) =>
-  files.length > 1
+  files.length > 2
     ? t('{file} and {n} more', { file: files[0], n: files.length - 1 })
-    : (files[0] ?? '');
+    : listOf(files);

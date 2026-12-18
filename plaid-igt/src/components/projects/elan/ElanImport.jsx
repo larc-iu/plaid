@@ -157,6 +157,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const projectHref = `/projects/${projectId}`;
   const fileInputRef = useRef(null);
   const tableRef = useRef(null);
+  const stopRef = useRef(null);
   // The column of the chat and Import: it never scrolls on its own, and
   // stays in view only when the window is tall enough for all of it.
   const aside = useRef(null);
@@ -302,10 +303,19 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     for (const k of keys ?? []) rowProblems.set(k, [...(rowProblems.get(k) ?? []), tm(p)]);
   }
 
-  // Into the table, its caption takes the focus.
+  // While the assistant first reads, its Stop has the focus. Into the table,
+  // after Stop or when the read ends, the open tab has it, the first control,
+  // else the table itself.
   useEffect(() => {
-    if (at === 'table') tableRef.current?.focus({ preventScroll: true });
-  }, [at]);
+    if (at !== 'table') return;
+    if (helper.firstRead) {
+      stopRef.current?.focus();
+      return;
+    }
+    const section = tableRef.current;
+    const tab = section?.querySelector('[role="tab"][aria-selected="true"]');
+    (tab ?? section)?.focus({ preventScroll: true });
+  }, [at, helper.firstRead]);
 
   const handleFiles = async (picked) => {
     if (!picked || picked.length === 0) return;
@@ -333,7 +343,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const toImport = (tbl.files || []).length - keptFiles.size;
   const canRun = editable && !!tbl.build && !tbl.problems.length && !vocab.reading && toImport > 0;
 
-  const startImport = () =>
+  // The changes on import as the Import card says them, said again when the
+  // import is done.
+  const [importedChanges, setImportedChanges] = useState(null);
+  const startImport = () => {
+    setImportedChanges(buildChanges(tbl.build, (key) => rowOf(tbl.table, key)?.label ?? key));
     run.start({
       build: tbl.build,
       mixQuality,
@@ -346,6 +360,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         files: (tbl.files || []).map((f) => f.fileName),
       },
     });
+  };
 
   const goOn = () => {
     if (!tbl.files?.length || reading) return;
@@ -364,6 +379,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         projectId={projectId}
         noticed={helper.noticed}
         structureOf={helper.structureOf}
+        changes={importedChanges}
       />
     );
   }
@@ -479,7 +495,13 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           />
         </div>
         <div>
-          <Button type="button" variant="outline" data-assistant-stop onClick={helper.stop}>
+          <Button
+            ref={stopRef}
+            type="button"
+            variant="outline"
+            data-assistant-stop
+            onClick={helper.stop}
+          >
             <Square className="h-3.5 w-3.5" /> {t('Stop')}
           </Button>
         </div>

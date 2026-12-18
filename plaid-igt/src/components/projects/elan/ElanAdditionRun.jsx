@@ -11,18 +11,21 @@ import { ChangesOnImport } from './ElanChanges.jsx';
 
 /**
  * A run's log: its failures as the other imports show them, and what it
- * changed folded, one line for each kind (ElanChanges).
+ * changed folded, one line for each kind (ElanChanges). `changes` are those,
+ * where the screen gives them, else they are summed from the log.
  */
-const RunLog = ({ log }) => {
+const RunLog = ({ log, changes: given = null }) => {
   const failed = log.filter((e) => e.failed);
-  const changes = changesOf(
-    log
-      .filter((e) => !e.failed)
-      .map((e) => ({
-        text: e.text,
-        documents: e.documents ?? (e.document ? [e.document] : null),
-      })),
-  );
+  const changes =
+    given ??
+    changesOf(
+      log
+        .filter((e) => !e.failed)
+        .map((e) => ({
+          text: e.text,
+          documents: e.documents ?? (e.document ? [e.document] : null),
+        })),
+    );
   return (
     <>
       {failed.length > 0 && <WarningLog log={failed} />}
@@ -67,17 +70,26 @@ export const AdditionStatus = ({ run }) => (
 /**
  * What a whole run made, and the way to the project. `children` go under the
  * result, and with `quiet` the way to the project is not the page's first
- * action (one among them is).
+ * action (one among them is). `changes` are the changes on import as the
+ * screen said them before the import (changes.js buildChanges), where it did.
  */
-export const AdditionDone = ({ run, projectHref, children = null, quiet = false }) => (
+export const AdditionDone = ({
+  run,
+  projectHref,
+  children = null,
+  quiet = false,
+  changes = null,
+}) => (
   <div className="flex flex-col gap-4">
     <Panel tone="success" title={t('Import complete')}>
       <p className="mt-1 text-xs">{elanTally(run.results)}</p>
     </Panel>
     {run.log.length > 0 ? (
-      <RunLog log={run.log} />
+      <RunLog log={run.log} changes={changes} />
     ) : (
-      <ChangesOnImport changes={changesOf(run.results.warnings.map((text) => ({ text })))} />
+      <ChangesOnImport
+        changes={changes ?? changesOf(run.results.warnings.map((text) => ({ text })))}
+      />
     )}
     {children}
     <div>

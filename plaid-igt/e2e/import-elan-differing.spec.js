@@ -123,7 +123,7 @@ test('a file that will import with no sentences is named before the import, whic
     file('z.eaf', pauses(['', '', ''])),
   ]);
   await toTable(page);
-  await page.getByRole('button', { name: /^Changes on import/ }).click();
+  // Said outside the fold: the file imports as an empty document.
   await page.getByRole('button', { name: '1 file without sentences' }).click();
   await expect(page.getByText('z.eaf', { exact: true })).toBeVisible();
   await importAll(page, 3);

@@ -42,6 +42,10 @@ const ticksOf = (begin, end) => {
 // at least --track wide (trackOf), the names' column --names (namesWidth).
 const GRID =
   'grid grid-cols-[var(--names)_minmax(var(--track),1fr)_17rem] max-md:grid-cols-[var(--names)_minmax(var(--track),1fr)_15rem]';
+// For every tier of a batch, a narrow column for the count of files between
+// the example and Becomes.
+const SAMPLE_GRID =
+  'grid grid-cols-[var(--names)_minmax(var(--track),1fr)_5.5rem_17rem] max-md:grid-cols-[var(--names)_minmax(var(--track),1fr)_5.5rem_15rem]';
 // The side columns, over the annotations scrolled under them.
 const STUCK = 'sticky z-10 bg-inherit';
 
@@ -91,10 +95,9 @@ const namesWidth = (rows, speakers) =>
 const SAMPLE_TRACK = '16rem';
 
 /**
- * A row's example in the table of every tier: its annotations in the
- * stretch of its first file, one after another as ELAN boxes them, cut at
- * the end of the line, and the count of the files that have it where not
- * every file does.
+ * A row's example in the table of every tier: its annotations in its
+ * stretch (samples.js rowSamples), one after another as ELAN boxes them, cut at
+ * the end of its cell.
  */
 const Sample = ({ sample, off }) => {
   const annotations = sample.tiers
@@ -110,11 +113,8 @@ const Sample = ({ sample, off }) => {
         })
       : sample.file;
   return (
-    <div className="flex min-w-0 items-center gap-2 px-1">
-      <div
-        className={cn('flex min-w-0 flex-1 gap-px overflow-hidden', off && 'opacity-50')}
-        title={where}
-      >
+    <div className="flex min-w-0 items-center overflow-hidden px-1">
+      <div className={cn('flex min-w-0 gap-px overflow-hidden', off && 'opacity-50')} title={where}>
         {annotations.length ? (
           annotations.map((a) => (
             <span
@@ -129,20 +129,23 @@ const Sample = ({ sample, off }) => {
           <span className="text-[11px] text-muted-foreground">{t('No annotations')}</span>
         )}
       </div>
-      {sample.files.length < sample.total && (
-        <span
-          className="shrink-0 text-[11px] tabular-nums text-muted-foreground"
-          title={listOf(sample.files)}
-        >
-          {t('{k} of {n, plural, one {# file} other {# files}}', {
-            k: sample.files.length,
-            n: sample.total,
-          })}
-        </span>
-      )}
     </div>
   );
 };
+
+/** The count of the files that have a row, where not every file does. */
+const FileCount = ({ sample }) => (
+  <div className="flex items-center px-1 text-[11px] leading-tight tabular-nums text-muted-foreground">
+    {sample.files.length < sample.total && (
+      <span title={listOf(sample.files)}>
+        {t('{k} of {n, plural, one {# file} other {# files}}', {
+          k: sample.files.length,
+          n: sample.total,
+        })}
+      </span>
+    )}
+  </div>
+);
 
 /** One tier's row: its name, its annotations in the stretch, what it becomes. */
 const TierRow = ({
@@ -177,7 +180,7 @@ const TierRow = ({
   return (
     <div
       className={cn(
-        GRID,
+        sample ? SAMPLE_GRID : GRID,
         'min-h-[1.9rem] items-stretch border-b border-[#e2e2e2] last:border-b-0',
         lit ? 'bg-[#edf1f0]' : 'bg-[#f7f7f7]',
       )}
@@ -212,7 +215,10 @@ const TierRow = ({
         )}
       </div>
       {sample ? (
-        <Sample sample={sample} off={off} />
+        <>
+          <Sample sample={sample} off={off} />
+          <FileCount sample={sample} />
+        </>
       ) : (
         <div className={cn('relative min-w-0 overflow-hidden', off && 'opacity-50')} aria-hidden>
           {annotations.map((a) => (
@@ -369,7 +375,7 @@ export const ElanInElan = ({
     <div className="overflow-hidden rounded-md border border-[#c9c9c9] bg-[#f7f7f7] text-[12.5px] leading-snug">
       <div className="flex flex-wrap items-center gap-2 border-b border-[#c9c9c9] bg-[#e9e9e9] px-2 py-1 text-[#555]">
         {samples ? (
-          <span>{t('The first annotation of each tier')}</span>
+          <span>{t('An example of each tier')}</span>
         ) : files.length > 1 ? (
           <select
             aria-label={t('File')}
@@ -431,9 +437,14 @@ export const ElanInElan = ({
           '--names': `${namesCh}ch`,
         }}
       >
-        <div className="w-max min-w-full">
+        {/* For every tier of a batch the examples never widen the table,
+            each is cut in its cell, so the table is as wide as the card. */}
+        <div className={cn('min-w-full', samples ? 'w-fit' : 'w-max')}>
           <div
-            className={cn(GRID, 'border-b border-[#d6d6d6] bg-[#f7f7f7] text-[11px] text-[#777]')}
+            className={cn(
+              samples ? SAMPLE_GRID : GRID,
+              'border-b border-[#d6d6d6] bg-[#f7f7f7] text-[11px] text-[#777]',
+            )}
           >
             <div className={cn(STUCK, 'start-0 px-1.5 py-0.5')}>{t('Tier')}</div>
             <div className="relative overflow-hidden" aria-hidden={!samples}>
@@ -448,6 +459,7 @@ export const ElanInElan = ({
                 </span>
               ))}
             </div>
+            {samples && <div className="px-1 py-0.5">{t('Files')}</div>}
             <div className={cn(STUCK, 'end-0 px-1.5 py-0.5')}>{t('Becomes')}</div>
           </div>
           {kept.map(row)}

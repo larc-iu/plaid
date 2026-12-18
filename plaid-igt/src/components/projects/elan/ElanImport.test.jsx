@@ -385,6 +385,31 @@ describe('the ELAN import', () => {
     expect(detail.firstElementChild.title).toBe('a.eaf, b.eaf, c.eaf');
   });
 
+  it('names two files in full, and says a file without sentences outside the fold', async () => {
+    // b.eaf's only sentence is empty: it has no sentences.
+    const empty = eaf().replace(
+      /<ANNOTATION_VALUE>[^<]*<\/ANNOTATION_VALUE><\/ALIGNABLE_ANNOTATION>/,
+      '<ANNOTATION_VALUE></ANNOTATION_VALUE></ALIGNABLE_ANNOTATION>',
+    );
+    await open([
+      new File([eaf()], 'a.eaf'),
+      new File([empty], 'b.eaf'),
+      new File([empty], 'c.eaf'),
+    ]);
+    const line = button('2 files without sentences');
+    expect(line.closest('ul').previousElementSibling).toBeNull();
+    await click(line);
+    expect(line.nextElementSibling.textContent).toBe('b.eaf and c.eaf');
+    expect(line.nextElementSibling.firstElementChild.title).toBe('');
+    const fold = [...view.container.querySelectorAll('button')].find((b) =>
+      b.textContent.startsWith('Changes on import'),
+    );
+    if (fold) {
+      await click(fold);
+      expect(fold.nextElementSibling.textContent).not.toContain('without sentences');
+    }
+  });
+
   it('names the files that share their tiers, and shows each set', async () => {
     await open([
       new File([eaf()], 'a.eaf'),
@@ -408,6 +433,16 @@ describe('the ELAN import', () => {
     );
     expect(count.title).toBe('c.eaf');
     expect(text()).toContain('2 of 3 files');
+    // The count has its own column, between the example and Becomes, and
+    // the example is cut in its own cell.
+    const cell = count.parentElement;
+    expect(cell.previousElementSibling.textContent).not.toContain('of 3 files');
+    expect(cell.previousElementSibling.className).toContain('overflow-hidden');
+    expect(cell.nextElementSibling.querySelector('select')).not.toBeNull();
+    const header = [...view.container.querySelectorAll('div')].find(
+      (x) => x.textContent === 'Files',
+    );
+    expect(header.nextElementSibling.textContent).toBe('Becomes');
     // In Plaid opens on the largest set's first file, then follows the row
     // pointed at.
     const caption = () =>
@@ -495,8 +530,12 @@ describe('the ELAN import with an assistant', () => {
     expect(waiting.textContent).toContain('Reading 1 file');
     expect(waiting.textContent).toContain('Structure 1 of 1');
     expect(becomes('ge')).toBeNull();
-    await click(waiting.querySelector('[data-assistant-stop]'));
+    // Stop has the focus, and after it the open tab, never the page.
+    const stop = waiting.querySelector('[data-assistant-stop]');
+    expect(document.activeElement).toBe(stop);
+    await click(stop);
     expect(becomes('ge').value).toBe('onMorpheme');
+    expect(document.activeElement).toBe(tabNamed('Overview'));
     expect(marked()).toEqual([]);
     expect(chat().textContent).toContain('Stopped. No tier changed.');
   });
@@ -523,6 +562,8 @@ describe('the ELAN import with an assistant', () => {
       'The glosses are in English.',
       'No change: Structure 2',
     ]);
+    // The read over, the open tab has the focus.
+    expect(document.activeElement).toBe(tabNamed('Overview'));
   });
 
   it('lists every row one reply changes', async () => {
@@ -552,6 +593,21 @@ describe('the ELAN import with an assistant', () => {
     await waitFor(() => chat()?.textContent.includes('Is ft in English?'));
     expect(chat().textContent).toContain('Structure 1: no change.');
     expect(chat().textContent).not.toContain('No change:');
+  });
+
+  it('hides the sentence of a turn that set nothing and asks nothing, and says what could not be set', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push((data) => ({
+      say: 'I set ft to glosses.',
+      asks: false,
+      set: [{ tier: tierId(data, 'ft'), becomes: 'glosses' }],
+      noticed: [],
+    }));
+    await open();
+    await waitFor(() => chat()?.textContent.includes('could not be set'));
+    expect(chat().textContent).toContain('Structure 1: no change. ft could not be set.');
+    expect(chat().textContent).not.toContain('I set ft to glosses.');
+    expect(becomes('ft').value).toBe('onSentence');
   });
 
   it('follows a reply on a row the person set, and says what could not be set', async () => {
