@@ -36,31 +36,58 @@ const ticksOf = (begin, end) => {
 // The tier names and Becomes stay in place while the annotations between
 // them scroll sideways, as ELAN's own time line does: the middle column is
 // at least --track wide (trackOf).
+// The tier names and Becomes stay in place while the annotations between
+// them scroll sideways, as ELAN's own time line does: the middle column is
+// at least --track wide (trackOf), the names' column --names (namesWidth).
 const GRID =
-  'grid grid-cols-[8.5rem_minmax(var(--track),1fr)_17rem] max-md:grid-cols-[7rem_minmax(var(--track),1fr)_15rem]';
+  'grid grid-cols-[var(--names)_minmax(var(--track),1fr)_17rem] max-md:grid-cols-[var(--names)_minmax(var(--track),1fr)_15rem]';
 // The side columns, over the annotations scrolled under them.
 const STUCK = 'sticky z-10 bg-inherit';
 
-// The width the smallest annotation of a stretch is given at least, in em,
-// and the most the time line is ever made, so that one sliver of a
-// millisecond cannot make it endless.
+// The width each word of a stretch adds to the time line at least, in em,
+// and the most the time line is ever made.
 const UNIT_EM = 3.5;
 const TRACK_MOST_EM = 600;
 
-/** How wide the time line is at least: each annotation of `stretch` UNIT_EM wide. */
-const trackOf = (stretch) => {
-  const widths = Object.values(stretch?.tiers ?? {})
-    .flat()
-    .map((a) => a.to - a.from)
-    .filter((w) => w > 0);
-  if (!widths.length) return '5rem';
-  return `${Math.min(TRACK_MOST_EM, Math.round((10 * UNIT_EM) / Math.min(...widths)) / 10)}em`;
+/**
+ * How wide the time line is at least: UNIT_EM for each word of `stretch`
+ * (the annotations on the tiers `tierIds`, the words). A sentence that fits
+ * is shown whole, the column taking the room there is, and a longer one
+ * scrolls. The words stay placed by their times, so a short word is
+ * narrower than a long one, and what divides a word shares its width.
+ */
+const trackOf = (stretch, tierIds) => {
+  const words = Math.max(0, ...tierIds.map((id) => (stretch?.tiers[id] ?? []).length));
+  return words ? `${Math.min(TRACK_MOST_EM, words * UNIT_EM)}em` : '5rem';
 };
+
+// The names' column, in the width of the name's characters (ch): at least
+// NAMES_LEAST, at most NAMES_MOST, a name longer than that cut. Each level
+// of indent is about INDENT_CH, the cell's own room PAD_CH, and the count
+// of speakers after a name SPEAKERS_CH, shown only where the column has
+// room for it beside the name, else in the name's title.
+const NAMES_LEAST = 9;
+const NAMES_MOST = 24;
+const INDENT_CH = 0.8;
+const PAD_CH = 2;
+const SPEAKERS_CH = 8.5;
+const nameCh = (r) => [...r.label].length + r.depth * INDENT_CH + PAD_CH;
+
+/** The names' column in ch, to fit every name, and each count where it fits. */
+const namesWidth = (rows, speakers) =>
+  Math.min(
+    NAMES_MOST,
+    Math.max(
+      NAMES_LEAST,
+      ...rows.map((r) => nameCh(r) + ((speakers[r.key] ?? 1) > 1 ? SPEAKERS_CH : 0)),
+    ),
+  );
 
 /** One tier's row: its name, its annotations in the stretch, what it becomes. */
 const TierRow = ({
   r,
   speakers,
+  namesCh,
   file,
   stretch,
   names,
@@ -72,6 +99,15 @@ const TierRow = ({
   onJump,
 }) => {
   const listId = useId();
+  // The count of speakers after the name where it fits, else in its title.
+  const countShown = speakers > 1 && nameCh(r) + SPEAKERS_CH <= namesCh;
+  const name =
+    speakers > 1 && !countShown
+      ? t('First annotation of {tier}, {n, plural, one {# speaker} other {# speakers}}', {
+          tier: r.label,
+          n: speakers,
+        })
+      : t('First annotation of {tier}', { tier: r.label });
   const ids = file ? tierIdsIn(r.row, file.fileName) : [];
   const annotations = ids.flatMap((id) => stretch?.tiers[id] ?? []);
   const off = r.becomes === BECOMES.OUT;
@@ -101,13 +137,13 @@ const TierRow = ({
             'min-w-0 truncate text-start font-semibold text-[#b0271f] hover:underline',
             off && 'opacity-60',
           )}
-          title={t('First annotation of {tier}', { tier: r.label })}
-          aria-label={t('First annotation of {tier}', { tier: r.label })}
+          title={name}
+          aria-label={name}
           onClick={() => onJump(r.key)}
         >
           {r.label}
         </button>
-        {speakers > 1 && (
+        {countShown && (
           <span className="ms-1.5 shrink-0 text-[11px] font-normal text-muted-foreground">
             {t('{n, plural, one {# speaker} other {# speakers}}', { n: speakers })}
           </span>
@@ -230,6 +266,12 @@ export const ElanInElan = ({
     t(LEFT_OUT_LABEL[w]),
   );
   const ticks = ticksOf(stretch?.begin, stretch?.end);
+  const namesCh = namesWidth(rows, speakers);
+  const wordIds = file
+    ? rows
+        .filter((r) => r.becomes === BECOMES.WORDS)
+        .flatMap((r) => tierIdsIn(r.row, file.fileName))
+    : [];
   // Another stretch is seen from its start.
   const scroller = useRef(null);
   useEffect(() => {
@@ -240,6 +282,7 @@ export const ElanInElan = ({
       key={r.key}
       r={r}
       speakers={speakers[r.key] ?? 1}
+      namesCh={namesCh}
       file={file}
       stretch={stretch}
       names={namesFor(r.key)}
@@ -305,7 +348,11 @@ export const ElanInElan = ({
           </Button>
         </span>
       </div>
-      <div ref={scroller} className="overflow-x-auto" style={{ '--track': trackOf(stretch) }}>
+      <div
+        ref={scroller}
+        className="overflow-x-auto"
+        style={{ '--track': trackOf(stretch, wordIds), '--names': `${namesCh}ch` }}
+      >
         <div className="w-max min-w-full">
           <div
             className={cn(GRID, 'border-b border-[#d6d6d6] bg-[#f7f7f7] text-[11px] text-[#777]')}

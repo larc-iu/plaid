@@ -135,7 +135,9 @@ export const AssistantChat = ({ helper }) => {
                     <p>
                       {setLine(m.set)}
                       {m.dropped.length > 0 &&
-                        ` ${t('Not set: {tiers}.', { tiers: listOf(m.dropped) })}`}
+                        ` ${t('{tiers} could not be set.', { tiers: listOf(m.dropped) })}`}
+                      {m.unknown > 0 &&
+                        ` ${t('{n, plural, one {# setting named no tier.} other {# settings named no tier.}}', { n: m.unknown })}`}
                     </p>
                     {/* i18n-ignore: the model's words, whole, as they came */}
                     {m.text && (

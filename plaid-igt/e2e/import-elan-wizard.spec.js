@@ -101,6 +101,9 @@ test('at 1000 pixels each tier’s Becomes control is on screen, the preview wra
   await toTable(page);
   const box = await becomes(page, 'ft').boundingBox();
   expect(box.x + box.width).toBeLessThanOrEqual(1000);
+  // A sentence that fits is drawn whole: the time line does not scroll.
+  const line = page.locator('[style*="--track"]');
+  expect(await line.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const preview = page.getByRole('region', { name: 'In Plaid' });
   await expect(preview.getByText('doce', { exact: true })).toBeVisible();
   expect(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);

@@ -228,9 +228,12 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
 
   // The files the run makes a document of: an earlier import's file is
   // left out when it is kept.
-  const toImport = (tbl.files || []).filter(
-    (f) => !(run.priorMode === 'skip' && run.imported?.has(f.fileName)),
-  ).length;
+  const keptFiles = new Set(
+    run.priorMode === 'skip'
+      ? (tbl.files || []).map((f) => f.fileName).filter((name) => run.imported?.has(name))
+      : [],
+  );
+  const toImport = (tbl.files || []).length - keptFiles.size;
   const canRun = editable && !!tbl.build && !tbl.problems.length && !vocab.reading && toImport > 0;
 
   const startImport = () =>
@@ -486,7 +489,15 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
             <h2 id="import-card" className={TYPE.card}>
               {t('Import')}
             </h2>
-            <p className="text-sm text-muted-foreground">{elanCounts(tbl.build)}</p>
+            <p className="text-sm text-muted-foreground">{elanCounts(tbl.build, keptFiles)}</p>
+            {keptFiles.size > 0 && toImport > 0 && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                {t(
+                  '{n, plural, one {# file was imported before and is kept.} other {# files were imported before and are kept.}}',
+                  { n: keptFiles.size },
+                )}
+              </p>
+            )}
             {losses.length > 0 && (
               <>
                 <h3 className={cn(CAPTION, 'mt-4')}>{t('Changes on import')}</h3>

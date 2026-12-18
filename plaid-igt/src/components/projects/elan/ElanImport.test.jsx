@@ -12,6 +12,8 @@ import { serviceCache } from '@ui/components/assistant/jobs.js';
 
 const requests = vi.hoisted(() => ({ list: [], answers: [], fail: null, hold: false }));
 const services = vi.hoisted(() => ({ list: [] }));
+// The files an earlier import brought in, by name.
+const prior = vi.hoisted(() => ({ names: [] }));
 const auth = vi.hoisted(() => ({
   client: {
     server: { limits: async () => null },
@@ -55,7 +57,9 @@ vi.mock('../../../import/elan/plan', async (real) => ({
 }));
 vi.mock('../../../import/stamps', async (real) => ({
   ...(await real()),
-  priorImports: async () => ({ find: () => null }),
+  priorImports: async () => ({
+    find: (name) => (prior.names.includes(name) ? { id: `d-${name}`, name } : null),
+  }),
   rereadPriorImports: () => {},
 }));
 vi.mock('../../../domain/fieldInventory', () => ({
@@ -109,6 +113,7 @@ beforeEach(() => {
   serviceCache.clear();
   Object.assign(requests, { list: [], answers: [], fail: null, hold: false });
   services.list = [];
+  prior.names = [];
   plans.length = 0;
 });
 afterEach(async () => {
@@ -242,15 +247,59 @@ describe('the ELAN import', () => {
     expect(text()).not.toContain('Nothing to show.');
   });
 
-  it('gives the smallest annotation 3.5em at least, the time line scrolling between the names and Becomes', async () => {
+  it('gives each word 3.5em at least, the time line scrolling between the names and Becomes', async () => {
     await open();
     const scroller = view.container.querySelector('[style*="--track"]');
-    // Six morphemes over the sentence, the smallest a sixth of it.
-    expect(scroller.style.getPropertyValue('--track')).toBe('21em');
+    // Three words over the sentence, each 3.5em at least.
+    expect(scroller.style.getPropertyValue('--track')).toBe('10.5em');
+    // A short sentence is drawn whole: every word, and a time line narrower
+    // than the room (the column takes what there is).
+    const wd = becomes('wd').closest('div.grid');
+    expect(wd.textContent).toContain('hola');
+    expect(wd.textContent).toContain('mis');
+    expect(wd.textContent).toContain('amigos');
+    // The morphemes share their words' width: none of them widens the line.
+    expect(becomes('mb').closest('div.grid').textContent).toContain('-s');
     expect(scroller.className).toContain('overflow-x-auto');
     const name = view.container.querySelector('button[aria-label="First annotation of ft"]');
     expect(name.parentElement.className).toContain('sticky');
     expect(becomes('ft').closest('.sticky')).not.toBeNull();
+  });
+
+  it('fits the tier names, and puts the count of speakers in the title where it has no room', async () => {
+    // Two speakers, A and B, each with every tier, ft named at length.
+    const long = 'free-translation-en';
+    const twice = (text) => {
+      const tiers = text.match(/<TIER [\s\S]*?<\/TIER>/g);
+      const of = (p) =>
+        tiers
+          .map((x) =>
+            x
+              .replace(/<TIER TIER_ID="([^"]+)"/, `<TIER PARTICIPANT="${p}" TIER_ID="$1@${p}"`)
+              .replace(/PARENT_REF="([^"]+)"/, `PARENT_REF="$1@${p}"`)
+              .replace(/ANNOTATION_ID="([^"]+)"/g, `ANNOTATION_ID="$1${p}"`)
+              .replace(/ANNOTATION_REF="([^"]+)"/g, `ANNOTATION_REF="$1${p}"`)
+              .replace(/PREVIOUS_ANNOTATION="([^"]+)"/g, `PREVIOUS_ANNOTATION="$1${p}"`),
+          )
+          .join('\n');
+      const at = text.indexOf(tiers[0]);
+      const end = text.lastIndexOf(tiers.at(-1)) + tiers.at(-1).length;
+      return text.slice(0, at) + of('A') + '\n' + of('B') + text.slice(end);
+    };
+    await open([new File([twice(eaf({ ft: long }))], 'a.eaf')]);
+    const scroller = view.container.querySelector('[style*="--names"]');
+    // The longest name with its count is over the most, so the column is
+    // the most, and that name keeps its count in its title.
+    expect(scroller.style.getPropertyValue('--names')).toBe('24ch');
+    const named = (tier) =>
+      [...view.container.querySelectorAll('button[aria-label^="First annotation of"]')].find(
+        (b) => b.textContent === tier,
+      );
+    expect(named(long).getAttribute('aria-label')).toBe(`First annotation of ${long}, 2 speakers`);
+    expect(named(long).parentElement.textContent).toBe(long);
+    // A short name has room for its count after it.
+    expect(named('wd').getAttribute('aria-label')).toBe('First annotation of wd');
+    expect(named('wd').parentElement.textContent).toBe('wd2 speakers');
   });
 
   it('keeps a row set to Leave out in its place, dimmed, and folds only rows left out at first', async () => {
@@ -278,6 +327,17 @@ describe('the ELAN import', () => {
     const info = view.container.querySelector('button[aria-label="About the preview"]');
     await click(info);
     expect(document.body.textContent).toContain('Nothing is imported before Import.');
+  });
+
+  it('counts only the documents written when a file was imported before and is kept', async () => {
+    prior.names = ['a.eaf'];
+    await open([new File([eaf()], 'a.eaf'), new File([eaf()], 'b.eaf')]);
+    for (let i = 0; i < 20 && !text().includes('imported before and is kept'); i += 1) {
+      await view.step(settle);
+    }
+    expect(text()).toContain('1 document · 1 sentence');
+    expect(text()).toContain('1 file was imported before and is kept.');
+    expect(button('Import 1 document')).toBeDefined();
   });
 
   it('names the files that share their tiers, and shows each set', async () => {
@@ -370,6 +430,41 @@ describe('the ELAN import with an assistant', () => {
     }
     expect(chat().textContent).toContain('Set ge to Glosses and ft to Leave out.');
     expect(marked().sort()).toEqual(['ft becomes', 'ge becomes']);
+  });
+
+  it('says what could not be set beside the assistant’s own words, and No tier changed', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push(() => ({ say: 'Fine.', set: [], noticed: [] }));
+    requests.answers.push((data) => ({
+      say: 'Done, I left out ge.',
+      set: [
+        { tier: tierId(data, 'ge'), becomes: 'leave out' },
+        { tier: 't99', becomes: 'leave out' },
+      ],
+      noticed: [],
+    }));
+    await open();
+    for (let i = 0; i < 20 && !chat()?.textContent.includes('Fine.'); i += 1) {
+      await view.step(settle);
+    }
+    // The person sets ge: it is theirs, which no answer changes.
+    await onSelect(becomes('ge'), 'glosses');
+    const box = chat().querySelector('input[aria-label="Reply"]');
+    await view.step(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(box, 'ge is not needed');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+    });
+    await press('Send');
+    for (let i = 0; i < 20 && !chat().textContent.includes('Done,'); i += 1) {
+      await view.step(settle);
+    }
+    expect(chat().textContent).toContain('No tier changed.');
+    expect(chat().textContent).toContain('ge could not be set.');
+    expect(chat().textContent).toContain('1 setting named no tier.');
+    expect(chat().textContent).toContain('Done, I left out ge.');
+    expect(becomes('ge').value).toBe('glosses');
   });
 
   it('leaves the table as it was when a turn fails, and says so', async () => {

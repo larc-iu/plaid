@@ -111,7 +111,14 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
         setTable(got.table);
         setMessages((m) => [
           ...m,
-          { by: 'assistant', text: got.say, set: got.set, dropped: got.dropped, files },
+          {
+            by: 'assistant',
+            text: got.say,
+            set: got.set,
+            dropped: got.dropped,
+            unknown: got.unknown,
+            files,
+          },
         ]);
       }
     } finally {
