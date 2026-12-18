@@ -5,9 +5,8 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { t, tm } from '@ui/lib/i18n.js';
+import { listOf, t, tm } from '@ui/lib/i18n.js';
 import { CHANGE } from '@/import/elan/changes';
-import { filesText } from './becomesLabels.js';
 
 // One line for each kind, its count first.
 const LINE = {
@@ -94,7 +93,7 @@ const Triangle = ({ open }) =>
     <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
   );
 
-// A kind's line, which opens to its tiers, counts and files.
+// A kind's line, which opens to its tiers, counts and files, each named.
 const Kind = ({ c }) => {
   const [open, setOpen] = useState(false);
   const line = changeLine(c);
@@ -115,14 +114,12 @@ const Kind = ({ c }) => {
       {open && (
         <ul className="ms-5 mt-0.5 flex flex-col gap-0.5 text-xs text-muted-foreground">
           {detail.map((x) => (
-            <li
-              key={`${x.names.join('\u0000')}|${x.files.join('\u0000')}`}
-              title={x.files.length > 2 ? x.files.join(', ') : undefined}
-            >
+            <li key={`${x.names.join('\u0000')}|${x.files.join('\u0000')}`}>
               {[
                 x.names.join(', '),
                 c.n != null && x.n != null && c.items.length > 1 ? String(x.n) : null,
-                x.files.length ? filesText(x.files) : null,
+                // Every file by name: the line was opened to see them.
+                x.files.length ? listOf(x.files) : null,
               ]
                 .filter(Boolean)
                 .join(' · ')}

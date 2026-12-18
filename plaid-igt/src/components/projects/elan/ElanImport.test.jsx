@@ -506,8 +506,8 @@ describe('the ELAN import', () => {
     ]);
     await press('3 empty annotations skipped');
     const detail = button('3 empty annotations skipped').nextElementSibling;
-    expect(detail.textContent).toBe('utt · a.eaf and 2 more');
-    expect(detail.firstElementChild.title).toBe('a.eaf, b.eaf, c.eaf');
+    // Every file named, never "and 2 more" with the rest out of sight.
+    expect(detail.textContent).toBe('utt · a.eaf, b.eaf and c.eaf');
   });
 
   it('lists the files it did not read on the Files card: those not ELAN or recordings, and a damaged one with why', async () => {
@@ -560,7 +560,6 @@ describe('the ELAN import', () => {
     expect(line.closest('ul').previousElementSibling).toBeNull();
     await click(line);
     expect(line.nextElementSibling.textContent).toBe('b.eaf and c.eaf');
-    expect(line.nextElementSibling.firstElementChild.title).toBe('');
     const fold = [...view.container.querySelectorAll('button')].find((b) =>
       b.textContent.startsWith('Changes on import'),
     );
