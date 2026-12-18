@@ -18,11 +18,12 @@ import {
   glossFields,
   groupsOf,
   namesFor,
+  rowOf,
   rowsOf,
   sharedNames,
 } from '@/import/elan/table';
 import { firstWith, openingOf, sentencesOf, stretchOf } from '@/import/elan/stretch';
-import { fieldTierEntries } from '@/import/elan/session';
+import { fieldTierEntries, TEXT_FROM } from '@/import/elan/session';
 import { tierIdsIn } from '@/import/elan/schema';
 import { fieldWorksFieldNames, suggestFieldNames } from '../../../import/elan/tierNaming';
 import { similarField } from '../../../import/elan/fieldTargets';
@@ -351,8 +352,25 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const several = groups.length > 1;
   const nFiles = tbl.files?.length ?? 0;
   const hasGloss = glosses.length > 0;
+  // The sentences whose text the build writes from their words, counted
+  // from the build: the screen never says a sentence's text comes from a
+  // tier when it does not. (Those of a tier read from its own values have
+  // their line among the build's losses.)
+  const fromWords = Object.entries(tbl.build?.textFrom ?? {}).flatMap(([key, e]) =>
+    e.value === TEXT_FROM.WORDS && e.fromWords > 0
+      ? [
+          t(
+            e.keepsField
+              ? '{n, plural, one {# sentence of “{tier}” takes its text from the words.} other {# sentences of “{tier}” take their text from the words.}} The values of the tier are kept as a sentence field.'
+              : '{n, plural, one {# sentence of “{tier}” takes its text from the words.} other {# sentences of “{tier}” take their text from the words.}}',
+            { n: e.fromWords, tier: rowOf(tbl.table, key)?.label ?? key },
+          ),
+        ]
+      : [],
+  );
   const losses = tbl.build
     ? [
+        ...fromWords,
         ...tbl.build.warnings.map(tm),
         ...tbl.build.losses.map((l) =>
           tbl.build.documents.length > 1

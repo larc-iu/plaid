@@ -1,6 +1,6 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient } from './fixtureProject.js';
-import { newElanProject, openWizard, chooseFiles, toReview, importAll } from './elanWizard.js';
+import { newElanProject, openWizard, chooseFiles, toTable, importAll } from './elanWizard.js';
 
 // Add documents from ELAN records the project's languages from tier names that
 // declare one (FieldWorks' `Text-txt-abc`) when the project names none, over
@@ -33,7 +33,7 @@ test.afterAll(async () => {
 const addFile = async (page, name, tierId) => {
   await openWizard(page, projectId);
   await chooseFiles(page, [{ name, mimeType: 'text/xml', buffer: eaf(tierId, 'ama sipa') }]);
-  await toReview(page);
+  await toTable(page);
   await importAll(page, 1);
 };
 
@@ -49,7 +49,7 @@ test('Add documents from ELAN records the languages its tiers declare, keys as t
   await chooseFiles(page, [
     { name: 'first.eaf', mimeType: 'text/xml', buffer: eaf('Transcription', 'ama') },
   ]);
-  await toReview(page);
+  await toTable(page);
   await importAll(page, 1);
 
   // A record there and empty: the tiers' language is recorded over it.

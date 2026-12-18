@@ -1,17 +1,24 @@
 import path from 'node:path';
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient, roleOf } from './fixtureProject.js';
-import { newElanProject, openWizard, chooseFiles, toReview, importAll } from './elanWizard.js';
+import {
+  newElanProject,
+  openWizard,
+  chooseFiles,
+  toTable,
+  importAll,
+  becomes,
+} from './elanWizard.js';
 
-// An .eaf with glossed morphemes through the ELAN wizard, its gloss tier
-// answered Gloss and Create vocabulary left ticked: the project gets a
+// An .eaf with glossed morphemes through the ELAN import, its gloss tier set
+// to Glosses and Create vocabulary left ticked: the project gets a
 // vocabulary of one entry per form, morpheme type and gloss, each morpheme
 // linked to its entry, all in the one import operation. A second file into
 // the same project adds to that vocabulary, linking to the entries already
 // there and making none twice. The project is deleted afterwards.
 //
-// ELAN_VOCAB_SHOTS names a folder for screenshots at 1400x800 of the gloss
-// step, the review with the box, the vocabulary and the document.
+// ELAN_VOCAB_SHOTS names a folder for screenshots at 1400x800 of the table
+// with the gloss set, the box, the vocabulary and the document.
 
 const shots = process.env.ELAN_VOCAB_SHOTS || null;
 const shoot = async (page, name) => {
@@ -122,15 +129,13 @@ const linked = async (client, documentId, vocab) => {
   });
 };
 
-const answerGloss = (page) => async (title) => {
-  if (title === 'Other tiers') {
-    // Asked, never preselected.
-    const gloss = page.getByRole('group', { name: 'Which tier is the gloss?' });
-    await expect(gloss.getByRole('radio', { checked: true })).toHaveCount(0);
-    await gloss.getByRole('radio', { name: 'ge', exact: true }).check();
-    await expect(page.getByLabel('What ge becomes', { exact: true })).toHaveValue('__gloss__');
-    await shoot(page, '1-gloss-step');
-  }
+// Never preselected: the person sets ge to Glosses.
+const setGloss = async (page) => {
+  await toTable(page);
+  await expect(becomes(page, 'ge')).not.toHaveValue('glosses');
+  await expect(page.getByText('Needs a tier set to Glosses')).toBeVisible();
+  await becomes(page, 'ge').selectOption('glosses');
+  await shoot(page, '1-gloss-set');
 };
 
 test('glossed morphemes make a vocabulary in the same import, and a second import adds to it without duplicates', async ({
@@ -146,13 +151,12 @@ test('glossed morphemes make a vocabulary in the same import, and a second impor
   projectId = await newElanProject(page, name);
   const before = new Date().toISOString();
   await chooseFiles(page, [file('first.eaf', FIRST)]);
-  await toReview(page, answerGloss(page));
+  await setGloss(page);
   const box = page.getByRole('checkbox', { name: 'Create vocabulary' });
   await expect(box).toBeChecked();
   // lo, s, perro, ladr, an: the two -s "PL" are one entry.
   await expect(page.getByText('5 entries', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('What ge becomes', { exact: true })).toHaveValue('__gloss__');
-  await shoot(page, '2-review-box');
+  await shoot(page, '2-import-box');
   await importAll(page, 1);
 
   let project = await client.projects.get(projectId);
@@ -194,26 +198,16 @@ test('glossed morphemes make a vocabulary in the same import, and a second impor
   await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
   await shoot(page, '4-document');
 
-  // The same project again: the gloss is the field the first import made,
-  // offered as that field alone and chosen to start, and the entries already
-  // there are linked to.
+  // The same project again: set to Glosses, ge fills the field the first
+  // import made, and the entries already there are linked to.
   await openWizard(page, projectId);
   await chooseFiles(page, [file('second.eaf', SECOND)]);
-  await toReview(page, async (title) => {
-    if (title !== 'Other tiers') return;
-    // Asked here too: ge, placed in the project's own gloss field, is it.
-    const gloss = page.getByRole('group', { name: 'Which tier is the gloss?' });
-    await expect(gloss.getByRole('radio', { name: 'ge', exact: true })).toBeChecked();
-    // The project's own gloss field, marked as the gloss.
-    const field = page.getByLabel('Field for ge', { exact: true });
-    await expect(field).toHaveValue('ge');
-    await expect(field.locator('option:checked')).toHaveText('ge, the gloss');
-  });
+  await setGloss(page);
   await expect(page.getByRole('checkbox', { name: `Add to “${name}”` })).toBeChecked();
   await expect(
     page.getByText('1 new entry, 3 morphemes linked to entries already there', { exact: true }),
   ).toBeVisible();
-  await shoot(page, '5-review-existing');
+  await shoot(page, '5-import-existing');
   await importAll(page, 1);
 
   project = await client.projects.get(projectId);

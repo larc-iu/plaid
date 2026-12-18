@@ -1,12 +1,12 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient, roleOf } from './fixtureProject.js';
-import { newElanProject, openWizard, chooseFiles, toReview, importAll } from './elanWizard.js';
+import { newElanProject, openWizard, chooseFiles, toTable, importAll } from './elanWizard.js';
 
-// An .eaf whose only tier is the transcription, so the wizard offers it for
-// Sentences and nothing divides it into words. Its words are made as the
+// An .eaf whose only tier is the transcription, so the import takes it as
+// the sentences and nothing divides it into words. Its words are made as the
 // Tokenize tab makes them, under the rule of the project they go into: the
-// review shows them and core stores them, punctuation left out. Through both
-// ways a person takes: a new project, then the same wizard into it after its
+// preview shows them and core stores them, punctuation left out. Through both
+// ways a person takes: a new project, then the same import into it after its
 // rule is changed. The project is deleted afterwards.
 
 const eaf = (utterances) => {
@@ -55,7 +55,7 @@ const storedWords = async (client, docId) => {
 
 // The preview's words, each the first line of its column.
 const previewWords = (page) =>
-  page.locator('section[aria-label="Preview"] ol > li > :first-child').allTextContents();
+  page.locator('section[aria-label="In Plaid"] ol > li > :first-child').allTextContents();
 
 test('an .eaf with no word tier gets words without punctuation', async ({ page }) => {
   test.setTimeout(150_000);
@@ -72,7 +72,7 @@ test('an .eaf with no word tier gets words without punctuation', async ({ page }
       buffer: eaf(["ama, k'a sipa. ¿tuni wari?", '(???) "puri", nina.']),
     },
   ]);
-  await toReview(page);
+  await toTable(page);
   await expect.poll(() => previewWords(page)).toEqual(['ama', 'k', 'a', 'sipa', 'tuni', 'wari']);
   await expect(page.getByText(/^1 document · 2 sentences · 8 words ·/)).toBeVisible();
   await importAll(page, 1);
@@ -103,7 +103,7 @@ test('an .eaf with no word tier gets words without punctuation', async ({ page }
   await chooseFiles(page, [
     { name: 'second.eaf', mimeType: 'text/xml', buffer: eaf(["¿k'a ama, kilu?"]) },
   ]);
-  await toReview(page);
+  await toTable(page);
   await expect.poll(() => previewWords(page)).toEqual(["k'a", 'ama', 'kilu']);
   await expect(page.getByText(/^1 document · 1 sentence · 3 words ·/)).toBeVisible();
   await importAll(page, 1);

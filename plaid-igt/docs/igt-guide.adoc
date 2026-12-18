@@ -2114,90 +2114,72 @@ Choose which under **Part-of-speech language** on the review screen.
 The ELAN import then opens inside it.
 In a project you already have, it is **New document → Import from ELAN** on the Documents tab.
 
-The import asks one question per step.
-The strip above the steps names them, and a step already answered opens again from the strip or with **Back**.
-**Enter** goes to the next step.
-Beside each step, and under the table on **Review**, the preview draws a sentence as the import would write it with the answers so far, and its arrows show other sentences. The info icon by its heading says so.
+**Files** takes the `.eaf` files and their recordings. Choose all of them at once: the files are compared, files with the same tiers are set once, and one vocabulary is made from all of them. A TextGrid or subtitle file chosen here is not read, and a link opens the import that reads it.
+**Next** opens one screen with four cards.
 
-* **Files** takes the `.eaf` files and their recordings. Choose all of them at once: the files are compared, each question is asked once for the files that share a tier layout, and one vocabulary is made from all of them. A TextGrid or subtitle file chosen here is not read, and a link opens the import that reads it.
-* **Same tier?** comes only when two tier names differ in capitalization, spacing or invisible characters alone. **Keep both** keeps two tiers, and **Merge as** reads them as one.
-* **Sentences** asks which tier holds the transcription.
-* **Words** and **Morphemes** ask which tier below divides each sentence, then each word. **Words** starts at a tier whose name says words, else at the tier of the most annotations among those that divide the sentences without times of their own, else at **None**. With **None** for the words, each sentence is split as **Tokenize** splits it.
-* **Other tiers** lists every remaining tier of the files in one table, under **Imported** and **Left out**, each with a few of its values and what it becomes, as on **Review**. They are imported as shown, and a row is changed only where it looks wrong: to a field the project has, a new field, or **Don’t import**. A new field takes the tier's name, which can be changed in place, and one whose name reads like a field the project has says so.
-Under the table, when the files have tiers under their morphemes, **Which tier is the gloss?** asks which of those tiers holds the meaning of each morpheme, such as "house" or "PL", with **None**, and **Which tier is the part of speech?** the same for a part of speech, such as "n" or "v". No tier is chosen to start, except one the import places in the project's own field (below), and **Next** goes on without one. A tier chosen there shows as **Gloss** or **Part of speech** in its row, and a row changed to something else clears the choice. In a project that already has a gloss field tied to its vocabulary, the answer puts the tier in that field, which its row then shows, marked "the gloss", and no second gloss field is made. A tier the import places in that field starts as the answer. The same holds for a part-of-speech field.
-Another top tier with text, such as a second speaker's transcription, is listed under **Left out**, and can be made **Sentences**, whose own words and morphemes are then asked on the next steps.
-A tier with more than one value under one annotation of the tier above it starts under **Left out**, marked "several values per unit". Made a field, its values there are joined with a space.
-Two tiers of the page read into one field are listed under the table, by name, and **Next** waits until one of them goes to another field. A field one tier takes is never another tier's starting answer.
-* **Review** shows every tier in the same table, and **Import**. A tier that is not imported is dimmed, and when the files' tiers are arranged differently, each row is under the names of the files that have its tier.
-Above **Import**, **Review** lists what the import will not keep as it is, such as sentences that take their text from their words or values joined with a space: one line for each kind, with its count, and the documents' names when there are several. The finished import lists the same lines. When every file was imported before and is kept, **Review** says that nothing will be added.
+* **In ELAN** draws one file as ELAN shows it: the tier names down the side, indented under their parent tiers, the annotations of one sentence along its time, and at the end of each tier's row its setting in Plaid. A tier's name goes to the first sentence where that tier has an annotation, and the arrows step through the sentences. The screen opens on the sentence of three words or more where the most tiers have an annotation.
+* **In Plaid** shows the same sentence as Plaid will show it with the settings on screen. Pointing at a tier's row, or moving the focus into it, lights its line. The info icon by its heading describes the card.
+* **Import** gives the totals, lists under **Changes on import** the changes the import makes to the files, such as sentences that take their text from their words or values joined with a space (one line for each kind, with its count, and the documents' names when there are several), and holds **Create vocabulary**, **Back** and **Import**. The finished import lists the same lines. When every file was imported before and is kept, it says that nothing will be added.
+* **Assistant**, when an assistant is chosen (below).
 
-Each step starts at a suggestion, taken from the tiers' names, types and places in the file.
-A tier with no annotations, or a FLEx segment number tier, is not asked about and not imported.
-When the files' tiers are arranged differently, the steps come in the same order for all of them: every file's **Sentences**, then **Words**, then **Morphemes**, then **Other tiers**, and each step names the files it is about. The strip only moves forward with **Next** and back with **Back**. A question with the same tiers and choices as one already answered starts at that answer, except for the gloss and the part of speech.
-An answer for a tier holds for every file that has that tier in the same place.
+A row is one tier across all the files that have it in the same place. The copies of a tier that each speaker has are one row, marked with the number of speakers, and a line under the table gives the number of tiers in the file. A setting holds for that tier in every file.
+When the files' tiers differ, the files with the same tiers share one view, and a button for each set names its first file and how many more. A file menu shows the other files of the set.
+Tiers that are not imported fold into one line under the others, with their number and the reasons, such as an empty tier or FLEx segment numbers. The line opens to show them.
 
-When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
-With an assistant chosen, a box headed **Assistant** stands beside the steps, under the preview. It holds the assistant's messages and your replies, and nothing else.
-**Next** on **Files** opens the first step, and the assistant answers the steps, one arrangement of tiers at a time, each once and in order, with no click between them. A question it leaves open stays open for you. Files added later get their turn at the next **Next** on **Files**. Meanwhile the steps, the strip, **Back** and **Next** wait, and the box says which file it is reading, with **Stop**.
-Its answers are put on the steps as their chosen answers, each marked with the assistant's mark until you change it, and you go through the steps as usual.
-Under each of its messages, the box lists what that turn set, by step, the answers that did not fit, by tier or step, and the steps still open. Each step's name opens that step. After the last arrangement, the box says it is done.
-A reply typed in the box goes to the assistant, which answers again about each arrangement with a question still open, else about the files of the step on screen, the answers the steps show standing unless it changes them.
-**Stop** ends its turns and keeps what it set. If it gives no answer, the box says so, with **Retry**, and the steps are yours.
-The assistant does not change the files' contents.
-What looks to it like it needs cleaning, such as pause marks standing as words, is listed under **To clean up** when the import is complete, and **Clean up** opens the project's **Assistant** tab with a first message written from that list, to send there.
-The assistant is sent each tier's name, its number of annotations, a few of its values, the project's field names, the names of up to three files a question is about when the files' tiers differ, and the answers so far.
-
-On **Review**, every row can be changed, also to a role no step asked about:
+Every row starts at the import's fixed rules, taken from the tiers' places, types and names. The settings of a tier depend only on its place:
 
 [cols="1,3"]
 |===
-| Role | What the tier becomes
+| Becomes | Meaning
 
 | **Sentences**
-| The transcription. Each annotation becomes one sentence, and their text, joined in time order, becomes the document's text. Every file needs one such tier.
+| Offered for a top tier. Each annotation becomes one sentence, and their text, joined in time order, becomes the document's text. Every file needs one such tier.
 
 | **Words**, **Morphemes**
-| Tiers below it, dividing each sentence and then each word.
+| Offered for a tier that divides the sentences, then the words.
 
-| **Morpheme type**
-| Each morpheme's type in FLEx's terms (`stem`, `suffix`, `enclitic`).
+| **On every sentence**, **On every word**, **On every morpheme**
+| One value per sentence, word or morpheme, in an annotation field. A top tier whose annotations sit on the very times of the sentences is offered **On every sentence** and starts there.
 
-| **Times only**
-| The segments on the Media tab. Leave it out and the sentence tier's own times are used.
+| **Glosses**
+| Offered under the morphemes. A morpheme field from which the import makes vocabulary entries.
 
-| **Orthography**
-| An alternate spelling of each word, beside the baseline.
+| **Once per vocabulary entry**
+| Offered under the morphemes. Each vocabulary entry keeps the most frequent value of its morphemes in the field named on the row, such as a part of speech.
 
-| **Sentence field**, **Word field**, **Morpheme field**
-| One value per sentence, word, or morpheme, in an annotation field.
+| **Times only**, **Orthography**, **Morpheme type**
+| Offered only where the fixed rules find them: the segments on the Media tab, an alternate spelling of each word, and each morpheme's type in FLEx's terms.
 
-| **Gloss**
-| A morpheme field from which the import makes vocabulary entries.
-
-| **Part of speech**
-| A morpheme field from which those entries take their part of speech.
+| **Leave out**
+| Not imported.
 |===
 
-**Gloss** and **Part of speech** are offered only on the rows under the morphemes, and choosing one on a row takes it off the other rows of the same files.
+No tier starts as **Glosses** or **Once per vocabulary entry**.
+A field row has a box for the field's name. It starts as the name the import gives the tier, usually the tier's own, and suggests the names in use and the project's fields. Tiers with the same field name are one field, and a line under the table says so. In a project with a gloss field tied to its vocabulary, a tier set to **Glosses** fills that field.
+A tier with more than one value under one annotation of the tier above it starts as left out. Set to a field, its values there are joined with a space.
+A setting the files cannot take, such as two tiers of one file in one field or a field with no name, is said beside its row, and **Import** waits until it is changed.
 
-With a gloss, **Review** has **Create vocabulary**, ticked, with the number of entries it makes, and the import links each morpheme with a form and a gloss to an entry.
-Morphemes with the same form (capitals aside), morpheme type and gloss share one entry, which takes their most frequent spelling and, from the tier answered **Part of speech**, their most frequent part of speech.
+With a tier set to **Glosses**, **Create vocabulary** is ticked, with the number of entries it makes, and the import links each morpheme with a form and a gloss to an entry. Without one, the box is off and says so.
+Morphemes with the same form (capitals aside), morpheme type and gloss share one entry, which takes their most frequent spelling and the most frequent value of each tier set to **Once per vocabulary entry**.
 A morpheme written with a hyphen or an equals sign takes the type it gives, as everywhere in Plaid: `-s` is a suffix and `s-` a prefix, two entries. A morpheme with no type matches an entry of the same form and gloss whatever its type.
 In a project with a vocabulary of its own, the box reads **Add to** with its name, morphemes that match an entry there are linked to it, and only the rest make new entries. Of several, it is the vocabulary the project's gloss field is tied to, else the first.
-**Import** waits while that vocabulary is read, and when it cannot be read, **Review** says so and the import makes no entries.
+**Import** waits while that vocabulary is read, and when it cannot be read, the card says so and the import makes no entries.
 
-When a tier is set to Words, the Sentences row of the review also says where the text of its sentences comes from.
-**Text from this tier** reads each annotation of the sentence tier as a sentence's text.
-**Text from the words** joins the words of each sentence into its text, and keeps the sentence tier's annotations in a sentence field named on that row.
-A field row with the same name is the same field, and where both have a value in one sentence, the field row's value is imported.
+With a tier set to **Words**, a sentence takes its text from its words when fewer than half of the words are found, in order, in the sentence tier's annotations, as when that tier holds IDs, and for the phrase tier of a FLEx text that ELAN imported. The sentence tier's annotations are then kept in a sentence field, except FLEx segment numbers. A sentence whose words are not all found in its text also takes its text from its words. Each case has its counted line under **Changes on import**.
+A field row with the same name as such a field is the same field, and where both have a value in one sentence, the field row's value is imported.
 A sentence with no words keeps its annotation as its text, and has no words and no such field.
-The review starts at **Text from the words** when fewer than half of the words are found, in order, in the sentence tier's annotations, as when that tier holds IDs, and for the phrase tier of a FLEx text that ELAN imported.
-The segment numbers of such a text are not kept as a field.
 
-A choice that leaves some files without sentences, a tier without the tier it belongs under, the tier holding some files' words answered as something else for other files, or a tier that may hold some files' morphemes that no step asked about, is listed on **Review** under **Finish the mapping**, and **Import** waits until it is changed.
-So does a pair of tier names that read alike when no step has answered **Same tier?** for it.
-A change made on **Review** stays when you go back to a step and come forward again, until you answer that step differently.
-A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the review names it.
+When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
+With an assistant chosen, a box headed **Assistant** stands under **In Plaid**. It holds the assistant's messages and your replies, and nothing else.
+**Next** on **Files** opens the screen, and the assistant reads the files, one set of files with the same tiers at a time, in order, with no click between them. Files added later get their turn at the next **Next** on **Files**. Meanwhile the table stays in view and cannot be changed, and the box names the files it is reading, with **Stop**.
+It sets rows directly. A row it set carries the assistant's mark, named "Set by assistant", until you change the row. A row you changed is never changed by the assistant afterwards.
+Each of its messages starts with the rows that turn set, followed by the assistant's own sentence.
+A reply typed in the box goes to the assistant, which answers again about each set of files, with the table as it stands.
+**Stop** ends its turns and keeps what it set. If it gives no answer, the box says so, and the table stays as it was.
+The assistant does not change the files' contents.
+Anything in need of cleaning in its view, such as pause marks standing as words, is listed under **To clean up** when the import is complete, and **Clean up** opens the project's **Assistant** tab with a first message written from that list, to send there.
+The assistant is sent each tier's name, its parent tier, its number of annotations, a few of its values, its possible settings and its current one, the project's field names, the names of up to three files when the files' tiers differ, and the conversation so far.
+A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the **Import** card names it.
 
 An annotation or time segment that ends before or where it starts, or starts before 0, is read without its time, and the import says so.
 A sentence whose time segments all lose their times keeps its own time.

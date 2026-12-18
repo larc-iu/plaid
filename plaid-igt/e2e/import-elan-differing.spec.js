@@ -1,10 +1,17 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient, roleOf } from './fixtureProject.js';
-import { newElanProject, openWizard, chooseFiles, toReview, importAll } from './elanWizard.js';
+import {
+  newElanProject,
+  openWizard,
+  chooseFiles,
+  toTable,
+  importAll,
+  becomes,
+} from './elanWizard.js';
 
 // A batch of .eaf files that differ: the sentence tier is "Phrase" in two
 // files and "utterance" in a third, and `w` divides the sentences into words
-// in one file and translates them in another. Through the wizard, into a new
+// in one file and translates them in another. Through the import, into a new
 // project and then into the same one again, every file is imported. A file
 // that will import with no sentences is named before the import, which goes
 // ahead. The projects are deleted afterwards.
@@ -68,9 +75,7 @@ test.afterAll(async () => {
   }
 });
 
-test('files whose tiers differ are each asked about, and every file is imported', async ({
-  page,
-}) => {
+test('files whose tiers differ are each shown, and every file is imported', async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto('about:blank');
   await seedAuth(page);
@@ -83,7 +88,7 @@ test('files whose tiers differ are each asked about, and every file is imported'
     file('b.eaf', eaf('Phrase', 'field')),
     file('c.eaf', eaf('utterance')),
   ]);
-  await toReview(page);
+  await toTable(page);
   await expect(page.getByText(/^3 documents · 3 sentences/)).toBeVisible();
   await importAll(page, 3);
   const docs = await client.projects.listDocuments(projectId);
@@ -92,7 +97,7 @@ test('files whose tiers differ are each asked about, and every file is imported'
   // Added to the project: the same differences.
   await openWizard(page, projectId);
   await chooseFiles(page, [file('d.eaf', eaf('Phrase', 'field')), file('e.eaf', eaf('utterance'))]);
-  await toReview(page);
+  await toTable(page);
   await expect(page.getByText(/^2 documents · 2 sentences/)).toBeVisible();
   await importAll(page, 2);
   expect((await client.projects.listDocuments(projectId)).map((d) => d.name).sort()).toEqual([
@@ -117,7 +122,7 @@ test('a file that will import with no sentences is named before the import, whic
     file('y.eaf', pauses(['ah', 'oh', 'eh'])),
     file('z.eaf', pauses(['', '', ''])),
   ]);
-  await toReview(page);
+  await toTable(page);
   await expect(page.getByText('1 of 3 files has no sentences: z.eaf.')).toBeVisible();
   await importAll(page, 3);
   const docs = await makeClient().projects.listDocuments(projectId);
@@ -126,7 +131,7 @@ test('a file that will import with no sentences is named before the import, whic
 
 // REV2-TIERGATE S1: three files with Pause filled, where Pause is the
 // sentences, and two with ID filled and a third tier, where ID is. Removing
-// two Pause files leaves each layout with its own suggestion.
+// two Pause files leaves each set of files with its own suggestion.
 const topTiers = (tiers) => {
   let slots = '';
   let n = 0;
@@ -152,7 +157,7 @@ ${body}
 </ANNOTATION_DOCUMENT>`);
 };
 
-test('removing files gives every layout its own suggestion, never another layout’s', async ({
+test('removing files gives every set of files its own suggestion, never another’s', async ({
   page,
 }) => {
   test.setTimeout(150_000);
@@ -186,7 +191,7 @@ test('removing files gives every layout its own suggestion, never another layout
   ]);
   await page.getByRole('button', { name: 'Remove p1.eaf' }).click();
   await page.getByRole('button', { name: 'Remove p2.eaf' }).click();
-  await toReview(page);
+  await toTable(page);
   // The noted files' ID stays their sentences, two each, and p3's Pause three.
   await expect(page.getByText(/^3 documents · 7 sentences/)).toBeVisible();
   await importAll(page, 3);
@@ -271,7 +276,7 @@ ${type('ref')}${type('tx', 'Symbolic_Association')}${type('ft', 'Symbolic_Associ
 </ANNOTATION_DOCUMENT>`);
 };
 
-test('two layouts that differ under the words are each asked their morphemes, and import together', async ({
+test('two kinds of file that differ under the words each get their own morphemes, and import together', async ({
   page,
 }) => {
   test.setTimeout(150_000);
@@ -280,18 +285,14 @@ test('two layouts that differ under the words are each asked their morphemes, an
   const projectId = await newElanProject(page, `elan under the words ${Date.now()}`);
   projectIds.push(projectId);
   await chooseFiles(page, [file('s.eaf', timed(false)), file('m.eaf', timed(true))]);
-  // Each layout's Morphemes step, with its own tiers: m.eaf's morphemes,
-  // and None for s.eaf, whose tier of sounds is no morphemes.
-  const morphemes = [];
-  await toReview(page, async (title) => {
-    if (title !== 'Morphemes') return;
-    const card = page.locator('form');
-    const files = (await card.textContent()).includes('m.eaf') ? 'm' : 's';
-    morphemes.push(files);
-    if (files === 's') await card.getByRole('radio', { name: /^None/ }).check();
-    else await card.getByRole('radio', { name: /^mb/ }).check();
-  });
-  expect(morphemes.sort()).toEqual(['m', 's']);
+  await toTable(page);
+  // Each set of files shown on its own: m.eaf's mb is the morphemes, and
+  // s.eaf's tier of sounds is not.
+  const chip = (name) => page.getByRole('button', { name, exact: true });
+  await chip('m.eaf').click();
+  await expect(becomes(page, 'mb')).toHaveValue('morphemes');
+  await chip('s.eaf').click();
+  await expect(becomes(page, 'ph')).not.toHaveValue('morphemes');
   await importAll(page, 2);
   const client = makeClient();
   const docs = await client.projects.listDocuments(projectId);

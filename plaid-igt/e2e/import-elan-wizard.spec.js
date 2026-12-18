@@ -4,13 +4,14 @@ import {
   newElanProject,
   openWizard,
   chooseFiles,
-  toReview,
+  toTable,
   importAll,
   becomes,
+  fieldName,
 } from './elanWizard.js';
 
-// A small .eaf through the ELAN import wizard, both ways in: a new project,
-// created by name and then filled by the wizard, and the same project again,
+// A small .eaf through the ELAN import, both ways in: a new project, created
+// by name and then filled by the import, and the same project again,
 // where the translation tier goes into the field the first import made. The
 // project is deleted afterwards.
 
@@ -51,7 +52,7 @@ const sentenceFields = async (client) => {
     .spanLayers.map((l) => l.name);
 };
 
-test('an .eaf goes through the wizard into a new project, then into the same project', async ({
+test('an .eaf goes through the one screen into a new project, then into the same project', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -59,69 +60,53 @@ test('an .eaf goes through the wizard into a new project, then into the same pro
   await seedAuth(page);
   const client = makeClient();
 
-  projectId = await newElanProject(page, `elan wizard ${Date.now()}`);
+  projectId = await newElanProject(page, `elan import ${Date.now()}`);
   expect(await client.projects.listDocuments(projectId)).toEqual([]);
 
   await chooseFiles(page, [
     file('first.eaf', eaf('hola amigos', ['hola', 'amigos'], 'hi friends')),
   ]);
-  const seen = [];
-  await toReview(page, async (title) => {
-    seen.push(title);
-    if (title === 'Sentences') {
-      await expect(page.getByRole('radio', { checked: true })).toHaveAccessibleName(/^tx/);
-    }
-    if (title === 'Words') {
-      await expect(page.getByRole('radio', { checked: true })).toHaveAccessibleName(/^wd/);
-    }
-    if (title === 'Other tiers') {
-      await expect(
-        page.getByText('Imported as shown. Change a row only if it looks wrong.'),
-      ).toBeVisible();
-      await expect(becomes(page, 'ft')).toHaveValue('sentenceField');
-      await expect(page.getByLabel('Field for ft', { exact: true })).toHaveValue('ft');
-    }
-  });
-  expect(seen).toEqual(['Files', 'Sentences', 'Words', 'Other tiers']);
-  await expect(page.getByRole('cell', { name: 'tx', exact: true })).toBeVisible();
+  await toTable(page);
+  await expect(becomes(page, 'tx')).toHaveValue('sentences');
+  await expect(becomes(page, 'wd')).toHaveValue('words');
+  await expect(becomes(page, 'ft')).toHaveValue('onSentence');
+  await expect(fieldName(page, 'ft')).toHaveValue('ft');
+  await expect(page.getByRole('region', { name: 'In Plaid' }).getByText('amigos')).toBeVisible();
   await importAll(page, 1);
   const [first] = await client.projects.listDocuments(projectId);
   expect(first.name).toBe('first');
   expect(await sentenceFields(client)).toContain('ft');
 
-  // The same project again: its ft field is offered, and taken.
+  // The same project again: its ft field is the name, and taken.
   await openWizard(page, projectId);
   await chooseFiles(page, [file('second.eaf', eaf('adios', ['adios'], 'bye'))]);
-  await toReview(page, async (title) => {
-    if (title === 'Other tiers') {
-      await page.getByLabel('Field for ft', { exact: true }).selectOption('ft');
-    }
-  });
+  await toTable(page);
+  await expect(fieldName(page, 'ft')).toHaveValue('ft');
   await importAll(page, 1);
   const docs = await client.projects.listDocuments(projectId);
   expect(docs.map((d) => d.name).sort()).toEqual(['first', 'second']);
   expect((await sentenceFields(client)).filter((n) => n === 'ft')).toHaveLength(1);
 });
 
-test('at 1100 pixels the review shows what each tier becomes, the preview wraps, and Enter goes on after a click', async ({
+test('at 1000 pixels each tier’s Becomes control is on screen, the preview wraps, and the keyboard reaches them', async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  await page.setViewportSize({ width: 1100, height: 700 });
+  await page.setViewportSize({ width: 1000, height: 700 });
   await page.goto('about:blank');
   await seedAuth(page);
   await openWizard(page, projectId);
   const words = 'uno dos tres cuatro cinco seis siete ocho nueve diez once doce'.split(' ');
   await chooseFiles(page, [file('third.eaf', eaf(words.join(' '), words, 'many numbers'))]);
-  // Next clicked, then Enter: the step's chosen answer has the focus.
-  await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(page.locator('form h2')).toHaveText('Sentences');
-  await page.keyboard.press('Enter');
-  await expect(page.locator('form h2')).toHaveText('Words');
-  await toReview(page);
+  await toTable(page);
   const box = await becomes(page, 'ft').boundingBox();
-  expect(box.x + box.width).toBeLessThanOrEqual(1100);
-  const preview = page.getByRole('region', { name: 'Preview' });
+  expect(box.x + box.width).toBeLessThanOrEqual(1000);
+  const preview = page.getByRole('region', { name: 'In Plaid' });
   await expect(preview.getByText('doce', { exact: true })).toBeVisible();
   expect(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // A tier's name is a button, and Tab goes on to its Becomes control.
+  await page.getByRole('button', { name: 'ft', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(becomes(page, 'ft')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
 });

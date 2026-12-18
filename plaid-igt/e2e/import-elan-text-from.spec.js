@@ -1,22 +1,12 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient, roleOf } from './fixtureProject.js';
-import {
-  newElanProject,
-  openWizard,
-  chooseFiles,
-  toReview,
-  importAll,
-  becomes,
-} from './elanWizard.js';
+import { newElanProject, chooseFiles, toTable, importAll, becomes } from './elanWizard.js';
 
 // A top tier of ids, the text one to one below it and the words below it in
-// time, as a DoReCo file has them, with made-up words. With the words
-// mapped, the review's sentence row says where its text comes from: from the
-// words on a new project, with the ids kept in a field named on that row,
-// then, when the same file is added under another name with "Text from this
-// tier" chosen, still from the words: the words are not in the ids, and a
-// word is never placed on text it does not match. The project is deleted
-// afterwards.
+// time, as a DoReCo file has them, with made-up words. The sentences take
+// their text from the words, the ids are kept in a field of their own, and
+// the screen says so only in the counted line under Changes on import, never
+// that the text comes from a tier. The project is deleted afterwards.
 
 const eaf = Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
@@ -40,17 +30,13 @@ test.afterAll(async () => {
   }
 });
 
-// The wizard's questions: ref the sentences, wd the words, tx a sentence
-// field.
-const mapWords = async (page, name) => {
+// The fixed rules: ref the sentences, wd the words, tx on every sentence.
+const toTiers = async (page, name) => {
   await chooseFiles(page, [{ name, mimeType: 'text/xml', buffer: eaf }]);
-  await toReview(page, async (title) => {
-    if (title === 'Sentences') await page.getByRole('radio', { name: /^ref/ }).check();
-    if (title === 'Words') await page.getByRole('radio', { name: /^wd/ }).check();
-  });
-  await expect(becomes(page, 'ref')).toHaveValue('utterance');
-  await expect(becomes(page, 'wd')).toHaveValue('word');
-  await expect(becomes(page, 'tx')).toHaveValue('sentenceField');
+  await toTable(page);
+  await expect(becomes(page, 'ref')).toHaveValue('sentences');
+  await expect(becomes(page, 'wd')).toHaveValue('words');
+  await expect(becomes(page, 'tx')).toHaveValue('onSentence');
 };
 
 const bodyOf = async (client, docId) => {
@@ -58,7 +44,7 @@ const bodyOf = async (client, docId) => {
   return raw.textLayers[0].text.body;
 };
 
-test('the text of a tier of ids is written from its words, even with the tier chosen', async ({
+test('the text of a tier of ids is written from its words, and the screen says so in a counted line', async ({
   page,
 }) => {
   test.setTimeout(150_000);
@@ -67,26 +53,23 @@ test('the text of a tier of ids is written from its words, even with the tier ch
   const client = makeClient();
 
   projectId = await newElanProject(page, `elan text from ${Date.now()}`);
-  await mapWords(page, 'k.eaf');
-  await expect(page.getByLabel('Text of ref')).toHaveValue('words');
-  await page.getByLabel('Field for ref').fill('id');
+  await toTiers(page, 'k.eaf');
+  const changes = page
+    .getByRole('heading', { name: 'Changes on import' })
+    .locator('xpath=following-sibling::ul[1]');
+  await expect(changes).toContainText(
+    '1 sentence of “ref” takes its text from the words. The values of the tier are kept as a sentence field.',
+  );
+  await expect(page.getByText('Text from this tier')).toHaveCount(0);
   await importAll(page, 1);
   const [first] = await client.projects.listDocuments(projectId);
   expect(await bodyOf(client, first.id)).toBe('ko lotupa seri');
-  // The ids are kept, as the sentence field named on their row.
+  // The ids are kept, as a sentence field of their own.
   const project = await client.projects.get(projectId);
   const sentenceLayer = project.textLayers
     .flatMap((t) => t.tokenLayers)
     .find((l) => roleOf(l) === 'sentence');
-  expect(sentenceLayer.spanLayers.map((l) => l.name)).toEqual(expect.arrayContaining(['id', 'tx']));
-
-  // Added to the project with the tier's text chosen: still the words'.
-  await openWizard(page, projectId);
-  await mapWords(page, 'k2.eaf');
-  await page.getByLabel('Field for ref').selectOption('id');
-  await page.getByLabel('Text of ref').selectOption('tier');
-  await expect(page.getByLabel('Text of ref')).toHaveValue('tier');
-  await importAll(page, 1);
-  const second = (await client.projects.listDocuments(projectId)).find((d) => d.id !== first.id);
-  expect(await bodyOf(client, second.id)).toBe('ko lotupa seri');
+  expect(sentenceLayer.spanLayers.map((l) => l.name)).toEqual(
+    expect.arrayContaining(['ref', 'tx']),
+  );
 });
