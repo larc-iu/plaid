@@ -3,7 +3,11 @@
 // that time. The import screen draws a file this way beside the same stretch
 // as Plaid will show it.
 //
-// An annotation with times is placed by them. One that refers to another
+// An annotation with times is placed by them. One on time slots with no
+// time (unaligned, as FLEx writes the words between a phrase's ends) takes
+// the times ELAN gives it: each such slot between the nearest slots with
+// times before and after it in TIME_ORDER, shared out evenly by place
+// (slotTimes). One that refers to another
 // takes the span of the one it refers to, shared out in order among the
 // annotations of its tier that refer to that same one, as ELAN shows a
 // subdivision. A sentence with no times shows what refers to it, in turn,
@@ -17,9 +21,48 @@ import { isTokenIgnored } from '../../../ui/domain/igtWordBreaks.js';
 // What is worked out once for each file read.
 const fileCache = new WeakMap();
 
+/**
+ * The time of every slot of a file by its place in TIME_ORDER, as ELAN
+ * gives an unaligned slot one: between the nearest slots with times before
+ * and after it, evenly by place. Read off the annotations' `slotIndex` and
+ * `endSlotIndex` (readEaf). A slot before the first time or after the last
+ * has none. `(place) => ms | null`.
+ */
+function slotTimes(file) {
+  const known = new Map();
+  for (const tier of file.tiers) {
+    for (const a of tier.annotations) {
+      if (a.slotIndex != null && a.beginMs != null) known.set(a.slotIndex, a.beginMs);
+      if (a.endSlotIndex != null && a.endMs != null) known.set(a.endSlotIndex, a.endMs);
+    }
+  }
+  const places = [...known.keys()].sort((x, y) => x - y);
+  return (place) => {
+    if (place == null) return null;
+    if (known.has(place)) return known.get(place);
+    let lo = 0;
+    let hi = places.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (places[mid] < place) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo === 0 || lo === places.length) return null;
+    const [a, b] = [places[lo - 1], places[lo]];
+    return known.get(a) + ((known.get(b) - known.get(a)) * (place - a)) / (b - a);
+  };
+}
+
+// An annotation's times, its own or those ELAN gives its unaligned slots.
+const timesOf = (a, timeAt) => [
+  a.beginMs ?? timeAt(a.slotIndex),
+  a.endMs ?? timeAt(a.endSlotIndex),
+];
+
 function indexOf(file) {
   let index = fileCache.get(file);
   if (index) return index;
+  const timeAt = slotTimes(file);
   const byId = new Map();
   const tierOf = new Map();
   for (const tier of file.tiers) {
@@ -43,7 +86,8 @@ function indexOf(file) {
     if (spans.has(a.id)) return spans.get(a.id);
     let span = null;
     if (a.kind !== 'ref') {
-      span = a.beginMs != null && a.endMs != null ? [a.beginMs, a.endMs] : null;
+      const [begin, end] = timesOf(a, timeAt);
+      span = begin != null && end != null && end >= begin ? [begin, end] : null;
     } else if (depth < 50 && byId.has(a.ref)) {
       const parent = spanOf(byId.get(a.ref), depth + 1);
       if (parent) {
@@ -65,7 +109,7 @@ function indexOf(file) {
     }
   }
   placed.sort((x, y) => x.mid - y.mid);
-  index = { byId, tierOf, children, placed };
+  index = { byId, tierOf, children, placed, timeAt };
   fileCache.set(file, index);
   return index;
 }
@@ -77,16 +121,18 @@ function indexOf(file) {
  */
 export function sentencesOf(file, tierIds) {
   const ids = new Set(tierIds);
+  const { timeAt } = indexOf(file);
   const out = [];
   file.tiers.forEach((tier) => {
     if (!ids.has(tier.id)) return;
     for (const a of tier.annotations) {
+      const [begin, end] = timesOf(a, timeAt);
       out.push({
         id: a.id,
         tier: tier.id,
         value: String(a.value ?? ''),
-        begin: a.beginMs ?? null,
-        end: a.endMs ?? null,
+        begin: begin ?? null,
+        end: end ?? null,
       });
     }
   });

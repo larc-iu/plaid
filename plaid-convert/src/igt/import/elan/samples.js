@@ -90,7 +90,9 @@ const none = (file, tiers) => ({ file, index: -1, sentence: null, stretch: null,
 // A row's example in one set of files: at the set's opening if the row has
 // text there, else at its first annotation in a sentence a file could open
 // on (stretch.js openings), its files in order, else at its first annotation
-// at all. So a pause is an example only of a row with nothing else.
+// at all. So a pause is an example only of a row with nothing else. An
+// annotation with text that no sentence's stretch holds is shown alone, so
+// a row is shown with none only where its tiers have no text at all.
 function sampleIn(set, r, opening) {
   if (opening) {
     const name = opening.file.fileName;
@@ -112,6 +114,22 @@ function sampleIn(set, r, opening) {
         index: i,
         sentence: sentences[i],
         stretch: stretchOf(file, sentences[i]),
+        tiers,
+      };
+    }
+  }
+  for (const file of set.parsed) {
+    const tiers = tierIdsIn(r.row, file.fileName);
+    for (const tier of file.tiers) {
+      if (!tiers.includes(tier.id)) continue;
+      const a = tier.annotations.find((x) => String(x.value ?? '').trim());
+      if (!a) continue;
+      const alone = { id: a.id, value: String(a.value), from: 0, to: 1 };
+      return {
+        file: file.fileName,
+        index: -1,
+        sentence: null,
+        stretch: { begin: null, end: null, tiers: { [tier.id]: [alone] } },
         tiers,
       };
     }

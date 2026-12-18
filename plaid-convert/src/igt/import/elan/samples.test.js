@@ -186,3 +186,79 @@ describe('the Overview’s sections', () => {
     expect(OVERVIEW_OPEN_ROWS).toBe(25);
   });
 });
+
+describe('a FLEx-shaped file, its words on time slots with no time', () => {
+  // segnum: numbered phrases with times, gls their translation. word divides
+  // each phrase in time, the slots between its ends unaligned, as FLEx
+  // writes them, the first word blank. morph divides the words, gl glosses
+  // the morphs, pos and an empty note hang from the words.
+  const flex = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="u1"/><TIME_SLOT TIME_SLOT_ID="u2"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="1500"/><TIME_SLOT TIME_SLOT_ID="u3"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="3000"/></TIME_ORDER>
+<TIER TIER_ID="segnum" LINGUISTIC_TYPE_REF="phrase">${timed('p1', 't1', 't2', '1')}${timed('p2', 't2', 't3', '2')}</TIER>
+<TIER TIER_ID="gls" LINGUISTIC_TYPE_REF="item" PARENT_REF="segnum">${ref('g1', 'p1', 'we eat rice')}${ref('g2', 'p2', 'it is good')}</TIER>
+<TIER TIER_ID="word" LINGUISTIC_TYPE_REF="word" PARENT_REF="segnum">${timed('w1', 't1', 'u1', '')}${timed('w2', 'u1', 'u2', 'kami')}${timed('w3', 'u2', 't2', 'mangan')}${timed('w4', 't2', 'u3', 'enak')}${timed('w5', 'u3', 't3', 'nya')}</TIER>
+<TIER TIER_ID="morph" LINGUISTIC_TYPE_REF="morph" PARENT_REF="word">${ref('m2', 'w2', 'kami')}${ref('m3', 'w3', 'mang')}${ref('m3b', 'w3', '-an', 'm3')}${ref('m4', 'w4', 'enak')}${ref('m5', 'w5', 'nya')}</TIER>
+<TIER TIER_ID="gl" LINGUISTIC_TYPE_REF="item" PARENT_REF="morph">${ref('x2', 'm2', '1PL')}${ref('x3', 'm3', 'eat')}${ref('x3b', 'm3b', 'NMLZ')}${ref('x4', 'm4', 'good')}${ref('x5', 'm5', '3SG')}</TIER>
+<TIER TIER_ID="pos" LINGUISTIC_TYPE_REF="item" PARENT_REF="word">${ref('q2', 'w2', 'pro')}${ref('q3', 'w3', 'v')}</TIER>
+<TIER TIER_ID="note" LINGUISTIC_TYPE_REF="item" PARENT_REF="word"></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="phrase" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="item" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="word" TIME_ALIGNABLE="true" CONSTRAINTS="Time_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="morph" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+</ANNOTATION_DOCUMENT>`;
+  const shown = (sample) =>
+    sample.tiers
+      .flatMap((id) => sample.stretch?.tiers[id] ?? [])
+      .filter((a) => a.value.trim())
+      .map((a) => a.value);
+
+  it('shows an example for the words and every tier under them, at the opening', () => {
+    const t = tableOf([['k.eaf', flex]]);
+    const samples = rowSamples(t);
+    const of = (label) => shown(samples[keyOf(t, label)]);
+    expect(of('gls')).toEqual(['we eat rice']);
+    expect(of('word')).toEqual(['kami', 'mangan']);
+    expect(of('morph')).toEqual(['kami', 'mang', '-an']);
+    expect(of('gl')).toEqual(['1PL', 'eat', 'NMLZ']);
+    expect(of('pos')).toEqual(['pro', 'v']);
+    // The words' place in the phrase, by the times ELAN gives their slots.
+    const words = samples[keyOf(t, 'word')].stretch.tiers.word;
+    expect(words.map((a) => [a.from, a.to])).toEqual([
+      [0, 1 / 3],
+      [1 / 3, 2 / 3],
+      [2 / 3, 1],
+    ]);
+  });
+
+  it('shows "no annotations" only for a tier with no text in any file', () => {
+    const t = tableOf([['k.eaf', flex]]);
+    const samples = rowSamples(t);
+    const empty = rowsOf(t)
+      .filter((r) => samples[r.key] && !shown(samples[r.key]).length)
+      .map((r) => r.label);
+    expect(empty).toEqual(['note']);
+    // Every tier with one annotation with text has an example.
+    for (const r of rowsOf(t)) {
+      const withText = r.row.tierIds.some((id) =>
+        readEaf(flex, 'k.eaf')
+          .tiers.find((x) => x.id === id)
+          ?.annotations.some((a) => String(a.value).trim()),
+      );
+      if (withText) expect(shown(samples[r.key]).length, r.label).toBeGreaterThan(0);
+    }
+  });
+
+  it('shows an annotation no sentence holds alone, never "no annotations"', () => {
+    // A word on slots with no time anywhere: no stretch can hold it.
+    const lost = flex
+      .replace('TIME_VALUE="0"', '')
+      .replace('TIME_VALUE="1500"', '')
+      .replace('TIME_VALUE="3000"', '');
+    const t = tableOf([['k.eaf', lost]]);
+    const samples = rowSamples(t);
+    expect(shown(samples[keyOf(t, 'pos')]).length).toBeGreaterThan(0);
+    expect(shown(samples[keyOf(t, 'gl')]).length).toBeGreaterThan(0);
+  });
+});
