@@ -171,9 +171,11 @@ describe('what a conversion carries', () => {
     expect(said.filter((w) => /have no times|has no times/.test(w))).toEqual([
       '2 documents have no times. Their sentences were given placeholder times of 2 seconds each.',
     ]);
-    expect(
-      said.filter((w) => /still the placeholders a Plaid export gave it/.test(w)),
-    ).toHaveLength(2);
+    // Said once for both marked files: the build gives its documents'
+    // losses one line for each kind (lossLines).
+    expect(said.filter((w) => /still the placeholders a Plaid export gave it/.test(w))).toEqual([
+      "The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.",
+    ]);
     const written = texts(again.files[0]);
     const marked = Object.entries(written)
       .filter(([, t]) => t.includes('plaid-igt:placeholderTimes'))

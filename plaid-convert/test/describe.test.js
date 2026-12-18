@@ -252,7 +252,7 @@ group('a changed answer does what the screen does with it', () => {
     expect(textOf(out)).toMatch(/The\s+fish\s+swim/);
   });
 
-  it('eaf: a sentence tier of ids takes its text from the words, or from itself when asked', async () => {
+  it('eaf: a sentence tier of ids takes its text from the words, even when asked to take it from itself', async () => {
     const slot = (i, ms) => `<TIME_SLOT TIME_SLOT_ID="t${i}" TIME_VALUE="${ms}"/>`;
     const aligned = (id, a, b, v) =>
       `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="t${a}" TIME_SLOT_REF2="t${b}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
@@ -297,8 +297,10 @@ group('a changed answer does what the screen does with it', () => {
       to: 'plaintext',
       choices: changed(described, { textFrom: { [ref]: 'tier' } }),
     });
-    expect(textOf(own)).toContain('k01');
-    expect(textOf(own)).not.toContain('lotupa');
+    // Asked to take the text from the ids, the import still writes the
+    // words' text, as an analysis is never placed on text it does not match,
+    // and the ids stay a field.
+    expect(textOf(own)).toBe(textOf(out));
   });
 
   it('eaf: tier names that read alike wait for a decision, then import', async () => {
