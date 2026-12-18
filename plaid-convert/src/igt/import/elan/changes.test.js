@@ -152,6 +152,23 @@ describe('the changes of an import', () => {
     expect(out.items).toContainEqual({ names: ['voice'], n: 1, files: ['a.eaf'] });
   });
 
+  it('counts the id on the times of an empty sentence as left out under it', () => {
+    // Review item 3: `ref` set On every sentence, its value on the empty
+    // second sentence goes nowhere.
+    const xml = eaf('a').replace(
+      '<TIER TIER_ID="ft"',
+      `<TIER TIER_ID="ref" LINGUISTIC_TYPE_REF="utt">${timed('r1', 't1', 't2', '001')}${timed('r2', 't2', 't3', '002')}</TIER>\n<TIER TIER_ID="ft"`,
+    );
+    const files = [readEaf(xml, 'a.eaf')];
+    let t = picked(files);
+    const ref = rowsOf(t).find((r) => r.label === 'ref');
+    expect(ref.choices).toContain(BECOMES.ON_SENTENCE);
+    t = setRow(t, ref.key, { becomes: BECOMES.ON_SENTENCE });
+    const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
+    const under = buildChanges(build).find((c) => c.kind === CHANGE.UNDER_EMPTY);
+    expect(under).toMatchObject({ n: 1 });
+  });
+
   it('sums a kind over its tiers, and keeps a warning with no kind as it is', () => {
     const joined = (tier, n) =>
       change(message('{tier} joined in {n} places', { tier, n }), CHANGE.SEVERAL_JOINED, {

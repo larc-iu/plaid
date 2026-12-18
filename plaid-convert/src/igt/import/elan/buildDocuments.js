@@ -1586,7 +1586,20 @@ function buildGroup(files, nodes, roles, options = {}) {
           { n: blankUtterances.length, names: blankTiers },
         ),
       );
-      const under = blankUtterances.reduce((n, u) => n + lostUnder(u.ann, u.tier), 0);
+      // A top tier set to a value on each sentence by its times (an id)
+      // loses its value on an empty sentence too, and what hangs under it.
+      const onBlank = (u, seen) =>
+        [...onTimes.values()].reduce((n, at) => {
+          const a = at.get(`${u.tier.participant ?? ''}\u0000${u.ann.beginMs}\u0000${u.ann.endMs}`);
+          if (!a || claimedBy.has(a)) return n;
+          return n + (filled(a) ? 1 : 0) + lostUnder(a, tierOfAnnotation.get(a.id) ?? u.tier, seen);
+        }, 0);
+      // One set of annotations seen for each sentence: a sentence tier in
+      // time under its id tier is not counted twice.
+      const under = blankUtterances.reduce((n, u) => {
+        const seen = new Set();
+        return n + lostUnder(u.ann, u.tier, seen) + onBlank(u, seen);
+      }, 0);
       if (under) {
         docWarnings.push(
           change(
