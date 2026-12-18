@@ -784,10 +784,11 @@ export function buildElanBatch(comparison, roles, options = {}) {
     }
     for (const [nodeKey, text] of Object.entries(built.stats.textSource)) {
       const row = group.rowOf.get(nodeKey);
-      const sum = textSource[row] ?? { sentences: 0, fromWords: 0 };
+      const sum = textSource[row] ?? { sentences: 0, fromWords: 0, files: [] };
       textSource[row] = {
         sentences: sum.sentences + text.sentences,
         fromWords: sum.fromWords + text.fromWords,
+        files: [...sum.files, ...text.files],
       };
     }
   }
@@ -1011,8 +1012,8 @@ function buildGroup(files, nodes, roles, options = {}) {
     // the word tier under its sentences and how many of them are found, in
     // order, in the sentence's text. What the text's source is suggested by.
     textRead: {},
-    // Each sentence tier's sentences, and how many of them take their text
-    // from their words.
+    // Each sentence tier's sentences, how many of them take their text from
+    // their words, and the files of those.
     textSource: {},
     // The kept values of a sentence tier written from its words that a
     // field tier of the same name replaced, and the fields.
@@ -1531,9 +1532,12 @@ function buildGroup(files, nodes, roles, options = {}) {
     const spelledAs = (piece, s) => (piece.decomposed ? String(s ?? '').normalize('NFD') : s);
     for (const piece of pieces) {
       const key = nodeOfTier.get(piece.tier.id).key;
-      const text = (stats.textSource[key] ??= { sentences: 0, fromWords: 0 });
+      const text = (stats.textSource[key] ??= { sentences: 0, fromWords: 0, files: [] });
       text.sentences += 1;
-      if (piece.rebuilt) text.fromWords += 1;
+      if (piece.rebuilt) {
+        text.fromWords += 1;
+        if (!text.files.includes(eaf.fileName)) text.files.push(eaf.fileName);
+      }
     }
     const body = bodyU16.replace(/\n$/, '');
     const toCp = makeCpIndexer(body);

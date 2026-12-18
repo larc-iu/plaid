@@ -112,7 +112,7 @@ export function buildChanges(build, labelOf = (key) => key) {
               kind: CHANGE.TEXT_FROM_WORDS,
               n: e.fromWords,
               names: [labelOf(key)],
-              files: null,
+              files: e.files ?? [],
             },
           },
         ]

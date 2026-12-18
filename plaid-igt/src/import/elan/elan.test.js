@@ -2054,6 +2054,7 @@ describe('a FLEx text brought in with ELAN', () => {
       keepsField: true,
       sentences: 2,
       fromWords: 2,
+      files: ['walk.eaf'],
     });
     expect(build.documents[0].body).toBe('Joy walked\n[0] sat.');
     // The phrase line is kept as a field, named as the FLEx importer names
@@ -2072,6 +2073,7 @@ describe('a FLEx text brought in with ELAN', () => {
       keepsField: true,
       sentences: 2,
       fromWords: 1,
+      files: ['walk.eaf'],
     });
     // The words are not all in the second phrase line, so that sentence
     // still takes its text from the words, and keeps the phrase line.
@@ -2296,6 +2298,7 @@ describe('a top tier of ids over the words', () => {
       keepsField: true,
       sentences: 2,
       fromWords: 2,
+      files: ['k.eaf'],
     });
     const [doc] = build.documents;
     expect(doc.body).toBe('ko lotupa seri\npa mi');

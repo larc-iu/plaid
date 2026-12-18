@@ -124,6 +124,7 @@ describe('useElanBatch where the text comes from', () => {
       keepsField: true,
       sentences: 1,
       fromWords: 1,
+      files: ['corpus.eaf'],
     });
     expect(v.read().build.documents[0].body).toBe('ko lotupa');
     expect(v.read().build.documents[0].sentences[0].fields).toEqual({ ref: 'k01' });
@@ -138,6 +139,7 @@ describe('useElanBatch where the text comes from', () => {
       keepsField: true,
       sentences: 1,
       fromWords: 1,
+      files: ['corpus.eaf'],
     });
     expect(v.read().build.documents[0].body).toBe('ko lotupa');
     await v.unmount();

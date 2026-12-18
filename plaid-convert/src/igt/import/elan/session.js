@@ -500,9 +500,10 @@ export function sessionBuild(
   // words", those of the documents where the words are not in the text, with
   // "Text from this tier").
   for (const [key, entry] of Object.entries(textFrom)) {
-    const source = build.stats.textSource[key] ?? { sentences: 0, fromWords: 0 };
+    const source = build.stats.textSource[key] ?? { sentences: 0, fromWords: 0, files: [] };
     entry.sentences = source.sentences;
     entry.fromWords = source.fromWords;
+    entry.files = source.files;
   }
   return { ...build, textFrom };
 }
