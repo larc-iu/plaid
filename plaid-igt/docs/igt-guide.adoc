@@ -2242,7 +2242,7 @@ A cue of several lines becomes one line of text.
 * A cue that ends before it starts comes in with no time, as in ELAN. So does the later of two overlapping cues, unless both have a speaker and the speakers differ.
 * Captions that repeat the line before, as YouTube writes them, come in as written, repeats and all.
 
-A file imported before says so on its row, and you choose whether to keep that document, replace it, or add a copy beside it.
+A file imported before says so on its row, and you choose whether to keep that document, replace it, or add a copy beside it. A file kept is left out of the table, the preview and the counts, and when every file is kept the Files step says that nothing will be added.
 Replacing deletes the document before its replacement is written, so a run that fails partway may leave a file with neither, and says so.
 
 === Unfinished imports

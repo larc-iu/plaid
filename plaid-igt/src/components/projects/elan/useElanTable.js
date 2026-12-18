@@ -42,18 +42,25 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
   const [decoding, setDecoding] = useState(null);
   const [recordMediaName, setRecordMediaName] = useState(RECORD_MEDIA_NAME_BY_DEFAULT);
 
+  // The files an earlier import brought in that this one keeps, by name:
+  // listed with the files, out of the table, the preview and the counts.
+  const [kept, setKept] = useState([]);
   const files = table.session.files;
+  const shown = useMemo(
+    () =>
+      kept.reduce(
+        (t, name) => (t.session.files?.some((f) => f.fileName === name) ? dropFile(t, name) : t),
+        table,
+      ),
+    [table, kept],
+  );
   const media = useMemo(() => matchMediaFiles(files || [], mediaFiles), [files, mediaFiles]);
-  const session = useMemo(() => tableSession(table), [table]);
+  const session = useMemo(() => tableSession(shown), [shown]);
   const build = useMemo(
     () => buildOf(session, { media, recordMediaName, ignoredTokens }),
     [session, media, recordMediaName, ignoredTokens],
   );
 
-  /**
-   * Read a picked file list: recordings kept aside, .eaf files parsed and
-   * added to the batch. Throws with a message fit to show.
-   */
   /**
    * Read the chosen files: the annotation files into the table, the
    * recordings staged. Gives back those not read, `[{name, why}]`: a file
@@ -64,9 +71,7 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
     const { eafs, media: rest } = partitionPicked(fileList);
     const isRecording = (f) => /^(audio|video)\//.test(f.type ?? '');
     const chosen = rest.filter(isRecording);
-    const unread = rest
-      .filter((f) => !isRecording(f))
-      .map((f) => ({ name: f.name, why: null }));
+    const unread = rest.filter((f) => !isRecording(f)).map((f) => ({ name: f.name, why: null }));
     let picked = [];
     if (chosen.length) {
       try {
@@ -97,8 +102,11 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
   };
 
   return {
-    table,
+    table: shown,
     files,
+    /** The names of the files kept from an earlier import, left out of the table. */
+    setKept: (names) =>
+      setKept((was) => (was.join('\u0000') === names.join('\u0000') ? was : names)),
     mediaFiles,
     setMediaFiles,
     media,
@@ -113,7 +121,8 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
     removeMedia: (file) => setMediaFiles((prev) => prev.filter((f) => f !== file)),
     /** A person's setting of a row, `{becomes, name}`. */
     setRow: (key, value) => setTable((t) => setRow(t, key, value)),
-    // A table in place of this one, as an assistant's turn makes it.
-    replace: setTable,
+    // A table in place of this one, as an assistant's turn makes it: its
+    // settings, the batch's files staying as they are.
+    replace: (next) => setTable((t) => ({ ...t, set: next.set, by: next.by })),
   };
 }

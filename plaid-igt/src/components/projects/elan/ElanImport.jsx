@@ -343,6 +343,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       : [],
   );
   const toImport = (tbl.files || []).length - keptFiles.size;
+  const keptKey = [...keptFiles].sort().join('\u0000');
+  useEffect(() => {
+    tbl.setKept(keptKey ? keptKey.split('\u0000') : []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keptKey]);
   // Files chosen and not imported: a reload, Back, a link or a change of
   // language (which reloads the page) asks before they and their settings
   // are lost.
@@ -372,7 +377,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   };
 
   const goOn = () => {
-    if (!tbl.files?.length || reading) return;
+    if (!tbl.files?.length || reading || toImport === 0) return;
     setAt('table');
     toTab(OVERVIEW);
     setLastRow(null);
@@ -468,9 +473,15 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           )}
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-2">
-          <span className="flex-1" />
+          {!!tbl.files?.length && toImport === 0 ? (
+            <p className="flex-1 text-sm text-muted-foreground">
+              {t('Nothing will be added: every file was imported before and is kept.')}
+            </p>
+          ) : (
+            <span className="flex-1" />
+          )}
           <AssistantChoice helper={helper} disabled={!editable} />
-          <Button type="submit" disabled={!tbl.files?.length || reading}>
+          <Button type="submit" disabled={!tbl.files?.length || reading || toImport === 0}>
             {t('Next')}
           </Button>
         </div>

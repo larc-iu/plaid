@@ -431,6 +431,38 @@ describe('the ELAN import', () => {
     expect(button('Import 1 document')).toBeDefined();
   });
 
+  it('leaves a kept file out of the table, and goes no further when every file is kept', async () => {
+    prior.names = ['a.eaf'];
+    await open([new File([eaf({ ft: 'free' })], 'a.eaf'), new File([eaf()], 'b.eaf')]);
+    for (let i = 0; i < 20 && !text().includes('imported before and is kept'); i += 1) {
+      await view.step(settle);
+    }
+    // a.eaf's own tier is not in the table, b.eaf's is.
+    expect(becomes('free')).toBeNull();
+    expect(becomes('ft')).not.toBeNull();
+    await view.unmount();
+    view = null;
+    view = await renderComponent(
+      <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
+        <Routes>
+          <Route path="/projects/:projectId/import-elan" element={<ImportElanWizard />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await view.step(settle);
+    const input = view.container.querySelector('input[type="file"]');
+    Object.defineProperty(input, 'files', {
+      value: [new File([eaf()], 'a.eaf')],
+      configurable: true,
+    });
+    await view.step(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      for (let i = 0; i < 50 && !text().includes('every file was imported'); i += 1) await settle();
+    });
+    expect(text()).toContain('Nothing will be added: every file was imported before and is kept.');
+    expect(button('Next').disabled).toBe(true);
+  });
+
   it('folds the changes on import to one line, each kind once, which opens to its tiers and files', async () => {
     // In each file: an annotator, an empty sentence, two translations of one.
     const changed = () =>
