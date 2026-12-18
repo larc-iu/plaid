@@ -374,7 +374,7 @@ describe('the ELAN import with an assistant', () => {
     expect(marked()).toEqual(['ge becomes']);
     expect(chat().textContent).toContain('Set ge to Glosses.');
     expect(chat().textContent).toContain('The glosses are in English.');
-    // A person's change takes the mark away, and a reply never changes it.
+    // A person's change takes the mark away, and the next request says so.
     await onSelect(becomes('ge'), 'onMorpheme');
     expect(marked()).toEqual([]);
     requests.answers.push((data) => ({
@@ -432,13 +432,14 @@ describe('the ELAN import with an assistant', () => {
     expect(marked().sort()).toEqual(['ft becomes', 'ge becomes']);
   });
 
-  it('says what could not be set beside the assistant’s own words, and No tier changed', async () => {
+  it('follows a reply on a row the person set, and says what could not be set', async () => {
     services.list = [ASSISTANT];
     requests.answers.push(() => ({ say: 'Fine.', set: [], noticed: [] }));
     requests.answers.push((data) => ({
       say: 'Done, I left out ge.',
       set: [
         { tier: tierId(data, 'ge'), becomes: 'leave out' },
+        { tier: tierId(data, 'ft'), becomes: 'glosses' },
         { tier: 't99', becomes: 'leave out' },
       ],
       noticed: [],
@@ -447,7 +448,7 @@ describe('the ELAN import with an assistant', () => {
     for (let i = 0; i < 20 && !chat()?.textContent.includes('Fine.'); i += 1) {
       await view.step(settle);
     }
-    // The person sets ge: it is theirs, which no answer changes.
+    // The person sets ge by hand, then asks in a reply to leave it out.
     await onSelect(becomes('ge'), 'glosses');
     const box = chat().querySelector('input[aria-label="Reply"]');
     await view.step(async () => {
@@ -460,11 +461,31 @@ describe('the ELAN import with an assistant', () => {
     for (let i = 0; i < 20 && !chat().textContent.includes('Done,'); i += 1) {
       await view.step(settle);
     }
-    expect(chat().textContent).toContain('No tier changed.');
-    expect(chat().textContent).toContain('ge could not be set.');
+    // The reply is the person's own word: ge follows it.
+    expect(chat().textContent).toContain('Set ge to Leave out.');
+    expect(becomes('ge').value).toBe('out');
+    expect(marked()).toContain('ge becomes');
+    // A choice ft does not offer, and a tier that is not there, are said.
+    expect(chat().textContent).toContain('ft could not be set.');
     expect(chat().textContent).toContain('1 setting named no tier.');
     expect(chat().textContent).toContain('Done, I left out ge.');
-    expect(becomes('ge').value).toBe('glosses');
+  });
+
+  it('counts no row as the person’s for files imported before or tiers shared by two sets', async () => {
+    services.list = [ASSISTANT];
+    prior.names = ['a.eaf'];
+    requests.answers.push(() => ({ say: 'Fine.', set: [], noticed: [] }));
+    requests.answers.push(() => ({ say: 'Fine.', set: [], noticed: [] }));
+    await open([
+      new File([eaf()], 'a.eaf'),
+      new File([eaf()], 'b.eaf'),
+      new File([eaf({ ft: 'free' })], 'c.eaf'),
+    ]);
+    for (let i = 0; i < 20 && requests.list.length < 2; i += 1) await view.step(settle);
+    expect(requests.list).toHaveLength(2);
+    for (const { data } of requests.list) {
+      expect(data.tiers.filter((x) => x.fixed)).toEqual([]);
+    }
   });
 
   it('leaves the table as it was when a turn fails, and says so', async () => {

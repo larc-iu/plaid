@@ -63,8 +63,11 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
   latest.current = table;
   useEffect(() => () => out.current?.abort(), []);
 
-  /** One turn for each set of files `ids` names, in order. */
-  const run = async (ids) => {
+  /**
+   * One turn for each set of files `ids` names, in order. `replied`: the
+   * turns answer the person's reply, and may change a row they set.
+   */
+  const run = async (ids, { replied = false } = {}) => {
     if (!service || !ids.length) return;
     out.current?.abort();
     const controller = new AbortController();
@@ -82,6 +85,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
           group,
           conversation: conversation.current,
           language: language(),
+          replied,
         });
         const files = groups.length > 1 ? request.files : null;
         setReading({ files: request.files });
@@ -166,7 +170,10 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       if (!said || working) return;
       conversation.current = [...conversation.current, personEntry({ reply: said })];
       setMessages((m) => [...m, { by: 'person', text: said }]);
-      run(groupsOf(latest.current).map((g) => g.id));
+      run(
+        groupsOf(latest.current).map((g) => g.id),
+        { replied: true },
+      );
     },
     /** No more turns: the table keeps what was set. */
     stop: () => {

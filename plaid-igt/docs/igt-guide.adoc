@@ -2172,9 +2172,9 @@ A sentence with no words keeps its annotation as its text, and has no words and 
 When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
 With an assistant chosen, a box headed **Assistant** stands under **In Plaid**. It holds the assistant's messages and your replies, and nothing else.
 **Next** on **Files** opens the screen, and the assistant reads the files, one set of files with the same tiers at a time, in order, with no click between them. Files added later get their turn at the next **Next** on **Files**. Meanwhile the table stays in view and cannot be changed, and the box names the files it is reading, with **Stop**.
-It sets rows directly. A row it set carries the assistant's mark, named "Set by assistant", until you change the row. A row you changed is never changed by the assistant afterwards.
+It sets rows directly. A row it set carries the assistant's mark, named "Set by assistant", until you change the row. A row you changed is left as it is when the assistant first reads the files, and changed only when you ask for it in a reply.
 Each of its messages starts with the rows that turn set, followed by the assistant's own sentence.
-A reply typed in the box goes to the assistant, which answers again about each set of files, with the table as it stands.
+A reply typed in the box goes to the assistant, which answers again about each set of files, with the table as it stands. Each answer lists the rows it set, and any it could not set.
 **Stop** ends its turns and keeps what it set. If it gives no answer, the box says so, and the table stays as it was.
 The assistant does not change the files' contents.
 Anything in need of cleaning in its view, such as pause marks standing as words, is listed under **To clean up** when the import is complete, under the names of its files when the files' tiers differ, and **Clean up** opens the project's **Assistant** tab with a first message written from that list, to send there.
