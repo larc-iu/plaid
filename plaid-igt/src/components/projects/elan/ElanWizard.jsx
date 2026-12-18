@@ -156,15 +156,19 @@ const filesText = (files) =>
     : files.join(', ');
 
 /** Files, and a line saying which, for a question asked of some of them. */
-// The files a spine question's answer is for: every layout that has the tier
-// chosen, since a tier two layouts share is asked once, for both.
-const filesLine = (q, s) => {
-  if (q.groups <= 1) return null;
+// The files of every layout that has one of `rows`: a tier two layouts share
+// is asked once, for both. `fallback` where none has.
+const filesOfRows = (s, rows, fallback) => {
+  const keys = new Set(rows);
   const files = (s.comparison?.groups ?? [])
-    .filter((g) => q.value != null && [...g.rowOf.values()].includes(q.value))
+    .filter((g) => [...g.rowOf.values()].some((key) => keys.has(key)))
     .flatMap((g) => g.files.map((f) => f.fileName));
-  return filesText(files.length ? files : q.files);
+  return filesText(files.length ? files : fallback);
 };
+
+// The files a spine question's answer is for: those of the tier chosen.
+const filesLine = (q, s) =>
+  q.groups > 1 ? filesOfRows(s, q.value == null ? [] : [q.value], q.files) : null;
 
 const StepTitle = ({ title, sub = null, help = null }) => (
   <div className="mb-3">
@@ -400,8 +404,14 @@ const MappingTable = ({
           )
         : {};
     return (
-      <tr key={row.key} className="border-b align-top">
-        <td className="py-1.5 pe-3" style={{ paddingInlineStart: `${row.depth * 12}px` }}>
+      <tr
+        key={row.key}
+        className="border-b align-top max-sm:flex max-sm:flex-col max-sm:gap-1 max-sm:py-2"
+      >
+        <td
+          className="py-1.5 pe-3 max-sm:block max-sm:py-0"
+          style={{ paddingInlineStart: `${row.depth * 12}px` }}
+        >
           <span
             className={cn(
               'block truncate leading-8',
@@ -412,7 +422,7 @@ const MappingTable = ({
             {label}
           </span>
         </td>
-        <td className="py-1.5 pe-3">
+        <td className="py-1.5 pe-3 max-sm:block max-sm:py-0">
           <span
             className={cn('font-text block truncate leading-8', off && 'text-muted-foreground')}
             dir="auto"
@@ -421,7 +431,7 @@ const MappingTable = ({
             {examples}
           </span>
         </td>
-        <td className="py-1.5">
+        <td className="py-1.5 max-sm:block max-sm:py-0">
           <span className="flex flex-wrap items-center gap-2">
             <select
               aria-label={t('What {name} becomes', { name: label })}
@@ -499,13 +509,15 @@ const MappingTable = ({
   };
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[36rem] table-fixed text-sm">
-        <colgroup>
+      {/* A row a line from sm up, its cells stacked below it, so nothing is
+          cut off in a narrow window. */}
+      <table className="w-full table-fixed text-sm max-sm:block sm:min-w-[36rem]">
+        <colgroup className="max-sm:hidden">
           <col className="w-[9rem] lg:w-[11rem]" />
           <col />
           <col className="w-[55%]" />
         </colgroup>
-        <thead>
+        <thead className="max-sm:hidden">
           <tr className="border-b text-start text-xs text-muted-foreground">
             <th className="py-1.5 pe-3 text-start font-medium">{t('Tier')}</th>
             <th className="py-1.5 pe-3 text-start font-medium">{t('Examples')}</th>
@@ -513,14 +525,14 @@ const MappingTable = ({
           </tr>
         </thead>
         {sections.map((section) => (
-          <tbody key={section.key}>
+          <tbody key={section.key} className="max-sm:block">
             {section.title && (
-              <tr>
+              <tr className="max-sm:block">
                 <th
                   colSpan={3}
                   scope="colgroup"
                   className={cn(
-                    'truncate pb-1 pt-4 text-start text-xs font-medium text-muted-foreground',
+                    'truncate pb-1 pt-4 text-start text-xs font-medium text-muted-foreground max-sm:block',
                     smallTitles && 'uppercase tracking-wide',
                   )}
                   title={section.title}
@@ -606,7 +618,15 @@ const TiersPage = ({ wiz, page, build, fields, inventory, disabled, setByAssista
     <div>
       <StepTitle
         title={t('Other tiers')}
-        sub={page.groups > 1 ? filesText(page.files) : null}
+        sub={
+          page.groups > 1
+            ? filesOfRows(
+                s,
+                page.questions.map((q) => q.row),
+                page.files,
+              )
+            : null
+        }
         help={t('Imported as shown. Change a row only if it looks wrong.')}
       />
       <MappingTable

@@ -295,11 +295,12 @@ describe('the ELAN wizard', () => {
     expect(card().querySelector('h2 + p').textContent).toBe('a.eaf, b.eaf');
     await press('Next');
     expect(title()).toBe('Other tiers');
-    expect(text()).toContain('a.eaf');
+    // ps, which b.eaf has too, is answered here for both.
+    expect(card().querySelector('h2 + p').textContent).toBe('a.eaf, b.eaf');
     expect(becomes('free')).toBeNull();
     await press('Next');
     expect(title()).toBe('Other tiers');
-    expect(text()).toContain('b.eaf');
+    expect(card().querySelector('h2 + p').textContent).toBe('b.eaf');
     expect(
       [...card().querySelectorAll('tbody td:first-child')].map((td) => td.textContent),
     ).toEqual(['free']);

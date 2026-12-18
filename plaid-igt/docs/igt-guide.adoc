@@ -2117,31 +2117,29 @@ In a project you already have, it is **New document → Import from ELAN** on th
 The import asks one question per step.
 The strip above the steps names them, and a step already answered opens again from the strip or with **Back**.
 **Enter** goes to the next step.
-Beside each step, and under the table on **Review**, the preview draws a sentence as the import would write it.
+Beside each step, and under the table on **Review**, the preview draws a sentence as the import would write it with the answers so far, and its arrows show other sentences. The info icon by its heading says so.
 
 * **Files** takes the `.eaf` files and their recordings. Choose all of them at once: the files are compared, each question is asked once for the files that share a tier layout, and one vocabulary is made from all of them. A TextGrid or subtitle file chosen here is not read, and a link opens the import that reads it.
 * **Same tier?** comes only when two tier names differ in capitalization, spacing or invisible characters alone. **Keep both** keeps two tiers, and **Merge as** reads them as one.
 * **Sentences** asks which tier holds the transcription.
 * **Words** and **Morphemes** ask which tier below divides each sentence, then each word. **Words** starts at a tier whose name says words, else at the tier of the most annotations among those that divide the sentences without times of their own, else at **None**. With **None** for the words, each sentence is split as **Tokenize** splits it.
-* **Other tiers** asks about each remaining tier on a step of its own: a field the project has, a new field, or **Skip**. A new field shows the name it gets, which can be changed in place, and one whose name reads like a field the project has says so.
-A tier under the morphemes also offers **Gloss**, the meaning of each morpheme, such as "house" or "PL", and **Part of speech**, such as "n" or "v", each with the name of the field it fills. No step starts at either, and only one tier under a file's morphemes can be the gloss, and one the part of speech. In a project that already has a gloss field tied to its vocabulary, that field is the gloss and **Gloss** is not offered. The step marks that field "the gloss", and a tier the import places on it starts there. The same holds for a part-of-speech field.
-Another top tier with text, such as a second speaker's transcription, is asked about as **Sentences** or **Skip**, with **Skip** chosen to start, and when it is taken as sentences its own words and morphemes are asked next.
-* **Review** shows every tier in one table, with a few of its values and what it becomes, and **Import**. A tier that is not imported is dimmed, and when the files' tiers are arranged differently, each row is under the names of the files that have its tier.
+* **Other tiers** lists every remaining tier of the files in one table, under **Imported** and **Left out**, each with a few of its values and what it becomes, as on **Review**. They are imported as shown, and a row is changed only where it looks wrong: to a field the project has, a new field, or **Don’t import**. A new field takes the tier's name, which can be changed in place, and one whose name reads like a field the project has says so.
+Under the table, when the files have tiers under their morphemes, **Which tier is the gloss?** asks which of those tiers holds the meaning of each morpheme, such as "house" or "PL", with **None**, and **Which tier is the part of speech?** the same for a part of speech, such as "n" or "v". Neither starts at an answer, and **Next** goes on without one. A tier chosen there shows as **Gloss** or **Part of speech** in its row, and a row changed to something else clears the choice. In a project that already has a gloss field tied to its vocabulary, that field is the gloss and the question is not asked: the field is offered in each row as "the gloss", and a tier the import places on it starts there. The same holds for a part-of-speech field.
+Another top tier with text, such as a second speaker's transcription, is listed under **Left out**, and can be made **Sentences**, whose own words and morphemes are then asked on the next steps.
+* **Review** shows every tier in the same table, and **Import**. A tier that is not imported is dimmed, and when the files' tiers are arranged differently, each row is under the names of the files that have its tier.
 
 Each step starts at a suggestion, taken from the tiers' names, types and places in the file.
 A tier with no annotations, or a FLEx segment number tier, is not asked about and not imported.
-Files whose tiers are arranged differently are asked about in turn, and each step names the files it is about. A question with the same tiers and choices as one already answered starts at that answer, except for **Gloss** and **Part of speech**.
+When the files' tiers are arranged differently, the steps come in the same order for all of them: every file's **Sentences**, then **Words**, then **Morphemes**, then **Other tiers**, and each step names the files it is about. The strip only moves forward with **Next** and back with **Back**. A question with the same tiers and choices as one already answered starts at that answer, except for the gloss and the part of speech.
 An answer for a tier holds for every file that has that tier in the same place.
 
 When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
-With an assistant chosen, **Next** on **Files** hands the steps to it, while no step has an answer.
-It answers what it can from the tiers' values and asks about the rest a question or two at a time.
-When the files' tiers are arranged differently, it takes one arrangement at a time, and its answers are under the names of those files.
-Its answers are listed under its question, each tier with what it becomes, and the preview draws them.
-**Yes** keeps them and the assistant goes on, **No** drops them and opens the earliest step still open, and a reply typed in the box goes to the assistant, which answers again, its earlier answers standing unless it changes them.
-**Choose myself** keeps its answers and opens the steps, and **Ask the assistant** on a step hands them back.
-When no question is left, the import goes to **Review**.
-If the assistant gives no answer, the import says so and opens the next step.
+With an assistant chosen, a box headed **Assistant** stands beside the steps, under the preview. It holds the assistant's messages and your replies, and nothing else.
+**Next** on **Files** opens the first step, and the assistant answers the steps, one arrangement of tiers at a time, with no click between them. Meanwhile the steps, the strip, **Back** and **Next** wait, and the box says which file it is reading, with **Stop**.
+Its answers are put on the steps as their chosen answers, each marked with the assistant's mark until you change it, and you go through the steps as usual.
+Under each of its messages, the box lists what that turn set, by step, and each step's name opens that step. An answer that did not fit any question is counted as not applied.
+A reply typed in the box goes to the assistant, which answers again about the files of the step on screen, the answers the steps show standing unless it changes them.
+**Stop** ends its turns and keeps what it set. If it gives no answer, the box says so, with **Retry**, and the steps are yours.
 The assistant does not change the files' contents.
 What looks to it like it needs cleaning, such as pause marks standing as words, is listed under **To clean up** when the import is complete, and **Clean up** opens the project's **Assistant** tab with a first message written from that list, to send there.
 The assistant is sent each tier's name, its number of annotations, a few of its values, the project's field names, the names of up to three files a question is about when the files' tiers differ, and the answers so far.
