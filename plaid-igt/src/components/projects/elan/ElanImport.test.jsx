@@ -573,14 +573,15 @@ describe('the ELAN import', () => {
       for (let i = 0; i < 20 && !becomes('utt'); i += 1) await view.step(settle);
       await onSelect(becomes('utt'), 'sentences');
     };
-    // The project's "Translation", recorded for ft.
-    await replaced({ ft: ['onSentence', 'Translation'] });
+    // The project's "Translation", recorded for ft. A record names every
+    // tier of its file, ft's parent too.
+    await replaced({ utt: ['sentences'], ft: ['onSentence', 'Translation'] });
     expect(text()).toContain('Settings from the earlier import of these files');
     expect(nameBox('ft').value).toBe('Translation');
     await view.unmount();
     view = null;
     // A field the project has no more: ft as if never imported.
-    await replaced({ ft: ['onSentence', 'Old name'] });
+    await replaced({ utt: ['sentences'], ft: ['onSentence', 'Old name'] });
     expect(text()).not.toContain('Settings from the earlier import');
     expect(nameBox('ft').value).not.toBe('Old name');
   });

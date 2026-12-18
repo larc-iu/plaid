@@ -42,7 +42,7 @@ export const toTable = async (page, sentences = ['tx']) => {
 };
 
 /** Each tier of `tiers` not chosen yet set to Sentences. */
-export const chooseSentences = async (page, tiers) => {
+const chooseSentences = async (page, tiers) => {
   for (const tier of tiers) {
     const menu = becomes(page, tier);
     if ((await menu.count()) && (await menu.inputValue()) === '') {

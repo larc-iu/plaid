@@ -776,7 +776,13 @@ describe('a file in a batch', () => {
     // fields.
     const priorTiers = (name) =>
       name === 'plain.eaf'
-        ? { tx: ['sentences'], gl: ['glosses', 'GL'], ft: ['onSentence', 'Translation'] }
+        ? {
+            tx: ['sentences'],
+            wd: ['words'],
+            mb: ['morphemes'],
+            gl: ['glosses', 'GL'],
+            ft: ['onSentence', 'Translation'],
+          }
         : null;
     const fields = { Sentence: ['Translation'], Word: [], Morpheme: ['GL'] };
     const withPrior = (list, f = fields) =>
