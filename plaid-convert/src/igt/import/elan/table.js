@@ -78,6 +78,7 @@ const ROLE_OF = {
 export const LEFT_OUT = Object.freeze({
   EMPTY: 'empty',
   NOT_UNDER: 'notUnder',
+  UNDER_FIELD: 'underField',
   SEVERAL: 'several',
   ABOVE: 'above',
   NO_PARENT: 'noParent',
@@ -254,7 +255,10 @@ function placeUnder(byKey, row, becomes, onSentences) {
   if (level === B.MORPHEMES) {
     return { choices: [B.GLOSSES, B.ENTRY, B.ON_MORPHEME, ...rare, B.OUT], why: null };
   }
-  return { choices: [B.OUT], why: LEFT_OUT.NOT_UNDER };
+  // Under a tier kept as a field (an orth tier On every sentence) is
+  // something imported, but no level to hang a value on.
+  const underField = NAMED.has(parent) || parent === B.GLOSSES;
+  return { choices: [B.OUT], why: underField ? LEFT_OUT.UNDER_FIELD : LEFT_OUT.NOT_UNDER };
 }
 
 const SUBDIVISIONS = new Set(['Symbolic_Subdivision', 'Time_Subdivision']);

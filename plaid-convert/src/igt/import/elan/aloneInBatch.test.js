@@ -140,6 +140,31 @@ const speaker = (who, { tx = 'tx', wd = 'sub', mb = 'sub', gl = 'assoc', at = 0 
 const FILES = {
   // Every speaker's copies of one type.
   'plain.eaf': eaf(speaker(null)),
+  // A top tier on the sentences' times with a tier dividing it (RP9 F7, n03b).
+  'field-under.eaf': eaf([
+    ...speaker(null),
+    [
+      'orth',
+      'top',
+      null,
+      [
+        ['Los perros', 0, 900],
+        ['Ladran', 1000, 1900],
+      ],
+      null,
+    ],
+    [
+      'orthw',
+      'sub',
+      'orth',
+      [
+        ['Los', 0],
+        ['perros', 0],
+        ['Ladran', 1],
+      ],
+      null,
+    ],
+  ]),
   'speakers.eaf': eaf([...speaker('A'), ...speaker('B', { at: 3000 })]),
   // Speakers' copies of `mb` and `gl` of different types (RP2).
   'mixed-types.eaf': eaf([...speaker('A'), ...speaker('B', { at: 3000, gl: 'sub' })]),
@@ -827,6 +852,13 @@ describe('a file in a batch', () => {
     expect(row(t, 'ft').fromPrior).toBe(false);
     expect(row(t, 'gl').fromPrior).toBe(false);
     expect(row(t, 'tx').becomes).toBeNull();
+  });
+
+  it('says a tier under a field is left out for that, not for nothing above', () => {
+    // RP9 F7: orth kept On every sentence, a tier dividing it has no level.
+    const t = pick(tableOf(['field-under.eaf']), { tx: B.SENTENCES, orth: B.ON_SENTENCE });
+    expect(row(t, 'orthw').choices).toEqual([B.OUT]);
+    expect(row(t, 'orthw').why).toBe(LEFT_OUT.UNDER_FIELD);
   });
 
   it('offers no value on each sentence for a translation on times of its own', () => {

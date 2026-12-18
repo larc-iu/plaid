@@ -332,6 +332,7 @@
   "Set by assistant": "Réglé par l’assistant",
   "The same stretch of the file as Plaid will show it with these settings. Nothing is imported before Import.": "Le même passage du fichier, tel que Plaid le montrera avec ces réglages. Rien n’est importé avant Importer.",
   "nothing imported above": "rien d’importé au-dessus",
+  "under a field": "sous un champ",
   "several values under one annotation": "plusieurs valeurs sous une annotation",
   "{begin} to {end}": "{begin} à {end}",
   "{file} and {n} more": "{file} et {n} autres",
