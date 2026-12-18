@@ -97,7 +97,9 @@ export const AdditionDone = ({
     {children}
     <div>
       <Button asChild variant={quiet ? 'outline' : 'default'}>
-        <Link to={projectHref}>{t('Open project')}</Link>
+        <Link to={projectHref} data-open-project>
+          {t('Open project')}
+        </Link>
       </Button>
     </div>
   </div>

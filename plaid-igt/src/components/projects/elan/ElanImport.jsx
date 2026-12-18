@@ -368,14 +368,14 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     if (!lost) return;
     const target =
       run.status === 'done'
-        ? document.querySelector(`a[href$="${projectHref}"]`)
+        ? document.querySelector('[data-open-project]')
         : run.running
           ? document.querySelector('[data-import-stop]')
           : at === 'files'
             ? document.getElementById('elan-files-heading')
             : null;
     target?.focus({ preventScroll: true });
-  }, [at, tbl.files?.length, run.running, run.status, projectHref]);
+  }, [at, tbl.files?.length, run.running, run.status]);
 
   const handleFiles = async (picked) => {
     if (!picked || picked.length === 0) return;

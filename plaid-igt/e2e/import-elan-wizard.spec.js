@@ -74,6 +74,9 @@ test('an .eaf goes through the one screen into a new project, then into the same
   await expect(fieldName(page, 'ft')).toHaveValue('ft');
   await expect(page.getByRole('region', { name: 'In Plaid' }).getByText('amigos')).toBeVisible();
   await importAll(page, 1);
+  // Done, the focus is on Open project, never the breadcrumb or the page
+  // (RP6 M12).
+  await expect(page.getByRole('link', { name: 'Open project' })).toBeFocused();
   const [first] = await client.projects.listDocuments(projectId);
   expect(first.name).toBe('first');
   expect(await sentenceFields(client)).toContain('ft');
