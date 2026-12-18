@@ -76,6 +76,26 @@ describe('a stretch', () => {
   });
 });
 
+describe('words on unaligned slots', () => {
+  it('share their sentence’s time evenly, as ELAN draws them, wherever TIME_ORDER lists the slots', () => {
+    // FLEx's ELAN export: the inner slots listed after the sentence's end.
+    const f = file(
+      { t1: 0, t2: 900, t3: null, t4: null, t5: 900 },
+      [
+        `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', 'a b c')}</TIER>`,
+        `<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="timesub" PARENT_REF="tx">${timed('w1', 't1', 't3', 'a')}${timed('w2', 't3', 't4', 'b')}${timed('w3', 't4', 't2', 'c')}</TIER>`,
+      ].join('\n'),
+    );
+    const [sentence] = sentencesOf(f, ['tx']);
+    const words = stretchOf(f, sentence).tiers.wd.map((w) => [w.value, w.from, w.to]);
+    expect(words.map(([v, from, to]) => [v, +from.toFixed(3), +to.toFixed(3)])).toEqual([
+      ['a', 0, 0.333],
+      ['b', 0.333, 0.667],
+      ['c', 0.667, 1],
+    ]);
+  });
+});
+
 describe('the opening stretch', () => {
   it('is the first of three words or more where the most tiers have something', () => {
     const sentences = sentencesOf(THREE, ['tx']);

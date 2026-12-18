@@ -81,11 +81,36 @@ function indexOf(file) {
       children.get(k).push(a);
     }
   }
+  // Annotations of a tier chained by unaligned slots (each ends where the
+  // next starts), between a slot with a time and the next: ELAN divides
+  // that stretch evenly among them, whatever TIME_ORDER lists between.
+  const even = new Map();
+  for (const tier of file.tiers) {
+    const startingAt = new Map();
+    for (const a of tier.annotations) {
+      if (a.kind !== 'ref' && a.slotIndex != null) startingAt.set(a.slotIndex, a);
+    }
+    for (const a of tier.annotations) {
+      if (a.kind === 'ref' || a.beginMs == null || a.endMs != null) continue;
+      const chain = [a];
+      let last = a;
+      while (last.endMs == null && chain.length < 1000) {
+        const next = startingAt.get(last.endSlotIndex);
+        if (!next || next.beginMs != null) break;
+        chain.push(next);
+        last = next;
+      }
+      if (last.endMs == null || last.endMs < a.beginMs) continue;
+      const w = (last.endMs - a.beginMs) / chain.length;
+      chain.forEach((x, i) => even.set(x.id, [a.beginMs + w * i, a.beginMs + w * (i + 1)]));
+    }
+  }
   const spans = new Map();
   const spanOf = (a, depth = 0) => {
     if (spans.has(a.id)) return spans.get(a.id);
     let span = null;
-    if (a.kind !== 'ref') {
+    if (even.has(a.id)) span = even.get(a.id);
+    else if (a.kind !== 'ref') {
       const [begin, end] = timesOf(a, timeAt);
       span = begin != null && end != null && end >= begin ? [begin, end] : null;
     } else if (depth < 50 && byId.has(a.ref)) {
