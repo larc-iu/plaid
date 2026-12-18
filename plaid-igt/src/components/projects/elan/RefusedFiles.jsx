@@ -4,7 +4,7 @@
 
 import { Link } from 'react-router-dom';
 import { Panel } from '../ImportPanels.jsx';
-import { t, tm } from '@ui/lib/i18n.js';
+import { msg, t, tm } from '@ui/lib/i18n.js';
 
 /**
  * The files of the other kind last chosen, by name, and a link to the
@@ -20,6 +20,11 @@ export const RefusedFiles = ({ names, to, linkLabel }) =>
       </p>
     </Panel>
   ) : null;
+
+const FLEX = [
+  [/\.fwbackup$/i, '/projects/import', msg('Import from FLEx (.fwbackup)')],
+  [/\.flextext$/i, '/projects/import-flextext', msg('Import from FLEx (.flextext)')],
+];
 
 /**
  * The files of the last choice that were not read, each `{name, why}`: one
@@ -40,6 +45,14 @@ export const UnreadFiles = ({ files }) => {
               { n: other.length },
             )}
           </p>
+          {/* FLEx files make a project of their own, on its own screen. */}
+          {FLEX.filter(([re]) => other.some((name) => re.test(name))).map(([, to, label]) => (
+            <p key={to} className="mt-1 text-xs">
+              <Link to={to} className="underline underline-offset-2">
+                {tm(label)}
+              </Link>
+            </p>
+          ))}
         </Panel>
       )}
       {broken.map((f) => (

@@ -579,6 +579,7 @@ describe('the ELAN import', () => {
       new File([eaf()], 'a.eaf'),
       new File(['# notes'], 'README.md', { type: 'text/markdown' }),
       new File(['<x/>'], 's.pfsx'),
+      new File(['<x/>'], 'texts.flextext'),
       new File(['<ANNOTATION_DOCUMENT><TIER></TIR>'], 'broken.eaf'),
     ];
     Object.defineProperty(input, 'files', { value: files, configurable: true });
@@ -586,8 +587,13 @@ describe('the ELAN import', () => {
       input.dispatchEvent(new Event('change', { bubbles: true }));
       for (let i = 0; i < 50 && !text().includes('broken.eaf'); i += 1) await settle();
     });
-    expect(text()).toContain('Not read: README.md, s.pfsx');
+    expect(text()).toContain('Not read: README.md, s.pfsx, texts.flextext');
     expect(text()).toContain('Not ELAN files or recordings.');
+    // A FLEx file is pointed to the import that reads it.
+    const flex = [...view.container.querySelectorAll('a')].find(
+      (a) => a.textContent === 'Import from FLEx (.flextext)',
+    );
+    expect(flex.getAttribute('href')).toBe('/projects/import-flextext');
     expect(text()).toContain('Not read: broken.eaf');
     expect(text()).toContain('broken.eaf is damaged and cannot be read');
     expect(text()).not.toContain('cannot be played');
