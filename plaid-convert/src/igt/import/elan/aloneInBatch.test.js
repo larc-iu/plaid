@@ -347,6 +347,31 @@ const FILES = {
     ['A-hand', 'top', null, [['PERRO', 0, 900]], 'A'],
     ['A-ft', 'top', null, [['the dogs', 0, 900]], 'A'],
   ]),
+  // DoReCo Beja's shape: a free translation of the same speaker on times
+  // of its own, across the sentences' (RP8 F1).
+  'own-times-ft.eaf': eaf([
+    [
+      'ref@AH',
+      'top',
+      null,
+      [
+        ['0001', 0, 900],
+        ['0002', 1000, 1900],
+      ],
+      'AH',
+    ],
+    [
+      'wd@AH',
+      'sub',
+      'ref@AH',
+      [
+        ['tag', 0],
+        ['iːfiʔ', 1],
+      ],
+      'AH',
+    ],
+    ['Mft', 'label', null, [['There was a man', 0, 1500]], 'AH'],
+  ]),
   // An orthographic line with words and a phonetic line on its very times
   // (RP6 H1).
   'orth-phon.eaf': eaf([
@@ -732,6 +757,17 @@ describe('a file in a batch', () => {
     expect(defaultsIn(withPrior(['plain.eaf', 'speakers.eaf']), 'speakers.eaf')).toEqual(
       defaultsIn(tableOf(['speakers.eaf']), 'speakers.eaf'),
     );
+  });
+
+  it('leaves out a translation on times of its own of a speaker with sentences, as before', () => {
+    const t = tableOf(['own-times-ft.eaf']);
+    const mft = rowsOf(t).find((r) => r.label === 'Mft');
+    expect(mft.becomes).toBe(BECOMES.OUT);
+    // Its times are not the sentences': no value on each sentence to offer.
+    expect(mft.choices).toEqual([BECOMES.SENTENCES, BECOMES.OUT]);
+    const doc = sessionBuild(tableSession(t), { media }).documents[0];
+    expect(doc.sentences).toHaveLength(2);
+    expect(JSON.stringify(doc)).not.toContain('There was a man');
   });
 
   it('keeps a row’s previous choice in its menu, so one step undoes one step', () => {
