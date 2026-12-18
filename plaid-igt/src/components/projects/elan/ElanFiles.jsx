@@ -12,7 +12,7 @@ import { AudioLines, FileText, Film, Plus, X } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { Progress } from '@ui/components/ui/progress';
 import { formatBytes } from '@/utils/formatBytes';
-import { msg, t, tx } from '@ui/lib/i18n.js';
+import { t, tx } from '@ui/lib/i18n.js';
 import { conversionNeed, conversionNote, estimateMp3Bytes } from '@/domain/media/transcodeToMp3';
 import { FALLBACK_RATE, SMALL_RATE, mixBytes, mixRate } from '@/domain/media/mixdown';
 import { mixesTracks } from '@/import/elan/buildDocuments';
@@ -64,10 +64,27 @@ const Row = ({ icon, name, children, nested = false, onRemove }) => {
   );
 };
 
+// What to do with the files imported before, said for one file or several.
 const PRIOR_MODES = [
-  ['skip', msg('Keep them'), null],
-  ['replace', msg('Replace them'), msg('Deletes each document and everything added to it since.')],
-  ['copy', msg('Add copies'), msg('A new document beside each, named with a number.')],
+  ['skip', (n) => t('{n, plural, one {Keep it} other {Keep them}}', { n }), null],
+  [
+    'replace',
+    (n) => t('{n, plural, one {Replace it} other {Replace them}}', { n }),
+    (n) =>
+      t(
+        '{n, plural, one {Deletes the document and everything added to it since.} other {Deletes each document and everything added to it since.}}',
+        { n },
+      ),
+  ],
+  [
+    'copy',
+    (n) => t('{n, plural, one {Add a copy} other {Add copies}}', { n }),
+    (n) =>
+      t(
+        '{n, plural, one {A new document beside it, named with a number.} other {A new document beside each, named with a number.}}',
+        { n },
+      ),
+  ],
 ];
 
 /**
@@ -438,8 +455,10 @@ export const ElanFiles = ({
                   onChange={() => onPriorMode(mode)}
                 />
                 <span>
-                  {t(label)}
-                  {hint && <span className="block text-muted-foreground">{t(hint)}</span>}
+                  {label(importedCount)}
+                  {hint && (
+                    <span className="block text-muted-foreground">{hint(importedCount)}</span>
+                  )}
                 </span>
               </label>
             ))}

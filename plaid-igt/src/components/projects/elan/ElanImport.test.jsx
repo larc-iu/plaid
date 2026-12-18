@@ -488,6 +488,11 @@ describe('the ELAN import', () => {
     expect(text()).toContain('1 document · 1 sentence');
     expect(text()).toContain('1 file was imported before and is kept.');
     expect(button('Import 1 document')).toBeDefined();
+    // The choices speak of the one file as one.
+    await press('Back');
+    expect(text()).toContain('Keep it');
+    expect(text()).toContain('Replace it');
+    expect(text()).not.toContain('Keep them');
   });
 
   it('leaves a kept file out of the table, and goes no further when every file is kept', async () => {
