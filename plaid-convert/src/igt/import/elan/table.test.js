@@ -140,13 +140,34 @@ describe('the rows', () => {
     expect(row(tableOf([['a.eaf', eaf()]], { glossField: 'Gloss' }), 'gl').becomes).toBe(
       B.ON_MORPHEME,
     );
-    for (const files of [[['a.eaf', eaf()]], [['a.eaf', eaf()], ['b.eaf', eaf({ gl: 'ge' })]]]) {
+    for (const files of [
+      [['a.eaf', eaf()]],
+      [
+        ['a.eaf', eaf()],
+        ['b.eaf', eaf({ gl: 'ge' })],
+      ],
+    ]) {
       const t = tableOf(files, { glossField: 'gl' });
       expect(row(t, 'gl').becomes).toBe(B.GLOSSES);
       expect(row(t, 'gl').preset).toBe(B.GLOSSES);
       expect(row(t, 'gl').name).toBe('gl');
       expect(glossFields(tableSession(t))).toEqual(['gl']);
     }
+  });
+});
+
+describe('the counts', () => {
+  it('count no word the ignored-tokens rule skips, as the documents list does', () => {
+    const marked = eaf()
+      .replace('los perros', 'los perros ****')
+      .replace(
+        `${ref('w2', 'a1', 'perros', 'w1')}`,
+        `${ref('w2', 'a1', 'perros', 'w1')}${ref('w3', 'a1', '****', 'w2')}`,
+      );
+    const t = tableOf([['a.eaf', marked]]);
+    const build = sessionBuild(tableSession(t), { media });
+    expect(build.documents[0].words).toHaveLength(3);
+    expect(build.stats.words).toBe(2);
   });
 });
 

@@ -63,6 +63,7 @@ import {
   orthographyKey,
 } from '../../domain/igtConfig.js';
 import { tokenizeText } from '../../utils/tokenizationUtils.js';
+import { isTokenIgnored } from '../../../ui/domain/igtWordBreaks.js';
 import { byCodePoint } from '../../view/order.js';
 import { cpLength, cpSlice } from '../../../client/codepoint.js';
 import { keepTimeRule, timeProblem } from '../../domain/alignmentTimes.js';
@@ -1933,6 +1934,11 @@ function buildGroup(files, nodes, roles, options = {}) {
         }));
         if (bare) morphemes = [];
         else if (kept.length === 1 && !only.form) morphemes = [{ ...morphemes[0], form: null }];
+        // Counted as the project's documents list counts words: never one
+        // the ignored-tokens rule skips, such as punctuation alone.
+        if (!isTokenIgnored(body.slice(span.beginU16, span.endU16).trim(), ignoredTokens)) {
+          stats.words += 1;
+        }
         words.push({
           begin: toCp(span.beginU16),
           end: toCp(span.endU16),
@@ -2075,7 +2081,6 @@ function buildGroup(files, nodes, roles, options = {}) {
     }
 
     stats.sentences += sentences.length;
-    stats.words += words.length;
 
     // Document metadata: the HEADER properties, minus the one that is the name
     // and minus ELAN's own bookkeeping, which means nothing outside ELAN.
