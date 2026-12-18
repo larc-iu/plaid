@@ -63,12 +63,12 @@ const settingsText = (set) =>
   listOf(
     set.map((x) =>
       NAMED.has(x.becomes)
-        ? t('{tier} to {becomes}, “{name}”', {
+        ? t('{tier} set to “{becomes}”, named “{name}”', {
             tier: x.tier,
             becomes: becomesLabel(x.becomes),
             name: x.name,
           })
-        : t('{tier} to {becomes}', { tier: x.tier, becomes: becomesLabel(x.becomes) }),
+        : t('{tier} set to “{becomes}”', { tier: x.tier, becomes: becomesLabel(x.becomes) }),
     ),
   );
 
@@ -98,9 +98,9 @@ const byStructures = (turn, helper) => {
  * not be set or the assistant asks something, its sentence under it only
  * where something was set or it asks, then one line for
  * the structures with no change and one for each reason of no answer, with
- * Retry for those.
+ * Retry for those on the last message alone.
  */
-const RunMessage = ({ turns, replied, helper }) => {
+const RunMessage = ({ turns, replied, helper, last }) => {
   const numbered = turns
     .map((x) => ({ ...x, n: helper.structureOf(x.files) }))
     .filter((x) => x.n != null);
@@ -161,7 +161,7 @@ const RunMessage = ({ turns, replied, helper }) => {
           </p>
         );
       })}
-      {failed.length > 0 && (
+      {failed.length > 0 && last && (
         <div>
           <Button
             type="button"
@@ -366,7 +366,13 @@ export const AssistantChat = ({ helper }) => {
             ) : m.by === 'stopped' ? (
               <StoppedLine key={i} message={m} helper={helper} />
             ) : (
-              <RunMessage key={i} turns={m.turns} replied={m.replied} helper={helper} />
+              <RunMessage
+                key={i}
+                turns={m.turns}
+                replied={m.replied}
+                helper={helper}
+                last={i === helper.messages.length - 1}
+              />
             ),
           )}
         </div>

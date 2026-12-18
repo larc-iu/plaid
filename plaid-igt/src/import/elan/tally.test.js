@@ -14,18 +14,20 @@ const zero = {
 // panel said "0 added, 1 replaced". Both now read this line.
 describe('elanTally', () => {
   it('counts a replaced document once, as replaced', () => {
-    expect(elanTally({ ...zero, imported: 1, redone: 1 })).toBe('0 added, 1 replaced.');
+    expect(elanTally({ ...zero, imported: 1, redone: 1 })).toBe(
+      '0 documents added, 1 document replaced.',
+    );
   });
 
   it('says what was kept and where a recording went', () => {
     expect(elanTally({ ...zero, skipped: 1, recordingsAdded: 1 })).toBe(
-      '0 added, 1 kept, a recording added to an existing document.',
+      '0 documents added, 1 document kept, a recording added to an existing document.',
     );
   });
 
   it('names the documents a failed run had already imported (REV-HFM-6)', () => {
     expect(elanTally({ ...zero, copied: 1, done: 1 })).toBe(
-      '0 added, 1 added as a copy, 1 already imported.',
+      '0 documents added, 1 document added as a copy, 1 document already imported.',
     );
   });
 
@@ -40,13 +42,17 @@ describe('elanTally', () => {
         recordingsUnused: 1,
       }),
     ).toBe(
-      '2 added, 2 added as copies, 1 kept, 1 replaced, 2 recordings added to existing documents, a recording not used.',
+      '2 documents added, 2 documents added as copies, 1 document kept, 1 document replaced, 2 recordings added to existing documents, a recording not used.',
     );
   });
 
   it('counts the vocabulary entries made', () => {
-    expect(elanTally({ ...zero, imported: 2, entries: 12 })).toBe('2 added, 12 entries made.');
-    expect(elanTally({ ...zero, imported: 1, entries: 1 })).toBe('1 added, 1 entry made.');
-    expect(elanTally({ ...zero, imported: 1, entries: 0 })).toBe('1 added.');
+    expect(elanTally({ ...zero, imported: 2, entries: 12 })).toBe(
+      '2 documents added, 12 vocabulary entries made.',
+    );
+    expect(elanTally({ ...zero, imported: 1, entries: 1 })).toBe(
+      '1 document added, 1 vocabulary entry made.',
+    );
+    expect(elanTally({ ...zero, imported: 1, entries: 0 })).toBe('1 document added.');
   });
 });

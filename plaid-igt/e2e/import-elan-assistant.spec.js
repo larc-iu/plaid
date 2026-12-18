@@ -136,7 +136,7 @@ test('the assistant sets the ELAN import’s rows from its chat, a reply making 
       timeout: 60_000,
     });
     // What the turn set, from the settings applied, before its words.
-    await expect(chat).toContainText('Structure 1: ft to Leave out.');
+    await expect(chat).toContainText('Structure 1: ft set to “Leave out”.');
     // The row, set and marked, the person's to change.
     // Left out after the table was shown, it stays in its place.
     await expect(becomes(page, 'ft')).toHaveValue('out');
@@ -225,8 +225,8 @@ test('the assistant takes two kinds of file one after the other with no click, a
       timeout: 60_000,
     });
     await expect(chat.getByText('Is “hi friends” worth keeping?')).toBeVisible();
-    await expect(chat.getByText(/^Structure 1: ft to Leave out/)).toBeVisible();
-    await expect(chat.getByText(/^Structure 2: free to On every sentence/)).toBeVisible();
+    await expect(chat.getByText(/^Structure 1: ft set to “Leave out”/)).toBeVisible();
+    await expect(chat.getByText(/^Structure 2: free set to “On every sentence”/)).toBeVisible();
     await expect(page.getByRole('button', { name: /^Import/ })).toBeEnabled();
     await shoot(page, '6-after-turns');
 

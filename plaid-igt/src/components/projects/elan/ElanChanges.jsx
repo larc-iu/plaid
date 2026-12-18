@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { listOf, t, tm } from '@ui/lib/i18n.js';
+import { language, listOf, t, tm } from '@ui/lib/i18n.js';
 import { CHANGE } from '@/import/elan/changes';
 
 // One line for each kind, its count first.
@@ -13,9 +13,12 @@ const LINE = {
   [CHANGE.LEFT_OUT]: (n) =>
     t('{n, plural, one {# value left out} other {# values left out}}', { n }),
   [CHANGE.TEXT_FROM_WORDS]: (n) =>
-    t('{n, plural, one {# sentence: text from words} other {# sentences: text from words}}', {
-      n,
-    }),
+    t(
+      '{n, plural, one {# sentence: text made by joining its words} other {# sentences: text made by joining their words}}',
+      {
+        n,
+      },
+    ),
   [CHANGE.TEXT_DIFFERS]: (n) =>
     t(
       '{n, plural, one {# sentence: words differ from text} other {# sentences: words differ from text}}',
@@ -120,7 +123,9 @@ const Kind = ({ c }) => {
             <li key={`${x.names.join('\u0000')}|${x.files.join('\u0000')}`}>
               {[
                 x.names.join(', '),
-                c.n != null && x.n != null && c.items.length > 1 ? String(x.n) : null,
+                c.n != null && x.n != null && c.items.length > 1
+                  ? new Intl.NumberFormat(language()).format(x.n)
+                  : null,
                 // Every file by name: the line was opened to see them.
                 x.files.length ? listOf(x.files) : null,
               ]

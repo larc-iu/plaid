@@ -670,7 +670,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               {anySpeakers && (
                 <p className="text-xs text-muted-foreground">
                   {t(
-                    '{n, plural, one {# tier} other {# tiers}} in the file, shown as {m}: a speaker’s tier is on the row of the same place in the tree.',
+                    '{n, plural, one {# tier} other {# tiers}} in the file on {m, plural, one {# row} other {# rows}}, the same tier of every speaker on one row.',
                     { n: tiersInFile, m: groupRows.length },
                   )}
                 </p>
@@ -723,11 +723,20 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               </p>
             )}
             <ChangesOnImport changes={changes} className="mt-3" />
-            {otherProblems.length > 0 && (
+            {(otherProblems.length > 0 || rowProblems.size > 0) && (
               <ul className="mt-3 flex flex-col gap-1 text-sm text-destructive">
                 {otherProblems.map((p) => (
                   <li key={p}>{p}</li>
                 ))}
+                {/* Why Import is off, where the reason is beside rows. */}
+                {rowProblems.size > 0 && (
+                  <li>
+                    {t(
+                      '{n, plural, one {# row of the table needs a change before Import.} other {# rows of the table need a change before Import.}}',
+                      { n: rowProblems.size },
+                    )}
+                  </li>
+                )}
               </ul>
             )}
             <label className="mt-4 flex flex-wrap items-baseline gap-x-2 text-sm">

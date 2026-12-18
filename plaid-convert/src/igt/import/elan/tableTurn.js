@@ -275,8 +275,8 @@ export const requestChars = ({ task, data, schema }) =>
  *   `{key, tier, becomes, name}`, `tier` the tier's name. `dropped` lists
  *   the tiers asked about whose setting did not land (a choice the row does
  *   not offer, or a row the person set on a turn answering no reply), by name, each once. `unknown` counts
- *   the settings naming no tier asked about. Null when the answer holds no
- *   sentence and no setting at all.
+ *   the settings naming no tier asked about. An answer with no sentence and
+ *   no setting is no change. Null when the answer is not an object.
  */
 export function applyTurn(t, reply, request) {
   if (!reply || typeof reply !== 'object') return null;
@@ -352,7 +352,6 @@ export function applyTurn(t, reply, request) {
   ];
   // Settings naming no tier asked about, counted.
   const unknown = given.filter((x) => !x.key || !order.has(x.key)).length;
-  if (!say && !set.length && !dropped.length && !unknown) return null;
   return {
     table: next,
     say,

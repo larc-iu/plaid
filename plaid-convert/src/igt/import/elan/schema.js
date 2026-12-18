@@ -825,7 +825,7 @@ export function validateBatch(comparison, roles) {
   else if (withoutSentences.length) {
     out.push(
       message(
-        '{n, plural, one {# of {total} files has} other {# of {total} files have}} no tier mapped to Sentences: {files}.',
+        '{n, plural, one {# of {total} files has} other {# of {total} files have}} no tier set to Sentences: {files}.',
         { n: withoutSentences.length, total, files: namedFiles(inOrder(withoutSentences)) },
       ),
     );

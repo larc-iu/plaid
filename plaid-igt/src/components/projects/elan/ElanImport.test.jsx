@@ -443,7 +443,7 @@ describe('the ELAN import', () => {
     // Why there are fewer rows than tiers, with no claim that each speaker
     // has every tier, on the file's own tab.
     await toTab('Structure 1');
-    expect(text()).toContain('a speaker’s tier is on the row of the same place in the tree.');
+    expect(text()).toContain('the same tier of every speaker on one row.');
     // The two speakers' annotations of a row are on two lines, never on
     // top of each other.
     const tops = [...view.container.querySelectorAll('[data-elan-row]')]
@@ -756,7 +756,7 @@ describe('the ELAN import with an assistant', () => {
         .find((x) => x.textContent.startsWith('utt'))
         .querySelector('[aria-label="Set by assistant"]'),
     ).not.toBeNull();
-    expect(chat().textContent).toContain('Structure 1: ge to Glosses.');
+    expect(chat().textContent).toContain('Structure 1: ge set to “Glosses”.');
     expect(chat().textContent).toContain('The glosses are in English.');
     // A person's change takes the mark away, and the next request says so.
     await onSelect(becomes('ge'), 'onMorpheme');
@@ -921,7 +921,7 @@ describe('the ELAN import with an assistant', () => {
     // ge is a row of both structures: the setting is said where it holds,
     // and Structure 2 is not said to have no change.
     expect([...run.querySelectorAll('p')].map((x) => x.textContent)).toEqual([
-      'Structures 1 and 2: ge to Glosses.',
+      'Structures 1 and 2: ge set to “Glosses”.',
       'The glosses are in English.',
     ]);
     // The read over, the open tab has the focus.
@@ -944,7 +944,9 @@ describe('the ELAN import with an assistant', () => {
     await waitFor(() => chat()?.textContent.includes('No change: Structure 1'));
     await reply('Glosses in ge, and no translation.');
     await waitFor(() => chat().textContent.includes('Done.'));
-    expect(chat().textContent).toContain('Structure 1: ge to Glosses and ft to Leave out.');
+    expect(chat().textContent).toContain(
+      'Structure 1: ge set to “Glosses” and ft set to “Leave out”.',
+    );
     expect(marked().sort()).toEqual(['ft becomes', 'ge becomes']);
   });
 
@@ -992,7 +994,7 @@ describe('the ELAN import with an assistant', () => {
     await reply('ge is not needed');
     await waitFor(() => chat().textContent.includes('Done,'));
     // The reply is the person's own word: ge follows it.
-    expect(chat().textContent).toContain('Structure 1: ge to Leave out.');
+    expect(chat().textContent).toContain('Structure 1: ge set to “Leave out”.');
     expect(becomes('ge').value).toBe('out');
     expect(marked()).toContain('ge becomes');
     // A choice ft does not offer, and a tier that is not there, are said.
@@ -1035,7 +1037,7 @@ describe('the ELAN import with an assistant', () => {
     }));
     await press('Retry');
     await waitFor(() => becomes('ge').value === 'glosses');
-    expect(chat().textContent).toContain('Structure 1: ge to Glosses.');
+    expect(chat().textContent).toContain('Structure 1: ge set to “Glosses”.');
   });
 
   it('says why there is no answer where the service says it', async () => {
@@ -1089,12 +1091,14 @@ describe('the ELAN import with an assistant', () => {
     expect(requests.list.at(-1).data.replied).toBe(true);
   });
 
-  it('shows the answer to a reply though it set nothing, and why an empty answer is none', async () => {
+  it('shows the answer to a reply though it set nothing, and an empty answer as no change', async () => {
     services.list = [ASSISTANT];
     requests.answers.push(() => ({ say: '', asks: false, set: [], noticed: [] }));
     await open();
-    await waitFor(() => chat()?.textContent.includes('No answer'));
-    expect(chat().textContent).toContain('No answer (empty answer): Structure 1');
+    await waitFor(() => chat()?.textContent.includes('No change'));
+    expect(chat().textContent).toContain('No change: Structure 1');
+    expect(chat().textContent).not.toContain('No answer');
+    expect([...chat().querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Retry');
     requests.answers.push(() => ({
       say: 'The table looks right to me.',
       asks: false,

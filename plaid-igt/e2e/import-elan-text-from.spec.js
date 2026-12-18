@@ -57,16 +57,16 @@ test('the text of a tier of ids is written from its words, and the screen says s
   // Folded to one line, which opens to one line for each kind.
   const fold = page.getByRole('button', { name: /^Changes on import \(\d+\)$/ });
   await expect(fold).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByText('1 sentence: text from words')).toHaveCount(0);
+  await expect(page.getByText('1 sentence: text made by joining its words')).toHaveCount(0);
   await fold.click();
-  const line = page.getByRole('button', { name: '1 sentence: text from words' });
+  const line = page.getByRole('button', { name: '1 sentence: text made by joining its words' });
   await line.click();
   await expect(line.locator('xpath=following-sibling::ul[1]')).toHaveText('ref · k.eaf');
   await expect(page.getByText('Text from this tier')).toHaveCount(0);
   await importAll(page, 1);
   // The finished view says the same, the file named as before.
   await page.getByRole('button', { name: /^Changes on import \(\d+\)$/ }).click();
-  const after = page.getByRole('button', { name: '1 sentence: text from words' });
+  const after = page.getByRole('button', { name: '1 sentence: text made by joining its words' });
   await after.click();
   await expect(after.locator('xpath=following-sibling::ul[1]')).toHaveText('ref · k.eaf');
   const [first] = await client.projects.listDocuments(projectId);

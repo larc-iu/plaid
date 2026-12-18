@@ -428,17 +428,19 @@ function sharedFields(s) {
       if (!rowsOf.has(at)) rowsOf.set(at, new Map());
       rowsOf.get(at).set(row, nodeLabel(node));
     }
+    const glosses = new Set(s.gloss ?? []);
     for (const [at, rows] of rowsOf) {
       if (rows.size < 2) continue;
-      const p = message(
-        'These tiers are read into one field, “{field}”: {tiers}. The values of one would replace the others’. Choose another field for all but one.',
-        {
-          tiers: [...rows.values()].map((t) => `“${t}”`).join(', '),
-          field: at.split('\u0000')[1],
-          // The rows it is about, for the step that made it to say so.
-          rows: [...rows.keys()],
-        },
-      );
+      const values = {
+        tiers: [...rows.values()].join(', '),
+        field: at.split('\u0000')[1],
+        // The rows it is about, for the step that made it to say so.
+        rows: [...rows.keys()],
+      };
+      // Rows set to Glosses have no field to choose: one of them may stay.
+      const p = [...rows.keys()].every((k) => glosses.has(k))
+        ? message('{tiers}: set only one of these tiers to Glosses.', values)
+        : message('{tiers}: one field, “{field}”. Give all but one another field.', values);
       out.set(JSON.stringify(p), p);
     }
   }

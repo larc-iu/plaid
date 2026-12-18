@@ -4,21 +4,42 @@
 
 import { t } from '@ui/lib/i18n.js';
 
-/** "1 added, 2 kept, 1 replaced, a recording added to an existing document." */
+/** "1 document added, 2 documents kept, a recording added to an existing document." */
 export function elanTally(results) {
-  const parts = [t('{n} added', { n: results.imported - results.redone })];
+  const parts = [
+    t('{n, plural, one {# document added} other {# documents added}}', {
+      n: results.imported - results.redone,
+    }),
+  ];
   if (results.copied) {
     parts.push(
-      t('{n, plural, one {{n} added as a copy} other {{n} added as copies}}', {
+      t('{n, plural, one {# document added as a copy} other {# documents added as copies}}', {
         n: results.copied,
       }),
     );
   }
-  if (results.skipped) parts.push(t('{n} kept', { n: results.skipped }));
-  if (results.redone) parts.push(t('{n} replaced', { n: results.redone }));
-  if (results.done) parts.push(t('{n} already imported', { n: results.done }));
+  if (results.skipped)
+    parts.push(
+      t('{n, plural, one {# document kept} other {# documents kept}}', { n: results.skipped }),
+    );
+  if (results.redone)
+    parts.push(
+      t('{n, plural, one {# document replaced} other {# documents replaced}}', {
+        n: results.redone,
+      }),
+    );
+  if (results.done)
+    parts.push(
+      t('{n, plural, one {# document already imported} other {# documents already imported}}', {
+        n: results.done,
+      }),
+    );
   if (results.entries) {
-    parts.push(t('{n, plural, one {# entry made} other {# entries made}}', { n: results.entries }));
+    parts.push(
+      t('{n, plural, one {# vocabulary entry made} other {# vocabulary entries made}}', {
+        n: results.entries,
+      }),
+    );
   }
   if (results.recordingsAdded) {
     parts.push(

@@ -149,7 +149,7 @@ describe('adopting a batch', () => {
     // Leaving one out leaves its file with no sentences, which is said of it.
     s = setRole(s, 'B:u', ROLES.OFF);
     expect(english(sessionProblems(s))).toEqual([
-      '1 of 2 files has no tier mapped to Sentences: two.eaf.',
+      '1 of 2 files has no tier set to Sentences: two.eaf.',
     ]);
     expect(sessionBuild(s, { media: matchMediaFiles(s.files, []) })).toBeNull();
   });

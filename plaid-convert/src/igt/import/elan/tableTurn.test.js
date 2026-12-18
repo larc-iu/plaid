@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
-import { addFiles, BECOMES, BY, groupsOf, rowsOf, setRow, startTable } from './table.js';
+import {
+  addFiles,
+  BECOMES,
+  BY,
+  groupsOf,
+  rowsOf,
+  setRow,
+  startTable,
+  tableSession,
+} from './table.js';
+import { sessionProblems } from './session.js';
 import {
   applyTurn,
   keepNoticed,
@@ -103,6 +113,17 @@ describe('a request', () => {
     const first = turnRequest(t, { group: 0 });
     expect(tx(first)).toMatchObject({ annotations: 2, examples: ['los perros'] });
     expect(first.data.tiers.find((x) => x.tier === 'wd').examples).toEqual(['los', 'perros']);
+  });
+});
+
+describe('two rows set to Glosses', () => {
+  it('are a problem that says to set only one, as a Glosses row has no field to choose', () => {
+    let t = tableOf([['a.eaf', eaf()]]);
+    t = setRow(t, row(t, 'gl').key, { becomes: B.GLOSSES });
+    t = setRow(t, row(t, 'ps').key, { becomes: B.GLOSSES });
+    expect(sessionProblems(tableSession(t)).map((p) => p.message)).toEqual([
+      '{tiers}: set only one of these tiers to Glosses.',
+    ]);
   });
 });
 
@@ -269,10 +290,10 @@ describe('an answer', () => {
     expect(sayOf(null)).toBe('');
   });
 
-  it('that is empty, or not an object, is nothing', () => {
+  it('that is empty is no change, and one not an object is nothing', () => {
     const t = tableOf([['a.eaf', eaf()]]);
     const r = turnRequest(t);
-    expect(applyTurn(t, { say: ' ', set: [] }, r)).toBeNull();
+    expect(applyTurn(t, { say: ' ', set: [] }, r)).toMatchObject({ table: t, say: '', set: [] });
     expect(applyTurn(t, null, r)).toBeNull();
   });
 

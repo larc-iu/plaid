@@ -334,7 +334,7 @@ describe('a batch whose files differ', () => {
     // Leaving one out names its file, and the tiers below it.
     const off = { ...result.suggested, [utterance.key]: ROLES.OFF };
     expect(english(validateBatch(result, off))).toEqual([
-      '1 of 3 files has no tier mapped to Sentences: c.eaf.',
+      '1 of 3 files has no tier set to Sentences: c.eaf.',
       '"wd" is words, so its parent tier must be sentences. In 1 of 3 files: c.eaf.',
       '"ft" is a sentence field, so it must sit under the sentences. In 1 of 3 files: c.eaf.',
     ]);
@@ -436,7 +436,7 @@ describe('a batch whose files differ', () => {
     expect(
       english(validateBatch(result, { ...result.suggested, [utterance.key]: ROLES.OFF }))[0],
     ).toBe(
-      '8 of 9 files have no tier mapped to Sentences: f1.eaf, f2.eaf, f3.eaf, f4.eaf, f5.eaf and 3 more.',
+      '8 of 9 files have no tier set to Sentences: f1.eaf, f2.eaf, f3.eaf, f4.eaf, f5.eaf and 3 more.',
     );
   });
 
@@ -753,13 +753,13 @@ describe('the package with files that differ', () => {
     const choices = { roles: { value: { 'utterance:utt': ROLES.OFF } } };
     const described = await describeImport(files(), given({ from: 'eaf', choices }));
     expect(described.problems.map(english)).toEqual([
-      '1 of 3 files has no tier mapped to Sentences: c.eaf.',
+      '1 of 3 files has no tier set to Sentences: c.eaf.',
       '"wd" is words, so its parent tier must be sentences. In 1 of 3 files: c.eaf.',
       '"ft" is a sentence field, so it must sit under the sentences. In 1 of 3 files: c.eaf.',
     ]);
     await expect(
       convert(files(), given({ from: 'eaf', to: 'plaintext', choices })),
-    ).rejects.toThrow(/no tier mapped to Sentences: c\.eaf/);
+    ).rejects.toThrow(/no tier set to Sentences: c\.eaf/);
   });
 
   it('keeps a choice made on a row while files are added and removed', async () => {

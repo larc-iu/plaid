@@ -503,7 +503,7 @@ describe('two tiers of one layout answered into one field', () => {
     const nt = s.comparison.nodes.find((n) => n.baseName === 'nt').key;
     s = setName(s, nt, 'ft');
     expect(english(sessionProblems(s))).toEqual([
-      'These tiers are read into one field, “ft”: “ft”, “nt”. The values of one would replace the others’. Choose another field for all but one.',
+      'ft, nt: one field, “ft”. Give all but one another field.',
     ]);
     expect(sessionBuild(s, { media })).toBeNull();
     // The rows it is about, for the step that made it.
