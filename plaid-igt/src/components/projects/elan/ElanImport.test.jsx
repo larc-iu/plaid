@@ -564,6 +564,31 @@ describe('the ELAN import', () => {
     expect(document.activeElement?.id).toBe('elan-files-heading');
   });
 
+  it('says a recording a file names is not chosen, with no recording chosen at all', async () => {
+    const named = eaf().replace(
+      '<HEADER TIME_UNITS="milliseconds"/>',
+      '<HEADER TIME_UNITS="milliseconds"><MEDIA_DESCRIPTOR MEDIA_URL="file:///a.wav" MIME_TYPE="audio/x-wav"/></HEADER>',
+    );
+    view = await renderComponent(
+      <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
+        <Routes>
+          <Route path="/projects/:projectId/import-elan" element={<ImportElanWizard />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await view.step(settle);
+    const input = view.container.querySelector('input[type="file"]');
+    Object.defineProperty(input, 'files', {
+      value: [new File([named], 'a.eaf')],
+      configurable: true,
+    });
+    await view.step(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      for (let i = 0; i < 50 && !text().includes('a.eaf'); i += 1) await settle();
+    });
+    expect(text()).toContain('recording not chosen');
+  });
+
   it('asks before a reload, Back or a change of language loses the chosen files', async () => {
     expect(hasUnsavedDraft()).toBeNull();
     await open();

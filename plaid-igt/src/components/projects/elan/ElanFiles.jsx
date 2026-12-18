@@ -223,12 +223,11 @@ export const ElanFiles = ({
     );
   };
 
-  // A recording the file names and nobody chose. Said only beside recordings
-  // that were chosen: a batch of annotation files alone has nothing missing.
-  const anyRecording = (mediaFiles || []).length > 0;
+  // A recording the file names and nobody chose, said the same way whether
+  // or not other recordings were chosen, so that it never looks attached.
   const missingRow = (eaf, name, at = 0) => (
     <Row key={`missing:${at}:${name}`} nested icon={Film} name={name}>
-      {anyRecording && <span className={TONES.muted}>{t('recording not chosen')}</span>}
+      <span className={TONES.muted}>{t('recording not chosen')}</span>
     </Row>
   );
 
@@ -287,7 +286,7 @@ export const ElanFiles = ({
                       {t('{n, plural, one {# tier} other {# tiers}}', { n: eaf.tiers.length })}
                     </span>
                   )}
-                  {!recording && named && !several && anyRecording && (
+                  {!recording && named && !several && (
                     <span className={TONES.muted}>{t('recording not chosen')}</span>
                   )}
                   {mixed && (
