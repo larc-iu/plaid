@@ -160,14 +160,34 @@ const filesText = (files) =>
 /** Files, and a line saying which, for a question asked of some of them. */
 const filesLine = (q) => (q.groups > 1 ? filesText(q.files) : null);
 
-const StepTitle = ({ title, sub = null }) => (
+const StepTitle = ({ title, sub = null, help = null }) => (
   <div className="mb-3">
     <h2 className={cn(TYPE.section, 'outline-none')} tabIndex={-1}>
       {title}
     </h2>
     {sub && <p className="text-sm text-muted-foreground">{sub}</p>}
+    {help && <p className="mt-1 max-w-prose text-sm text-muted-foreground">{help}</p>}
   </div>
 );
+
+// What a step's choices are and why these are the ones listed.
+const spineHelp = (kind) =>
+  ({
+    [QUESTION.SENTENCES]: t(
+      'Each annotation on the tier you pick becomes one sentence with its times. Listed are the top tiers of your files. The tiers under the one you pick come next.',
+    ),
+    [QUESTION.WORDS]: t(
+      'Pick the tier with one annotation per word. Listed are the tiers directly under the sentence tier. With None, each sentence’s text is split into words at spaces.',
+    ),
+    [QUESTION.MORPHEMES]: t(
+      'Pick the tier with one annotation per morpheme. Listed are the tiers directly under the word tier. With None, words are imported without morphemes.',
+    ),
+  })[kind];
+const tierHelp = (level) =>
+  t(
+    '{level, select, Sentence {This tier has one annotation per sentence. It can become a sentence field, such as a translation, or be skipped.} Word {This tier has one annotation per word. It can become a word field or be skipped.} Morpheme {This tier has one annotation per morpheme. It can become a morpheme field or be skipped. The gloss and the part of speech also go into the vocabulary.} other {This tier can be imported with the sentences or skipped.}}',
+    { level: level ?? 'none' },
+  );
 
 /** Which tier holds the sentences, the words or the morphemes. */
 const SpineStep = ({ q, onAnswer }) => {
@@ -179,7 +199,7 @@ const SpineStep = ({ q, onAnswer }) => {
   return (
     <fieldset>
       <legend className="sr-only">{title}</legend>
-      <StepTitle title={title} sub={filesLine(q) ?? t('Which tier?')} />
+      <StepTitle title={title} sub={filesLine(q)} help={spineHelp(q.kind)} />
       <div className="flex flex-col gap-2">
         {q.candidates.map((c) => (
           <Option
@@ -208,7 +228,12 @@ const SpineStep = ({ q, onAnswer }) => {
 const SameStep = ({ q, onAnswer }) => (
   <fieldset>
     <legend className="sr-only">{t('Same tier?')}</legend>
-    <StepTitle title={t('Same tier?')} />
+    <StepTitle
+      title={t('Same tier?')}
+      help={t(
+        'These tiers sit in the same place in different files under different names. Merged, they are imported as one.',
+      )}
+    />
     <div className="mb-3 flex flex-col gap-2">
       {q.tiers.map((tier) => (
         <div key={tier.tier}>
@@ -288,7 +313,7 @@ const TierStep = ({ q, index, count, fields, own = {}, onAnswer }) => {
   return (
     <fieldset>
       <legend className="sr-only">{q.tier}</legend>
-      <StepTitle title={q.tier} sub={sub} />
+      <StepTitle title={q.tier} sub={sub} help={tierHelp(q.level)} />
       <div className="mb-3">
         <Examples values={q.examples} />
       </div>

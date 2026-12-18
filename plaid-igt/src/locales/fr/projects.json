@@ -176,7 +176,6 @@
   "Warnings copied": "Avertissements copiés",
   "Failures copied": "Échecs copiés",
   "What {name} becomes": "Ce que devient {name}",
-  "Which tier?": "Quel tier ?",
   "Word (whole)": "Mot (entier)",
   "all": "tous",
   "and {n} more, which Copy includes.": "et {n} de plus, que Copier inclut.",
@@ -232,5 +231,10 @@
   "Choose myself": "Choisir moi-même",
   "Add to “{name}”": "Ajouter à « {name} »",
   "{n, plural, one {# entry} other {# entries}}": "{n, plural, one {# entrée} other {# entrées}}",
-  "{n, plural, one {# new entry} other {# new entries}}, {m, plural, one {# morpheme linked to an entry already there} other {# morphemes linked to entries already there}}": "{n, plural, one {# nouvelle entrée} other {# nouvelles entrées}}, {m, plural, one {# morphème lié à une entrée existante} other {# morphèmes liés à des entrées existantes}}"
+  "{n, plural, one {# new entry} other {# new entries}}, {m, plural, one {# morpheme linked to an entry already there} other {# morphemes linked to entries already there}}": "{n, plural, one {# nouvelle entrée} other {# nouvelles entrées}}, {m, plural, one {# morphème lié à une entrée existante} other {# morphèmes liés à des entrées existantes}}",
+  "Each annotation on the tier you pick becomes one sentence with its times. Listed are the top tiers of your files. The tiers under the one you pick come next.": "Chaque annotation du tier choisi devient une phrase avec ses temps. Sont listés les tiers de premier niveau de vos fichiers. Les tiers placés sous celui que vous choisissez viennent ensuite.",
+  "Pick the tier with one annotation per word. Listed are the tiers directly under the sentence tier. With None, each sentence’s text is split into words at spaces.": "Choisissez le tier qui a une annotation par mot. Sont listés les tiers placés directement sous le tier des phrases. Avec Aucun, le texte de chaque phrase est coupé en mots aux espaces.",
+  "Pick the tier with one annotation per morpheme. Listed are the tiers directly under the word tier. With None, words are imported without morphemes.": "Choisissez le tier qui a une annotation par morphème. Sont listés les tiers placés directement sous le tier des mots. Avec Aucun, les mots sont importés sans morphèmes.",
+  "{level, select, Sentence {This tier has one annotation per sentence. It can become a sentence field, such as a translation, or be skipped.} Word {This tier has one annotation per word. It can become a word field or be skipped.} Morpheme {This tier has one annotation per morpheme. It can become a morpheme field or be skipped. The gloss and the part of speech also go into the vocabulary.} other {This tier can be imported with the sentences or skipped.}}": "{level, select, Sentence {Ce tier a une annotation par phrase. Il peut devenir un champ de phrase, comme une traduction, ou être ignoré.} Word {Ce tier a une annotation par mot. Il peut devenir un champ de mot ou être ignoré.} Morpheme {Ce tier a une annotation par morphème. Il peut devenir un champ de morphème ou être ignoré. La glose et la partie du discours vont aussi dans le vocabulaire.} other {Ce tier peut être importé avec les phrases ou ignoré.}}",
+  "These tiers sit in the same place in different files under different names. Merged, they are imported as one.": "Ces tiers occupent la même place dans des fichiers différents sous des noms différents. Fusionnés, ils sont importés comme un seul."
 }

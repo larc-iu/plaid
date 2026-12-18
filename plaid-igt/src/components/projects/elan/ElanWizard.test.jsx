@@ -190,7 +190,7 @@ describe('the ELAN wizard', () => {
     await openWith();
     await press('Next');
     expect(title()).toBe('Sentences');
-    expect(text()).toContain('Which tier?');
+    expect(text()).toContain('Each annotation on the tier you pick becomes one sentence');
     expect(checked()).toBe('utt 1 annotationhola amigos');
     expect(preview()).toContain('hola');
     expect(preview()).toContain('amigos');
