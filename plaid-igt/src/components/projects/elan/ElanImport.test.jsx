@@ -246,6 +246,29 @@ describe('the ELAN import', () => {
     expect(text()).not.toMatch(/layout/i);
   });
 
+  it('moves the focus to Previous when Next sentence reaches the last, never to the page', async () => {
+    const two = eaf()
+      .split('\n')
+      .filter((l) => !/TIER_ID="(wd|mb|ge)"/.test(l))
+      .join('\n')
+      .replace(
+        '<TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="1800"/>',
+        '<TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="1800"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="3000"/>',
+      )
+      .replace(
+        '</ALIGNABLE_ANNOTATION></ANNOTATION></TIER>',
+        '</ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a2" TIME_SLOT_REF1="t2" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>adios</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>',
+      );
+    await open([new File([two], 'a.eaf')]);
+    await toTab('Structure 1');
+    const nav = (name) => view.container.querySelector(`button[aria-label="${name}"]`);
+    if (nav('Next sentence').disabled) await click(nav('Previous sentence'));
+    nav('Next sentence').focus();
+    await click(nav('Next sentence'));
+    expect(nav('Next sentence').disabled).toBe(true);
+    expect(document.activeElement).toBe(nav('Previous sentence'));
+  });
+
   it('says no tier can be Glosses where none is on every morpheme', async () => {
     const plain = eaf()
       .split('\n')
@@ -537,6 +560,8 @@ describe('the ELAN import', () => {
     expect(text()).toContain('broken.eaf is damaged and cannot be read');
     expect(text()).not.toContain('cannot be played');
     expect(text()).toContain('a.eaf');
+    // The files chosen, the focus is on the Files heading, never the page.
+    expect(document.activeElement?.id).toBe('elan-files-heading');
   });
 
   it('asks before a reload, Back or a change of language loses the chosen files', async () => {

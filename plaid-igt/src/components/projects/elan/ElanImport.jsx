@@ -318,6 +318,24 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     (tab ?? section)?.focus({ preventScroll: true });
   }, [at, helper.firstRead]);
 
+  // Where a step's change took away the control that had the focus (files
+  // chosen or removed, Back, Import pressed, the import done), the focus goes
+  // to the step's next control, never to the page: the Files heading, Stop
+  // while importing, Open project when done.
+  useEffect(() => {
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (!lost) return;
+    const target =
+      run.status === 'done'
+        ? document.querySelector(`a[href$="${projectHref}"]`)
+        : run.running
+          ? document.querySelector('[data-import-stop]')
+          : at === 'files'
+            ? document.getElementById('elan-files-heading')
+            : null;
+    target?.focus({ preventScroll: true });
+  }, [at, tbl.files?.length, run.running, run.status, projectHref]);
+
   const handleFiles = async (picked) => {
     if (!picked || picked.length === 0) return;
     const { kept, refused: others } = withoutOthers(picked);
@@ -421,7 +439,9 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         }}
       >
         {fileInput}
-        <h2 className={cn(TYPE.section, 'mb-3')}>{t('Files')}</h2>
+        <h2 id="elan-files-heading" tabIndex={-1} className={cn(TYPE.section, 'mb-3 outline-none')}>
+          {t('Files')}
+        </h2>
         <div className="flex flex-col gap-3">
           <RefusedFiles
             names={refused}
@@ -702,7 +722,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               </Button>
               <span className="flex-1" />
               {run.running && (
-                <Button type="button" variant="outline" onClick={run.stop}>
+                <Button type="button" variant="outline" data-import-stop onClick={run.stop}>
                   <Square className="h-4 w-4" /> {t('Stop')}
                 </Button>
               )}

@@ -365,6 +365,15 @@ export const ElanInElan = ({
   );
   // Another stretch is seen from its start.
   const scroller = useRef(null);
+  // At the first or the last sentence the button pressed is disabled, and
+  // the focus goes to the other one once it is enabled, never to the page.
+  const prevButton = useRef(null);
+  const nextButton = useRef(null);
+  const focusAfter = useRef(null);
+  useEffect(() => {
+    focusAfter.current?.current?.focus();
+    focusAfter.current = null;
+  }, [index]);
   useEffect(() => {
     if (scroller.current) scroller.current.scrollLeft = 0;
   }, [stretch]);
@@ -427,7 +436,11 @@ export const ElanInElan = ({
               className="h-6 w-6"
               aria-label={t('Previous sentence')}
               disabled={index <= 0}
-              onClick={() => onIndex(index - 1)}
+              ref={prevButton}
+              onClick={() => {
+                if (index - 1 <= 0) focusAfter.current = nextButton;
+                onIndex(index - 1);
+              }}
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </Button>
@@ -438,7 +451,11 @@ export const ElanInElan = ({
               className="h-6 w-6"
               aria-label={t('Next sentence')}
               disabled={index >= sentences.length - 1}
-              onClick={() => onIndex(index + 1)}
+              ref={nextButton}
+              onClick={() => {
+                if (index + 1 >= sentences.length - 1) focusAfter.current = prevButton;
+                onIndex(index + 1);
+              }}
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </Button>
