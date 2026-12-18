@@ -502,9 +502,11 @@ function documentMedia(eaf, mediaByFile, mediaTracks, warnings) {
  * is the field Gloss (fieldOfMorphemeTier).
  */
 export const defaultFieldName = (node) => {
-  const flex = parseElanFlexTierName(nodeLabel(node));
+  // Tiers named after their participants give one field, of a fixed name.
+  const label = node.baseName || (node.tierIds?.length === 1 ? node.tierIds[0] : '(speaker tier)'); // i18n-ignore: a stored field name
+  const flex = parseElanFlexTierName(label);
   if (flex?.level === 'word' && flex.itemType === 'txt' && flex.ws) return nameKey(flex.ws);
-  return nameKey(fieldOfMorphemeTier(nodeLabel(node)));
+  return nameKey(fieldOfMorphemeTier(label));
 };
 
 /**
@@ -653,12 +655,18 @@ function tierSpeakers(tiers) {
     unnamed.length < 2
       ? new Set()
       : new Set(parts[0].filter((part) => parts.every((ps) => ps.includes(part))));
-  return new Map(
-    unnamed.map((t, i) => {
-      const left = parts[i].filter((part) => !shared.has(part)).join('-');
-      return [t.id, left || t.id];
-    }),
-  );
+  // What is left is cut from the name as written, its own separators kept.
+  const leftOf = (id) => {
+    const pieces = id.split(/([-_@.\s]+)/);
+    const kept = [];
+    for (let i = 0; i < pieces.length; i += 2) {
+      if (!pieces[i] || shared.has(pieces[i])) continue;
+      if (kept.length) kept.push(pieces[i - 1]);
+      kept.push(pieces[i]);
+    }
+    return kept.join('');
+  };
+  return new Map(unnamed.map((t) => [t.id, shared.size ? leftOf(t.id) || t.id : t.id]));
 }
 
 /**

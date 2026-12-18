@@ -171,6 +171,22 @@ describe('the counts', () => {
   });
 });
 
+describe('tiers named after their speakers', () => {
+  it('make a row named by their tier ids', () => {
+    const top = (id, v, from) =>
+      `<TIER TIER_ID="${id}" PARTICIPANT="${id}" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}1" TIME_SLOT_REF1="t${from}" TIME_SLOT_REF2="t${from + 1}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>`;
+    const file = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="10"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="910"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="1010"/></TIME_ORDER>
+${top('CHI', 'hola', 1)}${top('FA1', 'adios', 2)}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`;
+    const t = tableOf([['c.eaf', file]]);
+    expect(rowsOf(t).map((r) => r.label)).toEqual(['CHI, FA1']);
+  });
+});
+
 describe('a batch of files', () => {
   it('tells apart two files of one name chosen together, each with its own sentences', () => {
     const other = eaf()

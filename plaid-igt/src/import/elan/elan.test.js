@@ -1099,6 +1099,32 @@ describe('several tier trees in one file', () => {
     ]);
   });
 
+  it('names each tree’s speaker by what its tier name does not share, as written', () => {
+    const speakersOf = (xml) => {
+      const parsed = [readEaf(xml, 'x.eaf')];
+      const { nodes } = compareSchemas(parsed);
+      const roles = Object.fromEntries(
+        nodes.map((n) => [n.key, n.parentKey ? ROLES.OFF : ROLES.UTTERANCE]),
+      );
+      return buildElanDocuments(parsed, nodes, roles).documents[0].alignments.map((a) => a.speaker);
+    };
+    expect(speakersOf(twoTrees())).toEqual(['W', 'K', 'W']);
+    const named = (a, b) =>
+      eafXml({
+        types: { u: null },
+        tiers: [
+          { id: a, type: 'u', anns: [['a1', 'uno', 0, 1000]] },
+          { id: b, type: 'u', anns: [['b1', 'dos', 2000, 3000]] },
+        ],
+      });
+    // Nothing shared: each name whole, never re-joined.
+    expect(speakersOf(named('Trancrip 2', 'code_num_periodic'))).toEqual([
+      'Trancrip 2',
+      'code_num_periodic',
+    ]);
+    expect(speakersOf(named('Ana main_tx', 'Bo main_tx'))).toEqual(['Ana', 'Bo']);
+  });
+
   it('passes the batch gate with both trees mapped, in a file of its own (H8-1)', () => {
     // Two sentence tiers in ONE file read as "a different name in some files",
     // and the import stayed off with no word tier to choose.

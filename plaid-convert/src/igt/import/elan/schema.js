@@ -421,12 +421,15 @@ export const signatureOf = (nodes) =>
     .join('\n');
 
 /**
- * A human label for a node: the base name, else (a tier named after its
- * participant) its tier id where the row holds just one, else the
- * speaker-tier placeholder.
+ * A human label for a node: the base name, else (tiers named after their
+ * participants) their tier ids, the first three and an ellipsis for more.
  */
-export const nodeLabel = (node) =>
-  node.baseName || (node.tierIds?.length === 1 ? node.tierIds[0] : '(speaker tier)');
+const LABEL_IDS = 3;
+export const nodeLabel = (node) => {
+  if (node.baseName) return node.baseName;
+  const ids = [...new Set(node.tierIds ?? [])];
+  return `${ids.slice(0, LABEL_IDS).join(', ')}${ids.length > LABEL_IDS ? ', …' : ''}`;
+};
 
 // The roles that give a document its shape. A group has at most one tier in
 // each as suggested.
