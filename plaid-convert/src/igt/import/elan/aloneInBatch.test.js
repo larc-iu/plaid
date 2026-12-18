@@ -340,6 +340,13 @@ const FILES = {
       'W',
     ],
   ]),
+  // Two tiers of one speaker on the same times, and a translation on them
+  // (RP7 F2).
+  'two-on-times.eaf': eaf([
+    ['A-tx', 'top', null, [['los perros', 0, 900]], 'A'],
+    ['A-hand', 'top', null, [['PERRO', 0, 900]], 'A'],
+    ['A-ft', 'top', null, [['the dogs', 0, 900]], 'A'],
+  ]),
   'two-tops.eaf': eaf([
     [
       'AvisSam',
@@ -645,6 +652,20 @@ describe('a file in a batch', () => {
       [0, 0.9],
       [1, 1.9],
     ]);
+  });
+
+  it('puts a value on the times of two sentences on the first only, and says so', () => {
+    let t = tableOf(['two-on-times.eaf']);
+    const key = (label) => rowsOf(t).find((r) => r.label === label).key;
+    // The participant's prefix is not part of a row's name.
+    t = setRow(t, key('hand'), { becomes: BECOMES.SENTENCES });
+    expect(rowsOf(t).find((r) => r.label === 'ft').becomes).toBe(BECOMES.ON_SENTENCE);
+    const built = sessionBuild(tableSession(t), { media });
+    const doc = built.documents[0];
+    expect(doc.sentences.map((x) => x.fields.ft ?? null)).toEqual(['the dogs', null]);
+    expect(
+      doc.warnings.find((w) => w.values?.change?.kind === 'onTwoSentences')?.values.change.n,
+    ).toBe(1);
   });
 
   it('makes a top tier above the sentences a value of each where it has their times', () => {

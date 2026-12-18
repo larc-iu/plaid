@@ -1204,10 +1204,25 @@ function buildGroup(files, nodes, roles, options = {}) {
       }
       onTimes.set(node, at);
     }
+    // Each of those top tiers' annotations goes on one sentence: where two
+    // sentences have its times (two tiers of one speaker set to Sentences),
+    // the first in reading order, and the others are counted (onTwice).
+    const claimedBy = new Map();
+    const onTwice = new Map();
+    const claim = (top, ann, parentAnn) => {
+      if (!ann) return null;
+      const by = claimedBy.get(ann);
+      if (by === undefined) claimedBy.set(ann, parentAnn);
+      else if (by !== parentAnn) {
+        if (String(ann.value ?? '').trim()) onTwice.set(top, (onTwice.get(top) ?? 0) + 1);
+        return null;
+      }
+      return ann;
+    };
     const fieldValueOn = (parentAnn, parentTier, node) => {
       const timesKey = `${parentTier.participant ?? ''}\u0000${parentAnn.beginMs}\u0000${parentAnn.endMs}`;
       if (onTimes.has(node)) {
-        return onTimes.get(node).get(timesKey)?.value?.trim() ?? '';
+        return claim(node, onTimes.get(node).get(timesKey), parentAnn)?.value?.trim() ?? '';
       }
       let ann = parentAnn;
       let tier = parentTier;
@@ -1215,7 +1230,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       // through that tier's annotation on the sentence's times.
       const top = node.parentKey ? nodeByKey.get(node.parentKey) : null;
       if (top && onTimes.has(top) && node.stereotype === 'Symbolic_Association') {
-        const topAnn = onTimes.get(top).get(timesKey);
+        const topAnn = claim(top, onTimes.get(top).get(timesKey), parentAnn);
         if (!topAnn) return '';
         ann = topAnn;
         tier = tierOfAnnotation.get(topAnn.id) ?? tier;
@@ -1980,6 +1995,18 @@ function buildGroup(files, nodes, roles, options = {}) {
           ),
           CHANGE.UNPLACED_SEGMENTS,
           { n: unplacedSegments },
+        ),
+      );
+    }
+    for (const [node, n] of onTwice) {
+      docWarnings.push(
+        change(
+          message(
+            '{n, plural, one {# value} other {# values}} of {tier} {n, plural, one {has} other {have}} the times of two sentences. Each is imported on the first of them only.',
+            { tier: nodeLabel(node), n },
+          ),
+          CHANGE.ON_TWO_SENTENCES,
+          { n, names: [nodeLabel(node)] },
         ),
       );
     }

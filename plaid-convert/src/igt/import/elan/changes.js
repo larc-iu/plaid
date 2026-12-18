@@ -21,6 +21,7 @@ export const CHANGE = Object.freeze({
   STRAY_ANNOTATIONS: 'strayAnnotations',
   EMPTY_WORDS: 'emptyWords',
   SEVERAL_JOINED: 'severalJoined',
+  ON_TWO_SENTENCES: 'onTwoSentences',
   FIELD_WINS: 'fieldWins',
   RESPELLED: 'respelled',
   ALIGNED_BY_POSITION: 'alignedByPosition',

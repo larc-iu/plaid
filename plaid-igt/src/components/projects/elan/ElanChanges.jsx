@@ -40,6 +40,11 @@ const LINE = {
     t('{n, plural, one {# place: several values joined} other {# places: several values joined}}', {
       n,
     }),
+  [CHANGE.ON_TWO_SENTENCES]: (n) =>
+    t(
+      '{n, plural, one {# value on the times of two sentences: kept on the first} other {# values on the times of two sentences: kept on the first}}',
+      { n },
+    ),
   [CHANGE.FIELD_WINS]: (n) =>
     t(
       '{n, plural, one {# sentence: field tier value kept} other {# sentences: field tier values kept}}',
