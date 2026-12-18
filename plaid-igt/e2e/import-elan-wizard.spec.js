@@ -8,6 +8,7 @@ import {
   importAll,
   becomes,
   fieldName,
+  treesEaf,
 } from './elanWizard.js';
 
 // A small .eaf through the ELAN import, both ways in: a new project, created
@@ -134,4 +135,32 @@ test('browser Back from the table goes to the Files step with the files kept, an
   if (await box.count()) {
     expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
+});
+
+test('scrolled, the Import card stays below the app’s header', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('about:blank');
+  await seedAuth(page);
+  await openWizard(page, projectId);
+  const under = Array.from({ length: 12 }, (_, i) => `n${i}`);
+  await chooseFiles(page, [
+    file(
+      'many.eaf',
+      treesEaf([
+        { top: 'tx', under },
+        { top: 'tx2', under: under.map((n) => `${n}b`) },
+      ]),
+    ),
+  ]);
+  await toTable(page);
+  // Every section open, so the page is taller than the window.
+  for (const name of ['tx2']) {
+    const head = page.getByRole('button', { name: new RegExp(`^${name}, `) });
+    if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
+  }
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const heading = page.getByRole('heading', { name: 'Import', exact: true });
+  const box = await heading.boundingBox();
+  expect(box.y).toBeGreaterThanOrEqual(56);
 });

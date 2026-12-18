@@ -80,9 +80,10 @@ const OverviewNote = ({ structures, files }) => (
   </p>
 );
 
-// The room a sticky column keeps above and below it, in px (top-4 and a
-// margin of the same).
-const STICKY_ROOM = 32;
+// The room a sticky column keeps above and below it, in px: the app's
+// header band (h-14, itself sticky), a gap of 1rem under it, and a margin of
+// the same at the bottom.
+const STICKY_ROOM = 56 + 16 + 16;
 
 /**
  * Whether the element `ref` holds is no taller than the window, measured
@@ -664,7 +665,10 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       </div>
       <aside
         ref={aside}
-        className={cn('flex min-w-0 flex-col gap-4 lg:self-start', fits && 'lg:sticky lg:top-4')}
+        className={cn(
+          'flex min-w-0 flex-col gap-4 lg:self-start',
+          fits && 'lg:sticky lg:top-[4.5rem]',
+        )}
       >
         {/* The chat, a box of its own: nothing of it is in the table. */}
         {helper.service && (
