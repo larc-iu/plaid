@@ -322,7 +322,7 @@ function replay(w, { upTo = null } = {}) {
   const layouts = [];
   // The answers given to questions so far, by what the question looks like
   // (its kind, its tiers by name and its choices): a later layout's question
-  // that looks the same starts at that answer. A tier as its name.
+  // that looks the same starts at that answer.
   const carried = new Map();
   const carry = (sig, id, value) => {
     if (id in answers && !carried.has(sig)) carried.set(sig, value);
@@ -381,16 +381,22 @@ function replay(w, { upTo = null } = {}) {
       for (const r of under) offered[kind].add(r.key);
       const id = `${kind}:${layout}/${above.key}`;
       const suggestedHere = s.roles[above.key] === roles[above.key];
-      const sig = [kind, nodeLabel(above), ...under.map(nodeLabel)].join('\u0000');
+      // A tier as its name and type: two tiers of one name differ by type.
+      const named = (r) => `${nodeLabel(r)}\u0001${r.stereotype ?? ''}`;
+      const names = under.map(named);
+      const sig =
+        new Set(names).size === names.length
+          ? [kind, nodeLabel(above), ...names].join('\u0000')
+          : null;
       const preselected = carried.has(sig)
-        ? (under.find((r) => nodeLabel(r) === carried.get(sig))?.key ?? null)
+        ? (under.find((r) => named(r) === carried.get(sig))?.key ?? null)
         : kind === QUESTION.WORDS
           ? (likeliestWords(under)?.key ?? null)
           : (under.find((r) => s.roles[r.key] === role)?.key ??
             (suggestedHere ? null : under[0].key));
       const given = answers[id];
       const value = given === null || under.some((r) => r.key === given) ? given : preselected;
-      carry(sig, id, value ? nodeLabel(byKey.get(value)) : null);
+      if (sig) carry(sig, id, value ? named(byKey.get(value)) : null);
       const picked = ask({
         ...base,
         id,

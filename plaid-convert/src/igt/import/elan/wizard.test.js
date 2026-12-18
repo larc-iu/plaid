@@ -1245,7 +1245,12 @@ ${note ? '<TIER TIER_ID="note" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt"><ANN
     const other = first.candidates.find((c) => c.row !== first.preselected);
     const v = answer(w, first.id, other.row);
     const later = of(v, QUESTION.MORPHEMES)[1];
-    expect(later.candidates.find((c) => c.row === later.preselected)?.tier).toBe(other.tier);
+    // Two tiers named mb: the one of the same type.
+    const type = (q, row) => v.session.comparison.nodes.find((n) => n.key === row).stereotype;
+    expect(later.preselected).not.toBeNull();
+    expect(type(later, later.preselected)).toBe(type(first, other.row));
+    const kept = of(answer(w, first.id, first.preselected), QUESTION.MORPHEMES)[1];
+    expect(type(kept, kept.preselected)).toBe(type(first, first.preselected));
     // None carries too.
     const none = answer(w, first.id, null);
     expect(of(none, QUESTION.MORPHEMES)[1].preselected).toBeNull();
