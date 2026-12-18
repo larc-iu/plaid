@@ -128,7 +128,8 @@ const cut = (text, n) => {
  * @param options.replied  whether the turn answers the person's reply, which
  *   may change a row they set (applyTurn), where a first read leaves it
  * @returns {{task, data, schema, ids, files, group}}  `ids` maps a tier's
- *   short id to its row key. `files` are the group's files.
+ *   short id to its row key, and so the name of a tier no other shown shares.
+ *   `files` are the group's files.
  */
 export function turnRequest(
   t,
@@ -145,6 +146,11 @@ export function turnRequest(
     idOf.set(r.key, `t${i + 1}`);
   });
   const labelOf = new Map(rows.map((r) => [r.key, r.label]));
+  // A model now and then answers with a tier's name where its id is asked.
+  // A name only one tier shown has is taken as that tier.
+  const counts = new Map();
+  for (const r of rows) counts.set(r.label, (counts.get(r.label) ?? 0) + 1);
+  for (const r of rows) if (counts.get(r.label) === 1 && !ids.has(r.label)) ids.set(r.label, r.key);
   const tiers = (n) =>
     rows.map((r) => ({
       id: idOf.get(r.key),

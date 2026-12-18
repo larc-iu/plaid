@@ -119,6 +119,18 @@ describe('an answer', () => {
     expect(got.dropped).toEqual([]);
   });
 
+  it('takes a tier’s name in place of its id, where one tier shown has that name', () => {
+    const t = tableOf([['a.eaf', eaf()]]);
+    const r = turnRequest(t);
+    const got = applyTurn(
+      t,
+      { say: '', set: [{ tier: 'gl', becomes: 'glosses' }], noticed: [] },
+      r,
+    );
+    expect(got.set.map((x) => x.tier)).toEqual(['gl']);
+    expect(got.unknown).toBe(0);
+  });
+
   it('drops a setting a tier’s place does not offer, a tier not asked about, and a person’s row', () => {
     let t = tableOf([['a.eaf', eaf()]]);
     t = setRow(t, row(t, 'ps').key, { becomes: B.OUT });
