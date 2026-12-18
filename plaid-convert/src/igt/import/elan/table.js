@@ -423,6 +423,13 @@ export function rowsOf(t) {
                   : null)),
     };
   });
+  // Every row set to Glosses fills one gloss field: the project's, else the
+  // one named after the first such row, so two corpora's gloss tiers make one
+  // gloss line, the same on every import.
+  const firstGloss = out.find((r) => r.becomes === B.GLOSSES);
+  if (firstGloss && !t.options.glossField) {
+    for (const r of out) if (r.becomes === B.GLOSSES) r.name = firstGloss.name;
+  }
   rowsCache.set(t, out);
   return out;
 }

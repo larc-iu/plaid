@@ -124,6 +124,18 @@ describe('the rows', () => {
     expect(row(t, 'gl').name).toBe('Gloss');
   });
 
+  it('fill one gloss field from every row set to Glosses, named after the first', () => {
+    let t = tableOf([
+      ['a.eaf', eaf()],
+      ['b.eaf', eaf({ gl: 'ge' })],
+    ]);
+    t = setRow(t, keyOf(t, 'gl'), { becomes: B.GLOSSES });
+    t = setRow(t, keyOf(t, 'ge'), { becomes: B.GLOSSES });
+    expect([row(t, 'gl').name, row(t, 'ge').name]).toEqual(['gl', 'gl']);
+    expect(glossFields(tableSession(t))).toEqual(['gl']);
+    expect(sessionProblems(tableSession(t))).toEqual([]);
+  });
+
   it('start a tier kept in the project’s gloss field as Glosses, alone and in a batch', () => {
     expect(row(tableOf([['a.eaf', eaf()]], { glossField: 'Gloss' }), 'gl').becomes).toBe(
       B.ON_MORPHEME,
