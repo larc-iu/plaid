@@ -72,7 +72,7 @@ test('an .eaf with no word tier gets words without punctuation', async ({ page }
       buffer: eaf(["ama, k'a sipa. ¿tuni wari?", '(???) "puri", nina.']),
     },
   ]);
-  await toTable(page);
+  await toTable(page, ['Transcription']);
   await expect.poll(() => previewWords(page)).toEqual(['ama', 'k', 'a', 'sipa', 'tuni', 'wari']);
   await expect(page.getByText(/^1 document · 2 sentences · 8 words ·/)).toBeVisible();
   await importAll(page, 1);
@@ -103,7 +103,7 @@ test('an .eaf with no word tier gets words without punctuation', async ({ page }
   await chooseFiles(page, [
     { name: 'second.eaf', mimeType: 'text/xml', buffer: eaf(["¿k'a ama, kilu?"]) },
   ]);
-  await toTable(page);
+  await toTable(page, ['Transcription']);
   await expect.poll(() => previewWords(page)).toEqual(["k'a", 'ama', 'kilu']);
   await expect(page.getByText(/^1 document · 1 sentence · 3 words ·/)).toBeVisible();
   await importAll(page, 1);

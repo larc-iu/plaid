@@ -38,7 +38,8 @@ const eaf = ({
 };
 
 // The turns: the tiers are t1 (tx), t2 (wd) and t3 (ft or free) in each
-// request. Each answer has every property the page's schema requires, as
+// request. The first read sets t1, the sentences, which the import leaves
+// not chosen. Each answer has every property the page's schema requires, as
 // the service checks it against the schema and asks again on a mismatch:
 // `asks` true where `say` is a question, `noticed` empty unless given.
 const answer = (args) => ({
@@ -52,7 +53,10 @@ const answer = (args) => ({
 const SCRIPT = [
   answer({
     say: 'Is “hi friends” worth keeping?',
-    set: [{ tier: 't3', becomes: 'leave out' }],
+    set: [
+      { tier: 't1', becomes: 'sentences' },
+      { tier: 't3', becomes: 'leave out' },
+    ],
   }),
   answer({
     say: 'Then “hi friends” goes in Translation.',
@@ -65,7 +69,13 @@ const SCRIPT = [
 // makes a turn for each.
 // ELAN_ASSIST_SHOTS names a folder for screenshots.
 const TWO_KINDS = [
-  answer({ say: 'Is “hi friends” worth keeping?', set: [{ tier: 't3', becomes: 'leave out' }] }),
+  answer({
+    say: 'Is “hi friends” worth keeping?',
+    set: [
+      { tier: 't1', becomes: 'sentences' },
+      { tier: 't3', becomes: 'leave out' },
+    ],
+  }),
   answer({
     say: '“bye friends” goes in Translation.',
     set: [{ tier: 't3', becomes: 'on every sentence', name: 'Translation' }],
@@ -81,7 +91,10 @@ const TWO_KINDS = [
 const NOTICED = [
   answer({
     say: 'Does the sentence look right?',
-    set: [{ tier: 't3', becomes: 'on every sentence', name: 'Translation' }],
+    set: [
+      { tier: 't1', becomes: 'sentences' },
+      { tier: 't3', becomes: 'on every sentence', name: 'Translation' },
+    ],
     noticed: [{ what: 'Pause marks stand as words', example: '<p:>' }],
   }),
 ];
@@ -136,12 +149,12 @@ test('the assistant sets the ELAN import’s rows from its chat, a reply making 
       timeout: 60_000,
     });
     // What the turn set, from the settings applied, before its words.
-    await expect(chat).toContainText('Structure 1: ft set to “Leave out”.');
+    await expect(chat).toContainText('Pattern 1: tx set to “Sentences” and ft set to “Leave out”.');
     // The row, set and marked, the person's to change.
     // Left out after the table was shown, it stays in its place.
     await expect(becomes(page, 'ft')).toHaveValue('out');
     await expect(becomes(page, 'ft')).toBeEnabled();
-    await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(1);
+    await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(2);
     const preview = page.getByRole('region', { name: 'In Plaid' });
     await expect(preview.getByText('amigos', { exact: true })).toBeVisible();
     await expect(preview.getByText('hi friends')).toHaveCount(0);
@@ -220,13 +233,15 @@ test('the assistant takes two kinds of file one after the other with no click, a
 
     const chat = page.getByRole('region', { name: 'Assistant' });
     // Both turns, one after the other with no click, in one message, a line
-    // for each structure.
+    // for each pattern.
     await expect(chat.getByText('“bye friends” goes in Translation.')).toBeVisible({
       timeout: 60_000,
     });
     await expect(chat.getByText('Is “hi friends” worth keeping?')).toBeVisible();
-    await expect(chat.getByText(/^Structure 1: ft set to “Leave out”/)).toBeVisible();
-    await expect(chat.getByText(/^Structure 2: free set to “On every sentence”/)).toBeVisible();
+    await expect(chat).toContainText(
+      'Patterns 1 and 2: tx set to “Sentences”. Pattern 1: ft set to “Leave out”.',
+    );
+    await expect(chat).toContainText('Pattern 2: free set to “On every sentence”');
     await expect(page.getByRole('button', { name: /^Import/ })).toBeEnabled();
     await shoot(page, '6-after-turns');
 
@@ -239,12 +254,13 @@ test('the assistant takes two kinds of file one after the other with no click, a
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
     // The answer to the reply is shown, though it set nothing there.
     await expect(chat.getByText('Nothing to change here.')).toBeVisible({ timeout: 60_000 });
-    await expect(chat.getByText('Structure 2: no change.')).toBeVisible();
+    await expect(chat.getByText('Pattern 2: no change.')).toBeVisible();
     // The run over, the reply field has the focus back.
     await expect(chat.getByLabel('Reply')).toBeEnabled();
     await expect(chat.getByLabel('Reply')).toBeFocused();
     await expect(becomes(page, 'free')).toHaveValue('out');
-    await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(0);
+    // Only tx, the assistant's, keeps its mark in b.eaf's tab.
+    await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(1);
     await page.locator('[role="tab"][title="a.eaf"]').click();
     await expect(becomes(page, 'ft')).toHaveValue('onSentence');
     await expect(fieldName(page, 'ft')).toHaveValue('Translation');
@@ -326,11 +342,17 @@ test('what the assistant noticed is offered for cleanup, the Assistant tab openi
   }
 });
 
-// Four structures read one after the other, the third slowly: some
+// Four patterns read one after the other, the third slowly: some
 // reasoning, then an answer naming no tier, asked again, then the answer.
 const SLOW = { wait: 1500, pace: 700, pieces: 6 };
 const LIVE = [
-  answer({ say: '', set: [{ tier: 't3', becomes: 'leave out' }] }),
+  answer({
+    say: '',
+    set: [
+      { tier: 't1', becomes: 'sentences' },
+      { tier: 't3', becomes: 'leave out' },
+    ],
+  }),
   { content: 'Hmm.' },
   {
     ...answer({ say: '', set: [{ tier: 'nope', becomes: 'leave out' }] }),
@@ -341,7 +363,7 @@ const LIVE = [
   answer({ say: '', set: [] }),
 ];
 
-test('while the assistant first reads, each structure says how far its turn is, live from the service', async ({
+test('while the assistant first reads, each pattern says how far its turn is, live from the service', async ({
   page,
 }) => {
   skipUnlessAgent(test);
@@ -379,19 +401,24 @@ test('while the assistant first reads, each structure says how far its turn is, 
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     const waiting = page.locator('section[aria-label="Assistant"][aria-busy]');
     const state = (n) => waiting.locator(`li[data-structure="${n}"] > span:nth-child(3)`);
-    await expect(state(1)).toHaveText('done, 1 tier set', { timeout: 60_000 });
+    await expect(state(1)).toHaveText('done, 2 tiers set', { timeout: 60_000 });
+    await expect(
+      waiting.getByText(
+        'The assistant is inspecting your files and choosing a place in Plaid for each tier. You will review its choices next.',
+      ),
+    ).toBeVisible();
     await expect(state(2)).toHaveText('no answer (empty answer)', { timeout: 30_000 });
     await expect(state(3)).toHaveText('sent, no reply yet', { timeout: 30_000 });
     await expect(state(4)).toHaveText('waiting');
     await shoot(page, 'live-1-sent');
     await expect(state(3)).toHaveText(/^thinking, \d+ characters$/);
-    await expect(waiting.getByRole('status')).toHaveText('Structure 3: thinking');
+    await expect(waiting.getByRole('status')).toHaveText('Pattern 3: thinking');
     await shoot(page, 'live-2-thinking');
     await expect(state(3)).toHaveText(/^writing, \d+ characters$/, { timeout: 15_000 });
     await shoot(page, 'live-3-writing');
     await expect(state(3)).toHaveText('asking again', { timeout: 15_000 });
     await shoot(page, 'live-4-again');
-    // Seconds on the structure read alone.
+    // Seconds on the pattern read alone.
     await expect(waiting.locator('li[data-structure="3"] > span:nth-child(4)')).toHaveText(
       /^\d+ s$/,
     );

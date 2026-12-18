@@ -30,10 +30,25 @@ export const chooseFiles = async (page, files) => {
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
 };
 
-/** Go on from the files to the one screen of tiers. */
-export const toTable = async (page) => {
+/**
+ * Go on from the files to the one screen of tiers, and set the tiers of
+ * `sentences` to Sentences where they are not chosen, as a person does: the
+ * import sets only what ELAN states, never which tier holds the sentences.
+ */
+export const toTable = async (page, sentences = ['tx']) => {
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(page.getByRole('region', { name: 'In ELAN', exact: true })).toBeVisible();
+  await chooseSentences(page, sentences);
+};
+
+/** Each tier of `tiers` not chosen yet set to Sentences. */
+export const chooseSentences = async (page, tiers) => {
+  for (const tier of tiers) {
+    const menu = becomes(page, tier);
+    if ((await menu.count()) && (await menu.inputValue()) === '') {
+      await menu.selectOption('sentences');
+    }
+  }
 };
 
 /** Press Import and wait for the run to finish. */

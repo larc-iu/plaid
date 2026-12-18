@@ -30,13 +30,15 @@ test.afterAll(async () => {
   }
 });
 
-// The fixed rules: ref the sentences, wd the words, tx on every sentence.
+// ref set to the sentences and wd, in time under it, to the words, by
+// hand. tx, on each sentence, follows from ELAN's own structure, and the
+// sentences' text is chosen to come from the words.
 const toTiers = async (page, name) => {
   await chooseFiles(page, [{ name, mimeType: 'text/xml', buffer: eaf }]);
-  await toTable(page);
-  await expect(becomes(page, 'ref')).toHaveValue('sentences');
-  await expect(becomes(page, 'wd')).toHaveValue('words');
+  await toTable(page, ['ref']);
+  await becomes(page, 'wd').selectOption('words');
   await expect(becomes(page, 'tx')).toHaveValue('onSentence');
+  await page.getByLabel('Text of the sentences of ref', { exact: true }).selectOption('words');
 };
 
 const bodyOf = async (client, docId) => {
@@ -44,7 +46,7 @@ const bodyOf = async (client, docId) => {
   return raw.textLayers[0].text.body;
 };
 
-test('the text of a tier of ids is written from its words, and the screen says so in a counted line', async ({
+test('the text of a tier of ids is written from its words when chosen, and the screen says so in a counted line', async ({
   page,
 }) => {
   test.setTimeout(150_000);
@@ -62,7 +64,6 @@ test('the text of a tier of ids is written from its words, and the screen says s
   const line = page.getByRole('button', { name: '1 sentence: text made by joining its words' });
   await line.click();
   await expect(line.locator('xpath=following-sibling::ul[1]')).toHaveText('ref · k.eaf');
-  await expect(page.getByText('Text from this tier')).toHaveCount(0);
   await importAll(page, 1);
   // The finished view says the same, the file named as before.
   await page.getByRole('button', { name: /^Changes on import \(\d+\)$/ }).click();

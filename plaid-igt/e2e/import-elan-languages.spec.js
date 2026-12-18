@@ -33,7 +33,7 @@ test.afterAll(async () => {
 const addFile = async (page, name, tierId) => {
   await openWizard(page, projectId);
   await chooseFiles(page, [{ name, mimeType: 'text/xml', buffer: eaf(tierId, 'ama sipa') }]);
-  await toTable(page);
+  await toTable(page, [tierId]);
   await importAll(page, 1);
 };
 
@@ -49,7 +49,7 @@ test('Add documents from ELAN records the languages its tiers declare, keys as t
   await chooseFiles(page, [
     { name: 'first.eaf', mimeType: 'text/xml', buffer: eaf('Transcription', 'ama') },
   ]);
-  await toTable(page);
+  await toTable(page, ['Transcription']);
   await importAll(page, 1);
 
   // A record there and empty: the tiers' language is recorded over it.

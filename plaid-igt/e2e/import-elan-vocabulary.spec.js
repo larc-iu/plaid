@@ -129,17 +129,13 @@ const linked = async (client, documentId, vocab) => {
   });
 };
 
-// Not preselected in a new project: the person sets ge to Glosses. Where
-// the project's gloss field is ge, ge starts as Glosses.
-const setGloss = async (page, { preset = false } = {}) => {
+// Never preselected, also where the project's gloss field is ge: the
+// person sets ge to Glosses.
+const setGloss = async (page) => {
   await toTable(page);
-  if (preset) {
-    await expect(becomes(page, 'ge')).toHaveValue('glosses');
-  } else {
-    await expect(becomes(page, 'ge')).not.toHaveValue('glosses');
-    await expect(page.getByText('Needs a tier set to Glosses')).toBeVisible();
-    await becomes(page, 'ge').selectOption('glosses');
-  }
+  await expect(becomes(page, 'ge')).not.toHaveValue('glosses');
+  await expect(page.getByText('Needs a tier set to Glosses')).toBeVisible();
+  await becomes(page, 'ge').selectOption('glosses');
   await shoot(page, '1-gloss-set');
 };
 
@@ -203,11 +199,11 @@ test('glossed morphemes make a vocabulary in the same import, and a second impor
   await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
   await shoot(page, '4-document');
 
-  // The same project again: ge starts as Glosses, fills the field the first
+  // The same project again: ge set to Glosses fills the field the first
   // import made, and the entries already there are linked to.
   await openWizard(page, projectId);
   await chooseFiles(page, [file('second.eaf', SECOND)]);
-  await setGloss(page, { preset: true });
+  await setGloss(page);
   await expect(page.getByRole('checkbox', { name: `Add to “${name}”` })).toBeChecked();
   await expect(
     page.getByText('1 new entry, 3 morphemes linked to entries already there', { exact: true }),

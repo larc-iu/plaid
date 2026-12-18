@@ -41,7 +41,7 @@ ${wTier}
 const file = (name, buffer) => ({ name, mimeType: 'text/xml', buffer });
 
 // Two top tiers, ID and Pause, Pause left blank in one file: one tree shape,
-// in which Pause, the tier of more annotations, is the sentences.
+// in which Pause is set to the sentences and ID to a value of each.
 const pauses = (values) => {
   const slots = values
     .map(
@@ -89,7 +89,7 @@ test('files whose tiers differ are each shown, and every file is imported', asyn
     file('b.eaf', eaf('Phrase', 'field')),
     file('c.eaf', eaf('utterance')),
   ]);
-  await toTable(page);
+  await toTable(page, ['Phrase', 'utterance']);
   await expect(page.getByText(/^3 documents · 3 sentences/)).toBeVisible();
   await importAll(page, 3);
   const docs = await client.projects.listDocuments(projectId);
@@ -98,7 +98,7 @@ test('files whose tiers differ are each shown, and every file is imported', asyn
   // Added to the project: the same differences.
   await openWizard(page, projectId);
   await chooseFiles(page, [file('d.eaf', eaf('Phrase', 'field')), file('e.eaf', eaf('utterance'))]);
-  await toTable(page);
+  await toTable(page, ['Phrase', 'utterance']);
   await expect(page.getByText(/^2 documents · 2 sentences/)).toBeVisible();
   await importAll(page, 2);
   expect((await client.projects.listDocuments(projectId)).map((d) => d.name).sort()).toEqual([
@@ -123,83 +123,14 @@ test('a file that will import with no sentences is named before the import, whic
     file('y.eaf', pauses(['ah', 'oh', 'eh'])),
     file('z.eaf', pauses(['', '', ''])),
   ]);
-  await toTable(page);
+  await toTable(page, ['Pause']);
+  await becomes(page, 'ID').selectOption('onSentence');
   // Said outside the fold: the file imports as an empty document.
   await page.getByRole('button', { name: '1 file without sentences' }).click();
   await expect(page.getByText('z.eaf', { exact: true })).toBeVisible();
   await importAll(page, 3);
   const docs = await makeClient().projects.listDocuments(projectId);
   expect(docs.map((d) => d.name).sort()).toEqual(['x', 'y', 'z']);
-});
-
-// REV2-TIERGATE S1: three files with Pause filled, where Pause is the
-// sentences, and two with ID filled and a third tier, where ID is. Removing
-// two Pause files leaves each set of files with its own suggestion.
-const topTiers = (tiers) => {
-  let slots = '';
-  let n = 0;
-  const body = tiers
-    .map(([id, values]) => {
-      const anns = values
-        .map((v, i) => {
-          const a = `t${n++}`;
-          const b = `t${n++}`;
-          slots += `<TIME_SLOT TIME_SLOT_ID="${a}" TIME_VALUE="${i * 1000}"/><TIME_SLOT TIME_SLOT_ID="${b}" TIME_VALUE="${i * 1000 + 900}"/>`;
-          return `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}${i}" TIME_SLOT_REF1="${a}" TIME_SLOT_REF2="${b}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
-        })
-        .join('');
-      return `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="utt">${anns}</TIER>`;
-    })
-    .join('');
-  return Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
-<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
-<HEADER TIME_UNITS="milliseconds"/>
-<TIME_ORDER>${slots}</TIME_ORDER>
-${body}
-<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
-</ANNOTATION_DOCUMENT>`);
-};
-
-test('removing files gives every set of files its own suggestion, never another’s', async ({
-  page,
-}) => {
-  test.setTimeout(150_000);
-  await page.goto('about:blank');
-  await seedAuth(page);
-  const paused = (name) =>
-    file(
-      name,
-      topTiers([
-        ['ID', ['1', '2']],
-        ['Pause', ['uh', 'um', 'hm']],
-      ]),
-    );
-  const noted = (name) =>
-    file(
-      name,
-      topTiers([
-        ['ID', ['uno dos', 'tres cuatro']],
-        ['Pause', ['uh']],
-        ['Extra', ['x']],
-      ]),
-    );
-  const projectId = await newElanProject(page, `elan two shapes ${Date.now()}`);
-  projectIds.push(projectId);
-  await chooseFiles(page, [
-    paused('p1.eaf'),
-    paused('p2.eaf'),
-    paused('p3.eaf'),
-    noted('n1.eaf'),
-    noted('n2.eaf'),
-  ]);
-  await page.getByRole('button', { name: 'Remove p1.eaf' }).click();
-  await page.getByRole('button', { name: 'Remove p2.eaf' }).click();
-  await toTable(page);
-  // The noted files' ID stays their sentences, two each, and p3's Pause three.
-  await expect(page.getByText(/^3 documents · 7 sentences/)).toBeVisible();
-  await importAll(page, 3);
-  const docs = await makeClient().projects.listDocuments(projectId);
-  expect(docs.map((d) => d.name).sort()).toEqual(['n1', 'n2', 'p3']);
 });
 
 // Two files shaped as two DoReCo corpora are, made up: sentences `ref` in
@@ -288,14 +219,19 @@ test('two kinds of file that differ under the words each get their own morphemes
   const projectId = await newElanProject(page, `elan under the words ${Date.now()}`);
   projectIds.push(projectId);
   await chooseFiles(page, [file('s.eaf', timed(false)), file('m.eaf', timed(true))]);
-  await toTable(page);
-  // Each structure in its own tab, its files in the tab's title: m.eaf's mb
-  // is the morphemes, and s.eaf's tier of sounds is not.
+  await toTable(page, ['ref']);
+  // Each pattern in its own tab, its files in the tab's title. A tier in
+  // time under another is not chosen: wd set to the words, m.eaf's mb to
+  // the morphemes, and the tiers of sounds left out.
   const tab = (name) => page.locator(`[role="tab"][title="${name}"]`);
+  await becomes(page, 'wd').selectOption('words');
   await tab('m.eaf').click();
-  await expect(becomes(page, 'mb')).toHaveValue('morphemes');
+  await becomes(page, 'mb').selectOption('morphemes');
+  await expect(becomes(page, 'gl')).toHaveValue('onMorpheme');
+  await page.getByRole('button', { name: 'Leave out the rest' }).click();
   await tab('s.eaf').click();
-  await expect(becomes(page, 'ph')).not.toHaveValue('morphemes');
+  await page.getByRole('button', { name: 'Leave out the rest' }).click();
+  await expect(becomes(page, 'ph')).toHaveValue('out');
   await importAll(page, 2);
   const client = makeClient();
   const docs = await client.projects.listDocuments(projectId);
@@ -325,7 +261,7 @@ test('a tier of one file alone is shown on arrival, with the count of its files'
     file('b.eaf', eaf('Phrase')),
     file('c.eaf', eaf('Phrase', 'field')),
   ]);
-  await toTable(page);
+  await toTable(page, ['Phrase']);
   await expect(page.getByRole('tab', { name: 'Overview', selected: true })).toBeVisible();
   await expect(becomes(page, 'w')).toBeVisible();
   const count = page.getByText('1 of 3 files', { exact: true });
@@ -349,7 +285,7 @@ test('past 25 rows the Overview opens only the section of the top tier in the mo
     file('b.eaf', big),
     file('c.eaf', treesEaf([{ top: 'ref', under: names('r', 10) }])),
   ]);
-  await toTable(page);
+  await toTable(page, ['Utt', 'ref']);
   const utt = page.getByRole('button', { name: /^Utt, 20 tiers/ });
   const ref = page.getByRole('button', { name: /^ref, 11 tiers/ });
   await expect(utt).toHaveAttribute('aria-expanded', 'true');
@@ -399,7 +335,7 @@ const headerGaps = (page) =>
     return out;
   });
 
-test('the Overview’s and a Structure tab’s header labels start where their columns do', async ({
+test('the Overview’s and a Pattern tab’s header labels start where their columns do', async ({
   page,
 }) => {
   await seedAuth(page);
@@ -412,7 +348,7 @@ test('the Overview’s and a Structure tab’s header labels start where their c
     file('b.eaf', big),
     file('c.eaf', treesEaf([{ top: 'ref', under: names('r', 10) }])),
   ]);
-  await toTable(page);
+  await toTable(page, ['Utt', 'ref']);
   for (const width of [1280, 1000]) {
     await page.setViewportSize({ width, height: 900 });
     // ref folded, Utt open: the header against the first row shown.
@@ -424,7 +360,7 @@ test('the Overview’s and a Structure tab’s header labels start where their c
     expect(overview.map((g) => g.label)).toEqual(['Tier', 'Example', 'Files', 'Becomes']);
     for (const g of overview)
       expect(Math.abs(g.gap), `${g.label} at ${width}`).toBeLessThanOrEqual(1);
-    await page.getByRole('tab', { name: /^Structure 1/ }).click();
+    await page.getByRole('tab', { name: /^Pattern 1/ }).click();
     await expect
       .poll(async () => (await headerGaps(page)).map((g) => g.label))
       .toEqual(['Tier', 'Becomes']);
@@ -439,9 +375,9 @@ test('the Overview’s and a Structure tab’s header labels start where their c
     .poll(async () => (await headerGaps(page)).map((g) => g.label))
     .toEqual(['Tier', 'Example', 'Files', 'Becomes']);
   await page.screenshot({ path: `${shots}/header-1280-overview.png` });
-  await page.getByRole('tab', { name: /^Structure 1/ }).click();
+  await page.getByRole('tab', { name: /^Pattern 1/ }).click();
   await expect.poll(async () => (await headerGaps(page)).length).toBe(2);
-  await page.screenshot({ path: `${shots}/header-1280-structure.png` });
+  await page.screenshot({ path: `${shots}/header-1280-pattern.png` });
 });
 
 test('a top tier with no text set to Sentences stays in place with its problem, never in the closed fold', async ({
@@ -459,7 +395,7 @@ test('a top tier with no text set to Sentences stays in place with its problem, 
       ),
   );
   await chooseFiles(page, [file('a.eaf', blank), file('b.eaf', eaf('Phrase'))]);
-  await toTable(page);
+  await toTable(page, ['Phrase']);
   await becomes(page, 'code').selectOption('sentences');
   await expect(page.getByText(/.code. holds no text/).first()).toBeVisible();
   await expect(becomes(page, 'code')).toBeVisible();
@@ -497,7 +433,7 @@ const boxWidths = (page) =>
 const narrowBoxes = (boxes) =>
   boxes.filter((b) => b.width < 1.5 * b.em || (!b.clipped && b.width < b.needs));
 
-test('a Structure tab gives every annotation its text’s width, a long pause never eating the row', async ({
+test('a Pattern tab gives every annotation its text’s width, a long pause never eating the row', async ({
   page,
 }) => {
   await seedAuth(page);
@@ -525,7 +461,9 @@ test('a Structure tab gives every annotation its text’s width, a long pause ne
 </ANNOTATION_DOCUMENT>`;
   await chooseFiles(page, [file('pause.eaf', Buffer.from(xml))]);
   await toTable(page);
-  await page.getByRole('tab', { name: /^Structure 1/ }).click();
+  // A tier in time under the sentences is not chosen.
+  await becomes(page, 'wd').selectOption('words');
+  await page.getByRole('tab', { name: /^Pattern 1/ }).click();
   const shots = process.env.ELAN_HEADER_SHOTS || test.info().outputDir;
   for (const width of [1280, 1000]) {
     await page.setViewportSize({ width, height: 800 });
@@ -546,7 +484,7 @@ test('a Structure tab gives every annotation its text’s width, a long pause ne
   }
 });
 
-test('a setting that reaches another structure by the tier’s name is said there, and can be kept to one', async ({
+test('a setting that reaches another pattern by the tier’s name is said there, and can be kept to one', async ({
   page,
 }) => {
   test.setTimeout(150_000);
@@ -555,7 +493,7 @@ test('a setting that reaches another structure by the tier’s name is said ther
   const projectId = await newElanProject(page, `elan followed ${Date.now()}`);
   projectIds.push(projectId);
   // g, on every word, under a words tier named wd in one file and words in
-  // the other: two rows of one name, in two structures.
+  // the other: two rows of one name, in two patterns.
   const worded = (wd) =>
     Buffer.from(
       eaf('Phrase', 'words')
@@ -567,7 +505,7 @@ test('a setting that reaches another structure by the tier’s name is said ther
         ),
     );
   await chooseFiles(page, [file('a.eaf', worded('wd')), file('b.eaf', worded('words'))]);
-  await toTable(page);
+  await toTable(page, ['Phrase']);
   const tab = (name) => ({
     click: () =>
       expect(async () => {
@@ -576,16 +514,16 @@ test('a setting that reaches another structure by the tier’s name is said ther
         await expect(el).toHaveAttribute('aria-selected', 'true', { timeout: 1000 });
       }).toPass(),
   });
-  await tab('Structure 1').click();
+  await tab('Pattern 1').click();
   const was = await becomes(page, 'g').inputValue();
   await becomes(page, 'g').selectOption('out');
-  await expect(page.getByText('Also set in Structure 2.')).toBeVisible();
-  await tab('Structure 2').click();
+  await expect(page.getByText('Also set in Pattern 2.')).toBeVisible();
+  await tab('Pattern 2').click();
   await expect(becomes(page, 'g')).toHaveValue('out');
-  await tab('Structure 1').click();
-  await page.getByRole('button', { name: 'Set in this structure only' }).click();
-  await expect(page.getByText('Also set in Structure 2.')).toHaveCount(0);
+  await tab('Pattern 1').click();
+  await page.getByRole('button', { name: 'Set in this pattern only' }).click();
+  await expect(page.getByText('Also set in Pattern 2.')).toHaveCount(0);
   await expect(becomes(page, 'g')).toHaveValue('out');
-  await tab('Structure 2').click();
+  await tab('Pattern 2').click();
   await expect(becomes(page, 'g')).toHaveValue(was);
 });
