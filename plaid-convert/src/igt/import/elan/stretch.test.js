@@ -35,6 +35,16 @@ const THREE = file(
 );
 
 describe('a stretch', () => {
+  it('counts no blank sentence with nothing under it, as the import skips it', () => {
+    const f = file(
+      { t1: 0, t2: 1000, t3: 2000, t4: 3000 },
+      `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', 'a')}${timed('a2', 't2', 't3', '')}${timed('a3', 't3', 't4', ' ')}</TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx">${ref('w1', 'a1', 'a')}${ref('w2', 'a3', 'b')}</TIER>`,
+    );
+    // a2 is blank with nothing under it, a3 blank with a word under it.
+    expect(sentencesOf(f, ['tx']).map((s) => s.id)).toEqual(['a1', 'a3']);
+  });
+
   it('holds the sentences in time order, and each tier’s annotations along it', () => {
     const sentences = sentencesOf(THREE, ['tx']);
     expect(sentences.map((s) => s.id)).toEqual(['a1', 'a2', 'a3']);

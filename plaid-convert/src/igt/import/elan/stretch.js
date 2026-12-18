@@ -117,16 +117,31 @@ function indexOf(file) {
 /**
  * The sentences of a file: the annotations of its tiers `tierIds`, earliest
  * first (those with no times after, in file order), each `{id, tier, value,
- * begin, end}`, times in milliseconds or null.
+ * begin, end}`, times in milliseconds or null. A blank annotation with
+ * nothing under it is none, as the import skips it.
  */
 export function sentencesOf(file, tierIds) {
   const ids = new Set(tierIds);
-  const { timeAt } = indexOf(file);
+  const { timeAt, children, placed } = indexOf(file);
+  const childTiers = new Map();
+  for (const t of file.tiers) {
+    if (t.parentRef) childTiers.set(t.parentRef, [...(childTiers.get(t.parentRef) ?? []), t.id]);
+  }
+  // Whether anything sits under `a` of `tier`: an annotation referring to it,
+  // or one of a child tier within its times.
+  const holds = (a, tier, begin, end) =>
+    (childTiers.get(tier.id) ?? []).some(
+      (c) =>
+        children.has(`${a.id}\u0000${c}`) ||
+        (begin != null &&
+          placed.some((p) => p.tier === c && p.span[0] >= begin && p.span[1] <= end)),
+    );
   const out = [];
   file.tiers.forEach((tier) => {
     if (!ids.has(tier.id)) return;
     for (const a of tier.annotations) {
       const [begin, end] = timesOf(a, timeAt);
+      if (!String(a.value ?? '').trim() && !holds(a, tier, begin, end)) continue;
       out.push({
         id: a.id,
         tier: tier.id,
