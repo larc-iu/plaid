@@ -38,8 +38,17 @@ const eaf = ({
 };
 
 // The turns: the tiers are t1 (tx), t2 (wd) and t3 (ft or free) in each
-// request.
-const answer = (args) => ({ calls: [{ name: 'answer', arguments: args }] });
+// request. Each answer has every property the page's schema requires, as
+// the service checks it against the schema and asks again on a mismatch:
+// `asks` true where `say` is a question, `noticed` empty unless given.
+const answer = (args) => ({
+  calls: [
+    {
+      name: 'answer',
+      arguments: { asks: args.say.endsWith('?'), noticed: [], ...args },
+    },
+  ],
+});
 const SCRIPT = [
   answer({
     say: 'Is “hi friends” worth keeping?',
