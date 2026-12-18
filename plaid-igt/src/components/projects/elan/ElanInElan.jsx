@@ -9,7 +9,7 @@
 // one file.
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
 import { listOf, t } from '@ui/lib/i18n.js';
@@ -559,10 +559,11 @@ export const ElanInElan = ({
               className="sticky start-0 flex items-center gap-1.5 px-2 py-1.5 text-start text-[#555] hover:underline"
               onClick={() => setOpen((o) => !o)}
             >
+              {/* Right when closed, down when open, as a section's. */}
               {open ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
                 <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
               )}
               <span>
                 {t('{n, plural, one {# tier left out} other {# tiers left out}}', {
