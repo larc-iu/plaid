@@ -309,7 +309,7 @@ ${speaker('B', wordEaf('B'))}
     expect(row(got.table, 'ps')).toMatchObject({ becomes: B.OUT, by: BY.ASSISTANT });
   });
 
-  it('says what could not be set: a choice it does not offer, a person’s row, a tier never asked about', () => {
+  it('says what could not be set: a choice it does not offer, a person’s row on a first read, a tier never asked about', () => {
     let t = three();
     t = setRow(t, row(t, 'ps').key, { becomes: B.ON_WORD, name: 'pos' });
     const r = turnRequest(t);
@@ -332,5 +332,30 @@ ${speaker('B', wordEaf('B'))}
     // The model's sentence is kept whole beside what the page says.
     expect(got.say).toBe('Done, I left out ps.');
     expect(row(got.table, 'ps')).toMatchObject({ becomes: B.ON_WORD, by: BY.PERSON });
+    // A turn answering the person's reply follows it, on their row too.
+    const asked = turnRequest(t, { replied: true });
+    expect(asked.data.replied).toBe(true);
+    const followed = applyTurn(
+      t,
+      { say: 'x', set: [{ tier: id('ps'), becomes: 'leave out' }] },
+      asked,
+    );
+    expect(followed.set.map((x) => x.tier)).toEqual(['ps']);
+    expect(row(followed.table, 'ps')).toMatchObject({ becomes: B.OUT, by: BY.ASSISTANT });
+  });
+
+  it('is never the person’s for a project that already holds these tiers or a field of its name', () => {
+    // The project's own fields name the row's field (as a project that
+    // imported these files before), and the same tier in other files.
+    const t = addFiles(
+      startTable({
+        fields: { Sentence: [], Word: ['ps'], Morpheme: [] },
+        schema: { namesFor: (nodes) => Object.fromEntries(nodes.map((n) => [n.key, 'ps'])) },
+      }),
+      ['a.eaf', 'b.eaf', 'c.eaf'].map((name) => readEaf(file(), name)),
+    );
+    expect(rowsOf(t).every((r) => r.by === null)).toBe(true);
+    const r = turnRequest(t);
+    expect(r.data.tiers.some((x) => x.fixed)).toBe(false);
   });
 });

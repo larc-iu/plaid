@@ -102,7 +102,7 @@ export const LEFT_OUT = Object.freeze({
   NOT_SENTENCES: 'notSentences',
 });
 
-/** Who set a row: an assistant, or a person (whose rows no assistant changes). */
+/** Who set a row: an assistant, or a person (whose rows an assistant changes only when answering their reply). */
 export const BY = Object.freeze({ PERSON: 'person', ASSISTANT: 'assistant' });
 
 /**
@@ -326,15 +326,16 @@ export const rowOf = (t, key) => rowsOf(t).find((r) => r.key === key) ?? null;
 /**
  * Set a row: `{becomes, name}`, `name` for a setting that takes one (kept
  * from before when not given). By a person unless said: a row a person set
- * is never changed by an assistant (`by: BY.ASSISTANT` throws for it).
+ * is changed by an assistant only on a turn answering the person's reply
+ * (`overPerson`), else `by: BY.ASSISTANT` throws for it.
  * Throws for a row the table does not have or a setting its place does not
  * offer.
  */
-export function setRow(t, key, { becomes, name }, { by = BY.PERSON } = {}) {
+export function setRow(t, key, { becomes, name }, { by = BY.PERSON, overPerson = false } = {}) {
   const r = rowOf(t, key);
   if (!r) throw new Error(`No tier ${key}`);
   if (!r.choices.includes(becomes)) throw new Error(`Not a choice for ${r.label}: ${becomes}`);
-  if (by === BY.ASSISTANT && t.by[key] === BY.PERSON) {
+  if (by === BY.ASSISTANT && t.by[key] === BY.PERSON && !overPerson) {
     throw new Error(`${r.label} was set by a person`);
   }
   if (name != null && typeof name !== 'string') throw new Error(`Not a name: ${name}`);

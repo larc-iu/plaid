@@ -64,9 +64,10 @@ The data:
   - on every morpheme, on every word, on every sentence: a value on each one, such as a translation or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, or a short new one.
   - times only, spelling, morpheme type: offered where the files' structure gave them.
   - leave out: not imported, for a tier with nothing worth keeping, such as single sounds, timing marks or one language name for the whole file.
-  - \`fixed\`: the person set this tier. Never set it: when the person asks you to change it, tell them they can change it in the table.
+  - \`fixed\`: the person set this tier. Change it only when the person asks for that in their reply (\`replied\` is true).
   - \`severalPerUnit\`: the tier has more than one value under one annotation of the tier above it. As a value on each unit, its values there are joined with a space.
   - \`speakers\`: how many speakers have this tier, all set alike.
+- \`replied\`: true when this turn answers the person's reply.
 - \`files\`: a few names of these files, and \`moreFiles\`, how many others. Other files with other tiers come on other turns.
 - \`conversation\`: this exchange so far, oldest first. An entry of yours has \`set\`, what your answer changed, and \`notSet\`, the tiers it named that could not be set.
 
@@ -109,10 +110,15 @@ const cut = (text, n) => {
  * @param options.conversation  the turns so far, oldest first, as turnEntry
  *   and personEntry make them
  * @param options.language  the interface's language code ('en', 'fr')
+ * @param options.replied  whether the turn answers the person's reply, which
+ *   may change a row they set (applyTurn), where a first read leaves it
  * @returns {{task, data, schema, ids, files, group}}  `ids` maps a tier's
  *   short id to its row key. `files` are the group's files.
  */
-export function turnRequest(t, { group = 0, conversation = [], language = 'en' } = {}) {
+export function turnRequest(
+  t,
+  { group = 0, conversation = [], language = 'en', replied = false } = {},
+) {
   const groups = groupsOf(t);
   const g = groups[group] ?? { id: null, files: [], rows: [], speakers: {} };
   const mine = new Set(g.rows);
@@ -188,6 +194,7 @@ export function turnRequest(t, { group = 0, conversation = [], language = 'en' }
     task: TURN_TASK,
     data: {
       language,
+      replied,
       ...files,
       fields,
       entryFields: [...(t.options.entryFields ?? [])],
@@ -198,6 +205,7 @@ export function turnRequest(t, { group = 0, conversation = [], language = 'en' }
     ids,
     files: g.files,
     group: g.id,
+    replied,
   });
   // Over the limit, the conversation goes first down to its last exchange,
   // then the examples down to one a tier, then the rest of the conversation.
@@ -225,7 +233,7 @@ export const requestChars = ({ task, data, schema }) =>
  *   lists each setting in effect once all are put on, in table order, as
  *   `{key, tier, becomes, name}`, `tier` the tier's name. `dropped` lists
  *   the tiers asked about whose setting did not land (a choice the row does
- *   not offer, a row the person set), by name, each once. `unknown` counts
+ *   not offer, or a row the person set on a turn answering no reply), by name, each once. `unknown` counts
  *   the settings naming no tier asked about. Null when the answer holds no
  *   sentence and no setting at all.
  */
@@ -258,8 +266,10 @@ export function applyTurn(t, reply, request) {
       continue;
     }
     try {
+      // A turn answering the person's reply follows it, a row they set too.
       next = setRow(next, key, NAMED.has(becomes) && name ? { becomes, name } : { becomes }, {
         by: BY.ASSISTANT,
+        overPerson: !!request.replied,
       });
     } catch {
       continue;
