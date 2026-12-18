@@ -293,7 +293,7 @@ describe('serializeDocumentNative — comments', () => {
     });
     expect(comments.map((c) => c.id)).toEqual(['c1']);
     expect(english(warnings)).toEqual([
-      '6 comments not exported (what they are about is deleted, or belongs to another app)',
+      '6 comments not exported (their subject is deleted, or belongs to another app)',
     ]);
   });
 
@@ -304,7 +304,7 @@ describe('serializeDocumentNative — comments', () => {
       onWarning: (msg) => warnings.push(msg),
     });
     expect(english(warnings)).toEqual([
-      '1 comment not exported (what they are about is deleted, or belongs to another app)',
+      '1 comment not exported (their subject is deleted, or belongs to another app)',
     ]);
   });
 

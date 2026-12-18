@@ -230,7 +230,7 @@ export function TranscribeDialog({ mediaOps }) {
       ? [
           onDocument
             ? t(
-                '{n, plural, one {Speech detection runs again and replaces the proposed segment. Text is written into what it proposes.} other {Speech detection runs again and replaces the # proposed segments. Text is written into what it proposes.}}',
+                '{n, plural, one {Speech detection runs again and replaces the proposed segment. Text is written into its proposals.} other {Speech detection runs again and replaces the # proposed segments. Text is written into its proposals.}}',
                 { n: onDocument },
               )
             : t('Text is written into the segments speech detection proposes.'),

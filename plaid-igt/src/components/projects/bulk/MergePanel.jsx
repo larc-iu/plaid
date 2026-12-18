@@ -333,7 +333,7 @@ export const MergePanel = ({ project, client }) => {
         </div>
         <p className="text-xs text-muted-foreground">
           {t(
-            'Tick the entries to merge and choose which one survives. Every word and morpheme linked to the others is re-linked to the survivor. The survivor’s fields are kept, it takes the others’ examples from documents, and the other entries are deleted.',
+            'Tick the entries to merge and choose the survivor. Every word and morpheme linked to the others is re-linked to the survivor. The survivor’s fields are kept, it takes the others’ examples from documents, and the other entries are deleted.',
           )}
         </p>
         {items && !canMerge && (

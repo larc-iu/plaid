@@ -607,7 +607,7 @@
   (first (for [[vi v] (map-indexed vector (:vocabs project))
                :when (and (:name v) (contains? v :expected))]
            (refusal 400 (str "project.vocabs[" vi "]")
-                    "expected compares a vocabulary that exists with what was read of it."))))
+                    "expected compares a vocabulary that exists with the state read of it."))))
 
 (defn- document-row-ids
   "Every id document `d` makes: itself, its texts, tokens, spans and

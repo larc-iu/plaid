@@ -107,7 +107,7 @@ export const EXPORT_FORMATS = [
     media: true,
     dataset: true,
     zipNote: msg(
-      'This format always produces a .zip dataset (one CSV per CLDF component table) whatever the scope. Whether the lexicon is included is set in the preset.',
+      'This format always produces a .zip dataset (one CSV per CLDF component table) for any scope. Whether the lexicon is included is set in the preset.',
     ),
     // The dataset always carries the vocabularies it needs for EntryTable, so
     // the TSV flag does not apply. Languages come from project config at run
@@ -176,7 +176,7 @@ export const EXPORT_FORMATS = [
     defaultName: 'LaTeX',
     alwaysZip: true,
     zipNote: msg(
-      'This format always produces a .zip of LaTeX source, one chapter per document, whatever the scope.',
+      'This format always produces a .zip of LaTeX source, one chapter per document, for any scope.',
     ),
     // A book of every document in the run, so the TSV flag does not apply.
     options: (layers) => defaultLatexOptions(layers),
@@ -191,7 +191,7 @@ export const EXPORT_FORMATS = [
     media: true,
     archive: true,
     zipNote: msg(
-      'This format always produces a .zip archive including all vocabularies and the project configuration, whatever the scope.',
+      'This format always produces a .zip archive including all vocabularies and the project configuration, for any scope.',
     ),
     // Lossless archive: vocabularies are always included (runExport forces
     // this regardless of the flag); the only option is media embedding.

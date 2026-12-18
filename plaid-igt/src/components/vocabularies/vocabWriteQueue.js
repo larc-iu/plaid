@@ -10,7 +10,7 @@ export const vocabWriteQueue = () =>
   new WriteQueue({
     onOutOfStep: (err) => {
       console.error('The vocabulary could not be refetched:', err);
-      notifyError(t('Reload the page to see what is saved.'), t('Out of date'));
+      notifyError(t('Reload the page to see the saved version.'), t('Out of date'));
     },
   });
 

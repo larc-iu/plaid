@@ -137,12 +137,12 @@ const humanizeBase = (raw) => {
  */
 const FIELD_DESCRIPTIONS = {
   morphType:
-    'The kind of morph this entry is (stem, prefix, enclitic, …). Decides how it joins its neighbours in the interlinear line, so only FLEx morph-type names are accepted.',
+    'The kind of morph this entry is (stem, prefix, enclitic, …). Sets the way it joins its neighbours in the interlinear line, so only FLEx morph-type names are accepted.',
   gloss: 'The short meaning shown under the form in the interlinear line.',
   pos: 'Part of speech.',
   definition: 'A fuller definition, shown in the entry detail rather than the interlinear line.',
   lexemeForm: 'The underlying form of the lexeme, when it differs from the form as written.',
-  status: 'How far along the entry is: draft, reviewed, or published.',
+  status: 'The entry’s stage: draft, reviewed, or published.',
 };
 
 // English: the screen shows `fieldDisplayDescription` (vocabFieldLabels.js).

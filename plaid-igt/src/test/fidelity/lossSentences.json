@@ -200,7 +200,7 @@
     "This format may not keep the vocabulary field paired with 3 annotation fields in every case."
   ],
   "layers.fieldSentenceRole": [
-    "This format has no place for what 3 sentence fields hold (translation, literal translation, note).",
+    "This format has no place for the contents of 3 sentence fields (translation, literal translation, note).",
     null,
     null
   ],
@@ -236,7 +236,7 @@
     "This format may not keep the writing system of 3 vocabulary fields in every case."
   ],
   "vocab.fieldRole": [
-    "This format has no place for what 3 vocabulary fields hold (gloss, definition, part of speech, status).",
+    "This format has no place for the contents of 3 vocabulary fields (gloss, definition, part of speech, status).",
     null,
     null
   ],
@@ -406,24 +406,24 @@
     "This format may not keep all of 3 examples whose sentences no longer exist."
   ],
   "item.provenance": [
-    "This format has no place for the record of who or what made 3 entries.",
-    "This format keeps the record of who or what made 3 entries for only 2.",
-    "This format may not keep the record of who or what made 3 entries in every case."
+    "This format has no place for the record of the maker of 3 entries.",
+    "This format keeps the record of the maker of 3 entries for only 2.",
+    "This format may not keep the record of the maker of 3 entries in every case."
   ],
   "token.provenance": [
-    "This format has no place for the record of who or what made 3 sentences and words.",
-    "This format keeps the record of who or what made 3 sentences and words for only 2.",
-    "This format may not keep the record of who or what made 3 sentences and words in every case."
+    "This format has no place for the record of the maker of 3 sentences and words.",
+    "This format keeps the record of the maker of 3 sentences and words for only 2.",
+    "This format may not keep the record of the maker of 3 sentences and words in every case."
   ],
   "token.morphemeProvenance": [
-    "This format has no place for the record of who or what made 3 morphemes.",
-    "This format keeps the record of who or what made 3 morphemes for only 2.",
-    "This format may not keep the record of who or what made 3 morphemes in every case."
+    "This format has no place for the record of the maker of 3 morphemes.",
+    "This format keeps the record of the maker of 3 morphemes for only 2.",
+    "This format may not keep the record of the maker of 3 morphemes in every case."
   ],
   "alignment.provenance": [
-    "This format has no place for the record of who or what made 3 segments.",
-    "This format keeps the record of who or what made 3 segments for only 2.",
-    "This format may not keep the record of who or what made 3 segments in every case."
+    "This format has no place for the record of the maker of 3 segments.",
+    "This format keeps the record of the maker of 3 segments for only 2.",
+    "This format may not keep the record of the maker of 3 segments in every case."
   ],
   "span.provHuman": [
     "This format has no place for the mark on 3 annotation values entered by a person.",

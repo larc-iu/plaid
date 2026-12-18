@@ -122,7 +122,7 @@ describe('LanguagesSettings', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Lezgi');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(hasUnsavedDraft()).toBe('What you have typed here');
+    expect(hasUnsavedDraft()).toBe('Typed text here');
     await view.unmount();
     expect(hasUnsavedDraft()).toBeNull();
   });

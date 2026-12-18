@@ -355,9 +355,7 @@ describe('targetLosses', () => {
       'textgrid',
     );
     expect(tg.unknown).toEqual(['span.wordValue']);
-    expect(summarySentence({ checked: false })).toBe(
-      'What this format keeps has not been checked.',
-    );
+    expect(summarySentence({ checked: false })).toBe('This format has not been checked.');
     expect(() => targetLosses(features(), 'docx')).toThrow(/No export format "docx"/);
   });
 

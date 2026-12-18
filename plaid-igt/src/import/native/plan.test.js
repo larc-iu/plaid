@@ -728,7 +728,7 @@ describe('planNativeProject, what the old engine did one write at a time', () =>
     const p = plan(archive);
     expect(p.project.textLayers[0].tokenLayers.map((l) => l.name)).not.toContain('Orphans');
     expect(p.warnings.map((w) => tm(w.text))).toContain(
-      'Another app\'s annotations "Orphans" skipped (the archive does not describe where they go)',
+      'Another app\'s annotations "Orphans" skipped (the archive gives no place for them)',
     );
   });
 

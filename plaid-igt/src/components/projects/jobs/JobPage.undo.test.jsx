@@ -276,12 +276,12 @@ describe('Undo job', () => {
     let v = await mount(clientOf(jobOf({ report, wrote: true })));
     expect(button(v.container, 'Undo job')).not.toBeNull();
     expect(v.container.textContent).toContain(
-      'Stopped with no worker running. The counts are what its worker recorded before it stopped.',
+      'Stopped with no worker running. Counts as its worker recorded them before it stopped.',
     );
     await v.unmount();
     v = await mount(clientOf(jobOf({ report, wrote: false })));
     expect(button(v.container, 'Undo job')).toBeNull();
-    expect(v.container.textContent).not.toContain('The counts are what its worker recorded');
+    expect(v.container.textContent).not.toContain('Counts as its worker recorded');
     await v.unmount();
   });
 

@@ -777,7 +777,7 @@ export const FieldsManager = ({
                 <th className="w-[14%] px-3 py-2 text-left font-medium">
                   <span
                     title={t(
-                      'What a sentence field holds: the translation, the literal translation, or a note. Needed by some export formats and services.',
+                      'A sentence field’s contents: the translation, the literal translation, or a note. Needed by some export formats and services.',
                     )}
                   >
                     {t('Role')}
@@ -1017,7 +1017,7 @@ export const FieldsManager = ({
         </p>
         <div className="mb-6 text-sm text-muted-foreground">
           {tx(
-            'Which tokens carry no <badge>Word</badge> scope annotations, and where the built-in tokenizer splits words.',
+            'Tokens with no <badge>Word</badge> scope annotations, and the built-in tokenizer’s word breaks.',
             { badge: wordBadge },
           )}
         </div>
@@ -1097,7 +1097,7 @@ export const FieldsManager = ({
             <span>
               <span className="text-sm font-medium">{t('Explicit list')}</span>
               <span className="block text-xs text-muted-foreground">
-                {t('Manually specify which tokens to ignore')}
+                {t('Manually specify the tokens to ignore')}
               </span>
             </span>
           </label>

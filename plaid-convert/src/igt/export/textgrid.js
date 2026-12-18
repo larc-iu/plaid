@@ -200,7 +200,7 @@ export function buildTextGrid(igtDoc, options = {}, context = {}) {
   if (untimed && onWarning) {
     onWarning(
       message(
-        '{n, plural, one {# sentence with no time-aligned segment inside it was left out.} other {# sentences with no time-aligned segment inside them were left out.}} A TextGrid holds only what has a time.',
+        '{n, plural, one {# sentence with no time-aligned segment inside it was left out.} other {# sentences with no time-aligned segment inside them were left out.}} A TextGrid holds only timed content.',
         { n: untimed },
       ),
     );

@@ -252,8 +252,8 @@ export const LanguagesSettings = ({ project, projectId, client, onProjectUpdate 
   const dirty = JSON.stringify(stored) !== JSON.stringify(saved);
   const valid = coordinatesOk(draft.object) && coordinatesOk(draft.meta);
   // Leaving the section, or the page, with an edit not saved asks first.
-  useUnsavedDraft(dirty ? 'What you have typed here' : null, null, {
-    one: t('What you have typed here is not saved. Leaving loses it.'),
+  useUnsavedDraft(dirty ? 'Typed text here' : null, null, {
+    one: t('Typed text here is not saved. Leaving loses it.'),
   });
 
   const save = async () => {
@@ -297,7 +297,7 @@ export const LanguagesSettings = ({ project, projectId, client, onProjectUpdate 
       <h2 className={TYPE.card}>{t('Languages')}</h2>
       <p className="mb-4 mt-1 text-sm text-muted-foreground">
         {t(
-          'Which language this project documents, and which one it is glossed in. Exports use this to identify the data: a CLDF dataset without a Glottocode cannot be linked to any other dataset, and a FLEx or ELAN file labels its text with the writing system tag.',
+          'The language this project documents, and the one it is glossed in. Exports use this to identify the data: a CLDF dataset without a Glottocode cannot be linked to any other dataset, and a FLEx or ELAN file labels its text with the writing system tag.',
         )}{' '}
         <a
           href="https://glottolog.org/glottolog"

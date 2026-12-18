@@ -215,7 +215,7 @@ describe('Start job', () => {
   // RP-9: the form chose all 41 documents before anyone looked, listed them
   // as text sorts ("Lezgi text 1, Lezgi text 10, ..., Lezgi text 2") and said
   // nothing of what the job fills.
-  it('opens with no document chosen, lists them in natural order, and says the job decides what to fill', async () => {
+  it('opens with no document chosen, lists them in natural order, and says the job picks its fields', async () => {
     const client = fakeClient({ documentsMax: 500 });
     const NUMBERED = ['Text 10', 'Text 2', 'Text 1', 'text 3'].map((name, i) => ({
       id: `n${i}`,
@@ -230,7 +230,7 @@ describe('Start job', () => {
     // Instructions are typed: still no start with no document.
     expect(startButton().disabled).toBe(true);
     expect(document.body.textContent).toContain(
-      'The job decides from the instructions what to fill. Its plan shows on the job’s page.',
+      'The job picks its fields from the instructions. Its plan shows on the job’s page.',
     );
     await v.step(() => box('Text 2').click());
     expect(startButton().disabled).toBe(false);

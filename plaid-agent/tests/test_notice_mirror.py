@@ -123,7 +123,7 @@ def test_the_counts_name_the_jobs_documents_beside_those_the_step_ended():
 def test_the_top_line_says_a_big_piece_of_a_check_ended_before_its_work_was_done():
     """REV-RW-1."""
     assert notice({'documents_ran_out': 3}) == (
-        '3 documents ended before the job had done its work there: what it had staged there was written, and the '
+        '3 documents ended before the job had done its work there: its staged changes there were written, and the '
         'rest was not done.')
     assert notice({'documents_step_not_read': 1}) == (
         '1 document was not read: the job\'s step over the documents ended before it.')

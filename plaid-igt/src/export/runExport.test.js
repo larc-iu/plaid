@@ -1166,7 +1166,7 @@ describe('runExport — native plaid-igt-json', () => {
     const doc = JSON.parse(new TextDecoder().decode(entries['documents/A.json']));
     expect(doc.comments.map((c) => c.id)).toEqual(['c3']);
     expect(english(result.warnings)).toEqual([
-      '"A": 2 comments not exported (what they are about is deleted, or belongs to another app)',
+      '"A": 2 comments not exported (their subject is deleted, or belongs to another app)',
     ]);
   });
 

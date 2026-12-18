@@ -128,7 +128,7 @@ def test_a_closed_big_piece_of_a_plan_that_fills_nothing_walks_nothing_and_says_
     if plan == 'document':
         # Each document's own piece staged s1 there and ran out.
         assert totals['documents_ran_out'] == 3
-        assert ('3 documents ended before the job had done its work there: what it had staged there was written, '
+        assert ('3 documents ended before the job had done its work there: its staged changes there were written, '
                 'and the rest was not done.') in notice, notice
     else:
         # The selection staged in Story alone and never got to the others

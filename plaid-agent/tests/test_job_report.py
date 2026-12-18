@@ -467,7 +467,7 @@ def test_what_read_job_and_the_final_context_say_of_documents_stopped_partway_an
     assert 'documents not reached 1' in said and 'documents stopped partway 1' in said, said
     text = summary_message(report)
     assert '- "Tale": not-reached\n' in text, text
-    assert 'Still blank of what the job fills (totals.blank) 1' in jobread._sections_line(report)
+    assert 'Job fields still blank (totals.blank) 1' in jobread._sections_line(report)
 
 
 def test_the_final_context_reads_every_count_with_what_it_counts():

@@ -382,7 +382,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     // the page that comes back.
     const halt = () => {
       if (left) return;
-      notifyInfo(t('Stopped partway. What ran before the stop is in the document.'), runLabel);
+      notifyInfo(t('Stopped partway. Earlier results are in the document.'), runLabel);
     };
     // A reload after each service step costs seconds on a large document and
     // shows nothing while it runs, so it gets its own line rather than a pause.

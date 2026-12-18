@@ -26,7 +26,7 @@ const SHOWN = {
 // What vocabFields.js says a field is for (FIELD_DESCRIPTIONS), by key.
 const DESCRIPTIONS = {
   morphType: msg(
-    'The kind of morph this entry is (stem, prefix, enclitic, …). Decides how it joins its neighbours in the interlinear line, so only FLEx morph-type names are accepted.',
+    'The kind of morph this entry is (stem, prefix, enclitic, …). Sets the way it joins its neighbours in the interlinear line, so only FLEx morph-type names are accepted.',
   ),
   gloss: msg('The short meaning shown under the form in the interlinear line.'),
   pos: msg('Part of speech.'),
@@ -34,7 +34,7 @@ const DESCRIPTIONS = {
     'A fuller definition, shown in the entry detail rather than the interlinear line.',
   ),
   lexemeForm: msg('The underlying form of the lexeme, when it differs from the form as written.'),
-  status: msg('How far along the entry is: draft, reviewed, or published.'),
+  status: msg('The entry’s stage: draft, reviewed, or published.'),
 };
 const CUSTOM_DESCRIPTION = msg('A custom field on this vocabulary. Free text.');
 

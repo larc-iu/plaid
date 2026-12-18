@@ -367,7 +367,7 @@ describe('AdminModelServer', () => {
     expect(texts(v.container, '[data-not-running] > span')).toEqual([
       expect.stringMatching(/^Your model server was last seen .*\.$/),
       expect.stringMatching(/^The model server run by Ada Lovelace was last seen .*\.$/),
-      'The manual says how to start it.',
+      'See the manual to start it.',
     ]);
     expect(empty.querySelector('a').getAttribute('href')).toBe(
       'https://larc-iu.github.io/plaid/manual.html#_serving',
@@ -599,7 +599,7 @@ describe('AdminModelServer, what the status line looks at', () => {
     );
     expect(statusLines(v)).toEqual(['Run by Admin: Running. 2 trainings failed in the last pass.']);
     expect(v.container.querySelector('[data-note]').textContent).toBe(
-      'Recent trainings says why each failed.',
+      'Recent trainings gives each failure’s cause.',
     );
   });
 
@@ -610,7 +610,7 @@ describe('AdminModelServer, what the status line looks at', () => {
       }),
     );
     expect(v.container.querySelector('[data-note]').textContent).toBe(
-      "Why it failed is in the model server's log for a Train now, and in the output of the nightly training for the others.",
+      'The cause is in the model server’s log for a Train now, and in the output of the nightly training for the others.',
     );
   });
 

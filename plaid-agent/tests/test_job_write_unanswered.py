@@ -106,7 +106,7 @@ def test_a_document_ended_unanswered_is_never_tallied_as_written_as_staged(how):
 def test_a_check_whose_unfinished_piece_cannot_be_written_never_says_it_was_written(monkeypatch, pieces):
     """JOIN18's open item: a check (fills nothing) whose big piece ran out of
     steps with a change staged, and whose write's send then fails, says the
-    server did not answer, never "what it had staged there was written"."""
+    server did not answer, never "its staged changes there were written"."""
     from plaid_agent.core.prompt import JOB_STEPS_USED_UP
     clock = {'t': 1_800_000_000.0}
     client = JobClient({'d1': document('d1', 'Story', [{'words': ['blank']}])})
@@ -188,7 +188,7 @@ def test_a_checks_lost_answer_says_what_landed(monkeypatch, pieces, landed, ran_
         assert d1['state'] == 'done' and (d1.get('counts') or {}).get('changes') == 1, d1
         assert 'did not answer' not in notice, notice
         if ran_out:
-            assert 'what it had staged there was written, and the rest was not done.' in notice, notice
+            assert 'its staged changes there were written, and the rest was not done.' in notice, notice
         elif pieces == 'selection':
             assert 'The job worked on its one document in one step and changed it.' in notice, notice
         else:

@@ -161,7 +161,7 @@ export const DocumentMetadataSettings = ({
       <h2 className={TYPE.card}>{t('Document metadata')}</h2>
       <p className="mb-4 mt-1 text-sm text-muted-foreground">
         {t(
-          'Configure which metadata fields are available when creating or editing documents in this project.',
+          'Configure the metadata fields available when creating or editing documents in this project.',
         )}
       </p>
 

@@ -80,19 +80,19 @@ def test_a_plan_that_fills_nothing_walks_nothing_after_its_big_piece_however_it_
     assert all(d['state'] == 'done' for d in finished['report']['documents'])
     notice = finished['report']['notice']
     if how == 'ran-out' and plan == 'selection':
-        assert ('1 document ended before the job had done its work there: what it had staged there was written, and '
+        assert ('1 document ended before the job had done its work there: its staged changes there were written, and '
                 'the rest was not done.') in notice, notice
         assert '1 document was not read: the job\'s step over the documents ended before it.' in notice, notice
     elif how == 'ran-out':
         # By documents, Tale's own piece staged nothing and failed.
-        assert ('1 document ended before the job had done its work there: what it had staged there was written, and '
+        assert ('1 document ended before the job had done its work there: its staged changes there were written, and '
                 'the rest was not done.') in notice, notice
         assert '1 document was not worked: its part failed.' in notice, notice
     elif plan == 'document':
         assert '2 documents were not worked: the part for each failed.' in notice, notice
     else:
         assert '2 documents were not worked: the job\'s step over them failed.' in notice, notice
-    assert 'what it had staged was written' not in notice
+    assert 'its staged changes were written' not in notice
 
 
 def test_an_unfinished_selection_that_fills_something_counts_the_documents_it_did_not_reach(monkeypatch):

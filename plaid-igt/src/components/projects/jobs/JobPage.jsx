@@ -230,7 +230,7 @@ export const JobPage = ({ project, projectId, jobId, client }) => {
   const stop = useCallback(async () => {
     const ok = await confirm({
       title: t('Stop the job?'),
-      description: t('What it wrote stays.'),
+      description: t('Its changes stay.'),
       confirmLabel: t('Stop'),
     });
     if (!ok) return;

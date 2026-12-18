@@ -336,7 +336,7 @@ export const AdminModelServer = ({ client }) => {
               </span>
             ))}
             <span>
-              {tx('The <a>manual</a> says how to start it.', {
+              {tx('See the <a>manual</a> to start it.', {
                 a: (c) => (
                   <a className="underline" href={MANUAL} target="_blank" rel="noreferrer">
                     {c}

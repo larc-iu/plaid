@@ -213,12 +213,12 @@ test('review: the gloss scope moves the Gloss field between scopes', async ({ pa
   await expect(page.getByText('8 morphemes', { exact: true })).toBeVisible();
   await expect(page.getByText(/Gloss \(Morpheme\)/)).toBeVisible();
 
-  await choose(page, 'How the gloss is read', 'Word (whole)');
+  await choose(page, 'Gloss scope', 'Word (whole)');
   await expect(page.getByText(/Gloss \(Word\)/)).toBeVisible();
   await expect(page.getByText('4 morphemes', { exact: true })).toBeVisible();
   await expect(page.getByText('6 words', { exact: true })).toBeVisible();
 
-  await choose(page, 'How the gloss is read', 'Morpheme (segmented)');
+  await choose(page, 'Gloss scope', 'Morpheme (segmented)');
   await expect(page.getByText(/Gloss \(Morpheme\)/)).toBeVisible();
   await expect(page.getByText('8 morphemes', { exact: true })).toBeVisible();
 });
@@ -249,7 +249,7 @@ test('review: each grouping mode is its own option, and does what it says', asyn
   // contribution instead. Only a fixture WITH a ContributionTable shows it,
   // which is why the rest of this file missed it.
   await upload(page, corpus());
-  const grouping = card(page, 'How the examples split into texts');
+  const grouping = card(page, 'Grouping of examples into texts');
   await expect(grouping.getByRole('combobox')).toHaveText('By the dataset’s own text ids');
   await expect(page.getByText('2 texts', { exact: true })).toBeVisible();
 
@@ -265,26 +265,26 @@ test('review: each grouping mode is its own option, and does what it says', asyn
   await expect(page.getByText('1 text', { exact: true })).toBeVisible();
   await expect(page.getByText('3 sentences', { exact: true })).toBeVisible();
 
-  await choose(page, 'How the examples split into texts', 'By the dataset’s own text ids');
+  await choose(page, 'Grouping of examples into texts', 'By the dataset’s own text ids');
   await expect(page.getByText('2 texts', { exact: true })).toBeVisible();
 });
 
 test('review: per-example grouping is the default when examples carry media', async ({ page }) => {
   await upload(page, withMedia());
-  const grouping = card(page, 'How the examples split into texts');
+  const grouping = card(page, 'Grouping of examples into texts');
   await expect(grouping.getByRole('combobox')).toHaveText('One document per example');
   await expect(page.getByText('2 texts', { exact: true })).toBeVisible();
   await expect(page.getByText(/their own media file/)).toHaveCount(0);
 
   // Any other grouping collapses them into one text and loses the audio, which
   // the screen has to say before the user commits to it.
-  await choose(page, 'How the examples split into texts', 'One text for everything');
+  await choose(page, 'Grouping of examples into texts', 'One text for everything');
   await expect(page.getByText('1 text', { exact: true })).toBeVisible();
   await expect(
     page.getByRole('listitem').filter({ hasText: /2 examples have their own media file/ }),
   ).toBeVisible();
 
-  await choose(page, 'How the examples split into texts', 'One document per example');
+  await choose(page, 'Grouping of examples into texts', 'One document per example');
   await expect(page.getByText('2 texts', { exact: true })).toBeVisible();
   await expect(page.getByText(/their own media file/)).toHaveCount(0);
 });

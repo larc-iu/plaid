@@ -255,7 +255,7 @@ describe('the Overview of an ended job', () => {
       `Changed 58 sentences in ${N - 1} of ${N} documents, then undone.`,
     );
     expect(byText(v.container, 'h3', 'To check')).toBeNull();
-    expect(byText(v.container, 'h3', 'What the job had written')).not.toBeNull();
+    expect(byText(v.container, 'h3', 'Written by job')).not.toBeNull();
     await v.unmount();
   });
 

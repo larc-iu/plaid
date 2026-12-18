@@ -230,9 +230,7 @@ export const ExportPresetEditor = ({ projectId, client, presetId, onProjectUpdat
       <div className="flex flex-col gap-4 border-t pt-4">
         <div>
           <h3 className="text-lg font-semibold">{t('Contents')}</h3>
-          <p className="text-sm text-muted-foreground">
-            {t('What this preset includes when it runs.')}
-          </p>
+          <p className="text-sm text-muted-foreground">{t('Included when this preset runs.')}</p>
         </div>
         {(OPTIONS_EDITORS[draft.format] ?? OPTIONS_EDITORS.plaintext)({
           options: draft.options || {},

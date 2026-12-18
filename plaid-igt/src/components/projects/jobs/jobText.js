@@ -204,7 +204,7 @@ export const serverEndLine = (job) => {
   const failed =
     ['worker-lost', 'starter-access'].includes(job.reason) && report.notice === undefined;
   if (!stopped && !failed) return null;
-  const hedge = job.wrote ? t('The counts are what its worker recorded before it stopped.') : null;
+  const hedge = job.wrote ? t('Counts as its worker recorded them before it stopped.') : null;
   if (!stopped) return hedge;
   const line = t('Stopped with no worker running.');
   return hedge ? `${line} ${hedge}` : line;
@@ -239,11 +239,11 @@ export const noticeText = (totals) => {
     out.push(
       elsewhere
         ? t(
-            "People's work: {n, plural, one {# value, morpheme or link people wrote was} other {# values, morphemes or links people wrote were}} changed or removed, {elsewhere, number} of them outside the job's documents. What the job wrote in their place is unverified.",
+            "People's work: {n, plural, one {# value, morpheme or link people wrote was} other {# values, morphemes or links people wrote were}} changed or removed, {elsewhere, number} of them outside the job's documents. The job’s replacements are unverified.",
             { n: people, elsewhere },
           )
         : t(
-            "People's work: {n, plural, one {# value, morpheme or link people wrote was} other {# values, morphemes or links people wrote were}} changed or removed. What the job wrote in their place is unverified.",
+            "People's work: {n, plural, one {# value, morpheme or link people wrote was} other {# values, morphemes or links people wrote were}} changed or removed. The job’s replacements are unverified.",
             { n: people },
           ),
     );
@@ -324,7 +324,7 @@ export const noticeText = (totals) => {
   if (ranOut) {
     out.push(
       t(
-        '{n, plural, one {# document} other {# documents}} ended before the job had done its work there: what it had staged there was written, and the rest was not done.',
+        '{n, plural, one {# document} other {# documents}} ended before the job had done its work there: its staged changes there were written, and the rest was not done.',
         { n: ranOut },
       ),
     );
@@ -754,7 +754,7 @@ export const pieceEndLines = (piece, states = new Map(), active = false) => {
             { why },
           )
         : t(
-            '{why, select, output {Answer too long} repeating {Model repeated itself} other {Steps used up}}: what it had staged was not written.',
+            '{why, select, output {Answer too long} repeating {Model repeated itself} other {Steps used up}}: its staged changes were not written.',
             { why },
           ),
     );

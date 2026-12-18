@@ -329,7 +329,7 @@
   "Could not update a Models tab": "Mise à jour d’un onglet Modèles impossible",
   "{s, number} s": "{s, number} s",
   "{m, number} min {s, number} s": "{m, number} min {s, number} s",
-  "The <a>manual</a> says how to start it.": "Le <a>manuel</a> indique comment le démarrer.",
+  "See the <a>manual</a> to start it.": "Voir le <a>manuel</a> pour le démarrer.",
   "Covers {n, plural, one {# project} other {# projects}}.": "Couvre {n, plural, one {# projet} other {# projets}}.",
   "Held by another account's model server: {projects}.": "Tenus par le serveur de modèles d’un autre compte : {projects}.",
   "{project} ({holder})": "{project} ({holder})",
@@ -374,6 +374,6 @@
   "Your model server was last seen {time}.": "Votre serveur de modèles a été vu pour la dernière fois le {time}.",
   "The model server run by {name} was last seen {time}.": "Le serveur de modèles de {name} a été vu pour la dernière fois le {time}.",
   "Over since {time}": "Terminé depuis le {time}",
-  "Recent trainings says why each failed.": "Entraînements récents indique pourquoi chacun a échoué.",
-  "Why it failed is in the model server's log for a Train now, and in the output of the nightly training for the others.": "La raison de l’échec est dans le journal du serveur de modèles pour un Entraîner maintenant, et dans la sortie de l’entraînement nocturne pour les autres."
+  "Recent trainings gives each failure’s cause.": "Entraînements récents donne la cause de chaque échec.",
+  "The cause is in the model server’s log for a Train now, and in the output of the nightly training for the others.": "La raison de l’échec est dans le journal du serveur de modèles pour un Entraîner maintenant, et dans la sortie de l’entraînement nocturne pour les autres."
 }

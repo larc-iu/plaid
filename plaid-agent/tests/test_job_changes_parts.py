@@ -155,16 +155,16 @@ def test_a_jobs_retype_is_counted_in_its_report_and_its_notice(monkeypatch, _edi
     ({}, None),
     ({'changes': 4}, None),
     ({'peoples_values_changed': 33}, "People's work: 33 values, morphemes or links people wrote were changed or "
-                                     "removed. What the job wrote in their place is unverified."),
+                                     "removed. The job’s replacements are unverified."),
     ({'peoples_values_changed': 1}, "People's work: 1 value, morpheme or link people wrote was changed or removed. "
-                                    "What the job wrote in their place is unverified."),
+                                    "The job’s replacements are unverified."),
     ({'text_changes': 14, 'words_added': 25, 'tokens_changed': 2},
      'Text: 25 words added, 2 existing words or punctuation marks changed or removed.'),
     ({'text_changes': 14, 'words_added': 25}, 'Text: 25 words added.'),
     ({'text_changes': 2}, 'Text: 2 text edits, no word added, changed or removed.'),
     ({'peoples_values_changed': 2, 'text_changes': 1, 'tokens_changed': 1},
-     "People's work: 2 values, morphemes or links people wrote were changed or removed. What the job wrote in "
-     "their place is unverified. Text: 1 existing word or punctuation mark changed or removed."),
+     "People's work: 2 values, morphemes or links people wrote were changed or removed. The job’s replacements "
+     "are unverified. Text: 1 existing word or punctuation mark changed or removed."),
 ])
 def test_the_notice_says_what_was_changed_of_peoples_work_and_the_text(totals, line):
     from plaid_agent.igt.job import IgtRunner

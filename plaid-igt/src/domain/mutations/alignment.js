@@ -895,7 +895,7 @@ export const alignmentMutations = {
     if (begin < leftBoundary || end > rightBoundary) {
       this.refuse(
         t(
-          'The selected text lies outside what this time range can cover: a neighboring segment would fall out of time order. Adjust the time range or the neighboring segments.',
+          'The selected text lies outside the reach of this time range: a neighboring segment would fall out of time order. Adjust the time range or the neighboring segments.',
         ),
       );
       return false;

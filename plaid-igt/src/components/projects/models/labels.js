@@ -354,7 +354,7 @@ export const METRIC_LABELS = {
     name: msg('Segmentation F1'),
     // As PolyGloss computes it: words paired in order, a blank word dropped.
     definition: msg(
-      'How well the morphemes match the correct ones, from 0 to 1, for each test sentence, averaged over the sentences. Words are compared in order, and a word the model leaves blank is skipped, so each word after it is compared with the correct word one place earlier. Higher is better.',
+      'Closeness of the morphemes to the correct ones, from 0 to 1, for each test sentence, averaged over the sentences. Words are compared in order, and a word the model leaves blank is skipped, so each word after it is compared with the correct word one place earlier. Higher is better.',
     ),
   },
 };

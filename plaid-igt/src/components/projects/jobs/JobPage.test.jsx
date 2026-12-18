@@ -894,7 +894,7 @@ describe('the job page', () => {
     const v = await mount(client);
     await v.step(() => stopButton(v.container).click());
     expect(text(document.body)).toContain('Stop the job?');
-    expect(text(document.body)).toContain('What it wrote stays.');
+    expect(text(document.body)).toContain('Its changes stay.');
     expect(client.jobs.cancel).not.toHaveBeenCalled();
     const confirmStop = all(document.body, '[role="alertdialog"] button').find(
       (b) => b.textContent.trim() === 'Stop',
@@ -1842,8 +1842,7 @@ describe('the job page', () => {
   it('leads with the undo once the job is undone', async () => {
     const report = {
       ...REPORT,
-      notice:
-        'People’s work: 3 values were changed. What the job wrote in their place is unverified.',
+      notice: 'People’s work: 3 values were changed. The job’s replacements are unverified.',
     };
     const job = jobOf({
       state: 'done',
@@ -1862,7 +1861,7 @@ describe('the job page', () => {
     expect(text(section.querySelector('[data-testid="job-headline"]'))).toMatch(/, then undone\.$/);
     expect(section.querySelector('[data-testid="job-notice"]')).toBeNull();
     expect(text(section)).not.toContain('unverified');
-    expect(all(section, 'h3').map((h) => h.textContent)).toContain('What the job had written');
+    expect(all(section, 'h3').map((h) => h.textContent)).toContain('Written by job');
     await v.unmount();
   });
 
@@ -2201,7 +2200,7 @@ describe('the job page', () => {
   // marked as its own and unchecked, its Markdown rendered as the chat does.
   it('puts the worker’s line first, then the counts, then the assistant’s account as its own', async () => {
     const notice =
-      'People’s work: 33 values, morphemes or links people wrote were changed or removed. What the job wrote in their place is unverified.';
+      'People’s work: 33 values, morphemes or links people wrote were changed or removed. The job’s replacements are unverified.';
     const report = {
       ...REPORT,
       notice,
@@ -2247,7 +2246,7 @@ describe('the job page', () => {
     };
     const v = await mountAll(clientOf(jobOf({ state: 'cancelled', report })));
     expect(text(v.container.querySelector('[data-testid="job-notice"]'))).toBe(
-      "People's work: 2 values, morphemes or links people wrote were changed or removed. What the job wrote in their place is unverified. Text: 1 word added, 1 existing word or punctuation mark changed or removed.",
+      "People's work: 2 values, morphemes or links people wrote were changed or removed. The job’s replacements are unverified. Text: 1 word added, 1 existing word or punctuation mark changed or removed.",
     );
     await v.unmount();
     // A worker's report that says it has no line keeps none.

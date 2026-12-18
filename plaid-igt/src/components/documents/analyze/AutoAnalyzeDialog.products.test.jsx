@@ -515,7 +515,7 @@ describe('Auto-analyze as before', () => {
     });
     await v.run();
     expect(notifyInfo).toHaveBeenCalledWith(
-      'Stopped partway. What ran before the stop is in the document.',
+      'Stopped partway. Earlier results are in the document.',
       'Auto-analyze',
     );
     expect(notifySuccess).not.toHaveBeenCalled();

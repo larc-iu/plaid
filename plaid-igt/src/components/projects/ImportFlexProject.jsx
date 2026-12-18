@@ -533,7 +533,7 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
                         {t('Variants and complex forms')}
                         <span className="block text-xs text-muted-foreground">
                           {t(
-                            '{n, plural, one {# entry} other {# entries}}. A variant refers to its canonical form, and a complex form to what it is built from.',
+                            '{n, plural, one {# entry} other {# entries}}. A variant refers to its canonical form, and a complex form to its components.',
                             { n: variantEntryCount },
                           )}
                         </span>

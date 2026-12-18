@@ -256,7 +256,7 @@ export const ImportCldfProject = () => {
 
             <div className="flex flex-col gap-3 rounded-lg border bg-card p-4">
               <div>
-                <p className="text-sm font-medium">{t('How the gloss is read')}</p>
+                <p className="text-sm font-medium">{t('Gloss scope')}</p>
                 <p className="text-xs text-muted-foreground">
                   {tx(
                     'Morpheme scope splits each analyzed word on <code>-</code> and <code>=</code> and aligns the gloss piece by piece. Word scope keeps the gloss whole.',
@@ -285,7 +285,7 @@ export const ImportCldfProject = () => {
             {groupChoices.length > 0 && (
               <div className="flex flex-col gap-3 rounded-lg border bg-card p-4">
                 <div>
-                  <p className="text-sm font-medium">{t('How the examples split into texts')}</p>
+                  <p className="text-sm font-medium">{t('Grouping of examples into texts')}</p>
                   <p className="text-xs text-muted-foreground">
                     {t('Only “One document per example” keeps each example’s own audio.')}
                   </p>
@@ -315,7 +315,7 @@ export const ImportCldfProject = () => {
                   <p className="text-sm font-medium">{t('Columns CLDF has no term for')}</p>
                   <p className="text-xs text-muted-foreground">
                     {t(
-                      'Choose where each goes. A Word or Morpheme field needs one value per word.',
+                      'Choose a place for each. A Word or Morpheme field needs one value per word.',
                     )}
                   </p>
                 </div>

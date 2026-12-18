@@ -103,7 +103,7 @@ export const UndoDialog = ({
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(errorTextRef.current(err, t('Failed to read what would be undone.')));
+          setError(errorTextRef.current(err, t('Failed to read the changes to undo.')));
         }
       });
     return () => {

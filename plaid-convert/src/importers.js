@@ -362,7 +362,7 @@ function reviewCldf(source, answers, { mint }) {
   if (groups.length) {
     options.groupBy = answers.take('groupBy', {
       type: 'one',
-      label: message('How the examples split into texts'),
+      label: message('Grouping of examples into texts'),
       options: groups,
       value: options.groupBy ?? SINGLE_TEXT,
     });
@@ -372,7 +372,7 @@ function reviewCldf(source, answers, { mint }) {
   const OFF = 'off';
   const scopes = answers.take('columns', {
     type: 'each',
-    label: message('Columns CLDF has no term for: where each goes'),
+    label: message('Columns CLDF has no term for: place for each'),
     items: columns.map((c) => ({
       key: c.name,
       label: c.label,
@@ -838,7 +838,7 @@ function reviewLexicon(source, answers, { limits, mint }) {
   ];
   const columns = answers.given('columns', {
     type: 'each',
-    label: message('What each column holds, by its place from 0'),
+    label: message('Column contents, by place from 0'),
     items: at.mapping.map((m, i) => ({
       key: String(i),
       label:

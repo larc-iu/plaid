@@ -229,7 +229,7 @@ const ROWS = {
     screens: {
       vocabularyTsvs: false,
       zipNote:
-        'This format always produces a .zip dataset (one CSV per CLDF component table) whatever the scope. Whether the lexicon is included is set in the preset.',
+        'This format always produces a .zip dataset (one CSV per CLDF component table) for any scope. Whether the lexicon is included is set in the preset.',
     },
     document: {
       filename: 'Alpha-cldf.zip',
@@ -470,7 +470,7 @@ const ROWS = {
     screens: {
       vocabularyTsvs: false,
       zipNote:
-        'This format always produces a .zip of LaTeX source, one chapter per document, whatever the scope.',
+        'This format always produces a .zip of LaTeX source, one chapter per document, for any scope.',
     },
     document: {
       filename: 'Alpha-latex.zip',
@@ -527,7 +527,7 @@ const ROWS = {
     screens: {
       vocabularyTsvs: false,
       zipNote:
-        'This format always produces a .zip archive including all vocabularies and the project configuration, whatever the scope.',
+        'This format always produces a .zip archive including all vocabularies and the project configuration, for any scope.',
     },
     document: {
       filename: 'Alpha-export.zip',

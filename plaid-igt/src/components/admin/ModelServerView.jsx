@@ -330,10 +330,10 @@ export const ModelServerView = ({ index, host, version, projects, failedOnly, on
             note={
               state === 'failed'
                 ? t(
-                    "Why it failed is in the model server's log for a Train now, and in the output of the nightly training for the others.",
+                    'The cause is in the model server’s log for a Train now, and in the output of the nightly training for the others.',
                   )
                 : state === 'finished' && pass.failed
-                  ? t('Recent trainings says why each failed.')
+                  ? t('Recent trainings gives each failure’s cause.')
                   : null
             }
             rows={[

@@ -180,7 +180,7 @@ test('a job that edits the text and writes over a person: its line, its counts i
   const report = page.getByRole('region', { name: 'Report' });
   // The worker's own line first, from its counts (R4).
   await expect(report.getByTestId('job-notice')).toHaveText(
-    "People's work: 1 value, morpheme or link people wrote was changed or removed. What the job wrote in their place is unverified. Text: 1 word added, 1 existing word or punctuation mark changed or removed.",
+    "People's work: 1 value, morpheme or link people wrote was changed or removed. The job’s replacements are unverified. Text: 1 word added, 1 existing word or punctuation mark changed or removed.",
   );
   const totals = await totalsOf(page);
   expect(totals).toMatchObject({

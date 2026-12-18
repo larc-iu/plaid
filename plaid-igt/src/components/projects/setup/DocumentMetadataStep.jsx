@@ -12,9 +12,7 @@ export const DocumentMetadataStep = ({ data, onDataChange }) => {
       {/* Explanatory header */}
       <div>
         <p className="text-sm">
-          {t(
-            'Configure which metadata fields you want to collect for each document in your project.',
-          )}
+          {t('Configure the metadata fields to collect for each document in your project.')}
         </p>
       </div>
 

@@ -618,7 +618,7 @@ try {
   }
   const expectedExportWarnings = spanGone
     ? [
-        `"${docsA[0].name}": 1 comment not exported (what they are about is deleted, or belongs to another app)`,
+        `"${docsA[0].name}": 1 comment not exported (their subject is deleted, or belongs to another app)`,
       ]
     : [];
 

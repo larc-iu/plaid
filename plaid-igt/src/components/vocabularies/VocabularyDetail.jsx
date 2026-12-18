@@ -1236,7 +1236,7 @@ export const VocabularyDetail = () => {
                         >
                           <SelectTrigger
                             id={`scope-${field.name}`}
-                            aria-label={t('Where {field} is shown', {
+                            aria-label={t('Places {field} is shown', {
                               field: fieldDisplayLabel(field),
                             })}
                             className="h-7 w-36 text-xs"
@@ -1697,7 +1697,7 @@ export const VocabularyDetail = () => {
                         seedLabel={t('Add values used in this vocabulary')}
                         keptNote={t('No entries are changed.')}
                         enforceNote={t(
-                          'Closed lists apply to what you type here and to Bulk Add. Values from an import or a service are not checked. The entry list marks them.',
+                          'Closed lists apply to typed values here and to Bulk Add. Values from an import or a service are not checked. The entry list marks them.',
                         )}
                       />
                     </div>

@@ -73,7 +73,7 @@ describe('a piece ended by a repeat stop (REV-JR1-6)', () => {
       'Model repeated itself: written as staged.',
     ]);
     expect(pieceEndLines({ ended: 'repeating', counts: { changes: 0 } })).toEqual([
-      'Model repeated itself: what it had staged was not written.',
+      'Model repeated itself: its staged changes were not written.',
     ]);
     expect(pieceEndLines({ ended: 'budget', counts: { changes: 1 } })).toEqual([
       'Steps used up: written as staged.',
@@ -132,7 +132,7 @@ describe('the Plan line', () => {
 describe('the line of a job the server ended', () => {
   const core = (over) => ({ report: { totals: { changes: 0 }, ...over } });
   it('says what ended it, and that the counts may be short when History holds its writes', () => {
-    const hedge = ' The counts are what its worker recorded before it stopped.';
+    const hedge = ' Counts as its worker recorded them before it stopped.';
     expect(serverEndLine({ ...core({ stopped: 'without-worker' }), wrote: true })).toBe(
       `Stopped with no worker running.${hedge}`,
     );

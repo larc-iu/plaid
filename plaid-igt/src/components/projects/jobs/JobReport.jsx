@@ -52,7 +52,7 @@ const HEADINGS = {
   'entries.unlinked': msg('Entries with no links'),
   refused: msg('Not done, refused'),
   'totals.fields': msg('Values set in each field'),
-  'totals.blank': msg('Still blank of what the job fills'),
+  'totals.blank': msg('Job fields still blank'),
   respelled: msg('Respelled, analysis kept: check its morphemes'),
 };
 
@@ -211,7 +211,7 @@ const ChangesTable = ({ list, projectId }) => (
   <table className="w-full text-sm">
     <thead className="text-left text-muted-foreground">
       <tr>
-        <th className="py-1 pr-4 font-medium">{t('Where')}</th>
+        <th className="py-1 pr-4 font-medium">{t('Place')}</th>
         <th className="py-1 pr-4 font-medium">{t('Change')}</th>
         <th className="py-1 pr-4 font-medium">{t('From')}</th>
         <th className="py-1 font-medium">{t('To')}</th>
@@ -422,7 +422,7 @@ export const TotalsList = ({ report, undone = null }) => {
   ].filter(([, list]) => list.length);
   return (
     <>
-      <Heading>{undone ? t('What the job had written') : t('Totals')}</Heading>
+      <Heading>{undone ? t('Written by job') : t('Totals')}</Heading>
       <div className="grid max-w-4xl gap-x-12 gap-y-5 lg:grid-cols-2">
         {groups.map(([name, list]) => (
           <div key={name} className="min-w-0">

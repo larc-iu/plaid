@@ -129,7 +129,7 @@ describe('checkPlan', () => {
     plan.project.vocabs.push({ id: uuidv7(), link: true, config: { igt: {} } });
     const found = errors(plan);
     expect(
-      found.some((e) => e.startsWith('project: config is written only on what the plan makes')),
+      found.some((e) => e.startsWith('project: config is written only on items the plan makes')),
     ).toBe(true);
     expect(found.some((e) => e.startsWith('project.vocabs[1]: A borrowed vocabulary'))).toBe(true);
   });

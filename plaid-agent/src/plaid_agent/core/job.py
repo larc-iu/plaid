@@ -1251,7 +1251,7 @@ def notice(totals: Dict[str, Any], nouns: Optional[Tuple[str, str]] = None) -> O
         out.append(f'People\'s work: {n(people, *(nouns or PEOPLE_NOUNS))} people '
                    f'wrote {"was" if people == 1 else "were"} changed or removed'
                    + (f', {elsewhere:,} of them outside the job\'s documents' if elsewhere else '')
-                   + '. What the job wrote in their place is unverified.')
+                   + '. The job’s replacements are unverified.')
     added, changed = totals.get('words_added') or 0, totals.get('tokens_changed') or 0
     said = ([n(added, 'word', 'words') + ' added'] if added else []) + (
         [f'{n(changed, "existing word or punctuation mark", "existing words or punctuation marks")} changed or '
@@ -1294,7 +1294,7 @@ def ran_out_line(key: str, n: int) -> str:
     one = n == 1
     count = f'{n:,} {"document" if one else "documents"}'
     if key == 'documents_ran_out':
-        return (f'{count} ended before the job had done its work there: what it had staged there was written, and '
+        return (f'{count} ended before the job had done its work there: its staged changes there were written, and '
                 'the rest was not done.')
     if key == 'documents_step_unchanged':
         return (f'{count} {"was" if one else "were"} read in part and not changed: the job\'s step over the documents '

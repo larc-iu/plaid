@@ -309,7 +309,7 @@ export const FlextextOptions = ({ options, layers, onChange }) => {
             <span className="font-medium">{t('Include the lexicon (.lift)')}</span>
             <span className="block text-xs text-muted-foreground">
               {t(
-                'The project’s vocabularies as a LIFT file, which is how FLEx takes a lexicon. A .flextext on its own cannot carry one.',
+                'The project’s vocabularies as a LIFT file, FLEx’s lexicon format. A .flextext on its own cannot carry one.',
               )}
             </span>
           </span>

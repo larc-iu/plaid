@@ -1708,7 +1708,7 @@ The report has four parts, in this order:
 
 Under the opening sentence, the job's own line says where it changed what people wrote or the text:
 
-* **People's work: 33 values, morphemes or links people wrote were changed or removed. What the job wrote in their place is unverified.**
+* **People's work: 33 values, morphemes or links people wrote were changed or removed. The job’s replacements are unverified.**
 * **Text: 25 words added, 2 existing words or punctuation marks changed or removed.**
 
 Each list of the report has a section of its own beside **Overview**, shown only when it holds something, with its count beside its name:

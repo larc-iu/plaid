@@ -66,10 +66,8 @@ export const LOSS_GROUPS = {
     ),
   },
   review: {
-    label: msg('Who or what made it'),
-    lost: msg(
-      'Who or what made it: {n, plural, one {# kind of data lost} other {# kinds of data lost}}.',
-    ),
+    label: msg('Maker'),
+    lost: msg('Maker: {n, plural, one {# kind of data lost} other {# kinds of data lost}}.'),
   },
   documents: {
     label: msg('Documents'),
@@ -542,7 +540,7 @@ export const FEATURE_COPY = {
     group: 'fields',
     unit: 'field',
     lost: msg(
-      'This format has no place for what {n, plural, one {# sentence field holds} other {# sentence fields hold}} (translation, literal translation, note).',
+      'This format has no place for the contents of {n, plural, one {# sentence field} other {# sentence fields}} (translation, literal translation, note).',
     ),
   },
   'layers.fieldTranslationLanguage': {
@@ -626,7 +624,7 @@ export const FEATURE_COPY = {
     group: 'lexicon',
     unit: 'field',
     lost: msg(
-      'This format has no place for what {n, plural, one {# vocabulary field holds} other {# vocabulary fields hold}} (gloss, definition, part of speech, status).',
+      'This format has no place for the contents of {n, plural, one {# vocabulary field} other {# vocabulary fields}} (gloss, definition, part of speech, status).',
     ),
   },
   'vocab.fieldMultilingual': {
@@ -1036,52 +1034,52 @@ export const FEATURE_COPY = {
     group: 'review',
     unit: 'entry',
     lost: msg(
-      'This format has no place for the record of who or what made {n, plural, one {# entry} other {# entries}}.',
+      'This format has no place for the record of the maker of {n, plural, one {# entry} other {# entries}}.',
     ),
     partly: msg(
-      'This format keeps the record of who or what made {n, plural, one {# entry} other {# entries}} for only {kept, number}.',
+      'This format keeps the record of the maker of {n, plural, one {# entry} other {# entries}} for only {kept, number}.',
     ),
     maybe: msg(
-      'This format may not keep the record of who or what made {n, plural, one {# entry} other {# entries}} in every case.',
+      'This format may not keep the record of the maker of {n, plural, one {# entry} other {# entries}} in every case.',
     ),
   },
   'token.provenance': {
     group: 'review',
     unit: 'token',
     lost: msg(
-      'This format has no place for the record of who or what made {n, plural, one {# sentence or word} other {# sentences and words}}.',
+      'This format has no place for the record of the maker of {n, plural, one {# sentence or word} other {# sentences and words}}.',
     ),
     partly: msg(
-      'This format keeps the record of who or what made {n, plural, one {# sentence or word} other {# sentences and words}} for only {kept, number}.',
+      'This format keeps the record of the maker of {n, plural, one {# sentence or word} other {# sentences and words}} for only {kept, number}.',
     ),
     maybe: msg(
-      'This format may not keep the record of who or what made {n, plural, one {# sentence or word} other {# sentences and words}} in every case.',
+      'This format may not keep the record of the maker of {n, plural, one {# sentence or word} other {# sentences and words}} in every case.',
     ),
   },
   'token.morphemeProvenance': {
     group: 'review',
     unit: 'morpheme',
     lost: msg(
-      'This format has no place for the record of who or what made {n, plural, one {# morpheme} other {# morphemes}}.',
+      'This format has no place for the record of the maker of {n, plural, one {# morpheme} other {# morphemes}}.',
     ),
     partly: msg(
-      'This format keeps the record of who or what made {n, plural, one {# morpheme} other {# morphemes}} for only {kept, number}.',
+      'This format keeps the record of the maker of {n, plural, one {# morpheme} other {# morphemes}} for only {kept, number}.',
     ),
     maybe: msg(
-      'This format may not keep the record of who or what made {n, plural, one {# morpheme} other {# morphemes}} in every case.',
+      'This format may not keep the record of the maker of {n, plural, one {# morpheme} other {# morphemes}} in every case.',
     ),
   },
   'alignment.provenance': {
     group: 'review',
     unit: 'segment',
     lost: msg(
-      'This format has no place for the record of who or what made {n, plural, one {# segment} other {# segments}}.',
+      'This format has no place for the record of the maker of {n, plural, one {# segment} other {# segments}}.',
     ),
     partly: msg(
-      'This format keeps the record of who or what made {n, plural, one {# segment} other {# segments}} for only {kept, number}.',
+      'This format keeps the record of the maker of {n, plural, one {# segment} other {# segments}} for only {kept, number}.',
     ),
     maybe: msg(
-      'This format may not keep the record of who or what made {n, plural, one {# segment} other {# segments}} in every case.',
+      'This format may not keep the record of the maker of {n, plural, one {# segment} other {# segments}} in every case.',
     ),
   },
   'span.provHuman': {
@@ -2478,7 +2476,7 @@ const SENTENCES = {
   summaryProject: msg(
     '{present, plural, one {Of the # kind of data in this project} other {Of the # kinds of data in this project}}, this format keeps {kept, number} unchanged, changes {changed, number}{dropped, plural, =0 {} other {, keeps only part of #}} and loses {lost, number}.',
   ),
-  noList: msg('What this format keeps has not been checked.'),
+  noList: msg('This format has not been checked.'),
   scope: msg(
     'Only the {n, plural, one {# kind of data} other {# kinds of data}} Plaid checks for are counted.',
   ),

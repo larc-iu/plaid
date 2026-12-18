@@ -104,7 +104,7 @@ describe('buildTextGrid', () => {
     );
     expect(grid.byName.Sentence.texts).toEqual([]);
     expect(english(warnings)).toEqual([
-      '1 sentence with no time-aligned segment inside it was left out. A TextGrid holds only what has a time.',
+      '1 sentence with no time-aligned segment inside it was left out. A TextGrid holds only timed content.',
     ]);
   });
 

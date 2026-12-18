@@ -278,7 +278,7 @@ const StartJobDialog = ({ projectId, client, documents: given, onClose }) => {
             <InstructionsCount text={instructions} max={instructionsMax} />
             <p className="text-sm text-muted-foreground">
               {t(
-                'The job decides from the instructions what to fill. Its plan shows on the job’s page.',
+                'The job picks its fields from the instructions. Its plan shows on the job’s page.',
               )}
             </p>
           </div>

@@ -231,7 +231,7 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
       say(
         at,
         msg(
-          'config is written only on what the plan makes (with a name). On what exists, use set-config.',
+          'config is written only on items the plan makes (with a name). On existing ones, use set-config.',
         ),
       );
     }
@@ -387,7 +387,7 @@ export function checkPlan(plan, { now, limits, snapshot } = {}) {
         say(at, msg('A vocabulary made here has a name.'));
       }
       if (v.expected !== undefined) {
-        say(at, msg('expected compares a vocabulary that exists with what was read of it.'));
+        say(at, msg('expected compares a vocabulary that exists with the state read of it.'));
       }
     } else refId(at, v.id);
     configOnMade(at, v);
@@ -665,12 +665,14 @@ export const unchecked = {
     ),
   cells: () =>
     message(
-      msg('Whether each set-config cell on what the plan makes holds what its expected says.'),
+      msg(
+        'Whether each set-config cell on items the plan makes holds the value its expected gives.',
+      ),
     ),
   vocabulary: (id) =>
     message(
       msg(
-        'Whether the vocabulary {id}, which the plan does not make, exists and takes what the plan adds to it.',
+        'Whether the vocabulary {id}, which the plan does not make, exists and takes the plan’s additions to it.',
       ),
       {
         id,
@@ -690,7 +692,7 @@ export const unchecked = {
   rulesOnExisting: () =>
     message(
       msg(
-        'Whether the project’s layers take the rules the plan declares on them: the server holds them to what the layers hold already.',
+        'Whether the project’s layers take the rules the plan declares on them: the server holds them to the layers’ current contents.',
       ),
     ),
   rest: (at) =>
@@ -776,7 +778,7 @@ function againstSnapshot(plan, snapshot, named, say) {
         say(
           `${at}.set-config[${i}]`,
           msg(
-            'This cell no longer holds what the plan expects: the project changed since it was read.',
+            'This cell no longer holds the value the plan expects: the project changed since it was read.',
           ),
         );
       }

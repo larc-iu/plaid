@@ -286,7 +286,7 @@ export const CldfOptions = ({ options, layers, languages, projectId, onChange })
       </div>
 
       <div className="flex flex-col gap-3 rounded-md border bg-muted/30 p-3">
-        <p className="text-xs font-medium">{t('What this preset exports')}</p>
+        <p className="text-xs font-medium">{t('Exported by this preset')}</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <SummaryList
             icon={ArrowRight}
@@ -310,7 +310,7 @@ export const CldfOptions = ({ options, layers, languages, projectId, onChange })
         {/* Separate from the three lists above, which are about THIS preset's
           settings. These hold however it is set. */}
         <div className="border-t pt-2">
-          <p className="text-xs font-medium">{t('CLDF cannot carry, whatever you choose')}</p>
+          <p className="text-xs font-medium">{t('Never carried by CLDF')}</p>
           <ul className="mt-1 flex flex-col gap-0.5">
             {summary.inherent.map((item) => (
               <li key={item} className="text-xs text-muted-foreground">

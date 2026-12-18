@@ -934,7 +934,7 @@ export function serializeDocumentNative(
   if (dropped > 0) {
     onWarning?.(
       message(
-        '{n, plural, one {# comment not exported (what they are about is deleted, or belongs to another app)} other {# comments not exported (what they are about is deleted, or belongs to another app)}}',
+        '{n, plural, one {# comment not exported (their subject is deleted, or belongs to another app)} other {# comments not exported (their subject is deleted, or belongs to another app)}}',
         { n: dropped },
       ),
     );

@@ -111,7 +111,7 @@ export const TagsetsManager = ({
     ? `No ${valuesNoun} are changed.` // i18n-ignore: the old bare-noun prop, English only until its caller passes keptNote
     : t('No annotations are changed.'),
   enforceNote = t(
-    'Closed lists apply to what you type and to the assistant. Values brought in by imports or services are not checked. The Validation tab lists them.',
+    'Closed lists apply to typed values and to the assistant. Values brought in by imports or services are not checked. The Validation tab lists them.',
   ),
   // {tagset name: [value]}: values that may not be renamed or removed, and
   // what a refusal of one says, given the value (a vocabulary's reserved
@@ -429,7 +429,7 @@ export const TagsetsManager = ({
                     three answers are points on a line rather than independent
                     switches. */}
                 <div className="flex flex-col gap-2">
-                  <p className="text-sm font-medium">{t('How the list is applied')}</p>
+                  <p className="text-sm font-medium">{t('List strictness')}</p>
                   {TAGSET_MODES.map((m) => (
                     <label key={m} className="flex max-w-2xl items-start gap-3">
                       <input

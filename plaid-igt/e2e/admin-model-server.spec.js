@@ -136,7 +136,7 @@ test('a maintainer’s server shows, by whose it is, with its failed pass', asyn
   const pass = page.getByTestId('last-pass');
   await expect(pass).toContainText('StateFailed');
   await expect(pass).toContainText('Projects that failed1');
-  await expect(pass).toContainText("Why it failed is in the model server's log for a Train now");
+  await expect(pass).toContainText('The cause is in the model server’s log for a Train now');
   // The status line's jump goes to the pass.
   await status.getByRole('button', { name: 'The last training pass failed.' }).click();
   await expect(pass).toBeInViewport();

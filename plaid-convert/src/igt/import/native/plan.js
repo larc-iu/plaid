@@ -713,7 +713,7 @@ function restoreOtherLayers({ textLayer, manifest, layerIds, warn, mint }) {
     if (row.parent && !parentId) {
       warn(
         message(
-          'Another app\'s annotations "{name}" skipped (the archive does not describe where they go)',
+          'Another app\'s annotations "{name}" skipped (the archive gives no place for them)',
           { name: row.name },
         ),
       );
@@ -1250,13 +1250,10 @@ function planSpans({
     const tokenIds = tokens.map((x) => maps.token.get(x)).filter(Boolean);
     if (tokenIds.length !== tokens.length) {
       say(
-        message(
-          '"{name}": a "{field}" value was skipped (what it annotates is not in the archive)',
-          {
-            name,
-            field,
-          },
-        ),
+        message('"{name}": a "{field}" value was skipped (annotates nothing in the archive)', {
+          name,
+          field,
+        }),
       );
       return;
     }
@@ -1331,7 +1328,7 @@ function planOtherLayerData({ docData, restored, maps, say, mint, layerOf, spanL
     if (!layer) {
       say(
         message(
-          '"{name}": {n, plural, one {# token} other {# tokens}} from another app skipped (the archive does not describe where they go)',
+          '"{name}": {n, plural, one {# token} other {# tokens}} from another app skipped (the archive gives no place for them)',
           { name, n: rows.length },
         ),
       );
@@ -1350,7 +1347,7 @@ function planOtherLayerData({ docData, restored, maps, say, mint, layerOf, spanL
     if (!spanLayer) {
       say(
         message(
-          '"{name}": {n, plural, one {# annotation} other {# annotations}} from another app skipped (the archive does not describe where they go)',
+          '"{name}": {n, plural, one {# annotation} other {# annotations}} from another app skipped (the archive gives no place for them)',
           { name, n: rows.length },
         ),
       );
@@ -1381,7 +1378,7 @@ function planOtherLayerData({ docData, restored, maps, say, mint, layerOf, spanL
     if (!relationLayerId) {
       say(
         message(
-          '"{name}": {n, plural, one {# relation} other {# relations}} from another app skipped (the archive does not describe where they go)',
+          '"{name}": {n, plural, one {# relation} other {# relations}} from another app skipped (the archive gives no place for them)',
           { name, n: rows.length },
         ),
       );

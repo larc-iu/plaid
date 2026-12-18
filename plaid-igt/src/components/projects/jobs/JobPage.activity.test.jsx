@@ -304,7 +304,7 @@ describe('the job page’s list of its work', () => {
       ['Failed: over budget.', 'Worked again in stretches of sentences.'],
       ['No answer from the assistant.', 'Worked again in stretches of sentences.'],
       ['Steps used up: written as staged.'],
-      ['Steps used up: what it had staged was not written.'],
+      ['Steps used up: its staged changes were not written.'],
       ['Answer too long: written as staged.', 'The rest worked in stretches of sentences.'],
       // d2 is deleted.
       ['Failed: over budget.', 'Worked again in stretches of sentences in 1 document of 2.'],
