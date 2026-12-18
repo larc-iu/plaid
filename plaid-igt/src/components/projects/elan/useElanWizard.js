@@ -6,10 +6,13 @@ import { useMemo, useState } from 'react';
 import {
   addFiles,
   answer,
+  answerRow,
   back,
+  chooseLexical,
   dropFile,
   goTo,
   next,
+  pagesOf,
   questionsOf,
   startWizard,
   undecidedPairs,
@@ -54,6 +57,7 @@ export function useElanWizard({ options, ignoredTokens = undefined, prepareOptio
   const files = wizard.session.files;
   const media = useMemo(() => matchMediaFiles(files || [], mediaFiles), [files, mediaFiles]);
   const questions = useMemo(() => questionsOf(wizard), [wizard]);
+  const pages = useMemo(() => pagesOf(wizard), [wizard]);
   const session = useMemo(() => wizardSession(wizard), [wizard]);
   const shown = useMemo(() => wizardSession(wizard, { preview: true }), [wizard]);
   const buildOptions = { media, recordMediaName, ignoredTokens };
@@ -99,6 +103,7 @@ export function useElanWizard({ options, ignoredTokens = undefined, prepareOptio
   return {
     wizard,
     questions,
+    pages,
     files,
     mediaFiles,
     setMediaFiles,
@@ -115,6 +120,9 @@ export function useElanWizard({ options, ignoredTokens = undefined, prepareOptio
     removeEaf: (fileName) => setWizard((w) => dropFile(w, fileName)),
     removeMedia: (file) => setMediaFiles((prev) => prev.filter((f) => f !== file)),
     answer: (id, value, opts) => setWizard((w) => answer(w, id, value, opts)),
+    // A row of the Other tiers page, and its gloss and part-of-speech question.
+    answerRow: (key, value) => setWizard((w) => answerRow(w, key, value)),
+    chooseLexical: (pageId, flag, row) => setWizard((w) => chooseLexical(w, pageId, flag, row)),
     // A wizard in place of this one, as an assistant's turn makes it.
     replace: setWizard,
     next: () => setWizard(next),

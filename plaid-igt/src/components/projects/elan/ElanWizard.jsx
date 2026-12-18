@@ -1,11 +1,12 @@
-// The ELAN import as a wizard: one question a screen, the likeliest answer
-// preselected, a preview of a real sentence beside every step, and a review
-// of the whole mapping in one table before Import. The questions and what
-// each answer does are the pure wizard's (import/elan/wizard.js): every
-// click here goes through its `answer`, so an assistant answering the same
-// questions gets the same import, and one does (ElanWizardAssistant.jsx): with
-// an assistant chosen on the Files step, its turns stand in for the steps
-// until the person says No or chooses by hand. The run is
+// The ELAN import as a wizard: one question a screen (a layout's leftover
+// tiers on one page), the likeliest answer preselected, a preview of a real
+// sentence beside every step, and a review of the whole mapping in one table
+// before Import. The questions and what each answer does are the pure
+// wizard's (import/elan/wizard.js): every click here goes through its
+// `answer`, so an assistant answering the same questions gets the same
+// import, and one does: with an assistant chosen on the Files step, its
+// turns fill the steps while they stay frozen, and its words are in a chat
+// of their own beside them (ElanWizardAssistant.jsx). The run is
 // useElanAdditionRun's, which the Praat and subtitle screen runs too.
 
 import { useEffect, useRef, useState } from 'react';
@@ -20,10 +21,14 @@ import {
   examplesOf,
   FILES_STEP,
   glossFields,
+  lexicalChoice,
+  next as nextStep,
+  PHASES,
   posFields,
   QUESTION,
   REVIEW_STEP,
   SEPARATE,
+  TIERS_PAGE,
 } from '@/import/elan/wizard';
 import { fieldTierEntries, TEXT_FROM } from '@/import/elan/session';
 import { NAMED_ROLES, nodeLabel, ROLES, SCOPE_OF_ROLE } from '@/import/elan/schema';
@@ -43,7 +48,7 @@ import { ElanProblems } from './ElanTierReview.jsx';
 import { RefusedFiles } from './RefusedFiles.jsx';
 import { withoutOthers } from './splitPicked.js';
 import { useElanWizard } from './useElanWizard';
-import { AssistantChoice, AssistantTurn } from './ElanWizardAssistant.jsx';
+import { AssistantChat, AssistantChoice } from './ElanWizardAssistant.jsx';
 import { useWizardAssistant } from './useWizardAssistant.js';
 import { AssistantMark } from '@ui/components/assistant/PlaidMarks.jsx';
 import { useElanAdditionRun } from './useElanAdditionRun';
@@ -56,32 +61,18 @@ import { useMediaSampleRates } from './useMediaSampleRates';
 import { useRecordingConversion } from './useRecordingConversion';
 import { elanCounts } from '@/import/elan/preview.js';
 
-// The steps in the order they come, by kind, as the strip above names them.
-const KINDS = [
-  FILES_STEP,
-  QUESTION.SAME,
-  QUESTION.SENTENCES,
-  QUESTION.WORDS,
-  QUESTION.MORPHEMES,
-  QUESTION.TIER,
-  REVIEW_STEP,
-];
-const kindOf = (step) => step.split(':')[0];
-const kindLabel = (kind) =>
+// What each phase of steps is called, on the strip.
+const phaseLabel = (phase) =>
   ({
     [FILES_STEP]: t('Files'),
     [QUESTION.SAME]: t('Same tier'),
     [QUESTION.SENTENCES]: t('Sentences'),
     [QUESTION.WORDS]: t('Words'),
     [QUESTION.MORPHEMES]: t('Morphemes'),
-    [QUESTION.TIER]: t('Other tiers'),
+    [TIERS_PAGE]: t('Other tiers'),
     [REVIEW_STEP]: t('Review'),
-  })[kind];
+  })[phase];
 
-const FIELD_ROLE_OF_SCOPE = Object.fromEntries(
-  Object.entries(SCOPE_OF_ROLE).map(([role, scope]) => [scope, role]),
-);
-const ROLE_LABEL = Object.fromEntries(ROLE_CHOICES);
 const NEW_FIELD = '__new__';
 // The review's menu values of a tier that is the gloss or the part of
 // speech: a morpheme field with that flag.
@@ -99,15 +90,6 @@ const MENU = ROLE_CHOICES.flatMap(([value, label]) =>
     : [[value, label]],
 );
 const MENU_LABEL = Object.fromEntries(MENU);
-// The choice that fills a field as the gloss or the part of speech, and the
-// field it fills.
-const FlagChoice = ({ label, name }) => (
-  <span className="flex flex-wrap items-baseline gap-x-2">
-    <span className="font-medium">{label}</span>
-    <span className="text-xs text-muted-foreground">{t('field “{name}”', { name })}</span>
-  </span>
-);
-
 /** A tier's example values, in the language font. */
 const Examples = ({ values }) =>
   values.length > 0 && (
@@ -131,8 +113,23 @@ const TierText = ({ tier, count, examples }) => (
   </>
 );
 
+/**
+ * The quiet mark of a choice the assistant set, there until the person
+ * changes it.
+ */
+const SetByAssistant = () => (
+  <span
+    role="img"
+    aria-label={t('Set by the assistant')}
+    title={t('Set by the assistant')}
+    className="inline-flex shrink-0 self-center opacity-60"
+  >
+    <AssistantMark className="h-3.5 w-3.5" />
+  </span>
+);
+
 /** One choice of a question: a real radio and its label. */
-const Option = ({ name, checked, onChoose, disabled, children }) => (
+const Option = ({ name, checked, onChoose, disabled, marked = false, children }) => (
   <label
     className={cn(
       'flex cursor-pointer items-start gap-3 rounded-md border px-3.5 py-2.5',
@@ -148,6 +145,7 @@ const Option = ({ name, checked, onChoose, disabled, children }) => (
       className="mt-1 accent-primary"
     />
     <span className="min-w-0 flex-1">{children}</span>
+    {checked && marked && <SetByAssistant />}
   </label>
 );
 
@@ -183,14 +181,8 @@ const spineHelp = (kind) =>
       'Pick the tier with one annotation per morpheme. Listed are the tiers directly under the word tier. With None, words are imported without morphemes.',
     ),
   })[kind];
-const tierHelp = (level) =>
-  t(
-    '{level, select, Sentence {This tier has one annotation per sentence. It can become a sentence field, such as a translation, or be skipped.} Word {This tier has one annotation per word. It can become a word field or be skipped.} Morpheme {This tier has one annotation per morpheme. It can become a morpheme field or be skipped. The gloss and the part of speech also go into the vocabulary.} other {This tier can be imported with the sentences or skipped.}}',
-    { level: level ?? 'none' },
-  );
-
 /** Which tier holds the sentences, the words or the morphemes. */
-const SpineStep = ({ q, onAnswer }) => {
+const SpineStep = ({ q, onAnswer, marked = false }) => {
   const title = {
     [QUESTION.SENTENCES]: t('Sentences'),
     [QUESTION.WORDS]: t('Words'),
@@ -206,13 +198,19 @@ const SpineStep = ({ q, onAnswer }) => {
             key={c.row}
             name={q.id}
             checked={q.value === c.row}
+            marked={marked}
             onChoose={() => onAnswer(c.row)}
           >
             <TierText {...c} />
           </Option>
         ))}
         {q.kind !== QUESTION.SENTENCES && (
-          <Option name={q.id} checked={q.value === null} onChoose={() => onAnswer(null)}>
+          <Option
+            name={q.id}
+            checked={q.value === null}
+            marked={marked}
+            onChoose={() => onAnswer(null)}
+          >
             <span className="font-medium">{t('None')}</span>
             {q.kind === QUESTION.WORDS && (
               <span className="ms-2 text-xs text-muted-foreground">{t('split at spaces')}</span>
@@ -225,7 +223,7 @@ const SpineStep = ({ q, onAnswer }) => {
 };
 
 /** Two tier names that read alike: keep both, or merge them as one. */
-const SameStep = ({ q, onAnswer }) => (
+const SameStep = ({ q, onAnswer, marked = false }) => (
   <fieldset>
     <legend className="sr-only">{t('Same tier?')}</legend>
     <StepTitle
@@ -242,29 +240,28 @@ const SameStep = ({ q, onAnswer }) => (
       ))}
     </div>
     <div className="flex flex-col gap-2">
-      <Option name={q.id} checked={q.value === SEPARATE} onChoose={() => onAnswer(SEPARATE)}>
+      <Option
+        name={q.id}
+        checked={q.value === SEPARATE}
+        marked={marked}
+        onChoose={() => onAnswer(SEPARATE)}
+      >
         {t('Keep both')}
       </Option>
       {q.names.map((name) => (
-        <Option key={name} name={q.id} checked={q.value === name} onChoose={() => onAnswer(name)}>
+        <Option
+          key={name}
+          name={q.id}
+          checked={q.value === name}
+          marked={marked}
+          onChoose={() => onAnswer(name)}
+        >
           {t('Merge as “{name}”', { name })}
         </Option>
       ))}
     </div>
   </fieldset>
 );
-
-// A name typed in place, in a choice's own line: it reads as the name, with
-// a rule under it to say it can be changed.
-const INLINE_NAME =
-  'min-w-0 rounded-none border-0 border-b border-dashed border-muted-foreground/60 bg-transparent p-0 font-medium outline-none focus:border-solid focus:border-primary';
-
-// What a new field is, by the level it hangs at.
-const newFieldText = (level) =>
-  t(
-    '{level, select, Sentence {new sentence field} Word {new word field} Morpheme {new morpheme field} other {new field}}',
-    { level: level ?? 'none' },
-  );
 
 /**
  * The note under a new field's name that reads like a field the project
@@ -279,118 +276,8 @@ const AlikeNote = ({ fields, scope, name }) => {
   ) : null;
 };
 
-/**
- * What one more tier becomes: a field of the project, a new one, or nothing.
- * `own` names the project's gloss and part-of-speech fields, `{gloss, pos}`,
- * each marked as such among the morpheme fields.
- */
-const TierStep = ({ q, index, count, fields, own = {}, onAnswer }) => {
-  const role = FIELD_ROLE_OF_SCOPE[q.level];
-  const fresh = q.candidates.find((c) => c.new);
-  // The name in the new field's box: the answer's when it is the new field.
-  const [typed, setTyped] = useState(q.value.new ? q.value.name : (fresh?.name ?? ''));
-  // A field answer that names none of the fields listed is the new one.
-  const flag = q.value.gloss ? 'gloss' : q.value.pos ? 'pos' : null;
-  const flagOf = (c) => (c.gloss ? 'gloss' : c.pos ? 'pos' : null);
-  // name-ok: within one project, the answer against the fields offered
-  const names = (c) => c.name === q.value.name;
-  const isNew =
-    !flag &&
-    (!!q.value.new ||
-      (!!fresh &&
-        q.value.role === role &&
-        !q.candidates.some((c) => !c.new && !flagOf(c) && c.role === role && names(c))));
-  const chosen = (c) =>
-    flagOf(c)
-      ? flag === flagOf(c)
-      : c.new
-        ? isNew
-        : !isNew && !flag && c.role === q.value.role && (c.role !== role || names(c));
-  const ownFields = new Set((fields[q.level] ?? []).map((f) => f.name));
-  const sub = [filesLine(q), t('{i} of {n}', { i: index + 1, n: count })]
-    .filter(Boolean)
-    .join(', ');
-  return (
-    <fieldset>
-      <legend className="sr-only">{q.tier}</legend>
-      <StepTitle title={q.tier} sub={sub} help={tierHelp(q.level)} />
-      <div className="mb-3">
-        <Examples values={q.examples} />
-      </div>
-      <div className="flex flex-col gap-2">
-        {q.candidates.map((c) => (
-          <Option
-            key={c.new ? NEW_FIELD : c.gloss ? GLOSS : c.pos ? POS : `${c.role}:${c.name ?? ''}`}
-            name={q.id}
-            checked={chosen(c)}
-            onChoose={() =>
-              onAnswer(
-                c.new
-                  ? { role, name: typed, new: true }
-                  : flagOf(c)
-                    ? { role: c.role, name: c.name, [flagOf(c)]: true }
-                    : c.name != null
-                      ? { role: c.role, name: c.name }
-                      : { role: c.role },
-              )
-            }
-          >
-            {c.gloss ? (
-              <FlagChoice label={t('Gloss')} name={c.name} />
-            ) : c.pos ? (
-              <FlagChoice label={t('Part of speech')} name={c.name} />
-            ) : c.new ? (
-              <span className="flex flex-wrap items-baseline gap-x-2">
-                <input
-                  aria-label={t('Field name')}
-                  value={typed}
-                  size={Math.max(4, typed.length + 1)}
-                  className={INLINE_NAME}
-                  onChange={(e) => {
-                    setTyped(e.target.value);
-                    onAnswer({ role, name: e.target.value, new: true });
-                  }}
-                />
-                <span className="text-xs text-muted-foreground">{newFieldText(q.level)}</span>
-                {isNew && <AlikeNote fields={fields} scope={q.level} name={typed} />}
-              </span>
-            ) : c.role === ROLES.OFF ? (
-              <span className="font-medium">{t('Skip')}</span>
-            ) : c.role === role ? (
-              <span className="flex flex-wrap items-baseline gap-x-2">
-                <span className="font-medium">{c.name}</span>
-                {/* A field an earlier step named is new as well. */}
-                {!ownFields.has(c.name) ? (
-                  <span className="text-xs text-muted-foreground">{newFieldText(q.level)}</span>
-                ) : q.level === 'Morpheme' && c.name === own.gloss ? (
-                  <span className="text-xs text-muted-foreground">{t('the gloss')}</span>
-                ) : q.level === 'Morpheme' && c.name === own.pos ? (
-                  <span className="text-xs text-muted-foreground">{t('the part of speech')}</span>
-                ) : null}
-              </span>
-            ) : (
-              <span className="flex flex-wrap items-baseline gap-x-2">
-                <span className="font-medium">{t(ROLE_LABEL[c.role])}</span>
-                {c.role === ROLES.ORTHOGRAPHY && (
-                  <input
-                    aria-label={t('Orthography name')}
-                    value={chosen(c) ? (q.value.name ?? '') : (c.name ?? '')}
-                    size={8}
-                    className={INLINE_NAME}
-                    onChange={(e) => onAnswer({ role: c.role, name: e.target.value })}
-                  />
-                )}
-              </span>
-            )}
-          </Option>
-        ))}
-      </div>
-    </fieldset>
-  );
-};
-
 /** A field name: one of the project's, or a new one typed. */
-const FieldName = ({ tier, value, scope, fields, inventory, disabled, onName }) => {
+const FieldName = ({ tier, value, scope, fields, marks = {}, inventory, disabled, onName }) => {
   const label = t('Field for {name}', { name: tier });
   const known = fields[scope] ?? [];
   const [creating, setCreating] = useState(!known.includes(value));
@@ -405,12 +292,13 @@ const FieldName = ({ tier, value, scope, fields, inventory, disabled, onName }) 
           onChange={(e) => {
             const next = e.target.value;
             setCreating(next === NEW_FIELD);
-            if (next !== NEW_FIELD) onName(next);
+            // A new field starts with the tier's own name.
+            onName(next === NEW_FIELD ? tier : next);
           }}
         >
           {known.map((name) => (
             <option key={name} value={name}>
-              {name}
+              {marks[name] ?? name}
             </option>
           ))}
           <option value={NEW_FIELD}>{t('New field')}</option>
@@ -451,16 +339,31 @@ const rowsByLayout = (s) => {
 
 const SELECT = 'h-8 rounded-md border bg-background px-2 text-sm';
 
-/** The whole mapping in one table, every row changeable. */
-const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
+/**
+ * Tiers in a table, a row each: its name, its examples and what it becomes,
+ * changeable. Review shows every tier, by the layouts that have them; the
+ * Other tiers page a layout's leftover tiers, Imported and Left out. One
+ * table for both. `sections` are `{key, title, rows}`, `onRow(key, value)`
+ * puts `{role, name}` (with `gloss` or `pos`) on a row.
+ */
+const MappingTable = ({
+  wiz,
+  build,
+  fields,
+  inventory,
+  disabled,
+  sections,
+  onRow,
+  smallTitles,
+  marked = () => false,
+}) => {
   const s = wiz.session;
-  const layouts = rowsByLayout(s);
   const setRow = (key, role, name, flag = null) =>
-    wiz.answer(
-      `row:${key}`,
-      name != null ? { role, name, ...(flag ? { [flag]: true } : {}) } : { role },
-    );
+    onRow(key, name != null ? { role, name, ...(flag ? { [flag]: true } : {}) } : { role });
   const lexical = new Set(s.lexical ?? []);
+  // The project's own gloss and part-of-speech fields, marked as such where
+  // a field name is chosen: the way to say it in such a project.
+  const own = { gloss: wiz.wizard.options?.glossField, pos: wiz.wizard.options?.posField };
   const tierRow = (row) => {
     const role = s.roles[row.key] ?? ROLES.OFF;
     const flag = (s.gloss ?? []).includes(row.key)
@@ -470,7 +373,6 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
         : null;
     // Gloss and Part of speech only on a row under a layout's morphemes, and
     // only where the project has no field of it: its own field is the way.
-    const own = { gloss: wiz.wizard.options?.glossField, pos: wiz.wizard.options?.posField };
     const menu = MENU.filter(
       ([value]) => !FLAG_OF[value] || (lexical.has(row.key) && !own[FLAG_OF[value]]),
     );
@@ -480,6 +382,15 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
     const scope = SCOPE_OF_ROLE[role];
     const examples = examplesOf(s, row).join(', ');
     const off = role === ROLES.OFF;
+    const marks =
+      scope === 'Morpheme'
+        ? Object.fromEntries(
+            [
+              [own.gloss, t('{name}, the gloss', { name: own.gloss })],
+              [own.pos, t('{name}, the part of speech', { name: own.pos })],
+            ].filter(([n]) => n != null),
+          )
+        : {};
     return (
       <tr key={row.key} className="border-b align-top">
         <td className="py-1.5 pe-3" style={{ paddingInlineStart: `${row.depth * 12}px` }}>
@@ -533,6 +444,7 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
                 value={name}
                 scope={scope}
                 fields={fields}
+                marks={marks}
                 inventory={inventory}
                 disabled={disabled}
                 onName={(n) => setRow(row.key, role, n, flag)}
@@ -559,6 +471,7 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
                 <option value={TEXT_FROM.WORDS}>{t('Text from the words')}</option>
               </select>
             )}
+            {marked(row.key) && <SetByAssistant />}
             {role === ROLES.UTTERANCE && from?.value === TEXT_FROM.WORDS && from.keepsField && (
               <FieldName
                 key={`${row.key}:kept`}
@@ -577,13 +490,12 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
     );
   };
   return (
-    <div>
-      <StepTitle title={t('Review')} />
-      <table className="w-full table-fixed text-sm">
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[36rem] table-fixed text-sm">
         <colgroup>
-          <col className="w-[11rem]" />
+          <col className="w-[9rem] lg:w-[11rem]" />
           <col />
-          <col className="w-[29rem]" />
+          <col className="w-[55%]" />
         </colgroup>
         <thead>
           <tr className="border-b text-start text-xs text-muted-foreground">
@@ -592,26 +504,24 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
             <th className="py-1.5 text-start font-medium">{t('Becomes')}</th>
           </tr>
         </thead>
-        {layouts.map((layout) => (
-          <tbody key={layout.key}>
-            {layouts.length > 1 && (
+        {sections.map((section) => (
+          <tbody key={section.key}>
+            {section.title && (
               <tr>
                 <th
                   colSpan={3}
                   scope="colgroup"
-                  className="truncate pb-1 pt-4 text-start text-xs font-medium text-muted-foreground"
-                  title={layout.files.join(', ')}
+                  className={cn(
+                    'truncate pb-1 pt-4 text-start text-xs font-medium text-muted-foreground',
+                    smallTitles && 'uppercase tracking-wide',
+                  )}
+                  title={section.title}
                 >
-                  {layout.files.length > 3
-                    ? t('{files} and {n} more', {
-                        files: layout.files.slice(0, 3).join(', '),
-                        n: layout.files.length - 3,
-                      })
-                    : layout.files.join(', ')}
+                  {section.title}
                 </th>
               </tr>
             )}
-            {layout.rows.map(tierRow)}
+            {section.rows.map(tierRow)}
           </tbody>
         ))}
       </table>
@@ -619,36 +529,136 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
   );
 };
 
+/** The whole mapping in one table, every row changeable. */
+const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
+  const layouts = rowsByLayout(wiz.session);
+  return (
+    <div>
+      <StepTitle title={t('Review')} />
+      <MappingTable
+        wiz={wiz}
+        build={build}
+        fields={fields}
+        inventory={inventory}
+        disabled={disabled}
+        onRow={(key, value) => wiz.answer(`row:${key}`, value)}
+        sections={layouts.map((layout) => ({
+          key: layout.key,
+          title: layouts.length > 1 ? filesText(layout.files) : null,
+          rows: layout.rows,
+        }))}
+      />
+    </div>
+  );
+};
+
 /**
- * The strip of steps: what is done can be gone back to. A kind is done when
- * one of its steps comes before the step the wizard is at, which holds also
- * when a second speaker's Words follow the Other tiers.
+ * Which tier of the page is the gloss, or the part of speech: a radio each
+ * and None, never preselected. The rows' own answers, read and written.
  */
-const StepStrip = ({ steps, at, onGo }) => {
-  const kinds = KINDS.filter((kind) => steps.some((s) => kindOf(s) === kind));
-  const before = steps.slice(0, Math.max(0, steps.indexOf(at)));
-  const isDone = (kind) => kind !== kindOf(at) && before.some((s) => kindOf(s) === kind);
+const LexicalQuestion = ({ wiz, page, flag, disabled }) => {
+  const choice = lexicalChoice(wiz.wizard, page.id, flag);
+  if (!choice) return null;
+  const legend =
+    flag === 'gloss' ? t('Which tier is the gloss?') : t('Which tier is the part of speech?');
+  const name = `${page.id}:${flag}`;
+  const radio = (value, label) => (
+    <label key={value ?? ''} className="flex cursor-pointer items-center gap-1.5 text-sm">
+      <input
+        type="radio"
+        name={name}
+        className="accent-primary"
+        checked={choice.value === value}
+        disabled={disabled}
+        onChange={() => wiz.chooseLexical(page.id, flag, value)}
+      />
+      {label}
+    </label>
+  );
+  return (
+    <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <legend className="float-start me-4 text-sm font-medium">{legend}</legend>
+      {choice.rows.map((r) => radio(r.row, r.tier))}
+      {radio(null, t('None'))}
+    </fieldset>
+  );
+};
+
+/**
+ * A layout's leftover tiers on one page: imported as shown, each row
+ * changeable, and which is the gloss and the part of speech.
+ */
+const TiersPage = ({ wiz, page, build, fields, inventory, disabled, setByAssistant }) => {
+  const s = wiz.session;
+  const byKey = new Map((s.comparison?.nodes ?? []).map((n) => [n.key, n]));
+  const rows = page.questions.map((q) => byKey.get(q.row)).filter(Boolean);
+  const imported = rows.filter((r) => (s.roles[r.key] ?? ROLES.OFF) !== ROLES.OFF);
+  const left = rows.filter((r) => (s.roles[r.key] ?? ROLES.OFF) === ROLES.OFF);
+  return (
+    <div>
+      <StepTitle
+        title={t('Other tiers')}
+        sub={page.groups > 1 ? filesText(page.files) : null}
+        help={t('Imported as shown. Change a row only if it looks wrong.')}
+      />
+      <MappingTable
+        wiz={wiz}
+        build={build}
+        fields={fields}
+        inventory={inventory}
+        disabled={disabled}
+        smallTitles
+        onRow={wiz.answerRow}
+        marked={(key) => {
+          const q = page.questions.find((x) => x.row === key);
+          return !!q && setByAssistant(q.id) && !(`row:${key}` in wiz.wizard.answers);
+        }}
+        sections={[
+          { key: 'imported', title: t('Imported'), rows: imported },
+          { key: 'left', title: t('Left out'), rows: left },
+        ].filter((x) => x.rows.length)}
+      />
+      <div className="mt-4 flex flex-col gap-2">
+        <LexicalQuestion wiz={wiz} page={page} flag="gloss" disabled={disabled} />
+        <LexicalQuestion wiz={wiz} page={page} flag="pos" disabled={disabled} />
+      </div>
+    </div>
+  );
+};
+
+/**
+ * The strip of steps, a chip a phase (PHASES): what is done can be gone back
+ * to. The steps come by phase, so the chip lit only moves forward on Next.
+ */
+const StepStrip = ({ steps, phases, at, onGo, disabled }) => {
+  const here = phases[steps.indexOf(at)];
+  const kinds = PHASES.filter((p) => phases.includes(p));
+  const isDone = (p) => PHASES.indexOf(p) < PHASES.indexOf(here);
   return (
     <ol className="mb-4 flex flex-wrap gap-1.5" aria-label={t('Steps')}>
-      {kinds.map((kind, i) => {
-        const label = `${i + 1}. ${kindLabel(kind)}`;
+      {kinds.map((p, i) => {
+        const label = `${i + 1}. ${phaseLabel(p)}`;
         const cls = 'rounded-full border px-2.5 py-0.5 text-xs';
         return (
-          <li key={kind}>
-            {isDone(kind) ? (
+          <li key={p}>
+            {isDone(p) ? (
               <button
                 type="button"
-                className={cn(cls, 'border-primary text-primary hover:bg-primary/5')}
-                onClick={() => onGo(steps.find((s) => kindOf(s) === kind))}
+                disabled={disabled}
+                className={cn(
+                  cls,
+                  'border-primary text-primary hover:bg-primary/5 disabled:opacity-50',
+                )}
+                onClick={() => onGo(steps[phases.indexOf(p)])}
               >
                 {label}
               </button>
             ) : (
               <span
-                aria-current={kind === kindOf(at) ? 'step' : undefined}
+                aria-current={p === here ? 'step' : undefined}
                 className={cn(
                   cls,
-                  kind === kindOf(at)
+                  p === here
                     ? 'border-primary bg-primary text-primary-foreground'
                     : 'text-muted-foreground',
                 )}
@@ -734,7 +744,8 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
     wizard: wiz.wizard,
     setWizard: wiz.replace,
   });
-  const leading = helper.leading;
+  // While a turn is out the steps stay as they are, frozen.
+  const frozen = helper.working;
   const limits = useServerLimits();
   const conversion = useRecordingConversion(wiz.setMediaFiles);
   const durations = useMediaDurations(wiz.mediaFiles);
@@ -764,9 +775,14 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
   });
 
   const at = wiz.wizard.at;
-  const q = wiz.questions.find((x) => x.id === at) ?? null;
-  const steps = [FILES_STEP, ...wiz.questions.map((x) => x.id), REVIEW_STEP];
-  const editable = run.status === 'idle';
+  const page = wiz.pages.find((p) => p.id === at) ?? null;
+  // A page of a layout's other tiers holds tier questions only. Any other
+  // page, a second sentence tier's words among them, is one question.
+  const list = page?.questions[0]?.kind === QUESTION.TIER;
+  const q = page && !list ? page.questions[0] : null;
+  const steps = [FILES_STEP, ...wiz.pages.map((p) => p.id), REVIEW_STEP];
+  const phases = [FILES_STEP, ...wiz.pages.map((p) => p.phase), REVIEW_STEP];
+  const editable = run.status === 'idle' && !frozen;
 
   // On each new step the focus goes into it: to the chosen answer where the
   // step has one, else to its title, so Enter goes on from there whether
@@ -804,12 +820,7 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
       NAMED_ROLES.has(wiz.session.roles[n.key]) &&
       !String(wiz.session.fieldNames[n.key] ?? '').trim(),
   );
-  const canNext =
-    at === FILES_STEP
-      ? !!wiz.files?.length && !reading
-      : q?.kind === QUESTION.TIER && q.value.role !== ROLES.OFF && q.value.name != null
-        ? !!String(q.value.name).trim()
-        : at !== REVIEW_STEP;
+  const canNext = at === FILES_STEP ? !!wiz.files?.length && !reading : at !== REVIEW_STEP;
   // The files the run makes a document of: an earlier import's file is
   // left out when it is kept.
   const toImport = (wiz.files || []).filter(
@@ -842,12 +853,13 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
     });
 
   const goNext = () => {
-    if (leading || !canNext) return;
-    // From the files, the chosen assistant takes the first turn, while no
-    // question has an answer. Back at the files later, Next goes on by hand
-    // (Ask the assistant hands back).
+    if (frozen || !canNext) return;
+    // From the files to the first step, and while no question has an answer
+    // the chosen assistant's turns fill the steps, one layout after another.
     if (at === FILES_STEP && helper.service && !Object.keys(wiz.wizard.answers).length) {
-      helper.ask();
+      const first = nextStep(wiz.wizard);
+      wiz.replace(first);
+      helper.start(first);
     } else wiz.next();
   };
 
@@ -863,15 +875,8 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
     );
   }
 
-  // The document the preview shows: of the layout the assistant's turn is
-  // about, else of the step's.
-  const previewDoc = (leading ? helper.turn?.files?.[0] : null) ?? q?.files?.[0] ?? null;
-
-  // The tier questions of the step's layout, for "2 of 5".
-  const tierQuestions =
-    q?.kind === QUESTION.TIER
-      ? wiz.questions.filter((x) => x.kind === QUESTION.TIER && x.group === q.group)
-      : [];
+  // The document the preview shows: of the step's layout.
+  const previewDoc = page?.files?.[0] ?? null;
 
   return (
     // The review's table takes the page's whole width, with the preview
@@ -894,7 +899,7 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
         }}
       />
       <section className="min-w-0">
-        <StepStrip steps={steps} at={at} onGo={leading ? helper.goTo : wiz.goTo} />
+        <StepStrip steps={steps} phases={phases} at={at} onGo={wiz.goTo} disabled={frozen} />
         <form
           ref={cardRef}
           className="rounded-lg border bg-card p-5"
@@ -911,213 +916,199 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
             }
           }}
         >
-          {leading && (
-            <div>
-              <StepTitle title={kindLabel(kindOf(at))} />
-              <AssistantTurn
-                helper={helper}
-                kindLabel={kindLabel}
-                filesText={filesText}
-                newFieldText={newFieldText}
-                alikeField={(scope, name) => similarField(setup.fields, scope, name.trim())}
-              />
-            </div>
-          )}
-          {!leading && helper.failed && (
-            <p className="mb-3 text-sm text-muted-foreground" aria-live="polite">
-              {t('The assistant gave no answer.')}
-            </p>
-          )}
-          {!leading && at === FILES_STEP && (
-            <div>
-              <StepTitle title={t('Files')} />
-              <div className="flex flex-col gap-3">
-                <RefusedFiles
-                  names={refused}
-                  to={`/projects/${projectId}/import-praat-subtitles`}
-                  linkLabel={t('Add documents from Praat or subtitles')}
-                />
-                {wiz.files?.length ? (
-                  <ElanFiles
-                    plain
-                    files={wiz.files}
-                    mediaFiles={wiz.mediaFiles}
-                    media={wiz.media}
-                    durations={durations}
-                    sampleRates={sampleRates}
-                    mixQuality={mixQuality}
-                    onMixQuality={setMixQuality}
-                    maxBytes={limits?.mediaFileBytes ?? null}
-                    editable={editable}
-                    converting={conversion.converting}
-                    documents={wiz.build?.documents ?? null}
-                    imported={run.imported}
-                    projectId={projectId}
-                    priorMode={run.priorMode}
-                    onPriorMode={run.setPriorMode}
-                    onAddFiles={() => fileInputRef.current?.click()}
-                    onRemoveEaf={wiz.removeEaf}
-                    onRemoveMedia={wiz.removeMedia}
-                    onConvert={conversion.convertRecordings}
-                    onStopConverting={conversion.stopConverting}
-                    recordMediaName={wiz.recordMediaName}
-                    onRecordMediaName={wiz.setRecordMediaName}
+          <fieldset disabled={frozen} className="contents">
+            {at === FILES_STEP && (
+              <div>
+                <StepTitle title={t('Files')} />
+                <div className="flex flex-col gap-3">
+                  <RefusedFiles
+                    names={refused}
+                    to={`/projects/${projectId}/import-praat-subtitles`}
+                    linkLabel={t('Add documents from Praat or subtitles')}
                   />
-                ) : (
-                  <FileDropZone
-                    onFiles={handleFiles}
-                    hint={t('Drop all your .eaf files and their recordings here.')}
-                    onChoose={() => fileInputRef.current?.click()}
-                    chooseLabel={t('Choose files')}
-                  />
-                )}
-                {(reading || wiz.decoding) && (
-                  <p className="text-sm text-muted-foreground" aria-live="polite">
-                    {wiz.decoding
-                      ? t('Converting {name} to PCM WAV.', { name: wiz.decoding })
-                      : t('Reading files…')}
-                  </p>
-                )}
+                  {wiz.files?.length ? (
+                    <ElanFiles
+                      plain
+                      files={wiz.files}
+                      mediaFiles={wiz.mediaFiles}
+                      media={wiz.media}
+                      durations={durations}
+                      sampleRates={sampleRates}
+                      mixQuality={mixQuality}
+                      onMixQuality={setMixQuality}
+                      maxBytes={limits?.mediaFileBytes ?? null}
+                      editable={editable}
+                      converting={conversion.converting}
+                      documents={wiz.build?.documents ?? null}
+                      imported={run.imported}
+                      projectId={projectId}
+                      priorMode={run.priorMode}
+                      onPriorMode={run.setPriorMode}
+                      onAddFiles={() => fileInputRef.current?.click()}
+                      onRemoveEaf={wiz.removeEaf}
+                      onRemoveMedia={wiz.removeMedia}
+                      onConvert={conversion.convertRecordings}
+                      onStopConverting={conversion.stopConverting}
+                      recordMediaName={wiz.recordMediaName}
+                      onRecordMediaName={wiz.setRecordMediaName}
+                    />
+                  ) : (
+                    <FileDropZone
+                      onFiles={handleFiles}
+                      hint={t('Drop all your .eaf files and their recordings here.')}
+                      onChoose={() => fileInputRef.current?.click()}
+                      chooseLabel={t('Choose files')}
+                    />
+                  )}
+                  {(reading || wiz.decoding) && (
+                    <p className="text-sm text-muted-foreground" aria-live="polite">
+                      {wiz.decoding
+                        ? t('Converting {name} to PCM WAV.', { name: wiz.decoding })
+                        : t('Reading files…')}
+                    </p>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
-          {!leading && q?.kind === QUESTION.SAME && (
-            <SameStep q={q} onAnswer={(v) => wiz.answer(q.id, v, { stay: true })} />
-          )}
-          {!leading &&
-            (q?.kind === QUESTION.SENTENCES ||
+            )}
+            {q?.kind === QUESTION.SAME && (
+              <SameStep
+                q={q}
+                marked={helper.setByAssistant(q.id)}
+                onAnswer={(v) => wiz.answer(q.id, v, { stay: true })}
+              />
+            )}
+            {(q?.kind === QUESTION.SENTENCES ||
               q?.kind === QUESTION.WORDS ||
               q?.kind === QUESTION.MORPHEMES) && (
-              <SpineStep q={q} onAnswer={(v) => wiz.answer(q.id, v, { stay: true })} />
+              <SpineStep
+                q={q}
+                marked={helper.setByAssistant(q.id)}
+                onAnswer={(v) => wiz.answer(q.id, v, { stay: true })}
+              />
             )}
-          {!leading && q?.kind === QUESTION.TIER && (
-            <TierStep
-              key={q.id}
-              q={q}
-              fields={setup.fields}
-              own={{ gloss: setup.options.glossField, pos: setup.options.posField }}
-              index={tierQuestions.indexOf(q)}
-              count={tierQuestions.length}
-              onAnswer={(v) => wiz.answer(q.id, v, { stay: true })}
-            />
-          )}
-          {at === REVIEW_STEP && (
-            <div className="flex flex-col gap-4">
-              <ReviewStep
+            {list && (
+              <TiersPage
                 wiz={wiz}
+                page={page}
                 build={wiz.build}
                 fields={setup.names}
                 inventory={setup.fields}
                 disabled={!editable}
+                setByAssistant={helper.setByAssistant}
               />
-              {wiz.undecidedPairs.length > 0 && (
-                <p className="text-sm">
-                  {t('Not decided: {pairs}.', {
-                    pairs: wiz.undecidedPairs.map((names) => names.join(' / ')).join(', '),
-                  })}{' '}
-                  <button
-                    type="button"
-                    className="underline underline-offset-2"
-                    onClick={() =>
-                      wiz.goTo(
-                        wiz.questions.find(
-                          (x) => x.kind === QUESTION.SAME && !(x.id in wiz.wizard.answers),
-                        )?.id,
-                      )
-                    }
-                  >
-                    {t('Same tier?')}
-                  </button>
-                </p>
-              )}
-              {/* What is not imported is the table's muted rows. */}
-              {vocab.counts && vocab.counts.entries + vocab.counts.links > 0 && (
-                <label className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                  <input
-                    type="checkbox"
-                    className="relative top-0.5 accent-primary"
-                    checked={makeVocab}
-                    disabled={!editable}
-                    onChange={(e) => setMakeVocab(e.target.checked)}
-                  />
-                  <span className="font-medium">
-                    {vocab.target
-                      ? t('Add to “{name}”', { name: vocab.target.name })
-                      : t('Create vocabulary')}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {vocab.target
-                      ? t(
-                          '{n, plural, one {# new entry} other {# new entries}}, {m, plural, one {# morpheme linked to an entry already there} other {# morphemes linked to entries already there}}',
-                          { n: vocab.counts.entries, m: vocab.counts.links },
+            )}
+            {at === REVIEW_STEP && (
+              <div className="flex flex-col gap-4">
+                <ReviewStep
+                  wiz={wiz}
+                  build={wiz.build}
+                  fields={setup.names}
+                  inventory={setup.fields}
+                  disabled={!editable}
+                />
+                {wiz.undecidedPairs.length > 0 && (
+                  <p className="text-sm">
+                    {t('Not decided: {pairs}.', {
+                      pairs: wiz.undecidedPairs.map((names) => names.join(' / ')).join(', '),
+                    })}{' '}
+                    <button
+                      type="button"
+                      className="underline underline-offset-2"
+                      onClick={() =>
+                        wiz.goTo(
+                          wiz.questions.find(
+                            (x) => x.kind === QUESTION.SAME && !(x.id in wiz.wizard.answers),
+                          )?.id,
                         )
-                      : t('{n, plural, one {# entry} other {# entries}}', {
-                          n: vocab.counts.entries,
-                        })}
-                  </span>
-                </label>
-              )}
-              {vocab.failed && (
-                <p className="text-sm text-destructive">
-                  {t('Could not read “{name}”. The import makes no entries.', {
-                    name: vocab.target.name,
-                  })}
-                </p>
-              )}
-              <ElanProblems
-                batch={{ build: wiz.build, problems: wiz.problems }}
-                plain
-                skipped={false}
-              />
-              <AdditionStatus run={run} />
-            </div>
-          )}
+                      }
+                    >
+                      {t('Same tier?')}
+                    </button>
+                  </p>
+                )}
+                {/* What is not imported is the table's muted rows. */}
+                {vocab.counts && vocab.counts.entries + vocab.counts.links > 0 && (
+                  <label className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="relative top-0.5 accent-primary"
+                      checked={makeVocab}
+                      disabled={!editable}
+                      onChange={(e) => setMakeVocab(e.target.checked)}
+                    />
+                    <span className="font-medium">
+                      {vocab.target
+                        ? t('Add to “{name}”', { name: vocab.target.name })
+                        : t('Create vocabulary')}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {vocab.target
+                        ? t(
+                            '{n, plural, one {# new entry} other {# new entries}}, {m, plural, one {# morpheme linked to an entry already there} other {# morphemes linked to entries already there}}',
+                            { n: vocab.counts.entries, m: vocab.counts.links },
+                          )
+                        : t('{n, plural, one {# entry} other {# entries}}', {
+                            n: vocab.counts.entries,
+                          })}
+                    </span>
+                  </label>
+                )}
+                {vocab.failed && (
+                  <p className="text-sm text-destructive">
+                    {t('Could not read “{name}”. The import makes no entries.', {
+                      name: vocab.target.name,
+                    })}
+                  </p>
+                )}
+                <ElanProblems
+                  batch={{ build: wiz.build, problems: wiz.problems }}
+                  plain
+                  skipped={false}
+                />
+                <AdditionStatus run={run} />
+              </div>
+            )}
 
-          {!leading && (
-            <div className="mt-5 flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={wiz.back}
-                disabled={at === FILES_STEP || !editable}
-              >
-                {t('Back')}
-              </Button>
-              {q && helper.service && (
-                <Button type="button" variant="ghost" onClick={helper.ask}>
-                  <AssistantMark className="h-4 w-4" />
-                  {t('Ask the assistant')}
+            {
+              <div className="mt-5 flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={wiz.back}
+                  disabled={at === FILES_STEP || !editable}
+                >
+                  {t('Back')}
                 </Button>
-              )}
-              <span className="flex-1" />
-              {at === FILES_STEP && <AssistantChoice helper={helper} disabled={!editable} />}
-              {at === REVIEW_STEP ? (
-                <>
-                  <span className="text-xs text-muted-foreground">{elanCounts(wiz.build)}</span>
-                  {run.running && (
-                    <Button type="button" variant="outline" onClick={run.stop}>
-                      <Square className="h-4 w-4" /> {t('Stop')}
-                    </Button>
-                  )}
-                  <Button type="button" onClick={startImport} disabled={!canRun}>
-                    {run.runError ? (
-                      <>
-                        <RefreshCw className="h-4 w-4" /> {t('Retry import')}
-                      </>
-                    ) : (
-                      t('Import {n, plural, one {# document} other {# documents}}', {
-                        n: toImport,
-                      })
+                <span className="flex-1" />
+                {at === FILES_STEP && <AssistantChoice helper={helper} disabled={!editable} />}
+                {at === REVIEW_STEP ? (
+                  <>
+                    <span className="text-xs text-muted-foreground">{elanCounts(wiz.build)}</span>
+                    {run.running && (
+                      <Button type="button" variant="outline" onClick={run.stop}>
+                        <Square className="h-4 w-4" /> {t('Stop')}
+                      </Button>
                     )}
+                    <Button type="button" onClick={startImport} disabled={!canRun}>
+                      {run.runError ? (
+                        <>
+                          <RefreshCw className="h-4 w-4" /> {t('Retry import')}
+                        </>
+                      ) : (
+                        t('Import {n, plural, one {# document} other {# documents}}', {
+                          n: toImport,
+                        })
+                      )}
+                    </Button>
+                  </>
+                ) : (
+                  <Button type="submit" disabled={!canNext}>
+                    {t('Next')}
                   </Button>
-                </>
-              ) : (
-                <Button type="submit" disabled={!canNext}>
-                  {t('Next')}
-                </Button>
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            }
+          </fieldset>
         </form>
       </section>
       <aside className="min-w-0">
@@ -1128,6 +1119,12 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
             docId={previewDoc}
           />
         </div>
+        {/* The chat, a box of its own: nothing of it is in the steps. */}
+        {helper.service && at !== FILES_STEP && (
+          <div className="mt-4 rounded-lg border bg-card p-4">
+            <AssistantChat helper={helper} onGo={wiz.goTo} filesText={filesText} />
+          </div>
+        )}
       </aside>
     </div>
   );

@@ -832,9 +832,10 @@ export function answerRow(w, key, value) {
  * The gloss or the part of speech (`flag`) of a layout's other tiers, as a
  * question of its own on that page: `{rows, value}`, `rows` the tiers under
  * the layout's morphemes that may be it (each `{row, tier}`), `value` the one
- * that is, or null. Null where the page has no such tier, or where the
- * project has a field of it (that field, a choice of each row, is the way to
- * say it). Never preselected: it is the rows' own answers, read.
+ * that is, null for None chosen, undefined while neither is. Null where the
+ * page has no such tier, or where the project has a field of it (that field,
+ * a choice of each row, is the way to say it). Never preselected: a tier is
+ * the rows' own answers, read, and None is chosen only by choosing it.
  */
 export function lexicalChoice(w, pageId, flag) {
   if (w.options[flag === 'gloss' ? 'glossField' : 'posField'] != null) return null;
@@ -844,8 +845,13 @@ export function lexicalChoice(w, pageId, flag) {
     .map((q) => ({ row: q.row, tier: q.tier }));
   if (!rows.length) return null;
   const s = wizardSession(w);
-  return { rows, value: rows.find((r) => s[flag].includes(r.row))?.row ?? null };
+  const row = rows.find((r) => s[flag].includes(r.row))?.row;
+  return { rows, value: row ?? (lexicalId(pageId, flag) in w.answers ? null : undefined) };
 }
+
+// The answer that says None to lexicalChoice. Its kind is no question's and no
+// row's, so nothing else reads it.
+const lexicalId = (pageId, flag) => `lexical:${pageId}/${flag}`;
 
 /**
  * Answer lexicalChoice: `row` becomes the gloss or the part of speech (a
@@ -864,7 +870,9 @@ export function chooseLexical(w, pageId, flag, row) {
     if (r.row === row || !s[flag].includes(r.row)) continue;
     next = answerRow(next, r.row, { role: ROLES.MORPH_FIELD, name: s.fieldNames[r.row] });
   }
-  if (row == null) return next;
+  const { [lexicalId(pageId, flag)]: _, ...answers } = next.answers;
+  if (row == null) return { ...next, answers: { ...answers, [lexicalId(pageId, flag)]: true } };
+  next = { ...next, answers };
   const s = wizardSession(next);
   const q = questionsOf(next).find((x) => x.kind === QUESTION.TIER && x.row === row);
   const fresh = q?.candidates.find((c) => c[flag])?.name ?? q?.candidates.find((c) => c.new)?.name;

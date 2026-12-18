@@ -5,7 +5,8 @@
 // grid sets them.
 
 import { useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Info } from 'lucide-react';
+import { Popover, PopoverContent, PopoverTrigger } from '@ui/components/ui/popover';
 import { Button } from '@ui/components/ui/button';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { cn } from '@ui/lib/utils';
@@ -34,7 +35,32 @@ const Gloss = ({ value }) =>
     ),
   );
 
-const Heading = ({ children }) => <h2 className={TYPE.card}>{children}</h2>;
+// The heading, with what the preview is behind an info icon, as the
+// assistant's notice is (AssistantDisclosure.jsx).
+const Heading = ({ children }) => (
+  <span className="flex items-center gap-1">
+    <h2 className={TYPE.card}>{children}</h2>
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 w-7 p-0"
+          aria-label={t('About the preview')}
+          title={t('About the preview')}
+        >
+          <Info className="h-4 w-4" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 text-sm">
+        {t(
+          'This is how one sentence of your files will look in Plaid with the choices made so far. It changes as you answer, and the arrows show other sentences. Nothing is imported until you press Import.',
+        )}
+      </PopoverContent>
+    </Popover>
+  </span>
+);
 
 /**
  * @param build  what the answers so far build (sessionBuild)

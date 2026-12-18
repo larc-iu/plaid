@@ -12,7 +12,6 @@ import {
 } from './wizard';
 import {
   applyTurn,
-  earliest,
   REQUEST_CHARS,
   requestChars,
   CONVERSATION_ENTRIES,
@@ -30,6 +29,7 @@ import {
   turnEntry,
   turnRequest,
   TURN_TASK,
+  turnAccount,
 } from './wizardTurn';
 
 // What the assistant that leads the ELAN wizard is given for one turn, and how
@@ -335,12 +335,11 @@ describe('the answer', () => {
     );
   });
 
-  it('cuts a sentence that is too long', () => {
+  it('keeps the sentence whole, however long', () => {
     const w = wizard();
     const r = turnRequest(w);
-    const got = applyTurn(w, { say: `${'a'.repeat(SAY_CHARS)}bbb`, answers: [] }, r);
-    expect([...got.say]).toHaveLength(SAY_CHARS + 1);
-    expect(got.say.endsWith('a…')).toBe(true);
+    const long = `${'a'.repeat(SAY_CHARS)}bbb.`;
+    expect(applyTurn(w, { say: long, answers: [] }, r).say).toBe(long);
   });
 
   it('drops answers to questions answered since, or gone with an earlier answer', () => {
@@ -403,8 +402,7 @@ describe('the answer', () => {
       say: 'Right?',
       answers: [{ tier: 'ft', value: 'sentence field', name: 'Translation' }],
     });
-    expect(personEntry({ yes: true })).toEqual({ by: 'person', pressed: 'Yes' });
-    expect(personEntry({ no: true })).toEqual({ by: 'person', pressed: 'No' });
+    expect(personEntry({ reply: ' no ' })).toEqual({ by: 'person', wrote: 'no' });
   });
 });
 
@@ -462,7 +460,7 @@ describe('answers that depend on each other', () => {
     expect(Object.keys(got.wizard.answers).some((id) => id.startsWith('tier:'))).toBe(false);
   });
 
-  it('lists the answers in the wizard’s order, and the earliest step is the first of them', () => {
+  it('lists the answers in the wizard’s order', () => {
     const w = wizard();
     const r = turnRequest(w);
     const got = applyTurn(
@@ -477,9 +475,6 @@ describe('answers that depend on each other', () => {
       r,
     );
     expect(got.applied.map((a) => a.tier)).toEqual(['utt', 'ft']);
-    expect(earliest(w, [got.applied[1].question, got.applied[0].question])).toBe(
-      got.applied[0].question,
-    );
   });
 
   it('puts a turn with a sentence and no answer at the first open question', () => {
@@ -671,24 +666,6 @@ describe('a reply', () => {
   });
 });
 
-describe('a long sentence', () => {
-  it('is never cut after an abbreviation or a number', () => {
-    const w = wizard();
-    const r = turnRequest(w);
-    const one = `${'a'.repeat(100)}.`;
-    const say = `${one} Tiers such as ft, e.g. the translation, or 3.5 ${'b'.repeat(SAY_CHARS)}.`;
-    expect(applyTurn(w, { say, answers: [] }, r).say).toBe(one);
-  });
-
-  it('is cut at the last sentence end that fits', () => {
-    const w = wizard();
-    const r = turnRequest(w);
-    const one = `${'a'.repeat(100)}.`;
-    const got = applyTurn(w, { say: `${one} B${'b'.repeat(SAY_CHARS)}.`, answers: [] }, r);
-    expect(got.say).toBe(one);
-  });
-});
-
 describe('the gloss', () => {
   it('is offered on a tier under the morphemes, never preselected, and the prompt says what it is', () => {
     const r = turnRequest(wizard());
@@ -869,5 +846,57 @@ describe('what the assistant noticed', () => {
     const w = twoLayouts();
     const kept = { gone: [pause], [questionsOf(w)[0].layout]: [marker, marker] };
     expect(noticedNow(kept, w)).toEqual([marker]);
+  });
+});
+
+describe('the account of a turn', () => {
+  it('says what was applied, by step, from the applied answers only', () => {
+    const applied = [
+      { question: 's', kind: QUESTION.SENTENCES, tier: 'ref', value: 'sentences' },
+      { question: 'w', kind: QUESTION.WORDS, tier: null, value: 'none' },
+      { question: 't1', kind: QUESTION.TIER, tier: 'gl', value: 'gloss', name: 'gl' },
+      { question: 't2', kind: QUESTION.TIER, tier: 'ps', value: 'part of speech', name: 'ps' },
+      { question: 't3', kind: QUESTION.TIER, tier: 'ft', value: 'sentence field', name: 'ft' },
+      ...['a', 'b', 'c', 'd', 'e'].map((x) => ({
+        question: `x${x}`,
+        kind: QUESTION.TIER,
+        tier: x,
+        value: 'skip',
+      })),
+    ];
+    expect(turnAccount(applied, 1)).toEqual({
+      parts: [
+        { part: 'sentences', question: 's', names: ['ref'], more: 0 },
+        { part: 'words', question: 'w', names: [], more: 0 },
+        { part: 'gloss', question: 't1', names: ['gl'], more: 0 },
+        { part: 'pos', question: 't2', names: ['ps'], more: 0 },
+        { part: 'fields', question: 't3', names: ['ft'], more: 0 },
+        { part: 'skip', question: 'xa', names: ['a', 'b', 'c'], more: 2 },
+      ],
+      dropped: 1,
+    });
+  });
+
+  it('counts the answers that did not land', () => {
+    const w = wizard();
+    const r = turnRequest(w);
+    const got = applyTurn(
+      w,
+      {
+        say: 'ok',
+        answers: [
+          { question: qid(r, 'ft'), value: 'skip' },
+          { question: 'q999', value: 'skip' },
+          { question: qid(r, 'gl'), value: 'no such value' },
+        ],
+      },
+      r,
+    );
+    expect(got.applied).toHaveLength(1);
+    expect(got.dropped).toBe(2);
+  });
+
+  it('is asked for: the sentence says what was decided and what was unsure', () => {
+    expect(TURN_TASK).toContain('name what you were unsure of');
   });
 });

@@ -174,6 +174,20 @@ describe('the ELAN wizard', () => {
     expect(button('Next').disabled).toBe(false);
   });
 
+  it('says what the preview is behind an info icon by its heading', async () => {
+    await openWith();
+    await press('Next');
+    const info = view.container.querySelector('aside button[aria-label="About the preview"]');
+    expect(info.tagName).toBe('BUTTON');
+    await view.step(async () => {
+      info.click();
+      await settle();
+    });
+    expect(document.body.textContent).toContain(
+      'This is how one sentence of your files will look in Plaid with the choices made so far. It changes as you answer, and the arrows show other sentences. Nothing is imported until you press Import.',
+    );
+  });
+
   it('names a TextGrid it does not read, with the way to the screen that does', async () => {
     await mount();
     await choose([new File(['x'], 'b.TextGrid'), new File([eaf()], 'a.eaf')], () =>
@@ -216,55 +230,47 @@ describe('the ELAN wizard', () => {
     expect(checked()).toBe('Nonesplit at spaces');
   });
 
-  it('asks each other tier on its own screen, offering the project’s fields at its level', async () => {
+  it('shows a layout’s other tiers on one page, imported as shown, each row changeable', async () => {
     await openWith();
     await press('Next'); // Sentences
     await press('Next'); // Words
-    await press('Next'); // ps
-    expect(title()).toBe('ps');
-    expect(text()).toContain('1 of 2');
-    expect(text()).not.toContain('one value per');
-    // The new field shows the name it gets, in place, and what it is.
-    expect(radios().map((r) => r.label)).toEqual(['new word field', 'Skip']);
-    expect(checked()).toBe('new word field');
-    const box = () => card().querySelector('input[aria-label="Field name"]');
-    expect(box().value).toBe('ps');
-    // A new field with no name holds Next until it has one.
-    const typeName = (value) =>
-      view.step(async () => {
-        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-        setValue.call(box(), value);
-        box().dispatchEvent(new Event('input', { bubbles: true }));
-        await settle();
-      });
-    await typeName('');
-    expect(box().value).toBe('');
-    expect(button('Next').disabled).toBe(true);
-    await typeName('POS');
-    expect(button('Next').disabled).toBe(false);
     await press('Next');
-    expect(title()).toBe('ft');
-    expect(text()).toContain('2 of 2');
-    expect(radios().map((r) => r.label)).toEqual(['Translation', 'new sentence field', 'Skip']);
-    expect(checked()).toBe('new sentence field');
-    await view.step(async () => {
-      radios()[0].el.click();
-      await settle();
-    });
-    expect(checked()).toBe('Translation');
+    expect(title()).toBe('Other tiers');
+    expect(text()).toContain('Imported as shown. Change a row only if it looks wrong.');
+    const sections = () =>
+      [...card().querySelectorAll('tbody')].map((tb) => ({
+        head: tb.querySelector('th')?.textContent,
+        rows: [...tb.querySelectorAll('tr')]
+          .filter((tr) => tr.querySelector('td'))
+          .map((tr) => tr.querySelector('td').textContent),
+      }));
+    expect(sections()).toEqual([{ head: 'Imported', rows: ['ps', 'ft'] }]);
+    expect(becomes('ps').value).toBe('wordField');
+    expect(becomes('ft').value).toBe('sentenceField');
+    // A row changed moves under Left out, and the preview follows.
     expect(preview()).toContain('INTJ');
+    await onSelect(becomes('ps'), 'off');
+    expect(sections()).toEqual([
+      { head: 'Imported', rows: ['ft'] },
+      { head: 'Left out', rows: ['ps'] },
+    ]);
+    expect(preview()).not.toContain('INTJ');
     expect(preview()).toContain('hello friends');
+    // No morphemes: no gloss question.
+    expect(text()).not.toContain('Which tier is the gloss?');
+    await press('Next');
+    expect(title()).toBe('Review');
+    expect(becomes('ps').value).toBe('off');
   });
 
   it('shows the whole mapping on the review, every row changeable, then Import', async () => {
     await openWith();
-    for (let i = 0; i < 5; i += 1) await press('Next');
+    for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
     expect(title()).toBe('Review');
     const rows = [...card().querySelectorAll('tbody tr')].map((tr) =>
       [...tr.querySelectorAll('td')].map((td) => td.textContent),
     );
     expect(rows.map((r) => r[0])).toEqual(['utt', 'wd', 'ps', 'ft']);
-    const becomes = (name) => card().querySelector(`select[aria-label="What ${name} becomes"]`);
     expect(becomes('wd').value).toBe('word');
     expect(becomes('ft').value).toBe('sentenceField');
     expect(button('Import 1 document').disabled).toBe(false);
@@ -281,9 +287,16 @@ describe('the ELAN wizard', () => {
 
   it('asks a second layout only about the tier the first did not have, naming its files', async () => {
     await openWith([new File([eaf()], 'a.eaf'), new File([eaf({ free: true })], 'b.eaf')]);
-    for (let i = 0; i < 5; i += 1) await press('Next');
-    expect(title()).toBe('free');
-    expect(text()).toContain('b.eaf, 1 of 1');
+    for (let i = 0; i < 3; i += 1) await press('Next');
+    expect(title()).toBe('Other tiers');
+    expect(text()).toContain('a.eaf');
+    expect(becomes('free')).toBeNull();
+    await press('Next');
+    expect(title()).toBe('Other tiers');
+    expect(text()).toContain('b.eaf');
+    expect(
+      [...card().querySelectorAll('tbody td:first-child')].map((td) => td.textContent),
+    ).toEqual(['free']);
     await press('Next');
     expect(title()).toBe('Review');
   });
@@ -402,7 +415,7 @@ describe('the fix round of the review', () => {
 
   it('keeps a change made on the review through Back and Next', async () => {
     await openWith();
-    for (let i = 0; i < 5; i += 1) await press('Next');
+    for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
     expect(title()).toBe('Review');
     await onSelect(becomes('ps'), 'orthography');
     await press('Back');
@@ -436,14 +449,9 @@ describe('the fix round of the review', () => {
 
   it('names a new field that reads like one the project has', async () => {
     await openWith([new File([eaf().replaceAll('"ft"', '"translation"')], 'a.eaf')]);
-    for (let i = 0; i < 4; i += 1) await press('Next');
-    expect(title()).toBe('translation');
-    await view.step(async () => {
-      radios()
-        .find((r) => r.label === 'new sentence field')
-        .el.click();
-      await settle();
-    });
+    for (let i = 0; i < 10 && title() !== 'Other tiers'; i += 1) await press('Next');
+    const field = card().querySelector('select[aria-label="Field for translation"]');
+    await onSelect(field, '__new__');
     expect(text()).toContain('new field, and this project already has “Translation”');
   });
 
@@ -453,12 +461,13 @@ describe('the fix round of the review', () => {
       '<TIER TIER_ID="other" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="o1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>buenas</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
     );
     await openWith([new File([two], 'a.eaf')]);
-    for (let i = 0; i < 10 && title() !== 'other'; i += 1) await press('Next');
-    expect(title()).toBe('other');
-    expect(radios().map((r) => r.label)).toEqual(['Sentences', 'Skip']);
+    for (let i = 0; i < 10 && title() !== 'Other tiers'; i += 1) await press('Next');
+    // Left out, with Sentences among what it may become.
+    expect(becomes('other').value).toBe('off');
+    expect([...becomes('other').options].map((o) => o.textContent)).toContain('Sentences');
     for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
     // What is not imported is its own row of the review, said once.
-    expect(card().querySelector('select[aria-label="What other becomes"]').value).toBe('off');
+    expect(becomes('other').value).toBe('off');
     expect(text()).not.toContain('Not imported');
   });
 
@@ -519,22 +528,18 @@ describe('the second fix round', () => {
       current: !!li.querySelector('[aria-current="step"]'),
     }));
 
-  it('shows Words as the current step and Other tiers as done on a second speaker’s words', async () => {
+  it('shows Other tiers as the current step on a second speaker’s words, never Words again', async () => {
     await openWith([new File([twoSpeakers()], 'a.eaf')]);
-    for (let i = 0; i < 10 && title() !== 'Bea'; i += 1) await press('Next');
-    expect(title()).toBe('Bea');
-    expect(checked()).toBe('Skip');
-    await view.step(async () => {
-      radios()
-        .find((r) => r.label === 'Sentences')
-        .el.click();
-      await settle();
-    });
+    for (let i = 0; i < 10 && title() !== 'Other tiers'; i += 1) await press('Next');
+    expect(becomes('Bea').value).toBe('off');
+    await onSelect(becomes('Bea'), 'utterance');
     await press('Next');
+    // Bea's words, asked after the page that made Bea sentences.
     expect(title()).toBe('Words');
+    expect(text()).toContain('Bea wd');
     const chips = strip();
-    expect(chips.find((c) => c.current).text).toMatch(/Words$/);
-    expect(chips.find((c) => c.text.endsWith('Other tiers')).done).toBe(true);
+    expect(chips.find((c) => c.current).text).toMatch(/Other tiers$/);
+    expect(chips.find((c) => c.text.endsWith('Words')).done).toBe(true);
   });
 
   it('proposes service defaults only on a project New project from ELAN just made', async () => {
@@ -681,46 +686,70 @@ describe('the gloss and the vocabulary', () => {
     for (let i = 0; i < 10 && title() !== name; i += 1) await press('Next');
     expect(title()).toBe(name);
   };
-  const pick = (label) =>
+  const box = () =>
+    [...card().querySelectorAll('label')].find((l) => l.querySelector('input[type="checkbox"]'));
+
+  // The radios of the question whose legend is `legend`.
+  const asked = (legend) => {
+    const set = [...card().querySelectorAll('fieldset')].find(
+      (f) => f.querySelector(':scope > legend')?.textContent === legend,
+    );
+    return set
+      ? [...set.querySelectorAll('input[type="radio"]')].map((r) => ({
+          label: r.closest('label').textContent,
+          checked: r.checked,
+          el: r,
+        }))
+      : null;
+  };
+  const GLOSS_Q = 'Which tier is the gloss?';
+  const POS_Q = 'Which tier is the part of speech?';
+  const answerQ = (legend, label) =>
     view.step(async () => {
-      radios()
+      asked(legend)
         .find((r) => r.label === label)
         .el.click();
       await settle();
     });
-  const box = () =>
-    [...card().querySelectorAll('label')].find((l) => l.querySelector('input[type="checkbox"]'));
+  const pickGloss = () => answerQ(GLOSS_Q, 'gl');
 
-  const GLOSS = 'Glossfield “gl”';
-  const POS = 'Part of speechfield “gl”';
-
-  it('marks the project’s own gloss and part-of-speech fields as such where it has them', async () => {
+  it('marks the project’s own gloss and part-of-speech fields as such where it has them, and asks no question', async () => {
     Object.assign(own, { morpheme: ['Gloss', 'Cat', 'Note'], gloss: 'Gloss', pos: 'Cat' });
     await openWith([new File([glossed()], 'a.eaf')]);
-    await nextTo('gl');
-    expect(radios().map((r) => r.label)).toEqual([
-      'Glossthe gloss',
-      'Catthe part of speech',
+    await nextTo('Other tiers');
+    const field = card().querySelector('select[aria-label="Field for gl"]');
+    expect([...field.options].map((o) => o.textContent)).toEqual([
+      'Gloss, the gloss',
+      'Cat, the part of speech',
       'Note',
-      'new morpheme field',
-      'Skip',
+      'New field',
     ]);
+    expect(asked(GLOSS_Q)).toBeNull();
+    expect(asked(POS_Q)).toBeNull();
   });
 
-  it('offers Gloss and Part of speech on a tier under the morphemes, unchecked, with the field each fills, and not on a word’s', async () => {
+  it('asks which tier is the gloss and the part of speech, none checked, one state with the rows', async () => {
     await openWith([new File([glossed()], 'a.eaf')]);
-    await nextTo('gl');
-    expect(radios().map((r) => r.label)).toEqual(['new morpheme field', GLOSS, POS, 'Skip']);
-    expect(checked()).toBe('new morpheme field');
-    await pick(GLOSS);
-    expect(checked()).toBe(GLOSS);
-    await pick(POS);
-    expect(checked()).toBe(POS);
-    await pick(GLOSS);
-    await press('Next');
-    expect(title()).toBe('ps');
-    expect(radios().some((r) => r.label.startsWith('Gloss'))).toBe(false);
-    expect(radios().some((r) => r.label.startsWith('Part of speech'))).toBe(false);
+    await nextTo('Other tiers');
+    // Only gl is under the morphemes: ps, a word’s, is no choice.
+    expect(asked(GLOSS_Q).map((r) => [r.label, r.checked])).toEqual([
+      ['gl', false],
+      ['None', false],
+    ]);
+    expect(asked(POS_Q).map((r) => r.label)).toEqual(['gl', 'None']);
+    expect(becomes('gl').value).toBe('morphField');
+    // Next is allowed with nothing chosen.
+    expect(button('Next').disabled).toBe(false);
+    // The radio sets the row, and the row sets the radio back.
+    await pickGloss();
+    expect(becomes('gl').value).toBe('__gloss__');
+    expect(asked(GLOSS_Q).find((r) => r.checked).label).toBe('gl');
+    await onSelect(becomes('gl'), 'morphField');
+    expect(asked(GLOSS_Q).some((r) => r.checked)).toBe(false);
+    await answerQ(GLOSS_Q, 'None');
+    expect(asked(GLOSS_Q).find((r) => r.checked).label).toBe('None');
+    await answerQ(POS_Q, 'gl');
+    expect(becomes('gl').value).toBe('__pos__');
   });
 
   it('offers Gloss and Part of speech on the review only on the rows under the morphemes', async () => {
@@ -738,8 +767,8 @@ describe('the gloss and the vocabulary', () => {
 
   it('with a gloss, has Create vocabulary ticked on the review with its entries, and one click opts out', async () => {
     await openWith([new File([glossed()], 'a.eaf')]);
-    await nextTo('gl');
-    await pick(GLOSS);
+    await nextTo('Other tiers');
+    await pickGloss();
     await nextTo('Review');
     const select = card().querySelector('select[aria-label="What gl becomes"]');
     expect(select.selectedOptions[0].textContent).toBe('Gloss');
@@ -757,8 +786,8 @@ describe('the gloss and the vocabulary', () => {
 
   it('imports with the vocabulary made from the gloss while the box is ticked', async () => {
     await openWith([new File([glossed()], 'a.eaf')]);
-    await nextTo('gl');
-    await pick(GLOSS);
+    await nextTo('Other tiers');
+    await pickGloss();
     await nextTo('Review');
     await press('Import 1 document');
     expect(plans.at(-1).vocabulary).toEqual({ glossFields: ['gl'], posFields: [] });
@@ -793,8 +822,8 @@ describe('the gloss and the vocabulary', () => {
       }),
     };
     await openWith([new File([glossed()], 'a.eaf')]);
-    await nextTo('gl');
-    await pick(GLOSS);
+    await nextTo('Other tiers');
+    await pickGloss();
     await nextTo('Review');
     expect(box().textContent).toBe(
       'Add to “Lexicon”2 new entries, 1 morpheme linked to an entry already there',
@@ -815,8 +844,8 @@ describe('the gloss and the vocabulary', () => {
   it('waits for the vocabulary before it imports', async () => {
     withVocabulary(() => new Promise(() => {}));
     await openWith([new File([glossed()], 'a.eaf')]);
-    await nextTo('gl');
-    await pick(GLOSS);
+    await nextTo('Other tiers');
+    await pickGloss();
     await nextTo('Review');
     expect(importButton().disabled).toBe(true);
   });
@@ -826,8 +855,8 @@ describe('the gloss and the vocabulary', () => {
       throw new Error('gone');
     });
     await openWith([new File([glossed()], 'a.eaf')]);
-    await nextTo('gl');
-    await pick(GLOSS);
+    await nextTo('Other tiers');
+    await pickGloss();
     await nextTo('Review');
     expect(text()).toContain('Could not read “Lexicon”. The import makes no entries.');
     expect(box()).toBeUndefined();

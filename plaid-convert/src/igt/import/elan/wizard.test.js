@@ -1378,20 +1378,25 @@ describe('a layout’s other tiers on one page', () => {
   it('ask which tier is the gloss, never preselected, one state with the rows', () => {
     const id = page().id;
     const gl = page().questions.find((q) => q.tier === 'gl');
+    // Not answered yet: neither a tier nor None.
     expect(lexicalChoice(w, id, 'gloss')).toEqual({
       rows: [{ row: gl.row, tier: 'gl' }],
-      value: null,
+      value: undefined,
     });
     let v = chooseLexical(w, id, 'gloss', gl.row);
     expect(lexicalChoice(v, id, 'gloss').value).toBe(gl.row);
     expect(glossFields(wizardSession(v))).toEqual(['gl']);
-    // The row made something else: the gloss is none.
+    // The row made something else: the question is open again.
     const off = answerRow(v, gl.row, { role: ROLES.OFF });
-    expect(lexicalChoice(off, id, 'gloss').value).toBeNull();
-    // None: the row stays a field, no gloss.
+    expect(lexicalChoice(off, id, 'gloss').value).toBeUndefined();
+    // None: the row stays a field, no gloss, and None is the answer.
     v = chooseLexical(v, id, 'gloss', null);
     expect(lexicalChoice(v, id, 'gloss').value).toBeNull();
     expect(wizardSession(v).roles[gl.row]).toBe(ROLES.MORPH_FIELD);
+    expect(glossFields(wizardSession(v))).toEqual([]);
+    // A row made the gloss after None: the row is the answer.
+    const again = answerRow(v, gl.row, { role: ROLES.MORPH_FIELD, name: 'gl', gloss: true });
+    expect(lexicalChoice(again, id, 'gloss').value).toBe(gl.row);
     // A row that was skipped becomes the gloss field.
     const skipped = answerRow(w, gl.row, { role: ROLES.OFF });
     const g = chooseLexical(skipped, id, 'gloss', gl.row);

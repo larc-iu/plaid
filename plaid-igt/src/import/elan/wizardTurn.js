@@ -19,7 +19,7 @@
 // The questions and tiers are given as short ids (q1, t1, ...), mapped back
 // through the request's own `ids`. Values are plain words, never a person's
 // display text: 'sentence field', 'skip', 'none', 'merge'. Nothing here reads
-// what the assistant says: `say` is shown as it came, cut to SAY_CHARS.
+// what the assistant says: `say` is shown whole, as it came.
 //
 // Plain JavaScript with relative imports only, so a script in Node can build
 // the same request the page does.
@@ -59,7 +59,7 @@ export const REQUEST_CHARS = 95_000;
 // still advancing the task." This text is the whole of what the assistant is
 // told about the wizard, beside plaid-agent's fixed line about the tool.
 // i18n-ignore: sent to the model, which answers in `language`.
-export const TURN_TASK = `A person is importing ELAN files into a collection of interlinear text. They may not be a linguist and may not know ELAN's words. You lead them through the questions the import asks about the files' tiers (named rows of annotations). They see your \`say\`, your answers as a list, and one sentence of their files as your answers would import it, with buttons Yes and No and a box to reply.
+export const TURN_TASK = `A person is importing ELAN files into a collection of interlinear text. They may not be a linguist and may not know ELAN's words. You lead them through the questions the import asks about the files' tiers (named rows of annotations). Your answers are filled into the import's steps, where they check them and may change any. Your \`say\` goes in a chat beside the steps, where they may reply.
 
 The data:
 - \`questions\`: what is still open, each with its \`choices\` and the choice \`preselected\` now. A preselected choice is the tool's guess from the files' structure: keep it unless the examples plainly say otherwise. A tier of single sounds or letters is not morphemes (choose none). \`beneath\` names the tiers under a choice: a tier that holds only record numbers but has the words and glosses beneath it is still the sentences, and is never skipped.
@@ -75,8 +75,8 @@ The data:
 
 Each turn:
 - Answer in \`answers\` every open question you are sure of. Of the rest, answer one or two with your best guess and ask about them in \`say\`. Use only the question ids and values given.
-- \`say\` is at most two short sentences, in the language whose code is \`language\`. Plain everyday words. Name a tier by its name and show what you mean with one of its example values in quotes. Your answers are already on the screen: do not list them again. When you are sure of everything you answer and \`moreQuestions\` is false, ask only whether the sentence shown looks right.
-- When the person wrote to you, \`proposed\` holds your answers from before, which stand: answer the person in \`say\` and give in \`answers\` only what changes.
+- \`say\` is at most two short sentences, in the language whose code is \`language\`. Plain everyday words. Say what you decided in a few words, and name what you were unsure of, so the person knows where to look. Name a tier by its name and show what you mean with one of its example values in quotes. The page lists every answer you gave: do not list them all again.
+- When the person wrote to you, \`proposed\` holds the answers the steps show now, the person's own changes included, which stand: answer the person in \`say\` and give in \`answers\` only what changes.
 - \`noticed\`: only when something in the examples truly looks like it will need cleaning after the import, such as pause marks standing as words ("<p:>"), markers wrapped around words ("<<pr>O>"), two languages mixed in one tier, or glosses that do not line up with their morphemes. Each is \`what\`, a few plain words in the language whose code is \`language\`, and \`example\`, one example value as it is written. Give what these examples show, or none: what earlier turns noticed is kept. You cannot change the data yourself: never offer to, and never mention this list in \`say\`.
 - Never write the words tier type, linguistic type, stereotype, constraint, role, schema or node, and never an id such as q2 or t3. Never explain how the import or this tool works. Never greet, thank, apologise or sum up.`;
 
@@ -109,28 +109,6 @@ const cut = (text, n) => {
   const chars = [...text];
   return chars.length > n ? `${chars.slice(0, n).join('')}…` : text;
 };
-
-// A sentence end: a stop with any closing quote or bracket after it, then
-// spaces and a capital or nothing more ("e.g. the" and "3.5" end nothing),
-// or a full-width stop, which ends a sentence wherever it is.
-const SENTENCE_END = /[.!?…][\p{Pf}\p{Pe}"']*(?=\s+\p{Lu}|\s*$)|[。！？][\p{Pf}\p{Pe}]*/gu;
-
-/**
- * The assistant's words cut to SAY_CHARS: at the last sentence end that
- * fits, or, when not even one sentence fits, mid-sentence with an ellipsis.
- */
-function cutSay(text) {
-  const chars = [...text];
-  if (chars.length <= SAY_CHARS) return text;
-  const head = chars.slice(0, SAY_CHARS).join('');
-  let end = 0;
-  for (const m of text.matchAll(SENTENCE_END)) {
-    const after = m.index + m[0].length;
-    if (after > head.length) break;
-    end = after;
-  }
-  return end ? head.slice(0, end) : cut(text, SAY_CHARS);
-}
 
 // The rows a question's answer is about (as the wizard's own `next` reads it).
 const rowsOf = (q) =>
@@ -457,7 +435,7 @@ function wizardValue(q, given, tiers) {
  * @param w  the wizard the request was made from
  * @param reply  the assistant's answer, an object
  * @param request  turnRequest's result for `w`
- * @returns {{wizard, say, applied, proposed, files, layout, noticed}|null}
+ * @returns {{wizard, say, applied, proposed, files, layout, noticed, set, mine, dropped}|null}
  *   `applied` lists each answer kept,
  *   in order, as `{question, kind, tier, value, name, level, fresh}`:
  *   `question` the wizard's question id, `tier` the tier's name (the two
@@ -470,11 +448,14 @@ function wizardValue(q, given, tiers) {
  *   `proposed` is the same answers as the wizard takes them, `{question,
  *   answer}`, which a reply's request carries (turnRequest), and `files` and
  *   `layout` the request's. `noticed` is the assistant's list of things to
- *   clean up (noticedOf).
+ *   clean up (noticedOf). `set` is the part of `applied` this turn's own
+ *   answers made (a reply's standing answers aside), `mine` the same as
+ *   `{question, answer}`, and `dropped` how many of its answers did not land.
  */
 export function applyTurn(w, reply, request) {
   if (!reply || typeof reply !== 'object') return null;
-  const say = typeof reply.say === 'string' ? cutSay(reply.say.trim()) : '';
+  // Kept whole: every word the model wrote is shown.
+  const say = typeof reply.say === 'string' ? reply.say.trim() : '';
   const open = new Set(openQuestions(w).map((q) => q.id));
   // The order the questions are asked in, which is the order they decide in.
   const order = questionsOf(w).map((q) => q.id);
@@ -527,6 +508,12 @@ export function applyTurn(w, reply, request) {
     .filter(inEffect)
     .map((x) => ({ question: x.question, answer: x.answer }));
   applied = applied.filter(inEffect).map(({ answer: _, ...x }) => x);
+  // The assistant's answers that did not land: not a question asked, not a
+  // choice offered, or undone by a later one.
+  const given_ = Array.isArray(reply.answers) ? reply.answers.length : 0;
+  // What this turn's own answers set, the standing ones of a reply aside.
+  const set = applied.filter((x) => changed.has(x.question));
+  const dropped = Math.max(0, given_ - set.length);
   if (!say && !applied.length) return null;
   const at =
     furthest(
@@ -541,7 +528,52 @@ export function applyTurn(w, reply, request) {
     files: request.files ?? null,
     layout: request.layout ?? null,
     noticed: noticedOf(reply.noticed),
+    set,
+    mine: proposed.filter((p) => changed.has(p.question)),
+    dropped,
   };
+}
+
+// The parts of a turn's account, in order, by what an applied answer is.
+const ACCOUNT = ['same', 'sentences', 'words', 'morphemes', 'gloss', 'pos', 'fields', 'skip'];
+// The most tier names a part lists before "and n more".
+const ACCOUNT_NAMES = 3;
+
+/**
+ * What a turn set, from the answers that were applied (applyTurn's
+ * `applied`), never from the assistant's words: `{parts, dropped}`, each part
+ * `{part, question, names, more}`, `part` one of ACCOUNT, `question` the
+ * first of its answers (the step to go to), `names` the tiers (none for no
+ * words or morphemes), `more` how many past ACCOUNT_NAMES.
+ */
+export function turnAccount(applied, dropped = 0) {
+  const byPart = new Map();
+  for (const a of applied ?? []) {
+    const part =
+      a.kind === QUESTION.SAME
+        ? 'same'
+        : a.kind !== QUESTION.TIER
+          ? a.kind
+          : a.value === GLOSS
+            ? 'gloss'
+            : a.value === PART_OF_SPEECH
+              ? 'pos'
+              : a.value === VALUE_OF_ROLE[ROLES.OFF]
+                ? 'skip'
+                : 'fields';
+    if (!byPart.has(part)) byPart.set(part, { part, question: a.question, all: [] });
+    const name = a.kind === QUESTION.SAME ? (a.value === MERGE ? a.name : null) : a.tier;
+    if (name != null) byPart.get(part).all.push(name);
+  }
+  const parts = ACCOUNT.filter((p) => byPart.has(p)).map((p) => {
+    const { all, ...x } = byPart.get(p);
+    return {
+      ...x,
+      names: all.slice(0, ACCOUNT_NAMES),
+      more: Math.max(0, all.length - ACCOUNT_NAMES),
+    };
+  });
+  return { parts, dropped };
 }
 
 // Control characters and the characters that turn the writing direction.
@@ -613,7 +645,7 @@ export function noticedNow(byLayout, w) {
  * Of some steps, the one that comes last in the wizard, so a preview at it
  * shows every answer before it. Null for none of its steps.
  */
-export function furthest(w, ids) {
+function furthest(w, ids) {
   let best = null;
   for (const id of ids) {
     if (stepIndex(w, id) > (best == null ? -1 : stepIndex(w, best))) best = id;
@@ -629,12 +661,6 @@ function stepIndex(w, id) {
   return at >= 0 ? at : steps.indexOf(pageOf(w, id)?.id);
 }
 
-/** Of some steps, the one that comes first in the wizard, or null. */
-export function earliest(w, ids) {
-  const known = ids.filter((id) => stepIndex(w, id) >= 0);
-  return known.length ? known.reduce((a, b) => (stepIndex(w, b) < stepIndex(w, a) ? b : a)) : null;
-}
-
 /** The conversation's entry for a turn of the assistant. */
 export const turnEntry = ({ say, applied }) => ({
   by: 'assistant',
@@ -646,11 +672,8 @@ export const turnEntry = ({ say, applied }) => ({
   })),
 });
 
-/**
- * The conversation's entry for the person: `{yes: true}` kept the answers,
- * `{no: true}` turned them down, `{reply}` is what they wrote.
- */
-export const personEntry = ({ yes = false, no = false, reply = null }) =>
-  reply != null
-    ? { by: 'person', wrote: cut(String(reply).trim(), REPLY_CHARS) }
-    : { by: 'person', pressed: yes ? 'Yes' : no ? 'No' : null };
+/** The conversation's entry for the person: `{reply}` is what they wrote. */
+export const personEntry = ({ reply }) => ({
+  by: 'person',
+  wrote: cut(String(reply).trim(), REPLY_CHARS),
+});
