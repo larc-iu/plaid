@@ -1,5 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { askFill, fillAssistantsAmong, FILL_PROTOCOL } from './fill.js';
+import { describe, expect, it, vi } from 'vitest';
+import { renderComponent } from '../../test/renderComponent.jsx';
+import { discoverServices } from '../../lib/discoverServices.js';
+import {
+  askFill,
+  fillAssistantsAmong,
+  FILL_PROTOCOL,
+  lookAgain,
+  useFillAssistants,
+} from './fill.js';
+
+vi.mock('../../lib/discoverServices.js', () => ({ discoverServices: vi.fn() }));
 
 // Which assistant a form asks for one structured answer, and the request it
 // sends (plaid_agent/core/fill.py).
@@ -75,6 +85,32 @@ describe('askFill', () => {
           schema: { type: 'object' },
         }),
       ).rejects.toThrow();
+    }
+  });
+});
+
+describe('useFillAssistants', () => {
+  it('looks again while a project just made has no assistant', async () => {
+    const answers = [[], [], [assistant('igt:assist:a')]];
+    discoverServices.mockImplementation(() => Promise.resolve(answers.shift() ?? []));
+    const seen = [];
+    const client = {};
+    const Probe = () => {
+      seen.push(useFillAssistants(client, 'p-new', 'igt').map((s) => s.serviceId));
+      return null;
+    };
+    const ms = lookAgain.ms;
+    lookAgain.ms = 10;
+    try {
+      const view = await renderComponent(<Probe />);
+      expect(seen.at(-1)).toEqual([]);
+      await view.step(() => new Promise((done) => setTimeout(done, 100)));
+      expect(seen.at(-1)).toEqual(['igt:assist:a']);
+      // Found: it does not ask again.
+      expect(discoverServices).toHaveBeenCalledTimes(3);
+      await view.unmount();
+    } finally {
+      lookAgain.ms = ms;
     }
   });
 });

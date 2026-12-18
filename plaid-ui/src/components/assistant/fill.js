@@ -25,27 +25,43 @@ export const fillAssistantsAmong = (services, app) =>
     .filter((s) => s.extras?.fill === FILL_PROTOCOL)
     .sort((a, b) => (a.serviceId < b.serviceId ? -1 : a.serviceId > b.serviceId ? 1 : 0));
 
+// How often, and how many times, a project with no assistant is looked at
+// again. An assistant takes up a project made a moment ago at its next look
+// at the project list, half a minute at most.
+// A test shortens the wait.
+export const lookAgain = { ms: 5000, times: 18 };
+
 // Those assistants for a project, [] while discovery has not answered and
-// when there are none. Read once, from the services the assistant panel
-// already found when it has them.
+// when there are none. Read from the services the assistant panel already
+// found when it has them, then from discovery, which is asked again while it
+// finds none: a project just made has no assistant yet.
 export const useFillAssistants = (client, projectId, app) => {
   const cached = projectId ? serviceCache.get(projectId) : null;
   const [services, setServices] = useState(() => (cached ? fillAssistantsAmong(cached, app) : []));
   useEffect(() => {
     if (!client || !projectId) return undefined;
     let alive = true;
-    discoverServices(client, projectId)
-      .then((found) => {
-        if (!alive) return;
-        serviceCache.set(projectId, found || []);
-        setServices(fillAssistantsAmong(found, app));
-      })
-      .catch(() => {
-        // No list, no button: a form is whole without it.
-        if (alive && !serviceCache.has(projectId)) setServices([]);
-      });
+    let timer = null;
+    let looks = 0;
+    const look = () => {
+      looks += 1;
+      discoverServices(client, projectId)
+        .then((found) => {
+          if (!alive) return;
+          serviceCache.set(projectId, found || []);
+          const among = fillAssistantsAmong(found, app);
+          setServices(among);
+          if (!among.length && looks < lookAgain.times) timer = setTimeout(look, lookAgain.ms);
+        })
+        .catch(() => {
+          // No list, no button: a form is whole without it.
+          if (alive && !serviceCache.has(projectId)) setServices([]);
+        });
+    };
+    look();
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
   }, [client, projectId, app]);
   return services;

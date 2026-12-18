@@ -27,6 +27,7 @@ A service that takes it advertises ``extras.fill`` = :data:`FILL_PROTOCOL`.
 """
 
 import json
+import time
 from dataclasses import replace
 from typing import Any, Callable, Dict, Optional
 
@@ -124,14 +125,33 @@ def _fill_call(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[],
     return _watched(replace(cfg, stream=False), kwargs, lambda t: None, cancelled)
 
 
+#: The waits, in seconds, before a fill is sent again after the provider
+#: said it is at capacity. A form's answer is worth half a minute.
+FILL_WAITS = (3, 6, 12)
+
+
+def _fill_patient(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], bool]):
+    """The call, sent again after each of :data:`FILL_WAITS` while the
+    provider answers that it is at capacity."""
+    for wait in FILL_WAITS:
+        try:
+            return _fill_call(cfg, kwargs, cancelled)
+        except litellm.RateLimitError:
+            if cancelled():
+                raise
+            time.sleep(wait)
+    return _fill_call(cfg, kwargs, cancelled)
+
+
 def fill_call(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], bool]):
     """The fill's call with the least reasoning, and once more with no word
     about reasoning when the provider refuses the request: some refuse
-    thinking beside a forced tool, and some do not know the setting."""
+    thinking beside a forced tool, and some do not know the setting. A
+    provider at capacity is asked again after a wait."""
     try:
-        return _fill_call(cfg, {**kwargs, 'reasoning_effort': FILL_EFFORT}, cancelled)
+        return _fill_patient(cfg, {**kwargs, 'reasoning_effort': FILL_EFFORT}, cancelled)
     except litellm.BadRequestError:
-        return _fill_call(cfg, kwargs, cancelled)
+        return _fill_patient(cfg, kwargs, cancelled)
 
 
 def fill_answer(resp) -> Optional[Dict[str, Any]]:

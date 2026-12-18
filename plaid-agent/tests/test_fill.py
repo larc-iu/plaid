@@ -198,3 +198,32 @@ def test_a_second_refusal_is_one_plain_failure(monkeypatch):
     refused = agent.litellm.BadRequestError('no', model='fake/model', llm_provider='fake')
     helper, fake, _client = _run(monkeypatch, refused)
     assert helper.errors == [fill.FAILED] and len(fake.sent) == 2
+
+
+def test_a_provider_at_capacity_is_asked_again_after_a_wait(monkeypatch):
+    full = agent.litellm.RateLimitError('Model capacity reached', model='fake/model', llm_provider='fake')
+    answers = [full, full, _answer('{"rows": [], "why": ""}')]
+    sent, waits = [], []
+
+    def completion(**kwargs):
+        sent.append(kwargs)
+        out = answers.pop(0)
+        if isinstance(out, BaseException):
+            raise out
+        return out
+
+    monkeypatch.setattr(agent.litellm, 'completion', completion)
+    monkeypatch.setattr(fill.time, 'sleep', waits.append)
+    helper = Helper()
+    _service(None).process_request(_request(FakeClient()), helper)
+    assert helper.done and helper.errors == []
+    assert len(sent) == 3 and waits == list(fill.FILL_WAITS[:2])
+
+
+def test_a_provider_still_at_capacity_after_the_waits_is_one_plain_failure(monkeypatch):
+    full = agent.litellm.RateLimitError('Model capacity reached', model='fake/model', llm_provider='fake')
+    waits = []
+    monkeypatch.setattr(fill.time, 'sleep', waits.append)
+    helper, fake, _client = _run(monkeypatch, full)
+    assert helper.errors == [fill.FAILED]
+    assert len(fake.sent) == len(fill.FILL_WAITS) + 1 and waits == list(fill.FILL_WAITS)
