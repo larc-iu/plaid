@@ -428,6 +428,12 @@ describe('the ELAN import', () => {
     // has every tier, on the file's own tab.
     await toTab('Structure 1');
     expect(text()).toContain('a speaker’s tier is on the row of the same place in the tree.');
+    // The two speakers' annotations of a row are on two lines, never on
+    // top of each other.
+    const tops = [...view.container.querySelectorAll('[data-elan-row]')]
+      .map((row) => [...row.querySelectorAll('[data-annotation]')].map((x) => x.style.top))
+      .find((list) => list.length === 2);
+    expect(new Set(tops).size).toBe(2);
   });
 
   it('keeps a row set to Leave out in its place, dimmed, and folds only rows left out at first', async () => {

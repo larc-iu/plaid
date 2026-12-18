@@ -169,7 +169,12 @@ const TierRow = ({
         })
       : t('First annotation of {tier}', { tier: r.label });
   const ids = file ? tierIdsIn(r.row, file.fileName) : [];
-  const annotations = ids.flatMap((id) => stretch?.tiers[id] ?? []);
+  // Each speaker's tier with annotations here on a line of its own, so two
+  // speakers who talk at once are never drawn over each other.
+  const lanes = ids.filter((id) => (stretch?.tiers[id] ?? []).length);
+  const annotations = lanes.flatMap((id, lane) =>
+    (stretch?.tiers[id] ?? []).map((a) => ({ ...a, lane })),
+  );
   const off = r.becomes === BECOMES.OUT;
   const named = NAMED.has(r.becomes);
   return (
@@ -216,7 +221,11 @@ const TierRow = ({
           <FileCount sample={sample} />
         </>
       ) : (
-        <div className={cn('relative min-w-0 overflow-hidden', off && 'opacity-50')} aria-hidden>
+        <div
+          className={cn('relative min-w-0 overflow-hidden', off && 'opacity-50')}
+          style={lanes.length > 1 ? { minHeight: `${lanes.length * 18 + 6}px` } : undefined}
+          aria-hidden
+        >
           {annotations.map((a) => {
             const [from, to] = layout?.at.get(a.id) ?? [a.from, a.to];
             return (
@@ -230,6 +239,7 @@ const TierRow = ({
                   a.value ? 'border-[#333]' : 'border-[#bbb]',
                 )}
                 style={{
+                  top: `${4 + a.lane * 18}px`,
                   insetInlineStart: `calc(${from * 100}% + 1px)`,
                   width: `calc(${(to - from) * 100}% - 2px)`,
                 }}
@@ -247,10 +257,12 @@ const TierRow = ({
           'end-0 flex min-w-0 flex-col justify-center gap-0.5 border-s border-[#d6d6d6] px-1.5 py-0.5',
         )}
       >
-        <span className="flex min-w-0 items-center gap-1">
+        {/* The menu shows its whole choice, and a field's name its whole name:
+            the name box goes under the menu when both do not fit. */}
+        <span className="flex min-w-0 flex-wrap items-center gap-1">
           <select
             aria-label={t('{tier} becomes', { tier: r.label })}
-            className="h-7 min-w-0 max-w-[9.5rem] rounded-md border bg-background px-1 text-[12.5px]"
+            className="h-7 min-w-0 max-w-[calc(100%-1.25rem)] rounded-md border bg-background px-1 text-[12.5px]"
             disabled={disabled || r.choices.length < 2}
             value={r.becomes}
             onChange={(e) => onRow(r.key, { becomes: e.target.value })}
@@ -265,7 +277,8 @@ const TierRow = ({
             <>
               <input
                 aria-label={t('Field name for {tier}', { tier: r.label })}
-                className="h-7 w-0 min-w-0 flex-1 rounded-md border bg-background px-1.5 text-[12.5px]"
+                className="h-7 w-0 min-w-[10rem] flex-1 rounded-md border bg-background px-1.5 text-[12.5px]"
+                title={r.name ?? ''}
                 list={listId}
                 disabled={disabled}
                 value={r.name ?? ''}
