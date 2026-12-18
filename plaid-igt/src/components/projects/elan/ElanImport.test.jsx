@@ -137,7 +137,8 @@ const preview = () => view.container.querySelector('section[aria-label="In Plaid
 const chat = () => view.container.querySelector('section[aria-label="Assistant"]');
 const marked = () =>
   [...view.container.querySelectorAll('[aria-label="Set by assistant"]')].map((m) =>
-    m.closest('select') ? null : m.parentElement.querySelector('select').getAttribute('aria-label'),
+    // The mark sits in a slot at the far end of the row's controls.
+    m.parentElement.parentElement.querySelector('select').getAttribute('aria-label'),
   );
 const frozen = (el) => el.matches(':disabled') || !!el.closest('fieldset[disabled]');
 const onSelect = (el, value) =>

@@ -175,7 +175,6 @@ const TierRow = ({
         )}
       >
         <span className="flex min-w-0 items-center gap-1">
-          {r.by === BY.ASSISTANT && <SetByAssistant />}
           <select
             aria-label={t('{tier} becomes', { tier: r.label })}
             className="h-7 min-w-0 max-w-[9.5rem] rounded-md border bg-background px-1 text-[12.5px]"
@@ -206,6 +205,11 @@ const TierRow = ({
               </datalist>
             </>
           )}
+          {/* The assistant's mark sits at the row's far end, in a slot every row
+              keeps, so the controls line up whether or not a row has it. */}
+          <span className="ms-auto flex w-3.5 shrink-0 justify-center">
+            {r.by === BY.ASSISTANT && <SetByAssistant />}
+          </span>
         </span>
         {r.becomes === BECOMES.ENTRY && (
           <span className="text-[11px] text-muted-foreground">
