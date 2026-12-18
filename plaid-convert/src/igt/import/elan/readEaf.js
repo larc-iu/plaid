@@ -315,6 +315,9 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     }
   }
 
+  referToParentTier(tiers);
+  hangSameTimes(tiers, linguisticTypes);
+
   const stem = String(fileName)
     .split('/')
     .pop()
@@ -332,6 +335,146 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     // all the export's, so they were dropped.
     placeholderTimes,
   };
+}
+
+/**
+ * Point a reference that names an annotation of another tier than its tier's
+ * parent at the annotation of the parent tier it belongs to. EAF says a
+ * REF_ANNOTATION names an annotation of the parent tier, and some tools write
+ * one that names another annotation of the same tree instead: one on a tier
+ * beside the parent, under an annotation of it, or one above the parent tier,
+ * which one annotation of the parent tier belongs to. Two fixed rules, read
+ * off the references as the file writes them:
+ *
+ *   - up: the named annotation, or one it refers to in turn, is on the parent
+ *     tier. The reference is pointed at that one.
+ *   - down: exactly one annotation of the parent tier refers, in turn, to the
+ *     named one. The reference is pointed at that one.
+ *
+ * Anything else is left as written, and the build counts it as not imported.
+ * Changes the tiers' annotations in place.
+ */
+function referToParentTier(tiers) {
+  const byId = new Map();
+  for (const tier of tiers) for (const ann of tier.annotations) byId.set(ann.id, { ann, tier });
+  const written = new Map([...byId].map(([id, { ann }]) => [id, ann.ref]));
+  // An annotation and those it refers to in turn, as written.
+  const chain = (id) => {
+    const out = [];
+    for (let cur = id; cur && byId.has(cur) && !out.includes(cur) && out.length < 50; ) {
+      out.push(cur);
+      cur = written.get(cur);
+    }
+    return out;
+  };
+  const tierById = new Map();
+  for (const tier of tiers) if (!tierById.has(tier.id)) tierById.set(tier.id, tier);
+  for (const tier of tiers) {
+    const parent = tier.parentRef ? tierById.get(tier.parentRef) : null;
+    if (!parent) continue;
+    // The parent tier's annotations by each annotation they refer to in turn.
+    let below = null;
+    for (const ann of tier.annotations) {
+      const named = ann.kind === 'ref' && ann.ref ? byId.get(ann.ref) : null;
+      if (!named || named.tier === parent) continue;
+      const up = chain(ann.ref).find((id) => byId.get(id).tier === parent);
+      if (up) {
+        ann.ref = up;
+        continue;
+      }
+      if (!below) {
+        below = new Map();
+        for (const p of parent.annotations) {
+          for (const id of chain(p.id).slice(1)) {
+            if (!below.has(id)) below.set(id, []);
+            below.get(id).push(p.id);
+          }
+        }
+      }
+      const under = below.get(ann.ref) ?? [];
+      if (under.length === 1) [ann.ref] = under;
+    }
+  }
+}
+
+/**
+ * Hang a top tier on the times of an earlier top tier under it, one value per
+ * annotation, as the TextGrid reader does (readTextGrid.js): a translation
+ * written as a top tier of its own, as ELAN's import of delimited text writes
+ * one, is then a sentence field of the transcription. Fixed rules, all of:
+ *
+ *   - the tier has no parent and no tier under it;
+ *   - the tier and the earlier tier each have more than one annotation
+ *     holding text, every annotation with both its times, no two at the
+ *     same times;
+ *   - the earlier tier has no parent, is of the same participant, and has
+ *     as many annotations;
+ *   - every annotation of the tier has the very times of one of the earlier
+ *     tier's;
+ *   - no third top tier is on those times too. Three tiers on one set of
+ *     times (a template's language, source and utterance tiers, each line
+ *     at one time) say nothing about which one the others belong to.
+ *
+ * A tier of one annotation is a title or a name more often than a
+ * translation (the sentence tier's choice says the same, schema.js
+ * rankRoots), and a tier of blank annotations holds nothing, so two
+ * annotations with text at least. The tier gets a type
+ * of its own, its type's name and "(same times)", Symbolic_Association, and
+ * its annotations refer to the earlier tier's. Changes the tiers in place.
+ */
+function hangSameTimes(tiers, linguisticTypes) {
+  const parents = new Set(tiers.map((t) => t.parentRef).filter(Boolean));
+  const timesOf = (ann) => `${ann.beginMs}\u0000${ann.endMs}`;
+  // A tier's annotations by their times, or null when it is not such a tier.
+  const index = new Map();
+  const byTimes = (tier) => {
+    if (!index.has(tier)) {
+      const ok =
+        !tier.parentRef &&
+        tier.annotations.filter((a) => a.value.trim()).length > 1 &&
+        tier.annotations.every(
+          (a) => a.kind === 'alignable' && a.beginMs != null && a.endMs != null,
+        );
+      const map = ok ? new Map(tier.annotations.map((a) => [timesOf(a), a])) : null;
+      index.set(tier, map && map.size === tier.annotations.length ? map : null);
+    }
+    return index.get(tier);
+  };
+  // Each tier's top tiers on its very times, read before any tier is hung.
+  const on = (tier) =>
+    tiers.filter(
+      (h) =>
+        h !== tier &&
+        h.participant === tier.participant &&
+        h.annotations.length === tier.annotations.length &&
+        byTimes(h) &&
+        tier.annotations.every((a) => byTimes(h).has(timesOf(a))),
+    );
+  const hosts = new Map(
+    tiers.map((tier) => [tier, !parents.has(tier.id) && byTimes(tier) ? on(tier) : []]),
+  );
+  tiers.forEach((tier, i) => {
+    const [host, ...more] = hosts.get(tier);
+    if (!host || more.length || tiers.indexOf(host) > i) return;
+    const type = `${tier.typeRef} (same times)`; // i18n-ignore: a tier type's name, as a file's are
+    const taken = linguisticTypes[type];
+    if (taken && taken.constraint !== STEREOTYPES.SYMBOLIC_ASSOCIATION) return;
+    linguisticTypes[type] = { constraint: STEREOTYPES.SYMBOLIC_ASSOCIATION, timeAlignable: false };
+    const at = byTimes(host);
+    tier.parentRef = host.id;
+    tier.typeRef = type;
+    tier.annotations = tier.annotations.map((a) => ({
+      id: a.id,
+      kind: 'ref',
+      value: a.value,
+      ref: at.get(timesOf(a)).id,
+      previous: null,
+      slotIndex: null,
+      endSlotIndex: null,
+      beginMs: null,
+      endMs: null,
+    }));
+  });
 }
 
 /** The stereotype governing a tier, or null for an unconstrained top tier. */

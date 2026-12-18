@@ -785,17 +785,29 @@ const nameScore = (name, weight) =>
 // Roots still equal after both go to one that has tiers beneath it: a template
 // file's `Language` tier holds one annotation and nothing below, beside the
 // utterance tier that carries the words and glosses, and file order took it.
+//
+// Before any name, a root with more than one annotation holding text comes
+// before one with one or none. A tier of one annotation is a title, a
+// language name or a stray mark, never the sentences of a file that has a
+// tier of many: a template's title tier of type `Text` won over the three
+// phrases with their words, and ELAN's `default` tier holding one stray
+// character over 176 transcribed sentences. Among roots of one annotation
+// each (the Abui sample's) the names still decide.
 const rankRoots = (roots, nodes) => {
   const parents = new Set(nodes.map((n) => n.parentKey));
   return roots
     .map((n) => ({
       n,
+      many: n.filledCount > 1 ? 1 : 0,
       score: nameScore(n.baseName, 2) + nameScore(n.typeRef, 1),
       children: parents.has(n.key) ? 1 : 0,
     }))
     .sort(
       (a, b) =>
-        b.score - a.score || b.n.annotationCount - a.n.annotationCount || b.children - a.children,
+        b.many - a.many ||
+        b.score - a.score ||
+        b.n.annotationCount - a.n.annotationCount ||
+        b.children - a.children,
     )
     .map((x) => x.n);
 };
@@ -886,7 +898,7 @@ export function suggestRoles(nodes) {
   // word or morpheme it hangs from (anchorOf), except an orthography, which a
   // name has to claim explicitly.
   const scopeOfAnchor = (node) => {
-    const anchorRole = roles[anchorOf(nodes, node)?.key];
+    const anchorRole = roles[anchorOf(nodes, node, roles)?.key];
     if (anchorRole === ROLES.UTTERANCE) return ROLES.SENTENCE_FIELD;
     if (anchorRole === ROLES.WORD) return ROLES.WORD_FIELD;
     if (anchorRole === ROLES.MORPHEME) return ROLES.MORPH_FIELD;
@@ -913,14 +925,25 @@ export function suggestRoles(nodes) {
  * field may sit below another field: the analysis tiers added to a FLEx text
  * in ELAN hang from its segment-number tier, not from the phrase, and they
  * still say something about the phrase. Null for a root.
+ *
+ * A tier that `roles` makes the sentences, words or morphemes is never
+ * climbed past: a transcription that is a Symbolic_Association of an id tier
+ * above it, picked for the sentences, is what a translation under it hangs
+ * from, not the id tier.
  */
-function anchorOf(nodes, node) {
+function anchorOf(nodes, node, roles = {}) {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   let cur = node.parentKey ? byKey.get(node.parentKey) : null;
   let guard = 0;
   // A root is never climbed past, whatever its type says: DoReCo's files give
   // their time-aligned root tier a type declared Symbolic_Association.
-  while (cur && cur.parentKey && cur.stereotype === 'Symbolic_Association' && guard++ < 50) {
+  while (
+    cur &&
+    cur.parentKey &&
+    cur.stereotype === 'Symbolic_Association' &&
+    !SPINE.includes(roles[cur.key]) &&
+    guard++ < 50
+  ) {
     cur = byKey.get(cur.parentKey) ?? null;
   }
   return cur ?? null;
@@ -1006,7 +1029,7 @@ export function validateRoles(nodes, roles, { sentences = true } = {}) {
   ];
   for (const [role, anchorRole, problem] of needs) {
     for (const node of of(role)) {
-      if (roles[anchorOf(nodes, node)?.key] !== anchorRole) {
+      if (roles[anchorOf(nodes, node, roles)?.key] !== anchorRole) {
         problems.push(message(problem, { tier: nodeLabel(node) }));
       }
     }

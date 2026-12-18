@@ -324,5 +324,7 @@
   "{problem} In {n} of {total} files: {files}.": "{problem} {n, plural, one {Dans # fichier sur {total}} other {Dans # fichiers sur {total}}} : {files}.",
   "Where the text of each sentence tier comes from: its own values (tier) or its words (words)": "D’où vient le texte de chaque tier de phrases : ses propres valeurs (tier) ou ses mots (words)",
   "Its own values": "Ses propres valeurs",
-  "Its words": "Ses mots"
+  "Its words": "Ses mots",
+  "{tier}: skipped {n, plural, one {# annotation that refers} other {# annotations that refer}} to an annotation outside {parent}.": "{tier} : {n, plural, one {# annotation ignorée, qui renvoie} other {# annotations ignorées, qui renvoient}} à une annotation hors de {parent}.",
+  "{n, plural, one {# sentence has} other {# sentences have}} no words: no word tier divides {tierCount, plural, one {the tier} other {the tiers}} {tiers}.": "{n, plural, one {# phrase n’a} other {# phrases n’ont}} aucun mot : aucun tier de mots ne divise {tierCount, plural, one {le tier} other {les tiers}} {tiers}."
 }

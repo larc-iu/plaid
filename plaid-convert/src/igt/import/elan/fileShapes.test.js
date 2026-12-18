@@ -1,0 +1,283 @@
+import { describe, expect, it } from 'vitest';
+import { readEaf } from './readEaf.js';
+import { adoptBatch, emptySession, sessionBuild, sessionProblems, setRole } from './session.js';
+import { ROLES } from './schema.js';
+import { english } from '../../../../test/english.js';
+
+// Shapes of real .eaf files that the importer read wrongly, each written
+// here by hand in a few lines: references to another tier than the parent,
+// a title tier beside the sentences, a translation as a top tier of its own,
+// a speaker with no word tier.
+
+const TYPES = {
+  top: '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/>',
+  assoc:
+    '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" CONSTRAINTS="Symbolic_Association" TIME_ALIGNABLE="false"/>',
+  sub: '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" CONSTRAINTS="Symbolic_Subdivision" TIME_ALIGNABLE="false"/>',
+};
+
+// An .eaf of `slots` (id → ms) and tiers written as XML.
+const eafOf = (slots, tiers) => `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${Object.entries(slots)
+  .map(([id, ms]) => `<TIME_SLOT TIME_SLOT_ID="${id}" TIME_VALUE="${ms}"/>`)
+  .join('')}</TIME_ORDER>
+${tiers}
+${Object.values(TYPES).join('')}
+</ANNOTATION_DOCUMENT>`;
+
+const timed = (id, s1, s2, value) =>
+  `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${s1}" TIME_SLOT_REF2="${s2}"><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+const ref = (id, to, value, previous = null) =>
+  `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${to}"${previous ? ` PREVIOUS_ANNOTATION="${previous}"` : ''}><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+const tier = (id, type, parent, anns) =>
+  `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="${type}"${parent ? ` PARENT_REF="${parent}"` : ''}>${anns.join('')}</TIER>`;
+
+const media = { byFile: new Map(), tracks: new Map() };
+const sessionOf = (...files) => adoptBatch(emptySession(), files);
+const keyOf = (s, name) => s.comparison.nodes.find((n) => n.baseName === name)?.key;
+const roleOf = (s, name) => s.roles[keyOf(s, name)];
+const losses = (build) => build.documentWarnings.map((w) => english(w.text));
+
+describe('a reference to an annotation on another tier than the parent', () => {
+  // The gloss tier's parent is the sentences, but each gloss refers to the
+  // annotation of a sibling tier under the same sentence.
+  const SIBLING = eafOf(
+    { t1: 0, t2: 1000, t3: 2000 },
+    [
+      tier('s', 'top', null, [timed('s1', 't1', 't2', 'uno dos'), timed('s2', 't2', 't3', 'tres')]),
+      tier('m', 'assoc', 's', [ref('m1', 's1', 'u-no'), ref('m2', 's2', 'tres')]),
+      tier('g', 'assoc', 's', [ref('g1', 'm1', 'one two'), ref('g2', 'm2', 'three')]),
+    ].join('\n'),
+  );
+
+  it('lands on the sentence the referred annotation is under', () => {
+    const parsed = readEaf(SIBLING, 'a.eaf');
+    expect(parsed.tiers.find((t) => t.id === 'g').annotations.map((a) => a.ref)).toEqual([
+      's1',
+      's2',
+    ]);
+    const s = sessionOf(parsed);
+    expect(roleOf(s, 'g')).toBe(ROLES.SENTENCE_FIELD);
+    const build = sessionBuild(s, { media });
+    expect(build.documents[0].sentences.map((x) => x.fields.g)).toEqual(['one two', 'three']);
+    expect(losses(build)).toEqual([]);
+  });
+
+  // The words' parent is the transcription, but each word refers to the id
+  // annotation above it, which the transcription belongs to one for one.
+  const ABOVE = eafOf(
+    { t1: 0, t2: 1000 },
+    [
+      tier('id', 'top', null, [timed('i1', 't1', 't2', '0001')]),
+      tier('utt', 'assoc', 'id', [ref('u1', 'i1', 'uno dos')]),
+      tier('tr', 'assoc', 'utt', [ref('r1', 'u1', 'one two')]),
+      tier('wd', 'sub', 'utt', [ref('w1', 'i1', 'uno'), ref('w2', 'i1', 'dos', 'w1')]),
+    ].join('\n'),
+  );
+
+  it('lands on the one annotation of the parent tier under the referred one', () => {
+    const parsed = readEaf(ABOVE, 'b.eaf');
+    expect(parsed.tiers.find((t) => t.id === 'wd').annotations.map((a) => a.ref)).toEqual([
+      'u1',
+      'u1',
+    ]);
+  });
+
+  it('is counted where it cannot be placed', () => {
+    // The gloss refers to an annotation of another top tier altogether.
+    const OTHER_TREE = eafOf(
+      { t1: 0, t2: 1000 },
+      [
+        tier('s', 'top', null, [timed('s1', 't1', 't2', 'uno')]),
+        tier('n', 'top', null, [timed('n1', 't1', 't2', 'x')]),
+        tier('g', 'assoc', 's', [ref('g1', 'n1', 'one')]),
+      ].join('\n'),
+    );
+    const s = sessionOf(readEaf(OTHER_TREE, 'c.eaf'));
+    const build = sessionBuild(s, { media });
+    expect(build.documents[0].sentences[0].fields.g).toBeUndefined();
+    expect(losses(build)).toContain(
+      'g: skipped 1 annotation that refers to an annotation outside s.',
+    );
+  });
+});
+
+describe('a transcription under an id tier', () => {
+  const IDS = eafOf(
+    { t1: 0, t2: 1000 },
+    [
+      tier('id', 'top', null, [timed('i1', 't1', 't2', '0001')]),
+      tier('utt', 'assoc', 'id', [ref('u1', 'i1', 'uno dos')]),
+      tier('tr', 'assoc', 'utt', [ref('r1', 'u1', 'one two')]),
+    ].join('\n'),
+  );
+
+  it('imports with the transcription as the sentences and the id tier left out', () => {
+    let s = sessionOf(readEaf(IDS, 'd.eaf'));
+    s = setRole(s, keyOf(s, 'id'), ROLES.OFF);
+    s = setRole(s, keyOf(s, 'utt'), ROLES.UTTERANCE);
+    s = setRole(s, keyOf(s, 'tr'), ROLES.SENTENCE_FIELD);
+    expect(sessionProblems(s).map(english)).toEqual([]);
+    const build = sessionBuild(s, { media });
+    expect(build.documents[0].body).toBe('uno dos');
+    expect(build.documents[0].sentences[0].fields.tr).toBe('one two');
+  });
+});
+
+describe('the suggested sentence tier', () => {
+  it('is never a tier of one annotation beside one of more with words under it', () => {
+    const TITLE = eafOf(
+      { t1: 0, t2: 1000, t3: 2000, t4: 3000 },
+      [
+        tier('text', 'top', null, [timed('x1', 't1', 't4', 'A title')]),
+        tier('main', 'top', null, [
+          timed('m1', 't1', 't2', 'uno dos'),
+          timed('m2', 't2', 't3', 'tres'),
+          timed('m3', 't3', 't4', 'cuatro'),
+        ]),
+        tier('w', 'sub', 'main', [
+          ref('w1', 'm1', 'uno'),
+          ref('w2', 'm1', 'dos', 'w1'),
+          ref('w3', 'm2', 'tres'),
+          ref('w4', 'm3', 'cuatro'),
+        ]),
+      ].join('\n'),
+    );
+    const s = sessionOf(readEaf(TITLE, 'e.eaf'));
+    expect(roleOf(s, 'main')).toBe(ROLES.UTTERANCE);
+    expect(roleOf(s, 'text')).toBe(ROLES.OFF);
+  });
+
+  it('is never a tier of one annotation beside one of many', () => {
+    const STRAY = eafOf(
+      { t1: 0, t2: 1000, t3: 2000 },
+      [
+        tier('default', 'top', null, [timed('d1', 't1', 't2', '.')]),
+        tier('main', 'top', null, [timed('m1', 't1', 't2', 'uno'), timed('m2', 't2', 't3', 'dos')]),
+      ].join('\n'),
+    );
+    expect(roleOf(sessionOf(readEaf(STRAY, 'f.eaf')), 'main')).toBe(ROLES.UTTERANCE);
+  });
+
+  it('still goes by the name among tiers of one annotation each', () => {
+    const ONES = eafOf(
+      { t1: 0, t2: 1000 },
+      [
+        tier('notes', 'top', null, [timed('n1', 't1', 't2', 'x')]),
+        tier('transcription', 'top', null, [timed('m1', 't1', 't2', 'uno')]),
+      ].join('\n'),
+    );
+    expect(roleOf(sessionOf(readEaf(ONES, 'g.eaf')), 'transcription')).toBe(ROLES.UTTERANCE);
+  });
+});
+
+describe('a top tier on the times of an earlier one', () => {
+  const PAIR = eafOf(
+    { t1: 0, t2: 1000, t3: 2000 },
+    [
+      tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno'), timed('a2', 't2', 't3', 'dos')]),
+      tier('tl', 'top', null, [timed('b1', 't1', 't2', 'one'), timed('b2', 't2', 't3', 'two')]),
+    ].join('\n'),
+  );
+
+  it('hangs under it as a sentence field', () => {
+    const parsed = readEaf(PAIR, 'h.eaf');
+    const tl = parsed.tiers.find((t) => t.id === 'tl');
+    expect(tl.parentRef).toBe('tx');
+    expect(tl.annotations.map((a) => a.ref)).toEqual(['a1', 'a2']);
+    const s = sessionOf(parsed);
+    expect(roleOf(s, 'tx')).toBe(ROLES.UTTERANCE);
+    expect(roleOf(s, 'tl')).toBe(ROLES.SENTENCE_FIELD);
+    const build = sessionBuild(s, { media });
+    expect(build.documents[0].sentences.map((x) => x.fields.tl)).toEqual(['one', 'two']);
+  });
+
+  it('stays a top tier when a single time differs, when it has tiers under it, or when the counts differ', () => {
+    const differs = eafOf(
+      { t1: 0, t2: 1000, t3: 2000, t4: 1500 },
+      [
+        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno'), timed('a2', 't2', 't3', 'dos')]),
+        tier('tl', 'top', null, [timed('b1', 't1', 't2', 'one'), timed('b2', 't2', 't4', 'two')]),
+      ].join('\n'),
+    );
+    expect(readEaf(differs, 'i.eaf').tiers.find((t) => t.id === 'tl').parentRef).toBeNull();
+    const parent = eafOf(
+      { t1: 0, t2: 1000 },
+      [
+        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno')]),
+        tier('tl', 'top', null, [timed('b1', 't1', 't2', 'one')]),
+        tier('n', 'assoc', 'tl', [ref('c1', 'b1', 'x')]),
+      ].join('\n'),
+    );
+    expect(readEaf(parent, 'j.eaf').tiers.find((t) => t.id === 'tl').parentRef).toBeNull();
+    const fewer = eafOf(
+      { t1: 0, t2: 1000, t3: 2000 },
+      [
+        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno'), timed('a2', 't2', 't3', 'dos')]),
+        tier('tl', 'top', null, [timed('b1', 't1', 't2', 'one')]),
+      ].join('\n'),
+    );
+    expect(readEaf(fewer, 'k.eaf').tiers.find((t) => t.id === 'tl').parentRef).toBeNull();
+  });
+
+  it('stays a top tier when a third top tier is on the same times, or the earlier one is blank', () => {
+    const three = eafOf(
+      { t1: 0, t2: 1000, t3: 2000 },
+      [
+        tier('lang', 'top', null, [timed('l1', 't1', 't2', 'Xi'), timed('l2', 't2', 't3', 'Xi')]),
+        tier('src', 'top', null, [
+          timed('s1', 't1', 't2', 'p. 1'),
+          timed('s2', 't2', 't3', 'p. 2'),
+        ]),
+        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno'), timed('a2', 't2', 't3', 'dos')]),
+      ].join('\n'),
+    );
+    expect(readEaf(three, 'n.eaf').tiers.map((t) => t.parentRef)).toEqual([null, null, null]);
+    const blank = eafOf(
+      { t1: 0, t2: 1000, t3: 2000 },
+      [
+        tier('code', 'top', null, [timed('c1', 't1', 't2', ''), timed('c2', 't2', 't3', '')]),
+        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno'), timed('a2', 't2', 't3', 'dos')]),
+      ].join('\n'),
+    );
+    expect(readEaf(blank, 'o.eaf').tiers.find((t) => t.id === 'tx').parentRef).toBeNull();
+  });
+});
+
+describe('a speaker with no word tier', () => {
+  it('is said', () => {
+    const TWO = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="1000"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="2000"/></TIME_ORDER>
+<TIER TIER_ID="tx@A" PARTICIPANT="A" LINGUISTIC_TYPE_REF="top">${timed('a1', 't1', 't2', 'uno dos')}</TIER>
+<TIER TIER_ID="wd@A" PARTICIPANT="A" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx@A">${ref('w1', 'a1', 'uno')}${ref('w2', 'a1', 'dos', 'w1')}</TIER>
+<TIER TIER_ID="tx@B" PARTICIPANT="B" LINGUISTIC_TYPE_REF="top">${timed('b1', 't2', 't3', 'tres cuatro')}</TIER>
+${Object.values(TYPES).join('')}
+</ANNOTATION_DOCUMENT>`;
+    const build = sessionBuild(sessionOf(readEaf(TWO, 'l.eaf')), { media });
+    expect(build.documents[0].words).toHaveLength(2);
+    expect(losses(build)).toContain(
+      '1 sentence has no words: no word tier divides the tier "tx@B".',
+    );
+  });
+});
+
+describe('what the build says before anything is written', () => {
+  it('lists each document’s warnings with its name', () => {
+    const MANY = eafOf(
+      { t1: 0, t2: 1000 },
+      [
+        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno')]),
+        tier('ft', 'sub', 'tx', [ref('f1', 'a1', 'one'), ref('f2', 'a1', 'two', 'f1')]),
+      ].join('\n'),
+    );
+    let s = sessionOf(readEaf(MANY, 'm.eaf'));
+    s = setRole(s, keyOf(s, 'ft'), ROLES.SENTENCE_FIELD);
+    const build = sessionBuild(s, { media });
+    expect(build.documentWarnings).toEqual([{ text: expect.anything(), document: 'm' }]);
+    expect(losses(build)).toEqual(['ft has 2 annotations under one parent. The first is kept.']);
+  });
+});

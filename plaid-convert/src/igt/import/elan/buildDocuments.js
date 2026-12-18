@@ -778,6 +778,13 @@ export function buildElanBatch(comparison, roles, options = {}) {
       ...batchWarnings(comparison.files, options.mediaByFile || null),
       ...noSentences(parts, comparison.files),
     ],
+    // What each document's build found, the losses it knows of among them,
+    // in the documents' order, `{text, document}` with the document's name
+    // as the import plan words them (plan.js): for the review to show before
+    // anything is written.
+    documentWarnings: documents.flatMap((doc) =>
+      doc.warnings.map((text) => ({ text, document: doc.name })),
+    ),
   };
 }
 
@@ -1133,6 +1140,25 @@ function buildGroup(files, nodes, roles, options = {}) {
             ),
           );
         }
+        // A reference to an annotation of another tier that readEaf could not
+        // point at one of the parent tier (referToParentTier).
+        const astray = parent
+          ? anns.filter(
+              (a) =>
+                a.kind === 'ref' &&
+                a.ref &&
+                tierOfAnnotation.has(a.ref) &&
+                tierOfAnnotation.get(a.ref).id !== tier.parentRef,
+            ).length
+          : 0;
+        if (astray) {
+          out.push(
+            message(
+              '{tier}: skipped {n, plural, one {# annotation that refers} other {# annotations that refer}} to an annotation outside {parent}.',
+              { tier: labelOf(tier), n: astray, parent: labelOf(parent) },
+            ),
+          );
+        }
         if (parent && !Object.hasOwn(eaf.linguisticTypes || {}, tier.typeRef)) {
           const n = anns.filter((a) => a.kind === 'alignable').length;
           if (n) {
@@ -1208,6 +1234,26 @@ function buildGroup(files, nodes, roles, options = {}) {
       }
     }
     docWarnings.push(...unreadAnnotations());
+    // Where some tier is the words, a sentence tier of this file that no
+    // word tier divides (one speaker's tree has words, another's has none)
+    // gives sentences with no words.
+    if (wordNodes.length) {
+      const divided = new Set(tiersOfNodes(eaf, wordNodes).map((t) => t.parentRef));
+      const bare = utterances.filter((u) => !divided.has(u.tier.id));
+      if (bare.length) {
+        const bareTiers = [...new Set(bare.map((u) => u.tier.id))];
+        docWarnings.push(
+          message(
+            '{n, plural, one {# sentence has} other {# sentences have}} no words: no word tier divides {tierCount, plural, one {the tier} other {the tiers}} {tiers}.',
+            {
+              n: bare.length,
+              tierCount: bareTiers.length,
+              tiers: bareTiers.map((id) => `"${id}"`).join(', '),
+            },
+          ),
+        );
+      }
+    }
     if (unplacedWords) {
       docWarnings.push(
         message(
