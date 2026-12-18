@@ -24,7 +24,8 @@ import {
 } from '@/import/elan/table';
 import { firstWith, openingOf, sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { batchOpening, rowSamples } from '@/import/elan/samples';
-import { fieldTierEntries, TEXT_FROM } from '@/import/elan/session';
+import { buildChanges } from '@/import/elan/changes';
+import { fieldTierEntries } from '@/import/elan/session';
 import { tierIdsIn } from '@/import/elan/schema';
 import { fieldWorksFieldNames, suggestFieldNames } from '../../../import/elan/tierNaming';
 import { similarField } from '../../../import/elan/fieldTargets';
@@ -41,6 +42,7 @@ import { RefusedFiles } from './RefusedFiles.jsx';
 import { withoutOthers } from './splitPicked.js';
 import { useElanTable } from './useElanTable';
 import { AssistantChat, AssistantChoice } from './ElanTableAssistant.jsx';
+import { ChangesOnImport } from './ElanChanges.jsx';
 import { filesText } from './becomesLabels.js';
 import { useTableAssistant } from './useTableAssistant.js';
 import { useElanAdditionRun } from './useElanAdditionRun';
@@ -398,36 +400,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
 
   const nFiles = tbl.files?.length ?? 0;
   const hasGloss = glosses.length > 0;
-  // The sentences whose text the build writes from their words, counted
-  // from the build: the screen never says a sentence's text comes from a
-  // tier when it does not. (Those of a tier read from its own values have
-  // their line among the build's losses.)
-  const fromWords = Object.entries(tbl.build?.textFrom ?? {}).flatMap(([key, e]) => {
-    if (e.value !== TEXT_FROM.WORDS || !e.fromWords) return [];
-    const values = { n: e.fromWords, tier: rowOf(tbl.table, key)?.label ?? key };
-    return [
-      e.keepsField
-        ? t(
-            '{n, plural, one {# sentence of “{tier}” takes its text from the words.} other {# sentences of “{tier}” take their text from the words.}} The values of the tier are kept as a sentence field.',
-            values,
-          )
-        : t(
-            '{n, plural, one {# sentence of “{tier}” takes its text from the words.} other {# sentences of “{tier}” take their text from the words.}}',
-            values,
-          ),
-    ];
-  });
-  const losses = tbl.build
-    ? [
-        ...fromWords,
-        ...tbl.build.warnings.map(tm),
-        ...tbl.build.losses.map((l) =>
-          tbl.build.documents.length > 1
-            ? t('{line} ({documents})', { line: tm(l.text), documents: filesText(l.documents) })
-            : tm(l.text),
-        ),
-      ]
-    : [];
+  // What the import drops or alters, one line for each kind.
+  const changes = buildChanges(tbl.build, (key) => rowOf(tbl.table, key)?.label ?? key);
   const tiersInFile = file?.tiers.length ?? 0;
   const anySpeakers = !all && groupRows.some((r) => (group?.speakers[r.key] ?? 1) > 1);
 
@@ -549,16 +523,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                 )}
               </p>
             )}
-            {losses.length > 0 && (
-              <>
-                <h3 className={cn(CAPTION, 'mt-4')}>{t('Changes on import')}</h3>
-                <ul className="mt-1 flex flex-col gap-1 text-sm">
-                  {losses.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              </>
-            )}
+            <ChangesOnImport changes={changes} className="mt-3" />
             {otherProblems.length > 0 && (
               <ul className="mt-3 flex flex-col gap-1 text-sm text-destructive">
                 {otherProblems.map((p) => (

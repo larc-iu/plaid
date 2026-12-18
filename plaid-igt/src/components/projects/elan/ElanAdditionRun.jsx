@@ -5,7 +5,31 @@ import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/ui/button';
 import { Panel, WarningLog } from '../ImportPanels.jsx';
 import { elanTally } from '../../../import/elan/tally';
-import { t, tm } from '@ui/lib/i18n.js';
+import { t } from '@ui/lib/i18n.js';
+import { changesOf } from '@/import/elan/changes';
+import { ChangesOnImport } from './ElanChanges.jsx';
+
+/**
+ * A run's log: its failures as the other imports show them, and what it
+ * changed folded, one line for each kind (ElanChanges).
+ */
+const RunLog = ({ log }) => {
+  const failed = log.filter((e) => e.failed);
+  const changes = changesOf(
+    log
+      .filter((e) => !e.failed)
+      .map((e) => ({
+        text: e.text,
+        documents: e.documents ?? (e.document ? [e.document] : null),
+      })),
+  );
+  return (
+    <>
+      {failed.length > 0 && <WarningLog log={failed} />}
+      <ChangesOnImport changes={changes} />
+    </>
+  );
+};
 
 /** The failure of the last run, the warnings so far, and the progress bar. */
 export const AdditionStatus = ({ run }) => (
@@ -24,7 +48,7 @@ export const AdditionStatus = ({ run }) => (
       </Panel>
     )}
 
-    {run.log.length > 0 && <WarningLog log={run.log} />}
+    {run.log.length > 0 && <RunLog log={run.log} />}
 
     {run.running && run.progress && (
       <div className="flex flex-col gap-2">
@@ -51,21 +75,9 @@ export const AdditionDone = ({ run, projectHref, children = null, quiet = false 
       <p className="mt-1 text-xs">{elanTally(run.results)}</p>
     </Panel>
     {run.log.length > 0 ? (
-      <WarningLog log={run.log} />
+      <RunLog log={run.log} />
     ) : (
-      run.results.warnings.length > 0 && (
-        <Panel
-          title={t('{n, plural, one {# warning} other {# warnings}}', {
-            n: run.results.warnings.length,
-          })}
-        >
-          <ul className="mt-1 list-inside list-disc text-xs">
-            {run.results.warnings.map((w, i) => (
-              <li key={i}>{tm(w)}</li>
-            ))}
-          </ul>
-        </Panel>
-      )
+      <ChangesOnImport changes={changesOf(run.results.warnings.map((text) => ({ text })))} />
     )}
     {children}
     <div>

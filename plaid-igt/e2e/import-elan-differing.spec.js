@@ -123,7 +123,9 @@ test('a file that will import with no sentences is named before the import, whic
     file('z.eaf', pauses(['', '', ''])),
   ]);
   await toTable(page);
-  await expect(page.getByText('1 of 3 files has no sentences: z.eaf.')).toBeVisible();
+  await page.getByRole('button', { name: /^Changes on import/ }).click();
+  await page.getByRole('button', { name: '1 file without sentences' }).click();
+  await expect(page.getByText('z.eaf', { exact: true })).toBeVisible();
   await importAll(page, 3);
   const docs = await makeClient().projects.listDocuments(projectId);
   expect(docs.map((d) => d.name).sort()).toEqual(['x', 'y', 'z']);

@@ -1,0 +1,156 @@
+// "Changes on import": what an ELAN import drops or alters, one line for
+// each kind (import/elan/changes.js), folded under one line until opened.
+// Each line opens to its tiers, counts and files.
+
+import { useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { cn } from '@ui/lib/utils';
+import { t, tm } from '@ui/lib/i18n.js';
+import { CHANGE } from '@/import/elan/changes';
+import { filesText } from './becomesLabels.js';
+
+// One line for each kind, its count first.
+const LINE = {
+  [CHANGE.TEXT_FROM_WORDS]: (n) =>
+    t('{n, plural, one {# sentence: text from words} other {# sentences: text from words}}', {
+      n,
+    }),
+  [CHANGE.TEXT_DIFFERS]: (n) =>
+    t(
+      '{n, plural, one {# sentence: words differ from text} other {# sentences: words differ from text}}',
+      { n },
+    ),
+  [CHANGE.NO_SENTENCES]: (n) =>
+    t('{n, plural, one {# file without sentences} other {# files without sentences}}', { n }),
+  [CHANGE.NO_WORDS]: (n) =>
+    t('{n, plural, one {# sentence without words} other {# sentences without words}}', { n }),
+  [CHANGE.EMPTY_ANNOTATIONS]: (n) =>
+    t('{n, plural, one {# empty annotation skipped} other {# empty annotations skipped}}', { n }),
+  [CHANGE.UNDER_EMPTY]: (n) =>
+    t(
+      '{n, plural, one {# annotation under an empty one skipped} other {# annotations under empty ones skipped}}',
+      { n },
+    ),
+  [CHANGE.STRAY_ANNOTATIONS]: (n) =>
+    t('{n, plural, one {# misplaced annotation skipped} other {# misplaced annotations skipped}}', {
+      n,
+    }),
+  [CHANGE.EMPTY_WORDS]: (n) =>
+    t('{n, plural, one {# empty word skipped} other {# empty words skipped}}', { n }),
+  [CHANGE.SEVERAL_JOINED]: (n) =>
+    t('{n, plural, one {# place: several values joined} other {# places: several values joined}}', {
+      n,
+    }),
+  [CHANGE.FIELD_WINS]: (n) =>
+    t(
+      '{n, plural, one {# sentence: field tier value kept} other {# sentences: field tier values kept}}',
+      { n },
+    ),
+  [CHANGE.RESPELLED]: (n) =>
+    t('{n, plural, one {# word: spelling from the text} other {# words: spelling from the text}}', {
+      n,
+    }),
+  [CHANGE.ALIGNED_BY_POSITION]: (n) =>
+    t(
+      '{n, plural, one {# sentence: words aligned by position} other {# sentences: words aligned by position}}',
+      { n },
+    ),
+  [CHANGE.UNPLACED_SEGMENTS]: (n) =>
+    t('{n, plural, one {# time segment not imported} other {# time segments not imported}}', {
+      n,
+    }),
+  [CHANGE.BAD_TIMES]: (n) =>
+    t('{n, plural, one {# invalid time not imported} other {# invalid times not imported}}', {
+      n,
+    }),
+  [CHANGE.PLACEHOLDER_TIMES]: (n) =>
+    t(
+      '{n, plural, one {# file: placeholder times not imported} other {# files: placeholder times not imported}}',
+      { n },
+    ),
+  [CHANGE.ANNOTATORS]: () => t('Annotator names not imported'),
+  [CHANGE.NO_RECORDING]: (n) =>
+    t('{n, plural, one {# file without recording} other {# files without recording}}', { n }),
+  [CHANGE.RECORDINGS_NOT_CHOSEN]: (n) =>
+    t('{n, plural, one {# recording not chosen} other {# recordings not chosen}}', { n }),
+  [CHANGE.RECORDING_NOT_USED]: (n) =>
+    t('{n, plural, one {# recording not used} other {# recordings not used}}', { n }),
+};
+
+/** A kind's line: its words, or a warning with no kind as it is. */
+const changeLine = (c) => (c.kind ? LINE[c.kind](c.n ?? 0) : tm(c.text));
+
+const Triangle = ({ open }) =>
+  open ? (
+    <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
+  ) : (
+    <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
+  );
+
+// A kind's line, which opens to its tiers, counts and files.
+const Kind = ({ c }) => {
+  const [open, setOpen] = useState(false);
+  const line = changeLine(c);
+  const detail = c.items.filter((x) => x.names.length || x.files.length);
+  if (!detail.length)
+    return <li className={cn('ps-5', c.note && 'text-muted-foreground')}>{line}</li>;
+  return (
+    <li className={cn(c.note && 'text-muted-foreground')}>
+      <button
+        type="button"
+        aria-expanded={open}
+        className="flex items-center gap-1.5 text-start hover:underline"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Triangle open={open} />
+        {line}
+      </button>
+      {open && (
+        <ul className="ms-5 mt-0.5 flex flex-col gap-0.5 text-xs text-muted-foreground">
+          {detail.map((x) => (
+            <li
+              key={`${x.names.join('\u0000')}|${x.files.join('\u0000')}`}
+              title={x.files.length > 1 ? x.files.join(', ') : undefined}
+            >
+              {[
+                x.names.join(', '),
+                c.n != null && x.n != null && c.items.length > 1 ? String(x.n) : null,
+                x.files.length ? filesText(x.files) : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+};
+
+/**
+ * @param changes  changesOf's entries, one for each kind
+ */
+export const ChangesOnImport = ({ changes, className = '' }) => {
+  const [open, setOpen] = useState(false);
+  if (!changes.length) return null;
+  return (
+    <div className={cn('text-sm', className)}>
+      <button
+        type="button"
+        aria-expanded={open}
+        className="flex items-center gap-1.5 text-start font-medium hover:underline"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Triangle open={open} />
+        {t('Changes on import ({n})', { n: changes.length })}
+      </button>
+      {open && (
+        <ul className="mt-1 flex flex-col gap-1">
+          {changes.map((c) => (
+            <Kind key={c.kind ?? JSON.stringify(c.text)} c={c} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+};

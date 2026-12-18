@@ -341,6 +341,39 @@ describe('the ELAN import', () => {
     expect(button('Import 1 document')).toBeDefined();
   });
 
+  it('folds the changes on import to one line, each kind once, which opens to its tiers and files', async () => {
+    // In each file: an annotator, an empty sentence, two translations of one.
+    const changed = () =>
+      eaf()
+        .replace(
+          'TIER_ID="utt" LINGUISTIC_TYPE_REF="utt"',
+          'TIER_ID="utt" LINGUISTIC_TYPE_REF="utt" ANNOTATOR="KM"',
+        )
+        .replace(
+          '</ALIGNABLE_ANNOTATION></ANNOTATION></TIER>',
+          '</ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a2" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE></ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>',
+        )
+        .replace(
+          '<ANNOTATION_VALUE>hello my friends</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>',
+          '<ANNOTATION_VALUE>hello my friends</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="f2" ANNOTATION_REF="a1"><ANNOTATION_VALUE>hi</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>',
+        );
+    await open(['a.eaf', 'b.eaf', 'c.eaf'].map((n) => new File([changed()], n)));
+    const fold = button('Changes on import (3)');
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(text()).not.toContain('empty annotations skipped');
+    await click(fold);
+    const lines = [...fold.nextElementSibling.children].map((li) => li.textContent);
+    expect(lines).toEqual([
+      '3 empty annotations skipped',
+      '3 places: several values joined',
+      'Annotator names not imported',
+    ]);
+    await press('3 empty annotations skipped');
+    const detail = button('3 empty annotations skipped').nextElementSibling;
+    expect(detail.textContent).toBe('utt · a.eaf and 2 more');
+    expect(detail.firstElementChild.title).toBe('a.eaf, b.eaf, c.eaf');
+  });
+
   it('names the files that share their tiers, and shows each set', async () => {
     await open([
       new File([eaf()], 'a.eaf'),

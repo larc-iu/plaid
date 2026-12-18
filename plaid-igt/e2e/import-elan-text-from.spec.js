@@ -5,8 +5,8 @@ import { newElanProject, chooseFiles, toTable, importAll, becomes } from './elan
 // A top tier of ids, the text one to one below it and the words below it in
 // time, as a DoReCo file has them, with made-up words. The sentences take
 // their text from the words, the ids are kept in a field of their own, and
-// the screen says so only in the counted line under Changes on import, never
-// that the text comes from a tier. The project is deleted afterwards.
+// the screen says so only in its line under Changes on import, never that
+// the text comes from a tier. The project is deleted afterwards.
 
 const eaf = Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
@@ -54,12 +54,14 @@ test('the text of a tier of ids is written from its words, and the screen says s
 
   projectId = await newElanProject(page, `elan text from ${Date.now()}`);
   await toTiers(page, 'k.eaf');
-  const changes = page
-    .getByRole('heading', { name: 'Changes on import' })
-    .locator('xpath=following-sibling::ul[1]');
-  await expect(changes).toContainText(
-    '1 sentence of “ref” takes its text from the words. The values of the tier are kept as a sentence field.',
-  );
+  // Folded to one line, which opens to one line for each kind.
+  const fold = page.getByRole('button', { name: /^Changes on import \(\d+\)$/ });
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('1 sentence: text from words')).toHaveCount(0);
+  await fold.click();
+  const line = page.getByRole('button', { name: '1 sentence: text from words' });
+  await line.click();
+  await expect(line.locator('xpath=following-sibling::ul[1]')).toHaveText('ref');
   await expect(page.getByText('Text from this tier')).toHaveCount(0);
   await importAll(page, 1);
   const [first] = await client.projects.listDocuments(projectId);
