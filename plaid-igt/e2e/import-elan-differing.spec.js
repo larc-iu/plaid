@@ -545,3 +545,47 @@ test('a Structure tab gives every annotation its text’s width, a long pause ne
     await page.getByRole('button', { name: 'Previous sentence' }).click();
   }
 });
+
+test('a setting that reaches another structure by the tier’s name is said there, and can be kept to one', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await page.goto('about:blank');
+  await seedAuth(page);
+  const projectId = await newElanProject(page, `elan followed ${Date.now()}`);
+  projectIds.push(projectId);
+  // g, on every word, under a words tier named wd in one file and words in
+  // the other: two rows of one name, in two structures.
+  const worded = (wd) =>
+    Buffer.from(
+      eaf('Phrase', 'words')
+        .toString()
+        .replaceAll('TIER_ID="w"', `TIER_ID="${wd}"`)
+        .replace(
+          '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+          `<TIER TIER_ID="g" LINGUISTIC_TYPE_REF="free" PARENT_REF="${wd}"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="g1" ANNOTATION_REF="w1"><ANNOTATION_VALUE>hello</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="g2" ANNOTATION_REF="w2"><ANNOTATION_VALUE>friends</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"`,
+        ),
+    );
+  await chooseFiles(page, [file('a.eaf', worded('wd')), file('b.eaf', worded('words'))]);
+  await toTable(page);
+  const tab = (name) => ({
+    click: () =>
+      expect(async () => {
+        const el = page.getByRole('tab', { name: new RegExp(`^${name}`) });
+        await el.click();
+        await expect(el).toHaveAttribute('aria-selected', 'true', { timeout: 1000 });
+      }).toPass(),
+  });
+  await tab('Structure 1').click();
+  const was = await becomes(page, 'g').inputValue();
+  await becomes(page, 'g').selectOption('out');
+  await expect(page.getByText('Also set in Structure 2.')).toBeVisible();
+  await tab('Structure 2').click();
+  await expect(becomes(page, 'g')).toHaveValue('out');
+  await tab('Structure 1').click();
+  await page.getByRole('button', { name: 'Set in this structure only' }).click();
+  await expect(page.getByText('Also set in Structure 2.')).toHaveCount(0);
+  await expect(becomes(page, 'g')).toHaveValue('out');
+  await tab('Structure 2').click();
+  await expect(becomes(page, 'g')).toHaveValue(was);
+});

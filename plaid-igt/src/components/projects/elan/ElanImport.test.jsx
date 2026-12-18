@@ -697,6 +697,27 @@ describe('the ELAN import', () => {
     expect(text()).not.toContain('Not imported.');
   });
 
+  it('says under a structure the other structures a setting reached by the tier’s name, and keeps it to this one on request', async () => {
+    const words = eaf()
+      .replaceAll('TIER_ID="wd"', 'TIER_ID="words"')
+      .replaceAll('PARENT_REF="wd"', 'PARENT_REF="words"');
+    await open([new File([eaf()], 'a.eaf'), new File([words], 'b.eaf')]);
+    await toTab('Structure 1');
+    const was = becomes('ge').value;
+    await onSelect(becomes('ge'), 'out');
+    expect(text()).toContain('Also set in Structure 2.');
+    await toTab('Structure 2');
+    expect(becomes('ge').value).toBe('out');
+    // Said where the setting was made, not on the other structure.
+    expect(text()).not.toContain('Also set in');
+    await toTab('Structure 1');
+    await click(button('Set in this structure only'));
+    expect(text()).not.toContain('Also set in');
+    expect(becomes('ge').value).toBe('out');
+    await toTab('Structure 2');
+    expect(becomes('ge').value).toBe(was);
+  });
+
   it('names the files that share their tiers, and shows each set', async () => {
     await open([
       new File([eaf()], 'a.eaf'),

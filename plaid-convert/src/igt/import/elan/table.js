@@ -561,21 +561,48 @@ export function setRow(t, key, { becomes, name }, { by = BY.PERSON, overPerson =
     ...t,
     set: { ...t.set, [key]: entry },
     by: { ...t.by, [key]: by },
+    followed: null,
   };
   // A person's setting follows the tier's name into the other rows of that
   // name that were set as this one was and offer it, one row at a time.
+  // `followed` keeps the rows it moved and how they stood, so the page can
+  // say so and undo it (keepToRow), until the next setting.
   if (by !== BY.PERSON) return next;
   const alike = rowsOf(t)
     .filter((x) => x.key !== key && x.label === r.label && x.becomes === r.becomes)
     .map((x) => x.key);
+  const moved = [];
   for (const k of alike) {
     const x = rowOf(next, k);
     if (!x || !x.choices.includes(becomes) || x.becomes === becomes) continue;
     const e = kept != null && NAMED.has(becomes) ? { becomes, name: kept } : { becomes };
     e.was = x.becomes;
+    moved.push({ key: k, set: t.set[k], by: t.by[k] });
     next = { ...next, set: { ...next.set, [k]: e }, by: { ...next.by, [k]: by } };
   }
+  if (moved.length) next.followed = { key, moved };
   return next;
+}
+
+/**
+ * The rows the last setting moved by the tier's name (setRow's `followed`),
+ * `{key, rows}`, or null.
+ */
+export const followedRows = (t) =>
+  t.followed ? { key: t.followed.key, rows: t.followed.moved.map((m) => m.key) } : null;
+
+/** The last setting kept to its own row: the rows it moved put back. */
+export function keepToRow(t) {
+  if (!t.followed) return t;
+  const set = { ...t.set };
+  const by = { ...t.by };
+  for (const m of t.followed.moved) {
+    if (m.set) set[m.key] = m.set;
+    else delete set[m.key];
+    if (m.by) by[m.key] = m.by;
+    else delete by[m.key];
+  }
+  return { ...t, set, by, followed: null };
 }
 
 // A short name of a set of files that stays while their tiers do (FNV-1a

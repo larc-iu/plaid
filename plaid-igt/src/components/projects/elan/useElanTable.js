@@ -4,7 +4,14 @@
 // does.
 
 import { useMemo, useState } from 'react';
-import { addFiles, dropFile, setRow, startTable, tableSession } from '@/import/elan/table';
+import {
+  addFiles,
+  dropFile,
+  keepToRow,
+  setRow,
+  startTable,
+  tableSession,
+} from '@/import/elan/table';
 import {
   partitionPicked,
   readAnnotationFile,
@@ -123,7 +130,9 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
     setRow: (key, value) => setTable((t) => setRow(t, key, value)),
     // A table in place of this one, as an assistant's turn makes it: its
     // settings, the batch's files staying as they are.
-    replace: (next) => setTable((t) => ({ ...t, set: next.set, by: next.by })),
+    replace: (next) => setTable((t) => ({ ...t, set: next.set, by: next.by, followed: null })),
+    /** The last setting kept to its own row (keepToRow). */
+    keepToRow: () => setTable((t) => keepToRow(t)),
     /**
      * What an earlier import set each file's tiers to, `(fileName) =>
      * {tierId: [becomes, name]}` or null (startTable's priorTiers): the

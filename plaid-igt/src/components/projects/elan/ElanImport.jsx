@@ -14,10 +14,11 @@ import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
 import { TYPE } from '@ui/lib/typeScale.js';
-import { t, tm } from '@ui/lib/i18n.js';
+import { listOf, t, tm } from '@ui/lib/i18n.js';
 import {
   BECOMES,
   entryFields,
+  followedRows,
   glossFields,
   groupsOf,
   namesFor,
@@ -604,6 +605,15 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     );
   }
 
+  // The other structures a person's last setting reached by the tier's
+  // name, said under this structure's table where the setting was made.
+  const followed = followedRows(tbl.table);
+  const followedIn =
+    !all && followed && group?.rows.includes(followed.key)
+      ? groups
+          .map((g, i) => (g !== group && g.rows.some((k) => followed.rows.includes(k)) ? i + 1 : 0))
+          .filter(Boolean)
+      : [];
   const tiersInFile = file?.tiers.length ?? 0;
   const anySpeakers = !all && groupRows.some((r) => (group?.speakers[r.key] ?? 1) > 1);
 
@@ -669,6 +679,24 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               onJump={jump}
             />
             <div className="mt-2 flex flex-col gap-1">
+              {followedIn.length > 0 && (
+                <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                  <span>
+                    {t(
+                      '{n, plural, one {Also set in Structure {list}.} other {Also set in Structures {list}.}}',
+                      { n: followedIn.length, list: listOf(followedIn.map(String)) },
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="underline underline-offset-2 hover:text-foreground"
+                    disabled={!editable}
+                    onClick={tbl.keepToRow}
+                  >
+                    {t('Set in this structure only')}
+                  </button>
+                </p>
+              )}
               <SharedNames shared={sharedNames(tbl.table, all ? null : group?.rows)} />
               {anySpeakers && (
                 <p className="text-xs text-muted-foreground">

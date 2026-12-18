@@ -17,7 +17,9 @@ import {
   BY,
   dropFile,
   entryFields,
+  followedRows,
   glossFields,
+  keepToRow,
   groupsOf,
   LEFT_OUT,
   namesFor,
@@ -183,8 +185,20 @@ describe('a setting', () => {
     const ps = () => rowsOf(t).filter((r) => r.label === 'ps');
     expect(ps()).toHaveLength(2);
     expect(new Set(ps().map((r) => r.becomes)).size).toBe(1);
+    const before = ps().map((r) => r.becomes);
     t = setRow(t, ps()[0].key, { becomes: B.OUT });
     expect(ps().map((r) => r.becomes)).toEqual([B.OUT, B.OUT]);
+    // Said, and undone for the other row alone.
+    expect(followedRows(t)).toEqual({ key: ps()[0].key, rows: [ps()[1].key] });
+    const kept = keepToRow(t);
+    expect(
+      rowsOf(kept)
+        .filter((r) => r.label === 'ps')
+        .map((r) => r.becomes),
+    ).toEqual([B.OUT, before[1]]);
+    expect(followedRows(kept)).toBeNull();
+    // The next setting forgets it.
+    expect(followedRows(setRow(t, row(t, 'ft').key, { becomes: B.OUT }))).toBeNull();
   });
 });
 
