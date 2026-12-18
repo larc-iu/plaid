@@ -218,6 +218,15 @@ describe('the ELAN import', () => {
     await onSelect(becomes('ge'), 'entry');
     expect(nameBox('ge').value).toBe('ge');
     expect(text()).toContain('Needs a tier set to Glosses');
+    // No name: said beside the row, and Import waits.
+    await view.step(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      set.call(nameBox('ge'), '');
+      nameBox('ge').dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+    });
+    expect(text()).toContain('“ge” needs a name.');
+    expect(button('Import 1 document').disabled).toBe(true);
   });
 
   it('lights the line of the tier pointed at in the preview, and says what the preview is', async () => {

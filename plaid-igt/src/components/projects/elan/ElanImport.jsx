@@ -230,7 +230,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const toImport = (tbl.files || []).filter(
     (f) => !(run.priorMode === 'skip' && run.imported?.has(f.fileName)),
   ).length;
-  const canRun = editable && !!tbl.build && !vocab.reading && toImport > 0;
+  const canRun = editable && !!tbl.build && !tbl.problems.length && !vocab.reading && toImport > 0;
 
   const startImport = () =>
     run.start({
