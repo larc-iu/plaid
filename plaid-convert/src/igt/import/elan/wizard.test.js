@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
-import { ROLES } from './schema.js';
+import { groupRoles, ROLES } from './schema.js';
 import { sessionBuild, sessionProblems, TEXT_FROM } from './session.js';
 import {
   addFiles,
@@ -987,6 +987,24 @@ ${TYPES}
     expect(counts(nextAll(addFiles(startWizard(), [one])))['one.eaf']).toEqual([2, 4]);
     const alone = nextAll(addFiles(startWizard(), [two]));
     expect(sessionProblems(wizardSession(alone))).toEqual([]);
+  });
+
+  it('keeps each tier of the two-tier file at its role alone when it comes second', () => {
+    const rolesOf = (w, file) => {
+      const s = wizardSession(w);
+      const g = s.comparison.groups.find((x) => x.files.some((f) => f.fileName === file));
+      const r = groupRoles(g, s.roles);
+      return Object.fromEntries(
+        g.nodes.filter((x) => x.annotationCount).map((x) => [x.key, r[x.key]]),
+      );
+    };
+    const alone = rolesOf(nextAll(addFiles(startWizard(), [two])), 'two.eaf');
+    const paired = rolesOf(nextAll(addFiles(startWizard(), [one, two])), 'two.eaf');
+    expect(paired).toEqual(alone);
+    expect(counts(nextAll(addFiles(startWizard(), [one, two])))).toEqual({
+      'one.eaf': [2, 4],
+      'two.eaf': counts(nextAll(addFiles(startWizard(), [two])))['two.eaf'],
+    });
   });
 
   it('asks the other layout its own words, and builds it with them', () => {

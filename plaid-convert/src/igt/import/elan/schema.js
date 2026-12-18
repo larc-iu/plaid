@@ -397,12 +397,15 @@ function joinGroups(groups, order, apart = false) {
       // Of several, the one made from a tier in the same place in the tree.
       const own =
         matches.length > 1 ? matches.filter((k) => madeFrom.get(k) === node.key) : matches;
-      // Under a row with two rows of its name already (two tiers of one name
-      // and different types in one layout, such as two speakers' words, one
-      // in time and one dividing the sentences), it joins neither: which one
-      // it is is not for the name to say, and a row has one role.
+      // Two tiers of one name under one parent (in one layout, such as two
+      // speakers' words, one in time and one dividing the sentences): a
+      // tier of that name joins none of them, and none of them joins
+      // another layout's row. Which one it is is not for the name to say,
+      // and a row has one role.
       const twice =
         [...rows.values()].filter((r) => r.parentKey === parent && r.baseName === node.baseName)
+          .length > 1 ||
+        group.nodes.filter((n) => n.parentKey === node.parentKey && n.baseName === node.baseName)
           .length > 1;
       let row = gi > 0 && own.length === 1 && !twice ? rows.get(own[0]) : null;
       // Two nodes of one group are two rows, however alike they read.
