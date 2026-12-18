@@ -587,7 +587,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               {anySpeakers && (
                 <p className="text-xs text-muted-foreground">
                   {t(
-                    '{n, plural, one {# tier} other {# tiers}} in the file, shown as {m}: each speaker has the same tiers.',
+                    '{n, plural, one {# tier} other {# tiers}} in the file, shown as {m}: a speaker’s tier is on the row of the same place in the tree.',
                     { n: tiersInFile, m: groupRows.length },
                   )}
                 </p>

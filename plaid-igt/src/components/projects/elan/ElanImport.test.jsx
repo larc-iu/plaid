@@ -391,6 +391,9 @@ describe('the ELAN import', () => {
     // A short name has room for its count after it.
     expect(named('wd').getAttribute('aria-label')).toBe('First annotation of wd');
     expect(named('wd').parentElement.textContent).toBe('wd2 speakers');
+    // Why there are fewer rows than tiers, with no claim that each speaker
+    // has every tier.
+    expect(text()).toContain('a speaker’s tier is on the row of the same place in the tree.');
   });
 
   it('keeps a row set to Leave out in its place, dimmed, and folds only rows left out at first', async () => {

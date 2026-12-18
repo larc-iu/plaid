@@ -337,7 +337,7 @@
   "{file} and {n} more": "{file} et {n} autres",
   "{n, plural, one {# speaker} other {# speakers}}": "{n, plural, one {# locuteur} other {# locuteurs}}",
   "{n, plural, one {# tier left out} other {# tiers left out}}": "{n, plural, one {# tier non importé} other {# tiers non importés}}",
-  "{n, plural, one {# tier} other {# tiers}} in the file, shown as {m}: each speaker has the same tiers.": "{n, plural, one {# tier} other {# tiers}} dans le fichier, montrés en {m} : chaque locuteur a les mêmes tiers.",
+  "{n, plural, one {# tier} other {# tiers}} in the file, shown as {m}: a speaker’s tier is on the row of the same place in the tree.": "{n, plural, one {# tier} other {# tiers}} dans le fichier, affichés en {m} : le tier d’un locuteur est sur la ligne de la même place dans l’arbre.",
   "{tiers} are one field, “{name}”.": "{tiers} forment un seul champ, « {name} ».",
   "{tier} becomes": "{tier} devient",
   "{tier} to {becomes}": "{tier} en {becomes}",
