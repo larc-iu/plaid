@@ -129,8 +129,9 @@ test('the assistant sets the ELAN import’s rows from its chat, a reply making 
     // What the turn set, from the settings applied, before its words.
     await expect(chat).toContainText('Set ft to Leave out.');
     // The row, set and marked, the person's to change.
-    await expect(becomes(page, 'ft')).toHaveValue('out');
+    // Left out, it is in the folded line of tiers left out.
     await page.getByRole('button', { name: /tier left out/ }).click();
+    await expect(becomes(page, 'ft')).toHaveValue('out');
     await expect(becomes(page, 'ft')).toBeEnabled();
     await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(1);
     const preview = page.getByRole('region', { name: 'In Plaid' });
@@ -229,7 +230,9 @@ test('the assistant takes two kinds of file one after the other with no click, a
     await chat.getByLabel('Reply').fill('Keep it, it is the translation');
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(chat.getByText('Nothing to change here.')).toBeVisible({ timeout: 60_000 });
+    await page.getByRole('button', { name: /tier left out/ }).click();
     await expect(becomes(page, 'free')).toHaveValue('out');
+    await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(0);
     await page.getByRole('button', { name: 'a.eaf', exact: true }).click();
     await expect(becomes(page, 'ft')).toHaveValue('onSentence');
     await expect(fieldName(page, 'ft')).toHaveValue('Translation');
