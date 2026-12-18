@@ -64,15 +64,15 @@ The data:
   - on every morpheme, on every word, on every sentence: a value on each one, such as a translation or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, or a short new one.
   - times only, spelling, morpheme type: offered where the files' structure gave them.
   - leave out: not imported, for a tier with nothing worth keeping, such as single sounds, timing marks or one language name for the whole file.
-  - \`fixed\`: the person set this tier. Never set it.
+  - \`fixed\`: the person set this tier. Never set it: when the person asks you to change it, tell them they can change it in the table.
   - \`severalPerUnit\`: the tier has more than one value under one annotation of the tier above it. As a value on each unit, its values there are joined with a space.
   - \`speakers\`: how many speakers have this tier, all set alike.
 - \`files\`: a few names of these files, and \`moreFiles\`, how many others. Other files with other tiers come on other turns.
-- \`conversation\`: this exchange so far, oldest first.
+- \`conversation\`: this exchange so far, oldest first. An entry of yours has \`set\`, what your answer changed, and \`notSet\`, the tiers it named that could not be set.
 
 Each turn:
 - In \`set\`, only the tiers whose setting should change, with a value from their \`choices\`. Nothing when the table is right.
-- \`say\` is ONE short sentence of at most 20 words, in plain everyday words, in the language whose code is \`language\`. No dashes and no semicolons. Name a tier by its name, quoting at most one short example value of a word or two. Never advise on cleaning anything after the import. The page lists every setting you made: never list them again. When the person wrote to you, answer them in \`say\`.
+- \`say\` is ONE short sentence of at most 20 words, in plain everyday words, in the language whose code is \`language\`. No dashes and no semicolons. Name a tier by its name, quoting at most one short example value of a word or two. Never advise on cleaning anything after the import. The page lists every setting your \`set\` makes, and any it could not make: never list them again, and never say you changed a tier your \`set\` does not change. When the person wrote to you, answer them in \`say\`.
 - \`noticed\`: only when something in the examples truly looks like it will need cleaning after the import, such as pause marks standing as words ("<p:>"), markers wrapped around words ("<<pr>O>"), two languages mixed in one tier, or glosses that do not line up with their morphemes. Each is \`what\`, a few plain words in the language whose code is \`language\`, and \`example\`, one example value as it is written. Give what these examples show, or none. You cannot change the data yourself: never offer to, and never mention this list in \`say\`.
 - Never write the words tier type, linguistic type, stereotype, constraint, role, schema, layout or node, and never an id such as t3. Never explain how the import or this tool works. Never greet, thank, apologise or sum up.`;
 
@@ -138,7 +138,6 @@ export function turnRequest(t, { group = 0, conversation = [], language = 'en' }
       ...(r.row.manyPerParent ? { severalPerUnit: true } : {}),
       ...((g.speakers[r.key] ?? 1) > 1 ? { speakers: g.speakers[r.key] } : {}),
     }));
-  const open = rows.filter((r) => r.by !== BY.PERSON && r.choices.length > 1);
   const fields = Object.fromEntries(
     Object.entries(LEVEL).map(([scope, level]) => [level, [...(t.options.fields?.[scope] ?? [])]]),
   );
@@ -158,7 +157,9 @@ export function turnRequest(t, { group = 0, conversation = [], language = 'en' }
         items: {
           type: 'object',
           properties: {
-            tier: { type: 'string', enum: open.map((r) => idOf.get(r.key)) },
+            // Every tier shown, the person's too: one that cannot be set as
+            // answered is said so on the page (applyTurn's `dropped`).
+            tier: { type: 'string', enum: rows.map((r) => idOf.get(r.key)) },
             becomes: { type: 'string', enum: Object.values(VALUE_OF) },
             name: { type: 'string', maxLength: NAME_CHARS },
           },
@@ -220,11 +221,13 @@ export const requestChars = ({ task, data, schema }) =>
  * @param t  the table the request was made from
  * @param reply  the assistant's answer, an object
  * @param request  turnRequest's result for `t`
- * @returns {{table, say, set, dropped, noticed, group}|null}  `set` lists
- *   each setting in effect once all are put on, in table order, as `{key,
- *   tier, becomes, name}`, `tier` the tier's name. `dropped` lists the
- *   tiers asked about whose setting did not land, by name, each once. Null when the answer holds neither a sentence nor a
- *   setting that lands.
+ * @returns {{table, say, set, dropped, unknown, noticed, group}|null}  `set`
+ *   lists each setting in effect once all are put on, in table order, as
+ *   `{key, tier, becomes, name}`, `tier` the tier's name. `dropped` lists
+ *   the tiers asked about whose setting did not land (a choice the row does
+ *   not offer, a row the person set), by name, each once. `unknown` counts
+ *   the settings naming no tier asked about. Null when the answer holds no
+ *   sentence and no setting at all.
  */
 export function applyTurn(t, reply, request) {
   if (!reply || typeof reply !== 'object') return null;
@@ -297,19 +300,22 @@ export function applyTurn(t, reply, request) {
         .map((x) => rowOf(t, x.key).label),
     ),
   ];
-  if (!say && !set.length) return null;
+  // Settings naming no tier asked about, counted.
+  const unknown = given.filter((x) => !x.key || !order.has(x.key)).length;
+  if (!say && !set.length && !dropped.length && !unknown) return null;
   return {
     table: next,
     say,
     set,
     dropped: [...new Set(dropped)],
+    unknown,
     noticed: noticedOf(reply.noticed),
     group: request.group ?? null,
   };
 }
 
 /** The conversation's entry for a turn of the assistant. */
-export const turnEntry = ({ say, set }) => ({
+export const turnEntry = ({ say, set, dropped = [] }) => ({
   by: 'assistant',
   say,
   set: set.map(({ tier, becomes, name }) => ({
@@ -317,6 +323,7 @@ export const turnEntry = ({ say, set }) => ({
     becomes: VALUE_OF[becomes],
     ...(name != null ? { name } : {}),
   })),
+  ...(dropped.length ? { notSet: dropped } : {}),
 });
 
 /** The conversation's entry for the person: `{reply}` is what they wrote. */

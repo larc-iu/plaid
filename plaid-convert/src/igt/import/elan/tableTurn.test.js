@@ -64,12 +64,14 @@ describe('a request', () => {
     expect(requestChars(r)).toBeLessThan(REQUEST_CHARS);
   });
 
-  it('marks a tier a person set, and asks only about the others', () => {
+  it('marks a tier a person set, and lets the answer name every tier shown', () => {
     let t = tableOf([['a.eaf', eaf()]]);
     t = setRow(t, row(t, 'ps').key, { becomes: B.OUT });
     const r = turnRequest(t);
     expect(r.data.tiers.find((x) => x.tier === 'ps').fixed).toBe(true);
-    expect(r.schema.properties.set.items.properties.tier.enum).not.toContain(idOf(r, 'ps'));
+    expect(r.schema.properties.set.items.properties.tier.enum).toEqual(
+      r.data.tiers.map((x) => x.id),
+    );
   });
 
   it('is about one set of files with the same tiers, naming a few of them', () => {
@@ -133,8 +135,9 @@ describe('an answer', () => {
       r,
     );
     expect(got.set.map((x) => x.tier)).toEqual(['gl']);
-    // t99 names no tier, so it is in no list.
+    // t99 names no tier: counted, never shown as a tier.
     expect(got.dropped.sort()).toEqual(['ft', 'ps']);
+    expect(got.unknown).toBe(1);
     expect(row(got.table, 'ps')).toMatchObject({ becomes: B.OUT, by: BY.PERSON });
   });
 
@@ -185,6 +188,13 @@ describe('an answer', () => {
       { files: null, noticed: [{ what: 'pause marks', example: '<p:>' }] },
     ]);
     expect(turnEntry(got)).toEqual({ by: 'assistant', say: 'x', set: [] });
+    // What did not land goes back to the assistant with its turn.
+    expect(turnEntry({ say: 'y', set: [], dropped: ['ps'] })).toEqual({
+      by: 'assistant',
+      say: 'y',
+      set: [],
+      notSet: ['ps'],
+    });
     expect(personEntry({ reply: ' hi ' })).toEqual({ by: 'person', wrote: 'hi' });
   });
 });
@@ -256,5 +266,71 @@ describe('two sets of files', () => {
     const now = noticedNow(kept, t);
     expect(now.map((x) => x.files)).toEqual([['a.eaf'], ['b.eaf']]);
     expect(now.map((x) => x.noticed.length)).toEqual([1, 1]);
+  });
+});
+
+describe('a word-level tier in a set of three files with two speakers', () => {
+  // ps under the words, as DoReCo's: two speakers' copies, one row.
+  const speaker = (p, body) =>
+    body
+      .replaceAll('TIER_ID="', `PARTICIPANT="${p}" TIER_ID="`)
+      .replace(/TIER_ID="([^"]+)"/g, `TIER_ID="$1@${p}"`)
+      .replace(/PARENT_REF="([^"]+)"/g, `PARENT_REF="$1@${p}"`);
+  const wordEaf = (p) =>
+    `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a${p}" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>los perros</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx">${ref(`w1${p}`, `a${p}`, 'los')}${ref(`w2${p}`, `a${p}`, 'perros', `w1${p}`)}</TIER>
+<TIER TIER_ID="ps" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="wd">${ref(`p1${p}`, `w1${p}`, 'det')}${ref(`p2${p}`, `w2${p}`, 'n')}</TIER>`;
+  const file = () => `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+${speaker('A', wordEaf('A'))}
+${speaker('B', wordEaf('B'))}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+  const three = () =>
+    tableOf([
+      ['a.eaf', file()],
+      ['b.eaf', file()],
+      ['c.eaf', file()],
+    ]);
+
+  it('is asked about with its choices, and an answer for it lands and is listed', () => {
+    const t = three();
+    const r = turnRequest(t);
+    const ps = r.data.tiers.find((x) => x.tier === 'ps');
+    expect(ps).toMatchObject({ speakers: 2, becomes: 'on every word' });
+    expect(ps.choices).toContain('leave out');
+    expect(r.schema.properties.set.items.properties.tier.enum).toContain(ps.id);
+    const got = applyTurn(t, { say: 'x', set: [{ tier: ps.id, becomes: 'leave out' }] }, r);
+    expect(got.set.map((x) => [x.tier, x.becomes])).toEqual([['ps', B.OUT]]);
+    expect(row(got.table, 'ps')).toMatchObject({ becomes: B.OUT, by: BY.ASSISTANT });
+  });
+
+  it('says what could not be set: a choice it does not offer, a person’s row, a tier never asked about', () => {
+    let t = three();
+    t = setRow(t, row(t, 'ps').key, { becomes: B.ON_WORD, name: 'pos' });
+    const r = turnRequest(t);
+    const id = (label) => r.data.tiers.find((x) => x.tier === label).id;
+    const got = applyTurn(
+      t,
+      {
+        say: 'Done, I left out ps.',
+        set: [
+          { tier: id('ps'), becomes: 'leave out' },
+          { tier: id('wd'), becomes: 'glosses' },
+          { tier: 't42', becomes: 'leave out' },
+        ],
+      },
+      r,
+    );
+    expect(got.set).toEqual([]);
+    expect(got.dropped.sort()).toEqual(['ps', 'wd']);
+    expect(got.unknown).toBe(1);
+    // The model's sentence is kept whole beside what the page says.
+    expect(got.say).toBe('Done, I left out ps.');
+    expect(row(got.table, 'ps')).toMatchObject({ becomes: B.ON_WORD, by: BY.PERSON });
   });
 });
