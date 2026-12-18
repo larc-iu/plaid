@@ -87,14 +87,23 @@ export class NoAnswer extends Error {
 // text because the client re-cases the keys of a request and of its result,
 // which would change a schema's keywords. Resolves to the answer, an object,
 // or rejects (the service's error, a stop through `signal`, or NoAnswer with
-// the service's reason or none).
-export const askFill = async (client, projectId, service, { task, data, schema }, signal) => {
+// the service's reason or none). `onProgress` hears how far the service is,
+// `{phase, chars}` (plaid-agent core/fill.py FillProgress): `sent`,
+// `thinking` and `writing` with a count of characters, `again`.
+export const askFill = async (
+  client,
+  projectId,
+  service,
+  { task, data, schema },
+  signal,
+  onProgress,
+) => {
   const result = await client.messages.requestService(
     projectId,
     service.serviceId,
     { op: 'fill', task, data: JSON.stringify(data), schema: JSON.stringify(schema) },
     FILL_TIMEOUT_MS,
-    undefined,
+    onProgress ? (p) => p?.phase && onProgress({ phase: p.phase, chars: p.chars ?? 0 }) : undefined,
     signal,
     { requestId: uuidv4(), noOperation: true },
   );

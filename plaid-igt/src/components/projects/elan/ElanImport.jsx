@@ -44,7 +44,7 @@ import { ElanInElan, SharedNames } from './ElanInElan.jsx';
 import { RefusedFiles } from './RefusedFiles.jsx';
 import { withoutOthers } from './splitPicked.js';
 import { useElanTable } from './useElanTable';
-import { AssistantChat, AssistantChoice } from './ElanTableAssistant.jsx';
+import { AssistantChat, AssistantChoice, ReadingList } from './ElanTableAssistant.jsx';
 import { ChangesOnImport } from './ElanChanges.jsx';
 import { useTableAssistant } from './useTableAssistant.js';
 import { useElanAdditionRun } from './useElanAdditionRun';
@@ -471,7 +471,6 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const changes = buildChanges(tbl.build, (key) => rowOf(tbl.table, key)?.label ?? key);
   // The assistant's first read: a waiting view alone, until it ends.
   if (helper.firstRead) {
-    const r = helper.reading;
     return (
       <section
         className={cn(CARD, 'flex max-w-xl flex-col gap-3 p-5')}
@@ -481,17 +480,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         <h2 className={TYPE.card}>
           {t('Reading {n, plural, one {# file} other {# files}}', { n: tbl.files?.length ?? 0 })}
         </h2>
-        <p className="text-sm text-muted-foreground" role="status">
-          {r
-            ? t('Structure {i} of {n}', { i: r.index + 1, n: r.total })
-            : t('Waiting for the assistant')}
-        </p>
-        <div className="h-2 overflow-hidden rounded-full bg-muted">
-          <div
-            className="h-full bg-primary transition-all"
-            style={{ width: `${r ? Math.round((100 * r.index) / r.total) : 0}%` }}
-          />
-        </div>
+        <ReadingList helper={helper} />
         <div>
           <Button
             ref={stopRef}

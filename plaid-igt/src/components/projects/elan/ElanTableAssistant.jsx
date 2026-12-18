@@ -9,12 +9,14 @@ import { Button } from '@ui/components/ui/button';
 import { Input } from '@ui/components/ui/input';
 import { AssistantMark } from '@ui/components/assistant/PlaidMarks.jsx';
 import { DisclosureButton } from '@ui/components/assistant/AssistantDisclosure.jsx';
+import { cn } from '@ui/lib/utils';
 import { listOf, t } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { NAMED } from '@/import/elan/table';
 import { REPLY_CHARS } from '@/import/elan/tableTurn';
 import { NO_ASSISTANT } from './useTableAssistant.js';
 import { becomesLabel } from './becomesLabels.js';
+import { stateText, WHY } from './runStates.js';
 
 /** The choice of assistant, with None, and what its operator says of it. */
 export const AssistantChoice = ({ helper, disabled }) =>
@@ -76,21 +78,6 @@ const structuresText = (nums) =>
     n: nums.length,
     list: listOf(nums.map(String)),
   });
-
-// Why a structure had no answer, from the service's code (plaid-agent
-// core/fill.py WHY), or null where the page has no words for it.
-const WHY = {
-  busy: () => t('busy'),
-  'too-long': () => t('too long'),
-  timeout: () => t('no reply in time'),
-  empty: () => t('empty answer'),
-  cut: () => t('answer cut off'),
-  unreadable: () => t('unreadable answer'),
-  'spend-limit': () => t('spending limit reached'),
-  refused: () => t('request refused'),
-  'bad-request': () => t('request not valid'),
-  failed: () => t('service error'),
-};
 
 /**
  * One run's message: a line for each structure where something was set, could
@@ -162,23 +149,109 @@ const RunMessage = ({ turns, helper }) => {
   );
 };
 
-/** The working line: the structure read, of how many, and Stop. */
-const ReadingLine = ({ helper }) => (
-  <span className="flex items-center gap-2" aria-busy="true">
-    <Loader2 aria-hidden className="h-4 w-4 animate-spin text-muted-foreground" />
-    <span className="text-sm text-muted-foreground" role="status">
-      {helper.reading
-        ? t('Reading Structure {i} of {n}', {
-            i: helper.reading.index + 1,
-            n: helper.reading.total,
+const active = (line) => line.began != null && line.ended == null;
+
+// The time now, again each second while `on`: the one thing on the waiting
+// view that moves by the clock.
+const useNow = (on) => {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [on]);
+  return now;
+};
+
+const secondsText = (line, now) =>
+  t('{n} s', { n: Math.max(0, Math.floor((now - line.began) / 1000)) });
+
+/**
+ * For a screen reader, the latest change of a structure's state, never a
+ * count: thinking and writing are said once each, not as they grow.
+ */
+const StateChange = ({ helper }) => {
+  const c = helper.change;
+  const line = c && helper.lines.find((l) => l.id === c.id);
+  return (
+    <p role="status" className="sr-only">
+      {line
+        ? t('Structure {i}: {state}', {
+            i: c.n,
+            state: stateText({ ...line, phase: c.phase }, { counts: false }),
           })
-        : t('Waiting for the assistant')}
+        : ''}
+    </p>
+  );
+};
+
+/**
+ * The first read's list: a line for each structure in tab order, its files,
+ * its state and, while it is read, the seconds since it began.
+ */
+export const ReadingList = ({ helper }) => {
+  const now = useNow(helper.lines.some(active));
+  return (
+    <>
+      <ol className="flex flex-col gap-1 text-sm" aria-label={t('Structures')}>
+        {helper.lines.map((l) => (
+          <li
+            key={l.id}
+            data-structure={l.n}
+            data-phase={l.phase}
+            className="grid grid-cols-[6.5rem_5rem_minmax(0,1fr)_3rem] items-baseline gap-x-3"
+          >
+            <span className={cn('font-medium', !active(l) && 'text-muted-foreground')}>
+              {t('Structure {i}', { i: l.n })}
+            </span>
+            <span className="tabular-nums text-muted-foreground">
+              {t('{n, plural, one {# file} other {# files}}', { n: l.files.length })}
+            </span>
+            <span
+              className={cn(
+                'tabular-nums',
+                active(l) ? 'text-foreground' : 'text-muted-foreground',
+                l.phase === 'failed' && 'text-[#b0271f]',
+              )}
+            >
+              {stateText(l)}
+            </span>
+            <span className="text-end tabular-nums text-muted-foreground">
+              {active(l) ? secondsText(l, now) : ''}
+            </span>
+          </li>
+        ))}
+      </ol>
+      <StateChange helper={helper} />
+    </>
+  );
+};
+
+/** The working line: the structure read, of how many, its state, and Stop. */
+const ReadingLine = ({ helper }) => {
+  const line = helper.lines.find((l) => l.id === helper.reading?.id) ?? null;
+  const now = useNow(!!line && active(line));
+  return (
+    <span className="flex items-center gap-2" aria-busy="true">
+      <Loader2 aria-hidden className="h-4 w-4 animate-spin text-muted-foreground" />
+      <span className="text-sm tabular-nums text-muted-foreground" data-reading-line>
+        {helper.reading
+          ? t('Reading Structure {i} of {n}: {state}', {
+              i: helper.reading.index + 1,
+              n: helper.reading.total,
+              state: line ? stateText(line) : t('waiting'),
+            })
+          : t('Waiting for the assistant')}
+        {line && active(line) && ` · ${secondsText(line, now)}`}
+      </span>
+      <StateChange helper={helper} />
+      <Button type="button" variant="outline" size="sm" data-assistant-stop onClick={helper.stop}>
+        <Square className="h-3.5 w-3.5" /> {t('Stop')}
+      </Button>
     </span>
-    <Button type="button" variant="outline" size="sm" data-assistant-stop onClick={helper.stop}>
-      <Square className="h-3.5 w-3.5" /> {t('Stop')}
-    </Button>
-  </span>
-);
+  );
+};
 
 /**
  * The chat with the assistant, a box of its own under the preview: what each

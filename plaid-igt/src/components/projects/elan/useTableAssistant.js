@@ -14,6 +14,12 @@
 // gives nothing leaves the table as it was, and its structure can be read
 // again (Retry). Stop on a reply ends the run and keeps what it set.
 //
+// While a run goes, each of its structures has a line (`lines`): waiting,
+// then what the service says of its call (sent, thinking or writing with a
+// count of characters, asking again), then done with the number of tiers
+// set, or no answer with the service's reason. Every number is the
+// service's or the result's.
+//
 // A turn may also list things in the files that look like they need
 // cleaning. The latest list of each structure is kept, and none once None
 // is chosen. The finished import offers them to the project's assistant
@@ -32,6 +38,10 @@ import {
   turnEntry,
   turnRequest,
 } from '@/import/elan/tableTurn';
+
+// The phases the service tells of its call (plaid-agent core/fill.py
+// FillProgress), any other ignored.
+const PHASES = new Set(['sent', 'thinking', 'writing', 'again']);
 
 // The value of None in the choice of assistant.
 export const NO_ASSISTANT = '';
@@ -60,6 +70,21 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
   const [working, setWorking] = useState(false);
   const [firstRead, setFirstRead] = useState(false);
   const [reading, setReading] = useState(null);
+  // The run's structures, in order: {id, n, files, phase, chars, began,
+  // ended, set, why}. `phase` is waiting, sent, thinking, writing, again,
+  // done or failed, `began` and `ended` times in ms.
+  const [lines, setLines] = useState([]);
+  // The latest change of a line's phase, {id, n, phase}, for a screen reader:
+  // never a count.
+  const [change, setChange] = useState(null);
+  const phases = useRef({});
+  const mark = (id, n, patch) => {
+    setLines((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+    if (patch.phase && phases.current[id] !== patch.phase) {
+      phases.current[id] = patch.phase;
+      setChange({ id, n, phase: patch.phase });
+    }
+  };
   // What the turns noticed, by structure, each turn adding.
   const [noticed, setNoticed] = useState({});
   // The structures that have had their turn, by id.
@@ -96,6 +121,16 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       };
     }
     const turns = [];
+    const startGroups = groupsOf(latest.current);
+    const numberOf = (id) => startGroups.findIndex((g) => g.id === id) + 1;
+    phases.current = {};
+    setChange(null);
+    setLines(
+      ids.flatMap((id) => {
+        const g = startGroups.find((x) => x.id === id);
+        return g ? [{ id, n: numberOf(id), files: g.files, phase: 'waiting', chars: 0 }] : [];
+      }),
+    );
     // The run's message, in place as each turn ends, found by its own id:
     // the updater stays pure, as React may call it twice.
     const runId = (nextRun.current += 1);
@@ -122,8 +157,12 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
           replied,
         });
         setReading({ id, files: request.files, index, total: ids.length });
+        const n = numberOf(id);
+        setLines((ls) => ls.map((l) => (l.id === id ? { ...l, began: Date.now() } : l)));
         let got = null;
         let why = null;
+        // Nothing the service says after its answer moves the line back.
+        let settled = false;
         try {
           const answer = await askFill(
             client,
@@ -131,16 +170,24 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
             service,
             { task: request.task, data: request.data, schema: request.schema },
             controller.signal,
+            (p) => {
+              if (!settled && !controller.signal.aborted && PHASES.has(p.phase)) {
+                mark(id, n, { phase: p.phase, chars: p.chars });
+              }
+            },
           );
+          settled = true;
           if (controller.signal.aborted) return;
           got = applyTurn(t, answer, request);
         } catch (e) {
+          settled = true;
           if (controller.signal.aborted) return;
           if (e instanceof NoAnswer) why = e.why;
           else console.error('The assistant’s turn failed:', e);
         }
         turned.current.add(id);
         if (!got) {
+          mark(id, n, { phase: 'failed', why, ended: Date.now() });
           turns.push({ id, files: request.files, failed: true, why });
           show();
           continue;
@@ -149,6 +196,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
         setNoticed((byGroup) => keepNoticed(byGroup, got));
         latest.current = got.table;
         setTable(got.table);
+        mark(id, n, { phase: 'done', set: got.set.length, ended: Date.now() });
         turns.push({
           id,
           files: request.files,
@@ -166,6 +214,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
         setWorking(false);
         setFirstRead(false);
         setReading(null);
+        setLines([]);
       }
     }
   };
@@ -180,6 +229,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
     setWorking(false);
     setFirstRead(false);
     setReading(null);
+    setLines([]);
   };
 
   return {
@@ -197,6 +247,8 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
     working,
     firstRead,
     reading,
+    lines,
+    change,
     /** The number of the structure `files` are of, counted from 1, or null. */
     structureOf: (files) => {
       const i = groupsOf(table).findIndex((g) => g.files.includes(files?.[0]));
@@ -244,6 +296,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       setWorking(false);
       setFirstRead(false);
       setReading(null);
+      setLines([]);
     },
   };
 }

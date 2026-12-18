@@ -10,7 +10,16 @@ import { serviceCache } from '@ui/components/assistant/jobs.js';
 // person's change takes the mark away, a failed turn leaves the table, and
 // Stop ends a turn. Nothing is imported: the plan stops the run.
 
-const requests = vi.hoisted(() => ({ list: [], answers: [], fail: null, hold: false }));
+// `scripted`: each request waits, kept in `held` with its progress callback,
+// for the test to say how far the service is and to answer.
+const requests = vi.hoisted(() => ({
+  list: [],
+  answers: [],
+  fail: null,
+  hold: false,
+  scripted: false,
+  held: [],
+}));
 const services = vi.hoisted(() => ({ list: [] }));
 // The files an earlier import brought in, by name.
 const prior = vi.hoisted(() => ({ names: [] }));
@@ -22,6 +31,11 @@ const auth = vi.hoisted(() => ({
       discoverServices: async () => services.list,
       requestService: (projectId, serviceId, data, timeout, onProgress, signal) => {
         requests.list.push({ data: JSON.parse(data.data), schema: JSON.parse(data.schema) });
+        if (requests.scripted) {
+          return new Promise((resolve) =>
+            requests.held.push({ data: JSON.parse(data.data), onProgress, resolve }),
+          );
+        }
         if (requests.hold) {
           return new Promise((resolve, reject) =>
             signal.addEventListener('abort', () => reject(new Error('stopped'))),
@@ -113,7 +127,14 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 let view;
 beforeEach(() => {
   serviceCache.clear();
-  Object.assign(requests, { list: [], answers: [], fail: null, hold: false });
+  Object.assign(requests, {
+    list: [],
+    answers: [],
+    fail: null,
+    hold: false,
+    scripted: false,
+    held: [],
+  });
   services.list = [];
   prior.names = [];
   plans.length = 0;
@@ -589,7 +610,8 @@ describe('the ELAN import with an assistant', () => {
     await waitFor(() => requests.list.length > 0);
     const waiting = view.container.querySelector('section[aria-label="Assistant"][aria-busy]');
     expect(waiting.textContent).toContain('Reading 1 file');
-    expect(waiting.textContent).toContain('Structure 1 of 1');
+    const [line] = waiting.querySelectorAll('li[data-structure]');
+    expect(line.textContent).toMatch(/^Structure 11 filewaiting\d+ s$/);
     expect(becomes('ge')).toBeNull();
     // Stop has the focus, and after it the open tab, never the page.
     const stop = waiting.querySelector('[data-assistant-stop]');
@@ -599,6 +621,87 @@ describe('the ELAN import with an assistant', () => {
     expect(document.activeElement).toBe(tabNamed('Overview'));
     expect(marked()).toEqual([]);
     expect(chat().textContent).toContain('Stopped. No tier changed.');
+  });
+
+  it('lists each structure while it first reads, with what the service says of its call', async () => {
+    services.list = [ASSISTANT];
+    requests.scripted = true;
+    await open([
+      new File([eaf()], 'a.eaf'),
+      new File([eaf({ ft: 'free' })], 'b.eaf'),
+      new File([eaf({ ft: 'tr' })], 'c.eaf'),
+    ]);
+    await waitFor(() => requests.held.length === 1);
+    const waiting = () =>
+      view.container.querySelector('section[aria-label="Assistant"][aria-busy]');
+    const lines = () =>
+      [...waiting().querySelectorAll('li[data-structure]')].map((l) =>
+        [...l.children].map((c) => c.textContent),
+      );
+    const said = () => waiting().querySelector('[role="status"]').textContent;
+    expect(lines().map((l) => l.slice(0, 3))).toEqual([
+      ['Structure 1', '1 file', 'waiting'],
+      ['Structure 2', '1 file', 'waiting'],
+      ['Structure 3', '1 file', 'waiting'],
+    ]);
+    // Seconds on the structure read alone.
+    expect(lines()[0][3]).toMatch(/^\d+ s$/);
+    expect(lines()[1][3]).toBe('');
+    const tell = (p) =>
+      view.step(async () => {
+        requests.held.at(-1).onProgress({ percent: 0, message: '', ...p });
+        await settle();
+      });
+    await tell({ phase: 'sent' });
+    expect(lines()[0][2]).toBe('sent, no reply yet');
+    expect(said()).toBe('Structure 1: sent, no reply yet');
+    await tell({ phase: 'thinking', chars: 120 });
+    expect(lines()[0][2]).toBe('thinking, 120 characters');
+    expect(said()).toBe('Structure 1: thinking');
+    await tell({ phase: 'writing', chars: 40 });
+    await tell({ phase: 'writing', chars: 1 });
+    expect(lines()[0][2]).toBe('writing, 1 character');
+    // A count that grows is not said again.
+    expect(said()).toBe('Structure 1: writing');
+    await tell({ phase: 'again', chars: 0 });
+    expect(lines()[0][2]).toBe('asking again');
+    // A phase the page does not know changes nothing.
+    await tell({ phase: 'dreaming', chars: 9 });
+    expect(lines()[0][2]).toBe('asking again');
+    const answer = (reply) =>
+      view.step(async () => {
+        const r = requests.held.at(-1);
+        r.resolve(
+          reply.unfilled
+            ? { kind: 'unfilled', why: reply.unfilled }
+            : { kind: 'filled', answer: JSON.stringify(reply(r.data)) },
+        );
+        await settle();
+      });
+    await answer((data) => ({
+      say: '',
+      asks: false,
+      set: [{ tier: tierId(data, 'ge'), becomes: 'glosses' }],
+      noticed: [],
+    }));
+    await waitFor(() => requests.held.length === 2);
+    expect(lines()[0].slice(2)).toEqual(['done, 1 tier set', '']);
+    expect(said()).toBe('Structure 1: done, 1 tier set');
+    await answer({ unfilled: 'busy' });
+    await waitFor(() => requests.held.length === 3);
+    expect(lines().map((l) => l[2])).toEqual(['done, 1 tier set', 'no answer (busy)', 'waiting']);
+    expect(said()).toBe('Structure 2: no answer (busy)');
+    await answer(() => ({ say: '', asks: false, set: [], noticed: [] }));
+    await waitFor(() => !waiting());
+    expect(chat().textContent).toContain('No answer (busy): Structure 2');
+  });
+
+  it('says a structure with an answer that set nothing as done with no change', async () => {
+    const { stateText } = await import('./runStates.js');
+    expect(stateText({ phase: 'done', set: 0 })).toBe('done, no change');
+    expect(stateText({ phase: 'done', set: 2 })).toBe('done, 2 tiers set');
+    expect(stateText({ phase: 'failed', why: null })).toBe('no answer');
+    expect(stateText({ phase: 'writing', chars: 9 }, { counts: false })).toBe('writing');
   });
 
   it('says one message for the first read: what each structure set, and those with no change', async () => {
@@ -754,7 +857,7 @@ describe('the ELAN import with an assistant', () => {
     await reply('Anything else?');
     await waitFor(() => chat().textContent.includes('Reading'));
     expect(frozen(becomes('ge'))).toBe(true);
-    expect(chat().textContent).toContain('Reading Structure 1 of 1');
+    expect(chat().textContent).toContain('Reading Structure 1 of 1: waiting');
     // The reply field and Send wait too.
     expect(chat().querySelector('input[aria-label="Reply"]').disabled).toBe(true);
     expect(button('Send').disabled).toBe(true);
