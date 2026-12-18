@@ -13,8 +13,10 @@ import {
 // time, as a DoReCo file has them, with made-up words. With the words
 // mapped, the review's sentence row says where its text comes from: from the
 // words on a new project, with the ids kept in a field named on that row,
-// then from the tier itself when the same file is added to it under another
-// name. The project is deleted afterwards.
+// then, when the same file is added under another name with "Text from this
+// tier" chosen, still from the words: the words are not in the ids, and a
+// word is never placed on text it does not match. The project is deleted
+// afterwards.
 
 const eaf = Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
@@ -56,7 +58,7 @@ const bodyOf = async (client, docId) => {
   return raw.textLayers[0].text.body;
 };
 
-test('the text of a tier of ids is written from its words, or read from the tier when chosen', async ({
+test('the text of a tier of ids is written from its words, even with the tier chosen', async ({
   page,
 }) => {
   test.setTimeout(150_000);
@@ -78,7 +80,7 @@ test('the text of a tier of ids is written from its words, or read from the tier
     .find((l) => roleOf(l) === 'sentence');
   expect(sentenceLayer.spanLayers.map((l) => l.name)).toEqual(expect.arrayContaining(['id', 'tx']));
 
-  // Added to the project, the same file read from the tier itself.
+  // Added to the project with the tier's text chosen: still the words'.
   await openWizard(page, projectId);
   await mapWords(page, 'k2.eaf');
   await page.getByLabel('Field for ref').selectOption('id');
@@ -86,5 +88,5 @@ test('the text of a tier of ids is written from its words, or read from the tier
   await expect(page.getByLabel('Text of ref')).toHaveValue('tier');
   await importAll(page, 1);
   const second = (await client.projects.listDocuments(projectId)).find((d) => d.id !== first.id);
-  expect(await bodyOf(client, second.id)).toBe('k01');
+  expect(await bodyOf(client, second.id)).toBe('ko lotupa seri');
 });
