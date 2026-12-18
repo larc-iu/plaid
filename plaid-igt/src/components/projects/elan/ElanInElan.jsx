@@ -123,6 +123,10 @@ const Sample = ({ sample, off, annotations: count }) => {
           </span>
         )}
       </div>
+      {/* Its file named where the section above it shows another file's. */}
+      {sample.elsewhere && (
+        <span className="ms-1 shrink-0 text-[11px] text-muted-foreground">{sample.file}</span>
+      )}
     </div>
   );
 };

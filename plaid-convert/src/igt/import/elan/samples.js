@@ -63,6 +63,8 @@ const hasText = (stretch, tiers) =>
  * its sentences, `stretch` that sentence's stretch and `tiers` the ids of
  * the row's tiers in that file. With no annotation in that set, `file` is
  * the set's first file, `index` is -1 and `sentence` and `stretch` are null.
+ * `elsewhere` is true where the example is from another file than its top
+ * tier's.
  */
 export function rowSamples(t) {
   const sets = setsOf(t);
@@ -81,6 +83,16 @@ export function rowSamples(t) {
       .sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
     const set = having[0];
     out[r.key] = { files, total, ...(set ? sampleIn(set, r, openingOfSet(set)) : none(null, [])) };
+  }
+  // A row whose example is from another file than its top tier's says so
+  // (`elsewhere`), as its section then mixes two files' sentences.
+  const byKey = new Map(rowsOf(t).map((r) => [r.key, r]));
+  for (const r of rowsOf(t)) {
+    let top = r;
+    while (top.parentKey && byKey.has(top.parentKey)) top = byKey.get(top.parentKey);
+    const mine = out[r.key];
+    const theirs = out[top.key];
+    mine.elsewhere = top !== r && !!mine.stretch && !!theirs?.stretch && mine.file !== theirs.file;
   }
   return out;
 }

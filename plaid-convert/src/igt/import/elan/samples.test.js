@@ -76,6 +76,14 @@ describe('every tier of a batch', () => {
     ]);
   });
 
+  it('marks an example from another file than its top tier’s, and no other', () => {
+    const t = batch();
+    const samples = rowSamples(t);
+    // nt is in c.eaf alone while tx is shown from a.eaf.
+    expect(samples[keyOf(t, 'nt')].elsewhere).toBe(true);
+    for (const label of ['tx', 'wd', 'ft']) expect(samples[keyOf(t, label)].elsewhere).toBe(false);
+  });
+
   it('takes a row from the largest set that has it, never a later file of another set', () => {
     // The translation is in b.eaf and c.eaf, c.eaf with a note too, so b.eaf
     // and a.eaf are not one set. b.eaf's set is larger (a.eaf and b.eaf
