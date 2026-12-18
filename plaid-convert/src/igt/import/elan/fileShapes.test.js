@@ -483,3 +483,32 @@ describe('no-break spaces in the text', () => {
     ]);
   });
 });
+
+describe('the losses of a batch', () => {
+  const INC =
+    '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTRAINTS="Included_In" TIME_ALIGNABLE="true"/>';
+  // A sentence whose time segment is not a word of its text, whatever its id.
+  const segment = (id) =>
+    eafOf(
+      { t1: 0, t2: 300, t3: 600 },
+      [
+        tier('tx', 'top', null, [timed('a1', 't1', 't3', id)]),
+        tier('seg', 'inc', 'tx', [timed('s1', 't1', 't2', 'a')]),
+      ].join('\n'),
+    ).replace('</ANNOTATION_DOCUMENT>', `${INC}</ANNOTATION_DOCUMENT>`);
+
+  it('are one line for each kind, its count summed over the documents', () => {
+    const s = adoptBatch(emptySession(), [
+      readEaf(segment('id_0001'), 'a.eaf'),
+      readEaf(segment('id_0002'), 'b.eaf'),
+    ]);
+    const build = sessionBuild(s, { media });
+    expect(build.documentWarnings).toHaveLength(2);
+    expect(build.losses.map((l) => [english([l.text])[0], l.documents])).toEqual([
+      [
+        '2 time segments do not appear as words in the text of their sentences, and are not imported. A sentence with none placed keeps its own time.',
+        ['a', 'b'],
+      ],
+    ]);
+  });
+});

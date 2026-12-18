@@ -700,6 +700,31 @@ export function buildElanDocuments(files, nodes, roles, options = {}) {
 }
 
 /**
+ * The documents' warnings, one line for each kind: a message said in several
+ * documents with the same values but its count `n` (a plural argument) is
+ * one line whose count is their sum. Anything else is one line for each
+ * distinct text. Each `{text, documents}`, the documents by name, in order.
+ */
+export function lossLines(documents) {
+  const lines = new Map();
+  for (const doc of documents) {
+    for (const text of doc.warnings) {
+      const plain = typeof text === 'string';
+      const { n, ...rest } = plain ? {} : text.values;
+      const counted = !plain && typeof n === 'number' && text.message.includes('{n, plural');
+      const key = JSON.stringify(plain ? text : [text.message, counted ? rest : text.values]);
+      const line = lines.get(key);
+      if (!line) lines.set(key, { text, documents: [doc.name] });
+      else {
+        if (counted) line.text = message(text.message, { ...rest, n: line.text.values.n + n });
+        if (!line.documents.includes(doc.name)) line.documents.push(doc.name);
+      }
+    }
+  }
+  return [...lines.values()];
+}
+
+/**
  * Build a whole batch, whose files may fall into several tier trees: each
  * group is built on its own tree under the mapping chosen on the rows
  * (schema.js compareSchemas, groupRoles), and the results are put together as
@@ -801,6 +826,8 @@ export function buildElanBatch(comparison, roles, options = {}) {
     documentWarnings: documents.flatMap((doc) =>
       doc.warnings.map((text) => ({ text, document: doc.name })),
     ),
+    // The same, one line for each kind across the documents (lossLines).
+    losses: lossLines(documents),
   };
 }
 
@@ -1415,7 +1442,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     // The utterance each segment is in, by number, for the time rule's warnings.
     const alignmentUtterances = [];
     // Time segments whose text is not in their sentence's, said once.
-    const unplacedSegments = { sentences: 0, segments: 0 };
+    let unplacedSegments = 0;
     const pushAlignment = (si, a) => {
       alignments.push(a);
       alignmentUtterances.push(si + 1);
@@ -1499,10 +1526,7 @@ function buildGroup(files, nodes, roles, options = {}) {
             speaker: piece.speaker,
           });
         });
-        if (placed + badTimes < segments.length) {
-          unplacedSegments.sentences += 1;
-          unplacedSegments.segments += segments.length - placed - badTimes;
-        }
+        unplacedSegments += segments.length - placed - badTimes;
         if (badTimes) {
           docWarnings.push(
             message(
@@ -1685,11 +1709,11 @@ function buildGroup(files, nodes, roles, options = {}) {
         ),
       );
     }
-    if (unplacedSegments.segments) {
+    if (unplacedSegments) {
       docWarnings.push(
         message(
-          '{n, plural, one {# time segment does} other {# time segments do}} not appear as words in the text of {sentences, plural, one {its sentence} other {their # sentences}}, and {n, plural, one {is} other {are}} not imported. A sentence with none placed keeps its own time.',
-          { n: unplacedSegments.segments, sentences: unplacedSegments.sentences },
+          '{n, plural, one {# time segment does not appear as words in the text of its sentence, and is} other {# time segments do not appear as words in the text of their sentences, and are}} not imported. A sentence with none placed keeps its own time.',
+          { n: unplacedSegments },
         ),
       );
     }
