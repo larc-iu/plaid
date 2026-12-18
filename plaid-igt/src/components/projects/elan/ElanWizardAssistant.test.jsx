@@ -440,10 +440,11 @@ describe('the assistant in the ELAN wizard', () => {
       });
     };
 
-    it('lists the latest of each layout and links to the Assistant tab with a first message', async () => {
+    it('lists what every turn noticed and links to the Assistant tab with a first message', async () => {
       requests.answers = [
         (data) => ({ ...FIRST(data), noticed: [PAUSE, MIXED] }),
-        // A later turn about the same files: its list replaces the first.
+        // A later turn about the same files sees other examples: what the
+        // first noticed stays.
         (data) => ({ ...SECOND(data), noticed: [PAUSE] }),
       ];
       await open();
@@ -453,7 +454,7 @@ describe('the assistant in the ELAN wizard', () => {
       await importAll();
       expect(text()).toContain('To clean up');
       expect(text()).toContain('Pause marks stand as words: “<p:>”');
-      expect(text()).not.toContain('Two languages');
+      expect(text()).toContain('Two languages');
       const clean = link('Clean up');
       expect(clean.getAttribute('href')).toBe('/projects/p1?tab=assistant');
       // Clean up is the first action, Open project beside it.
@@ -465,7 +466,7 @@ describe('the assistant in the ELAN wizard', () => {
       const landed = view.container.querySelector('[data-landed]');
       expect(landed.dataset.landed).toBe('/projects/p1?tab=assistant');
       expect(landed.textContent).toBe(
-        'Help me clean up a, a document just imported from ELAN.\nWhat looks odd:\n- Pause marks stand as words: “<p:>”',
+        'Help me clean up a, a document just imported from ELAN.\nWhat looks odd:\n- Pause marks stand as words: “<p:>”\n- Two languages in one tier: “hello amigos”',
       );
     });
 
