@@ -125,8 +125,8 @@ const linked = async (client, documentId, vocab) => {
 const answerGloss = (page) => async (title) => {
   if (title === 'ge') {
     // Offered, never preselected.
-    await expect(page.getByRole('radio', { name: 'Gloss', exact: true })).not.toBeChecked();
-    await page.getByRole('radio', { name: 'Gloss', exact: true }).check();
+    await expect(page.getByRole('radio', { name: /^Gloss/ })).not.toBeChecked();
+    await page.getByRole('radio', { name: /^Gloss/ }).check();
     await shoot(page, '1-gloss-step');
   }
 };
@@ -197,7 +197,7 @@ test('glossed morphemes make a vocabulary in the same import, and a second impor
   await openWizard(page, projectId);
   await chooseFiles(page, [file('second.eaf', SECOND)]);
   await toReview(page, async (title) => {
-    if (title === 'ge') await page.getByRole('radio', { name: 'Gloss', exact: true }).check();
+    if (title === 'ge') await page.getByRole('radio', { name: /^Gloss/ }).check();
   });
   await expect(page.getByRole('checkbox', { name: `Add to “${name}”` })).toBeChecked();
   await expect(
