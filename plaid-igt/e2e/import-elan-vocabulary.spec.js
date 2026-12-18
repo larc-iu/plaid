@@ -193,11 +193,14 @@ test('glossed morphemes make a vocabulary in the same import, and a second impor
   await shoot(page, '4-document');
 
   // The same project again: the gloss is the field the first import made,
-  // and the entries already there are linked to.
+  // offered as that field alone and chosen to start, and the entries already
+  // there are linked to.
   await openWizard(page, projectId);
   await chooseFiles(page, [file('second.eaf', SECOND)]);
   await toReview(page, async (title) => {
-    if (title === 'ge') await page.getByRole('radio', { name: /^Gloss/ }).check();
+    if (title !== 'ge') return;
+    await expect(page.getByRole('radio', { name: /^Gloss/ })).toHaveCount(0);
+    await expect(page.getByRole('radio', { name: 'ge', exact: true })).toBeChecked();
   });
   await expect(page.getByRole('checkbox', { name: `Add to “${name}”` })).toBeChecked();
   await expect(

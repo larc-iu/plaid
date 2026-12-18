@@ -495,12 +495,13 @@ function replay(w, { upTo = null } = {}) {
       const slot = scope === 'Morpheme' ? `${gi}:${anchor.key}` : null;
       if (slot && !out.lexical.has(row.key)) out.lexical.set(row.key, slot);
       const free = (f) => (lexical[f].taken.get(slot) ?? row.key) === row.key;
+      // Never under the name of the project's own gloss or part-of-speech
+      // field: that field is already the other.
+      const own = new Set(LEXICAL.map((f) => lexical[f].field).filter((n) => n != null));
       const flagged = slot
-        ? LEXICAL.filter((f) => lexical[f].field == null && free(f)).map((f) => ({
-            role,
-            name: lexical[f].name ?? freshName,
-            [f]: true,
-          }))
+        ? LEXICAL.filter((f) => lexical[f].field == null && free(f))
+            .map((f) => ({ role, name: lexical[f].name ?? freshName, [f]: true }))
+            .filter((c) => !own.has(c.name))
         : [];
       // A field the gloss or the part of speech fills is offered as that
       // alone, so no two choices read alike and do different things. A tier

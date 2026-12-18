@@ -715,6 +715,17 @@ describe('the gloss', () => {
     expect(glossFields(wizardSession(v))).toEqual(['Gloss']);
   });
 
+  it('is the project’s gloss field still where the tier has its name, and no part of speech takes that name', () => {
+    const p = addFiles(startWizard({ glossField: 'gl', fields: { Morpheme: ['gl'] } }), [
+      eaf('a.eaf'),
+    ]);
+    const gl = tierQuestion(p, 'gl');
+    expect(gl.preselected).toEqual({ role: ROLES.MORPH_FIELD, name: 'gl' });
+    expect(gl.candidates).toContainEqual({ role: ROLES.MORPH_FIELD, name: 'gl' });
+    expect(gl.candidates.some((c) => c.pos && c.name === 'gl')).toBe(false);
+    expect(glossFields(wizardSession(nextAll(p)))).toEqual(['gl']);
+  });
+
   it('is set and taken off on the review, and only as a morpheme field', () => {
     const key = keyOf(w, 'gl');
     const v = answer(w, `row:${key}`, { role: ROLES.MORPH_FIELD, name: 'Gloss', gloss: true });
