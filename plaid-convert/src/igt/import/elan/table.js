@@ -131,11 +131,35 @@ export const startTable = (options = {}) => ({
  * Add parsed files to the batch. A file of a name the batch has is read
  * again from the new copy. The settings stand for the rows still there.
  */
-export function addFiles(t, parsed) {
+export function addFiles(t, chosen) {
+  const parsed = apartByName(chosen);
   const names = new Set(parsed.map((f) => f.fileName));
   const kept = (t.session.files ?? []).filter((f) => !names.has(f.fileName));
   const files = [...kept, ...parsed];
   return { ...t, session: adoptBatch(t.session, files, schemaOf(t, files)) };
+}
+
+// Files of one choice with the same name (from two folders) told apart:
+// the second is "name (2).eaf", the third "name (3).eaf". A file chosen
+// again later takes the place of the one of its name (addFiles).
+function apartByName(files) {
+  const taken = new Set(files.map((f) => f.fileName));
+  const seen = new Set();
+  return files.map((f) => {
+    if (!seen.has(f.fileName)) {
+      seen.add(f.fileName);
+      return f;
+    }
+    const dot = f.fileName.lastIndexOf('.');
+    const [stem, ext] =
+      dot > 0 ? [f.fileName.slice(0, dot), f.fileName.slice(dot)] : [f.fileName, ''];
+    let k = 2;
+    while (taken.has(`${stem} (${k})${ext}`)) k += 1;
+    const fileName = `${stem} (${k})${ext}`;
+    taken.add(fileName);
+    seen.add(fileName);
+    return { ...f, fileName };
+  });
 }
 
 /** Drop one file from the batch. */

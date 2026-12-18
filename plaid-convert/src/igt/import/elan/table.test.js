@@ -172,6 +172,31 @@ describe('the counts', () => {
 });
 
 describe('a batch of files', () => {
+  it('tells apart two files of one name chosen together, each with its own sentences', () => {
+    const other = eaf()
+      .replace('los perros', 'gatos negros')
+      .replace(/>los</, '>gatos<')
+      .replace(/>perros</, '>negros<');
+    const t = tableOf([
+      ['example.eaf', eaf()],
+      ['example.eaf', other],
+      ['example.eaf', eaf()],
+    ]);
+    expect(t.session.files.map((f) => f.fileName)).toEqual([
+      'example.eaf',
+      'example (2).eaf',
+      'example (3).eaf',
+    ]);
+    const built = sessionBuild(tableSession(t), { media });
+    expect(built.documents.map((d) => [d.id, d.body])).toEqual([
+      ['example.eaf', 'los perros'],
+      ['example (2).eaf', 'gatos negros'],
+      ['example (3).eaf', 'los perros'],
+    ]);
+    // Chosen again, a file takes the place of the one of its name.
+    expect(addFiles(t, [readEaf(other, 'example.eaf')]).session.files).toHaveLength(3);
+  });
+
   it('is one view a set of files with the same tiers, and a setting follows the tier into each', () => {
     let t = tableOf([
       ['a.eaf', eaf()],
