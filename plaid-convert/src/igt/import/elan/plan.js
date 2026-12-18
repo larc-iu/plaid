@@ -242,22 +242,30 @@ export function planElanAddition(
   const targetRead = target ? (snapshot.vocabularies || []).find((v) => v.id === target.id) : null;
   if (target && !targetRead) throw new Error(`The vocabulary ${target.id} was not read.`);
   const vocabFields = glossFields
-    ? vocabularyFields(build.schema.fields, read, glossFields, targetRead)
+    ? vocabularyFields(read, targetRead, {
+        glossFields,
+        posFields: vocabulary.posFields ?? [],
+      })
     : null;
-  // A new gloss field is tied to the entries' gloss as it is made, one the
-  // project has is tied to it when it is not.
-  const isGloss = (f) => !!glossFields && f.scope === 'Morpheme' && glossFields.includes(f.name);
+  // The entry key each field chosen as the gloss or the part of speech is
+  // tied to: a new one as it is made, one the project has when it is not.
+  const tieOf = new Map(
+    vocabFields
+      ? [
+          ...vocabFields.posFields.map((name) => [name, vocabFields.posKey]),
+          ...vocabFields.glossFields.map((name) => [name, vocabFields.glossKey]),
+        ]
+      : [],
+  );
   const added = planNewFields(
     read,
     missingFields(read, build.schema.fields).map((f) =>
-      isGloss(f) ? { ...f, lexiconField: vocabFields.glossKey } : f,
+      f.scope === 'Morpheme' && tieOf.has(f.name) ? { ...f, lexiconField: tieOf.get(f.name) } : f,
     ),
     { mint },
   );
-  const stored = glossFields ? morphemeLexiconFields(read) : {};
-  const ties = (glossFields ?? []).filter(
-    (name) => name in stored && stored[name] !== vocabFields.glossKey,
-  );
+  const stored = vocabFields ? morphemeLexiconFields(read) : {};
+  const ties = new Map([...tieOf].filter(([name, key]) => name in stored && stored[name] !== key));
   const orthographies = planOrthographies(read, build.schema.orthographies);
   // The project as it will stand: the snapshot with the new fields under
   // their parents, which is what the documents' targets are read off.
@@ -311,7 +319,7 @@ export function planElanAddition(
   const project = {
     id: read.id,
     setConfig,
-    textLayers: additionLayers(read, added, orthographies, ties, vocabFields?.glossKey),
+    textLayers: additionLayers(read, added, orthographies, ties),
   };
   const targets = resolveIgtTargets(after, build.schema.fields);
   const out = {
@@ -368,27 +376,27 @@ function planVocabulary(out, planned, targets, { read, targetRead, vocabFields, 
     out.results.links += uses.length;
   });
   out.results.entries = items.length;
-  if (!targetRead) {
-    const { tagsets, fields } = seededVocabConfig();
-    out.project.vocabs = [
-      {
-        id: mint(),
-        name: read.name,
-        config: { [IGT_NAMESPACE]: { tagsets, fields } },
-        items,
-      },
-    ];
-    return;
-  }
   // The keys the entries fill that the vocabulary does not declare, added
-  // to its field list.
-  const before = readVocabFields(targetRead.config);
+  // to its field list (a new one's as it starts).
+  const seeded = targetRead ? null : seededVocabConfig();
+  const before = targetRead ? readVocabFields(targetRead.config) : seeded.fields;
   const fields = { ...(before ?? {}) };
   const declare = (key, role) => {
     if (key && !(key in fields)) fields[key] = { inline: true, role };
   };
   declare(glossKey, ENTRY_ROLES.GLOSS);
   if (items.some((it) => posKey in it.metadata)) declare(posKey, ENTRY_ROLES.POS);
+  if (!targetRead) {
+    out.project.vocabs = [
+      {
+        id: mint(),
+        name: read.name,
+        config: { [IGT_NAMESPACE]: { tagsets: seeded.tagsets, fields } },
+        items,
+      },
+    ];
+    return;
+  }
   const vocab = {
     id: targetRead.id,
     ...(targetRead.timeModified ? { expected: { timeModified: targetRead.timeModified } } : {}),
@@ -436,23 +444,24 @@ function withFields(project, added) {
 /**
  * The existing layers an addition writes under or on, named by id: the new
  * fields' parents with the fields, the word layer with its orthography list
- * when one is added, and the morpheme fields named in `ties` (a gloss the
- * project has) with their Lexicon field set to `lexiconField`.
+ * when one is added, and the morpheme fields named in `ties` (a gloss or a
+ * part of speech the project has, by name) with their Lexicon field set to
+ * the key `ties` gives.
  */
-function additionLayers(project, added, orthographies, ties = [], lexiconField = null) {
+function additionLayers(project, added, orthographies, ties = new Map()) {
   const out = [];
   for (const tl of project.textLayers || []) {
     const tokenLayers = [];
     for (const kl of tl.tokenLayers || []) {
       const tied = (kl.spanLayers || [])
-        .filter((sl) => readScope(sl.config) === 'Morpheme' && ties.includes(sl.name))
+        .filter((sl) => readScope(sl.config) === 'Morpheme' && ties.has(sl.name))
         .map((sl) => ({
           id: sl.id,
           setConfig: [
             {
               namespace: IGT_NAMESPACE,
               key: LEXICON_FIELD_KEY,
-              value: lexiconField,
+              value: ties.get(sl.name),
               expected: readLexiconField(sl.config),
             },
           ],

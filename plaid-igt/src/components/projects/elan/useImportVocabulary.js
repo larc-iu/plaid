@@ -17,30 +17,41 @@ import {
  * @param project  the project as the screen read it
  * @param build  what the answers build, or null
  * @param glossFields  the names of the fields answered as the gloss
- * @returns {{target, counts}}  `target` the project's vocabulary the entries
- *   go into, null for a new one, and `counts` `{entries, links}`, null while
- *   there is no gloss or the vocabulary is being read
+ * @param posFields  the names of the fields answered as the part of speech
+ * @returns {{target, counts, reading, failed}}  `target` the project's
+ *   vocabulary the entries go into, null for a new one, `counts`
+ *   `{entries, links}`, null while there is no gloss or the vocabulary is
+ *   being read or could not be, `reading` while it is being read for a
+ *   gloss, and `failed` when it could not be
  */
-export function useImportVocabulary({ client, project, build, glossFields }) {
+export function useImportVocabulary({ client, project, build, glossFields, posFields }) {
   const target = useMemo(() => vocabularyTarget(project), [project]);
   const [read, setRead] = useState(null);
+  const [failed, setFailed] = useState(null);
   useEffect(() => {
     if (!target) return undefined;
     let cancelled = false;
+    setFailed(null);
     client.vocabLayers
       .get(target.id, true)
       .then((v) => !cancelled && setRead(v))
-      .catch((e) => console.error('Could not read the vocabulary:', e));
+      .catch((e) => {
+        console.error('Could not read the vocabulary:', e);
+        if (!cancelled) setFailed(target.id);
+      });
     return () => {
       cancelled = true;
     };
   }, [client, target]);
-  const key = glossFields.join('\u0000');
+  const key = [...glossFields, '', ...posFields].join('\u0000');
+  const wanted = !!build && glossFields.length > 0;
+  const missing = !!target && read?.id !== target.id;
   const counts = useMemo(() => {
-    if (!build || !glossFields.length || (target && read?.id !== target.id)) return null;
-    const fields = vocabularyFields(build.schema.fields, project, glossFields, read);
+    if (!wanted || missing) return null;
+    const fields = vocabularyFields(project, read, { glossFields, posFields });
     return analysisCounts(groupAnalysis(build.documents, { ...fields, existing: read?.items }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [build, key, project, target, read]);
-  return { target, counts };
+  const unread = wanted && missing && failed === target?.id;
+  return { target, counts, reading: wanted && missing && !unread, failed: unread };
 }

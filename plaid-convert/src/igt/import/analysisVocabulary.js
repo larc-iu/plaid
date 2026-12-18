@@ -1,8 +1,8 @@
 // A vocabulary from an import's own analysis: every imported morpheme with a
 // form and a gloss linked to an entry. Morphemes with the same form (case and
 // composition aside), morpheme type and gloss share one entry, which takes
-// the most frequent spelling and, from a morpheme field whose Lexicon field
-// is the part of speech, the most frequent part of speech. In a vocabulary
+// the most frequent spelling and, from the morpheme field chosen as the part
+// of speech, the most frequent part of speech. In a vocabulary
 // that has entries, a morpheme whose key matches one links to it, and entries
 // are made only for the rest. What a one-off script did for one project
 // (Nafsan, 2026-12), offered on the ELAN import's review.
@@ -14,17 +14,13 @@
 // and the links into each document, as the FLEx and CLDF imports do.
 //
 //   const target = vocabularyTarget(project)          own vocabulary, or null for a new one
-//   const fields = vocabularyFields(fields, project, glossFields, vocab)
+//   const fields = vocabularyFields(project, vocab, { glossFields, posFields })
 //   const groups = groupAnalysis(documents, { ...fields, existing: vocab?.items })
 //   const { entries, links } = analysisCounts(groups)
 
 import { formKey } from './vocabBulk.js';
 import { buildSenseTree, morphTypeOf } from '../domain/vocabDictionary.js';
-import {
-  entryRolesByKey,
-  lexiconFieldChoices,
-  proposeLexiconField,
-} from '../domain/lexiconField.js';
+import { entryRolesByKey } from '../domain/lexiconField.js';
 import { ENTRY_ROLES } from '../domain/vocabFields.js';
 import {
   findBaselineTextLayer,
@@ -37,9 +33,13 @@ import { isBorrowed } from '../../ui/domain/permissions.js';
 
 const MORPHEME = 'Morpheme';
 
-/** A value as entries are compared and stored: trimmed, composed. */
+/**
+ * A value as entries are compared and stored: trimmed, spaces inside as one,
+ * composed.
+ */
 const value = (v) =>
   String(v ?? '')
+    .replace(/\s+/gu, ' ')
     .trim()
     .normalize('NFC');
 
@@ -62,18 +62,23 @@ export const morphemeLexiconFields = (project) => {
   return out;
 };
 
+// The project's morpheme field tied to an entry key of `role`, the first.
+function fieldOfRole(project, role) {
+  const roles = entryRolesByKey(project?.vocabs);
+  const [name] =
+    Object.entries(morphemeLexiconFields(project)).find(([, key]) => key && roles[key] === role) ??
+    [];
+  return name ?? null;
+}
+
 /**
  * The project's morpheme field tied to an entry key of the gloss role, the
  * first of them, or null: the field a gloss answer names.
  */
-export function glossFieldOf(project) {
-  const roles = entryRolesByKey(project?.vocabs);
-  const [name] =
-    Object.entries(morphemeLexiconFields(project)).find(
-      ([, key]) => key && roles[key] === ENTRY_ROLES.GLOSS,
-    ) ?? [];
-  return name ?? null;
-}
+export const glossFieldOf = (project) => fieldOfRole(project, ENTRY_ROLES.GLOSS);
+
+/** The same for the part of speech: the field a part-of-speech answer names. */
+export const posFieldOf = (project) => fieldOfRole(project, ENTRY_ROLES.POS);
 
 /**
  * The vocabulary the entries go into: one of the project's own (a borrowed
@@ -97,39 +102,30 @@ export function vocabularyTarget(project) {
 
 /**
  * Which fields the entries are read from and which entry keys they fill:
- * `{glossFields, glossKey, posFields, posKey}`. `fields` are the build's
- * (`schema.fields`), `glossFields` the names of the morpheme fields chosen as
- * the gloss, `vocab` the target vocabulary as read (null for a new one).
+ * `{glossFields, glossKey, posFields, posKey}`. `glossFields` and
+ * `posFields` are the names of the morpheme fields chosen as the gloss and
+ * as the part of speech (none taken unless one is chosen), `vocab` the
+ * target vocabulary as read (null for a new one).
  *
- * The gloss goes under the key a gloss field of the project is already tied
- * to with the gloss role, else under the vocabulary's key of that role. The
- * part of speech comes from the other morpheme fields whose Lexicon field
- * holds the part-of-speech role, as the project stores it or, for a field
- * the import makes, as the import will store it (planNewFields), and goes
- * under that key. A word field's part of speech is the word's, not each of
- * its morphemes', so it is not taken.
+ * Each goes under the key a chosen field of the project is already tied to
+ * with that role, else under the vocabulary's key of the role: one it
+ * declares, else a new vocabulary's. No part of speech is taken without a
+ * field chosen as it, so its key is null then.
  */
-export function vocabularyFields(fields, project, glossFields, vocab) {
+export function vocabularyFields(project, vocab, { glossFields, posFields = [] }) {
   const stored = morphemeLexiconFields(project);
-  const roles = entryRolesByKey(vocab ? [vocab] : []);
   const projectRoles = entryRolesByKey(project?.vocabs);
-  const keyOf = (role) => Object.keys(roles).find((k) => roles[k] === role) ?? role;
-  const glossKey =
-    glossFields.map((n) => stored[n]).find((k) => k && projectRoles[k] === ENTRY_ROLES.GLOSS) ??
-    keyOf(ENTRY_ROLES.GLOSS);
-  const choices = lexiconFieldChoices(project?.vocabs);
-  const posFields = [];
-  let posKey = null;
-  for (const f of fields || []) {
-    if (f.scope !== MORPHEME || glossFields.includes(f.name) || posFields.includes(f.name)) {
-      continue;
-    }
-    const key = f.name in stored ? stored[f.name] : proposeLexiconField(f, choices);
-    if (!key || projectRoles[key] !== ENTRY_ROLES.POS) continue;
-    posFields.push(f.name);
-    posKey ??= key;
-  }
-  return { glossFields, glossKey, posFields, posKey };
+  const declared = Object.entries(readVocabFields(vocab?.config) || {});
+  const keyOf = (role, chosen) =>
+    chosen.map((n) => stored[n]).find((k) => k && projectRoles[k] === role) ??
+    declared.find(([, f]) => f?.role === role)?.[0] ??
+    role;
+  return {
+    glossFields,
+    glossKey: keyOf(ENTRY_ROLES.GLOSS, glossFields),
+    posFields,
+    posKey: posFields.length ? keyOf(ENTRY_ROLES.POS, posFields) : null,
+  };
 }
 
 const counted = (map, v) => map.set(v, (map.get(v) ?? 0) + 1);

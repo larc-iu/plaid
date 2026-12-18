@@ -559,6 +559,89 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
     expect(plan.results).toMatchObject({ entries: 0, links: 2 });
   });
 
+  // The build with a morpheme field `ps` beside the gloss, `n` on perro
+  // twice and `adj` once over three documents.
+  const withPos = () => {
+    const morphs = (pos) => [
+      { form: 'perro', morphType: null, fields: { Gloss: 'dog', ps: pos } },
+      { form: 's', morphType: 'enclitic', fields: { Gloss: 'PL', ps: 'pl' } },
+    ];
+    const one = (id, pos) => {
+      const d = doc(id, id);
+      return { ...d, words: [d.words[0], { ...d.words[1], morphemes: morphs(pos) }] };
+    };
+    return {
+      ...BUILD,
+      schema: {
+        ...BUILD.schema,
+        fields: [...BUILD.schema.fields, { name: 'ps', scope: 'Morpheme' }],
+      },
+      documents: [one('a.eaf', 'n'), one('b.eaf', 'adj'), one('c.eaf', 'n')],
+    };
+  };
+
+  it('takes each entry’s most frequent part of speech from the field chosen as it, tied as it is made', () => {
+    const plan = planElanAddition(
+      withPos(),
+      { project: named, prior },
+      { mint: counter(), vocabulary: { glossFields: ['Gloss'], posFields: ['ps'] } },
+    );
+    const [vocab] = plan.project.vocabs;
+    expect(vocab.items.map((it) => [it.form, it.metadata.pos])).toEqual([
+      ['perro', 'n'],
+      ['s', 'pl'],
+    ]);
+    expect(vocab.config.igt.fields.pos.role).toBe('pos');
+    const ml = plan.project.textLayers[0].tokenLayers.find((l) => l.id === 'ml');
+    expect(ml.spanLayers.find((l) => l.name === 'ps').config.igt.lexiconField).toBe('pos');
+    // Not chosen, no part of speech, though the field is there.
+    const none = planElanAddition(
+      withPos(),
+      { project: named, prior },
+      { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
+    );
+    expect(none.project.vocabs[0].items.every((it) => !('pos' in it.metadata))).toBe(true);
+  });
+
+  it('declares in a new vocabulary the keys its entries fill that it does not start with', () => {
+    // The project's Gloss is tied to `meaning`, the gloss of a vocabulary
+    // another project lends it.
+    const lent = {
+      id: 'v-lent',
+      name: 'Lent',
+      project: 'other',
+      config: { igt: { fields: { meaning: { role: 'gloss' } } } },
+    };
+    const project = {
+      ...named,
+      vocabs: [lent],
+      textLayers: named.textLayers.map((tl) => ({
+        ...tl,
+        tokenLayers: tl.tokenLayers.map((kl) =>
+          kl.id === 'ml'
+            ? {
+                ...kl,
+                spanLayers: [
+                  {
+                    ...kl.spanLayers[0],
+                    config: { igt: { scope: 'Morpheme', lexiconField: 'meaning' } },
+                  },
+                ],
+              }
+            : kl,
+        ),
+      })),
+    };
+    const plan = planElanAddition(
+      BUILD,
+      { project, prior },
+      { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
+    );
+    const [vocab] = plan.project.vocabs;
+    expect(vocab.items[0].metadata).toEqual({ meaning: 'dog' });
+    expect(vocab.config.igt.fields.meaning).toEqual({ inline: true, role: 'gloss' });
+  });
+
   it('writes no vocabulary without a gloss', () => {
     const plan = planElanAddition(BUILD, { project: named, prior }, { mint: counter() });
     expect(plan.project.vocabs).toBeUndefined();

@@ -55,6 +55,10 @@ describe('the entry key', () => {
     expect(entryKey('s', 'suffix', 'PL')).not.toBe(entryKey('s', null, 'PL'));
     expect(entryKey('s', null, 'PL')).not.toBe(entryKey('s', null, 'pl'));
     expect(entryKey(' s ', null, ' PL ')).toBe(entryKey('s', null, 'PL'));
+    // Spaces inside a gloss count as one, but a space is never dropped.
+    expect(entryKey('s', null, 'go  out')).toBe(entryKey('s', null, 'go out'));
+    expect(entryKey('s', null, 'go\tout')).toBe(entryKey('s', null, 'go out'));
+    expect(entryKey('s', null, '3SG. PL')).not.toBe(entryKey('s', null, '3SG.PL'));
   });
 });
 
@@ -241,26 +245,39 @@ describe('the vocabulary', () => {
     expect(vocabularyTarget(project([a, b], [['Gloss', 'meaning']])).id).toBe('b');
   });
 
-  it('fills the gloss key the project’s gloss field is tied to, and takes part of speech from a morpheme field tied to it', () => {
-    const p = project([vocab('a', 'p', { meaning: { role: 'gloss' } })], [['Gloss', 'meaning']]);
-    const fields = [
-      { name: 'Gloss', scope: 'Morpheme' },
-      { name: 'pos', scope: 'Morpheme' },
-      { name: 'pos', scope: 'Word' },
-      { name: 'note', scope: 'Morpheme' },
-    ];
-    expect(vocabularyFields(fields, p, ['Gloss'], p.vocabs[0])).toEqual({
-      glossFields: ['Gloss'],
-      glossKey: 'meaning',
-      posFields: ['pos'],
-      posKey: 'pos',
-    });
+  it('fills the keys the chosen fields are tied to, else the vocabulary’s own of each role', () => {
+    const p = project(
+      [vocab('a', 'p', { meaning: { role: 'gloss' }, cat: { role: 'pos' } })],
+      [
+        ['Gloss', 'meaning'],
+        ['Cat', 'cat'],
+      ],
+    );
+    expect(
+      vocabularyFields(p, p.vocabs[0], { glossFields: ['Gloss'], posFields: ['Cat'] }),
+    ).toEqual({ glossFields: ['Gloss'], glossKey: 'meaning', posFields: ['Cat'], posKey: 'cat' });
+    // Fields tied to nothing: the vocabulary's key of each role, the one it
+    // declares before a new vocabulary's.
+    const q = project([vocab('a', 'p', { Gloss: { role: 'gloss' }, Kind: { role: 'pos' } })]);
+    expect(
+      vocabularyFields(q, q.vocabs[0], { glossFields: ['gl'], posFields: ['ps'] }),
+    ).toMatchObject({ glossKey: 'Gloss', posKey: 'Kind' });
     // A new vocabulary: its own keys.
-    expect(vocabularyFields(fields, project([]), ['ge'], null)).toEqual({
-      glossFields: ['ge'],
-      glossKey: 'gloss',
-      posFields: ['pos'],
-      posKey: 'pos',
+    expect(vocabularyFields(project([]), null, { glossFields: ['ge'], posFields: ['ps'] })).toEqual(
+      {
+        glossFields: ['ge'],
+        glossKey: 'gloss',
+        posFields: ['ps'],
+        posKey: 'pos',
+      },
+    );
+  });
+
+  it('takes no part of speech unless a field is chosen as it, whatever the fields are called', () => {
+    const p = project([vocab('a', 'p', { pos: { role: 'pos' } })], [['pos', 'pos']]);
+    expect(vocabularyFields(p, p.vocabs[0], { glossFields: ['gl'] })).toMatchObject({
+      posFields: [],
+      posKey: null,
     });
   });
 });

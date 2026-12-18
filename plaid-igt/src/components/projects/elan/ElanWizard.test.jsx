@@ -679,22 +679,42 @@ describe('the gloss and the vocabulary', () => {
   const box = () =>
     [...card().querySelectorAll('label')].find((l) => l.querySelector('input[type="checkbox"]'));
 
-  it('offers Gloss on a tier under the morphemes, unchecked, and not on a word’s', async () => {
+  const GLOSS = 'Glossfield “gl”';
+  const POS = 'Part of speechfield “gl”';
+
+  it('offers Gloss and Part of speech on a tier under the morphemes, unchecked, with the field each fills, and not on a word’s', async () => {
     await openWith([new File([glossed()], 'a.eaf')]);
     await nextTo('gl');
-    expect(radios().map((r) => r.label)).toEqual(['new morpheme field', 'Gloss', 'Skip']);
+    expect(radios().map((r) => r.label)).toEqual(['new morpheme field', GLOSS, POS, 'Skip']);
     expect(checked()).toBe('new morpheme field');
-    await pick('Gloss');
-    expect(checked()).toBe('Gloss');
+    await pick(GLOSS);
+    expect(checked()).toBe(GLOSS);
+    await pick(POS);
+    expect(checked()).toBe(POS);
+    await pick(GLOSS);
     await press('Next');
     expect(title()).toBe('ps');
-    expect(radios().map((r) => r.label)).not.toContain('Gloss');
+    expect(radios().some((r) => r.label.startsWith('Gloss'))).toBe(false);
+    expect(radios().some((r) => r.label.startsWith('Part of speech'))).toBe(false);
+  });
+
+  it('offers Gloss and Part of speech on the review only on the rows under the morphemes', async () => {
+    await openWith([new File([glossed()], 'a.eaf')]);
+    await nextTo('Review');
+    const options = (tier) =>
+      [...card().querySelector(`select[aria-label="What ${tier} becomes"]`).options].map(
+        (o) => o.textContent,
+      );
+    expect(options('gl')).toContain('Gloss');
+    expect(options('gl')).toContain('Part of speech');
+    expect(options('ps')).not.toContain('Gloss');
+    expect(options('ps')).not.toContain('Part of speech');
   });
 
   it('with a gloss, has Create vocabulary ticked on the review with its entries, and one click opts out', async () => {
     await openWith([new File([glossed()], 'a.eaf')]);
     await nextTo('gl');
-    await pick('Gloss');
+    await pick(GLOSS);
     await nextTo('Review');
     const select = card().querySelector('select[aria-label="What gl becomes"]');
     expect(select.selectedOptions[0].textContent).toBe('Gloss');
@@ -713,10 +733,10 @@ describe('the gloss and the vocabulary', () => {
   it('imports with the vocabulary made from the gloss while the box is ticked', async () => {
     await openWith([new File([glossed()], 'a.eaf')]);
     await nextTo('gl');
-    await pick('Gloss');
+    await pick(GLOSS);
     await nextTo('Review');
     await press('Import 1 document');
-    expect(plans.at(-1).vocabulary).toEqual({ glossFields: ['gl'] });
+    expect(plans.at(-1).vocabulary).toEqual({ glossFields: ['gl'], posFields: [] });
   });
 
   it('has no box without a gloss, and a gloss set on the review brings it', async () => {
@@ -749,10 +769,43 @@ describe('the gloss and the vocabulary', () => {
     };
     await openWith([new File([glossed()], 'a.eaf')]);
     await nextTo('gl');
-    await pick('Gloss');
+    await pick(GLOSS);
     await nextTo('Review');
     expect(box().textContent).toBe(
       'Add to “Lexicon”2 new entries, 1 morpheme linked to an entry already there',
     );
+  });
+
+  const withVocabulary = (get) => {
+    auth.client.projects.get = async () => ({
+      id: 'p1',
+      name: 'Corpus',
+      vocabs: [{ id: 'v1', name: 'Lexicon', project: 'p1', config: {} }],
+    });
+    auth.client.vocabLayers = { get };
+  };
+  const importButton = () =>
+    [...card().querySelectorAll('button')].find((b) => b.textContent.startsWith('Import'));
+
+  it('waits for the vocabulary before it imports', async () => {
+    withVocabulary(() => new Promise(() => {}));
+    await openWith([new File([glossed()], 'a.eaf')]);
+    await nextTo('gl');
+    await pick(GLOSS);
+    await nextTo('Review');
+    expect(importButton().disabled).toBe(true);
+  });
+
+  it('says so when the vocabulary cannot be read, and imports without it', async () => {
+    withVocabulary(async () => {
+      throw new Error('gone');
+    });
+    await openWith([new File([glossed()], 'a.eaf')]);
+    await nextTo('gl');
+    await pick(GLOSS);
+    await nextTo('Review');
+    expect(text()).toContain('Could not read “Lexicon”. The import makes no entries.');
+    expect(box()).toBeUndefined();
+    expect(importButton().disabled).toBe(false);
   });
 });

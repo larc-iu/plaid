@@ -20,6 +20,7 @@ import {
   examplesOf,
   FILES_STEP,
   glossFields,
+  posFields,
   QUESTION,
   REVIEW_STEP,
   SEPARATE,
@@ -47,7 +48,7 @@ import { useWizardAssistant } from './useWizardAssistant.js';
 import { AssistantMark } from '@ui/components/assistant/PlaidMarks.jsx';
 import { useElanAdditionRun } from './useElanAdditionRun';
 import { useImportVocabulary } from './useImportVocabulary';
-import { glossFieldOf } from '@/import/analysisVocabulary';
+import { glossFieldOf, posFieldOf } from '@/import/analysisVocabulary';
 import { AdditionStatus } from './ElanAdditionRun.jsx';
 import { ElanDone } from './ElanCleanup.jsx';
 import { useMediaDurations } from './useMediaDurations';
@@ -82,18 +83,30 @@ const FIELD_ROLE_OF_SCOPE = Object.fromEntries(
 );
 const ROLE_LABEL = Object.fromEntries(ROLE_CHOICES);
 const NEW_FIELD = '__new__';
-// The review's menu value of a tier that is the gloss: a morpheme field.
+// The review's menu values of a tier that is the gloss or the part of
+// speech: a morpheme field with that flag.
 const GLOSS = '__gloss__';
-// The menu, the gloss after the morpheme field.
+const POS = '__pos__';
+const FLAG_OF = { [GLOSS]: 'gloss', [POS]: 'pos' };
+// The menu, the gloss and the part of speech after the morpheme field.
 const MENU = ROLE_CHOICES.flatMap(([value, label]) =>
   value === ROLES.MORPH_FIELD
     ? [
         [value, label],
         [GLOSS, msg('Gloss')],
+        [POS, msg('Part of speech')],
       ]
     : [[value, label]],
 );
 const MENU_LABEL = Object.fromEntries(MENU);
+// The choice that fills a field as the gloss or the part of speech, and the
+// field it fills.
+const FlagChoice = ({ label, name }) => (
+  <span className="flex flex-wrap items-baseline gap-x-2">
+    <span className="font-medium">{label}</span>
+    <span className="text-xs text-muted-foreground">{t('field “{name}”', { name })}</span>
+  </span>
+);
 
 /** A tier's example values, in the language font. */
 const Examples = ({ values }) =>
@@ -248,21 +261,22 @@ const TierStep = ({ q, index, count, fields, onAnswer }) => {
   // The name in the new field's box: the answer's when it is the new field.
   const [typed, setTyped] = useState(q.value.new ? q.value.name : (fresh?.name ?? ''));
   // A field answer that names none of the fields listed is the new one.
-  const gloss = !!q.value.gloss;
+  const flag = q.value.gloss ? 'gloss' : q.value.pos ? 'pos' : null;
+  const flagOf = (c) => (c.gloss ? 'gloss' : c.pos ? 'pos' : null);
   // name-ok: within one project, the answer against the fields offered
   const names = (c) => c.name === q.value.name;
   const isNew =
-    !gloss &&
+    !flag &&
     (!!q.value.new ||
       (!!fresh &&
         q.value.role === role &&
-        !q.candidates.some((c) => !c.new && !c.gloss && c.role === role && names(c))));
+        !q.candidates.some((c) => !c.new && !flagOf(c) && c.role === role && names(c))));
   const chosen = (c) =>
-    c.gloss
-      ? gloss
+    flagOf(c)
+      ? flag === flagOf(c)
       : c.new
         ? isNew
-        : !isNew && !gloss && c.role === q.value.role && (c.role !== role || names(c));
+        : !isNew && !flag && c.role === q.value.role && (c.role !== role || names(c));
   const ownFields = new Set((fields[q.level] ?? []).map((f) => f.name));
   const sub = [filesLine(q), t('{i} of {n}', { i: index + 1, n: count })]
     .filter(Boolean)
@@ -277,15 +291,15 @@ const TierStep = ({ q, index, count, fields, onAnswer }) => {
       <div className="flex flex-col gap-2">
         {q.candidates.map((c) => (
           <Option
-            key={c.new ? NEW_FIELD : c.gloss ? GLOSS : `${c.role}:${c.name ?? ''}`}
+            key={c.new ? NEW_FIELD : c.gloss ? GLOSS : c.pos ? POS : `${c.role}:${c.name ?? ''}`}
             name={q.id}
             checked={chosen(c)}
             onChoose={() =>
               onAnswer(
                 c.new
                   ? { role, name: typed, new: true }
-                  : c.gloss
-                    ? { role: c.role, name: c.name, gloss: true }
+                  : flagOf(c)
+                    ? { role: c.role, name: c.name, [flagOf(c)]: true }
                     : c.name != null
                       ? { role: c.role, name: c.name }
                       : { role: c.role },
@@ -293,7 +307,9 @@ const TierStep = ({ q, index, count, fields, onAnswer }) => {
             }
           >
             {c.gloss ? (
-              <span className="font-medium">{t('Gloss')}</span>
+              <FlagChoice label={t('Gloss')} name={c.name} />
+            ) : c.pos ? (
+              <FlagChoice label={t('Part of speech')} name={c.name} />
             ) : c.new ? (
               <span className="flex flex-wrap items-baseline gap-x-2">
                 <input
@@ -406,11 +422,21 @@ const SELECT = 'h-8 rounded-md border bg-background px-2 text-sm';
 const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
   const s = wiz.session;
   const layouts = rowsByLayout(s);
-  const setRow = (key, role, name, gloss = false) =>
-    wiz.answer(`row:${key}`, name != null ? { role, name, ...(gloss ? { gloss } : {}) } : { role });
+  const setRow = (key, role, name, flag = null) =>
+    wiz.answer(
+      `row:${key}`,
+      name != null ? { role, name, ...(flag ? { [flag]: true } : {}) } : { role },
+    );
+  const lexical = new Set(s.lexical ?? []);
   const tierRow = (row) => {
     const role = s.roles[row.key] ?? ROLES.OFF;
-    const isGloss = (s.gloss ?? []).includes(row.key);
+    const flag = (s.gloss ?? []).includes(row.key)
+      ? 'gloss'
+      : (s.pos ?? []).includes(row.key)
+        ? 'pos'
+        : null;
+    // Gloss and Part of speech only on a row under a layout's morphemes.
+    const menu = lexical.has(row.key) ? MENU : MENU.filter(([value]) => !FLAG_OF[value]);
     const name = s.fieldNames[row.key] ?? '';
     const label = nodeLabel(row);
     const from = build?.textFrom?.[row.key];
@@ -445,19 +471,19 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
               aria-label={t('What {name} becomes', { name: label })}
               className={SELECT}
               disabled={disabled}
-              value={isGloss ? GLOSS : role}
+              value={flag === 'gloss' ? GLOSS : flag === 'pos' ? POS : role}
               onChange={(e) => {
                 const value = e.target.value;
-                const next = value === GLOSS ? ROLES.MORPH_FIELD : value;
+                const next = FLAG_OF[value] ? ROLES.MORPH_FIELD : value;
                 setRow(
                   row.key,
                   next,
                   NAMED_ROLES.has(next) ? name || defaultFieldName(row) : null,
-                  value === GLOSS,
+                  FLAG_OF[value] ?? null,
                 );
               }}
             >
-              {MENU.map(([value]) => (
+              {menu.map(([value]) => (
                 <option key={value} value={value}>
                   {t(MENU_LABEL[value])}
                 </option>
@@ -472,7 +498,7 @@ const ReviewStep = ({ wiz, build, fields, inventory, disabled }) => {
                 fields={fields}
                 inventory={inventory}
                 disabled={disabled}
-                onName={(n) => setRow(row.key, role, n, isGloss)}
+                onName={(n) => setRow(row.key, role, n, flag)}
               />
             )}
             {role === ROLES.ORTHOGRAPHY && (
@@ -647,10 +673,17 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
     // The project's morpheme field tied to the entries' gloss, which the
     // Gloss answer names.
     const glossField = glossFieldOf(project);
+    const posField = posFieldOf(project);
     return {
       fields,
       names,
-      options: { fields: names, newName, glossField, schema: { skipEmptyTiers: true, namesFor } },
+      options: {
+        fields: names,
+        newName,
+        glossField,
+        posField,
+        schema: { skipEmptyTiers: true, namesFor },
+      },
     };
   });
 
@@ -670,12 +703,19 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
   const durations = useMediaDurations(wiz.mediaFiles);
   const sampleRates = useMediaSampleRates(wiz.mediaFiles);
   const glosses = glossFields(wiz.session);
-  const vocab = useImportVocabulary({ client, project, build: wiz.build, glossFields: glosses });
+  const poss = posFields(wiz.session);
+  const vocab = useImportVocabulary({
+    client,
+    project,
+    build: wiz.build,
+    glossFields: glosses,
+    posFields: poss,
+  });
   // The box on Review, ticked until the person says otherwise.
   const [makeVocab, setMakeVocab] = useState(true);
   const vocabulary =
     makeVocab && vocab.counts && vocab.counts.entries + vocab.counts.links > 0
-      ? { glossFields: glosses }
+      ? { glossFields: glosses, posFields: poss }
       : null;
   const run = useElanAdditionRun({
     client,
@@ -744,6 +784,7 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
     !!wiz.build &&
     !unnamed &&
     !wiz.undecidedPairs.length &&
+    !vocab.reading &&
     toImport > 0;
 
   const startImport = () =>
@@ -977,6 +1018,13 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
                         })}
                   </span>
                 </label>
+              )}
+              {vocab.failed && (
+                <p className="text-sm text-destructive">
+                  {t('Could not read “{name}”. The import makes no entries.', {
+                    name: vocab.target.name,
+                  })}
+                </p>
               )}
               <ElanProblems
                 batch={{ build: wiz.build, problems: wiz.problems }}

@@ -223,6 +223,8 @@
   "Clean up": "Nettoyer",
   "{what}: “{example}”": "{what} : « {example} »",
   "What looks odd:": "Ce qui semble étrange :",
+  "field “{name}”": "champ « {name} »",
+  "Could not read “{name}”. The import makes no entries.": "Impossible de lire « {name} ». L’import ne crée aucune entrée.",
   "{n, plural, one {Help me clean up {documents}, a document just imported from ELAN.} other {Help me clean up {documents}, documents just imported from ELAN.}}": "{n, plural, one {Aidez-moi à nettoyer {documents}, un document qui vient d’être importé d’ELAN.} other {Aidez-moi à nettoyer {documents}, des documents qui viennent d’être importés d’ELAN.}}",
   "Choose myself": "Choisir moi-même",
   "Add to “{name}”": "Ajouter à « {name} »",
