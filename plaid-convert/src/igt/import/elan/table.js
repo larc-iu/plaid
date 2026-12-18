@@ -507,8 +507,11 @@ export function setRow(t, key, { becomes, name }, { by = BY.PERSON, overPerson =
     .filter((x) => x.key !== key && x.label === r.label && x.becomes === r.becomes)
     .map((x) => x.key);
   const moved = [];
+  // The rows as this setting leaves them, read once: rows of one name are
+  // in different places, so setting one does not change another's choices.
+  const after = alike.length ? new Map(rowsOf(next).map((x) => [x.key, x])) : null;
   for (const k of alike) {
-    const x = rowOf(next, k);
+    const x = after.get(k);
     if (!x || !x.choices.includes(becomes) || x.becomes === becomes) continue;
     const e = kept != null && NAMED.has(becomes) ? { becomes, name: kept } : { becomes };
     e.was = x.becomes;

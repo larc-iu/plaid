@@ -288,7 +288,10 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const shown = all ? (samples?.[lastRow]?.sentence ? samples[lastRow] : batchStart) : null;
   const plaidFile = all ? (shown?.file ?? null) : fileName;
   const plaidSentence = all ? (shown?.sentence ?? null) : sentence;
-  const doc = tbl.build?.documents.find((d) => d.id === plaidFile) ?? null;
+  // The file In Plaid shows, built alone at once on every choice.
+  const { setPreviewFile } = tbl;
+  useEffect(() => setPreviewFile(plaidFile), [plaidFile, setPreviewFile]);
+  const doc = (tbl.preview ?? tbl.build)?.documents.find((d) => d.id === plaidFile) ?? null;
   const docIndex =
     doc && plaidSentence ? doc.sentences.findIndex((s) => s.annotation === plaidSentence.id) : -1;
 
@@ -429,6 +432,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const canRun =
     editable &&
     !!tbl.build &&
+    !tbl.building &&
     !tbl.problems.length &&
     !unchosen.length &&
     !vocab.reading &&

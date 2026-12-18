@@ -407,6 +407,26 @@ export const sessionProblems = (s) =>
     : [];
 
 /**
+ * sessionBuild of one file of the session alone, as a batch of it builds it:
+ * the screen's preview, which a large batch would otherwise make wait for
+ * every file. Null where the session does not have the file.
+ */
+export function sessionBuildFile(s, fileName, options) {
+  const c = s.comparison;
+  const group = c?.groups.find((g) => g.files.some((f) => f.fileName === fileName));
+  if (!group) return null;
+  const only = (files) => (files ?? []).filter((f) => f.fileName === fileName);
+  return sessionBuild(
+    {
+      ...s,
+      files: only(s.files),
+      comparison: { ...c, files: only(c.files), groups: [{ ...group, files: only(group.files) }] },
+    },
+    options,
+  );
+}
+
+/**
  * Two tiers of one layout read into one field of one level: the build keeps
  * a field's values by its name, so one tier's would replace the other's.
  * Per-speaker tiers of one row are one tier here and never meet themselves,

@@ -3,7 +3,7 @@
 // change of a row goes through the table's own `setRow`, as an assistant's
 // does.
 
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import {
   addFiles,
   dropFile,
@@ -20,6 +20,7 @@ import {
   readAnnotationFile,
   RECORD_MEDIA_NAME_BY_DEFAULT,
   sessionBuild,
+  sessionBuildFile,
   sessionProblems,
 } from '@/import/elan/session';
 import { matchMediaFiles } from '@/import/elan/buildDocuments';
@@ -27,10 +28,11 @@ import { readyRecordings } from '@/utils/readyRecordings';
 import { messageOf } from '../../../../../plaid-convert/src/messages.js';
 
 // sessionBuild, or null when it throws (a file it cannot build is said by
-// the problems and warnings the screen shows).
-const buildOf = (session, options) => {
+// the problems and warnings the screen shows). With `fileName`, of that file
+// alone.
+const buildOf = (session, options, fileName = null) => {
   try {
-    return sessionBuild(session, options);
+    return fileName ? sessionBuildFile(session, fileName, options) : sessionBuild(session, options);
   } catch (e) {
     console.error('ELAN build failed:', e);
     return null;
@@ -66,9 +68,20 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
   );
   const media = useMemo(() => matchMediaFiles(files || [], mediaFiles), [files, mediaFiles]);
   const session = useMemo(() => tableSession(shown), [shown]);
+  // The whole batch's build, for the totals, the changes and Import, drawn
+  // after each choice's preview: a batch of DoReCo's size takes most of a
+  // second. `building` while it is behind the table.
+  const settled = useDeferredValue(session);
   const build = useMemo(
-    () => buildOf(session, { media, recordMediaName, ignoredTokens }),
-    [session, media, recordMediaName, ignoredTokens],
+    () => buildOf(settled, { media, recordMediaName, ignoredTokens }),
+    [settled, media, recordMediaName, ignoredTokens],
+  );
+  // The preview's file, built alone at once on every choice.
+  const [previewFile, setPreviewFile] = useState(null);
+  const preview = useMemo(
+    () =>
+      previewFile ? buildOf(session, { media, recordMediaName, ignoredTokens }, previewFile) : null,
+    [session, previewFile, media, recordMediaName, ignoredTokens],
   );
 
   /**
@@ -125,6 +138,10 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
     setRecordMediaName,
     session,
     build,
+    building: settled !== session,
+    /** The file In Plaid shows, built alone on every choice (`preview`). */
+    setPreviewFile,
+    preview,
     problems: useMemo(() => sessionProblems(session), [session]),
     readFiles,
     removeEaf: (fileName) => setTable((t) => dropFile(t, fileName)),
