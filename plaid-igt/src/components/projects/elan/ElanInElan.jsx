@@ -249,9 +249,12 @@ const TierRow = ({
                   'absolute top-1 h-4 truncate border-x border-b px-0.5 font-text text-[12.5px] leading-[14px]',
                   a.value ? 'border-[#333]' : 'border-[#bbb]',
                 )}
+                // Placed by the line's direction, never the annotation's
+                // own: a logical inset follows the box's own dir="auto", and
+                // a Latin gloss would start from the other side.
                 style={{
                   top: `${4 + a.lane * 18}px`,
-                  insetInlineStart: `calc(${from * 100}% + 1px)`,
+                  [rtl ? 'right' : 'left']: `calc(${from * 100}% + 1px)`,
                   width: `calc(${(to - from) * 100}% - 2px)`,
                 }}
                 dir="auto"

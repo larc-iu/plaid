@@ -277,6 +277,9 @@ describe('the ELAN import', () => {
     );
     expect(tracks.length).toBeGreaterThan(2);
     expect(new Set(tracks)).toEqual(new Set(['rtl']));
+    // Every annotation, a Latin gloss too, is placed from the right.
+    const boxes = [...view.container.querySelectorAll('[data-annotation]')];
+    expect(boxes.every((x) => x.style.right && !x.style.left)).toBe(true);
   });
 
   it('names each line under the words in In Plaid', async () => {
