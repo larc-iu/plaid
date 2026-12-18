@@ -392,7 +392,8 @@ describe('the ELAN import', () => {
     expect(named('wd').getAttribute('aria-label')).toBe('First annotation of wd');
     expect(named('wd').parentElement.textContent).toBe('wd2 speakers');
     // Why there are fewer rows than tiers, with no claim that each speaker
-    // has every tier.
+    // has every tier, on the file's own tab.
+    await toTab('Structure 1');
     expect(text()).toContain('a speaker’s tier is on the row of the same place in the tree.');
   });
 
