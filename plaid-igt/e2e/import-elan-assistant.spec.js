@@ -79,6 +79,19 @@ const TWO_LAYOUTS = [
     answers: [{ question: 'q1', value: 'sentence field', name: 'Translation' }],
   }),
 ];
+// One turn over a file with pause marks standing as words: the answers and
+// one thing noticed.
+const NOTICED = [
+  answer({
+    say: 'Does the sentence look right?',
+    answers: [
+      { question: 'q1', value: 't1' },
+      { question: 'q2', value: 't2' },
+      { question: 'q3', value: 'sentence field', name: 'Translation' },
+    ],
+    noticed: [{ what: 'Pause marks stand as words', example: '<p:>' }],
+  }),
+];
 const shots = process.env.ELAN_ASSIST_SHOTS || null;
 const shoot = async (page, name) => {
   if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
@@ -241,6 +254,75 @@ test('the assistant takes two layouts one at a time, a reply keeping the answers
     expect(asked).toHaveLength(3);
     // The reply's request carries the answers proposed before it.
     expect(JSON.stringify(asked[1].messages)).toContain('proposed');
+  } finally {
+    await service.stop();
+  }
+});
+
+test('what the assistant noticed is offered for cleanup, the Assistant tab opening with it in the box', async ({
+  page,
+}) => {
+  skipUnlessAgent(test);
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1400, height: 800 });
+  const serviceId = 'igt:assist:e2e-elan-noticed';
+  const service = await startIgtAssistant({
+    token: readToken().token,
+    projectId,
+    serviceId,
+    script: NOTICED,
+  });
+  try {
+    await expect
+      .poll(
+        async () =>
+          (await client.messages.discoverServices(projectId)).some(
+            (s) => s.serviceId === serviceId && s.online,
+          ),
+        { timeout: 90_000, message: () => `the assistant never came online:\n${service.log()}` },
+      )
+      .toBe(true);
+    await page.goto('about:blank');
+    await seedAuth(page);
+    await openWizard(page, projectId);
+    await page.getByLabel('Assistant').selectOption(serviceId);
+    await chooseFiles(page, [
+      {
+        name: 'pauses.eaf',
+        mimeType: 'text/xml',
+        buffer: eaf({
+          sentence: 'hola &lt;p:&gt; amigos',
+          words: ['hola', '&lt;p:&gt;', 'amigos'],
+          translation: 'hi friends',
+        }),
+      },
+    ]);
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    const card = page.locator('form');
+    await expect(card.getByText('Does the sentence look right?')).toBeVisible({ timeout: 60_000 });
+    // Not shown during the turns.
+    await expect(page.getByText('Pause marks stand as words')).toHaveCount(0);
+    await card.getByRole('button', { name: 'Yes', exact: true }).click();
+    await expect(card.locator('h2').first()).toHaveText('Review');
+    await importAll(page, 1);
+
+    const main = page.getByRole('main');
+    await expect(main.getByRole('heading', { name: 'To clean up' })).toBeVisible();
+    await expect(main.getByText('Pause marks stand as words: “<p:>”')).toBeVisible();
+    const clean = main.getByRole('link', { name: 'Clean up', exact: true });
+    await expect(clean).toHaveAttribute('href', `#/projects/${projectId}?tab=assistant`);
+    await shoot(page, 'd1-finished');
+
+    await clean.click();
+    await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?tab=assistant`));
+    const box = page.getByRole('textbox').last();
+    await expect(box).toHaveValue(
+      'Help me clean up pauses, a document just imported from ELAN.\nWhat looks odd:\n- Pause marks stand as words: “<p:>”',
+      { timeout: 30_000 },
+    );
+    await shoot(page, 'd2-assistant');
+    // Put in the box, not sent: the one request is the wizard's turn.
+    expect(service.asked()).toHaveLength(1);
   } finally {
     await service.stop();
   }
