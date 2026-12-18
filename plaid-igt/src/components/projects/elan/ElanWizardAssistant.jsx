@@ -8,6 +8,7 @@ import { Input } from '@ui/components/ui/input';
 import { AssistantMark } from '@ui/components/assistant/PlaidMarks.jsx';
 import { DisclosureButton } from '@ui/components/assistant/AssistantDisclosure.jsx';
 import { t } from '@ui/lib/i18n.js';
+import { isEnter } from '@ui/lib/chords.js';
 import { REPLY_CHARS } from '@/import/elan/wizardTurn';
 import { NO_ASSISTANT } from './useWizardAssistant.js';
 
@@ -174,7 +175,7 @@ export const AssistantTurn = ({ helper, kindLabel, filesText, newFieldText, alik
               dir="auto"
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if (isEnter(e) && !e.shiftKey) {
                   e.preventDefault();
                   send();
                 }
