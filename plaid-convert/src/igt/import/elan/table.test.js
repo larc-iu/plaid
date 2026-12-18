@@ -19,8 +19,12 @@ import {
   entryFields,
   followedRows,
   glossFields,
+  keepRest,
   keepToRow,
   groupsOf,
+  leaveOutRest,
+  restLeftOut,
+  unchosenOf,
   LEFT_OUT,
   namesFor,
   rowsOf,
@@ -223,6 +227,60 @@ ${top('CHI', 'hola', 1)}${top('FA1', 'adios', 2)}
 </ANNOTATION_DOCUMENT>`;
     const t = tableOf([['c.eaf', file]]);
     expect(rowsOf(t).map((r) => r.label)).toEqual(['CHI, FA1']);
+  });
+});
+
+describe('rows not chosen', () => {
+  // b.eaf: a second top tier, notes, over the sentences' time.
+  const notes = eaf({
+    extra:
+      '<TIER TIER_ID="notes" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="n1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>a note</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>',
+  });
+  const both = (sentences) =>
+    tableOf(
+      [
+        ['a.eaf', eaf()],
+        ['b.eaf', notes],
+      ],
+      { sentences },
+    );
+
+  it('are listed by pattern, build the rest, and say no problem for want of sentences', () => {
+    const t = both([]);
+    expect(
+      unchosenOf(t).map((g) => [
+        g.index,
+        g.rows.map((k) => rowsOf(t).find((r) => r.key === k).label),
+      ]),
+    ).toEqual([
+      [1, ['tx']],
+      [2, ['tx', 'notes']],
+    ]);
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    expect(sessionBuild(s, { media }).documents).toEqual([]);
+    // Once a's sentences are chosen, a is built, b waits for notes.
+    const one = both(['tx']);
+    expect(unchosenOf(one).map((g) => g.index)).toEqual([2]);
+    const built = sessionBuild(tableSession(one), { media });
+    expect(built.documents.map((d) => d.id)).toEqual(['a.eaf', 'b.eaf']);
+    // notes, not chosen, is never counted as left out.
+    expect(built.stats.skipped.map((x) => x.label)).toEqual([]);
+  });
+
+  it('are left out in one step for a pattern, said, and put back in one step', () => {
+    const t = both(['tx']);
+    const out = leaveOutRest(t, 2);
+    expect(row(out, 'notes')).toMatchObject({ becomes: B.OUT, by: BY.PERSON });
+    expect(unchosenOf(out)).toEqual([]);
+    expect(restLeftOut(out)).toEqual({ index: 2, rows: [keyOf(t, 'notes')] });
+    // A pattern with nothing to choose changes nothing.
+    expect(leaveOutRest(out, 1)).toBe(out);
+    const back = keepRest(out);
+    expect(row(back, 'notes').becomes).toBeNull();
+    expect(restLeftOut(back)).toBeNull();
+    // The next setting ends what can be put back.
+    expect(restLeftOut(setRow(out, keyOf(out, 'ft'), { becomes: B.OUT }))).toBeNull();
   });
 });
 

@@ -183,6 +183,12 @@ describe('the Overview’s sections', () => {
     ]);
   });
 
+  it('put the rows not chosen when the screen opened first in their section, each part in tree order', () => {
+    const rows = [r('tx', null, 'sentences'), r('wd', 'tx', 'words'), r('ft', 'tx'), r('nt', 'tx')];
+    const s = overviewSections(rows, () => [], new Set(['ft', 'nt']));
+    expect(s[0].rows.map((y) => y.key)).toEqual(['ft', 'nt', 'tx', 'wd']);
+  });
+
   it('are all open at first with 25 rows or fewer, else only the one in the most files and of the most rows, if 25 or fewer', () => {
     const section = (key, n) => ({ key, label: key, rows: Array.from({ length: n }, (_, i) => i) });
     const files = { a: 3, b: 12, c: 12 };
