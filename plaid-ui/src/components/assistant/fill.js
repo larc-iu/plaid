@@ -72,11 +72,22 @@ export const useFillAssistants = (client, projectId, app) => {
 export const useFillAssistant = (client, projectId, app) =>
   useFillAssistants(client, projectId, app)[0] ?? null;
 
+/**
+ * No answer, and the service's code for why (plaid-agent core/fill.py WHY:
+ * 'busy', 'too-long', 'timeout', ...), or null where it gave none.
+ */
+export class NoAnswer extends Error {
+  constructor(why = null) {
+    super('The assistant gave no answer.');
+    this.why = why;
+  }
+}
+
 // Ask `service` for one answer. `data` and `schema` are objects, sent as JSON
 // text because the client re-cases the keys of a request and of its result,
 // which would change a schema's keywords. Resolves to the answer, an object,
-// or rejects (the service's error, a stop through `signal`, or an answer that
-// is not an object).
+// or rejects (the service's error, a stop through `signal`, or NoAnswer with
+// the service's reason or none).
 export const askFill = async (client, projectId, service, { task, data, schema }, signal) => {
   const result = await client.messages.requestService(
     projectId,
@@ -87,9 +98,8 @@ export const askFill = async (client, projectId, service, { task, data, schema }
     signal,
     { requestId: uuidv4(), noOperation: true },
   );
+  if (result?.kind === 'unfilled') throw new NoAnswer(result.why ?? null);
   const answer = result?.kind === 'filled' ? JSON.parse(result.answer) : null;
-  if (!answer || typeof answer !== 'object' || Array.isArray(answer)) {
-    throw new Error('The assistant gave no answer.');
-  }
+  if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw new NoAnswer();
   return answer;
 };
