@@ -465,3 +465,83 @@ test('a top tier with no text set to Sentences stays in place with its problem, 
   await expect(becomes(page, 'code')).toBeVisible();
   await expect(becomes(page, 'code')).toHaveValue('sentences');
 });
+
+// Every annotation box with text on the visible time line: its width, its
+// text's, and whether its text is cut on purpose (data-clipped), in px.
+export const boxWidths = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('[data-annotation]')]
+      .filter((b) => b.checkVisibility() && b.textContent.trim())
+      .map((b) => {
+        const cs = getComputedStyle(b);
+        const range = document.createRange();
+        range.selectNodeContents(b);
+        const side = (k) => parseFloat(cs[`${k}Left`]) + parseFloat(cs[`${k}Right`]);
+        // Its text measured unclipped: a copy of it laid out free.
+        const free = b.cloneNode(true);
+        free.style.cssText = 'position:absolute;width:auto;visibility:hidden;overflow:visible';
+        b.parentElement.append(free);
+        const needs = free.getBoundingClientRect().width;
+        free.remove();
+        return {
+          text: b.textContent,
+          width: b.getBoundingClientRect().width,
+          needs,
+          pad: side('padding') + side('border'),
+          em: parseFloat(cs.fontSize),
+          clipped: b.hasAttribute('data-clipped'),
+        };
+      }),
+  );
+
+export const narrowBoxes = (boxes) =>
+  boxes.filter((b) => b.width < 1.5 * b.em || (!b.clipped && b.width < b.needs));
+
+test('a Structure tab gives every annotation its text’s width, a long pause never eating the row', async ({
+  page,
+}) => {
+  await seedAuth(page);
+  const projectId = await newElanProject(page, `elan time line ${Date.now()}`);
+  projectIds.push(projectId);
+  // Sentence 1: two words around a 9.4 s pause, morphemes and glosses under
+  // the words. Sentence 2: one word of twenty morphemes.
+  const ref = (id, of, v, prev) =>
+    `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+  const timed = (id, s1, s2, v) =>
+    `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${s1}" TIME_SLOT_REF2="${s2}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+  const morphs = Array.from({ length: 20 }, (_, i) => `mo${i}`);
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t0" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="300"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="9700"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="10000"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="10000"/><TIME_SLOT TIME_SLOT_ID="t5" TIME_VALUE="12000"/><TIME_SLOT TIME_SLOT_ID="t6" TIME_VALUE="10000"/><TIME_SLOT TIME_SLOT_ID="t7" TIME_VALUE="12000"/></TIME_ORDER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('s1', 't0', 't3', 'perros ladran')}${timed('s2', 't4', 't5', 'palabra')}</TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="inc" PARENT_REF="tx">${timed('w1', 't0', 't1', 'perros')}${timed('p1', 't1', 't2', '&lt;p:&gt;')}${timed('w2', 't2', 't3', 'ladran')}${timed('w3', 't6', 't7', 'palabra')}</TIER>
+<TIER TIER_ID="mb" LINGUISTIC_TYPE_REF="sub" PARENT_REF="wd">${ref('m1', 'w1', 'perro')}${ref('m2', 'w1', '-s', 'm1')}${ref('m3', 'w2', 'ladr')}${ref('m4', 'w2', '-an', 'm3')}${morphs.map((m, i) => ref(`x${i}`, 'w3', m, i ? `x${i - 1}` : null)).join('')}</TIER>
+<TIER TIER_ID="gl" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb">${ref('g1', 'm1', 'dog')}${ref('g2', 'm2', 'PL')}${ref('g3', 'm3', 'bark')}${ref('g4', 'm4', '3PL')}${morphs.map((m, i) => ref(`y${i}`, `x${i}`, `G${i}`)).join('')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+  await chooseFiles(page, [file('pause.eaf', Buffer.from(xml))]);
+  await toTable(page);
+  await page.getByRole('tab', { name: /^Structure 1/ }).click();
+  const shots = process.env.ELAN_HEADER_SHOTS || test.info().outputDir;
+  for (const width of [1280, 1000]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const sentence of [1, 2]) {
+      await expect(page.getByText(`Sentence ${sentence} of 2`)).toBeVisible();
+      const boxes = await boxWidths(page);
+      expect(boxes.length).toBeGreaterThan(5);
+      expect(narrowBoxes(boxes), `sentence ${sentence} at ${width}`).toEqual([]);
+      // The pause is no wider than the two words together.
+      if (sentence === 1) {
+        const w = (t) => boxes.find((b) => b.text === t).width;
+        expect(w('<p:>')).toBeLessThanOrEqual(w('perros') + w('ladran'));
+      }
+      await page.screenshot({ path: `${shots}/timeline-${width}-s${sentence}.png` });
+      if (sentence === 1) await page.getByRole('button', { name: 'Next sentence' }).click();
+    }
+    await page.getByRole('button', { name: 'Previous sentence' }).click();
+  }
+});

@@ -334,19 +334,21 @@ describe('the ELAN import', () => {
     expect(becomes('n1')).not.toBeNull();
   });
 
-  it('gives each word 3.5em at least, the time line scrolling between the names and Becomes', async () => {
+  it('gives each annotation its text’s width, the time line scrolling between the names and Becomes', async () => {
     await open();
     await toTab('Structure 1');
     const scroller = view.container.querySelector('[style*="--track"]');
-    // Three words over the sentence, each 3.5em at least.
-    expect(scroller.style.getPropertyValue('--track')).toBe('10.5em');
+    // As wide as the boxes' text together (timeLayout), in px.
+    expect(scroller.style.getPropertyValue('--track')).toMatch(/^\d+px$/);
+    // No ticks: the stretch's times are in the header.
+    expect(view.container.querySelector('[data-elan-header]').textContent).not.toMatch(/\d\d:\d\d/);
     // A short sentence is drawn whole: every word, and a time line narrower
     // than the room (the column takes what there is).
     const wd = becomes('wd').closest('div.grid');
     expect(wd.textContent).toContain('hola');
     expect(wd.textContent).toContain('mis');
     expect(wd.textContent).toContain('amigos');
-    // The morphemes share their words' width: none of them widens the line.
+    // Each morpheme inside its word's box.
     expect(becomes('mb').closest('div.grid').textContent).toContain('-s');
     expect(scroller.className).toContain('overflow-x-auto');
     const name = view.container.querySelector('button[aria-label="First annotation of ft"]');

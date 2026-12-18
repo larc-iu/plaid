@@ -8,7 +8,7 @@
 // its own first annotation (import/elan/samples.js) in place of a stretch of
 // one file.
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
@@ -18,6 +18,7 @@ import { tierIdsIn } from '@/import/elan/schema';
 import { foldedOut, openAtFirst, overviewSections } from '@/import/elan/samples';
 import { SetByAssistant } from './ElanTableAssistant.jsx';
 import { becomesLabel, LEFT_OUT_LABEL } from './becomesLabels.js';
+import { timeLayout } from './timeLayout.js';
 
 const pad = (n, w = 2) => String(Math.floor(n)).padStart(w, '0');
 
@@ -27,20 +28,10 @@ const clock = (ms) => {
   return `${pad(s / 3600)}:${pad((s % 3600) / 60)}:${pad(s % 60)}.${pad(ms % 1000, 3)}`;
 };
 
-// The whole seconds along a stretch, at most five of them, where to put them.
-const ticksOf = (begin, end) => {
-  if (begin == null || end == null || end <= begin) return [];
-  const step = Math.max(1000, Math.ceil((end - begin) / 5000) * 1000);
-  const out = [];
-  for (let ms = Math.ceil(begin / step) * step; ms < end; ms += step) {
-    out.push({ ms, at: (ms - begin) / (end - begin) });
-  }
-  return out;
-};
-
 // The tier names and Becomes stay in place while the annotations between
 // them scroll sideways, as ELAN's own time line does: the middle column is
-// at least --track wide (trackOf), the names' column --names (namesWidth).
+// at least --track wide (timeLayout's width), the names' column --names
+// (namesWidth).
 const GRID =
   'grid grid-cols-[var(--names)_minmax(var(--track),1fr)_17rem] max-md:grid-cols-[var(--names)_minmax(var(--track),1fr)_15rem]';
 // For every tier of a batch, a narrow column for the count of files between
@@ -50,21 +41,18 @@ const SAMPLE_GRID =
 // The side columns, over the annotations scrolled under them.
 const STUCK = 'sticky z-10 bg-inherit';
 
-// The width each word of a stretch adds to the time line at least, in em,
-// and the most the time line is ever made.
-const UNIT_EM = 3.5;
-const TRACK_MOST_EM = 600;
-
-/**
- * How wide the time line is at least: UNIT_EM for each word of `stretch`
- * (the annotations on the tiers `tierIds`, the words). A sentence that fits
- * is shown whole, the column taking the room there is, and a longer one
- * scrolls. The words stay placed by their times, so a short word is
- * narrower than a long one, and what divides a word shares its width.
- */
-const trackOf = (stretch, tierIds) => {
-  const words = Math.max(0, ...tierIds.map((id) => (stretch?.tiers[id] ?? []).length));
-  return words ? `${Math.min(TRACK_MOST_EM, words * UNIT_EM)}em` : '5rem';
+// The boxes' em in px (text-[12.5px]), and their text's width in px in
+// the type `font` (a box's computed font), an estimate where the page
+// cannot measure (a test's page) or before a box is drawn.
+const BOX_EM_PX = 12.5;
+const measurer = (font) => {
+  const ctx =
+    font && typeof navigator !== 'undefined' && !/jsdom/i.test(navigator.userAgent)
+      ? document.createElement('canvas').getContext('2d')
+      : null;
+  if (!ctx) return (text) => [...text].length * 0.6 * BOX_EM_PX;
+  ctx.font = font;
+  return (text) => ctx.measureText(text).width;
 };
 
 // The names' column, in the width of the name's characters (ch): at least
@@ -160,6 +148,7 @@ const TierRow = ({
   namesCh,
   file,
   stretch,
+  layout,
   sample,
   names,
   problems,
@@ -228,23 +217,28 @@ const TierRow = ({
         </>
       ) : (
         <div className={cn('relative min-w-0 overflow-hidden', off && 'opacity-50')} aria-hidden>
-          {annotations.map((a) => (
-            <span
-              key={a.id}
-              title={a.value}
-              className={cn(
-                'absolute top-1 h-4 truncate border-x border-b px-0.5 font-text text-[12.5px] leading-[14px]',
-                a.value ? 'border-[#333]' : 'border-[#bbb]',
-              )}
-              style={{
-                insetInlineStart: `calc(${a.from * 100}% + 1px)`,
-                width: `calc(${(a.to - a.from) * 100}% - 2px)`,
-              }}
-              dir="auto"
-            >
-              {a.value}
-            </span>
-          ))}
+          {annotations.map((a) => {
+            const [from, to] = layout?.at.get(a.id) ?? [a.from, a.to];
+            return (
+              <span
+                key={a.id}
+                title={a.value}
+                data-annotation
+                data-clipped={layout?.clipped.has(a.id) || undefined}
+                className={cn(
+                  'absolute top-1 h-4 truncate border-x border-b px-0.5 font-text text-[12.5px] leading-[14px]',
+                  a.value ? 'border-[#333]' : 'border-[#bbb]',
+                )}
+                style={{
+                  insetInlineStart: `calc(${from * 100}% + 1px)`,
+                  width: `calc(${(to - from) * 100}% - 2px)`,
+                }}
+                dir="auto"
+              >
+                {a.value}
+              </span>
+            );
+          })}
         </div>
       )}
       <div
@@ -357,13 +351,18 @@ export const ElanInElan = ({
   const reasons = [...new Set(out.map((r) => r.why).filter(Boolean))].map((w) =>
     t(LEFT_OUT_LABEL[w]),
   );
-  const ticks = samples ? [] : ticksOf(stretch?.begin, stretch?.end);
   const namesCh = namesWidth(rows, speakers);
-  const wordIds = file
-    ? rows
-        .filter((r) => r.becomes === BECOMES.WORDS)
-        .flatMap((r) => tierIdsIn(r.row, file.fileName))
-    : [];
+  // The time line by timeLayout's rule, its text measured in the boxes' own
+  // type once a box is on the page (an estimate before).
+  const [font, setFont] = useState(null);
+  const probe = useRef(null);
+  useEffect(() => {
+    if (probe.current) setFont(getComputedStyle(probe.current).font);
+  }, []);
+  const layout = useMemo(
+    () => (samples ? null : timeLayout(stretch, measurer(font), BOX_EM_PX)),
+    [samples, stretch, font],
+  );
   // Another stretch is seen from its start.
   const scroller = useRef(null);
   useEffect(() => {
@@ -377,6 +376,7 @@ export const ElanInElan = ({
       namesCh={namesCh}
       file={file}
       stretch={stretch}
+      layout={layout}
       sample={samples?.[r.key] ?? null}
       names={namesFor(r.key)}
       problems={problemsOf(r.key)}
@@ -449,7 +449,7 @@ export const ElanInElan = ({
         ref={scroller}
         className="overflow-x-auto"
         style={{
-          '--track': samples ? SAMPLE_TRACK : trackOf(stretch, wordIds),
+          '--track': samples ? SAMPLE_TRACK : `${Math.max(80, Math.ceil(layout?.width ?? 0))}px`,
           '--names': `${namesCh}ch`,
         }}
       >
@@ -474,15 +474,12 @@ export const ElanInElan = ({
             </div>
             <div className="relative overflow-hidden text-[11px]" aria-hidden={!samples}>
               {samples && <span className="block px-1 py-0.5">{t('Example')}</span>}
-              {ticks.map((tick) => (
-                <span
-                  key={tick.ms}
-                  className="absolute top-0.5 border-s border-[#bbb] ps-0.5 tabular-nums"
-                  style={{ insetInlineStart: `${tick.at * 100}%` }}
-                >
-                  {clock(tick.ms).slice(0, 8)}
-                </span>
-              ))}
+              {/* The boxes' type, measured for the time line. */}
+              <span
+                ref={probe}
+                aria-hidden
+                className="invisible absolute font-text text-[12.5px] leading-[14px]"
+              />
             </div>
             {samples && <div className="px-1 py-0.5 text-[11px]">{t('Files')}</div>}
             <div
