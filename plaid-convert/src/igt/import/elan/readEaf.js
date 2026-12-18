@@ -384,7 +384,7 @@ function referToParentTier(tiers) {
   // An annotation and those it refers to in turn, as written.
   const chain = (id) => {
     const out = [];
-    for (let cur = id; cur && byId.has(cur) && !out.includes(cur) && out.length < 50;) {
+    for (let cur = id; cur && byId.has(cur) && !out.includes(cur) && out.length < 50; ) {
       out.push(cur);
       cur = written.get(cur);
     }
