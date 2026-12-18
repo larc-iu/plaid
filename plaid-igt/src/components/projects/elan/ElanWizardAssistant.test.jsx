@@ -72,7 +72,7 @@ vi.mock('../../../import/ingest', async (real) => ({
     const run = ingest.runs.shift() ?? { names: structure.documents.map((d) => d.name) };
     run.names.forEach((name, i) => onPart?.(i, { documents: [{ id: `id-${name}`, name }] }));
     if (run.fail) throw new Error('The connection went.');
-    return { recordingsAdded: 0, warnings: [] };
+    return { recordingsAdded: 0, warnings: [], failures: [] };
   },
 }));
 vi.mock('../../../import/elan/plan', async (real) => ({

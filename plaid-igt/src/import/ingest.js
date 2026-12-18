@@ -84,18 +84,22 @@ export async function ingestStructure(
       }
       // Every document is written: what follows is the recordings.
       await onWritten();
+      // A notice, and a failure (a recording that did not go up): the
+      // screen draws a failure as broken.
       const warnings = [];
-      const warn = (text, document) => {
-        warnings.push(text);
-        onWarning(text, { document });
+      const failures = [];
+      const warn = (text, document, failed = false) => {
+        (failed ? failures : warnings).push(text);
+        onWarning(text, { document, failed });
       };
+      const fail = (text, document) => warn(text, document, true);
       let recordingsAdded = 0;
       const media = structure.media || [];
       for (let i = 0; i < media.length; i += 1) {
         // A stop once the documents are written leaves the recordings not
         // yet sent, and says how many: the documents are whole.
         if (shouldStop()) {
-          warn(
+          fail(
             t('{n, plural, one {# recording not added.} other {# recordings not added.}}', {
               n: media.length - i,
             }),
@@ -105,6 +109,7 @@ export async function ingestStructure(
             projectId: structure.project.id,
             documents,
             warnings,
+            failures,
             recordingsAdded,
             stopped: true,
           };
@@ -114,7 +119,7 @@ export async function ingestStructure(
           onProgress({ ...p, phase: 'media', index: i, total: media.length, doc: m.name });
         const step = (s) => progress({ step: s });
         if (m.existing) {
-          if (await addRecording(client, m, { mix, mixQuality, step, progress, warn })) {
+          if (await addRecording(client, m, { mix, mixQuality, step, progress, fail })) {
             recordingsAdded += 1;
           }
           continue;
@@ -127,7 +132,7 @@ export async function ingestStructure(
           try {
             file = await m.load(() => {});
           } catch (err) {
-            warn(
+            fail(
               t('"{name}": the recording could not be read from the original project. {reason}', {
                 name: m.name,
                 reason: humanizeError(err),
@@ -152,12 +157,14 @@ export async function ingestStructure(
           // A stop is read at the top of the loop, never inside an upload.
           check: () => {},
           warnings: { push: (...w) => w.forEach((x) => warn(x, m.name)) },
+          failures: { push: (...w) => w.forEach((x) => fail(x, m.name)) },
         });
       }
       return {
         projectId: structure.project.id,
         documents,
         warnings,
+        failures,
         recordingsAdded,
         stopped: false,
       };
@@ -167,7 +174,7 @@ export async function ingestStructure(
 }
 
 // A recording chosen for a file whose document is kept, to that document.
-async function addRecording(client, m, { mix, mixQuality, step, progress, warn }) {
+async function addRecording(client, m, { mix, mixQuality, step, progress, fail }) {
   if (!m.file && !(m.tracks?.length >= 2 && mix)) return false;
   try {
     const recording =
@@ -179,7 +186,7 @@ async function addRecording(client, m, { mix, mixQuality, step, progress, warn }
     return true;
   } catch (err) {
     const reason = await mediaUploadFailure(client, err);
-    warn(
+    fail(
       t('"{name}": the recording could not be added to it: {reason}', { name: m.name, reason }),
       m.name,
     );

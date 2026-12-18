@@ -182,7 +182,9 @@ describe('a project made in one request', () => {
       shouldStop: () => stop,
     });
     expect(out.result.stopped).toBe(true);
-    expect(out.result.warnings).toContain('2 recordings not added.');
+    // A failure, not a notice: the documents lack their recordings.
+    expect(out.result.failures).toEqual(['2 recordings not added.']);
+    expect(out.result.warnings).not.toContain('2 recordings not added.');
     // The record went with the request, since recordings were to follow,
     // and is cleared once the run is done, a stop included.
     const [sent] = client.calls.filter((c) => c.kind === 'imports.ingest');
@@ -241,7 +243,7 @@ describe('a project made in one request', () => {
 describe('ingestStructure', () => {
   const wav = (name) => new File([new Uint8Array([1, 2, 3])], name);
 
-  it('uploads each recording after the documents, a failed one a warning', async () => {
+  it('uploads each recording after the documents, a failed one a failure', async () => {
     const warned = [];
     const client = fakeClient({
       answer: ({ kind, args }) => {
@@ -257,7 +259,7 @@ describe('ingestStructure', () => {
     });
     const out = await ingestStructure(client, s, {
       operation: OPERATION,
-      onWarning: (text, { document: d }) => warned.push([d, text]),
+      onWarning: (text, { document: d, failed }) => warned.push([d, text, failed]),
     });
     expect(writes(client)).toEqual([
       'imports.ingest',
@@ -268,7 +270,9 @@ describe('ingestStructure', () => {
     expect(warned).toHaveLength(1);
     expect(warned[0][0]).toBe('B');
     expect(tm(warned[0][1])).toMatch(/media upload failed/);
-    expect(out.warnings).toHaveLength(1);
+    expect(warned[0][2]).toBe(true);
+    expect(out.failures).toHaveLength(1);
+    expect(out.warnings).toEqual([]);
   });
 
   it('gives a kept document its recording, mixed from several, and counts it', async () => {

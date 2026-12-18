@@ -125,7 +125,8 @@ export const ImportElanProject = () => {
       limits: ingestLimitsFor(limits),
       mix: mixFiles,
       mixQuality,
-      onWarning: (text, { document }) => setLog((l) => [...l, { text, document }]),
+      onWarning: (text, { document, failed = false }) =>
+        setLog((l) => [...l, { text, document, failed }]),
       onProgress: (p, setProgress) => {
         if (p.phase === 'ingest') {
           // One request a document, which can take a while: it is named.

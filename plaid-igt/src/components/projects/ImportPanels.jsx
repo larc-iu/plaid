@@ -121,7 +121,34 @@ export const Panel = ({ tone = 'muted', icon, title, children }) => {
 // systematically raises one per utterance, so thousands is a real shape.
 const LOG_RENDER_LIMIT = 200;
 
+// What the import could not do (a recording not added) is a failure and drawn
+// broken. Every other entry is a notice and drawn plain: the import went
+// through, and warm tones mean broken. Each entry says which it is, `failed`.
 export const WarningLog = ({ log }) => {
+  const failed = log.filter((e) => e.failed);
+  const notes = log.filter((e) => !e.failed);
+  return (
+    <>
+      {failed.length > 0 && (
+        <LogPanel
+          log={failed}
+          tone="error"
+          title={t('{n, plural, one {# failure} other {# failures}}', { n: failed.length })}
+          copied={t('Failures copied')}
+        />
+      )}
+      {notes.length > 0 && (
+        <LogPanel
+          log={notes}
+          title={t('{n, plural, one {# warning} other {# warnings}}', { n: notes.length })}
+          copied={t('Warnings copied')}
+        />
+      )}
+    </>
+  );
+};
+
+const LogPanel = ({ log, tone, title, copied }) => {
   const groups = [];
   for (const entry of log.slice(0, LOG_RENDER_LIMIT)) {
     const last = groups[groups.length - 1];
@@ -132,9 +159,8 @@ export const WarningLog = ({ log }) => {
   // Copy takes the whole log, not just the part on screen: the cap is about
   // what is readable, not about what was recorded.
   const asText = () => log.map((e) => `${e.document ?? t('Corpus')}\t${tm(e.text)}`).join('\n');
-  // Plain: the import goes through, and warm tones mean broken.
   return (
-    <Panel title={t('{n, plural, one {# warning} other {# warnings}}', { n: log.length })}>
+    <Panel tone={tone} title={title}>
       <div className="mt-2 max-h-64 overflow-y-auto rounded-md border bg-background/60 p-2">
         {groups.map((g, gi) => (
           <div key={gi} className={gi ? 'mt-2' : ''}>
@@ -159,7 +185,7 @@ export const WarningLog = ({ log }) => {
         className="mt-2"
         onClick={() => {
           navigator.clipboard?.writeText(asText());
-          notifySuccess(t('Warnings copied'));
+          notifySuccess(copied);
         }}
       >
         {t('Copy')}
@@ -167,6 +193,24 @@ export const WarningLog = ({ log }) => {
     </Panel>
   );
 };
+
+/**
+ * What an import that went through could not do (`failures`, texts), drawn
+ * broken, for a screen that lists its warnings itself. Nothing when none.
+ */
+export const ImportFailures = ({ failures }) =>
+  failures?.length ? (
+    <Panel
+      tone="error"
+      title={t('{n, plural, one {# failure} other {# failures}}', { n: failures.length })}
+    >
+      <ul className="mt-1 list-inside list-disc text-xs">
+        {failures.map((f, i) => (
+          <li key={i}>{tm(f)}</li>
+        ))}
+      </ul>
+    </Panel>
+  ) : null;
 
 /** The project's name. */
 export const ProjectNameField = ({ id, value, onChange, disabled }) => (

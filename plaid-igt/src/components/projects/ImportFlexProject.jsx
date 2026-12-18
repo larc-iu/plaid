@@ -19,6 +19,7 @@ import { Badge } from '@ui/components/ui/badge';
 import {
   FileDropZone,
   FinishPending,
+  ImportFailures,
   ImportHeader,
   ImportRunPanel,
   ProjectNameField,
@@ -789,6 +790,8 @@ export const ImportFlexProject = ({ format = 'fwbackup' }) => {
             )}
 
             {stage === 'done' && finishPending && <FinishPending onRetry={retryFinish} />}
+
+            {stage === 'done' && <ImportFailures failures={results?.failures} />}
 
             {stage === 'done' && (
               <Notice tone="success" className="p-4">

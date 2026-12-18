@@ -199,6 +199,7 @@ export async function runPlannedImport({
         ...ruleWarnings,
         ...ingested.warnings,
       ],
+      failures: ingested.failures,
       stopped: ingested.stopped,
     },
     cleared,

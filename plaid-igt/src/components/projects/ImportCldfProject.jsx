@@ -12,6 +12,7 @@ import { Notice } from '@ui/components/shared/Notice.jsx';
 import {
   FileDropZone,
   FinishPending,
+  ImportFailures,
   ImportHeader,
   ImportRunPanel,
   ProjectNameField,
@@ -418,6 +419,8 @@ export const ImportCldfProject = () => {
             />
 
             {stage === 'done' && finishPending && <FinishPending onRetry={retryFinish} />}
+
+            {stage === 'done' && results && <ImportFailures failures={results.failures} />}
 
             {stage === 'done' && results && (
               <Notice tone="success" className="p-4">

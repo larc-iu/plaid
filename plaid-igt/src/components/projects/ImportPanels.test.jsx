@@ -1,7 +1,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent, all } from '@ui/test/renderComponent.jsx';
-import { FileDropZone, Panel, WarningLog, ImportRunPanel } from './ImportPanels.jsx';
+import {
+  FileDropZone,
+  Panel,
+  WarningLog,
+  ImportRunPanel,
+  ImportFailures,
+} from './ImportPanels.jsx';
 import { NewProjectChooser } from './NewProjectChooser.jsx';
 
 // The wizards' boxed notices wear the shared Notice tones, so a warning in an
@@ -42,6 +48,42 @@ describe('the import wizards’ notices', () => {
     ]);
     expect(view.container.textContent).toContain('1 warning');
     await view.unmount();
+  });
+});
+
+describe('what an import that went through could not do', () => {
+  it('is drawn broken and named a failure, apart from the plain warnings', async () => {
+    const view = await renderComponent(
+      <WarningLog
+        log={[
+          { text: 'Word "Dog" capitalised.', document: 'a.eaf' },
+          {
+            text: '"a": the recording could not be added to it: too large',
+            document: 'a',
+            failed: true,
+          },
+        ]}
+      />,
+    );
+    expect(all(view.container, '[data-tone]').map((n) => n.getAttribute('data-tone'))).toEqual([
+      'error',
+    ]);
+    expect(view.container.querySelector('[data-tone="error"]').textContent).toContain('1 failure');
+    expect(view.container.querySelector('[data-tone="error"]').textContent).toContain('too large');
+    expect(view.container.textContent).toContain('1 warning');
+    expect(view.container.textContent).not.toContain('2 warnings');
+    await view.unmount();
+  });
+
+  it('is the same panel on a screen with no log, and nothing with none', async () => {
+    const view = await renderComponent(<ImportFailures failures={['2 recordings not added.']} />);
+    expect(view.container.querySelector('[data-tone="error"]').textContent).toContain(
+      '2 recordings not added.',
+    );
+    await view.unmount();
+    const none = await renderComponent(<ImportFailures failures={[]} />);
+    expect(none.container.textContent).toBe('');
+    await none.unmount();
   });
 });
 

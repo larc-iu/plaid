@@ -42,7 +42,7 @@ import { NATIVE_OPERATION } from '../../../import/native/plan';
 import { planArchiveImport } from '../../../import/native/run';
 import { ingestLimitsFor } from '../../../import/ingest';
 import { plannedImportProgress } from '../../../import/progress';
-import { FinishPending, ImportRunPanel } from '../ImportPanels';
+import { FinishPending, ImportFailures, ImportRunPanel } from '../ImportPanels';
 
 // How much of the bar reading the project takes. The rest is the import.
 const READ_SHARE = 30;
@@ -157,7 +157,7 @@ export const CopyProjectCard = ({ project }) => {
       onProgress: (p, setProgress) => plannedImportProgress(setProgress)(p),
     });
     if (!res || !mounted.current) return;
-    if (res.warnings?.length || res.finishPending) return;
+    if (res.warnings?.length || res.failures?.length || res.finishPending) return;
     notifySuccess(t('Copied to “{name}”', { name: copyName }));
     navigate(`/projects/${run.projectIdRef.current}`);
   };
@@ -240,6 +240,8 @@ export const CopyProjectCard = ({ project }) => {
               title={t('The copy finished but could not be marked done.')}
             />
           )}
+
+          {done && run.results && <ImportFailures failures={run.results.failures} />}
 
           {done && run.results && run.results.warnings?.length > 0 && (
             <Notice tone="warning" className="p-3">

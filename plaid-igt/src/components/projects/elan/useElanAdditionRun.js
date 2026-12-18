@@ -118,7 +118,8 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
         proposeServiceDefaults,
         vocabulary,
       });
-      const onWarning = (text, { document }) => setLog((l) => [...l, { text, document }]);
+      const onWarning = (text, { document, failed = false }) =>
+        setLog((l) => [...l, { text, document, failed }]);
       for (const w of structure.warnings) onWarning(w.text, w);
       const sourceOf = new Map(structure.documents.map((d, i) => [d.id, structure.sources[i]]));
       const ingested = await ingestStructure(client, structure, {
@@ -173,10 +174,19 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
         // made before it.
         documents: made.current.map((d) => d.name),
         warnings: [...structure.warnings.map((w) => w.text), ...ingested.warnings],
+        failures: ingested.failures,
       };
       setResults(res);
       setStatus('done');
-      if (res.warnings.length) {
+      if (res.failures.length) {
+        // A recording not added: the documents went in, not all of it.
+        notifyError(
+          t('Imported with {n, plural, one {# failure} other {# failures}}.', {
+            n: res.failures.length,
+          }),
+          t('Import finished'),
+        );
+      } else if (res.warnings.length) {
         notifyWarning(
           t('Imported with {n, plural, one {# warning} other {# warnings}}.', {
             n: res.warnings.length,

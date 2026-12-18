@@ -540,6 +540,7 @@ describe('a planned import', () => {
       return null;
     };
     const view = await renderComponent(<Page />);
+    vi.clearAllMocks();
     await view.step(async () => {
       await hook.start({
         planned: structure('p1'),
@@ -548,8 +549,12 @@ describe('a planned import', () => {
     });
     expect(hook.stage).toBe('done');
     expect(hook.projectIdRef.current).toBe('p1');
-    expect(hook.results.warnings).toContain('1 recording not added.');
+    expect(hook.results.failures).toEqual(['1 recording not added.']);
     expect(hook.unfinished).toBeNull();
+    // Named a failure, in the error tone.
+    const { notifyError, notifyWarning } = await import('@/utils/feedback');
+    expect(notifyError).toHaveBeenLastCalledWith('Imported with 1 failure.', 'Import finished');
+    expect(notifyWarning).not.toHaveBeenCalled();
   });
 
   it('failing in its one request leaves nothing to name', async () => {

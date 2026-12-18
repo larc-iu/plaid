@@ -10,6 +10,7 @@ import { Button } from '@ui/components/ui/button';
 import {
   FileDropZone,
   FinishPending,
+  ImportFailures,
   ImportHeader,
   ImportRunPanel,
   ProjectNameField,
@@ -183,6 +184,8 @@ export const ImportNativeProject = () => {
             />
 
             {stage === 'done' && finishPending && <FinishPending onRetry={retryFinish} />}
+
+            {stage === 'done' && results && <ImportFailures failures={results.failures} />}
 
             {stage === 'done' && results && (
               <Notice tone="success" className="p-4">

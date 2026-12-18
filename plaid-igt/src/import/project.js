@@ -232,6 +232,8 @@ export async function finishDocument({
   progress = () => {},
   check = () => {},
   warnings,
+  // Where a recording that did not go up is said, `warnings` if none.
+  failures = warnings,
 }) {
   const mixing = tracks?.length >= 2 && mix ? tracks : null;
   if (!media && !mixing) return false;
@@ -246,7 +248,7 @@ export async function finishDocument({
         warnings?.push(convertedNote([{ name: ready.file.name, from: ready.convertedFrom }]));
       }
       if (ready.refused) {
-        warnings?.push(t('"{name}": {reason} Not uploaded.', { name, reason: ready.refused }));
+        failures?.push(t('"{name}": {reason} Not uploaded.', { name, reason: ready.refused }));
       }
       recording.file = ready.refused ? null : ready.file;
     }
@@ -255,7 +257,7 @@ export async function finishDocument({
     await uploadRecording(client, documentId, name, { ...recording, onProgress });
     return true;
   } catch (err) {
-    warnings?.push(mediaFailedNote(name, await mediaUploadFailure(client, err)));
+    failures?.push(mediaFailedNote(name, await mediaUploadFailure(client, err)));
     return false;
   }
 }

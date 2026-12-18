@@ -143,10 +143,17 @@ export function useProjectImportRun({ client, kind, notify = true }) {
       setResults(res);
       setStage('done');
       const warnings = res.warnings?.length ?? 0;
+      const failures = res.failures?.length ?? 0;
       if (!notify) {
         // The screen says it.
       } else if (!cleared) {
         notifyError(t('The import finished but could not be marked done.'), t('Import finished'));
+      } else if (failures) {
+        // A recording not added: the import went through, but not all of it.
+        notifyError(
+          t('Imported with {n, plural, one {# failure} other {# failures}}.', { n: failures }),
+          t('Import finished'),
+        );
       } else if (warnings) {
         notifyWarning(
           t('Imported with {n, plural, one {# warning} other {# warnings}}.', { n: warnings }),
