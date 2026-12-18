@@ -135,10 +135,9 @@ export function tierSchema(eaf, canonical = null) {
       // tier depends on its parent, and some tools write one on a top tier
       // all the same (a DoReCo file cut by script gives its `ref` tier
       // Symbolic_Association), which left the file with no sentence tier to
-      // suggest.
-      const declared = stereotypeOf(eaf, tier);
-      const timedTop = !parent && tier.annotations.some((a) => a.kind === 'alignable');
-      const stereotype = timedTop ? null : declared;
+      // suggest. Any tier of the row decides (all speakers' together, an
+      // empty one first among them), below.
+      const stereotype = stereotypeOf(eaf, tier);
       node = {
         key,
         baseName: nameOf(tier),
@@ -162,6 +161,10 @@ export function tierSchema(eaf, canonical = null) {
     node.refs.push(refOf(eaf.fileName, tier.id));
     node.annotationCount += tier.annotations.length;
     node.filledCount += tier.annotations.filter((a) => String(a.value ?? '').trim()).length;
+    if (!parent && tier.annotations.some((a) => a.kind === 'alignable')) {
+      node.stereotype = null;
+      node.alignable = isAlignableStereotype(null);
+    }
   }
 
   return orderTree([...nodes.values()]);

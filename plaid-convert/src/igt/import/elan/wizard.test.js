@@ -1216,6 +1216,21 @@ describe('a top tier whose type declares a constraint', () => {
     const q = questionsOf(w).find((x) => x.kind === QUESTION.SENTENCES);
     expect(q.value).toBe(keyOf(w, 'ref'));
   });
+
+  it('is so when any speaker’s tier of the row carries times, an empty one first', () => {
+    const two = xml
+      .replace(
+        '<TIER TIER_ID="ref" LINGUISTIC_TYPE_REF="ref">',
+        '<TIER TIER_ID="ref@A" PARTICIPANT="A" LINGUISTIC_TYPE_REF="ref"></TIER>\n<TIER TIER_ID="ref@B" PARTICIPANT="B" LINGUISTIC_TYPE_REF="ref">',
+      )
+      .replace(
+        'TIER_ID="tx" PARENT_REF="ref"',
+        'TIER_ID="tx@B" PARTICIPANT="B" PARENT_REF="ref@B"',
+      );
+    const w = addFiles(startWizard(), [readEaf(two, 'cut.eaf')]);
+    const q = questionsOf(w).find((x) => x.kind === QUESTION.SENTENCES);
+    expect(q.value).toBe(keyOf(w, 'ref'));
+  });
 });
 
 describe('a later layout asked what an earlier one was', () => {
