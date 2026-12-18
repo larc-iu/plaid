@@ -98,10 +98,9 @@ describe('a request', () => {
     t = setRow(t, row(t, 'ps').key, { becomes: B.OUT });
     const r = turnRequest(t);
     expect(r.data.tiers.find((x) => x.tier === 'ps').fixed).toBe(true);
-    const each = r.schema.properties.set.items.anyOf;
-    expect(each.map((x) => x.properties.tier.const)).toEqual(r.data.tiers.map((x) => x.id));
-    // Each tier's settings as the schema says them: those its place may offer.
-    expect(each.map((x) => x.properties.becomes.enum)).toEqual(r.data.tiers.map((x) => x.choices));
+    expect(r.schema.properties.set.items.properties.tier.enum).toEqual(
+      r.data.tiers.map((x) => x.id),
+    );
   });
 
   it('is about one set of files with the same tiers, naming a few of them', () => {
@@ -465,9 +464,7 @@ ${speaker('B', wordEaf('B'))}
     const ps = r.data.tiers.find((x) => x.tier === 'ps');
     expect(ps).toMatchObject({ speakers: 2, becomes: 'on every word' });
     expect(ps.choices).toContain('leave out');
-    expect(r.schema.properties.set.items.anyOf.map((x) => x.properties.tier.const)).toContain(
-      ps.id,
-    );
+    expect(r.schema.properties.set.items.properties.tier.enum).toContain(ps.id);
     const got = applyTurn(t, { say: 'x', set: [{ tier: ps.id, becomes: 'leave out' }] }, r);
     expect(got.set.map((x) => [x.tier, x.becomes])).toEqual([['ps', B.OUT]]);
     expect(row(got.table, 'ps')).toMatchObject({ becomes: B.OUT, by: BY.ASSISTANT });

@@ -233,20 +233,17 @@ export function turnRequest(
         type: 'array',
         items: {
           type: 'object',
-          // Every tier shown, the person's too, each with the settings its
-          // place may offer once the tiers above it are set (possibleChoices):
-          // one that cannot be set as answered is said so on the page
-          // (applyTurn's `dropped`).
-          anyOf: rows.map((r) => ({
-            type: 'object',
-            properties: {
-              tier: { type: 'string', const: idOf.get(r.key) },
-              becomes: { type: 'string', enum: possibleChoices(r).map((c) => VALUE_OF[c]) },
-              name: { type: 'string', maxLength: NAME_CHARS },
-            },
-            required: ['tier', 'becomes'],
-            additionalProperties: false,
-          })),
+          properties: {
+            // Every tier shown, the person's too: one that cannot be set as
+            // answered is said so on the page (applyTurn's `dropped`). What
+            // each tier may become is its `choices` in the data: the
+            // service's check knows no per-tier schema (anyOf).
+            tier: { type: 'string', enum: rows.map((r) => idOf.get(r.key)) },
+            becomes: { type: 'string', enum: Object.values(VALUE_OF) },
+            name: { type: 'string', maxLength: NAME_CHARS },
+          },
+          required: ['tier', 'becomes'],
+          additionalProperties: false,
         },
       },
       noticed: {
