@@ -317,12 +317,15 @@ const tokenSteps = [
     // Last, a word's only morpheme whose form is then the word's text, and on
     // which no field holds a value once trimmed, is no analysis: the import
     // leaves that word unanalyzed. So a word with no stored morpheme comes back
-    // with one only when its text begins with - or =.
+    // with one only when its text begins or ends with - or =.
     //
     // A stored morpheme with no form comes back with its word's text as its
-    // form. Then EVERY stored form comes back trimmed and with one leading -
-    // or = taken off it. A form set here from the word's text goes through that
-    // too, since by then it is a form like any other.
+    // form. Then EVERY stored form comes back trimmed and with one leading
+    // and one trailing - or = taken off it (readMorphForm, which reads a
+    // leading = as an enclitic and, with no leading joint, a trailing = as a
+    // proclitic: so a stored "s=" comes back "s"). A form set here from the
+    // word's text goes through that too, since by then it is a form like any
+    // other.
     //
     // Why every form and not only the first. The export writes the joint the
     // chain calls for in front of a non-initial morpheme, and the import takes
@@ -335,8 +338,17 @@ const tokenSteps = [
     // answer is the stored form less one leading joint, whatever its place in
     // the word. This read as "the first morpheme only" until `bb fidelity` ran
     // the round trip against a real core.
+    //
+    // A word's only morpheme with no value is no analysis when its form, so
+    // read, is the word's text and the reading gave it no type, or when what
+    // was written is the word's text, joint and all (a truncated "go-").
     apply(expected, actual, ctx) {
-      const firstMarker = /^[-=]/;
+      const read = (value) => {
+        const [, lead, form, trail] = /^([-=]?)(.*?)([-=]?)$/s.exec(String(value).trim());
+        const typed = lead === '=' || (!lead && trail === '=');
+        return { form: form.trim(), typed };
+      };
+      const written = new Map();
       for (const d of docs(expected)) {
         const stored = new Map();
         for (const m of tokensIn(d, 'morpheme')) {
@@ -355,14 +367,16 @@ const tokenSteps = [
               begin: w.begin,
               end: w.end,
               precedence: 1,
-              metadata: { form: text.trim().replace(firstMarker, '') },
+              metadata: { form: read(text).form },
             });
             continue;
           }
           morphemes.forEach((m) => {
             if (!('form' in m.metadata)) m.metadata.form = text;
             if (typeof m.metadata.form !== 'string') return;
-            m.metadata.form = m.metadata.form.trim().replace(firstMarker, '');
+            const r = read(m.metadata.form);
+            written.set(m, { raw: m.metadata.form.trim(), typed: r.typed });
+            m.metadata.form = r.form;
           });
         }
         const valued = new Set(
@@ -372,7 +386,9 @@ const tokenSteps = [
         for (const { word, morphemes } of wordsWithMorphemes(d)) {
           const [only] = morphemes;
           if (morphemes.length !== 1 || valued.has(only.key)) continue;
-          if (only.metadata.form === surface(d, word)) bare.add(only);
+          const text = surface(d, word);
+          const w = written.get(only);
+          if ((!w?.typed && only.metadata.form === text) || w?.raw === text.trim()) bare.add(only);
         }
         removeTokens(expected, d, (t) => bare.has(t));
       }
