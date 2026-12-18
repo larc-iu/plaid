@@ -163,6 +163,8 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
       const res = {
         ...structure.results,
         recordingsAdded: structure.results.recordingsAdded + ingested.recordingsAdded,
+        // The names of the documents it made.
+        documents: structure.documents.map((d) => d.name),
         warnings: [...structure.warnings.map((w) => w.text), ...ingested.warnings],
       };
       setResults(res);

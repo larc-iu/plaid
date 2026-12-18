@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { serviceCache } from '@ui/components/assistant/jobs.js';
 
@@ -7,8 +7,8 @@ import { serviceCache } from '@ui/components/assistant/jobs.js';
 // the Files step with None beside it, each turn one fill request whose
 // answers show in a list and in the preview before Yes, Yes on to Review, No
 // to the plain step, a reply that makes a second turn, a failed turn, a
-// stopped one, and no choice at all with no assistant online. Nothing is
-// imported.
+// stopped one, and no choice at all with no assistant online. The import
+// itself is faked: what the finished import shows of what the turns noticed.
 
 const requests = vi.hoisted(() => ({ list: [], answers: [], fail: null, hold: false }));
 const services = vi.hoisted(() => ({ list: [] }));
@@ -61,6 +61,20 @@ vi.mock('../../../domain/fieldInventory', () => ({
 }));
 vi.mock('../../../export/exportLayers', () => ({
   discoverExportLayers: () => ({ fieldLangs: {} }),
+}));
+vi.mock('../../../import/ingest', async (real) => ({
+  ...(await real()),
+  splitForIngest: () => [],
+  ingestStructure: async () => ({ recordingsAdded: 0, warnings: [] }),
+}));
+vi.mock('../../../import/elan/plan', async (real) => ({
+  ...(await real()),
+  planElanAddition: () => ({
+    documents: [{ name: 'a' }],
+    sources: ['a.eaf'],
+    warnings: [],
+    results: { imported: 1, redone: 0, copied: 0, skipped: 0, done: 0, recordingsAdded: 0 },
+  }),
 }));
 vi.mock('@/domain/igtConfig', async (real) => ({ ...(await real()), readImportState: () => null }));
 vi.mock('@/utils/tokenizationUtils', async (real) => ({
@@ -129,11 +143,21 @@ const checked = () =>
 const choice = () => view.container.querySelector('select');
 const proposed = () => [...card().querySelectorAll('li')].map((li) => li.textContent);
 
+// Where a link from the finished import lands: the address and the first
+// message it handed over.
+const Landed = () => {
+  const location = useLocation();
+  return (
+    <p data-landed={`${location.pathname}${location.search}`}>{location.state?.assistantDraft}</p>
+  );
+};
+
 const open = async () => {
   view = await renderComponent(
     <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
       <Routes>
         <Route path="/projects/:projectId/import-elan" element={<ImportElanWizard />} />
+        <Route path="/projects/:projectId" element={<Landed />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -400,5 +424,82 @@ describe('the assistant in the ELAN wizard', () => {
     await press('Back');
     expect(title()).toBe('Sentences');
     expect(text()).not.toContain('The assistant gave no answer.');
+  });
+
+  describe('what the turns noticed, on the finished import', () => {
+    const PAUSE = { what: 'Pause marks stand as words', example: '<p:>' };
+    const MIXED = { what: 'Two languages in one tier', example: 'hello amigos' };
+    const link = (name) =>
+      [...view.container.querySelectorAll('a')].find((a) => a.textContent.trim() === name);
+    const importAll = async () => {
+      await press('Yes');
+      await press('Yes');
+      await press('Import 1 document');
+      await view.step(async () => {
+        for (let i = 0; i < 50 && !text().includes('Import complete'); i += 1) await settle();
+      });
+    };
+
+    it('lists the latest of each layout and links to the Assistant tab with a first message', async () => {
+      requests.answers = [
+        (data) => ({ ...FIRST(data), noticed: [PAUSE, MIXED] }),
+        // A later turn about the same files: its list replaces the first.
+        (data) => ({ ...SECOND(data), noticed: [PAUSE] }),
+      ];
+      await open();
+      await press('Next');
+      // Never shown during the turns.
+      expect(text()).not.toContain('Pause marks');
+      await importAll();
+      expect(text()).toContain('To clean up');
+      expect(text()).toContain('Pause marks stand as words: “<p:>”');
+      expect(text()).not.toContain('Two languages');
+      const clean = link('Clean up');
+      expect(clean.getAttribute('href')).toBe('/projects/p1?tab=assistant');
+      // Clean up is the first action, Open project beside it.
+      expect(link('Open project').className).toContain('border');
+      await view.step(async () => {
+        clean.click();
+        await settle();
+      });
+      const landed = view.container.querySelector('[data-landed]');
+      expect(landed.dataset.landed).toBe('/projects/p1?tab=assistant');
+      expect(landed.textContent).toBe(
+        'Help me clean up a, a document just imported from ELAN.\nWhat looks odd:\n- Pause marks stand as words: “<p:>”',
+      );
+    });
+
+    it('keeps what was noticed with Choose myself', async () => {
+      requests.answers = [(data) => ({ ...FIRST(data), noticed: [PAUSE] })];
+      await open();
+      await press('Next');
+      await view.step(async () => {
+        [...view.container.querySelectorAll('button')]
+          .find((b) => b.textContent.trim() === 'Choose myself')
+          .click();
+        await settle();
+      });
+      for (let i = 0; i < 10 && title() !== 'Review'; i += 1) await press('Next');
+      await press('Import 1 document');
+      await view.step(async () => {
+        for (let i = 0; i < 50 && !text().includes('Import complete'); i += 1) await settle();
+      });
+      expect(text()).toContain('Pause marks stand as words: “<p:>”');
+      expect(link('Clean up')).toBeDefined();
+    });
+
+    it('shows the finished import as before when nothing was noticed', async () => {
+      requests.answers = [
+        (data) => ({ ...FIRST(data), noticed: [] }),
+        (data) => ({ ...SECOND(data), noticed: [] }),
+      ];
+      await open();
+      await press('Next');
+      await importAll();
+      expect(text()).toContain('Import complete');
+      expect(text()).not.toContain('To clean up');
+      expect(link('Clean up')).toBeUndefined();
+      expect(link('Open project').className).not.toContain('border');
+    });
   });
 });

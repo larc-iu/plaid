@@ -293,7 +293,7 @@ function replay(w, { upTo = null } = {}) {
     const own = rows.filter((r) => mine.has(r.key));
     const files = group.files.map((f) => f.fileName);
     const layout = layoutId(group);
-    const base = { group: gi, groups: groups.length, files };
+    const base = { group: gi, groups: groups.length, files, layout };
     const has = (role) => own.find((r) => roles[r.key] === role) ?? null;
 
     // The sentences.
@@ -510,8 +510,8 @@ const splitId = (id) => {
  * its `preselected` answer and its `value` (the answer given if it still
  * fits, else the preselected one). Every question has `id` and `kind`. The
  * sentences, words and morphemes questions and the tier questions also
- * have `group`, `groups` and `files` (the layout they are asked for and its
- * files). Their candidates, and a tier question itself, carry the tier:
+ * have `group`, `groups`, `files` and `layout` (the layout they are asked
+ * for, its files, and its short name, which stays while its tiers do). Their candidates, and a tier question itself, carry the tier:
  * `row`, `tier` (its name in the files), `count` and `examples`. A tier
  * question has `level` ('Sentence', 'Word', 'Morpheme' or null), and its
  * candidates are `{role, name}`, `new: true` on the one a person may rename,

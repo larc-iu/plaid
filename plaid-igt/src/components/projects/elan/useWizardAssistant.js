@@ -13,6 +13,11 @@
 // A turn that fails, or brings nothing that fits, says so in one line on the
 // plain step of the next open question. Nothing is retried. Once no question
 // is open the wizard goes to Review, which is the person's.
+//
+// A turn may also list things in the files that look like they need cleaning.
+// The latest list of each layout is kept, through No and Choose myself, and
+// none once None is chosen. The finished import offers them to the project's
+// assistant (ElanCleanup.jsx).
 
 import { useEffect, useRef, useState } from 'react';
 import { askFill, useFillAssistants } from '@ui/components/assistant/fill.js';
@@ -23,6 +28,8 @@ import {
   applyTurn,
   earliest,
   furthest,
+  keepNoticed,
+  noticedNow,
   openQuestions,
   personEntry,
   turnEntry,
@@ -55,6 +62,8 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
   // The step a failed turn left the person on, where the line says so.
   const [failedAt, setFailedAt] = useState(null);
   const conversation = useRef([]);
+  // What the turns noticed, the latest list of each layout (keepNoticed).
+  const [noticed, setNoticed] = useState({});
   const out = useRef(null);
   useEffect(() => () => out.current?.abort(), []);
   // The failure line is for the step it left the person on, once.
@@ -115,6 +124,7 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
       return;
     }
     conversation.current = [...conversation.current, turnEntry(got)];
+    setNoticed((byLayout) => keepNoticed(byLayout, got));
     setWizard(got.wizard);
     setTurn({
       say: got.say,
@@ -137,7 +147,12 @@ export function useWizardAssistant({ client, projectId, wizard, setWizard }) {
   return {
     assistants,
     service,
-    choose: (id) => setChosen(id),
+    choose: (id) => {
+      setChosen(id);
+      if (id === NO_ASSISTANT) setNoticed({});
+    },
+    /** What the turns noticed about the files the wizard has now. */
+    noticed: Object.keys(noticed).length ? noticedNow(noticed, wizard) : [],
     leading,
     turn,
     failed: !leading && failedAt != null && failedAt === wizard.at,

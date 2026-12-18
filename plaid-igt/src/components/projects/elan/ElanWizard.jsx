@@ -48,7 +48,8 @@ import { AssistantMark } from '@ui/components/assistant/PlaidMarks.jsx';
 import { useElanAdditionRun } from './useElanAdditionRun';
 import { useImportVocabulary } from './useImportVocabulary';
 import { glossFieldOf } from '@/import/analysisVocabulary';
-import { AdditionDone, AdditionStatus } from './ElanAdditionRun.jsx';
+import { AdditionStatus } from './ElanAdditionRun.jsx';
+import { ElanDone } from './ElanCleanup.jsx';
 import { useMediaDurations } from './useMediaDurations';
 import { useMediaSampleRates } from './useMediaSampleRates';
 import { useRecordingConversion } from './useRecordingConversion';
@@ -773,7 +774,15 @@ export const ElanWizard = ({ client, project, onProject, newProject = false }) =
   };
 
   if (run.status === 'done' && run.results) {
-    return <AdditionDone run={run} projectHref={projectHref} />;
+    return (
+      <ElanDone
+        run={run}
+        projectHref={projectHref}
+        client={client}
+        projectId={projectId}
+        noticed={helper.noticed}
+      />
+    );
   }
 
   // The document the preview shows: of the layout the assistant's turn is

@@ -1,0 +1,79 @@
+// What the wizard's assistant noticed in the files, on the finished import:
+// each thing with one example, and a link to the project's Assistant tab with
+// a first message written from them, for the person to send there. The
+// wizard's assistant never edits data: a cleanup goes through the project's
+// assistant and its plans. With no assistant online for the project, the
+// lines alone. The assistant's words in its turns are never read for this:
+// the lines come from its structured list (wizardTurn.js `noticed`).
+
+import { Link } from 'react-router-dom';
+import { Button } from '@ui/components/ui/button';
+import { AssistantMark } from '@ui/components/assistant/PlaidMarks.jsx';
+import { assistantOffered } from '@ui/components/assistant/assistantGate.js';
+import { assistantDraftState } from '@ui/components/assistant/conversationParam.js';
+import { useAssistantAvailable } from '@ui/components/assistant/useAssistantAvailable.js';
+import { IGT_ASSISTANT, assistantTabPath } from '../assistant/adapter.js';
+import { AdditionDone } from './ElanAdditionRun.jsx';
+import { t } from '@ui/lib/i18n.js';
+
+// The most document names the message gives, then how many more.
+const NAMED = 5;
+
+const line = (x) => t('{what}: “{example}”', { what: x.what, example: x.example });
+
+// The first message, in the interface's language: the documents, then each
+// thing noticed on a line of its own.
+function firstMessage(noticed, documents) {
+  const names =
+    documents.length > NAMED
+      ? t('{files} and {n} more', {
+          files: documents.slice(0, NAMED).join(', '),
+          n: documents.length - NAMED,
+        })
+      : documents.join(', ');
+  const head = t(
+    '{n, plural, one {Help me clean up {documents}, a document just imported from ELAN.} other {Help me clean up {documents}, documents just imported from ELAN.}}',
+    { n: documents.length, documents: names },
+  );
+  return [head, t('What looks odd:'), ...noticed.map((x) => `- ${line(x)}`)].join('\n');
+}
+
+/**
+ * The finished import of the wizard: AdditionDone, and under its result what
+ * the assistant noticed, with Clean up as the page's first action when the
+ * project's assistant is online. With nothing noticed, AdditionDone alone.
+ *
+ * @param noticed  [{what, example}]
+ */
+export const ElanDone = ({ run, projectHref, client, projectId, noticed }) => {
+  const available = useAssistantAvailable(client, projectId, IGT_ASSISTANT.app);
+  if (!noticed.length) return <AdditionDone run={run} projectHref={projectHref} />;
+  const offered = assistantOffered(projectId, available);
+  return (
+    <AdditionDone run={run} projectHref={projectHref} quiet={offered}>
+      <section className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <AssistantMark className="h-4 w-4" />
+          {t('To clean up')}
+        </h2>
+        <ul className="flex flex-col gap-1 text-sm">
+          {noticed.map((x, i) => (
+            <li key={i}>{line(x)}</li>
+          ))}
+        </ul>
+        {offered && (
+          <div>
+            <Button asChild>
+              <Link
+                to={assistantTabPath(projectId)}
+                state={assistantDraftState(firstMessage(noticed, run.results.documents ?? []))}
+              >
+                {t('Clean up')}
+              </Link>
+            </Button>
+          </div>
+        )}
+      </section>
+    </AdditionDone>
+  );
+};

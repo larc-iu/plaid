@@ -40,8 +40,12 @@ export const AdditionStatus = ({ run }) => (
   </>
 );
 
-/** What a whole run made, and the way to the project. */
-export const AdditionDone = ({ run, projectHref }) => (
+/**
+ * What a whole run made, and the way to the project. `children` go under the
+ * result, and with `quiet` the way to the project is not the page's first
+ * action (one among them is).
+ */
+export const AdditionDone = ({ run, projectHref, children = null, quiet = false }) => (
   <div className="flex flex-col gap-4">
     <Panel tone="success" title={t('Import complete')}>
       <p className="mt-1 text-xs">{elanTally(run.results)}</p>
@@ -64,8 +68,9 @@ export const AdditionDone = ({ run, projectHref }) => (
         </Panel>
       )
     )}
+    {children}
     <div>
-      <Button asChild>
+      <Button asChild variant={quiet ? 'outline' : 'default'}>
         <Link to={projectHref}>{t('Open project')}</Link>
       </Button>
     </div>

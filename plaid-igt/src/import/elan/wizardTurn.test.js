@@ -9,7 +9,12 @@ import {
   requestChars,
   CONVERSATION_ENTRIES,
   EXAMPLE_CHARS,
+  keepNoticed,
   NAME_CHARS,
+  NOTICED_CHARS,
+  NOTICED_EXAMPLE_CHARS,
+  NOTICED_ITEMS,
+  noticedNow,
   openQuestions,
   personEntry,
   SAY_CHARS,
@@ -106,7 +111,7 @@ describe('the request', () => {
       expect.arrayContaining(['t1', 'none', 'skip', 'sentence field', 'sentences']),
     );
     expect(r.schema.properties.say.maxLength).toBe(SAY_CHARS);
-    expect(r.schema.required).toEqual(['say', 'answers']);
+    expect(r.schema.required).toEqual(['say', 'answers', 'noticed']);
   });
 
   it('cuts long example values', () => {
@@ -681,5 +686,81 @@ describe('the gloss', () => {
     const got = applyTurn(w, { say: '', answers: [{ question: qid(r, 'ps'), value: 'gloss' }] }, r);
     // Nothing that fits: a failed turn.
     expect(got).toBeNull();
+  });
+});
+
+describe('what the assistant noticed', () => {
+  const pause = { what: 'Pause marks stand as words', example: '<p:>' };
+  const marker = { what: 'Markers around words', example: '<<pr>O>' };
+
+  it('is asked for in the schema, capped in number and length, and the prompt says it cannot edit', () => {
+    const r = turnRequest(wizard());
+    const n = r.schema.properties.noticed;
+    expect(n.maxItems).toBe(NOTICED_ITEMS);
+    expect(n.items.required).toEqual(['what', 'example']);
+    expect(n.items.properties.what.maxLength).toBe(NOTICED_CHARS);
+    expect(n.items.properties.example.maxLength).toBe(NOTICED_EXAMPLE_CHARS);
+    expect(n.items.additionalProperties).toBe(false);
+    expect(TURN_TASK).toContain('`noticed`');
+    expect(TURN_TASK).toContain('You cannot change the data yourself');
+  });
+
+  it('comes back cut, without empty or repeated items, and at most NOTICED_ITEMS', () => {
+    const w = wizard();
+    const r = turnRequest(w);
+    const got = applyTurn(
+      w,
+      {
+        say: 'Right?',
+        answers: [],
+        noticed: [
+          pause,
+          { ...pause },
+          { what: ' ', example: 'x' },
+          { what: 'No example', example: '' },
+          { what: 'x'.repeat(NOTICED_CHARS + 9), example: 'y'.repeat(NOTICED_EXAMPLE_CHARS + 9) },
+          'not an object',
+          marker,
+          { what: 'Two languages in ft', example: 'the dogs' },
+          { what: 'One too many', example: 'z' },
+        ],
+      },
+      r,
+    );
+    expect(got.noticed).toHaveLength(NOTICED_ITEMS);
+    expect(got.noticed[0]).toEqual(pause);
+    expect([...got.noticed[1].what]).toHaveLength(NOTICED_CHARS + 1);
+    expect(got.noticed[1].what.endsWith('…')).toBe(true);
+    expect([...got.noticed[1].example]).toHaveLength(NOTICED_EXAMPLE_CHARS + 1);
+    expect(got.noticed.map((x) => x.what)).not.toContain('One too many');
+  });
+
+  it('is none when the answer has no list', () => {
+    const w = wizard();
+    const r = turnRequest(w);
+    expect(applyTurn(w, { say: 'Right?', answers: [] }, r).noticed).toEqual([]);
+    expect(applyTurn(w, { say: 'Right?', answers: [], noticed: 'odd' }, r).noticed).toEqual([]);
+  });
+
+  it('is kept per layout, a later turn for a layout replacing it', () => {
+    const w = twoLayouts();
+    const r1 = turnRequest(w);
+    const t1 = applyTurn(w, { say: 'Right?', answers: asPreselected(r1), noticed: [pause] }, r1);
+    expect(t1.layout).toBe(questionsOf(w).find((q) => q.files?.[0] === 'a.eaf').layout);
+    let kept = keepNoticed({}, t1);
+    const r2 = turnRequest(t1.wizard);
+    const t2 = applyTurn(t1.wizard, { say: 'Right?', answers: [], noticed: [marker] }, r2);
+    expect(t2.layout).not.toBe(t1.layout);
+    kept = keepNoticed(kept, t2);
+    expect(noticedNow(kept, t2.wizard)).toEqual([pause, marker]);
+    // A later turn about the first layout says nothing more: its list goes.
+    kept = keepNoticed(kept, { ...t1, noticed: [] });
+    expect(noticedNow(kept, t2.wizard)).toEqual([marker]);
+  });
+
+  it('leaves out a layout whose files are gone, and says each thing once', () => {
+    const w = twoLayouts();
+    const kept = { gone: [pause], [questionsOf(w)[0].layout]: [marker, marker] };
+    expect(noticedNow(kept, w)).toEqual([marker]);
   });
 });
