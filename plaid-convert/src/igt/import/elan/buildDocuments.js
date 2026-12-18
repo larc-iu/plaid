@@ -705,7 +705,7 @@ export function buildElanDocuments(files, nodes, roles, options = {}) {
  * one line whose count is their sum. Anything else is one line for each
  * distinct text. Each `{text, documents}`, the documents by name, in order.
  */
-export function lossLines(documents) {
+function lossLines(documents) {
   const lines = new Map();
   for (const doc of documents) {
     for (const text of doc.warnings) {
