@@ -209,7 +209,7 @@ export const SentenceBlock = React.memo(function SentenceBlock({
     if (dirty) {
       const ok = await confirm({
         title: t('Leave the text unapplied?'),
-        description: t('What was typed is not stored.'),
+        description: t('Typed text is not stored.'),
         confirmLabel: t('Leave'),
         destructive: true,
         // Focus goes to the graph on Leave and to the text on Cancel, below,

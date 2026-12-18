@@ -127,7 +127,7 @@ export const KEY_ACTIONS = [
     id: 'node.delete',
     scope: 'canvas',
     group: 'node',
-    label: msg('Delete the edge to the parent, with what only it reached'),
+    label: msg('Delete the edge to the parent, with nodes only it reached'),
     keys: ['Shift+Backspace', 'Shift+Delete'],
   },
   {

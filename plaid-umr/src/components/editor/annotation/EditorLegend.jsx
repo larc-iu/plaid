@@ -138,7 +138,7 @@ export const EditorLegend = ({ project, direction = 'ltr' }) => {
       <Row
         title={t('Delete')}
         clauses={[
-          tx('{key} the relation to the parent, with what only it reached', {
+          tx('{key} the relation to the parent, with nodes only it reached', {
             key: k('node.delete'),
           }),
           tx('{key} the node and everything under it', { key: k('node.deleteNode') }),

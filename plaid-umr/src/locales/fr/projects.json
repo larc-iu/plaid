@@ -17,7 +17,7 @@
   "Change the anchor: click words or type their numbers, Escape to finish": "Modifier l’ancrage : cliquer sur des mots ou taper leurs numéros, Échap pour terminer",
   "Change the relation to the parent": "Modifier la relation au parent",
   "Coreference with another node: pick it": "Coréférence avec un autre nœud : le choisir",
-  "Delete the edge to the parent, with what only it reached": "Supprimer l’arête vers le parent, avec ce qu’elle seule atteignait",
+  "Delete the edge to the parent, with nodes only it reached": "Supprimer l’arête vers le parent, avec les nœuds qu’elle seule atteignait",
   "Delete the node and everything under it": "Supprimer le nœud et tout ce qui se trouve dessous",
   "Edit the attributes": "Modifier les attributs",
   "Every UMR layer is set up.": "Toutes les couches UMR sont configurées.",
