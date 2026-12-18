@@ -249,12 +249,9 @@ export function applyTurn(t, reply, request) {
       continue;
     }
     try {
-      next = setRow(
-        next,
-        key,
-        NAMED.has(becomes) && name ? { becomes, name } : { becomes },
-        { by: BY.ASSISTANT },
-      );
+      next = setRow(next, key, NAMED.has(becomes) && name ? { becomes, name } : { becomes }, {
+        by: BY.ASSISTANT,
+      });
     } catch {
       continue;
     }
@@ -282,7 +279,10 @@ export function applyTurn(t, reply, request) {
     }
     next = { ...next, set: s, by };
   }
-  const landed = new Set([...set.map((x) => x.key), ...[...done].filter((k) => !tried.includes(k))]);
+  const landed = new Set([
+    ...set.map((x) => x.key),
+    ...[...done].filter((k) => !tried.includes(k)),
+  ]);
   const dropped = given
     .filter((x) => !landed.has(x.key))
     .map((x) => (x.key && order.has(x.key) ? rowOf(t, x.key).label : String(x.a.tier ?? '')));

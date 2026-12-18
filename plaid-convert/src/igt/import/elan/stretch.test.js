@@ -12,7 +12,9 @@ const file = (slots, tiers) =>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
 <HEADER TIME_UNITS="milliseconds"/>
 <TIME_ORDER>${Object.entries(slots)
-      .map(([id, ms]) => `<TIME_SLOT TIME_SLOT_ID="${id}"${ms == null ? '' : ` TIME_VALUE="${ms}"`}/>`)
+      .map(
+        ([id, ms]) => `<TIME_SLOT TIME_SLOT_ID="${id}"${ms == null ? '' : ` TIME_VALUE="${ms}"`}/>`,
+      )
       .join('')}</TIME_ORDER>
 ${tiers}
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>

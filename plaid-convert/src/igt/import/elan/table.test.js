@@ -81,7 +81,11 @@ describe('the rows', () => {
     let t = tableOf([['a.eaf', eaf()]]);
     t = setRow(t, keyOf(t, 'gl'), { becomes: B.GLOSSES });
     t = setRow(t, keyOf(t, 'wd'), { becomes: B.OUT });
-    expect(row(t, 'mb')).toMatchObject({ becomes: B.OUT, choices: [B.OUT], why: LEFT_OUT.NOT_UNDER });
+    expect(row(t, 'mb')).toMatchObject({
+      becomes: B.OUT,
+      choices: [B.OUT],
+      why: LEFT_OUT.NOT_UNDER,
+    });
     expect(row(t, 'gl')).toMatchObject({ becomes: B.OUT, by: null });
     t = setRow(t, keyOf(t, 'wd'), { becomes: B.WORDS });
     expect(row(t, 'mb').becomes).toBe(B.MORPHEMES);
@@ -98,9 +102,7 @@ describe('the rows', () => {
     t = setRow(t, keyOf(t, 'ps'), { becomes: B.OUT }, { by: BY.ASSISTANT });
     t = setRow(t, keyOf(t, 'ps'), { becomes: B.ON_MORPHEME });
     expect(row(t, 'ps').by).toBe(BY.PERSON);
-    expect(() =>
-      setRow(t, keyOf(t, 'ps'), { becomes: B.ENTRY }, { by: BY.ASSISTANT }),
-    ).toThrow();
+    expect(() => setRow(t, keyOf(t, 'ps'), { becomes: B.ENTRY }, { by: BY.ASSISTANT })).toThrow();
   });
 
   it('keep a name given when the setting changes, and name the glosses after the project’s gloss field', () => {
@@ -291,4 +293,3 @@ describe('a top tier on the very times of the sentences', () => {
     expect(row(t, 'tl').becomes).toBe(B.OUT);
   });
 });
-

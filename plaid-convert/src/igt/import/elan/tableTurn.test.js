@@ -36,8 +36,7 @@ const tableOf = (files) =>
     files.map(([name, text]) => readEaf(text, name)),
   );
 const row = (t, label) => rowsOf(t).find((r) => r.label === label);
-const idOf = (request, label) =>
-  request.data.tiers.find((x) => x.tier === label).id;
+const idOf = (request, label) => request.data.tiers.find((x) => x.tier === label).id;
 
 describe('a request', () => {
   it('gives each tier of the files with its place, examples, choices and setting', () => {
