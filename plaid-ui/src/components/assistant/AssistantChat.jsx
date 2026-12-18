@@ -10,6 +10,7 @@ import { notifyError, notifyWarning } from '../../lib/notify.js';
 import { humanizeError } from '../../lib/errors.js';
 import { saveBlob } from '../../lib/download.js';
 import { AssistantComposer } from './AssistantComposer.jsx';
+import { draftRows } from './draftRows.js';
 import { AssistantMarkdown } from './AssistantMarkdown.jsx';
 import { answeredLast, hidesStopped, retryNote, stoppedIn } from './resume.js';
 import { itemTime } from './itemTime.js';
@@ -242,8 +243,9 @@ export const AssistantChat = ({
   // --- the job in flight for the shown conversation ----------------------
   const [input, setInput] = useState('');
   // A first message was handed over (`fresh.draft`): the box opens to show
-  // it, until a message is sent.
-  const [tall, setTall] = useState(false);
+  // it, its height set once, until a message is sent or another
+  // conversation is opened or started. Null for the usual height.
+  const [tall, setTall] = useState(null);
   // The files picked for the message being typed, each holding its own text
   // until the message is sent. Nothing of them is stored before that: a file
   // picked and then thought better of leaves nothing behind, and the parts are
@@ -413,6 +415,7 @@ export const AssistantChat = ({
     async (id) => {
       if (activeRef.current?.id === id) return;
       const seq = ++openSeq.current;
+      setTall(null);
       const j = jobFor(id);
       if (j) {
         setOpening(null);
@@ -548,6 +551,7 @@ export const AssistantChat = ({
     if (!activeRef.current?.draft || activeRef.current.display.length) {
       setActive(newConversation());
       setInput('');
+      setTall(null);
     }
     if (convIdRef.current) setConvId(null);
     inputRef.current?.focus();
@@ -563,7 +567,7 @@ export const AssistantChat = ({
     startNew();
     if (typeof fresh.draft === 'string') {
       setInput(fresh.draft);
-      setTall(true);
+      setTall(draftRows(fresh.draft));
     }
     onFreshTaken?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -734,7 +738,7 @@ export const AssistantChat = ({
       if (activeRef.current?.id !== base.id) return;
     }
     setInput('');
-    setTall(false);
+    setTall(null);
     setAttachments([]);
     onClearFocus?.();
     // The display item carries the place as data, for the chip on the message.
@@ -1360,7 +1364,7 @@ export const AssistantChat = ({
           choice={choice}
           text={input}
           setText={setInput}
-          tall={tall}
+          rows={tall ?? undefined}
           inputRef={inputRef}
           canSend={canSend}
           pendingPlan={pendingPlan}

@@ -13,10 +13,10 @@ vi.mock('../../lib/notify.js', () => ({
 
 const { MemoryRouter } = await import('react-router-dom');
 const { renderComponent } = await import('../../test/renderComponent.jsx');
-const { ADAPTER, chatClient, flush } = await import('../../test/assistantChat.jsx');
+const { ADAPTER, chatClient, flush, typeAndSend } = await import('../../test/assistantChat.jsx');
 const { AssistantTab } = await import('./AssistantTab.jsx');
 const { assistantDraftState } = await import('./conversationParam.js');
-const { DRAFT_ROWS } = await import('./AssistantComposer.jsx');
+const { DRAFT_ROWS } = await import('./draftRows.js');
 const { jobs, lastOpen, serviceCache } = await import('./jobs.js');
 
 const mount = (client, state) =>
@@ -67,6 +67,34 @@ describe('a first message handed to the Assistant tab', () => {
     await flush(n, 10);
     expect(Number(box(n).getAttribute('rows'))).toBe(DRAFT_ROWS);
     await n.unmount();
+  });
+
+  it('sets the box’s height once: typing keeps it, and after a send it is the usual', async () => {
+    const long = Array.from({ length: 30 }, (_, i) => `- line ${i}`).join('\n');
+    const m = await mount(chatClient({}), assistantDraftState(long));
+    await flush(m, 10);
+    const rows = () => Number(box(m).getAttribute('rows'));
+    expect(rows()).toBe(DRAFT_ROWS);
+    await m.step(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(
+        box(m),
+        'short',
+      );
+      box(m).dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(rows()).toBe(DRAFT_ROWS);
+    await typeAndSend(m, 'short');
+    await flush(m, 10);
+    expect(rows()).toBe(2);
+    await m.step(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(
+        box(m),
+        long,
+      );
+      box(m).dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(rows()).toBe(2);
+    await m.unmount();
   });
 
   it('is not there when the link handed none', async () => {
