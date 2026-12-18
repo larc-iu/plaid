@@ -1557,6 +1557,39 @@ function buildGroup(files, nodes, roles, options = {}) {
         );
       }
     }
+    // A sentence that is only a mark, of no letter or digit or all in angle
+    // brackets as a pause mark ("<p:>") is, is kept as it is, and said, with
+    // the marks it is made of.
+    const markOnly = utterances.filter((u) => {
+      const text = (u.rebuilt ? u.rebuilt.text : String(u.ann.value ?? '')).trim();
+      return !/[\p{L}\p{N}]/u.test(text) || /^<[^<>]*>$/u.test(text);
+    });
+    if (markOnly.length) {
+      const markTiers = [...new Set(markOnly.map((u) => u.tier.id))];
+      const marks = [
+        ...new Set(
+          markOnly.map((u) => (u.rebuilt ? u.rebuilt.text : String(u.ann.value ?? '')).trim()),
+        ),
+      ];
+      docWarnings.push(
+        change(
+          message(
+            '{n, plural, one {# sentence is} other {# sentences are}} only a mark, such as {marks}, on {tierCount, plural, one {the tier} other {the tiers}} {tiers}.',
+            {
+              n: markOnly.length,
+              marks: marks
+                .slice(0, 3)
+                .map((m) => `"${m}"`)
+                .join(', '),
+              tierCount: markTiers.length,
+              tiers: markTiers.map((id) => `"${id}"`).join(', '),
+            },
+          ),
+          CHANGE.MARKS_ONLY,
+          { n: markOnly.length, names: markTiers },
+        ),
+      );
+    }
     if (unplacedWords) {
       docWarnings.push(
         change(

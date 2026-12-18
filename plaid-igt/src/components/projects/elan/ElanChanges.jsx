@@ -71,6 +71,11 @@ const LINE = {
       { n },
     ),
   [CHANGE.ANNOTATORS]: () => t('Annotator names not imported'),
+  [CHANGE.MARKS_ONLY]: (n) =>
+    t(
+      '{n, plural, one {# sentence that is only a mark, such as a pause} other {# sentences that are only a mark, such as a pause}}',
+      { n },
+    ),
   [CHANGE.NO_RECORDING]: (n) =>
     t('{n, plural, one {# file without recording} other {# files without recording}}', { n }),
   [CHANGE.RECORDINGS_NOT_CHOSEN]: (n) =>

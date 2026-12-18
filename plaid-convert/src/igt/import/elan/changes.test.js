@@ -24,6 +24,21 @@ const eaf = (name) => `<?xml version="1.0" encoding="UTF-8"?>
 </ANNOTATION_DOCUMENT>`;
 
 describe('the changes of an import', () => {
+  it('says the sentences that are only a mark, such as a pause, as a note', () => {
+    const paused = eaf('a')
+      .replace("timed('a2'", '')
+      .replace(
+        '<ANNOTATION_VALUE></ANNOTATION_VALUE>',
+        '<ANNOTATION_VALUE>&lt;p:&gt;</ANNOTATION_VALUE>',
+      );
+    const files = [readEaf(paused, 'a.eaf')];
+    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
+    const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
+    const marks = buildChanges(build).find((c) => c.kind === CHANGE.MARKS_ONLY);
+    expect(marks).toMatchObject({ note: true, n: 1, items: [{ names: ['tx'], n: 1 }] });
+    expect(build.documents[0].body).toContain('<p:>');
+  });
+
   it('says each kind once, summed over the files, the notes last', () => {
     const files = ['a', 'b', 'c'].map((n) => readEaf(eaf(n), `${n}.eaf`));
     const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
