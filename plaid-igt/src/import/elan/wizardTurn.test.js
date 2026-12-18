@@ -715,6 +715,12 @@ describe('the gloss', () => {
   });
 });
 
+describe('the morpheme type', () => {
+  it('is described by the values it has, and what it gives the vocabulary', () => {
+    expect(TURN_TASK).toContain('morpheme type: values such as "stem", "prefix" or "proclitic"');
+  });
+});
+
 describe('the part of speech', () => {
   it('is offered beside the gloss under the morphemes, never preselected, and the prompt says what it is', () => {
     const r = turnRequest(wizard());
