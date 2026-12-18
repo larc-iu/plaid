@@ -193,7 +193,7 @@ function applySchema(s, result, { skipEmptyTiers = false, namesFor = newFieldNam
  * them is decided.
  */
 export function adoptBatch(s, parsed, options) {
-  const result = compareSchemas(parsed, null, options?.defaults);
+  const result = compareSchemas(parsed, null, options?.defaults, options);
   return applySchema(
     {
       ...s,
@@ -218,7 +218,7 @@ export function chooseNearMiss(s, fold, choice, options) {
   });
   return applySchema(
     { ...s, nearMissGroups: under.groups, nearMissChoices: under.choices },
-    compareSchemas(s.files, canonicalOf(under.choices), options?.defaults),
+    compareSchemas(s.files, canonicalOf(under.choices), options?.defaults, options),
     options,
   );
 }
@@ -232,7 +232,7 @@ export function removeFile(s, fileName, options) {
   if (!kept.length) {
     return { ...s, files: null, comparison: null, nearMissGroups: [], nearMissChoices: {} };
   }
-  const result = compareSchemas(kept, null, options?.defaults);
+  const result = compareSchemas(kept, null, options?.defaults, options);
   // The merge decisions stand for every pair the batch still has: dropping
   // them would un-fold the tiers the mapping is filed under.
   const folds = new Set(result.nearMisses.map((g) => g.fold));
@@ -244,7 +244,7 @@ export function removeFile(s, fileName, options) {
   const canonical = canonicalOf(under.choices);
   return applySchema(
     { ...s, files: kept, nearMissGroups: under.groups, nearMissChoices: under.choices },
-    canonical ? compareSchemas(kept, canonical, options?.defaults) : result,
+    canonical ? compareSchemas(kept, canonical, options?.defaults, options) : result,
     options,
   );
 }

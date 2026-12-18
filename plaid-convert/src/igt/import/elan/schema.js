@@ -682,9 +682,11 @@ const fileNames = (group) => group.files.map((f) => f.fileName);
  * tiers that differ in it are never grouped or joined: a file's tiers are
  * set in a batch as they are alone.
  *
+ * `options.everySpeaker` is the ELAN screen's table's (suggestRoles).
+ *
  * @returns {{files, nodes, suggested, groups, nearMisses}}
  */
-export function compareSchemas(files, canonical = null, defaults = null) {
+export function compareSchemas(files, canonical = null, defaults = null, options = {}) {
   const groups = new Map();
   for (const eaf of files) {
     const nodes = tierSchema(eaf, canonical);
@@ -725,7 +727,9 @@ export function compareSchemas(files, canonical = null, defaults = null) {
   const list = [...groups.values()].sort(
     (a, b) => b.files.length - a.files.length || byCodePoint(firstName(a), firstName(b)),
   );
-  for (const group of list) group.roles = suggestRoles(group.nodes, group.files);
+  for (const group of list) {
+    group.roles = suggestRoles(group.nodes, group.files, options);
+  }
   // Across every group, not just the largest: a name misspelled in one file is
   // exactly what splits a batch in two, and that pair is the one worth showing.
   const misses = nearMisses(list.flatMap((g) => g.nodes));
@@ -944,7 +948,7 @@ const rankRoots = (roots, nodes) => {
  * (`W-Spch`, `K-Spch`) rather than by `@participant`, and dropping the others
  * would silently discard a speaker.
  */
-export function suggestRoles(nodes, files = []) {
+export function suggestRoles(nodes, files = [], { everySpeaker = false } = {}) {
   const roles = {};
   for (const n of nodes) roles[n.key] = ROLES.OFF;
   const childrenOf = (key) => nodes.filter((n) => n.parentKey === key);
@@ -981,7 +985,14 @@ export function suggestRoles(nodes, files = []) {
   // sentence is blank, still has a sentence tier: its top tier. Its
   // documents come back with no sentences, as they were, and the screen
   // says so. Alone and in a batch alike (table.js).
-  const candidates = withText.length ? withText : tops;
+  // Elsewhere (Praat, subtitles, the importers' own reading) a batch in
+  // which no tier holds any annotation at all still has a sentence tier:
+  // the empty one, and a tier of blank annotations still stands aside.
+  const candidates = withText.length
+    ? withText
+    : everySpeaker
+      ? tops
+      : tops.filter((n) => n.annotationCount === 0);
   const roots = rankRoots(candidates, nodes);
   if (!roots.length) return roles;
 
@@ -991,8 +1002,10 @@ export function suggestRoles(nodes, files = []) {
   // speaker's sentences are never left out by default (ruled 2026-12-18).
   // Two names that differ only in case (an Abui fixture's `Phrase` and
   // `phrase`) are a near miss the person decides on first.
+  // Only the ELAN screen's table does: elsewhere EXACTLY ONE sentence tier
+  // is suggested, as before, and mapping several is the person's choice.
   const utterances = [roots[0]];
-  for (const n of roots.slice(1)) {
+  for (const n of everySpeaker ? roots.slice(1) : []) {
     if (
       !n.parentKey &&
       n.filledCount > 0 &&

@@ -143,6 +143,15 @@ export const dropFile = (t, fileName) => {
   return { ...t, session: removeFile(t.session, fileName, schemaOf(t, files)) };
 };
 
+// The table's schema options: each speaker's sentences (suggestRoles'
+// everySpeaker), read once for each options object so the caches below hold.
+const tableSchemas = new WeakMap();
+const NO_SCHEMA = {};
+const tableSchema = (schema = NO_SCHEMA) => {
+  if (!tableSchemas.has(schema)) tableSchemas.set(schema, { ...schema, everySpeaker: true });
+  return tableSchemas.get(schema);
+};
+
 // What each tier of a file becomes with the file alone, by tier id, read
 // once for each parsed file and schema options.
 const aloneCache = new WeakMap();
@@ -167,7 +176,7 @@ function aloneDefaults(file, schema) {
 // alone, so that a file's tiers are set in the batch as they are alone
 // (compareSchemas' `defaults`). One file is its own default.
 function schemaOf(t, files) {
-  const schema = t.options.schema;
+  const schema = tableSchema(t.options.schema);
   if (files.length < 2) return schema;
   const byName = new Map(files.map((f) => [f.fileName, f]));
   return {
