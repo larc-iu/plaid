@@ -318,11 +318,14 @@ function replay(w, { upTo = null } = {}) {
   const groups = s.comparison.groups;
   // The likeliest words of layouts whose Words step another layout's was.
   const lost = [];
+  // Each layout's rows and files, for what Review's answers leave unasked.
+  const layouts = [];
   groups.forEach((group, gi) => {
     const mine = new Set(group.rowOf.values());
     const own = rows.filter((r) => mine.has(r.key));
     const files = group.files.map((f) => f.fileName);
     const layout = layoutId(group);
+    layouts.push({ own, files });
     const base = { group: gi, groups: groups.length, files, layout };
     const has = (role) => own.find((r) => roles[r.key] === role) ?? null;
 
@@ -548,6 +551,32 @@ function replay(w, { upTo = null } = {}) {
           out[f].add(key);
         }
       } else if (kind === 'text') out.textFrom[key] = value;
+    }
+    // A layout with words but no morphemes, where a tier dividing its words
+    // was never in a Morphemes step (Review made the words) and Review has
+    // not answered it either: a problem, never morphemes lost unsaid.
+    for (const { own, files } of layouts) {
+      const words = own.find((r) => roles[r.key] === ROLES.WORD);
+      if (!words || own.some((r) => roles[r.key] === ROLES.MORPHEME)) continue;
+      const unasked = own.find(
+        (r) =>
+          r.parentKey === words.key &&
+          r.annotationCount > 0 &&
+          isSubdivisionLike(r) &&
+          roles[r.key] === ROLES.OFF &&
+          !offered[QUESTION.MORPHEMES].has(r.key) &&
+          !(`row:${r.key}` in answers),
+      );
+      if (!unasked) continue;
+      out.problems.push(
+        message(
+          '“{tier}” may hold the morphemes of {files}, and no step asked about it. Set it on Review.',
+          {
+            tier: nodeLabel(unasked),
+            files: namedFiles(files),
+          },
+        ),
+      );
     }
     for (const { row, files } of lost) {
       if (roles[row] === ROLES.WORD) continue;

@@ -1147,6 +1147,32 @@ describe('words another layout answered as something else', () => {
     expect(sessionProblems(wizardSession(nextAll(w)))).toEqual([]);
   });
 });
+describe('morphemes no step asked about after a Review answer', () => {
+  // As above: a.eaf has no morphemes, b.eaf has them, both share `wd`.
+  const w = addFiles(startWizard(), [eaf('a.eaf', { drop: ['mb', 'gl'] }), eaf('b.eaf')]);
+  const words = questionsOf(w).find((q) => q.kind === QUESTION.WORDS);
+  // Words answered None, then `wd` made the words on Review: b.eaf's Morphemes
+  // step never comes.
+  const v = answer(nextAll(answer(w, words.id, null)), `row:${keyOf(w, 'wd')}`, {
+    role: ROLES.WORD,
+  });
+
+  it('is a problem naming the tier and the files', () => {
+    const problems = sessionProblems(wizardSession(v));
+    expect(problems.map((p) => p.values)).toEqual([{ tier: 'mb', files: 'b.eaf' }]);
+  });
+
+  it('goes once Review answers that tier, whatever it answers', () => {
+    const kept = answer(v, `row:${keyOf(w, 'mb')}`, { role: ROLES.MORPHEME });
+    expect(sessionProblems(wizardSession(kept))).toEqual([]);
+    const off = answer(v, `row:${keyOf(w, 'mb')}`, { role: ROLES.OFF });
+    expect(sessionProblems(wizardSession(off))).toEqual([]);
+  });
+
+  it('is none where a step asked about the morphemes', () => {
+    expect(sessionProblems(wizardSession(nextAll(w)))).toEqual([]);
+  });
+});
 
 describe('a top tier whose type declares a constraint', () => {
   // A file cut by script: the sentence tier has no parent and carries its own
