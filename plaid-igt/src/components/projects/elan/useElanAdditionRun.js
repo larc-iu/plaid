@@ -44,6 +44,9 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
   // retry with the same mapping keeps their documents, so Add copies does not
   // copy them twice (doneForRetry).
   const [finished, setFinished] = useState(null);
+  // The documents the runs of this screen made, `{id, name}` with the name
+  // core stored ("Story 1 (2)" for a copy), a failed run's included.
+  const made = useRef([]);
   const stopRef = useRef(false);
   // The new-version dialog waits while the run goes.
   const running = status === 'running';
@@ -126,7 +129,10 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
         shouldStop: () => stopRef.current,
         onWarning,
         onPart: (i, answer) => {
-          for (const d of answer.documents || []) landed.push(sourceOf.get(d.id));
+          for (const d of answer.documents || []) {
+            landed.push(sourceOf.get(d.id));
+            if (!made.current.some((m) => m.id === d.id)) made.current.push(d);
+          }
         },
         onProgress: (p) => {
           if (p.phase === 'ingest') {
@@ -163,8 +169,9 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
       const res = {
         ...structure.results,
         recordingsAdded: structure.results.recordingsAdded + ingested.recordingsAdded,
-        // The names of the documents it made.
-        documents: structure.documents.map((d) => d.name),
+        // The names of the documents it made, and those a failed run here
+        // made before it.
+        documents: made.current.map((d) => d.name),
         warnings: [...structure.warnings.map((w) => w.text), ...ingested.warnings],
       };
       setResults(res);

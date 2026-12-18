@@ -24,13 +24,14 @@ const line = (x) => t('{what}: “{example}”', { what: x.what, example: x.exam
 // The first message, in the interface's language: the documents, then each
 // thing noticed on a line of its own.
 function firstMessage(noticed, documents) {
+  const quoted = documents.map((name) => t('“{name}”', { name }));
   const names =
-    documents.length > NAMED
+    quoted.length > NAMED
       ? t('{files} and {n} more', {
-          files: documents.slice(0, NAMED).join(', '),
-          n: documents.length - NAMED,
+          files: quoted.slice(0, NAMED).join(', '),
+          n: quoted.length - NAMED,
         })
-      : documents.join(', ');
+      : quoted.join(', ');
   const head = t(
     '{n, plural, one {Help me clean up {documents}, a document just imported from ELAN.} other {Help me clean up {documents}, documents just imported from ELAN.}}',
     { n: documents.length, documents: names },
@@ -41,13 +42,16 @@ function firstMessage(noticed, documents) {
 /**
  * The finished import of the wizard: AdditionDone, and under its result what
  * the assistant noticed, with Clean up as the page's first action when the
- * project's assistant is online. With nothing noticed, AdditionDone alone.
+ * project's assistant is online. With nothing noticed, or no document made
+ * (every file kept as an earlier import left it), AdditionDone alone.
  *
  * @param noticed  [{what, example}]
  */
 export const ElanDone = ({ run, projectHref, client, projectId, noticed }) => {
   const available = useAssistantAvailable(client, projectId, IGT_ASSISTANT.app);
-  if (!noticed.length) return <AdditionDone run={run} projectHref={projectHref} />;
+  if (!noticed.length || !run.results.documents?.length) {
+    return <AdditionDone run={run} projectHref={projectHref} />;
+  }
   const offered = assistantOffered(projectId, available);
   return (
     <AdditionDone run={run} projectHref={projectHref} quiet={offered}>

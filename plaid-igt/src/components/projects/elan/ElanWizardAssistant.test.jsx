@@ -62,10 +62,18 @@ vi.mock('../../../domain/fieldInventory', () => ({
 vi.mock('../../../export/exportLayers', () => ({
   discoverExportLayers: () => ({ fieldLangs: {} }),
 }));
+// Each run of the import: the names core gives the documents it makes, and
+// whether the run then fails. With none queued, the names sent.
+const ingest = { runs: [] };
 vi.mock('../../../import/ingest', async (real) => ({
   ...(await real()),
   splitForIngest: () => [],
-  ingestStructure: async () => ({ recordingsAdded: 0, warnings: [] }),
+  ingestStructure: async (client, structure, { onPart }) => {
+    const run = ingest.runs.shift() ?? { names: structure.documents.map((d) => d.name) };
+    run.names.forEach((name, i) => onPart?.(i, { documents: [{ id: `id-${name}`, name }] }));
+    if (run.fail) throw new Error('The connection went.');
+    return { recordingsAdded: 0, warnings: [] };
+  },
 }));
 vi.mock('../../../import/elan/plan', async (real) => ({
   ...(await real()),
@@ -466,7 +474,34 @@ describe('the assistant in the ELAN wizard', () => {
       const landed = view.container.querySelector('[data-landed]');
       expect(landed.dataset.landed).toBe('/projects/p1?tab=assistant');
       expect(landed.textContent).toBe(
-        'Help me clean up a, a document just imported from ELAN.\nWhat looks odd:\n- Pause marks stand as words: “<p:>”\n- Two languages in one tier: “hello amigos”',
+        'Help me clean up “a”, a document just imported from ELAN.\nWhat looks odd:\n- Pause marks stand as words: “<p:>”\n- Two languages in one tier: “hello amigos”',
+      );
+    });
+
+    it('names the documents by the names core gave them, a failed attempt’s too', async () => {
+      requests.answers = [
+        (data) => ({ ...FIRST(data), noticed: [PAUSE] }),
+        (data) => ({ ...SECOND(data), noticed: [] }),
+      ];
+      ingest.runs = [{ names: ['a (2)'], fail: true }, { names: ['b'] }];
+      await open();
+      await press('Next');
+      await press('Yes');
+      await press('Yes');
+      await press('Import 1 document');
+      await view.step(async () => {
+        for (let i = 0; i < 50 && !text().includes('Failed to import'); i += 1) await settle();
+      });
+      await press('Retry import');
+      await view.step(async () => {
+        for (let i = 0; i < 50 && !text().includes('Import complete'); i += 1) await settle();
+      });
+      await view.step(async () => {
+        link('Clean up').click();
+        await settle();
+      });
+      expect(view.container.querySelector('[data-landed]').textContent).toMatch(
+        /^Help me clean up “a \(2\)”, “b”, documents just imported from ELAN\./,
       );
     });
 

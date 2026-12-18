@@ -317,7 +317,7 @@ test('what the assistant noticed is offered for cleanup, the Assistant tab openi
     await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?tab=assistant`));
     const box = page.getByRole('textbox').last();
     await expect(box).toHaveValue(
-      'Help me clean up pauses, a document just imported from ELAN.\nWhat looks odd:\n- Pause marks stand as words: “<p:>”',
+      'Help me clean up “pauses”, a document just imported from ELAN.\nWhat looks odd:\n- Pause marks stand as words: “<p:>”',
       { timeout: 30_000 },
     );
     await shoot(page, 'd2-assistant');

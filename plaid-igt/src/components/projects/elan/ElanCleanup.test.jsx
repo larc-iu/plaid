@@ -31,11 +31,11 @@ afterEach(async () => {
   view = null;
 });
 
-const show = async (services, noticed = NOTICED) => {
+const show = async (services, noticed = NOTICED, run = RUN) => {
   view = await renderComponent(
     <MemoryRouter>
       <ElanDone
-        run={RUN}
+        run={run}
         projectHref="/projects/p1"
         client={clientWith(services)}
         projectId="p1"
@@ -66,6 +66,15 @@ describe('the finished ELAN import', () => {
   it('offers Clean up, a link to the Assistant tab, when one is online', async () => {
     await show([ASSISTANT]);
     expect(link('Clean up').getAttribute('href')).toBe('/projects/p1?tab=assistant');
+  });
+
+  it('has no Clean up when the import made no document', async () => {
+    await show([ASSISTANT], NOTICED, {
+      ...RUN,
+      results: { ...RUN.results, imported: 0, documents: [] },
+    });
+    expect(text()).not.toContain('To clean up');
+    expect(link('Clean up')).toBeUndefined();
   });
 
   it('is as before with nothing noticed', async () => {
