@@ -128,7 +128,7 @@ const press = (name) => click(button(name));
 const becomes = (tier) => view.container.querySelector(`select[aria-label="${tier} becomes"]`);
 const nameBox = (tier) =>
   view.container.querySelector(`input[aria-label="Field name for ${tier}"]`);
-const preview = () => view.container.querySelector('aside section[aria-label="In Plaid"]');
+const preview = () => view.container.querySelector('section[aria-label="In Plaid"]');
 const chat = () => view.container.querySelector('section[aria-label="Assistant"]');
 const marked = () =>
   [...view.container.querySelectorAll('[aria-label="Set by assistant"]')].map((m) =>
@@ -165,6 +165,15 @@ describe('the ELAN import', () => {
   it('shows every tier with what it becomes, filled by the fixed rules, never as glosses', async () => {
     await open();
     expect(text()).toContain('In ELAN');
+    // Top to bottom, one column below lg: In ELAN, In Plaid, then Import,
+    // the last in the narrow column beside the first two.
+    const order = ['in-elan', null, 'import-card'].map((id) =>
+      id ? view.container.querySelector(`#${id}`) : preview(),
+    );
+    const before = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(order[0], order[1]) && before(order[1], order[2])).toBe(true);
+    expect(order[2].closest('aside')).not.toBeNull();
+    expect(order[1].closest('aside')).toBeNull();
     expect(becomes('utt').value).toBe('sentences');
     expect(becomes('wd').value).toBe('words');
     expect(becomes('mb').value).toBe('morphemes');

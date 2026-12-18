@@ -386,7 +386,10 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const anySpeakers = groupRows.some((r) => (group?.speakers[r.key] ?? 1) > 1);
 
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+    // Left, the file as ELAN shows it over the same stretch in Plaid, read
+    // top to bottom. Right, the chat and the Import card, kept in view.
+    // One column below lg: In ELAN, In Plaid, Assistant, Import.
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
       {fileInput}
       <div className="flex min-w-0 flex-col gap-4">
         <fieldset disabled={frozen} className="contents">
@@ -457,7 +460,26 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               )}
             </div>
           </section>
-
+        </fieldset>
+        <section className={CARD}>
+          <div className="mb-2">
+            <PlaidHeading />
+          </div>
+          <ElanPlaidPreview
+            doc={doc}
+            index={docIndex}
+            lit={litOf(groupRows.find((r) => r.key === pointed))}
+          />
+        </section>
+      </div>
+      <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:self-start lg:overflow-y-auto">
+        {/* The chat, a box of its own: nothing of it is in the table. */}
+        {helper.service && (
+          <section className={CARD}>
+            <AssistantChat helper={helper} />
+          </section>
+        )}
+        <fieldset disabled={frozen} className="contents">
           <section className={CARD} aria-labelledby="import-card">
             <h2 id="import-card" className={TYPE.card}>
               {t('Import')}
@@ -550,24 +572,6 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
             </div>
           </section>
         </fieldset>
-      </div>
-      <aside className="flex min-w-0 flex-col gap-4">
-        <section className={CARD}>
-          <div className="mb-2">
-            <PlaidHeading />
-          </div>
-          <ElanPlaidPreview
-            doc={doc}
-            index={docIndex}
-            lit={litOf(groupRows.find((r) => r.key === pointed))}
-          />
-        </section>
-        {/* The chat, a box of its own: nothing of it is in the table. */}
-        {helper.service && (
-          <section className={CARD}>
-            <AssistantChat helper={helper} />
-          </section>
-        )}
       </aside>
     </div>
   );
