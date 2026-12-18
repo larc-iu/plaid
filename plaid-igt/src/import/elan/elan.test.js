@@ -2025,10 +2025,15 @@ describe('a FLEx text brought in with ELAN', () => {
     expect(doc.body).toBe('Joy walked\n[0] sat.');
   });
 
-  it('reads the phrase line as the text unless the text is written from the words', () => {
+  it('reads the phrase line as the text where its words are in it, else the words', () => {
     const { parsed, nodes, roles } = setup();
     const doc = buildElanDocuments(parsed, nodes, roles).documents[0];
-    expect(doc.body).toBe('Joy walked\nsat');
+    // The second phrase line says only "sat", the words "[0] sat".
+    expect(doc.body).toBe('Joy walked\n[0] sat.');
+    expect(doc.sentences[1].fields['A_phrase-txt-qaa-x-dim']).toBe('sat');
+    expect(english(doc.warnings)).toContain(
+      '1 sentence takes its text from the words, since the words are not all in the text of “A_phrase-txt-qaa-x-dim” there. That text is kept as the field “A_phrase-txt-qaa-x-dim”.',
+    );
   });
 
   it('suggests writing the text from the words, which a person may undo', () => {
@@ -2068,7 +2073,8 @@ describe('a FLEx text brought in with ELAN', () => {
     const doc = build.documents[0];
     expect(doc.sentences.map((s) => s.fields)).toEqual([
       { Translation: 'Joy walked.', Mood: 'declarative' },
-      { Translation: 'Joy sat.', Mood: 'realis' },
+      // The phrase line, kept: its words are not all in it.
+      { Translation: 'Joy sat.', Mood: 'realis', 'A_phrase-txt-qaa-x-dim': 'sat' },
     ]);
     expect(doc.words[1].fields).toEqual({
       Gloss: 'walk.PST',
@@ -2080,6 +2086,7 @@ describe('a FLEx text brought in with ELAN', () => {
       { form: 'ed', morphType: 'suffix', fields: { Gloss: 'PST' } },
     ]);
     expect(build.schema.fields).toEqual([
+      { name: 'A_phrase-txt-qaa-x-dim', scope: 'Sentence', lang: 'qaa-x-dim' },
       { name: 'Translation', scope: 'Sentence', lang: 'en' },
       { name: 'Mood', scope: 'Sentence', lang: null },
       { name: 'Gloss', scope: 'Word', lang: 'en' },

@@ -709,6 +709,7 @@ export function buildElanDocuments(files, nodes, roles, options = {}) {
  */
 export function buildElanBatch(comparison, roles, options = {}) {
   const fromWords = new Set(options.textFromWords ?? []);
+  const fromTier = new Set(options.textFromTier ?? []);
   const parts = comparison.groups.map((group) => ({
     group,
     built: buildGroup(group.files, group.nodes, groupRoles(group, roles), {
@@ -716,6 +717,9 @@ export function buildElanBatch(comparison, roles, options = {}) {
       fieldNames: groupValues(group, options.fieldNames || {}),
       textFromWords: group.nodes
         .filter((n) => fromWords.has(group.rowOf.get(n.key)))
+        .map((n) => n.key),
+      textFromTier: group.nodes
+        .filter((n) => fromTier.has(group.rowOf.get(n.key)))
         .map((n) => n.key),
     }),
   }));
@@ -885,6 +889,12 @@ function buildGroup(files, nodes, roles, options = {}) {
   const fromWordsTiers = new Set(fromWordsNodes.flatMap((n) => n.tierIds));
   const keptNodes = fromWordsNodes.filter((n) => !isSegmentNumberTier(n));
   const keptTiers = new Set(keptNodes.flatMap((n) => n.tierIds));
+  // The sentence tiers a person chose to read as they stand in every
+  // sentence (session.js sessionBuild), whatever their words.
+  const chosenKeys = new Set(options.textFromTier ?? []);
+  const chosenTier = new Set(
+    utteranceNodes.filter((n) => chosenKeys.has(n.key)).flatMap((n) => n.tierIds),
+  );
   const nodeOfTier = new Map(utteranceNodes.flatMap((n) => n.tierIds.map((id) => [id, n])));
   // A field below another field (validateRoles, anchorOf) is reached from its
   // sentence, word or morpheme through the tiers between: the path of nodes
@@ -953,6 +963,9 @@ function buildGroup(files, nodes, roles, options = {}) {
     }
   }
 
+  // Sentence rows some of whose sentences took their text from their words
+  // (differing), whose own values are then a field.
+  const differed = new Set();
   for (const eaf of files) {
     // What the reader of a subtitle file could not read comes first.
     const docWarnings = [...(eaf.warnings || [])];
@@ -1190,6 +1203,49 @@ function buildGroup(files, nodes, roles, options = {}) {
       return out;
     };
 
+    // Word forms: the mapped tier, whitespace collapsed as the utterance's
+    // is, so a word holding a tab or a line break is still found in the text.
+    const formsOf = (anns) =>
+      anns.map((a) =>
+        String(a.value ?? '')
+          .replace(/\s+/g, ' ')
+          .trim(),
+      );
+    // The words a sentence tier holds and how many of their forms its text
+    // spells, each a whole word (no letter, mark or digit on either side)
+    // found after the one before it, case aside.
+    const countFound = (key, text, forms) => {
+      const read = stats.textRead[key] ?? { words: 0, found: 0 };
+      const folded = text.normalize('NFC').toLowerCase();
+      let at = 0;
+      for (const form of forms) {
+        if (!form) continue;
+        read.words += 1;
+        const want = form.normalize('NFC').toLowerCase();
+        let i = folded.indexOf(want, at);
+        while (
+          i >= 0 &&
+          (ENDS_IN_WORD.test(folded.slice(0, i)) ||
+            STARTS_IN_WORD.test(folded.slice(i + want.length)))
+        ) {
+          i = folded.indexOf(want, i + 1);
+        }
+        if (i < 0) continue;
+        read.found += 1;
+        at = i + want.length;
+      }
+      stats.textRead[key] = read;
+    };
+    // Whether the word forms that hold text are all found in `text`, in
+    // order, none cutting a word of it (as the words are then placed).
+    const exactly = (t, forms) => {
+      const exact = alignSurfaces(t, 0, t.length, forms);
+      return exact && !cutsAWord(t, exact.spans) ? exact.spans : null;
+    };
+    const placesExactly = (text, forms) => {
+      const spelled = placingSpelling(text, forms, exactly);
+      return exactly(spelled.text, spelled.forms) !== null;
+    };
     // --- collect the utterances, in the order TIME_ORDER places them -------
     // A sentence tier whose text is written from its words (fromWordsTiers)
     // takes each sentence's text from the word tier, as FLEx writes a phrase
@@ -1199,15 +1255,40 @@ function buildGroup(files, nodes, roles, options = {}) {
     // and joins what the words split ("jama" for "ja-ma"), so no word could
     // be placed in it faithfully: it is kept as a field instead. A sentence
     // with no words takes its own value as its text.
+    //
+    // A sentence of a tier read from its own values whose words are not all
+    // found in its text, in order, takes its text from its words too: a word
+    // is never placed by position on text it does not match, which put
+    // glosses under the wrong words and dropped the last ones. Its own value
+    // is kept as a field, and the sentences are counted (differing).
     const utterances = [];
     const blankUtterances = [];
+    const differing = new Map();
     let unplacedWords = 0;
     const utteranceTiers = tiersOfNodes(eaf, utteranceNodes);
     const speakerOfTier = tierSpeakers(utteranceTiers);
     for (const tier of utteranceTiers) {
       const fromWords = fromWordsTiers.has(tier.id);
       for (const ann of tier.annotations) {
-        const built = fromWords ? rebuildFromWords(ann, tier) : null;
+        let built = fromWords ? rebuildFromWords(ann, tier) : null;
+        let differs = false;
+        if (!fromWords && wordNodes.length && !chosenTier.has(tier.id)) {
+          const own = String(ann.value ?? '')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const forms = formsOf(childrenOn(ann, tier, wordNodes));
+          if (own) countFound(nodeOfTier.get(tier.id).key, own, forms);
+          const named = forms.filter(Boolean);
+          if (own && named.length && !placesExactly(own, named)) {
+            const words = rebuildFromWords(ann, tier);
+            if (words.text) {
+              built = words;
+              differs = true;
+              const node = nodeOfTier.get(tier.id);
+              differing.set(node, (differing.get(node) ?? 0) + 1);
+            }
+          }
+        }
         if (built) unplacedWords += built.unplaced;
         const rebuilt = built?.text ? built : null;
         // A blank annotation is a placeholder ELAN users leave behind. It has
@@ -1221,7 +1302,7 @@ function buildGroup(files, nodes, roles, options = {}) {
         const speaker = tier.participant || speakerOfTier.get(tier.id) || null;
         // A sentence of such a tier with no words takes its own value as its
         // text, and has no words: its value is not lined up with a blank word.
-        utterances.push({ ann, tier, speaker, rebuilt, ownText: fromWords && !rebuilt });
+        utterances.push({ ann, tier, speaker, rebuilt, ownText: fromWords && !rebuilt, differs });
       }
     }
     if (blankUtterances.length) {
@@ -1280,39 +1361,6 @@ function buildGroup(files, nodes, roles, options = {}) {
     }
 
     // --- synthesize the baseline -------------------------------------------
-    // Word forms: the mapped tier, whitespace collapsed as the utterance's
-    // is, so a word holding a tab or a line break is still found in the text.
-    const formsOf = (anns) =>
-      anns.map((a) =>
-        String(a.value ?? '')
-          .replace(/\s+/g, ' ')
-          .trim(),
-      );
-    // The words a sentence tier holds and how many of their forms its text
-    // spells, each a whole word (no letter, mark or digit on either side)
-    // found after the one before it, case aside.
-    const countFound = (key, text, forms) => {
-      const read = stats.textRead[key] ?? { words: 0, found: 0 };
-      const folded = text.normalize('NFC').toLowerCase();
-      let at = 0;
-      for (const form of forms) {
-        if (!form) continue;
-        read.words += 1;
-        const want = form.normalize('NFC').toLowerCase();
-        let i = folded.indexOf(want, at);
-        while (
-          i >= 0 &&
-          (ENDS_IN_WORD.test(folded.slice(0, i)) ||
-            STARTS_IN_WORD.test(folded.slice(i + want.length)))
-        ) {
-          i = folded.indexOf(want, i + 1);
-        }
-        if (i < 0) continue;
-        read.found += 1;
-        at = i + want.length;
-      }
-      stats.textRead[key] = read;
-    };
     const pieces = [];
     let bodyU16 = '';
     for (const u of orderUtterances(utterances)) {
@@ -1327,11 +1375,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       let decomposed = false;
       if (!u.rebuilt && wordNodes.length && text) {
         const forms = formsOf(childrenOn(u.ann, u.tier, wordNodes));
-        if (!fromWordsTiers.has(u.tier.id)) countFound(nodeOfTier.get(u.tier.id).key, text, forms);
-        const spelled = placingSpelling(text, forms, (t, forms) => {
-          const exact = alignSurfaces(t, 0, t.length, forms);
-          return exact && !cutsAWord(t, exact.spans) ? exact.spans : null;
-        });
+        const spelled = placingSpelling(text, forms, exactly);
         ({ text, decomposed } = spelled);
       }
       const beginU16 = bodyU16.length;
@@ -1380,7 +1424,11 @@ function buildGroup(files, nodes, roles, options = {}) {
       // its value is written after, and a sentence where both have one is
       // counted and said (keptOverwritten).
       let kept = null;
-      if (piece.rebuilt && keptTiers.has(piece.tier.id)) {
+      if (
+        piece.rebuilt &&
+        (keptTiers.has(piece.tier.id) ||
+          (piece.differs && !isSegmentNumberTier(nodeOfTier.get(piece.tier.id))))
+      ) {
         const own = String(piece.ann.value ?? '').trim();
         kept = nameOf(nodeOfTier.get(piece.tier.id));
         if (own) fields[kept] = own;
@@ -1624,6 +1672,15 @@ function buildGroup(files, nodes, roles, options = {}) {
         stats.morphemes += morphemes.length;
       });
     });
+    for (const [node, n] of differing) {
+      differed.add(node);
+      docWarnings.push(
+        message(
+          '{n, plural, one {# sentence takes its} other {# sentences take their}} text from the words, since the words are not all in the text of “{tier}” there. That text is kept as the field “{field}”.',
+          { n, tier: nodeLabel(node), field: nameOf(node) },
+        ),
+      );
+    }
     if (unplacedSegments.segments) {
       docWarnings.push(
         message(
@@ -1774,6 +1831,12 @@ function buildGroup(files, nodes, roles, options = {}) {
       baselineLang: parseFlexTierName(nodeLabel(utteranceNodes[0]))?.ws ?? null,
       fields: dedupeFields([
         ...fieldsOf(keptNodes, 'Sentence'),
+        ...fieldsOf(
+          utteranceNodes.filter(
+            (n) => differed.has(n) && !keptNodes.includes(n) && !isSegmentNumberTier(n),
+          ),
+          'Sentence',
+        ),
         ...fieldsOf(sentFieldNodes, 'Sentence'),
         ...fieldsOf(wordFieldNodes, 'Word'),
         ...fieldsOf(morphFieldNodes, 'Morpheme'),

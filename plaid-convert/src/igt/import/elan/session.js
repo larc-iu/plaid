@@ -437,6 +437,9 @@ export function sessionBuild(
     return { ...buildElanBatch(s.comparison, s.roles, options), textFrom: {} };
   }
   const chosen = s.textFrom ?? {};
+  // A sentence tier a person chose to read as it stands is read so in every
+  // sentence, its words placed as they can be (buildDocuments.js differing).
+  options.textFromTier = Object.keys(chosen).filter((k) => chosen[k] === TEXT_FROM.TIER);
   // Every tier read as it stands: what the suggestion goes by.
   const first = textReadOf(s, options);
   const textFrom = Object.fromEntries(

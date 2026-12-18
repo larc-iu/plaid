@@ -390,3 +390,48 @@ ${Object.values(TYPES).join('')}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTR
     ]);
   });
 });
+
+describe('a word tier that differs from its sentence’s text', () => {
+  const DIFFERS = eafOf(
+    { t1: 0, t2: 1000 },
+    [
+      tier('tx', 'top', null, [timed('a1', 't1', 't2', 'the cats sat on mats')]),
+      tier('wd', 'sub', 'tx', [
+        ref('w1', 'a1', 'the'),
+        ref('w2', 'a1', 'kat', 'w1'),
+        ref('w3', 'a1', 's', 'w2'),
+        ref('w4', 'a1', 'sat', 'w3'),
+        ref('w5', 'a1', 'on', 'w4'),
+        ref('w6', 'a1', 'mats', 'w5'),
+      ]),
+      tier('ge', 'assoc', 'wd', [
+        ref('g1', 'w1', 'DEF'),
+        ref('g2', 'w2', 'cat'),
+        ref('g3', 'w3', 'PL'),
+        ref('g4', 'w4', 'sit.PST'),
+        ref('g5', 'w5', 'on'),
+        ref('g6', 'w6', 'mat.PL'),
+      ]),
+    ].join('\n'),
+  );
+
+  it('gives the sentence the words’ text, every gloss under its own word', () => {
+    const s = sessionOf(readEaf(DIFFERS, 't.eaf'));
+    const build = sessionBuild(s, { media });
+    const doc = build.documents[0];
+    expect(doc.body).toBe('the kat s sat on mats');
+    const at = (w) => doc.body.slice(w.begin, w.end);
+    expect(doc.words.map((w) => [at(w), w.fields.ge])).toEqual([
+      ['the', 'DEF'],
+      ['kat', 'cat'],
+      ['s', 'PL'],
+      ['sat', 'sit.PST'],
+      ['on', 'on'],
+      ['mats', 'mat.PL'],
+    ]);
+    expect(doc.sentences[0].fields.tx).toBe('the cats sat on mats');
+    expect(losses(build)).toEqual([
+      '1 sentence takes its text from the words, since the words are not all in the text of “tx” there. That text is kept as the field “tx”.',
+    ]);
+  });
+});
