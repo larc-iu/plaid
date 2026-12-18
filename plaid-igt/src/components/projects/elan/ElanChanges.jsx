@@ -81,6 +81,8 @@ const LINE = {
       '{n, plural, one {# sentence that is only a mark, such as a pause} other {# sentences that are only a mark, such as a pause}}',
       { n },
     ),
+  [CHANGE.WORDS_WITH_SPACES]: (n) =>
+    t('{n, plural, one {# word with a space in it} other {# words with a space in them}}', { n }),
   [CHANGE.NO_RECORDING]: (n) =>
     t('{n, plural, one {# file: recording not chosen} other {# files: recording not chosen}}', {
       n,

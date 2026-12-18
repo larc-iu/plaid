@@ -1664,6 +1664,8 @@ function buildGroup(files, nodes, roles, options = {}) {
     // Sentences whose kept value a field tier of the same name replaced.
     const keptOverwritten = { sentences: 0, fields: new Set() };
     const words = [];
+    // Words whose text holds a space, from a tier that has them so.
+    let spaced = 0;
     // A word tier that carries its own times (Included_In or Time_Subdivision)
     // gives the words and nothing finer: the sentence keeps one segment, and
     // each word's own start and end are not kept. Left out for now by the
@@ -1675,6 +1677,8 @@ function buildGroup(files, nodes, roles, options = {}) {
     const alignmentUtterances = [];
     // Time segments whose text is not in their sentence's, said once.
     let unplacedSegments = 0;
+    // Sentences of a time-aligned annotation whose slot holds no time.
+    let untimed = 0;
     const pushAlignment = (si, a) => {
       alignments.push(a);
       alignmentUtterances.push(si + 1);
@@ -1722,6 +1726,13 @@ function buildGroup(files, nodes, roles, options = {}) {
       // Time alignment: a dedicated tier when one is mapped, else the utterance
       // itself. Segments carry their own times but no text position, so they
       // are placed inside the utterance the same way words are.
+      if (
+        piece.text &&
+        piece.ann.slotIndex != null &&
+        (piece.ann.beginMs == null || piece.ann.endMs == null)
+      ) {
+        untimed += 1;
+      }
       if (!alignmentNodes.length) {
         if (piece.ann.beginMs !== null && piece.ann.endMs !== null && piece.text) {
           pushAlignment(si, {
@@ -1952,6 +1963,7 @@ function buildGroup(files, nodes, roles, options = {}) {
         if (!isTokenIgnored(body.slice(span.beginU16, span.endU16).trim(), ignoredTokens)) {
           stats.words += 1;
         }
+        if (/\s/u.test(body.slice(span.beginU16, span.endU16))) spaced += 1;
         words.push({
           begin: toCp(span.beginU16),
           end: toCp(span.endU16),
@@ -1962,6 +1974,18 @@ function buildGroup(files, nodes, roles, options = {}) {
         stats.morphemes += morphemes.length;
       });
     });
+    if (spaced) {
+      docWarnings.push(
+        change(
+          message(
+            '{n, plural, one {# word holds a space: it is one word, as its tier has it.} other {# words hold a space: each is one word, as its tier has it.}}',
+            { n: spaced },
+          ),
+          CHANGE.WORDS_WITH_SPACES,
+          { n: spaced },
+        ),
+      );
+    }
     // A segment-number tier's own values are never kept (above), so its line
     // names no field.
     for (const [node, n] of differing) {
@@ -1984,6 +2008,20 @@ function buildGroup(files, nodes, roles, options = {}) {
               CHANGE.TEXT_DIFFERS,
               { n, names: [nodeLabel(node)] },
             ),
+      );
+    }
+    // Said where other sentences of the file have times: a file with none
+    // (placeholders) says so on its own.
+    if (untimed && untimed < sentences.length) {
+      docWarnings.push(
+        change(
+          message(
+            '{n, plural, one {# sentence has a time slot that holds no time, and is imported without a time.} other {# sentences have a time slot that holds no time, and are imported without a time.}}',
+            { n: untimed },
+          ),
+          CHANGE.BAD_TIMES,
+          { n: untimed },
+        ),
       );
     }
     if (unplacedSegments) {

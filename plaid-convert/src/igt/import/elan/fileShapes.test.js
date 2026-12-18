@@ -325,6 +325,38 @@ ${Object.values(TYPES).join('')}
   });
 });
 
+describe('a sentence whose time slot holds no time', () => {
+  it('is imported without a time, and counted', () => {
+    const SLIP = eafOf(
+      { t1: 120, t2: 1130, t3: 2240 },
+      tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno'), timed('a2', 't2', 't3', 'dos')]),
+    ).replace(
+      '<TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="2240"/>',
+      '<TIME_SLOT TIME_SLOT_ID="t3" TIME_VAL0UE="2000"/>',
+    );
+    const build = sessionBuild(sessionOf(readEaf(SLIP, 's.eaf')), { media });
+    expect(build.documents[0].sentences).toHaveLength(2);
+    expect(losses(build)).toContain(
+      '1 sentence has a time slot that holds no time, and is imported without a time.',
+    );
+  });
+});
+
+describe('a word tier that holds whole lines', () => {
+  it('keeps each line as one word, and counts the words with a space', () => {
+    const LINES = eafOf(
+      { t1: 120, t2: 1130 },
+      [
+        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'ama maka buru')]),
+        tier('orth', 'sub', 'tx', [ref('w1', 'a1', 'ama maka buru')]),
+      ].join('\n'),
+    );
+    const build = sessionBuild(sessionOf(readEaf(LINES, 'm.eaf')), { media });
+    expect(build.documents[0].words).toHaveLength(1);
+    expect(losses(build)).toContain('1 word holds a space: it is one word, as its tier has it.');
+  });
+});
+
 describe('what the build says before anything is written', () => {
   it('lists each document’s warnings with its name', () => {
     const MANY = eafOf(

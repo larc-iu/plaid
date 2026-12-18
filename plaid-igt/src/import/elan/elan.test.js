@@ -2572,6 +2572,7 @@ describe('a sentence tier that holds the text the words divide', () => {
 describe('reading back our own export', () => {
   const PLACEHOLDERS_DROPPED =
     "The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.";
+  const SPACED = '1 word holds a space: it is one word, as its tier has it.';
 
   const word = (id, begin, content, gloss, morphemes = []) => ({
     id,
@@ -2869,8 +2870,9 @@ describe('reading back our own export', () => {
       ['West Bengal', 'state_name'],
       ['now', 'now'],
     ]);
-    // The document has no times, so the export gave it placeholder times.
-    expect(english(doc.warnings ?? [])).toEqual([PLACEHOLDERS_DROPPED]);
+    // The document has no times, so the export gave it placeholder times,
+    // and the word with a space is counted.
+    expect(english(doc.warnings ?? [])).toEqual([SPACED, PLACEHOLDERS_DROPPED]);
   });
 
   it('keeps a word whole whatever whitespace it holds, a tab, a line break or a no-break space', () => {
@@ -2887,7 +2889,7 @@ describe('reading back our own export', () => {
         ['now', 'now'],
       ]);
       // The document has no times, so the export gave it placeholder times.
-      expect(english(doc.warnings ?? [])).toEqual([PLACEHOLDERS_DROPPED]);
+      expect(english(doc.warnings ?? [])).toEqual([SPACED, PLACEHOLDERS_DROPPED]);
     }
   });
 

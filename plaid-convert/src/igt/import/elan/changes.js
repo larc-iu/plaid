@@ -31,6 +31,7 @@ export const CHANGE = Object.freeze({
   ANNOTATORS: 'annotators',
   // Notes: nothing of the files is dropped or altered.
   MARKS_ONLY: 'marksOnly',
+  WORDS_WITH_SPACES: 'wordsWithSpaces',
   NO_RECORDING: 'noRecording',
   RECORDINGS_NOT_CHOSEN: 'recordingsNotChosen',
   RECORDING_NOT_USED: 'recordingNotUsed',
@@ -41,6 +42,7 @@ const ORDER = Object.values(CHANGE);
 /** The kinds that drop or alter nothing, said after the changes. */
 export const NOTES = new Set([
   CHANGE.MARKS_ONLY,
+  CHANGE.WORDS_WITH_SPACES,
   CHANGE.NO_RECORDING,
   CHANGE.RECORDINGS_NOT_CHOSEN,
   CHANGE.RECORDING_NOT_USED,
