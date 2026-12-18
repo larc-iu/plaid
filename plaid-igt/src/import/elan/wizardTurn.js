@@ -108,8 +108,10 @@ const cut = (text, n) => {
   return chars.length > n ? `${chars.slice(0, n).join('')}…` : text;
 };
 
-// A sentence end: a stop, with any closing quote or bracket after it.
-const SENTENCE_END = /[.!?…。！？][\p{Pf}\p{Pe}"']*/gu;
+// A sentence end: a stop with any closing quote or bracket after it, then
+// spaces and a capital or nothing more ("e.g. the" and "3.5" end nothing),
+// or a full-width stop, which ends a sentence wherever it is.
+const SENTENCE_END = /[.!?…][\p{Pf}\p{Pe}"']*(?=\s+\p{Lu}|\s*$)|[。！？][\p{Pf}\p{Pe}]*/gu;
 
 /**
  * The assistant's words cut to SAY_CHARS: at the last sentence end that
@@ -120,11 +122,10 @@ function cutSay(text) {
   if (chars.length <= SAY_CHARS) return text;
   const head = chars.slice(0, SAY_CHARS).join('');
   let end = 0;
-  for (const m of head.matchAll(SENTENCE_END)) {
+  for (const m of text.matchAll(SENTENCE_END)) {
     const after = m.index + m[0].length;
-    // A stop inside a word (3.5, e.g.) ends nothing.
-    const next = text.slice(after, after + 1);
-    if (!next || /\s/u.test(next)) end = after;
+    if (after > head.length) break;
+    end = after;
   }
   return end ? head.slice(0, end) : cut(text, SAY_CHARS);
 }

@@ -658,11 +658,19 @@ describe('a reply', () => {
 });
 
 describe('a long sentence', () => {
+  it('is never cut after an abbreviation or a number', () => {
+    const w = wizard();
+    const r = turnRequest(w);
+    const one = `${'a'.repeat(100)}.`;
+    const say = `${one} Tiers such as ft, e.g. the translation, or 3.5 ${'b'.repeat(SAY_CHARS)}.`;
+    expect(applyTurn(w, { say, answers: [] }, r).say).toBe(one);
+  });
+
   it('is cut at the last sentence end that fits', () => {
     const w = wizard();
     const r = turnRequest(w);
     const one = `${'a'.repeat(100)}.`;
-    const got = applyTurn(w, { say: `${one} ${'b'.repeat(SAY_CHARS)}.`, answers: [] }, r);
+    const got = applyTurn(w, { say: `${one} B${'b'.repeat(SAY_CHARS)}.`, answers: [] }, r);
     expect(got.say).toBe(one);
   });
 });
