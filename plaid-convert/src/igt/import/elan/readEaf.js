@@ -14,6 +14,7 @@
 //
 //   id "mb@Ana", participant "Ana"  → "mb"     (the usual dependent tier)
 //   id "Ana",    participant "Ana"  → ""       (a speaker-named top tier)
+//   id "mb@Ana", no participant     → "mb", participant "Ana" (speakerOfName)
 //   id "ref",    no participant     → "ref"
 //
 // That is what makes two files by different speakers compare as the same
@@ -47,6 +48,23 @@ const STEREOTYPES = Object.freeze({
 /** Is this stereotype carried by ALIGNABLE_ANNOTATIONs? */
 export const isAlignableStereotype = (s) =>
   s == null || s === STEREOTYPES.TIME_SUBDIVISION || s === STEREOTYPES.INCLUDED_IN;
+
+/**
+ * The speaker a tier's name gives by the one fixed rule, the same for ELAN
+ * and TextGrid files: "base@speaker", split at the last "@", both parts
+ * non-empty once trimmed, is the tier "base" of speaker "speaker". Any
+ * other name gives none. No other separator is read.
+ *
+ * @returns {{base: string, speaker: string}|null}
+ */
+export function speakerOfName(name) {
+  const text = String(name ?? '');
+  const at = text.lastIndexOf('@');
+  if (at < 0) return null;
+  const base = text.slice(0, at).trim();
+  const speaker = text.slice(at + 1).trim();
+  return base && speaker ? { base, speaker } : null;
+}
 
 /**
  * A tier's name with its participant normalized out. Exported for the schema
@@ -89,9 +107,10 @@ export function baseTierName(id, participant) {
  *   placeholderTimes: boolean,
  * }}
  *
- * Only what the file states is read: a tier's name loses only its stated
- * participant (no `@` taken off a tier of no participant), and a top tier
- * stays a top tier.
+ * Only what the file states is read, and one fixed rule of names: a tier's
+ * name loses its stated participant, or else the speaker of a name
+ * "base@speaker" (speakerOfName), which is then its participant. A top
+ * tier stays a top tier.
  */
 export function readEaf(xmlText, fileName = 'file.eaf') {
   const parser = new SaxesParser({ xmlns: false });
@@ -102,6 +121,7 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   const tiers = [];
 
   let currentTier = null;
+  let named = null;
   let currentAnnotation = null;
   let textBuffer = null; // non-null while inside a value-bearing element
   let propertyName = null;
@@ -158,15 +178,24 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
         };
         break;
       case 'TIER':
+        // The speaker: the PARTICIPANT the file declares, else the one the
+        // tier's name gives ("base@speaker", speakerOfName).
+        named = speakerOfName(a.TIER_ID);
         currentTier = {
           id: a.TIER_ID ?? '',
-          participant: (a.PARTICIPANT ?? '').trim(),
+          participant: (a.PARTICIPANT ?? '').trim() || named?.speaker || '',
+          // Its speaker is from its name, the file declaring none.
+          speakerFromName: !(a.PARTICIPANT ?? '').trim() && !!named,
           annotator: (a.ANNOTATOR ?? '').trim(),
           typeRef: a.LINGUISTIC_TYPE_REF ?? '',
           parentRef: a.PARENT_REF ?? null,
           annotations: [],
         };
+        // The name less its declared participant, else less the speaker its
+        // name gives: "base@speaker" is the tier "base" whoever the file
+        // declares as its speaker.
         currentTier.baseName = baseTierName(currentTier.id, currentTier.participant);
+        if (named && currentTier.baseName === currentTier.id) currentTier.baseName = named.base;
         tiers.push(currentTier);
         break;
       case 'ALIGNABLE_ANNOTATION':
@@ -271,7 +300,15 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   // tier name without its speaker suffix, which is the whole TIER_ID when the
   // tier has no participant (so "Gloss@en" is looked up as written).
   const fieldNames = readElanFieldNames(properties[ELAN_FIELD_NAMES_PROPERTY]);
+  // A tier our export named "Gloss@en" for a field of that name, in a file
+  // of no speakers, is that field and has no speaker: the record names it
+  // whole.
   for (const tier of tiers) {
+    if (tier.speakerFromName && fieldNames.has(tier.id)) {
+      tier.participant = '';
+      tier.baseName = tier.id;
+    }
+    delete tier.speakerFromName;
     const field = fieldNames.get(tier.participant ? tier.baseName : tier.id);
     if (field !== undefined) tier.baseName = field;
   }

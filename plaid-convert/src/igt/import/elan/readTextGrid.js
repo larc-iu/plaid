@@ -18,10 +18,11 @@
 // A point tier (TextTier) has nothing ELAN can hold, so it comes in as a tier
 // with no annotations, which the review lists and gives no role.
 //
-// SPEAKERS. A TextGrid states none: a tier's name is its name whole, an "@"
-// in it included, and no tier has a speaker.
+// SPEAKERS. A tier named "base@speaker" has that speaker, by the one fixed
+// rule the .eaf reader keeps too (readEaf.js speakerOfName), which is also
+// how the TextGrid export names a speaker's tiers.
 
-import { EafError } from './readEaf.js';
+import { EafError, speakerOfName } from './readEaf.js';
 import { decodeText } from '../../../ui/lib/textFile.js';
 import { message, msg } from '../../../messages.js';
 
@@ -151,11 +152,15 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
         's',
         msg('{file} is not a TextGrid Plaid can read: a tier name is missing.'),
       );
+      const named = speakerOfName(name);
+      const participant = named?.speaker ?? '';
       // Praat allows two tiers of one name and a tier with none. A tier is
       // known by its name from here on, so each gets one of its own.
-      const base = name.trim() || `Tier ${t + 1}`;
-      let id = base;
-      for (let k = 2; names.has(id); k += 1) id = `${base} (${k})`;
+      const base = named?.base ?? (name.trim() || `Tier ${t + 1}`);
+      const full = (b) => (participant ? `${b}@${participant}` : b);
+      let own = base;
+      for (let k = 2; names.has(full(own)); k += 1) own = `${base} (${k})`;
+      const id = full(own);
       names.add(id);
       next('n', msg('{file} is not a TextGrid Plaid can read: a tier start is missing.'));
       next('n', msg('{file} is not a TextGrid Plaid can read: a tier end is missing.'));
@@ -189,8 +194,8 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
       }
       tiers.push({
         id,
-        participant: '',
-        baseName: id,
+        participant,
+        baseName: own,
         intervals: intervals.filter((iv) => iv.value.trim() !== ''),
       });
     }

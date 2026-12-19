@@ -565,9 +565,9 @@ describe('a batch whose files differ', () => {
   });
 
   it('joins a tier to the row made from its own place, so the note under ftA is one row in every file', () => {
-    // The largest shape has a note under ftA and under ftB (n@A and n@B, two
-    // names: no participant is declared, so nothing is stripped). Two smaller
-    // shapes have only ftA's note, which joins the row from its own place.
+    // The largest shape has a note under ftA and under ftB (n@A and n@B: the
+    // tier n of speakers A and B, by the name rule). Two smaller shapes have
+    // only ftA's note, which joins the row from its own place.
     const big = (name) =>
       file(name, [
         { id: 'tx', type: 'utt', values: SENTENCES },
@@ -590,10 +590,10 @@ describe('a batch whose files differ', () => {
       small('d.eaf', 'x'),
       small('e.eaf', 'y'),
     ]);
-    const notes = result.nodes.filter((n) => n.baseName.startsWith('n@'));
+    const notes = result.nodes.filter((n) => n.baseName === 'n');
     expect(notes.map((n) => [n.key, n.fileCount])).toEqual([
-      ['tx:utt/ftA:free/n@A:note', 5],
-      ['tx:utt/ftB:free/n@B:note', 3],
+      ['tx:utt/ftA:free/n:note', 5],
+      ['tx:utt/ftB:free/n:note', 3],
     ]);
   });
 

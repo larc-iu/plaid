@@ -2732,6 +2732,60 @@ describe('field order', () => {
 // the next open reported as a broken document (REV-MEDIA-4). The tier names
 // the speaker, and an overlap that is still not cross-talk loses the later
 // segment's time, with a warning.
+describe('the speaker of a tier named base@speaker', () => {
+  const tiersOf = (tiers) =>
+    readEaf(eafXml({ types: { u: null }, tiers }), 'x.eaf').tiers.map((t) => [
+      t.id,
+      t.participant,
+      t.baseName,
+    ]);
+
+  it('is the part after the last "@", with the part before as its name, both non-empty', () => {
+    expect(
+      tiersOf([
+        { id: 'tx@Ana', type: 'u', anns: [['a1', 'kai', 0, 1000]] },
+        { id: 'a@b@Bo', type: 'u', anns: [['b1', 'pele', 0, 1000]] },
+        { id: '@Cy', type: 'u', anns: [['c1', 'x', 0, 1000]] },
+        { id: 'tx@', type: 'u', anns: [['d1', 'y', 0, 1000]] },
+        { id: 'tx_Di', type: 'u', anns: [['e1', 'z', 0, 1000]] },
+      ]),
+    ).toEqual([
+      ['tx@Ana', 'Ana', 'tx'],
+      ['a@b@Bo', 'Bo', 'a@b'],
+      ['@Cy', '', '@Cy'],
+      ['tx@', '', 'tx@'],
+      ['tx_Di', '', 'tx_Di'],
+    ]);
+  });
+
+  it('gives way to a PARTICIPANT the file declares, the name still its base', () => {
+    expect(
+      tiersOf([
+        { id: 'tx@Ana', participant: 'Ana', type: 'u', anns: [['a1', 'kai', 0, 1000]] },
+        { id: 'ft@Ana', participant: 'Bo', type: 'u', anns: [['b1', 'pele', 0, 1000]] },
+      ]),
+    ).toEqual([
+      ['tx@Ana', 'Ana', 'tx'],
+      ['ft@Ana', 'Bo', 'ft'],
+    ]);
+  });
+
+  it('makes the tiers of two speakers one row of their base name', () => {
+    const parsed = readEaf(
+      eafXml({
+        types: { u: null },
+        tiers: [
+          { id: 'tx@Ana', type: 'u', anns: [['a1', 'kai', 0, 1000]] },
+          { id: 'tx@Bo', type: 'u', anns: [['b1', 'pele', 2000, 3000]] },
+        ],
+      }),
+      'x.eaf',
+    );
+    const { nodes } = compareSchemas([parsed]);
+    expect(nodes.map((n) => [n.baseName, n.tierIds])).toEqual([['tx', ['tx@Ana', 'tx@Bo']]]);
+  });
+});
+
 describe('speakers of tiers with no participant', () => {
   const build = (tiers) => {
     const parsed = [readEaf(eafXml({ types: { u: null }, tiers }), 'x.eaf')];

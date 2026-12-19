@@ -222,10 +222,15 @@ key and saying how to answer, as `{"roles": {"value": {":utterance":
 A tier answered for the sentences then sets what its structure sets under
 it. A TextGrid states no tree, so each of its tiers is a top tier: one on
 the very intervals of the sentences can be answered `"sentenceField"`, and
-one inside them can be the sentences or `"off"`, never the words. Nor
-does a TextGrid state speakers: a tier's name, an "@" in it included, is
-its name whole. A field is named after its tier's name, less the speaker the file
-declares for it, and a tier our own export named keeps its field's name.
+one inside them can be the sentences or `"off"`, never the words.
+
+One fixed rule of names holds in ELAN and TextGrid files alike: a tier
+named `base@speaker`, split at the last "@" with both parts non-empty, is
+the tier `base` of speaker `speaker`. Its rows, field names and joining go
+by `base`, so the tiers of two speakers are one item. In an ELAN file a
+`PARTICIPANT` the file declares is the speaker when it differs. No other
+separator is read. A field is named after its tier's name less its
+speaker, and a tier our own export named keeps its field's name.
 
 Where files differ there are more items. Tiers of one name and type under
 the same parent row are one item, and any other tier is an item of its own,

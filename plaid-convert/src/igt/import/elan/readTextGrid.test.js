@@ -315,7 +315,7 @@ describe('readTextGrid', () => {
     ]);
   });
 
-  it('takes no speaker from a tier name: the format states none', () => {
+  it('reads the speaker from a tier name base@speaker, split at the last "@", both parts non-empty', () => {
     const tg = readTextGrid(
       longGrid(3, [
         ['Sentence@Ana', [[0, 1, 'hola']]],
@@ -325,9 +325,9 @@ describe('readTextGrid', () => {
       'two.TextGrid',
     );
     expect(tg.tiers.map((t) => [t.participant, t.baseName, t.parentRef])).toEqual([
-      ['', 'Sentence@Ana', null],
-      ['', 'Sentence@Bo', null],
-      ['', 'Translation@Bo', null],
+      ['Ana', 'Sentence', null],
+      ['Bo', 'Sentence', null],
+      ['Bo', 'Translation', null],
     ]);
   });
   it('reads back its own export as sentences, their times and their translation', () => {
@@ -369,13 +369,13 @@ describe('readTextGrid', () => {
       't.TextGrid',
     );
     expect(grid.tiers.map((t) => [t.id, t.participant, t.parentRef])).toEqual([
-      ['words@Ana', '', null],
-      ['words@Ana (2)', '', null],
+      ['words@Ana', 'Ana', null],
+      ['words (2)@Ana', 'Ana', null],
       ['Tier 3', '', null],
     ]);
     expect(compareSchemas([grid]).nodes.map((n) => n.tierIds)).toEqual([
       ['words@Ana'],
-      ['words@Ana (2)'],
+      ['words (2)@Ana'],
       ['Tier 3'],
     ]);
   });

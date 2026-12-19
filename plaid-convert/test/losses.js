@@ -65,13 +65,6 @@ const BARE = new Set(FEATURES.filter((f) => f.bare).map((f) => f.key));
 export const DISAGREEMENTS = [
   {
     from: '.*',
-    to: 'textgrid',
-    id: 'alignment.speaker',
-    seenIn: 'fixtures',
-    why: 'Kept in the file, each speaker\u2019s tiers named "name@speaker", but a TextGrid states no speaker, and the reader takes none from a tier\u2019s name: the segments come back with none, and a speaker\u2019s tiers are tiers of their own names.',
-  },
-  {
-    from: '.*',
     to: 'cldf|elan',
     id: 'token.wordsInOneRun',
     seenIn: 'fixtures',
