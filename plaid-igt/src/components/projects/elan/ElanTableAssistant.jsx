@@ -91,6 +91,7 @@ const structuresText = (nums) =>
  * line for each reason of no answer, with Retry on the last message alone.
  */
 const RunMessage = ({ turns, replied, open = [], helper, last }) => {
+  if (replied) return <ReplyMessage turns={turns} open={open} helper={helper} last={last} />;
   const numbered = turns
     .map((x) => ({ ...x, n: helper.structureOf(x.files) }))
     .filter((x) => x.n != null);
@@ -126,6 +127,7 @@ const RunMessage = ({ turns, replied, open = [], helper, last }) => {
     const text = parts.length ? parts.join(', ') : t('no change');
     const detail = [
       ...set.map(settingLine),
+      ...(x.followed ?? []).map(settingLine),
       ...x.dropped.map((tier) => t('{tier}: could not be set', { tier })),
       ...(x.kept ?? []).map((tier) => t('{tier}: kept as you set it', { tier })),
       ...(x.held ?? []).map((y) =>
@@ -214,6 +216,169 @@ const RunMessage = ({ turns, replied, open = [], helper, last }) => {
           </Button>
         </div>
       )}
+    </div>
+  );
+};
+
+// The lines for each reason of no answer, and Retry on the last message.
+const NoAnswer = ({ failed, replied, helper, last }) => {
+  const reasons = [...new Set(failed.map((x) => (WHY[x.why] ? x.why : null)))];
+  return (
+    <>
+      {reasons.map((why) => {
+        const nums = failed.filter((x) => (WHY[x.why] ? x.why : null) === why).map((x) => x.n);
+        return (
+          <p key={why ?? ''}>
+            {why
+              ? t('No answer ({why}): {structures}', {
+                  why: WHY[why](),
+                  structures: structuresText(nums),
+                })
+              : t('No answer: {structures}', { structures: structuresText(nums) })}
+          </p>
+        );
+      })}
+      {failed.length > 0 && last && (
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={helper.working}
+            onClick={() =>
+              helper.retry(
+                failed.map((x) => x.id),
+                replied,
+              )
+            }
+          >
+            {t('Retry')}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+};
+
+/**
+ * A reply's one message (the owner's rule I): a total, "Changed 12 tiers in
+ * 4 patterns, 3 kept as you set them", then, folded, one line for each
+ * pattern a change is in, each change once, and what was kept or could not
+ * be set, each once. Only what the table holds now. The assistant's words
+ * once each, after the total.
+ */
+const ReplyMessage = ({ turns, open, helper, last }) => {
+  const numbered = turns
+    .map((x) => ({ ...x, n: helper.structureOf(x.files) }))
+    .filter((x) => x.n != null);
+  const answered = numbered.filter((x) => !x.failed);
+  const failed = numbered.filter((x) => x.failed);
+  // Each change once, where the row holds it now.
+  const changes = new Map();
+  for (const x of answered) {
+    for (const y of [...x.set, ...(x.followed ?? [])]) {
+      if (changes.has(y.key)) continue;
+      const now = helper.rowOf(y.key);
+      if (!now || now.becomes !== y.becomes) continue;
+      if (NAMED.has(y.becomes) && y.name && now.name !== y.name) continue;
+      changes.set(y.key, {
+        ...y,
+        nums: helper.structuresOf(y.key).length ? helper.structuresOf(y.key) : [x.n],
+      });
+    }
+  }
+  // One line for the patterns that share the same changes.
+  const byNums = new Map();
+  for (const y of changes.values()) {
+    const k = y.nums.join(',');
+    if (!byNums.has(k)) byNums.set(k, { nums: y.nums, list: [] });
+    byNums.get(k).list.push(settingLine({ ...y, from: null }));
+  }
+  const once = (lists) => [...new Set(lists.flat())];
+  const kept = once(answered.map((x) => x.kept ?? []));
+  const dropped = once(answered.map((x) => x.dropped)).filter((tier) => !kept.includes(tier));
+  const held = once(
+    answered.map((x) =>
+      (x.held ?? []).map((y) =>
+        t('{tier}: not changed, as you set {rows}', { tier: y.tier, rows: listOf(y.because) }),
+      ),
+    ),
+  );
+  const fromWords = once(
+    answered.map((x) =>
+      (x.textFromWords ?? []).map((y) => t('{tier}: text from the words', { tier: y.tier })),
+    ),
+  );
+  const unknown = answered.reduce((n, x) => n + (x.unknown ?? 0), 0);
+  const patterns = new Set([...changes.values()].flatMap((y) => y.nums));
+  const toChoose = open.reduce((n, o) => n + o.rows, 0);
+  const total = [
+    changes.size
+      ? t(
+          'Changed {n, plural, one {# tier} other {# tiers}} in {p, plural, one {# pattern} other {# patterns}}',
+          { n: changes.size, p: patterns.size },
+        )
+      : t('No change'),
+    kept.length
+      ? t('{n, plural, one {# kept as you set it} other {# kept as you set them}}', {
+          n: kept.length,
+        })
+      : null,
+    dropped.length ? t('{n} could not be set', { n: dropped.length }) : null,
+    toChoose ? t('{n} to choose', { n: toChoose }) : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const detail = [
+    ...[...byNums.values()]
+      .sort((a, b) => a.nums[0] - b.nums[0])
+      .map((g) =>
+        t('{structures}: {changes}', {
+          structures: structuresText(g.nums),
+          changes: listOf(g.list),
+        }),
+      ),
+    ...fromWords,
+    ...kept.map((tier) => t('{tier}: kept as you set it', { tier })),
+    ...held,
+    ...dropped.map((tier) => t('{tier}: could not be set', { tier })),
+    ...(unknown
+      ? [
+          t('{n, plural, one {# setting named no tier} other {# settings named no tier}}', {
+            n: unknown,
+          }),
+        ]
+      : []),
+  ];
+  const says = once(answered.map((x) => (x.say ? [x.say] : [])));
+  return (
+    <div className="flex max-w-[92%] flex-col gap-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-sm">
+      {answered.length > 0 &&
+        (detail.length ? (
+          <details className="group">
+            <summary className="cursor-pointer list-none">
+              <ChevronRight
+                className="me-1 inline h-3.5 w-3.5 align-[-2px] group-open:rotate-90"
+                aria-hidden
+              />
+              {t('{total}.', { total })}
+            </summary>
+            <ul className="ms-5 text-muted-foreground">
+              {detail.map((d) => (
+                <li key={d}>{d}</li>
+              ))}
+            </ul>
+          </details>
+        ) : (
+          <p>{t('{total}.', { total })}</p>
+        ))}
+      {/* i18n-ignore: the model's words, whole, as they came */}
+      {says.map((say) => (
+        <p key={say} className="whitespace-pre-line text-muted-foreground" dir="auto">
+          {say}
+        </p>
+      ))}
+      <NoAnswer failed={failed} replied helper={helper} last={last} />
     </div>
   );
 };

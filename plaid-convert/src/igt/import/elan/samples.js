@@ -176,6 +176,9 @@ export const foldedOut = (row, problems = []) =>
   row.preset === BECOMES.OUT &&
   row.becomes === BECOMES.OUT &&
   problems.length === 0 &&
+  // A tier a pick can still make the sentences stays in sight (rule E),
+  // unless it holds nothing.
+  (row.why === LEFT_OUT.EMPTY || !row.choices?.includes(BECOMES.SENTENCES)) &&
   // A tier above the sentences stays at the head of its tree.
   row.why !== LEFT_OUT.ABOVE;
 

@@ -461,6 +461,19 @@ export function applyTurn(t, reply, request) {
     if (done.has(key)) continue;
     const becomes = BECOMES_OF[a.becomes];
     const r = rowOf(next, key);
+    // A row a person set is kept as they set it, whatever the turn gave it,
+    // a setting its place does not take too: said kept, never "could not be
+    // set" (RP22 M3).
+    if (
+      r &&
+      next.by?.[key] === BY.PERSON &&
+      becomes !== r.becomes &&
+      !r.choices.includes(becomes)
+    ) {
+      kept.push(key);
+      done.add(key);
+      continue;
+    }
     if (!becomes || !r || !r.choices.includes(becomes)) continue;
     const name = typeof a.name === 'string' ? a.name.trim() : '';
     if ([...name].length > NAME_CHARS) continue;
@@ -560,11 +573,35 @@ export function applyTurn(t, reply, request) {
     if (refused.some((y) => y.key === x.key)) continue;
     refused.push({ key: x.key, gave: x.a.becomes });
   }
+  // The rows the settings moved with them, set by nobody (a tier under a
+  // tier now the morphemes taking its place's value): said with the
+  // settings, so the chat states what the table holds (RP22 M4).
+  const setKeys = new Set(set.map((x) => x.key));
+  const followed = [];
+  if (set.length) {
+    const was = new Map(rowsOf(t).map((r) => [r.key, r]));
+    for (const r of rowsOf(next)) {
+      const b = was.get(r.key);
+      if (!b || setKeys.has(r.key) || r.by != null || b.becomes === r.becomes) continue;
+      // Into or out of Leave out, from one setting to another (a preset as
+      // the place offers it, after a choice above, is no news).
+      if (r.becomes == null || b.becomes == null) continue;
+      if (r.becomes !== B.OUT && b.becomes !== B.OUT) continue;
+      followed.push({
+        key: r.key,
+        tier: r.label,
+        becomes: r.becomes,
+        name: r.name,
+        from: b.becomes,
+      });
+    }
+  }
   return {
     table: next,
     say,
     asks: reply.asks === true,
     set,
+    followed,
     dropped: [...new Set(dropped)],
     kept: [...new Set(kept.map((key) => rowOf(t, key).label))],
     // The tiers not changed for a person's row in or under them, each with

@@ -79,7 +79,9 @@ describe('the rows', () => {
       ['mb', B.OUT],
       ['gl', B.OUT],
       ['ps', B.OUT],
-      ['ft', B.OUT],
+      // One-to-one with the top tier, it may still be the sentences
+      // (rule E): not folded away as left out.
+      ['ft', null],
       ['nt', B.OUT],
     ]);
     expect(row(open, 'wd').why).toBe(LEFT_OUT.NOT_UNDER);
@@ -139,7 +141,8 @@ describe('the rows', () => {
     expect(row(t, 'wd').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.OUT]);
     expect(row(t, 'mb').choices).toEqual([B.MORPHEMES, B.ON_WORD, B.SPELLING, B.OUT]);
     expect(row(t, 'gl').choices).toEqual([B.GLOSSES, B.ENTRY, B.ON_MORPHEME, B.MORPH_TYPE, B.OUT]);
-    expect(row(t, 'ft').choices).toEqual([B.ON_SENTENCE, B.OUT]);
+    // One-to-one with the sentences, it may be them instead (rule E).
+    expect(row(t, 'ft').choices).toEqual([B.ON_SENTENCE, B.SENTENCES, B.OUT]);
     // Empty, it starts left out and may be a field that holds no values.
     expect(row(t, 'nt').choices).toEqual([B.ON_SENTENCE, B.OUT]);
   });
@@ -724,7 +727,8 @@ describe('a top tier of one span over the recording', () => {
 
   it('offers nothing new under a top tier kept as the sentences, nor under one not time-aligned', () => {
     const t = tableOf([['a.eaf', eaf()]]);
-    expect(row(t, 'ft').choices).not.toContain(B.SENTENCES);
+    // A one-to-one tier may be the sentences instead (rule E).
+    expect(row(t, 'ft').choices).toContain(B.SENTENCES);
     const out = setRow(t, keyOf(t, 'tx'), { becomes: B.OUT });
     // wd divides tx by symbol, not in time: still only left out.
     expect(row(out, 'wd').choices).toEqual([B.OUT]);
@@ -771,10 +775,26 @@ describe('a transcription under a top tier of ids', () => {
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
 </ANNOTATION_DOCUMENT>`;
 
+  it('is offered Sentences with the ids set to Sentences, and choosing it swaps the two (rule E)', () => {
+    let t = tableOf([['i.eaf', ids]], { sentences: [] });
+    t = setRow(t, keyOf(t, 'id'), { becomes: B.SENTENCES });
+    expect(row(t, 'text').choices).toContain(B.SENTENCES);
+    t = setRow(t, keyOf(t, 'text'), { becomes: B.SENTENCES });
+    expect(row(t, 'id')).toMatchObject({ becomes: B.ON_SENTENCE, name: 'id' });
+    expect(row(t, 'text')).toMatchObject({ becomes: B.SENTENCES, swapped: 'id' });
+    const [doc] = sessionBuild(tableSession(t), { media }).documents;
+    expect(
+      doc.sentences.map((x) => [[...doc.body].slice(x.begin, x.end).join(''), x.fields.id]),
+    ).toEqual([['uno dos', 'U1']]);
+    // Choosing the ids again undoes it in one step.
+    t = setRow(t, keyOf(t, 'id'), { becomes: B.SENTENCES });
+    expect(row(t, 'id').becomes).toBe(B.SENTENCES);
+  });
+
   it('may be the sentences once the ids are left out, the ids then a value on each sentence', () => {
     let t = tableOf([['i.eaf', ids]], { sentences: [] });
-    // Under the ids not chosen it starts left out, the ids chosen first.
-    expect(row(t, 'text').becomes).toBe(B.OUT);
+    // Under the ids not chosen it waits, never folded away (rule E).
+    expect(row(t, 'text').becomes).toBeNull();
     t = setRow(t, keyOf(t, 'id'), { becomes: B.OUT });
     // Leaving the ids out does not take it down: it may be the sentences.
     expect(row(t, 'text')).toMatchObject({ becomes: null });

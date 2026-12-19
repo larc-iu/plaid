@@ -252,17 +252,25 @@ const VALUES = new Set([
   BECOMES.SPELLING,
   BECOMES.MORPH_TYPE,
 ]);
-const WaitsLine = ({ r, parent }) => {
+const waitsLineOf = (r, parent) => {
   if (!parent || r.becomes === BECOMES.SENTENCES) return null;
   if (r.choices.some((c) => c !== BECOMES.SENTENCES && c !== BECOMES.OUT)) return null;
-  const line =
-    parent.becomes == null
-      ? t('More choices once {tier} is set.', { tier: parent.label })
-      : parent.becomes === BECOMES.OUT
-        ? t('{tier} is left out, so nothing under it can be imported.', { tier: parent.label })
-        : VALUES.has(parent.becomes)
-          ? t('{tier} is a value, so nothing under it can be a level.', { tier: parent.label })
-          : null;
+  const sentences = r.choices.includes(BECOMES.SENTENCES);
+  return parent.becomes == null
+    ? t('More choices once {tier} is set.', { tier: parent.label })
+    : parent.becomes === BECOMES.OUT
+      ? sentences
+        ? // Still a choice: the sentences, or left out with it (RP21 M5).
+          t('{tier} is left out. This tier may be the sentences, or be left out too.', {
+            tier: parent.label,
+          })
+        : t('{tier} is left out, so nothing under it can be imported.', { tier: parent.label })
+      : VALUES.has(parent.becomes)
+        ? t('{tier} is a value, so this tier can only be left out.', { tier: parent.label })
+        : null;
+};
+const WaitsLine = ({ r, parent }) => {
+  const line = waitsLineOf(r, parent);
   return line ? (
     <span className="text-[11px] text-muted-foreground" data-waits>
       {line}
@@ -550,11 +558,21 @@ const TierRow = ({
         <OutsideLine r={r} out={out} files={batchFiles} />
         <StrayLine r={r} stray={stray} files={batchFiles} />
         <JoinedLine r={r} n={joined} />
+        {r.noMorphemes && (
+          <span className="text-[11px] text-muted-foreground" data-no-morphemes>
+            {t('Morphemes need a tier of words above them.')}
+          </span>
+        )}
+        {r.swapped && r.becomes === BECOMES.SENTENCES && (
+          <span className="text-[11px] text-muted-foreground" data-swapped>
+            {t('{tier} is now on every sentence.', { tier: r.swapped })}
+          </span>
+        )}
         {/* A row that can only be left out says why. */}
         {/* A tier offered only Sentences or Leave out under a tier that
             decides more says which, in one line (RP18 H4). */}
         <WaitsLine r={r} parent={parent} />
-        {r.choices.length < 2 && r.why && LEFT_OUT_LABEL[r.why] && (
+        {r.choices.length < 2 && r.why && LEFT_OUT_LABEL[r.why] && !waitsLineOf(r, parent) && (
           <span className="text-[11px] text-muted-foreground">
             {t('Left out: {why}.', { why: t(LEFT_OUT_LABEL[r.why]) })}
           </span>

@@ -337,6 +337,20 @@ describe('an answer', () => {
     expect(got.dropped).toEqual([]);
   });
 
+  it('says a person’s row kept, never could not be set, where the answer gives it a setting its place does not take (RP22 M3)', () => {
+    let t = tableOf([['a.eaf', eaf()]]);
+    t = setRow(t, row(t, 'ps').key, { becomes: B.OUT });
+    expect(row(t, 'ps').choices).not.toContain(B.SENTENCES);
+    const r = turnRequest(t);
+    const got = applyTurn(
+      t,
+      { say: '', set: [{ tier: idOf(r, 'ps'), becomes: 'sentences' }], noticed: [] },
+      r,
+    );
+    expect(got.kept).toEqual(['ps']);
+    expect(got.dropped).toEqual([]);
+  });
+
   it('takes a tier’s name in place of its id, where one tier shown has that name', () => {
     const t = tableOf([['a.eaf', eaf()]]);
     const r = turnRequest(t);

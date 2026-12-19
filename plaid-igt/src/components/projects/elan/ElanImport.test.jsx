@@ -1209,6 +1209,38 @@ describe('the ELAN import with an assistant', () => {
     expect(document.activeElement).toBe(tabNamed('Overview'));
   });
 
+  it('says one entry for a reply over two patterns, each change once and the assistant’s words once (rule I)', async () => {
+    services.list = [ASSISTANT];
+    const first = (data) => ({
+      say: '',
+      asks: false,
+      set: [
+        { tier: tierId(data, 'utt'), becomes: 'sentences' },
+        { tier: tierId(data, 'wd'), becomes: 'words' },
+        { tier: tierId(data, 'mb'), becomes: 'morphemes' },
+      ],
+      noticed: [],
+    });
+    const again = (data) => ({
+      say: 'I made ge the glosses.',
+      asks: false,
+      set: [{ tier: tierId(data, 'ge'), becomes: 'glosses' }],
+      noticed: [],
+    });
+    requests.answers.push(first, first, again, again);
+    await open([
+      new File([eaf()], 'a.eaf'),
+      new File([eaf()], 'b.eaf'),
+      new File([eaf({ ft: 'free' })], 'c.eaf'),
+    ]);
+    await waitFor(() => runs().length === 1);
+    await reply('Glosses in ge.');
+    await waitFor(() => runs().length === 2 && !runs().at(-1).textContent.includes('Reading'));
+    await waitFor(() => lineTexts().length > 0);
+    expect(lineTexts()).toEqual(['Changed 1 tier in 2 patterns.', 'I made ge the glosses.']);
+    expect(details()).toEqual(['Patterns 1 and 2: ge → Glosses']);
+  });
+
   it('lists every row one reply changes', async () => {
     services.list = [ASSISTANT];
     requests.answers.push(UTT);
@@ -1225,12 +1257,10 @@ describe('the ELAN import with an assistant', () => {
     await waitFor(() => chat()?.textContent.includes('Pattern 1: 3 tiers set.'));
     await reply('Glosses in ge, and no translation.');
     await waitFor(() => chat().textContent.includes('Done.'));
-    expect(lineTexts()).toEqual(['Pattern 1: 2 tiers set.', 'Done.']);
-    // A reply's changes, each with what the row was.
-    expect(details()).toEqual([
-      'ge: On every morpheme → Glosses',
-      'ft: On every sentence → Leave out',
-    ]);
+    // One entry for the reply: a total, then one line a pattern, each
+    // change once (the owner's rule I).
+    expect(lineTexts()).toEqual(['Changed 2 tiers in 1 pattern.', 'Done.']);
+    expect(details()).toEqual(['Pattern 1: ge → Glosses and ft → Leave out']);
     expect(marked().sort()).toEqual([
       'ft becomes',
       'ge becomes',
@@ -1285,17 +1315,17 @@ describe('the ELAN import with an assistant', () => {
     await waitFor(() => chat().textContent.includes('Done,'));
     // The assistant never changes a person's row: kept, and counted.
     expect(lineTexts()).toEqual([
-      'Pattern 1: 1 could not be set, 1 kept as you set it.',
+      'No change, 1 kept as you set it, 1 could not be set.',
       'Done, I left out ge.',
     ]);
     expect(becomes('ge').value).toBe('glosses');
     expect(marked()).not.toContain('ge becomes');
-    // A reply's lines are open: a choice ft does not offer, the person's
-    // row, and a tier that is not there.
-    expect(runs().at(-1).querySelector('details').open).toBe(true);
+    // A reply's lines are folded under its total: the person's row, a
+    // choice ft does not offer, and a tier that is not there.
+    expect(runs().at(-1).querySelector('details').open).toBe(false);
     expect(details()).toEqual([
-      'ft: could not be set',
       'ge: kept as you set it',
+      'ft: could not be set',
       '1 setting named no tier',
     ]);
   });

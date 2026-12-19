@@ -262,7 +262,8 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       // The tiers of this pattern still not chosen, and those it could not set.
       // Read on the table as it stands, other patterns' answers on it too.
       const now = latest.current;
-      const mine = new Set(groupsOf(now).find((g) => g.id === id)?.rows ?? []);
+      // As Import counts them: a tier waiting for the tier above it is not.
+      const mine = new Set(unchosenOf(now).find((g) => g.id === id)?.rows ?? []);
       // Rows it set that Import would wait on (two tiers given one field),
       // asked about again with the reason.
       const clashes = clashesOf(now, got.set);
@@ -297,6 +298,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
             held: [...(got.held ?? []), ...(second.got.held ?? [])],
             unknown: got.unknown + second.got.unknown,
             textFromWords: [...got.textFromWords, ...second.got.textFromWords],
+            followed: [...(got.followed ?? []), ...(second.got.followed ?? [])],
             noticed: got.noticed,
           }
         : got;
@@ -341,6 +343,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
         held: got.held ?? [],
         unknown: got.unknown,
         textFromWords: got.textFromWords,
+        followed: got.followed ?? [],
       });
       show();
     };
@@ -401,6 +404,8 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       const i = groupsOf(table).findIndex((g) => g.files.includes(files?.[0]));
       return i < 0 ? null : i + 1;
     },
+    /** The row `key` as the table holds it now, or null. */
+    rowOf: (key) => rowsOf(table).find((r) => r.key === key) ?? null,
     /** The numbers of the structures that have the row `key`, from 1. */
     structuresOf: (key) => groupsOf(table).flatMap((g, i) => (g.rows.includes(key) ? [i + 1] : [])),
     /** The number of the structure of id `id`, from 1, or null. */
