@@ -131,12 +131,14 @@ const Kind = ({ c }) => {
         {line}
       </button>
       {open && (
-        <ul className="ms-5 mt-0.5 flex flex-col gap-0.5 text-xs text-muted-foreground">
+        // A long file name wraps inside the card.
+        <ul className="ms-5 mt-0.5 flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
           {detail.map((x) => (
             <li key={`${x.names.join('\u0000')}|${x.files.join('\u0000')}`}>
               {[
                 x.names.join(', '),
-                c.n != null && x.n != null && c.items.length > 1
+                // Every line that names tiers its count, one tier or several.
+                c.n != null && x.n != null && (x.names.length || c.items.length > 1)
                   ? new Intl.NumberFormat(language()).format(x.n)
                   : null,
                 // A few files by name, the rest counted: the card stays short.

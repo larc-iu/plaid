@@ -685,8 +685,9 @@ describe('the ELAN import', () => {
     ]);
     await press('3 empty annotations skipped');
     const detail = button('3 empty annotations skipped').nextElementSibling;
-    // Every file named, never "and 2 more" with the rest out of sight.
-    expect(detail.textContent).toBe('utt · a.eaf, b.eaf and c.eaf');
+    // Every file named, never "and 2 more" with the rest out of sight, and
+    // the tier's count, as on a line of several tiers (RP10 F7).
+    expect(detail.textContent).toBe('utt · 3 · a.eaf, b.eaf and c.eaf');
   });
 
   it('lists the files it did not read on the Files card: those not ELAN or recordings, and a damaged one with why', async () => {
