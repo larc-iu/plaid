@@ -63,13 +63,13 @@ test('the text of a tier of ids is written from its words when chosen, and the s
   await fold.click();
   const line = page.getByRole('button', { name: '1 sentence: text made by joining its words' });
   await line.click();
-  await expect(line.locator('xpath=following-sibling::ul[1]')).toHaveText('ref · k.eaf');
+  await expect(line.locator('xpath=following-sibling::ul[1]')).toHaveText('ref · 1 · k.eaf');
   await importAll(page, 1);
   // The finished view says the same, the file named as before.
   await page.getByRole('button', { name: /^Changes on import \(\d+\)$/ }).click();
   const after = page.getByRole('button', { name: '1 sentence: text made by joining its words' });
   await after.click();
-  await expect(after.locator('xpath=following-sibling::ul[1]')).toHaveText('ref · k.eaf');
+  await expect(after.locator('xpath=following-sibling::ul[1]')).toHaveText('ref · 1 · k.eaf');
   const [first] = await client.projects.listDocuments(projectId);
   expect(await bodyOf(client, first.id)).toBe('ko lotupa seri');
   // The ids are kept, as a sentence field of their own.
