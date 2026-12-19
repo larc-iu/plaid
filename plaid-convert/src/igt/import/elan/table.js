@@ -928,7 +928,7 @@ export const restLeftOut = (t) => {
       const hr = h ? byKey.get(h) : null;
       under.set(h, {
         key: h || null,
-        label: hr ? hr.label : sentences.map((x) => x.label).join(', '),
+        label: hr ? hr.label : [...new Set(sentences.map((x) => x.label))].join(', '),
         becomes: hr ? hr.becomes : B.SENTENCES,
         by: hr ? (t.by[h] ?? null) : null,
         rows: [],
