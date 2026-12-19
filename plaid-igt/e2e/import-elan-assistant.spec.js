@@ -110,6 +110,19 @@ const NOTICED = [
     noticed: [{ what: 'Pause marks stand as words', example: '<p:>' }],
   }),
 ];
+// The same over two files of two patterns, one thing noticed in each, and
+// the same thing in both (RP10 F1).
+const NOTICED_TWO = ['a.eaf', 'b.eaf'].map((name) => ({
+  when: has(name),
+  ...answer({
+    say: 'Does the sentence look right?',
+    set: { t1: { becomes: 'sentences' }, t3: { becomes: 'leave out' } },
+    noticed: [
+      { what: 'Pause marks stand as words', example: '<p:>' },
+      { what: `Odd in ${name}`, example: name },
+    ],
+  }),
+}));
 const shots = process.env.ELAN_ASSIST_SHOTS || null;
 const shoot = async (page, name) => {
   if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
@@ -356,6 +369,59 @@ test('what the assistant noticed is offered for cleanup, the Assistant tab openi
     await service.stop();
   }
 });
+
+for (const [kinds, second, script] of [
+  ['one pattern', 'ft', NOTICED],
+  ['two patterns', 'free', NOTICED_TWO],
+]) {
+  test(`what the assistant noticed in two files of ${kinds} is offered for cleanup, each thing once`, async ({
+    page,
+  }) => {
+    skipUnlessAgent(test);
+    test.setTimeout(180_000);
+    const serviceId = `igt:assist:e2e-elan-noticed-${second}`;
+    const service = await startIgtAssistant({
+      token: readToken().token,
+      projectId,
+      serviceId,
+      script,
+    });
+    try {
+      await expect
+        .poll(
+          async () =>
+            (await client.messages.discoverServices(projectId)).some(
+              (s) => s.serviceId === serviceId && s.online,
+            ),
+          { timeout: 90_000, message: () => `the assistant never came online:\n${service.log()}` },
+        )
+        .toBe(true);
+      await page.goto('about:blank');
+      await seedAuth(page);
+      await openWizard(page, projectId);
+      await page.getByLabel('Assistant').selectOption(serviceId);
+      await chooseFiles(page, [
+        { name: `${second}-a.eaf`, mimeType: 'text/xml', buffer: eaf({ free: 'ft' }) },
+        { name: `${second}-b.eaf`, mimeType: 'text/xml', buffer: eaf({ free: second }) },
+      ]);
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      const chat = page.getByRole('region', { name: 'Assistant' });
+      await expect(chat.getByText('Does the sentence look right?')).toHaveCount(script.length, {
+        timeout: 60_000,
+      });
+      await importAll(page, 2);
+      const main = page.getByRole('main');
+      await expect(main.getByRole('heading', { name: 'To clean up' })).toBeVisible();
+      await expect(main.getByText('Pause marks stand as words: “<p:>”')).toHaveCount(1);
+      if (script === NOTICED_TWO) {
+        await expect(main.getByText('Odd in a.eaf: “a.eaf”')).toBeVisible();
+        await expect(main.getByText('Odd in b.eaf: “b.eaf”')).toBeVisible();
+      }
+    } finally {
+      await service.stop();
+    }
+  });
+}
 
 // Four patterns read two at a time, the third slowly: some reasoning, then
 // an answer naming no tier, asked again, then the answer. The second has
