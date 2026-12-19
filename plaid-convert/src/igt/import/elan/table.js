@@ -880,9 +880,53 @@ export function leaveOutRest(t, index) {
   return moved.length ? { ...next, followed: null, rest: { index, moved } } : t;
 }
 
-/** The rows leaveOutRest set, `{index, rows}`, or null. */
-export const restLeftOut = (t) =>
-  t.rest ? { index: t.rest.index, rows: t.rest.moved.map((m) => m.key) } : null;
+/**
+ * The rows leaveOutRest set, `{index, rows, items, under}`, or null. `items`
+ * names each with its values, `[{key, label, values}]`. `under` names the
+ * ones under a row a person or the assistant set (RP16 H2), by that row,
+ * `[{key, label, becomes, by, rows}]`, `rows` their labels; `key` null for
+ * the top rows inside the times of the rows set to Sentences.
+ */
+export const restLeftOut = (t) => {
+  if (!t.rest) return null;
+  const rows = rowsOf(t);
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const moved = new Set(t.rest.moved.map((m) => m.key));
+  const setRow = (k) => !moved.has(k) && t.set[k] && t.set[k].becomes !== B.OUT;
+  const sentences = rows.filter((r) => r.becomes === B.SENTENCES && setRow(r.key));
+  const holderOf = (r) => {
+    for (let k = r.parentKey; k; k = byKey.get(k)?.parentKey) if (setRow(k)) return k;
+    // A top row on or inside the times of a row set to Sentences.
+    const inTimes = [B.WORDS, B.TIMES, B.ON_SENTENCE].some((c) => r.choices.includes(c));
+    return !r.parentKey && inTimes && sentences.length ? '' : null;
+  };
+  const items = t.rest.moved.map((m) => {
+    const r = byKey.get(m.key);
+    return { key: m.key, label: r?.label ?? m.key, values: r?.row.annotationCount ?? 0, r };
+  });
+  const under = new Map();
+  for (const it of items) {
+    const h = it.r ? holderOf(it.r) : null;
+    if (h == null) continue;
+    if (!under.has(h)) {
+      const hr = h ? byKey.get(h) : null;
+      under.set(h, {
+        key: h || null,
+        label: hr ? hr.label : sentences.map((x) => x.label).join(', '),
+        becomes: hr ? hr.becomes : B.SENTENCES,
+        by: hr ? (t.by[h] ?? null) : null,
+        rows: [],
+      });
+    }
+    under.get(h).rows.push(it.label);
+  }
+  return {
+    index: t.rest.index,
+    rows: items.map((it) => it.key),
+    items: items.map(({ key, label, values }) => ({ key, label, values })),
+    under: [...under.values()],
+  };
+};
 
 /** The last leaveOutRest undone: its rows not chosen again. */
 export function keepRest(t) {

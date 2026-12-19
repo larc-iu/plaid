@@ -491,5 +491,9 @@
   "{n, plural, one {Speaker from the name after \"@\": {speakers}} other {Speakers from the names after \"@\": {speakers}}}": "{n, plural, one {Locuteur tiré du nom après « @ » : {speakers}} other {Locuteurs tirés des noms après « @ » : {speakers}}}",
   "Whether the text after \"@\" in each tier name is a speaker": "Si le texte après « @ » dans le nom de chaque tier est un locuteur",
   "A speaker": "Un locuteur",
-  "Part of the name": "Une partie du nom"
+  "Part of the name": "Une partie du nom",
+  "{tier} ({n, plural, one {# value} other {# values}})": "{tier} ({n, plural, one {# valeur} other {# valeurs}})",
+  "Inside the times of {tier}, set to Sentences: {tiers}.": "Dans les temps de {tier}, réglé sur Phrases : {tiers}.",
+  "Under {tier}, which the assistant set to {becomes}: {tiers}.": "Sous {tier}, que l’assistant a réglé sur {becomes} : {tiers}.",
+  "Under {tier}, which you set to {becomes}: {tiers}.": "Sous {tier}, que vous avez réglé sur {becomes} : {tiers}."
 }

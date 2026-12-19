@@ -298,12 +298,41 @@ describe('rows not chosen', () => {
     expect(built.stats.skipped.map((x) => x.label)).toEqual([]);
   });
 
+  it('left out in one step name their values and the rows under a tier set (RP16 H2)', () => {
+    // wd, mb and the rest wait under tx, the spine not set.
+    const t = tableOf(
+      [
+        ['a.eaf', eaf()],
+        ['b.eaf', notes],
+      ],
+      { sentences: ['tx'], spine: false },
+    );
+    const waiting = rowsOf(t).filter((r) => r.becomes == null);
+    const out = leaveOutRest(t, 0);
+    const rest = restLeftOut(out);
+    expect(rest.items.map((x) => x.label)).toEqual(waiting.map((r) => r.label));
+    expect(rest.items.every((x) => x.values > 0)).toBe(true);
+    // Every row left out under tx, which a person set to Sentences, is named
+    // under it.
+    const underTx = waiting.filter((r) => r.parentKey).map((r) => r.label);
+    expect(underTx.length).toBeGreaterThan(0);
+    expect(rest.under).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          label: 'tx',
+          becomes: B.SENTENCES,
+          rows: expect.arrayContaining(underTx),
+        }),
+      ]),
+    );
+  });
+
   it('are left out in one step for a pattern, said, and put back in one step', () => {
     const t = both(['tx']);
     const out = leaveOutRest(t, 2);
     expect(row(out, 'notes')).toMatchObject({ becomes: B.OUT, by: BY.PERSON });
     expect(unchosenOf(out)).toEqual([]);
-    expect(restLeftOut(out)).toEqual({ index: 2, rows: [keyOf(t, 'notes')] });
+    expect(restLeftOut(out)).toMatchObject({ index: 2, rows: [keyOf(t, 'notes')] });
     // A pattern with nothing to choose changes nothing.
     expect(leaveOutRest(out, 1)).toBe(out);
     const back = keepRest(out);

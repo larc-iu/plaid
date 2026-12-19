@@ -18,6 +18,7 @@ import { TYPE } from '@ui/lib/typeScale.js';
 import { listOf, t, tm } from '@ui/lib/i18n.js';
 import {
   BECOMES,
+  BY,
   entryFields,
   followedRows,
   glossFields,
@@ -48,6 +49,7 @@ import { UnreadFiles } from './UnreadFiles.jsx';
 import { useElanTable } from './useElanTable';
 import { AssistantChat, AssistantChoice, ReadingList } from './ElanTableAssistant.jsx';
 import { ChangesOnImport } from './ElanChanges.jsx';
+import { becomesLabel } from './becomesLabels.js';
 import { useTableAssistant } from './useTableAssistant.js';
 import { useElanAdditionRun } from './useElanAdditionRun';
 import { useImportVocabulary } from './useImportVocabulary';
@@ -913,6 +915,38 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                   >
                     {t('Undo')}
                   </button>
+                  {/* Each tier left out with its values, unfolded, and the
+                      ones under a tier someone set named there (RP16 H2). */}
+                  <span className="basis-full">
+                    {listOf(
+                      restHere.items.map((x) =>
+                        t('{tier} ({n, plural, one {# value} other {# values}})', {
+                          tier: x.label,
+                          n: x.values,
+                        }),
+                      ),
+                    )}
+                  </span>
+                  {restHere.under.map((u) => (
+                    <span key={u.key ?? ''} className="basis-full text-foreground">
+                      {u.key == null
+                        ? t('Inside the times of {tier}, set to Sentences: {tiers}.', {
+                            tier: u.label,
+                            tiers: listOf(u.rows),
+                          })
+                        : u.by === BY.ASSISTANT
+                          ? t('Under {tier}, which the assistant set to {becomes}: {tiers}.', {
+                              tier: u.label,
+                              becomes: becomesLabel(u.becomes),
+                              tiers: listOf(u.rows),
+                            })
+                          : t('Under {tier}, which you set to {becomes}: {tiers}.', {
+                              tier: u.label,
+                              becomes: becomesLabel(u.becomes),
+                              tiers: listOf(u.rows),
+                            })}
+                    </span>
+                  ))}
                 </p>
               )}
               {followedIn.length > 0 && (
