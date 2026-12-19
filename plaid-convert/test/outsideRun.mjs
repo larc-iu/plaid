@@ -29,10 +29,17 @@ const inputs = (from) =>
     .sort()
     .map((name) => ({ name, bytes: new Uint8Array(readFileSync(join(INPUTS, from, name))) }));
 
+// The answers the inputs need (outside.mjs inputs writes them).
+const ANSWERS = JSON.parse(readFileSync(join(INPUTS, 'answers.json'), 'utf8'));
+
 const lines = [];
 const outputs = {};
 async function run(from, files) {
-  const { choices, targets } = await plaid.describe(files, { from, mint: mint() });
+  const { choices, targets } = await plaid.describe(files, {
+    from,
+    choices: ANSWERS[from] ?? {},
+    mint: mint(),
+  });
   for (const to of targets) {
     const out = await plaid.convert(files, { from, to, choices, mint: mint(), now });
     outputs[`${from}>${to}`] = out.files;
@@ -45,7 +52,11 @@ async function run(from, files) {
   }
 }
 
-for (const from of readdirSync(INPUTS).sort()) await run(from, inputs(from));
+const formats = readdirSync(INPUTS, { withFileTypes: true })
+  .filter((d) => d.isDirectory())
+  .map((d) => d.name)
+  .sort();
+for (const from of formats) await run(from, inputs(from));
 // The archive the package writes, read back as an input.
 await run('native', outputs['srt>plaid-igt-json']);
 

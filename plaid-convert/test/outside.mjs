@@ -46,11 +46,14 @@ const expect = (ok, problem) => {
 if (command === 'inputs') {
   const [out] = args;
   if (!out) usage();
-  const { ALL } = await import('./fixtures.js');
+  const { ALL, ANSWERS } = await import('./fixtures.js');
   for (const [from, files] of Object.entries(ALL())) {
     mkdirSync(join(out, from), { recursive: true });
     for (const f of files) writeFileSync(join(out, from, f.name), f.bytes);
   }
+  // The answers the inputs need: which tier holds the sentences, which
+  // nothing in an ELAN file or a TextGrid states.
+  writeFileSync(join(out, 'answers.json'), `${JSON.stringify(ANSWERS, null, 2)}\n`);
   console.log(`inputs written to ${resolve(out)}`);
 } else if (command === 'check') {
   check(...args);
@@ -205,7 +208,10 @@ function check(tarball, inputsDir, work, flag, expected) {
   said.convert = readdirSync(join(work, 'out')).sort();
   const lifted = readFileSync(join(work, 'out', said.convert[0] ?? 'none'), 'latin1');
   expect(/\.lift/.test(lifted) && /\.flextext/.test(lifted), 'the command line wrote no LIFT');
-  const lost = cli('losses', 'eaf', ...input('eaf'), '--json');
+  const answers = JSON.parse(readFileSync(join(inputsDir, 'answers.json'), 'utf8'));
+  const eafChoices = join(work, 'eaf-choices.json');
+  writeFileSync(eafChoices, JSON.stringify(answers.eaf));
+  const lost = cli('losses', 'eaf', ...input('eaf'), '--choices', eafChoices, '--json');
   expect(lost.status === 0, `losses failed: ${lost.stderr}`);
   said.losses = JSON.parse(lost.stdout).targets.map((t) => `${t.to}: ${t.sentence}`);
   const refused = cli('srt', 'vtt', ...input('srt'), '--lang', 'fr');

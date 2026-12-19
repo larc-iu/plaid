@@ -14,7 +14,7 @@
 // exported as a Plaid IGT archive, which holds what the fixtures cannot:
 // comments, guidelines, another app's layers, relations, tagsets, the sense
 // tree, media and provenance. Each fixture is imported a second time with
-// a choice changed from the screen's suggestion (CHOSEN), so the path a
+// a choice changed from what describe gives (CHOSEN), so the path a
 // person's answers take is compared against core too. Then the scenarios of
 // test/planScenarios.js, each plan sent to core as the app sends one and
 // read back, check that core still gives the outcome the reader gives.
@@ -40,7 +40,7 @@ import { exportProject, importFiles } from '../tool/server.js';
 import { uuidv7 } from '../src/client/ids.js';
 import { EXPORTS, exportReads, importWithoutServer } from '../src/convert.js';
 import { formatMessage } from '../src/messages.js';
-import { ALL, eaf, wav } from '../test/fixtures.js';
+import { ALL, answered, eaf, wav } from '../test/fixtures.js';
 import { PLAN_SCENARIOS } from '../test/planScenarios.js';
 import { VALIDATE_SCENARIOS } from '../test/validateScenarios.js';
 import { validate } from '../src/validate.js';
@@ -218,7 +218,11 @@ const report = (caseName, kind, where, detail) => {
 
 async function runCase(core, caseName, { from, files, choices = {} }) {
   const user = core.user;
-  const named = { ...choices, name: { value: `${caseName} parity` } };
+  // The sentences of the made-up input, which nothing in an ELAN file or a
+  // TextGrid states, unless the case gives them to another tier.
+  const sentencesGiven = Object.values(choices.roles?.value ?? {}).includes('utterance');
+  const given = sentencesGiven ? choices : answered(from, choices);
+  const named = { ...given, name: { value: `${caseName} parity` } };
   let onCore;
   let onPlan;
   try {

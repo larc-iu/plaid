@@ -32,7 +32,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { chromium } from 'playwright';
-import { ALL, cldf } from '../test/fixtures.js';
+import { ALL, answered, cldf } from '../test/fixtures.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const VITE = join(ROOT, '../plaid-igt/node_modules/vite/bin/vite.js');
@@ -81,7 +81,7 @@ const differences = (a, b) => {
 
 // ---- choices changed, one for each family of formats ------------------------------
 
-/** Choice `id` with its value changed by `change`, the rest left to the suggestions. */
+/** Choice `id` with its value changed by `change`, the rest as describe gives them. */
 const changed = (id, change) => (choices) => ({
   [id]: { value: change(structuredClone(choices[id].value), choices[id]) },
 });
@@ -246,7 +246,13 @@ async function main() {
     },
   ];
   // An archive to read back, made by the Node build.
-  fixtures.native = (await node.convert(fixtures.eaf, { from: 'eaf', to: 'plaid-igt-json' })).files;
+  fixtures.native = (
+    await node.convert(fixtures.eaf, {
+      from: 'eaf',
+      to: 'plaid-igt-json',
+      choices: answered('eaf'),
+    })
+  ).files;
 
   const paths = {};
   for (const [key, files] of Object.entries(fixtures)) {
@@ -333,7 +339,8 @@ async function main() {
   });
 
   const describedInNode = async (c) =>
-    (await node.describe(fixtures[c.input ?? c.from], { from: c.from })).choices;
+    (await node.describe(fixtures[c.input ?? c.from], { from: c.from, choices: answered(c.from) }))
+      .choices;
 
   // Each case on a page of its own. Chromium drops, silently, the eleventh
   // download one document starts within about a second (measured with this
@@ -357,7 +364,9 @@ async function main() {
       await freshPage();
       const t0 = Date.now();
       await tab.setInputFiles('#files', paths[c.input ?? c.from]);
-      const choices = c.choose ? CHOOSE[c.choose](await describedInNode(c)) : {};
+      // The tier that holds the sentences, which nothing in an ELAN file or a
+      // TextGrid states, with the case's own change.
+      const choices = answered(c.from, c.choose ? CHOOSE[c.choose](await describedInNode(c)) : {});
       const inNode = async (cs) => {
         try {
           return await node.convert(fixtures[c.input ?? c.from], {
@@ -479,7 +488,9 @@ async function main() {
     for (const c of DESCRIBE) {
       const label = `describe ${c.input ?? c.from} (${[c.mode, c.choose, c.refused && 'refused'].filter(Boolean).join(', ')})`;
       await tab.setInputFiles('#files', paths[c.input ?? c.from]);
-      const choices = c.choose ? CHOOSE[c.choose](await describedInNode(c)) : {};
+      // The tier that holds the sentences, which nothing in an ELAN file or a
+      // TextGrid states, with the case's own change.
+      const choices = answered(c.from, c.choose ? CHOOSE[c.choose](await describedInNode(c)) : {});
       let expected;
       try {
         expected = await node.describe(fixtures[c.input ?? c.from], { from: c.from, choices });
@@ -516,9 +527,10 @@ async function main() {
     for (const c of LOSSES) {
       const label = `losses ${c.from} (${[c.mode].filter(Boolean).join(', ')})`;
       await tab.setInputFiles('#files', paths[c.from]);
-      const expected = await node.losses(fixtures[c.from], { from: c.from });
+      const choices = answered(c.from);
+      const expected = await node.losses(fixtures[c.from], { from: c.from, choices });
       const got = await settledWithin(
-        tab.evaluate((args) => window.lossesChosen(args), c),
+        tab.evaluate((args) => window.lossesChosen(args), { ...c, choices }),
         HUNG,
       );
       const same = JSON.stringify(got) === JSON.stringify(expected);
@@ -535,9 +547,10 @@ async function main() {
     // Crypto, the same in Chromium as in Node.
     for (const from of ['eaf', 'fwbackup', 'native']) {
       await tab.setInputFiles('#files', paths[from]);
-      const { reads } = await node.importWithoutServer(fixtures[from], { from });
+      const choices = answered(from);
+      const { reads } = await node.importWithoutServer(fixtures[from], { from, choices });
       const want = mask(JSON.stringify(await node.snapshotOfReads(reads)));
-      const got = await tab.evaluate((args) => window.snapshotChosen(args), { from });
+      const got = await tab.evaluate((args) => window.snapshotChosen(args), { from, choices });
       const same = mask(JSON.stringify(got)) === want;
       if (!same) fail(`snapshot ${from}`, 'differs from Node');
       if (from === 'eaf' && !/"sha256":"[0-9a-f]{64}"/.test(want)) {
@@ -642,7 +655,10 @@ async function main() {
       fail('README example', `no download: ${readmeDownload.message}`);
       done(['the README example', 'FAILED']);
     } else {
-      const [want] = (await node.convert(fixtures.eaf, { from: 'eaf', to: 'flextext' })).files;
+      // The example gives the sentences to the first tier, as ANSWERS does.
+      const [want] = (
+        await node.convert(fixtures.eaf, { from: 'eaf', to: 'flextext', choices: answered('eaf') })
+      ).files;
       const bytes = new Uint8Array(await readFile(await readmeDownload.path()));
       const diff = differences(entries(want.name, want.bytes), entries(want.name, bytes));
       for (const d of diff) fail('README example', d);

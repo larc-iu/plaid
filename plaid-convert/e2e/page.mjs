@@ -38,7 +38,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { strToU8, unzipSync } from 'fflate';
 import { chromium } from 'playwright';
-import { ALL } from '../test/fixtures.js';
+import { ALL, ANSWERS, answered } from '../test/fixtures.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const VITE = join(ROOT, '../plaid-igt/node_modules/vite/bin/vite.js');
@@ -103,7 +103,12 @@ async function main() {
 
   const fixtures = ALL();
   fixtures.native = (
-    await node.convert(fixtures.eaf, { from: 'eaf', to: 'plaid-igt-json', ...fixed() })
+    await node.convert(fixtures.eaf, {
+      from: 'eaf',
+      to: 'plaid-igt-json',
+      choices: answered('eaf'),
+      ...fixed(),
+    })
   ).files;
   const clock = (t) =>
     `${new Date(t * 1000).toISOString().slice(11, 19)},${String(Math.round((t % 1) * 1000)).padStart(3, '0')}`;
@@ -231,6 +236,19 @@ async function main() {
       if (pick) await tab.selectOption('#from', pick);
       await idle();
     };
+    // The tier that holds the sentences, chosen on the page as a person
+    // chooses it, by its label: nothing in an ELAN file or a TextGrid states
+    // it (ANSWERS).
+    const answer = async (key, from) => {
+      if (!ANSWERS[from]) return;
+      const { choices } = await node.describe(fixtures[key], { from });
+      for (const [tier, role] of Object.entries(ANSWERS[from].roles.value)) {
+        const at = choices.roles.items.findIndex((i) => i.key === tier);
+        const { label } = choices.roles.items[at].options.find((o) => o.value === role);
+        await tab.selectOption(`#choice-roles-${at}`, { label });
+        await idle();
+      }
+    };
     const errorShown = async () =>
       (await tab.isVisible('#error')) ? tab.textContent('#error-text') : null;
 
@@ -279,6 +297,7 @@ async function main() {
     let lift = false;
     for (const c of CASES) {
       await choose(c.input, c.pick ? c.from : null);
+      await answer(c.input, c.from);
       const format = c.pick
         ? await tab.inputValue('#from')
         : (await tab.textContent('#format-text')).trim();
@@ -294,7 +313,12 @@ async function main() {
       }
       for (const to of c.to) {
         const label = `${c.input} to ${to}`;
-        const expected = await node.convert(fixtures[c.input], { from: c.from, to, ...fixed() });
+        const expected = await node.convert(fixtures[c.input], {
+          from: c.from,
+          to,
+          choices: answered(c.from),
+          ...fixed(),
+        });
         const want = await convertOnPage(label, to, expected);
         if (want && to === 'flextext') {
           lift ||= Object.keys(unzipSync(want.bytes)).some((n) => n.endsWith('.lift'));
@@ -311,6 +335,7 @@ async function main() {
     {
       const label = 'another output format';
       await choose('eaf');
+      await answer('eaf', 'eaf');
       await tab.selectOption('#to', 'srt');
       await tab.click('#run');
       await idle();
@@ -345,6 +370,7 @@ async function main() {
     {
       const label = 'eaf to flextext, two choices changed';
       await choose('eaf');
+      await answer('eaf', 'eaf');
       const { choices } = await node.describe(fixtures.eaf, { from: 'eaf' });
       const ft = choices.roles.items.findIndex((i) => i.key.endsWith('/ft:ft'));
       await tab.fill('#choice-name', 'Lake stories');
@@ -360,17 +386,22 @@ async function main() {
       }
       await tab.selectOption(`#choice-roles-${ft}`, { label: 'Don’t import' });
       await idle();
-      const given = {
+      const given = answered('eaf', {
         name: { value: 'Lake stories' },
         roles: { value: { [choices.roles.items[ft].key]: 'off' } },
-      };
+      });
       const expected = await node.convert(fixtures.eaf, {
         from: 'eaf',
         to: 'flextext',
         choices: given,
         ...fixed(),
       });
-      const plain = await node.convert(fixtures.eaf, { from: 'eaf', to: 'flextext', ...fixed() });
+      const plain = await node.convert(fixtures.eaf, {
+        from: 'eaf',
+        to: 'flextext',
+        choices: answered('eaf'),
+        ...fixed(),
+      });
       if (
         Buffer.compare(Buffer.from(expected.files[0].bytes), Buffer.from(plain.files[0].bytes)) ===
         0

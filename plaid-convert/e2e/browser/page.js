@@ -114,8 +114,8 @@ window.lossesChosen = async ({ from, mode, choices = {} }) => {
 };
 
 /** What #files holds imported with no server on the page's thread, read back as the fidelity snapshot, recordings hashed. */
-window.snapshotChosen = async ({ from }) => {
-  const { reads } = await importWithoutServer(chosen(), { from });
+window.snapshotChosen = async ({ from, choices = {} }) => {
+  const { reads } = await importWithoutServer(chosen(), { from, choices });
   return snapshotOfReads(reads);
 };
 
