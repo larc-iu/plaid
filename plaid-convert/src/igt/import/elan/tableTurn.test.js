@@ -716,6 +716,25 @@ describe('a person’s row and the turns about it', () => {
     }
   });
 
+  it('makes a row the assistant set the person’s once they change only its text source (RP18 H1)', () => {
+    let t = plain();
+    const tx = row(t, 'tx').key;
+    t = setRow(t, tx, { becomes: B.SENTENCES }, { by: BY.ASSISTANT });
+    t = setTextFrom(t, tx, TEXT_FROM.WORDS, BY.ASSISTANT);
+    expect(row(t, 'tx').by).toBe(BY.ASSISTANT);
+    t = setTextFrom(t, tx, TEXT_FROM.TIER);
+    expect(row(t, 'tx').by).toBe(BY.PERSON);
+    const request = turnRequest(t, { replied: true });
+    expect(request.data.tiers.find((x) => x.tier === 'tx').fixed).toBe(true);
+    const got = applyTurn(
+      t,
+      { say: 'x', set: [{ tier: idOf(request, 'tx'), becomes: 'sentences', textFromWords: true }] },
+      request,
+    );
+    expect(got.table.textFrom[tx]).toBe(TEXT_FROM.TIER);
+    expect(got.kept).toEqual(['tx']);
+  });
+
   it('leaves the tier a person’s row lies under as it is, and counts that row kept', () => {
     let t = plain();
     t = setRow(t, row(t, 'tx').key, { becomes: B.SENTENCES }, { by: BY.ASSISTANT });

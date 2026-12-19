@@ -61,6 +61,7 @@ import {
   rowsOf,
   setRoles,
   setSpeakerFromName,
+  speakersFromNames,
   setTextFrom,
   startTable,
   tableSession,
@@ -478,26 +479,26 @@ function reviewElan(source, answers, { mint }) {
   const problems = [];
   const notes = [];
   const name = answers.take('name', nameChoice(ELAN_PROJECT_NAME));
-  // A speaker read from a tier's name ("f0@100Hz", RP15 H7), as the row on
-  // screen shows it: answered false, the name is read whole, of no speaker.
-  const fromNames = rowsOf(t).filter((r) => r.nameSpeakers);
+  // Each speaker read from the text after "@" in a tier name ("f0@100Hz",
+  // "text@en"), as the line on screen lists them: answered false, every
+  // tier with that ending is read by its whole name, of no speaker.
+  const fromNames = speakersFromNames(t);
   if (fromNames.length) {
     const fromName = answers.take('speakerFromName', {
       type: 'each',
-      label: message('Whether the text after "@" in each tier name is a speaker'),
-      items: fromNames.map(({ key, label, nameSpeakers }) => ({
-        key,
-        label,
-        about: { speakers: nameSpeakers.speakers },
+      label: message('Whether the text after "@" in tier names is a speaker'),
+      items: fromNames.map(({ speaker }) => ({
+        key: speaker,
+        label: speaker,
         options: [
           { value: true, label: message('A speaker') },
           { value: false, label: message('Part of the name') },
         ],
       })),
-      value: Object.fromEntries(fromNames.map((r) => [r.key, true])),
+      value: Object.fromEntries(fromNames.map((x) => [x.speaker, true])),
     });
-    for (const { key } of fromNames) {
-      if (fromName[key] === false) t = setSpeakerFromName(t, key, false);
+    for (const { speaker } of fromNames) {
+      if (fromName[speaker] === false) t = setSpeakerFromName(t, speaker, false);
     }
   }
 

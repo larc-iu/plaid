@@ -123,11 +123,22 @@ export const startTable = (options = {}) => ({
  * Say where the text of a row set to Sentences comes from (TEXT_FROM): its
  * own values, or its words. Unsaid, a tier's text is its own, and from the
  * words only where its annotations are all blank (session.js sessionBuild).
+ * Said by a person (`by`), the row is theirs from then on, though the
+ * assistant set it first (the owner's ruling of 2026-12-19): a reply
+ * changes nothing on it.
  */
-export const setTextFrom = (t, key, from) => ({
-  ...t,
-  textFrom: { ...t.textFrom, [key]: from },
-});
+export function setTextFrom(t, key, from, by = BY.PERSON) {
+  const next = { ...t, textFrom: { ...t.textFrom, [key]: from } };
+  if (by !== BY.PERSON) return next;
+  // A row set by its preset is set as it is, now by the person.
+  const becomes = t.set[key]?.becomes ?? rowsOf(t).find((r) => r.key === key)?.becomes;
+  if (!becomes) return next;
+  return {
+    ...next,
+    set: t.set[key] ? t.set : { ...t.set, [key]: { becomes } },
+    by: { ...t.by, [key]: BY.PERSON },
+  };
+}
 
 /**
  * Add parsed files to the batch. A file of a name the batch has is read
@@ -137,7 +148,7 @@ export function addFiles(t, chosen) {
   const parsed = apartByName(chosen);
   const names = new Set(parsed.map((f) => f.fileName));
   const kept = (t.session.files ?? []).filter((f) => !names.has(f.fileName));
-  const files = [...kept, ...parsed];
+  const files = [...kept, ...withNameSpeakers(parsed, new Set(t.nameOff ?? []))];
   return { ...t, session: adoptBatch(t.session, files) };
 }
 
@@ -507,31 +518,6 @@ export function rowsOf(t) {
           .map((n) => n.key)
       : [],
   );
-  const tierByRef = new Map(files.flatMap((f) => f.tiers.map((x) => [refOf(f.fileName, x.id), x])));
-  // The rows each speaker has a tier in, by the tiers' speakers now or the
-  // speakers their names give.
-  const rowsOfSpeaker = new Map();
-  for (const n of nodes) {
-    for (const ref of n.refs ?? []) {
-      const x = tierByRef.get(ref);
-      const sp = x?.participant || x?.nameSpeaker?.speaker;
-      if (!sp) continue;
-      if (!rowsOfSpeaker.has(sp)) rowsOfSpeaker.set(sp, new Set());
-      rowsOfSpeaker.get(sp).add(n.key);
-    }
-  }
-  // Offered only where every speaker the names give has no tier in another
-  // row ("f0@100Hz"): a speaker of several rows is a speaker.
-  const nameSpeakersOf = (row) => {
-    const named = (row.refs ?? []).map((ref) => tierByRef.get(ref)).filter((x) => x?.nameSpeaker);
-    if (!named.length) return null;
-    const alone = named.every((x) => (rowsOfSpeaker.get(x.nameSpeaker.speaker)?.size ?? 0) <= 1);
-    if (!alone) return null;
-    return {
-      speakers: [...new Set(named.map((x) => x.nameSpeaker.speaker))].sort(byCodePoint),
-      on: named.some((x) => x.participant),
-    };
-  };
   const labels = shownLabels(nodes);
   const out = nodes.map((row) => {
     const underAboveOn =
@@ -620,7 +606,6 @@ export function rowsOf(t) {
       byTimes: byTimes.includes(value),
       // The speakers its tiers' names gave ("f0@100Hz"), and whether they are
       // read as speakers now: a person may turn it off (setSpeakerFromName).
-      nameSpeakers: nameSpeakersOf(row),
     };
   });
   // Every row set to Glosses fills one gloss field: the project's, else the
@@ -682,24 +667,82 @@ export function rowsOf(t) {
 }
 
 /**
- * A row whose tiers' names gave their speakers ("f0@100Hz", RP15 H7) with
- * those speakers read (`on`), or each tier one of no speaker, named whole.
- * The row's key changes with it: what it was set to is not kept.
+ * Each speaker read from the text after "@" in a tier name, of every file
+ * of the batch, `[{speaker, on}]` in code-point order: `on` while it is
+ * read as a speaker, off where the person unticked it (setSpeakerFromName)
+ * and its tiers are read by their whole names.
  */
-export function setSpeakerFromName(t, key, on) {
-  const row = rowsOf(t).find((r) => r.key === key);
-  if (!row?.nameSpeakers) return t;
-  const refs = new Set(row.row.refs ?? []);
-  const files = t.session.files.map((f) => ({
-    ...f,
-    tiers: f.tiers.map((x) => {
-      if (!x.nameSpeaker || !refs.has(refOf(f.fileName, x.id))) return x;
-      return on
-        ? { ...x, participant: x.nameSpeaker.speaker, baseName: x.nameSpeaker.base }
-        : { ...x, participant: '', baseName: x.id };
-    }),
-  }));
-  return { ...t, session: adoptBatch(t.session, files) };
+export function speakersFromNames(t) {
+  const off = new Set(t.nameOff ?? []);
+  const all = new Set();
+  for (const f of t.session.files ?? []) {
+    for (const x of f.tiers) if (x.nameSpeaker) all.add(x.nameSpeaker.speaker);
+  }
+  return [...all].sort(byCodePoint).map((speaker) => ({ speaker, on: !off.has(speaker) }));
+}
+
+// The tiers of `files` whose names gave a speaker in `off` read by their
+// whole names, of no speaker, and the others with the speaker.
+const withNameSpeakers = (files, off) =>
+  files.map((f) =>
+    f.tiers.some((x) => x.nameSpeaker)
+      ? {
+          ...f,
+          tiers: f.tiers.map((x) => {
+            if (!x.nameSpeaker) return x;
+            return off.has(x.nameSpeaker.speaker)
+              ? { ...x, participant: '', baseName: x.id }
+              : { ...x, participant: x.nameSpeaker.speaker, baseName: x.nameSpeaker.base };
+          }),
+        }
+      : f,
+  );
+
+/**
+ * Read the text after "@" in tier names as the speaker `speaker`, or not
+ * (`on` false: "text@en" and "free@en" are then tiers of their whole names,
+ * of no speaker), in every file and every pattern (the owner's ruling of
+ * 2026-12-19). The rows' keys change with their tiers: each new row keeps
+ * the setting of the row its tiers were in, where its place still offers
+ * it, and who set it.
+ */
+export function setSpeakerFromName(t, speaker, on) {
+  const off = new Set(t.nameOff ?? []);
+  if (on) off.delete(speaker);
+  else off.add(speaker);
+  const before = rowsOf(t);
+  const rowOfRef = new Map();
+  for (const r of before) for (const ref of r.row.refs ?? []) rowOfRef.set(ref, r.key);
+  const next = {
+    ...t,
+    nameOff: [...off].sort(byCodePoint),
+    session: adoptBatch(t.session, withNameSpeakers(t.session.files, off)),
+  };
+  const set = {};
+  const by = {};
+  const textFrom = {};
+  const carried = new Map();
+  for (const n of next.session.comparison?.nodes ?? []) {
+    const was = (n.refs ?? []).map((ref) => rowOfRef.get(ref)).find((k) => t.set[k]);
+    if (!was) continue;
+    const { holder: _, ...entry } = t.set[was];
+    set[n.key] = entry;
+    if (t.by[was]) by[n.key] = t.by[was];
+    if (t.textFrom?.[was]) textFrom[n.key] = t.textFrom[was];
+    carried.set(n.key, entry.becomes);
+  }
+  let out = { ...next, set, by, textFrom };
+  // A setting the new place does not offer is dropped.
+  for (let guard = 0; guard < 5; guard += 1) {
+    const bad = rowsOf(out).filter(
+      (r) => carried.has(r.key) && out.set[r.key] && !r.choices.includes(out.set[r.key].becomes),
+    );
+    if (!bad.length) break;
+    const drop = new Set(bad.map((r) => r.key));
+    const strip = (m) => Object.fromEntries(Object.entries(m).filter(([k]) => !drop.has(k)));
+    out = { ...out, set: strip(out.set), by: strip(out.by), textFrom: strip(out.textFrom) };
+  }
+  return out;
 }
 
 /**

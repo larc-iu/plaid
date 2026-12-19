@@ -29,6 +29,7 @@ import {
   rowProblemsOf,
   rowsOf,
   sharedNames,
+  speakersFromNames,
   unchosenOf,
 } from '@/import/elan/table';
 import { firstWith, sentencesOf, stretchOf } from '@/import/elan/stretch';
@@ -339,6 +340,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
 
   // The tiers each row set by its times leaves out (table.js timesPlan), by
   // row key.
+  const nameSpeakers = useMemo(() => speakersFromNames(tbl.table), [tbl.table]);
   const timesStray = useMemo(() => {
     const by = {};
     for (const x of tbl.session.timesStray ?? []) (by[x.key] ??= []).push(x);
@@ -878,11 +880,32 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               onFile={(name) => setView({ file: name, index: null })}
               onIndex={(i) => setView({ file: fileName, index: i })}
               onRow={onRow}
-              onNameSpeaker={tbl.setSpeakerFromName}
               onPoint={point}
               onJump={jump}
             />
             <div className="mt-2 flex flex-col gap-1">
+              {/* Each speaker read from the text after "@" in a tier name,
+                  in every pattern: unticked, its tiers are read by their
+                  whole names (the owner's ruling of 2026-12-19). */}
+              {all && nameSpeakers.length > 0 && (
+                <p
+                  className="flex flex-wrap items-baseline gap-x-3 text-xs text-muted-foreground"
+                  data-name-speakers
+                >
+                  <span>{t('Speakers from tier names:')}</span>
+                  {nameSpeakers.map((x) => (
+                    <label key={x.speaker} className="inline-flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        disabled={!editable}
+                        checked={x.on}
+                        onChange={(e) => tbl.setSpeakerFromName(x.speaker, e.target.checked)}
+                      />
+                      {x.speaker}
+                    </label>
+                  ))}
+                </p>
+              )}
               {openHere && (
                 <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
                   <span>

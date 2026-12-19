@@ -324,17 +324,15 @@ group('a changed answer does what the screen does with it', () => {
     expect(textOf(out)).toMatch(/The\s+fish\s+swim/);
   });
 
-  it('textgrid: a speaker read from a tier name is a choice, answered false the name is read whole', async () => {
+  it('textgrid: each speaker read from a tier name is a choice by its name, answered false the names are read whole', async () => {
     const [lake] = ALL().textgrid;
     const text = strFromU8(lake.bytes).replace('name = "translation"', 'name = "translation@en"');
     const files = [{ ...lake, bytes: strToU8(text) }];
     const described = await describe(files, { from: 'textgrid' });
-    const [key] = Object.keys(described.choices.speakerFromName.value);
-    expect(described.choices.speakerFromName.value).toEqual({ [key]: true });
-    expect(described.choices.speakerFromName.items[0].about.speakers).toEqual(['en']);
+    expect(described.choices.speakerFromName.value).toEqual({ en: true });
     const off = await describe(files, {
       from: 'textgrid',
-      choices: { speakerFromName: { value: { [key]: false } } },
+      choices: { speakerFromName: { value: { en: false } } },
     });
     const labels = off.choices.roles.items.map((i) => i.label);
     expect(labels).toContain('translation@en');

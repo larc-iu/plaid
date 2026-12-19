@@ -11,6 +11,7 @@ import {
   rowsOf,
   setRow,
   setSpeakerFromName,
+  speakersFromNames,
   startTable,
   tableSession,
   timesLeftOut,
@@ -826,11 +827,10 @@ describe('a speaker read from a tier name', () => {
     ]);
     const row = (label) => rowsOf(t).find((r) => r.label === label);
     t = setRow(t, row('utterance').key, { becomes: B.SENTENCES });
-    expect(row('f0').nameSpeakers).toEqual({ speakers: ['100Hz'], on: true });
-    expect(row('utterance').nameSpeakers).toBeNull();
-    t = setSpeakerFromName(t, row('f0').key, false);
+    expect(speakersFromNames(t)).toEqual([{ speaker: '100Hz', on: true }]);
+    t = setSpeakerFromName(t, '100Hz', false);
+    expect(speakersFromNames(t)).toEqual([{ speaker: '100Hz', on: false }]);
     expect(row('f0')).toBeUndefined();
-    expect(row('f0@100Hz').nameSpeakers).toEqual({ speakers: ['100Hz'], on: false });
     expect(row('f0@100Hz').choices).toContain(B.ON_SENTENCE);
     expect(row('utterance').becomes).toBe(B.SENTENCES);
     t = setRow(t, row('f0@100Hz').key, { becomes: B.ON_SENTENCE });
@@ -838,7 +838,10 @@ describe('a speaker read from a tier name', () => {
     expect(sessionProblems(s)).toEqual([]);
     const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
     expect(doc.sentences.map((x) => Object.values(x.fields ?? {}))).toEqual([['120'], ['180']]);
-    t = setSpeakerFromName(t, row('f0@100Hz').key, true);
-    expect(row('f0').nameSpeakers).toEqual({ speakers: ['100Hz'], on: true });
+    // Read as a speaker again, its setting stands where still offered.
+    t = setSpeakerFromName(t, '100Hz', true);
+    expect(row('f0').becomes).toBe(
+      row('f0').choices.includes(B.ON_SENTENCE) ? B.ON_SENTENCE : null,
+    );
   });
 });

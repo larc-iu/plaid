@@ -281,7 +281,6 @@ const TierRow = ({
   disabled,
   textFrom,
   onRow,
-  onNameSpeaker = () => {},
   onTextFrom,
   onPoint,
   onJump,
@@ -495,22 +494,6 @@ const TierRow = ({
             {t('Fills the entry field of this name.')}
           </span>
         )}
-        {/* A speaker read from the tiers' names ("f0@100Hz"), which a
-            person may turn off, so the name is read whole (RP15 H7). */}
-        {r.nameSpeakers && (
-          <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
-            <input
-              type="checkbox"
-              disabled={disabled}
-              checked={r.nameSpeakers.on}
-              onChange={(e) => onNameSpeaker(r.key, e.target.checked)}
-            />
-            {t(
-              '{n, plural, one {Speaker from the name after “@”: {speakers}} other {Speakers from the names after “@”: {speakers}}}',
-              { n: r.nameSpeakers.speakers.length, speakers: r.nameSpeakers.speakers.join(', ') },
-            )}
-          </label>
-        )}
         <OutsideLine r={r} out={out} files={batchFiles} />
         <StrayLine r={r} stray={stray} files={batchFiles} />
         <JoinedLine r={r} n={joined} />
@@ -581,7 +564,6 @@ export const ElanInElan = ({
   onFile,
   onIndex,
   onRow,
-  onNameSpeaker = () => {},
   onTextFrom = () => {},
   onPoint,
   onJump,
@@ -649,7 +631,6 @@ export const ElanInElan = ({
       disabled={disabled}
       textFrom={textFrom[r.key] ?? null}
       onRow={onRow}
-      onNameSpeaker={onNameSpeaker}
       onTextFrom={onTextFrom}
       onPoint={onPoint}
       onJump={onJump}

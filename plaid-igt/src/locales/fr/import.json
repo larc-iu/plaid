@@ -494,19 +494,19 @@
   "{n, plural, one {# morpheme has times of its own, which are not kept: Plaid keeps no times finer than the segments of a sentence.} other {# morphemes have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.}}": "{n, plural, one {# morphème a ses propres temps, qui ne sont pas gardés : Plaid ne garde aucun temps plus fin que les segments d’une phrase.} other {# morphèmes ont leurs propres temps, qui ne sont pas gardés : Plaid ne garde aucun temps plus fin que les segments d’une phrase.}}",
   "{n, plural, one {# word time not kept} other {# word times not kept}}": "{n, plural, one {# temps de mot non gardé} other {# temps de mots non gardés}}",
   "{n, plural, one {# morpheme time not kept} other {# morpheme times not kept}}": "{n, plural, one {# temps de morphème non gardé} other {# temps de morphèmes non gardés}}",
-  "Whether the text after \"@\" in each tier name is a speaker": "Si le texte après « @ » dans le nom de chaque tier est un locuteur",
+  "Whether the text after \"@\" in tier names is a speaker": "Si le texte après « @ » dans les noms de tiers est un locuteur",
   "A speaker": "Un locuteur",
   "Part of the name": "Une partie du nom",
   "{tier} ({n, plural, one {# value} other {# values}})": "{tier} ({n, plural, one {# valeur} other {# valeurs}})",
   "Inside the times of {tier}, set to Sentences: {tiers}.": "Dans les temps de {tier}, réglé sur Phrases : {tiers}.",
   "Under {tier}, which the assistant set to {becomes}: {tiers}.": "Sous {tier}, que l’assistant a réglé sur {becomes} : {tiers}.",
   "Under {tier}, which you set to {becomes}: {tiers}.": "Sous {tier}, que vous avez réglé sur {becomes} : {tiers}.",
-  "{n, plural, one {Speaker from the name after “@”: {speakers}} other {Speakers from the names after “@”: {speakers}}}": "{n, plural, one {Locuteur tiré du nom après « @ » : {speakers}} other {Locuteurs tirés des noms après « @ » : {speakers}}}",
   "{n, plural, one {To choose again, as the tier it lay inside is set otherwise now: {tiers}.} other {To choose again, as the tiers they lay inside are set otherwise now: {tiers}.}}": "{n, plural, one {À choisir de nouveau, car le tier qui le contenait est maintenant réglé autrement : {tiers}.} other {À choisir de nouveau, car les tiers qui les contenaient sont maintenant réglés autrement : {tiers}.}}",
   "Also left out: {tiers}.": "Non importés aussi : {tiers}.",
   "Left out: {tiers}.": "Non importés : {tiers}.",
   "{n, plural, one {# other tier, {values, plural, one {# value} other {# values}}} other {# other tiers, {values, plural, one {# value} other {# values}}}}": "{n, plural, one {# autre tier, {values, plural, one {# valeur} other {# valeurs}}} other {# autres tiers, {values, plural, one {# valeur} other {# valeurs}}}}",
   "{n, plural, one {# sentence has more than one value, joined with a space.} other {# sentences have more than one value, joined with a space.}}": "{n, plural, one {# phrase a plus d’une valeur, jointes par une espace.} other {# phrases ont plus d’une valeur, jointes par une espace.}}",
   "{n, plural, one {# word has more than one value, joined with a space.} other {# words have more than one value, joined with a space.}}": "{n, plural, one {# mot a plus d’une valeur, jointes par une espace.} other {# mots ont plus d’une valeur, jointes par une espace.}}",
-  "{n, plural, one {# morpheme has more than one value, joined with a space.} other {# morphemes have more than one value, joined with a space.}}": "{n, plural, one {# morphème a plus d’une valeur, jointes par une espace.} other {# morphèmes ont plus d’une valeur, jointes par une espace.}}"
+  "{n, plural, one {# morpheme has more than one value, joined with a space.} other {# morphemes have more than one value, joined with a space.}}": "{n, plural, one {# morphème a plus d’une valeur, jointes par une espace.} other {# morphèmes ont plus d’une valeur, jointes par une espace.}}",
+  "Speakers from tier names:": "Locuteurs tirés des noms de tiers :"
 }

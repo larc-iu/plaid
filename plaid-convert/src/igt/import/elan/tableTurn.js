@@ -471,7 +471,7 @@ export function applyTurn(t, reply, request) {
     }
     if (same) {
       if (fromWords) {
-        next = setTextFrom(next, key, TEXT_FROM.WORDS);
+        next = setTextFrom(next, key, TEXT_FROM.WORDS, BY.ASSISTANT);
         textFromWords.push(key);
       }
       done.add(key);
@@ -496,7 +496,7 @@ export function applyTurn(t, reply, request) {
       continue;
     }
     if (fromWords) {
-      next = setTextFrom(next, key, TEXT_FROM.WORDS);
+      next = setTextFrom(next, key, TEXT_FROM.WORDS, BY.ASSISTANT);
       textFromWords.push(key);
     }
     done.add(key);
