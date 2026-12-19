@@ -578,6 +578,21 @@ export function rowsOf(t) {
   if (firstGloss && !t.options.glossField) {
     for (const r of out) if (r.becomes === B.GLOSSES) r.name = firstGloss.name;
   }
+  // A row set by its times inside more than one row of the level that holds
+  // it (Ana's and Ben's utterances on the same times, their speakers named
+  // by a prefix): its holders, by key, and the one it hangs in, the person's
+  // pick or the first (`holder`). Its tiers hang in that row's tiers alone.
+  for (const r of out) {
+    const level = HOLDER_OF[r.becomes];
+    if (!level || (r.parentKey && !r.byTimes)) continue;
+    const holders = out.filter(
+      (h) => h.key !== r.key && h.becomes === level && someFit(r.row, h.row),
+    );
+    if (holders.length < 2) continue;
+    const picked = t.set[r.key]?.holder;
+    r.holders = holders.map((h) => h.key);
+    r.holder = r.holders.includes(picked) ? picked : r.holders[0];
+  }
   rowsCache.set(t, out);
   return out;
 }
@@ -628,7 +643,12 @@ export const rowOf = (t, key) => rowsOf(t).find((r) => r.key === key) ?? null;
  * Throws for a row the table does not have or a setting its place does not
  * offer.
  */
-export function setRow(t, key, { becomes, name }, { by = BY.PERSON, overPerson = false } = {}) {
+export function setRow(
+  t,
+  key,
+  { becomes, name, holder },
+  { by = BY.PERSON, overPerson = false } = {},
+) {
   const r = rowOf(t, key);
   if (!r) throw new Error(`No tier ${key}`);
   if (!r.choices.includes(becomes)) throw new Error(`Not a choice for ${r.label}: ${becomes}`);
@@ -643,6 +663,10 @@ export function setRow(t, key, { becomes, name }, { by = BY.PERSON, overPerson =
   const was = r.becomes !== becomes ? r.becomes : (t.set[key]?.was ?? null);
   const entry = kept != null ? { becomes, name: kept } : { becomes };
   if (was) entry.was = was;
+  // Which of the rows holding it a row set by its times hangs in (rowsOf's
+  // `holders`), kept while it is set so.
+  const held = holder ?? (r.becomes === becomes ? t.set[key]?.holder : null);
+  if (held && r.holders?.includes(held)) entry.holder = held;
   let next = {
     ...t,
     set: { ...t.set, [key]: entry },
@@ -1009,7 +1033,7 @@ function timesPlan(files, rows) {
       for (const f of files) {
         const tiers = new Map(f.tiers.map((x) => [x.id, x]));
         const holding = holders
-          .filter((h) => h !== r)
+          .filter((h) => h !== r && (!r.holder || h.key === r.holder))
           .flatMap((h) => tierIdsIn(h.row, f.fileName))
           .filter((id) => !gone.has(refOf(f.fileName, id)))
           .map((id) => tiers.get(id))
@@ -1220,10 +1244,22 @@ export function tableSession(t) {
   const roles = {};
   const fieldNames = { ...s.fieldNames };
   const problems = [];
+  // A row whose every tier its setting by times left out builds nothing:
+  // what it holds is counted as left out (timesPlan).
+  const gone = new Set((s.timesOut ?? []).map((x) => refOf(x.file, x.id)));
+  const filled = new Set(
+    gone.size
+      ? (s0.files ?? []).flatMap((f) =>
+          f.tiers.filter((x) => x.annotations.length).map((x) => refOf(f.fileName, x.id)),
+        )
+      : [],
+  );
+  const allGone = (r) =>
+    gone.size > 0 && (r.row.refs ?? []).every((ref) => gone.has(ref) || !filled.has(ref));
   for (const r of rows) {
     // A row not chosen yet is left out of what the rows build, for the
     // preview: Import waits for it (unchosenOf).
-    roles[r.key] = ROLE_OF[r.becomes] ?? ROLES.OFF;
+    roles[r.key] = allGone(r) ? ROLES.OFF : (ROLE_OF[r.becomes] ?? ROLES.OFF);
     if (r.name != null) fieldNames[r.key] = r.name.trim();
     if (r.name != null && !r.name.trim()) {
       problems.push(message('“{tier}” needs a name.', { tier: r.label, rows: [r.key] }));

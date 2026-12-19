@@ -652,3 +652,56 @@ describe('a row whose setting by times fits some of its tiers', () => {
     expect(doc.words.map((w) => w.fields?.pos)).toEqual(['n', 'v']);
   });
 });
+
+// RP15 H4: speakers named by a prefix, Ana's and Ben's utterances on the
+// same intervals. A words tier inside both names the one it hangs in, and
+// the person picks.
+describe('a tier set by its times inside two Sentences tiers', () => {
+  const grid = longGrid(4, [
+    ['Ana utterance', [[0, 2, 'la casa']]],
+    ['Ben utterance', [[0, 2, 'sí claro']]],
+    [
+      'Ana words',
+      [
+        [0, 1, 'la'],
+        [1, 2, 'casa'],
+      ],
+    ],
+    [
+      'Ben words',
+      [
+        [0, 1, 'sí'],
+        [1, 2, 'claro'],
+      ],
+    ],
+  ]);
+
+  it('names its holder, the first at first, and hangs in the one picked', () => {
+    let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [
+      readTextGrid(grid, 'e.TextGrid'),
+    ]);
+    const key = (label) => rowsOf(t).find((r) => r.label === label).key;
+    t = setRow(t, key('Ana utterance'), { becomes: B.SENTENCES });
+    t = setRow(t, key('Ben utterance'), { becomes: B.SENTENCES });
+    t = setRow(t, key('Ana words'), { becomes: B.WORDS });
+    t = setRow(t, key('Ben words'), { becomes: B.WORDS });
+    const ben = rowsOf(t).find((r) => r.label === 'Ben words');
+    expect(ben.holders).toEqual([key('Ana utterance'), key('Ben utterance')]);
+    expect(ben.holder).toBe(key('Ana utterance'));
+    t = setRow(t, key('Ben words'), { becomes: B.WORDS, holder: key('Ben utterance') });
+    expect(rowsOf(t).find((r) => r.label === 'Ben words').holder).toBe(key('Ben utterance'));
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
+    expect(
+      doc.sentences.map((x) =>
+        doc.words
+          .filter((w) => w.begin >= x.begin && w.end <= x.end)
+          .map((w) => [...doc.body].slice(w.begin, w.end).join('')),
+      ),
+    ).toEqual([
+      ['la', 'casa'],
+      ['sí', 'claro'],
+    ]);
+  });
+});

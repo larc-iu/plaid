@@ -213,6 +213,7 @@ const OutsideLine = ({ r, out, files }) => {
 
 const TierRow = ({
   r,
+  labelOf = new Map(),
   out = null,
   batchFiles = 1,
   speakers,
@@ -411,6 +412,23 @@ const TierRow = ({
             <option value={TEXT_FROM.WORDS}>{t('Text from the words')}</option>
           </select>
         )}
+        {/* A row set by its times inside two rows of the level holding it
+            names the one it hangs in, and lets the person pick. */}
+        {r.holders?.length > 1 && (
+          <select
+            aria-label={t('Inside which tier: {tier}', { tier: r.label })}
+            className="h-6 min-w-0 self-start rounded-md border bg-background px-1 text-[11px]"
+            disabled={disabled}
+            value={r.holder}
+            onChange={(e) => onRow(r.key, { becomes: r.becomes, holder: e.target.value })}
+          >
+            {r.holders.map((k) => (
+              <option key={k} value={k}>
+                {t('Inside {tier}', { tier: labelOf.get(k) ?? k })}
+              </option>
+            ))}
+          </select>
+        )}
         {r.becomes === BECOMES.ENTRY && (
           <span className="text-[11px] text-muted-foreground">
             {t('Fills the entry field of this name.')}
@@ -497,6 +515,7 @@ export const ElanInElan = ({
     t(LEFT_OUT_LABEL[w]),
   );
   const namesCh = namesWidth(rows, speakers);
+  const labelOf = useMemo(() => new Map(rows.map((r) => [r.key, r.label])), [rows]);
   // The time line by timeLayout's rule, its text measured in the boxes' own
   // type once a box is on the page (an estimate before).
   const [font, setFont] = useState(null);
@@ -532,6 +551,7 @@ export const ElanInElan = ({
     <TierRow
       key={r.key}
       r={r}
+      labelOf={labelOf}
       out={timesOut[r.key] ?? null}
       batchFiles={batchFiles}
       rtl={rtl}
