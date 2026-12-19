@@ -376,7 +376,6 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     focusRow.current = null;
     menu.focus();
   };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(focusChoice, [tab, rows]);
   // A row not chosen once chosen hands the focus to the next row not chosen
   // below it, so the few picks of a file go one after another.
