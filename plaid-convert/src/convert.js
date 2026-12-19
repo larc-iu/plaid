@@ -182,25 +182,40 @@ export function readBackFiles(to, files) {
 /**
  * `choices` for reading back, as format `from`, files an export wrote.
  * Nothing in an ELAN file or a TextGrid states which tier holds the
- * sentences or the segments. The export writes the sentences on its top
- * tiers and the segments on the one tier inside them (Included_In), so each
- * top tier not chosen is the sentences, and then each such tier under the
- * sentences not chosen is the segments.
+ * sentences or the segments, and a tier with no annotations is left out
+ * unless chosen. The export writes the sentences on its top tiers, the
+ * segments on the one tier inside them (Included_In), and each field on a
+ * one-to-one tier under what it annotates, values or none. So, in turn: each
+ * top tier not chosen is the sentences, each such tier under the sentences
+ * not chosen is the segments, and each one-to-one tier with no annotations
+ * under the sentences, words or morphemes is their field.
  */
 export async function readBackChoices(from, files, choices, mint) {
   if (from !== 'eaf' && from !== 'textgrid') return choices;
-  const answer = async (given, pick, role) => {
+  const answer = async (given, roleOf) => {
     const { roles } = (await describe(files, { from, choices: given, mint })).choices;
-    const open = roles.items.filter((i) => roles.value[i.key] == null && pick(i, roles.value));
-    if (!open.length) return given;
-    const value = { ...given.roles?.value, ...Object.fromEntries(open.map((i) => [i.key, role])) };
-    return { ...given, roles: { value } };
+    const answers = roles.items
+      .map((i) => [i.key, roleOf(i, roles.value[i.key], roles.value[i.about.parent])])
+      .filter(([, role]) => role);
+    if (!answers.length) return given;
+    return {
+      ...given,
+      roles: { value: { ...given.roles?.value, ...Object.fromEntries(answers) } },
+    };
   };
-  const tops = await answer(choices, (i) => i.about.parent == null, 'utterance');
-  return answer(
-    tops,
-    (i, value) => i.about.stereotype === 'Included_In' && value[i.about.parent] === 'utterance',
-    'alignment',
+  const FIELD_OF = { utterance: 'sentenceField', word: 'wordField', morpheme: 'morphField' };
+  let given = await answer(choices, (i, role) =>
+    i.about.parent == null && role == null ? 'utterance' : null,
+  );
+  given = await answer(given, (i, role, parent) =>
+    role == null && i.about.stereotype === 'Included_In' && parent === 'utterance'
+      ? 'alignment'
+      : null,
+  );
+  return answer(given, (i, role, parent) =>
+    role === 'off' && i.about.stereotype === 'Symbolic_Association' && !i.about.annotations
+      ? (FIELD_OF[parent] ?? null)
+      : null,
   );
 }
 

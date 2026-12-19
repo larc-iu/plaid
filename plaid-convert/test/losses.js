@@ -64,27 +64,6 @@ const BARE = new Set(FEATURES.filter((f) => f.bare).map((f) => f.key));
  */
 export const DISAGREEMENTS = [
   {
-    from: 'native-(main|blacklist)',
-    to: 'elan',
-    id: 'layers.fieldEmpty',
-    seenIn: 'kitchen sink',
-    why: 'Kept: the file has the field\u2019s tier, with no annotations. The ELAN import leaves out a tier with no annotations, as nothing in it says what it is, so the field does not come back.',
-  },
-  {
-    from: 'native-main',
-    to: 'elan',
-    id: 'layers.fieldSentence',
-    seenIn: 'kitchen sink',
-    why: 'Kept, and one of them is the field with no values (layers.fieldEmpty), which the ELAN import leaves out.',
-  },
-  {
-    from: 'native-blacklist',
-    to: 'elan',
-    id: 'layers.fieldWord',
-    seenIn: 'kitchen sink',
-    why: 'Kept, and the one word field is the one with no values (layers.fieldEmpty), which the ELAN import leaves out.',
-  },
-  {
     from: '.*',
     to: 'cldf|elan',
     id: 'token.wordsInOneRun',

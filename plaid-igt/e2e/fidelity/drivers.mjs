@@ -35,6 +35,9 @@ import { ELAN_OPERATION, planElanProject } from '../../src/import/elan/plan.js';
 import { ingestLimitsFor } from '../../src/import/ingest.js';
 import { readEaf } from '../../src/import/elan/readEaf.js';
 import { compareSchemas, validateBatch } from '../../src/import/elan/schema.js';
+import { presetRoles } from '../../src/import/elan/session.js';
+import { readBackChoices } from '../../../plaid-convert/src/convert.js';
+import { uuidv7 } from '../../../plaid-convert/src/client/ids.js';
 import { runArchiveImport } from '../../src/import/native/run.js';
 import { readNativeArchive } from '../../src/import/native/readArchive.js';
 import { readProjectArchive } from '../../src/import/native/copyProject.js';
@@ -117,9 +120,10 @@ async function importElan(client, bytes, name) {
   const entries = isZip(bytes) ? unzipSync(bytes) : { [`${name}.eaf`]: bytes };
   const paths = Object.keys(entries).sort();
   const decoder = new TextDecoder();
-  const files = paths
+  const eafs = paths
     .filter((p) => EAF.test(p))
-    .map((p) => readEaf(decoder.decode(entries[p]), p.split('/').pop()));
+    .map((p) => ({ name: p.split('/').pop(), bytes: entries[p] }));
+  const files = eafs.map((f) => readEaf(decoder.decode(f.bytes), f.name));
   const media = paths
     .filter((p) => !EAF.test(p) && !p.endsWith('/'))
     .map((p) => new File([entries[p]], p.split('/').pop()));
@@ -133,10 +137,17 @@ async function importElan(client, bytes, name) {
     notes.push(`near-miss tier names kept apart: ${JSON.stringify(comparison.nearMisses)}`);
   }
   const nodes = comparison.nodes;
-  const roles = comparison.suggested;
+  // Nothing in an ELAN file states which tier holds the sentences or the
+  // segments, and a field tier with no annotations is left out unless chosen:
+  // those answered as the export wrote them (readBackChoices), every other
+  // tier is what the files' structure sets.
+  const answers = (await readBackChoices('eaf', eafs, {}, uuidv7)).roles?.value ?? {};
+  const roles = presetRoles(comparison, answers, new Set(Object.keys(answers)));
+  const open = nodes.filter((n) => roles[n.key] == null).map((n) => n.key);
+  if (open.length) throw new Error(`tiers the export's structure does not set: ${open}`);
   const problems = validateBatch(comparison, roles);
   if (problems.length) {
-    throw new Error(`the suggested tier roles are refused: ${JSON.stringify(problems)}`);
+    throw new Error(`the tier roles are refused: ${JSON.stringify(problems)}`);
   }
   const fieldNames = Object.fromEntries(nodes.map((n) => [n.key, defaultFieldName(n)]));
   const matched = matchMediaFiles(files, media);
