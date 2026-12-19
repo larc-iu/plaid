@@ -6,6 +6,7 @@
 // two tiers could hold waits until one is picked.
 import { describe, expect, it } from 'vitest';
 import { readTextGrid } from './readTextGrid.js';
+import { readEaf } from './readEaf.js';
 import { matchMediaFiles } from './buildDocuments.js';
 import { sessionBuild, sessionProblems } from './session.js';
 import {
@@ -347,5 +348,56 @@ describe('rules B and H: a tier of no speaker over two speakers’ turns (RP23 H
       'well',
     ]);
     expect(s.timesStray ?? []).toEqual([]);
+  });
+});
+
+// The reviewer's b2.eaf (REV R7-M1), synthetic: speakers from ELAN's
+// PARTICIPANT attribute. tx-A (Ana) has turns at 0.5 to 2 s and 4.5 to
+// 5.5 s, tx-B (Ben) one at 2.5 to 4 s, and trans (Ana) one value on each.
+const participantEaf = (extra = '') => {
+  const slots = [500, 2000, 2500, 4000, 4500, 5500, 3000, 3500, 1000, 3800];
+  const al = (id, a, b, v) =>
+    `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="ts${a}" TIME_SLOT_REF2="ts${b}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="" DATE="2020-01-01T00:00:00Z" FORMAT="3.0" VERSION="3.0"><HEADER MEDIA_FILE="" TIME_UNITS="milliseconds"/><TIME_ORDER>${slots.map((v, i) => `<TIME_SLOT TIME_SLOT_ID="ts${i}" TIME_VALUE="${v}"/>`).join('')}</TIME_ORDER>
+<TIER TIER_ID="tx-A" LINGUISTIC_TYPE_REF="top" PARTICIPANT="Ana">${al('a7', 0, 1, 'hola Ben')}${al('a8', 4, 5, 'bien')}${extra}</TIER>
+<TIER TIER_ID="tx-B" LINGUISTIC_TYPE_REF="top" PARTICIPANT="Ben">${al('a9', 2, 3, 'como estas Ana')}</TIER>
+<TIER TIER_ID="trans" LINGUISTIC_TYPE_REF="top" PARTICIPANT="Ana">${al('a10', 0, 1, 'hello Ben')}${al('a11', 2, 3, 'how are you Ana')}${al('a12', 4, 5, 'fine')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/></ANNOTATION_DOCUMENT>`;
+};
+const eafTable = (xml) =>
+  addFiles(startTable({ schema: { skipEmptyTiers: true } }), [readEaf(xml, 'b2.eaf')]);
+
+describe('rules B and H for a tier whose speaker is ELAN’s PARTICIPANT (REV R7-M1)', () => {
+  it('a value of Ana’s tier inside Ben’s sentence is on Ben’s sentence, and nothing is counted', () => {
+    let t = set(eafTable(participantEaf()), 'tx-A', B.SENTENCES);
+    t = set(t, 'tx-B', B.SENTENCES);
+    t = set(t, 'trans', B.ON_SENTENCE);
+    expect(row(t, 'trans').holders).toBeUndefined();
+    const { doc } = build(t);
+    expect(doc.sentences.map((x) => [text(doc, x), x.fields?.trans])).toEqual([
+      ['hola Ben', 'hello Ben'],
+      ['como estas Ana', 'how are you Ana'],
+      ['bien', 'fine'],
+    ]);
+    expect(doc.warnings.filter((w) => w.values?.change?.names?.includes('trans'))).toEqual([]);
+  });
+
+  it('where Ana’s and Ben’s sentences overlap, Ana’s own sentence takes her value', () => {
+    // Ana also speaks from 3 to 3.5 s, inside Ben's turn, on the same
+    // times as her value there.
+    const xml = participantEaf(
+      '<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a20" TIME_SLOT_REF1="ts6" TIME_SLOT_REF2="ts7"><ANNOTATION_VALUE>si</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>',
+    ).replace(
+      `ANNOTATION_ID="a11" TIME_SLOT_REF1="ts2" TIME_SLOT_REF2="ts3"`,
+      `ANNOTATION_ID="a11" TIME_SLOT_REF1="ts6" TIME_SLOT_REF2="ts7"`,
+    );
+    let t = set(eafTable(xml), 'tx-A', B.SENTENCES);
+    t = set(t, 'tx-B', B.SENTENCES);
+    t = set(t, 'trans', B.ON_SENTENCE);
+    const { doc } = build(t);
+    const on = Object.fromEntries(doc.sentences.map((x) => [text(doc, x), x.fields?.trans]));
+    expect(on.si).toBe('how are you Ana');
+    expect(on['como estas Ana']).toBeUndefined();
   });
 });

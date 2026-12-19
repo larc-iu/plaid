@@ -1299,6 +1299,26 @@ function buildGroup(files, nodes, roles, options = {}) {
     };
     // Whether an annotation's midpoint lies in some sentence of the file.
     const inSome = (a) => sentenceSpans().some((y) => timeIn(a, y));
+    // The sentences of one speaker, by the speaker of their tier.
+    const spansByWho = new Map();
+    const spansOf = (who) => {
+      if (!spansByWho.has(who)) {
+        spansByWho.set(
+          who,
+          eaf.tiers
+            .filter((x) => utteranceTierSet.has(x.id) && (x.participant ?? '') === who)
+            .flatMap((x) => x.annotations)
+            .map((a) => (a.beginMs == null && a.ref ? (annotationById.get(a.ref) ?? a) : a))
+            .filter((a) => a.beginMs != null && a.endMs != null),
+        );
+      }
+      return spansByWho.get(who);
+    };
+    // Rules B and H for every tier, however its speaker was read: a speaker
+    // never keeps a value out of the sentence holding it. Only where a
+    // sentence of its own speaker holds it too does that one win.
+    const mayHold = (x, who) =>
+      x.who === who || !x.who || !spansOf(x.who).some((y) => timeIn(x.a, y));
     // The one whose midpoint lies in the sentence, else one holding the
     // sentence whose midpoint lies in none (an id over a story of one
     // sentence), never one over several sentences (rule A).
@@ -1306,7 +1326,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       (aroundOf.get(node) ?? [])
         .filter(
           (x) =>
-            x.who === who &&
+            mayHold(x, who) &&
             !severalIn(sentenceTier)(x.a) &&
             (timeIn(x.a, sentence) || (timeIn(sentence, x.a) && !inSome(x.a))),
         )

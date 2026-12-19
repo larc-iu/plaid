@@ -307,6 +307,72 @@ describe.skipIf(!BY_TIMES.length)('every value of a field tier set by its times'
   }, 120_000);
 });
 
+// Speakers from ELAN's PARTICIPANT attribute (REV R7-M1): SSLC with one
+// Sentences tier per signer and every other top tier a value on each
+// sentence. A value whose midpoint lies in a sentence, and that holds no
+// two sentences of a tier, is imported whatever its signer: only the
+// others may be counted, so a count line never names a value a sentence
+// holds.
+const SSLC_ALL = [
+  'SSLC01_003_UD.eaf',
+  'SSLC01_104_UD.eaf',
+  'SSLC01_162_UD.eaf',
+  'SSLC01_320_UD_MG_161108.eaf',
+]
+  .map((f) => `realdata/github-eaf/robertostling__ud-swl/${f}`)
+  .filter((p) => haveFixture(fixture(p)));
+
+describe.skipIf(!SSLC_ALL.length)('a tier whose speaker is its PARTICIPANT', () => {
+  it('keeps every value a sentence holds, the other signer’s sentences too', () => {
+    const gaps = [];
+    let checked = 0;
+    for (const path of SSLC_ALL) {
+      const name = path.split('/').pop();
+      const parsed = readEaf(readFileSync(fixture(path), 'utf8'), name);
+      let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [parsed]);
+      for (const r of rowsOf(t).filter((x) => /^Glosa_DH S\d$/.test(x.label)))
+        t = setRow(t, r.key, { becomes: B.SENTENCES });
+      const fields = [];
+      for (const r of rowsOf(t).filter((x) => !x.parentKey && x.becomes == null)) {
+        if (!r.choices.includes(B.ON_SENTENCE)) continue;
+        t = setRow(t, r.key, { becomes: B.ON_SENTENCE, name: `f:${r.key}` });
+        fields.push(r);
+      }
+      t = leaveOutRest(t);
+      const build = sessionBuild(tableSession(t), { media });
+      const doc = build.documents[0];
+      const sentenceTiers = parsed.tiers.filter((x) => /^Glosa_DH S\d$/.test(x.id));
+      const mid = (a) => (a.beginMs + a.endMs) / 2;
+      const inIt = (a, y) => mid(a) >= y.beginMs && mid(a) < y.endMs;
+      for (const r of fields) {
+        const tiers = parsed.tiers.filter((x) =>
+          r.row.refs.some((ref) => ref.endsWith(`\u0000${x.id}`)),
+        );
+        const values = tiers.flatMap((x) =>
+          x.annotations.filter((a) => String(a.value ?? '').trim() && a.beginMs != null),
+        );
+        if (!values.length) continue;
+        checked += 1;
+        const held = values.filter(
+          (a) =>
+            sentenceTiers.some((x) => x.annotations.some((y) => inIt(a, y))) &&
+            sentenceTiers.every((x) => x.annotations.filter((y) => inIt(y, a)).length < 2),
+        ).length;
+        const counted = countedOf(
+          doc,
+          ['leftOut', 'onTwoSentences', 'strayAnnotations', 'notHeld'],
+          r.label,
+        );
+        if (counted > values.length - held)
+          gaps.push(`${name} ${r.label}: ${held} held of ${values.length}, ${counted} counted`);
+      }
+    }
+    process.stderr.write(`PARTICIPANT tiers checked: ${checked}\n`);
+    expect(checked).toBeGreaterThan(0);
+    expect(gaps).toEqual([]);
+  }, 120_000);
+});
+
 // A row's setting applies in a file only where that file's tier has
 // annotations (the owner's rule J, RP24 H1): setting a tier to Words or
 // Morphemes never leaves a file with fewer sentences or words than it has
