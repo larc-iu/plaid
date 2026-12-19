@@ -91,6 +91,7 @@ export const LEFT_OUT = Object.freeze({
   SEVERAL: 'several',
   ABOVE: 'above',
   NO_PARENT: 'noParent',
+  POINTS: 'points',
 });
 
 /** Who set a row: an assistant, or a person (whose rows an assistant changes only when answering their reply). */
@@ -164,6 +165,7 @@ function apartByName(files) {
 export const dropFile = (t, fileName) => ({ ...t, session: removeFile(t.session, fileName) });
 
 const TIMED = new Set(['Included_In', 'Time_Subdivision']);
+const POINT_CHOICES = new Set([B.ON_SENTENCE, B.ON_WORD, B.ON_MORPHEME, B.OUT]);
 const isSubdivisionLike = (row) => !!row.stereotype && row.stereotype !== 'Symbolic_Association';
 
 // The row a row hangs from for its level: its parent, or up a chain of
@@ -491,6 +493,17 @@ export function rowsOf(t) {
   const placing = new Proxy(becomes, {
     get: (o, k) => (beside.has(k) && o[k] === B.ON_SENTENCE ? B.SENTENCES : o[k]),
   });
+  // The rows of Praat point tiers only (readTextGrid.js `points`).
+  const pointTier = new Set(
+    files.flatMap((f) => f.tiers.filter((x) => x.points).map((x) => refOf(f.fileName, x.id))),
+  );
+  const pointRows = new Set(
+    pointTier.size
+      ? nodes
+          .filter((n) => (n.refs ?? []).length && n.refs.every((ref) => pointTier.has(ref)))
+          .map((n) => n.key)
+      : [],
+  );
   const labels = shownLabels(nodes);
   const out = nodes.map((row) => {
     const underAboveOn =
@@ -506,7 +519,15 @@ export function rowsOf(t) {
       inTimes: inTimesOf.get(row.key) ?? null,
     });
     let { choices } = placed;
-    const { why, byTimes = [] } = placed;
+    let { why } = placed;
+    const { byTimes = [] } = placed;
+    // A Praat point tier (RP15 H2) is a value on the sentence, word or
+    // morpheme its points fall in, never a unit of its own nor its times.
+    if (pointRows.has(row.key)) {
+      choices = choices.filter((c) => POINT_CHOICES.has(c));
+      if (!choices.includes(B.OUT)) choices = [...choices, B.OUT];
+      if (choices.length === 1) why = LEFT_OUT.POINTS;
+    }
     // No sentences inside a tier kept as a value on each sentence or as
     // times only: they are inside the sentences already (REV R5-M3). An id
     // above the sentences is no such tier.

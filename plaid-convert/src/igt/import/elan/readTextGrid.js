@@ -15,8 +15,9 @@
 // inside them, is a person's choice, as for any top tier of an .eaf.
 //
 // An interval with no text is the gap between annotations and is not read.
-// A point tier (TextTier) has nothing ELAN can hold, so it comes in as a tier
-// with no annotations, which the review lists and gives no role.
+// A point tier (TextTier) comes in with each point an annotation of no
+// length, `points` on the tier: a value on the sentence, word or morpheme
+// it falls in, once that is set (table.js).
 //
 // SPEAKERS. A tier named "base@speaker" has that speaker, by the one fixed
 // rule the .eaf reader keeps too (readEaf.js speakerOfName), which is also
@@ -188,14 +189,27 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
             ),
           });
         } else {
-          next('n', msg('{file} is not a TextGrid Plaid can read: a point time is missing.'));
-          next('s', msg('{file} is not a TextGrid Plaid can read: a point text is missing.'));
+          // A point is an interval of no length (RP15 H2): offered as a value
+          // on the sentence, word or morpheme it falls in (table.js).
+          const at = next(
+            'n',
+            msg('{file} is not a TextGrid Plaid can read: a point time is missing.'),
+          );
+          intervals.push({
+            begin: at,
+            end: at,
+            value: next(
+              's',
+              msg('{file} is not a TextGrid Plaid can read: a point text is missing.'),
+            ),
+          });
         }
       }
       tiers.push({
         id,
         participant,
         baseName: own,
+        points: kind !== 'IntervalTier',
         intervals: intervals.filter((iv) => iv.value.trim() !== ''),
       });
     }
@@ -226,6 +240,7 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
       annotator: '',
       typeRef: TYPE_TOP,
       parentRef: null,
+      ...(tier.points ? { points: true } : {}),
       annotations: tier.intervals.map((iv) => ({
         id: `a${++seq}`,
         kind: 'alignable',

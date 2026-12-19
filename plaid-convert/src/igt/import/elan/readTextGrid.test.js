@@ -408,7 +408,7 @@ describe('readTextGrid', () => {
     ]);
   });
 
-  it('takes a point tier as a tier with nothing on it', () => {
+  it('takes a point tier with each point an annotation of no length (RP15 H2)', () => {
     const grid = FIELD.replace('size = 2 \nitem []: ', 'size = 3 \nitem []: ').concat(
       '\n    item [3]:\n        class = "TextTier" \n        name = "events" \n        xmin = 0 \n' +
         '        xmax = 5 \n        points: size = 1 \n        points [1]:\n' +
@@ -418,8 +418,10 @@ describe('readTextGrid', () => {
     expect(tg.tiers.map((t) => [t.id, t.annotations.length])).toEqual([
       ['transcription', 2],
       ['translation', 2],
-      ['events', 0],
+      ['events', 1],
     ]);
+    const [cough] = tg.tiers[2].annotations;
+    expect([cough.beginMs, cough.endMs, cough.value]).toEqual([1500, 1500, 'cough']);
   });
 
   it('reads the speaker from a tier name base@speaker, split at the last "@", both parts non-empty', () => {
@@ -703,5 +705,52 @@ describe('a tier set by its times inside two Sentences tiers', () => {
       ['la', 'casa'],
       ['sí', 'claro'],
     ]);
+  });
+});
+
+// RP15 H2: a Praat point tier is read, its points counted, and offered as a
+// value on the sentence each falls in.
+describe('a point tier', () => {
+  const grid = `${longGrid(4, [
+    [
+      'utterance',
+      [
+        [0, 2, 'la casa'],
+        [2, 4, 'el perro'],
+      ],
+    ],
+  ]).replace('size = 1 ', 'size = 2 ')}
+    item [2]:
+        class = "TextTier"
+        name = "tones"
+        xmin = 0
+        xmax = 4
+        points: size = 3
+        points [1]:
+            number = 0.5
+            mark = "H*"
+        points [2]:
+            number = 1.5
+            mark = "L%"
+        points [3]:
+            number = 3
+            mark = "H*"`;
+
+  it('has its points, is a value on each sentence once one is set, never a unit or times', () => {
+    const f = readTextGrid(grid, 'p.TextGrid');
+    expect(f.tiers.find((x) => x.id === 'tones').annotations).toHaveLength(3);
+    let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [f]);
+    const key = (label) => rowsOf(t).find((r) => r.label === label).key;
+    const tones = () => rowsOf(t).find((r) => r.label === 'tones');
+    expect(tones().row.annotationCount).toBe(3);
+    expect(tones().choices).toEqual([B.OUT]);
+    t = setRow(t, key('utterance'), { becomes: B.SENTENCES });
+    expect(tones().choices).toEqual([B.ON_SENTENCE, B.OUT]);
+    expect(tones().becomes).toBeNull();
+    t = setRow(t, key('tones'), { becomes: B.ON_SENTENCE });
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
+    expect(doc.sentences.map((x) => x.fields?.tones)).toEqual(['H* L%', 'H*']);
   });
 });

@@ -33,6 +33,7 @@ export const LEFT_OUT_LABEL = Object.freeze({
   [LEFT_OUT.SEVERAL]: msg('several values under one annotation'),
   [LEFT_OUT.ABOVE]: msg('above the sentences, not one per sentence'),
   [LEFT_OUT.NO_PARENT]: msg('its parent tier is not in the file'),
+  [LEFT_OUT.POINTS]: msg('points, a value once the sentences are set'),
 });
 
 /** Some files named: one or two in full, of three or more the first and how many more. */
