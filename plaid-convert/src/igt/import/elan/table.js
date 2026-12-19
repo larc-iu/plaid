@@ -506,9 +506,25 @@ export function rowsOf(t) {
       : [],
   );
   const tierByRef = new Map(files.flatMap((f) => f.tiers.map((x) => [refOf(f.fileName, x.id), x])));
+  // The rows each speaker has a tier in, by the tiers' speakers now or the
+  // speakers their names give.
+  const rowsOfSpeaker = new Map();
+  for (const n of nodes) {
+    for (const ref of n.refs ?? []) {
+      const x = tierByRef.get(ref);
+      const sp = x?.participant || x?.nameSpeaker?.speaker;
+      if (!sp) continue;
+      if (!rowsOfSpeaker.has(sp)) rowsOfSpeaker.set(sp, new Set());
+      rowsOfSpeaker.get(sp).add(n.key);
+    }
+  }
+  // Offered only where every speaker the names give has no tier in another
+  // row ("f0@100Hz"): a speaker of several rows is a speaker.
   const nameSpeakersOf = (row) => {
     const named = (row.refs ?? []).map((ref) => tierByRef.get(ref)).filter((x) => x?.nameSpeaker);
     if (!named.length) return null;
+    const alone = named.every((x) => (rowsOfSpeaker.get(x.nameSpeaker.speaker)?.size ?? 0) <= 1);
+    if (!alone) return null;
     return {
       speakers: [...new Set(named.map((x) => x.nameSpeaker.speaker))].sort(byCodePoint),
       on: named.some((x) => x.participant),
@@ -884,7 +900,7 @@ export function leaveOutRest(t, index) {
  * The rows leaveOutRest set, `{index, rows, items, under}`, or null. `items`
  * names each with its values, `[{key, label, values}]`. `under` names the
  * ones under a row a person or the assistant set (RP16 H2), by that row,
- * `[{key, label, becomes, by, rows}]`, `rows` their labels; `key` null for
+ * `[{key, label, becomes, by, rows}]`, `rows` as `items` are; `key` null for
  * the top rows inside the times of the rows set to Sentences.
  */
 export const restLeftOut = (t) => {
@@ -918,7 +934,7 @@ export const restLeftOut = (t) => {
         rows: [],
       });
     }
-    under.get(h).rows.push(it.label);
+    under.get(h).rows.push({ key: it.key, label: it.label, values: it.values });
   }
   return {
     index: t.rest.index,

@@ -472,7 +472,6 @@
   "Keep the files’ header properties as document fields: {names}": "Garder les propriétés d’en-tête des fichiers comme champs de document : {names}",
   "Open a file": "Ouvrir un fichier",
   "{n, plural, one {and a copy, which is not replaced: {names}} other {and # copies, which are not replaced: {names}}}": "{n, plural, one {et une copie, qui n’est pas remplacée : {names}} other {et # copies, qui ne sont pas remplacées : {names}}}",
-  "{n, plural, one {# tier set inside another tier’s times is not chosen again: that tier is set otherwise now.} other {# tiers set inside other tiers’ times are not chosen again: those tiers are set otherwise now.}}": "{n, plural, one {# tier placé dans les temps d’un autre tier n’est plus choisi : ce tier est réglé autrement maintenant.} other {# tiers placés dans les temps d’autres tiers ne sont plus choisis : ces tiers sont réglés autrement maintenant.}}",
   "matched by file name": "associé par le nom de fichier",
   "Not inside any sentence, so left out: {tiers}, {n, plural, one {# value} other {# values}}.": "Dans aucune phrase, donc laissé de côté : {tiers}, {n, plural, one {# valeur} other {# valeurs}}.",
   "Not inside any word, so left out: {tiers}, {n, plural, one {# value} other {# values}}.": "Dans aucun mot, donc laissé de côté : {tiers}, {n, plural, one {# valeur} other {# valeurs}}.",
@@ -488,12 +487,16 @@
   "{n, plural, one {# morpheme has times of its own, which are not kept: Plaid keeps no times finer than the segments of a sentence.} other {# morphemes have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.}}": "{n, plural, one {# morphème a ses propres temps, qui ne sont pas gardés : Plaid ne garde aucun temps plus fin que les segments d’une phrase.} other {# morphèmes ont leurs propres temps, qui ne sont pas gardés : Plaid ne garde aucun temps plus fin que les segments d’une phrase.}}",
   "{n, plural, one {# word time not kept} other {# word times not kept}}": "{n, plural, one {# temps de mot non gardé} other {# temps de mots non gardés}}",
   "{n, plural, one {# morpheme time not kept} other {# morpheme times not kept}}": "{n, plural, one {# temps de morphème non gardé} other {# temps de morphèmes non gardés}}",
-  "{n, plural, one {Speaker from the name after \"@\": {speakers}} other {Speakers from the names after \"@\": {speakers}}}": "{n, plural, one {Locuteur tiré du nom après « @ » : {speakers}} other {Locuteurs tirés des noms après « @ » : {speakers}}}",
   "Whether the text after \"@\" in each tier name is a speaker": "Si le texte après « @ » dans le nom de chaque tier est un locuteur",
   "A speaker": "Un locuteur",
   "Part of the name": "Une partie du nom",
   "{tier} ({n, plural, one {# value} other {# values}})": "{tier} ({n, plural, one {# valeur} other {# valeurs}})",
   "Inside the times of {tier}, set to Sentences: {tiers}.": "Dans les temps de {tier}, réglé sur Phrases : {tiers}.",
   "Under {tier}, which the assistant set to {becomes}: {tiers}.": "Sous {tier}, que l’assistant a réglé sur {becomes} : {tiers}.",
-  "Under {tier}, which you set to {becomes}: {tiers}.": "Sous {tier}, que vous avez réglé sur {becomes} : {tiers}."
+  "Under {tier}, which you set to {becomes}: {tiers}.": "Sous {tier}, que vous avez réglé sur {becomes} : {tiers}.",
+  "{n, plural, one {Speaker from the name after “@”: {speakers}} other {Speakers from the names after “@”: {speakers}}}": "{n, plural, one {Locuteur tiré du nom après « @ » : {speakers}} other {Locuteurs tirés des noms après « @ » : {speakers}}}",
+  "{n, plural, one {To choose again, as the tier it lay inside is set otherwise now: {tiers}.} other {To choose again, as the tiers they lay inside are set otherwise now: {tiers}.}}": "{n, plural, one {À choisir de nouveau, car le tier qui le contenait est maintenant réglé autrement : {tiers}.} other {À choisir de nouveau, car les tiers qui les contenaient sont maintenant réglés autrement : {tiers}.}}",
+  "Also left out: {tiers}.": "Non importés aussi : {tiers}.",
+  "Left out: {tiers}.": "Non importés : {tiers}.",
+  "{n, plural, one {# other tier, {values, plural, one {# value} other {# values}}} other {# other tiers, {values, plural, one {# value} other {# values}}}}": "{n, plural, one {# autre tier, {values, plural, one {# valeur} other {# valeurs}}} other {# autres tiers, {values, plural, one {# valeur} other {# valeurs}}}}"
 }

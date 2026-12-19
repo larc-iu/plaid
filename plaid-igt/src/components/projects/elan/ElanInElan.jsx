@@ -446,7 +446,7 @@ const TierRow = ({
               onChange={(e) => onNameSpeaker(r.key, e.target.checked)}
             />
             {t(
-              '{n, plural, one {Speaker from the name after "@": {speakers}} other {Speakers from the names after "@": {speakers}}}',
+              '{n, plural, one {Speaker from the name after “@”: {speakers}} other {Speakers from the names after “@”: {speakers}}}',
               { n: r.nameSpeakers.speakers.length, speakers: r.nameSpeakers.speakers.join(', ') },
             )}
           </label>

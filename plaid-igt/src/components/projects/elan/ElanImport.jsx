@@ -68,6 +68,14 @@ const CARD = 'rounded-lg border bg-card p-4';
 // largest first. Kept in the address as `?view=`.
 const OVERVIEW = 'overview';
 
+// Tiers by name, each with its count of values.
+const valuesOf = (items) =>
+  listOf(
+    items.map((x) =>
+      t('{tier} ({n, plural, one {# value} other {# values}})', { tier: x.label, n: x.values }),
+    ),
+  );
+
 // Documents by name, the first five and how many more.
 const docNames = (docs) =>
   docs.length > 5
@@ -749,6 +757,9 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   // Set, and filled now with the one choice the row has left.
   const lapsedFilled = lapsedAll.filter((r) => r.becomes != null);
   const rest = restLeftOut(tbl.table);
+  // The tiers Leave out the rest left out that no line under a set tier names.
+  const restNamed = new Set((rest?.under ?? []).flatMap((u) => u.rows.map((x) => x.key)));
+  const restOthers = (rest?.items ?? []).filter((x) => !restNamed.has(x.key));
   const restHere =
     rest && (all ? rest.index === 0 : group && rest.index === groups.indexOf(group) + 1)
       ? rest
@@ -881,8 +892,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               {lapsedHere.length > 0 && (
                 <p className="text-xs text-muted-foreground">
                   {t(
-                    '{n, plural, one {# tier set inside another tier’s times is not chosen again: that tier is set otherwise now.} other {# tiers set inside other tiers’ times are not chosen again: those tiers are set otherwise now.}}',
-                    { n: lapsedHere.length },
+                    '{n, plural, one {To choose again, as the tier it lay inside is set otherwise now: {tiers}.} other {To choose again, as the tiers they lay inside are set otherwise now: {tiers}.}}',
+                    { n: lapsedHere.length, tiers: listOf(lapsedHere.map((r) => r.label)) },
                   )}
                 </p>
               )}
@@ -915,38 +926,49 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                   >
                     {t('Undo')}
                   </button>
-                  {/* Each tier left out with its values, unfolded, and the
-                      ones under a tier someone set named there (RP16 H2). */}
-                  <span className="basis-full">
-                    {listOf(
-                      restHere.items.map((x) =>
-                        t('{tier} ({n, plural, one {# value} other {# values}})', {
-                          tier: x.label,
-                          n: x.values,
-                        }),
-                      ),
-                    )}
-                  </span>
+                  {/* The tiers under a tier someone set, each named with its
+                      values (RP16 H2), then the others, folded past six. */}
                   {restHere.under.map((u) => (
                     <span key={u.key ?? ''} className="basis-full text-foreground">
                       {u.key == null
                         ? t('Inside the times of {tier}, set to Sentences: {tiers}.', {
                             tier: u.label,
-                            tiers: listOf(u.rows),
+                            tiers: valuesOf(u.rows),
                           })
                         : u.by === BY.ASSISTANT
                           ? t('Under {tier}, which the assistant set to {becomes}: {tiers}.', {
                               tier: u.label,
                               becomes: becomesLabel(u.becomes),
-                              tiers: listOf(u.rows),
+                              tiers: valuesOf(u.rows),
                             })
                           : t('Under {tier}, which you set to {becomes}: {tiers}.', {
                               tier: u.label,
                               becomes: becomesLabel(u.becomes),
-                              tiers: listOf(u.rows),
+                              tiers: valuesOf(u.rows),
                             })}
                     </span>
                   ))}
+                  {restOthers.length > 0 && restOthers.length <= 6 && (
+                    <span className="basis-full">
+                      {restHere.under.length
+                        ? t('Also left out: {tiers}.', { tiers: valuesOf(restOthers) })
+                        : t('Left out: {tiers}.', { tiers: valuesOf(restOthers) })}
+                    </span>
+                  )}
+                  {restOthers.length > 6 && (
+                    <details className="basis-full">
+                      <summary className="cursor-pointer">
+                        {t(
+                          '{n, plural, one {# other tier, {values, plural, one {# value} other {# values}}} other {# other tiers, {values, plural, one {# value} other {# values}}}}',
+                          {
+                            n: restOthers.length,
+                            values: restOthers.reduce((n, x) => n + x.values, 0),
+                          },
+                        )}
+                      </summary>
+                      {valuesOf(restOthers)}
+                    </details>
+                  )}
                 </p>
               )}
               {followedIn.length > 0 && (

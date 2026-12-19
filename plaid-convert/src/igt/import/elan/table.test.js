@@ -316,15 +316,9 @@ describe('rows not chosen', () => {
     // under it.
     const underTx = waiting.filter((r) => r.parentKey).map((r) => r.label);
     expect(underTx.length).toBeGreaterThan(0);
-    expect(rest.under).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          label: 'tx',
-          becomes: B.SENTENCES,
-          rows: expect.arrayContaining(underTx),
-        }),
-      ]),
-    );
+    const tx = rest.under.find((u) => u.label === 'tx');
+    expect(tx).toMatchObject({ becomes: B.SENTENCES, by: BY.ASSISTANT });
+    expect(tx.rows.map((x) => x.label)).toEqual(expect.arrayContaining(underTx));
   });
 
   it('are left out in one step for a pattern, said, and put back in one step', () => {
