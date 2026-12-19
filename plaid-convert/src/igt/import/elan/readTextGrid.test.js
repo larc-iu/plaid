@@ -8,6 +8,7 @@ import { emptySession, sessionBuild, sessionProblems } from './session.js';
 import {
   addFiles,
   BECOMES as B,
+  LEFT_OUT,
   rowsOf,
   setRow,
   setSpeakerFromName,
@@ -796,6 +797,17 @@ describe('a point tier', () => {
     expect(sessionProblems(s)).toEqual([]);
     const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
     expect(doc.sentences.map((x) => x.fields?.tones)).toEqual(['H* L%', 'H*']);
+  });
+
+  it('says why it is left out: no Sentences tier yet, or none of its speaker (RP19 M3)', () => {
+    const named = grid.replace('name = "tones"', 'name = "tones@100Hz"');
+    let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [
+      readTextGrid(named, 'q.TextGrid'),
+    ]);
+    const row = (label) => rowsOf(t).find((r) => r.label === label);
+    expect(row('tones').why).toBe(LEFT_OUT.POINTS);
+    t = setRow(t, row('utterance').key, { becomes: B.SENTENCES });
+    expect(row('tones').why).toBe(LEFT_OUT.POINTS_ALONE);
   });
 });
 

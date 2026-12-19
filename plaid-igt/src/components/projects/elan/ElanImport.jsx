@@ -93,11 +93,11 @@ const OverviewNote = ({ structures, files }) => (
   <p className="mb-2 text-xs text-muted-foreground">
     {structures > 1
       ? t(
-          'Each row is a tier of the files, and Becomes is its place in Plaid. A count such as “1 of {n} files” marks a tier only some files have. Each Pattern tab draws one set of files with the same tiers, as ELAN shows them.',
+          'Each row is a tier of the files, and Becomes is its place in Plaid. A count such as “1 of {n} files” marks a tier only some files have. Each Pattern tab draws one set of files with the same tiers.',
           { n: files },
         )
       : t(
-          'Each row is a tier of the files, and Becomes is its place in Plaid. The Pattern 1 tab draws the files as ELAN shows them.',
+          'Each row is a tier of the files, and Becomes is its place in Plaid. The Pattern 1 tab draws the files’ tiers as a tree.',
         )}
   </p>
 );
@@ -965,15 +965,19 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                   className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground"
                 >
                   <span>
-                    {all
-                      ? t(
-                          '{n, plural, one {# tier left out in all patterns.} other {# tiers left out in all patterns.}}',
-                          { n: restHere.rows.length },
-                        )
-                      : t(
-                          '{n, plural, one {# tier left out in this pattern.} other {# tiers left out in this pattern.}}',
-                          { n: restHere.rows.length },
-                        )}
+                    {all && groups.length === 1
+                      ? t('{n, plural, one {# tier left out.} other {# tiers left out.}}', {
+                          n: restHere.rows.length,
+                        })
+                      : all
+                        ? t(
+                            '{n, plural, one {# tier left out in all patterns.} other {# tiers left out in all patterns.}}',
+                            { n: restHere.rows.length },
+                          )
+                        : t(
+                            '{n, plural, one {# tier left out in this pattern.} other {# tiers left out in this pattern.}}',
+                            { n: restHere.rows.length },
+                          )}
                   </span>
                   <button
                     type="button"

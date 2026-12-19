@@ -99,6 +99,7 @@ export const LEFT_OUT = Object.freeze({
   ABOVE: 'above',
   NO_PARENT: 'noParent',
   POINTS: 'points',
+  POINTS_ALONE: 'pointsAlone',
 });
 
 /** Who set a row: an assistant, or a person (whose rows an assistant changes only when answering their reply). */
@@ -611,7 +612,9 @@ export function rowsOf(t) {
     if (pointRows.has(row.key)) {
       choices = choices.filter((c) => POINT_CHOICES.has(c));
       if (!choices.includes(B.OUT)) choices = [...choices, B.OUT];
-      if (choices.length === 1) why = LEFT_OUT.POINTS;
+      // With no Sentences tier yet, or with none of their speaker's (RP19
+      // M3: "100Hz" read from a name).
+      if (choices.length === 1) why = sentenceRows.length ? LEFT_OUT.POINTS_ALONE : LEFT_OUT.POINTS;
     }
     // No sentences inside a tier kept as a value on each sentence or as
     // times only: they are inside the sentences already (REV R5-M3). An id
