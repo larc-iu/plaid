@@ -280,6 +280,7 @@ const ReplyMessage = ({ turns, open, helper, last }) => {
       if (changes.has(y.key)) continue;
       const now = helper.rowOf(y.key);
       if (!now || now.becomes !== y.becomes) continue;
+      // name-ok: the field name the answer gave, against the same row's field name now
       if (NAMED.has(y.becomes) && y.name && now.name !== y.name) continue;
       changes.set(y.key, {
         ...y,

@@ -285,7 +285,10 @@ test('the assistant takes two kinds of file one after the other with no click, a
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
     // The answer to the reply is shown, though it set nothing there.
     await expect(chat.getByText('Nothing to change here.')).toBeVisible({ timeout: 60_000 });
-    await expect(chat.getByText('Pattern 2: no change.')).toBeVisible();
+    // One entry for the reply: Pattern 1's ft named Translation is the one
+    // change, and b.eaf's turn changed nothing, free above all.
+    await expect(chat.getByText('Changed 1 tier in 1 pattern.')).toBeVisible();
+    await expect(chat.getByText('Pattern 2: no change.')).toHaveCount(0);
     // The run over, the reply field has the focus back.
     await expect(chat.getByLabel('Reply')).toBeEnabled();
     await expect(chat.getByLabel('Reply')).toBeFocused();
