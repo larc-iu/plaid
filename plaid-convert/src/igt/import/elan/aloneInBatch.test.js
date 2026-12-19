@@ -824,7 +824,8 @@ describe('a file in a batch', () => {
     expect(row(t, 'Voice')).toMatchObject({ becomes: null });
     t = pick(t, { ID: B.ON_SENTENCE });
     expect(row(t, 'Text').choices).toContain(B.SENTENCES);
-    expect(row(t, 'Voice').choices).toEqual([B.ON_SENTENCE, B.OUT]);
+    // RP16: by its times too, inside the sentences.
+    expect(row(t, 'Voice').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.TIMES, B.SENTENCES, B.OUT]);
     t = pick(t, { Voice: B.ON_SENTENCE });
     expect(sessionProblems(tableSession(t))).toEqual([]);
     expect(documentIn(t, 'ids-incl.eaf').sentences.map((x) => x.fields)).toEqual([
@@ -918,11 +919,12 @@ describe('a file in a batch', () => {
     expect(row(t, 'tx').becomes).toBeNull();
   });
 
-  it('says a tier under a field is left out for that, not for nothing above', () => {
-    // RP9 F7: orth kept On every sentence, a tier dividing it has no level.
+  it('offers a tier dividing a top tier kept on the very times of the sentences as under the sentences', () => {
+    // RP9 F7, RP16 H6: orth, a top tier on the sentences' times, kept On
+    // every sentence: a tier dividing it divides the sentences.
     const t = pick(tableOf(['field-under.eaf']), { tx: B.SENTENCES, orth: B.ON_SENTENCE });
-    expect(row(t, 'orthw').choices).toEqual([B.OUT]);
-    expect(row(t, 'orthw').why).toBe(LEFT_OUT.UNDER_FIELD);
+    expect(row(t, 'orthw').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.OUT]);
+    expect(row(t, 'orthw').becomes).toBeNull();
   });
 
   it('joins a top tier to the row of its own name and type, whatever other types of that name came before', () => {

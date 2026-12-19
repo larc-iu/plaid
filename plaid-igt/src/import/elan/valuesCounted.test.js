@@ -55,7 +55,9 @@ function keptAll(parsed) {
   t = setRow(t, top.key, { becomes: B.SENTENCES });
   for (let pass = 0; pass < 6; pass += 1) {
     let changed = false;
-    for (const r of rowsOf(t)) {
+    for (const { key } of rowsOf(t)) {
+      // Each row as the settings before it leave it.
+      const r = rowsOf(t).find((x) => x.key === key);
       if (r.becomes != null) continue;
       const becomes = KEEP.find((c) => r.choices.includes(c)) ?? B.OUT;
       t = setRow(t, r.key, FIELD.has(becomes) ? { becomes, name: `f:${r.key}` } : { becomes });

@@ -750,3 +750,42 @@ describe('a transcription under a top tier of ids', () => {
     expect(doc.sentences[0].fields).toEqual({ id: 'U1' });
   });
 });
+
+// RP16 H6: two top tiers on the same times, each with tiers under it (eaftox
+// sample4). The second, a value on each sentence, holds what is under it as
+// the sentences do: no branch is lost.
+describe('a second transcription on the times of the sentences, with tiers under it', () => {
+  const two = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="text0" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>nkjaanca.</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="text1" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a5" TIME_SLOT_REF1="t3" TIME_SLOT_REF2="t4"><ANNOTATION_VALUE>nkjaan=ca</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="morph" LINGUISTIC_TYPE_REF="sub" PARENT_REF="text1"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m1" ANNOTATION_REF="a5"><ANNOTATION_VALUE>nkjaan</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="m2" ANNOTATION_REF="a5" PREVIOUS_ANNOTATION="m1"><ANNOTATION_VALUE>=ca</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="gloss" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="morph"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="g1" ANNOTATION_REF="m1"><ANNOTATION_VALUE>long.ago</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="g2" ANNOTATION_REF="m2"><ANNOTATION_VALUE>=HS</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="trans" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="text0"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="x1" ANNOTATION_REF="a1"><ANNOTATION_VALUE>long ago</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+
+  it('offers what is under it as under the sentences, and builds the words and their values from it', () => {
+    let t = tableOf([['s4.eaf', two]], { sentences: ['text0'], spine: false });
+    t = setRow(t, keyOf(t, 'text1'), { becomes: B.ON_SENTENCE });
+    expect(row(t, 'morph').choices).toEqual(expect.arrayContaining([B.WORDS, B.ON_SENTENCE]));
+    expect(row(t, 'morph').becomes).toBeNull();
+    t = setRow(t, keyOf(t, 'morph'), { becomes: B.WORDS });
+    expect(row(t, 'gloss').choices).toContain(B.ON_WORD);
+    t = setRow(t, keyOf(t, 'gloss'), { becomes: B.ON_WORD });
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const built = sessionBuild(s, { media });
+    const [doc] = built.documents;
+    expect(doc.words.map((w) => [[...doc.body].slice(w.begin, w.end).join(''), w.fields])).toEqual([
+      ['nkjaan', { gloss: 'long.ago' }],
+      ['=ca', { gloss: '=HS' }],
+    ]);
+    expect(doc.sentences[0].fields).toMatchObject({ text1: 'nkjaan=ca', trans: 'long ago' });
+    expect(built.stats.skipped).toEqual([]);
+  });
+});
