@@ -1,25 +1,10 @@
-// ELAN files and the other annotation files (Praat TextGrids, subtitles) are
-// imported on two screens. Each screen reads its own kind, and names a file
-// of the other kind it was given with a link to the screen that reads it.
+// The files of a choice the ELAN import did not read: those neither
+// annotation files nor recordings, and those it could not read, each with
+// why. FLEx files are named with a link to the screen that reads them.
 
 import { Link } from 'react-router-dom';
 import { Panel } from '../ImportPanels.jsx';
 import { msg, t, tm } from '@ui/lib/i18n.js';
-
-/**
- * The files of the other kind last chosen, by name, and a link to the
- * screen that reads them. Nothing when there are none.
- */
-export const RefusedFiles = ({ names, to, linkLabel }) =>
-  names.length > 0 ? (
-    <Panel title={t('Not read: {files}', { files: names.join(', ') })}>
-      <p className="mt-1 text-xs">
-        <Link to={to} className="underline underline-offset-2">
-          {linkLabel}
-        </Link>
-      </p>
-    </Panel>
-  ) : null;
 
 const FLEX = [
   [/\.fwbackup$/i, '/projects/import', msg('Import from FLEx (.fwbackup)')],
@@ -35,7 +20,7 @@ const kindsOf = (names) =>
 
 /**
  * The files of the last choice that were not read, each `{name, why}`: one
- * line for those neither ELAN files nor recordings, and one for each file
+ * line for those neither annotation files nor recordings, and one for each file
  * that could not be read, with its reason. Nothing when there are none.
  */
 export const UnreadFiles = ({ files }) => {
@@ -64,7 +49,7 @@ export const UnreadFiles = ({ files }) => {
           )}
           <p className="mt-1 text-xs">
             {t(
-              '{n, plural, one {Not an ELAN file or a recording.} other {Not ELAN files or recordings.}}',
+              '{n, plural, one {Not an annotation file or a recording.} other {Not annotation files or recordings.}}',
               { n: other.length },
             )}
           </p>

@@ -71,6 +71,7 @@ const TEST_HELPERS = new Set(
     'losses.js',
     'detectorCounts.json',
     'english.js',
+    'elanRoles.js',
   ].map((f) => join(TEST, f)),
 );
 // Tests that read a file beside them by its path: the file, not a module.

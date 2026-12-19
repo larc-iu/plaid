@@ -1,27 +1,22 @@
-// The review of an ELAN, TextGrid or subtitle import as plain data: reading
-// the files, what the files' structure sets each tier to (presetRoles), the
-// near misses a person decides, and what each choice does to the rest. `useElanBatch` holds
-// one of these in React state for the two import screens, and the converter
-// runs the same functions with no React. Every step takes a session and
-// returns a new one, never changing the one it was given.
+// The files of an ELAN, TextGrid or subtitle import as plain data: reading
+// them, their rows (compareSchemas), and what the rows build. What each row
+// becomes is the table's (table.js), whose tableSession gives the session
+// sessionBuild builds. Every step takes a session and returns a new one,
+// never changing the one it was given.
 //
 //   let s = adoptBatch(emptySession(), parsed)
-//   s = setRole(s, key, ROLES.UTTERANCE)
-//   const build = sessionBuild(s, { media: matchMediaFiles(s.files, recordings) })
+//   const build = sessionBuild(tableSession(t), { media })
 
 import { readEaf } from './readEaf.js';
 import { readTextGridFile } from './readTextGrid.js';
 import { readSubtitles } from '../subtitles/readSubtitles.js';
 import {
-  canonicalOf,
   compareSchemas,
-  nearMissesUnder,
   tierIdsIn,
   validateBatch,
   nodeLabel,
   ROLES,
   SCOPE_OF_ROLE,
-  anchorOf,
 } from './schema.js';
 import { buildElanBatch, defaultFieldName } from './buildDocuments.js';
 import { message } from '../../../messages.js';
@@ -66,22 +61,6 @@ export const readAnnotationFile = async (file) =>
       ? readSubtitles(await readTextFile(file, file.name), file.name)
       : readEaf(await readTextFile(file, file.name), file.name);
 
-/**
- * One entry per node in a field role, and one per sentence row, which keeps
- * its values as a field when its text is from the words, each named after
- * its tier.
- */
-export const fieldTierEntries = (nodes, roles) =>
-  nodes
-    .map((node) => ({
-      key: node.key,
-      name: defaultFieldName(node),
-      scope:
-        SCOPE_OF_ROLE[roles[node.key]] ??
-        (roles[node.key] === ROLES.UTTERANCE ? 'Sentence' : undefined),
-    }))
-    .filter((e) => e.scope);
-
 /** Whether some row below the sentence row `node` is the words. */
 const wordsBelow = (nodes, roles, node) => {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
@@ -95,223 +74,37 @@ const wordsBelow = (nodes, roles, node) => {
 };
 
 /**
- * A session with no files read. `roles` and `fieldNames` are by row key,
- * `rolesChosen` and `namesChosen` the row keys whose role or field name a
- * person chose, `nearMissChoices` the decision for each near-miss group by
- * its fold ('separate', or the name both are merged as). A row whose role is
- * null is not chosen yet (notChosenOf). `textFrom` holds, by row key, where a
- * person chose a sentence tier's text comes from (TEXT_FROM). A row not in
- * it takes the fixed rule (sessionBuild).
+ * A session with no files read. `fieldNames` names each row's field after
+ * its tier, by row key.
  */
-export const emptySession = () => ({
-  files: null,
-  comparison: null,
-  nearMissGroups: [],
-  nearMissChoices: {},
-  roles: {},
-  rolesChosen: new Set(),
-  fieldNames: {},
-  namesChosen: new Set(),
-  textFrom: {},
-});
+export const emptySession = () => ({ files: null, comparison: null, fieldNames: {} });
 
-const SUBDIVISIONS = new Set(['Symbolic_Subdivision', 'Time_Subdivision']);
-const FIELD_AT = {
-  [ROLES.UTTERANCE]: ROLES.SENTENCE_FIELD,
-  [ROLES.WORD]: ROLES.WORD_FIELD,
-  [ROLES.MORPHEME]: ROLES.MORPH_FIELD,
-};
+// The rows not chosen yet (tableSession's), which the import waits for.
+const notChosenOf = (s) => s.notChosen ?? new Set();
 
-/**
- * What each row is, from the rows a person chose (`chosen`, their `roles`)
- * and what the files state alone, as the ELAN screen's table sets it
- * (table.js structuralOf). Null for a row not chosen. In tree order:
- *
- *   - a tier with no annotations, or under a tier left out, is left out;
- *   - a subtitle file's cue tier is the sentences;
- *   - any other top tier is not chosen;
- *   - under the sentences their one subdivision with annotations is the
- *     words, and under the words their one subdivision the morphemes;
- *   - a one-to-one tier (Symbolic_Association) is a field of the sentence,
- *     word or morpheme it hangs from;
- *   - anything else, and anything under a tier not chosen, is not chosen.
- */
-export function presetRoles(comparison, roles, chosen) {
-  const nodes = comparison?.nodes ?? [];
-  const subtitles = new Set(
-    (comparison?.files ?? []).filter((f) => f.subtitles).map((f) => f.fileName),
-  );
-  // How many subdivisions with annotations each row has under it, the most
-  // in any one set of files.
-  const subdivisions = new Map();
-  for (const g of comparison?.groups ?? []) {
-    const count = new Map();
-    for (const n of g.nodes) {
-      if (!n.parentKey || !n.annotationCount || !SUBDIVISIONS.has(n.stereotype)) continue;
-      const parent = g.rowOf.get(n.parentKey);
-      count.set(parent, (count.get(parent) ?? 0) + 1);
-    }
-    for (const [k, n] of count) subdivisions.set(k, Math.max(n, subdivisions.get(k) ?? 0));
-  }
-  const out = {};
-  for (const n of nodes) {
-    if (chosen.has(n.key)) {
-      out[n.key] = roles[n.key] ?? null;
-      continue;
-    }
-    const parent = n.parentKey ? out[n.parentKey] : undefined;
-    if (!n.annotationCount || parent === ROLES.OFF) out[n.key] = ROLES.OFF;
-    else if (!n.parentKey) {
-      out[n.key] =
-        n.files.length && n.files.every((f) => subtitles.has(f)) ? ROLES.UTTERANCE : null;
-    } else if (parent == null) out[n.key] = null;
-    else if (n.stereotype === 'Symbolic_Association') {
-      out[n.key] = FIELD_AT[out[anchorOf(nodes, n, out)?.key]] ?? null;
-    } else if (
-      SUBDIVISIONS.has(n.stereotype) &&
-      subdivisions.get(n.parentKey) === 1 &&
-      (parent === ROLES.UTTERANCE || parent === ROLES.WORD)
-    ) {
-      out[n.key] = parent === ROLES.UTTERANCE ? ROLES.WORD : ROLES.MORPHEME;
-    } else out[n.key] = null;
-  }
-  return out;
-}
-
-/** The row keys not chosen yet, which the import waits for. */
-export const notChosenOf = (s) =>
-  s.notChosen ??
-  new Set((s.comparison?.nodes ?? []).filter((n) => s.roles[n.key] == null).map((n) => n.key));
-
-/**
- * Adopt a schema: every row as the files' structure sets it (presetRoles),
- * and each field named after its tier, keeping a role or name a person chose
- * only on a row with the very same key. A row's key says its place
- * (compareSchemas). A choice whose key is gone is dropped.
- */
-function applySchema(s, result) {
-  const keys = new Set(result.nodes.map((n) => n.key));
-  const rolesChosen = new Set([...s.rolesChosen].filter((k) => keys.has(k)));
-  const namesChosen = new Set([...s.namesChosen].filter((k) => keys.has(k)));
-  const roles = presetRoles(result, s.roles, rolesChosen);
-  const textFrom = Object.fromEntries(
-    Object.entries(s.textFrom ?? {}).filter(([k]) => keys.has(k)),
-  );
-  const fieldNames = Object.fromEntries(
-    result.nodes.map((n) => [
-      n.key,
-      namesChosen.has(n.key) ? s.fieldNames[n.key] : defaultFieldName(n),
-    ]),
-  );
-  return { ...s, comparison: result, roles, rolesChosen, fieldNames, namesChosen, textFrom };
-}
-
-/**
- * Take a parsed batch. Its near misses are what it reads like before any of
- * them is decided.
- */
-export function adoptBatch(s, parsed, options) {
-  const result = compareSchemas(parsed, null, options);
-  return applySchema(
-    {
-      ...s,
-      files: parsed,
-      nearMissGroups: result.nearMisses,
-      nearMissChoices: {},
-    },
-    result,
-  );
-}
-
-/**
- * Re-read the batch under a new set of merge decisions. A pair under parents
- * that read alike can be merged once the parents are (nearMissesUnder), and a
- * merge that no longer can be is undecided again.
- */
-export function chooseNearMiss(s, fold, choice, options) {
-  const under = nearMissesUnder(s.files, s.nearMissGroups, {
-    ...s.nearMissChoices,
-    [fold]: choice,
-  });
-  return applySchema(
-    { ...s, nearMissGroups: under.groups, nearMissChoices: under.choices },
-    compareSchemas(s.files, canonicalOf(under.choices), options),
-  );
-}
-
-/**
- * Drop one file from the batch. The schema is re-derived from what is left,
- * since a tier tree that only the removed file had is no longer part of it.
- */
-export function removeFile(s, fileName, options) {
-  const kept = (s.files || []).filter((f) => f.fileName !== fileName);
-  if (!kept.length) {
-    return { ...s, files: null, comparison: null, nearMissGroups: [], nearMissChoices: {} };
-  }
-  const result = compareSchemas(kept, null, options);
-  // The merge decisions stand for every pair the batch still has: dropping
-  // them would un-fold the tiers the mapping is filed under.
-  const folds = new Set(result.nearMisses.map((g) => g.fold));
-  const under = nearMissesUnder(
-    kept,
-    result.nearMisses,
-    Object.fromEntries(Object.entries(s.nearMissChoices).filter(([fold]) => folds.has(fold))),
-  );
-  const canonical = canonicalOf(under.choices);
-  return applySchema(
-    { ...s, files: kept, nearMissGroups: under.groups, nearMissChoices: under.choices },
-    canonical ? compareSchemas(kept, canonical, options) : result,
-  );
-}
-
-/**
- * Give a tier a role, and every row not chosen what the structure then sets
- * it to (presetRoles). Every other tier keeps its role and field name.
- */
-export function setRole(s, key, role) {
-  const node = (s.comparison?.nodes ?? []).find((n) => n.key === key);
-  const rolesChosen = node ? new Set([...s.rolesChosen, key]) : s.rolesChosen;
+// The batch's rows, each field named after its tier.
+const withRows = (s, files) => {
+  const comparison = compareSchemas(files);
   return {
     ...s,
-    rolesChosen,
-    roles: presetRoles(s.comparison, { ...s.roles, [key]: role }, rolesChosen),
+    files,
+    comparison,
+    fieldNames: Object.fromEntries(comparison.nodes.map((n) => [n.key, defaultFieldName(n)])),
   };
+};
+
+/** Take a parsed batch. */
+export const adoptBatch = (s, parsed) => withRows(s, parsed);
+
+/** Drop one file from the batch: its rows are read again from what is left. */
+export function removeFile(s, fileName) {
+  const kept = (s.files || []).filter((f) => f.fileName !== fileName);
+  return kept.length ? withRows(s, kept) : emptySession();
 }
-
-/** Say where the text of the sentence tier of row `key` comes from (TEXT_FROM). */
-export const setTextFrom = (s, key, from) => ({
-  ...s,
-  textFrom: { ...s.textFrom, [key]: from },
-});
-
-/**
- * Put a whole mapping on the rows at once, as if a person chose each role
- * and name: `roles` and `names` by row key. A role for the sentences goes on
- * last, since that pick can re-read a TextGrid's tree (setRole) and every
- * other row's role is carried through the re-read. A name goes on a row the
- * table still has after that. A key the table does not have is passed over.
- */
-export function applyMapping(s, { roles = {}, names = {} }) {
-  const has = (state, key) => (state.comparison?.nodes ?? []).some((n) => n.key === key);
-  const order = Object.entries(roles).sort(
-    ([, a], [, b]) => (a === ROLES.UTTERANCE ? 1 : 0) - (b === ROLES.UTTERANCE ? 1 : 0),
-  );
-  let out = s;
-  for (const [key, role] of order) if (has(out, key)) out = setRole(out, key, role);
-  for (const [key, name] of Object.entries(names)) if (has(out, key)) out = setName(out, key, name);
-  return out;
-}
-
-/** Name the field (or orthography) a tier becomes. */
-export const setName = (s, key, name) => ({
-  ...s,
-  fieldNames: { ...s.fieldNames, [key]: name },
-  namesChosen: new Set([...s.namesChosen, key]),
-});
 
 /**
  * What refuses the mapping as it stands (validateBatch), and the problems the
- * wizard found (wizardSession's `problems`).
+ * table found (tableSession's `problems`).
  */
 export const sessionProblems = (s) =>
   s.comparison
@@ -389,13 +182,6 @@ function sharedFields(s) {
   }
   return [...out.values()];
 }
-
-/**
- * The near-miss groups nobody has decided yet. The import waits for them. A
- * pair that cannot be merged has nothing to decide: its tiers stay apart.
- */
-export const undecidedNearMisses = (s) =>
-  s.nearMissGroups.filter((g) => g.mergeable && !s.nearMissChoices[g.fold]);
 
 /**
  * The batch the import would write, or null while the mapping is refused.

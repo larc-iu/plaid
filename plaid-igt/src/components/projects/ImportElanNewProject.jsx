@@ -1,8 +1,9 @@
-// "New project from ELAN": the project is made first, with a name and
-// nothing else (import/elan/plan.js planEmptyElanProject), and the ELAN
-// import then opens inside it (ImportElanWizard), the same import that adds
-// documents to any project. What the files need, fields and orthographies
-// and document metadata, the import adds.
+// "New project from ELAN", and from Praat or subtitles (`praat`): the
+// project is made first, with a name and nothing else (import/elan/plan.js
+// planEmptyElanProject), and the import then opens inside it
+// (ImportElanWizard), the same import that adds documents to any project and
+// reads all these files. What the files need, fields and orthographies and
+// document metadata, the import adds.
 
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -33,8 +34,9 @@ async function emptyMade(client, made) {
   }
 }
 
-export const ImportElanNewProject = () => {
-  useDocumentTitle(t('New project from ELAN'));
+export const ImportElanNewProject = ({ praat = false }) => {
+  const title = praat ? t('Import from Praat or subtitles') : t('New project from ELAN');
+  useDocumentTitle(title);
   const { client: session } = useAuth();
   const client = useClientApart(session);
   const navigate = useNavigate();
@@ -46,7 +48,9 @@ export const ImportElanNewProject = () => {
   // This entry remembers the project, and the wizard opens on top of it.
   const open = (made) => {
     navigate(location.pathname, { replace: true, state: { made } });
-    navigate(`/projects/${made.id}/import-elan`, { state: { newProject: true } });
+    navigate(`/projects/${made.id}/${praat ? 'import-praat-subtitles' : 'import-elan'}`, {
+      state: { newProject: true },
+    });
   };
 
   const create = async (e) => {
@@ -87,7 +91,7 @@ export const ImportElanNewProject = () => {
             { label: t('New project'), to: '/projects/new', fixed: true },
           ]}
         />
-        <h1 className={TYPE.page}>{t('New project from ELAN')}</h1>
+        <h1 className={TYPE.page}>{title}</h1>
         <ProjectNameField id="project-name" value={name} onChange={setName} disabled={busy} />
         <div>
           <Button type="submit" disabled={!name.trim() || busy}>

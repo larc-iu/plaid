@@ -690,7 +690,7 @@ describe('the ELAN import', () => {
     expect(detail.textContent).toBe('utt · 3 · a.eaf, b.eaf and c.eaf');
   });
 
-  it('lists the files it did not read on the Files card: those not ELAN or recordings, and a damaged one with why', async () => {
+  it('lists the files it did not read on the Files card: those not annotation files or recordings, and a damaged one with why', async () => {
     view = await renderComponent(
       <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
         <Routes>
@@ -713,7 +713,7 @@ describe('the ELAN import', () => {
       for (let i = 0; i < 50 && !text().includes('broken.eaf'); i += 1) await settle();
     });
     expect(text()).toContain('Not read: README.md, s.pfsx, texts.flextext');
-    expect(text()).toContain('Not ELAN files or recordings.');
+    expect(text()).toContain('Not annotation files or recordings.');
     // A FLEx file is pointed to the import that reads it.
     const flex = [...view.container.querySelectorAll('a')].find(
       (a) => a.textContent === 'Import from FLEx (.flextext)',

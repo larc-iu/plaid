@@ -41,8 +41,7 @@ import { FileDropZone } from '../ImportPanels.jsx';
 import { ElanFiles } from './ElanFiles.jsx';
 import { ElanPlaidPreview, PlaidHeading } from './ElanPlaidPreview.jsx';
 import { ElanInElan, SharedNames } from './ElanInElan.jsx';
-import { RefusedFiles, UnreadFiles } from './RefusedFiles.jsx';
-import { withoutOthers } from './splitPicked.js';
+import { UnreadFiles } from './UnreadFiles.jsx';
 import { useElanTable } from './useElanTable';
 import { AssistantChat, AssistantChoice, ReadingList } from './ElanTableAssistant.jsx';
 import { ChangesOnImport } from './ElanChanges.jsx';
@@ -145,7 +144,6 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   // stays in view only when the window is tall enough for all of it.
   const aside = useRef(null);
   const [reading, setReading] = useState(false);
-  const [refused, setRefused] = useState([]);
   // The files of the last choice not read, `[{name, why}]`, until the next.
   const [unread, setUnread] = useState([]);
   const [mixQuality, setMixQuality] = useState('full');
@@ -380,10 +378,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
 
   const handleFiles = async (picked) => {
     if (!picked || picked.length === 0) return;
-    const { kept, refused: others } = withoutOthers(picked);
-    setRefused(others);
+    const kept = [...picked];
     setUnread([]);
-    if (!kept.length) return;
     // Files chosen after a reload on the table's address are listed first,
     // with the choice for files imported before.
     if (startedOver) setAt('files');
@@ -499,7 +495,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     <input
       ref={fileInputRef}
       type="file"
-      accept=".eaf,audio/*,video/*"
+      accept=".eaf,.textgrid,.srt,.vtt,audio/*,video/*"
       multiple
       className="hidden"
       onChange={(e) => {
@@ -523,11 +519,6 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           {t('Files')}
         </h2>
         <div className="flex flex-col gap-3">
-          <RefusedFiles
-            names={refused}
-            to={`/projects/${projectId}/import-praat-subtitles`}
-            linkLabel={t('Add documents from Praat or subtitles')}
-          />
           <UnreadFiles files={unread} />
           {startedOver && (
             <p className="text-sm text-muted-foreground">
@@ -563,7 +554,9 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           ) : (
             <FileDropZone
               onFiles={handleFiles}
-              hint={t('Drop all your .eaf files and their recordings here.')}
+              hint={t(
+                'Drop all your annotation files (.eaf, .TextGrid, .srt, .vtt) and their recordings here.',
+              )}
               onChoose={() => fileInputRef.current?.click()}
               chooseLabel={t('Choose files')}
             />

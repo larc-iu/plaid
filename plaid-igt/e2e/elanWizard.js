@@ -15,6 +15,21 @@ export const newElanProject = async (page, name) => {
   return page.url().match(/projects\/([^/]+)\/import-elan/)[1];
 };
 
+/**
+ * Create a project from the Import from Praat or subtitles screen, which
+ * opens the same import, and return its id.
+ */
+export const newPraatProject = async (page, name) => {
+  await page.goto('/#/projects/import-praat-subtitles');
+  await expect(page.getByRole('heading', { name: 'Import from Praat or subtitles' })).toBeVisible();
+  await page.getByLabel('Project name').fill(name);
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Add documents from Praat or subtitles' }),
+  ).toBeVisible({ timeout: 60_000 });
+  return page.url().match(/projects\/([^/]+)\/import-praat-subtitles/)[1];
+};
+
 /** Open the ELAN import of a project, freshly read. */
 export const openWizard = async (page, projectId) => {
   await page.goto(`/#/projects/${projectId}/import-elan`);
@@ -58,6 +73,16 @@ export const importAll = async (page, count) => {
   await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
     timeout: 90_000,
   });
+};
+
+/**
+ * A tab clicked, and waited for: the router draws a tab's view in a
+ * transition, a moment after the click, so until the tab is selected the
+ * view before it is still drawn.
+ */
+export const openTab = async (el) => {
+  await el.click();
+  await expect(el).toHaveAttribute('aria-selected', 'true');
 };
 
 /** The menu of what a tier becomes. */

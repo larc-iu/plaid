@@ -6,7 +6,6 @@ import {
   compareSchemas,
   validateRoles as validateRolesSaid,
   validateBatch as validateBatchSaid,
-  nearMissesUnder,
   nodeLabel,
   ROLES,
 } from './schema.js';
@@ -25,23 +24,21 @@ import { makeAlignmentToken, makeSentence } from '../../export/testFixtures.js';
 import { tokenizeText } from '../../utils/tokenizationUtils.js';
 import { DEFAULT_IGNORED_TOKENS } from '../../domain/igtConfig.js';
 import { previewSentence } from './preview.js';
+import { emptySession, sessionBuild, TEXT_FROM } from './session.js';
 import {
   adoptBatch,
   applyMapping,
-  emptySession,
   presetRoles,
-  sessionBuild,
   setName,
   setRole,
   setTextFrom,
-  TEXT_FROM,
-} from './session.js';
+} from '../../../../plaid-convert/test/elanRoles.js';
 import { english } from '../../../../plaid-convert/test/english.js';
 
 /**
  * The roles a person who gives the sentences to every top tier with
  * annotations, or to the tiers named `tops`, gets: those, and what the files'
- * structure sets under them (session.js presetRoles). Nothing in the files is
+ * structure sets under them (test/elanRoles.js presetRoles). Nothing in the files is
  * guessed. Read off `nodes` as one set of files.
  */
 const preset = (nodes, tops) => {
@@ -1178,185 +1175,6 @@ describe('tier names differing only in case', () => {
     const { nodes } = compareSchemas(parsed);
     expect(nodes.filter((n) => n.baseName.toLowerCase() === 'phrase')).toHaveLength(2);
   });
-
-  it('reports the collision so the mapping table is not two rows that read alike', () => {
-    const result = compareSchemas([readEaf(abuiShaped(), 'abui.eaf')]);
-    expect(result.nearMisses).toEqual([
-      { fold: 'phrase', names: ['Phrase', 'phrase'], differsBy: 'capitalization', mergeable: true },
-    ]);
-  });
-
-  it('names a near-miss difference across the batch for what it is', () => {
-    const upper = eafXml({
-      types: { u: null },
-      tiers: [{ id: 'Phrase', type: 'u', anns: [['a1', 'hola', 0, 100]] }],
-    });
-    const lower = eafXml({
-      types: { u: null },
-      tiers: [{ id: 'phrase', type: 'u', anns: [['a1', 'hola', 0, 100]] }],
-    });
-    const result = compareSchemas([readEaf(upper, 'a.eaf'), readEaf(lower, 'b.eaf')]);
-    // A row each, and the pair offered as a merge: rows point at others of
-    // their exact name only.
-    expect(result.nodes.map((n) => [n.key, n.files, n.others])).toEqual([
-      ['Phrase:u', ['a.eaf'], []],
-      ['phrase:u', ['b.eaf'], []],
-    ]);
-    expect(result.nearMisses.map((g) => g.names)).toEqual([['Phrase', 'phrase']]);
-  });
-
-  it('has no collisions to report in an ordinary file', () => {
-    expect(compareSchemas([readEaf(ANA, 'a.eaf')]).nearMisses).toEqual([]);
-  });
-
-  it('merges a near-miss pair onto one agreed name when the user says so', () => {
-    const twoTiers = eafXml({
-      types: { u: null },
-      tiers: [
-        { id: 'Phrase', type: 'u', anns: [['a1', 'hola', 0, 100]] },
-        { id: 'phrase', type: 'u', anns: [['a2', 'adios', 200, 300]] },
-      ],
-    });
-    const parsed = [readEaf(twoTiers, 'x.eaf')];
-    // Untouched they are two tiers, reported as a near miss.
-    expect(compareSchemas(parsed).nearMisses).toHaveLength(2 - 1);
-    expect(compareSchemas(parsed).nodes).toHaveLength(2);
-
-    // Merged onto "Phrase" they are one node carrying both tiers.
-    const canonical = new Map([['phrase', 'Phrase']]);
-    const merged = compareSchemas(parsed, canonical);
-    expect(merged.nearMisses).toEqual([]);
-    expect(merged.nodes).toHaveLength(1);
-    expect(merged.nodes[0].baseName).toBe('Phrase');
-    expect(merged.nodes[0].tierIds.sort()).toEqual(['Phrase', 'phrase']);
-
-    // And the annotations of both land in the built document.
-    const roles = { [merged.nodes[0].key]: ROLES.UTTERANCE };
-    const doc = buildElanDocuments(parsed, merged.nodes, roles).documents[0];
-    expect(doc.body).toBe('hola\nadios');
-  });
-
-  it('a merge makes a batch split by one misspelling consistent again', () => {
-    const withName = (id) =>
-      eafXml({ types: { u: null }, tiers: [{ id, type: 'u', anns: [['a1', 'hola', 0, 100]] }] });
-    const parsed = [readEaf(withName('Phrase'), 'a.eaf'), readEaf(withName('phrase'), 'b.eaf')];
-    // The typo splits the batch, and the near miss is found across the groups.
-    const split = compareSchemas(parsed);
-    expect(split.nodes).toHaveLength(2);
-    expect(split.nearMisses).toEqual([
-      { fold: 'phrase', names: ['Phrase', 'phrase'], differsBy: 'capitalization', mergeable: true },
-    ]);
-    // Merging is the way forward that does not mean editing the files in ELAN.
-    const merged = compareSchemas(parsed, new Map([['phrase', 'Phrase']]));
-    expect(merged.nodes).toHaveLength(1);
-    expect(merged.nodes[0]).toMatchObject({ key: 'Phrase:u', fileCount: 2, others: [] });
-  });
-
-  it('refuses to offer a merge that renaming could not actually perform', () => {
-    // Same folded name, different LINGUISTIC_TYPE. Renaming would make the two
-    // rows read identically while leaving them two nodes, which is the exact
-    // confusion this check exists to prevent, so merging is not on offer.
-    const xml = eafXml({
-      types: { ta: null, tb: null },
-      tiers: [
-        { id: 'Note', type: 'ta', anns: [['a1', 'hola', 0, 100]] },
-        { id: 'note', type: 'tb', anns: [['a2', 'adios', 100, 200]] },
-      ],
-    });
-    const result = compareSchemas([readEaf(xml, 'x.eaf')]);
-    expect(result.nearMisses).toEqual([
-      {
-        fold: 'note',
-        names: ['Note', 'note'],
-        differsBy: 'capitalization',
-        mergeable: false,
-      },
-    ]);
-  });
-
-  // H8-5: a child pair under a near-miss parent pair could never be merged,
-  // and read "ELAN gives them different types" though the types were one.
-  describe('a pair under a pair of parents that read alike', () => {
-    const story = (phrase, translation) =>
-      eafXml({
-        types: { utt: null, assoc: 'Symbolic_Association' },
-        tiers: [
-          { id: phrase, type: 'utt', anns: [['a1', 'hola', 0, 100]] },
-          { id: translation, type: 'assoc', parent: phrase, anns: [['t1', 'hi', 'a1', null]] },
-        ],
-      });
-    const files = () => [
-      readEaf(story('Phrase', 'Translation'), 'g1.eaf'),
-      readEaf(story('phrase', 'translation'), 'g2.eaf'),
-    ];
-
-    it('says the parents differ, not the types', () => {
-      const pair = compareSchemas(files()).nearMisses.find((g) => g.fold === 'translation');
-      expect(pair).toMatchObject({ mergeable: false, parentsDiffer: true, mergeFirst: true });
-    });
-
-    it('says nothing of merging parents that do not read alike (REV-HFM-8)', () => {
-      const parsed = [
-        readEaf(story('Phrase', 'Translation'), 'g1.eaf'),
-        readEaf(story('Line', 'translation'), 'g2.eaf'),
-      ];
-      const pair = compareSchemas(parsed).nearMisses.find((g) => g.fold === 'translation');
-      expect(pair).toMatchObject({ mergeable: false, parentsDiffer: true });
-      expect(pair.mergeFirst).toBeUndefined();
-    });
-
-    it('can be merged once its parents are, and the merge goes when they part again', () => {
-      const groups = compareSchemas(files()).nearMisses;
-      const merged = nearMissesUnder(files(), groups, { phrase: 'Phrase' });
-      expect(merged.groups.find((g) => g.fold === 'translation').mergeable).toBe(true);
-
-      const both = { phrase: 'Phrase', translation: 'Translation' };
-      const built = compareSchemas(files(), new Map(Object.entries(both)));
-      expect(built.nodes.every((n) => n.fileCount === 2)).toBe(true);
-      expect(built.nodes.map((n) => n.baseName).sort()).toEqual(['Phrase', 'Translation']);
-
-      const parted = nearMissesUnder(files(), groups, { ...both, phrase: 'separate' });
-      expect(parted.groups.find((g) => g.fold === 'translation').mergeable).toBe(false);
-      expect(parted.choices).toEqual({ phrase: 'separate' });
-    });
-  });
-
-  it('catches near misses that are not about case at all', () => {
-    const twoTiers = (a, b) =>
-      eafXml({
-        types: { u: null, s: 'Symbolic_Association' },
-        tiers: [
-          { id: a, type: 'u', anns: [['a1', 'hola', 0, 100]] },
-          { id: b, type: 'u', anns: [['a2', 'adios', 100, 200]] },
-        ],
-      });
-    // A trailing space, which nothing in the table would show.
-    expect(compareSchemas([readEaf(twoTiers('ft', 'ft '), 'x.eaf')]).nearMisses).toEqual([
-      { fold: 'ft', names: ['ft', 'ft '], differsBy: 'spacing', mergeable: true },
-    ]);
-    // Composed vs decomposed accents: the same word to a reader, two TIER_IDs.
-    const nfc = 'caf\u00e9';
-    const nfd = 'cafe\u0301';
-    expect(compareSchemas([readEaf(twoTiers(nfc, nfd), 'y.eaf')]).nearMisses).toEqual([
-      {
-        fold: 'caf\u00e9',
-        names: [nfc, nfd].sort(),
-        differsBy: 'Unicode spelling',
-        mergeable: true,
-      },
-    ]);
-    // A zero-width space, which is invisible everywhere.
-    expect(compareSchemas([readEaf(twoTiers('ref', 'ref\u200b'), 'z.eaf')]).nearMisses).toEqual([
-      {
-        fold: 'ref',
-        names: ['ref', 'ref\u200b'].sort(),
-        differsBy: 'invisible characters',
-        mergeable: true,
-      },
-    ]);
-    // And an ordinary pair of distinct names is not a near miss.
-    expect(compareSchemas([readEaf(twoTiers('ref', 'gloss'), 'w.eaf')]).nearMisses).toEqual([]);
-  });
 });
 
 describe('morph forms', () => {
@@ -1953,7 +1771,7 @@ function reshapeFlexTiers(shape, tiers) {
  * line holds the sentences (the segment number where there is no phrase
  * line), the paragraph tier is left out, the morph type and the second
  * spelling of the words are what they are, and Mood is a sentence field. The
- * files' structure sets the rest (session.js presetRoles). No name of a tier
+ * files' structure sets the rest (test/elanRoles.js presetRoles). No name of a tier
  * sets it in the import: these are the person's answers, by name.
  */
 const flexRoles = (nodes) => {

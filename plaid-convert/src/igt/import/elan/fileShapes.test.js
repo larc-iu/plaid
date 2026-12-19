@@ -1,15 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
-import {
-  adoptBatch,
-  emptySession,
-  sessionBuild,
-  sessionProblems,
-  setName,
-  setRole,
-  setTextFrom,
-  TEXT_FROM,
-} from './session.js';
+import { emptySession, sessionBuild, sessionProblems, TEXT_FROM } from './session.js';
+import { adoptBatch, setName, setRole, setTextFrom } from '../../../../test/elanRoles.js';
 import { nodeLabel, ROLES } from './schema.js';
 import { addFiles, BECOMES, BY, rowsOf, setRow, startTable, tableSession } from './table.js';
 

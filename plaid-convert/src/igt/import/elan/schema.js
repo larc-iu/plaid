@@ -93,46 +93,29 @@ const nodeKey = (parentKey, baseName, typeRef) =>
  *   refOf names them, file and tier id: a tier id alone is shared by every
  *   file that has a tier of that name.
  */
-export function tierSchema(eaf, canonical = null, { twinTypes = true } = {}) {
+export function tierSchema(eaf) {
   const byId = new Map(eaf.tiers.map((t) => [t.id, t]));
   const keyCache = new Map();
-  // `canonical` folds a near-miss group onto one agreed name, which is how the
-  // user says "these two spellings are the same tier". It is applied before
-  // anything else looks at a name, so identity, keys and the tree all follow.
-  const nameOf = (tier) => (canonical && canonical.get(foldName(tier.baseName))) || tier.baseName;
+  const nameOf = (tier) => tier.baseName;
 
   // A tier's key is its path from the root, so position in the tree is part of
   // identity. Cycles cannot occur in a valid file but must not hang us.
   //
   // Tiers of one name under one parent are one node whatever their types:
   // two speakers' word tiers, one dividing its sentences and one in time
-  // inside them, are the words of both, and one of them taken alone lost the
-  // other's words. The node takes the type of the one with the most
-  // annotations, the first in the file of equals. Each tier is still read by
-  // its own type (buildDocuments.js childrenOn). Top tiers keep their types.
-  //
-  // Read structurally (`twinTypes` false, the ELAN screen's table), the node
-  // takes the first one's type in the file, never one picked by a count.
-  // Two rows of one name under one parent would be one speaker's morphemes
-  // or glosses apart from another's, which no setting puts together.
+  // inside them, are the words of both. The node takes the type of the first
+  // in the file. Each tier is still read by its own type
+  // (buildDocuments.js childrenOn). Top tiers keep their types.
   const twinType = new Map();
   const typeAt = (parentKey, tier, seen) => {
     const at = `${parentKey}\u0000${nameOf(tier)}`;
     if (!twinType.has(at)) {
       twinType.set(at, tier.typeRef);
-      const twins = eaf.tiers.filter((t) => {
+      const twin = eaf.tiers.find((t) => {
         const p = t.parentRef ? byId.get(t.parentRef) : null;
         return p && nameOf(t) === nameOf(tier) && keyOf(p, new Set(seen)) === parentKey;
       });
-      if (!twinTypes) {
-        twinType.set(at, (twins[0] ?? tier).typeRef);
-      } else {
-        const most = twins.reduce(
-          (best, t) => (!best || t.annotations.length > best.annotations.length ? t : best),
-          null,
-        );
-        twinType.set(at, (most ?? tier).typeRef);
-      }
+      twinType.set(at, (twin ?? tier).typeRef);
     }
     return twinType.get(at);
   };
@@ -280,135 +263,6 @@ function orderTree(list) {
   return [...ordered];
 }
 
-/**
- * Groups of tier names that are NOT equal but read as though they were.
- *
- * Tier identity here is exact string equality, because that is what EAF itself
- * uses: TIER_ID carries an xsd:key and is case- and byte-sensitive, so "Phrase"
- * and "phrase" are two tiers and no amount of guessing should merge them.
- *
- * The danger is the other direction. A corpus that MEANT one tier but spelled
- * it two ways gets two rows in the mapping table that a reader cannot tell
- * apart, and whichever one is left unmapped is dropped. So names that fold
- * together are reported as near misses and the import will not proceed until
- * the user says they really are distinct.
- */
-
-// The form a person reads a tier name as: canonical Unicode, no invisibles,
-// runs of whitespace flattened, case ignored.
-const foldName = (name) =>
-  String(name ?? '')
-    .normalize('NFC')
-    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .toLowerCase();
-
-/** How two names that fold alike actually differ, in the user's words. */
-function differenceKind(a, b) {
-  const strip = (x) => String(x).replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
-  if (strip(a) !== a || strip(b) !== b) return 'invisible characters';
-  // Equal once normalized, but not before: the same letters spelled two ways.
-  if (a.normalize('NFC') === b.normalize('NFC')) return 'Unicode spelling'; // i18n-ignore: a key, which the review screen words
-  if (a.toLowerCase() === b.toLowerCase()) return 'capitalization';
-  if (a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim()) return 'spacing';
-  return 'capitalization and spacing';
-}
-
-/**
- * Near-miss groups among a schema's tier names.
- *
- * @returns {Array<{names: string[], differsBy: string}>}
- */
-function nearMisses(nodes) {
-  const byFolded = new Map();
-  for (const node of nodes) {
-    const folded = foldName(node.baseName);
-    if (!folded) continue;
-    if (!byFolded.has(folded)) byFolded.set(folded, []);
-    byFolded.get(folded).push(node);
-  }
-  const groups = [...byFolded.values()]
-    .filter((group) => new Set(group.map((n) => n.baseName)).size > 1)
-    .map((group) => {
-      const names = [...new Set(group.map(nodeLabel))].sort(byCodePoint);
-      // Renaming only merges tiers that agree on everything else identity is
-      // made of. Two tiers of different LINGUISTIC_TYPEs, or at different
-      // places in the tree, stay separate however they are spelled, and
-      // offering to merge them would silently do nothing and leave two rows
-      // reading alike, which is the thing this whole check exists to prevent.
-      const sameType = new Set(group.map((n) => n.typeRef)).size === 1;
-      const mergeable = sameType && new Set(group.map((n) => n.parentKey ?? '')).size === 1;
-      return {
-        fold: foldName(names[0]),
-        names,
-        differsBy: differenceKind(names[0], names[1]),
-        mergeable,
-        // Set only when the parents are what keeps them apart, which a merge
-        // of the parents can change (nearMissesUnder).
-        ...(sameType && !mergeable ? { parentsDiffer: true } : {}),
-        depth: Math.min(...group.map((n) => n.depth ?? 0)),
-        parents: [...new Set(group.map((n) => n.parentKey).filter(Boolean))],
-      };
-    });
-  // A pair kept apart by parents that are themselves a pair that can be
-  // merged, now or once theirs are, says to merge those first. Parents come
-  // before their children, so theirs is known when a child is read.
-  const byKey = new Map(nodes.map((n) => [n.key, n]));
-  const byFold = new Map(groups.map((g) => [g.fold, g]));
-  for (const g of [...groups].sort((a, b) => a.depth - b.depth)) {
-    if (!g.parentsDiffer) continue;
-    const parents = g.parents.map((k) => byKey.get(k)).filter(Boolean);
-    const folds = new Set(parents.map((n) => foldName(n.baseName)));
-    const names = new Set(parents.map((n) => n.baseName));
-    const pair = folds.size === 1 && names.size > 1 ? byFold.get([...folds][0]) : null;
-    if (pair && (pair.mergeable || pair.mergeFirst)) g.mergeFirst = true;
-  }
-  return groups.map(({ depth: _d, parents: _p, ...g }) => g);
-}
-
-/**
- * The tiers a set of merge decisions folds together, as compareSchemas takes
- * them: null when nothing is merged.
- */
-export const canonicalOf = (choices) => {
-  const merged = new Map(
-    Object.entries(choices || {}).filter(([, v]) => v !== 'separate' && v !== undefined),
-  );
-  return merged.size ? merged : null;
-};
-
-/**
- * The near-miss `groups` a batch was read with, each with whether it can be
- * merged under the other groups' `choices`: a pair whose parents read alike
- * can be once its parents are merged. A merge chosen for a pair that no
- * longer can be is dropped, so the pair is undecided again.
- *
- * @returns {{groups, choices}}
- */
-export function nearMissesUnder(files, groups, choices) {
-  const kept = { ...choices };
-  for (;;) {
-    const now = groups.map((g) => {
-      const others = Object.fromEntries(Object.entries(kept).filter(([f]) => f !== g.fold));
-      const found = compareSchemas(files, canonicalOf(others)).nearMisses.find(
-        (x) => x.fold === g.fold,
-      );
-      return found
-        ? {
-            ...g,
-            mergeable: found.mergeable,
-            parentsDiffer: found.parentsDiffer,
-            mergeFirst: found.mergeFirst,
-          }
-        : g;
-    });
-    const lost = now.filter((g) => !g.mergeable && kept[g.fold] && kept[g.fold] !== 'separate');
-    if (!lost.length) return { groups: now, choices: kept };
-    for (const g of lost) delete kept[g.fold];
-  }
-}
-
 /** A stable string identifying a schema, for grouping files. */
 export const signatureOf = (nodes) =>
   nodes
@@ -445,10 +299,10 @@ const identityOf = (node) => `${node.baseName}\u0000${node.typeRef}`;
  * A row holds every tier of every file that joined it. `files` names those
  * files in the batch's order and `fileCount` counts them.
  *
- * `structural` is the ELAN screen's table's: two tiers of one name count as
- * one place only where their types are the same too.
+ * Two tiers of one name count as one place only where their types are the
+ * same too.
  */
-function joinGroups(groups, order, structural = false) {
+function joinGroups(groups, order) {
   const rows = new Map();
   const byIdentity = new Map();
   const madeFrom = new Map();
@@ -469,15 +323,13 @@ function joinGroups(groups, order, structural = false) {
       // speakers' words, one in time and one dividing the sentences): a
       // tier of that name joins none of them, and none of them joins
       // another layout's row. Which one it is is not for the name to say.
-      // Read structurally (the ELAN screen's table), only rows of the same
-      // name AND type count: a top tier named `ev` of another type in other
-      // files is another row, and does not part every later `ev` from its own.
+      // Only rows of the same name AND type count: a top tier named `ev` of
+      // another type in other files is another row, and does not part every
+      // later `ev` from its own.
       const twice =
         [...rows.values()].filter(
           (r) =>
-            r.parentKey === parent &&
-            r.baseName === node.baseName &&
-            (!structural || r.typeRef === node.typeRef),
+            r.parentKey === parent && r.baseName === node.baseName && r.typeRef === node.typeRef,
         ).length > 1 ||
         group.nodes.filter((n) => n.parentKey === node.parentKey && n.baseName === node.baseName)
           .length > 1;
@@ -601,17 +453,16 @@ const fileNames = (group) => group.files.map((f) => f.fileName);
  * group's through groupRoles, and a batch is validated and built group by
  * group (validateBatch, buildElanBatch), since a field is found through its
  * own file's tree. No role is suggested: what a row starts as is the
- * caller's (session.js presetRoles, table.js structuralOf).
+ * caller's (table.js structuralOf).
  *
- * `options.structural` is the ELAN screen's table's: tiers of one name and
- * different types are different rows.
+ * Tiers of one name and different types are different rows.
  *
- * @returns {{files, nodes, groups, nearMisses, structural}}
+ * @returns {{files, nodes, groups}}
  */
-export function compareSchemas(files, canonical = null, options = {}) {
+export function compareSchemas(files) {
   const groups = new Map();
   for (const eaf of files) {
-    const nodes = tierSchema(eaf, canonical, { twinTypes: !options.structural });
+    const nodes = tierSchema(eaf);
     const signature = signatureOf(nodes);
     if (!groups.has(signature)) groups.set(signature, { signature, nodes, files: [] });
     const group = groups.get(signature);
@@ -646,20 +497,10 @@ export function compareSchemas(files, canonical = null, options = {}) {
   const list = [...groups.values()].sort(
     (a, b) => b.files.length - a.files.length || byCodePoint(firstName(a), firstName(b)),
   );
-  // Across every group, not just the largest: a name misspelled in one file is
-  // exactly what splits a batch in two, and that pair is the one worth showing.
-  const misses = nearMisses(list.flatMap((g) => g.nodes));
   const order = new Map(files.map((f, i) => [f.fileName, i]));
-  const structural = Boolean(options.structural);
-  const rows = joinGroups(list, order, structural);
+  const rows = joinGroups(list, order);
   markOthers(rows);
-  return {
-    files,
-    nodes: rows,
-    groups: list,
-    nearMisses: misses,
-    structural: Boolean(options.structural),
-  };
+  return { files, nodes: rows, groups: list };
 }
 
 /** A mapping chosen on the rows, as one group's own: its node keys to roles. */
@@ -723,13 +564,12 @@ export function validateBatch(comparison, roles, { notChosen = null } = {}) {
       if (notChosen && group.nodes.some((n) => notChosen.has(group.rowOf.get(n.key)))) continue;
       withoutSentences.push(...fileNames(group));
     }
-    // On the ELAN screen's table a blank sentence tier is a file without
-    // sentences, said so before the import, alone as among other files.
-    const blankIsEmpty = comparison.structural;
+    // A blank sentence tier is a file without sentences, said so before the
+    // import, alone as among other files.
     for (const p of validateRoles(group.nodes, own, {
       sentences: false,
       files: group.files,
-      blankIsEmpty,
+      blankIsEmpty: true,
     })) {
       add(p, fileNames(group));
     }

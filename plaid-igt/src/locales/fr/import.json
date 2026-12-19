@@ -281,10 +281,6 @@
   "Grouping of examples into texts": "Répartition des exemples en textes",
   "Columns CLDF has no term for: place for each": "Colonnes sans terme CLDF : place de chacune",
   "Columns CLDF has no term for: the field each becomes": "Colonnes sans terme CLDF : le champ que devient chacune",
-  "Tier names that read alike: one tier (merged under the name given) or two (separate)": "Noms de tiers qui se lisent pareil : un tier (fusionné sous le nom donné) ou deux (séparés)",
-  "Not decided": "Non décidé",
-  "Different tiers, keep both": "Tiers différents, garder les deux",
-  "Same tier, as “{name}”": "Même tier, sous « {name} »",
   "What each tier becomes": "Ce que devient chaque tier",
   "The field or orthography each tier becomes, and the field a sentence tier keeps its values in when its text is from its words": "Le champ ou l’orthographe que devient chaque tier, et le champ où un tier de phrases garde ses valeurs quand son texte vient de ses mots",
   "Record each recording’s file name in its document": "Noter le nom de fichier de chaque enregistrement dans son document",
@@ -407,7 +403,6 @@
   "{n, plural, one {Deletes the document and everything added to it since.} other {Deletes each document and everything added to it since.}}": "{n, plural, one {Supprime le document et tout ce qui y a été ajouté depuis.} other {Supprime chaque document et tout ce qui y a été ajouté depuis.}}",
   "{n, plural, one {A new document beside it, named with a number.} other {A new document beside each, named with a number.}}": "{n, plural, one {Un nouveau document à côté, nommé avec un numéro.} other {Un nouveau document à côté de chacun, nommé avec un numéro.}}",
   "Stopped. Not read: {structures}": "Arrêté. Non lus : {structures}",
-  "{n, plural, one {Not an ELAN file or a recording.} other {Not ELAN files or recordings.}}": "{n, plural, one {Ni un fichier ELAN ni un enregistrement.} other {Ni des fichiers ELAN ni des enregistrements.}}",
   "No answer ({why}): {structures}": "Pas de réponse ({why}) : {structures}",
   "No answer: {structures}": "Pas de réponse : {structures}",
   "sent, no reply yet": "envoyé, pas encore de réponse",
@@ -460,5 +455,6 @@
   "{n, plural, one {# setting named no tier} other {# settings named no tier}}": "{n, plural, one {# réglage ne nomme aucun tier} other {# réglages ne nomment aucun tier}}",
   "{structures}: {outcome}.": "{structures} : {outcome}.",
   "{n, plural, one {# tier left out in all patterns.} other {# tiers left out in all patterns.}}": "{n, plural, one {# tier non importé dans tous les modèles.} other {# tiers non importés dans tous les modèles.}}",
-  "Where the text of each sentence tier comes from": "D’où vient le texte de chaque tier de phrases"
+  "Where the text of each sentence tier comes from": "D’où vient le texte de chaque tier de phrases",
+  "{n, plural, one {Not an annotation file or a recording.} other {Not annotation files or recordings.}}": "{n, plural, one {Ni un fichier d’annotation ni un enregistrement.} other {Ni des fichiers d’annotation ni des enregistrements.}}"
 }

@@ -67,11 +67,6 @@ export const useFillAssistants = (client, projectId, app) => {
   return services;
 };
 
-// The assistant a form with one button asks: the first of those, or null. No
-// picker.
-export const useFillAssistant = (client, projectId, app) =>
-  useFillAssistants(client, projectId, app)[0] ?? null;
-
 /**
  * No answer, and the service's code for why (plaid-agent core/fill.py WHY:
  * 'busy', 'too-long', 'timeout', ...), or null where it gave none.

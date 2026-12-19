@@ -1,26 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   adoptBatch,
-  applyMapping,
-  chooseNearMiss,
   emptySession,
-  notChosenOf,
   readAnnotationFile,
   removeFile,
   sessionBuild,
   sessionProblems,
-  setName,
-  setRole,
-  undecidedNearMisses,
 } from './session.js';
+import { setRole } from '../../../../test/elanRoles.js';
 import { readEaf } from './readEaf.js';
 import { english } from '../../../../test/english.js';
-import { readTextGrid } from './readTextGrid.js';
 import { ROLES } from './schema.js';
 import { matchMediaFiles } from './buildDocuments.js';
 
-// The review's rules, one test each, on the session the two ELAN screens hold
-// (useElanBatch) and the converter runs.
+// What the import's session holds of the files, and what it builds once the
+// rows are set (the roles here as the table gives them, test/elanRoles.js).
 
 const eaf = (tiers, { types = '' } = {}) => {
   const slots = [];
@@ -58,14 +52,7 @@ const TREE = `<?xml version="1.0" encoding="UTF-8"?>
 <CONSTRAINT STEREOTYPE="Symbolic_Association"/>
 </ANNOTATION_DOCUMENT>`;
 
-const NEAR_MISS = [
-  { id: 'Phrase', anns: [['a1', 'hola', 0, 100]] },
-  { id: 'phrase', anns: [['a2', 'adios', 200, 300]] },
-  { id: 'Bo', anns: [['b1', 'los gatos', 400, 500]] },
-];
-
 const keyOf = (s, baseName) => s.comparison.nodes.find((n) => n.baseName === baseName)?.key;
-const roleOf = (s, baseName) => s.roles[keyOf(s, baseName)];
 const nameOf = (s, baseName) => s.fieldNames[keyOf(s, baseName)];
 const deepFreeze = (o) => {
   if (o && typeof o === 'object' && !Object.isFrozen(o) && !(o instanceof Set)) {
@@ -76,39 +63,9 @@ const deepFreeze = (o) => {
 };
 
 describe('adopting a batch', () => {
-  it('starts each top tier not chosen, an empty tier left out, and what hangs under it not chosen', () => {
-    let s = adoptBatch(emptySession(), [readEaf(TREE, 'story.eaf')]);
-    expect([roleOf(s, 'tx'), roleOf(s, 'ft'), roleOf(s, 'note')]).toEqual([null, null, ROLES.OFF]);
-    expect([...notChosenOf(s)].sort()).toEqual([keyOf(s, 'tx'), keyOf(s, 'ft')].sort());
-    // Not a problem of the files: the screens wait for the rows, and the
-    // preview builds what is chosen so far.
-    expect(sessionProblems(s)).toEqual([]);
-    // The sentences chosen, a one-to-one tier under them is a field of each.
-    s = setRole(s, keyOf(s, 'tx'), ROLES.UTTERANCE);
-    expect([roleOf(s, 'tx'), roleOf(s, 'ft'), roleOf(s, 'note')]).toEqual([
-      ROLES.UTTERANCE,
-      ROLES.SENTENCE_FIELD,
-      ROLES.OFF,
-    ]);
-    expect(notChosenOf(s).size).toBe(0);
-    expect(sessionProblems(s)).toEqual([]);
-  });
-
   it('names each field after its tier', () => {
     const s = adoptBatch(emptySession(), [readEaf(TREE, 'story.eaf')]);
     expect([nameOf(s, 'tx'), nameOf(s, 'ft'), nameOf(s, 'note')]).toEqual(['tx', 'ft', 'note']);
-  });
-
-  it('keeps the roles and names already chosen for tiers that are read again', () => {
-    const parsed = [readEaf(TREE, 'story.eaf')];
-    let s = adoptBatch(emptySession(), parsed);
-    s = setRole(s, keyOf(s, 'ft'), ROLES.OFF);
-    s = setName(s, keyOf(s, 'tx'), 'Text');
-    s = adoptBatch(s, [readEaf(TREE, 'again.eaf')]);
-    expect(roleOf(s, 'ft')).toBe(ROLES.OFF);
-    expect(nameOf(s, 'tx')).toBe('Text');
-    expect([...s.rolesChosen]).toEqual([keyOf(s, 'ft')]);
-    expect([...s.namesChosen]).toEqual([keyOf(s, 'tx')]);
   });
 
   it('gives files whose sentence tiers are named differently a row each, and builds both', () => {
@@ -116,10 +73,6 @@ describe('adopting a batch', () => {
     // The sentences are tier A in one file and tier B in the other.
     const two = readEaf(eaf([{ id: 'B', anns: [['b1', 'y', 0, 100]] }]), 'two.eaf');
     let s = adoptBatch(emptySession(), [one, two]);
-    expect(s.comparison.nodes.map((n) => [n.key, s.roles[n.key]])).toEqual([
-      ['A:u', null],
-      ['B:u', null],
-    ]);
     s = setRole(setRole(s, 'A:u', ROLES.UTTERANCE), 'B:u', ROLES.UTTERANCE);
     expect(s.comparison.nodes.map((n) => [n.key, n.files, s.roles[n.key]])).toEqual([
       ['A:u', ['one.eaf'], ROLES.UTTERANCE],
@@ -136,165 +89,21 @@ describe('adopting a batch', () => {
     expect(sessionBuild(s, { media: matchMediaFiles(s.files, []) })).toBeNull();
   });
 
+  it('reads the rows again from the files left when one is taken out, and none when the last goes', () => {
+    const one = readEaf(eaf([{ id: 'A', anns: [['a1', 'x', 0, 100]] }]), 'one.eaf');
+    const two = readEaf(eaf([{ id: 'B', anns: [['b1', 'y', 0, 100]] }]), 'two.eaf');
+    let s = adoptBatch(emptySession(), [one, two]);
+    s = removeFile(s, 'two.eaf');
+    expect(s.comparison.nodes.map((n) => n.key)).toEqual(['A:u']);
+    expect(removeFile(s, 'one.eaf')).toEqual(emptySession());
+  });
+
   it('leaves the session it was given as it was', () => {
     const start = deepFreeze(adoptBatch(emptySession(), [readEaf(TREE, 'story.eaf')]));
     const before = JSON.stringify(start);
-    const s = setName(setRole(start, keyOf(start, 'ft'), ROLES.OFF), keyOf(start, 'tx'), 'X');
+    adoptBatch(start, [readEaf(TREE, 'again.eaf')]);
+    removeFile(start, 'story.eaf');
     expect(JSON.stringify(start)).toBe(before);
-    expect(roleOf(s, 'ft')).toBe(ROLES.OFF);
-  });
-});
-
-describe('near misses', () => {
-  const files = () => ['one.eaf', 'two.eaf'].map((n) => readEaf(eaf(NEAR_MISS), n));
-
-  it('waits for each pair until it is decided', () => {
-    let s = adoptBatch(emptySession(), files());
-    expect(undecidedNearMisses(s).map((g) => g.fold)).toEqual(['phrase']);
-    s = chooseNearMiss(s, 'phrase', 'separate');
-    expect(undecidedNearMisses(s)).toEqual([]);
-    expect(s.comparison.nodes.map((n) => n.baseName).sort()).toEqual(['Bo', 'Phrase', 'phrase']);
-  });
-
-  it('does not wait for a pair that cannot be merged', () => {
-    const s = adoptBatch(emptySession(), files());
-    const apart = {
-      ...s,
-      nearMissGroups: s.nearMissGroups.map((g) => ({ ...g, mergeable: false })),
-    };
-    expect(undecidedNearMisses(apart)).toEqual([]);
-  });
-
-  it('folds a merged pair into one tier under the chosen name', () => {
-    const s = chooseNearMiss(adoptBatch(emptySession(), files()), 'phrase', 'Phrase');
-    expect(s.nearMissChoices).toEqual({ phrase: 'Phrase' });
-    expect(s.comparison.nodes.map((n) => n.baseName).sort()).toEqual(['Bo', 'Phrase']);
-  });
-
-  it('keeps the decisions and the mapping when a file is taken out', () => {
-    let s = chooseNearMiss(adoptBatch(emptySession(), files()), 'phrase', 'Phrase');
-    const bo = keyOf(s, 'Bo');
-    const folded = keyOf(s, 'Phrase');
-    s = setName(setRole(s, bo, ROLES.UTTERANCE), folded, 'Transcription');
-    s = removeFile(s, 'two.eaf');
-    expect(s.files.map((f) => f.fileName)).toEqual(['one.eaf']);
-    expect(s.nearMissChoices).toEqual({ phrase: 'Phrase' });
-    expect(s.roles[bo]).toBe(ROLES.UTTERANCE);
-    expect(s.fieldNames[folded]).toBe('Transcription');
-  });
-
-  it('forgets the files and their pairs when the last file goes, and keeps the roles', () => {
-    let s = adoptBatch(emptySession(), files());
-    const roles = s.roles;
-    s = removeFile(removeFile(s, 'one.eaf'), 'two.eaf');
-    expect([s.files, s.comparison, s.nearMissGroups, s.nearMissChoices]).toEqual([
-      null,
-      null,
-      [],
-      {},
-    ]);
-    expect(s.roles).toEqual(roles);
-  });
-});
-
-describe('giving a tier a role', () => {
-  it("sets that tier's role alone, and marks it chosen", () => {
-    let s = adoptBatch(emptySession(), [readEaf(TREE, 'story.eaf')]);
-    const before = { ...s.roles };
-    s = setRole(s, keyOf(s, 'ft'), ROLES.OFF);
-    expect(s.roles).toEqual({ ...before, [keyOf(s, 'ft')]: ROLES.OFF });
-    expect([...s.rolesChosen]).toEqual([keyOf(s, 'ft')]);
-  });
-
-  // A translation tier before its transcription, on the same intervals, as a
-  // Praat user may order them.
-  const grid = (tiers) =>
-    [
-      'File type = "ooTextFile"',
-      'Object class = "TextGrid"',
-      '0',
-      '6',
-      '<exists>',
-      String(tiers.length),
-      ...tiers.flatMap(([name, ivs]) => [
-        '"IntervalTier"',
-        `"${name}"`,
-        '0',
-        '6',
-        String(ivs.length),
-        ...ivs.flatMap(([b, e, text]) => [String(b), String(e), `"${text}"`]),
-      ]),
-    ].join('\n');
-  const SAME_TIMES = grid([
-    [
-      'translation',
-      [
-        [0.5, 2, 'the dogs run'],
-        [2.5, 4, 'the cat sleeps'],
-      ],
-    ],
-    [
-      'transcription',
-      [
-        [0.5, 2, 'los perros corren'],
-        [2.5, 4, 'el gato duerme'],
-      ],
-    ],
-    [
-      'notes',
-      [
-        [0.5, 2, 'one'],
-        [2.5, 4, 'two'],
-      ],
-    ],
-  ]);
-  it('puts a whole mapping on the rows as if each were chosen, names included', () => {
-    let s = adoptBatch(emptySession(), [readEaf(TREE, 'story.eaf')]);
-    const tx = keyOf(s, 'tx');
-    s = applyMapping(s, {
-      roles: {
-        [keyOf(s, 'ft')]: ROLES.SENTENCE_FIELD,
-        [keyOf(s, 'note')]: ROLES.OFF,
-        gone: ROLES.WORD,
-      },
-      names: { [keyOf(s, 'ft')]: 'Translation', gone: 'X' },
-    });
-    // The sentences are not in the mapping, so they wait to be chosen.
-    expect(s.roles).toEqual({
-      [tx]: null,
-      [keyOf(s, 'ft')]: ROLES.SENTENCE_FIELD,
-      [keyOf(s, 'note')]: ROLES.OFF,
-    });
-    expect(s.fieldNames[keyOf(s, 'ft')]).toBe('Translation');
-    expect('gone' in s.fieldNames).toBe(false);
-    expect([...s.rolesChosen].sort()).toEqual([keyOf(s, 'ft'), keyOf(s, 'note')].sort());
-    expect([...s.namesChosen]).toEqual([keyOf(s, 'ft')]);
-  });
-
-  it('keeps a chosen role marked chosen through a re-read, on the row of its first tier', () => {
-    let s = adoptBatch(emptySession(), [readTextGrid(SAME_TIMES, 'Story.TextGrid')]);
-    s = setRole(s, keyOf(s, 'notes'), ROLES.OFF);
-    s = setRole(s, keyOf(s, 'transcription'), ROLES.UTTERANCE);
-    expect(roleOf(s, 'notes')).toBe(ROLES.OFF);
-    expect(s.rolesChosen.has(keyOf(s, 'notes'))).toBe(true);
-    // So the choice holds when the files are picked again.
-    s = adoptBatch(s, s.files);
-    expect(roleOf(s, 'notes')).toBe(ROLES.OFF);
-    expect(roleOf(s, 'transcription')).toBe(ROLES.UTTERANCE);
-  });
-
-  it('keeps a tier the person left out out, when it moves under', () => {
-    let s = adoptBatch(emptySession(), [readTextGrid(SAME_TIMES, 'Story.TextGrid')]);
-    s = setRole(s, keyOf(s, 'notes'), ROLES.OFF);
-    s = setRole(s, keyOf(s, 'transcription'), ROLES.UTTERANCE);
-    expect(roleOf(s, 'notes')).toBe(ROLES.OFF);
-  });
-
-  it('keeps each field name with its tier through the new reading', () => {
-    let s = adoptBatch(emptySession(), [readTextGrid(SAME_TIMES, 'Story.TextGrid')]);
-    s = setName(s, keyOf(s, 'notes'), 'Comment');
-    s = setRole(s, keyOf(s, 'transcription'), ROLES.UTTERANCE);
-    expect(nameOf(s, 'notes')).toBe('Comment');
   });
 });
 
@@ -349,6 +158,33 @@ describe('the build', () => {
       'no',
     ]);
     expect(english(build.warnings)).toEqual([]);
+  });
+
+  it('finds a word in its sentence only as a whole word, else takes the text from the words', () => {
+    const ann = (id, s1, s2, v) =>
+      `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${s1}" TIME_SLOT_REF2="${s2}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+    const word = (id, of, prev, v) =>
+      `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+    // "cat" is in "catalog" only as part of a word: not found. "the cat" holds
+    // both its words whole.
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="ts1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="ts2" TIME_VALUE="100"/><TIME_SLOT TIME_SLOT_ID="ts3" TIME_VALUE="200"/></TIME_ORDER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${ann('u1', 'ts1', 'ts2', 'the catalog')}${ann('u2', 'ts2', 'ts3', 'the cat')}</TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="wd" PARENT_REF="tx">${word('w1', 'u1', null, 'the')}${word('w2', 'u1', 'w1', 'cat')}${word('w3', 'u2', null, 'the')}${word('w4', 'u2', 'w3', 'cat')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="wd" CONSTRAINTS="Symbolic_Subdivision" TIME_ALIGNABLE="false"/>
+<CONSTRAINT STEREOTYPE="Symbolic_Subdivision"/>
+</ANNOTATION_DOCUMENT>`;
+    let s = adoptBatch(emptySession(), [readEaf(xml, 'cat.eaf')]);
+    s = setRole(s, keyOf(s, 'tx'), ROLES.UTTERANCE);
+    s = setRole(s, keyOf(s, 'wd'), ROLES.WORD);
+    const build = sessionBuild(s, { media: matchMediaFiles(s.files, []) });
+    const [doc] = build.documents;
+    expect(doc.body.split('\n')).toEqual(['the cat', 'the cat']);
+    expect(doc.sentences.map((x) => x.fields.tx ?? null)).toEqual(['the catalog', null]);
+    expect(build.textFrom[keyOf(s, 'tx')]).toMatchObject({ sentences: 2, fromWords: 1 });
   });
 
   it('is null while the mapping is refused', () => {

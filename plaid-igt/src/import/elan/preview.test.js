@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { elanCounts, openingSentence, previewSentence } from './preview.js';
+import { elanCounts, previewSentence } from './preview.js';
 
 const DOC = {
   body: 'again fesan\nyai',
@@ -113,21 +113,5 @@ describe('elanCounts', () => {
     expect(elanCounts(build, new Set(['a.eaf']))).toBe(
       '1 document · 1 sentence · 4 words · 8 morphemes · 1 time-aligned segment',
     );
-  });
-});
-
-describe('openingSentence', () => {
-  const doc = (counts) => ({
-    sentences: counts.map(() => ({})),
-    words: counts.flatMap((n, i) => Array.from({ length: n }, () => ({ sentenceIndex: i }))),
-  });
-  it('is the first sentence of three words or more, a pause alone passed over', () => {
-    expect(openingSentence(doc([1, 1, 4, 5]))).toBe(2);
-    expect(openingSentence(doc([3, 1]))).toBe(0);
-  });
-  it('is the one with the most words when none has three, the first of equals', () => {
-    expect(openingSentence(doc([1, 2, 0, 2]))).toBe(1);
-    expect(openingSentence(doc([]))).toBe(0);
-    expect(openingSentence(null)).toBe(0);
   });
 });

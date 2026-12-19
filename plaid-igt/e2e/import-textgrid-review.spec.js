@@ -1,9 +1,12 @@
 import { test, expect, seedAuth } from './fixtures.js';
+import { makeClient } from './fixtureProject.js';
+import { becomes, chooseFiles, newPraatProject } from './elanWizard.js';
 
 // A TextGrid whose translation, of the first sentence only, is listed before
 // the transcription. Nothing is guessed: both tiers are top tiers and wait as
-// Choose, and Import waits with them. The translation, on the very times of a
-// sentence, can then be a sentence field. Nothing is imported.
+// not chosen, and Import waits with them. The translation, on the very times
+// of a sentence, can then be On every sentence. Nothing is imported, and the
+// project is deleted afterwards.
 
 const grid = (tiers) =>
   Buffer.from(
@@ -26,7 +29,7 @@ const grid = (tiers) =>
   );
 
 const upload = async (page) => {
-  await page.locator('input[type="file"]').setInputFiles([
+  await chooseFiles(page, [
     {
       name: 'story.TextGrid',
       mimeType: 'text/plain',
@@ -44,43 +47,34 @@ const upload = async (page) => {
   ]);
 };
 
-const roleMenu = (page, tier) =>
-  page
-    .locator('div.flex.flex-col.gap-1', {
-      has: page.locator('span.font-medium', { hasText: new RegExp(`^${tier}$`) }),
-    })
-    .getByRole('combobox');
+let projectId = null;
 
-test('no tier is chosen until a person chooses, and a tier on the sentences\' times can be their field', async ({
+test.afterAll(async () => {
+  if (projectId) {
+    await makeClient()
+      .projects.delete(projectId)
+      .catch((e) => console.error('cleanup failed:', e.message));
+  }
+});
+
+test("no tier is chosen until a person chooses, and a tier on the sentences' times can be their field", async ({
   page,
 }) => {
+  test.setTimeout(150_000);
   await page.goto('about:blank');
   await seedAuth(page);
-  await page.goto('/#/projects/import-praat-subtitles');
+  projectId = await newPraatProject(page, `textgrid review ${Date.now()}`);
   await upload(page);
-  await expect(roleMenu(page, 'transcription')).toHaveText('Choose');
-  await expect(roleMenu(page, 'translation')).toHaveText('Choose');
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(becomes(page, 'transcription')).toHaveValue('');
+  await expect(becomes(page, 'translation')).toHaveValue('');
   await expect(page.getByText('2 tiers to choose.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
-  await roleMenu(page, 'transcription').click();
-  await page.getByRole('option', { name: 'Sentences', exact: true }).click();
-  await expect(roleMenu(page, 'transcription')).toHaveText('Sentences');
+  await expect(page.getByRole('button', { name: 'Import 1 document', exact: true })).toBeDisabled();
+  await becomes(page, 'transcription').selectOption('sentences');
   // Nothing is read off the times: the translation still waits.
-  await expect(roleMenu(page, 'translation')).toHaveText('Choose');
+  await expect(becomes(page, 'translation')).toHaveValue('');
   await expect(page.getByText('1 tier to choose.')).toBeVisible();
-  await roleMenu(page, 'translation').click();
-  await page.getByRole('option', { name: 'Sentence field', exact: true }).click();
+  await becomes(page, 'translation').selectOption('onSentence');
   await expect(page.getByText(/tiers? to choose\./)).toHaveCount(0);
-  await expect(page.getByText('Preview')).toBeVisible();
-
-  // The same from the keyboard.
-  await page.reload();
-  await upload(page);
-  await expect(roleMenu(page, 'translation')).toHaveText('Choose');
-  await roleMenu(page, 'transcription').focus();
-  await page.keyboard.press('Enter');
-  await page.getByRole('option', { name: 'Sentences', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await expect(roleMenu(page, 'transcription')).toHaveText('Sentences');
-  await expect(roleMenu(page, 'translation')).toHaveText('Choose');
+  await expect(page.getByRole('button', { name: 'Import 1 document', exact: true })).toBeEnabled();
 });

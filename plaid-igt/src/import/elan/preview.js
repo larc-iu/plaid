@@ -28,22 +28,6 @@ const joined = (morphemes, texts) =>
     ? joinMorphemes(texts.map((text, i) => ({ text, morphType: morphemes[i].morphType })))
     : '';
 
-// The words a sentence opened on has at least, where one has as many.
-const OPENING_WORDS = 3;
-
-/**
- * The sentence a preview opens on: the first of OPENING_WORDS words or more,
- * else the one with the most words, the first of equals (a file often starts
- * with a pause mark alone). 0 for a document with no sentences.
- */
-export function openingSentence(doc) {
-  const counts = (doc?.sentences ?? []).map(() => 0);
-  for (const w of doc?.words ?? []) if (w.sentenceIndex in counts) counts[w.sentenceIndex] += 1;
-  const enough = counts.findIndex((n) => n >= OPENING_WORDS);
-  if (enough >= 0) return enough;
-  return counts.reduce((best, n, i) => (n > counts[best] ? i : best), 0);
-}
-
 /**
  * @param doc    one of buildElanDocuments' documents
  * @param index  which sentence

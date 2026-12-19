@@ -2,15 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { readEaf } from './readEaf.js';
 import { compareSchemas, validateBatch, ROLES } from './schema.js';
 import { buildElanBatch, defaultFieldName, matchMediaFiles } from './buildDocuments.js';
-import {
-  adoptBatch,
-  chooseNearMiss,
-  emptySession,
-  presetRoles,
-  removeFile,
-  sessionBuild,
-  setRole,
-} from './session.js';
+import { emptySession, sessionBuild } from './session.js';
+import { addFiles, BECOMES, dropFile, rowsOf, setRow, startTable } from './table.js';
+import { adoptBatch, presetRoles, setRole } from '../../../../test/elanRoles.js';
 import { english } from '../../../../test/english.js';
 import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { convert, describe as describeImport } from '../../../convert.js';
@@ -363,16 +357,12 @@ describe('a batch whose files differ', () => {
     ]);
   });
 
-  it('names that differ only in case or spacing: a row each, and offered as one', () => {
+  it('names that differ only in case or spacing: a row each, nothing joined by likeness', () => {
     const parsed = [
       file('a.eaf', plain({ sentences: 'Phrase', translation: 'ft' })),
       file('b.eaf', plain({ sentences: 'phrase', translation: 'ft ' })),
     ];
     let s = adoptBatch(emptySession(), parsed);
-    expect(s.nearMissGroups.map((g) => [g.names, g.differsBy])).toEqual([
-      [['Phrase', 'phrase'], 'capitalization'],
-      [['ft', 'ft '], 'spacing'],
-    ]);
     expect(table(s.comparison).map((r) => [r.name, r.files, r.others])).toEqual([
       ['Phrase', ['a.eaf'], []],
       ['wd', ['a.eaf'], ['wd']],
@@ -383,22 +373,10 @@ describe('a batch whose files differ', () => {
       ['gl', ['b.eaf'], ['gl']],
       ['ft ', ['b.eaf'], []],
     ]);
-    // Kept apart, both import as they are.
+    // Apart, both import as they are.
     s = setRole(setRole(s, 'Phrase:utt', ROLES.UTTERANCE), 'phrase:utt', ROLES.UTTERANCE);
-    s = chooseNearMiss(s, 'phrase', 'separate');
-    s = chooseNearMiss(s, 'ft', 'separate');
     const apart = sessionBuild(s, { media: matchMediaFiles(s.files, []) });
     expect(apart.documents.map((d) => d.sentences.length)).toEqual([2, 2]);
-    // Merged, they are one row each, in both files.
-    s = chooseNearMiss(s, 'phrase', 'Phrase');
-    s = chooseNearMiss(s, 'ft', 'ft');
-    expect(table(s.comparison).map((r) => [r.name, r.files.length, r.others])).toEqual([
-      ['Phrase', 2, []],
-      ['wd', 2, []],
-      ['gl', 2, []],
-      ['ft', 2, []],
-    ]);
-    importAll(s.comparison);
   });
 
   it('three tree shapes at once, each file whole', () => {
@@ -501,18 +479,18 @@ describe('a batch whose files differ', () => {
   });
 
   it('keeps a choice made on a split row when another file is removed', () => {
-    let s = adoptBatch(emptySession(), [
+    let t = addFiles(startTable(), [
       file('b.eaf', plain({ sentences: 'Phrase' })),
       file('c.eaf', plain({ sentences: 'utterance' })),
       file('d.eaf', plain({ sentences: 'Phrase' })),
       file('e.eaf', plain({ sentences: 'utterance' })),
     ]);
-    const phrase = s.comparison.nodes.find((n) => n.baseName === 'Phrase').key;
-    s = setRole(s, phrase, ROLES.OFF);
+    const phrase = rowsOf(t).find((r) => r.label === 'Phrase').key;
+    t = setRow(t, phrase, { becomes: BECOMES.OUT });
     for (const gone of ['b.eaf', 'c.eaf']) {
-      const less = removeFile(s, gone);
-      expect(less.comparison.nodes.find((n) => n.baseName === 'Phrase').key).toBe(phrase);
-      expect(less.roles[phrase]).toBe(ROLES.OFF);
+      const less = dropFile(t, gone);
+      const row = rowsOf(less).find((r) => r.label === 'Phrase');
+      expect([row.key, row.becomes]).toEqual([phrase, BECOMES.OUT]);
     }
   });
 
@@ -536,44 +514,54 @@ describe('a batch whose files differ', () => {
     notedFile('n1.eaf', ['uno dos']),
     notedFile('n2.eaf', ['tres cuatro']),
   ];
-  const rowOf = (s, name, file) =>
-    s.comparison.nodes.find((n) => n.baseName === name && n.files.includes(file)).key;
+  // The table's settings are filed by row key (table.js), so they hold as
+  // files are picked again.
+  const rowOf = (t, name, file) =>
+    t.session.comparison.nodes.find((n) => n.baseName === name && n.files.includes(file)).key;
+  const becomesOf = (t, key) => rowsOf(t).find((r) => r.key === key)?.becomes ?? null;
 
   it('carries a choice onto the row of the same key only, as files are picked again', () => {
-    let s = adoptBatch(emptySession(), fiveFiles());
-    s = setRole(s, rowOf(s, 'ID', 'p1.eaf'), ROLES.UTTERANCE);
-    s = setRole(s, rowOf(s, 'Pause', 'p1.eaf'), ROLES.OFF);
-    const more = [...fiveFiles(), notedFile('n3.eaf', ['cinco']), notedFile('n4.eaf', ['seis'])];
-    s = adoptBatch(s, more);
-    // The paused files keep what was chosen, now that the noted files are
-    // the larger shape, and the noted files take their own suggestion.
-    expect(s.roles[rowOf(s, 'ID', 'p1.eaf')]).toBe(ROLES.UTTERANCE);
-    expect(s.roles[rowOf(s, 'Pause', 'p1.eaf')]).toBe(ROLES.OFF);
-    expect(s.roles[rowOf(s, 'ID', 'n1.eaf')]).toBe(ROLES.UTTERANCE);
-    expect(s.roles[rowOf(s, 'Pause', 'n1.eaf')]).toBe(ROLES.OFF);
+    let t = addFiles(startTable(), fiveFiles());
+    t = setRow(t, rowOf(t, 'ID', 'p1.eaf'), { becomes: BECOMES.SENTENCES });
+    t = setRow(t, rowOf(t, 'Pause', 'p1.eaf'), { becomes: BECOMES.OUT });
+    t = addFiles(t, [notedFile('n3.eaf', ['cinco']), notedFile('n4.eaf', ['seis'])]);
+    // ID and Pause are one row each in both shapes, so the noted files take
+    // the same settings.
+    expect(becomesOf(t, rowOf(t, 'ID', 'p1.eaf'))).toBe(BECOMES.SENTENCES);
+    expect(becomesOf(t, rowOf(t, 'Pause', 'p1.eaf'))).toBe(BECOMES.OUT);
+    expect(becomesOf(t, rowOf(t, 'ID', 'n1.eaf'))).toBe(BECOMES.SENTENCES);
     // So too when the files are removed one by one.
     for (const gone of ['p1.eaf', 'p2.eaf', 'n1.eaf']) {
-      s = removeFile(s, gone);
-      expect(s.roles[rowOf(s, 'ID', 'p3.eaf')]).toBe(ROLES.UTTERANCE);
-      expect(s.roles[rowOf(s, 'Pause', 'p3.eaf')]).toBe(ROLES.OFF);
-      expect(s.roles[rowOf(s, 'ID', 'n2.eaf')]).toBe(ROLES.UTTERANCE);
+      t = dropFile(t, gone);
+      expect(becomesOf(t, rowOf(t, 'ID', 'p3.eaf'))).toBe(BECOMES.SENTENCES);
+      expect(becomesOf(t, rowOf(t, 'Pause', 'p3.eaf'))).toBe(BECOMES.OUT);
+      expect(becomesOf(t, rowOf(t, 'ID', 'n2.eaf'))).toBe(BECOMES.SENTENCES);
     }
   });
 
   it('keeps a row not chosen not chosen as files come and go, and a choice on its key', () => {
     // ID and Pause are one row each in both shapes: a name and type at one
     // place is one row, whatever the tier becomes in each file.
-    let s = adoptBatch(emptySession(), fiveFiles());
-    expect(s.comparison.nodes.map((n) => [n.key, n.fileCount, s.roles[n.key]])).toEqual([
+    let t = addFiles(startTable(), fiveFiles());
+    const all = () => rowsOf(t).map((r) => [r.key, r.row.fileCount, r.becomes]);
+    expect(all()).toEqual([
       ['ID:utt', 5, null],
       ['Pause:utt', 5, null],
       ['Extra:utt', 2, null],
     ]);
-    s = setRole(s, 'Pause:utt', ROLES.UTTERANCE);
-    s = removeFile(removeFile(s, 'p1.eaf'), 'p2.eaf');
-    expect(s.roles).toEqual({ 'ID:utt': null, 'Pause:utt': ROLES.UTTERANCE, 'Extra:utt': null });
-    s = adoptBatch(s, fiveFiles());
-    expect(s.roles).toEqual({ 'ID:utt': null, 'Pause:utt': ROLES.UTTERANCE, 'Extra:utt': null });
+    t = setRow(t, 'Pause:utt', { becomes: BECOMES.SENTENCES });
+    t = dropFile(dropFile(t, 'p1.eaf'), 'p2.eaf');
+    expect(all().map(([k, , b]) => [k, b])).toEqual([
+      ['ID:utt', null],
+      ['Pause:utt', BECOMES.SENTENCES],
+      ['Extra:utt', null],
+    ]);
+    t = addFiles(t, fiveFiles());
+    expect(all().map(([k, , b]) => [k, b])).toEqual([
+      ['ID:utt', null],
+      ['Pause:utt', BECOMES.SENTENCES],
+      ['Extra:utt', null],
+    ]);
   });
 
   it('joins a tier to the row made from its own place, so the note under ftA is one row in every file', () => {

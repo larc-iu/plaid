@@ -48,21 +48,23 @@ import { cldfProjectName, planCldfProject } from './igt/import/cldf/plan.js';
 import {
   ELAN_PROJECT_NAME,
   RECORD_MEDIA_NAME_BY_DEFAULT,
-  adoptBatch,
-  chooseNearMiss,
-  emptySession,
   partitionPicked,
   readAnnotationFile,
   sessionBuild,
-  notChosenOf,
   sessionProblems,
-  setName,
-  setRole,
-  setTextFrom,
   TEXT_FROM,
-  undecidedNearMisses,
 } from './igt/import/elan/session.js';
-import { nodeLabel, ROLES } from './igt/import/elan/schema.js';
+import {
+  addFiles,
+  BECOMES,
+  rolesOf,
+  rowsOf,
+  setRoles,
+  setTextFrom,
+  startTable,
+  tableSession,
+} from './igt/import/elan/table.js';
+import { ROLES } from './igt/import/elan/schema.js';
 import { matchMediaFiles, mixesTracks } from './igt/import/elan/buildDocuments.js';
 import { planElanProject } from './igt/import/elan/plan.js';
 import { ingestLimitsFor } from './igt/import/ingestParts.js';
@@ -456,7 +458,7 @@ function reviewCldf(source, answers, { mint }) {
 }
 
 // ---------------------------------------------------------------------------
-// ELAN, TextGrid and subtitles (ImportElanProject.jsx, import/elan/session.js)
+// ELAN, TextGrid and subtitles (elan/ElanImport.jsx, import/elan/table.js)
 
 async function readElan(files) {
   // readSource has seen at least one annotation file among them.
@@ -466,86 +468,20 @@ async function readElan(files) {
   return { parsed, media };
 }
 
-/** The row of session `s` holding the tier `ref` (schema.js refOf). */
-const nodeWith = (s, ref) => s.comparison.nodes.find((n) => n.refs.includes(ref));
-
 function reviewElan(source, answers, { mint }) {
-  let s = adoptBatch(emptySession(), source.parsed);
+  let t = addFiles(startTable(), source.parsed);
   const problems = [];
   const notes = [];
-  // The tiers as first read: the roles and names are given by these keys
-  // whatever else is chosen, and each is applied to the tier it names when a
-  // merge or the sentences of a TextGrid read the tree again.
-  const before = s;
-
-  // Near misses, each 'separate' or the name both are merged as. The import
-  // waits until each is decided, as the screen does. A pair under parents
-  // that read alike can be merged once the parents are, so the answers are
-  // applied parents first, in the groups' order, until none more can be,
-  // and the choice is described as the session then stands.
-  const givenMisses = answers.raw('nearMisses') ?? {};
-  const pending = new Map(
-    Object.entries(givenMisses && typeof givenMisses === 'object' ? givenMisses : {}).filter(
-      ([, v]) => v !== null,
-    ),
-  );
-  for (let progress = true; progress; ) {
-    progress = false;
-    for (const g of s.nearMissGroups) {
-      if (!pending.has(g.fold)) continue;
-      const choice = pending.get(g.fold);
-      const can = choice === 'separate' || (g.mergeable && g.names.includes(choice));
-      if (!can) continue;
-      pending.delete(g.fold);
-      if (s.nearMissChoices[g.fold] !== choice) s = chooseNearMiss(s, g.fold, choice);
-      progress = true;
-      break;
-    }
-  }
-  const missSpec = {
-    type: 'each',
-    label: message(
-      'Tier names that read alike: one tier (merged under the name given) or two (separate)',
-    ),
-    items: s.nearMissGroups.map((g) => ({
-      key: g.fold,
-      label: g.names.join(' / '),
-      options: [
-        { value: null, label: message('Not decided') },
-        { value: 'separate', label: message('Different tiers, keep both') },
-        ...(g.mergeable
-          ? g.names.map((n) => ({
-              value: n,
-              label: message('Same tier, as “{name}”', { name: n }),
-            }))
-          : []),
-      ],
-    })),
-    value: Object.fromEntries(
-      s.nearMissGroups.map((g) => [g.fold, s.nearMissChoices[g.fold] ?? null]),
-    ),
-  };
-  // What is left was not on offer, even once every other pair was decided.
-  answers.given('nearMisses', missSpec);
-  answers.settle('nearMisses', missSpec.value);
-  const undecided = undecidedNearMisses(s);
-  if (undecided.length) {
-    problems.push(
-      `Decide whether these tier names name one tier or two (choice "nearMisses"): ${undecided
-        .map((g) => g.names.join(' / '))
-        .join('; ')}.`,
-    );
-  }
-
   const name = answers.take('name', nameChoice(ELAN_PROJECT_NAME));
 
-  const nodes = before.comparison.nodes;
-  const total = before.files.length;
+  // The rows as first read: the roles and names are given by their keys.
+  const first = rowsOf(t);
+  const total = t.session.files.length;
   // A row in some files only names them, and a row that holds its tier in
   // some files while other rows hold it in others names those rows.
-  const rows = nodes.map((n) => ({
-    key: n.key,
-    label: nodeLabel(n),
+  const items = first.map(({ key, label, row: n }) => ({
+    key,
+    label,
     about: {
       parent: n.parentKey ?? null,
       stereotype: n.stereotype ?? null,
@@ -557,96 +493,61 @@ function reviewElan(source, answers, { mint }) {
       ...(n.otherCount ? { others: n.others, otherCount: n.otherCount } : {}),
     },
   }));
+  // The field a sentence tier keeps its values in when its text is from its
+  // words: its tier's name, unless answered.
+  const sentenceNames = {};
+  const fieldNames = () => ({ ...t.session.fieldNames, ...sentenceNames });
+  const namesNow = () =>
+    Object.fromEntries(rowsOf(t).map((r) => [r.key, r.name ?? fieldNames()[r.key] ?? null]));
   // Each tier's value is what the files' structure sets it to, null where
-  // it says nothing (session.js presetRoles): nothing is suggested, and the
+  // it says nothing (table.js structuralOf): nothing is suggested, and the
   // import waits for every tier not chosen.
-  const rolesGiven = answers.given('roles', {
+  const roles = answers.given('roles', {
     type: 'each',
     label: message('What each tier becomes'),
-    items: rows.map((r) => ({
+    items: items.map((r) => ({
       ...r,
       options: [
         { value: null, label: message('Not chosen') },
         ...Object.values(ROLES).map((v) => ({ value: v, label: ROLE_LABELS[v] })),
       ],
     })),
-    value: before.roles,
+    value: rolesOf(t),
   });
-  // Not chosen is no answer: a tier given back as null is what the structure
-  // then sets it to, or waits, as one left out of the answers does.
-  const roles = Object.fromEntries(Object.entries(rolesGiven).filter(([, v]) => v != null));
   const names = answers.given('fieldNames', {
     type: 'each',
     label: message(
       'The field or orthography each tier becomes, and the field a sentence tier keeps its values in when its text is from its words',
     ),
-    items: rows.map(({ key, label }) => ({ key, label })),
-    value: before.fieldNames,
+    items: items.map(({ key, label }) => ({ key, label })),
+    value: namesNow(),
     name: true,
   });
-  const tierOf = new Map(nodes.map((n) => [n.key, n.refs[0]]));
-  const keyNow = (key) => nodeWith(s, tierOf.get(key))?.key;
-  // Two keys a merge made one tier take one answer.
-  for (const [id, given] of [
-    ['roles', roles],
-    ['fieldNames', names],
-  ]) {
-    const byTier = new Map();
-    for (const n of nodes) {
-      if (!Object.hasOwn(given, n.key)) continue;
-      const tier = keyNow(n.key);
-      const other = byTier.get(tier);
-      if (other && given[other] !== given[n.key]) {
-        throw new ChoiceError(
-          `Choice "${id}": "${other}" and "${n.key}" are one tier once merged, and give it ${JSON.stringify(given[other])} and ${JSON.stringify(given[n.key])}.`,
-        );
-      }
-      byTier.set(tier, n.key);
-    }
+  // Not chosen is no answer.
+  try {
+    t = setRoles(t, roles, names);
+  } catch (e) {
+    throw new ChoiceError(`Choice "roles": ${e.message}`);
   }
-  // In the tiers' order, never the answers': the sentences first, since
-  // picking them reads a TextGrid's tree again, then every other role, then
-  // the names. An answer the tier already holds changes nothing, so choosing
-  // the sentences again for the tier that has them reads nothing again.
-  const given = (map, pick) => nodes.filter((n) => Object.hasOwn(map, n.key) && pick(map[n.key]));
-  const apply = (n) => {
-    const key = keyNow(n.key);
-    // An answer the structure already gives is still the person's: it holds
-    // whatever the rows above it are then set to.
-    if (s.roles[key] !== roles[n.key] || !s.rolesChosen.has(key)) {
-      s = setRole(s, key, roles[n.key]);
-    }
-  };
-  given(roles, (r) => r === ROLES.UTTERANCE).forEach(apply);
-  given(roles, (r) => r !== ROLES.UTTERANCE).forEach(apply);
-  for (const n of given(names, () => true)) {
-    if (s.fieldNames[keyNow(n.key)] !== names[n.key]) s = setName(s, keyNow(n.key), names[n.key]);
+  for (const r of rowsOf(t)) {
+    if (r.becomes === BECOMES.SENTENCES && names[r.key] != null)
+      sentenceNames[r.key] = names[r.key];
   }
-  // Every answer holds, or the answers cannot all hold at once: two tiers
-  // given the sentences where reading one first puts the other under it.
-  const lost = given(roles, () => true).filter((n) => s.roles[keyNow(n.key)] !== roles[n.key]);
-  if (lost.length) {
-    throw new ChoiceError(
-      `Choice "roles": ${lost.map((n) => `"${n.key}" as ${roles[n.key]}`).join(', ')} cannot hold with the other answers: giving a tier of a TextGrid the sentences reads its tree again with the tiers on its times under it. Give the sentences to one of them.`,
-    );
-  }
-  answers.settle('roles', Object.fromEntries(nodes.map((n) => [n.key, s.roles[keyNow(n.key)]])));
-  answers.settle(
-    'fieldNames',
-    Object.fromEntries(nodes.map((n) => [n.key, s.fieldNames[keyNow(n.key)]])),
-  );
+  const settled = rolesOf(t);
+  answers.settle('roles', settled);
+  answers.settle('fieldNames', namesNow());
   // Every tier still not chosen, named, and how to choose it.
-  const open = [...notChosenOf(s)];
+  const open = Object.keys(settled).filter((k) => settled[k] == null);
   if (open.length) {
-    const named = s.comparison.nodes.filter((n) => open.includes(n.key));
+    const named = rowsOf(t).filter((r) => open.includes(r.key));
     problems.push(
-      `Choose what each of these tiers becomes, as choice "roles" by tier key, such as {"roles": {"value": {${JSON.stringify(named[0].key)}: "utterance"}}} (the values are ${Object.values(
+      `Choose what each of these tiers becomes, as choice "roles" by tier key, {"roles": {"value": {"<tier key>": "<role>"}}}, the role one of ${Object.values(
         ROLES,
       )
         .map((v) => JSON.stringify(v))
         .join(
           ', ',
-        )}): ${named.map((n) => `${JSON.stringify(nodeLabel(n))} (${JSON.stringify(n.key)})`).join(', ')}. A tier under one given the sentences may then be set by the files' structure.`,
+        )}. A tier under one given the sentences may then be set by the files' structure. Not chosen:\n${named.map((r) => `  ${JSON.stringify(r.label)} (${JSON.stringify(r.key)})`).join('\n')}`,
     );
   }
   // Where the text of each tier set to the sentences comes from: its own
@@ -655,11 +556,11 @@ function reviewElan(source, answers, { mint }) {
   const textFromSpec = (values) => ({
     type: 'each',
     label: message('Where the text of each sentence tier comes from'),
-    items: s.comparison.nodes
-      .filter((n) => s.roles[n.key] === ROLES.UTTERANCE)
-      .map((n) => ({
-        key: n.key,
-        label: nodeLabel(n),
+    items: rowsOf(t)
+      .filter((r) => r.becomes === BECOMES.SENTENCES)
+      .map((r) => ({
+        key: r.key,
+        label: r.label,
         options: [
           { value: TEXT_FROM.TIER, label: message('Text from this tier') },
           { value: TEXT_FROM.WORDS, label: message('Text from the words') },
@@ -668,7 +569,9 @@ function reviewElan(source, answers, { mint }) {
     value: values,
   });
   const textFrom = answers.given('textFrom', textFromSpec({}));
-  for (const [key, from] of Object.entries(textFrom)) s = setTextFrom(s, key, from);
+  for (const [key, from] of Object.entries(textFrom)) t = setTextFrom(t, key, from);
+  const made = tableSession(t);
+  const s = { ...made, fieldNames: { ...made.fieldNames, ...sentenceNames } };
   problems.push(...sessionProblems(s));
 
   const recordMediaName = answers.take('recordMediaName', {

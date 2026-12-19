@@ -191,9 +191,9 @@ group('tiers nothing in the files sets', () => {
     // One plain problem naming every tier still to choose, and how to answer.
     expect(described.problems).toHaveLength(1);
     for (const k of keys) expect(described.problems[0]).toContain(JSON.stringify(k));
-    expect(described.problems[0]).toContain('{"roles": {"value": {":utterance": "utterance"}}}');
+    expect(described.problems[0]).toContain('{"roles": {"value": {"<tier key>": "<role>"}}}');
     await expect(convert(files, { from: 'eaf', to: 'plaintext' })).rejects.toThrow(
-      /Choose what each of these tiers becomes.*"A" \(":utterance"\).*"ft" \(":utterance\/ft:ft"\)/,
+      /Choose what each of these tiers becomes.*\n {2}"A" \(":utterance"\)\n.*\n {2}"ft" \(":utterance\/ft:ft"\)$/s,
     );
     // The sentences answered, what ELAN's types state sets the rest.
     const after = await describe(files, { from: 'eaf', choices: answered('eaf') });
@@ -353,61 +353,6 @@ group('a changed answer does what the screen does with it', () => {
       choices: changed(described, { fieldNames: { [ref]: 'kept id' } }),
     });
     expect(textOf(renamed)).toContain('TIER_ID="kept id"');
-  });
-
-  it('eaf: tier names that read alike wait for a decision, then import', async () => {
-    const tiers = (a, b) =>
-      strToU8(
-        `<?xml version="1.0" encoding="UTF-8"?>
-<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
-<HEADER TIME_UNITS="milliseconds"/>
-<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="100"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="200"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="300"/></TIME_ORDER>
-<TIER TIER_ID="${a}" LINGUISTIC_TYPE_REF="u"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>hola</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
-<TIER TIER_ID="${b}" LINGUISTIC_TYPE_REF="u"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a2" TIME_SLOT_REF1="t3" TIME_SLOT_REF2="t4"><ANNOTATION_VALUE>adios</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
-<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="u" TIME_ALIGNABLE="true"/>
-</ANNOTATION_DOCUMENT>`,
-      );
-    const files = [{ name: 'one.eaf', bytes: tiers('Phrase', 'phrase') }];
-    const SENTENCES = { 'Phrase:u': ROLES.UTTERANCE, 'phrase:u': ROLES.UTTERANCE };
-    const described = await describe(files, { from: 'eaf' });
-    expect(described.choices.nearMisses.value).toEqual({ phrase: null });
-    expect(described.problems).toContainEqual(expect.stringMatching(/Phrase \/ phrase/));
-    await expect(
-      convert(files, { from: 'eaf', to: 'plaintext', choices: { roles: { value: SENTENCES } } }),
-    ).rejects.toThrow(/choice "nearMisses"/);
-    // The decision, and the sentences given to the tier kept: two answers
-    // for the merged tier that differ cannot hold.
-    const merged = {
-      nearMisses: { value: { phrase: 'Phrase' } },
-      roles: { value: { 'Phrase:u': ROLES.UTTERANCE } },
-    };
-    const after = await describe(files, { from: 'eaf', choices: merged });
-    await expect(
-      describe(files, {
-        from: 'eaf',
-        choices: {
-          nearMisses: { value: { phrase: 'Phrase' } },
-          roles: { value: { 'Phrase:u': ROLES.UTTERANCE, 'phrase:u': ROLES.OFF } },
-        },
-      }),
-    ).rejects.toThrow(/are one tier once merged/);
-    expect((await describe(files, { from: 'eaf', choices: after.choices })).choices).toEqual(
-      after.choices,
-    );
-    expect(after.problems).toEqual([]);
-    expect(after.choices.nearMisses.value).toEqual({ phrase: 'Phrase' });
-    // Each tier keeps the key it was first read under, and the two merged
-    // are one tier now, with one role.
-    expect(after.choices.roles.value).toEqual({
-      'Phrase:u': ROLES.UTTERANCE,
-      'phrase:u': ROLES.UTTERANCE,
-    });
-    const out = await convert(files, {
-      from: 'eaf',
-      to: 'plaintext',
-      choices: merged,
-    });
-    expect(textOf(out)).toMatch(/hola[\s\S]*adios/);
   });
 
   it('srt: no recording name, under a name of its own', async () => {

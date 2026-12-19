@@ -779,9 +779,6 @@ export function buildElanBatch(comparison, roles, options = {}) {
     built: buildGroup(group.files, group.nodes, groupRoles(group, roles), {
       ...options,
       fieldNames: groupValues(group, options.fieldNames || {}),
-      // The ELAN screen's table (structural): a Times only tier's text, which
-      // no document keeps, is counted among the values left out.
-      structural: Boolean(comparison.structural),
       notChosen: groupValues(
         group,
         Object.fromEntries([...(options.notChosen ?? [])].map((k) => [k, true])),
@@ -1051,7 +1048,8 @@ function buildGroup(files, nodes, roles, options = {}) {
       const node = nodes.find((n) => n.tierIds?.includes(tier.id));
       const key = node ? node.key : null;
       const role = key ? (roles[key] ?? ROLES.OFF) : ROLES.OFF;
-      if (role !== ROLES.OFF && !(options.structural && role === ROLES.ALIGNMENT)) continue;
+      // A Times only tier's text, which no document keeps, is left out too.
+      if (role !== ROLES.OFF && role !== ROLES.ALIGNMENT) continue;
       // A row not chosen yet is not left out: the import waits for it.
       if (key && options.notChosen?.[key]) continue;
       const filled = tier.annotations.filter((a) => String(a.value ?? '').trim()).length;

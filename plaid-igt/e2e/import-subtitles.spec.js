@@ -1,5 +1,6 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient, roleOf } from './fixtureProject.js';
+import { becomes, chooseFiles, importAll, newPraatProject } from './elanWizard.js';
 import { ROLES } from '@larc-iu/plaid-client';
 
 // A WebVTT file becomes a new project's document through the ELAN import: its
@@ -30,38 +31,24 @@ test.afterAll(async () => {
   }
 });
 
-const roleMenu = (page, tier) =>
-  page
-    .locator('div.flex.flex-col.gap-1', {
-      has: page.locator('span.font-medium', { hasText: new RegExp(`^${tier}$`) }),
-    })
-    .getByRole('combobox');
-
 test('a .vtt file is imported as a time-aligned transcript with its speakers', async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto('about:blank');
   await seedAuth(page);
   const client = makeClient();
 
-  await page.goto('/#/projects/import-praat-subtitles');
-  await expect(page.getByRole('heading', { name: 'Import from Praat or subtitles' })).toBeVisible();
-  await page
-    .locator('input[type="file"]')
-    .setInputFiles([{ name: 'talk.vtt', mimeType: 'text/vtt', buffer: VTT }]);
-  await expect(page.getByText('Preview')).toBeVisible();
-  await expect(roleMenu(page, 'Subtitles')).toHaveText('Sentences');
-  await expect(page.getByText(/^1 document · 3 sentences ·/)).toBeVisible();
-
-  await page.getByLabel('Project name').fill(`subtitles ${Date.now()}`);
-  await page.getByRole('button', { name: 'Import', exact: true }).click();
-  await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
-    timeout: 90_000,
-  });
-  const href = await page.getByRole('link', { name: 'Open project' }).getAttribute('href');
-  const projectId = href.split('/').pop();
+  const projectId = await newPraatProject(page, `subtitles ${Date.now()}`);
   projectIds.push(projectId);
+  await chooseFiles(page, [{ name: 'talk.vtt', mimeType: 'text/vtt', buffer: VTT }]);
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  // A cue is a sentence: nothing to choose.
+  await expect(becomes(page, 'Subtitles')).toHaveValue('sentences');
+  await expect(page.getByText(/^1 document · 3 sentences ·/)).toBeVisible();
+  await importAll(page, 1);
+  await page.getByRole('button', { name: 'Changes on import (2)', exact: true }).click();
   await expect(page.getByText('1 NOTE, STYLE or REGION block was not imported.')).toBeVisible();
-  await expect(page.getByText(/has a time that ends before it starts/)).toBeVisible();
+  await page.getByRole('button', { name: '1 invalid time not imported', exact: true }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: /^talk\.vtt$/ })).toBeVisible();
 
   const [talk] = await client.projects.listDocuments(projectId);
   expect(talk.name).toBe('talk');

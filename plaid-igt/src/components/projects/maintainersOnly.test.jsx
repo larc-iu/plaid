@@ -17,7 +17,6 @@ vi.mock('../../contexts/AuthContext', () => ({ useAuth: () => auth.value }));
 vi.mock('@/hooks/useClientApart', () => ({ useClientApart: (client) => client }));
 
 const { ProjectSetup } = await import('./ProjectSetup.jsx');
-const { ImportElanDocuments } = await import('./ImportElanDocuments.jsx');
 const { ImportElanWizard } = await import('./ImportElanWizard.jsx');
 
 const PROJECT = { id: 'p1', name: 'Story', maintainers: ['m@x.com'], readers: ['r@x.com'] };
@@ -50,7 +49,7 @@ describe.each([
   ['import-elan', () => <ImportElanWizard />, 'Add documents from ELAN'],
   [
     'import-praat-subtitles',
-    () => <ImportElanDocuments />,
+    () => <ImportElanWizard praat />,
     'Add documents from Praat or subtitles',
   ],
 ])('/projects/:id/%s', (screen, element, heading) => {

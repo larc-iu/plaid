@@ -2,8 +2,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { ElanFiles } from './ElanFiles.jsx';
-import { ElanPreview } from './ElanPreview.jsx';
-import { UnreadFiles } from './RefusedFiles.jsx';
+import { UnreadFiles } from './UnreadFiles.jsx';
 
 let view;
 afterEach(async () => {
@@ -72,55 +71,6 @@ describe('ElanFiles', () => {
   });
 });
 
-describe('ElanPreview', () => {
-  const build = {
-    documents: [
-      {
-        name: 'Story',
-        body: 'again fesan\nyai',
-        sentences: [
-          { begin: 0, end: 12, fields: { Translation: 'he takes it' } },
-          { begin: 12, end: 15, fields: {} },
-        ],
-        words: [
-          {
-            begin: 0,
-            end: 5,
-            sentenceIndex: 0,
-            fields: {},
-            morphemes: [
-              { form: 'a', morphType: null, fields: { Gloss: '3' } },
-              { form: 'gain', morphType: null, fields: { Gloss: 'take' } },
-            ],
-          },
-          { begin: 6, end: 11, sentenceIndex: 0, fields: {}, morphemes: [] },
-          { begin: 12, end: 15, sentenceIndex: 1, fields: {}, morphemes: [] },
-        ],
-      },
-    ],
-  };
-
-  it('draws the sentence as lines and steps to the next', async () => {
-    view = await renderComponent(<ElanPreview build={build} />);
-    const text = () => view.container.textContent;
-    expect(text()).toContain('Sentence 1 of 2');
-    expect(text()).toContain('a-gain');
-    expect(text()).toContain('3-take');
-    expect(text()).toContain('he takes it');
-    await view.step(() => view.container.querySelector('[aria-label="Next sentence"]').click());
-    expect(text()).toContain('Sentence 2 of 2');
-    expect(text()).toContain('yai');
-    expect(text()).not.toContain('a-gain');
-  });
-
-  it('draws nothing until the mapping builds a document', async () => {
-    view = await renderComponent(<ElanPreview build={null} />);
-    expect(view.container.textContent).toBe('');
-  });
-});
-
-// A file naming several recordings lists each under it, chosen or not, and
-// the quality of the mix is asked once for the batch.
 describe('ElanFiles with several recordings on one file', () => {
   const ana = { name: 'ana.wav', size: 1000, type: 'audio/wav' };
   const ben = { name: 'ben.wav', size: 1000, type: 'audio/wav' };

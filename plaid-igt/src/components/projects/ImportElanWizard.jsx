@@ -1,6 +1,8 @@
-// "Add documents from ELAN": the ELAN import (elan/ElanImport.jsx) inside a
-// project that already exists, which a new project from ELAN also opens
-// once it has made the project (ImportElanNewProject).
+// "Add documents from ELAN", and from Praat or subtitles (`praat`): the
+// ELAN import (elan/ElanImport.jsx), which reads .eaf files, TextGrids and
+// subtitles alike, inside a project that already exists, which a new project
+// from these files also opens once it has made the project
+// (ImportElanNewProject).
 //
 // Adding documents may add fields, which is a maintainer's to do. The screen
 // waits for the project, so a reader who came by address never sees the
@@ -22,8 +24,9 @@ import { useMaintainersOnly } from './useMaintainersOnly.js';
 import { UnfinishedImportScreen } from './UnfinishedImport.jsx';
 import { ElanImport } from './elan/ElanImport.jsx';
 
-export const ImportElanWizard = () => {
-  useDocumentTitle(t('Add documents from ELAN'));
+export const ImportElanWizard = ({ praat = false }) => {
+  const title = praat ? t('Add documents from Praat or subtitles') : t('Add documents from ELAN');
+  useDocumentTitle(title);
   const { client: session } = useAuth();
   // The run's own client, so a write made elsewhere in the tab meanwhile is
   // neither stamped with its document version nor filed under its operation.
@@ -77,7 +80,7 @@ export const ImportElanWizard = () => {
             },
           ]}
         />
-        <h1 className={TYPE.page}>{t('Add documents from ELAN')}</h1>
+        <h1 className={TYPE.page}>{title}</h1>
         <ElanImport
           client={client}
           project={project}

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readSubtitles, parseCueTime, SubtitleError } from './readSubtitles.js';
 import { compareSchemas, ROLES } from '../elan/schema.js';
-import { presetRoles } from '../elan/session.js';
+import { presetRoles } from '../../../../test/elanRoles.js';
 import { buildElanDocuments as buildElanDocumentsSaid } from '../elan/buildDocuments.js';
 import { decodeText } from '../../../ui/lib/textFile.js';
 import { buildSubtitles, defaultSubtitleOptions } from '../../export/subtitles.js';

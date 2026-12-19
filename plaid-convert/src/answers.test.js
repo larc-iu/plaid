@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { convert as convertWith, describe as describeWith } from './convert.js';
 import { uuidv7 } from './client/ids.js';
 import { ChoiceError } from './choices.js';
-import { answered, ALL, eaf } from '../test/fixtures.js';
+import { answered, ALL } from '../test/fixtures.js';
 import { ROLES } from './igt/import/elan/schema.js';
 
 // The package takes the ids and the time from its caller: these give
@@ -14,18 +14,7 @@ const convert = (inputs, options) => convertWith(inputs, given(options));
 const describe = (inputs, options) => describeWith(inputs, given(options));
 
 // How answers are read back: in the items' order whatever the keys' order,
-// each one kept or refused, nested near misses merged parents first, and the
-// names core refuses said before a conversion is tried (REV-CONV3).
-
-/** The fixture .eaf with its word and morpheme tiers renamed. */
-const renamed = (name, words, morphs) => ({
-  name,
-  bytes: strToU8(
-    strFromU8(eaf(name, { media: null }).bytes)
-      .replaceAll('wd@A', `${words}@A`)
-      .replaceAll('mb@A', `${morphs}@A`),
-  ),
-});
+// each one kept or refused, and the names core refuses said before a conversion is tried (REV-CONV3).
 
 /** A TextGrid of interval tiers given as [name, [[beginMs, endMs, text], ...]]. */
 const textGrid = (tiers) => {
@@ -62,46 +51,6 @@ const textGrid = (tiers) => {
 
 const keyOf = (described, start) =>
   Object.keys(described.choices.roles.value).find((k) => k.startsWith(start));
-
-group('nested near misses', () => {
-  const files = [renamed('one.eaf', 'Words', 'Morphs'), renamed('two.eaf', 'words', 'morphs')];
-
-  it('merge parents first, in either order of the answers', async () => {
-    const first = await describe(files, { from: 'eaf', choices: answered('eaf') });
-    const morphs = first.choices.nearMisses.items.find((i) => i.key === 'morphs');
-    // Not mergeable until the words are.
-    expect(morphs.options.map((o) => o.value)).toEqual([null, 'separate']);
-    for (const value of [
-      { words: 'Words', morphs: 'Morphs' },
-      { morphs: 'Morphs', words: 'Words' },
-    ]) {
-      const d = await describe(files, {
-        from: 'eaf',
-        choices: answered('eaf', { nearMisses: { value } }),
-      });
-      expect(d.problems).toEqual([]);
-      expect(d.choices.nearMisses.value).toEqual({ words: 'Words', morphs: 'Morphs' });
-      expect(d.choices.nearMisses.items.find((i) => i.key === 'morphs').options).toContainEqual(
-        expect.objectContaining({ value: 'Morphs' }),
-      );
-    }
-    const out = await convert(files, {
-      from: 'eaf',
-      to: 'plaintext',
-      choices: answered('eaf', { nearMisses: { value: { morphs: 'Morphs', words: 'Words' } } }),
-    });
-    expect(out.files).toHaveLength(1);
-  });
-
-  it('still refuses a merge the parents never allow', async () => {
-    await expect(
-      describe(files, {
-        from: 'eaf',
-        choices: answered('eaf', { nearMisses: { value: { morphs: 'Morphs' } } }),
-      }),
-    ).rejects.toThrow(/"Morphs" for "morphs" is not one of null, "separate"/);
-  });
-});
 
 group('TextGrid sentences', () => {
   // t1 holds one value, t2 the sentences, and t3 is on t2's very times.

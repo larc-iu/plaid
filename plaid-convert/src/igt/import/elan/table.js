@@ -125,7 +125,7 @@ export function addFiles(t, chosen) {
   const names = new Set(parsed.map((f) => f.fileName));
   const kept = (t.session.files ?? []).filter((f) => !names.has(f.fileName));
   const files = [...kept, ...parsed];
-  return { ...t, session: adoptBatch(t.session, files, schemaOf(t)) };
+  return { ...t, session: adoptBatch(t.session, files) };
 }
 
 // Files of one choice with the same name (from two folders) told apart:
@@ -152,14 +152,7 @@ function apartByName(files) {
 }
 
 /** Drop one file from the batch. */
-export const dropFile = (t, fileName) => {
-  return { ...t, session: removeFile(t.session, fileName, schemaOf(t)) };
-};
-
-// The table's schema options: rows joined by their place in the tree, name
-// and type alone (compareSchemas' `structural`).
-const SCHEMA = Object.freeze({ structural: true });
-const schemaOf = () => SCHEMA;
+export const dropFile = (t, fileName) => ({ ...t, session: removeFile(t.session, fileName) });
 
 const isSubdivisionLike = (row) => !!row.stereotype && row.stereotype !== 'Symbolic_Association';
 
@@ -253,17 +246,20 @@ function placeUnder(byKey, row, becomes, onSentences) {
 
 const SUBDIVISIONS = new Set(['Symbolic_Subdivision', 'Time_Subdivision']);
 
-// What a row starts as from what ELAN states alone, or null where that
+// What a row starts as from what the files state alone, or null where that
 // says nothing (not chosen): a tier with no annotations, or under a tier
-// left out, is left out. Under the sentences their one subdivision is the
-// words, and under the words their one subdivision the morphemes. A
-// one-to-one tier is a value at its level. Every top tier with annotations,
-// a second subdivision, a tier in time inside its parent and anything else
-// is for a person or an assistant to set.
-function structuralOf(row, choices, becomes, subdivisions) {
+// left out, is left out. A subtitle file's cues are its sentences. Under
+// the sentences their one subdivision is the words, and under the words
+// their one subdivision the morphemes. A one-to-one tier is a value at its
+// level. Every other top tier with annotations, a second subdivision, a
+// tier in time inside its parent and anything else is for a person or an
+// assistant to set.
+function structuralOf(row, choices, becomes, subdivisions, subtitles) {
   if (choices.length === 1) return choices[0];
   if (!row.annotationCount) return B.OUT;
-  if (!row.parentKey) return null;
+  if (!row.parentKey) {
+    return row.files.length && row.files.every((f) => subtitles.has(f)) ? B.SENTENCES : null;
+  }
   const parent = becomes[row.parentKey];
   if (parent === B.OUT) return B.OUT;
   if (row.stereotype === 'Symbolic_Association') {
@@ -353,6 +349,7 @@ export function rowsOf(t) {
   const isSentences = (n) =>
     t.set[n.key] ? t.set[n.key].becomes === B.SENTENCES : priorOf(n)?.[0] === B.SENTENCES;
   const files = s.files ?? [];
+  const subtitles = new Set(files.filter((f) => f.subtitles).map((f) => f.fileName));
   const above = new Map();
   for (const n of nodes.filter((x) => x.parentKey && x.annotationCount > 0 && isSentences(x))) {
     let up = byKey.get(n.parentKey);
@@ -403,7 +400,7 @@ export function rowsOf(t) {
     const fromPrior = prior && choices.includes(prior[0]) ? prior : null;
     const preset = fromPrior
       ? fromPrior[0]
-      : structuralOf(row, choices, becomes, subdivisionsUnder.get(row.parentKey) ?? 0);
+      : structuralOf(row, choices, becomes, subdivisionsUnder.get(row.parentKey) ?? 0, subtitles);
     const named = fromPrior?.[1] || tierFieldName(row);
     const given = t.set[row.key];
     // A row set by hand keeps what it was in its menu: choosing it again
@@ -522,6 +519,78 @@ export function setRow(t, key, { becomes, name }, { by = BY.PERSON, overPerson =
   }
   if (moved.length) next.followed = { key, moved };
   return next;
+}
+
+/**
+ * A converter's role (schema.js ROLES) as the table's setting, and back. The
+ * glosses, and a value kept once per vocabulary entry, fill a vocabulary,
+ * which only the screen plans: no role names them.
+ */
+export const BECOMES_OF_ROLE = Object.freeze({
+  [ROLES.UTTERANCE]: B.SENTENCES,
+  [ROLES.WORD]: B.WORDS,
+  [ROLES.MORPHEME]: B.MORPHEMES,
+  [ROLES.SENTENCE_FIELD]: B.ON_SENTENCE,
+  [ROLES.WORD_FIELD]: B.ON_WORD,
+  [ROLES.MORPH_FIELD]: B.ON_MORPHEME,
+  [ROLES.ALIGNMENT]: B.TIMES,
+  [ROLES.ORTHOGRAPHY]: B.SPELLING,
+  [ROLES.MORPH_TYPE]: B.MORPH_TYPE,
+  [ROLES.OFF]: B.OUT,
+});
+const ROLE_OF_BECOMES = Object.fromEntries(
+  Object.entries(BECOMES_OF_ROLE).map(([role, becomes]) => [becomes, role]),
+);
+
+/**
+ * Rows set by role, `{key: role}`, and named, `{key: name}`: the rows given
+ * the sentences first, then every other row in tree order, parents first,
+ * since what a row may become follows from the rows above it and the
+ * sentences' times. Each row is set alone, never following its name into
+ * other rows as a person's setting does. Throws for a role the row's place
+ * does not offer.
+ */
+export function setRoles(t, roles, names = {}) {
+  const first = rowsOf(t);
+  const isSentences = (r) => roles[r.key] === ROLES.UTTERANCE;
+  for (const { key, label } of [
+    ...first.filter(isSentences),
+    ...first.filter((r) => !isSentences(r)),
+  ]) {
+    const r = rowOf(t, key);
+    const role = roles[key] ?? null;
+    const becomes = role != null ? BECOMES_OF_ROLE[role] : r.becomes;
+    if (role != null && !r.choices.includes(becomes)) {
+      const can = r.choices.filter((c) => ROLE_OF_BECOMES[c]).map((c) => ROLE_OF_BECOMES[c]);
+      throw new Error(
+        `"${key}" (${label}) cannot be ${role} where it sits. It can be ${can.join(', ')}.`,
+      );
+    }
+    if (role == null && (names[key] == null || becomes == null)) continue;
+    t = setRow(t, key, { becomes, name: names[key] ?? undefined }, { by: BY.ASSISTANT });
+  }
+  return t;
+}
+
+/**
+ * Each row's role (schema.js ROLES), null for a row not chosen and for one
+ * under a row not chosen, which the table leaves out until then.
+ */
+export function rolesOf(t) {
+  const rows = rowsOf(t);
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const waits = (r) => {
+    for (let up = byKey.get(r.parentKey); up; up = byKey.get(up.parentKey)) {
+      if (up.becomes == null) return true;
+    }
+    return false;
+  };
+  return Object.fromEntries(
+    rows.map((r) => [
+      r.key,
+      !r.becomes || (!t.set[r.key] && waits(r)) ? null : ROLE_OF_BECOMES[r.becomes],
+    ]),
+  );
 }
 
 /**
