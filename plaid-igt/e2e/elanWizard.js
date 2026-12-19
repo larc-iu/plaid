@@ -63,7 +63,7 @@ export const toTable = async (
 };
 
 /** Each tier of `settings`, `[tier, becomes]`, not chosen yet set so. */
-export const choose = async (page, settings) => {
+const choose = async (page, settings) => {
   for (const [tier, value] of settings) {
     // Every row of that name drawn, where its place offers the setting.
     for (const menu of await becomes(page, tier).all()) {

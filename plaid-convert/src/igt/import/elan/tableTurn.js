@@ -95,7 +95,7 @@ Decide from the contents and where each tier sits, not from its name alone:
 
 The data:
 - \`tiers\`: each tier of these files, with \`under\` (the tier above it), \`annotations\` (how many), \`examples\` of its contents, \`choices\` (what it may become where it sits, once the tiers above it are set) and \`becomes\` (what it becomes now). A choice also needs the tiers above it set to fit: words under sentences, morphemes under words, glosses under morphemes. A tier of a TextGrid has no tier above it: \`inside\` lists the tiers whose intervals hold its every interval, and \`sameTimes\` those on its very times. Such a tier can be the words or time alignment once a tier it is inside is the sentences, the morphemes once one is the words, a value on each word or morpheme once a tier on its times is the words or morphemes. Set the sentences and these in one answer.
-  - \`fixed\`: the person set this tier. Change it only when the person asks for that in their reply (\`replied\` is true).
+  - \`fixed\`: the person set this tier. It stays as they set it, on a reply too: a setting for it is not applied.
   - \`severalPerUnit\`: more than one value under one annotation of the tier above. As a value on each unit, they are joined with a space.
   - \`speakers\`: how many speakers have this tier, all set alike.
 - \`replied\`: true when this turn answers the person's reply.
@@ -374,13 +374,17 @@ export function turnRequest(
 export const requestChars = ({ task, data, schema }) =>
   task.length + JSON.stringify(data).length + JSON.stringify(schema).length;
 
+// What a row was before an answer, for the chat: null where it was not
+// chosen, or could only be left out, as under a tier not chosen.
+const fromOf = (r) => (r && r.choices.some((c) => c !== B.OUT) ? (r.becomes ?? null) : null);
+
 /**
  * The assistant's answer put on the table.
  *
  * @param t  the table the request was made from
  * @param reply  the assistant's answer, an object
  * @param request  turnRequest's result for `t`
- * @returns {{table, say, asks, set, dropped, refused, textFromWords, unknown, noticed, group}|null}
+ * @returns {{table, say, asks, set, dropped, kept, refused, textFromWords, unknown, noticed, group}|null}
  *   `refused` is each tier asked about whose setting did not land, with what
  *   it was given, `{key, gave}`, for a second request (turnRequest's
  *   `again`). `textFromWords` the sentence tiers whose text the answer took
@@ -389,7 +393,10 @@ export const requestChars = ({ task, data, schema }) =>
  *   lists each setting in effect once all are put on, in table order, as
  *   `{key, tier, becomes, name}`, `tier` the tier's name. `dropped` lists
  *   the tiers asked about whose setting did not land (a choice the row does
- *   not offer, or a row the person set on a turn answering no reply), by name, each once. `unknown` counts
+ *   not offer), by name, each once. `kept` names the rows a person set that
+ *   the answer would change: never changed, on a reply neither, and not
+ *   asked about again. Each entry of `set` has `from`, what the row was
+ *   before the answer (fromOf). `unknown` counts
  *   the settings naming no tier asked about. An answer with no sentence and
  *   no setting is no change. Null when the answer is not an object.
  */
@@ -421,6 +428,7 @@ export function applyTurn(t, reply, request) {
   known.sort((x, y) => rank(x) - rank(y) || order.get(x.key) - order.get(y.key));
   const done = new Set();
   const tried = [];
+  const kept = [];
   const textFromWords = [];
   let next = t;
   for (const { a, key } of known) {
@@ -444,11 +452,16 @@ export function applyTurn(t, reply, request) {
       done.add(key);
       continue;
     }
+    // A row a person set stays as they set it, whatever the turn: the
+    // setting is not applied, and counted.
+    if (next.by?.[key] === BY.PERSON) {
+      kept.push(key);
+      done.add(key);
+      continue;
+    }
     try {
-      // A turn answering the person's reply follows it, a row they set too.
       next = setRow(next, key, NAMED.has(becomes) && name ? { becomes, name } : { becomes }, {
         by: BY.ASSISTANT,
-        overPerson: !!request.replied,
       });
     } catch {
       continue;
@@ -467,7 +480,13 @@ export function applyTurn(t, reply, request) {
   for (const key of tried) {
     const r = rowOf(next, key);
     if (r && r.by === BY.ASSISTANT && r.becomes === next.set[key]?.becomes) {
-      set.push({ key, tier: r.label, becomes: r.becomes, name: r.name });
+      set.push({
+        key,
+        tier: r.label,
+        becomes: r.becomes,
+        name: r.name,
+        from: fromOf(rowOf(t, key)),
+      });
     } else undone.push(key);
   }
   if (undone.length) {
@@ -508,6 +527,7 @@ export function applyTurn(t, reply, request) {
     asks: reply.asks === true,
     set,
     dropped: [...new Set(dropped)],
+    kept: [...new Set(kept.map((key) => rowOf(t, key).label))],
     refused,
     textFromWords: textFromWords.map((key) => ({ key, tier: rowOf(next, key)?.label ?? key })),
     unknown,

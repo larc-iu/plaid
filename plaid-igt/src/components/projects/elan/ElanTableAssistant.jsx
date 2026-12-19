@@ -56,15 +56,24 @@ export const SetByAssistant = () => (
 );
 
 // One setting, for the detail under a pattern's line: "ft → On every
-// sentence (Translation)".
-const settingLine = (x) =>
-  NAMED.has(x.becomes) && x.name
+// sentence (Translation)", and what the row was where it was chosen:
+// "WORD: Words → On every sentence".
+const settingLine = (x) => {
+  const named = NAMED.has(x.becomes) && x.name;
+  if (x.from != null && x.from !== x.becomes) {
+    const values = { tier: x.tier, from: becomesLabel(x.from), becomes: becomesLabel(x.becomes) };
+    return named
+      ? t('{tier}: {from} → {becomes} ({name})', { ...values, name: x.name })
+      : t('{tier}: {from} → {becomes}', values);
+  }
+  return named
     ? t('{tier} → {becomes} ({name})', {
         tier: x.tier,
         becomes: becomesLabel(x.becomes),
         name: x.name,
       })
     : t('{tier} → {becomes}', { tier: x.tier, becomes: becomesLabel(x.becomes) });
+};
 
 // Several patterns by number: "Patterns 2 and 5".
 const structuresText = (nums) =>
@@ -108,11 +117,17 @@ const RunMessage = ({ turns, replied, open = [], helper, last }) => {
       set.length ? t('{n, plural, one {# tier set} other {# tiers set}}', { n: set.length }) : null,
       choose.get(x.n) ? t('{n} to choose', { n: choose.get(x.n) }) : null,
       x.dropped.length ? t('{n} could not be set', { n: x.dropped.length }) : null,
+      x.kept?.length
+        ? t('{n, plural, one {# kept as you set it} other {# kept as you set them}}', {
+            n: x.kept.length,
+          })
+        : null,
     ].filter(Boolean);
     const text = parts.length ? parts.join(', ') : t('no change');
     const detail = [
       ...set.map(settingLine),
       ...x.dropped.map((tier) => t('{tier}: could not be set', { tier })),
+      ...(x.kept ?? []).map((tier) => t('{tier}: kept as you set it', { tier })),
       ...(x.textFromWords ?? []).map((y) => t('{tier}: text from the words', { tier: y.tier })),
       ...(x.unknown
         ? [
@@ -138,7 +153,8 @@ const RunMessage = ({ turns, replied, open = [], helper, last }) => {
         return (
           <div key={l.id}>
             {l.detail.length ? (
-              <details className="group">
+              // A reply's changes open, the first read's folded.
+              <details className="group" open={replied}>
                 <summary className="cursor-pointer list-none">
                   <ChevronRight
                     className="me-1 inline h-3.5 w-3.5 align-[-2px] group-open:rotate-90"
@@ -303,13 +319,10 @@ const ReadingLine = ({ helper }) => {
 };
 
 /**
- * A run stopped: on the first read, the table put back. On any other, what
- * it set kept and the structures it did not read named, with Retry.
+ * A run stopped: what its finished turns set is kept, and the structures it
+ * did not read are named, with Retry.
  */
 const StoppedLine = ({ message, helper }) => {
-  if (!message.ids) {
-    return <p className="text-sm text-muted-foreground">{t('Stopped. No tier changed.')}</p>;
-  }
   const nums = message.ids
     .map((id) => helper.numberOf(id))
     .filter((n) => n != null)

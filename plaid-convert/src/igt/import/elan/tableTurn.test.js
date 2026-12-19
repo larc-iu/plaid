@@ -327,6 +327,8 @@ describe('an answer', () => {
       ['gl', B.GLOSSES, 'gl'],
       ['ps', B.ENTRY, 'POS'],
     ]);
+    // Each with what the row was before the answer.
+    expect(got.set.map((x) => x.from)).toEqual([B.ON_MORPHEME, B.ON_MORPHEME]);
     expect(row(got.table, 'gl').by).toBe(BY.ASSISTANT);
     expect(row(got.table, 'ft').by).toBeNull();
     expect(got.dropped).toEqual([]);
@@ -344,7 +346,7 @@ describe('an answer', () => {
     expect(got.unknown).toBe(0);
   });
 
-  it('drops a setting a tier’s place does not offer, a tier not asked about, and a person’s row', () => {
+  it('drops a setting a tier’s place does not offer and a tier not asked about, and keeps a person’s row as they set it', () => {
     let t = tableOf([['a.eaf', eaf()]]);
     t = setRow(t, row(t, 'ps').key, { becomes: B.OUT });
     const r = turnRequest(t);
@@ -363,7 +365,8 @@ describe('an answer', () => {
     );
     expect(got.set.map((x) => x.tier)).toEqual(['gl']);
     // t99 names no tier: counted, never shown as a tier.
-    expect(got.dropped.sort()).toEqual(['ft', 'ps']);
+    expect(got.dropped).toEqual(['ft']);
+    expect(got.kept).toEqual(['ps']);
     expect(got.unknown).toBe(1);
     expect(row(got.table, 'ps')).toMatchObject({ becomes: B.OUT, by: BY.PERSON });
   });
@@ -630,7 +633,7 @@ ${speaker('B', wordEaf('B'))}
     expect(row(got.table, 'ps')).toMatchObject({ becomes: B.OUT, by: BY.ASSISTANT });
   });
 
-  it('says what could not be set: a choice it does not offer, a person’s row on a first read, a tier never asked about', () => {
+  it('says what could not be set and what stays as the person set it, on a reply too', () => {
     let t = three();
     t = setRow(t, row(t, 'ps').key, { becomes: B.ON_WORD, name: 'pos' });
     const r = turnRequest(t);
@@ -648,12 +651,13 @@ ${speaker('B', wordEaf('B'))}
       r,
     );
     expect(got.set).toEqual([]);
-    expect(got.dropped.sort()).toEqual(['ps', 'wd']);
+    expect(got.dropped).toEqual(['wd']);
+    expect(got.kept).toEqual(['ps']);
     expect(got.unknown).toBe(1);
     // The model's sentence is kept whole beside what the page says.
     expect(got.say).toBe('Done, I left out ps.');
     expect(row(got.table, 'ps')).toMatchObject({ becomes: B.ON_WORD, by: BY.PERSON });
-    // A turn answering the person's reply follows it, on their row too.
+    // A turn answering the person's reply leaves their row as it is too.
     const asked = turnRequest(t, { replied: true });
     expect(asked.data.replied).toBe(true);
     const followed = applyTurn(
@@ -661,8 +665,9 @@ ${speaker('B', wordEaf('B'))}
       { say: 'x', set: [{ tier: id('ps'), becomes: 'leave out' }] },
       asked,
     );
-    expect(followed.set.map((x) => x.tier)).toEqual(['ps']);
-    expect(row(followed.table, 'ps')).toMatchObject({ becomes: B.OUT, by: BY.ASSISTANT });
+    expect(followed.set).toEqual([]);
+    expect(followed.kept).toEqual(['ps']);
+    expect(row(followed.table, 'ps')).toMatchObject({ becomes: B.ON_WORD, by: BY.PERSON });
   });
 
   it('is never the person’s for a project that already holds these tiers or a field of its name', () => {

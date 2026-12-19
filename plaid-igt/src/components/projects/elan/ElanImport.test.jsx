@@ -1013,7 +1013,7 @@ describe('the ELAN import with an assistant', () => {
     expect(runs()).toHaveLength(2);
   });
 
-  it('shows only a waiting view while it first reads, and Stop goes to the table as the files set it', async () => {
+  it('shows only a waiting view while it first reads, and Stop goes to the table with what was read', async () => {
     services.list = [ASSISTANT];
     requests.hold = true;
     await open();
@@ -1035,7 +1035,31 @@ describe('the ELAN import with an assistant', () => {
     expect(becomes('ge')).toBeNull();
     expect(document.activeElement).toBe(tabNamed('Overview'));
     expect(marked()).toEqual([]);
-    expect(chat().textContent).toContain('Stopped. No tier changed.');
+    expect(chat().textContent).toContain('Stopped. Not read: Pattern 1');
+    expect(button('Retry')).not.toBeNull();
+  });
+
+  it('keeps on Stop what the patterns already read set, and names the others with Retry (RP14 M2)', async () => {
+    services.list = [ASSISTANT];
+    requests.scripted = true;
+    await open([new File([eaf()], 'a.eaf'), new File([eaf({ ft: 'free' })], 'b.eaf')], {
+      pick: {},
+    });
+    await waitFor(() => requests.held.length === 2);
+    await view.step(async () => {
+      const r = requests.held[0];
+      r.resolve({ kind: 'filled', answer: JSON.stringify(UTT(r.data)) });
+      await settle();
+    });
+    await waitFor(() =>
+      view.container.querySelector('li[data-structure="1"]')?.textContent.includes('done'),
+    );
+    await click(view.container.querySelector('[data-assistant-stop]'));
+    // Pattern 1's answer stays on the table, Pattern 2 is named with Retry.
+    expect(becomes('utt').value).toBe('sentences');
+    expect(becomes('wd').value).toBe('words');
+    expect(chat().textContent).toContain('Stopped. Not read: Pattern 2');
+    expect(button('Retry')).not.toBeNull();
   });
 
   it('lists each pattern while it first reads, with what the service says of its call', async () => {
@@ -1197,7 +1221,11 @@ describe('the ELAN import with an assistant', () => {
     await reply('Glosses in ge, and no translation.');
     await waitFor(() => chat().textContent.includes('Done.'));
     expect(lineTexts()).toEqual(['Pattern 1: 2 tiers set.', 'Done.']);
-    expect(details()).toEqual(['ge → Glosses', 'ft → Leave out']);
+    // A reply's changes, each with what the row was.
+    expect(details()).toEqual([
+      'ge: On every morpheme → Glosses',
+      'ft: On every sentence → Leave out',
+    ]);
     expect(marked().sort()).toEqual([
       'ft becomes',
       'ge becomes',
@@ -1231,7 +1259,7 @@ describe('the ELAN import with an assistant', () => {
     expect(becomes('ft').value).toBe('onSentence');
   });
 
-  it('follows a reply on a row the person set, and says what could not be set', async () => {
+  it('keeps a row the person set through a reply, says so, and says what could not be set (RP14)', async () => {
     services.list = [ASSISTANT];
     requests.answers.push(UTT);
     requests.answers.push((data) => ({
@@ -1245,22 +1273,24 @@ describe('the ELAN import with an assistant', () => {
       noticed: [],
     }));
     await open();
-    await waitFor(() => chat()?.textContent.includes('Pattern 1: 1 tier set.'));
-    // The person sets ge by hand, then asks in a reply to leave it out.
+    await waitFor(() => chat()?.textContent.includes('Pattern 1: 3 tiers set.'));
+    // The person sets ge by hand, then a reply's answer would leave it out.
     await onSelect(becomes('ge'), 'glosses');
     await reply('ge is not needed');
     await waitFor(() => chat().textContent.includes('Done,'));
-    // The reply is the person's own word: ge follows it.
+    // The assistant never changes a person's row: kept, and counted.
     expect(lineTexts()).toEqual([
-      'Pattern 1: 1 tier set, 1 could not be set.',
+      'Pattern 1: 1 could not be set, 1 kept as you set it.',
       'Done, I left out ge.',
     ]);
-    expect(becomes('ge').value).toBe('out');
-    expect(marked()).toContain('ge becomes');
-    // A choice ft does not offer, and a tier that is not there, are said.
+    expect(becomes('ge').value).toBe('glosses');
+    expect(marked()).not.toContain('ge becomes');
+    // A reply's lines are open: a choice ft does not offer, the person's
+    // row, and a tier that is not there.
+    expect(runs().at(-1).querySelector('details').open).toBe(true);
     expect(details()).toEqual([
-      'ge → Leave out',
       'ft: could not be set',
+      'ge: kept as you set it',
       '1 setting named no tier',
     ]);
   });
@@ -1300,7 +1330,7 @@ describe('the ELAN import with an assistant', () => {
     await press('Retry');
     await waitFor(() => becomes('ge').value === 'glosses');
     expect(lineTexts()).toEqual(['Pattern 1: 1 tier set.']);
-    expect(details()).toEqual(['ge → Glosses']);
+    expect(details()).toEqual(['ge: On every morpheme → Glosses']);
   });
 
   it('shows the words of a model that wrote and set nothing, never No answer (RP9 F5)', async () => {

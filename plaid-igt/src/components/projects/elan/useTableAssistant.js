@@ -101,17 +101,14 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
   const out = useRef(null);
   const nextRun = useRef(0);
   const unread = useRef(null);
-  // All as it was before the first read, put back by its Stop: the table,
-  // the conversation, what was noticed, the structures read and the chat.
-  const before = useRef(null);
   const latest = useRef(table);
   latest.current = table;
   useEffect(() => () => out.current?.abort(), []);
 
   /**
    * One turn for each structure `ids` names, in order, the run one message.
-   * `replied`: the turns answer the person's reply, and may change a row
-   * they set. `first`: the first read.
+   * `replied`: the turns answer the person's reply. A row the person set
+   * stays as they set it on every turn. `first`: the first read.
    */
   const run = async (ids, { replied = false, first = false } = {}) => {
     if (!service || !ids.length) return;
@@ -120,15 +117,6 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
     out.current = controller;
     setWorking(true);
     setFirstRead(first);
-    if (first) {
-      before.current = {
-        table: latest.current,
-        conversation: conversation.current,
-        noticed,
-        turned: new Set(turned.current),
-        messages,
-      };
-    }
     const turns = [];
     // The rows the run's turns have set.
     const setKeys = new Set();
@@ -151,8 +139,24 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
     const show = () => {
       // With the rows each pattern still has not chosen, as the run left them.
       const open = unchosenOf(latest.current).map((g) => ({ n: g.index, rows: g.rows.length }));
-      // In the patterns' order, whichever ended first.
-      const ordered = [...turns].sort((a, b) => numberOf(a.id) - numberOf(b.id));
+      // In the patterns' order, whichever ended first. Each setting as the
+      // table holds it now: a later answer of another pattern, or the
+      // person, may have changed the row since, and the chat says what is.
+      const rowsNow = new Map(rowsOf(latest.current).map((r) => [r.key, r]));
+      const ordered = [...turns]
+        .sort((a, b) => numberOf(a.id) - numberOf(b.id))
+        .map((x) =>
+          x.set
+            ? {
+                ...x,
+                set: x.set.flatMap((y) => {
+                  const r = rowsNow.get(y.key);
+                  if (!r || r.by !== BY.ASSISTANT || r.becomes == null) return [];
+                  return [{ ...y, becomes: r.becomes, name: r.name }];
+                }),
+              }
+            : x,
+        );
       const message = { by: 'assistant', run: runId, replied, turns: ordered, open };
       setMessages((m) =>
         m.some((x) => x.run === runId)
@@ -222,8 +226,13 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       const first = await ask(null);
       if (first?.aborted || controller.signal.aborted) return;
       turned.current.add(id);
-      unread.current = { ...unread.current, ids: unread.current.ids.filter((x) => x !== id) };
+      // Read once its turn is over, its second request too: a Stop before
+      // then names it as not read.
+      const over = () => {
+        unread.current = { ...unread.current, ids: unread.current.ids.filter((x) => x !== id) };
+      };
       if (first.said) {
+        over();
         mark(id, n, { phase: 'done', ended: Date.now(), set: 0 });
         conversation.current = [...conversation.current, turnEntry({ say: first.said, set: [] })];
         turns.push({
@@ -234,6 +243,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
           asks: true,
           set: [],
           dropped: [],
+          kept: [],
           unknown: 0,
           textFromWords: [],
         });
@@ -241,6 +251,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
         return;
       }
       if (!first.got) {
+        over();
         mark(id, n, { phase: 'failed', why: first.why, ended: Date.now() });
         turns.push({ id, files: first.request.files, failed: true, why: first.why });
         show();
@@ -259,11 +270,8 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
           ...rowsOf(now)
             .filter((r) => mine.has(r.key) && r.becomes == null)
             .map((r) => r.key),
-          // A person's row is asked about again only on a reply, which may
-          // change it.
-          ...got.refused
-            .filter((x) => replied || rowsOf(now).find((r) => r.key === x.key)?.by !== BY.PERSON)
-            .map((x) => x.key),
+          // A person's row is never refused, so never asked about again.
+          ...got.refused.map((x) => x.key),
           ...clashes.map((x) => x.key),
         ]),
       ];
@@ -284,6 +292,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
             ],
             // Still not set after the second request.
             dropped: second.got.dropped,
+            kept: [...new Set([...got.kept, ...second.got.kept])],
             unknown: got.unknown + second.got.unknown,
             textFromWords: [...got.textFromWords, ...second.got.textFromWords],
             noticed: got.noticed,
@@ -305,6 +314,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       };
       conversation.current = [...conversation.current, turnEntry(got)];
       setNoticed((byGroup) => keepNoticed(byGroup, got));
+      over();
       mark(id, n, { phase: 'done', ended: Date.now() });
       // Each pattern done counts the rows of its own that the run has set so
       // far, by any turn, as the chat says them.
@@ -325,6 +335,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
         asks: got.asks,
         set: got.set,
         dropped: got.dropped,
+        kept: got.kept,
         unknown: got.unknown,
         textFromWords: got.textFromWords,
       });
@@ -418,23 +429,16 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       );
     },
     /**
-     * No more turns. A first read stopped puts back the table of the fixed
-     * rules, and says so. Any other run keeps what it set.
+     * No more turns. Every run, the first read too, keeps what its finished
+     * turns set, and names the structures not read, with Retry.
      */
     stop: () => {
       out.current?.abort();
       out.current = null;
-      if (firstRead && before.current) {
-        const was = before.current;
-        latest.current = was.table;
-        setTable(was.table);
-        conversation.current = was.conversation;
-        turned.current = was.turned;
-        setNoticed(was.noticed);
-        setMessages([...was.messages, { by: 'stopped' }]);
-      } else if (unread.current?.ids.length) {
-        // Any other run keeps what it set, and says what it did not read.
+      if (unread.current?.ids.length) {
         const { ids, replied } = unread.current;
+        // A structure not read gets its first read on Retry.
+        for (const id of ids) turned.current.delete(id);
         setMessages((m) => [...m, { by: 'stopped', ids, replied }]);
       }
       setWorking(false);
