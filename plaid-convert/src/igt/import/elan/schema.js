@@ -749,8 +749,11 @@ export function insideTimesOf(files, node, holder) {
 }
 
 /**
- * Whether a top tier set as a sentence field is on the very times of a tier
- * set as the sentences, a top tier or one under it (onTimesOf).
+ * Whether a top tier set as a sentence field is, in some file, a tier on
+ * the very times of a tier set as the sentences (a top tier or one under
+ * it). Its value on a sentence is the one on the sentence's times, else the
+ * one the sentence lies inside (an id over the several sentences of a
+ * story, buildDocuments.js). Its values on no sentence are counted.
  */
 export const topFieldOnSentences = (files, nodes, roles, node) =>
   !node.parentKey &&
@@ -760,7 +763,7 @@ export const topFieldOnSentences = (files, nodes, roles, node) =>
       // A one-to-one tier under it is on its very times (a transcription
       // under a tier of ids).
       ((n.parentKey === node.key && n.stereotype === 'Symbolic_Association') ||
-        onTimesOf(files, node, n)),
+        timesFit(files, node, n, 'on').fit.length > 0),
   );
 
 /**

@@ -789,3 +789,33 @@ describe('a second transcription on the times of the sentences, with tiers under
     expect(built.stats.skipped).toEqual([]);
   });
 });
+
+// RP16 H1: an id over the several sentences of a story (RINCO's stories),
+// in one file of a batch whose others give an id to each sentence.
+describe('a top tier holding several sentences inside its annotations', () => {
+  const story = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="1000"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="1900"/><TIME_SLOT TIME_SLOT_ID="t5" TIME_VALUE="2000"/></TIME_ORDER>
+<TIER TIER_ID="ID" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t5"><ANNOTATION_VALUE>story1</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="Text" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="x1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>uno</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="x2" TIME_SLOT_REF1="t3" TIME_SLOT_REF2="t4"><ANNOTATION_VALUE>dos</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`;
+
+  it('reads each sentence inside it as its value, once a file on the very times offers it', () => {
+    let t = tableOf(
+      [
+        ['story.eaf', story],
+        ['each.eaf', story.replace('TIME_SLOT_REF2="t5"', 'TIME_SLOT_REF2="t2"')],
+      ],
+      { sentences: ['Text'], spine: false },
+    );
+    expect(row(t, 'ID').choices).toContain(B.ON_SENTENCE);
+    t = setRow(t, keyOf(t, 'ID'), { becomes: B.ON_SENTENCE });
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const [doc, each] = sessionBuild(s, { media }).documents;
+    expect(doc.sentences.map((x) => x.fields)).toEqual([{ ID: 'story1' }, { ID: 'story1' }]);
+    expect(each.sentences.map((x) => x.fields)).toEqual([{ ID: 'story1' }, {}]);
+  });
+});

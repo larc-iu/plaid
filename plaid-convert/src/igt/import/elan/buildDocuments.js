@@ -1223,6 +1223,12 @@ function buildGroup(files, nodes, roles, options = {}) {
     // sentences (table.js offers it only so): its value on a sentence is the
     // one of the same speaker at the same times.
     const onTimes = new Map();
+    // And each one's annotations by speaker, for a sentence on no annotation's
+    // very times: the one it lies inside holds it (an id over a story).
+    const aroundOf = new Map();
+    const around = (node, who, begin, end) =>
+      aroundOf.get(node)?.find((x) => x.who === who && x.a.beginMs <= begin && x.a.endMs >= end)
+        ?.a ?? null;
     for (const node of sentFieldNodes) {
       if (node.parentKey) continue;
       // Only on the very times of the sentences (validateRoles refuses the
@@ -1242,6 +1248,14 @@ function buildGroup(files, nodes, roles, options = {}) {
         }
       }
       onTimes.set(node, at);
+      aroundOf.set(
+        node,
+        tiersOfNodes(eaf, [node]).flatMap((tier) =>
+          tier.annotations
+            .filter((a) => a.beginMs != null && a.endMs != null)
+            .map((a) => ({ who: tier.participant ?? '', a })),
+        ),
+      );
     }
     // Each of those top tiers' annotations goes on one sentence: where two
     // sentences have its times (two tiers of one speaker set to Sentences),
@@ -1266,8 +1280,17 @@ function buildGroup(files, nodes, roles, options = {}) {
           ? (annotationById.get(parentAnn.ref) ?? parentAnn)
           : parentAnn;
       const timesKey = `${parentTier.participant ?? ''}\u0000${timed.beginMs}\u0000${timed.endMs}`;
+      const who = parentTier.participant ?? '';
+      // The annotation of a top field tier on the sentence's very times,
+      // claimed by one sentence, else the one the sentence lies inside, on
+      // each sentence inside it.
+      const topOn = (top) => {
+        const exact = onTimes.get(top).get(timesKey);
+        if (exact) return claim(top, exact, parentAnn);
+        return timed.beginMs == null ? null : around(top, who, timed.beginMs, timed.endMs);
+      };
       if (onTimes.has(node)) {
-        const own = claim(node, onTimes.get(node).get(timesKey), parentAnn);
+        const own = topOn(node);
         if (own) fieldRead.add(own);
         return own?.value?.trim() ?? '';
       }
@@ -1277,7 +1300,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       // that tier's annotation on the sentence's times.
       const top = node.parentKey ? nodeByKey.get(node.parentKey) : null;
       if (top && onTimes.has(top)) {
-        const topAnn = claim(top, onTimes.get(top).get(timesKey), parentAnn);
+        const topAnn = topOn(top);
         if (!topAnn) return '';
         ann = topAnn;
         tier = tierOfAnnotation.get(topAnn.id) ?? tier;

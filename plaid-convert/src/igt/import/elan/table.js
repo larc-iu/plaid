@@ -400,7 +400,7 @@ export function rowsOf(t) {
       const on =
         !up.parentKey &&
         ((n.stereotype === 'Symbolic_Association' && up.key === n.parentKey) ||
-          onTimesOf(files, up, n));
+          holdsSentences(files, up, n));
       above.set(up.key, (above.get(up.key) ?? true) && on);
       up = up.parentKey ? byKey.get(up.parentKey) : null;
     }
@@ -410,7 +410,9 @@ export function rowsOf(t) {
   // the row's tiers it does not fit are left out, and named (timesLeftOut).
   const someFit = (n, holder, how = 'inside') => timesFit(files, n, holder, how).fit.length > 0;
   const onSentences = new Set(
-    tops.filter((n) => sentenceTops.some((x) => x !== n && someFit(n, x, 'on'))).map((n) => n.key),
+    tops
+      .filter((n) => sentenceTops.some((x) => x !== n && holdsSentences(files, n, x)))
+      .map((n) => n.key),
   );
   // Times, in every format: a TextGrid states no tree, and an .eaf's top
   // tiers none between them. Once a tier of a speaker is set to the
@@ -938,6 +940,23 @@ const TREE_TYPES = Object.freeze({
   [TYPE_INSIDE]: { constraint: 'Included_In', timeAlignable: true },
 });
 
+// Whether some annotation of `inner` lies inside (or on) one of `outer`'s.
+const anyInside = (inner, outer) =>
+  inner.annotations.some((a) =>
+    outer.annotations.some(
+      (o) => a.beginMs != null && o.beginMs != null && o.beginMs <= a.beginMs && o.endMs >= a.endMs,
+    ),
+  );
+
+/**
+ * Whether a top row is on the very times of the sentences of `sentences` in
+ * at least one tier of it, its speaker's (schema.js topFieldOnSentences).
+ * Its tiers on none are read where a sentence lies inside one of their
+ * annotations (an id over a story), and their other values counted.
+ */
+const holdsSentences = (files, top, sentences) =>
+  timesFit(files, top, sentences, 'on').fit.length > 0;
+
 /**
  * Where each top tier set by its times (rowsOf's inTimes) goes, of a
  * TextGrid or an .eaf: `hang`, by file then tier id, the tier of the holder
@@ -984,9 +1003,11 @@ function timesPlan(files, rows) {
         for (const id of tierIdsIn(r.row, f.fileName)) {
           const tier = tiers.get(id);
           if (!tier?.annotations.length) continue;
-          if (r.becomes === B.ON_SENTENCE && holderTierOf(tier, holding, 'on')) {
-            const on = holderTierOf(tier, holding, 'on');
-            if ((tiers.get(on)?.participant ?? '') === (tier.participant ?? '')) continue;
+          // A value on each sentence on their very times, or holding some
+          // inside it (an id over a story), is read as a top tier is.
+          if (r.becomes === B.ON_SENTENCE && !r.parentKey) {
+            const own = holding.filter((h) => (h.participant ?? '') === (tier.participant ?? ''));
+            if (own.some((h) => anyInside(h, tier))) continue;
           }
           const by = holderTierOf(tier, holding, 'inside');
           if (by) {
