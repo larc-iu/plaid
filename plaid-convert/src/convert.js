@@ -194,8 +194,8 @@ export function readBackFiles(to, files) {
  *
  * TextGrid: every tier is a top tier. For each speaker the export writes the
  * sentences first, then the segments, then each line on the sentences' times.
- * The segments, inside the sentences, are left out: no tier of a TextGrid is
- * under another, so they cannot be read back as segments.
+ * The segments, inside the sentences, are time alignment, offered once the
+ * sentences are set (table.js inTimes).
  */
 export async function readBackChoices(from, files, choices, mint) {
   if (from === 'textgrid') {
@@ -207,7 +207,10 @@ export async function readBackChoices(from, files, choices, mint) {
       const n = seen.get(speaker) ?? 0;
       seen.set(speaker, n + 1);
       if (roles.value[i.key] != null) continue;
-      answers[i.key] = n === 0 ? 'utterance' : n === 1 ? 'off' : 'sentenceField';
+      // An empty tier can only be left out (or be the sentences).
+      const full = !!i.about.annotations;
+      answers[i.key] =
+        n === 0 ? 'utterance' : !full ? 'off' : n === 1 ? 'alignment' : 'sentenceField';
     }
     return { ...choices, roles: { value: { ...choices.roles?.value, ...answers } } };
   }

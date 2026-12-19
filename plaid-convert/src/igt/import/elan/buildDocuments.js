@@ -327,7 +327,9 @@ const stem = (name) => matchKey(rawStem(name));
  * the first matched of a file naming several.
  *
  * @returns {{byFile: Map<string, File>, tracks: Map<string, Array<{name, mimeType, timeOrigin, file}>>,
- *   unmatched: File[], missing: string[]}}
+ *   byOwnName: Set<string>, unmatched: File[], missing: string[]}}
+ *   byOwnName = the .eaf files whose recording was found by the file's own
+ *   name, which the Files step says.
  *   missing = the media names .eaf files reference but nothing supplied, each
  *   once.
  */
@@ -337,6 +339,8 @@ export function matchMediaFiles(eafs, mediaFiles, { shared = false } = {}) {
   const byFile = new Map();
   const tracks = new Map();
   const missing = [];
+  // The files whose recording was found by the file's own name.
+  const byOwnName = new Set();
   const claim = (predicate) => pool.find((f, i) => (shared || !taken.has(i)) && predicate(f, i));
   // A name is matched as written (in one Unicode normalization) before it is
   // matched in any case, so of two recordings whose names differ only in
@@ -351,6 +355,11 @@ export function matchMediaFiles(eafs, mediaFiles, { shared = false } = {}) {
     if (name && !missing.some((m) => matchKey(m) === matchKey(name))) missing.push(name);
   };
   for (const eaf of eafs || []) {
+    const ownName = (n) => {
+      const pick = claimStem(n);
+      if (pick) byOwnName.add(eaf.fileName);
+      return pick;
+    };
     const descriptors = mediaDescriptors(eaf);
     const matched = descriptors.map((d) => {
       const names = d.decoded ? [d.name, d.decoded] : [d.name];
@@ -358,14 +367,14 @@ export function matchMediaFiles(eafs, mediaFiles, { shared = false } = {}) {
         names.reduce((p, n) => p || claimName(n), null) ||
         names.reduce((p, n) => p || claimStem(n), null) ||
         // A file naming one recording may be named after it instead.
-        (descriptors.length === 1 ? claimStem(eaf.fileName) : null);
+        (descriptors.length === 1 ? ownName(eaf.fileName) : null);
       if (pick) taken.add(pool.indexOf(pick));
       else miss(d.name);
       return { ...d, file: pick ?? null };
     });
     // A file naming no recording may still be named after one.
     if (!descriptors.length) {
-      const pick = claimStem(eaf.fileName);
+      const pick = ownName(eaf.fileName);
       if (pick) {
         taken.add(pool.indexOf(pick));
         matched.push({ name: pick.name, mimeType: '', timeOrigin: null, file: pick });
@@ -378,6 +387,7 @@ export function matchMediaFiles(eafs, mediaFiles, { shared = false } = {}) {
   return {
     byFile,
     tracks,
+    byOwnName,
     unmatched: pool.filter((_, i) => !taken.has(i)),
     missing,
   };

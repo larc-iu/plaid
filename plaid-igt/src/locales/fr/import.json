@@ -466,5 +466,7 @@
   "The files chosen and the settings made here are lost.": "Les fichiers choisis et les réglages faits ici sont perdus.",
   "Keep the files’ header properties as document fields: {names}": "Garder les propriétés d’en-tête des fichiers comme champs de document : {names}",
   "Open a file": "Ouvrir un fichier",
-  "{n, plural, one {and a copy, which is not replaced: {names}} other {and # copies, which are not replaced: {names}}}": "{n, plural, one {et une copie, qui n’est pas remplacée : {names}} other {et # copies, qui ne sont pas remplacées : {names}}}"
+  "{n, plural, one {and a copy, which is not replaced: {names}} other {and # copies, which are not replaced: {names}}}": "{n, plural, one {et une copie, qui n’est pas remplacée : {names}} other {et # copies, qui ne sont pas remplacées : {names}}}",
+  "{n, plural, one {# tier set inside another tier’s times is not chosen again: that tier is set otherwise now.} other {# tiers set inside other tiers’ times are not chosen again: those tiers are set otherwise now.}}": "{n, plural, one {# tier placé dans les temps d’un autre tier n’est plus choisi : ce tier est réglé autrement maintenant.} other {# tiers placés dans les temps d’autres tiers ne sont plus choisis : ces tiers sont réglés autrement maintenant.}}",
+  "matched by file name": "associé par le nom de fichier"
 }

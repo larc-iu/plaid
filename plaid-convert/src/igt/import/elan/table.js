@@ -24,7 +24,7 @@
 // sets it.
 
 import { adoptBatch, emptySession, removeFile } from './session.js';
-import { onTimesOf, ROLES, shownLabels, tierIdsIn } from './schema.js';
+import { insideTimesOf, onTimesOf, refOf, ROLES, shownLabels, tierIdsIn } from './schema.js';
 import { defaultFieldName } from './buildDocuments.js';
 import { message } from '../../../messages.js';
 import { nameKey } from '../../../ui/lib/nameKey.js';
@@ -181,7 +181,7 @@ function anchorOf(byKey, row, becomes) {
 // that it is a top row on that row's very times: a value on each sentence.
 // A tier with times of its own or dividing its parent's time may be the
 // sentences, whatever its parent is set to.
-function placeOf(byKey, row, becomes, { onSentences, above, aboveOn, underAboveOn }) {
+function placeOf(byKey, row, becomes, { onSentences, above, aboveOn, underAboveOn, inTimes }) {
   // A tier with no annotations in any file is left out. A top one may still
   // be set to Sentences: a file with no annotations at all then imports as
   // a document without sentences.
@@ -206,6 +206,7 @@ function placeOf(byKey, row, becomes, { onSentences, above, aboveOn, underAboveO
   // on an id) is a value on each sentence too, read through it: several of
   // its values under one annotation are joined, and counted.
   if (underAboveOn) return { choices: [B.ON_SENTENCE, B.OUT], why: null };
+  if (inTimes) return { choices: inTimes, why: null };
   const place = placeUnder(byKey, row, becomes, onSentences);
   if (!row.parentKey || !row.alignable || !row.stereotype || place.choices.includes(B.SENTENCES)) {
     return place;
@@ -373,6 +374,52 @@ export function rowsOf(t) {
       .filter((n) => sentenceTops.some((x) => x !== n && onTimesOf(files, n, x)))
       .map((n) => n.key),
   );
+  // A TextGrid states no tree, only times. Once a tier of a speaker is set
+  // to the sentences, another of that speaker whose every interval lies
+  // inside a sentence may be the words or time alignment, and once one is
+  // the words, one inside them the morphemes, one on their very times a
+  // value on each word, and so for the morphemes (inTimes, the offer).
+  // Nothing is set by this: a person, the assistant or an answer sets it.
+  const tgFiles = new Set(files.filter((f) => f.textGrid).map((f) => f.fileName));
+  const isTg = (n) => !n.parentKey && n.files.length > 0 && n.files.every((f) => tgFiles.has(f));
+  const setTo = (n, b) => t.set[n.key]?.becomes === b || (!t.set[n.key] && priorOf(n)?.[0] === b);
+  const tgTops = tops.filter(isTg);
+  const inSentences = (n) => sentenceTops.some((x) => x !== n && insideTimesOf(files, n, x));
+  const wordTops = tgTops.filter((n) => setTo(n, B.WORDS) && inSentences(n));
+  const inWords = (n) => wordTops.some((x) => x !== n && insideTimesOf(files, n, x));
+  const morphTops = tgTops.filter((n) => setTo(n, B.MORPHEMES) && inWords(n));
+  const inMorphemes = (n) => morphTops.some((x) => x !== n && insideTimesOf(files, n, x));
+  const inTimesOf = new Map();
+  for (const n of tgTops) {
+    if (sentenceTops.includes(n) || !inSentences(n)) continue;
+    const inW = inWords(n);
+    const inM = inMorphemes(n);
+    // Inside a unit, a tier is what divides it or a value on it: several
+    // values in one unit are joined, and counted, as under an .eaf's tier.
+    inTimesOf.set(n.key, [
+      B.WORDS,
+      ...(inW ? [B.MORPHEMES] : []),
+      ...(inM ? [B.GLOSSES, B.ENTRY, B.ON_MORPHEME] : []),
+      ...(inW ? [B.ON_WORD] : []),
+      B.ON_SENTENCE,
+      B.TIMES,
+      ...(inW ? [B.SPELLING] : []),
+      ...(inM ? [B.MORPH_TYPE] : []),
+      B.SENTENCES,
+      B.OUT,
+    ]);
+  }
+  // Each TextGrid tier's tiers that hold its every interval, and those on its
+  // very times, for the assistant (tableTurn.js).
+  const timesFacts = new Map(
+    tgTops.map((n) => [
+      n.key,
+      {
+        inside: tgTops.filter((x) => x !== n && insideTimesOf(files, n, x)).map((x) => x.key),
+        same: tgTops.filter((x) => x !== n && onTimesOf(files, n, x)).map((x) => x.key),
+      },
+    ]),
+  );
   // How many subdivisions with annotations each row has under it, the most
   // in any one set of files (a set's files have the same tiers): `wd` in
   // one set and `words` in another are each that set's one.
@@ -399,6 +446,7 @@ export function rowsOf(t) {
       above: above.has(row.key),
       aboveOn: above.get(row.key) === true,
       underAboveOn,
+      inTimes: inTimesOf.get(row.key) ?? null,
     });
     let { choices } = placed;
     const { why } = placed;
@@ -442,6 +490,10 @@ export function rowsOf(t) {
       scope: SCOPE_OF[value] ?? null,
       by: given && choices.includes(given.becomes) ? (t.by[row.key] ?? null) : null,
       why: value !== B.OUT ? null : (why ?? (row.manyPerParent ? LEFT_OUT.SEVERAL : null)),
+      // Set, and not offered now: the tier it lay inside is not the
+      // sentences, words or morphemes any more. Not chosen again till it is.
+      lapsed: !!given && !choices.includes(given.becomes) && value == null,
+      times: timesFacts.get(row.key) ?? null,
     };
   });
   // Every row set to Glosses fills one gloss field: the project's, else the
@@ -553,19 +605,25 @@ const ROLE_OF_BECOMES = Object.fromEntries(
 
 /**
  * Rows set by role, `{key: role}`, and named, `{key: name}`: the rows given
- * the sentences first, then every other row in tree order, parents first,
- * since what a row may become follows from the rows above it and the
- * sentences' times. Each row is set alone, never following its name into
+ * the sentences first, then the words, then the morphemes, then every other
+ * row in tree order, parents first, since what a row may become follows
+ * from the rows above it and the times of the sentences, words and
+ * morphemes. Each row is set alone, never following its name into
  * other rows as a person's setting does. Throws for a role the row's place
  * does not offer.
  */
 export function setRoles(t, roles, names = {}) {
   const first = rowsOf(t);
-  const isSentences = (r) => roles[r.key] === ROLES.UTTERANCE;
-  for (const { key, label } of [
-    ...first.filter(isSentences),
-    ...first.filter((r) => !isSentences(r)),
-  ]) {
+  // The sentences first, then the words, then the morphemes, each set before
+  // what its times or tree offer under it, then the rest in tree order.
+  const rank = (r) => {
+    const at = [ROLES.UTTERANCE, ROLES.WORD, ROLES.MORPHEME].indexOf(roles[r.key]);
+    return at < 0 ? 3 : at;
+  };
+  const ordered = first
+    .map((r, i) => [r, i])
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]);
+  for (const { key, label } of ordered.map(([r]) => r)) {
     const r = rowOf(t, key);
     const role = roles[key] ?? null;
     const becomes = role != null ? BECOMES_OF_ROLE[role] : r.becomes;
@@ -781,10 +839,113 @@ export function namesFor(t, key) {
  * `problems` the rows the table itself refuses (a field with no name), each
  * with the row keys it is about as `rows`.
  */
+// What a TextGrid tier set by its times hangs under: the tier of the
+// level above that holds it, keeping its own times (Included_In), as an .eaf
+// states a tier in time inside another.
+const HOLDER_OF = Object.freeze({
+  [B.WORDS]: B.SENTENCES,
+  [B.TIMES]: B.SENTENCES,
+  [B.ON_SENTENCE]: B.SENTENCES,
+  [B.MORPHEMES]: B.WORDS,
+  [B.ON_WORD]: B.WORDS,
+  [B.SPELLING]: B.WORDS,
+  [B.GLOSSES]: B.MORPHEMES,
+  [B.ENTRY]: B.MORPHEMES,
+  [B.ON_MORPHEME]: B.MORPHEMES,
+  [B.MORPH_TYPE]: B.MORPHEMES,
+});
+const TYPE_INSIDE = 'TextGrid (inside)';
+const TREE_TYPES = Object.freeze({
+  [TYPE_INSIDE]: { constraint: 'Included_In', timeAlignable: true },
+});
+
+/**
+ * The session with each TextGrid tier set by its times (rowsOf's inTimes)
+ * hung under the tier that holds it in each file, as an .eaf states it, so
+ * the build reads the words of a sentence, the segments in it and so on as
+ * it does an .eaf's. Row keys stay: only the rows' and the files' tree
+ * changes. The session itself where no tier is set so.
+ */
+function withTimesTree(s, rows) {
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const tgFiles = new Set((s.files ?? []).filter((f) => f.textGrid).map((f) => f.fileName));
+  const hangs = rows.filter(
+    (r) =>
+      !r.parentKey &&
+      HOLDER_OF[r.becomes] &&
+      r.row.files.length > 0 &&
+      r.row.files.every((f) => tgFiles.has(f)),
+  );
+  if (!hangs.length) return s;
+  const holdersOf = (r) => rows.filter((h) => h !== r && h.becomes === HOLDER_OF[r.becomes]);
+  const one = (f, id) => ({ refs: [refOf(f.fileName, id)] });
+  // Each hung row's holder row, where it hangs in some file.
+  const patch = new Map();
+  const files = s.files.map((f) => {
+    if (!f.textGrid) return f;
+    const tiers = new Map(f.tiers.map((x) => [x.id, x]));
+    let changed = false;
+    const out = f.tiers.map((tier) => {
+      const r = hangs.find((x) => tierIdsIn(x.row, f.fileName).includes(tier.id));
+      if (!r || !tier.annotations.length) return tier;
+      for (const h of holdersOf(r)) {
+        for (const hid of tierIdsIn(h.row, f.fileName)) {
+          const holder = tiers.get(hid);
+          if (!holder || (holder.participant ?? '') !== (tier.participant ?? '')) continue;
+          // A value on each sentence on their very times is read as a top
+          // tier is (topFieldOnSentences), and hangs nowhere.
+          if (r.becomes === B.ON_SENTENCE && onTimesOf([f], one(f, tier.id), one(f, hid))) {
+            return tier;
+          }
+          if (!insideTimesOf([f], one(f, tier.id), one(f, hid))) continue;
+          changed = true;
+          patch.set(r.key, h.key);
+          return { ...tier, typeRef: TYPE_INSIDE, parentRef: hid };
+        }
+      }
+      return tier;
+    });
+    return changed
+      ? { ...f, tiers: out, linguisticTypes: { ...f.linguisticTypes, ...TREE_TYPES } }
+      : f;
+  });
+  if (!patch.size) return s;
+  const byName = new Map(files.map((f) => [f.fileName, f]));
+  const depthOf = (key, guard = 0) => {
+    const up = patch.get(key) ?? byKey.get(key)?.parentKey ?? null;
+    return up && guard < 10 ? depthOf(up, guard + 1) + 1 : 0;
+  };
+  const hang = (n, rowKey, parentKey) => ({
+    ...n,
+    parentKey,
+    typeRef: TYPE_INSIDE,
+    stereotype: 'Included_In',
+    alignable: true,
+    depth: depthOf(rowKey),
+  });
+  const nodes = s.comparison.nodes.map((n) =>
+    patch.has(n.key) ? hang(n, n.key, patch.get(n.key)) : n,
+  );
+  const groups = s.comparison.groups.map((g) => {
+    const nodeOfRow = new Map([...g.rowOf].map(([nk, rk]) => [rk, nk]));
+    return {
+      ...g,
+      files: g.files.map((f) => byName.get(f.fileName) ?? f),
+      nodes: g.nodes.map((n) => {
+        const rowKey = g.rowOf.get(n.key);
+        const parentKey = patch.has(rowKey) ? nodeOfRow.get(patch.get(rowKey)) : null;
+        return parentKey ? hang(n, rowKey, parentKey) : n;
+      }),
+    };
+  });
+  return { ...s, files, comparison: { ...s.comparison, files, nodes, groups } };
+}
+
 export function tableSession(t) {
-  const s = t.session;
-  if (!s.comparison) return s;
+  const s0 = t.session;
+  if (!s0.comparison) return s0;
   const rows = rowsOf(t);
+  const s = withTimesTree(s0, rows);
   const roles = {};
   const fieldNames = { ...s.fieldNames };
   const problems = [];

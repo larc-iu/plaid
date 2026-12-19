@@ -160,6 +160,20 @@ describe('the build', () => {
     expect(english(build.warnings)).toEqual([]);
   });
 
+  it('says which files took a recording by their own name', () => {
+    const eaf = (name, media) => ({ fileName: name, media, tiers: [] });
+    const m = matchMediaFiles(
+      [
+        eaf('a.eaf', [{ url: 'file:///x/a-cam.wav' }]),
+        eaf('b.eaf', [{ url: 'file:///x/gone.wav' }]),
+      ],
+      [new File([''], 'a-cam.wav'), new File([''], 'b.wav')],
+    );
+    expect(m.byFile.get('a.eaf').name).toBe('a-cam.wav');
+    expect(m.byFile.get('b.eaf').name).toBe('b.wav');
+    expect([...m.byOwnName]).toEqual(['b.eaf']);
+  });
+
   it('keeps the header properties as document fields, or leaves them out when asked', () => {
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">

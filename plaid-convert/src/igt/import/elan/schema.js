@@ -673,6 +673,51 @@ export function onTimesOf(files, node, sentences) {
 }
 
 /**
+ * Whether every annotation of the tiers of `node`, in every file of it,
+ * lies inside an annotation of the tiers of `holder` of the same speaker in
+ * that file (start and end within it), with at least one annotation. The
+ * times a TextGrid states, read as they are: a word tier inside its
+ * sentences, a phone tier inside its words. On the very times is inside too.
+ */
+export function insideTimesOf(files, node, holder) {
+  let any = false;
+  for (const file of files) {
+    const tiers = new Map(file.tiers.map((x) => [x.id, x]));
+    for (const id of tierIdsIn(node, file.fileName)) {
+      const tier = tiers.get(id);
+      if (!tier?.annotations.length) continue;
+      const spans = tierIdsIn(holder, file.fileName)
+        .map((hid) => tiers.get(hid))
+        .filter((x) => x && x !== tier && (x.participant ?? '') === (tier.participant ?? ''))
+        .flatMap((x) => x.annotations)
+        .filter((a) => a.beginMs != null && a.endMs != null)
+        .sort((x, y) => x.beginMs - y.beginMs || y.endMs - x.endMs);
+      // The longest end of the spans starting at or before each one, so one
+      // search answers for each annotation.
+      const reach = [];
+      for (const [i, a] of spans.entries())
+        reach.push(Math.max(a.endMs, i ? reach[i - 1] : -Infinity));
+      const holds = (a) => {
+        let lo = 0;
+        let hi = spans.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (spans[mid].beginMs <= a.beginMs) lo = mid + 1;
+          else hi = mid;
+        }
+        return lo > 0 && reach[lo - 1] >= a.endMs;
+      };
+      const inside = tier.annotations.every(
+        (a) => a.beginMs != null && a.endMs != null && holds(a),
+      );
+      if (!inside) return false;
+      any = true;
+    }
+  }
+  return any;
+}
+
+/**
  * Whether a top tier set as a sentence field is on the very times of a tier
  * set as the sentences, a top tier or one under it (onTimesOf).
  */

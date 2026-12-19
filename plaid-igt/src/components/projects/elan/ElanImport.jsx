@@ -702,6 +702,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     : all && unchosen.length
       ? { index: 0, rows: [...new Set(unchosen.flatMap((g) => g.rows))] }
       : null;
+  const lapsedHere = (all ? rows : groupRows).filter((r) => r.lapsed);
   const rest = restLeftOut(tbl.table);
   const restHere =
     rest && (all ? rest.index === 0 : group && rest.index === groups.indexOf(group) + 1)
@@ -826,6 +827,15 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                   >
                     {t('Leave out the rest')}
                   </button>
+                </p>
+              )}
+              {/* Rows set inside another tier's times whose tier changed. */}
+              {lapsedHere.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    '{n, plural, one {# tier set inside another tier’s times is not chosen again: that tier is set otherwise now.} other {# tiers set inside other tiers’ times are not chosen again: those tiers are set otherwise now.}}',
+                    { n: lapsedHere.length },
+                  )}
                 </p>
               )}
               {restHere && (

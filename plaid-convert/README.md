@@ -220,9 +220,17 @@ tier is not chosen, `problems` holds one line naming each such tier with its
 key and saying how to answer, as `{"roles": {"value": {":utterance":
 "utterance"}}}`, and `convert` refuses with that line. There is no default.
 A tier answered for the sentences then sets what its structure sets under
-it. A TextGrid states no tree, so each of its tiers is a top tier: one on
-the very intervals of the sentences can be answered `"sentenceField"`, and
-one inside them can be the sentences or `"off"`, never the words.
+it. A TextGrid states no tree, so each of its tiers is a top tier, and
+what a tier may be follows from the answers given for the others, by
+times alone and per speaker. Once a tier is answered `"utterance"`, a tier
+whose every interval lies inside its intervals may be `"word"` or
+`"alignment"`, and one on its very intervals `"sentenceField"`. Once one is
+`"word"`, a tier inside its intervals may be `"morpheme"` and one on them
+`"wordField"` or `"orthography"`, and once one is `"morpheme"`, a tier on
+its intervals `"morphField"`, `"morphType"` or the glosses. The sentences
+are set first, then the words, then the morphemes, whatever the order of
+the answers. A refusal says what the tier can be given the other answers.
+Nothing is set by times alone.
 
 One fixed rule of names holds in ELAN and TextGrid files alike: a tier
 named `base@speaker`, split at the last "@" with both parts non-empty, is

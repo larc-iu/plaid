@@ -223,6 +223,10 @@ export const ElanFiles = ({
           {formatBytes(file.size, { against: need === 'required' ? maxBytes : null })}
         </span>
         {track?.speaker && <span className={TONES.muted}>{track.speaker}</span>}
+        {/* Found by the annotation file's own name, not a name it gives. */}
+        {!track && media.byOwnName?.has(eaf.fileName) && (
+          <span className={TONES.muted}>{t('matched by file name')}</span>
+        )}
         {track && track.offset !== 0 && (
           <span className={TONES.muted}>
             {track.offset < 0

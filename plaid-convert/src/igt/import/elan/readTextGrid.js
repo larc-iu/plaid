@@ -215,6 +215,9 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
         .replace(/\.textgrid$/i, '') || 'Imported text', // i18n-ignore: a document name, stored
     properties: {},
     media: [],
+    // A TextGrid's tiers are all top tiers. The times inside them are read
+    // once a tier is set (table.js insideTimesOf).
+    textGrid: true,
     linguisticTypes: { ...LINGUISTIC_TYPES },
     tiers: tiers.map((tier) => ({
       id: tier.id,

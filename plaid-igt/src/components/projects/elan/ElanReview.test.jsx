@@ -48,6 +48,18 @@ describe('ElanFiles', () => {
     expect(view.container.querySelector('[role="radiogroup"]')).toBeNull();
   });
 
+  it('says a recording found by the annotation file’s own name was matched by file name', async () => {
+    view = await renderComponent(
+      <MemoryRouter>
+        <ElanFiles
+          {...base}
+          media={{ byFile: new Map([['story.eaf', wav]]), byOwnName: new Set(['story.eaf']) }}
+        />
+      </MemoryRouter>,
+    );
+    expect(rowOf('story.wav')).toContain('matched by file name');
+  });
+
   it('marks what the project has, asks once, and says where a kept recording goes', async () => {
     const imported = new Map([['story.eaf', { id: 'd1', name: 'Story', mediaUrl: null }]]);
     const picked = [];

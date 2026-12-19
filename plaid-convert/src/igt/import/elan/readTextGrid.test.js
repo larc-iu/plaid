@@ -5,6 +5,7 @@ import { compareSchemas, validateRoles, ROLES } from './schema.js';
 import { adoptBatch, presetRoles, setRole } from '../../../../test/elanRoles.js';
 import { buildElanDocuments, matchMediaFiles } from './buildDocuments.js';
 import { emptySession, sessionBuild, sessionProblems } from './session.js';
+import { addFiles, BECOMES as B, rowsOf, setRow, startTable, tableSession } from './table.js';
 import { buildTextGrid } from '../../export/textgrid.js';
 import { makeFixtureDoc, makeAlignmentToken } from '../../export/testFixtures.js';
 import { english } from '../../../../test/english.js';
@@ -124,7 +125,72 @@ describe('readTextGrid', () => {
       [2.5, 4],
     ]);
   });
-  it('cannot make a tier inside the sentences their words: no tier is under another', () => {
+  it('offers a tier inside the sentences as the words or times once the sentences are set, and one inside the words as the morphemes, and builds them', () => {
+    const grid = longGrid(3, [
+      ['utterance', [[0.5, 2.5, 'los perros']]],
+      [
+        'words',
+        [
+          [0.5, 1, 'los'],
+          [1.2, 2.5, 'perros'],
+        ],
+      ],
+      [
+        'phones',
+        [
+          [0.5, 0.7, 'l'],
+          [0.7, 1, 'os'],
+          [1.2, 1.8, 'perro'],
+          [1.8, 2.5, 's'],
+        ],
+      ],
+      [
+        'gloss',
+        [
+          [0.5, 0.7, 'the'],
+          [0.7, 1, 'PL'],
+          [1.2, 1.8, 'dog'],
+          [1.8, 2.5, 'PL'],
+        ],
+      ],
+    ]);
+    let t = addFiles(startTable(), [readTextGrid(grid, 'a.TextGrid')]);
+    const row = (label) => rowsOf(t).find((r) => r.label === label);
+    // Nothing is offered by times before the sentences are set, and nothing set.
+    expect(row('words').choices).toEqual([B.SENTENCES, B.OUT]);
+    expect(row('words').becomes).toBe(null);
+    t = setRow(t, row('utterance').key, { becomes: B.SENTENCES });
+    expect(row('words').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.TIMES, B.SENTENCES, B.OUT]);
+    expect(row('phones').choices).not.toContain(B.MORPHEMES);
+    expect(row('words').becomes).toBe(null);
+    t = setRow(t, row('words').key, { becomes: B.WORDS });
+    expect(row('phones').choices).toEqual([
+      B.WORDS,
+      B.MORPHEMES,
+      B.ON_WORD,
+      B.ON_SENTENCE,
+      B.TIMES,
+      B.SPELLING,
+      B.SENTENCES,
+      B.OUT,
+    ]);
+    t = setRow(t, row('phones').key, { becomes: B.MORPHEMES });
+    expect(row('gloss').choices).toContain(B.GLOSSES);
+    t = setRow(t, row('gloss').key, { becomes: B.GLOSSES });
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
+    expect(doc.body).toBe('los perros');
+    expect(doc.words.map((w) => w.morphemes.map((m) => m.form))).toEqual([
+      ['l', 'os'],
+      ['perro', 's'],
+    ]);
+    // Leaving the sentences out makes what lay inside them not chosen again.
+    t = setRow(t, row('utterance').key, { becomes: B.OUT });
+    expect(row('words').becomes).toBe(null);
+    expect(row('words').lapsed).toBe(true);
+  });
+  it('keeps the times of a tier set to Times only inside the sentences', () => {
     const grid = longGrid(3, [
       ['utterance', [[0.5, 2.5, 'los perros']]],
       [
@@ -135,14 +201,46 @@ describe('readTextGrid', () => {
         ],
       ],
     ]);
-    const parsed = [readTextGrid(grid, 'a.TextGrid')];
-    const comparison = compareSchemas(parsed);
-    const { nodes } = comparison;
-    const roles = sentencesFirst(comparison);
-    const words = nodes.find((n) => n.baseName === 'words');
-    expect(words.parentKey).toBe(null);
-    roles[words.key] = ROLES.WORD;
-    expect(validateRoles(nodes, roles, { files: parsed })).not.toEqual([]);
+    let t = addFiles(startTable(), [readTextGrid(grid, 'a.TextGrid')]);
+    const row = (label) => rowsOf(t).find((r) => r.label === label);
+    t = setRow(t, row('utterance').key, { becomes: B.SENTENCES });
+    t = setRow(t, row('words').key, { becomes: B.TIMES });
+    let s = tableSession(t);
+    const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
+    expect(doc.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([
+      [0.5, 1],
+      [1.2, 2.5],
+    ]);
+    // With the words set too, phones inside them set to Times only are placed
+    // by their text as any time segment is: a phone that is not a word of
+    // its sentence is not imported, and counted.
+    const withPhones = longGrid(3, [
+      ['utterance', [[0.5, 2.5, 'los perros']]],
+      [
+        'words',
+        [
+          [0.5, 1, 'los'],
+          [1.2, 2.5, 'perros'],
+        ],
+      ],
+      [
+        'phones',
+        [
+          [0.5, 0.7, 'l'],
+          [0.7, 1, 'os'],
+          [1.2, 2.5, 'perros'],
+        ],
+      ],
+    ]);
+    t = addFiles(startTable(), [readTextGrid(withPhones, 'a.TextGrid')]);
+    t = setRow(t, row('utterance').key, { becomes: B.SENTENCES });
+    t = setRow(t, row('words').key, { becomes: B.WORDS });
+    t = setRow(t, row('phones').key, { becomes: B.TIMES });
+    s = tableSession(t);
+    const [doc2] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
+    expect(doc2.words.map((w) => w.form ?? w.text)).toHaveLength(2);
+    expect(doc2.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[1.2, 2.5]]);
+    expect(doc2.warnings.map((w) => w.values.change?.kind)).toEqual(['unplacedSegments']);
   });
   it('imports the text of a reversed, empty or negative interval without its time, and says so', () => {
     const { build: built } = build([

@@ -92,7 +92,7 @@ Decide from the contents and where each tier sits, not from its name alone:
 - leave out: what is not language data, such as ids and numbers, pause or timing marks, single sounds, or one name for the whole file.
 
 The data:
-- \`tiers\`: each tier of these files, with \`under\` (the tier above it), \`annotations\` (how many), \`examples\` of its contents, \`choices\` (what it may become where it sits, once the tiers above it are set) and \`becomes\` (what it becomes now). A choice also needs the tiers above it set to fit: words under sentences, morphemes under words, glosses under morphemes.
+- \`tiers\`: each tier of these files, with \`under\` (the tier above it), \`annotations\` (how many), \`examples\` of its contents, \`choices\` (what it may become where it sits, once the tiers above it are set) and \`becomes\` (what it becomes now). A choice also needs the tiers above it set to fit: words under sentences, morphemes under words, glosses under morphemes. A tier of a TextGrid has no tier above it: \`inside\` lists the tiers whose intervals hold its every interval, and \`sameTimes\` those on its very times. Such a tier can be the words or time alignment once a tier it is inside is the sentences, the morphemes once one is the words, a value on each word or morpheme once a tier on its times is the words or morphemes. Set the sentences and these in one answer.
   - \`fixed\`: the person set this tier. Change it only when the person asks for that in their reply (\`replied\` is true).
   - \`severalPerUnit\`: more than one value under one annotation of the tier above. As a value on each unit, they are joined with a space.
   - \`speakers\`: how many speakers have this tier, all set alike.
@@ -143,6 +143,21 @@ export function possibleChoices(r) {
   if (!row.annotationCount || row.orphan) return [...out];
   if (!row.parentKey) {
     [B.SENTENCES, B.ON_SENTENCE, B.OUT].forEach((c) => out.add(c));
+    // A TextGrid tier inside another's times may be what lies in it or a
+    // value on it, once that one is set (table.js inTimes).
+    if (r.times?.inside.length) {
+      [
+        B.WORDS,
+        B.MORPHEMES,
+        B.TIMES,
+        B.ON_WORD,
+        B.ON_MORPHEME,
+        B.GLOSSES,
+        B.ENTRY,
+        B.SPELLING,
+        B.MORPH_TYPE,
+      ].forEach((c) => out.add(c));
+    }
   } else {
     [B.ON_SENTENCE, B.ON_WORD, B.ON_MORPHEME, B.GLOSSES, B.ENTRY, B.SPELLING, B.MORPH_TYPE].forEach(
       (c) => out.add(c),
@@ -230,6 +245,14 @@ export function turnRequest(
       ...(r.by === BY.PERSON ? { fixed: true } : {}),
       ...(r.row.manyPerParent ? { severalPerUnit: true } : {}),
       ...((g.speakers[r.key] ?? 1) > 1 ? { speakers: g.speakers[r.key] } : {}),
+      // A TextGrid states times, not a tree: the tiers whose intervals hold
+      // its every interval, and those on its very times.
+      ...(r.times?.inside.length
+        ? { inside: r.times.inside.map((k) => idOf.get(k)).filter(Boolean) }
+        : {}),
+      ...(r.times?.same.length
+        ? { sameTimes: r.times.same.map((k) => idOf.get(k)).filter(Boolean) }
+        : {}),
     }));
   const fields = Object.fromEntries(
     Object.entries(LEVEL).map(([scope, level]) => [level, [...(t.options.fields?.[scope] ?? [])]]),
@@ -382,11 +405,17 @@ export function applyTurn(t, reply, request) {
   const given = list
     .filter((a) => a && typeof a === 'object' && typeof a.becomes === 'string')
     .map((a) => ({ a, key: request.ids.get(a.tier) }));
-  // Rows above first, so a tier set to the words is in place before what is
-  // under it. The sort is stable: of two settings of one tier the first given
-  // is kept.
+  // The sentences, then the words, then the morphemes, then rows above
+  // first, so a tier set to the words is in place before what is under it
+  // or inside its times. The sort is stable: of two settings of one tier the
+  // first given is kept.
   const known = given.filter((x) => x.key && order.has(x.key));
-  known.sort((x, y) => order.get(x.key) - order.get(y.key));
+  const LEVELS = [B.SENTENCES, B.WORDS, B.MORPHEMES];
+  const rank = (x) => {
+    const at = LEVELS.indexOf(BECOMES_OF[x.a.becomes]);
+    return at < 0 ? LEVELS.length : at;
+  };
+  known.sort((x, y) => rank(x) - rank(y) || order.get(x.key) - order.get(y.key));
   const done = new Set();
   const tried = [];
   const textFromWords = [];
