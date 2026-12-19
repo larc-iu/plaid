@@ -180,6 +180,31 @@ export function readBackFiles(to, files) {
 }
 
 /**
+ * `choices` for reading back, as format `from`, files an export wrote.
+ * Nothing in an ELAN file or a TextGrid states which tier holds the
+ * sentences or the segments. The export writes the sentences on its top
+ * tiers and the segments on the one tier inside them (Included_In), so each
+ * top tier not chosen is the sentences, and then each such tier under the
+ * sentences not chosen is the segments.
+ */
+export async function readBackChoices(from, files, choices, mint) {
+  if (from !== 'eaf' && from !== 'textgrid') return choices;
+  const answer = async (given, pick, role) => {
+    const { roles } = (await describe(files, { from, choices: given, mint })).choices;
+    const open = roles.items.filter((i) => roles.value[i.key] == null && pick(i, roles.value));
+    if (!open.length) return given;
+    const value = { ...given.roles?.value, ...Object.fromEntries(open.map((i) => [i.key, role])) };
+    return { ...given, roles: { value } };
+  };
+  const tops = await answer(choices, (i) => i.about.parent == null, 'utterance');
+  return answer(
+    tops,
+    (i, value) => i.about.stereotype === 'Included_In' && value[i.about.parent] === 'utterance',
+    'alignment',
+  );
+}
+
+/**
  * What reading `files`, an export to `to`, back counts of each catalog
  * feature, as a Map of id to count, or null when the converter does not read
  * that format back or its reader refuses the file. `mint` is the id source
@@ -187,21 +212,6 @@ export function readBackFiles(to, files) {
  * is a fault of the code (a required argument missing, say), not a refusal,
  * and is thrown rather than read as one.
  */
-/**
- * `choices` for reading back, as format `from`, files an export wrote.
- * Nothing in an ELAN file or a TextGrid states which tier holds the
- * sentences. The export writes them on its top tiers, so each top tier not
- * chosen is the sentences.
- */
-export async function readBackChoices(from, files, choices, mint) {
-  if (from !== 'eaf' && from !== 'textgrid') return choices;
-  const { roles } = (await describe(files, { from, choices, mint })).choices;
-  const tops = roles.items
-    .filter((i) => i.about.parent == null && roles.value[i.key] == null)
-    .map((i) => [i.key, 'utterance']);
-  return tops.length ? { ...choices, roles: { value: Object.fromEntries(tops) } } : choices;
-}
-
 async function measureBack(to, files, fromPlaid, mint) {
   if (!READ_BACK[to]) return null;
   try {
