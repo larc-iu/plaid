@@ -11,6 +11,7 @@ import {
   tableSession,
 } from './table.js';
 import { sessionProblems } from './session.js';
+import { readTextGrid } from './readTextGrid.js';
 import {
   applyTurn,
   keepNoticed,
@@ -108,6 +109,70 @@ describe('a request', () => {
     // Only a tier that may be the sentences can take its text from its words.
     expect(set.properties[idOf(r, 'tx')].properties.textFromWords).toEqual({ type: 'boolean' });
     expect(set.properties[idOf(r, 'gl')].properties.textFromWords).toBeUndefined();
+  });
+
+  it('gives a TextGrid tier the tiers that hold its times, and sets the sentences and the words inside them from one answer', () => {
+    // Words before the sentences in the file and in the answer: the sentences
+    // are set first all the same, which offers the words.
+    const grid = [
+      'File type = "ooTextFile"',
+      'Object class = "TextGrid"',
+      '0',
+      '3',
+      '<exists>',
+      '3',
+      ...[
+        [
+          'wd',
+          [
+            [0, 1, 'los'],
+            [1.2, 2.5, 'perros'],
+          ],
+        ],
+        ['tx', [[0, 2.5, 'los perros']]],
+        [
+          'ph',
+          [
+            [0, 0.4, 'l'],
+            [0.4, 1, 'os'],
+            [1.2, 2.5, 'perros'],
+          ],
+        ],
+      ].flatMap(([name, ivs]) => [
+        '"IntervalTier"',
+        `"${name}"`,
+        '0',
+        '3',
+        String(ivs.length),
+        ...ivs.flatMap(([b, e, x]) => [String(b), String(e), `"${x}"`]),
+      ]),
+    ].join('\n');
+    const t = addFiles(startTable(), [readTextGrid(grid, 'a.TextGrid')]);
+    const r = turnRequest(t);
+    const tier = (label) => r.data.tiers.find((x) => x.tier === label);
+    expect(tier('wd').inside).toEqual([idOf(r, 'tx')]);
+    expect(tier('ph').inside).toEqual([idOf(r, 'wd'), idOf(r, 'tx')]);
+    expect(tier('wd').choices).toEqual(expect.arrayContaining(['words', 'times only']));
+    expect(tier('wd').becomes).toBe('not chosen');
+    const got = applyTurn(
+      t,
+      {
+        say: '',
+        set: {
+          [idOf(r, 'ph')]: { becomes: 'morphemes' },
+          [idOf(r, 'wd')]: { becomes: 'words' },
+          [idOf(r, 'tx')]: { becomes: 'sentences' },
+        },
+      },
+      r,
+    );
+    expect(['tx', 'wd', 'ph'].map((l) => row(got.table, l).becomes)).toEqual([
+      B.SENTENCES,
+      B.WORDS,
+      B.MORPHEMES,
+    ]);
+    expect(got.refused ?? []).toEqual([]);
+    expect(sessionProblems(tableSession(got.table))).toEqual([]);
   });
 
   it('takes an answer keyed by tier, as its schema asks, and the text of the sentences from their words', () => {
