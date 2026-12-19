@@ -25,6 +25,7 @@ import {
   namesFor,
   restLeftOut,
   rowOf,
+  rowProblemsOf,
   rowsOf,
   sharedNames,
   unchosenOf,
@@ -484,6 +485,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   }, [unsaved, confirm, navigate]);
   // The rows not chosen yet, by pattern: Import waits for each.
   const unchosen = unchosenOf(tbl.table);
+  // The problems beside rows, one link for each pattern that has the rows.
+  const toChange = rowProblemsOf(tbl.table, tbl.problems);
   const canRun =
     editable &&
     !!tbl.build &&
@@ -978,21 +981,32 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                 ))}
               </ul>
             )}
+            {/* Why Import is off, where the reason is beside rows: each a link
+                to its pattern with the row in view. */}
+            {toChange.length > 0 && (
+              <ul className="mt-2 flex flex-col gap-0.5 text-sm" aria-label={t('Tiers to change')}>
+                {toChange.map((g) => (
+                  <li key={`${g.id}\u0000${g.rows.join('\u0000')}\u0000${g.problem.message}`}>
+                    <a
+                      href={tabHref(location.pathname, structureTab(g.index - 1))}
+                      className="underline underline-offset-2 hover:text-foreground"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        toChoose(g);
+                      }}
+                    >
+                      {t('Pattern {i}: {why}', { i: g.index, why: tm(g.problem) })}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
             <ChangesOnImport changes={changes} className="mt-3" />
-            {(otherProblems.length > 0 || rowProblems.size > 0) && (
+            {otherProblems.length > 0 && (
               <ul className="mt-3 flex flex-col gap-1 text-sm text-destructive">
                 {otherProblems.map((p) => (
                   <li key={p}>{p}</li>
                 ))}
-                {/* Why Import is off, where the reason is beside rows. */}
-                {rowProblems.size > 0 && (
-                  <li>
-                    {t(
-                      '{n, plural, one {# row of the table needs a change before Import.} other {# rows of the table need a change before Import.}}',
-                      { n: rowProblems.size },
-                    )}
-                  </li>
-                )}
               </ul>
             )}
             <label className="mt-4 flex flex-wrap items-baseline gap-x-2 text-sm">

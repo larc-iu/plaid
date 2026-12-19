@@ -527,6 +527,23 @@ export function unchosenOf(t) {
     .filter((g) => g.rows.length);
 }
 
+/**
+ * The problems that name rows (their values' \`rows\`), one for each pattern
+ * holding any of those rows: \`{index, id, rows, problem}\`, \`index\` from 1
+ * as unchosenOf counts, \`rows\` the problem's rows in that pattern.
+ */
+export function rowProblemsOf(t, problems) {
+  const named = problems.filter((p) => p.values?.rows?.length);
+  if (!named.length) return [];
+  const groups = groupsOf(t);
+  return named.flatMap((problem) =>
+    groups.flatMap((g, i) => {
+      const rows = g.rows.filter((k) => problem.values.rows.includes(k));
+      return rows.length ? [{ index: i + 1, id: g.id, rows, problem }] : [];
+    }),
+  );
+}
+
 /** One row by key, or null. */
 export const rowOf = (t, key) => rowsOf(t).find((r) => r.key === key) ?? null;
 

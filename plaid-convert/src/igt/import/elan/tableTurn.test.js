@@ -14,6 +14,7 @@ import { sessionProblems } from './session.js';
 import { readTextGrid } from './readTextGrid.js';
 import {
   applyTurn,
+  clashesOf,
   keepNoticed,
   noticedNow,
   personEntry,
@@ -23,6 +24,7 @@ import {
   sayOf,
   turnEntry,
   turnRequest,
+  undoClashes,
 } from './tableTurn.js';
 
 const B = BECOMES;
@@ -173,6 +175,40 @@ describe('a request', () => {
     ]);
     expect(got.refused ?? []).toEqual([]);
     expect(sessionProblems(tableSession(got.table))).toEqual([]);
+  });
+
+  it('finds the rows an answer gave one field, says why, and sets them back as they were', () => {
+    const t = tableOf([['a.eaf', eaf()]]);
+    const r = turnRequest(t);
+    const got = applyTurn(
+      t,
+      {
+        say: '',
+        set: {
+          [idOf(r, 'gl')]: { becomes: 'on every morpheme', name: 'pos' },
+          [idOf(r, 'ps')]: { becomes: 'on every morpheme', name: 'pos' },
+        },
+      },
+      r,
+    );
+    expect(got.set.map((x) => x.tier)).toEqual(['gl', 'ps']);
+    const clashes = clashesOf(got.table, got.set);
+    expect(clashes.map((x) => [rowsOf(t).find((y) => y.key === x.key).label, x.gave])).toEqual([
+      ['gl', 'on every morpheme'],
+      ['ps', 'on every morpheme'],
+    ]);
+    expect(clashes[0].why).toBe('gl, ps: one field, “pos”. Give all but one another field.');
+    const again = turnRequest(got.table, {
+      again: { keys: clashes.map((x) => x.key), refused: clashes },
+    });
+    expect(again.data.again.refused.map((x) => x.why)).toEqual([clashes[0].why, clashes[1].why]);
+    const { table, undone } = undoClashes(got.table, t, got.set);
+    expect(undone).toHaveLength(2);
+    expect([row(table, 'gl').becomes, row(table, 'ps').becomes]).toEqual([
+      row(t, 'gl').becomes,
+      row(t, 'ps').becomes,
+    ]);
+    expect(clashesOf(table, got.set)).toEqual([]);
   });
 
   it('takes an answer keyed by tier, as its schema asks, and the text of the sentences from their words', () => {

@@ -31,8 +31,10 @@ import {
   rowsOf,
   setRow,
   setTextFrom,
+  tableSession,
 } from './table.js';
-import { TEXT_FROM } from './session.js';
+import { sessionProblems, TEXT_FROM } from './session.js';
+import { formatMessage } from '../../../messages.js';
 
 /** The most characters of the assistant's sentence, as the schema says. */
 export const SAY_CHARS = 140;
@@ -102,7 +104,7 @@ The data:
 
 Each turn:
 - \`set\` has a key for each tier whose setting should change, its id (\`t3\`), with \`becomes\`, a value from its \`choices\`, every "not chosen" tier among them.
-- \`again\`, when given: your last answer left these tiers unset, or gave them a setting their place does not take now (\`refused\`: what you gave, and \`choicesNow\`). Set exactly those, each with a value from its \`choicesNow\`.
+- \`again\`, when given: your last answer left these tiers unset, or gave them a setting their place does not take now or the import refuses (\`refused\`: what you gave, \`why\` when the import refuses it, and \`choicesNow\`). Set exactly those, each with a value from its \`choicesNow\`, so that the reason no longer holds.
 - \`say\` is ONE short sentence of at most 20 words and 140 characters, in plain everyday words, in the language whose code is \`language\`. No dashes and no semicolons. Name a tier by its name, quoting at most one short example value of a word or two. Never advise on cleaning anything after the import. The page lists every setting your \`set\` makes, and any it could not make: never list them again, and never say you changed a tier your \`set\` does not change. When the person wrote to you, answer them in \`say\`.
 - \`asks\`: true when \`say\` asks the person a question, else false. The page shows \`say\` only where your \`set\` changes a tier or \`asks\` is true.
 - \`noticed\`: only when something in the examples truly looks like it will need cleaning after the import, such as pause marks standing as words ("<p:>"), markers wrapped around words ("<<pr>O>"), two languages mixed in one tier, or glosses that do not line up with their morphemes. Each is \`what\`, a few plain words in the language whose code is \`language\`, and \`example\`, one example value as it is written. Give what these examples show, or none. You cannot change the data yourself: never offer to, and never mention this list in \`say\`.
@@ -332,13 +334,14 @@ export function turnRequest(
         ? {
             again: {
               tiers: asked.map((r) => idOf.get(r.key)),
-              refused: (again.refused ?? []).flatMap(({ key, gave }) => {
+              refused: (again.refused ?? []).flatMap(({ key, gave, why }) => {
                 const r = asked.find((x) => x.key === key);
                 return r
                   ? [
                       {
                         tier: idOf.get(key),
                         gave,
+                        ...(why ? { why } : {}),
                         choicesNow: r.choices.map((c) => VALUE_OF[c]),
                       },
                     ]
@@ -514,6 +517,44 @@ export function applyTurn(t, reply, request) {
 }
 
 /** The conversation's entry for a turn of the assistant. */
+/**
+ * The rows among an answer's settings (applyTurn's \`set\`) that a problem of
+ * the table names, so Import would wait for them: two tiers given one field,
+ * say. Each is \`{key, gave, why}\`, \`gave\` the setting as the assistant
+ * wrote it and \`why\` the problem's English, for turnRequest's \`again\`.
+ */
+export function clashesOf(t, set) {
+  const gave = new Map(set.map((x) => [x.key, VALUE_OF[x.becomes]]));
+  if (!gave.size) return [];
+  const out = new Map();
+  for (const p of sessionProblems(tableSession(t))) {
+    for (const key of p.values?.rows ?? []) {
+      if (gave.has(key) && !out.has(key)) out.set(key, formatMessage(p));
+    }
+  }
+  return [...out].map(([key, why]) => ({ key, gave: gave.get(key), why }));
+}
+
+/**
+ * The table with the rows of \`set\` that still clash (clashesOf) as they
+ * were in \`before\`, the table before the turn: a row nobody had set is not
+ * chosen again. The assistant never leaves a row Import waits on for a
+ * reason a person must find. \`undone\` is their keys.
+ */
+export function undoClashes(t, before, set) {
+  const undone = clashesOf(t, set).map((c) => c.key);
+  if (!undone.length) return { table: t, undone };
+  const s = { ...t.set };
+  const by = { ...t.by };
+  for (const key of undone) {
+    if (before.set[key]) s[key] = before.set[key];
+    else delete s[key];
+    if (before.by[key]) by[key] = before.by[key];
+    else delete by[key];
+  }
+  return { table: { ...t, set: s, by }, undone };
+}
+
 export const turnEntry = ({ say, set, dropped = [] }) => ({
   by: 'assistant',
   say,

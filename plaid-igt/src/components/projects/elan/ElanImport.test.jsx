@@ -427,9 +427,15 @@ describe('the ELAN import', () => {
     expect(text()).toContain('“ge” needs a name.');
     expect(button('Import 1 document').disabled).toBe(true);
     // In Plaid says it too, beside the row's own line, in place of a
-    // preview.
-    expect(text().split('“ge” needs a name.')).toHaveLength(3);
+    // preview, and the Import card names it as a link to the row, not red.
+    expect(text().split('“ge” needs a name.')).toHaveLength(4);
     expect(text()).not.toContain('Nothing to show.');
+    const links = [...view.container.querySelectorAll('ul[aria-label="Tiers to change"] a')];
+    expect(links.map((a) => a.textContent)).toEqual(['Pattern 1: “ge” needs a name.']);
+    expect(links[0].closest('.text-destructive')).toBeNull();
+    await click(links[0]);
+    expect(tabNamed('Pattern 1').getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(becomes('ge'));
   });
 
   it('draws the Overview in one section for each top tier, folded past 25 rows but the one in the most files', async () => {
@@ -1300,6 +1306,36 @@ describe('the ELAN import with an assistant', () => {
     });
     expect(Object.keys(again.schema.properties.set.properties)).toEqual([utt]);
     await waitFor(() => chat()?.textContent.includes('Pattern 1:'));
+    expect(lineTexts()).toEqual(['Pattern 1: 1 tier set.']);
+  });
+
+  it('asks once more about two tiers it gave one field, with why, then sets them back as they were', async () => {
+    services.list = [ASSISTANT];
+    const clash = (data) => ({
+      say: '',
+      asks: false,
+      set: {
+        [tierId(data, 'utt')]: { becomes: 'sentences' },
+        [tierId(data, 'ft')]: { becomes: 'on every sentence', name: 'Notes' },
+        [tierId(data, 'nt')]: { becomes: 'on every sentence', name: 'Notes' },
+      },
+      noticed: [],
+    });
+    requests.answers.push(clash, clash);
+    await open();
+    await waitFor(() => chat()?.textContent.includes('Pattern 1:'));
+    expect(requests.list).toHaveLength(2);
+    const [, again] = requests.list;
+    const ft = tierId(again.data, 'ft');
+    const nt = tierId(again.data, 'nt');
+    expect(again.data.again.tiers).toEqual(expect.arrayContaining([ft, nt]));
+    const why = again.data.again.refused.find((x) => x.tier === ft).why;
+    expect(why).toContain('one field, “Notes”');
+    // Still one field: both are as the files set them, and nothing waits.
+    expect(becomes('ft').value).toBe('onSentence');
+    expect(nameBox('ft').value).toBe('ft');
+    expect(text()).not.toContain('one field');
+    expect(view.container.querySelector('ul[aria-label="Tiers to change"]')).toBeNull();
     expect(lineTexts()).toEqual(['Pattern 1: 1 tier set.']);
   });
 

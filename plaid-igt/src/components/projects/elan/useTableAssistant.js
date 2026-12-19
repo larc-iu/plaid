@@ -38,11 +38,13 @@ import { IGT_ASSISTANT } from '../assistant/adapter.js';
 import { BY, groupsOf, rowsOf, unchosenOf } from '@/import/elan/table';
 import {
   applyTurn,
+  clashesOf,
   keepNoticed,
   noticedNow,
   personEntry,
   turnEntry,
   turnRequest,
+  undoClashes,
 } from '@/import/elan/tableTurn';
 
 // The phases the service tells of its call (plaid-agent core/fill.py
@@ -166,6 +168,8 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       const group = groups.findIndex((g) => g.id === id);
       if (group < 0) return;
       const n = numberOf(id);
+      // The table before this turn, for the rows its answers leave clashing.
+      const before = latest.current;
       setReading({ id, files: groups[group].files, index, total: ids.length });
       setLines((ls) => ls.map((l) => (l.id === id ? { ...l, began: Date.now() } : l)));
       const ask = async (again) => {
@@ -247,6 +251,9 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       // Read on the table as it stands, other patterns' answers on it too.
       const now = latest.current;
       const mine = new Set(groupsOf(now).find((g) => g.id === id)?.rows ?? []);
+      // Rows it set that Import would wait on (two tiers given one field),
+      // asked about again with the reason.
+      const clashes = clashesOf(now, got.set);
       const left = [
         ...new Set([
           ...rowsOf(now)
@@ -257,12 +264,13 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
           ...got.refused
             .filter((x) => replied || rowsOf(now).find((r) => r.key === x.key)?.by !== BY.PERSON)
             .map((x) => x.key),
+          ...clashes.map((x) => x.key),
         ]),
       ];
       let second = null;
       if (left.length) {
         mark(id, n, { phase: 'again', chars: 0 });
-        second = await ask({ keys: left, refused: got.refused });
+        second = await ask({ keys: left, refused: [...got.refused, ...clashes] });
         if (second?.aborted || controller.signal.aborted) return;
       }
       const merged = second?.got
@@ -281,13 +289,26 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
             noticed: got.noticed,
           }
         : got;
+      // Rows still clashing go back to how they were before the turn, not
+      // chosen where nobody had set them, and count as to choose.
+      const settled = undoClashes(latest.current, before, merged.set);
+      if (settled.undone.length) {
+        latest.current = settled.table;
+        setTable(settled.table);
+      }
+      const undone = new Set(settled.undone);
       // The table as it stands, every answer of every pattern on it.
-      got = { ...merged, table: latest.current };
+      got = {
+        ...merged,
+        set: merged.set.filter((x) => !undone.has(x.key)),
+        table: latest.current,
+      };
       conversation.current = [...conversation.current, turnEntry(got)];
       setNoticed((byGroup) => keepNoticed(byGroup, got));
       mark(id, n, { phase: 'done', ended: Date.now() });
       // Each pattern done counts the rows of its own that the run has set so
       // far, by any turn, as the chat says them.
+      for (const k of undone) setKeys.delete(k);
       for (const x of got.set) setKeys.add(x.key);
       const rowsNow = new Map(groupsOf(got.table).map((g) => [g.id, new Set(g.rows)]));
       setLines((ls) =>
