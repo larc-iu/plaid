@@ -18,10 +18,10 @@
 // A point tier (TextTier) has nothing ELAN can hold, so it comes in as a tier
 // with no annotations, which the review lists and gives no role.
 //
-// SPEAKERS. A tier named "name@Speaker" (the .eaf convention, and how the
-// TextGrid export names a speaker's tiers) has that speaker as participant.
+// SPEAKERS. A TextGrid states none: a tier's name is its name whole, an "@"
+// in it included, and no tier has a speaker.
 
-import { EafError, baseTierName } from './readEaf.js';
+import { EafError } from './readEaf.js';
 import { decodeText } from '../../../ui/lib/textFile.js';
 import { message, msg } from '../../../messages.js';
 
@@ -151,14 +151,11 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
         's',
         msg('{file} is not a TextGrid Plaid can read: a tier name is missing.'),
       );
-      const at2 = name.lastIndexOf('@');
-      const participant = at2 > 0 ? name.slice(at2 + 1).trim() : '';
       // Praat allows two tiers of one name and a tier with none. A tier is
       // known by its name from here on, so each gets one of its own.
-      const base = (participant ? name.slice(0, at2) : name).trim() || `Tier ${t + 1}`;
-      const full = (b) => (participant ? `${b}@${participant}` : b);
-      let id = full(base);
-      for (let k = 2; names.has(id); k += 1) id = full(`${base} (${k})`);
+      const base = name.trim() || `Tier ${t + 1}`;
+      let id = base;
+      for (let k = 2; names.has(id); k += 1) id = `${base} (${k})`;
       names.add(id);
       next('n', msg('{file} is not a TextGrid Plaid can read: a tier start is missing.'));
       next('n', msg('{file} is not a TextGrid Plaid can read: a tier end is missing.'));
@@ -192,8 +189,8 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
       }
       tiers.push({
         id,
-        participant,
-        baseName: baseTierName(id, participant),
+        participant: '',
+        baseName: id,
         intervals: intervals.filter((iv) => iv.value.trim() !== ''),
       });
     }

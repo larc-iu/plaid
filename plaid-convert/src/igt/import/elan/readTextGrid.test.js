@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { readTextGrid, readTextGridFile } from './readTextGrid.js';
 import { EafError } from './readEaf.js';
 import { compareSchemas, validateRoles, ROLES } from './schema.js';
-import { presetRoles } from './session.js';
+import { adoptBatch, presetRoles, setRole } from '../../../../test/elanRoles.js';
 import { buildElanDocuments, matchMediaFiles } from './buildDocuments.js';
-import { adoptBatch, emptySession, sessionBuild, sessionProblems, setRole } from './session.js';
+import { emptySession, sessionBuild, sessionProblems } from './session.js';
 import { buildTextGrid } from '../../export/textgrid.js';
 import { makeFixtureDoc, makeAlignmentToken } from '../../export/testFixtures.js';
 import { english } from '../../../../test/english.js';
@@ -315,7 +315,7 @@ describe('readTextGrid', () => {
     ]);
   });
 
-  it('reads the speaker from a tier name', () => {
+  it('takes no speaker from a tier name: the format states none', () => {
     const tg = readTextGrid(
       longGrid(3, [
         ['Sentence@Ana', [[0, 1, 'hola']]],
@@ -325,9 +325,9 @@ describe('readTextGrid', () => {
       'two.TextGrid',
     );
     expect(tg.tiers.map((t) => [t.participant, t.baseName, t.parentRef])).toEqual([
-      ['Ana', 'Sentence', null],
-      ['Bo', 'Sentence', null],
-      ['Bo', 'Translation', null],
+      ['', 'Sentence@Ana', null],
+      ['', 'Sentence@Bo', null],
+      ['', 'Translation@Bo', null],
     ]);
   });
   it('reads back its own export as sentences, their times and their translation', () => {
@@ -369,13 +369,13 @@ describe('readTextGrid', () => {
       't.TextGrid',
     );
     expect(grid.tiers.map((t) => [t.id, t.participant, t.parentRef])).toEqual([
-      ['words@Ana', 'Ana', null],
-      ['words (2)@Ana', 'Ana', null],
+      ['words@Ana', '', null],
+      ['words@Ana (2)', '', null],
       ['Tier 3', '', null],
     ]);
     expect(compareSchemas([grid]).nodes.map((n) => n.tierIds)).toEqual([
       ['words@Ana'],
-      ['words (2)@Ana'],
+      ['words@Ana (2)'],
       ['Tier 3'],
     ]);
   });

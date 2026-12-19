@@ -222,7 +222,9 @@ key and saying how to answer, as `{"roles": {"value": {":utterance":
 A tier answered for the sentences then sets what its structure sets under
 it. A TextGrid states no tree, so each of its tiers is a top tier: one on
 the very intervals of the sentences can be answered `"sentenceField"`, and
-one inside them can be the sentences or `"off"`, never the words. A field is named after its tier's name, less the speaker the file
+one inside them can be the sentences or `"off"`, never the words. Nor
+does a TextGrid state speakers: a tier's name, an "@" in it included, is
+its name whole. A field is named after its tier's name, less the speaker the file
 declares for it, and a tier our own export named keeps its field's name.
 
 Where files differ there are more items. Tiers of one name and type under

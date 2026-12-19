@@ -192,8 +192,9 @@ export function readBackFiles(to, files) {
  * and each one-to-one tier with no annotations under the sentences, words or
  * morphemes is their field.
  *
- * TextGrid: every tier is a top tier. For each speaker the export writes the
- * sentences first, then the segments, then each line on the sentences' times.
+ * TextGrid: every tier is a top tier. For each speaker (the "@speaker" the
+ * export ends a tier's name with) it writes the sentences first, then the
+ * segments, then each line on the sentences' times.
  * The segments, inside the sentences, are left out: no tier of a TextGrid is
  * under another, so they cannot be read back as segments.
  */
@@ -203,7 +204,9 @@ export async function readBackChoices(from, files, choices, mint) {
     const seen = new Map();
     const answers = {};
     for (const i of roles.items) {
-      const speaker = (i.about.participants ?? []).join('\u0000');
+      // The export names a speaker's tiers "name@speaker".
+      const at = i.label.lastIndexOf('@');
+      const speaker = at > 0 ? i.label.slice(at + 1) : '';
       const n = seen.get(speaker) ?? 0;
       seen.set(speaker, n + 1);
       if (roles.value[i.key] != null) continue;
