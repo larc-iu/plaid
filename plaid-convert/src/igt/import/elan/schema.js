@@ -574,10 +574,11 @@ export function validateBatch(comparison, roles, { notChosen = null } = {}) {
   const inOrder = (names) => [...names].sort((a, b) => order.get(a) - order.get(b));
   // Each message by what it says, since each is made anew, with its files.
   const problems = new Map();
-  const add = (p, names) => {
+  const add = (p, names, rows = []) => {
     const key = JSON.stringify(p);
-    if (!problems.has(key)) problems.set(key, { problem: p, files: new Set() });
+    if (!problems.has(key)) problems.set(key, { problem: p, files: new Set(), rows: new Set() });
     for (const name of names) problems.get(key).files.add(name);
+    for (const row of rows) problems.get(key).rows.add(row);
   };
   const withoutSentences = [];
   for (const group of comparison.groups) {
@@ -595,7 +596,12 @@ export function validateBatch(comparison, roles, { notChosen = null } = {}) {
       files: group.files,
       blankIsEmpty: true,
     })) {
-      add(p, fileNames(group));
+      // The rows it names, so the line links to them (RP20 H2).
+      const tier = p.values?.tier;
+      const rows = tier
+        ? group.nodes.filter((n) => nodeLabel(n) === tier).map((n) => group.rowOf.get(n.key))
+        : [];
+      add(p, fileNames(group), rows.filter(Boolean));
     }
   }
   const total = comparison.files.length;
@@ -610,8 +616,9 @@ export function validateBatch(comparison, roles, { notChosen = null } = {}) {
       ),
     );
   }
-  for (const { problem, files } of problems.values()) {
-    out.push(files.size === total ? problem : problemIn(problem, inOrder(files), total));
+  for (const { problem, files, rows } of problems.values()) {
+    const p = files.size === total ? problem : problemIn(problem, inOrder(files), total);
+    out.push(rows.size ? message(p.message, { ...p.values, rows: [...rows] }) : p);
   }
   return out;
 }

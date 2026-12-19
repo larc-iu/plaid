@@ -355,6 +355,10 @@ describe('a batch whose files differ', () => {
       '"wd" is words, so its parent tier must be sentences. In 1 of 3 files: c.eaf.',
       '"ft" is a sentence field, so it must sit under the sentences. In 1 of 3 files: c.eaf.',
     ]);
+    // Each names its row, so the line links to it (RP20 H2).
+    expect(validateBatch(result, off)[1].values.rows).toEqual([
+      result.nodes.find((n) => n.label === 'wd' || n.baseName === 'wd')?.key ?? expect.any(String),
+    ]);
   });
 
   it('names that differ only in case or spacing: a row each, nothing joined by likeness', () => {
