@@ -190,7 +190,13 @@ export const CopyProjectCard = ({ project }) => {
       </CardContent>
 
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-md" showClose={!running}>
+        {/* One column no wider than the dialog, and a long document name in
+            the progress line broken where it must be: the line once pushed
+            the name box and the bar past the dialog's edge. */}
+        <DialogContent
+          className="max-w-md grid-cols-[minmax(0,1fr)] [overflow-wrap:anywhere]"
+          showClose={!running}
+        >
           <DialogHeader>
             <DialogTitle>{t('Copy project')}</DialogTitle>
           </DialogHeader>
