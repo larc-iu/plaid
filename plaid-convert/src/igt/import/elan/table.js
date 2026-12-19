@@ -36,6 +36,7 @@ import {
 } from './schema.js';
 import { defaultFieldName } from './buildDocuments.js';
 import { message } from '../../../messages.js';
+import { byCodePoint } from '../../view/order.js';
 import { nameKey } from '../../../ui/lib/nameKey.js';
 
 /** What a row can become. Plain ids, never text for a person. */
@@ -504,6 +505,15 @@ export function rowsOf(t) {
           .map((n) => n.key)
       : [],
   );
+  const tierByRef = new Map(files.flatMap((f) => f.tiers.map((x) => [refOf(f.fileName, x.id), x])));
+  const nameSpeakersOf = (row) => {
+    const named = (row.refs ?? []).map((ref) => tierByRef.get(ref)).filter((x) => x?.nameSpeaker);
+    if (!named.length) return null;
+    return {
+      speakers: [...new Set(named.map((x) => x.nameSpeaker.speaker))].sort(byCodePoint),
+      on: named.some((x) => x.participant),
+    };
+  };
   const labels = shownLabels(nodes);
   const out = nodes.map((row) => {
     const underAboveOn =
@@ -590,6 +600,9 @@ export function rowsOf(t) {
       // Set as its times offer it and its place does not: hung under the tier
       // that holds it (withTimesTree), as a top tier set so is.
       byTimes: byTimes.includes(value),
+      // The speakers its tiers' names gave ("f0@100Hz"), and whether they are
+      // read as speakers now: a person may turn it off (setSpeakerFromName).
+      nameSpeakers: nameSpeakersOf(row),
     };
   });
   // Every row set to Glosses fills one gloss field: the project's, else the
@@ -616,6 +629,27 @@ export function rowsOf(t) {
   }
   rowsCache.set(t, out);
   return out;
+}
+
+/**
+ * A row whose tiers' names gave their speakers ("f0@100Hz", RP15 H7) with
+ * those speakers read (`on`), or each tier one of no speaker, named whole.
+ * The row's key changes with it: what it was set to is not kept.
+ */
+export function setSpeakerFromName(t, key, on) {
+  const row = rowsOf(t).find((r) => r.key === key);
+  if (!row?.nameSpeakers) return t;
+  const refs = new Set(row.row.refs ?? []);
+  const files = t.session.files.map((f) => ({
+    ...f,
+    tiers: f.tiers.map((x) => {
+      if (!x.nameSpeaker || !refs.has(refOf(f.fileName, x.id))) return x;
+      return on
+        ? { ...x, participant: x.nameSpeaker.speaker, baseName: x.nameSpeaker.base }
+        : { ...x, participant: '', baseName: x.id };
+    }),
+  }));
+  return { ...t, session: adoptBatch(t.session, files) };
 }
 
 /**

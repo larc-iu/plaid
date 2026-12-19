@@ -60,6 +60,7 @@ import {
   rolesOf,
   rowsOf,
   setRoles,
+  setSpeakerFromName,
   setTextFrom,
   startTable,
   tableSession,
@@ -477,6 +478,28 @@ function reviewElan(source, answers, { mint }) {
   const problems = [];
   const notes = [];
   const name = answers.take('name', nameChoice(ELAN_PROJECT_NAME));
+  // A speaker read from a tier's name ("f0@100Hz", RP15 H7), as the row on
+  // screen shows it: answered false, the name is read whole, of no speaker.
+  const fromNames = rowsOf(t).filter((r) => r.nameSpeakers);
+  if (fromNames.length) {
+    const fromName = answers.take('speakerFromName', {
+      type: 'each',
+      label: message('Whether the text after "@" in each tier name is a speaker'),
+      items: fromNames.map(({ key, label, nameSpeakers }) => ({
+        key,
+        label,
+        about: { speakers: nameSpeakers.speakers },
+        options: [
+          { value: true, label: message('A speaker') },
+          { value: false, label: message('Part of the name') },
+        ],
+      })),
+      value: Object.fromEntries(fromNames.map((r) => [r.key, true])),
+    });
+    for (const { key } of fromNames) {
+      if (fromName[key] === false) t = setSpeakerFromName(t, key, false);
+    }
+  }
 
   // The rows as first read: the roles and names are given by their keys.
   const first = rowsOf(t);

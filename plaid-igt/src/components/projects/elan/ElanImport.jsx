@@ -853,6 +853,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               onFile={(name) => setView({ file: name, index: null })}
               onIndex={(i) => setView({ file: fileName, index: i })}
               onRow={onRow}
+              onNameSpeaker={tbl.setSpeakerFromName}
               onPoint={point}
               onJump={jump}
             />

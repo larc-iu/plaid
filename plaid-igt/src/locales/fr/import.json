@@ -487,5 +487,9 @@
   "{n, plural, one {# word has times of its own, which are not kept: Plaid keeps no times finer than the segments of a sentence.} other {# words have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.}}": "{n, plural, one {# mot a ses propres temps, qui ne sont pas gardés : Plaid ne garde aucun temps plus fin que les segments d’une phrase.} other {# mots ont leurs propres temps, qui ne sont pas gardés : Plaid ne garde aucun temps plus fin que les segments d’une phrase.}}",
   "{n, plural, one {# morpheme has times of its own, which are not kept: Plaid keeps no times finer than the segments of a sentence.} other {# morphemes have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.}}": "{n, plural, one {# morphème a ses propres temps, qui ne sont pas gardés : Plaid ne garde aucun temps plus fin que les segments d’une phrase.} other {# morphèmes ont leurs propres temps, qui ne sont pas gardés : Plaid ne garde aucun temps plus fin que les segments d’une phrase.}}",
   "{n, plural, one {# word time not kept} other {# word times not kept}}": "{n, plural, one {# temps de mot non gardé} other {# temps de mots non gardés}}",
-  "{n, plural, one {# morpheme time not kept} other {# morpheme times not kept}}": "{n, plural, one {# temps de morphème non gardé} other {# temps de morphèmes non gardés}}"
+  "{n, plural, one {# morpheme time not kept} other {# morpheme times not kept}}": "{n, plural, one {# temps de morphème non gardé} other {# temps de morphèmes non gardés}}",
+  "{n, plural, one {Speaker from the name after \"@\": {speakers}} other {Speakers from the names after \"@\": {speakers}}}": "{n, plural, one {Locuteur tiré du nom après « @ » : {speakers}} other {Locuteurs tirés des noms après « @ » : {speakers}}}",
+  "Whether the text after \"@\" in each tier name is a speaker": "Si le texte après « @ » dans le nom de chaque tier est un locuteur",
+  "A speaker": "Un locuteur",
+  "Part of the name": "Une partie du nom"
 }

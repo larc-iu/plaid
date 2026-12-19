@@ -10,6 +10,7 @@ import {
   BECOMES as B,
   rowsOf,
   setRow,
+  setSpeakerFromName,
   startTable,
   tableSession,
   timesLeftOut,
@@ -793,5 +794,47 @@ describe('the times of words and morphemes', () => {
         '3 morphemes have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.',
       ]),
     );
+  });
+});
+
+// RP15 H7: "f0@100Hz" reads "100Hz" as a speaker by the fixed rule, shown on
+// the row, and a person may turn it off so the tier is named whole.
+describe('a speaker read from a tier name', () => {
+  it('is shown on the row and can be turned off and on again', () => {
+    const grid = longGrid(4, [
+      [
+        'utterance',
+        [
+          [0, 2, 'la casa'],
+          [2, 4, 'el perro'],
+        ],
+      ],
+      [
+        'f0@100Hz',
+        [
+          [0, 2, '120'],
+          [2, 4, '180'],
+        ],
+      ],
+    ]);
+    let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [
+      readTextGrid(grid, 'f.TextGrid'),
+    ]);
+    const row = (label) => rowsOf(t).find((r) => r.label === label);
+    t = setRow(t, row('utterance').key, { becomes: B.SENTENCES });
+    expect(row('f0').nameSpeakers).toEqual({ speakers: ['100Hz'], on: true });
+    expect(row('utterance').nameSpeakers).toBeNull();
+    t = setSpeakerFromName(t, row('f0').key, false);
+    expect(row('f0')).toBeUndefined();
+    expect(row('f0@100Hz').nameSpeakers).toEqual({ speakers: ['100Hz'], on: false });
+    expect(row('f0@100Hz').choices).toContain(B.ON_SENTENCE);
+    expect(row('utterance').becomes).toBe(B.SENTENCES);
+    t = setRow(t, row('f0@100Hz').key, { becomes: B.ON_SENTENCE });
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
+    expect(doc.sentences.map((x) => Object.values(x.fields ?? {}))).toEqual([['120'], ['180']]);
+    t = setSpeakerFromName(t, row('f0@100Hz').key, true);
+    expect(row('f0').nameSpeakers).toEqual({ speakers: ['100Hz'], on: true });
   });
 });

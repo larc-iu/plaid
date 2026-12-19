@@ -11,6 +11,7 @@ import {
   keepToRow,
   leaveOutRest,
   setRow,
+  setSpeakerFromName,
   setTextFrom,
   startTable,
   tableSession,
@@ -153,6 +154,8 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
     removeMedia: (file) => setMediaFiles((prev) => prev.filter((f) => f !== file)),
     /** A person's setting of a row, `{becomes, name}`. */
     setRow: (key, value) => setTable((t) => setRow(t, key, value)),
+    /** A row's speakers from its tiers' names read, or not (RP15 H7). */
+    setSpeakerFromName: (key, on) => setTable((t) => setSpeakerFromName(t, key, on)),
     // A table in place of this one, as an assistant's turn makes it: its
     // settings and where its sentences take their text, the batch's files
     // staying as they are.

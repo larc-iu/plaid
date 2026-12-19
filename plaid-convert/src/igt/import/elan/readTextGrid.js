@@ -210,6 +210,7 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
         participant,
         baseName: own,
         points: kind !== 'IntervalTier',
+        nameSpeaker: participant ? { speaker: participant, base: own } : null,
         intervals: intervals.filter((iv) => iv.value.trim() !== ''),
       });
     }
@@ -241,6 +242,9 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
       typeRef: TYPE_TOP,
       parentRef: null,
       ...(tier.points ? { points: true } : {}),
+      // A speaker its name gave, which a person may turn off (table.js
+      // setSpeakerFromName).
+      ...(tier.nameSpeaker ? { nameSpeaker: tier.nameSpeaker } : {}),
       annotations: tier.intervals.map((iv) => ({
         id: `a${++seq}`,
         kind: 'alignable',

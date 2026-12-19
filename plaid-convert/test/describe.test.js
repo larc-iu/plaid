@@ -324,6 +324,23 @@ group('a changed answer does what the screen does with it', () => {
     expect(textOf(out)).toMatch(/The\s+fish\s+swim/);
   });
 
+  it('textgrid: a speaker read from a tier name is a choice, answered false the name is read whole', async () => {
+    const [lake] = ALL().textgrid;
+    const text = strFromU8(lake.bytes).replace('name = "translation"', 'name = "translation@en"');
+    const files = [{ ...lake, bytes: strToU8(text) }];
+    const described = await describe(files, { from: 'textgrid' });
+    const [key] = Object.keys(described.choices.speakerFromName.value);
+    expect(described.choices.speakerFromName.value).toEqual({ [key]: true });
+    expect(described.choices.speakerFromName.items[0].about.speakers).toEqual(['en']);
+    const off = await describe(files, {
+      from: 'textgrid',
+      choices: { speakerFromName: { value: { [key]: false } } },
+    });
+    const labels = off.choices.roles.items.map((i) => i.label);
+    expect(labels).toContain('translation@en');
+    expect(labels).not.toContain('translation');
+  });
+
   it('eaf: a sentence tier of ids takes its text from the words when told to', async () => {
     const slot = (i, ms) => `<TIME_SLOT TIME_SLOT_ID="t${i}" TIME_VALUE="${ms}"/>`;
     const aligned = (id, a, b, v) =>

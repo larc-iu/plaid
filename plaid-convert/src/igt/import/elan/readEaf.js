@@ -308,9 +308,13 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
       tier.participant = '';
       tier.baseName = tier.id;
     }
+    const fromName = tier.speakerFromName && !!tier.participant;
     delete tier.speakerFromName;
     const field = fieldNames.get(tier.participant ? tier.baseName : tier.id);
     if (field !== undefined) tier.baseName = field;
+    // A speaker its name gave, which a person may turn off (RP15 H7):
+    // the speaker and the name it had (table.js setSpeakerFromName).
+    if (fromName) tier.nameSpeaker = { speaker: tier.participant, base: tier.baseName };
   }
 
   // Our own exporter gives a document with no time placeholder times, so that
