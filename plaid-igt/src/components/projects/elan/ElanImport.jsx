@@ -8,7 +8,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, RefreshCw, Square } from 'lucide-react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useConfirm } from '@ui/components/shared/ConfirmProvider.jsx';
 import { Tabs, TabsList, TabsTrigger } from '@ui/components/ui/tabs';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { Button } from '@ui/components/ui/button';
@@ -29,6 +30,7 @@ import {
   unchosenOf,
 } from '@/import/elan/table';
 import { firstWith, sentencesOf, stretchOf } from '@/import/elan/stretch';
+import { byCodePoint } from '@/view/order';
 import { batchOpening, rowSamples } from '@/import/elan/samples';
 import { buildChanges } from '@/import/elan/changes';
 import { tierIdsIn } from '@/import/elan/schema';
@@ -238,6 +240,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     ready: at === 'table' && groups.length > 0,
   });
   const location = useLocation();
+  const navigate = useNavigate();
+  const confirm = useConfirm();
   // In a structure's tab, its file shown and that file's sentence.
   const [view, setView] = useState({ file: null, index: null });
   const toTab = (value, shown = { file: null, index: null }) => {
@@ -436,8 +440,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   }, [keptKey, run.status]);
   // Files chosen and not imported: a reload, a closed tab or a change of
   // language (which reloads the page) asks first, the browser's own
-  // question. Back and Forward move between the steps (`?step`), the files
-  // kept.
+  // question, and so does a link that leaves the import. Back and Forward
+  // move between the steps (`?step`), the files kept.
   const unsaved = !!tbl.files?.length && !run.running && run.status !== 'done';
   useEffect(() => {
     if (!unsaved) return undefined;
@@ -448,6 +452,36 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     window.addEventListener('beforeunload', ask);
     return () => window.removeEventListener('beforeunload', ask);
   }, [unsaved]);
+  // A link in the app that leaves the import (a breadcrumb, the menu) asks
+  // first, before the router sees the click. A link to the import's own
+  // address, a tab and a click that opens a new tab do not.
+  useEffect(() => {
+    if (!unsaved) return undefined;
+    const route = (u) => u.hash.replace(/\?.*$/, '');
+    const onClick = (e) => {
+      if (e.defaultPrevented || e.button !== 0) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const anchor = e.target?.closest?.('a[href]');
+      if (!anchor || anchor.getAttribute('role') === 'tab' || anchor.hasAttribute('download')) {
+        return;
+      }
+      const target = anchor.getAttribute('target');
+      if (target && target !== '_self') return;
+      const url = new URL(anchor.href, window.location.href);
+      const here = new URL(window.location.href);
+      if (url.origin !== here.origin || route(url) === route(here)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      confirm({
+        title: t('Leave import?'),
+        description: t('The files chosen and the settings made here are lost.'),
+        confirmLabel: t('Leave'),
+        destructive: true,
+      }).then((ok) => ok && navigate(url.hash.slice(1) || '/'));
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [unsaved, confirm, navigate]);
   // The rows not chosen yet, by pattern: Import waits for each.
   const unchosen = unchosenOf(tbl.table);
   const canRun =
@@ -564,6 +598,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               converting={conversion.converting}
               documents={tbl.build?.documents ?? null}
               imported={run.imported}
+              copies={run.copies}
               projectId={projectId}
               priorMode={run.priorMode}
               onPriorMode={run.setPriorMode}
@@ -574,6 +609,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               onStopConverting={conversion.stopConverting}
               recordMediaName={tbl.recordMediaName}
               onRecordMediaName={tbl.setRecordMediaName}
+              keepProperties={tbl.keepProperties}
+              onKeepProperties={tbl.setKeepProperties}
             />
           ) : (
             <FileDropZone
@@ -724,6 +761,31 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               </TabsList>
             </Tabs>
             {all && <OverviewNote structures={groups.length} files={tbl.files?.length ?? 0} />}
+            {/* Any file opened in its pattern's tab, found by name. */}
+            {all && groups.length > 1 && (
+              <select
+                aria-label={t('Open a file')}
+                className="mb-2 h-7 max-w-full rounded-md border bg-background px-1 text-[12.5px]"
+                value=""
+                onChange={(e) => {
+                  const name = e.target.value;
+                  const gi = groups.findIndex((g) => g.files.includes(name));
+                  if (gi >= 0) toTab(structureTab(gi), { file: name, index: null });
+                }}
+              >
+                <option value="" disabled>
+                  {t('Open a file')}
+                </option>
+                {groups
+                  .flatMap((g) => g.files)
+                  .sort(byCodePoint)
+                  .map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+              </select>
+            )}
             <ElanInElan
               rows={all ? rows : groupRows}
               speakers={all ? allSpeakers : (group?.speakers ?? {})}

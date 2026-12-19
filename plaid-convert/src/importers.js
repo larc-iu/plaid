@@ -65,7 +65,11 @@ import {
   tableSession,
 } from './igt/import/elan/table.js';
 import { ROLES } from './igt/import/elan/schema.js';
-import { matchMediaFiles, mixesTracks } from './igt/import/elan/buildDocuments.js';
+import {
+  headerPropertiesOf,
+  matchMediaFiles,
+  mixesTracks,
+} from './igt/import/elan/buildDocuments.js';
 import { planElanProject } from './igt/import/elan/plan.js';
 import { ingestLimitsFor } from './igt/import/ingestParts.js';
 import { readNativeArchive } from './igt/import/native/readArchive.js';
@@ -579,6 +583,16 @@ function reviewElan(source, answers, { mint }) {
     label: message('Record each recording’s file name in its document'),
     value: RECORD_MEDIA_NAME_BY_DEFAULT,
   });
+  const properties = headerPropertiesOf(source.parsed);
+  const keepProperties = properties.length
+    ? answers.take('keepProperties', {
+        type: 'bool',
+        label: message('Keep the files’ header properties as document fields: {names}', {
+          names: properties.join(', '),
+        }),
+        value: true,
+      })
+    : true;
 
   // Several recordings of one file are mixed into one in the browser
   // (OfflineAudioContext), which a converter has not: one of them is kept, or
@@ -621,7 +635,9 @@ function reviewElan(source, answers, { mint }) {
     notes.push(`No file names these recordings: ${media.unmatched.map((f) => f.name).join(', ')}`);
   }
 
-  const build = problems.length ? null : sessionBuild(s, { media, recordMediaName });
+  const build = problems.length
+    ? null
+    : sessionBuild(s, { media, recordMediaName, keepProperties });
   answers.settle(
     'textFrom',
     Object.fromEntries(

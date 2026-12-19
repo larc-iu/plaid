@@ -11,6 +11,7 @@ import { defaultIgnoredTokensSetup, storedIgnoredTokens } from '../../domain/igt
 import { DEFAULT_LINK_LABELS, linkLayerIds } from '../../domain/sentenceLinks.js';
 import { tm } from '@ui/lib/i18n.js';
 import { readElanTiers } from '@ui/domain/textDirection.js';
+import { priorImportsIn } from '../stamps.js';
 
 const role = (r) => ({ plaid: { role: r } });
 const scoped = (name, scope, extra = {}) => ({
@@ -299,7 +300,7 @@ describe('planElanAddition', () => {
     expect(readElanTiers(metadata)).toEqual(tiers);
   });
 
-  it('adds a copy beside it with no mark, a header property named like one dropped', () => {
+  it('adds a copy beside it with the mark of the document it copies, a header property named like one dropped', () => {
     const build = {
       ...BUILD,
       documents: [doc('a.eaf', 'Story', { metadata: { Source: 'n', importSource: 'x:a.eaf' } })],
@@ -312,8 +313,12 @@ describe('planElanAddition', () => {
     expect(plan.documents[0]).toMatchObject({
       name: 'Story',
       freeName: true,
-      metadata: { Source: 'n' },
+      metadata: { Source: 'n', importSource: 'd-old:a.eaf' },
     });
+    // Named as a copy by a later run, never taken for the document made.
+    const later = priorImportsIn([{ id: plan.documents[0].id, ...plan.documents[0] }]);
+    expect(later.find('a.eaf')).toBe(null);
+    expect(later.copiesOf('a.eaf').map((d) => d.name)).toEqual(['Story']);
     expect(plan.results).toMatchObject({ copied: 1, imported: 0 });
     expect(plan.deletedDocuments).toEqual([]);
   });

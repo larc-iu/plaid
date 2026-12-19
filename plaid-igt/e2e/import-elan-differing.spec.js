@@ -237,7 +237,9 @@ test('two kinds of file that differ under the words each get their own morphemes
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Leave out the rest' })).toBeVisible();
   await page.getByRole('button', { name: 'Leave out the rest' }).click();
-  await openTab(tab('s.eaf'));
+  // A file found by name opens in its pattern's tab.
+  await page.getByLabel('Open a file').selectOption('s.eaf');
+  await expect(tab('s.eaf')).toHaveAttribute('aria-selected', 'true');
   await expect(becomes(page, 'ph')).toHaveValue('out');
   await importAll(page, 2);
   const client = makeClient();

@@ -11,7 +11,7 @@ import { setRole } from '../../../../test/elanRoles.js';
 import { readEaf } from './readEaf.js';
 import { english } from '../../../../test/english.js';
 import { ROLES } from './schema.js';
-import { matchMediaFiles } from './buildDocuments.js';
+import { headerPropertiesOf, matchMediaFiles } from './buildDocuments.js';
 
 // What the import's session holds of the files, and what it builds once the
 // rows are set (the roles here as the table gives them, test/elanRoles.js).
@@ -158,6 +158,26 @@ describe('the build', () => {
       'no',
     ]);
     expect(english(build.warnings)).toEqual([]);
+  });
+
+  it('keeps the header properties as document fields, or leaves them out when asked', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"><PROPERTY NAME="lastUsedAnnotationId">1</PROPERTY><PROPERTY NAME="fr">Times New Roman</PROPERTY></HEADER>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="ts1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="ts2" TIME_VALUE="100"/></TIME_ORDER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="u1" TIME_SLOT_REF1="ts1" TIME_SLOT_REF2="ts2"><ANNOTATION_VALUE>hola</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`;
+    let s = adoptBatch(emptySession(), [readEaf(xml, 'p.eaf')]);
+    s = setRole(s, keyOf(s, 'tx'), ROLES.UTTERANCE);
+    expect(headerPropertiesOf(s.files)).toEqual(['fr']);
+    const media = matchMediaFiles(s.files, []);
+    expect(sessionBuild(s, { media }).documents[0].metadata).toMatchObject({
+      fr: 'Times New Roman',
+    });
+    expect(sessionBuild(s, { media, keepProperties: false }).documents[0].metadata.fr).toBe(
+      undefined,
+    );
   });
 
   it('finds a word in its sentence only as a whole word, else takes the text from the words', () => {

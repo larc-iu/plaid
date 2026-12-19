@@ -140,6 +140,27 @@ test('browser Back from the table goes to the Files step with the files kept, an
   }
 });
 
+test('a link that leaves the import asks first, and No keeps the files and settings', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('about:blank');
+  await seedAuth(page);
+  await openWizard(page, projectId);
+  await chooseFiles(page, [file('fifth.eaf', eaf('uno dos', ['uno', 'dos'], 'one two'))]);
+  await toTable(page);
+  await becomes(page, 'ft').selectOption('out');
+  const crumb = page.getByRole('navigation').getByRole('link').last();
+  await crumb.click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog.getByText('Leave import?')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(becomes(page, 'ft')).toHaveValue('out');
+  await crumb.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Leave' }).click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`));
+});
+
 test('scrolled, the Import card stays below the app’s header', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });

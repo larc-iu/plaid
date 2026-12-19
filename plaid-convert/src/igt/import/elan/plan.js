@@ -17,7 +17,7 @@
 
 import { requireMint } from '../mint.js';
 import { message } from '../../../messages.js';
-import { importStamp, withoutStamps } from '../stamps.js';
+import { importStamp } from '../stamps.js';
 import { withElanTiers } from '../../../ui/domain/textDirection.js';
 import {
   planNewFields,
@@ -126,11 +126,11 @@ function planDocuments(build, targets, out, { prior, priorMode, done, mint, plan
     }
     const { document, alignmentsSkipped } = planBuiltDocument(doc, targets, {
       name: doc.name,
-      // A copy's metadata is the file's own less any key named like one of
-      // the import's marks (an .eaf header property may be), which would let
-      // a later run take the copy for a document it made.
+      // A copy carries the mark of the document it copies, as a document
+      // copy does: a later run names it as a copy, never takes it for a
+      // document it made (stamps.js).
       metadata: copy
-        ? withoutStamps(doc.metadata)
+        ? importStamp(doc.metadata, doc.id, existing.id)
         : (id) => importStamp(withElanTiers(doc.metadata, doc.importTiers), doc.id, id),
       mint,
     });

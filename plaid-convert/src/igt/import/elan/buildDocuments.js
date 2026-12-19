@@ -148,6 +148,21 @@ const INTERNAL_PROPERTIES = new Set([
 ]);
 
 /**
+ * The HEADER properties of `files` a build keeps as document fields, by
+ * name, in the files' order: every one but the document's name and ELAN's
+ * own bookkeeping, and only where some file gives it a value.
+ */
+export const headerPropertiesOf = (files) => [
+  ...new Set(
+    (files ?? []).flatMap((eaf) =>
+      Object.entries(eaf.properties || {})
+        .filter(([key, value]) => key !== 'documentName' && !INTERNAL_PROPERTIES.has(key) && value)
+        .map(([key]) => key),
+    ),
+  ),
+];
+
+/**
  * Strip a leading and a trailing Leipzig joint from a morph form and read a
  * morph type off them.
  *
@@ -700,6 +715,8 @@ function orderUtterances(utterances) {
  * @param roles  {nodeKey: ROLES.*}
  * @param options {fieldNames: {nodeKey: string}, mediaByFile, recordMediaName: boolean,
  *   ignoredTokens}
+ *   keepProperties (default true) keeps the HEADER properties as document
+ *   fields (headerPropertiesOf), and
  *   recordMediaName (default true) records each recording's file name in a
  *   Media file metadata field. ignoredTokens is the stored ignored-tokens rule
  *   of the project the documents go into (null for a project that has none),
@@ -963,6 +980,7 @@ function buildGroup(files, nodes, roles, options = {}) {
   // The recording's original file name goes in a Media file metadata field
   // unless the person turns that off.
   const recordMediaName = options.recordMediaName !== false;
+  const keepProperties = options.keepProperties !== false;
   const ignoredTokens =
     options.ignoredTokens === undefined ? DEFAULT_IGNORED_TOKENS : options.ignoredTokens;
   const { byRole } = resolveMapping(nodes, roles);
@@ -2065,9 +2083,12 @@ function buildGroup(files, nodes, roles, options = {}) {
 
     // Document metadata: the HEADER properties, minus the one that is the name
     // and minus ELAN's own bookkeeping, which means nothing outside ELAN.
+    // Left out where the person chose so (keepProperties).
     const metadata = {};
     for (const [key, value] of Object.entries(eaf.properties || {})) {
-      if (key === 'documentName' || INTERNAL_PROPERTIES.has(key) || !value) continue;
+      if (!keepProperties || key === 'documentName' || INTERNAL_PROPERTIES.has(key) || !value) {
+        continue;
+      }
       metadata[key] = value;
     }
     if (recordMediaName && eaf.media.length) {

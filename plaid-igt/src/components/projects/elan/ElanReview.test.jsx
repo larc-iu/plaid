@@ -33,14 +33,15 @@ const rowOf = (name) =>
     .map((li) => li.textContent.replace(/\s+/g, ' ').trim())[0];
 
 describe('ElanFiles', () => {
-  it('says on each file what it becomes, and nests its recording under it', async () => {
+  it('says on each file its own count of tiers, and nests its recording under it', async () => {
     view = await renderComponent(
       <MemoryRouter>
         <ElanFiles {...base} />
       </MemoryRouter>,
     );
-    expect(rowOf('story.eaf')).toBe('story.eaf2 sentences');
-    expect(rowOf('song.eaf')).toBe('song.eaf1 sentencerecording not chosen');
+    // The file's count, which does not change with what becomes of it.
+    expect(rowOf('story.eaf')).toBe('story.eaf2 tiers');
+    expect(rowOf('song.eaf')).toBe('song.eaf2 tiersrecording not chosen');
     expect(rowOf('other.wav')).toContain('no annotation file names this file');
     // With no project to compare against, nothing claims to be new.
     expect(view.container.textContent).not.toContain('new');
@@ -55,13 +56,17 @@ describe('ElanFiles', () => {
         <ElanFiles
           {...base}
           imported={imported}
+          copies={new Map([['story.eaf', [{ id: 'd2', name: 'Story (2)' }]]])}
           projectId="p1"
           priorMode="skip"
           onPriorMode={(m) => picked.push(m)}
         />
       </MemoryRouter>,
     );
-    expect(rowOf('story.eaf')).toContain('in this project as Story');
+    // On a line of its own under the file, with the copies no import replaces.
+    expect(rowOf('in this project as Story')).toBe(
+      'in this project as Storyand a copy, which is not replaced: Story (2)',
+    );
     expect(view.container.querySelector('a[href="/projects/p1/documents/d1"]')).not.toBeNull();
     expect(rowOf('song.eaf')).not.toContain('in this project');
     expect(rowOf('story.wav')).toContain('added to the document');

@@ -12,10 +12,10 @@ import { AudioLines, FileText, Film, Plus, X } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { Progress } from '@ui/components/ui/progress';
 import { formatBytes } from '@/utils/formatBytes';
-import { t, tx } from '@ui/lib/i18n.js';
+import { listOf, t, tx } from '@ui/lib/i18n.js';
 import { conversionNeed, conversionNote, estimateMp3Bytes } from '@/domain/media/transcodeToMp3';
 import { FALLBACK_RATE, SMALL_RATE, mixBytes, mixRate } from '@/domain/media/mixdown';
-import { mixesTracks } from '@/import/elan/buildDocuments';
+import { headerPropertiesOf, mixesTracks } from '@/import/elan/buildDocuments';
 import { Panel } from '../ImportPanels.jsx';
 import { ElanSection } from './ElanSection.jsx';
 
@@ -97,8 +97,12 @@ const PRIOR_MODES = [
  * @param imported    Map<.eaf file name, the project's document> for files an
  *                    earlier run finished. Null where there is no project yet,
  *                    and then no row says "new" either.
+ * @param copies      Map<.eaf file name, documents> of the copies of those
+ *                    documents in the project, which no import replaces
  * @param recordMediaName  whether each recording's file name goes in a Media
  *                    file metadata field, and onRecordMediaName to change it
+ * @param keepProperties  whether the files' HEADER properties become document
+ *                    fields, and onKeepProperties to change it
  * @param sampleRates Map<File, Hz|null>, for the size a mix comes to
  * @param mixQuality  'full' or 'small', the quality of a mix of several
  *                    recordings on one document, and onMixQuality to change it
@@ -116,6 +120,7 @@ export const ElanFiles = ({
   converting = null,
   documents = null,
   imported = null,
+  copies = null,
   projectId = null,
   priorMode = 'skip',
   onPriorMode = null,
@@ -126,6 +131,8 @@ export const ElanFiles = ({
   onStopConverting = null,
   recordMediaName = true,
   onRecordMediaName = null,
+  keepProperties = true,
+  onKeepProperties = null,
   sampleRates = null,
   mixQuality = 'full',
   onMixQuality = null,
@@ -190,6 +197,8 @@ export const ElanFiles = ({
   const eafs = files || [];
   const listed = showAll ? eafs : eafs.slice(0, LIST_LIMIT);
   const importedCount = imported ? eafs.filter((f) => imported.has(f.fileName)).length : 0;
+  // The header properties the files give values, each a document field.
+  const properties = headerPropertiesOf(eafs);
   // The Media file field is a choice only once a recording goes with a file.
   const namesRecording = matched.size > 0 && eafs.some((f) => f.media?.length);
 
@@ -292,17 +301,10 @@ export const ElanFiles = ({
                   name={eaf.fileName}
                   onRemove={editable && onRemoveEaf ? () => onRemoveEaf(eaf.fileName) : null}
                 >
-                  {doc ? (
-                    <span className={TONES.muted}>
-                      {t('{n, plural, one {# sentence} other {# sentences}}', {
-                        n: doc.sentences.length,
-                      })}
-                    </span>
-                  ) : (
-                    <span className={TONES.muted}>
-                      {t('{n, plural, one {# tier} other {# tiers}}', { n: eaf.tiers.length })}
-                    </span>
-                  )}
+                  {/* The file's own count, whatever becomes of it. */}
+                  <span className={TONES.muted}>
+                    {t('{n, plural, one {# tier} other {# tiers}}', { n: eaf.tiers.length })}
+                  </span>
                   {!recording && named && !several && (
                     <span className={TONES.muted}>{t('recording not chosen')}</span>
                   )}
@@ -313,22 +315,39 @@ export const ElanFiles = ({
                       })}
                     </span>
                   )}
-                  {existing && (
-                    <span className={TONES.warn}>
-                      {tx('in this project as <a>{name}</a>', {
-                        name: existing.name,
-                        a: (c) => (
-                          <Link
-                            to={`/projects/${projectId}/documents/${existing.id}`}
-                            className="underline underline-offset-2"
-                          >
-                            {c}
-                          </Link>
-                        ),
-                      })}
-                    </span>
-                  )}
                 </Row>
+                {/* What the project holds of the file, on a line of its own
+                    under it, the same in every row. */}
+                {(existing || copies?.get(eaf.fileName)) && (
+                  <li className="flex flex-wrap gap-x-2 pb-1 ps-6 text-xs">
+                    {existing && (
+                      <span className={TONES.warn}>
+                        {tx('in this project as <a>{name}</a>', {
+                          name: existing.name,
+                          a: (c) => (
+                            <Link
+                              to={`/projects/${projectId}/documents/${existing.id}`}
+                              className="underline underline-offset-2"
+                            >
+                              {c}
+                            </Link>
+                          ),
+                        })}
+                      </span>
+                    )}
+                    {copies?.get(eaf.fileName) && (
+                      <span className={TONES.muted}>
+                        {t(
+                          '{n, plural, one {and a copy, which is not replaced: {names}} other {and # copies, which are not replaced: {names}}}',
+                          {
+                            n: copies.get(eaf.fileName).length,
+                            names: listOf(copies.get(eaf.fileName).map((d) => d.name)),
+                          },
+                        )}
+                      </span>
+                    )}
+                  </li>
+                )}
                 {several
                   ? several.map((tr, at) =>
                       !tr.file
@@ -432,6 +451,21 @@ export const ElanFiles = ({
             onChange={(e) => onRecordMediaName(e.target.checked)}
           />
           {t('Keep each recording’s file name in a Media file field')}
+        </label>
+      )}
+
+      {properties.length > 0 && onKeepProperties && (
+        <label className="flex cursor-pointer items-start gap-2 text-xs">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            disabled={!editable}
+            checked={keepProperties}
+            onChange={(e) => onKeepProperties(e.target.checked)}
+          />
+          {t('Keep the files’ header properties as document fields: {names}', {
+            names: listOf(properties),
+          })}
         </label>
       )}
 

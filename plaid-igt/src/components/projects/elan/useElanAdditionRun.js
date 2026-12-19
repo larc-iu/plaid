@@ -77,6 +77,17 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
       )
     : null;
 
+  // The copies of those documents in the project, by .eaf file name, which
+  // no import replaces: said beside the file.
+  const copies = prior
+    ? new Map(
+        (files ?? []).flatMap((eaf) => {
+          const list = prior.copiesOf?.(eaf.fileName) ?? [];
+          return list.length ? [[eaf.fileName, list]] : [];
+        }),
+      )
+    : null;
+
   // Which of those documents were edited in Plaid since the import made
   // them, by document id: a document whose newest audit entry is not the one
   // that made it. Read only while Replace is chosen, which deletes them.
@@ -246,6 +257,8 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
     runError,
     results,
     imported,
+    /** The copies of the documents of files imported before, by file name. */
+    copies,
     /** Whether each document Replace would delete was edited since its import, by id, once read. */
     edited,
     priorMode,

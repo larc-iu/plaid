@@ -202,13 +202,20 @@ function sharedFields(s) {
  *
  * @param options.recordMediaName  write the recording's name the file gives
  *   into each document's metadata.
+ * @param options.keepProperties  keep the files' HEADER properties as
+ *   document fields (buildDocuments.js headerPropertiesOf).
  * @param options.ignoredTokens  the stored ignored-tokens rule of the project
  *   the documents go into, which makes the words of an utterance no tier
  *   divides. Left out, the rule a new project starts with.
  */
 export function sessionBuild(
   s,
-  { media, recordMediaName = RECORD_MEDIA_NAME_BY_DEFAULT, ignoredTokens = undefined },
+  {
+    media,
+    recordMediaName = RECORD_MEDIA_NAME_BY_DEFAULT,
+    keepProperties = true,
+    ignoredTokens = undefined,
+  },
 ) {
   if (!s.files || !s.comparison || sessionProblems(s).length) return null;
   const options = {
@@ -216,6 +223,7 @@ export function sessionBuild(
     mediaByFile: media.byFile,
     mediaTracks: media.tracks,
     recordMediaName,
+    keepProperties,
     ignoredTokens,
     notChosen: notChosenOf(s),
   };

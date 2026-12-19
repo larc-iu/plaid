@@ -52,6 +52,8 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
   // The recording being converted to PCM WAV, by name, or null.
   const [decoding, setDecoding] = useState(null);
   const [recordMediaName, setRecordMediaName] = useState(RECORD_MEDIA_NAME_BY_DEFAULT);
+  // Whether the files' HEADER properties become document fields.
+  const [keepProperties, setKeepProperties] = useState(true);
 
   // The files an earlier import brought in that this one keeps, by name:
   // listed with the files, out of the table, the preview and the counts.
@@ -72,15 +74,17 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
   // second. `building` while it is behind the table.
   const settled = useDeferredValue(session);
   const build = useMemo(
-    () => buildOf(settled, { media, recordMediaName, ignoredTokens }),
-    [settled, media, recordMediaName, ignoredTokens],
+    () => buildOf(settled, { media, recordMediaName, keepProperties, ignoredTokens }),
+    [settled, media, recordMediaName, keepProperties, ignoredTokens],
   );
   // The preview's file, built alone at once on every choice.
   const [previewFile, setPreviewFile] = useState(null);
   const preview = useMemo(
     () =>
-      previewFile ? buildOf(session, { media, recordMediaName, ignoredTokens }, previewFile) : null,
-    [session, previewFile, media, recordMediaName, ignoredTokens],
+      previewFile
+        ? buildOf(session, { media, recordMediaName, keepProperties, ignoredTokens }, previewFile)
+        : null,
+    [session, previewFile, media, recordMediaName, keepProperties, ignoredTokens],
   );
 
   /**
@@ -135,6 +139,8 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
     decoding,
     recordMediaName,
     setRecordMediaName,
+    keepProperties,
+    setKeepProperties,
     session,
     build,
     building: settled !== session,
