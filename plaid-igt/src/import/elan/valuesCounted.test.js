@@ -1,5 +1,6 @@
 // Every value of a tier kept as a field is imported or counted (RP16 H3).
-// Over the real sets: each file alone, its sentences on its top tier with
+// Over the real sets, .eaf files and TextGrids: each file alone, its
+// sentences on its top tier with
 // the most tiers under it, and every other tier kept where its place allows
 // (the words, the morphemes, else a value on each sentence, word or
 // morpheme, each its own field). Per tier kept as a field, the values in the
@@ -12,6 +13,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fixture, haveFixture } from '../../test/fixturesDir.js';
 import { readEaf } from '../../../../plaid-convert/src/igt/import/elan/readEaf.js';
+import { readTextGridFile } from '../../../../plaid-convert/src/igt/import/elan/readTextGrid.js';
 import {
   addFiles,
   BECOMES as B,
@@ -20,7 +22,10 @@ import {
   startTable,
   tableSession,
 } from '../../../../plaid-convert/src/igt/import/elan/table.js';
-import { sessionBuild } from '../../../../plaid-convert/src/igt/import/elan/session.js';
+import {
+  sessionBuild,
+  sessionProblems,
+} from '../../../../plaid-convert/src/igt/import/elan/session.js';
 
 const SETS = ['realdata/doreco-eaf', 'realdata/raw/doreco-more', 'realdata/github-eaf'];
 const LIMIT = Number(process.env.VALUES_COUNTED_FILES ?? 400);
@@ -34,7 +39,7 @@ const eafsUnder = (dir) => {
     for (const name of readdirSync(d).sort()) {
       const p = join(d, name);
       if (statSync(p).isDirectory()) walk(p);
-      else if (/\.eaf$/i.test(name)) out.push(p);
+      else if (/\.(eaf|textgrid)$/i.test(name)) out.push(p);
     }
   };
   walk(dir);
@@ -53,6 +58,28 @@ function keptAll(parsed) {
     .sort((a, b) => under(b.key) - under(a.key))[0];
   if (!top) return null;
   t = setRow(t, top.key, { becomes: B.SENTENCES });
+  // A TextGrid states no tree: its words and morphemes by DoReCo's names
+  // (a test may go by names), then each other tier the deepest value its
+  // times offer.
+  if (parsed.textGrid) {
+    for (const [re, becomes] of [
+      [/^wd(@|$)/, B.WORDS],
+      [/^mb(@|$)/, B.MORPHEMES],
+    ]) {
+      for (const { key } of rowsOf(t)) {
+        const r = rowsOf(t).find((x) => x.key === key);
+        if (re.test(r.label) && r.becomes == null && r.choices.includes(becomes))
+          t = setRow(t, key, { becomes });
+      }
+    }
+    for (const { key } of rowsOf(t)) {
+      const r = rowsOf(t).find((x) => x.key === key);
+      if (r.becomes != null) continue;
+      const becomes =
+        [B.ON_MORPHEME, B.ON_WORD, B.ON_SENTENCE].find((c) => r.choices.includes(c)) ?? B.OUT;
+      t = setRow(t, key, FIELD.has(becomes) ? { becomes, name: `f:${key}` } : { becomes });
+    }
+  }
   for (let pass = 0; pass < 6; pass += 1) {
     let changed = false;
     for (const { key } of rowsOf(t)) {
@@ -99,14 +126,17 @@ const files = SETS.flatMap((s) => (haveFixture(fixture(s)) ? eafsUnder(fixture(s
 );
 
 describe.skipIf(!files.length)('every value of a field tier', () => {
-  it('is imported or counted, over the real sets', () => {
+  it('is imported or counted, over the real sets', async () => {
     const gaps = [];
     let tiersChecked = 0;
     let refused = 0;
     for (const path of files) {
       let parsed;
       try {
-        parsed = readEaf(readFileSync(path, 'utf8'), path.split('/').pop());
+        const name = path.split('/').pop();
+        parsed = /\.textgrid$/i.test(name)
+          ? await readTextGridFile(new File([readFileSync(path)], name))
+          : readEaf(readFileSync(path, 'utf8'), name);
       } catch {
         continue;
       }
@@ -121,6 +151,10 @@ describe.skipIf(!files.length)('every value of a field tier', () => {
       }
       const doc = build?.documents?.[0];
       if (!doc) {
+        if (process.env.VALUES_COUNTED_WHY)
+          process.stderr.write(
+            `refused ${path.split('/').pop()}: ${JSON.stringify(sessionProblems(tableSession(t)).map((p) => p.message))}\n`,
+          );
         refused += 1;
         continue;
       }
@@ -152,10 +186,21 @@ describe.skipIf(!files.length)('every value of a field tier', () => {
               0,
             )
           : 0;
+        // A tier of the row its setting by times does not fit, left out
+        // (table.js timesPlan) and counted by its own name.
+        const ids = new Set(tiers.map((x) => x.id));
+        const byTimes = (build.stats.skipped ?? [])
+          .filter((x) => x.tiers.length === 1 && ids.has(x.tiers[0]) && x.label === x.tiers[0])
+          .reduce((n, x) => n + x.values, 0);
         const counted =
-          countedOf(doc, ['leftOut', 'onTwoSentences', 'strayAnnotations'], r.label) + under;
+          countedOf(doc, ['leftOut', 'onTwoSentences', 'strayAnnotations'], r.label) +
+          under +
+          byTimes;
         const joined = countedOf(doc, ['severalJoined'], r.label);
-        // A place of values joined holds two or more of them.
+        // A place of values joined holds two or more of them and is one
+        // value imported, counted once as joined: the file holds at least
+        // imported + counted + joined values, exactly so only where every
+        // such place joins two. Hence "<=" there.
         const ok = joined ? got + counted + joined <= inFile : got + counted === inFile;
         if (!ok)
           gaps.push(
@@ -164,7 +209,7 @@ describe.skipIf(!files.length)('every value of a field tier', () => {
       }
     }
     process.stderr.write(
-      `values counted: ${tiersChecked} field tiers of ${files.length} files, ${refused} built nothing\n`,
+      `values counted: ${tiersChecked} field tiers of ${files.length} files (${files.filter((f) => /\.textgrid$/i.test(f)).length} TextGrids), ${refused} built nothing\n`,
     );
     expect(tiersChecked).toBeGreaterThan(0);
     expect(gaps).toEqual([]);
