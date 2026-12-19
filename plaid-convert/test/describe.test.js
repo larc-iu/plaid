@@ -359,7 +359,10 @@ group('a changed answer does what the screen does with it', () => {
       described.choices,
     );
     const words = await importWithoutServer(files, { from: 'eaf', choices: given });
-    expect(words.notRead).toEqual([]);
+    // The words' own times, which Plaid does not keep, are all it says.
+    expect(words.notRead.flatMap((x) => x.details.map((d) => d.values.change.kind))).toEqual([
+      'wordTimes',
+    ]);
     const out = await convert(files, { from: 'eaf', to: 'plaintext', choices: given });
     expect(textOf(out)).toMatch(/ko\s+lotupa\s+seri/);
     // The ids are kept as a sentence field, named after their tier unless

@@ -880,6 +880,8 @@ export function buildElanBatch(comparison, roles, options = {}) {
       words: sum('words'),
       morphemes: sum('morphemes'),
       alignments: sum('alignments'),
+      wordTimes: sum('wordTimes'),
+      morphTimes: sum('morphTimes'),
       textSource,
       keptReplaced: {
         values: stats.reduce((n, s) => n + s.keptReplaced.values, 0),
@@ -1058,6 +1060,9 @@ function buildGroup(files, nodes, roles, options = {}) {
     words: 0,
     morphemes: 0,
     alignments: 0,
+    // Words and morphemes whose own times are not kept.
+    wordTimes: 0,
+    morphTimes: 0,
     speakers: new Set(),
     // Each sentence tier's sentences, how many of them take their text from
     // their words, and the files of those.
@@ -1732,6 +1737,10 @@ function buildGroup(files, nodes, roles, options = {}) {
     const alignmentUtterances = [];
     // Time segments whose text is not in their sentence's, said once.
     let unplacedSegments = 0;
+    // Words and morphemes imported from a tier with times of its own, whose
+    // times are not kept, said once each.
+    let wordTimes = 0;
+    let morphTimes = 0;
     // Sentences of a time-aligned annotation whose slot holds no time.
     let untimed = 0;
     const pushAlignment = (si, a) => {
@@ -1952,6 +1961,9 @@ function buildGroup(files, nodes, roles, options = {}) {
         if (!span || span.beginU16 >= span.endU16) return;
         const ann = wordAnns[wi] ?? null;
         const annTier = ann ? (tierOfAnnotation.get(ann.id) ?? piece.tier) : piece.tier;
+        // A word with times of its own: Plaid keeps no times finer than a
+        // sentence's segments, so they are counted (RP15 H1, RP16 H4).
+        if (ann && ann.beginMs != null && ann.endMs != null && timedTier(annTier)) wordTimes += 1;
         const wordFields = {};
         if (ann) {
           for (const node of wordFieldNodes) {
@@ -1968,6 +1980,7 @@ function buildGroup(files, nodes, roles, options = {}) {
         const morphAnns = ann ? childrenOn(ann, annTier, morphNodes) : [];
         const read = morphAnns.map((mAnn) => {
           const mTier = tierOfAnnotation.get(mAnn.id) ?? annTier;
+          if (mAnn.beginMs != null && mAnn.endMs != null && timedTier(mTier)) morphTimes += 1;
           // A morph type tier names the type (FLEx's own words, "suffix"),
           // and the markers that type writes come off the form. Without one,
           // or with a type FLEx does not have, the markers say what they can.
@@ -2065,6 +2078,30 @@ function buildGroup(files, nodes, roles, options = {}) {
           ),
           CHANGE.BAD_TIMES,
           { n: untimed },
+        ),
+      );
+    }
+    if (wordTimes) {
+      docWarnings.push(
+        change(
+          message(
+            '{n, plural, one {# word has times of its own, which are not kept: Plaid keeps no times finer than the segments of a sentence.} other {# words have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.}}',
+            { n: wordTimes },
+          ),
+          CHANGE.WORD_TIMES,
+          { n: wordTimes },
+        ),
+      );
+    }
+    if (morphTimes) {
+      docWarnings.push(
+        change(
+          message(
+            '{n, plural, one {# morpheme has times of its own, which are not kept: Plaid keeps no times finer than the segments of a sentence.} other {# morphemes have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.}}',
+            { n: morphTimes },
+          ),
+          CHANGE.MORPHEME_TIMES,
+          { n: morphTimes },
         ),
       );
     }
@@ -2216,6 +2253,8 @@ function buildGroup(files, nodes, roles, options = {}) {
       );
     }
     stats.alignments += kept.length;
+    stats.wordTimes += wordTimes;
+    stats.morphTimes += morphTimes;
     const composed = composeOnEdges(
       body,
       [...sentences, ...words, ...kept].flatMap((t) => [t.begin, t.end]),

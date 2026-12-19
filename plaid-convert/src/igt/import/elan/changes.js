@@ -26,6 +26,8 @@ export const CHANGE = Object.freeze({
   RESPELLED: 'respelled',
   ALIGNED_BY_POSITION: 'alignedByPosition',
   UNPLACED_SEGMENTS: 'unplacedSegments',
+  WORD_TIMES: 'wordTimes',
+  MORPHEME_TIMES: 'morphemeTimes',
   BAD_TIMES: 'badTimes',
   PLACEHOLDER_TIMES: 'placeholderTimes',
   ANNOTATORS: 'annotators',

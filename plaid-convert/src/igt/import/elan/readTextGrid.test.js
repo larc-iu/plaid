@@ -754,3 +754,44 @@ describe('a point tier', () => {
     expect(doc.sentences.map((x) => x.fields?.tones)).toEqual(['H* L%', 'H*']);
   });
 });
+
+// RP15 H1, RP16 H4: the times of words and morphemes of a tier with times
+// of their own are not kept, and counted.
+describe('the times of words and morphemes', () => {
+  it('are counted as not kept, in Changes and in the build', () => {
+    const grid = longGrid(3, [
+      ['tx', [[0, 2, 'la casa']]],
+      [
+        'wd',
+        [
+          [0, 1, 'la'],
+          [1, 2, 'casa'],
+        ],
+      ],
+      [
+        'mb',
+        [
+          [0, 1, 'la'],
+          [1, 1.5, 'cas'],
+          [1.5, 2, 'a'],
+        ],
+      ],
+    ]);
+    let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [
+      readTextGrid(grid, 'h.TextGrid'),
+    ]);
+    const key = (label) => rowsOf(t).find((r) => r.label === label).key;
+    t = setRow(t, key('tx'), { becomes: B.SENTENCES });
+    t = setRow(t, key('wd'), { becomes: B.WORDS });
+    t = setRow(t, key('mb'), { becomes: B.MORPHEMES });
+    const s = tableSession(t);
+    const built = sessionBuild(s, { media: matchMediaFiles(s.files, []) });
+    expect([built.stats.wordTimes, built.stats.morphTimes]).toEqual([2, 3]);
+    expect(built.documents[0].warnings.map(english)).toEqual(
+      expect.arrayContaining([
+        '2 words have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.',
+        '3 morphemes have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.',
+      ]),
+    );
+  });
+});

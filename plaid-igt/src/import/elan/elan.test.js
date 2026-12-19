@@ -3388,7 +3388,10 @@ describe('the rules that place a time-aligned child', () => {
     const doc = buildFrom([[xml, 'x.eaf']]).build.documents[0];
     expect(wordsOf(doc)).toEqual(['los', 'perros', 'corren']);
     expect(doc.words.map((w) => w.fields.G)).toEqual(['g-los', 'g-perros', 'g-corren']);
-    expect(doc.warnings).toEqual([]);
+    // The words' own times, which Plaid does not keep, are all it says.
+    expect(doc.warnings).toEqual([
+      expect.stringMatching(/times of (its|their) own, which are not kept/),
+    ]);
   });
 
   it('places a child whose end slot is past its parent in no parent, and says so', () => {
@@ -3553,7 +3556,10 @@ describe('finding the parent of a time-aligned child', () => {
     expect(doc.words.map((w) => [doc.body.slice(w.begin, w.end), w.sentenceIndex])).toEqual([
       ['bb', 1],
     ]);
-    expect(doc.warnings).toEqual([]);
+    // The words' own times, which Plaid does not keep, are all it says.
+    expect(doc.warnings).toEqual([
+      expect.stringMatching(/times of (its|their) own, which are not kept/),
+    ]);
   });
 
   it('finds parents listed out of time order in the file', () => {
@@ -3581,7 +3587,10 @@ describe('finding the parent of a time-aligned child', () => {
     expect(doc.words.map((w) => [doc.body.slice(w.begin, w.end), w.sentenceIndex])).toEqual([
       ['bb', 1],
     ]);
-    expect(doc.warnings).toEqual([]);
+    // The words' own times, which Plaid does not keep, are all it says.
+    expect(doc.warnings).toEqual([
+      expect.stringMatching(/times of (its|their) own, which are not kept/),
+    ]);
   });
 
   it('finds parents with no times listed out of slot order in the file', () => {

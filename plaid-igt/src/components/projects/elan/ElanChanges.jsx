@@ -66,6 +66,10 @@ const LINE = {
     t('{n, plural, one {# time segment not imported} other {# time segments not imported}}', {
       n,
     }),
+  [CHANGE.WORD_TIMES]: (n) =>
+    t('{n, plural, one {# word time not kept} other {# word times not kept}}', { n }),
+  [CHANGE.MORPHEME_TIMES]: (n) =>
+    t('{n, plural, one {# morpheme time not kept} other {# morpheme times not kept}}', { n }),
   [CHANGE.BAD_TIMES]: (n) =>
     t('{n, plural, one {# invalid time not imported} other {# invalid times not imported}}', {
       n,
