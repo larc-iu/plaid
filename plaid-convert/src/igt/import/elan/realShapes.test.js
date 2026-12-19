@@ -136,3 +136,38 @@ describe('the news file’s Word tier under a chain of subdivisions (RP20 H4)', 
     });
   }
 });
+
+describe('a second gloss tier on the very times of the signs (RP20 H5, LSE’s shape)', () => {
+  const lse = () => {
+    const ref = [];
+    const md = [];
+    const rd = [];
+    for (let i = 0; i < 3; i += 1) {
+      const b = i * 3000;
+      ref.push([`${i + 1}`, b, b + 2500]);
+      for (let k = 0; k < 4; k += 1) {
+        md.push([`SEÑA${i}${k}`, b + k * 600, b + k * 600 + 500]);
+        rd.push([`SIGN${i}${k}`, b + k * 600, b + k * 600 + 500]);
+      }
+    }
+    return eafOf(
+      [
+        { id: 'Ref', type: 'top', anns: ref },
+        { id: 'MD_Glosa', type: 'top', anns: md },
+        { id: 'RD_Gloss', type: 'top', anns: rd },
+      ],
+      '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/>',
+    );
+  };
+
+  it('is offered On every word once the signs are the words, and Words no more', () => {
+    let t = tableOf(lse(), 'BL-FRE_z.eaf');
+    t = set(t, 'Ref', B.SENTENCES);
+    t = set(t, 'MD_Glosa', B.WORDS);
+    expect(row(t, 'RD_Gloss').choices).not.toContain(B.WORDS);
+    t = set(t, 'RD_Gloss', B.ON_WORD);
+    const { doc } = build(t);
+    expect(doc.words).toHaveLength(12);
+    expect(doc.words[0].fields).toMatchObject({ RD_Gloss: 'SIGN00' });
+  });
+});

@@ -503,9 +503,17 @@ export function rowsOf(t) {
     const inM = inMorphemes(n);
     // Inside a unit, a tier is what divides it or a value on it: several
     // values in one unit are joined, and counted, as under an .eaf's tier.
+    // On the very times of the words, it is a value on each word, not
+    // words a second time (RP20 H5: an English gloss on the signs' times).
+    // Where two speakers' sentences could hold it, it may be the other's
+    // words.
+    const onWords =
+      inW &&
+      sentenceRows.filter((x) => x !== n && someFit(n, x)).length === 1 &&
+      wordTops.some((x) => x !== n && onTimesOf(files, n, x));
     inTimesOf.set(n.key, [
-      B.WORDS,
-      ...(inW ? [B.MORPHEMES] : []),
+      ...(onWords ? [] : [B.WORDS]),
+      ...(inW && !onWords ? [B.MORPHEMES] : []),
       ...(inM ? [B.GLOSSES, B.ENTRY, B.ON_MORPHEME] : []),
       ...(inW ? [B.ON_WORD] : []),
       B.ON_SENTENCE,
