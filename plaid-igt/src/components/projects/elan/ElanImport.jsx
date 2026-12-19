@@ -363,16 +363,20 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
 
   // A pattern's link on the Import card opens its tab, then focuses the
   // menu of its first row not chosen.
+  // Tried after each drawing till the row is on the page: the tab's rows
+  // may be drawn a step after the tab (REV R5-L1).
   const focusChoice = () => {
     const key = focusRow.current;
     if (!key) return;
-    focusRow.current = null;
     const row = [...(tableRef.current?.querySelectorAll('[data-row-key]') ?? [])].find(
       (el) => el.dataset.rowKey === key,
     );
-    row?.querySelector('select')?.focus();
+    const menu = row?.querySelector('select[data-becomes]') ?? row?.querySelector('select');
+    if (!menu) return;
+    focusRow.current = null;
+    menu.focus();
   };
-  useEffect(focusChoice, [tab]);
+  useEffect(focusChoice);
   // A row not chosen once chosen hands the focus to the next row not chosen
   // below it, so the few picks of a file go one after another.
   const chosenFrom = useRef(null);
