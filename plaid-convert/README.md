@@ -225,7 +225,8 @@ what a tier may be follows from the answers given for the others, by
 times alone and per speaker. Once a tier is answered `"utterance"`, a tier
 whose every interval lies inside its intervals may be `"word"` or
 `"alignment"`, and one on its very intervals `"sentenceField"`. Once one is
-`"word"`, a tier inside its intervals may be `"morpheme"` and one on them
+`"word"`, a tier inside its intervals may be `"morpheme"` (not
+`"alignment"`) and one on them
 `"wordField"` or `"orthography"`, and once one is `"morpheme"`, a tier on
 its intervals `"morphField"`, `"morphType"` or the glosses. The sentences
 are set first, then the words, then the morphemes, whatever the order of
