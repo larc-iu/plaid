@@ -1,10 +1,9 @@
 import { test, expect, seedAuth } from './fixtures.js';
 
 // A TextGrid whose translation, of the first sentence only, is listed before
-// the transcription. The review suggests the transcription for Sentences and
-// leaves the translation out, since it comes first in the file. Choosing
-// Sentences for the transcription again in its menu puts the translation
-// under it, as a sentence field. Nothing is imported.
+// the transcription. Nothing is guessed: both tiers wait as Choose, and Import
+// waits with them. Choosing Sentences for the transcription reads it first,
+// so the translation goes under it, as a sentence field. Nothing is imported.
 
 const grid = (tiers) =>
   Buffer.from(
@@ -52,28 +51,31 @@ const roleMenu = (page, tier) =>
     })
     .getByRole('combobox');
 
-test('choosing Sentences again for the suggested tier puts a tier listed before it under it', async ({
+test('no tier is chosen until a person chooses, and Sentences for the transcription puts a tier listed before it under it', async ({
   page,
 }) => {
   await page.goto('about:blank');
   await seedAuth(page);
   await page.goto('/#/projects/import-praat-subtitles');
   await upload(page);
-  await expect(page.getByText('Preview')).toBeVisible();
-  await expect(roleMenu(page, 'transcription')).toHaveText('Sentences');
-  await expect(roleMenu(page, 'translation')).toHaveText('Don’t import');
+  await expect(roleMenu(page, 'transcription')).toHaveText('Choose');
+  await expect(roleMenu(page, 'translation')).toHaveText('Choose');
+  await expect(page.getByText('2 tiers to choose.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
   await roleMenu(page, 'transcription').click();
   await page.getByRole('option', { name: 'Sentences', exact: true }).click();
   await expect(roleMenu(page, 'translation')).toHaveText('Sentence field');
   await expect(roleMenu(page, 'transcription')).toHaveText('Sentences');
+  await expect(page.getByText(/tiers? to choose\./)).toHaveCount(0);
+  await expect(page.getByText('Preview')).toBeVisible();
 
-  // The same from the keyboard: the menu opens on the chosen item.
+  // The same from the keyboard.
   await page.reload();
   await upload(page);
-  await expect(roleMenu(page, 'translation')).toHaveText('Don’t import');
+  await expect(roleMenu(page, 'translation')).toHaveText('Choose');
   await roleMenu(page, 'transcription').focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('option', { name: 'Sentences', exact: true })).toBeFocused();
+  await page.getByRole('option', { name: 'Sentences', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(roleMenu(page, 'translation')).toHaveText('Sentence field');
 });
