@@ -530,7 +530,9 @@ describe('a top tier on the very times of the sentences', () => {
       expect(row(t, 'tl')).toMatchObject({
         parentKey: null,
         becomes: null,
-        choices: [B.ON_SENTENCE, B.SENTENCES, B.OUT],
+        // In the sentences' times, as a TextGrid tier is: the words or the
+        // times too, a value on each sentence on their very times.
+        choices: [B.WORDS, B.ON_SENTENCE, B.TIMES, B.SENTENCES, B.OUT],
       });
       t = setRow(t, keyOf(t, 'tl'), { becomes: B.ON_SENTENCE });
       expect(row(t, 'tl').name).toBe('tl');
@@ -544,7 +546,7 @@ describe('a top tier on the very times of the sentences', () => {
     const t0 = tableOf([['p.eaf', pairOf({ words: false, translationFirst: false })]]);
     let t = setRow(t0, keyOf(t0, 'tl'), { becomes: B.SENTENCES });
     t = setRow(t, keyOf(t, 'tx'), { becomes: B.OUT });
-    expect(row(t, 'tx').choices).toEqual([B.ON_SENTENCE, B.SENTENCES, B.OUT]);
+    expect(row(t, 'tx').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.TIMES, B.SENTENCES, B.OUT]);
     t = setRow(t, keyOf(t, 'tx'), { becomes: B.ON_SENTENCE });
     const build = sessionBuild(tableSession(t), { media });
     expect(build.documents[0].sentences.map((x) => x.fields.tx)).toEqual(['uno dos', 'tres']);
@@ -687,5 +689,64 @@ describe('a top tier of one span over the recording', () => {
     const out = setRow(t, keyOf(t, 'tx'), { becomes: B.OUT });
     // wd divides tx by symbol, not in time: still only left out.
     expect(row(out, 'wd').choices).toEqual([B.OUT]);
+  });
+});
+
+// RP16: one offer rule by times for every format. An .eaf's top tiers state
+// no tree between them, so a top tier inside the sentences' times is offered
+// what a TextGrid tier is there.
+describe('a top tier of an .eaf inside the times of the sentences', () => {
+  const signs = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="400"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="900"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="1000"/></TIME_ORDER>
+<TIER TIER_ID="trans" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t4"><ANNOTATION_VALUE>hello friend</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="gloss" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="g1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>HELLO</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="g2" TIME_SLOT_REF1="t2" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>FRIEND</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`;
+
+  it('is offered as the words or the times, and builds as the words of each sentence', () => {
+    let t = tableOf([['s.eaf', signs]], { sentences: ['trans'] });
+    expect(row(t, 'gloss').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.TIMES, B.SENTENCES, B.OUT]);
+    expect(row(t, 'gloss').becomes).toBeNull();
+    t = setRow(t, keyOf(t, 'gloss'), { becomes: B.WORDS });
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const [doc] = sessionBuild(s, { media }).documents;
+    expect(doc.words.map((w) => [...doc.body].slice(w.begin, w.end).join(''))).toEqual([
+      'HELLO',
+      'FRIEND',
+    ]);
+  });
+});
+
+// RP16 / RP15 H5: an id tier on top with the transcription under it.
+describe('a transcription under a top tier of ids', () => {
+  const ids = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="id" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>U1</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="text" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="id"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="x1" ANNOTATION_REF="a1"><ANNOTATION_VALUE>uno dos</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+
+  it('may be the sentences once the ids are left out, the ids then a value on each sentence', () => {
+    let t = tableOf([['i.eaf', ids]], { sentences: [] });
+    // Under the ids not chosen it starts left out, the ids chosen first.
+    expect(row(t, 'text').becomes).toBe(B.OUT);
+    t = setRow(t, keyOf(t, 'id'), { becomes: B.OUT });
+    // Leaving the ids out does not take it down: it may be the sentences.
+    expect(row(t, 'text')).toMatchObject({ becomes: null });
+    expect(row(t, 'text').choices).toContain(B.SENTENCES);
+    t = setRow(t, keyOf(t, 'text'), { becomes: B.SENTENCES });
+    expect(row(t, 'id').choices).toEqual([B.ON_SENTENCE, B.OUT]);
+    t = setRow(t, keyOf(t, 'id'), { becomes: B.ON_SENTENCE });
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const [doc] = sessionBuild(s, { media }).documents;
+    expect(doc.body).toBe('uno dos');
+    expect(doc.sentences[0].fields).toEqual({ id: 'U1' });
   });
 });

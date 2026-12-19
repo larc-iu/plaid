@@ -219,7 +219,8 @@ tier is not chosen, `problems` holds one line naming each such tier with its
 key and saying how to answer, as `{"roles": {"value": {":utterance":
 "utterance"}}}`, and `convert` refuses with that line. There is no default.
 A tier answered for the sentences, words or morphemes then sets the
-one-to-one tiers under it as fields. A TextGrid states no tree, so each of its tiers is a top tier, and
+one-to-one tiers under it as fields. A TextGrid states no tree, so each of its tiers is a top tier, and an
+.eaf's top tiers state none between them: for both,
 what a tier may be follows from the answers given for the others, by
 times alone and per speaker. Once a tier is answered `"utterance"`, a tier
 whose every interval lies inside its intervals may be `"word"` or

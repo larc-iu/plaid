@@ -723,7 +723,14 @@ export function insideTimesOf(files, node, holder) {
  */
 export const topFieldOnSentences = (files, nodes, roles, node) =>
   !node.parentKey &&
-  nodes.some((n) => roles[n.key] === ROLES.UTTERANCE && onTimesOf(files, node, n));
+  nodes.some(
+    (n) =>
+      roles[n.key] === ROLES.UTTERANCE &&
+      // A one-to-one tier under it is on its very times (a transcription
+      // under a tier of ids).
+      ((n.parentKey === node.key && n.stereotype === 'Symbolic_Association') ||
+        onTimesOf(files, node, n)),
+  );
 
 /**
  * Whether a sentence field is a tier under a top tier set as a sentence

@@ -747,13 +747,14 @@ describe('the package with files that differ', () => {
       },
     };
     const described = await describeImport(files(), given({ from: 'eaf', choices }));
-    // What hangs under a tier left out is left out.
+    // What hangs under a tier left out is left out, but for the
+    // translation, which may still be the sentences: it waits.
     expect(described.problems.map(english)).toEqual([
-      '1 of 3 files has no tier set to Sentences: c.eaf.',
+      expect.stringMatching(/Not chosen:\s+"ft" \("utterance:utt\/ft:free"\)$/),
     ]);
     await expect(
       convert(files(), given({ from: 'eaf', to: 'plaintext', choices })),
-    ).rejects.toThrow(/no tier set to Sentences: c\.eaf/);
+    ).rejects.toThrow(/Not chosen:\s+"ft"/);
   });
 
   it('keeps a choice made on a row while files are added and removed', async () => {
@@ -794,9 +795,10 @@ describe('the package with files that differ', () => {
         given({ from: 'eaf', choices: saved }),
       )
     ).choices.roles;
+    // Under the ids left out, the note may still be the sentences: it waits.
     expect(roles.value).toEqual({
       'ID:utt': ROLES.OFF,
-      'ID:utt/N:note': ROLES.OFF,
+      'ID:utt/N:note': null,
       'Pause:utt': ROLES.UTTERANCE,
     });
   });

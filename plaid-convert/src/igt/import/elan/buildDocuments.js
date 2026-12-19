@@ -1106,8 +1106,12 @@ function buildGroup(files, nodes, roles, options = {}) {
     // inside the per-utterance loop, which re-scanned every annotation in the
     // document for every utterance in it.
     const tierOfAnnotation = new Map();
+    const annotationById = new Map();
     for (const tier of eaf.tiers) {
-      for (const ann of tier.annotations) tierOfAnnotation.set(ann.id, tier);
+      for (const ann of tier.annotations) {
+        tierOfAnnotation.set(ann.id, tier);
+        annotationById.set(ann.id, ann);
+      }
     }
     // Index every annotation's children by parent id.
     const childrenByParent = new Map();
@@ -1255,7 +1259,13 @@ function buildGroup(files, nodes, roles, options = {}) {
       return ann;
     };
     const fieldValueOn = (parentAnn, parentTier, node) => {
-      const timesKey = `${parentTier.participant ?? ''}\u0000${parentAnn.beginMs}\u0000${parentAnn.endMs}`;
+      // A sentence on a one-to-one tier has the times of the annotation it
+      // refers to (a transcription under a tier of ids).
+      const timed =
+        parentAnn.beginMs == null && parentAnn.ref
+          ? (annotationById.get(parentAnn.ref) ?? parentAnn)
+          : parentAnn;
+      const timesKey = `${parentTier.participant ?? ''}\u0000${timed.beginMs}\u0000${timed.endMs}`;
       if (onTimes.has(node)) {
         const own = claim(node, onTimes.get(node).get(timesKey), parentAnn);
         if (own) fieldRead.add(own);

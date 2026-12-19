@@ -208,7 +208,20 @@ function placeOf(byKey, row, becomes, { onSentences, above, aboveOn, underAboveO
   if (underAboveOn) return { choices: [B.ON_SENTENCE, B.OUT], why: null };
   if (inTimes) return { choices: inTimes, why: null };
   const place = placeUnder(byKey, row, becomes, onSentences);
-  if (!row.parentKey || !row.alignable || !row.stereotype || place.choices.includes(B.SENTENCES)) {
+  // A one-to-one tier of a top tier is on that tier's times: a
+  // transcription under a tier of ids may be the sentences, the ids then a
+  // value on each (`above`). So may it with the ids left out.
+  const parentRow = row.parentKey ? byKey.get(row.parentKey) : null;
+  const ofTop =
+    row.stereotype === 'Symbolic_Association' &&
+    parentRow &&
+    !parentRow.parentKey &&
+    becomes[parentRow.key] !== B.SENTENCES;
+  if (
+    !row.parentKey ||
+    !((row.alignable && row.stereotype) || ofTop) ||
+    place.choices.includes(B.SENTENCES)
+  ) {
     return place;
   }
   return { choices: [...place.choices.filter((c) => c !== B.OUT), B.SENTENCES, B.OUT], why: null };
@@ -266,7 +279,12 @@ function structuralOf(row, choices, becomes, subtitles) {
     return row.files.length && row.files.every((f) => subtitles.has(f)) ? B.SENTENCES : null;
   }
   const parent = becomes[row.parentKey];
-  if (parent === B.OUT) return B.OUT;
+  // Under a tier left out, a tier that may still be the sentences waits.
+  // Under a top tier not chosen, a one-to-one tier that may be the
+  // sentences starts left out, as before it was offered: its top tier is
+  // chosen first.
+  if (parent === B.OUT) return choices.includes(B.SENTENCES) ? null : B.OUT;
+  if (parent == null && choices.includes(B.SENTENCES) && !row.alignable) return B.OUT;
   if (row.stereotype === 'Symbolic_Association') {
     return choices.find((c) => SCOPE_OF[c] && c !== B.GLOSSES && c !== B.ENTRY) ?? null;
   }
@@ -357,7 +375,11 @@ export function rowsOf(t) {
   for (const n of nodes.filter((x) => x.parentKey && x.annotationCount > 0 && isSentences(x))) {
     let up = byKey.get(n.parentKey);
     for (let guard = 0; up && guard < 50; guard += 1) {
-      const on = !up.parentKey && onTimesOf(files, up, n);
+      // A one-to-one tier is on its parent's very times.
+      const on =
+        !up.parentKey &&
+        ((n.stereotype === 'Symbolic_Association' && up.key === n.parentKey) ||
+          onTimesOf(files, up, n));
       above.set(up.key, (above.get(up.key) ?? true) && on);
       up = up.parentKey ? byKey.get(up.parentKey) : null;
     }
@@ -368,14 +390,15 @@ export function rowsOf(t) {
       .filter((n) => sentenceTops.some((x) => x !== n && onTimesOf(files, n, x)))
       .map((n) => n.key),
   );
-  // A TextGrid states no tree, only times. Once a tier of a speaker is set
-  // to the sentences, another of that speaker whose every interval lies
-  // inside a sentence may be the words or time alignment, and once one is
-  // the words, one inside them the morphemes, one on their very times a
-  // value on each word, and so for the morphemes (inTimes, the offer).
-  // Nothing is set by this: a person, the assistant or an answer sets it.
-  const tgFiles = new Set(files.filter((f) => f.textGrid).map((f) => f.fileName));
-  const isTg = (n) => !n.parentKey && n.files.length > 0 && n.files.every((f) => tgFiles.has(f));
+  // Times, in every format: a TextGrid states no tree, and an .eaf's top
+  // tiers none between them. Once a tier of a speaker is set to the
+  // sentences, another top tier of that speaker whose every annotation lies
+  // inside a sentence may be the words or time alignment (a sign gloss
+  // inside its translation), and once one is the words, one inside them the
+  // morphemes, one on their very times a value on each word, and so for the
+  // morphemes (inTimes, the offer). Nothing is set by this: a person, the
+  // assistant or an answer sets it.
+  const isTg = (n) => !n.parentKey && n.files.length > 0;
   const setTo = (n, b) => t.set[n.key]?.becomes === b || (!t.set[n.key] && priorOf(n)?.[0] === b);
   const tgTops = tops.filter(isTg);
   const inSentences = (n) => sentenceTops.some((x) => x !== n && insideTimesOf(files, n, x));
@@ -860,29 +883,21 @@ const TREE_TYPES = Object.freeze({
 });
 
 /**
- * The session with each TextGrid tier set by its times (rowsOf's inTimes)
- * hung under the tier that holds it in each file, as an .eaf states it, so
+ * The session with each top tier set by its times (rowsOf's inTimes), of a
+ * TextGrid or an .eaf, hung under the tier that holds it in each file, so
  * the build reads the words of a sentence, the segments in it and so on as
  * it does an .eaf's. Row keys stay: only the rows' and the files' tree
  * changes. The session itself where no tier is set so.
  */
 function withTimesTree(s, rows) {
   const byKey = new Map(rows.map((r) => [r.key, r]));
-  const tgFiles = new Set((s.files ?? []).filter((f) => f.textGrid).map((f) => f.fileName));
-  const hangs = rows.filter(
-    (r) =>
-      !r.parentKey &&
-      HOLDER_OF[r.becomes] &&
-      r.row.files.length > 0 &&
-      r.row.files.every((f) => tgFiles.has(f)),
-  );
+  const hangs = rows.filter((r) => !r.parentKey && HOLDER_OF[r.becomes] && r.row.files.length > 0);
   if (!hangs.length) return s;
   const holdersOf = (r) => rows.filter((h) => h !== r && h.becomes === HOLDER_OF[r.becomes]);
   const one = (f, id) => ({ refs: [refOf(f.fileName, id)] });
   // Each hung row's holder row, where it hangs in some file.
   const patch = new Map();
   const files = s.files.map((f) => {
-    if (!f.textGrid) return f;
     const tiers = new Map(f.tiers.map((x) => [x.id, x]));
     let changed = false;
     const out = f.tiers.map((tier) => {
