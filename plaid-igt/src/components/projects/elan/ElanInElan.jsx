@@ -104,16 +104,21 @@ const Sample = ({ sample, off, annotations: count }) => {
       : sample.file;
   return (
     <div className="flex min-w-0 items-center overflow-hidden px-1">
-      <div className={cn('flex min-w-0 gap-px overflow-hidden', off && 'opacity-50')} title={where}>
+      {/* One line of boxes: a box that does not fit goes to a second line,
+          out of sight, so none is cut through, and a box wider than the
+          whole cell ends with an ellipsis. */}
+      <div
+        className={cn(
+          'flex h-[15px] min-w-0 flex-wrap gap-px overflow-hidden',
+          off && 'opacity-50',
+        )}
+        title={where}
+      >
         {annotations.length ? (
-          annotations.map((a, i) => (
+          annotations.map((a) => (
             <span
               key={a.id}
-              // The last one gives way at the column's edge, with an ellipsis.
-              className={cn(
-                'border-x border-b border-[#333] px-1 font-text text-[12.5px] leading-[14px]',
-                i === annotations.length - 1 ? 'min-w-0 truncate' : 'shrink-0',
-              )}
+              className="max-w-full shrink-0 truncate border-x border-b border-[#333] px-1 font-text text-[12.5px] leading-[14px]"
               title={a.value}
               dir="auto"
             >
@@ -131,7 +136,13 @@ const Sample = ({ sample, off, annotations: count }) => {
       </div>
       {/* Its file named where the section above it shows another file's. */}
       {sample.elsewhere && (
-        <span className="ms-1 shrink-0 text-[11px] text-muted-foreground">{sample.file}</span>
+        // A long name gives way to the examples, cut with an ellipsis.
+        <span
+          className="ms-1 min-w-0 max-w-[40%] shrink truncate text-[11px] text-muted-foreground"
+          title={sample.file}
+        >
+          {sample.file}
+        </span>
       )}
     </div>
   );
