@@ -227,8 +227,12 @@ export async function readBackChoices(from, files, choices, mint) {
     };
   };
   const FIELD_OF = { utterance: 'sentenceField', word: 'wordField', morpheme: 'morphField' };
+  // A top tier with no annotations starts left out (a document with no
+  // sentences): it is the sentences too.
   let given = await answer(choices, (i, role) =>
-    i.about.parent == null && role == null ? 'utterance' : null,
+    i.about.parent == null && (role == null || (role === 'off' && !i.about.annotations))
+      ? 'utterance'
+      : null,
   );
   given = await answer(given, (i, role, parent) =>
     role == null && i.about.stereotype === 'Included_In' && parent === 'utterance'

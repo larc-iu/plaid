@@ -188,7 +188,14 @@ function placeOf(byKey, row, becomes, { onSentences, above, aboveOn, underAboveO
   if (!row.annotationCount && !row.parentKey) {
     return { choices: [B.SENTENCES, B.OUT], why: LEFT_OUT.EMPTY };
   }
-  if (!row.annotationCount) return { choices: [B.OUT], why: LEFT_OUT.EMPTY };
+  // One under a level starts left out, and may still be chosen as a field
+  // of that level: a field that holds no values yet (as an export writes).
+  if (!row.annotationCount) {
+    const fields = row.orphan
+      ? []
+      : placeUnder(byKey, row, becomes, onSentences).choices.filter((c) => NAMED.has(c));
+    return { choices: [...fields, B.OUT], why: LEFT_OUT.EMPTY };
+  }
   if (row.orphan) return { choices: [B.OUT], why: LEFT_OUT.NO_PARENT };
   if (above) {
     return aboveOn

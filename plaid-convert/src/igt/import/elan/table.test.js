@@ -98,6 +98,27 @@ describe('the rows', () => {
     expect(rowsOf(t).every((r) => r.by === null || r.label === 'tx')).toBe(true);
   });
 
+  it('never set a tier of signs inside the sentences to Times only, so each sentence keeps its own times', () => {
+    // RP12 F5: Ref 0 to 2000, two signs in time inside it.
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="300"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="900"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="1200"/><TIME_SLOT TIME_SLOT_ID="t5" TIME_VALUE="2000"/></TIME_ORDER>
+<TIER TIER_ID="Ref" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t5"><ANNOTATION_VALUE>HOLA TEMA</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="MD" LINGUISTIC_TYPE_REF="incl" PARENT_REF="Ref"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="s1" TIME_SLOT_REF1="t2" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>HOLA</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="s2" TIME_SLOT_REF1="t3" TIME_SLOT_REF2="t4"><ANNOTATION_VALUE>TEMA</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="incl" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+</ANNOTATION_DOCUMENT>`;
+    const t = tableOf([['a.eaf', xml]], { sentences: ['Ref'] });
+    expect(row(t, 'MD').choices).toContain(B.TIMES);
+    expect(row(t, 'MD').becomes).not.toBe(B.TIMES);
+    const build = sessionBuild(tableSession(t), { media });
+    const [doc] = build.documents;
+    // The one time is the sentence's own, from Ref.
+    expect(doc.alignments).toHaveLength(1);
+    expect(doc.alignments[0]).toMatchObject({ begin: 0, end: 9, timeBegin: 0, timeEnd: 2 });
+  });
+
   it('offer what the place of their tier allows', () => {
     const t = tableOf([['a.eaf', eaf()]]);
     expect(row(t, 'tx').choices).toEqual([B.SENTENCES, B.OUT]);
@@ -105,7 +126,8 @@ describe('the rows', () => {
     expect(row(t, 'mb').choices).toEqual([B.MORPHEMES, B.ON_WORD, B.SPELLING, B.OUT]);
     expect(row(t, 'gl').choices).toEqual([B.GLOSSES, B.ENTRY, B.ON_MORPHEME, B.MORPH_TYPE, B.OUT]);
     expect(row(t, 'ft').choices).toEqual([B.ON_SENTENCE, B.OUT]);
-    expect(row(t, 'nt').choices).toEqual([B.OUT]);
+    // Empty, it starts left out and may be a field that holds no values.
+    expect(row(t, 'nt').choices).toEqual([B.ON_SENTENCE, B.OUT]);
   });
 
   it('under a tier left out can only be left out, and take their settings back with it', () => {

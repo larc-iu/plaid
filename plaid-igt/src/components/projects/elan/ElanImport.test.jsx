@@ -261,7 +261,9 @@ describe('the ELAN import', () => {
     expect(fold.textContent).toContain('empty');
     await click(fold);
     expect(fold.getAttribute('aria-expanded')).toBe('true');
-    expect(becomes('nt').disabled).toBe(true);
+    // It may still be chosen, as a field that holds no values.
+    expect(becomes('nt').value).toBe('out');
+    expect(becomes('nt').disabled).toBe(false);
     // The annotations of the stretch, and the same sentence in Plaid.
     expect(text()).toContain('hello my friends');
     expect(preview().textContent).toContain('amigos');
