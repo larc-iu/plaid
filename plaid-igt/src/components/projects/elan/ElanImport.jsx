@@ -729,6 +729,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   for (const x of changes.find((c) => c.kind === CHANGE.SEVERAL_JOINED)?.items ?? []) {
     for (const name of x.names) joined[name] = (joined[name] ?? 0) + x.n;
   }
+  // How many time segments of each tier match no word of their sentence.
+  const skipped = {};
+  for (const x of changes.find((c) => c.kind === CHANGE.UNPLACED_SEGMENTS)?.items ?? []) {
+    for (const name of x.names ?? []) skipped[name] = (skipped[name] ?? 0) + x.n;
+  }
   // The assistant's first read: a waiting view alone, until it ends.
   if (helper.firstRead) {
     return (
@@ -882,6 +887,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               timesOut={timesOut}
               timesStray={timesStray}
               joined={joined}
+              skipped={skipped}
               batchFiles={tbl.files?.length ?? 1}
               onTextFrom={tbl.setTextFrom}
               onShowSentence={showSentence}

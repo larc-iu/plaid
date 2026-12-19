@@ -1,6 +1,7 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient, roleOf } from './fixtureProject.js';
 import { becomes, chooseFiles, importAll, newElanProject, newPraatProject } from './elanWizard.js';
+import { ROLES } from '@larc-iu/plaid-client';
 
 // The hunters' own walks of role-play round 5 (RP17 to RP20), on synthetic
 // files of their shapes: a word in a pause is not imported and is named on
@@ -176,4 +177,53 @@ test('a transcription with one annotation per id is the sentences, a title is on
   const { raw, of } = await tokensOf(id);
   expect(of('sentence')).toEqual(['ama maka', 'buru']);
   expect(JSON.stringify(raw.metadata ?? {})).toContain('The dog');
+});
+
+test('a pause mark among a Times only tier’s segments is skipped and counted on its row, and the other segments keep their times', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await page.goto('about:blank');
+  await seedAuth(page);
+  const id = await newPraatProject(page, `round7 word times ${Date.now()}`);
+  ids.push(id);
+  await chooseFiles(page, [
+    {
+      name: 'pause.TextGrid',
+      mimeType: 'text/plain',
+      buffer: grid([
+        ['tx', [[0.5, 2.0, 'uno dos tres']]],
+        [
+          'wd',
+          [
+            [0.5, 0.7, '<p:>'],
+            [0.7, 1.0, 'uno'],
+            [1.0, 1.5, 'dos'],
+            [1.5, 2.0, 'tres'],
+          ],
+        ],
+      ]),
+    },
+  ]);
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await becomes(page, 'tx').selectOption('sentences');
+  await becomes(page, 'wd').selectOption('times');
+  await expect(
+    page.getByText('1 segment matches no word of its sentence, not imported.'),
+  ).toBeVisible();
+  await importAll(page, 1);
+  const { raw } = await tokensOf(id);
+  const [tl] = raw.textLayers;
+  const chars = [...tl.text.body];
+  const segments = tl.tokenLayers
+    .find((l) => roleOf(l) === ROLES.TIME_ALIGNMENT)
+    .tokens.slice()
+    .sort((a, b) => a.begin - b.begin)
+    .map((t) => [chars.slice(t.begin, t.end).join(''), t.metadata.timeBegin, t.metadata.timeEnd]);
+  // The sentence now runs from 0.7 s, its pause at the edge left out.
+  expect(segments).toEqual([
+    ['uno', 0.7, 1],
+    ['dos', 1, 1.5],
+    ['tres', 1.5, 2],
+  ]);
 });

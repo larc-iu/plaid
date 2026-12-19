@@ -244,15 +244,18 @@ describe('readTextGrid', () => {
     t = setRow(t, row('utterance').key, { becomes: B.SENTENCES });
     t = setRow(t, row('words').key, { becomes: B.WORDS });
     expect(row('phones').choices).not.toContain(B.TIMES);
-    // A segment never changes its sentence's time by itself: the phones set
-    // to Times only inside the sentences place "a" alone, so none is
-    // imported and the sentence keeps its own 0 to 2 s, said once.
+    // The phones set to Times only inside the sentences: "a" matches a word
+    // and keeps its time, "k" and "asa" match none and are skipped and
+    // counted (the owner's ruling of 2026-12-19). The sentence runs from its
+    // first to its last timed segment.
     t = setRow(t, row('words').key, { becomes: B.OUT });
     t = setRow(t, row('phones').key, { becomes: B.TIMES });
     s = tableSession(t);
     const [doc2] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
-    expect(doc2.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[0, 2]]);
-    expect(doc2.warnings.map((w) => w.values.change?.kind)).toEqual(['unplacedSegments']);
+    expect(doc2.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[0, 0.3]]);
+    expect(doc2.warnings.map((w) => [w.values.change?.kind, w.values.change?.n])).toEqual([
+      ['unplacedSegments', 2],
+    ]);
   });
   it('imports the text of a reversed, empty or negative interval without its time, and says so', () => {
     const { build: built } = build([

@@ -1058,6 +1058,7 @@ function buildGroup(files, nodes, roles, options = {}) {
         .flatMap((n) => n.tierIds),
     );
   const nodeOfTier = new Map(utteranceNodes.flatMap((n) => n.tierIds.map((id) => [id, n])));
+  const alignmentNodeOf = new Map(alignmentNodes.flatMap((n) => n.tierIds.map((id) => [id, n])));
   // A field below another field (validateRoles, anchorOf) is reached from its
   // sentence, word or morpheme through the tiers between: the path of nodes
   // from just below the anchor down to the field itself.
@@ -1873,8 +1874,9 @@ function buildGroup(files, nodes, roles, options = {}) {
     const alignments = [];
     // The utterance each segment is in, by number, for the time rule's warnings.
     const alignmentUtterances = [];
-    // Time segments whose text is not in their sentence's, said once.
-    let unplacedSegments = 0;
+    // Time segments that match no word of their sentence, by their tier's
+    // label, said once for each tier.
+    const unplacedSegments = new Map();
     // Words and morphemes imported from a tier with times of its own, whose
     // times are not kept, said once each.
     let wordTimes = 0;
@@ -1955,15 +1957,23 @@ function buildGroup(files, nodes, roles, options = {}) {
         // A segment whose time is no stretch of the recording is left out
         // here, before the utterance's own time is fallen back on, and said
         // once for the utterance.
-        // Segments take over the sentence's time only all together: unless
-        // every one is placed with a good time, none is imported and the
-        // sentence keeps its own.
+        // A segment that matches no word of its sentence, such as a pause
+        // mark or a blank, is skipped and counted on its tier's row, and the
+        // others keep their times (the owner's ruling of 2026-12-19). The
+        // sentence then runs from its first to its last timed segment. There
+        // is no list of marks: the only test is the match.
         let badTimes = 0;
         const sides = segmentSides(segments, piece.ann);
         const found = [];
         segments.forEach((seg, i) => {
           const span = spans[i];
-          if (!span || span.beginU16 >= span.endU16) return;
+          if (!span || span.beginU16 >= span.endU16) {
+            const of = tierOfAnnotation.get(seg.id);
+            const node = alignmentNodeOf.get(of?.id) ?? alignmentNodeOf.get(of?.splitFrom);
+            const label = node ? shownLabel(node) : '';
+            unplacedSegments.set(label, (unplacedSegments.get(label) ?? 0) + 1);
+            return;
+          }
           const times = { timeBegin: sides[i][0], timeEnd: sides[i][1] };
           if (timeProblem(times)) {
             badTimes += 1;
@@ -1976,9 +1986,8 @@ function buildGroup(files, nodes, roles, options = {}) {
             speaker: piece.speaker,
           });
         });
-        unplacedSegments += segments.length - found.length - badTimes;
-        const placed = found.length === segments.length ? found.length : 0;
-        if (placed) found.forEach((a) => pushAlignment(si, a));
+        const placed = found.length;
+        found.forEach((a) => pushAlignment(si, a));
         if (badTimes) {
           docWarnings.push(
             change(
@@ -2243,15 +2252,15 @@ function buildGroup(files, nodes, roles, options = {}) {
         ),
       );
     }
-    if (unplacedSegments) {
+    for (const [label, n] of unplacedSegments) {
       docWarnings.push(
         change(
           message(
-            '{n, plural, one {# time segment does not appear as words in the text of its sentence.} other {# time segments do not appear as words in the text of their sentences.}} Such a sentence keeps its own time, and none of its segments is imported.',
-            { n: unplacedSegments },
+            '{n, plural, one {# time segment of {tier} matches no word of its sentence and is not imported.} other {# time segments of {tier} match no word of their sentences and are not imported.}} The other segments keep their times.',
+            { n, tier: `"${label}"` },
           ),
           CHANGE.UNPLACED_SEGMENTS,
-          { n: unplacedSegments },
+          { n, names: [label] },
         ),
       );
     }

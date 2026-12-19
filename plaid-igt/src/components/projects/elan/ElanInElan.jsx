@@ -233,6 +233,17 @@ const JOINED = {
     '{n, plural, one {# morpheme has more than one value, joined with a space.} other {# morphemes have more than one value, joined with a space.}}',
   ),
 };
+// A Times only tier's segments that match no word of their sentence, such as
+// pause marks, skipped (the owner's ruling of 2026-12-19).
+const SkippedLine = ({ r, n }) =>
+  n && r.becomes === BECOMES.TIMES ? (
+    <span className="text-[11px] text-muted-foreground" data-skipped>
+      {t(
+        '{n, plural, one {# segment matches no word of its sentence, not imported.} other {# segments match no word of their sentences, not imported.}}',
+        { n },
+      )}
+    </span>
+  ) : null;
 const JoinedLine = ({ r, n }) =>
   n && JOINED[r.becomes] ? (
     <span className="text-[11px] text-muted-foreground" data-joined>
@@ -306,6 +317,7 @@ const TierRow = ({
   out = null,
   stray = null,
   joined = 0,
+  skipped = 0,
   batchFiles = 1,
   speakers,
   namesCh,
@@ -558,6 +570,7 @@ const TierRow = ({
         <OutsideLine r={r} out={out} files={batchFiles} />
         <StrayLine r={r} stray={stray} files={batchFiles} />
         <JoinedLine r={r} n={joined} />
+        <SkippedLine r={r} n={skipped} />
         {r.noMorphemes && (
           <span className="text-[11px] text-muted-foreground" data-no-morphemes>
             {t('Morphemes need a tier of words above them.')}
@@ -634,6 +647,7 @@ export const ElanInElan = ({
   timesOut = {},
   timesStray = {},
   joined = {},
+  skipped = {},
   batchFiles = 1,
   onFile,
   onIndex,
@@ -694,6 +708,7 @@ export const ElanInElan = ({
       out={timesOut[r.key] ?? null}
       stray={timesStray[r.key] ?? null}
       joined={joined[r.label] ?? 0}
+      skipped={skipped[r.label] ?? 0}
       batchFiles={batchFiles}
       rtl={rtl}
       speakers={speakers[r.key] ?? 1}
