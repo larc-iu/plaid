@@ -344,23 +344,6 @@
   (p/shell {:dir "plaid-igt"}
            "node" "--import" "./e2e/live/aliases.mjs" "../plaid-convert/e2e/losses.mjs"))
 
-(defn run-import-identity!
-  "The identity proof of a move to planned imports: the same files imported
-  by the app's code at the commit `base` and by the working tree's, into one
-  private core, compared by native export, snapshot, warnings and audit
-  (plaid-convert/e2e/identity.mjs). `args` are passed on (`--real`,
-  `--only <case>`, `--keep`)."
-  [base args]
-  (ensure-repo-root!)
-  (ensure-node!)
-  (when-not base (fail "Name the commit to compare with: bb import-identity <commit> [--real]"))
-  (when-not (fs/which "clojure")
-    (fail "clojure not found on PATH: the run boots a plaid-core from source"))
-  (when-not (fs/exists? "plaid-igt/node_modules")
-    (fail "plaid-igt/node_modules is missing: run `npm ci` there (or `bb test`) first"))
-  (step (str "Import identity: " base " against the working tree"))
-  (apply p/shell {} "node" "plaid-convert/e2e/identity.mjs" "--base" base args))
-
 (defn run-export-identity!
   "The identity proof of a change to the export side: every export of the
   same projects by the app's code at the commit `base` and by the working
@@ -379,8 +362,9 @@
 
 (defn run-import-identity-cldf!
   "The identity proof of the CLDF, spreadsheet and Bulk Add plans
-  (plaid-convert/e2e/identityCldf.mjs), as run-import-identity! runs the
-  ELAN family's. `args` are passed on (`--real`, `--only <regex>`, `--keep`)."
+  (plaid-convert/e2e/identityCldf.mjs): the same files run by the app's code
+  at the commit `base` and by the working tree's into one private core.
+  `args` are passed on (`--real`, `--only <regex>`, `--keep`)."
   [base args]
   (ensure-repo-root!)
   (ensure-node!)

@@ -133,9 +133,7 @@ compares the snapshots, the warnings and every export.
 `test/planScenarios.js` holds what core does with an import where the
 reader depends on it, checked against both.
 
-`e2e/identity.mjs --base <commit>` imports the same files with the app's
-code at an earlier commit and with this tree's into one private core and
-compares what each made. `e2e/browser.mjs` serves the browser build from a
+`e2e/browser.mjs` serves the browser build from a
 subfolder with the README's policy, converts and describes the fixtures in
 Chromium through a file input, with choices changed, and compares each
 answer and download with the Node build's. It also runs the README's
