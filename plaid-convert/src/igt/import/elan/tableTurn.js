@@ -21,7 +21,18 @@
 // Nothing here reads what the assistant says. `say` is shown as it came, cut
 // at a word to SAY_CHARS where the model wrote more, with an ellipsis (sayOf).
 
-import { BECOMES, BY, examplesOf, groupsOf, NAMED, rowOf, rowsOf, setRow } from './table.js';
+import {
+  BECOMES,
+  BY,
+  examplesOf,
+  groupsOf,
+  NAMED,
+  rowOf,
+  rowsOf,
+  setRow,
+  setTextFrom,
+} from './table.js';
+import { TEXT_FROM } from './session.js';
 
 /** The most characters of the assistant's sentence, as the schema says. */
 export const SAY_CHARS = 140;
@@ -70,12 +81,14 @@ export const REQUEST_CHARS = 95_000;
 export const TURN_TASK = `A person is importing ELAN files into a collection of interlinear text. They may not be a linguist and may not know ELAN's words. Beside you is a table with one row for each tier (a named row of annotations) of their files, and what each tier becomes in the import. The tool set only what the files' structure states for certain. Every tier whose \`becomes\` is "not chosen" is yours to set: the import waits until each one is set, and anything you leave is left for the person. Set those, and change another tier only where its contents plainly say otherwise. They see your settings in the table, where they may change any. Your \`say\` goes in a chat beside the table, where they may reply.
 
 Decide from the contents and where each tier sits, not from its name alone:
-- sentences: the transcription, one annotation a sentence. Where each speaker has a tier of their own, each of those.
+- sentences: the transcription, one annotation a sentence. Where each speaker has a tier of their own, each of those. Where its examples are only ids or numbers ("1", "2", "ref_003") and a tier under it divides it into words, also give it \`textFromWords\` true: the sentence text is then made from its words.
 - words: divides the sentences into words. morphemes: divides the words into pieces of words.
 - glosses: the meaning of each piece of a word, like "house" or "PL", from which the import makes a dictionary. Only when a tier is clearly that.
-- once per entry: one value for each dictionary entry, such as a part of speech ("n", "v"), with \`name\` the entry field it fills: one of \`entryFields\` (\`pos\` is the part of speech), or a short new one.
-- on every morpheme, on every word, on every sentence: a value on each one, such as a translation or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, or a short new one.
-- times only: the times of pieces of a sentence, their text not kept. spelling: another spelling of each word. morpheme type: the kind of each morpheme.
+- once per entry: a property of the dictionary entry rather than of each use, such as a part of speech ("n", "v", "pron"), with \`name\` the entry field it fills: one of \`entryFields\` (\`pos\` is the part of speech), or a short new one.
+- on every morpheme, on every word, on every sentence: a value on each one, such as a translation, a part of speech of each word, or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, or a short new one.
+- times only: only the times of pieces of a sentence, their text not kept.
+- spelling: another spelling of the same word, such as the word in another script.
+- morpheme type: only values such as prefix, suffix, root, stem, proclitic, enclitic. Never a part of speech.
 - leave out: what is not language data, such as ids and numbers, pause or timing marks, single sounds, or one name for the whole file.
 
 The data:
@@ -88,7 +101,8 @@ The data:
 - \`conversation\`: this exchange so far, oldest first. An entry of yours has \`set\`, what your answer changed, and \`notSet\`, the tiers it named that could not be set.
 
 Each turn:
-- In \`set\`, each tier whose setting should change, with a value from its \`choices\`, every "not chosen" tier among them.
+- \`set\` has a key for each tier whose setting should change, its id (\`t3\`), with \`becomes\`, a value from its \`choices\`, every "not chosen" tier among them.
+- \`again\`, when given: your last answer left these tiers unset, or gave them a setting their place does not take now (\`refused\`: what you gave, and \`choicesNow\`). Set exactly those, each with a value from its \`choicesNow\`.
 - \`say\` is ONE short sentence of at most 20 words and 140 characters, in plain everyday words, in the language whose code is \`language\`. No dashes and no semicolons. Name a tier by its name, quoting at most one short example value of a word or two. Never advise on cleaning anything after the import. The page lists every setting your \`set\` makes, and any it could not make: never list them again, and never say you changed a tier your \`set\` does not change. When the person wrote to you, answer them in \`say\`.
 - \`asks\`: true when \`say\` asks the person a question, else false. The page shows \`say\` only where your \`set\` changes a tier or \`asks\` is true.
 - \`noticed\`: only when something in the examples truly looks like it will need cleaning after the import, such as pause marks standing as words ("<p:>"), markers wrapped around words ("<<pr>O>"), two languages mixed in one tier, or glosses that do not line up with their morphemes. Each is \`what\`, a few plain words in the language whose code is \`language\`, and \`example\`, one example value as it is written. Give what these examples show, or none. You cannot change the data yourself: never offer to, and never mention this list in \`say\`.
@@ -165,7 +179,7 @@ const cut = (text, n) => {
  */
 export function turnRequest(
   t,
-  { group = 0, conversation = [], language = 'en', replied = false } = {},
+  { group = 0, conversation = [], language = 'en', replied = false, again = null } = {},
 ) {
   const groups = groupsOf(t);
   const g = groups[group] ?? { id: null, files: [], rows: [], speakers: {} };
@@ -209,6 +223,9 @@ export function turnRequest(
       ),
       choices: possibleChoices(r).map((c) => VALUE_OF[c]),
       becomes: r.becomes == null ? NOT_CHOSEN : VALUE_OF[r.becomes],
+      ...(r.becomes === B.SENTENCES && t.textFrom?.[r.key] === TEXT_FROM.WORDS
+        ? { textFromWords: true }
+        : {}),
       ...(r.name != null ? { name: r.name } : {}),
       ...(r.by === BY.PERSON ? { fixed: true } : {}),
       ...(r.row.manyPerParent ? { severalPerUnit: true } : {}),
@@ -224,27 +241,42 @@ export function turnRequest(
           ...(g.files.length > FILE_NAMES ? { moreFiles: g.files.length - FILE_NAMES } : {}),
         }
       : {};
+  // The tiers the answer may set: all of them, or on a second request those
+  // left (`again.keys`).
+  const againKeys = again ? new Set(again.keys) : null;
+  const asked = againKeys ? rows.filter((r) => againKeys.has(r.key)) : rows;
   const schema = {
     type: 'object',
     properties: {
       say: { type: 'string', maxLength: SAY_CHARS },
       asks: { type: 'boolean' },
+      // One key for each tier, its own choices in its enum: the service's
+      // schema check (plaid-agent core/fill.py schema_errors) refuses any
+      // other and asks once more. A second request for the tiers left
+      // (`again`) offers each only what its place takes now.
       set: {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: {
-            // Every tier shown, the person's too: one that cannot be set as
-            // answered is said so on the page (applyTurn's `dropped`). What
-            // each tier may become is its `choices` in the data: the
-            // service's check knows no per-tier schema (anyOf).
-            tier: { type: 'string', enum: rows.map((r) => idOf.get(r.key)) },
-            becomes: { type: 'string', enum: Object.values(VALUE_OF) },
-            name: { type: 'string', maxLength: NAME_CHARS },
-          },
-          required: ['tier', 'becomes'],
-          additionalProperties: false,
-        },
+        type: 'object',
+        properties: Object.fromEntries(
+          asked.map((r) => [
+            idOf.get(r.key),
+            {
+              type: 'object',
+              properties: {
+                becomes: {
+                  type: 'string',
+                  enum: (again ? r.choices : possibleChoices(r)).map((c) => VALUE_OF[c]),
+                },
+                name: { type: 'string', maxLength: NAME_CHARS },
+                ...(possibleChoices(r).includes(B.SENTENCES)
+                  ? { textFromWords: { type: 'boolean' } }
+                  : {}),
+              },
+              required: ['becomes'],
+              additionalProperties: false,
+            },
+          ]),
+        ),
+        additionalProperties: false,
       },
       noticed: {
         type: 'array',
@@ -273,12 +305,32 @@ export function turnRequest(
       entryFields: [...(t.options.entryFields ?? [])],
       tiers: tiers(n),
       conversation: entries,
+      ...(again
+        ? {
+            again: {
+              tiers: asked.map((r) => idOf.get(r.key)),
+              refused: (again.refused ?? []).flatMap(({ key, gave }) => {
+                const r = asked.find((x) => x.key === key);
+                return r
+                  ? [
+                      {
+                        tier: idOf.get(key),
+                        gave,
+                        choicesNow: r.choices.map((c) => VALUE_OF[c]),
+                      },
+                    ]
+                  : [];
+              }),
+            },
+          }
+        : {}),
     },
     schema,
     ids,
     files: g.files,
     group: g.id,
     replied,
+    again: !!again,
   });
   // Over the limit, the conversation goes first down to its last exchange,
   // then the examples down to one a tier, then the rest of the conversation.
@@ -302,7 +354,11 @@ export const requestChars = ({ task, data, schema }) =>
  * @param t  the table the request was made from
  * @param reply  the assistant's answer, an object
  * @param request  turnRequest's result for `t`
- * @returns {{table, say, asks, set, dropped, unknown, noticed, group}|null}
+ * @returns {{table, say, asks, set, dropped, refused, textFromWords, unknown, noticed, group}|null}
+ *   `refused` is each tier asked about whose setting did not land, with what
+ *   it was given, `{key, gave}`, for a second request (turnRequest's
+ *   `again`). `textFromWords` the sentence tiers whose text the answer took
+ *   from their words, `{key, tier}`.
  *   `asks` whether `say` asks the person something (the model's own flag). `set`
  *   lists each setting in effect once all are put on, in table order, as
  *   `{key, tier, becomes, name}`, `tier` the tier's name. `dropped` lists
@@ -315,7 +371,15 @@ export function applyTurn(t, reply, request) {
   if (!reply || typeof reply !== 'object') return null;
   const say = sayOf(reply.say);
   const order = new Map(rowsOf(t).map((r, i) => [r.key, i]));
-  const given = (Array.isArray(reply.set) ? reply.set : [])
+  // `set` keyed by tier id, as the schema asks, or a list of {tier, ...}.
+  const list = Array.isArray(reply.set)
+    ? reply.set
+    : reply.set && typeof reply.set === 'object'
+      ? Object.entries(reply.set).map(([tier, a]) =>
+          a && typeof a === 'object' ? { ...a, tier } : a,
+        )
+      : [];
+  const given = list
     .filter((a) => a && typeof a === 'object' && typeof a.becomes === 'string')
     .map((a) => ({ a, key: request.ids.get(a.tier) }));
   // Rows above first, so a tier set to the words is in place before what is
@@ -325,6 +389,7 @@ export function applyTurn(t, reply, request) {
   known.sort((x, y) => order.get(x.key) - order.get(y.key));
   const done = new Set();
   const tried = [];
+  const textFromWords = [];
   let next = t;
   for (const { a, key } of known) {
     if (done.has(key)) continue;
@@ -334,7 +399,16 @@ export function applyTurn(t, reply, request) {
     const name = typeof a.name === 'string' ? a.name.trim() : '';
     if ([...name].length > NAME_CHARS) continue;
     // A setting the row has already is no change, and leaves it unmarked.
+    // The text of the sentences from their words, asked with the setting.
+    const fromWords =
+      becomes === B.SENTENCES &&
+      a.textFromWords === true &&
+      next.textFrom?.[key] !== TEXT_FROM.WORDS;
     if (becomes === r.becomes && (!NAMED.has(becomes) || !name || name === r.name)) {
+      if (fromWords) {
+        next = setTextFrom(next, key, TEXT_FROM.WORDS);
+        textFromWords.push(key);
+      }
       done.add(key);
       continue;
     }
@@ -346,6 +420,10 @@ export function applyTurn(t, reply, request) {
       });
     } catch {
       continue;
+    }
+    if (fromWords) {
+      next = setTextFrom(next, key, TEXT_FROM.WORDS);
+      textFromWords.push(key);
     }
     done.add(key);
     tried.push(key);
@@ -385,12 +463,21 @@ export function applyTurn(t, reply, request) {
   ];
   // Settings naming no tier asked about, counted.
   const unknown = given.filter((x) => !x.key || !order.has(x.key)).length;
+  // What each tier not set was given, the first of it, for a second request.
+  const refused = [];
+  for (const x of given) {
+    if (!x.key || !order.has(x.key) || landed.has(x.key)) continue;
+    if (refused.some((y) => y.key === x.key)) continue;
+    refused.push({ key: x.key, gave: x.a.becomes });
+  }
   return {
     table: next,
     say,
     asks: reply.asks === true,
     set,
     dropped: [...new Set(dropped)],
+    refused,
+    textFromWords: textFromWords.map((key) => ({ key, tier: rowOf(next, key)?.label ?? key })),
     unknown,
     noticed: noticedOf(reply.noticed),
     group: request.group ?? null,

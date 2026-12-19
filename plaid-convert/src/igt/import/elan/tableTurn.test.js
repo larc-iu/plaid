@@ -98,9 +98,60 @@ describe('a request', () => {
     t = setRow(t, row(t, 'ps').key, { becomes: B.OUT });
     const r = turnRequest(t);
     expect(r.data.tiers.find((x) => x.tier === 'ps').fixed).toBe(true);
-    expect(r.schema.properties.set.items.properties.tier.enum).toEqual(
-      r.data.tiers.map((x) => x.id),
+    // One key a tier, each with its own choices as its enum.
+    const set = r.schema.properties.set;
+    expect(Object.keys(set.properties)).toEqual(r.data.tiers.map((x) => x.id));
+    expect(set.additionalProperties).toBe(false);
+    for (const x of r.data.tiers) {
+      expect(set.properties[x.id].properties.becomes.enum).toEqual(x.choices);
+    }
+    // Only a tier that may be the sentences can take its text from its words.
+    expect(set.properties[idOf(r, 'tx')].properties.textFromWords).toEqual({ type: 'boolean' });
+    expect(set.properties[idOf(r, 'gl')].properties.textFromWords).toBeUndefined();
+  });
+
+  it('takes an answer keyed by tier, as its schema asks, and the text of the sentences from their words', () => {
+    const t = tableOf([['a.eaf', eaf()]]);
+    const r = turnRequest(t);
+    const got = applyTurn(
+      t,
+      {
+        say: '',
+        set: {
+          [idOf(r, 'tx')]: { becomes: 'sentences', textFromWords: true },
+          [idOf(r, 'ps')]: { becomes: 'leave out' },
+        },
+      },
+      r,
     );
+    expect(row(got.table, 'ps').becomes).toBe(B.OUT);
+    expect(got.textFromWords.map((x) => x.tier)).toEqual(['tx']);
+    expect(got.table.textFrom[row(t, 'tx').key]).toBe('words');
+    expect(turnRequest(got.table).data.tiers.find((x) => x.tier === 'tx').textFromWords).toBe(true);
+  });
+
+  it('asks again for the tiers left, each with what it was given and what its place takes now', () => {
+    const t = tableOf([['a.eaf', eaf()]]);
+    const r = turnRequest(t);
+    // gl given a setting its place does not take now (the words are not set).
+    const got = applyTurn(t, { say: '', set: { [idOf(r, 'gl')]: { becomes: 'words' } } }, r);
+    expect(got.refused).toEqual([{ key: row(t, 'gl').key, gave: 'words' }]);
+    const keys = [row(t, 'gl').key, row(t, 'ps').key];
+    const again = turnRequest(got.table, { again: { keys, refused: got.refused } });
+    expect(again.again).toBe(true);
+    expect(Object.keys(again.schema.properties.set.properties)).toEqual([
+      idOf(again, 'gl'),
+      idOf(again, 'ps'),
+    ]);
+    expect(again.data.again.tiers).toEqual([idOf(again, 'gl'), idOf(again, 'ps')]);
+    const [refused] = again.data.again.refused;
+    expect(refused).toMatchObject({ tier: idOf(again, 'gl'), gave: 'words' });
+    // What its place takes now, and that alone in its enum.
+    expect(refused.choicesNow).toContain('leave out');
+    expect(refused.choicesNow).not.toContain('words');
+    expect(
+      again.schema.properties.set.properties[idOf(again, 'gl')].properties.becomes.enum,
+    ).toEqual(refused.choicesNow);
   });
 
   it('is about one set of files with the same tiers, naming a few of them', () => {
@@ -464,7 +515,7 @@ ${speaker('B', wordEaf('B'))}
     const ps = r.data.tiers.find((x) => x.tier === 'ps');
     expect(ps).toMatchObject({ speakers: 2, becomes: 'on every word' });
     expect(ps.choices).toContain('leave out');
-    expect(r.schema.properties.set.items.properties.tier.enum).toContain(ps.id);
+    expect(Object.keys(r.schema.properties.set.properties)).toContain(ps.id);
     const got = applyTurn(t, { say: 'x', set: [{ tier: ps.id, becomes: 'leave out' }] }, r);
     expect(got.set.map((x) => [x.tier, x.becomes])).toEqual([['ps', B.OUT]]);
     expect(row(got.table, 'ps')).toMatchObject({ becomes: B.OUT, by: BY.ASSISTANT });

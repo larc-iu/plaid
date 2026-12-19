@@ -149,9 +149,17 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
     /** A person's setting of a row, `{becomes, name}`. */
     setRow: (key, value) => setTable((t) => setRow(t, key, value)),
     // A table in place of this one, as an assistant's turn makes it: its
-    // settings, the batch's files staying as they are.
+    // settings and where its sentences take their text, the batch's files
+    // staying as they are.
     replace: (next) =>
-      setTable((t) => ({ ...t, set: next.set, by: next.by, followed: null, rest: null })),
+      setTable((t) => ({
+        ...t,
+        set: next.set,
+        by: next.by,
+        textFrom: next.textFrom ?? t.textFrom,
+        followed: null,
+        rest: null,
+      })),
     /** Where a Sentences row's text comes from (setTextFrom, TEXT_FROM). */
     setTextFrom: (key, from) => setTable((t) => setTextFrom(t, key, from)),
     /** The last setting kept to its own row (keepToRow). */

@@ -4,7 +4,7 @@
 // its settings are in the table.
 
 import { useEffect, useRef, useState } from 'react';
-import { Loader2, Square } from 'lucide-react';
+import { ChevronRight, Loader2, Square } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { Input } from '@ui/components/ui/input';
 import { AssistantMark } from '@ui/components/assistant/PlaidMarks.jsx';
@@ -55,22 +55,16 @@ export const SetByAssistant = () => (
   </span>
 );
 
-/**
- * What a turn set, as the page says it from the settings applied, never
- * from the assistant's words.
- */
-const settingsText = (set) =>
-  listOf(
-    set.map((x) =>
-      NAMED.has(x.becomes)
-        ? t('{tier} set to “{becomes}”, named “{name}”', {
-            tier: x.tier,
-            becomes: becomesLabel(x.becomes),
-            name: x.name,
-          })
-        : t('{tier} set to “{becomes}”', { tier: x.tier, becomes: becomesLabel(x.becomes) }),
-    ),
-  );
+// One setting, for the detail under a pattern's line: "ft → On every
+// sentence (Translation)".
+const settingLine = (x) =>
+  NAMED.has(x.becomes) && x.name
+    ? t('{tier} → {becomes} ({name})', {
+        tier: x.tier,
+        becomes: becomesLabel(x.becomes),
+        name: x.name,
+      })
+    : t('{tier} → {becomes}', { tier: x.tier, becomes: becomesLabel(x.becomes) });
 
 // Several patterns by number: "Patterns 2 and 5".
 const structuresText = (nums) =>
@@ -79,77 +73,97 @@ const structuresText = (nums) =>
     list: listOf(nums.map(String)),
   });
 
-// A turn's settings by the structures each lands in, its own first: a row's
-// setting holds in every structure that has the row.
-const byStructures = (turn, helper) => {
-  const out = [];
-  for (const y of turn.set) {
-    const nums = helper.structuresOf(y.key);
-    const list = nums.length ? nums : [turn.n];
-    const at = out.find((o) => o.nums.join() === list.join());
-    if (at) at.set.push(y);
-    else out.push({ nums: list, set: [y] });
-  }
-  return out;
-};
-
 /**
- * One run's message: a line for each structure where something was set, could
- * not be set or the assistant asks something, its sentence under it only
- * where something was set or it asks, then one line for
- * the structures with no change and one for each reason of no answer, with
- * Retry for those on the last message alone.
+ * One run's message, one line a pattern: "Pattern 2: 5 tiers set, 2 to
+ * choose", its settings under a triangle, one a line, from the settings
+ * applied and never from the assistant's words. Patterns of the same line
+ * and the same settings share it. The assistant's sentence shows only where
+ * it asks something, answers the person's reply, or is all it gave. Then a
+ * line for each reason of no answer, with Retry on the last message alone.
  */
 const RunMessage = ({ turns, replied, open = [], helper, last }) => {
   const numbered = turns
     .map((x) => ({ ...x, n: helper.structureOf(x.files) }))
     .filter((x) => x.n != null);
   const answered = numbered.filter((x) => !x.failed);
-  // On a reply, the assistant's answer to the person, whatever it set.
-  const said = answered.filter(
-    (x) => x.set.length || x.dropped.length || x.unknown || x.asks || (replied && x.say),
-  );
-  // A setting holds in every structure with its row: never "no change" for
-  // one another turn's setting reached.
-  const reached = new Set(
-    answered.flatMap((x) => x.set.flatMap((y) => helper.structuresOf(y.key))),
-  );
-  const unchanged = answered.filter((x) => !said.includes(x) && !reached.has(x.n)).map((x) => x.n);
   const failed = numbered.filter((x) => x.failed);
   const reasons = [...new Set(failed.map((x) => (WHY[x.why] ? x.why : null)))];
+  const choose = new Map(open.map((o) => [o.n, o.rows]));
+  // Every setting of the run in each pattern that has its row.
+  const setIn = new Map();
+  for (const x of answered) {
+    for (const y of x.set) {
+      const nums = helper.structuresOf(y.key);
+      for (const n of nums.length ? nums : [x.n]) {
+        const list = setIn.get(n) ?? [];
+        if (!list.some((z) => z.key === y.key)) list.push(y);
+        setIn.set(n, list);
+      }
+    }
+  }
+  const lines = [];
+  for (const x of answered) {
+    const set = setIn.get(x.n) ?? [];
+    const parts = [
+      set.length ? t('{n, plural, one {# tier set} other {# tiers set}}', { n: set.length }) : null,
+      choose.get(x.n) ? t('{n} to choose', { n: choose.get(x.n) }) : null,
+      x.dropped.length ? t('{n} could not be set', { n: x.dropped.length }) : null,
+    ].filter(Boolean);
+    const text = parts.length ? parts.join(', ') : t('no change');
+    const detail = [
+      ...set.map(settingLine),
+      ...x.dropped.map((tier) => t('{tier}: could not be set', { tier })),
+      ...(x.textFromWords ?? []).map((y) => t('{tier}: text from the words', { tier: y.tier })),
+      ...(x.unknown
+        ? [
+            t('{n, plural, one {# setting named no tier} other {# settings named no tier}}', {
+              n: x.unknown,
+            }),
+          ]
+        : []),
+    ];
+    const say = x.say && (x.asks || x.said || replied) ? x.say : null;
+    const key = JSON.stringify([text, detail]);
+    const at = !say && lines.find((l) => l.key === key && !l.say);
+    if (at) at.nums.push(x.n);
+    else lines.push({ key, nums: [x.n], text, detail, say, id: x.id });
+  }
   return (
     <div className="flex max-w-[92%] flex-col gap-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-sm">
-      {said.map((x) => (
-        <div key={x.id}>
-          <p>
-            {x.set.length
-              ? byStructures(x, helper)
-                  .map(({ nums, set }) =>
-                    t('{structures}: {settings}.', {
-                      structures: structuresText(nums),
-                      settings: settingsText(set),
-                    }),
-                  )
-                  .join(' ')
-              : reached.has(x.n)
-                ? t('Pattern {i}:', { i: x.n })
-                : t('Pattern {i}: no change.', { i: x.n })}
-            {x.dropped.length > 0 &&
-              ` ${t('{tiers} could not be set.', { tiers: listOf(x.dropped) })}`}
-            {x.unknown > 0 &&
-              ` ${t('{n, plural, one {# setting named no tier.} other {# settings named no tier.}}', { n: x.unknown })}`}
-          </p>
-          {/* i18n-ignore: the model's words, whole, as they came */}
-          {x.say && (x.set.length > 0 || x.asks || replied) && (
-            <p className="whitespace-pre-line text-muted-foreground" dir="auto">
-              {x.say}
-            </p>
-          )}
-        </div>
-      ))}
-      {unchanged.length > 0 && (
-        <p>{t('No change: {structures}', { structures: structuresText(unchanged) })}</p>
-      )}
+      {lines.map((l) => {
+        const head = t('{structures}: {outcome}.', {
+          structures: structuresText(l.nums),
+          outcome: l.text,
+        });
+        return (
+          <div key={l.id}>
+            {l.detail.length ? (
+              <details className="group">
+                <summary className="cursor-pointer list-none">
+                  <ChevronRight
+                    className="me-1 inline h-3.5 w-3.5 align-[-2px] group-open:rotate-90"
+                    aria-hidden
+                  />
+                  {head}
+                </summary>
+                <ul className="ms-5 text-muted-foreground">
+                  {l.detail.map((d) => (
+                    <li key={d}>{d}</li>
+                  ))}
+                </ul>
+              </details>
+            ) : (
+              <p>{head}</p>
+            )}
+            {/* i18n-ignore: the model's words, whole, as they came */}
+            {l.say && (
+              <p className="whitespace-pre-line text-muted-foreground" dir="auto">
+                {l.say}
+              </p>
+            )}
+          </div>
+        );
+      })}
       {reasons.map((why) => {
         const nums = failed.filter((x) => (WHY[x.why] ? x.why : null) === why).map((x) => x.n);
         return (
@@ -163,19 +177,6 @@ const RunMessage = ({ turns, replied, open = [], helper, last }) => {
           </p>
         );
       })}
-      {/* What each pattern still has to choose once the run is over. */}
-      {open.length > 0 && (
-        <p>
-          {`${open
-            .map((o) =>
-              t('Pattern {i}: {n, plural, one {# tier to choose} other {# tiers to choose}}', {
-                i: o.n,
-                n: o.rows,
-              }),
-            )
-            .join('. ')}.`}
-        </p>
-      )}
       {failed.length > 0 && last && (
         <div>
           <Button

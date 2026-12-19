@@ -45,7 +45,13 @@ const auth = vi.hoisted(() => ({
         const answer = requests.answers.shift();
         const reply = typeof answer === 'function' ? answer(requests.list.at(-1).data) : answer;
         // No answer, as the service says it, with its reason.
-        if (reply?.unfilled) return Promise.resolve({ kind: 'unfilled', why: reply.unfilled });
+        if (reply?.unfilled) {
+          return Promise.resolve({
+            kind: 'unfilled',
+            why: reply.unfilled,
+            ...(reply.said ? { said: reply.said } : {}),
+          });
+        }
         return Promise.resolve({ kind: 'filled', answer: JSON.stringify(reply) });
       },
     },
@@ -126,6 +132,13 @@ const ASSISTANT = {
 };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+// An answer that sets the sentences, which the files leave not chosen.
+const UTT = (data) => ({
+  say: 'Fine.',
+  asks: false,
+  set: [{ tier: data.tiers.find((x) => x.tier === 'utt').id, becomes: 'sentences' }],
+  noticed: [],
+});
 
 let view;
 beforeEach(() => {
@@ -886,6 +899,10 @@ describe('the ELAN import with an assistant', () => {
   };
   // The chat's messages of the assistant's runs.
   const runs = () => [...chat().querySelectorAll('div.rounded-xl')];
+  // The lines of the last run's message, and the settings under them.
+  const lineTexts = () =>
+    [...runs().at(-1).querySelectorAll('summary, div > p')].map((x) => x.textContent);
+  const details = () => [...runs().at(-1).querySelectorAll('li')].map((x) => x.textContent);
 
   it('reads the files on arrival, sets rows, marks them and says what it set', async () => {
     services.list = [ASSISTANT];
@@ -913,10 +930,11 @@ describe('the ELAN import with an assistant', () => {
         .find((x) => x.textContent.startsWith('utt'))
         .querySelector('[aria-label="Set by assistant"]'),
     ).not.toBeNull();
-    expect(chat().textContent).toContain(
-      'Pattern 1: utt set to “Sentences” and ge set to “Glosses”.',
-    );
-    expect(chat().textContent).toContain('The glosses are in English.');
+    // One line for the pattern, its settings under the triangle, and the
+    // model's sentence hidden, as it asks nothing.
+    expect(lineTexts()).toEqual(['Pattern 1: 2 tiers set.']);
+    expect(details()).toEqual(['utt → Sentences', 'ge → Glosses']);
+    expect(chat().textContent).not.toContain('The glosses are in English.');
     // A person's change takes the mark away, and the next request says so.
     await onSelect(becomes('ge'), 'onMorpheme');
     expect(marked()).toEqual(['utt becomes']);
@@ -973,7 +991,8 @@ describe('the ELAN import with an assistant', () => {
       new File([eaf({ ft: 'free' })], 'b.eaf'),
       new File([eaf({ ft: 'tr' })], 'c.eaf'),
     ]);
-    await waitFor(() => requests.held.length === 1);
+    // Two patterns in flight at once, never more.
+    await waitFor(() => requests.held.length === 2);
     const waiting = () =>
       view.container.querySelector('section[aria-label="Assistant"][aria-busy]');
     const lines = () =>
@@ -986,33 +1005,34 @@ describe('the ELAN import with an assistant', () => {
       ['Pattern 2', '1 file', 'waiting'],
       ['Pattern 3', '1 file', 'waiting'],
     ]);
-    // Seconds on the pattern read alone.
+    // Seconds on the patterns being read alone.
     expect(lines()[0][3]).toMatch(/^\d+ s$/);
-    expect(lines()[1][3]).toBe('');
-    const tell = (p) =>
+    expect(lines()[1][3]).toMatch(/^\d+ s$/);
+    expect(lines()[2][3]).toBe('');
+    const tell = (i, p) =>
       view.step(async () => {
-        requests.held.at(-1).onProgress({ percent: 0, message: '', ...p });
+        requests.held[i].onProgress({ percent: 0, message: '', ...p });
         await settle();
       });
-    await tell({ phase: 'sent' });
+    await tell(0, { phase: 'sent' });
     expect(lines()[0][2]).toBe('sent, no reply yet');
     expect(said()).toBe('Pattern 1: sent, no reply yet');
-    await tell({ phase: 'thinking', chars: 120 });
+    await tell(0, { phase: 'thinking', chars: 120 });
     expect(lines()[0][2]).toBe('thinking, 120 characters');
     expect(said()).toBe('Pattern 1: thinking');
-    await tell({ phase: 'writing', chars: 40 });
-    await tell({ phase: 'writing', chars: 1 });
+    await tell(0, { phase: 'writing', chars: 40 });
+    await tell(0, { phase: 'writing', chars: 1 });
     expect(lines()[0][2]).toBe('writing, 1 character');
     // A count that grows is not said again.
     expect(said()).toBe('Pattern 1: writing');
-    await tell({ phase: 'again', chars: 0 });
+    await tell(0, { phase: 'again', chars: 0 });
     expect(lines()[0][2]).toBe('asking again');
     // A phase the page does not know changes nothing.
-    await tell({ phase: 'dreaming', chars: 9 });
+    await tell(0, { phase: 'dreaming', chars: 9 });
     expect(lines()[0][2]).toBe('asking again');
-    const answer = (reply) =>
+    const answer = (i, reply) =>
       view.step(async () => {
-        const r = requests.held.at(-1);
+        const r = requests.held[i];
         r.resolve(
           reply.unfilled
             ? { kind: 'unfilled', why: reply.unfilled }
@@ -1020,7 +1040,7 @@ describe('the ELAN import with an assistant', () => {
         );
         await settle();
       });
-    await answer((data) => ({
+    await answer(0, (data) => ({
       say: '',
       asks: false,
       set: [
@@ -1029,15 +1049,15 @@ describe('the ELAN import with an assistant', () => {
       ],
       noticed: [],
     }));
-    await waitFor(() => requests.held.length === 2);
+    // Pattern 1 done, Pattern 3 goes out beside Pattern 2.
+    await waitFor(() => requests.held.length === 3);
     expect(lines()[0].slice(2)).toEqual(['done, 2 tiers set', '']);
-    expect(said()).toBe('Pattern 1: done, 2 tiers set');
     // Pattern 2 sets nothing of its own, but utt and ge are its rows too:
     // set, as the chat says it.
-    await answer(() => ({ say: '', asks: false, set: [], noticed: [] }));
-    await waitFor(() => requests.held.length === 3);
+    await answer(1, () => ({ say: '', asks: false, set: [], noticed: [] }));
+    await waitFor(() => lines()[1][2] === 'done, 2 tiers set');
     expect(lines().map((l) => l[2])).toEqual(['done, 2 tiers set', 'done, 2 tiers set', 'waiting']);
-    await answer({ unfilled: 'busy' });
+    await answer(2, { unfilled: 'busy' });
     await waitFor(() => !waiting());
     expect(chat().textContent).toContain('No answer (busy): Pattern 3');
   });
@@ -1094,17 +1114,16 @@ describe('the ELAN import with an assistant', () => {
     const [run] = runs();
     // utt and ge are rows of both patterns: the setting is said where it
     // holds, and Pattern 2 is not said to have no change.
-    expect([...run.querySelectorAll('p')].map((x) => x.textContent)).toEqual([
-      'Patterns 1 and 2: utt set to “Sentences” and ge set to “Glosses”.',
-      'The glosses are in English.',
-    ]);
+    expect(lineTexts()).toEqual(['Patterns 1 and 2: 2 tiers set.']);
+    expect(details()).toEqual(['utt → Sentences', 'ge → Glosses']);
+    expect(run.textContent).not.toContain('The glosses are in English.');
     // The read over, the open tab has the focus.
     expect(document.activeElement).toBe(tabNamed('Overview'));
   });
 
   it('lists every row one reply changes', async () => {
     services.list = [ASSISTANT];
-    requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
+    requests.answers.push(UTT);
     requests.answers.push((data) => ({
       say: 'Done.',
       asks: false,
@@ -1115,13 +1134,12 @@ describe('the ELAN import with an assistant', () => {
       noticed: [],
     }));
     await open();
-    await waitFor(() => chat()?.textContent.includes('No change: Pattern 1'));
+    await waitFor(() => chat()?.textContent.includes('Pattern 1: 1 tier set.'));
     await reply('Glosses in ge, and no translation.');
     await waitFor(() => chat().textContent.includes('Done.'));
-    expect(chat().textContent).toContain(
-      'Pattern 1: ge set to “Glosses” and ft set to “Leave out”.',
-    );
-    expect(marked().sort()).toEqual(['ft becomes', 'ge becomes']);
+    expect(lineTexts()).toEqual(['Pattern 1: 2 tiers set.', 'Done.']);
+    expect(details()).toEqual(['ge → Glosses', 'ft → Leave out']);
+    expect(marked().sort()).toEqual(['ft becomes', 'ge becomes', 'utt becomes']);
   });
 
   it('shows the sentence of a turn that asks something, though it set nothing', async () => {
@@ -1129,8 +1147,7 @@ describe('the ELAN import with an assistant', () => {
     requests.answers.push(() => ({ say: 'Is ft in English?', asks: true, set: [], noticed: [] }));
     await open();
     await waitFor(() => chat()?.textContent.includes('Is ft in English?'));
-    expect(chat().textContent).toContain('Pattern 1: no change.');
-    expect(chat().textContent).not.toContain('No change:');
+    expect(lineTexts()).toEqual(['Pattern 1: 1 to choose.', 'Is ft in English?']);
   });
 
   it('hides the sentence of a turn that set nothing and asks nothing, and says what could not be set', async () => {
@@ -1143,14 +1160,15 @@ describe('the ELAN import with an assistant', () => {
     }));
     await open();
     await waitFor(() => chat()?.textContent.includes('could not be set'));
-    expect(chat().textContent).toContain('Pattern 1: no change. ft could not be set.');
+    expect(lineTexts()).toEqual(['Pattern 1: 1 to choose, 1 could not be set.']);
+    expect(details()).toEqual(['ft: could not be set']);
     expect(chat().textContent).not.toContain('I set ft to glosses.');
     expect(becomes('ft').value).toBe('onSentence');
   });
 
   it('follows a reply on a row the person set, and says what could not be set', async () => {
     services.list = [ASSISTANT];
-    requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
+    requests.answers.push(UTT);
     requests.answers.push((data) => ({
       say: 'Done, I left out ge.',
       asks: false,
@@ -1162,26 +1180,31 @@ describe('the ELAN import with an assistant', () => {
       noticed: [],
     }));
     await open();
-    await waitFor(() => chat()?.textContent.includes('No change: Pattern 1'));
+    await waitFor(() => chat()?.textContent.includes('Pattern 1: 1 tier set.'));
     // The person sets ge by hand, then asks in a reply to leave it out.
     await onSelect(becomes('ge'), 'glosses');
     await reply('ge is not needed');
     await waitFor(() => chat().textContent.includes('Done,'));
     // The reply is the person's own word: ge follows it.
-    expect(chat().textContent).toContain('Pattern 1: ge set to “Leave out”.');
+    expect(lineTexts()).toEqual([
+      'Pattern 1: 1 tier set, 1 could not be set.',
+      'Done, I left out ge.',
+    ]);
     expect(becomes('ge').value).toBe('out');
     expect(marked()).toContain('ge becomes');
     // A choice ft does not offer, and a tier that is not there, are said.
-    expect(chat().textContent).toContain('ft could not be set.');
-    expect(chat().textContent).toContain('1 setting named no tier.');
-    expect(chat().textContent).toContain('Done, I left out ge.');
+    expect(details()).toEqual([
+      'ge → Leave out',
+      'ft: could not be set',
+      '1 setting named no tier',
+    ]);
   });
 
   it('counts no row as the person’s for files imported before or tiers shared by two sets', async () => {
     services.list = [ASSISTANT];
     prior.names = ['a.eaf'];
-    requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
-    requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
+    requests.answers.push(UTT);
+    requests.answers.push(UTT);
     await open([
       new File([eaf()], 'a.eaf'),
       new File([eaf()], 'b.eaf'),
@@ -1211,7 +1234,65 @@ describe('the ELAN import with an assistant', () => {
     }));
     await press('Retry');
     await waitFor(() => becomes('ge').value === 'glosses');
-    expect(chat().textContent).toContain('Pattern 1: ge set to “Glosses”.');
+    expect(lineTexts()).toEqual(['Pattern 1: 1 tier set.']);
+    expect(details()).toEqual(['ge → Glosses']);
+  });
+
+  it('shows the words of a model that wrote and set nothing, never No answer (RP9 F5)', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push({ unfilled: 'empty', said: 'I think this looks fine.' });
+    await open();
+    await waitFor(() => chat()?.textContent.includes('I think this looks fine.'));
+    expect(chat().textContent).not.toContain('No answer');
+    expect(lineTexts()).toEqual(['Pattern 1: 1 to choose.', 'I think this looks fine.']);
+  });
+
+  it('asks once more for exactly the tiers left, with what each was given and may take now', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push((data) => ({
+      say: '',
+      asks: false,
+      set: { [tierId(data, 'utt')]: { becomes: 'glosses' } },
+      noticed: [],
+    }));
+    requests.answers.push((data) => ({
+      say: '',
+      asks: false,
+      set: { [tierId(data, 'utt')]: { becomes: 'sentences' } },
+      noticed: [],
+    }));
+    await open();
+    await waitFor(() => becomes('utt').value === 'sentences');
+    expect(requests.list).toHaveLength(2);
+    const [, again] = requests.list;
+    const utt = tierId(again.data, 'utt');
+    expect(again.data.again).toEqual({
+      tiers: [utt],
+      refused: [{ tier: utt, gave: 'glosses', choicesNow: ['sentences', 'leave out'] }],
+    });
+    expect(Object.keys(again.schema.properties.set.properties)).toEqual([utt]);
+    await waitFor(() => chat()?.textContent.includes('Pattern 1:'));
+    expect(lineTexts()).toEqual(['Pattern 1: 1 tier set.']);
+  });
+
+  it('lets the assistant take the text of a tier of numbers from its words, said in the row and In Plaid at once', async () => {
+    services.list = [ASSISTANT];
+    // The sentence tier holds a segment number, its words the text.
+    const numbered = eaf().replace('>hola mis amigos<', '>1<');
+    requests.answers.push((data) => ({
+      say: '',
+      asks: false,
+      set: { [tierId(data, 'utt')]: { becomes: 'sentences', textFromWords: true } },
+      noticed: [],
+    }));
+    await open([new File([numbered], 'a.eaf')], { pick: {} });
+    await waitFor(() => becomes('utt')?.value === 'sentences');
+    const textFrom = () =>
+      view.container.querySelector('select[aria-label="Text of the sentences of utt"]');
+    await waitFor(() => textFrom()?.value === 'words');
+    expect(textFrom().value).toBe('words');
+    await waitFor(() => preview().textContent.includes('amigos'));
+    expect(details()).toEqual(['utt → Sentences', 'utt: text from the words']);
   });
 
   it('says why there is no answer where the service says it', async () => {
@@ -1226,7 +1307,7 @@ describe('the ELAN import with an assistant', () => {
     services.list = [ASSISTANT];
     requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
     await open();
-    await waitFor(() => chat()?.textContent.includes('No change: Pattern 1'));
+    await waitFor(() => chat()?.textContent.includes('Pattern 1: 1 to choose.'));
     requests.hold = true;
     await reply('Anything else?');
     await waitFor(() => chat().textContent.includes('Reading'));
@@ -1255,7 +1336,7 @@ describe('the ELAN import with an assistant', () => {
     services.list = [ASSISTANT];
     requests.answers.push(() => ({ say: 'Fine.', asks: false, set: [], noticed: [] }));
     await open();
-    await waitFor(() => chat()?.textContent.includes('No change: Pattern 1'));
+    await waitFor(() => chat()?.textContent.includes('Pattern 1: 1 to choose.'));
     requests.answers.push({ unfilled: 'busy' });
     await reply('Keep ge on every morpheme.');
     await waitFor(() => chat().textContent.includes('No answer (busy)'));
@@ -1269,8 +1350,7 @@ describe('the ELAN import with an assistant', () => {
     services.list = [ASSISTANT];
     requests.answers.push(() => ({ say: '', asks: false, set: [], noticed: [] }));
     await open();
-    await waitFor(() => chat()?.textContent.includes('No change'));
-    expect(chat().textContent).toContain('No change: Pattern 1');
+    await waitFor(() => chat()?.textContent.includes('Pattern 1: 1 to choose.'));
     expect(chat().textContent).not.toContain('No answer');
     expect([...chat().querySelectorAll('button')].map((b) => b.textContent)).not.toContain('Retry');
     requests.answers.push(() => ({

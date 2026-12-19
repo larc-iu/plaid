@@ -5,8 +5,14 @@
 // assistant's until a person changes the row. What it set goes in a chat of
 // its own, never in the table.
 //
+// Turns run two at a time, never more, in the patterns' order. A turn whose
+// answer leaves tiers of its pattern unset, or names a setting a tier's place
+// does not take, asks once more for exactly those tiers, each with what its
+// place takes now ("asking again" on its line). What is still unset stays not
+// chosen. A model that writes and sets nothing has its words shown whole.
+//
 // On arrival at the table, the first read: one turn for each structure that
-// has not had one, in order, while the page shows only a waiting view
+// has not had one, while the page shows only a waiting view
 // (`firstRead`). Stop there puts back the table of the fixed rules. A reply
 // runs one turn for every structure, the person's words and the table as it
 // stands in each, the table shown and frozen. Each run is ONE message in the
@@ -29,7 +35,7 @@ import { useEffect, useRef, useState } from 'react';
 import { askFill, NoAnswer, useFillAssistants } from '@ui/components/assistant/fill.js';
 import { language } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
-import { groupsOf, unchosenOf } from '@/import/elan/table';
+import { BY, groupsOf, rowsOf, unchosenOf } from '@/import/elan/table';
 import {
   applyTurn,
   keepNoticed,
@@ -143,32 +149,34 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
     const show = () => {
       // With the rows each pattern still has not chosen, as the run left them.
       const open = unchosenOf(latest.current).map((g) => ({ n: g.index, rows: g.rows.length }));
-      const message = { by: 'assistant', run: runId, replied, turns: [...turns], open };
+      // In the patterns' order, whichever ended first.
+      const ordered = [...turns].sort((a, b) => numberOf(a.id) - numberOf(b.id));
+      const message = { by: 'assistant', run: runId, replied, turns: ordered, open };
       setMessages((m) =>
         m.some((x) => x.run === runId)
           ? m.map((x) => (x.run === runId ? message : x))
           : [...m, message],
       );
     };
-    try {
-      for (const [index, id] of ids.entries()) {
-        // The table as it stands: frozen while the run goes, so the last
-        // turn's.
-        const t = latest.current;
-        const groups = groupsOf(t);
-        const group = groups.findIndex((g) => g.id === id);
-        if (group < 0) continue;
-        const request = turnRequest(t, {
-          group,
+    // One pattern's turn: its request, and once more for the tiers its
+    // answer left unset or could not set (`again`), each with the choices its
+    // place takes now. What is still unset after that stays not chosen.
+    const turnOf = async (id, index) => {
+      const groups = groupsOf(latest.current);
+      const group = groups.findIndex((g) => g.id === id);
+      if (group < 0) return;
+      const n = numberOf(id);
+      setReading({ id, files: groups[group].files, index, total: ids.length });
+      setLines((ls) => ls.map((l) => (l.id === id ? { ...l, began: Date.now() } : l)));
+      const ask = async (again) => {
+        // The table as it stands, with any other pattern's answers so far.
+        const request = turnRequest(latest.current, {
+          group: groupsOf(latest.current).findIndex((g) => g.id === id),
           conversation: conversation.current,
           language: language(),
           replied,
+          again,
         });
-        setReading({ id, files: request.files, index, total: ids.length });
-        const n = numberOf(id);
-        setLines((ls) => ls.map((l) => (l.id === id ? { ...l, began: Date.now() } : l)));
-        let got = null;
-        let why = null;
         // Nothing the service says after its answer moves the line back.
         let settled = false;
         try {
@@ -180,56 +188,138 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
             controller.signal,
             (p) => {
               if (!settled && !controller.signal.aborted && PHASES.has(p.phase)) {
-                mark(id, n, { phase: p.phase, chars: p.chars });
+                mark(id, n, {
+                  phase: again && p.phase !== 'again' ? 'again' : p.phase,
+                  chars: p.chars,
+                });
               }
             },
           );
           settled = true;
-          if (controller.signal.aborted) return;
-          got = applyTurn(t, answer, request);
-          // An answer with nothing in it, said as such.
-          if (!got) why = 'empty';
+          if (controller.signal.aborted) return { aborted: true };
+          // Put on the table as it is now: another pattern's turn may have
+          // ended meanwhile.
+          const got = applyTurn(latest.current, answer, request);
+          if (!got) return { why: 'empty', request };
+          // On the table at once, before any other pattern's answer is put
+          // on it: no turn ever puts back a table older than another's.
+          latest.current = got.table;
+          setTable(got.table);
+          return { got, request };
         } catch (e) {
           settled = true;
-          if (controller.signal.aborted) return;
-          if (e instanceof NoAnswer) why = e.why;
-          else console.error('The assistant’s turn failed:', e);
+          if (controller.signal.aborted) return { aborted: true };
+          // The model wrote to the person and set nothing: its words, whole.
+          if (e instanceof NoAnswer && e.said) return { said: e.said, request };
+          if (!(e instanceof NoAnswer)) console.error('The assistant’s turn failed:', e);
+          return { why: e instanceof NoAnswer ? e.why : null, request };
         }
-        turned.current.add(id);
-        unread.current = { ...unread.current, ids: unread.current.ids.filter((x) => x !== id) };
-        if (!got) {
-          mark(id, n, { phase: 'failed', why, ended: Date.now() });
-          turns.push({ id, files: request.files, failed: true, why });
-          show();
-          continue;
-        }
-        conversation.current = [...conversation.current, turnEntry(got)];
-        setNoticed((byGroup) => keepNoticed(byGroup, got));
-        latest.current = got.table;
-        setTable(got.table);
-        mark(id, n, { phase: 'done', ended: Date.now() });
-        // Each structure done counts the rows of its own that the run has set
-        // so far, by any turn, as the chat says them.
-        for (const x of got.set) setKeys.add(x.key);
-        const rowsNow = new Map(groupsOf(got.table).map((g) => [g.id, new Set(g.rows)]));
-        setLines((ls) =>
-          ls.map((l) =>
-            l.phase === 'done' || l.id === id
-              ? { ...l, set: [...setKeys].filter((k) => rowsNow.get(l.id)?.has(k)).length }
-              : l,
-          ),
-        );
+      };
+      const first = await ask(null);
+      if (first?.aborted || controller.signal.aborted) return;
+      turned.current.add(id);
+      unread.current = { ...unread.current, ids: unread.current.ids.filter((x) => x !== id) };
+      if (first.said) {
+        mark(id, n, { phase: 'done', ended: Date.now(), set: 0 });
+        conversation.current = [...conversation.current, turnEntry({ say: first.said, set: [] })];
         turns.push({
           id,
-          files: request.files,
-          say: got.say,
-          asks: got.asks,
-          set: got.set,
-          dropped: got.dropped,
-          unknown: got.unknown,
+          files: first.request.files,
+          say: first.said,
+          said: true,
+          asks: true,
+          set: [],
+          dropped: [],
+          unknown: 0,
+          textFromWords: [],
         });
         show();
+        return;
       }
+      if (!first.got) {
+        mark(id, n, { phase: 'failed', why: first.why, ended: Date.now() });
+        turns.push({ id, files: first.request.files, failed: true, why: first.why });
+        show();
+        return;
+      }
+      let got = first.got;
+      // The tiers of this pattern still not chosen, and those it could not set.
+      // Read on the table as it stands, other patterns' answers on it too.
+      const now = latest.current;
+      const mine = new Set(groupsOf(now).find((g) => g.id === id)?.rows ?? []);
+      const left = [
+        ...new Set([
+          ...rowsOf(now)
+            .filter((r) => mine.has(r.key) && r.becomes == null)
+            .map((r) => r.key),
+          // A person's row is asked about again only on a reply, which may
+          // change it.
+          ...got.refused
+            .filter((x) => replied || rowsOf(now).find((r) => r.key === x.key)?.by !== BY.PERSON)
+            .map((x) => x.key),
+        ]),
+      ];
+      let second = null;
+      if (left.length) {
+        mark(id, n, { phase: 'again', chars: 0 });
+        second = await ask({ keys: left, refused: got.refused });
+        if (second?.aborted || controller.signal.aborted) return;
+      }
+      const merged = second?.got
+        ? {
+            ...second.got,
+            say: got.say,
+            asks: got.asks || second.got.asks,
+            set: [
+              ...got.set.filter((x) => !second.got.set.some((y) => y.key === x.key)),
+              ...second.got.set,
+            ],
+            // Still not set after the second request.
+            dropped: second.got.dropped,
+            unknown: got.unknown + second.got.unknown,
+            textFromWords: [...got.textFromWords, ...second.got.textFromWords],
+            noticed: got.noticed,
+          }
+        : got;
+      // The table as it stands, every answer of every pattern on it.
+      got = { ...merged, table: latest.current };
+      conversation.current = [...conversation.current, turnEntry(got)];
+      setNoticed((byGroup) => keepNoticed(byGroup, got));
+      mark(id, n, { phase: 'done', ended: Date.now() });
+      // Each pattern done counts the rows of its own that the run has set so
+      // far, by any turn, as the chat says them.
+      for (const x of got.set) setKeys.add(x.key);
+      const rowsNow = new Map(groupsOf(got.table).map((g) => [g.id, new Set(g.rows)]));
+      setLines((ls) =>
+        ls.map((l) =>
+          l.phase === 'done' || l.id === id
+            ? { ...l, set: [...setKeys].filter((k) => rowsNow.get(l.id)?.has(k)).length }
+            : l,
+        ),
+      );
+      turns.push({
+        id,
+        files: first.request.files,
+        say: got.say,
+        asks: got.asks,
+        set: got.set,
+        dropped: got.dropped,
+        unknown: got.unknown,
+        textFromWords: got.textFromWords,
+      });
+      show();
+    };
+    try {
+      // Two patterns in flight at once, never more, in order.
+      let next = 0;
+      const worker = async () => {
+        while (next < ids.length && !controller.signal.aborted) {
+          const index = next;
+          next += 1;
+          await turnOf(ids[index], index);
+        }
+      };
+      await Promise.all([worker(), worker()]);
     } finally {
       if (out.current === controller) {
         out.current = null;

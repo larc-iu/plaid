@@ -63,7 +63,10 @@ export function skipUnlessAgent(test) {
 // reply with `pace` (ms) is sent slowly: its `reasoning` first, then the
 // text, then each call's arguments, each in `pieces` parts, one part every
 // `pace` ms, so a page sees the service's progress, after `wait` ms of
-// nothing.
+// nothing. A reply with `when`, a function of the text of the call's
+// messages, answers only a call it holds true for: the first such reply in
+// the script, or the first with no `when`, so calls in flight at once each
+// take their own.
 function startFakeModel(script = [], asked = []) {
   const left = [...script];
   let n = 0;
@@ -84,7 +87,11 @@ function startFakeModel(script = [], asked = []) {
       };
       const ping = (body.messages || []).some((m) => m.content === 'ping');
       if (!ping) asked.push(body);
-      const reply = (!ping && left.shift()) || { content: 'OK.' };
+      const said = (body.messages || [])
+        .map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '')))
+        .join('\n');
+      const at = ping ? -1 : left.findIndex((r) => !r.when || r.when(said));
+      const reply = (at >= 0 && left.splice(at, 1)[0]) || { content: 'OK.' };
       if (reply.busy !== undefined) {
         res.writeHead(429, {
           'Content-Type': 'application/json',

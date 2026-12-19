@@ -7,7 +7,7 @@
 // useElanAdditionRun's, which the Praat and subtitle screen runs too.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Square } from 'lucide-react';
+import { ChevronDown, ChevronRight, RefreshCw, Square } from 'lucide-react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { Tabs, TabsList, TabsTrigger } from '@ui/components/ui/tabs';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
@@ -290,6 +290,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const plaidSentence = all ? (shown?.sentence ?? null) : sentence;
   // The file In Plaid shows, built alone at once on every choice.
   const { setPreviewFile } = tbl;
+  // In Plaid folded to its title line, or open.
+  const [plaidOpen, setPlaidOpen] = useState(true);
   useEffect(() => setPreviewFile(plaidFile), [plaidFile, setPreviewFile]);
   const doc = (tbl.preview ?? tbl.build)?.documents.find((d) => d.id === plaidFile) ?? null;
   const docIndex =
@@ -659,12 +661,17 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     // One column below lg: In ELAN, In Plaid, Assistant, Import.
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
       {fileInput}
-      <div className="flex min-w-0 flex-col gap-4">
+      {/* On a wide screen the column is the window's height: the table
+          scrolls in the space above, In Plaid has its own below, at most 30%
+          of the window, and folds to its title line. Neither covers the
+          other. The column's height leaves room for the header and title
+          above it, so the page does not scroll to reach In Plaid. */}
+      <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-[4.5rem] lg:h-[calc(100dvh-10.5rem)] lg:self-start">
         <fieldset disabled={frozen} className="contents">
           <section
             ref={tableRef}
             tabIndex={-1}
-            className={cn(CARD, 'outline-none')}
+            className={cn(CARD, 'outline-none lg:min-h-0 lg:flex-initial lg:overflow-y-auto')}
             aria-label={t('In ELAN')}
           >
             <Tabs value={tab} onValueChange={(v) => toTab(v)}>
@@ -783,15 +790,21 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
             </div>
           </section>
         </fieldset>
-        {/* Kept in view at the foot of the column, its own height and scroll,
-            so each choice above is seen at once. */}
-        <section
-          className={cn(
-            CARD,
-            'lg:sticky lg:bottom-4 lg:z-20 lg:h-64 lg:overflow-y-auto lg:shadow-[0_-4px_12px_rgba(0,0,0,0.06)]',
-          )}
-        >
-          <div className="mb-2 flex min-w-0 items-center gap-2">
+        <section className={cn(CARD, 'lg:max-h-[30dvh] lg:shrink-0 lg:overflow-y-auto')}>
+          <div className={cn('flex min-w-0 items-center gap-2', plaidOpen && 'mb-2')}>
+            <button
+              type="button"
+              aria-expanded={plaidOpen}
+              aria-label={plaidOpen ? t('Fold In Plaid') : t('Unfold In Plaid')}
+              className="shrink-0 rounded text-muted-foreground hover:text-foreground"
+              onClick={() => setPlaidOpen((o) => !o)}
+            >
+              {plaidOpen ? (
+                <ChevronDown className="h-4 w-4" aria-hidden />
+              ) : (
+                <ChevronRight className="h-4 w-4" aria-hidden />
+              )}
+            </button>
             <PlaidHeading />
             {plaidFile && (
               <span className="min-w-0 truncate text-xs text-muted-foreground" title={plaidFile}>
@@ -799,13 +812,15 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               </span>
             )}
           </div>
-          <ElanPlaidPreview
-            doc={doc}
-            index={docIndex}
-            lit={litOf((all ? rows : groupRows).find((r) => r.key === pointed))}
-            problems={tbl.problems.map(tm)}
-            notChosen={notChosen}
-          />
+          {plaidOpen && (
+            <ElanPlaidPreview
+              doc={doc}
+              index={docIndex}
+              lit={litOf((all ? rows : groupRows).find((r) => r.key === pointed))}
+              problems={tbl.problems.map(tm)}
+              notChosen={notChosen}
+            />
+          )}
         </section>
       </div>
       <aside

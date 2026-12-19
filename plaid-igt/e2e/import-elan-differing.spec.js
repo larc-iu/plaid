@@ -527,3 +527,63 @@ test('a setting that reaches another pattern by the tier’s name is said there,
   await tab('Pattern 2').click();
   await expect(becomes(page, 'g')).toHaveValue(was);
 });
+
+test('In Plaid never covers the table: the table scrolls above it, and it folds to its title line', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('about:blank');
+  await seedAuth(page);
+  const projectId = await newElanProject(page, `elan layout ${Date.now()}`);
+  projectIds.push(projectId);
+  // Fifteen rows: the sentences, their words and thirteen translations.
+  const fields = Array.from({ length: 13 }, (_, i) => `f${i + 1}`);
+  const many = Buffer.from(
+    eaf('Phrase', 'words')
+      .toString()
+      .replace(
+        '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+        `${fields
+          .map(
+            (f) =>
+              `<TIER TIER_ID="${f}" LINGUISTIC_TYPE_REF="free" PARENT_REF="Phrase"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${f}a" ANNOTATION_REF="a1"><ANNOTATION_VALUE>${f} text</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>`,
+          )
+          .join('\n')}\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"`,
+      ),
+  );
+  await chooseFiles(page, [file('many.eaf', many)]);
+  await toTable(page, ['Phrase']);
+  const table = page.getByRole('region', { name: 'In ELAN', exact: true });
+  const plaid = page.locator('section', {
+    has: page.getByRole('heading', { name: 'In Plaid', exact: true }),
+  });
+  const shots = process.env.ELAN_HEADER_SHOTS || test.info().outputDir;
+  for (const width of [1280, 1000]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(becomes(page, 'f13')).toBeAttached();
+    const a = await table.boundingBox();
+    const b = await plaid.boundingBox();
+    // One under the other, never over it.
+    expect(a.y + a.height, `at ${width}`).toBeLessThanOrEqual(b.y + 1);
+    if (width === 1280) {
+      // Its own area, at most 30% of the window, and the table's above.
+      expect(b.height).toBeLessThanOrEqual(800 * 0.3 + 1);
+      expect(b.y + b.height).toBeLessThanOrEqual(800);
+      // The last row is reached by scrolling the table.
+      await becomes(page, 'f13').scrollIntoViewIfNeeded();
+      const row = await becomes(page, 'f13').boundingBox();
+      expect(row.y + row.height).toBeLessThanOrEqual(b.y);
+    }
+    await page.screenshot({ path: `${shots}/layout-${width}.png` });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const open = await plaid.boundingBox();
+  await page.getByRole('button', { name: 'Fold In Plaid' }).click();
+  const folded = await plaid.boundingBox();
+  expect(folded.height).toBeLessThan(open.height);
+  await expect(page.getByRole('button', { name: 'Unfold In Plaid' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+  await page.screenshot({ path: `${shots}/layout-1280-folded.png` });
+});
