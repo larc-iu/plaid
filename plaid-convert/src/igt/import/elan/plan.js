@@ -10,17 +10,15 @@
 // it: `{project, prior}`, the project (`projects.get`) and what earlier
 // imports left in it (`priorImports`, stamps.js). What it writes on things
 // that exist is written only if they still hold what the snapshot read
-// (the languages and orthography cells are compared and set), and a
+// (the metadata and orthography cells are compared and set), and a
 // document it replaces that is gone refuses it, so a project changed
 // between the read and the write refuses the import rather than taking a
 // guess at a merge.
 
 import { requireMint } from '../mint.js';
 import { message } from '../../../messages.js';
-import { fieldRolesOf } from '../../domain/fieldInventory.js';
 import { importStamp, withoutStamps } from '../stamps.js';
 import { withElanTiers } from '../../../ui/domain/textDirection.js';
-import { languagesToRecord } from '../projectLanguages.js';
 import {
   planNewFields,
   planOrthographies,
@@ -35,7 +33,6 @@ import { ENTRY_ROLES } from '../../domain/vocabFields.js';
 import {
   IGT_NAMESPACE,
   LEXICON_FIELD_KEY,
-  SENTENCE_ROLES,
   readLexiconField,
   readScope,
   readVocabFields,
@@ -75,24 +72,6 @@ export const doneForRetry = (finished, mapping) =>
 /** The audit label and reference an ELAN import is filed under. */
 // i18n-ignore: an audit label, stored on the server
 export const ELAN_OPERATION = { label: 'Import ELAN corpus', kind: 'import', ref: 'format:elan' };
-
-/**
- * The languages the tier names declare: the transcription tier's writing
- * system and, for glosses and translations, the language of the sentence
- * field whose stored role is the translation when the tiers name its
- * language, else of the first sentence field they name one for. `project`
- * is the project the import writes into, planned or read.
- */
-const languagesOf = (build, project) => {
-  const sentFields = build.schema.fields.filter((f) => f.scope === 'Sentence' && f.lang);
-  const sentenceRoles = fieldRolesOf(project).Sentence ?? {};
-  const metaField =
-    sentFields.find((f) => sentenceRoles[f.name] === SENTENCE_ROLES.TRANSLATION) ?? sentFields[0];
-  return languagesToRecord(project.config, {
-    object: build.schema.baselineLang ?? null,
-    meta: metaField?.lang ?? null,
-  });
-};
 
 const emptyResults = () => ({
   imported: 0,
@@ -202,8 +181,6 @@ function planDocuments(build, targets, out, { prior, priorMode, done, mint, plan
 export function planElanProject(build, projectName, { mint, sentenceLinks } = {}) {
   requireMint(mint, 'planElanProject');
   const project = planNewProject(deriveSetupData(build, projectName), { mint, sentenceLinks });
-  const languages = languagesOf(build, project);
-  if (languages) project.config[IGT_NAMESPACE].languages = languages;
   const targets = resolveIgtTargets(project, build.schema.fields);
   const out = {
     project,
@@ -238,8 +215,7 @@ export const planEmptyElanProject = (projectName, options) =>
 /**
  * Documents added to the project `snapshot.project` from the files: the
  * fields and orthographies the build names that the project lacks, the
- * document metadata it does not list, the languages when the project names
- * none, with `proposeServiceDefaults` (a project made empty for this
+ * document metadata it does not list, with `proposeServiceDefaults` (a project made empty for this
  * import) the service defaults its new fields propose, and each document, with what an
  * earlier import of the same file left (`snapshot.prior`) kept, replaced or
  * copied as `priorMode` says. `done` as in `planDocuments`.
@@ -322,15 +298,6 @@ export function planElanAddition(
         expected: null,
       });
     }
-  }
-  const languages = languagesOf(build, after);
-  if (languages) {
-    setConfig.push({
-      namespace: IGT_NAMESPACE,
-      key: 'languages',
-      value: languages,
-      expected: read.config?.[IGT_NAMESPACE]?.languages ?? null,
-    });
   }
   const project = {
     id: read.id,

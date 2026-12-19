@@ -203,7 +203,7 @@ describe('a batch whose files differ', () => {
       fieldNames: { [ft]: 'Translation', [tr]: 'Translation' },
     });
     expect(one.schema.fields.filter((f) => f.scope === 'Sentence')).toEqual([
-      { name: 'Translation', scope: 'Sentence', lang: null },
+      { name: 'Translation', scope: 'Sentence' },
     ]);
     expect(one.documents.map((d) => d.sentences[1].fields)).toEqual([
       { Translation: 'the cat' },

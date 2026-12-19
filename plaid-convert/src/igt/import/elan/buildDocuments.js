@@ -813,15 +813,12 @@ export function buildElanBatch(comparison, roles, options = {}) {
     .flatMap(({ group, built }) => built.documents.map((doc, i) => ({ doc, file: group.files[i] })))
     .sort((a, b) => order.get(a.file) - order.get(b.file))
     .map(({ doc }) => doc);
-  // One field per scope and name, where the largest group's tree puts it, with
-  // the writing system any group's tier name declares.
+  // One field per scope and name, where the largest group's tree puts it.
   const mergeFields = (list) => {
     const byName = new Map();
     for (const f of list) {
       const key = `${f.scope}:${f.name}`;
-      const kept = byName.get(key);
-      if (!kept) byName.set(key, { ...f });
-      else if (!kept.lang && f.lang) kept.lang = f.lang;
+      if (!byName.has(key)) byName.set(key, { ...f });
     }
     return [...byName.values()];
   };
@@ -845,7 +842,6 @@ export function buildElanBatch(comparison, roles, options = {}) {
   return {
     documents,
     schema: {
-      baselineLang: schemas[0]?.baselineLang ?? null,
       fields: mergeFields(schemas.flatMap((s) => s.fields)),
       orthographies: [...new Set(schemas.flatMap((s) => s.orthographies))],
       documentMetadata: unique(
@@ -2131,16 +2127,8 @@ function buildGroup(files, nodes, roles, options = {}) {
 
   // Two files naming the same document both keep that name, as Plaid allows.
 
-  // `lang` is the writing system the tier's name declares, when it declares
-  // one: a corpus prepared for FieldWorks says so (`Translation-gls-nl`), and
-  // a field created from that tier can record it instead of being read back
-  // out of its name later.
   const fieldsOf = (list, scope, name = nameOf) =>
-    list.map((node) => ({
-      name: name(node),
-      scope,
-      lang: null,
-    }));
+    list.map((node) => ({ name: name(node), scope }));
   // Two nodes may deliberately carry the same field name (one tier per speaker),
   // and the project needs that span layer once, not twice.
   const dedupeFields = (list) => {
@@ -2155,9 +2143,6 @@ function buildGroup(files, nodes, roles, options = {}) {
   return {
     documents,
     schema: {
-      // The writing system the transcription tier's name declares, when it
-      // does (`Transcription-txt-oni`): the language documented.
-      baselineLang: null,
       fields: dedupeFields([
         ...fieldsOf(keptNodes, 'Sentence'),
         ...fieldsOf(

@@ -67,13 +67,12 @@ const doc = (id, name, extra = {}) => ({
 const BUILD = {
   schema: {
     fields: [
-      { name: 'Translation', scope: 'Sentence', lang: 'en' },
+      { name: 'Translation', scope: 'Sentence' },
       { name: 'POS', scope: 'Word' },
       { name: 'Gloss', scope: 'Morpheme' },
     ],
     orthographies: ['IPA'],
     documentMetadata: [{ name: 'Source' }],
-    baselineLang: 'es',
   },
   warnings: ['a batch warning'],
   documents: [doc('a.eaf', 'Story')],
@@ -134,7 +133,7 @@ describe('planElanProject', () => {
     // The field, then the layers that hold links between sentences, under
     // the ids derived from the sentence layer's.
     expect(s.spanLayers.map((l) => l.name)).toEqual(['Translation', 'Sentence link ends']);
-    expect(s.spanLayers[0].config.igt).toMatchObject({ scope: 'Sentence', lang: 'en' });
+    expect(s.spanLayers[0].config.igt).toMatchObject({ scope: 'Sentence' });
     expect(s.spanLayers[0].constraints).toEqual({ igt: [{ type: 'single-span' }] });
     const { endsId, linksId } = linkLayerIds(s.id);
     expect(s.spanLayers[1]).toMatchObject({
@@ -147,16 +146,6 @@ describe('planElanProject', () => {
       initialized: true,
       documentMetadata: [{ name: 'Source' }],
     });
-  });
-
-  it("records the project's languages from what the tier names declare", () => {
-    expect(plan.project.config.igt.languages.object).toMatchObject({ tag: 'es' });
-    expect(plan.project.config.igt.languages.meta).toMatchObject({ tag: 'en' });
-    const none = planElanProject(
-      { ...BUILD, schema: { ...BUILD.schema, baselineLang: null, fields: [] } },
-      'C',
-    );
-    expect(none.project.config.igt.languages).toBeUndefined();
   });
 
   it('plans each document: text, sentences, alignment, words, morphemes, spans', () => {
@@ -265,9 +254,7 @@ describe('planElanAddition', () => {
         expected: [{ name: 'Old' }],
       },
     ]);
-    expect(plan.project.setConfig.find((c) => c.key === 'languages')).toMatchObject({
-      expected: null,
-    });
+    expect(plan.project.setConfig.find((c) => c.key === 'languages')).toBeUndefined();
     // The documents write to the new field too.
     const words = layer(plan.documents[0], 'wl');
     expect(words.spanLayers.map((l) => l.id)).toEqual(['sl-POS']);
@@ -383,15 +370,6 @@ describe('planElanAddition', () => {
       '"Story": 1 aligned segments were skipped. This project is not set up for time alignment.',
     );
     expect(layersOf(plan.documents[0]).map((l) => l.id)).toEqual(['sl', 'wl', 'ml']);
-  });
-
-  it('records no languages over a project that names one', () => {
-    const named = {
-      ...PROJECT,
-      config: { igt: { languages: { object: { tag: 'xx', name: 'X' }, meta: {} } } },
-    };
-    const { setConfig } = planElanAddition(BUILD, { project: named, prior: prior({}) }).project;
-    expect(setConfig.map((c) => c.key)).toEqual(['documentMetadata']);
   });
 
   it('lists the metadata the documents carry after what the project lists, compared and set', () => {
