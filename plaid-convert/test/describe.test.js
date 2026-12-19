@@ -339,6 +339,61 @@ group('a changed answer does what the screen does with it', () => {
     expect(labels).not.toContain('translation');
   });
 
+  it('textgrid: a tier two speakers’ sentences could hold waits for choice "holder" (RP19 H5)', async () => {
+    const tier = (name, ivs) => {
+      const all = [];
+      let at = 0;
+      for (const [b, e, x] of ivs) {
+        if (b > at) all.push([at, b, '']);
+        all.push([b, e, x]);
+        at = e;
+      }
+      if (at < 6) all.push([at, 6, '']);
+      return [
+        '"IntervalTier"',
+        `"${name}"`,
+        '0',
+        '6',
+        String(all.length),
+        ...all.flatMap(([b, e, x]) => [String(b), String(e), `"${x}"`]),
+      ];
+    };
+    const grid = [
+      'File type = "ooTextFile"',
+      'Object class = "TextGrid"',
+      '0',
+      '6',
+      '<exists>',
+      '3',
+      ...tier('utterance@Ana', [
+        [1, 3, 'pues mira'],
+        [4.5, 5.5, 'vale'],
+      ]),
+      ...tier('utterance@Ben', [[2, 4, 'ya lo se']]),
+      ...tier('laugh', [[2.2, 2.6, 'risa']]),
+    ].join('\n');
+    const files = [{ name: 'h.TextGrid', bytes: strToU8(grid) }];
+    const first = await describe(files, { from: 'textgrid' });
+    const key = (label) => first.choices.roles.items.find((i) => i.label === label).key;
+    const roles = {
+      value: { [key('utterance')]: ROLES.UTTERANCE, [key('laugh')]: ROLES.SENTENCE_FIELD },
+    };
+    const waiting = await describe(files, { from: 'textgrid', choices: { roles } });
+    expect(waiting.problems.join('\n')).toMatch(/choice "holder"/);
+    const holder = waiting.choices.holder;
+    expect(holder.items[0].options.map((o) => o.label)).toEqual([
+      expect.anything(),
+      'utterance, Ana',
+      'utterance, Ben',
+    ]);
+    const ben = holder.items[0].options[2].value;
+    const done = await describe(files, {
+      from: 'textgrid',
+      choices: { roles, holder: { value: { [key('laugh')]: ben } } },
+    });
+    expect(done.problems).toEqual([]);
+  });
+
   it('eaf: a sentence tier of ids takes its text from the words when told to', async () => {
     const slot = (i, ms) => `<TIME_SLOT TIME_SLOT_ID="t${i}" TIME_VALUE="${ms}"/>`;
     const aligned = (id, a, b, v) =>

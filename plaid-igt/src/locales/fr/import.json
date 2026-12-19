@@ -508,5 +508,6 @@
   "{n, plural, one {# sentence has more than one value, joined with a space.} other {# sentences have more than one value, joined with a space.}}": "{n, plural, one {# phrase a plus d’une valeur, jointes par une espace.} other {# phrases ont plus d’une valeur, jointes par une espace.}}",
   "{n, plural, one {# word has more than one value, joined with a space.} other {# words have more than one value, joined with a space.}}": "{n, plural, one {# mot a plus d’une valeur, jointes par une espace.} other {# mots ont plus d’une valeur, jointes par une espace.}}",
   "{n, plural, one {# morpheme has more than one value, joined with a space.} other {# morphemes have more than one value, joined with a space.}}": "{n, plural, one {# morphème a plus d’une valeur, jointes par une espace.} other {# morphèmes ont plus d’une valeur, jointes par une espace.}}",
-  "Speakers from tier names:": "Locuteurs tirés des noms de tiers :"
+  "Speakers from tier names:": "Locuteurs tirés des noms de tiers :",
+  "The tier each tier set by its times lies in": "Le tier où se trouve chaque tier placé par ses temps"
 }
