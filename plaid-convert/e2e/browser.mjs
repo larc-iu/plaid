@@ -449,9 +449,9 @@ async function main() {
           `loss report ${JSON.stringify(got.losses).slice(0, 300)} / ${JSON.stringify(expected.losses).slice(0, 300)}`,
         );
       }
-      // The choice changed the output: the suggestions' output differs.
+      // The choice changed the output: the output without it differs.
       if (c.choose) {
-        const plain = (await inNode({})).files[0];
+        const plain = (await inNode(answered(c.from))).files[0];
         if (!differences(entries(plain.name, plain.bytes), entries(want.name, want.bytes)).length) {
           problems.push(`the choice ${c.choose} changed nothing`);
         }
