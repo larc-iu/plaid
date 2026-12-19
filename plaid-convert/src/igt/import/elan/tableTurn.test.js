@@ -562,7 +562,6 @@ ${speaker('B', wordEaf('B'))}
     const t = addFiles(
       startTable({
         fields: { Sentence: [], Word: ['ps'], Morpheme: [] },
-        schema: { namesFor: (nodes) => Object.fromEntries(nodes.map((n) => [n.key, 'ps'])) },
       }),
       ['a.eaf', 'b.eaf', 'c.eaf'].map((name) => readEaf(file(), name)),
     );

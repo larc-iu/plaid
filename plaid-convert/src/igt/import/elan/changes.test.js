@@ -25,7 +25,7 @@ const eaf = (name) => `<?xml version="1.0" encoding="UTF-8"?>
 
 // The files' table with each top tier `tx` set to Sentences.
 const picked = (files) => {
-  let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
+  let t = addFiles(startTable(), files);
   for (const r of rowsOf(t)) {
     if (!r.parentKey && r.label === 'tx') {
       t = setRow(t, r.key, { becomes: BECOMES.SENTENCES }, { by: BY.ASSISTANT });

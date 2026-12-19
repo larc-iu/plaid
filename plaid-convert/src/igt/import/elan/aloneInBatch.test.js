@@ -613,7 +613,7 @@ const parsed = Object.fromEntries(
 const B = BECOMES;
 const tableOf = (names) =>
   addFiles(
-    startTable({ schema: { skipEmptyTiers: true } }),
+    startTable(),
     names.map((n) => parsed[n]),
   );
 // What each tier of a file becomes, and its field name, by tier id.
@@ -883,7 +883,7 @@ describe('a file in a batch', () => {
         name,
         { structural: true },
       );
-    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [
+    const t = addFiles(startTable(), [
       file('1.eaf', 'top'),
       file('2.eaf', 'label'),
       file('3.eaf', 'top'),
@@ -948,7 +948,7 @@ describe('a file in a batch', () => {
       'TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx"',
       'TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="gone"',
     );
-    const t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [readEaf(text, 'o.eaf')]);
+    const t = addFiles(startTable(), [readEaf(text, 'o.eaf')]);
     const ft = rowsOf(t).find((r) => r.label === 'ft');
     expect([ft.choices, ft.why]).toEqual([[BECOMES.OUT], LEFT_OUT.NO_PARENT]);
   });
