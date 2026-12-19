@@ -549,6 +549,27 @@ function liesIn(child, parent) {
   );
 }
 
+// The word forms found in the text in order, up to the text's capitals
+// where the exact spelling is not (a sentence's first letter, RP24 M4): the
+// text is kept, and a word spelled otherwise is said (the text wins). Only
+// where folding keeps every length, so the spans stay the text's.
+function foldedSurfaces(body, begin, end, forms) {
+  const exact = alignSurfaces(body, begin, end, forms);
+  if (exact) return exact;
+  const piece = body.slice(begin, end);
+  const fold = (x) => x.toLowerCase();
+  // Words written in lower case only, as RINCO's: capitals in the words
+  // (a sign gloss, FRIEND) are never matched to a text in lower case.
+  if (fold(piece).length !== piece.length || forms.some((f) => fold(f) !== f)) return null;
+  const found = alignSurfaces(fold(piece), 0, piece.length, forms.map(fold));
+  return (
+    found && {
+      ...found,
+      spans: found.spans.map((x) => ({ beginU16: x.beginU16 + begin, endU16: x.endU16 + begin })),
+    }
+  );
+}
+
 /**
  * The parent each annotation of a time-aligned child tier lies in, found once
  * for a pair of tiers rather than by scanning the child tier per parent. The
@@ -559,7 +580,7 @@ function liesIn(child, parent) {
  * order (containedIn puts them in order), and `placed` holds every child
  * that has a parent.
  */
-function placeChildren(childTier, parentTier) {
+export function placeChildren(childTier, parentTier) {
   const lastAtOrBefore = (list, keyOf, value) => {
     let lo = 0;
     let hi = list.length;
@@ -1082,6 +1103,9 @@ function buildGroup(files, nodes, roles, options = {}) {
   // a clean import. Counted here so the review screen can say so out loud.
   const skipped = new Map();
   const labels = shownLabels(nodes);
+  // A row's name as the table shows it (vcm@FA1 beside vcm@FA2), so a
+  // warning names one row.
+  const shownLabel = (node) => labels.get(node.key) ?? nodeLabel(node);
   for (const eaf of files) {
     for (const tier of eaf.tiers) {
       const node = nodes.find((n) => n.tierIds?.includes(tier.id));
@@ -1158,7 +1182,15 @@ function buildGroup(files, nodes, roles, options = {}) {
     const containedIn = (parentAnn, parentTier, tiers) => {
       const out = [];
       for (const tier of tiers) {
-        if (tier.parentRef && tier.parentRef !== parentTier.id) continue;
+        // A part of a tier across two speakers' turns (table.js) holds the
+        // file's tiers under that tier, not the tiers hung by times, which
+        // are split with it.
+        if (
+          tier.parentRef &&
+          tier.parentRef !== parentTier.id &&
+          !(parentTier.splitFrom === tier.parentRef && !tier.hungByTimes)
+        )
+          continue;
         // A loop, not push(...): one parent may hold more children than the
         // engine takes as arguments.
         for (const c of placementOf(tier, parentTier).childrenOf.get(parentAnn.id) || [])
@@ -1218,6 +1250,8 @@ function buildGroup(files, nodes, roles, options = {}) {
     // space, in their order, none dropped, and is said once per tier with
     // the number of parents (severalJoined).
     const severalJoined = new Map();
+    // Joined means two or more values: a blank beside one value is none.
+    const filledOf = (anns) => anns.filter((a) => String(a.value ?? '').trim()).length;
     // Every annotation a field took its value from: what a field tier holds
     // beyond them is said as not imported (notReached), so every value is
     // imported or counted.
@@ -1247,24 +1281,35 @@ function buildGroup(files, nodes, roles, options = {}) {
         .flatMap((x) => x.annotations)
         .map((a) => (a.beginMs == null && a.ref ? (annotationById.get(a.ref) ?? a) : a))
         .filter((a) => a.beginMs != null && a.endMs != null));
-    // Rule A over every Sentences tier together: an annotation holding the
-    // midpoints of two or more sentences is on none of them.
-    let overAll = null;
-    const several = (a) => (overAll ??= holdsSeveral(sentenceSpans()))(a);
+    // Rule A by Sentences tier: an annotation holding the midpoints of two
+    // or more sentences of the tier is on none of them. Another speaker's
+    // turn inside a sentence takes nothing from it (svan's comments, rule H).
+    const overByTier = new Map();
+    const severalIn = (tier) => {
+      if (!overByTier.has(tier.id)) {
+        const spans = tier.annotations
+          .map((a) => (a.beginMs == null && a.ref ? (annotationById.get(a.ref) ?? a) : a))
+          .filter((a) => a.beginMs != null && a.endMs != null);
+        overByTier.set(tier.id, holdsSeveral(spans));
+      }
+      return overByTier.get(tier.id);
+    };
     // Whether an annotation's midpoint lies in some sentence of the file.
     const inSome = (a) => sentenceSpans().some((y) => timeIn(a, y));
     // The one whose midpoint lies in the sentence, else one holding the
     // sentence whose midpoint lies in none (an id over a story of one
     // sentence), never one over several sentences (rule A).
-    const around = (node, who, sentence) =>
-      aroundOf
-        .get(node)
-        ?.find(
+    const aroundAll = (node, who, sentence, sentenceTier) =>
+      (aroundOf.get(node) ?? [])
+        .filter(
           (x) =>
             x.who === who &&
-            !several(x.a) &&
+            !severalIn(sentenceTier)(x.a) &&
             (timeIn(x.a, sentence) || (timeIn(sentence, x.a) && !inSome(x.a))),
-        )?.a ?? null;
+        )
+        .map((x) => x.a);
+    const around = (node, who, sentence, sentenceTier) =>
+      aroundAll(node, who, sentence, sentenceTier)[0] ?? null;
     for (const node of sentFieldNodes) {
       if (node.parentKey) continue;
       // Only on the very times of the sentences (validateRoles refuses the
@@ -1324,12 +1369,27 @@ function buildGroup(files, nodes, roles, options = {}) {
         const exact = onTimes.get(top).get(timesKey);
         if (exact) return claim(top, exact, parentAnn);
         if (timed.beginMs == null) return null;
-        return claim(top, around(top, who, timed), parentAnn);
+        return claim(top, around(top, who, timed, parentTier), parentAnn);
       };
       if (onTimes.has(node)) {
-        const own = topOn(node);
-        if (own) fieldRead.add(own);
-        return own?.value?.trim() ?? '';
+        // Every value of the sentence, joined in time order and counted
+        // (RP21 H5: a translation beside a pause mark in one sentence).
+        const exact = onTimes.get(node).get(timesKey);
+        const all =
+          timed.beginMs == null
+            ? []
+            : aroundAll(node, who, timed, parentTier).filter((a) => a !== exact);
+        const own = [exact, ...all]
+          .filter(Boolean)
+          .map((a) => claim(node, a, parentAnn))
+          .filter(Boolean)
+          .sort((x, y) => x.beginMs - y.beginMs);
+        for (const a of own) fieldRead.add(a);
+        if (filledOf(own) > 1) severalJoined.set(node, (severalJoined.get(node) ?? 0) + 1);
+        return own
+          .map((a) => String(a.value ?? '').trim())
+          .filter(Boolean)
+          .join(' ');
       }
       let ann = parentAnn;
       let tier = parentTier;
@@ -1348,12 +1408,13 @@ function buildGroup(files, nodes, roles, options = {}) {
               (a) =>
                 a.beginMs != null &&
                 timeIn(a, timed) &&
+                !severalIn(parentTier)(a) &&
                 [who, ''].includes(tierOfAnnotation.get(a.id)?.participant ?? '') &&
                 !fieldRead.has(a),
             )
             .sort((x, y) => x.beginMs - y.beginMs);
           for (const a of found) fieldRead.add(a);
-          if (found.length > 1) severalJoined.set(node, (severalJoined.get(node) ?? 0) + 1);
+          if (filledOf(found) > 1) severalJoined.set(node, (severalJoined.get(node) ?? 0) + 1);
           return found
             .map((a) => String(a.value ?? '').trim())
             .filter(Boolean)
@@ -1369,7 +1430,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       const found = throughPath(ann, tier, node).flatMap(([a, tr]) => childrenOn(a, tr, [node]));
       for (const a of found) fieldRead.add(a);
       if (found.length > 1) {
-        severalJoined.set(node, (severalJoined.get(node) ?? 0) + 1);
+        if (filledOf(found) > 1) severalJoined.set(node, (severalJoined.get(node) ?? 0) + 1);
         return found
           .map((a) => String(a.value ?? '').trim())
           .filter(Boolean)
@@ -1428,7 +1489,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     // A tier named as the other warnings name it, by its row in Tiers.
     const labelOf = (tier) => {
       const node = nodes.find((n) => n.tierIds?.includes(tier.id));
-      return node ? nodeLabel(node) : tier.baseName || tier.id;
+      return node ? shownLabel(node) : tier.baseName || tier.id;
     };
     const timeChildTiers = new Map();
     for (const tier of eaf.tiers) {
@@ -1443,7 +1504,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       seen.add(ann.id);
       const kids = [
         ...(childrenByParent.get(ann.id) || []),
-        ...(timeChildTiers.get(tier.id) || []).flatMap((ct) =>
+        ...(timeChildTiers.get(tier.splitFrom ?? tier.id) || []).flatMap((ct) =>
           (placementOf(ct, tier).childrenOf.get(ann.id) || []).map((a) => ({ ann: a, tier: ct })),
         ),
       ];
@@ -1504,7 +1565,8 @@ function buildGroup(files, nodes, roles, options = {}) {
                   a.kind === 'ref' &&
                   a.ref &&
                   tierOfAnnotation.has(a.ref) &&
-                  tierOfAnnotation.get(a.ref).id !== tier.parentRef,
+                  (tierOfAnnotation.get(a.ref).splitFrom ?? tierOfAnnotation.get(a.ref).id) !==
+                    tier.parentRef,
               ),
             )
           : 0;
@@ -1550,7 +1612,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     // Whether the word forms that hold text are all found in `text`, in
     // order, none cutting a word of it (as the words are then placed).
     const exactly = (t, forms) => {
-      const exact = alignSurfaces(t, 0, t.length, forms);
+      const exact = foldedSurfaces(t, 0, t.length, forms);
       return exact && !cutsAWord(t, exact.spans) ? exact.spans : null;
     };
     const placesExactly = (text, forms) => {
@@ -1582,6 +1644,9 @@ function buildGroup(files, nodes, roles, options = {}) {
     // A sentence tier with a word tier somewhere under it.
     const underWords = new Set();
     for (const w of tiersOfNodes(eaf, wordNodes)) {
+      // An empty word tier changes nothing in its file: the words are made
+      // from the text, as in a file with no word tier (the owner's rule J).
+      if (!w.annotations.length) continue;
       let up = w.parentRef ? tierById.get(w.parentRef) : null;
       for (let guard = 0; up && guard < 50; guard += 1) {
         underWords.add(up.id);
@@ -1960,7 +2025,7 @@ function buildGroup(files, nodes, roles, options = {}) {
         // that holds a space ("West Bengal") is placed where its text is. When
         // the forms are not all there in order, or would cut a word of the
         // text in two, the words are aligned run by run instead.
-        const exact = alignSurfaces(body, piece.beginU16, piece.endU16, forms);
+        const exact = foldedSurfaces(body, piece.beginU16, piece.endU16, forms);
         const aligned =
           exact && !cutsAWord(body, exact.spans)
             ? exact
@@ -2130,10 +2195,10 @@ function buildGroup(files, nodes, roles, options = {}) {
         change(
           message(
             '{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}} That text is kept as the field “{field}”.',
-            { n, tier: nodeLabel(node), field: nameOf(node) },
+            { n, tier: shownLabel(node), field: nameOf(node) },
           ),
           CHANGE.TEXT_DIFFERS,
-          { n, names: [nodeLabel(node)] },
+          { n, names: [shownLabel(node)] },
         ),
       );
     }
@@ -2192,10 +2257,10 @@ function buildGroup(files, nodes, roles, options = {}) {
         change(
           message(
             '{n, plural, one {# value} other {# values}} of {tier} {n, plural, one {has} other {have}} the times of two sentences. Each is imported on the first of them only.',
-            { tier: nodeLabel(node), n },
+            { tier: shownLabel(node), n },
           ),
           CHANGE.ON_TWO_SENTENCES,
-          { n, names: [nodeLabel(node)] },
+          { n, names: [shownLabel(node)] },
         ),
       );
     }
@@ -2242,10 +2307,10 @@ function buildGroup(files, nodes, roles, options = {}) {
         change(
           message(
             '{n, plural, one {# value} other {# values}} of {tier} {n, plural, one {is} other {are}} under no annotation imported, and not imported.',
-            { tier: nodeLabel(node), n },
+            { tier: shownLabel(node), n },
           ),
           CHANGE.LEFT_OUT,
-          { n, names: [nodeLabel(node)] },
+          { n, names: [shownLabel(node)] },
         ),
       );
     }
@@ -2254,10 +2319,10 @@ function buildGroup(files, nodes, roles, options = {}) {
         change(
           message(
             '{tier} has several values under one annotation in {n, plural, one {# place} other {# places}}. They are joined with a space.',
-            { tier: nodeLabel(node), n },
+            { tier: shownLabel(node), n },
           ),
           CHANGE.SEVERAL_JOINED,
-          { n, names: [nodeLabel(node)] },
+          { n, names: [shownLabel(node)] },
         ),
       );
     }

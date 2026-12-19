@@ -685,6 +685,15 @@ export function timeIn(child, parent, first = false) {
 }
 
 /**
+ * Whether a value is only a mark: blank, no letter or digit, or one
+ * "<...>" (DoReCo's "<p:>"), as the build says of a sentence.
+ */
+export const isMark = (value) => {
+  const text = String(value ?? '').trim();
+  return !/[\p{L}\p{N}]/u.test(text) || /^<[^<>]*>$/u.test(text);
+};
+
+/**
  * How many of `mids` (sorted midpoints of a holder tier's annotations) lie
  * strictly inside the timed annotation `a`: a function of `a`. Strictly, so
  * a note from 0 to 3 s over sentences of 0 to 2 and 2 to 4 holds one
@@ -793,23 +802,34 @@ function allOn(tier, spans) {
  * `{fit, unfit}`, each `[{file, id, holder}]`, `holder` the tier id that
  * holds it, null in `unfit`.
  */
-export function timesFit(files, node, holder, how = 'inside') {
+export function timesFit(files, node, holder, how = 'inside', firstFit = false) {
   const fit = [];
   const unfit = [];
   for (const file of files) {
-    const tiers = new Map(file.tiers.map((x) => [x.id, x]));
+    const ids = tierIdsIn(node, file.fileName);
+    if (!ids.length) continue;
+    const tiers = tiersById(file);
     const holders = tierIdsIn(holder, file.fileName)
       .map((hid) => tiers.get(hid))
       .filter(Boolean);
-    for (const id of tierIdsIn(node, file.fileName)) {
+    for (const id of ids) {
       const tier = tiers.get(id);
       if (!tier?.annotations.length) continue;
       const by = holderTierOf(tier, holders, how);
       (by ? fit : unfit).push({ file: file.fileName, id, holder: by });
+      if (by && firstFit) return { fit, unfit };
     }
   }
   return { fit, unfit };
 }
+
+// A file's tiers by id, read once a file.
+const tiersCache = new WeakMap();
+const tiersById = (file) => {
+  let m = tiersCache.get(file);
+  if (!m) tiersCache.set(file, (m = new Map(file.tiers.map((x) => [x.id, x]))));
+  return m;
+};
 
 /**
  * The id of the one tier of `holders` that holds `tier` by its times (`how`
@@ -818,6 +838,15 @@ export function timesFit(files, node, holder, how = 'inside') {
  */
 export function holderTierOf(tier, holders, how = 'inside') {
   return holderTiersOf(tier, holders, how)[0] ?? null;
+}
+
+// Whether an annotation holds the midpoints of two or more annotations of
+// one of `list`'s tiers and belongs to none of them (rule A, tier by tier:
+// another speaker's turn inside a sentence takes nothing from it).
+function overNone(list) {
+  const ofs = list.map((x) => holderOfAnnotation(x.annotations));
+  const insides = list.map((x) => midpointsInside(midsOf(x.annotations)));
+  return (a) => !ofs.some((of) => of(a)) && insides.some((inside) => inside(a) > 1);
 }
 
 /**
@@ -834,12 +863,16 @@ export function holderTiersOf(tier, holders, how = 'inside') {
   const pick = (list) => {
     if (how === 'on') return list.filter((x) => allOn(tier, x.annotations)).map((x) => x.id);
     if (how === 'meet') return list.filter((x) => meets(tier, x.annotations)).map((x) => x.id);
-    // Rule A over every tier of the holder together (rule B): an annotation
-    // holding the midpoints of two or more of their annotations belongs to
-    // none, and a tier most of whose annotations do so (groups of words over
-    // the words, a title over the sentences) is inside none of them.
-    const over = holdsSeveral(list.flatMap((x) => x.annotations));
-    const timed = tier.annotations.filter((a) => a.beginMs != null && a.endMs > a.beginMs);
+    // Rule A tier by tier (rule B): an annotation holding the midpoints of
+    // two or more annotations of a tier belongs to none of that tier's, and
+    // a tier most of whose annotations belong to none so (groups of words
+    // over the words, a title over the sentences) is inside none of them.
+    const over = overNone(list);
+    // Of its values, not its blanks or marks (DoReCo's "<p:>" on every
+    // pause, each in one pause word).
+    const timed = tier.annotations.filter(
+      (a) => a.beginMs != null && a.endMs > a.beginMs && !isMark(a.value),
+    );
     const several = timed.filter(over);
     if (several.length * 2 > timed.length) return [];
     const mine = tier.annotations.filter((a) => !over(a));
@@ -869,17 +902,15 @@ export function holderTiersOf(tier, holders, how = 'inside') {
  * them) each annotation of `tier` belongs to (rules A and B of 2026-12-19):
  * a function from an annotation to the ids of the tiers one of whose
  * annotations holds it, by its midpoint, where it holds the midpoints of
- * no two of all their annotations together. Two ids where two speakers'
- * turns overlap there, none where it lies in no turn or over several.
+ * no two of that tier's annotations. Two ids where two speakers' turns
+ * overlap there, none where it lies in no turn or over several.
  */
 export function belongingOf(tier, holders, ids) {
   const list = ids.map((id) => holders.find((x) => x.id === id)).filter(Boolean);
-  const over = holdsSeveral(list.flatMap((x) => x.annotations));
   const ofs = list.map((x) => [x.id, holderOfAnnotation(x.annotations)]);
   const who = tier.participant ?? '';
   const own = new Set(list.filter((x) => (x.participant ?? '') === who).map((x) => x.id));
   return (a) => {
-    if (over(a)) return [];
     const ids2 = ofs.filter(([, of]) => of(a)).map(([id]) => id);
     // Where two tiers hold it, the one of its own speaker, if one is.
     const mine = ids2.filter((id) => own.has(id));
@@ -1104,6 +1135,19 @@ export function validateRoles(
       // So is a one-to-one tier of such a top tier (a comment on an id),
       // read through it.
       if (role === ROLES.SENTENCE_FIELD && underTopField(files, nodes, roles, node)) continue;
+      // So is one value for each value of a sentence field (a gloss line
+      // under a morph line kept on each sentence), read through it.
+      if (role === ROLES.SENTENCE_FIELD) {
+        const byKey = new Map(nodes.map((n) => [n.key, n]));
+        let up = node;
+        for (let g = 0; g < 50; g += 1) {
+          const parent = up.parentKey ? byKey.get(up.parentKey) : null;
+          if (!parent || roles[parent.key] !== ROLES.SENTENCE_FIELD) break;
+          if (up.stereotype !== 'Symbolic_Association' && !oneEachOf(files, up)) break;
+          up = parent;
+        }
+        if (up !== node && roles[anchorOf(nodes, up, roles)?.key] === anchorRole) continue;
+      }
       if (roles[anchorOf(nodes, node, roles)?.key] !== anchorRole) {
         problems.push(message(problem, { tier: nodeLabel(node) }));
       }

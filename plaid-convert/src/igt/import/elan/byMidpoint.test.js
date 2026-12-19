@@ -267,10 +267,9 @@ describe('rule A: an annotation over several holders belongs to none', () => {
     ];
     let t = set(tableOf([S3, dt]), 'utterance', B.SENTENCES);
     expect(row(t, 'dt_rec').choices).toContain(B.ON_DOCUMENT);
-    // On every sentence puts the trailing mark on the last sentence, and
-    // the date on none of them.
-    const each = build(set(t, 'dt_rec', B.ON_SENTENCE)).doc;
-    expect(each.sentences.map((x) => x.fields?.dt_rec ?? null)).toEqual([null, null, '<p:>']);
+    // Its one value, not its pause mark, lies over several sentences: no
+    // On every sentence, where only the mark would land (RP21 H6).
+    expect(row(t, 'dt_rec').choices).not.toContain(B.ON_SENTENCE);
     t = set(t, 'dt_rec', B.ON_DOCUMENT);
     const { doc } = build(t);
     expect(doc.metadata.dt_rec).toBe('23/11/00');

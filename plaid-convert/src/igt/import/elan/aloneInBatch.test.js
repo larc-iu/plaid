@@ -702,7 +702,13 @@ describe('a file in a batch', () => {
       for (const r of rowsOf(t).filter((x) => !x.parentKey && x.row.annotationCount > 0)) {
         expect(open, `${name} ${r.label}`).toContain(r);
       }
-      if (open.length) expect(unchosenOf(t).flatMap((g) => g.rows).length).toBe(open.length);
+      // A one-to-one tier under a top tier not chosen waits for it (rule E):
+      // Import waits for that top tier.
+      const waiting = open.filter(
+        (r) => r.parentKey && open.some((x) => x.key === r.parentKey),
+      ).length;
+      if (open.length)
+        expect(unchosenOf(t).flatMap((g) => g.rows).length).toBe(open.length - waiting);
     }
   });
 

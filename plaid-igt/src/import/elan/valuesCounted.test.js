@@ -17,15 +17,18 @@ import { readTextGridFile } from '../../../../plaid-convert/src/igt/import/elan/
 import {
   addFiles,
   BECOMES as B,
+  leaveOutRest,
   rowsOf,
   setRow,
   startTable,
   tableSession,
+  unchosenOf,
 } from '../../../../plaid-convert/src/igt/import/elan/table.js';
 import {
   sessionBuild,
   sessionProblems,
 } from '../../../../plaid-convert/src/igt/import/elan/session.js';
+import { refOf } from '../../../../plaid-convert/src/igt/import/elan/schema.js';
 
 const SETS = ['realdata/doreco-eaf', 'realdata/raw/doreco-more', 'realdata/github-eaf'];
 const LIMIT = Number(process.env.VALUES_COUNTED_FILES ?? 400);
@@ -96,6 +99,13 @@ function keptAll(parsed) {
   for (const r of rowsOf(t)) {
     if (FIELD.has(r.becomes)) t = setRow(t, r.key, { becomes: r.becomes, name: `f:${r.key}` });
   }
+  // Import waits for a holder to be picked where two speakers' turns
+  // overlap (rule B): the first one offered, as a person may pick.
+  for (let pass = 0; pass < 200; pass += 1) {
+    const r = rowsOf(t).find((x) => x.holders && !x.holder);
+    if (!r) break;
+    t = setRow(t, r.key, { becomes: r.becomes, holder: r.holders[0].key, name: r.name });
+  }
   return t;
 }
 
@@ -119,6 +129,76 @@ const countedOf = (doc, kinds, label) =>
   doc.warnings
     .filter((w) => kinds.includes(w.values?.change?.kind) && w.values.change.names?.includes(label))
     .reduce((n, w) => n + (w.values.change.n ?? 0), 0);
+
+const countedOfKind = (doc, kind) =>
+  doc.warnings
+    .filter((w) => w.values?.change?.kind === kind)
+    .reduce((n, w) => n + (w.values.change.n ?? 0), 0);
+
+// Per field tier of the table `t` of one parsed file and its build: the
+// gaps, each a line, the tiers checked, and the values counted as in no
+// holder by times (notHeld).
+function check(path, parsed, t, build) {
+  const doc = build.documents[0];
+  const gaps = [];
+  let tiersChecked = 0;
+  const notHeld = countedOfKind(doc, 'notHeld');
+  const entries = entriesOf(doc);
+  const blank = new Set(
+    parsed.tiers.flatMap((x) =>
+      x.annotations.filter((a) => !String(a.value ?? '').trim()).map((a) => a.id),
+    ),
+  );
+  for (const r of rowsOf(t)) {
+    if (!FIELD.has(r.becomes)) continue;
+    const tiers = parsed.tiers.filter((x) =>
+      r.row.refs.some((ref) => ref.endsWith(`\u0000${x.id}`)),
+    );
+    const inFile = tiers.reduce((n, x) => n + filled(x), 0);
+    if (!inFile) continue;
+    tiersChecked += 1;
+    const got = entries.get(r.name) ?? 0;
+    // Said by tier: left out, on two sentences, or astray in the file.
+    // Under an empty sentence: said by the sentence tier, so counted here
+    // by the annotation each refers to.
+    const under = doc.warnings.some((w) => w.values?.change?.kind === 'underEmpty')
+      ? tiers.reduce(
+          (n, x) =>
+            n +
+            x.annotations.filter((a) => String(a.value ?? '').trim() && a.ref && blank.has(a.ref))
+              .length,
+          0,
+        )
+      : 0;
+    // A tier of the row its setting by times does not fit, left out
+    // (table.js timesPlan) and counted by its own name.
+    const ids = new Set(tiers.map((x) => x.id));
+    const byTimes = (build.stats.skipped ?? [])
+      .filter((x) => x.tiers.length === 1 && ids.has(x.tiers[0]) && x.label === x.tiers[0])
+      .reduce((n, x) => n + x.values, 0);
+    const own =
+      countedOf(doc, ['leftOut', 'onTwoSentences', 'strayAnnotations', 'notHeld'], r.label) +
+      byTimes;
+    const counted = own + under;
+    const joined = countedOf(doc, ['severalJoined'], r.label);
+    // A place of values joined holds two or more of them and is one
+    // value imported, counted once as joined: the file holds at least
+    // imported + counted + joined values, exactly so only where every
+    // such place joins two. Hence "<=" there. A value under a blank
+    // annotation is counted by its own row or under the sentence tier's
+    // name (underEmpty): each of those somewhere between.
+    const ok = joined
+      ? got + own + joined <= inFile
+      : under
+        ? got + own <= inFile && inFile <= got + own + under
+        : got + own === inFile;
+    if (!ok)
+      gaps.push(
+        `${path.split('/').pop()} ${r.label}: ${inFile} in the file, ${got} imported, ${counted} counted`,
+      );
+  }
+  return { gaps, tiersChecked, notHeld };
+}
 
 const files = SETS.flatMap((s) => (haveFixture(fixture(s)) ? eafsUnder(fixture(s)) : [])).slice(
   0,
@@ -158,55 +238,9 @@ describe.skipIf(!files.length)('every value of a field tier', () => {
         refused += 1;
         continue;
       }
-      const entries = entriesOf(doc);
-      const blank = new Set(
-        parsed.tiers.flatMap((x) =>
-          x.annotations.filter((a) => !String(a.value ?? '').trim()).map((a) => a.id),
-        ),
-      );
-      for (const r of rowsOf(t)) {
-        if (!FIELD.has(r.becomes)) continue;
-        const tiers = parsed.tiers.filter((x) =>
-          r.row.refs.some((ref) => ref.endsWith(`\u0000${x.id}`)),
-        );
-        const inFile = tiers.reduce((n, x) => n + filled(x), 0);
-        if (!inFile) continue;
-        tiersChecked += 1;
-        const got = entries.get(r.name) ?? 0;
-        // Said by tier: left out, on two sentences, or astray in the file.
-        // Under an empty sentence: said by the sentence tier, so counted here
-        // by the annotation each refers to.
-        const under = doc.warnings.some((w) => w.values?.change?.kind === 'underEmpty')
-          ? tiers.reduce(
-              (n, x) =>
-                n +
-                x.annotations.filter(
-                  (a) => String(a.value ?? '').trim() && a.ref && blank.has(a.ref),
-                ).length,
-              0,
-            )
-          : 0;
-        // A tier of the row its setting by times does not fit, left out
-        // (table.js timesPlan) and counted by its own name.
-        const ids = new Set(tiers.map((x) => x.id));
-        const byTimes = (build.stats.skipped ?? [])
-          .filter((x) => x.tiers.length === 1 && ids.has(x.tiers[0]) && x.label === x.tiers[0])
-          .reduce((n, x) => n + x.values, 0);
-        const counted =
-          countedOf(doc, ['leftOut', 'onTwoSentences', 'strayAnnotations', 'notHeld'], r.label) +
-          under +
-          byTimes;
-        const joined = countedOf(doc, ['severalJoined'], r.label);
-        // A place of values joined holds two or more of them and is one
-        // value imported, counted once as joined: the file holds at least
-        // imported + counted + joined values, exactly so only where every
-        // such place joins two. Hence "<=" there.
-        const ok = joined ? got + counted + joined <= inFile : got + counted === inFile;
-        if (!ok)
-          gaps.push(
-            `${path.split('/').pop()} ${r.label}: ${inFile} in the file, ${got} imported, ${counted} counted`,
-          );
-      }
+      const one = check(path, parsed, t, build);
+      gaps.push(...one.gaps);
+      tiersChecked += one.tiersChecked;
     }
     process.stderr.write(
       `values counted: ${tiersChecked} field tiers of ${files.length} files (${files.filter((f) => /\.textgrid$/i.test(f)).length} TextGrids), ${refused} built nothing\n`,
@@ -214,4 +248,148 @@ describe.skipIf(!files.length)('every value of a field tier', () => {
     expect(tiersChecked).toBeGreaterThan(0);
     expect(gaps).toEqual([]);
   }, 600_000);
+});
+
+// Plans by times with values outside their holders (REV R6-M1): the news
+// file AD5a and an SSLC file, the sentences and words named, every other
+// tier a value on each word or sentence its times offer. Some values lie in
+// no holder: the invariant holds only if they are counted (notHeld).
+const BY_TIMES = [
+  {
+    path: 'realdata/raw/zenodo/8119302-rinco/x/INTON-EAF/4-News/inton-news-r--v1-AD5a.eaf',
+    sentences: /^Utterance$/,
+    words: /^Word$/,
+  },
+  {
+    path: 'realdata/github-eaf/robertostling__ud-swl/SSLC01_003_UD.eaf',
+    sentences: /^Översättning S\d$/,
+    words: /^Glosa_DH S\d$/,
+  },
+].filter((x) => haveFixture(fixture(x.path)));
+
+describe.skipIf(!BY_TIMES.length)('every value of a field tier set by its times', () => {
+  it('is imported or counted, the values in no holder counted', () => {
+    const gaps = [];
+    let checked = 0;
+    let notHeld = 0;
+    for (const plan of BY_TIMES) {
+      const name = plan.path.split('/').pop();
+      const parsed = readEaf(readFileSync(fixture(plan.path), 'utf8'), name);
+      let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [parsed]);
+      for (const [label, becomes] of [
+        [plan.sentences, B.SENTENCES],
+        [plan.words, B.WORDS],
+      ]) {
+        for (const r of rowsOf(t).filter((x) => label.test(x.label) && x.choices.includes(becomes)))
+          t = setRow(t, r.key, { becomes });
+      }
+      for (const { key } of rowsOf(t)) {
+        const r = rowsOf(t).find((x) => x.key === key);
+        if (r.becomes != null) continue;
+        const becomes = [B.ON_WORD, B.ON_SENTENCE].find((c) => r.choices.includes(c)) ?? B.OUT;
+        t = setRow(t, key, FIELD.has(becomes) ? { becomes, name: `f:${key}` } : { becomes });
+      }
+      for (const r of rowsOf(t).filter((x) => x.holders && !x.holder))
+        t = setRow(t, r.key, { becomes: r.becomes, holder: r.holders[0].key, name: r.name });
+      const build = sessionBuild(tableSession(t), { media });
+      expect(build.documents).toHaveLength(1);
+      const one = check(plan.path, parsed, t, build);
+      gaps.push(...one.gaps);
+      checked += one.tiersChecked;
+      notHeld += one.notHeld;
+    }
+    process.stderr.write(
+      `values counted by times: ${checked} field tiers, ${notHeld} in no holder\n`,
+    );
+    expect(checked).toBeGreaterThan(0);
+    expect(notHeld).toBeGreaterThan(0);
+    expect(gaps).toEqual([]);
+  }, 120_000);
+});
+
+// A row's setting applies in a file only where that file's tier has
+// annotations (the owner's rule J, RP24 H1): setting a tier to Words or
+// Morphemes never leaves a file with fewer sentences or words than it has
+// with that row unset. The news batch, where only AD5a's Word tier has words.
+const NEWS = 'realdata/raw/zenodo/8119302-rinco/x/INTON-EAF/4-News';
+
+describe.skipIf(!haveFixture(fixture(NEWS)))('a file in a batch', () => {
+  it('never imports fewer sentences or words because another file’s tier was set', () => {
+    const dir = fixture(NEWS);
+    const parsed = readdirSync(dir)
+      .filter((n) => n.endsWith('.eaf'))
+      .sort()
+      .map((n) => readEaf(readFileSync(join(dir, n), 'utf8'), n));
+    let base = addFiles(startTable({}), parsed);
+    for (const r of rowsOf(base).filter(
+      (x) => x.label === 'Utterance' && x.choices.includes(B.SENTENCES),
+    ))
+      base = setRow(base, r.key, { becomes: B.SENTENCES });
+    const counts = (t) =>
+      new Map(
+        sessionBuild(tableSession(t), { media }).documents.map((d) => [
+          d.id,
+          `${d.sentences.length} sentences, ${d.words.length} words`,
+        ]),
+      );
+    const before = counts(base);
+    const fewer = [];
+    let tried = 0;
+    for (const becomes of [B.WORDS, B.MORPHEMES]) {
+      for (const r of rowsOf(base).filter(
+        (x) => x.becomes == null && x.choices.includes(becomes),
+      )) {
+        const t = setRow(base, r.key, { becomes });
+        if (sessionProblems(tableSession(t)).length) continue;
+        tried += 1;
+        const after = counts(t);
+        for (const f of parsed) {
+          // Only a file whose tiers of that row are empty or absent.
+          const own = f.tiers.filter((x) => (r.row.refs ?? []).includes(refOf(f.fileName, x.id)));
+          if (own.some((x) => filled(x))) continue;
+          const [b, a] = [before.get(f.fileName), after.get(f.fileName)];
+          const n = (s) => s.match(/\d+/g).map(Number);
+          if (a && b && (n(a)[0] < n(b)[0] || n(a)[1] < n(b)[1]))
+            fewer.push(`${f.fileName} with ${r.label} ${becomes}: ${b} before, ${a} after`);
+        }
+      }
+    }
+    expect(tried).toBeGreaterThan(0);
+    expect(fewer).toEqual([]);
+  }, 300_000);
+});
+
+// Leave out the rest finishes in one press (RP24 M2: SSLC needed two), and a
+// row's count of values in no holder is the build's (RP24 M1: the news
+// file's Word said 1,149, the build leaves out 7).
+const SSLC = 'realdata/github-eaf/robertostling__ud-swl/SSLC01_003_UD.eaf';
+const AD5A = `${NEWS}/inton-news-r--v1-AD5a.eaf`;
+
+describe.skipIf(!haveFixture(fixture(SSLC)))('Leave out the rest', () => {
+  it('leaves nothing to choose after one press', () => {
+    const parsed = readEaf(readFileSync(fixture(SSLC), 'utf8'), 'SSLC01_003_UD.eaf');
+    let t = addFiles(startTable({}), [parsed]);
+    for (const r of rowsOf(t).filter((x) => /^Översättning S\d$/.test(x.label)))
+      t = setRow(t, r.key, { becomes: B.SENTENCES });
+    expect(unchosenOf(t).length).toBeGreaterThan(0);
+    expect(unchosenOf(leaveOutRest(t, 0))).toEqual([]);
+  });
+});
+
+describe.skipIf(!haveFixture(fixture(AD5A)))('a row set by its times', () => {
+  it('counts on its row the values the build leaves out', () => {
+    const parsed = readEaf(readFileSync(fixture(AD5A), 'utf8'), 'inton-news-r--v1-AD5a.eaf');
+    let t = addFiles(startTable({}), [parsed]);
+    for (const [label, becomes] of [
+      ['Utterance', B.SENTENCES],
+      ['Word', B.WORDS],
+    ])
+      t = setRow(t, rowsOf(t).find((x) => x.label === label).key, { becomes });
+    const s = tableSession(t);
+    const onRow = (s.timesStray ?? []).filter((x) => x.label === 'Word');
+    const doc = sessionBuild(s, { media }).documents[0];
+    const built = countedOf(doc, ['notHeld'], 'Word');
+    expect(onRow.reduce((n, x) => n + x.values, 0)).toBe(7);
+    expect(built).toBe(7);
+  });
 });
