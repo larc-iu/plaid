@@ -655,6 +655,44 @@ describe('a row whose setting by times fits some of its tiers', () => {
     const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
     expect(doc.words.map((w) => w.fields?.pos)).toEqual(['n', 'v']);
   });
+
+  it('offers the time alignment for groups that hold the words, and the morphemes for phones', () => {
+    const g = longGrid(3, [
+      ['utt', [[0, 3, 'aa bb cc']]],
+      [
+        'groups',
+        [
+          [0, 1.5, 'aa bb'],
+          [2, 3, 'cc'],
+        ],
+      ],
+      [
+        'words',
+        [
+          [0, 0.5, 'aa'],
+          [0.6, 1.5, 'bb'],
+          [2, 3, 'cc'],
+        ],
+      ],
+      [
+        'phones',
+        [
+          [0, 0.2, 'a'],
+          [0.2, 0.5, 'a'],
+          [0.6, 1, 'b'],
+          [1, 1.5, 'b'],
+          [2, 3, 'cc'],
+        ],
+      ],
+    ]);
+    let t = addFiles(startTable(), [readTextGrid(g, 'g.TextGrid')]);
+    const row = (label) => rowsOf(t).find((r) => r.label === label);
+    t = setRow(t, row('utt').key, { becomes: B.SENTENCES });
+    t = setRow(t, row('words').key, { becomes: B.WORDS });
+    expect(row('groups').choices).toContain(B.TIMES);
+    expect(row('groups').choices).not.toContain(B.MORPHEMES);
+    expect(row('phones').choices).toContain(B.MORPHEMES);
+  });
 });
 
 // RP15 H4: speakers named by a prefix, Ana's and Ben's utterances on the

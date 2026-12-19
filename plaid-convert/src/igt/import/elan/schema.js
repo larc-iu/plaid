@@ -833,6 +833,36 @@ export function insideTimesOf(files, node, holder) {
   return fit.length > 0 && !unfit.length;
 }
 
+/**
+ * Whether the tiers of `holder` hold every annotation of every tier of
+ * `node`, in every file of `files` that has both, by timeIn, each by an
+ * annotation no shorter than itself: a tier above `node` (groups that hold
+ * the words, not phones each a word's midpoint falls in), with at least one.
+ */
+export function holdsEvery(files, holder, node) {
+  let any = false;
+  for (const file of files) {
+    const tiers = new Map(file.tiers.map((x) => [x.id, x]));
+    const holders = tierIdsIn(holder, file.fileName)
+      .map((hid) => tiers.get(hid))
+      .filter(Boolean);
+    if (!holders.length) continue;
+    const spans = holders.flatMap((x) => x.annotations);
+    for (const id of tierIdsIn(node, file.fileName)) {
+      const tier = tiers.get(id);
+      if (!tier?.annotations.length) continue;
+      const of = holderOfAnnotation(spans);
+      const held = (a) => {
+        const h = of(a);
+        return !!h && h.endMs - h.beginMs >= a.endMs - a.beginMs;
+      };
+      if (!tier.annotations.every(held)) return false;
+      any = true;
+    }
+  }
+  return any;
+}
+
 const oneEachCache = new WeakMap();
 /**
  * Whether every tier of the child row `node`, in every file of `files`,

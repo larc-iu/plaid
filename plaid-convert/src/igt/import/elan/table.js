@@ -25,6 +25,7 @@
 
 import { adoptBatch, emptySession, removeFile } from './session.js';
 import {
+  holdsEvery,
   insideTimesOf,
   onTimesOf,
   refOf,
@@ -493,9 +494,17 @@ export function rowsOf(t) {
   );
   const inSentences = (n) => sentenceRows.some((x) => x !== n && someFit(n, x));
   const wordTops = tgTops.filter((n) => setTo(n, B.WORDS) && inSentences(n));
-  const inWords = (n) => wordTops.some((x) => x !== n && someFit(n, x));
+  // A tier that holds every word, and is not held whole by them, is above
+  // the words, not inside them (groups of words).
+  const inWords = (n) =>
+    wordTops.some(
+      (x) => x !== n && someFit(n, x) && (!holdsEvery(files, n, x) || holdsEvery(files, x, n)),
+    );
   const morphTops = tgTops.filter((n) => setTo(n, B.MORPHEMES) && inWords(n));
-  const inMorphemes = (n) => morphTops.some((x) => x !== n && someFit(n, x));
+  const inMorphemes = (n) =>
+    morphTops.some(
+      (x) => x !== n && someFit(n, x) && (!holdsEvery(files, n, x) || holdsEvery(files, x, n)),
+    );
   const inTimesOf = new Map();
   for (const n of tgTops) {
     if (sentenceRows.includes(n) || !inSentences(n)) continue;
