@@ -281,6 +281,27 @@ export const nodeLabel = (node) => {
   return `${ids.slice(0, LABEL_IDS).join(', ')}${ids.length > LABEL_IDS ? ', …' : ''}`;
 };
 
+/**
+ * Each node's label among `nodes`, by key: nodeLabel, but where two nodes
+ * share one, a node whose tiers are not that name alone is labelled by its
+ * tier ids, so a top tier `tx` and the transcription `tx@KZ` read apart.
+ */
+export const shownLabels = (nodes) => {
+  const count = new Map();
+  for (const n of nodes) count.set(nodeLabel(n), (count.get(nodeLabel(n)) ?? 0) + 1);
+  return new Map(
+    nodes.map((n) => {
+      const label = nodeLabel(n);
+      const ids = [...new Set(n.tierIds ?? [])];
+      const own = ids.length === 1 && ids[0] === label;
+      return [
+        n.key,
+        count.get(label) > 1 && ids.length && !own ? nodeLabel({ tierIds: ids }) : label,
+      ];
+    }),
+  );
+};
+
 // The roles that give a document its shape.
 const SPINE = [ROLES.UTTERANCE, ROLES.WORD, ROLES.MORPHEME];
 
@@ -660,12 +681,12 @@ export const topFieldOnSentences = (files, nodes, roles, node) =>
   nodes.some((n) => roles[n.key] === ROLES.UTTERANCE && onTimesOf(files, node, n));
 
 /**
- * Whether a sentence field is a one-to-one tier (Symbolic_Association) of a
- * top tier set as a sentence field on the sentences' very times: read
- * through it, its value is on the same sentence.
+ * Whether a sentence field is a tier under a top tier set as a sentence
+ * field on the sentences' very times: read through it, its value is on the
+ * same sentence.
  */
 export const underTopField = (files, nodes, roles, node) => {
-  if (node.stereotype !== 'Symbolic_Association' || !node.parentKey) return false;
+  if (!node.parentKey) return false;
   const parent = nodes.find((n) => n.key === node.parentKey);
   return (
     !!parent &&

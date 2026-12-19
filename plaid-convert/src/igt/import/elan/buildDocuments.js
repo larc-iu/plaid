@@ -37,6 +37,7 @@ import {
 import {
   ROLES,
   nodeLabel,
+  shownLabels,
   topFieldOnSentences,
   groupRoles,
   groupValues,
@@ -1043,6 +1044,7 @@ function buildGroup(files, nodes, roles, options = {}) {
   // lose a whole second speaker or an entire gesture stream and still look like
   // a clean import. Counted here so the review screen can say so out loud.
   const skipped = new Map();
+  const labels = shownLabels(nodes);
   for (const eaf of files) {
     for (const tier of eaf.tiers) {
       const node = nodes.find((n) => n.tierIds?.includes(tier.id));
@@ -1054,7 +1056,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       if (key && options.notChosen?.[key]) continue;
       const filled = tier.annotations.filter((a) => String(a.value ?? '').trim()).length;
       if (!filled) continue;
-      const label = node ? nodeLabel(node) : tier.baseName || tier.id;
+      const label = node ? labels.get(node.key) : tier.baseName || tier.id;
       const prev = skipped.get(label) || { label, values: 0, tiers: new Set(), files: new Set() };
       prev.values += filled;
       prev.tiers.add(tier.id);
@@ -1208,10 +1210,10 @@ function buildGroup(files, nodes, roles, options = {}) {
       }
       let ann = parentAnn;
       let tier = parentTier;
-      // A one-to-one tier of such a top tier (a comment on an id) is read
-      // through that tier's annotation on the sentence's times.
+      // A tier under such a top tier (a comment on an id) is read through
+      // that tier's annotation on the sentence's times.
       const top = node.parentKey ? nodeByKey.get(node.parentKey) : null;
-      if (top && onTimes.has(top) && node.stereotype === 'Symbolic_Association') {
+      if (top && onTimes.has(top)) {
         const topAnn = claim(top, onTimes.get(top).get(timesKey), parentAnn);
         if (!topAnn) return '';
         ann = topAnn;

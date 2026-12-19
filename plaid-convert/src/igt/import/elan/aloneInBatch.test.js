@@ -376,6 +376,44 @@ const FILES = {
       'W',
     ],
   ]),
+  // The RINCO shape: a top tier of ids, the text Included_In it on the same
+  // times, and the id's other tiers Included_In it beside the text (RP12 F4).
+  'ids-incl.eaf': eaf([
+    [
+      'ID',
+      'top',
+      null,
+      [
+        ['q1', 0, 900],
+        ['q2', 1000, 1900],
+      ],
+    ],
+    [
+      'Text',
+      'incl',
+      'ID',
+      [
+        ['los perros', 0, 900],
+        ['ladran', 1000, 1900],
+      ],
+    ],
+    [
+      'Voice',
+      'incl',
+      'ID',
+      [
+        ['male', 0, 900],
+        ['female', 1000, 1900],
+      ],
+    ],
+  ]),
+  // A speaker's transcription tx@KZ under the ids, and a top tier named tx
+  // (RP10 F4).
+  'two-tx.eaf': eaf([
+    ['ref@KZ', 'top', null, [['1', 0, 900]], 'KZ'],
+    ['tx@KZ', 'assoc', 'ref@KZ', [['los perros', 0]], 'KZ'],
+    ['tx', 'top', null, [['pause', 0, 900]]],
+  ]),
   // Two tiers of one speaker on the same times, and a translation on them
   // (RP7 F2).
   'two-on-times.eaf': eaf([
@@ -775,6 +813,29 @@ describe('a file in a batch', () => {
       [0, 0.9],
       [1, 1.9],
     ]);
+  });
+
+  it('reads a tier in time under an id tier, beside the sentences, as a value once the ids are one', () => {
+    let t = pick(tableOf(['ids-incl.eaf']), { Text: B.SENTENCES });
+    expect(row(t, 'ID').choices).toEqual([B.ON_SENTENCE, B.OUT]);
+    expect(row(t, 'Voice')).toMatchObject({ becomes: null });
+    t = pick(t, { ID: B.ON_SENTENCE });
+    expect(row(t, 'Text').choices).toContain(B.SENTENCES);
+    expect(row(t, 'Voice').choices).toEqual([B.ON_SENTENCE, B.OUT]);
+    t = pick(t, { Voice: B.ON_SENTENCE });
+    expect(sessionProblems(tableSession(t))).toEqual([]);
+    expect(documentIn(t, 'ids-incl.eaf').sentences.map((x) => x.fields)).toEqual([
+      { ID: 'q1', Voice: 'male' },
+      { ID: 'q2', Voice: 'female' },
+    ]);
+  });
+
+  it('labels two rows of one name by their tier ids, in the table and in what is left out', () => {
+    let t = tableOf(['two-tx.eaf']);
+    expect(rowsOf(t).map((r) => r.label)).toEqual(['ref', 'tx@KZ', 'tx']);
+    t = pick(t, { ref: B.SENTENCES, tx: B.OUT });
+    const build = sessionBuild(tableSession(t), { media });
+    expect(build.stats.skipped.map((x) => [x.label, x.values])).toEqual([['tx', 1]]);
   });
 
   it('reads a line on the very times of the sentences as a top tier, a value or the sentences', () => {

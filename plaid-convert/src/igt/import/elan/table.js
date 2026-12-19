@@ -24,7 +24,7 @@
 // sets it.
 
 import { adoptBatch, emptySession, removeFile } from './session.js';
-import { nodeLabel, onTimesOf, ROLES, tierIdsIn } from './schema.js';
+import { onTimesOf, ROLES, shownLabels, tierIdsIn } from './schema.js';
 import { defaultFieldName } from './buildDocuments.js';
 import { message } from '../../../messages.js';
 import { nameKey } from '../../../ui/lib/nameKey.js';
@@ -195,8 +195,9 @@ function placeOf(byKey, row, becomes, { onSentences, above, aboveOn, underAboveO
       ? { choices: [B.ON_SENTENCE, B.OUT], why: null }
       : { choices: [B.OUT], why: LEFT_OUT.ABOVE };
   }
-  // A one-to-one tier of a top tier above the sentences on their times (a
-  // comment on an id) is a value on each sentence too, read through it.
+  // A tier under a top tier above the sentences on their times (a comment
+  // on an id) is a value on each sentence too, read through it: several of
+  // its values under one annotation are joined, and counted.
   if (underAboveOn) return { choices: [B.ON_SENTENCE, B.OUT], why: null };
   const place = placeUnder(byKey, row, becomes, onSentences);
   if (!row.parentKey || !row.alignable || !row.stereotype || place.choices.includes(B.SENTENCES)) {
@@ -379,10 +380,11 @@ export function rowsOf(t) {
     for (const [k, n] of count)
       subdivisionsUnder.set(k, Math.max(n, subdivisionsUnder.get(k) ?? 0));
   }
+  const labels = shownLabels(nodes);
   const out = nodes.map((row) => {
     const underAboveOn =
-      row.stereotype === 'Symbolic_Association' &&
       !!row.parentKey &&
+      !isSentences(row) &&
       above.get(row.parentKey) === true &&
       becomes[row.parentKey] === B.ON_SENTENCE;
     const placed = placeOf(byKey, row, becomes, {
@@ -421,7 +423,7 @@ export function rowsOf(t) {
     return {
       key: row.key,
       row,
-      label: nodeLabel(row),
+      label: labels.get(row.key),
       depth: row.depth ?? 0,
       parentKey: row.parentKey ?? null,
       choices,
