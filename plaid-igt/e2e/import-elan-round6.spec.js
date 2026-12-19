@@ -158,16 +158,17 @@ test('a transcription with one annotation per id is the sentences, a title is on
     },
   ]);
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  // The transcription starts in the fold of tiers left out, as its ids are
-  // not chosen yet: opened, it offers Sentences.
-  await page.getByText('2 tiers left out', { exact: true }).click();
   // One line for the speakers read from names: "en" is no speaker.
   const en = page.getByRole('checkbox', { name: 'en', exact: true });
   await expect(en).toBeChecked();
   await en.uncheck();
   await expect(en).not.toBeChecked();
+  // The ids first, as the first row, then the transcription in its own
+  // menu: the two swap (the owner's rule E).
+  await becomes(page, 'ref').selectOption('sentences');
   await becomes(page, 'orth').selectOption('sentences');
-  await becomes(page, 'ref').selectOption('onSentence');
+  await expect(becomes(page, 'ref')).toHaveValue('onSentence');
+  await expect(page.getByText('ref is now on every sentence.')).toBeVisible();
   await becomes(page, 'trans@en').selectOption('onSentence');
   await becomes(page, 'title').selectOption('onDocument');
   await expect(page.getByText(/speakers?: en/)).toHaveCount(0);
