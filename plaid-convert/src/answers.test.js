@@ -157,22 +157,6 @@ group('TextGrid sentences', () => {
     });
     expect(reversed.choices).toEqual(kept.choices);
   });
-
-  it('refuses two tiers given the sentences when one reads under the other', async () => {
-    const first = await describe(files, { from: 'textgrid' });
-    const [t2, t3] = [
-      keyOf(first, 't2'),
-      Object.keys(first.choices.roles.value).find((k) => k.includes('t3')),
-    ];
-    for (const value of [
-      { [t2]: ROLES.UTTERANCE, [t3]: ROLES.UTTERANCE },
-      { [t3]: ROLES.UTTERANCE, [t2]: ROLES.UTTERANCE },
-    ]) {
-      await expect(
-        describe(files, { from: 'textgrid', choices: { roles: { value } } }),
-      ).rejects.toThrow(/cannot hold with the other answers/);
-    }
-  });
 });
 
 group('answers the screens cannot give', () => {

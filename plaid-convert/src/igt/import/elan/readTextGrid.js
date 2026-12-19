@@ -9,25 +9,10 @@
 // "[1]" counters between them are never read. An old short file, whose type
 // reads "ooTextFile short", is read the same way. The binary format is refused.
 //
-// THE TIER TREE. A TextGrid's tiers are flat lists of intervals, and the tree
-// ELAN gives them is read off their times, by two fixed rules, against the
-// tiers BEFORE each one, of the same speaker, that keep times of their own (a
-// top tier or one under another by the second rule):
-//
-//   - Every interval with text has an interval with text of the same start and
-//     end on such a tier: it hangs under the first, one value per interval
-//     (Symbolic_Association). A translation tier under a transcription tier is
-//     the usual case.
-//   - Every interval with text lies inside one with text on such a tier: it
-//     hangs under the last, the nearest before it, keeping its own times
-//     (Included_In). Words under utterances and phones under words, as a
-//     forced aligner writes them.
-//   - Otherwise the tier is a top tier.
-//
-// "Before" is the order of the file, except that the review can put tiers
-// first (preferTiers): a tier picked for the sentences is read as though it
-// were the file's first tier, so a translation or a word tier listed before
-// its transcription hangs under it once the transcription is picked.
+// NO TREE. A TextGrid's tiers are flat lists of intervals, and the format
+// states no hierarchy between them, so every tier is a top tier with times
+// of its own. What a tier on the very times of the sentences becomes, or one
+// inside them, is a person's choice, as for any top tier of an .eaf.
 //
 // An interval with no text is the gap between annotations and is not read.
 // A point tier (TextTier) has nothing ELAN can hold, so it comes in as a tier
@@ -41,13 +26,9 @@ import { decodeText } from '../../../ui/lib/textFile.js';
 import { message, msg } from '../../../messages.js';
 
 const TYPE_TOP = 'TextGrid';
-const TYPE_SAME = 'TextGrid (same times)';
-const TYPE_INSIDE = 'TextGrid (inside)';
 
 const LINGUISTIC_TYPES = Object.freeze({
   [TYPE_TOP]: { constraint: null, timeAlignable: true },
-  [TYPE_SAME]: { constraint: 'Symbolic_Association', timeAlignable: false },
-  [TYPE_INSIDE]: { constraint: 'Included_In', timeAlignable: true },
 });
 
 // The values of a Praat text file in order: {s} a string, {n} a number, {f} a
@@ -218,20 +199,12 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
     }
   }
 
-  // Milliseconds, as an .eaf has them, for building the tree. Matched on the
-  // rounded value, so two tiers written from one time agree whatever the
-  // decimals. The annotation's own times are kept to the microsecond in
-  // seconds (beginSeconds, endSeconds), as the TextGrid export writes them.
+  // Milliseconds, as an .eaf has them. The annotation's own times are kept
+  // to the microsecond in seconds (beginSeconds, endSeconds), as the TextGrid
+  // export writes them.
   let seq = 0;
-  for (const tier of tiers) {
-    for (const iv of tier.intervals) {
-      iv.id = `a${++seq}`;
-      iv.beginMs = Math.round(iv.begin * 1000);
-      iv.endMs = Math.round(iv.end * 1000);
-    }
-  }
-
-  return withTree({
+  const micro = (x) => Math.round(x * 1e6) / 1e6;
+  return {
     fileName,
     documentName:
       String(fileName)
@@ -241,129 +214,25 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
     properties: {},
     media: [],
     linguisticTypes: { ...LINGUISTIC_TYPES },
-    // The tiers as the file has them, from which the tree is read.
-    textGrid: { tiers, preferred: [] },
-  });
-}
-
-const keyOf = (iv) => `${iv.beginMs}:${iv.endMs}`;
-const micro = (s) => Math.round(s * 1e6) / 1e6;
-
-// The interval of `sorted` that starts last at or before iv, if it also ends
-// at or after it.
-const holds = (sorted, iv) => {
-  let lo = 0;
-  let hi = sorted.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (sorted[mid].beginMs <= iv.beginMs) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo > 0 && sorted[lo - 1].endMs >= iv.endMs;
-};
-
-// A parsed TextGrid with its tiers in the tree the rules at the top of this
-// file describe.
-function withTree(grid) {
-  const { tiers, preferred } = grid.textGrid;
-  // The order the tiers are read in: the preferred tiers first, then the file's.
-  const rank = new Map(
-    tiers
-      .map((tier, i) => [
-        tier,
-        preferred.includes(tier.id) ? preferred.indexOf(tier.id) : Infinity,
-        i,
-      ])
-      .sort((a, b) => a[1] - b[1] || a[2] - b[2])
-      .map(([tier], i) => [tier, i]),
-  );
-  // Each tier's intervals by their times, and in time order, so a tier of
-  // twenty thousand phones is matched against its words in one pass.
-  const byTimes = new Map(tiers.map((t) => [t, new Map(t.intervals.map((iv) => [keyOf(iv), iv]))]));
-  const sorted = new Map(
-    tiers.map((t) => [
-      t,
-      [...t.intervals].sort((x, y) => x.beginMs - y.beginMs || x.endMs - y.endMs),
-    ]),
-  );
-  const onTimesOf = (tier, p) => tier.intervals.every((iv) => byTimes.get(p).has(keyOf(iv)));
-  const inside = (tier, p) => tier.intervals.every((iv) => holds(sorted.get(p), iv));
-
-  // Each tier against the tiers before it in that order, of its speaker, that
-  // keep times of their own: on the times of the first, else inside the last.
-  const sameAs = new Map();
-  const insideOf = new Map();
-  const ordered = [...tiers].sort((a, b) => rank.get(a) - rank.get(b));
-  ordered.forEach((tier, i) => {
-    if (!tier.intervals.length) return;
-    const earlier = ordered
-      .slice(0, i)
-      .filter((p) => p.participant === tier.participant && !sameAs.has(p));
-    const same = earlier.find((p) => onTimesOf(tier, p));
-    if (same) sameAs.set(tier, same);
-    else {
-      const holder = earlier.findLast((p) => inside(tier, p));
-      if (holder) insideOf.set(tier, holder);
-    }
-  });
-
-  const out = tiers.map((tier) => {
-    const base = {
+    tiers: tiers.map((tier) => ({
       id: tier.id,
       participant: tier.participant,
       baseName: tier.baseName,
       annotator: '',
-    };
-    const same = sameAs.get(tier);
-    if (same) {
-      return {
-        ...base,
-        typeRef: TYPE_SAME,
-        parentRef: same.id,
-        annotations: tier.intervals.map((iv) => ({
-          id: iv.id,
-          kind: 'ref',
-          value: iv.value.normalize('NFC'),
-          ref: byTimes.get(same).get(keyOf(iv)).id,
-          previous: null,
-          slotIndex: null,
-          beginMs: null,
-          endMs: null,
-        })),
-      };
-    }
-    const parent = insideOf.get(tier);
-    return {
-      ...base,
-      typeRef: parent ? TYPE_INSIDE : TYPE_TOP,
-      parentRef: parent ? parent.id : null,
+      typeRef: TYPE_TOP,
+      parentRef: null,
       annotations: tier.intervals.map((iv) => ({
-        id: iv.id,
+        id: `a${++seq}`,
         kind: 'alignable',
         value: iv.value.normalize('NFC'),
         ref: null,
         previous: null,
         slotIndex: null,
-        beginMs: iv.beginMs,
-        endMs: iv.endMs,
+        beginMs: Math.round(iv.begin * 1000),
+        endMs: Math.round(iv.end * 1000),
         beginSeconds: micro(iv.begin),
         endSeconds: micro(iv.end),
       })),
-    };
-  });
-  return { ...grid, tiers: out };
-}
-
-/**
- * A parsed file with its tree read as though the tiers `ids` came first in
- * it. The file itself when nothing moves, and when it is not a TextGrid.
- */
-export function preferTiers(eaf, ids) {
-  if (!eaf.textGrid) return eaf;
-  const preferred = [...ids, ...eaf.textGrid.preferred.filter((id) => !ids.includes(id))];
-  const next = withTree({ ...eaf, textGrid: { ...eaf.textGrid, preferred } });
-  const moved = next.tiers.some(
-    (t, i) => t.parentRef !== eaf.tiers[i].parentRef || t.typeRef !== eaf.tiers[i].typeRef,
-  );
-  return moved ? next : eaf;
+    })),
+  };
 }

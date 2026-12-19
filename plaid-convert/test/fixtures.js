@@ -635,12 +635,17 @@ export const lexiconTsv = (name = 'lake-lexicon.tsv') =>
 /**
  * The answers each made-up input needs to convert: the tier that holds the
  * sentences, which nothing in the files states (an ELAN file's top tier, a
- * TextGrid's first tier). Every tier under it is then what the files'
+ * TextGrid's first tier), and a TextGrid's translation, a tier of its own on
+ * the sentences' very times. Every tier under it is then what the files'
  * structure sets it to. A subtitle file's cues are its sentences.
  */
 export const ANSWERS = Object.freeze({
   eaf: { roles: { value: { ':utterance': 'utterance' } } },
-  textgrid: { roles: { value: { 'utterance:TextGrid': 'utterance' } } },
+  textgrid: {
+    roles: {
+      value: { 'utterance:TextGrid': 'utterance', 'translation:TextGrid': 'sentenceField' },
+    },
+  },
 });
 
 /**

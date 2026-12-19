@@ -10,12 +10,11 @@
 //   const build = sessionBuild(s, { media: matchMediaFiles(s.files, recordings) })
 
 import { readEaf } from './readEaf.js';
-import { readTextGridFile, preferTiers } from './readTextGrid.js';
+import { readTextGridFile } from './readTextGrid.js';
 import { readSubtitles } from '../subtitles/readSubtitles.js';
 import {
   canonicalOf,
   compareSchemas,
-  refOf,
   nearMissesUnder,
   tierIdsIn,
   validateBatch,
@@ -267,82 +266,15 @@ export function removeFile(s, fileName, options) {
 
 /**
  * Give a tier a role, and every row not chosen what the structure then sets
- * it to (presetRoles). A TextGrid's tree is read off the tiers before each
- * one in the file, so a tier picked for the sentences is read again as the
- * file's first: a translation or word tier listed before it then hangs under
- * it. It takes the sentences. A tier that moved under it and was chosen as
- * the sentences is not chosen any more. Every other tier keeps its role and
- * field name.
+ * it to (presetRoles). Every other tier keeps its role and field name.
  */
 export function setRole(s, key, role) {
-  const nodes = s.comparison?.nodes ?? [];
-  const node = nodes.find((n) => n.key === key);
-  const files = s.files;
-  // Only in the files of the row: another file's tier of the same name may
-  // be another row.
-  const flipped =
-    role === ROLES.UTTERANCE && node
-      ? files.map((f) => preferTiers(f, tierIdsIn(node, f.fileName)))
-      : files;
-  if (flipped.every((f, i) => f === files[i])) {
-    const rolesChosen = node ? new Set([...s.rolesChosen, key]) : s.rolesChosen;
-    return {
-      ...s,
-      rolesChosen,
-      roles: presetRoles(s.comparison, { ...s.roles, [key]: role }, rolesChosen),
-    };
-  }
-  // Roles chosen and names by tier, file and id (refOf), which a re-read
-  // keeps.
-  const roleOf = new Map();
-  const nameOf = new Map();
-  const nameChosen = new Set();
-  const textOf = new Map();
-  for (const n of nodes) {
-    for (const ref of n.refs) {
-      if (s.rolesChosen.has(n.key)) roleOf.set(ref, s.roles[n.key]);
-      nameOf.set(ref, s.fieldNames[n.key]);
-      if (s.textFrom?.[n.key]) textOf.set(ref, s.textFrom[n.key]);
-      if (s.namesChosen.has(n.key)) nameChosen.add(ref);
-    }
-  }
-  // A tier now under the one picked, chosen as the sentences, is not chosen.
-  const chosen = new Set(node.refs);
-  flipped.forEach((f, i) => {
-    f.tiers.forEach((tier, j) => {
-      const was = files[i].tiers[j];
-      if (tier.parentRef === was.parentRef || !chosen.has(refOf(f.fileName, tier.parentRef))) {
-        return;
-      }
-      const ref = refOf(f.fileName, tier.id);
-      if (roleOf.get(ref) === ROLES.UTTERANCE) roleOf.delete(ref);
-    });
-  });
-  const result = compareSchemas(flipped, canonicalOf(s.nearMissChoices));
-  // The files are the same, so a re-read row's role and name are those of
-  // its first tier, and chosen where that tier's were. A row that holds a
-  // tier of the one picked takes the pick, whatever its other tiers had: the
-  // re-read can join it to a row of another file.
-  const picked = (n) => n.refs.some((ref) => chosen.has(ref));
-  const rolesChosen = new Set(
-    result.nodes.filter((n) => picked(n) || roleOf.has(n.refs[0])).map((n) => n.key),
-  );
-  const given = Object.fromEntries(
-    result.nodes.map((n) => [n.key, picked(n) ? ROLES.UTTERANCE : roleOf.get(n.refs[0])]),
-  );
+  const node = (s.comparison?.nodes ?? []).find((n) => n.key === key);
+  const rolesChosen = node ? new Set([...s.rolesChosen, key]) : s.rolesChosen;
   return {
     ...s,
     rolesChosen,
-    namesChosen: new Set(result.nodes.filter((n) => nameChosen.has(n.refs[0])).map((n) => n.key)),
-    files: flipped,
-    comparison: result,
-    roles: presetRoles(result, given, rolesChosen),
-    fieldNames: Object.fromEntries(
-      result.nodes.map((n) => [n.key, nameOf.get(n.refs[0]) ?? defaultFieldName(n)]),
-    ),
-    textFrom: Object.fromEntries(
-      result.nodes.filter((n) => textOf.has(n.refs[0])).map((n) => [n.key, textOf.get(n.refs[0])]),
-    ),
+    roles: presetRoles(s.comparison, { ...s.roles, [key]: role }, rolesChosen),
   };
 }
 

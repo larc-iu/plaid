@@ -1,9 +1,9 @@
 import { test, expect, seedAuth } from './fixtures.js';
 
 // A TextGrid whose translation, of the first sentence only, is listed before
-// the transcription. Nothing is guessed: both tiers wait as Choose, and Import
-// waits with them. Choosing Sentences for the transcription reads it first,
-// so the translation goes under it, as a sentence field. Nothing is imported.
+// the transcription. Nothing is guessed: both tiers are top tiers and wait as
+// Choose, and Import waits with them. The translation, on the very times of a
+// sentence, can then be a sentence field. Nothing is imported.
 
 const grid = (tiers) =>
   Buffer.from(
@@ -51,7 +51,7 @@ const roleMenu = (page, tier) =>
     })
     .getByRole('combobox');
 
-test('no tier is chosen until a person chooses, and Sentences for the transcription puts a tier listed before it under it', async ({
+test('no tier is chosen until a person chooses, and a tier on the sentences\' times can be their field', async ({
   page,
 }) => {
   await page.goto('about:blank');
@@ -64,8 +64,12 @@ test('no tier is chosen until a person chooses, and Sentences for the transcript
   await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeDisabled();
   await roleMenu(page, 'transcription').click();
   await page.getByRole('option', { name: 'Sentences', exact: true }).click();
-  await expect(roleMenu(page, 'translation')).toHaveText('Sentence field');
   await expect(roleMenu(page, 'transcription')).toHaveText('Sentences');
+  // Nothing is read off the times: the translation still waits.
+  await expect(roleMenu(page, 'translation')).toHaveText('Choose');
+  await expect(page.getByText('1 tier to choose.')).toBeVisible();
+  await roleMenu(page, 'translation').click();
+  await page.getByRole('option', { name: 'Sentence field', exact: true }).click();
   await expect(page.getByText(/tiers? to choose\./)).toHaveCount(0);
   await expect(page.getByText('Preview')).toBeVisible();
 
@@ -77,5 +81,6 @@ test('no tier is chosen until a person chooses, and Sentences for the transcript
   await page.keyboard.press('Enter');
   await page.getByRole('option', { name: 'Sentences', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await expect(roleMenu(page, 'translation')).toHaveText('Sentence field');
+  await expect(roleMenu(page, 'transcription')).toHaveText('Sentences');
+  await expect(roleMenu(page, 'translation')).toHaveText('Choose');
 });

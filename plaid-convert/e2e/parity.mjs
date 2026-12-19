@@ -199,8 +199,10 @@ const CHOSEN = {
     fieldNames: { ':utterance/wd:wd/mb:mb/ge:ge': 'Gloss' },
     recordMediaName: false,
   },
-  // The translation picked for the sentences: the TextGrid is read again.
-  textgrid: { roles: { 'utterance:TextGrid/translation:TextGrid (same times)': 'utterance' } },
+  // The translation picked for the sentences, the transcription its field.
+  textgrid: {
+    roles: { 'translation:TextGrid': 'utterance', 'utterance:TextGrid': 'sentenceField' },
+  },
   srt: { recordMediaName: false },
   vtt: { recordMediaName: false },
   lexicon: { conflict: 'new', columns: { 3: '__ignore__' } },

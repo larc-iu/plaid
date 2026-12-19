@@ -220,9 +220,9 @@ tier is not chosen, `problems` holds one line naming each such tier with its
 key and saying how to answer, as `{"roles": {"value": {":utterance":
 "utterance"}}}`, and `convert` refuses with that line. There is no default.
 A tier answered for the sentences then sets what its structure sets under
-it. A TextGrid states no tree, so a tier on the very intervals of a tier
-before it is read under that one, and a tier answered for the sentences is
-read as the file's first. A field is named after its tier's name, less the speaker the file
+it. A TextGrid states no tree, so each of its tiers is a top tier: one on
+the very intervals of the sentences can be answered `"sentenceField"`, and
+one inside them can be the sentences or `"off"`, never the words. A field is named after its tier's name, less the speaker the file
 declares for it, and a tier our own export named keeps its field's name.
 
 Where files differ there are more items. Tiers of one name and type under

@@ -183,8 +183,8 @@ describe('Suggest a mapping', () => {
     const data = JSON.parse(req.data.data);
     expect(data.tiers.map((tier) => [tier.id, tier.name, tier.parent])).toEqual([
       ['t1', 'tx', null],
-      ['t2', 'ft', 't1'],
-      ['t3', 'note', 't1'],
+      ['t2', 'ft', null],
+      ['t3', 'note', null],
     ]);
     expect(data.tiers[0]).toMatchObject({
       type: 'TextGrid',
@@ -304,8 +304,14 @@ describe('Suggest a mapping', () => {
   it('drops the answer when a row is changed by hand while it is out', async () => {
     services.list = [ASSISTANT('igt:assist:a')];
     await open();
-    // A first answer gives tx the sentences, so ft is a field with a name box.
-    requests.answer = { rows: [{ tier: 't1', role: 'utterance' }], why: '' };
+    // A first answer gives tx the sentences and ft a field, with a name box.
+    requests.answer = {
+      rows: [
+        { tier: 't1', role: 'utterance' },
+        { tier: 't2', role: 'sentenceField' },
+      ],
+      why: '',
+    };
     await press();
     await waitThen(async () => {
       const box = view.container.querySelector('input[aria-label="New field name for ft"]');

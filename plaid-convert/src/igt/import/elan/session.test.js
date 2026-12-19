@@ -248,33 +248,6 @@ describe('giving a tier a role', () => {
       ],
     ],
   ]);
-  const WORDS_FIRST = grid([
-    [
-      'words',
-      [
-        [0, 1, 'los'],
-        [1, 2, 'perros'],
-      ],
-    ],
-    ['utterance', [[0, 2, 'los perros']]],
-  ]);
-
-  it('reads a TextGrid again with the tier picked for the sentences first', () => {
-    let s = adoptBatch(emptySession(), [readTextGrid(SAME_TIMES, 'Story.TextGrid')]);
-    expect(roleOf(s, 'translation')).toBeNull();
-    s = setRole(s, keyOf(s, 'transcription'), ROLES.UTTERANCE);
-    expect(
-      s.comparison.nodes.map((n) => [
-        n.baseName,
-        n.parentKey && s.comparison.nodes.find((p) => p.key === n.parentKey).baseName,
-      ]),
-    ).toEqual([
-      ['transcription', null],
-      ['translation', 'transcription'],
-      ['notes', 'transcription'],
-    ]);
-  });
-
   it('puts a whole mapping on the rows as if each were chosen, names included', () => {
     let s = adoptBatch(emptySession(), [readEaf(TREE, 'story.eaf')]);
     const tx = keyOf(s, 'tx');
@@ -298,21 +271,6 @@ describe('giving a tier a role', () => {
     expect([...s.namesChosen]).toEqual([keyOf(s, 'ft')]);
   });
 
-  it('puts the sentences on last, so a TextGrid read again keeps the other roles of the mapping', () => {
-    let s = adoptBatch(emptySession(), [readTextGrid(SAME_TIMES, 'Story.TextGrid')]);
-    s = applyMapping(s, {
-      roles: {
-        [keyOf(s, 'transcription')]: ROLES.UTTERANCE,
-        [keyOf(s, 'notes')]: ROLES.OFF,
-      },
-    });
-    expect(roleOf(s, 'transcription')).toBe(ROLES.UTTERANCE);
-    expect(roleOf(s, 'notes')).toBe(ROLES.OFF);
-    expect(s.comparison.nodes.find((n) => n.baseName === 'notes').parentKey).toBe(
-      keyOf(s, 'transcription'),
-    );
-  });
-
   it('keeps a chosen role marked chosen through a re-read, on the row of its first tier', () => {
     let s = adoptBatch(emptySession(), [readTextGrid(SAME_TIMES, 'Story.TextGrid')]);
     s = setRole(s, keyOf(s, 'notes'), ROLES.OFF);
@@ -325,49 +283,11 @@ describe('giving a tier a role', () => {
     expect(roleOf(s, 'transcription')).toBe(ROLES.UTTERANCE);
   });
 
-  it('makes the tier that held the sentences a sentence field on the same times', () => {
-    let s = adoptBatch(emptySession(), [readTextGrid(SAME_TIMES, 'Story.TextGrid')]);
-    s = setRole(s, keyOf(s, 'transcription'), ROLES.UTTERANCE);
-    expect(roleOf(s, 'transcription')).toBe(ROLES.UTTERANCE);
-    expect(roleOf(s, 'translation')).toBe(ROLES.SENTENCE_FIELD);
-    expect(sessionProblems(s)).toEqual([]);
-  });
-
-  it('makes a top tier not chosen a field when it moves under', () => {
-    // Fewer times than the transcription, and first: choosing Sentences for
-    // the transcription reads it again under that.
-    const file = grid([
-      ['translation', [[0, 1, 'the dogs run']]],
-      [
-        'transcription',
-        [
-          [0, 1, 'los perros corren'],
-          [2, 3, 'el gato duerme'],
-        ],
-      ],
-    ]);
-    let s = adoptBatch(emptySession(), [readTextGrid(file, 'S.TextGrid')]);
-    expect([roleOf(s, 'translation'), roleOf(s, 'transcription')]).toEqual([null, null]);
-    s = setRole(s, keyOf(s, 'transcription'), ROLES.UTTERANCE);
-    expect(roleOf(s, 'translation')).toBe(ROLES.SENTENCE_FIELD);
-  });
-
   it('keeps a tier the person left out out, when it moves under', () => {
     let s = adoptBatch(emptySession(), [readTextGrid(SAME_TIMES, 'Story.TextGrid')]);
     s = setRole(s, keyOf(s, 'notes'), ROLES.OFF);
     s = setRole(s, keyOf(s, 'transcription'), ROLES.UTTERANCE);
     expect(roleOf(s, 'notes')).toBe(ROLES.OFF);
-  });
-
-  it('leaves a tier inside the times of the sentences to choose, and builds it as time alignment', () => {
-    let s = adoptBatch(emptySession(), [readTextGrid(WORDS_FIRST, 'W.TextGrid')]);
-    s = setRole(s, keyOf(s, 'utterance'), ROLES.UTTERANCE);
-    expect(roleOf(s, 'utterance')).toBe(ROLES.UTTERANCE);
-    expect(roleOf(s, 'words')).toBeNull();
-    s = setRole(s, keyOf(s, 'words'), ROLES.ALIGNMENT);
-    const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
-    expect(doc.body).toBe('los perros');
-    expect(doc.alignments).toHaveLength(2);
   });
 
   it('keeps each field name with its tier through the new reading', () => {

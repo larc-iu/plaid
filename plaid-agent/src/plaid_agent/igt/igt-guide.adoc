@@ -2209,17 +2209,10 @@ Its review screen gives each tier one of the roles listed under <<_importing_fro
 An `.eaf` chosen there is not read, and a link opens the ELAN import.
 A recording is matched to the TextGrid of the same name, such as `Story.wav` to `Story.TextGrid`.
 
-A TextGrid's tiers are flat, so the import reads which tier belongs under which from their times, comparing each tier with the tiers of its speaker before it in the file:
-
-* A tier whose intervals have the same start and end as those of an earlier tier holds one value for each of them, as a translation tier does for a transcription tier.
-It goes under the first such tier, even when a later tier has all of its intervals and more.
-* A tier whose intervals lie inside those of an earlier tier divides it, as a forced aligner's word tier divides the utterances.
-* Any other tier stands on its own.
-
+A TextGrid states no tree: every tier stands on its own, with its own times.
 Nothing is guessed. Every tier with intervals starts as **Choose**, a tier with none as **Don’t import**, and **Import** waits until every tier is chosen, with the number of tiers to choose under the table.
-The tier chosen as Sentences is read as though it came first in each file of its row.
-A translation or word tier listed before its transcription then goes under it, and a tier with all of its intervals and more stands on its own.
-A tier on its very intervals becomes a sentence field, unless you set it otherwise. A tier inside its intervals waits to be chosen, such as time alignment.
+A tier whose intervals have the very times of the sentences, such as a translation, can be a sentence field.
+A tier inside the sentences' times, such as a forced aligner's word or phone tier, cannot be the words or time alignment: it can be the sentences itself, or left out.
 
 Only intervals with text are read. A point tier has nothing to import and is listed with no role.
 A tier named `name@Speaker` belongs to that speaker, as in ELAN.

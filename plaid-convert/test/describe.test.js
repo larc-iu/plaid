@@ -284,31 +284,23 @@ group('a changed answer does what the screen does with it', () => {
     expect(xml).toMatch(/TIER_ID="[^"]*Gloss/);
   });
 
-  it('textgrid: the other tier picked for the sentences, then the whole structure given back', async () => {
+  it('textgrid: the other tier picked for the sentences, the first its field, then given back', async () => {
     const files = ALL().textgrid;
     const described = await describe(files, { from: 'textgrid' });
     const [first, second] = Object.keys(described.choices.roles.value);
-    // Nothing is guessed: both tiers start not chosen.
+    // Nothing is guessed: both tiers are top tiers and start not chosen.
     expect(described.choices.roles.value).toEqual({ [first]: null, [second]: null });
     const picked = { roles: { value: { [second]: ROLES.UTTERANCE } } };
     const after = await describe(files, { from: 'textgrid', choices: picked });
-    // Both given the sentences cannot hold: reading one first puts the
-    // other under it.
-    await expect(
-      describe(files, {
-        from: 'textgrid',
-        choices: { roles: { value: { [first]: ROLES.UTTERANCE, [second]: ROLES.UTTERANCE } } },
-      }),
-    ).rejects.toThrow(/Give the sentences to one of them/);
-    const choices = after.choices;
+    // The other tier is not set by the times: it waits.
+    expect(after.choices.roles.value).toEqual({ [first]: null, [second]: ROLES.UTTERANCE });
+    const both = {
+      roles: { value: { [first]: ROLES.SENTENCE_FIELD, [second]: ROLES.UTTERANCE } },
+    };
+    const done = await describe(files, { from: 'textgrid', choices: both });
+    expect(done.problems).toEqual([]);
+    const choices = done.choices;
     expect((await describe(files, { from: 'textgrid', choices })).choices).toEqual(choices);
-    // Read again with that tier first, the tier on its very times is its
-    // field, as the structure sets it.
-    expect(after.choices.roles.value).toEqual({
-      [first]: ROLES.SENTENCE_FIELD,
-      [second]: ROLES.UTTERANCE,
-    });
-    expect(after.problems).toEqual([]);
     const out = await convert(files, { from: 'textgrid', to: 'plaintext', choices });
     expect(textOf(out)).toMatch(/The\s+fish\s+swim/);
   });

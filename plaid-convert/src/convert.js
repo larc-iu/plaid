@@ -183,15 +183,35 @@ export function readBackFiles(to, files) {
  * `choices` for reading back, as format `from`, files an export wrote.
  * Nothing in an ELAN file or a TextGrid states which tier holds the
  * sentences or the segments, and a tier with no annotations is left out
- * unless chosen. The export writes the sentences on its top tiers, the
- * segments on the one tier inside them (Included_In), and each field on a
- * one-to-one tier under what it annotates, values or none. So, in turn: each
- * top tier not chosen is the sentences, each such tier under the sentences
- * not chosen is the segments, and each one-to-one tier with no annotations
- * under the sentences, words or morphemes is their field.
+ * unless chosen. So each is answered as the export wrote it.
+ *
+ * ELAN: the sentences on the top tiers, the segments on the one tier inside
+ * them (Included_In), each field on a one-to-one tier under what it
+ * annotates, values or none. In turn: each top tier not chosen is the
+ * sentences, each such tier under the sentences not chosen is the segments,
+ * and each one-to-one tier with no annotations under the sentences, words or
+ * morphemes is their field.
+ *
+ * TextGrid: every tier is a top tier. For each speaker the export writes the
+ * sentences first, then the segments, then each line on the sentences' times.
+ * The segments, inside the sentences, are left out: no tier of a TextGrid is
+ * under another, so they cannot be read back as segments.
  */
 export async function readBackChoices(from, files, choices, mint) {
-  if (from !== 'eaf' && from !== 'textgrid') return choices;
+  if (from === 'textgrid') {
+    const { roles } = (await describe(files, { from, choices, mint })).choices;
+    const seen = new Map();
+    const answers = {};
+    for (const i of roles.items) {
+      const speaker = (i.about.participants ?? []).join('\u0000');
+      const n = seen.get(speaker) ?? 0;
+      seen.set(speaker, n + 1);
+      if (roles.value[i.key] != null) continue;
+      answers[i.key] = n === 0 ? 'utterance' : n === 1 ? 'off' : 'sentenceField';
+    }
+    return { ...choices, roles: { value: { ...choices.roles?.value, ...answers } } };
+  }
+  if (from !== 'eaf') return choices;
   const answer = async (given, roleOf) => {
     const { roles } = (await describe(files, { from, choices: given, mint })).choices;
     const answers = roles.items
