@@ -655,6 +655,8 @@ function reviewElan(source, answers, { mint }) {
       id: 'tiersOff',
       count: skipped.reduce((n, t) => n + t.values, 0),
       tiers: skipped.length,
+      // Each tier by name, as Changes on import names them.
+      names: skipped.map((t) => t.label).join(', '),
       details: skipped.map((t) => ({ label: t.label, count: t.values })),
     },
     // A sentence tier's value kept as a field that a field tier of the same

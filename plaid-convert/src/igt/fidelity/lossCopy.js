@@ -2489,7 +2489,7 @@ export const NOT_READ_COPY = {
   tiersOff: {
     unit: 'value',
     sentence: msg(
-      '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not read.',
+      '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not read: {names}.',
     ),
   },
   keptReplaced: {
@@ -2640,5 +2640,5 @@ export const leftOutSentence = ({ count, fields }) =>
 export const scopeSentence = (n) => message(SENTENCES.scope, { n });
 
 /** The sentence for something the source reader did not read, `{id, count, ...}`. */
-export const notReadSentence = ({ id, count, tiers, fields, columns, tables, label }) =>
-  message(NOT_READ_COPY[id].sentence, { n: count, tiers, fields, columns, tables, label });
+export const notReadSentence = ({ id, count, tiers, fields, columns, tables, label, names }) =>
+  message(NOT_READ_COPY[id].sentence, { n: count, tiers, fields, columns, tables, label, names });

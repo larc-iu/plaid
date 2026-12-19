@@ -112,10 +112,11 @@ group('what the source’s reader did not read', () => {
       id: 'tiersOff',
       count: 4,
       tiers: 1,
+      names: 'ft',
       details: [{ label: 'ft', count: 4 }],
       kind: 'unread',
       unit: 'value',
-      sentence: '4 values on 1 tier not read.',
+      sentence: '4 values on 1 tier not read: ft.',
     });
   });
 
