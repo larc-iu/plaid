@@ -135,7 +135,8 @@ test('Replace names the documents it deletes and those edited since their import
   await client.documents.update(one.id, 'one, edited');
 
   await openWizard(page, id);
-  await chooseFiles(page, files);
+  // Every file kept, Next stays off until Replace is chosen.
+  await page.locator('input[type="file"]').setInputFiles(files);
   await expect(page.getByText('2 of these files were imported before')).toBeVisible();
   await page.getByRole('radio', { name: /^Replace them/ }).check();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
