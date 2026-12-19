@@ -456,6 +456,14 @@ describe('planNativeProject', () => {
     expect(p.rulesAfter).toEqual({ igt: { repair: false } });
   });
 
+  it('marks a document a copy hands a source for as made from that file, under its new id', () => {
+    const archive = buildArchive();
+    archive.documents[0].importSource = 'story.eaf';
+    const [doc] = plan(archive).documents;
+    expect(doc.metadata.importSource).toBe(`${doc.id}:story.eaf`);
+    expect(plan(buildArchive()).documents[0].metadata?.importSource).toBeUndefined();
+  });
+
   it('makes the entries in array order, each stamped with its archive id', () => {
     const p = plan(buildArchive());
     const lex = p.project.vocabs.find((v) => v.name === 'Lex');

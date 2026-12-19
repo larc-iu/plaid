@@ -31,6 +31,7 @@ import { applyMetadataOps } from '../../../client/metadataOps.js';
 import { cpLength } from '../../../client/codepoint.js';
 import { entryForm } from '../../../client/entryForms.js';
 import { requireMint } from '../mint.js';
+import { importStamp } from '../stamps.js';
 import { sameConfig } from '../../../ui/domain/configCells.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
 import { joined, message } from '../../../messages.js';
@@ -460,6 +461,14 @@ export function planNativeProject(
     }
   }
   for (const p of planned) p.settle(docIdMap);
+  // A project copy hands over the file each document an import made came
+  // from, which an archive leaves out: the new document is marked as made
+  // from it (copyProject.js), so a later import into the copy knows it.
+  archive.documents.forEach((doc, i) => {
+    if (!doc.importSource) return;
+    const { document } = planned[i];
+    document.metadata = importStamp(document.metadata, doc.importSource, document.id);
+  });
 
   // A maintainer's split overrides, by the new document ids.
   const sides = {};

@@ -63,7 +63,10 @@ async function fetchDocumentMedia(client, documentId) {
  * example document outside the scope, an author's name and a token layer's
  * shape are read once.
  */
-export function clientSource(client, { project, asOf = null, reading, fetchMedia }) {
+export function clientSource(
+  client,
+  { project, asOf = null, reading, fetchMedia, onDocument = null },
+) {
   const projectId = project.id;
   return {
     listDocuments: () => client.projects.listDocuments(projectId),
@@ -84,6 +87,7 @@ export function clientSource(client, { project, asOf = null, reading, fetchMedia
     guidelines: () => reading(() => client.guidelines.list(projectId, { includeBodies: true })),
     async readDocument(id, { layers = null, comments = false } = {}) {
       const raw = await reading(() => client.documents.get(id, true, asOf || undefined, layers));
+      onDocument?.(raw);
       let read = null;
       if (comments) {
         read = await reading(() => client.comments.list(projectId, { documentId: id })).then(
@@ -108,6 +112,8 @@ export function clientSource(client, { project, asOf = null, reading, fetchMedia
  * onProgress({ done, total, name }) fires before each document fetch, and
  * once more with `writing: true` when every document is read.
  * fetchMedia is injectable for tests.
+ * onDocument(raw) hears each document as read (a project copy takes the
+ * import marks the archive leaves out from it).
  * exportedAt: the time the files say they were written, now unless given.
  * Returns { filename, blob, warnings: [string] }. With `zip: false` the
  * native archive, or any run whose result is the plain zip of its documents,
@@ -127,12 +133,13 @@ export async function runExport({
   retryDelaysMs = READ_RETRY_DELAYS_MS,
   zip = true,
   exportedAt = new Date().toISOString(),
+  onDocument = null,
 }) {
   const checkStop = () => {
     if (shouldStop()) throw new ExportCancelled();
   };
   const reading = (read) => readAgainOnBlip(read, retryDelaysMs, checkStop);
-  return writeExport(clientSource(client, { project, asOf, reading, fetchMedia }), {
+  return writeExport(clientSource(client, { project, asOf, reading, fetchMedia, onDocument }), {
     project,
     preset,
     scope,

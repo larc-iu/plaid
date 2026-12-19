@@ -71,6 +71,20 @@ describe('readProjectArchive', () => {
     expect(client.documents.getMedia).not.toHaveBeenCalled();
   });
 
+  it('hands over the file each imported document came from, from its mark as read', async () => {
+    withFiles();
+    const { runExport } = await import('../../export/runExport.js');
+    runExport.mockImplementationOnce(async (args) => {
+      args.onDocument({ id: 'orig-a', metadata: { importSource: 'orig-a:a.eaf' } });
+      // A copy's mark names another document, and is not its own.
+      args.onDocument({ id: 'orig-b', metadata: { importSource: 'other:b.eaf' } });
+      return exported;
+    });
+    const client = { documents: { getMedia: vi.fn() } };
+    const { archive } = await readProjectArchive({ client, project: { vocabs: [] } });
+    expect(archive.documents.map((d) => d.importSource ?? null)).toEqual(['a.eaf', null]);
+  });
+
   it('switches no field on for model training, and keeps the sides set by hand', async () => {
     withFiles();
     const client = { documents: { getMedia: vi.fn() } };

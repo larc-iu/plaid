@@ -50,9 +50,11 @@ export const importStamp = (metadata, sourceId, documentId) => ({
   [SOURCE_KEY]: `${documentId}:${nameKey(sourceId)}`,
 });
 
-// The source id a document's mark gives, or null when it has none or the
-// mark was written on another document (this one is a copy of it).
-const stampedSource = (doc) => {
+/**
+ * The source id a document's mark gives, or null when it has none or the
+ * mark was written on another document (this one is a copy of it).
+ */
+export const stampedSource = (doc) => {
   const stamp = doc?.metadata?.[SOURCE_KEY];
   if (typeof stamp !== 'string') return null;
   const at = stamp.indexOf(':');

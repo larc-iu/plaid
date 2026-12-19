@@ -3,9 +3,11 @@
 // export of the whole project and an import of that archive would make. No
 // copy path of its own and nothing in core.
 //
-// Two things differ from the round trip by hand, and neither changes what is
-// made. The archive's files are handed over as the export wrote them, never
-// zipped and unzipped. And no recording is read while the archive is made:
+// Three things differ from the round trip by hand. The documents an import
+// made keep their import mark, made anew for the copy's documents, which an
+// archive leaves out: a later import into the copy knows its files. The
+// archive's files are handed over as the export wrote them, never zipped and
+// unzipped. And no recording is read while the archive is made:
 // each document the import makes reads its recording from the project being
 // copied when its turn comes (`loadMedia`), so the tab holds one recording at
 // a time, not every recording of the project.
@@ -18,6 +20,7 @@ import { READ_RETRY_DELAYS_MS, readAgainOnBlip, runExport } from '../../export/r
 import { extensionForMediaType } from '../../domain/media/mediaTypes.js';
 import { t } from '@ui/lib/i18n.js';
 import { readNativeFiles } from './readArchive.js';
+import { stampedSource } from '@/import/stamps';
 
 /** The native archive as a preset, with its recordings named in it. */
 const ARCHIVE_PRESET = { format: 'plaid-igt-json', options: { includeMedia: true } };
@@ -69,6 +72,10 @@ export async function readProjectArchive({
       }),
     );
   }
+  // The file each document an import made came from (its mark), which the
+  // archive leaves out: the copy's document is marked as made from it too,
+  // so a later import into the copy knows its files.
+  const sources = new Map();
   const { files, warnings } = await runExport({
     client,
     project,
@@ -78,6 +85,10 @@ export async function readProjectArchive({
     onProgress,
     fetchMedia: noRecording,
     zip: false,
+    onDocument: (raw) => {
+      const source = stampedSource(raw);
+      if (source) sources.set(raw.id, source);
+    },
   });
   const archive = readNativeFiles(
     Object.fromEntries(
@@ -95,6 +106,7 @@ export async function readProjectArchive({
     if (doc.mediaFile) {
       doc.loadMedia = recordingLoader(client, doc.data.id, doc.mediaFile, retryDelaysMs);
     }
+    if (sources.has(doc.data.id)) doc.importSource = sources.get(doc.data.id);
   }
   return { archive, warnings };
 }
