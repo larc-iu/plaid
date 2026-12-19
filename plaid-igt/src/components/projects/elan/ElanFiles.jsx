@@ -437,10 +437,15 @@ export const ElanFiles = ({
 
       {importedCount > 0 && onPriorMode && (
         <Panel
-          title={t(
-            '{n, plural, one {{n} of these files was} other {{n} of these files were}} imported before',
-            { n: importedCount },
-          )}
+          title={
+            // The one file chosen is "this file", never "1 of these files".
+            eafs.length === 1
+              ? t('This file was imported before')
+              : t(
+                  '{n, plural, one {{n} of these files was} other {{n} of these files were}} imported before',
+                  { n: importedCount },
+                )
+          }
         >
           <div role="radiogroup" className="mt-2 flex flex-col gap-1 text-xs">
             {PRIOR_MODES.map(([mode, label, hint]) => (

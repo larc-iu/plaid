@@ -26,6 +26,13 @@ const FLEX = [
   [/\.flextext$/i, '/projects/import-flextext', msg('Import from FLEx (.flextext)')],
 ];
 
+// Up to this many files not read are named in the line. More are counted,
+// with their kinds, and named in a fold.
+const NAMED = 5;
+// The kinds of file names, by their ending, each once: "PitchTier, xml".
+const kindsOf = (names) =>
+  [...new Set(names.map((n) => /\.([^./]+)$/.exec(n)?.[1] ?? n))].join(', ');
+
 /**
  * The files of the last choice that were not read, each `{name, why}`: one
  * line for those neither ELAN files nor recordings, and one for each file
@@ -38,7 +45,23 @@ export const UnreadFiles = ({ files }) => {
   return (
     <>
       {other.length > 0 && (
-        <Panel title={t('Not read: {files}', { files: other.join(', ') })}>
+        <Panel
+          title={
+            other.length > NAMED
+              ? t('Not read: {n, plural, one {# file} other {# files}} ({kinds})', {
+                  n: other.length,
+                  kinds: kindsOf(other),
+                })
+              : t('Not read: {files}', { files: other.join(', ') })
+          }
+        >
+          {/* A whole folder's other files are counted, their names folded. */}
+          {other.length > NAMED && (
+            <details className="mt-1 text-xs">
+              <summary className="cursor-pointer">{t('File names')}</summary>
+              <p className="mt-1 break-words">{other.join(', ')}</p>
+            </details>
+          )}
           <p className="mt-1 text-xs">
             {t(
               '{n, plural, one {Not an ELAN file or a recording.} other {Not ELAN files or recordings.}}',

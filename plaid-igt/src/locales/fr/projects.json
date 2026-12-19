@@ -117,6 +117,8 @@
   "Not chosen: {names}. These texts are imported with their times and no recording.": "Non choisis : {names}. Ces textes sont importés avec leurs temps et sans enregistrement.",
   "Not imported: {items}.": "Non importé : {items}.",
   "Not read: {files}": "Non lus : {files}",
+  "Not read: {n, plural, one {# file} other {# files}} ({kinds})": "Non lus : {n, plural, one {# fichier} other {# fichiers}} ({kinds})",
+  "File names": "Noms des fichiers",
   "Nothing to import": "Rien à importer",
   "Object language: <strong>{name}</strong>": "Langue objet : <strong>{name}</strong>",
   "Object language: <strong>{name}</strong> ({glottocode})": "Langue objet : <strong>{name}</strong> ({glottocode})",

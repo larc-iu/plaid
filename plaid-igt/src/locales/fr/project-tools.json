@@ -269,6 +269,7 @@
   "{n, plural, one {# value} other {# values}} would fall outside the <strong>{name}</strong> tagset and cannot be written. Those rows are marked and will be skipped.": "{n, plural, one {# valeur sortirait} other {# valeurs sortiraient}} du jeu d’étiquettes <strong>{name}</strong> et ne {n, plural, one {peut} other {peuvent}} pas être {n, plural, one {écrite} other {écrites}}. Ces lignes sont marquées et seront ignorées.",
   "{n, plural, one {{names} is unchanged.} other {{names} are unchanged.}}": "{n, plural, one {{names} n’est pas modifié.} other {{names} ne sont pas modifiés.}}",
   "{n, plural, one {{n} of these files was} other {{n} of these files were}} imported before": "{n, plural, one {{n} de ces fichiers a été importé} other {{n} de ces fichiers ont été importés}} auparavant",
+  "This file was imported before": "Ce fichier a déjà été importé",
   "{name} ({scope, select, word {word} morpheme {morpheme} other {sentence}})": "{name} ({scope, select, word {mot} morpheme {morphème} other {phrase}})",
   "{name} for morpheme {form}": "{name} du morphème {form}",
   "{name} for {word}": "{name} de {word}",

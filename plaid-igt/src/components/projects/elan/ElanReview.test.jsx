@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { ElanFiles } from './ElanFiles.jsx';
 import { ElanPreview } from './ElanPreview.jsx';
+import { UnreadFiles } from './RefusedFiles.jsx';
 
 let view;
 afterEach(async () => {
@@ -255,5 +256,30 @@ describe('ElanFiles with several recordings on one file', () => {
     expect(view.container.textContent).toContain(
       'This server accepts 1.0 MB. The mix for Talk is 1.9 MB.',
     );
+  });
+});
+
+// A whole folder's other files: counted with their kinds, the names folded
+// (RP12 F13). A few are named in the line.
+describe('UnreadFiles', () => {
+  it('counts many files not read, by kind, and names a few', async () => {
+    const many = ['a.PitchTier', 'b.PitchTier', 'a_tsconf.xml', 'b_tsconf.xml', 's.pfsx', 't.pfsx'];
+    view = await renderComponent(
+      <MemoryRouter>
+        <UnreadFiles files={many.map((name) => ({ name }))} />
+      </MemoryRouter>,
+    );
+    expect(view.container.textContent).toContain('Not read: 6 files (PitchTier, xml, pfsx)');
+    expect(view.container.querySelector('details').textContent).toContain(
+      'a.PitchTier, b.PitchTier',
+    );
+    await view.unmount();
+    view = await renderComponent(
+      <MemoryRouter>
+        <UnreadFiles files={[{ name: 'README.md' }, { name: 's.pfsx' }]} />
+      </MemoryRouter>,
+    );
+    expect(view.container.textContent).toContain('Not read: README.md, s.pfsx');
+    expect(view.container.querySelector('details')).toBeNull();
   });
 });
