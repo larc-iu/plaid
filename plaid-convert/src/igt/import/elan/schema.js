@@ -602,7 +602,8 @@ export function validateBatch(comparison, roles, { notChosen = null } = {}) {
     out.push(
       message(
         '{n, plural, one {# of {total} files has} other {# of {total} files have}} no tier set to Sentences: {files}.',
-        { n: withoutSentences.length, total, files: namedFiles(inOrder(withoutSentences)) },
+        // Every one named, so each can be found and removed (RP16 M4).
+        { n: withoutSentences.length, total, files: inOrder(withoutSentences).join(', ') },
       ),
     );
   }

@@ -426,7 +426,7 @@ describe('a batch whose files differ', () => {
     importAll(result);
   });
 
-  it('names at most five files, then how many more', () => {
+  it('names every file with no sentences, so each can be found (RP16 M4)', () => {
     const names = Array.from({ length: 8 }, (_, i) => `f${i + 1}.eaf`);
     const result = compareSchemas([
       file('x.eaf', plain({ sentences: 'Phrase' })),
@@ -438,7 +438,7 @@ describe('a batch whose files differ', () => {
     expect(
       english(validateBatch(result, { ...preset(result), [utterance.key]: ROLES.OFF }))[0],
     ).toBe(
-      '8 of 9 files have no tier set to Sentences: f1.eaf, f2.eaf, f3.eaf, f4.eaf, f5.eaf and 3 more.',
+      '8 of 9 files have no tier set to Sentences: f1.eaf, f2.eaf, f3.eaf, f4.eaf, f5.eaf, f6.eaf, f7.eaf, f8.eaf.',
     );
   });
 
