@@ -3416,7 +3416,7 @@ describe('the rules that place a time-aligned child', () => {
     const doc = buildFrom([[xml, 'x.eaf']]).build.documents[0];
     expect(wordsOf(doc)).toEqual(['aa', 'cc']);
     expect(doc.words.map((w) => w.fields.G)).toEqual(['g-aa', 'g-cc']);
-    expect(doc.warnings).toContain('W: skipped 1 annotation that lies in no annotation of T.');
+    expect(doc.warnings).toContain('W: 1 value lies in no annotation of T, so it is not imported.');
   });
 
   it('places the words of a subdivision whose inner slots are listed last by their shared slots', () => {
@@ -3692,7 +3692,9 @@ describe('losses the import names', () => {
       [1, 2.01],
       [2.99, 4],
     ]);
-    expect(doc.warnings).toEqual(['Seg: skipped 1 annotation that lies in no annotation of Spch.']);
+    expect(doc.warnings).toEqual([
+      'Seg: 1 value lies in no annotation of Spch, so it is not imported.',
+    ]);
   });
 
   it('counts a reference to an annotation the file does not have', () => {

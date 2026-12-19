@@ -193,7 +193,7 @@ describe.skipIf(!files.length)('every value of a field tier', () => {
           .filter((x) => x.tiers.length === 1 && ids.has(x.tiers[0]) && x.label === x.tiers[0])
           .reduce((n, x) => n + x.values, 0);
         const counted =
-          countedOf(doc, ['leftOut', 'onTwoSentences', 'strayAnnotations'], r.label) +
+          countedOf(doc, ['leftOut', 'onTwoSentences', 'strayAnnotations', 'notHeld'], r.label) +
           under +
           byTimes;
         const joined = countedOf(doc, ['severalJoined'], r.label);

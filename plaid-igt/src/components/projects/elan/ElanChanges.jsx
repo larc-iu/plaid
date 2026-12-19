@@ -34,9 +34,15 @@ const LINE = {
       { n },
     ),
   [CHANGE.STRAY_ANNOTATIONS]: (n) =>
-    t('{n, plural, one {# misplaced annotation skipped} other {# misplaced annotations skipped}}', {
-      n,
-    }),
+    t(
+      '{n, plural, one {# annotation that refers to none of the tier above: not imported} other {# annotations that refer to none of the tier above: not imported}}',
+      { n },
+    ),
+  [CHANGE.NOT_HELD]: (n) =>
+    t(
+      '{n, plural, one {# value outside every annotation of the tier above: not imported} other {# values outside every annotation of the tier above: not imported}}',
+      { n },
+    ),
   [CHANGE.EMPTY_WORDS]: (n) =>
     t('{n, plural, one {# empty word skipped} other {# empty words skipped}}', { n }),
   [CHANGE.SEVERAL_JOINED]: (n) =>

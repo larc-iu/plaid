@@ -959,11 +959,11 @@ describe('a file in a batch', () => {
     expect(rowsOf(t).filter((r) => r.label === 'ev')).toHaveLength(2);
   });
 
-  it('offers no value on each sentence for a translation on times of its own', () => {
+  it('offers a translation on times of its own a value on each sentence its annotations lie in, by midpoint', () => {
     const t = pick(tableOf(['own-times-ft.eaf']), { ref: B.SENTENCES });
     const mft = row(t, 'Mft');
     expect(mft.becomes).toBeNull();
-    expect(mft.choices).toEqual([B.SENTENCES, B.OUT]);
+    expect(mft.choices).toEqual(expect.arrayContaining([B.ON_SENTENCE, B.SENTENCES, B.OUT]));
   });
 
   it('keeps a row’s previous choice in its menu, so one step undoes one step', () => {
@@ -977,16 +977,20 @@ describe('a file in a batch', () => {
     expect(row(t, 'wd').choices).toContain(B.WORDS);
   });
 
-  it('puts a value on the times of two sentences on the first only, and says so', () => {
+  it('waits for the tier a value on the times of two sentences lies in, and puts it there', () => {
     let t = pick(tableOf(['two-on-times.eaf']), { tx: B.SENTENCES, hand: B.SENTENCES });
     expect(row(t, 'ft').becomes).toBeNull();
     t = pick(t, { ft: B.ON_SENTENCE });
-    const built = sessionBuild(tableSession(t), { media });
-    const doc = built.documents[0];
+    // Two tiers hold it: not chosen till one is picked (the owner's ruling).
+    expect(row(t, 'ft').holders.map((h) => h.label)).toEqual(['tx', 'hand']);
+    expect(row(t, 'ft').holder).toBeNull();
+    expect(unchosenOf(t).flatMap((g) => g.rows)).toContain(row(t, 'ft').key);
+    t = setRow(t, row(t, 'ft').key, {
+      becomes: B.ON_SENTENCE,
+      holder: row(t, 'ft').holders[0].key,
+    });
+    const doc = sessionBuild(tableSession(t), { media }).documents[0];
     expect(doc.sentences.map((x) => x.fields.ft ?? null)).toEqual(['the dogs', null]);
-    expect(
-      doc.warnings.find((w) => w.values?.change?.kind === 'onTwoSentences')?.values.change.n,
-    ).toBe(1);
   });
 
   it('offers a top tier above the sentences as a value of each where it has their times', () => {

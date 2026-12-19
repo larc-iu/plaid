@@ -3,7 +3,6 @@ import { readEaf } from './readEaf.js';
 import { emptySession, sessionBuild, sessionProblems, TEXT_FROM } from './session.js';
 import { adoptBatch, setRole, withSpine } from '../../../../test/elanRoles.js';
 import { readTextGrid } from './readTextGrid.js';
-import { buildElanBatch } from './buildDocuments.js';
 import { nodeLabel, ROLES } from './schema.js';
 import {
   addFiles,
@@ -575,13 +574,13 @@ describe('a top tier on the very times of the sentences', () => {
     expect(build.documents[0].sentences.map((x) => x.fields.tx)).toEqual(['uno dos', 'tres']);
   });
 
-  it('is not offered as a value where one time differs, and offers Sentences', () => {
+  it('is offered by the midpoints of its annotations where one time differs', () => {
     const text = pairOf({ words: false, translationFirst: false }).replace(
       'TIME_SLOT_REF1="t2" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>three',
       'TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>three',
     );
     const t = tableOf([['p.eaf', text]]);
-    expect(row(t, 'tl').choices).toEqual([B.SENTENCES, B.OUT]);
+    expect(row(t, 'tl').choices).toEqual(expect.arrayContaining([B.ON_SENTENCE, B.SENTENCES]));
     expect(row(t, 'tl').becomes).toBeNull();
   });
 });
@@ -634,14 +633,11 @@ describe('a top tier set as a sentence field outside the table', () => {
     return setRole(s, key('tr'), ROLES.SENTENCE_FIELD);
   };
 
-  it('is refused 20 ms off the sentences’ times, by the problems and by the build', () => {
+  it('is read 20 ms off the sentences’ times, each value on the sentence its midpoint lies in', () => {
     const s = asField(textGrid('1.52'), 'off.TextGrid');
-    expect(sessionProblems(s).map(english)).toEqual([
-      '"tr" is a sentence field, so it must sit under the sentences.',
-    ]);
-    expect(sessionBuild(s, { media })).toBeNull();
-    // The build refuses it too, for a caller that does not ask first.
-    expect(() => buildElanBatch(s.comparison, s.roles, {})).toThrow(/must sit under the sentences/);
+    expect(sessionProblems(s)).toEqual([]);
+    const [doc] = sessionBuild(s, { media }).documents;
+    expect(doc.sentences.map((x) => x.fields.tr)).toEqual(['the dogs', 'bark a lot']);
   });
 
   it('is written on the very times', () => {
@@ -834,7 +830,30 @@ describe('a top tier holding several sentences inside its annotations', () => {
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
 </ANNOTATION_DOCUMENT>`;
 
-  it('reads each sentence inside it as its value, once a file on the very times offers it', () => {
+  it('puts each value of a tier under the id on the sentence its midpoint lies in (RP20 H1)', () => {
+    const accent = story
+      .replace(
+        '<TIME_SLOT TIME_SLOT_ID="t5" TIME_VALUE="2000"/>',
+        '<TIME_SLOT TIME_SLOT_ID="t5" TIME_VALUE="2000"/><TIME_SLOT TIME_SLOT_ID="u1" TIME_VALUE="100"/><TIME_SLOT TIME_SLOT_ID="u2" TIME_VALUE="200"/><TIME_SLOT TIME_SLOT_ID="u3" TIME_VALUE="300"/><TIME_SLOT TIME_SLOT_ID="u4" TIME_VALUE="400"/><TIME_SLOT TIME_SLOT_ID="u5" TIME_VALUE="1100"/><TIME_SLOT TIME_SLOT_ID="u6" TIME_VALUE="1200"/>',
+      )
+      .replace(
+        '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>',
+        '<TIER TIER_ID="Accent" LINGUISTIC_TYPE_REF="inc" PARENT_REF="ID"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="c1" TIME_SLOT_REF1="u1" TIME_SLOT_REF2="u2"><ANNOTATION_VALUE>H*</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="c2" TIME_SLOT_REF1="u3" TIME_SLOT_REF2="u4"><ANNOTATION_VALUE>L%</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="c3" TIME_SLOT_REF1="u5" TIME_SLOT_REF2="u6"><ANNOTATION_VALUE>L*</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER><LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/><LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/><CONSTRAINT STEREOTYPE="Included_In"/>',
+      );
+    let t = tableOf(
+      [
+        ['story.eaf', accent],
+        ['each.eaf', accent.replace('TIME_SLOT_REF2="t5"', 'TIME_SLOT_REF2="t2"')],
+      ],
+      { sentences: ['Text'], spine: false },
+    );
+    t = setRow(t, keyOf(t, 'ID'), { becomes: B.ON_SENTENCE });
+    t = setRow(t, keyOf(t, 'Accent'), { becomes: B.ON_SENTENCE });
+    const [doc] = sessionBuild(tableSession(t), { media }).documents;
+    expect(doc.sentences.map((x) => x.fields.Accent)).toEqual(['H* L%', 'L*']);
+  });
+
+  it('puts an id over several sentences on none of them, and counts it (RP20 H1)', () => {
     let t = tableOf(
       [
         ['story.eaf', story],
@@ -847,7 +866,8 @@ describe('a top tier holding several sentences inside its annotations', () => {
     const s = tableSession(t);
     expect(sessionProblems(s)).toEqual([]);
     const [doc, each] = sessionBuild(s, { media }).documents;
-    expect(doc.sentences.map((x) => x.fields)).toEqual([{ ID: 'story1' }, { ID: 'story1' }]);
+    expect(doc.sentences.map((x) => x.fields)).toEqual([{}, {}]);
+    expect(doc.warnings.map((w) => w.values?.change?.kind)).toContain('leftOut');
     expect(each.sentences.map((x) => x.fields)).toEqual([{ ID: 'story1' }, {}]);
   });
 });

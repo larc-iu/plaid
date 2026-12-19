@@ -19,6 +19,9 @@ export const CHANGE = Object.freeze({
   EMPTY_ANNOTATIONS: 'emptyAnnotations',
   UNDER_EMPTY: 'underEmpty',
   STRAY_ANNOTATIONS: 'strayAnnotations',
+  // Values in no annotation of the tier above them, by midpoint (a point by
+  // where it falls).
+  NOT_HELD: 'notHeld',
   EMPTY_WORDS: 'emptyWords',
   SEVERAL_JOINED: 'severalJoined',
   ON_TWO_SENTENCES: 'onTwoSentences',

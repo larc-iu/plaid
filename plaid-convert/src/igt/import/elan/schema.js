@@ -643,28 +643,72 @@ export function anchorOf(nodes, node, roles = {}) {
   return cur ?? null;
 }
 
-// Whether every annotation of `tier` lies inside one of `spans` (start and
-// end within it), the spans of one or more holder tiers.
-function allInside(tier, spans) {
+/**
+ * Whether the timed annotation `child` lies in the timed annotation
+ * `parent` (the owner's ruling of 2026-12-19): an interval by its midpoint,
+ * the parent's end excluded, so a word a few milliseconds past its
+ * sentence still has one; a point (no length) in the interval that holds
+ * it, a point on a boundary in the interval that ends there, so a break at
+ * a word's end is that word's. `first`, for a point: no interval ends at it
+ * (the first of its sentence or word), so the one starting there holds it.
+ */
+export function timeIn(child, parent, first = false) {
+  if (child.beginMs === child.endMs) {
+    const p = child.beginMs;
+    return (p > parent.beginMs && p <= parent.endMs) || (first && p === parent.beginMs);
+  }
+  const mid = (child.beginMs + child.endMs) / 2;
+  return mid >= parent.beginMs && mid < parent.endMs;
+}
+
+/**
+ * The annotation of `spans` (the timed annotations of one tier, which do
+ * not overlap) that holds a timed annotation, by timeIn: a function from an
+ * annotation to its holder, or null.
+ */
+export function holderOfAnnotation(spans) {
   const sorted = spans
-    .filter((a) => a.beginMs != null && a.endMs != null)
+    .filter((a) => a.beginMs != null && a.endMs != null && a.endMs > a.beginMs)
     .sort((x, y) => x.beginMs - y.beginMs || y.endMs - x.endMs);
-  // The longest end of the spans starting at or before each one, so one
-  // search answers for each annotation.
-  const reach = [];
-  for (const [i, a] of sorted.entries())
-    reach.push(Math.max(a.endMs, i ? reach[i - 1] : -Infinity));
-  const holds = (a) => {
+  // The last span starting at or before `at` (strictly before, `strict`).
+  const lastFrom = (at, strict) => {
     let lo = 0;
     let hi = sorted.length;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (sorted[mid].beginMs <= a.beginMs) lo = mid + 1;
+      if (strict ? sorted[mid].beginMs < at : sorted[mid].beginMs <= at) lo = mid + 1;
       else hi = mid;
     }
-    return lo > 0 && reach[lo - 1] >= a.endMs;
+    return lo - 1;
   };
-  return tier.annotations.every((a) => a.beginMs != null && a.endMs != null && holds(a));
+  return (a) => {
+    if (a.beginMs == null || a.endMs == null) return null;
+    if (a.beginMs === a.endMs) {
+      // A point: the interval that ends at or after it and starts before it,
+      // else the one starting on it.
+      const before = lastFrom(a.beginMs, true);
+      if (before >= 0 && timeIn(a, sorted[before])) return sorted[before];
+      const at = lastFrom(a.beginMs, false);
+      return at >= 0 && timeIn(a, sorted[at], true) ? sorted[at] : null;
+    }
+    const at = lastFrom((a.beginMs + a.endMs) / 2, false);
+    return at >= 0 && timeIn(a, sorted[at]) ? sorted[at] : null;
+  };
+}
+
+// Whether an annotation of `tier` and one of `spans` hold one another by
+// timeIn (an id over a story holds sentences, a sentence holds a comment).
+function meets(tier, spans) {
+  const of = holderOfAnnotation(spans);
+  if (tier.annotations.some((a) => of(a))) return true;
+  const back = holderOfAnnotation(tier.annotations);
+  return spans.some((a) => back(a));
+}
+
+// How many annotations of `tier` an annotation of `spans` holds (timeIn).
+function heldCount(tier, spans) {
+  const of = holderOfAnnotation(spans);
+  return tier.annotations.filter((a) => of(a)).length;
 }
 
 // Whether every annotation of `tier` is on the very times of one of `spans`.
@@ -678,11 +722,11 @@ function allOn(tier, spans) {
 /**
  * Each tier with annotations of the row `node`, in every file of `files`,
  * by whether the tiers of `holder` hold it by their times: `how` 'inside',
- * every annotation inside one of theirs (on the very times is inside too),
- * or 'on', every annotation on the very times of one of theirs, one tier of
- * the holder holding it (holderTierOf). Returns `{fit, unfit}`, each
- * `[{file, id, holder}]`, `holder` the tier id that holds it, null in
- * `unfit`.
+ * at least one annotation in one of theirs (timeIn: by its midpoint, a
+ * point by where it falls), or 'on', every annotation on the very times of
+ * one of theirs, one tier of the holder holding it (holderTierOf). Returns
+ * `{fit, unfit}`, each `[{file, id, holder}]`, `holder` the tier id that
+ * holds it, null in `unfit`.
  */
 export function timesFit(files, node, holder, how = 'inside') {
   const fit = [];
@@ -708,13 +752,30 @@ export function timesFit(files, node, holder, how = 'inside') {
  * of any speaker. Null where none does.
  */
 export function holderTierOf(tier, holders, how = 'inside') {
-  const test = how === 'on' ? allOn : allInside;
+  return holderTiersOf(tier, holders, how)[0] ?? null;
+}
+
+/**
+ * Every tier of `holders` that could hold `tier` by its times (`how` as
+ * timesFit's), by id: those of its own speaker, or, for a tier of no
+ * speaker with none of its own, those of any speaker. Inside, a tier holds
+ * it where it holds at least one of its annotations, the most first.
+ */
+export function holderTiersOf(tier, holders, how = 'inside') {
   const who = tier.participant ?? '';
   const others = holders.filter((x) => x !== tier);
-  const own = others.find((x) => (x.participant ?? '') === who && test(tier, x.annotations));
-  if (own) return own.id;
-  if (who) return null;
-  return others.find((x) => test(tier, x.annotations))?.id ?? null;
+  const pick = (list) => {
+    if (how === 'on') return list.filter((x) => allOn(tier, x.annotations)).map((x) => x.id);
+    if (how === 'meet') return list.filter((x) => meets(tier, x.annotations)).map((x) => x.id);
+    return list
+      .map((x) => [x.id, heldCount(tier, x.annotations)])
+      .filter(([, n]) => n > 0)
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) => id);
+  };
+  const own = pick(others.filter((x) => (x.participant ?? '') === who));
+  if (own.length || who) return own;
+  return pick(others);
 }
 
 /**
@@ -750,11 +811,14 @@ export function insideTimesOf(files, node, holder) {
 }
 
 /**
- * Whether a top tier set as a sentence field is, in some file, a tier on
- * the very times of a tier set as the sentences (a top tier or one under
- * it). Its value on a sentence is the one on the sentence's times, else the
- * one the sentence lies inside (an id over the several sentences of a
- * story, buildDocuments.js). Its values on no sentence are counted.
+ * Whether a top tier set as a sentence field meets, in some file, a tier
+ * set as the sentences (a top tier or one under it) by its times: one of
+ * its annotations lies in a sentence by its midpoint, or holds one. Its
+ * value on a sentence is the one on the sentence's times, else the one
+ * whose midpoint lies in it or that holds it and no other sentence
+ * (buildDocuments.js). Its values on no sentence, and those holding
+ * several, are not imported and are counted (the owner's ruling of
+ * 2026-12-19).
  */
 export const topFieldOnSentences = (files, nodes, roles, node) =>
   !node.parentKey &&
@@ -764,7 +828,7 @@ export const topFieldOnSentences = (files, nodes, roles, node) =>
       // A one-to-one tier under it is on its very times (a transcription
       // under a tier of ids).
       ((n.parentKey === node.key && n.stereotype === 'Symbolic_Association') ||
-        timesFit(files, node, n, 'on').fit.length > 0),
+        timesFit(files, node, n, 'meet').fit.length > 0),
   );
 
 /**

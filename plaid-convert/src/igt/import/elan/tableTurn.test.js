@@ -162,7 +162,8 @@ describe('a request', () => {
     const t = addFiles(startTable(), [readTextGrid(grid, 'a.TextGrid')]);
     const r = turnRequest(t);
     const tier = (label) => r.data.tiers.find((x) => x.tier === label);
-    expect(tier('wd').inside).toEqual([idOf(r, 'tx')]);
+    // By midpoint: perros's middle lies in ph's perros too.
+    expect(tier('wd').inside).toEqual([idOf(r, 'tx'), idOf(r, 'ph')]);
     expect(tier('ph').inside).toEqual([idOf(r, 'wd'), idOf(r, 'tx')]);
     expect(tier('wd').choices).toEqual(expect.arrayContaining(['words', 'times only']));
     expect(tier('wd').becomes).toBe('not chosen');

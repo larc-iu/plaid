@@ -34,7 +34,7 @@ import {
 import { firstWith, sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { byCodePoint } from '@/view/order';
 import { batchOpening, rowSamples } from '@/import/elan/samples';
-import { buildChanges } from '@/import/elan/changes';
+import { buildChanges, CHANGE } from '@/import/elan/changes';
 import { tierIdsIn } from '@/import/elan/schema';
 import { readElanTiers } from '@ui/domain/textDirection.js';
 import { existingFields } from '../../../domain/fieldInventory';
@@ -339,6 +339,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
 
   // The tiers each row set by its times leaves out (table.js timesPlan), by
   // row key.
+  const timesStray = useMemo(() => {
+    const by = {};
+    for (const x of tbl.session.timesStray ?? []) (by[x.key] ??= []).push(x);
+    return by;
+  }, [tbl.session]);
   const timesOut = useMemo(() => {
     const by = {};
     for (const x of tbl.session.timesOut ?? []) (by[x.key] ??= []).push(x);
@@ -702,6 +707,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const canGloss = rows.some((r) => r.choices.includes(BECOMES.GLOSSES));
   // What the import drops or alters, one line for each kind.
   const changes = buildChanges(tbl.build, (key) => rowOf(tbl.table, key)?.label ?? key);
+  // How many places each tier's several values were joined, by its label.
+  const joined = {};
+  for (const x of changes.find((c) => c.kind === CHANGE.SEVERAL_JOINED)?.items ?? []) {
+    for (const name of x.names) joined[name] = (joined[name] ?? 0) + x.n;
+  }
   // The assistant's first read: a waiting view alone, until it ends.
   if (helper.firstRead) {
     return (
@@ -850,6 +860,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               firstToChoose={firstToChoose}
               textFrom={tbl.build?.textFrom ?? {}}
               timesOut={timesOut}
+              timesStray={timesStray}
+              joined={joined}
               batchFiles={tbl.files?.length ?? 1}
               onTextFrom={tbl.setTextFrom}
               file={file}

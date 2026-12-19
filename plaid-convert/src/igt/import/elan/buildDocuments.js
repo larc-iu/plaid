@@ -39,6 +39,8 @@ import {
   nodeLabel,
   shownLabels,
   topFieldOnSentences,
+  timeIn,
+  holderOfAnnotation,
   groupRoles,
   groupValues,
   namedFiles,
@@ -527,20 +529,17 @@ export const defaultFieldName = (node) =>
  * lies in a parent annotation. With both timed, by the child's midpoint, so
  * a child whose edge slips a few milliseconds past its parent's still has
  * one parent: the one its middle is in, the end excluded so a child is never
- * in two neighbours. Otherwise by TIME_ORDER: the child's slots between the
+ * in two neighbours. A point is in the interval that holds it, on a boundary
+ * the one that ends there (schema.js timeIn). Otherwise by TIME_ORDER: the child's slots between the
  * parent's own. ELAN writes the inner boundaries of a Time_Subdivision as
  * slots with no time, between the slots the first and last child share with
  * their parent, so the words of a tier nobody aligned are found this way. A
  * child whose start slot does not come before its end slot lies in nothing.
- * A zero-length annotation at its parent's end lies in no parent either.
  */
 const isTimed = (a) => a.beginMs != null && a.endMs != null;
 const isSlotted = (a) => a.slotIndex != null && a.endSlotIndex != null;
 function liesIn(child, parent) {
-  if (isTimed(child) && isTimed(parent)) {
-    const mid = (child.beginMs + child.endMs) / 2;
-    return mid >= parent.beginMs && mid < parent.endMs;
-  }
+  if (isTimed(child) && isTimed(parent)) return timeIn(child, parent);
   if (!isSlotted(child) || !isSlotted(parent)) return false;
   return (
     child.slotIndex < child.endSlotIndex &&
@@ -588,12 +587,11 @@ function placeChildren(childTier, parentTier) {
   // parent's end slot, so a child running on into the next parent lies in
   // none.
   const chain = new Map(bySlot.map((p) => [p.slotIndex, p]));
+  // By its midpoint, a point by where it falls (schema.js timeIn).
+  const timedHolder = holderOfAnnotation(byTime);
   for (const child of childTier.annotations) {
     let parent = null;
-    if (isTimed(child)) {
-      const p = lastAtOrBefore(byTime, (a) => a.beginMs, (child.beginMs + child.endMs) / 2);
-      if (p && liesIn(child, p)) parent = p;
-    }
+    if (isTimed(child)) parent = timedHolder(child);
     if (!parent && isSlotted(child)) {
       const p = lastAtOrBefore(bySlot, (a) => a.slotIndex, child.slotIndex);
       if (p && liesIn(child, p)) parent = p;
@@ -1231,11 +1229,40 @@ function buildGroup(files, nodes, roles, options = {}) {
     // one of the same speaker at the same times.
     const onTimes = new Map();
     // And each one's annotations by speaker, for a sentence on no annotation's
-    // very times: the one it lies inside holds it (an id over a story).
+    // very times: the one whose midpoint lies in it, or that holds it by its
+    // midpoint, where it holds no other sentence (the owner's ruling of
+    // 2026-12-19). One over several sentences (an id over a story) is on
+    // none of them, and counted (notReached).
     const aroundOf = new Map();
-    const around = (node, who, begin, end) =>
-      aroundOf.get(node)?.find((x) => x.who === who && x.a.beginMs <= begin && x.a.endMs >= end)
-        ?.a ?? null;
+    const sentenceSpans = new Map();
+    const utteranceTierSet = new Set(utteranceNodes.flatMap((n) => n.tierIds));
+    const spansOf = (who) => {
+      if (!sentenceSpans.has(who)) {
+        sentenceSpans.set(
+          who,
+          eaf.tiers
+            .filter((x) => utteranceTierSet.has(x.id) && (x.participant ?? '') === who)
+            .flatMap((x) => x.annotations)
+            .map((a) => (a.beginMs == null && a.ref ? (annotationById.get(a.ref) ?? a) : a))
+            .filter((a) => a.beginMs != null && a.endMs != null),
+        );
+      }
+      return sentenceSpans.get(who);
+    };
+    const holdsMany = new Map();
+    const several = (a, who) => {
+      if (!holdsMany.has(a)) {
+        holdsMany.set(a, spansOf(who).filter((x) => timeIn(x, a)).length > 1);
+      }
+      return holdsMany.get(a);
+    };
+    const around = (node, who, sentence) =>
+      aroundOf
+        .get(node)
+        ?.find(
+          (x) =>
+            x.who === who && (timeIn(x.a, sentence) || timeIn(sentence, x.a)) && !several(x.a, who),
+        )?.a ?? null;
     for (const node of sentFieldNodes) {
       if (node.parentKey) continue;
       // Only on the very times of the sentences (validateRoles refuses the
@@ -1294,7 +1321,8 @@ function buildGroup(files, nodes, roles, options = {}) {
       const topOn = (top) => {
         const exact = onTimes.get(top).get(timesKey);
         if (exact) return claim(top, exact, parentAnn);
-        return timed.beginMs == null ? null : around(top, who, timed.beginMs, timed.endMs);
+        if (timed.beginMs == null) return null;
+        return claim(top, around(top, who, timed), parentAnn);
       };
       if (onTimes.has(node)) {
         const own = topOn(node);
@@ -1306,6 +1334,30 @@ function buildGroup(files, nodes, roles, options = {}) {
       // A tier under such a top tier (a comment on an id) is read through
       // that tier's annotation on the sentence's times.
       const top = node.parentKey ? nodeByKey.get(node.parentKey) : null;
+      // A tier with times of its own under it: each value on the sentence
+      // its midpoint lies in, never one value on every sentence the top
+      // tier's annotation holds (RP20 H1).
+      if (top && onTimes.has(top) && timed.beginMs != null) {
+        const own = tiersOfNodes(eaf, [node]).filter(timedTier);
+        if (own.length) {
+          const found = own
+            .flatMap((x) => x.annotations)
+            .filter(
+              (a) =>
+                a.beginMs != null &&
+                timeIn(a, timed) &&
+                [who, ''].includes(tierOfAnnotation.get(a.id)?.participant ?? '') &&
+                !fieldRead.has(a),
+            )
+            .sort((x, y) => x.beginMs - y.beginMs);
+          for (const a of found) fieldRead.add(a);
+          if (found.length > 1) severalJoined.set(node, (severalJoined.get(node) ?? 0) + 1);
+          return found
+            .map((a) => String(a.value ?? '').trim())
+            .filter(Boolean)
+            .join(' ');
+        }
+      }
       if (top && onTimes.has(top)) {
         const topAnn = topOn(top);
         if (!topAnn) return '';
@@ -1419,10 +1471,10 @@ function buildGroup(files, nodes, roles, options = {}) {
             out.push(
               change(
                 message(
-                  '{tier}: skipped {n, plural, one {# annotation that lies} other {# annotations that lie}} in no annotation of {parent}.',
+                  '{tier}: {n, plural, one {# value lies} other {# values lie}} in no annotation of {parent}, so {n, plural, one {it is} other {they are}} not imported.',
                   { tier: labelOf(tier), n, parent: labelOf(parent) },
                 ),
-                CHANGE.STRAY_ANNOTATIONS,
+                CHANGE.NOT_HELD,
                 { n, names: [labelOf(tier)] },
               ),
             );

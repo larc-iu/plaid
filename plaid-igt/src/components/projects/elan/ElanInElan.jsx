@@ -189,6 +189,57 @@ const HOLDER = {
   [BECOMES.ON_MORPHEME]: BECOMES.MORPHEMES,
   [BECOMES.MORPH_TYPE]: BECOMES.MORPHEMES,
 };
+// A row's values in no annotation of the tier it hangs in, not imported
+// (the owner's ruling of 2026-12-19: by midpoint, per annotation).
+const STRAY = {
+  [BECOMES.SENTENCES]: msg(
+    '{n, plural, one {# value in no sentence, not imported} other {# values in no sentence, not imported}}{where}.',
+  ),
+  [BECOMES.WORDS]: msg(
+    '{n, plural, one {# value in no word, not imported} other {# values in no word, not imported}}{where}.',
+  ),
+  [BECOMES.MORPHEMES]: msg(
+    '{n, plural, one {# value in no morpheme, not imported} other {# values in no morpheme, not imported}}{where}.',
+  ),
+};
+const StrayLine = ({ r, stray, files }) => {
+  const holder = HOLDER[r.becomes];
+  if (!stray?.length || !holder) return null;
+  const n = stray.reduce((k, x) => k + x.values, 0);
+  const inFiles = [...new Set(stray.map((x) => x.file))];
+  const where =
+    files > 1
+      ? inFiles.length === 1
+        ? t(' ({file})', { file: inFiles[0] })
+        : t(' ({n} files)', { n: inFiles.length })
+      : '';
+  return (
+    <span className="text-[11px] text-muted-foreground" data-stray>
+      {t(STRAY[holder], { n, where })}
+    </span>
+  );
+};
+
+// A field tier with several values in one sentence, word or morpheme:
+// joined with a space there (RP20 H1).
+const JOINED = {
+  [BECOMES.ON_SENTENCE]: msg(
+    '{n, plural, one {# sentence has more than one value, joined with a space.} other {# sentences have more than one value, joined with a space.}}',
+  ),
+  [BECOMES.ON_WORD]: msg(
+    '{n, plural, one {# word has more than one value, joined with a space.} other {# words have more than one value, joined with a space.}}',
+  ),
+  [BECOMES.ON_MORPHEME]: msg(
+    '{n, plural, one {# morpheme has more than one value, joined with a space.} other {# morphemes have more than one value, joined with a space.}}',
+  ),
+};
+const JoinedLine = ({ r, n }) =>
+  n && JOINED[r.becomes] ? (
+    <span className="text-[11px] text-muted-foreground" data-joined>
+      {t(JOINED[r.becomes], { n })}
+    </span>
+  ) : null;
+
 const OutsideLine = ({ r, out, files }) => {
   const holder = HOLDER[r.becomes];
   if (!out?.length || !holder) return null;
@@ -213,8 +264,9 @@ const OutsideLine = ({ r, out, files }) => {
 
 const TierRow = ({
   r,
-  labelOf = new Map(),
   out = null,
+  stray = null,
+  joined = 0,
   batchFiles = 1,
   speakers,
   namesCh,
@@ -417,15 +469,23 @@ const TierRow = ({
             names the one it hangs in, and lets the person pick. */}
         {r.holders?.length > 1 && (
           <select
-            aria-label={t('Inside which tier: {tier}', { tier: r.label })}
-            className="h-6 min-w-0 self-start rounded-md border bg-background px-1 text-[11px]"
+            aria-label={t('Tier holding {tier}', { tier: r.label })}
+            className={cn(
+              'h-6 min-w-0 self-start rounded-md border bg-background px-1 text-[11px]',
+              !r.holder && 'border-dashed border-muted-foreground/60 text-muted-foreground',
+            )}
             disabled={disabled}
-            value={r.holder}
+            value={r.holder ?? ''}
             onChange={(e) => onRow(r.key, { becomes: r.becomes, holder: e.target.value })}
           >
-            {r.holders.map((k) => (
-              <option key={k} value={k}>
-                {t('Inside {tier}', { tier: labelOf.get(k) ?? k })}
+            {!r.holder && (
+              <option value="" disabled>
+                {t('Choose the tier it lies in')}
+              </option>
+            )}
+            {r.holders.map((h) => (
+              <option key={h.key} value={h.key}>
+                {t('Inside {tier}', { tier: h.label })}
               </option>
             ))}
           </select>
@@ -452,6 +512,8 @@ const TierRow = ({
           </label>
         )}
         <OutsideLine r={r} out={out} files={batchFiles} />
+        <StrayLine r={r} stray={stray} files={batchFiles} />
+        <JoinedLine r={r} n={joined} />
         {/* A row that can only be left out says why. */}
         {r.choices.length < 2 && r.why && LEFT_OUT_LABEL[r.why] && (
           <span className="text-[11px] text-muted-foreground">
@@ -513,6 +575,8 @@ export const ElanInElan = ({
   disabled,
   textFrom = {},
   timesOut = {},
+  timesStray = {},
+  joined = {},
   batchFiles = 1,
   onFile,
   onIndex,
@@ -533,7 +597,6 @@ export const ElanInElan = ({
     t(LEFT_OUT_LABEL[w]),
   );
   const namesCh = namesWidth(rows, speakers);
-  const labelOf = useMemo(() => new Map(rows.map((r) => [r.key, r.label])), [rows]);
   // The time line by timeLayout's rule, its text measured in the boxes' own
   // type once a box is on the page (an estimate before).
   const [font, setFont] = useState(null);
@@ -569,8 +632,9 @@ export const ElanInElan = ({
     <TierRow
       key={r.key}
       r={r}
-      labelOf={labelOf}
       out={timesOut[r.key] ?? null}
+      stray={timesStray[r.key] ?? null}
+      joined={joined[r.label] ?? 0}
       batchFiles={batchFiles}
       rtl={rtl}
       speakers={speakers[r.key] ?? 1}

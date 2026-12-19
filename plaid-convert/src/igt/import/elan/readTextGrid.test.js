@@ -679,7 +679,7 @@ describe('a tier set by its times inside two Sentences tiers', () => {
     ],
   ]);
 
-  it('names its holder, the first at first, and hangs in the one picked', () => {
+  it('waits for its holder to be picked, never the first silently, and hangs in the one picked', () => {
     let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [
       readTextGrid(grid, 'e.TextGrid'),
     ]);
@@ -689,10 +689,14 @@ describe('a tier set by its times inside two Sentences tiers', () => {
     t = setRow(t, key('Ana words'), { becomes: B.WORDS });
     t = setRow(t, key('Ben words'), { becomes: B.WORDS });
     const ben = rowsOf(t).find((r) => r.label === 'Ben words');
-    expect(ben.holders).toEqual([key('Ana utterance'), key('Ben utterance')]);
-    expect(ben.holder).toBe(key('Ana utterance'));
-    t = setRow(t, key('Ben words'), { becomes: B.WORDS, holder: key('Ben utterance') });
-    expect(rowsOf(t).find((r) => r.label === 'Ben words').holder).toBe(key('Ben utterance'));
+    expect(ben.holders.map((h) => h.label)).toEqual(['Ana utterance', 'Ben utterance']);
+    expect(ben.holder).toBeNull();
+    expect(sessionProblems(tableSession(t))).toEqual([]);
+    const benHolder = ben.holders[1].key;
+    t = setRow(t, key('Ben words'), { becomes: B.WORDS, holder: benHolder });
+    const ana = rowsOf(t).find((r) => r.label === 'Ana words');
+    t = setRow(t, key('Ana words'), { becomes: B.WORDS, holder: ana.holders[0].key });
+    expect(rowsOf(t).find((r) => r.label === 'Ben words').holder).toBe(benHolder);
     const s = tableSession(t);
     expect(sessionProblems(s)).toEqual([]);
     const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
