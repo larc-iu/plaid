@@ -128,6 +128,9 @@ const RunMessage = ({ turns, replied, open = [], helper, last }) => {
       ...set.map(settingLine),
       ...x.dropped.map((tier) => t('{tier}: could not be set', { tier })),
       ...(x.kept ?? []).map((tier) => t('{tier}: kept as you set it', { tier })),
+      ...(x.held ?? []).map((y) =>
+        t('{tier}: not changed, as you set {rows}', { tier: y.tier, rows: listOf(y.because) }),
+      ),
       ...(x.textFromWords ?? []).map((y) => t('{tier}: text from the words', { tier: y.tier })),
       ...(x.unknown
         ? [

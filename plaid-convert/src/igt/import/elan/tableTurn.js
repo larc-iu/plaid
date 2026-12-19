@@ -384,7 +384,7 @@ const fromOf = (r) => (r && r.choices.some((c) => c !== B.OUT) ? (r.becomes ?? n
  * @param t  the table the request was made from
  * @param reply  the assistant's answer, an object
  * @param request  turnRequest's result for `t`
- * @returns {{table, say, asks, set, dropped, kept, refused, textFromWords, unknown, noticed, group}|null}
+ * @returns {{table, say, asks, set, dropped, kept, held, refused, textFromWords, unknown, noticed, group}|null}
  *   `refused` is each tier asked about whose setting did not land, with what
  *   it was given, `{key, gave}`, for a second request (turnRequest's
  *   `again`). `textFromWords` the sentence tiers whose text the answer took
@@ -394,12 +394,27 @@ const fromOf = (r) => (r && r.choices.some((c) => c !== B.OUT) ? (r.becomes ?? n
  *   `{key, tier, becomes, name}`, `tier` the tier's name. `dropped` lists
  *   the tiers asked about whose setting did not land (a choice the row does
  *   not offer), by name, each once. `kept` names the rows a person set that
- *   the answer would change: never changed, on a reply neither, and not
- *   asked about again. Each entry of `set` has `from`, what the row was
+ *   the answer would change, directly or by changing the tier they lie in or
+ *   under: never changed, on a reply neither, and not asked about again.
+ *   `held` lists those tiers not changed, `{tier, because}`, `because` the
+ *   person's rows by name. Each entry of `set` has `from`, what the row was
  *   before the answer (fromOf). `unknown` counts
  *   the settings naming no tier asked about. An answer with no sentence and
  *   no setting is no change. Null when the answer is not an object.
  */
+// The rows a person set that a change from `before` to `after` changes:
+// what they become, or their choice lapsing.
+function personRowsMoved(before, after) {
+  const now = new Map(rowsOf(after).map((r) => [r.key, r]));
+  return rowsOf(before)
+    .filter((r) => before.by?.[r.key] === BY.PERSON)
+    .filter((r) => {
+      const x = now.get(r.key);
+      return !x || x.becomes !== r.becomes || (x.lapsed && !r.lapsed);
+    })
+    .map((r) => r.key);
+}
+
 export function applyTurn(t, reply, request) {
   if (!reply || typeof reply !== 'object') return null;
   const say = sayOf(reply.say);
@@ -429,6 +444,7 @@ export function applyTurn(t, reply, request) {
   const done = new Set();
   const tried = [];
   const kept = [];
+  const held = [];
   const textFromWords = [];
   let next = t;
   for (const { a, key } of known) {
@@ -444,7 +460,16 @@ export function applyTurn(t, reply, request) {
       becomes === B.SENTENCES &&
       a.textFromWords === true &&
       next.textFrom?.[key] !== TEXT_FROM.WORDS;
-    if (becomes === r.becomes && (!NAMED.has(becomes) || !name || name === r.name)) {
+    const same = becomes === r.becomes && (!NAMED.has(becomes) || !name || name === r.name);
+    // A row a person set stays as they set it, whatever the turn, every
+    // setting on it: what it becomes, its name and where its text comes
+    // from. The setting is not applied, and counted.
+    if (next.by?.[key] === BY.PERSON && (!same || fromWords)) {
+      kept.push(key);
+      done.add(key);
+      continue;
+    }
+    if (same) {
       if (fromWords) {
         next = setTextFrom(next, key, TEXT_FROM.WORDS);
         textFromWords.push(key);
@@ -452,18 +477,22 @@ export function applyTurn(t, reply, request) {
       done.add(key);
       continue;
     }
-    // A row a person set stays as they set it, whatever the turn: the
-    // setting is not applied, and counted.
-    if (next.by?.[key] === BY.PERSON) {
-      kept.push(key);
-      done.add(key);
-      continue;
-    }
+    const before = next;
     try {
       next = setRow(next, key, NAMED.has(becomes) && name ? { becomes, name } : { becomes }, {
         by: BY.ASSISTANT,
       });
     } catch {
+      continue;
+    }
+    // Nor does a person's row change because the tier it lies in or under
+    // does: such a setting is not applied, and counted with that row.
+    const moved = personRowsMoved(before, next);
+    if (moved.length) {
+      next = before;
+      for (const k of moved) kept.push(k);
+      held.push({ key, because: moved });
+      done.add(key);
       continue;
     }
     if (fromWords) {
@@ -528,6 +557,12 @@ export function applyTurn(t, reply, request) {
     set,
     dropped: [...new Set(dropped)],
     kept: [...new Set(kept.map((key) => rowOf(t, key).label))],
+    // The tiers not changed for a person's row in or under them, each with
+    // those rows.
+    held: held.map((x) => ({
+      tier: rowOf(t, x.key).label,
+      because: [...new Set(x.because.map((k) => rowOf(t, k).label))],
+    })),
     refused,
     textFromWords: textFromWords.map((key) => ({ key, tier: rowOf(next, key)?.label ?? key })),
     unknown,

@@ -7,9 +7,11 @@ import {
   groupsOf,
   rowsOf,
   setRow,
+  setTextFrom,
   startTable,
   tableSession,
 } from './table.js';
+import { TEXT_FROM } from './session.js';
 import { sessionProblems } from './session.js';
 import { readTextGrid } from './readTextGrid.js';
 import {
@@ -682,5 +684,53 @@ ${speaker('B', wordEaf('B'))}
     expect(rowsOf(t).every((r) => r.by === null)).toBe(true);
     const r = turnRequest(t);
     expect(r.data.tiers.some((x) => x.fixed)).toBe(false);
+  });
+});
+
+// REV R5-M1 and R5-M2: every setting on a person's row stays, the source of
+// a Sentences row's text and the tier it lies in among them.
+describe('a person’s row and the turns about it', () => {
+  const plain = () => addFiles(startTable({}), [readEaf(eaf(), 'a.eaf', { structural: true })]);
+
+  it('keeps where a person’s Sentences row takes its text from, on a reply and a second request too', () => {
+    let t = plain();
+    t = setRow(t, row(t, 'tx').key, { becomes: B.SENTENCES });
+    t = setTextFrom(t, row(t, 'tx').key, TEXT_FROM.TIER);
+    for (const request of [
+      turnRequest(t),
+      turnRequest(t, { replied: true }),
+      turnRequest(t, { keys: [row(t, 'tx').key], refused: [] }),
+    ]) {
+      const got = applyTurn(
+        t,
+        {
+          say: 'x',
+          set: [{ tier: idOf(request, 'tx'), becomes: 'sentences', textFromWords: true }],
+        },
+        request,
+      );
+      expect(got.table.textFrom[row(t, 'tx').key]).toBe(TEXT_FROM.TIER);
+      expect(got.kept).toEqual(['tx']);
+      expect(got.textFromWords).toEqual([]);
+    }
+  });
+
+  it('leaves the tier a person’s row lies under as it is, and counts that row kept', () => {
+    let t = plain();
+    t = setRow(t, row(t, 'tx').key, { becomes: B.SENTENCES }, { by: BY.ASSISTANT });
+    t = setRow(t, row(t, 'wd').key, { becomes: B.WORDS });
+    const request = turnRequest(t);
+    const got = applyTurn(
+      t,
+      { say: 'x', set: [{ tier: idOf(request, 'tx'), becomes: 'leave out' }] },
+      request,
+    );
+    expect(row(got.table, 'tx').becomes).toBe(B.SENTENCES);
+    expect(row(got.table, 'wd')).toMatchObject({ becomes: B.WORDS, by: BY.PERSON });
+    expect(got.kept).toEqual(['wd']);
+    expect(got.held).toEqual([{ tier: 'tx', because: ['wd'] }]);
+    expect(got.set).toEqual([]);
+    expect(got.dropped).toEqual([]);
+    expect(got.refused).toEqual([]);
   });
 });

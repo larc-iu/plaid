@@ -244,6 +244,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
           set: [],
           dropped: [],
           kept: [],
+          held: [],
           unknown: 0,
           textFromWords: [],
         });
@@ -293,6 +294,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
             // Still not set after the second request.
             dropped: second.got.dropped,
             kept: [...new Set([...got.kept, ...second.got.kept])],
+            held: [...(got.held ?? []), ...(second.got.held ?? [])],
             unknown: got.unknown + second.got.unknown,
             textFromWords: [...got.textFromWords, ...second.got.textFromWords],
             noticed: got.noticed,
@@ -336,6 +338,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
         set: got.set,
         dropped: got.dropped,
         kept: got.kept,
+        held: got.held ?? [],
         unknown: got.unknown,
         textFromWords: got.textFromWords,
       });
