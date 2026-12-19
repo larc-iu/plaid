@@ -808,6 +808,16 @@ describe('a second transcription on the times of the sentences, with tiers under
     expect(built.stats.skipped).toEqual([]);
   });
 
+  it('counts the sentences whose text comes from the morphemes beside them and names the first (RP17 H2)', () => {
+    let t = tableOf([['s4.eaf', two]], { sentences: ['text0'], spine: false });
+    t = setRow(t, keyOf(t, 'text1'), { becomes: B.ON_SENTENCE });
+    t = setRow(t, keyOf(t, 'morph'), { becomes: B.WORDS });
+    const from = sessionBuild(tableSession(t), { media }).textFrom[keyOf(t, 'text0')];
+    expect(from.value).toBe(TEXT_FROM.TIER);
+    expect(from.differs).toBeGreaterThan(0);
+    expect(from.first).toEqual({ file: 's4.eaf', annotation: expect.any(String) });
+  });
+
   it('says a row set inside it has lapsed once it is left out, though its one choice fills it (REV R5-M3)', () => {
     let t = tableOf([['s4.eaf', two]], { sentences: ['text0'], spine: false });
     t = setRow(t, keyOf(t, 'text1'), { becomes: B.ON_SENTENCE });

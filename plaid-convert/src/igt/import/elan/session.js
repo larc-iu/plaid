@@ -286,6 +286,8 @@ export function sessionBuild(
     const source = build.stats.textSource[key] ?? { sentences: 0, fromWords: 0, files: [] };
     entry.sentences = source.sentences;
     entry.fromWords = source.fromWords;
+    entry.differs = source.differs ?? 0;
+    entry.first = source.first ?? null;
     entry.files = source.files;
   }
   return withTimesOut(s, { ...build, textFrom });

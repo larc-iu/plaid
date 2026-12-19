@@ -810,6 +810,46 @@ export function insideTimesOf(files, node, holder) {
   return fit.length > 0 && !unfit.length;
 }
 
+const oneEachCache = new WeakMap();
+/**
+ * Whether every tier of the child row `node`, in every file of `files`,
+ * holds one annotation for each annotation of its parent tier, each
+ * referring to its own (a subdivision that divides none: Myaamia's orth
+ * under ref), with at least one.
+ */
+export function oneEachOf(files, node) {
+  let byFiles = oneEachCache.get(node);
+  if (!byFiles) oneEachCache.set(node, (byFiles = new WeakMap()));
+  if (byFiles.has(files)) return byFiles.get(files);
+  let some = false;
+  let all = true;
+  for (const f of files) {
+    const ids = tierIdsIn(node, f.fileName);
+    if (!ids.length) continue;
+    const tiers = new Map(f.tiers.map((x) => [x.id, x]));
+    for (const id of ids) {
+      const tier = tiers.get(id);
+      const parent = tier?.parentRef ? tiers.get(tier.parentRef) : null;
+      if (!tier || !parent) continue;
+      const refs = tier.annotations.map((a) => a.ref);
+      const parentIds = new Set(parent.annotations.map((a) => a.id));
+      if (
+        refs.length !== parentIds.size ||
+        new Set(refs).size !== refs.length ||
+        !refs.every((r) => r && parentIds.has(r))
+      ) {
+        all = false;
+        break;
+      }
+      some = some || refs.length > 0;
+    }
+    if (!all) break;
+  }
+  const out = all && some;
+  byFiles.set(files, out);
+  return out;
+}
+
 /**
  * Whether a top tier set as a sentence field meets, in some file, a tier
  * set as the sentences (a top tier or one under it) by its times: one of
@@ -827,7 +867,8 @@ export const topFieldOnSentences = (files, nodes, roles, node) =>
       roles[n.key] === ROLES.UTTERANCE &&
       // A one-to-one tier under it is on its very times (a transcription
       // under a tier of ids).
-      ((n.parentKey === node.key && n.stereotype === 'Symbolic_Association') ||
+      ((n.parentKey === node.key &&
+        (n.stereotype === 'Symbolic_Association' || oneEachOf(files, n))) ||
         timesFit(files, node, n, 'meet').fit.length > 0),
   );
 

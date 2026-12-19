@@ -355,7 +355,7 @@
   "Example": "Exemple",
   "{n, plural, one {# value left out} other {# values left out}}": "{n, plural, one {# valeur laissée de côté} other {# valeurs laissées de côté}}",
   "{n, plural, one {# sentence: text made by joining its words} other {# sentences: text made by joining their words}}": "{n, plural, one {# phrase : texte fait de ses mots mis bout à bout} other {# phrases : texte fait de leurs mots mis bout à bout}}",
-  "{n, plural, one {# sentence: words differ from text} other {# sentences: words differ from text}}": "{n, plural, one {# phrase : mots différents du texte} other {# phrases : mots différents du texte}}",
+  "{n, plural, one {# sentence: text made from the words, which its text does not hold} other {# sentences: text made from the words, which their text does not hold}}": "{n, plural, one {# phrase : texte fait des mots, que son texte ne contient pas} other {# phrases : texte fait des mots, que leur texte ne contient pas}}",
   "{n, plural, one {# file without sentences} other {# files without sentences}}": "{n, plural, one {# fichier sans phrases} other {# fichiers sans phrases}}",
   "{n, plural, one {# empty annotation skipped} other {# empty annotations skipped}}": "{n, plural, one {# annotation vide ignorée} other {# annotations vides ignorées}}",
   "{n, plural, one {# annotation under an empty one skipped} other {# annotations under empty ones skipped}}": "{n, plural, one {# annotation sous une annotation vide ignorée} other {# annotations sous des annotations vides ignorées}}",
@@ -509,5 +509,10 @@
   "{n, plural, one {# word has more than one value, joined with a space.} other {# words have more than one value, joined with a space.}}": "{n, plural, one {# mot a plus d’une valeur, jointes par une espace.} other {# mots ont plus d’une valeur, jointes par une espace.}}",
   "{n, plural, one {# morpheme has more than one value, joined with a space.} other {# morphemes have more than one value, joined with a space.}}": "{n, plural, one {# morphème a plus d’une valeur, jointes par une espace.} other {# morphèmes ont plus d’une valeur, jointes par une espace.}}",
   "Speakers from tier names:": "Locuteurs tirés des noms de tiers :",
-  "The tier each tier set by its times lies in": "Le tier où se trouve chaque tier placé par ses temps"
+  "The tier each tier set by its times lies in": "Le tier où se trouve chaque tier placé par ses temps",
+  "{n, plural, one {# sentence takes its text from the words, as its own text does not hold them. Its own text is kept as a field.} other {# sentences take their text from the words, as their own text does not hold them. Their own text is kept as a field.}}": "{n, plural, one {# phrase prend son texte des mots, car son propre texte ne les contient pas. Son propre texte est gardé comme champ.} other {# phrases prennent leur texte des mots, car leur propre texte ne les contient pas. Leur propre texte est gardé comme champ.}}",
+  "Show one": "En montrer une",
+  "More choices once {tier} is set.": "Plus de choix une fois {tier} choisi.",
+  "{tier} is left out, so nothing under it can be imported.": "{tier} n’est pas importé, donc rien en dessous ne peut l’être.",
+  "{tier} is a value, so nothing under it can be a level.": "{tier} est une valeur, donc rien en dessous ne peut être un niveau."
 }

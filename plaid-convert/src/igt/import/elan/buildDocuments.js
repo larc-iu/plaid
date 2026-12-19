@@ -825,10 +825,12 @@ export function buildElanBatch(comparison, roles, options = {}) {
   for (const { group, built } of parts) {
     for (const [nodeKey, text] of Object.entries(built.stats.textSource)) {
       const row = group.rowOf.get(nodeKey);
-      const sum = textSource[row] ?? { sentences: 0, fromWords: 0, files: [] };
+      const sum = textSource[row] ?? { sentences: 0, fromWords: 0, differs: 0, files: [] };
       textSource[row] = {
         sentences: sum.sentences + text.sentences,
         fromWords: sum.fromWords + text.fromWords,
+        differs: sum.differs + (text.differs ?? 0),
+        first: sum.first ?? text.first ?? null,
         files: [...sum.files, ...text.files],
       };
     }
@@ -1755,11 +1757,25 @@ function buildGroup(files, nodes, roles, options = {}) {
     const spelledAs = (piece, s) => (piece.decomposed ? String(s ?? '').normalize('NFD') : s);
     for (const piece of pieces) {
       const key = nodeOfTier.get(piece.tier.id).key;
-      const text = (stats.textSource[key] ??= { sentences: 0, fromWords: 0, files: [] });
+      const text = (stats.textSource[key] ??= {
+        sentences: 0,
+        fromWords: 0,
+        differs: 0,
+        first: null,
+        files: [],
+      });
       text.sentences += 1;
       if (piece.rebuilt) {
         text.fromWords += 1;
         if (!text.files.includes(eaf.fileName)) text.files.push(eaf.fileName);
+      }
+      // A sentence whose own text does not hold its words takes its text
+      // from them though "Text from this tier" is chosen: counted on the
+      // row, and the first shown on asking (the owner's ruling of
+      // 2026-12-19).
+      if (piece.differs) {
+        text.differs += 1;
+        text.first ??= { file: eaf.fileName, annotation: piece.ann.id };
       }
     }
     const body = bodyU16.replace(/\n$/, '');

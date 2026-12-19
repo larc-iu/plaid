@@ -240,6 +240,36 @@ const JoinedLine = ({ r, n }) =>
     </span>
   ) : null;
 
+// Why a tier under another offers no level of its own yet: the tier above
+// is not chosen, left out, or a value.
+const VALUES = new Set([
+  BECOMES.ON_SENTENCE,
+  BECOMES.ON_WORD,
+  BECOMES.ON_MORPHEME,
+  BECOMES.TIMES,
+  BECOMES.GLOSSES,
+  BECOMES.ENTRY,
+  BECOMES.SPELLING,
+  BECOMES.MORPH_TYPE,
+]);
+const WaitsLine = ({ r, parent }) => {
+  if (!parent || r.becomes === BECOMES.SENTENCES) return null;
+  if (r.choices.some((c) => c !== BECOMES.SENTENCES && c !== BECOMES.OUT)) return null;
+  const line =
+    parent.becomes == null
+      ? t('More choices once {tier} is set.', { tier: parent.label })
+      : parent.becomes === BECOMES.OUT
+        ? t('{tier} is left out, so nothing under it can be imported.', { tier: parent.label })
+        : VALUES.has(parent.becomes)
+          ? t('{tier} is a value, so nothing under it can be a level.', { tier: parent.label })
+          : null;
+  return line ? (
+    <span className="text-[11px] text-muted-foreground" data-waits>
+      {line}
+    </span>
+  ) : null;
+};
+
 const OutsideLine = ({ r, out, files }) => {
   const holder = HOLDER[r.becomes];
   if (!out?.length || !holder) return null;
@@ -264,6 +294,7 @@ const OutsideLine = ({ r, out, files }) => {
 
 const TierRow = ({
   r,
+  parent = null,
   out = null,
   stray = null,
   joined = 0,
@@ -282,6 +313,7 @@ const TierRow = ({
   textFrom,
   onRow,
   onTextFrom,
+  onShowSentence,
   onPoint,
   onJump,
 }) => {
@@ -464,6 +496,27 @@ const TierRow = ({
             <option value={TEXT_FROM.WORDS}>{t('Text from the words')}</option>
           </select>
         )}
+        {/* Sentences whose text does not hold their words take their text
+            from the words all the same: said, and one shown on asking. */}
+        {r.becomes === BECOMES.SENTENCES &&
+          textFrom?.value === TEXT_FROM.TIER &&
+          textFrom.differs > 0 && (
+            <span className="text-[11px] text-muted-foreground" data-text-differs>
+              {t(
+                '{n, plural, one {# sentence takes its text from the words, as its own text does not hold them. Its own text is kept as a field.} other {# sentences take their text from the words, as their own text does not hold them. Their own text is kept as a field.}}',
+                { n: textFrom.differs },
+              )}{' '}
+              {textFrom.first && (
+                <button
+                  type="button"
+                  className="underline decoration-dotted underline-offset-2 hover:text-foreground"
+                  onClick={() => onShowSentence(textFrom.first)}
+                >
+                  {t('Show one')}
+                </button>
+              )}
+            </span>
+          )}
         {/* A row set by its times inside two rows of the level holding it
             names the one it hangs in, and lets the person pick. */}
         {r.holders?.length > 1 && (
@@ -498,6 +551,9 @@ const TierRow = ({
         <StrayLine r={r} stray={stray} files={batchFiles} />
         <JoinedLine r={r} n={joined} />
         {/* A row that can only be left out says why. */}
+        {/* A tier offered only Sentences or Leave out under a tier that
+            decides more says which, in one line (RP18 H4). */}
+        <WaitsLine r={r} parent={parent} />
         {r.choices.length < 2 && r.why && LEFT_OUT_LABEL[r.why] && (
           <span className="text-[11px] text-muted-foreground">
             {t('Left out: {why}.', { why: t(LEFT_OUT_LABEL[r.why]) })}
@@ -565,6 +621,7 @@ export const ElanInElan = ({
   onIndex,
   onRow,
   onTextFrom = () => {},
+  onShowSentence = () => {},
   onPoint,
   onJump,
 }) => {
@@ -610,10 +667,12 @@ export const ElanInElan = ({
     const el = scroller.current;
     if (el) el.scrollLeft = rtl ? el.scrollWidth : 0;
   }, [stretch, rtl]);
+  const byKey = new Map(rows.map((x) => [x.key, x]));
   const row = (r) => (
     <TierRow
       key={r.key}
       r={r}
+      parent={byKey.get(r.parentKey) ?? null}
       out={timesOut[r.key] ?? null}
       stray={timesStray[r.key] ?? null}
       joined={joined[r.label] ?? 0}
@@ -632,6 +691,7 @@ export const ElanInElan = ({
       textFrom={textFrom[r.key] ?? null}
       onRow={onRow}
       onTextFrom={onTextFrom}
+      onShowSentence={onShowSentence}
       onPoint={onPoint}
       onJump={onJump}
     />

@@ -338,6 +338,20 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     if (i >= 0) setView({ file: fileName, index: i });
   };
 
+  // A sentence of a file, by its annotation, in its pattern's tab: the
+  // one a row's line asks to show.
+  const showSentence = ({ file: name, annotation }) => {
+    const gi = groups.findIndex((g) => g.files.includes(name));
+    const f = (tbl.files ?? []).find((x) => x.fileName === name);
+    if (gi < 0 || !f) return;
+    const mineThere = new Set(groups[gi].rows);
+    const tiers = rows
+      .filter((r) => mineThere.has(r.key) && r.becomes === BECOMES.SENTENCES)
+      .flatMap((r) => tierIdsIn(r.row, name));
+    const at = sentencesOf(f, tiers).findIndex((x) => x.id === annotation);
+    toTab(structureTab(gi), { file: name, index: at < 0 ? null : at });
+  };
+
   // The tiers each row set by its times leaves out (table.js timesPlan), by
   // row key.
   const nameSpeakers = useMemo(() => speakersFromNames(tbl.table), [tbl.table]);
@@ -866,6 +880,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               joined={joined}
               batchFiles={tbl.files?.length ?? 1}
               onTextFrom={tbl.setTextFrom}
+              onShowSentence={showSentence}
               file={file}
               files={group?.files ?? []}
               sentences={sentences}

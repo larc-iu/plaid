@@ -35,6 +35,7 @@ import {
   holderTierOf,
   holderTiersOf,
   holderOfAnnotation,
+  oneEachOf,
 } from './schema.js';
 import { defaultFieldName } from './buildDocuments.js';
 import { message } from '../../../messages.js';
@@ -207,7 +208,12 @@ function anchorOf(byKey, row, becomes) {
 // that it is a top row on that row's very times: a value on each sentence.
 // A tier with times of its own or dividing its parent's time may be the
 // sentences, whatever its parent is set to.
-function placeOf(byKey, row, becomes, { onSentences, above, aboveOn, underAboveOn, inTimes }) {
+function placeOf(
+  byKey,
+  row,
+  becomes,
+  { onSentences, above, aboveOn, underAboveOn, inTimes, oneEach = false },
+) {
   // A tier with no annotations in any file is left out. A top one may still
   // be set to Sentences: a file with no annotations at all then imports as
   // a document without sentences.
@@ -250,7 +256,7 @@ function placeOf(byKey, row, becomes, { onSentences, above, aboveOn, underAboveO
   // value on each (`above`). So may it with the ids left out.
   const parentRow = row.parentKey ? byKey.get(row.parentKey) : null;
   const ofTop =
-    row.stereotype === 'Symbolic_Association' &&
+    (row.stereotype === 'Symbolic_Association' || oneEach) &&
     parentRow &&
     !parentRow.parentKey &&
     becomes[parentRow.key] !== B.SENTENCES;
@@ -408,15 +414,28 @@ export function rowsOf(t) {
     t.set[n.key] ? t.set[n.key].becomes === B.SENTENCES : priorOf(n)?.[0] === B.SENTENCES;
   const files = s.files ?? [];
   const subtitles = new Set(files.filter((f) => f.subtitles).map((f) => f.fileName));
+  // The rows of one annotation for each annotation of their parent, in
+  // every file: a Symbolic_Association, or a subdivision that divides none
+  // (Myaamia's orth under ref).
+  const oneEach = (n) => n.stereotype === 'Symbolic_Association' || oneEachOf(files, n);
   const above = new Map();
+  // A row set as the sentences, one-to-one with its top row (the owner's
+  // ruling of 2026-12-19): the other rows under that top row are offered as
+  // under the sentences, and read so (turnedOver), the top row a value on
+  // each sentence. By the sentences' row, its top row.
+  const turnOver = new Map();
+  const turnedTop = new Map();
   for (const n of nodes.filter((x) => x.parentKey && x.annotationCount > 0 && isSentences(x))) {
+    const parent = byKey.get(n.parentKey);
+    if (parent && !parent.parentKey && n.stereotype && oneEach(n) && !turnedTop.has(parent.key)) {
+      turnOver.set(n.key, parent.key);
+      turnedTop.set(parent.key, n.key);
+    }
     let up = byKey.get(n.parentKey);
     for (let guard = 0; up && guard < 50; guard += 1) {
       // A one-to-one tier is on its parent's very times.
       const on =
-        !up.parentKey &&
-        ((n.stereotype === 'Symbolic_Association' && up.key === n.parentKey) ||
-          holdsSentences(files, up, n));
+        !up.parentKey && ((oneEach(n) && up.key === n.parentKey) || holdsSentences(files, up, n));
       above.set(up.key, (above.get(up.key) ?? true) && on);
       up = up.parentKey ? byKey.get(up.parentKey) : null;
     }
@@ -505,7 +524,8 @@ export function rowsOf(t) {
     }),
   );
   const placing = new Proxy(becomes, {
-    get: (o, k) => (beside.has(k) && o[k] === B.ON_SENTENCE ? B.SENTENCES : o[k]),
+    get: (o, k) =>
+      (beside.has(k) && o[k] === B.ON_SENTENCE) || turnedTop.has(k) ? B.SENTENCES : o[k],
   });
   // The rows of Praat point tiers only (readTextGrid.js `points`).
   const pointTier = new Set(
@@ -523,14 +543,17 @@ export function rowsOf(t) {
     const underAboveOn =
       !!row.parentKey &&
       !isSentences(row) &&
+      !turnedTop.has(row.parentKey) &&
       above.get(row.parentKey) === true &&
       becomes[row.parentKey] === B.ON_SENTENCE;
-    const placed = placeOf(byKey, row, placing, {
+    // The sentences' row itself is placed under its top row as it is.
+    const placed = placeOf(byKey, row, turnOver.has(row.key) ? becomes : placing, {
       onSentences: onSentences.has(row.key),
       above: above.has(row.key),
       aboveOn: above.get(row.key) === true,
       underAboveOn,
       inTimes: inTimesOf.get(row.key) ?? null,
+      oneEach: !!row.parentKey && !!row.stereotype && oneEachOf(files, row),
     });
     let { choices } = placed;
     let { why } = placed;
@@ -604,8 +627,11 @@ export function rowsOf(t) {
       // Set as its times offer it and its place does not: hung under the tier
       // that holds it (withTimesTree), as a top tier set so is.
       byTimes: byTimes.includes(value),
-      // The speakers its tiers' names gave ("f0@100Hz"), and whether they are
-      // read as speakers now: a person may turn it off (setSpeakerFromName).
+      // The top row this row, set as the sentences, has one annotation for
+      // each annotation of (a transcription under a tier of ids): the tree
+      // is turned so it is the top tier and the ids a value on each sentence
+      // (turnedOver).
+      over: value === B.SENTENCES ? (turnOver.get(row.key) ?? null) : null,
     };
   });
   // Every row set to Glosses fills one gloss field: the project's, else the
@@ -1331,7 +1357,7 @@ export function timesLeftOut(t) {
  * files' tree changes. The session itself where no tier is set so.
  */
 function withTimesTree(s0, rows) {
-  const s = besideMoved(s0, rows);
+  const s = besideMoved(turnedOver(s0, rows), rows);
   const { hang, out, stray } = timesPlan(s.files, rows);
   const hung = [...hang.values()].some((m) => m.size);
   if (!hung && !out.length) return s;
@@ -1462,6 +1488,130 @@ function besideMoved(s, rows) {
         const parentKey = to.has(rowKey) ? nodeOfRow.get(to.get(rowKey)) : null;
         return parentKey ? { ...n, parentKey } : n;
       }),
+    };
+  });
+  return { ...s, files, comparison: { ...s.comparison, files, nodes, groups } };
+}
+
+// The tier type of a top tier turned into a value on each sentence.
+const TYPE_ONE = 'ELAN (one each)';
+const ONE_TYPES = Object.freeze({
+  [TYPE_ONE]: { constraint: 'Symbolic_Association', timeAlignable: false },
+});
+
+/**
+ * The session with each row set as the sentences that is one-to-one with
+ * its top row (rowsOf's `over`) turned to the top: its annotations take
+ * their top annotations' times, the top tier hangs under it as one value
+ * on each sentence, and the other tiers under the top tier hang under it,
+ * each annotation that referred to a top annotation now referring to its
+ * sentence. A transcription under a tier of ids is then the sentences
+ * with the words, translations and the ids under it (Myaamia's orth under
+ * ref, DoReCo's tx under ref with wd beside it). The session itself where
+ * no row is so.
+ */
+function turnedOver(s, rows) {
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const turns = rows.filter((r) => r.over && r.becomes === B.SENTENCES);
+  if (!turns.length) return s;
+  const topOf = new Map(turns.map((r) => [r.over, r.key]));
+  const files = s.files.map((f) => {
+    const tiers = new Map(f.tiers.map((x) => [x.id, x]));
+    const changed = new Map();
+    for (const r of turns) {
+      for (const id of tierIdsIn(r.row, f.fileName)) {
+        const xt = tiers.get(id);
+        const pt = xt?.parentRef ? tiers.get(xt.parentRef) : null;
+        if (!pt || pt.parentRef) continue;
+        const pById = new Map(pt.annotations.map((a) => [a.id, a]));
+        const xOfP = new Map();
+        for (const a of xt.annotations) if (a.ref && pById.has(a.ref)) xOfP.set(a.ref, a.id);
+        changed.set(xt.id, {
+          ...xt,
+          parentRef: null,
+          typeRef: pt.typeRef,
+          annotations: xt.annotations.map((a) => {
+            const p = pById.get(a.ref);
+            return p
+              ? {
+                  ...a,
+                  kind: 'alignable',
+                  ref: null,
+                  previous: null,
+                  slotIndex: p.slotIndex,
+                  endSlotIndex: p.endSlotIndex,
+                  beginMs: p.beginMs,
+                  endMs: p.endMs,
+                }
+              : a;
+          }),
+        });
+        changed.set(pt.id, {
+          ...pt,
+          parentRef: xt.id,
+          typeRef: TYPE_ONE,
+          annotations: pt.annotations
+            .filter((a) => xOfP.has(a.id))
+            .map((a) => ({
+              ...a,
+              kind: 'ref',
+              ref: xOfP.get(a.id),
+              previous: null,
+              slotIndex: null,
+              endSlotIndex: null,
+              beginMs: null,
+              endMs: null,
+            })),
+        });
+        for (const c of f.tiers) {
+          if (c.parentRef !== pt.id || c.id === xt.id) continue;
+          changed.set(c.id, {
+            ...c,
+            parentRef: xt.id,
+            annotations: c.annotations.map((a) =>
+              a.ref && xOfP.has(a.ref) ? { ...a, ref: xOfP.get(a.ref) } : a,
+            ),
+          });
+        }
+      }
+    }
+    return changed.size
+      ? {
+          ...f,
+          tiers: f.tiers.map((x) => changed.get(x.id) ?? x),
+          linguisticTypes: { ...f.linguisticTypes, ...ONE_TYPES },
+        }
+      : f;
+  });
+  const patch = (n, rowKey, nodeOf) => {
+    const r = byKey.get(rowKey);
+    if (!r) return n;
+    if (r.over && r.becomes === B.SENTENCES) {
+      return { ...n, parentKey: null, stereotype: null, alignable: true, depth: 0 };
+    }
+    if (topOf.has(rowKey)) {
+      return {
+        ...n,
+        parentKey: nodeOf(topOf.get(rowKey)),
+        stereotype: 'Symbolic_Association',
+        alignable: false,
+        typeRef: TYPE_ONE,
+        depth: 1,
+      };
+    }
+    if (r.parentKey && topOf.has(r.parentKey) && topOf.get(r.parentKey) !== rowKey) {
+      return { ...n, parentKey: nodeOf(topOf.get(r.parentKey)) };
+    }
+    return n;
+  };
+  const byName = new Map(files.map((f) => [f.fileName, f]));
+  const nodes = s.comparison.nodes.map((n) => patch(n, n.key, (k) => k));
+  const groups = s.comparison.groups.map((g) => {
+    const nodeOfRow = new Map([...g.rowOf].map(([nk, rk]) => [rk, nk]));
+    return {
+      ...g,
+      files: g.files.map((f) => byName.get(f.fileName) ?? f),
+      nodes: g.nodes.map((n) => patch(n, g.rowOf.get(n.key), (k) => nodeOfRow.get(k) ?? k)),
     };
   });
   return { ...s, files, comparison: { ...s.comparison, files, nodes, groups } };

@@ -1910,6 +1910,8 @@ describe('a FLEx text brought in with ELAN', () => {
       chosen: false,
       sentences: 2,
       fromWords: 1,
+      differs: 1,
+      first: { file: 'walk.eaf', annotation: expect.any(String) },
       files: ['walk.eaf'],
     });
     expect(build.documents[0].body).toBe('Joy walked\n[0] sat.');
@@ -2124,6 +2126,8 @@ describe('a top tier of ids over the words', () => {
       chosen: true,
       sentences: 2,
       fromWords: 2,
+      differs: 0,
+      first: null,
       files: ['k.eaf'],
     });
     const [doc] = build.documents;

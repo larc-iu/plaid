@@ -21,7 +21,7 @@ const LINE = {
     ),
   [CHANGE.TEXT_DIFFERS]: (n) =>
     t(
-      '{n, plural, one {# sentence: words differ from text} other {# sentences: words differ from text}}',
+      '{n, plural, one {# sentence: text made from the words, which its text does not hold} other {# sentences: text made from the words, which their text does not hold}}',
       { n },
     ),
   [CHANGE.NO_SENTENCES]: (n) =>
