@@ -6,11 +6,14 @@ import { t } from '@ui/lib/i18n.js';
 
 /** "1 document added, 2 documents kept, a recording added to an existing document." */
 export function elanTally(results) {
-  const parts = [
-    t('{n, plural, one {# document added} other {# documents added}}', {
-      n: results.imported - results.redone,
-    }),
-  ];
+  const parts = [];
+  const added = results.imported - results.redone;
+  // No "0 documents added" beside the copies or the replacements: said only
+  // when some were added, or when nothing else was done.
+  const other = results.copied || results.skipped || results.redone || results.done;
+  if (added || !other) {
+    parts.push(t('{n, plural, one {# document added} other {# documents added}}', { n: added }));
+  }
   if (results.copied) {
     parts.push(
       t('{n, plural, one {# document added as a copy} other {# documents added as copies}}', {

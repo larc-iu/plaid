@@ -14,20 +14,18 @@ const zero = {
 // panel said "0 added, 1 replaced". Both now read this line.
 describe('elanTally', () => {
   it('counts a replaced document once, as replaced', () => {
-    expect(elanTally({ ...zero, imported: 1, redone: 1 })).toBe(
-      '0 documents added, 1 document replaced.',
-    );
+    expect(elanTally({ ...zero, imported: 1, redone: 1 })).toBe('1 document replaced.');
   });
 
   it('says what was kept and where a recording went', () => {
     expect(elanTally({ ...zero, skipped: 1, recordingsAdded: 1 })).toBe(
-      '0 documents added, 1 document kept, a recording added to an existing document.',
+      '1 document kept, a recording added to an existing document.',
     );
   });
 
   it('names the documents a failed run had already imported (REV-HFM-6)', () => {
     expect(elanTally({ ...zero, copied: 1, done: 1 })).toBe(
-      '0 documents added, 1 document added as a copy, 1 document already imported.',
+      '1 document added as a copy, 1 document already imported.',
     );
   });
 
@@ -44,6 +42,11 @@ describe('elanTally', () => {
     ).toBe(
       '2 documents added, 2 documents added as copies, 1 document kept, 1 document replaced, 2 recordings added to existing documents, a recording not used.',
     );
+  });
+
+  it('says "0 documents added" only when nothing else was done (RP11 L2)', () => {
+    expect(elanTally({ ...zero, copied: 5 })).toBe('5 documents added as copies.');
+    expect(elanTally({ ...zero })).toBe('0 documents added.');
   });
 
   it('counts the vocabulary entries made', () => {
