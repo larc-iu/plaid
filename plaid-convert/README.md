@@ -76,6 +76,8 @@ const read = async (name) => ({ name, bytes: new Uint8Array(await readFile(name)
 const inputs = [await read('story.eaf'), await read('story.wav')];
 const { choices } = await describe(inputs, { from: 'eaf' });
 choices.name.value = 'Story';
+// Nothing in an ELAN file says which tier holds the sentences: here, the first.
+choices.roles.value[choices.roles.items[0].key] = 'utterance';
 const { files, warnings, losses } = await convert(inputs, { from: 'eaf', to: 'flextext', choices });
 for (const f of files) await writeFile(f.name, f.bytes);
 console.log(warnings, losses.targets[0].sentence);
@@ -95,8 +97,12 @@ in a folder, `npx plaid-convert` runs it there, and with no install,
 ```
 plaid-convert describe eaf story.eaf story.wav > choices.json
 plaid-convert eaf flextext story.eaf story.wav --choices choices.json --out out/
-plaid-convert losses eaf story.eaf story.wav
+plaid-convert losses eaf story.eaf story.wav --choices choices.json
 ```
+
+Before the conversion, change in `choices.json` the `null` of the tier
+that holds the sentences, under `roles`, to `"utterance"`. Without it the
+conversion stops and names each tier still to choose.
 
 `describe` prints the choices the import offers, each with the value it
 would use, as JSON. Change a `"value"` in that file and give it back with
@@ -139,6 +145,8 @@ import { convertInWorker, describeInWorker } from './plaid-convert/plaid-convert
 
 document.getElementById('files').addEventListener('change', async (e) => {
   const { choices } = await describeInWorker(e.target.files, { from: 'eaf' });
+  // Nothing in an ELAN file says which tier holds the sentences: here, the first.
+  choices.roles.value[choices.roles.items[0].key] = 'utterance';
   const { files } = await convertInWorker(e.target.files, {
     from: 'eaf',
     to: 'flextext',
@@ -194,48 +202,61 @@ and writing systems of a FLEx backup, what each ELAN tier becomes, where each
 CLDF column goes, what each column of a word list holds, the project's
 name. `describe(files, {from})` reads the files and answers, without
 converting, `{from, files, choices, problems, notes, targets}`. Each choice
-has a `label`, its `options` where it has some, and a `value`, the screen's
-own suggestion. `problems` are what refuses the import as it stands, and
-`targets` the output formats that can take it.
+has a `label`, its `options` where it has some, and a `value`, what the
+import uses as it stands. `problems` are what refuses the import as it
+stands, and `targets` the output formats that can take it.
 
 The ELAN, TextGrid and subtitle imports ask `roles` and `fieldNames` once
-for all the files, one item a tier. Where files differ there are more items:
-a tier that becomes one thing in some files and another in the rest is an
-item for each, and so is a sentence, word or morpheme tier named one way in
-some files and another in the rest, and a tier under such an item is an item
-under it. An item says in `about.fileCount` how many files have it, and one
-in only some files names them in `about.files`. `about.others` lists up to
-twenty items that hold its tier in the other files, and `about.otherCount`
-counts them all. An item is keyed by its tier's place in the tree. Where tree
-shapes make two or more items of one place, every one of them is keyed by the
-place and then the role suggested for it in brackets, as `Paragraph:default
-(off)` and `Paragraph:default (utterance)`, and none by the place alone. A
-bracketed key therefore never names an item of another role, whatever the
-number of the files. Tree shapes with equally many files are read in the
-order of their first file name, so the keys do not depend on the order the
-files are given in. An answer given to an item holds as files are added or
-removed while its key is there. A key that is gone is refused, so an answer
-saved with a bare key is refused once its place has several items. The review
-screens follow the same rule: when adding or removing files turns a place's
-one item into several, or several into one, a role or field name chosen on it
-is dropped, and the items show their suggestions.
+for all the files, one item a tier. Nothing in the files is guessed. A
+tier's `roles` value is null, not chosen, unless what the files state sets
+it: a tier with no annotations, or under a tier left out, is left out
+(`"off"`), and a subtitle file's cues are the sentences. Under a tier given
+the sentences, its one subdivision with annotations is the words, under the
+words their one subdivision the morphemes, and a one-to-one tier
+(Symbolic_Association) is a field of the sentence, word or morpheme it hangs
+from. Every other tier, every top tier of an ELAN file or a TextGrid among
+them, waits for an answer: its options are null and every role. While any
+tier is not chosen, `problems` holds one line naming each such tier with its
+key and saying how to answer, as `{"roles": {"value": {":utterance":
+"utterance"}}}`, and `convert` refuses with that line. There is no default.
+A tier answered for the sentences then sets what its structure sets under
+it. A TextGrid states no tree, so a tier on the very intervals of a tier
+before it is read under that one, and a tier answered for the sentences is
+read as the file's first. A field is named after its tier's name, less the speaker the file
+declares for it, and a tier our own export named keeps its field's name.
 
-Where a sentence item has words below it, its text comes from its words,
-joined as FLEx joins a phrase, when fewer than half of the words' forms are
-found as whole words, in order, in the sentences' own values, as in a tier of
-ids or segment numbers, and for a tier named as ELAN names a phrase of a FLEx
-text. Otherwise it is the tier's own values. Nothing asks it. With the words,
-the tier's own values are kept as a sentence field, which `fieldNames` names
-for the sentence item as it names a field item's, except a FLEx
-segment-number tier's, which is not kept. A sentence with no words takes its
-own value as its text, with no words and no field. The kept field is the same
-field as a sentence field item of that name. Where both have a value in one
-sentence, the field item's is imported, and the sentence item's values so
-lost are counted in `notRead` (`keptReplaced`).
+Where files differ there are more items. Tiers of one name and type under
+the same parent row are one item, and any other tier is an item of its own,
+so a tier at two places, or of two types, is an item for each, and a tier
+under such an item is an item under it. An item says in `about.fileCount`
+how many files have it, and one in only some files names them in
+`about.files`. `about.others` lists up to twenty items of the same name
+elsewhere, and `about.otherCount` counts them all. An item is keyed by its
+tier's place in the tree. Where two or more items share a place, every one
+of them is keyed by the place and its number there, as `Paragraph:default
+(1)` and `Paragraph:default (2)`, and none by the place alone. Tree shapes
+with equally many files are read in the order of their first file name, so
+the keys do not depend on the order the files are given in. An answer given
+to an item holds as files are added or removed while its key is there. A key
+that is gone is refused, so an answer saved with a bare key is refused once
+its place has several items.
+
+Where a sentence item has words below it, `textFrom` asks, for each such
+item, whether its text is the tier's own values (`"tier"`) or its words
+joined as FLEx joins a phrase (`"words"`). Left out, a sentence takes the
+words only in a file whose values of the tier are all blank, and where the
+words of a sentence are not all found in its own value, that sentence takes
+its words. With the words, the tier's own values are kept as a sentence
+field, which `fieldNames` names for the sentence item as it names a field
+item's. A sentence with no words takes its own value as its text, with no
+words and no field. The kept field is the same field as a sentence field
+item of that name. Where both have a value in one sentence, the field item's
+is imported, and the sentence item's values so lost are counted in
+`notRead` (`keptReplaced`).
 
 `convert(files, {from, to, choices})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.
-A choice left out keeps its suggestion. A choice that is not on offer, a
+A choice left out keeps the value `describe` gives. A choice that is not on offer, a
 problem, or a target that cannot take what was read is refused with a
 `ChoiceError`, whose message is fit to show the person. Any other error is a
 failure of the converter.

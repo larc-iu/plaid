@@ -2216,9 +2216,10 @@ It goes under the first such tier, even when a later tier has all of its interva
 * A tier whose intervals lie inside those of an earlier tier divides it, as a forced aligner's word tier divides the utterances.
 * Any other tier stands on its own.
 
-The tier chosen as Sentences is read as though it came first in each file of its row, also when Sentences is chosen again for the tier the review suggested.
+Nothing is guessed. Every tier with intervals starts as **Choose**, a tier with none as **Don’t import**, and **Import** waits until every tier is chosen, with the number of tiers to choose under the table.
+The tier chosen as Sentences is read as though it came first in each file of its row.
 A translation or word tier listed before its transcription then goes under it, and a tier with all of its intervals and more stands on its own.
-A tier that goes under it becomes a sentence field or time alignment, unless you set it to **Don’t import**.
+A tier on its very intervals becomes a sentence field, unless you set it otherwise. A tier inside its intervals waits to be chosen, such as time alignment.
 
 Only intervals with text are read. A point tier has nothing to import and is listed with no role.
 A tier named `name@Speaker` belongs to that speaker, as in ELAN.
@@ -3485,8 +3486,7 @@ Which members' work is reviewed is not carried, since it names people.
 **ELAN tiers.**
 
 * A Words tier's words are kept as they are in the file, punctuation included. Without one, the words are split as **Tokenize** splits them, with punctuation left out of the words.
-* In the ELAN import a field takes its tier's name. In the Praat and subtitle import, tier names such as `Translation-gls-nl`, as a corpus prepared for FieldWorks names them, are read for their kind and language, so such a tier is offered the matching field.
-* The languages such tier names declare, and those of a file made by ELAN's **Import FLEx**, are recorded for the project.
+* A field takes its tier's name, less a speaker the file declares for it. Into an existing project it goes to the field of exactly that name, or a new one: no name is read as like another, or for a kind or language.
 * When several tiers hold the sentences, a tier that names no participant takes its speaker from its name: `W-Spch` and `K-Spch` are speakers W and K.
 * An annotation on a time-aligned tier below another (Time Subdivision or Included In) belongs to the parent annotation its middle falls in, so one whose edge runs a little past its parent's is still read. One with no time of its own, as ELAN leaves the words of a subdivided tier nobody aligned, belongs to the parent whose time slots enclose its own.
 * The warnings count what cannot be read: annotations under an empty sentence, annotations in no annotation of their parent tier, annotations that refer to one the file does not have, and time-aligned annotations on a tier whose type the file does not declare.
