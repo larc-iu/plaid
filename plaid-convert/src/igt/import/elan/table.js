@@ -872,6 +872,9 @@ export function setRow(
     by: { ...t.by, [key]: by },
     followed: null,
     rest: null,
+    // The row of the last setting, whose tier other patterns' files may have
+    // too (pickReach).
+    picked: by === BY.PERSON ? key : null,
   };
   // A person's setting follows the tier's name into the other rows of that
   // name that were set as this one was and offer it, one row at a time.
@@ -986,6 +989,32 @@ export function rolesOf(t) {
 export const followedRows = (t) =>
   t.followed ? { key: t.followed.key, rows: t.followed.moved.map((m) => m.key) } : null;
 
+/**
+ * The files outside `files` (a pattern's) that the row of the last setting
+ * also holds, the setting reaching them too, and its values there:
+ * `{key, files, values}`, or null where it reaches none (RP20 H2: a story
+ * file's ID set on its own pattern sets the ID of 221 other files).
+ */
+export function pickReach(t, files) {
+  if (!t.picked) return null;
+  const r = rowsOf(t).find((x) => x.key === t.picked);
+  if (!r) return null;
+  const mine = new Set(files);
+  const byName = new Map((t.session.files ?? []).map((f) => [f.fileName, f]));
+  const out = new Set();
+  let values = 0;
+  for (const ref of r.row.refs ?? []) {
+    const at = ref.indexOf('\u0000');
+    const file = ref.slice(0, at);
+    if (mine.has(file)) continue;
+    const tier = byName.get(file)?.tiers.find((x) => x.id === ref.slice(at + 1));
+    if (!tier) continue;
+    out.add(file);
+    values += tier.annotations.filter((a) => String(a.value ?? '').trim()).length;
+  }
+  return out.size ? { key: r.key, files: [...out], values } : null;
+}
+
 /** The last setting kept to its own row: the rows it moved put back. */
 export function keepToRow(t) {
   if (!t.followed) return t;
@@ -1011,10 +1040,30 @@ export function leaveOutRest(t, index) {
   if (!g) return t;
   let next = t;
   const moved = [];
-  for (const key of g.rows) {
-    const r = rowOf(next, key);
+  // The rows read once (a whole batch's rows take seconds to read), in
+  // tree order, parents first.
+  const rows = rowsOf(t);
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const wanted = new Set(g.rows);
+  const gone = new Set();
+  // Before a pattern has its sentences, a tier that could be them stays
+  // (RP17 M6): only its other tiers are left out.
+  const groups = groupsOf(t);
+  const withSentences = groups.filter((x) =>
+    x.rows.some((k) => byKey.get(k)?.becomes === B.SENTENCES),
+  );
+  const hasSentences = (key) => withSentences.some((x) => x.rows.includes(key));
+  for (const r of rows) {
+    const { key } = r;
+    if (!wanted.has(key)) continue;
     // A row under one just left out is left out with it.
-    if (!r || r.becomes != null || !r.choices.includes(B.OUT)) continue;
+    if (r.parentKey && gone.has(r.parentKey) && !r.choices.includes(B.SENTENCES)) {
+      gone.add(key);
+      continue;
+    }
+    if (r.becomes != null || !r.choices.includes(B.OUT)) continue;
+    if (r.choices.includes(B.SENTENCES) && !hasSentences(key)) continue;
+    gone.add(key);
     moved.push({ key, set: t.set[key], by: t.by[key] });
     next = {
       ...next,

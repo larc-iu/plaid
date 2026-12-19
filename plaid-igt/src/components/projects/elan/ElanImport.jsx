@@ -24,6 +24,7 @@ import {
   glossFields,
   groupsOf,
   namesFor,
+  pickReach,
   restLeftOut,
   rowOf,
   rowProblemsOf,
@@ -769,6 +770,9 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           .map((g, i) => (g !== group && g.rows.some((k) => followed.rows.includes(k)) ? i + 1 : 0))
           .filter(Boolean)
       : [];
+  // The files of other patterns the last setting reached through its own
+  // row, said with their values.
+  const reach = !all && group ? pickReach(tbl.table, group.files) : null;
   const tiersInFile = file?.tiers.length ?? 0;
   // This pattern's rows not chosen, and the rows the last Leave out the rest
   // set.
@@ -956,7 +960,10 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                 </p>
               )}
               {restHere && (
-                <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                <div
+                  data-rest-line
+                  className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground"
+                >
                   <span>
                     {all
                       ? t(
@@ -1018,6 +1025,14 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                       </summary>
                       {valuesOf(restOthers)}
                     </details>
+                  )}
+                </div>
+              )}
+              {reach && group?.rows.includes(reach.key) && (
+                <p className="text-xs text-muted-foreground" data-reach>
+                  {t(
+                    '{n, plural, one {Also set in # file of other patterns, {values, plural, one {# value} other {# values}}.} other {Also set in # files of other patterns, {values, plural, one {# value} other {# values}}.}}',
+                    { n: reach.files.length, values: reach.values },
                   )}
                 </p>
               )}

@@ -337,9 +337,17 @@ describe('rows not chosen', () => {
   });
 
   it('are left out in one step for every pattern at once (index 0), and put back', () => {
-    const t = both([]);
+    // Before any sentences, the tiers that could be them stay (RP17 M6).
+    const none = both([]);
+    const could = rowsOf(none)
+      .filter((r) => r.becomes == null && r.choices.includes(B.SENTENCES))
+      .map((r) => r.key);
+    expect(could.length).toBeGreaterThan(0);
+    const first = leaveOutRest(none, 0);
+    for (const k of could) expect(rowsOf(first).find((r) => r.key === k).becomes).toBeNull();
+    const t = both(['tx']);
     const open = unchosenOf(t).flatMap((g) => g.rows);
-    expect(open.length).toBeGreaterThan(1);
+    expect(open.length).toBeGreaterThan(0);
     const out = leaveOutRest(t, 0);
     expect(unchosenOf(out)).toEqual([]);
     expect(restLeftOut(out).index).toBe(0);

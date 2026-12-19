@@ -515,5 +515,6 @@
   "More choices once {tier} is set.": "Plus de choix une fois {tier} choisi.",
   "{tier} is left out, so nothing under it can be imported.": "{tier} n’est pas importé, donc rien en dessous ne peut l’être.",
   "{tier} is a value, so nothing under it can be a level.": "{tier} est une valeur, donc rien en dessous ne peut être un niveau.",
-  "On the document": "Sur le document"
+  "On the document": "Sur le document",
+  "{n, plural, one {Also set in # file of other patterns, {values, plural, one {# value} other {# values}}.} other {Also set in # files of other patterns, {values, plural, one {# value} other {# values}}.}}": "{n, plural, one {Aussi choisi dans # fichier d’autres Modèles, {values, plural, one {# valeur} other {# valeurs}}.} other {Aussi choisi dans # fichiers d’autres Modèles, {values, plural, one {# valeur} other {# valeurs}}.}}"
 }
