@@ -327,6 +327,14 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     if (i >= 0) setView({ file: fileName, index: i });
   };
 
+  // The tiers each row set by its times leaves out (table.js timesPlan), by
+  // row key.
+  const timesOut = useMemo(() => {
+    const by = {};
+    for (const x of tbl.session.timesOut ?? []) (by[x.key] ??= []).push(x);
+    return by;
+  }, [tbl.session]);
+
   // The problems the pure module reports: beside the rows they name, the
   // rest above Import.
   const rowProblems = new Map();
@@ -821,6 +829,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               samples={samples}
               firstToChoose={firstToChoose}
               textFrom={tbl.build?.textFrom ?? {}}
+              timesOut={timesOut}
+              batchFiles={tbl.files?.length ?? 1}
               onTextFrom={tbl.setTextFrom}
               file={file}
               files={group?.files ?? []}

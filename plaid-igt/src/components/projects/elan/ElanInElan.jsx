@@ -12,7 +12,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, CircleDashed } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
-import { listOf, t } from '@ui/lib/i18n.js';
+import { listOf, msg, t } from '@ui/lib/i18n.js';
 import { BECOMES, BY, NAMED } from '@/import/elan/table';
 import { TEXT_FROM } from '@/import/elan/session';
 import { tierIdsIn } from '@/import/elan/schema';
@@ -163,8 +163,58 @@ const FileCount = ({ sample }) => (
 );
 
 /** One tier's row: its name, its annotations in the stretch, what it becomes. */
+// The line under a row set by its times naming the row's tiers that setting
+// leaves out (table.js timesLeftOut), each tier with its files where the
+// batch has more than one, and their values.
+const OUTSIDE = {
+  [BECOMES.SENTENCES]: msg(
+    'Not inside any sentence, so left out: {tiers}, {n, plural, one {# value} other {# values}}.',
+  ),
+  [BECOMES.WORDS]: msg(
+    'Not inside any word, so left out: {tiers}, {n, plural, one {# value} other {# values}}.',
+  ),
+  [BECOMES.MORPHEMES]: msg(
+    'Not inside any morpheme, so left out: {tiers}, {n, plural, one {# value} other {# values}}.',
+  ),
+};
+const HOLDER = {
+  [BECOMES.WORDS]: BECOMES.SENTENCES,
+  [BECOMES.TIMES]: BECOMES.SENTENCES,
+  [BECOMES.ON_SENTENCE]: BECOMES.SENTENCES,
+  [BECOMES.MORPHEMES]: BECOMES.WORDS,
+  [BECOMES.ON_WORD]: BECOMES.WORDS,
+  [BECOMES.SPELLING]: BECOMES.WORDS,
+  [BECOMES.GLOSSES]: BECOMES.MORPHEMES,
+  [BECOMES.ENTRY]: BECOMES.MORPHEMES,
+  [BECOMES.ON_MORPHEME]: BECOMES.MORPHEMES,
+  [BECOMES.MORPH_TYPE]: BECOMES.MORPHEMES,
+};
+const OutsideLine = ({ r, out, files }) => {
+  const holder = HOLDER[r.becomes];
+  if (!out?.length || !holder) return null;
+  const byTier = new Map();
+  for (const x of out) byTier.set(x.id, [...(byTier.get(x.id) ?? []), x.file]);
+  const tiers = [...byTier]
+    .map(([id, in_]) =>
+      files > 1
+        ? in_.length === 1
+          ? t('{tier} in {file}', { tier: id, file: in_[0] })
+          : t('{tier} in {n} files', { tier: id, n: in_.length })
+        : id,
+    )
+    .join(', ');
+  const n = out.reduce((k, x) => k + x.values, 0);
+  return (
+    <span className="text-[11px] text-muted-foreground" data-outside>
+      {t(OUTSIDE[holder], { tiers, n })}
+    </span>
+  );
+};
+
 const TierRow = ({
   r,
+  out = null,
+  batchFiles = 1,
   speakers,
   namesCh,
   file,
@@ -366,6 +416,7 @@ const TierRow = ({
             {t('Fills the entry field of this name.')}
           </span>
         )}
+        <OutsideLine r={r} out={out} files={batchFiles} />
         {/* A row that can only be left out says why. */}
         {r.choices.length < 2 && r.why && LEFT_OUT_LABEL[r.why] && (
           <span className="text-[11px] text-muted-foreground">
@@ -406,6 +457,8 @@ const TierRow = ({
  *   chosen when the screen opened: first in their sections (overviewSections)
  * @param textFrom  where each Sentences row's text comes from, by key
  *   (sessionBuild's textFrom), and `onTextFrom(key, from)` to choose
+ * @param timesOut  the tiers each row set by its times leaves out, by key
+ *   (table.js timesLeftOut), and `batchFiles` how many files the batch has
  */
 export const ElanInElan = ({
   rows,
@@ -424,6 +477,8 @@ export const ElanInElan = ({
   onSection = () => {},
   disabled,
   textFrom = {},
+  timesOut = {},
+  batchFiles = 1,
   onFile,
   onIndex,
   onRow,
@@ -477,6 +532,8 @@ export const ElanInElan = ({
     <TierRow
       key={r.key}
       r={r}
+      out={timesOut[r.key] ?? null}
+      batchFiles={batchFiles}
       rtl={rtl}
       speakers={speakers[r.key] ?? 1}
       namesCh={namesCh}

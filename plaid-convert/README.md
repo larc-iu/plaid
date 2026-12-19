@@ -231,7 +231,9 @@ A tier answered for the sentences, words or morphemes then sets the
 one-to-one tiers under it as fields. A TextGrid states no tree, so each of its tiers is a top tier, and an
 .eaf's top tiers state none between them: for both,
 what a tier may be follows from the answers given for the others, by
-times alone and per speaker. Once a tier is answered `"utterance"`, a tier
+times alone and per speaker. Such an answer holds where it fits at least one
+tier of the row: the row's tiers it does not fit are left out and counted
+in the losses, and a tier of no speaker may lie inside a tier of any speaker. Once a tier is answered `"utterance"`, a tier
 whose every interval lies inside its intervals may be `"word"` or
 `"alignment"`, and one on its very intervals `"sentenceField"`. Once one is
 `"word"`, a tier inside its intervals may be `"morpheme"` (not

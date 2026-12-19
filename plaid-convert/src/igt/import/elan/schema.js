@@ -642,6 +642,80 @@ export function anchorOf(nodes, node, roles = {}) {
   return cur ?? null;
 }
 
+// Whether every annotation of `tier` lies inside one of `spans` (start and
+// end within it), the spans of one or more holder tiers.
+function allInside(tier, spans) {
+  const sorted = spans
+    .filter((a) => a.beginMs != null && a.endMs != null)
+    .sort((x, y) => x.beginMs - y.beginMs || y.endMs - x.endMs);
+  // The longest end of the spans starting at or before each one, so one
+  // search answers for each annotation.
+  const reach = [];
+  for (const [i, a] of sorted.entries())
+    reach.push(Math.max(a.endMs, i ? reach[i - 1] : -Infinity));
+  const holds = (a) => {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid].beginMs <= a.beginMs) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo > 0 && reach[lo - 1] >= a.endMs;
+  };
+  return tier.annotations.every((a) => a.beginMs != null && a.endMs != null && holds(a));
+}
+
+// Whether every annotation of `tier` is on the very times of one of `spans`.
+function allOn(tier, spans) {
+  const times = new Set(spans.map((a) => `${a.beginMs}\u0000${a.endMs}`));
+  return tier.annotations.every(
+    (a) => a.beginMs != null && a.endMs != null && times.has(`${a.beginMs}\u0000${a.endMs}`),
+  );
+}
+
+/**
+ * Each tier with annotations of the row `node`, in every file of `files`,
+ * by whether the tiers of `holder` hold it by their times: `how` 'inside',
+ * every annotation inside one of theirs (on the very times is inside too),
+ * or 'on', every annotation on the very times of one of theirs, one tier of
+ * the holder holding it (holderTierOf). Returns `{fit, unfit}`, each
+ * `[{file, id, holder}]`, `holder` the tier id that holds it, null in
+ * `unfit`.
+ */
+export function timesFit(files, node, holder, how = 'inside') {
+  const fit = [];
+  const unfit = [];
+  for (const file of files) {
+    const tiers = new Map(file.tiers.map((x) => [x.id, x]));
+    const holders = tierIdsIn(holder, file.fileName)
+      .map((hid) => tiers.get(hid))
+      .filter(Boolean);
+    for (const id of tierIdsIn(node, file.fileName)) {
+      const tier = tiers.get(id);
+      if (!tier?.annotations.length) continue;
+      const by = holderTierOf(tier, holders, how);
+      (by ? fit : unfit).push({ file: file.fileName, id, holder: by });
+    }
+  }
+  return { fit, unfit };
+}
+
+/**
+ * The id of the one tier of `holders` that holds `tier` by its times (`how`
+ * as timesFit's): one of its own speaker, or, for a tier of no speaker, one
+ * of any speaker. Null where none does.
+ */
+export function holderTierOf(tier, holders, how = 'inside') {
+  const test = how === 'on' ? allOn : allInside;
+  const who = tier.participant ?? '';
+  const others = holders.filter((x) => x !== tier);
+  const own = others.find((x) => (x.participant ?? '') === who && test(tier, x.annotations));
+  if (own) return own.id;
+  if (who) return null;
+  return others.find((x) => test(tier, x.annotations))?.id ?? null;
+}
+
 /**
  * Whether every annotation of the top tier `node` sits on the very times of
  * one of `sentences`' annotations, the same speaker's, in every file of
@@ -650,71 +724,28 @@ export function anchorOf(nodes, node, roles = {}) {
  * (validateRoles), read by those times (buildDocuments.js).
  */
 export function onTimesOf(files, node, sentences) {
-  let any = false;
-  for (const file of files) {
-    const tiers = new Map(file.tiers.map((x) => [x.id, x]));
-    for (const id of tierIdsIn(node, file.fileName)) {
-      const tier = tiers.get(id);
-      if (!tier?.annotations.length) continue;
-      const times = new Set(
-        tierIdsIn(sentences, file.fileName)
-          .map((sid) => tiers.get(sid))
-          .filter((x) => x && (x.participant ?? '') === (tier.participant ?? ''))
-          .flatMap((x) => x.annotations.map((a) => `${a.beginMs}\u0000${a.endMs}`)),
-      );
-      const on = tier.annotations.every(
-        (a) => a.beginMs != null && a.endMs != null && times.has(`${a.beginMs}\u0000${a.endMs}`),
-      );
-      if (!on) return false;
-      any = true;
-    }
-  }
-  return any;
+  const { fit, unfit } = timesFit(files, node, sentences, 'on');
+  // Read by the times of its own speaker's sentences (buildDocuments.js).
+  return fit.length > 0 && !unfit.length && fit.every((x) => sameSpeaker(files, x));
+}
+
+// Whether a tier `timesFit` fits is held by a tier of its own speaker.
+function sameSpeaker(files, { file, id, holder }) {
+  const f = files.find((x) => x.fileName === file);
+  const by = (tid) => f?.tiers.find((x) => x.id === tid)?.participant ?? '';
+  return by(id) === by(holder);
 }
 
 /**
  * Whether every annotation of the tiers of `node`, in every file of it,
- * lies inside an annotation of the tiers of `holder` of the same speaker in
- * that file (start and end within it), with at least one annotation. The
- * times a TextGrid states, read as they are: a word tier inside its
- * sentences, a phone tier inside its words. On the very times is inside too.
+ * lies inside an annotation of the tiers of `holder` (timesFit), with at
+ * least one annotation. The times a TextGrid states, read as they are: a
+ * word tier inside its sentences, a phone tier inside its words. On the very
+ * times is inside too.
  */
 export function insideTimesOf(files, node, holder) {
-  let any = false;
-  for (const file of files) {
-    const tiers = new Map(file.tiers.map((x) => [x.id, x]));
-    for (const id of tierIdsIn(node, file.fileName)) {
-      const tier = tiers.get(id);
-      if (!tier?.annotations.length) continue;
-      const spans = tierIdsIn(holder, file.fileName)
-        .map((hid) => tiers.get(hid))
-        .filter((x) => x && x !== tier && (x.participant ?? '') === (tier.participant ?? ''))
-        .flatMap((x) => x.annotations)
-        .filter((a) => a.beginMs != null && a.endMs != null)
-        .sort((x, y) => x.beginMs - y.beginMs || y.endMs - x.endMs);
-      // The longest end of the spans starting at or before each one, so one
-      // search answers for each annotation.
-      const reach = [];
-      for (const [i, a] of spans.entries())
-        reach.push(Math.max(a.endMs, i ? reach[i - 1] : -Infinity));
-      const holds = (a) => {
-        let lo = 0;
-        let hi = spans.length;
-        while (lo < hi) {
-          const mid = (lo + hi) >> 1;
-          if (spans[mid].beginMs <= a.beginMs) lo = mid + 1;
-          else hi = mid;
-        }
-        return lo > 0 && reach[lo - 1] >= a.endMs;
-      };
-      const inside = tier.annotations.every(
-        (a) => a.beginMs != null && a.endMs != null && holds(a),
-      );
-      if (!inside) return false;
-      any = true;
-    }
-  }
-  return any;
+  const { fit, unfit } = timesFit(files, node, holder, 'inside');
+  return fit.length > 0 && !unfit.length;
 }
 
 /**

@@ -19,6 +19,7 @@ import {
   SCOPE_OF_ROLE,
 } from './schema.js';
 import { buildElanBatch, defaultFieldName } from './buildDocuments.js';
+import { byCodePoint } from '../../view/order.js';
 import { message } from '../../../messages.js';
 import { nameKey } from '../../../ui/lib/nameKey.js';
 import { readTextFile } from '../../../ui/lib/textFile.js';
@@ -246,7 +247,7 @@ export function sessionBuild(
     (n) => s.roles[n.key] === ROLES.UTTERANCE && wordsBelow(rows, s.roles, n),
   );
   if (!sentences.length) {
-    return { ...buildElanBatch(s.comparison, s.roles, options), textFrom: {} };
+    return withTimesOut(s, { ...buildElanBatch(s.comparison, s.roles, options), textFrom: {} });
   }
   const chosen = s.textFrom ?? {};
   const blankIn = (n, fileName) => {
@@ -287,5 +288,28 @@ export function sessionBuild(
     entry.fromWords = source.fromWords;
     entry.files = source.files;
   }
-  return { ...build, textFrom };
+  return withTimesOut(s, { ...build, textFrom });
+}
+
+/**
+ * A build with the tiers a setting by times left out (table.js timesPlan,
+ * the session's `timesOut`) counted among the tiers left out, each by its own
+ * name, which says which of the row's tiers it is.
+ */
+function withTimesOut(s, build) {
+  if (!build || !s.timesOut?.length) return build;
+  const byLabel = new Map((build.stats.skipped ?? []).map((x) => [x.label, { ...x }]));
+  const order = new Map((s.files ?? []).map((f, i) => [f.fileName, i]));
+  for (const x of s.timesOut) {
+    if (!x.values) continue;
+    const prev = byLabel.get(x.id) ?? { label: x.id, values: 0, tiers: [], files: [] };
+    byLabel.set(x.id, {
+      ...prev,
+      values: prev.values + x.values,
+      tiers: [...new Set([...prev.tiers, x.id])].sort(byCodePoint),
+      files: [...new Set([...prev.files, x.file])].sort((a, b) => order.get(a) - order.get(b)),
+    });
+  }
+  const skipped = [...byLabel.values()].sort((a, b) => b.values - a.values);
+  return { ...build, stats: { ...build.stats, skipped } };
 }

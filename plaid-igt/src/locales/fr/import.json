@@ -473,5 +473,10 @@
   "Open a file": "Ouvrir un fichier",
   "{n, plural, one {and a copy, which is not replaced: {names}} other {and # copies, which are not replaced: {names}}}": "{n, plural, one {et une copie, qui n’est pas remplacée : {names}} other {et # copies, qui ne sont pas remplacées : {names}}}",
   "{n, plural, one {# tier set inside another tier’s times is not chosen again: that tier is set otherwise now.} other {# tiers set inside other tiers’ times are not chosen again: those tiers are set otherwise now.}}": "{n, plural, one {# tier placé dans les temps d’un autre tier n’est plus choisi : ce tier est réglé autrement maintenant.} other {# tiers placés dans les temps d’autres tiers ne sont plus choisis : ces tiers sont réglés autrement maintenant.}}",
-  "matched by file name": "associé par le nom de fichier"
+  "matched by file name": "associé par le nom de fichier",
+  "Not inside any sentence, so left out: {tiers}, {n, plural, one {# value} other {# values}}.": "Dans aucune phrase, donc laissé de côté : {tiers}, {n, plural, one {# valeur} other {# valeurs}}.",
+  "Not inside any word, so left out: {tiers}, {n, plural, one {# value} other {# values}}.": "Dans aucun mot, donc laissé de côté : {tiers}, {n, plural, one {# valeur} other {# valeurs}}.",
+  "Not inside any morpheme, so left out: {tiers}, {n, plural, one {# value} other {# values}}.": "Dans aucun morphème, donc laissé de côté : {tiers}, {n, plural, one {# valeur} other {# valeurs}}.",
+  "{tier} in {file}": "{tier} dans {file}",
+  "{tier} in {n} files": "{tier} dans {n} fichiers"
 }

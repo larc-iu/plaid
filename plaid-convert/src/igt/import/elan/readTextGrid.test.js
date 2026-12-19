@@ -5,7 +5,15 @@ import { compareSchemas, validateRoles, ROLES } from './schema.js';
 import { adoptBatch, presetRoles, setRole } from '../../../../test/elanRoles.js';
 import { buildElanDocuments, matchMediaFiles } from './buildDocuments.js';
 import { emptySession, sessionBuild, sessionProblems } from './session.js';
-import { addFiles, BECOMES as B, rowsOf, setRow, startTable, tableSession } from './table.js';
+import {
+  addFiles,
+  BECOMES as B,
+  rowsOf,
+  setRow,
+  startTable,
+  tableSession,
+  timesLeftOut,
+} from './table.js';
 import { buildTextGrid } from '../../export/textgrid.js';
 import { makeFixtureDoc, makeAlignmentToken } from '../../export/testFixtures.js';
 import { english } from '../../../../test/english.js';
@@ -550,5 +558,97 @@ describe('TextGrids whose tiers differ', () => {
       [{ translation: 'the dogs run' }, { translation: 'the cat sleeps' }],
       [{ translation: 'the dogs run' }, { translation: 'the cat sleeps' }],
     ]);
+  });
+});
+
+// RP15 H8 / RP16 H1: a choice by times is offered where it fits at least one
+// tier of the row, the row's other tiers left out, named and counted. DoReCo
+// gives a speaker's tiers `mb@PKZ` and a set of tiers of no speaker `mb`,
+// one row, the second inside no word.
+describe('a row whose setting by times fits some of its tiers', () => {
+  const grid = longGrid(6, [
+    ['tx@A', [[0, 3, 'aa bb']]],
+    [
+      'wd@A',
+      [
+        [0, 1, 'aa'],
+        [1.5, 3, 'bb'],
+      ],
+    ],
+    [
+      'mb@A',
+      [
+        [0, 1, 'a'],
+        [1.5, 2, 'b'],
+        [2, 3, 'b'],
+      ],
+    ],
+    [
+      'mb',
+      [
+        [4, 5, 'x'],
+        [5, 6, 'y'],
+      ],
+    ],
+  ]);
+  const table = () => {
+    let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [
+      readTextGrid(grid, 'k.TextGrid'),
+    ]);
+    const key = (label) => rowsOf(t).find((r) => r.label === label).key;
+    t = setRow(t, key('tx'), { becomes: B.SENTENCES });
+    t = setRow(t, key('wd'), { becomes: B.WORDS });
+    return { t, key };
+  };
+
+  it('offers the morphemes, leaves out the tier inside no word, names it on the row and counts it', () => {
+    let { t, key } = table();
+    const mb = rowsOf(t).find((r) => r.label === 'mb');
+    expect(mb.row.refs).toHaveLength(2);
+    expect(mb.choices).toContain(B.MORPHEMES);
+    t = setRow(t, key('mb'), { becomes: B.MORPHEMES });
+    expect(timesLeftOut(t)).toEqual({ [key('mb')]: [{ file: 'k.TextGrid', id: 'mb', values: 2 }] });
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const media = matchMediaFiles(s.files, []);
+    const built = sessionBuild(s, { media });
+    const [doc] = built.documents;
+    expect(doc.words.flatMap((w) => w.morphemes.map((m) => m.form))).toEqual(['a', 'b', 'b']);
+    expect(built.stats.skipped).toEqual([
+      { label: 'mb', values: 2, tiers: ['mb'], files: ['k.TextGrid'] },
+    ]);
+  });
+
+  it('holds a tier of no speaker inside the tier of any speaker', () => {
+    const named = longGrid(3, [
+      ['tx@A', [[0, 3, 'aa bb']]],
+      [
+        'wd@A',
+        [
+          [0, 1, 'aa'],
+          [1.5, 3, 'bb'],
+        ],
+      ],
+      [
+        'A_word-pos',
+        [
+          [0, 1, 'n'],
+          [1.5, 3, 'v'],
+        ],
+      ],
+    ]);
+    let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [
+      readTextGrid(named, 'j.TextGrid'),
+    ]);
+    const key = (label) => rowsOf(t).find((r) => r.label === label).key;
+    t = setRow(t, key('tx'), { becomes: B.SENTENCES });
+    t = setRow(t, key('wd'), { becomes: B.WORDS });
+    expect(rowsOf(t).find((r) => r.label === 'A_word-pos').choices).toContain(B.ON_WORD);
+    t = setRow(t, key('A_word-pos'), { becomes: B.ON_WORD, name: 'pos' });
+    expect(timesLeftOut(t)).toEqual({});
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
+    expect(doc.words.map((w) => w.fields?.pos)).toEqual(['n', 'v']);
   });
 });

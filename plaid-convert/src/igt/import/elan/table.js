@@ -24,7 +24,16 @@
 // sets it.
 
 import { adoptBatch, emptySession, removeFile } from './session.js';
-import { insideTimesOf, onTimesOf, refOf, ROLES, shownLabels, tierIdsIn } from './schema.js';
+import {
+  insideTimesOf,
+  onTimesOf,
+  refOf,
+  ROLES,
+  shownLabels,
+  tierIdsIn,
+  timesFit,
+  holderTierOf,
+} from './schema.js';
 import { defaultFieldName } from './buildDocuments.js';
 import { message } from '../../../messages.js';
 import { nameKey } from '../../../ui/lib/nameKey.js';
@@ -385,10 +394,11 @@ export function rowsOf(t) {
     }
   }
   const sentenceTops = tops.filter((n) => isSentences(n) && !above.has(n.key));
+  // A choice by times is offered where it fits at least one tier of the row:
+  // the row's tiers it does not fit are left out, and named (timesLeftOut).
+  const someFit = (n, holder, how = 'inside') => timesFit(files, n, holder, how).fit.length > 0;
   const onSentences = new Set(
-    tops
-      .filter((n) => sentenceTops.some((x) => x !== n && onTimesOf(files, n, x)))
-      .map((n) => n.key),
+    tops.filter((n) => sentenceTops.some((x) => x !== n && someFit(n, x, 'on'))).map((n) => n.key),
   );
   // Times, in every format: a TextGrid states no tree, and an .eaf's top
   // tiers none between them. Once a tier of a speaker is set to the
@@ -401,11 +411,11 @@ export function rowsOf(t) {
   const isTg = (n) => !n.parentKey && n.files.length > 0;
   const setTo = (n, b) => t.set[n.key]?.becomes === b || (!t.set[n.key] && priorOf(n)?.[0] === b);
   const tgTops = tops.filter(isTg);
-  const inSentences = (n) => sentenceTops.some((x) => x !== n && insideTimesOf(files, n, x));
+  const inSentences = (n) => sentenceTops.some((x) => x !== n && someFit(n, x));
   const wordTops = tgTops.filter((n) => setTo(n, B.WORDS) && inSentences(n));
-  const inWords = (n) => wordTops.some((x) => x !== n && insideTimesOf(files, n, x));
+  const inWords = (n) => wordTops.some((x) => x !== n && someFit(n, x));
   const morphTops = tgTops.filter((n) => setTo(n, B.MORPHEMES) && inWords(n));
-  const inMorphemes = (n) => morphTops.some((x) => x !== n && insideTimesOf(files, n, x));
+  const inMorphemes = (n) => morphTops.some((x) => x !== n && someFit(n, x));
   const inTimesOf = new Map();
   for (const n of tgTops) {
     if (sentenceTops.includes(n) || !inSentences(n)) continue;
@@ -883,54 +893,135 @@ const TREE_TYPES = Object.freeze({
 });
 
 /**
- * The session with each top tier set by its times (rowsOf's inTimes), of a
- * TextGrid or an .eaf, hung under the tier that holds it in each file, so
- * the build reads the words of a sentence, the segments in it and so on as
- * it does an .eaf's. Row keys stay: only the rows' and the files' tree
- * changes. The session itself where no tier is set so.
+ * Where each top tier set by its times (rowsOf's inTimes) goes, of a
+ * TextGrid or an .eaf: `hang`, by file then tier id, the tier of the holder
+ * it hangs under (none for a value on each sentence on their very times,
+ * read as a top tier is, topFieldOnSentences), and `out`, the tiers no tier
+ * of the holder holds, left out with every tier under them: `[{key, label,
+ * file, id, values}]`, `key` and `label` the row's. Holders first, so a tier
+ * inside a word tier left out is left out too.
  */
-function withTimesTree(s, rows) {
+function timesPlan(files, rows) {
+  const hang = new Map(files.map((f) => [f.fileName, new Map()]));
+  const out = [];
+  const gone = new Set();
+  // A row above the sentences is placed by them (rowsOf's above), not by
+  // times: ids over a transcription under them.
   const byKey = new Map(rows.map((r) => [r.key, r]));
-  const hangs = rows.filter((r) => !r.parentKey && HOLDER_OF[r.becomes] && r.row.files.length > 0);
-  if (!hangs.length) return s;
-  const holdersOf = (r) => rows.filter((h) => h !== r && h.becomes === HOLDER_OF[r.becomes]);
-  const one = (f, id) => ({ refs: [refOf(f.fileName, id)] });
-  // Each hung row's holder row, where it hangs in some file.
-  const patch = new Map();
-  const files = s.files.map((f) => {
-    const tiers = new Map(f.tiers.map((x) => [x.id, x]));
-    let changed = false;
-    const out = f.tiers.map((tier) => {
-      const r = hangs.find((x) => tierIdsIn(x.row, f.fileName).includes(tier.id));
-      if (!r || !tier.annotations.length) return tier;
-      for (const h of holdersOf(r)) {
-        for (const hid of tierIdsIn(h.row, f.fileName)) {
-          const holder = tiers.get(hid);
-          if (!holder || (holder.participant ?? '') !== (tier.participant ?? '')) continue;
-          // A value on each sentence on their very times is read as a top
-          // tier is (topFieldOnSentences), and hangs nowhere.
-          if (r.becomes === B.ON_SENTENCE && onTimesOf([f], one(f, tier.id), one(f, hid))) {
-            return tier;
+  const aboveSentences = new Set();
+  for (const r of rows.filter((x) => x.becomes === B.SENTENCES)) {
+    for (let up = byKey.get(r.parentKey), g = 0; up && g < 50; up = byKey.get(up.parentKey), g += 1)
+      aboveSentences.add(up.key);
+  }
+  const hangs = rows.filter(
+    (r) =>
+      !r.parentKey && HOLDER_OF[r.becomes] && r.row.files.length > 0 && !aboveSentences.has(r.key),
+  );
+  if (!hangs.length) return { hang, out };
+  const rowOfTier = new Map();
+  for (const r of rows) for (const ref of r.row.refs ?? []) rowOfTier.set(ref, r);
+  const values = (tier) => tier.annotations.filter((a) => String(a.value ?? '').trim()).length;
+  for (const level of [B.SENTENCES, B.WORDS, B.MORPHEMES]) {
+    const holders = rows.filter((h) => h.becomes === level);
+    for (const r of hangs.filter((x) => HOLDER_OF[x.becomes] === level)) {
+      for (const f of files) {
+        const tiers = new Map(f.tiers.map((x) => [x.id, x]));
+        const holding = holders
+          .filter((h) => h !== r)
+          .flatMap((h) => tierIdsIn(h.row, f.fileName))
+          .filter((id) => !gone.has(refOf(f.fileName, id)))
+          .map((id) => tiers.get(id))
+          .filter(Boolean);
+        for (const id of tierIdsIn(r.row, f.fileName)) {
+          const tier = tiers.get(id);
+          if (!tier?.annotations.length) continue;
+          if (r.becomes === B.ON_SENTENCE && holderTierOf(tier, holding, 'on')) {
+            const on = holderTierOf(tier, holding, 'on');
+            if ((tiers.get(on)?.participant ?? '') === (tier.participant ?? '')) continue;
           }
-          if (!insideTimesOf([f], one(f, tier.id), one(f, hid))) continue;
-          changed = true;
-          patch.set(r.key, h.key);
-          return { ...tier, typeRef: TYPE_INSIDE, parentRef: hid };
+          const by = holderTierOf(tier, holding, 'inside');
+          if (by) {
+            hang.get(f.fileName).set(id, by);
+            continue;
+          }
+          // Left out, with every tier under it.
+          const under = [tier];
+          for (let i = 0; i < under.length; i += 1) {
+            for (const x of f.tiers) if (x.parentRef === under[i].id) under.push(x);
+          }
+          for (const x of under) {
+            const ref = refOf(f.fileName, x.id);
+            if (gone.has(ref)) continue;
+            gone.add(ref);
+            const owner = rowOfTier.get(ref) ?? r;
+            out.push({
+              key: owner.key,
+              label: owner.label,
+              file: f.fileName,
+              id: x.id,
+              values: values(x),
+            });
+          }
         }
       }
-      return tier;
+    }
+  }
+  return { hang, out };
+}
+
+/**
+ * The tiers of each row a setting by times leaves out (timesPlan), by row
+ * key: `[{file, id, values}]`. A row set by its times keeps the tiers its
+ * setting fits and names the rest.
+ */
+export function timesLeftOut(t) {
+  const s = t.session;
+  if (!s.comparison) return {};
+  const byRow = {};
+  for (const x of timesPlan(s.files ?? [], rowsOf(t)).out) {
+    (byRow[x.key] ??= []).push({ file: x.file, id: x.id, values: x.values });
+  }
+  return byRow;
+}
+
+/**
+ * The session with each top tier set by its times hung under the tier that
+ * holds it in each file, so the build reads the words of a sentence, the
+ * segments in it and so on as it does an .eaf's, and the tiers no tier of
+ * the holder holds taken out of the files and counted as left out
+ * (`timesOut`, timesPlan's `out`). Row keys stay: only the rows' and the
+ * files' tree changes. The session itself where no tier is set so.
+ */
+function withTimesTree(s, rows) {
+  const { hang, out } = timesPlan(s.files, rows);
+  const hung = [...hang.values()].some((m) => m.size);
+  if (!hung && !out.length) return s;
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const gone = new Set(out.map((x) => refOf(x.file, x.id)));
+  // Each hung row's holder row, where it hangs in some file.
+  const rowOfTier = new Map();
+  for (const r of rows) for (const ref of r.row.refs ?? []) rowOfTier.set(ref, r.key);
+  const patch = new Map();
+  const files = s.files.map((f) => {
+    const at = hang.get(f.fileName);
+    const kept = f.tiers.filter((x) => !gone.has(refOf(f.fileName, x.id)));
+    if (!at?.size && kept.length === f.tiers.length) return f;
+    const tiers = kept.map((tier) => {
+      const hid = at?.get(tier.id);
+      if (!hid) return tier;
+      patch.set(rowOfTier.get(refOf(f.fileName, tier.id)), rowOfTier.get(refOf(f.fileName, hid)));
+      return { ...tier, typeRef: TYPE_INSIDE, parentRef: hid };
     });
-    return changed
-      ? { ...f, tiers: out, linguisticTypes: { ...f.linguisticTypes, ...TREE_TYPES } }
-      : f;
+    return at?.size
+      ? { ...f, tiers, linguisticTypes: { ...f.linguisticTypes, ...TREE_TYPES } }
+      : { ...f, tiers };
   });
-  if (!patch.size) return s;
   const byName = new Map(files.map((f) => [f.fileName, f]));
   const depthOf = (key, guard = 0) => {
     const up = patch.get(key) ?? byKey.get(key)?.parentKey ?? null;
     return up && guard < 10 ? depthOf(up, guard + 1) + 1 : 0;
   };
-  const hang = (n, rowKey, parentKey) => ({
+  const hangNode = (n, rowKey, parentKey) => ({
     ...n,
     parentKey,
     typeRef: TYPE_INSIDE,
@@ -938,22 +1029,40 @@ function withTimesTree(s, rows) {
     alignable: true,
     depth: depthOf(rowKey),
   });
+  // A node keeps the tiers still in its files.
+  const keep = (n) =>
+    gone.size
+      ? {
+          ...n,
+          refs: (n.refs ?? []).filter((ref) => !gone.has(ref)),
+          files: n.files.filter((name) =>
+            (n.refs ?? []).some((ref) => !gone.has(ref) && ref.startsWith(`${name}\u0000`)),
+          ),
+        }
+      : n;
   const nodes = s.comparison.nodes.map((n) =>
-    patch.has(n.key) ? hang(n, n.key, patch.get(n.key)) : n,
+    keep(patch.has(n.key) ? hangNode(n, n.key, patch.get(n.key)) : n),
   );
   const groups = s.comparison.groups.map((g) => {
     const nodeOfRow = new Map([...g.rowOf].map(([nk, rk]) => [rk, nk]));
+    // A tier left out is out of its file: the group's nodes, which name the
+    // same tiers in each of its files, read the tiers the file has.
     return {
       ...g,
       files: g.files.map((f) => byName.get(f.fileName) ?? f),
       nodes: g.nodes.map((n) => {
         const rowKey = g.rowOf.get(n.key);
         const parentKey = patch.has(rowKey) ? nodeOfRow.get(patch.get(rowKey)) : null;
-        return parentKey ? hang(n, rowKey, parentKey) : n;
+        return parentKey ? hangNode(n, rowKey, parentKey) : n;
       }),
     };
   });
-  return { ...s, files, comparison: { ...s.comparison, files, nodes, groups } };
+  return {
+    ...s,
+    files,
+    timesOut: out,
+    comparison: { ...s.comparison, files, nodes, groups },
+  };
 }
 
 export function tableSession(t) {
