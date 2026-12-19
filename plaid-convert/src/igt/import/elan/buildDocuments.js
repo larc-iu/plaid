@@ -1745,9 +1745,12 @@ function buildGroup(files, nodes, roles, options = {}) {
         // A segment whose time is no stretch of the recording is left out
         // here, before the utterance's own time is fallen back on, and said
         // once for the utterance.
-        let placed = 0;
+        // Segments take over the sentence's time only all together: unless
+        // every one is placed with a good time, none is imported and the
+        // sentence keeps its own.
         let badTimes = 0;
         const sides = segmentSides(segments, piece.ann);
+        const found = [];
         segments.forEach((seg, i) => {
           const span = spans[i];
           if (!span || span.beginU16 >= span.endU16) return;
@@ -1756,15 +1759,16 @@ function buildGroup(files, nodes, roles, options = {}) {
             badTimes += 1;
             return;
           }
-          placed += 1;
-          pushAlignment(si, {
+          found.push({
             begin: toCp(span.beginU16),
             end: toCp(span.endU16),
             ...times,
             speaker: piece.speaker,
           });
         });
-        unplacedSegments += segments.length - placed - badTimes;
+        unplacedSegments += segments.length - found.length - badTimes;
+        const placed = found.length === segments.length ? found.length : 0;
+        if (placed) found.forEach((a) => pushAlignment(si, a));
         if (badTimes) {
           docWarnings.push(
             change(
@@ -2005,7 +2009,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       docWarnings.push(
         change(
           message(
-            '{n, plural, one {# time segment does not appear as words in the text of its sentence, and is} other {# time segments do not appear as words in the text of their sentences, and are}} not imported. A sentence with none placed keeps its own time.',
+            '{n, plural, one {# time segment does not appear as words in the text of its sentence.} other {# time segments do not appear as words in the text of their sentences.}} Such a sentence keeps its own time, and none of its segments is imported.',
             { n: unplacedSegments },
           ),
           CHANGE.UNPLACED_SEGMENTS,

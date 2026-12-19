@@ -2192,7 +2192,7 @@ The assistant is sent each tier's name, its parent tier, its number of annotatio
 A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the **Import** card names it.
 
 An annotation or time segment that ends before or where it starts, or starts before 0, is read without its time, and the import says so.
-A sentence whose time segments all lose their times keeps its own time.
+Time segments take over a sentence's time only all together. If one of them loses its time, or its text is not words of the sentence, none of them is imported and the sentence keeps its own time.
 The same holds for a TextGrid.
 
 Each document is imported whole or not at all, one after another.

@@ -402,7 +402,9 @@ export function rowsOf(t) {
       ...(inM ? [B.GLOSSES, B.ENTRY, B.ON_MORPHEME] : []),
       ...(inW ? [B.ON_WORD] : []),
       B.ON_SENTENCE,
-      B.TIMES,
+      // Times only inside the sentences, not inside the words: Plaid holds
+      // no times finer than a sentence's segments.
+      ...(inW ? [] : [B.TIMES]),
       ...(inW ? [B.SPELLING] : []),
       ...(inM ? [B.MORPH_TYPE] : []),
       B.SENTENCES,

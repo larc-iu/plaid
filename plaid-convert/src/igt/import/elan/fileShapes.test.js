@@ -376,7 +376,7 @@ ${Object.values(TYPES).join('')}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTR
     const [a] = build.documents[0].alignments;
     expect([a.begin, a.end, a.timeBegin, a.timeEnd]).toEqual([0, 12, 0, 1]);
     expect(losses(build)).toEqual([
-      '1 time segment does not appear as words in the text of its sentence, and is not imported. A sentence with none placed keeps its own time.',
+      '1 time segment does not appear as words in the text of its sentence. Such a sentence keeps its own time, and none of its segments is imported.',
     ]);
   });
 });
@@ -530,7 +530,7 @@ describe('the losses of a batch', () => {
     expect(build.documentWarnings).toHaveLength(2);
     expect(build.losses.map((l) => [english([l.text])[0], l.documents])).toEqual([
       [
-        '2 time segments do not appear as words in the text of their sentences, and are not imported. A sentence with none placed keeps its own time.',
+        '2 time segments do not appear as words in the text of their sentences. Such a sentence keeps its own time, and none of its segments is imported.',
         ['a', 'b'],
       ],
     ]);

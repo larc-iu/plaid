@@ -169,7 +169,6 @@ describe('readTextGrid', () => {
       B.MORPHEMES,
       B.ON_WORD,
       B.ON_SENTENCE,
-      B.TIMES,
       B.SPELLING,
       B.SENTENCES,
       B.OUT,
@@ -211,35 +210,37 @@ describe('readTextGrid', () => {
       [0.5, 1],
       [1.2, 2.5],
     ]);
-    // With the words set too, phones inside them set to Times only are placed
-    // by their text as any time segment is: a phone that is not a word of
-    // its sentence is not imported, and counted.
+    // Times only is not offered inside the words.
     const withPhones = longGrid(3, [
-      ['utterance', [[0.5, 2.5, 'los perros']]],
+      ['utterance', [[0, 2, 'a casa']]],
       [
         'words',
         [
-          [0.5, 1, 'los'],
-          [1.2, 2.5, 'perros'],
+          [0, 0.3, 'a'],
+          [0.3, 2, 'casa'],
         ],
       ],
       [
         'phones',
         [
-          [0.5, 0.7, 'l'],
-          [0.7, 1, 'os'],
-          [1.2, 2.5, 'perros'],
+          [0, 0.3, 'a'],
+          [0.3, 0.8, 'k'],
+          [0.8, 2, 'asa'],
         ],
       ],
     ]);
     t = addFiles(startTable(), [readTextGrid(withPhones, 'a.TextGrid')]);
     t = setRow(t, row('utterance').key, { becomes: B.SENTENCES });
     t = setRow(t, row('words').key, { becomes: B.WORDS });
+    expect(row('phones').choices).not.toContain(B.TIMES);
+    // A segment never changes its sentence's time by itself: the phones set
+    // to Times only inside the sentences place "a" alone, so none is
+    // imported and the sentence keeps its own 0 to 2 s, said once.
+    t = setRow(t, row('words').key, { becomes: B.OUT });
     t = setRow(t, row('phones').key, { becomes: B.TIMES });
     s = tableSession(t);
     const [doc2] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
-    expect(doc2.words.map((w) => w.form ?? w.text)).toHaveLength(2);
-    expect(doc2.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[1.2, 2.5]]);
+    expect(doc2.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[0, 2]]);
     expect(doc2.warnings.map((w) => w.values.change?.kind)).toEqual(['unplacedSegments']);
   });
   it('imports the text of a reversed, empty or negative interval without its time, and says so', () => {
