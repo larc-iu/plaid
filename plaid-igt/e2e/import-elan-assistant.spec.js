@@ -7,7 +7,7 @@ import {
   skipUnlessAgent,
   startIgtAssistant,
 } from './assistantService.js';
-import { openWizard, chooseFiles, importAll, becomes, fieldName } from './elanWizard.js';
+import { openWizard, chooseFiles, importAll, becomes, fieldName, openTab } from './elanWizard.js';
 
 // The assistant beside the ELAN import: the real IGT assistant on a scripted
 // model answers each turn's fill request. Its turns run after Files with no
@@ -262,7 +262,7 @@ test('the assistant takes two kinds of file one after the other with no click, a
 
     // A person sets b.eaf's free by hand: the mark goes, and no turn
     // changes it.
-    await page.locator('[role="tab"][title="b.eaf"]').click();
+    await openTab(page.locator('[role="tab"][title="b.eaf"]'));
     await expect(becomes(page, 'free')).toHaveValue('onSentence');
     await becomes(page, 'free').selectOption('out');
     await chat.getByLabel('Reply').fill('Keep it, it is the translation');
@@ -276,7 +276,7 @@ test('the assistant takes two kinds of file one after the other with no click, a
     await expect(becomes(page, 'free')).toHaveValue('out');
     // Only tx, the assistant's, keeps its mark in b.eaf's tab.
     await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(1);
-    await page.locator('[role="tab"][title="a.eaf"]').click();
+    await openTab(page.locator('[role="tab"][title="a.eaf"]'));
     await expect(becomes(page, 'ft')).toHaveValue('onSentence');
     await expect(fieldName(page, 'ft')).toHaveValue('Translation');
     await shoot(page, '7-after-reply');

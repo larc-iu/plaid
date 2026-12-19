@@ -8,6 +8,7 @@ import {
   importAll,
   becomes,
   treesEaf,
+  openTab,
 } from './elanWizard.js';
 
 // A batch of .eaf files that differ: the sentence tier is "Phrase" in two
@@ -225,18 +226,18 @@ test('two kinds of file that differ under the words each get their own morphemes
   // the morphemes, and the tiers of sounds left out.
   const tab = (name) => page.locator(`[role="tab"][title="${name}"]`);
   await becomes(page, 'wd').selectOption('words');
-  await tab('m.eaf').click();
+  await openTab(tab('m.eaf'));
   await becomes(page, 'mb').selectOption('morphemes');
   await expect(becomes(page, 'gl')).toHaveValue('onMorpheme');
   // The rest of both patterns left out in one step on the Overview, said
   // with its count, and undone by one control.
-  await page.getByRole('tab', { name: 'Overview' }).click();
+  await openTab(page.getByRole('tab', { name: 'Overview' }));
   await page.getByRole('button', { name: 'Leave out the rest' }).click();
   await expect(page.getByText(/^\d+ tiers? left out in all patterns\.$/)).toBeVisible();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Leave out the rest' })).toBeVisible();
   await page.getByRole('button', { name: 'Leave out the rest' }).click();
-  await tab('s.eaf').click();
+  await openTab(tab('s.eaf'));
   await expect(becomes(page, 'ph')).toHaveValue('out');
   await importAll(page, 2);
   const client = makeClient();
@@ -366,14 +367,14 @@ test('the Overview’s and a Pattern tab’s header labels start where their col
     expect(overview.map((g) => g.label)).toEqual(['Tier', 'Example', 'Files', 'Becomes']);
     for (const g of overview)
       expect(Math.abs(g.gap), `${g.label} at ${width}`).toBeLessThanOrEqual(1);
-    await page.getByRole('tab', { name: /^Pattern 1/ }).click();
+    await openTab(page.getByRole('tab', { name: /^Pattern 1/ }));
     await expect
       .poll(async () => (await headerGaps(page)).map((g) => g.label))
       .toEqual(['Tier', 'Becomes']);
     const structure = await headerGaps(page);
     for (const g of structure)
       expect(Math.abs(g.gap), `${g.label} at ${width}`).toBeLessThanOrEqual(1);
-    await page.getByRole('tab', { name: 'Overview' }).click();
+    await openTab(page.getByRole('tab', { name: 'Overview' }));
   }
   await page.setViewportSize({ width: 1280, height: 900 });
   const shots = process.env.ELAN_HEADER_SHOTS || test.info().outputDir;
@@ -381,7 +382,7 @@ test('the Overview’s and a Pattern tab’s header labels start where their col
     .poll(async () => (await headerGaps(page)).map((g) => g.label))
     .toEqual(['Tier', 'Example', 'Files', 'Becomes']);
   await page.screenshot({ path: `${shots}/header-1280-overview.png` });
-  await page.getByRole('tab', { name: /^Pattern 1/ }).click();
+  await openTab(page.getByRole('tab', { name: /^Pattern 1/ }));
   await expect.poll(async () => (await headerGaps(page)).length).toBe(2);
   await page.screenshot({ path: `${shots}/header-1280-pattern.png` });
 });
@@ -469,7 +470,7 @@ test('a Pattern tab gives every annotation its text’s width, a long pause neve
   await toTable(page);
   // A tier in time under the sentences is not chosen.
   await becomes(page, 'wd').selectOption('words');
-  await page.getByRole('tab', { name: /^Pattern 1/ }).click();
+  await openTab(page.getByRole('tab', { name: /^Pattern 1/ }));
   const shots = process.env.ELAN_HEADER_SHOTS || test.info().outputDir;
   for (const width of [1280, 1000]) {
     await page.setViewportSize({ width, height: 800 });
