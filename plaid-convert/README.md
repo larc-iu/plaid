@@ -238,7 +238,10 @@ the tier `base` of speaker `speaker`. Its rows, field names and joining go
 by `base`, so the tiers of two speakers are one item. In an ELAN file a
 `PARTICIPANT` the file declares is the speaker when it differs. No other
 separator is read. A field is named after its tier's name less its
-speaker, and a tier our own export named keeps its field's name.
+speaker, and a tier our own export named keeps its field's name. A
+TextGrid has no place to say a tier is a field, so our TextGrid export
+writes a field's "@" as brackets: the field `Gloss@en` is the tier
+`Gloss [en]`, and comes back as the field `Gloss [en]`.
 
 Where files differ there are more items. Tiers of one name and type under
 the same parent row are one item, and any other tier is an item of its own,

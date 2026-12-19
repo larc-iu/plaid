@@ -8,6 +8,8 @@ import {
 } from './testFixtures.js';
 import { formatMessage } from '../../messages.js';
 import { english } from '../../../test/english.js';
+import { importWithoutServer, readBackChoices } from '../../convert.js';
+import { sequentialIds } from '../../ids.js';
 
 const OPTIONS = {
   orthographies: ['Translit'],
@@ -228,6 +230,38 @@ describe('buildTextGrid', () => {
     expect(grid.byName.Sentence.texts[0].text).toBe('say "hi"');
     expect(buildTextGrid(doc, { sentFields: ['Sentence'] })).toContain('text = "say ""hi""" ');
   });
+
+  for (const speaker of [null, 'Ana']) {
+    it(`writes a field's "@" as brackets, so the import reads it back as a field (speaker ${speaker})`, async () => {
+      const doc = makeFixtureDoc({
+        alignmentTokens: [makeAlignmentToken('a1', 0, 14, 1, 2, speaker)],
+      });
+      doc.sortedSentences[0].annotations['Translation@en'] = { value: 'dogs run' };
+      const text = buildTextGrid(doc, {
+        wordLine: 'surface',
+        perSpeaker: !!speaker,
+        sentFields: ['Translation@en'],
+      });
+      const at = speaker ? `@${speaker}` : '';
+      expect(readTextGrid(text).tiers.map((t) => t.name)).toEqual(
+        ['Sentence', 'Segment', 'Words', 'Translation [en]'].map((n) => n + at),
+      );
+      const files = [{ name: 'x.TextGrid', bytes: new TextEncoder().encode(text) }];
+      const mint = sequentialIds(Date.parse('2026-01-01T00:00:00Z'));
+      const choices = await readBackChoices('textgrid', files, { name: { value: 'Back' } }, mint);
+      const { review, reads } = await importWithoutServer(files, {
+        from: 'textgrid',
+        choices,
+        mint,
+      });
+      const roles = review.choices.roles;
+      const item = roles.items.find((i) => i.label === 'Translation [en]');
+      expect(item.about.participants ?? []).toEqual(speaker ? [speaker] : []);
+      expect(roles.value[item.key]).toBe('sentenceField');
+      expect(JSON.stringify(reads)).toContain('Translation [en]');
+      expect(JSON.stringify(reads)).toContain('dogs run');
+    });
+  }
 
   it('writes a grid with empty tiers for a document with no sentences', () => {
     const grid = readTextGrid(

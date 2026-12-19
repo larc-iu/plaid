@@ -2320,6 +2320,7 @@ Words and morphemes have no times of their own, so each word line is written who
 Each word line has one item per word, so the third item of **Gloss** belongs to the third item of **Words**.
 A word with no value is written `_` to keep the count.
 A **Segment** tier holds the segments when some sentence has more than one, and is empty otherwise.
+A field whose name has an "@" is written with brackets: **Gloss@en** becomes the tier **Gloss [en]**, since Plaid reads what follows the last "@" of a TextGrid tier name as its speaker.
 Put the recording beside the TextGrid and open both in Praat, then select them together and click **View & Edit**.
 
 === Exporting to CLDF

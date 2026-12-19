@@ -83,7 +83,7 @@ export default timedList({
     'token.wordsInOneRun': true,
     'layers.fieldSentence': {
       carried: 'changed',
-      how: 'Comes back, with more fields than went out: other tiers of the TextGrid come back as sentence fields too, as measured on the fixtures and two real files.',
+      how: 'Comes back, with more fields than went out: other tiers of the TextGrid come back as sentence fields too, as measured on the fixtures and two real files. A field name\'s "@" is written as brackets, so "Gloss@en" comes back as "Gloss [en]": a TextGrid tier named "name@x" is read as the tier name of speaker x.',
     },
     'document.partlyAligned': {
       carried: false,
