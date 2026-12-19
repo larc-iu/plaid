@@ -643,9 +643,17 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const tiersInFile = file?.tiers.length ?? 0;
   // This pattern's rows not chosen, and the rows the last Leave out the rest
   // set.
-  const openHere = group ? (unchosen.find((g) => g.id === group.id) ?? null) : null;
+  // On the Overview, every pattern's (index 0).
+  const openHere = group
+    ? (unchosen.find((g) => g.id === group.id) ?? null)
+    : all && unchosen.length
+      ? { index: 0, rows: [...new Set(unchosen.flatMap((g) => g.rows))] }
+      : null;
   const rest = restLeftOut(tbl.table);
-  const restHere = rest && group && rest.index === groups.indexOf(group) + 1 ? rest : null;
+  const restHere =
+    rest && (all ? rest.index === 0 : group && rest.index === groups.indexOf(group) + 1)
+      ? rest
+      : null;
   // The tiers of the file In Plaid shows not chosen yet, by name.
   const plaidGroup = groups.find((g) => g.files.includes(plaidFile));
   const notChosen = plaidGroup
@@ -745,10 +753,15 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               {restHere && (
                 <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
                   <span>
-                    {t(
-                      '{n, plural, one {# tier left out in this pattern.} other {# tiers left out in this pattern.}}',
-                      { n: restHere.rows.length },
-                    )}
+                    {all
+                      ? t(
+                          '{n, plural, one {# tier left out in all patterns.} other {# tiers left out in all patterns.}}',
+                          { n: restHere.rows.length },
+                        )
+                      : t(
+                          '{n, plural, one {# tier left out in this pattern.} other {# tiers left out in this pattern.}}',
+                          { n: restHere.rows.length },
+                        )}
                   </span>
                   <button
                     type="button"

@@ -2133,7 +2133,7 @@ The import sets only what the files' structure states, never from a tier's name 
 * A tier in Symbolic Association with another is a field at that tier's level, named after the tier.
 * A tier under a tier left out is left out.
 
-Every other tier with annotations starts not chosen: its menu is empty and reads **Choose**, with a grey mark, and **Import** waits until each is chosen. In a pattern's tab, a line under the table gives the number of its tiers to choose, and **Leave out the rest** sets them all to **Leave out** in one step. A line then says how many, with **Undo**, which makes them not chosen again.
+Every other tier with annotations starts not chosen: its menu is empty and reads **Choose**, with a grey mark, and **Import** waits until each is chosen. In a pattern's tab, a line under the table gives the number of its tiers to choose, and **Leave out the rest** sets them all to **Leave out** in one step. On **Overview** the same line counts the tiers to choose in every pattern, and **Leave out the rest** there leaves out all of them. A line then says how many, with **Undo**, which makes them not chosen again.
 
 The settings of a tier depend only on its place:
 

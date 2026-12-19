@@ -313,6 +313,31 @@ describe('the ELAN import', () => {
     expect(importButton().disabled).toBe(false);
   });
 
+  it('leaves out the rest of every pattern from the Overview in one step, said and undone', async () => {
+    const notes = eaf().replace(
+      '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+      '<TIER TIER_ID="notes" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="n1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>a note</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+    );
+    const other = eaf({ ft: 'free' }).replace(
+      '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+      '<TIER TIER_ID="code" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="c1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>x1</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+    );
+    await open([new File([notes], 'a.eaf'), new File([other], 'b.eaf')]);
+    expect(tabNamed('Overview').getAttribute('aria-selected')).toBe('true');
+    // notes and code, one in each pattern, are left to choose.
+    expect(text()).toContain('2 tiers to choose.');
+    await press('Leave out the rest');
+    expect(becomes('notes').value).toBe('out');
+    expect(becomes('code').value).toBe('out');
+    expect(text()).toContain('2 tiers left out in all patterns.');
+    // The setting the person made stays.
+    expect(becomes('utt').value).toBe('sentences');
+    await press('Undo');
+    expect(becomes('notes').value).toBe('');
+    expect(becomes('code').value).toBe('');
+    expect(text()).not.toContain('left out in all patterns');
+  });
+
   it('moves the focus to Previous when Next sentence reaches the last, never to the page', async () => {
     const two = eaf()
       .split('\n')

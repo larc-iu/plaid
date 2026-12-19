@@ -460,5 +460,6 @@
   "{tier}: could not be set": "{tier} : non appliqué",
   "{tier}: text from the words": "{tier} : texte tiré des mots",
   "{n, plural, one {# setting named no tier} other {# settings named no tier}}": "{n, plural, one {# réglage ne nomme aucun tier} other {# réglages ne nomment aucun tier}}",
-  "{structures}: {outcome}.": "{structures} : {outcome}."
+  "{structures}: {outcome}.": "{structures} : {outcome}.",
+  "{n, plural, one {# tier left out in all patterns.} other {# tiers left out in all patterns.}}": "{n, plural, one {# tier non importé dans tous les modèles.} other {# tiers non importés dans tous les modèles.}}"
 }

@@ -228,9 +228,15 @@ test('two kinds of file that differ under the words each get their own morphemes
   await tab('m.eaf').click();
   await becomes(page, 'mb').selectOption('morphemes');
   await expect(becomes(page, 'gl')).toHaveValue('onMorpheme');
+  // The rest of both patterns left out in one step on the Overview, said
+  // with its count, and undone by one control.
+  await page.getByRole('tab', { name: 'Overview' }).click();
+  await page.getByRole('button', { name: 'Leave out the rest' }).click();
+  await expect(page.getByText(/^\d+ tiers? left out in all patterns\.$/)).toBeVisible();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Leave out the rest' })).toBeVisible();
   await page.getByRole('button', { name: 'Leave out the rest' }).click();
   await tab('s.eaf').click();
-  await page.getByRole('button', { name: 'Leave out the rest' }).click();
   await expect(becomes(page, 'ph')).toHaveValue('out');
   await importAll(page, 2);
   const client = makeClient();

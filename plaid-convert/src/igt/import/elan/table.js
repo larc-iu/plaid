@@ -563,12 +563,12 @@ export function keepToRow(t) {
 
 /**
  * Every row of pattern `index` (groupsOf's, from 1) not chosen yet set to
- * Leave out by the person, in one step. `rest` keeps the rows and how they
- * stood, so the page can say so and undo it (keepRest), until the next
- * setting.
+ * Leave out by the person, in one step, or with `index` 0 every such row of
+ * every pattern (the Overview's). `rest` keeps the rows and how they stood,
+ * so the page can say so and undo it (keepRest), until the next setting.
  */
 export function leaveOutRest(t, index) {
-  const g = groupsOf(t)[index - 1];
+  const g = index === 0 ? { rows: rowsOf(t).map((r) => r.key) } : groupsOf(t)[index - 1];
   if (!g) return t;
   let next = t;
   const moved = [];

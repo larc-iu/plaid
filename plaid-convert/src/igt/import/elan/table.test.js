@@ -282,6 +282,17 @@ describe('rows not chosen', () => {
     // The next setting ends what can be put back.
     expect(restLeftOut(setRow(out, keyOf(out, 'ft'), { becomes: B.OUT }))).toBeNull();
   });
+
+  it('are left out in one step for every pattern at once (index 0), and put back', () => {
+    const t = both([]);
+    const open = unchosenOf(t).flatMap((g) => g.rows);
+    expect(open.length).toBeGreaterThan(1);
+    const out = leaveOutRest(t, 0);
+    expect(unchosenOf(out)).toEqual([]);
+    expect(restLeftOut(out).index).toBe(0);
+    for (const k of open) expect(rowsOf(out).find((r) => r.key === k).becomes).toBe(B.OUT);
+    expect(unchosenOf(keepRest(out)).flatMap((g) => g.rows)).toEqual(open);
+  });
 });
 
 describe('a batch of files', () => {
