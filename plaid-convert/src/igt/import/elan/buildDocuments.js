@@ -41,6 +41,7 @@ import {
   topFieldOnSentences,
   timeIn,
   holderOfAnnotation,
+  holdsSeveral,
   groupRoles,
   groupValues,
   namedFiles,
@@ -1237,34 +1238,32 @@ function buildGroup(files, nodes, roles, options = {}) {
     // 2026-12-19). One over several sentences (an id over a story) is on
     // none of them, and counted (notReached).
     const aroundOf = new Map();
-    const sentenceSpans = new Map();
     const utteranceTierSet = new Set(utteranceNodes.flatMap((n) => n.tierIds));
-    const spansOf = (who) => {
-      if (!sentenceSpans.has(who)) {
-        sentenceSpans.set(
-          who,
-          eaf.tiers
-            .filter((x) => utteranceTierSet.has(x.id) && (x.participant ?? '') === who)
-            .flatMap((x) => x.annotations)
-            .map((a) => (a.beginMs == null && a.ref ? (annotationById.get(a.ref) ?? a) : a))
-            .filter((a) => a.beginMs != null && a.endMs != null),
-        );
-      }
-      return sentenceSpans.get(who);
-    };
-    const holdsMany = new Map();
-    const several = (a, who) => {
-      if (!holdsMany.has(a)) {
-        holdsMany.set(a, spansOf(who).filter((x) => timeIn(x, a)).length > 1);
-      }
-      return holdsMany.get(a);
-    };
+    // Every sentence of the file with its times, of every Sentences tier.
+    let allSpans = null;
+    const sentenceSpans = () =>
+      (allSpans ??= eaf.tiers
+        .filter((x) => utteranceTierSet.has(x.id))
+        .flatMap((x) => x.annotations)
+        .map((a) => (a.beginMs == null && a.ref ? (annotationById.get(a.ref) ?? a) : a))
+        .filter((a) => a.beginMs != null && a.endMs != null));
+    // Rule A over every Sentences tier together: an annotation holding the
+    // midpoints of two or more sentences is on none of them.
+    let overAll = null;
+    const several = (a) => (overAll ??= holdsSeveral(sentenceSpans()))(a);
+    // Whether an annotation's midpoint lies in some sentence of the file.
+    const inSome = (a) => sentenceSpans().some((y) => timeIn(a, y));
+    // The one whose midpoint lies in the sentence, else one holding the
+    // sentence whose midpoint lies in none (an id over a story of one
+    // sentence), never one over several sentences (rule A).
     const around = (node, who, sentence) =>
       aroundOf
         .get(node)
         ?.find(
           (x) =>
-            x.who === who && (timeIn(x.a, sentence) || timeIn(sentence, x.a)) && !several(x.a, who),
+            x.who === who &&
+            !several(x.a) &&
+            (timeIn(x.a, sentence) || (timeIn(sentence, x.a) && !inSome(x.a))),
         )?.a ?? null;
     for (const node of sentFieldNodes) {
       if (node.parentKey) continue;
@@ -2200,10 +2199,29 @@ function buildGroup(files, nodes, roles, options = {}) {
         ),
       );
     }
+    // A top tier set as a field of the document: its annotations over two
+    // or more sentences (the recording's date, a title), or its one value
+    // where it has no such annotation (the owner's rule C of 2026-12-19).
+    // Its other values (a trailing "<p:>") are counted as not imported.
+    const docValues = new Map();
+    if (documentFieldNodes.length) {
+      const over = holdsSeveral(sentenceSpans());
+      for (const node of documentFieldNodes) {
+        const anns = tiersOfNodes(eaf, [node])
+          .flatMap((tier) => tier.annotations)
+          .filter((a) => String(a.value ?? '').trim());
+        const wide = anns.filter(over);
+        const taken = wide.length ? wide : anns.length === 1 ? anns : [];
+        for (const a of taken) fieldRead.add(a);
+        const value = taken.map((a) => String(a.value).trim()).join(' ');
+        if (value) docValues.set(node, value);
+      }
+    }
     // The values of a field tier no field took, as under an annotation not
     // imported or none at all, by tier. A top tier's taken twice are
     // counted as such (onTwice).
     for (const node of [
+      ...documentFieldNodes,
       ...sentFieldNodes,
       ...wordFieldNodes,
       ...morphFieldNodes,
@@ -2309,14 +2327,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     }
     // A top tier set as a field of the document (a text's title): its one
     // value, under its name.
-    for (const node of documentFieldNodes) {
-      const value = tiersOfNodes(eaf, [node])
-        .flatMap((tier) => tier.annotations)
-        .map((a) => String(a.value ?? '').trim())
-        .filter(Boolean)
-        .join(' ');
-      if (value) metadata[nameOf(node)] = value;
-    }
+    for (const [node, value] of docValues) metadata[nameOf(node)] = value;
     if (recordMediaName && eaf.media.length) {
       const name = eaf.media[0].relativeUrl || eaf.media[0].url;
       if (name) metadata[MEDIA_FILE_FIELD] = String(name).split('/').pop();

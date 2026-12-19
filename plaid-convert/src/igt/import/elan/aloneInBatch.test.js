@@ -959,11 +959,12 @@ describe('a file in a batch', () => {
     expect(rowsOf(t).filter((r) => r.label === 'ev')).toHaveLength(2);
   });
 
-  it('offers a translation on times of its own a value on each sentence its annotations lie in, by midpoint', () => {
+  it('offers a translation over two whole sentences On the document, not on one of them (rules A and C)', () => {
     const t = pick(tableOf(['own-times-ft.eaf']), { ref: B.SENTENCES });
     const mft = row(t, 'Mft');
     expect(mft.becomes).toBeNull();
-    expect(mft.choices).toEqual(expect.arrayContaining([B.ON_SENTENCE, B.SENTENCES, B.OUT]));
+    expect(mft.choices).toEqual(expect.arrayContaining([B.ON_DOCUMENT, B.SENTENCES, B.OUT]));
+    expect(mft.choices).not.toContain(B.ON_SENTENCE);
   });
 
   it('keeps a row’s previous choice in its menu, so one step undoes one step', () => {

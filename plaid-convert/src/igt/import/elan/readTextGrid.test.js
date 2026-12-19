@@ -691,8 +691,52 @@ describe('a row whose setting by times fits some of its tiers', () => {
     t = setRow(t, row('utt').key, { becomes: B.SENTENCES });
     t = setRow(t, row('words').key, { becomes: B.WORDS });
     expect(row('groups').choices).toContain(B.TIMES);
-    expect(row('groups').choices).not.toContain(B.MORPHEMES);
     expect(row('phones').choices).toContain(B.MORPHEMES);
+    // Half its groups hold one word: Morphemes is offered, and the group
+    // over two words is in no word, counted, never a morpheme of one
+    // (rule A, REV R6-H1).
+    expect(row('groups').choices).toContain(B.MORPHEMES);
+    t = setRow(t, row('groups').key, { becomes: B.MORPHEMES });
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const built = sessionBuild(s, { media: matchMediaFiles(s.files, []) });
+    const [doc] = built.documents;
+    // No word got "aa bb" as a morpheme: the one group over one word is the
+    // word's one morpheme (virtual), the other counted.
+    expect(doc.words.flatMap((w) => w.morphemes.map((m) => m.form))).not.toContain('aa bb');
+    expect(s.timesStray).toEqual([expect.objectContaining({ id: 'groups', values: 1 })]);
+    expect(english(doc.warnings).join('\n')).toMatch(/groups: 1 value lies in no annotation/);
+  });
+
+  // The reviewer's grp-gap.TextGrid (REV R6-H1): groups of two words, the
+  // last of one word and a word in no group.
+  it('offers no Morphemes for a tier most of whose annotations each hold several words, and keeps Times only', () => {
+    const g = longGrid(4, [
+      [
+        'sent',
+        [
+          [0, 2, 'a b c d'],
+          [2, 4, 'e f g h'],
+        ],
+      ],
+      ['words', [...'abcdefgh'].map((w, i) => [i * 0.5, (i + 1) * 0.5, w])],
+      [
+        'groups',
+        [
+          [0, 1, 'G1'],
+          [1, 2, 'G2'],
+          [2, 3, 'G3'],
+          [3, 3.5, 'G4'],
+        ],
+      ],
+    ]);
+    let t = addFiles(startTable(), [readTextGrid(g, 'grp-gap.TextGrid')]);
+    const row = (label) => rowsOf(t).find((r) => r.label === label);
+    t = setRow(t, row('sent').key, { becomes: B.SENTENCES });
+    t = setRow(t, row('words').key, { becomes: B.WORDS });
+    expect(row('groups').choices).toContain(B.TIMES);
+    expect(row('groups').choices).not.toContain(B.MORPHEMES);
+    expect(row('groups').choices).not.toContain(B.ON_WORD);
   });
 });
 
@@ -799,7 +843,7 @@ describe('a point tier', () => {
     expect(doc.sentences.map((x) => x.fields?.tones)).toEqual(['H* L%', 'H*']);
   });
 
-  it('says why it is left out: no Sentences tier yet, or none of its speaker (RP19 M3)', () => {
+  it('says why it is left out before Sentences, and lies in the sentences whatever speaker its name gives (RP19 M3, rule H)', () => {
     const named = grid.replace('name = "tones"', 'name = "tones@100Hz"');
     let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [
       readTextGrid(named, 'q.TextGrid'),
@@ -807,7 +851,7 @@ describe('a point tier', () => {
     const row = (label) => rowsOf(t).find((r) => r.label === label);
     expect(row('tones').why).toBe(LEFT_OUT.POINTS);
     t = setRow(t, row('utterance').key, { becomes: B.SENTENCES });
-    expect(row('tones').why).toBe(LEFT_OUT.POINTS_ALONE);
+    expect(row('tones').choices).toContain(B.ON_SENTENCE);
   });
 });
 

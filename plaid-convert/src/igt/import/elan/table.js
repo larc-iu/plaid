@@ -25,7 +25,8 @@
 
 import { adoptBatch, emptySession, removeFile } from './session.js';
 import {
-  holdsEvery,
+  belongingOf,
+  holdsSeveral,
   insideTimesOf,
   onTimesOf,
   refOf,
@@ -35,7 +36,6 @@ import {
   timesFit,
   holderTierOf,
   holderTiersOf,
-  holderOfAnnotation,
   oneEachOf,
 } from './schema.js';
 import { defaultFieldName } from './buildDocuments.js';
@@ -495,17 +495,47 @@ export function rowsOf(t) {
   );
   const inSentences = (n) => sentenceRows.some((x) => x !== n && someFit(n, x));
   const wordTops = tgTops.filter((n) => setTo(n, B.WORDS) && inSentences(n));
-  // A tier that holds every word, and is not held whole by them, is above
-  // the words, not inside them (groups of words).
-  const inWords = (n) =>
-    wordTops.some(
-      (x) => x !== n && someFit(n, x) && (!holdsEvery(files, n, x) || holdsEvery(files, x, n)),
-    );
+  const inWords = (n) => wordTops.some((x) => x !== n && someFit(n, x));
   const morphTops = tgTops.filter((n) => setTo(n, B.MORPHEMES) && inWords(n));
-  const inMorphemes = (n) =>
-    morphTops.some(
-      (x) => x !== n && someFit(n, x) && (!holdsEvery(files, n, x) || holdsEvery(files, x, n)),
-    );
+  const inMorphemes = (n) => morphTops.some((x) => x !== n && someFit(n, x));
+  // Whether some annotation of a top row holds the midpoints of two or more
+  // sentences of its file, of every tier set to Sentences together (rule
+  // C): the recording's date, a note over a stretch. It may then be On the
+  // document.
+  const overSentences = (n) =>
+    !sentenceRows.includes(n) &&
+    !above.has(n.key) &&
+    files.some((f) => {
+      const ids = tierIdsIn(n, f.fileName);
+      if (!ids.length) return false;
+      const spans = sentenceRows.flatMap((x) =>
+        tierIdsIn(x, f.fileName).flatMap(
+          (id) => tierOfRef.get(refOf(f.fileName, id))?.annotations ?? [],
+        ),
+      );
+      if (spans.length < 2) return false;
+      const over = holdsSeveral(spans);
+      return ids.some((id) =>
+        (tierOfRef.get(refOf(f.fileName, id))?.annotations ?? []).some(
+          (a) => String(a.value ?? '').trim() && over(a),
+        ),
+      );
+    });
+  // Whether some annotation of a row holds the midpoints of two or more of
+  // the words of its file, of every row set to Words together (rule A).
+  const overWords = (n) =>
+    files.some((f) => {
+      const spans = wordTops.flatMap((x) =>
+        tierIdsIn(x, f.fileName).flatMap(
+          (id) => tierOfRef.get(refOf(f.fileName, id))?.annotations ?? [],
+        ),
+      );
+      if (spans.length < 2) return false;
+      const over = holdsSeveral(spans);
+      return tierIdsIn(n, f.fileName).some((id) =>
+        (tierOfRef.get(refOf(f.fileName, id))?.annotations ?? []).some(over),
+      );
+    });
   const inTimesOf = new Map();
   for (const n of tgTops) {
     if (sentenceRows.includes(n) || !inSentences(n)) continue;
@@ -529,7 +559,9 @@ export function rowsOf(t) {
       B.ON_SENTENCE,
       // Times only inside the sentences, not inside the words: Plaid holds
       // no times finer than a sentence's segments.
-      ...(inW ? [] : [B.TIMES]),
+      // A tier over several words somewhere (groups of words) may still be
+      // times: segments of the sentence, not finer than a word.
+      ...(inW && !overWords(n) ? [] : [B.TIMES]),
       ...(inW ? [B.SPELLING] : []),
       ...(inM ? [B.MORPH_TYPE] : []),
       B.SENTENCES,
@@ -603,7 +635,7 @@ export function rowsOf(t) {
     const { byTimes = [] } = placed;
     // A top tier of at most one value per file (a text's title) may be a
     // field of the document (the owner's ruling of 2026-12-19).
-    if (!row.parentKey && row.annotationCount > 0 && onePerFile(row)) {
+    if (!row.parentKey && row.annotationCount > 0 && (onePerFile(row) || overSentences(row))) {
       choices = [...choices.filter((c) => c !== B.OUT), B.ON_DOCUMENT, B.OUT];
       if (why) why = null;
     }
@@ -612,8 +644,7 @@ export function rowsOf(t) {
     if (pointRows.has(row.key)) {
       choices = choices.filter((c) => POINT_CHOICES.has(c));
       if (!choices.includes(B.OUT)) choices = [...choices, B.OUT];
-      // With no Sentences tier yet, or with none of their speaker's (RP19
-      // M3: "100Hz" read from a name).
+      // With no Sentences tier yet, or with none holding a point.
       if (choices.length === 1) why = sentenceRows.length ? LEFT_OUT.POINTS_ALONE : LEFT_OUT.POINTS;
     }
     // No sentences inside a tier kept as a value on each sentence or as
@@ -723,8 +754,21 @@ export function rowsOf(t) {
           holding.map((x) => x.tier),
           'inside',
         );
+        // Asked only where an annotation lies in two tiers' annotations at
+        // once (turns that overlap), of those tiers (rule B).
+        const belong = belongingOf(
+          tier,
+          holding.map((x) => x.tier),
+          ids,
+        );
+        const both = new Set(
+          tier.annotations.flatMap((a) => {
+            const in2 = belong(a);
+            return in2.length > 1 ? in2 : [];
+          }),
+        );
         const keys = new Map();
-        for (const hid of ids) {
+        for (const hid of ids.filter((x) => both.has(x))) {
           const { h, tier: ht } = holding.find((x) => x.tier.id === hid);
           const who = ht.participant ?? '';
           keys.set(
@@ -1336,6 +1380,9 @@ const holdsSentences = (files, top, sentences) =>
  */
 function timesPlan(files, rows) {
   const hang = new Map(files.map((f) => [f.fileName, new Map()]));
+  // A tier of no speaker across two speakers' turns: its annotations by the
+  // tier each hangs in, by file then tier id, the first part the tier's own.
+  const parts = new Map(files.map((f) => [f.fileName, new Map()]));
   const out = [];
   const stray = [];
   const gone = new Set();
@@ -1356,7 +1403,7 @@ function timesPlan(files, rows) {
       // A holder to pick: not chosen yet.
       !(r.holders && !r.holder),
   );
-  if (!hangs.length) return { hang, out, stray };
+  if (!hangs.length) return { hang, parts, out, stray };
   const rowOfTier = new Map();
   for (const r of rows) for (const ref of r.row.refs ?? []) rowOfTier.set(ref, r);
   const values = (tier) => tier.annotations.filter((a) => String(a.value ?? '').trim()).length;
@@ -1386,27 +1433,48 @@ function timesPlan(files, rows) {
             );
             if (own.some((x) => anyInside(x.tier, tier))) continue;
           }
-          // The tier that holds it, the picked one where several could
-          // (rowsOf's holders).
+          // Each annotation in the tier whose annotation holds it, the
+          // picked one where two speakers' turns overlap (rules A and B).
           const ids = holderTiersOf(
             tier,
             holding.map((x) => x.tier),
             'inside',
           );
-          const chosen =
-            ids.length > 1 && picked
+          if (ids.length) {
+            const belong = belongingOf(
+              tier,
+              holding.map((x) => x.tier),
+              ids,
+            );
+            const pickedId = picked
               ? ids.find((hid) => {
                   const x = holding.find((y) => y.tier.id === hid);
                   return x.h.key === picked.row && (x.tier.participant ?? '') === picked.who;
                 })
-              : ids[0];
-          const by = chosen ?? null;
-          if (by) {
-            hang.get(f.fileName).set(id, by);
-            // Its values in no annotation of the holder are not imported:
+              : null;
+            const byTier = new Map(ids.map((hid) => [hid, []]));
+            const none = [];
+            for (const a of tier.annotations) {
+              const in2 = belong(a);
+              const to =
+                in2.length === 1 ? in2[0] : in2.includes(pickedId) ? pickedId : (in2[0] ?? null);
+              (to ? byTier.get(to) : none).push(a);
+            }
+            const used = ids.filter((hid) => byTier.get(hid).length);
+            const first = used[0] ?? ids[0];
+            hang.get(f.fileName).set(id, first);
+            if (used.length > 1) {
+              parts.get(f.fileName).set(
+                id,
+                used.map((hid, i) => ({
+                  hid,
+                  annotations: i === 0 ? [...byTier.get(hid), ...none] : byTier.get(hid),
+                })),
+              );
+            }
+            // Its values in no annotation of the holders are not imported:
             // named on the row, and counted by the build.
-            const of = holderOfAnnotation(tiers.get(by).annotations);
-            const n = tier.annotations.filter((a) => String(a.value ?? '').trim() && !of(a)).length;
+            const n = none.filter((a) => String(a.value ?? '').trim()).length;
             if (n)
               stray.push({ key: r.key, label: r.label, file: f.fileName, id, values: n, level });
             continue;
@@ -1433,7 +1501,7 @@ function timesPlan(files, rows) {
       }
     }
   }
-  return { hang, out, stray };
+  return { hang, parts, out, stray };
 }
 
 /**
@@ -1461,8 +1529,11 @@ export function timesLeftOut(t) {
  */
 function withTimesTree(s0, rows) {
   const s = besideMoved(turnedOver(s0, rows), rows);
-  const { hang, out, stray } = timesPlan(s.files, rows);
+  const { hang, parts, out, stray } = timesPlan(s.files, rows);
   const hung = [...hang.values()].some((m) => m.size);
+  // The tiers made of a tier's annotations in a second speaker's turns, by
+  // the ref of the tier they come from.
+  const copies = new Map();
   if (!hung && !out.length) return s;
   const byKey = new Map(rows.map((r) => [r.key, r]));
   const gone = new Set(out.map((x) => refOf(x.file, x.id)));
@@ -1474,11 +1545,23 @@ function withTimesTree(s0, rows) {
     const at = hang.get(f.fileName);
     const kept = f.tiers.filter((x) => !gone.has(refOf(f.fileName, x.id)));
     if (!at?.size && kept.length === f.tiers.length) return f;
-    const tiers = kept.map((tier) => {
+    const split = parts.get(f.fileName);
+    const tiers = kept.flatMap((tier) => {
       const hid = at?.get(tier.id);
-      if (!hid) return tier;
+      if (!hid) return [tier];
       patch.set(rowOfTier.get(refOf(f.fileName, tier.id)), rowOfTier.get(refOf(f.fileName, hid)));
-      return { ...tier, typeRef: TYPE_INSIDE, parentRef: hid };
+      const own = split?.get(tier.id);
+      if (!own) return [{ ...tier, typeRef: TYPE_INSIDE, parentRef: hid }];
+      // Each part in the tier that holds it, one tier each, of the same row.
+      return own.map((p, i) => {
+        const id = i === 0 ? tier.id : `${tier.id}\u0002${p.hid}`;
+        if (i > 0) {
+          const ref = refOf(f.fileName, tier.id);
+          if (!copies.has(ref)) copies.set(ref, []);
+          copies.get(ref).push({ file: f.fileName, id });
+        }
+        return { ...tier, id, annotations: p.annotations, typeRef: TYPE_INSIDE, parentRef: p.hid };
+      });
     });
     return at?.size
       ? { ...f, tiers, linguisticTypes: { ...f.linguisticTypes, ...TREE_TYPES } }
@@ -1497,7 +1580,15 @@ function withTimesTree(s0, rows) {
     alignable: true,
     depth: depthOf(rowKey),
   });
-  // A node keeps the tiers still in its files.
+  // A node keeps the tiers still in its files, and takes the parts of its
+  // tiers made for a second speaker's turns.
+  const withCopies = (n) => {
+    if (!copies.size) return n;
+    const extra = (n.refs ?? []).flatMap((ref) =>
+      (copies.get(ref) ?? []).map((c) => refOf(c.file, c.id)),
+    );
+    return extra.length ? { ...n, refs: [...n.refs, ...extra] } : n;
+  };
   const keep = (n) =>
     gone.size
       ? {
@@ -1509,7 +1600,7 @@ function withTimesTree(s0, rows) {
         }
       : n;
   const nodes = s.comparison.nodes.map((n) =>
-    keep(patch.has(n.key) ? hangNode(n, n.key, patch.get(n.key)) : n),
+    withCopies(keep(patch.has(n.key) ? hangNode(n, n.key, patch.get(n.key)) : n)),
   );
   const groups = s.comparison.groups.map((g) => {
     const nodeOfRow = new Map([...g.rowOf].map(([nk, rk]) => [rk, nk]));
@@ -1518,9 +1609,17 @@ function withTimesTree(s0, rows) {
     return {
       ...g,
       files: g.files.map((f) => byName.get(f.fileName) ?? f),
-      nodes: g.nodes.map((n) => {
-        const rowKey = g.rowOf.get(n.key);
+      nodes: g.nodes.map((n0) => {
+        const rowKey = g.rowOf.get(n0.key);
         const parentKey = patch.has(rowKey) ? nodeOfRow.get(patch.get(rowKey)) : null;
+        const more = copies.size
+          ? g.files.flatMap((f) =>
+              n0.tierIds.flatMap((tid) =>
+                (copies.get(refOf(f.fileName, tid)) ?? []).map((c) => c.id),
+              ),
+            )
+          : [];
+        const n = more.length ? { ...n0, tierIds: [...n0.tierIds, ...more] } : n0;
         return parentKey ? hangNode(n, rowKey, parentKey) : n;
       }),
     };

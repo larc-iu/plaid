@@ -208,7 +208,7 @@ describe('a tier two speakers’ sentences could hold (RP19 H4)', () => {
     ],
   ];
 
-  it('is not chosen until a holder is picked, then hangs there, the rest counted', () => {
+  it('is not chosen until a holder is picked, the laugh in the overlap hangs there, the other in the one turn holding it', () => {
     let t = set(tableOf(tiers), 'utterance', B.SENTENCES);
     t = set(t, 'laugh', B.ON_SENTENCE);
     const laugh = row(t, 'laugh');
@@ -221,9 +221,132 @@ describe('a tier two speakers’ sentences could hold (RP19 H4)', () => {
     expect(doc.sentences.map((x) => [text(doc, x), field(x)])).toEqual([
       ['pues mira', null],
       ['ya lo sé', 'risa'],
-      ['vale', null],
+      ['vale', 'risa2'],
     ]);
-    expect(doc.sentences.filter((x) => field(x))).toHaveLength(1);
-    expect(s.timesStray).toEqual([expect.objectContaining({ id: 'laugh', values: 1 })]);
+    // risa2 lies only in Ana's vale: it goes there, whoever was picked for
+    // the laugh in the overlap (rule B), and nothing is dropped.
+    expect(s.timesStray ?? []).toEqual([]);
+  });
+});
+
+// The owner's rules A to C and H of round 7: an annotation belongs to the
+// holder its midpoint lies in unless it holds the midpoints of two or more
+// of them, over every Sentences tier together, whatever speakers the tiers
+// name. RP23's grids (synthetic).
+describe('rule A: an annotation over several holders belongs to none', () => {
+  const S3 = [
+    'utterance',
+    [
+      [0, 2, 'a'],
+      [2, 4, 'b'],
+      [4, 6, 'c'],
+    ],
+  ];
+  it('both mirrors of a note over one sentence and a half go to the whole sentence (REV R6-L1)', () => {
+    const notes = [
+      'note',
+      [
+        [0, 3, 'first'],
+        [3, 6, 'last'],
+      ],
+    ];
+    let t = set(tableOf([S3, notes]), 'utterance', B.SENTENCES);
+    t = set(t, 'note', B.ON_SENTENCE);
+    const { s, doc } = build(t);
+    expect(doc.sentences.map((x) => x.fields?.note ?? null)).toEqual(['first', null, 'last']);
+    expect(s.timesStray ?? []).toEqual([]);
+  });
+
+  it('a value over the whole recording is On the document, never on the sentence at its midpoint (RP23 H2, M1)', () => {
+    const dt = [
+      'dt_rec',
+      [
+        [0, 5.5, '23/11/00'],
+        [5.5, 6, '<p:>'],
+      ],
+    ];
+    let t = set(tableOf([S3, dt]), 'utterance', B.SENTENCES);
+    expect(row(t, 'dt_rec').choices).toContain(B.ON_DOCUMENT);
+    // On every sentence puts the trailing mark on the last sentence, and
+    // the date on none of them.
+    const each = build(set(t, 'dt_rec', B.ON_SENTENCE)).doc;
+    expect(each.sentences.map((x) => x.fields?.dt_rec ?? null)).toEqual([null, null, '<p:>']);
+    t = set(t, 'dt_rec', B.ON_DOCUMENT);
+    const { doc } = build(t);
+    expect(doc.metadata.dt_rec).toBe('23/11/00');
+    expect(doc.sentences.every((x) => !x.fields?.dt_rec)).toBe(true);
+    // The trailing pause mark is counted, not imported.
+    expect(
+      doc.warnings.some(
+        (w) => w.values?.change?.names?.includes('dt_rec') && w.values.change.n === 1,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('rules B and H: a tier of no speaker over two speakers’ turns (RP23 H1)', () => {
+  const tiers = [
+    [
+      'utterance@Ana',
+      [
+        [0.5, 2, 'hola que tal'],
+        [4.5, 5.5, 'bien'],
+      ],
+    ],
+    [
+      'words@Ana',
+      [
+        [0.5, 1, 'hola'],
+        [1, 1.5, 'que'],
+        [1.5, 2, 'tal'],
+        [4.5, 5.5, 'bien'],
+      ],
+    ],
+    ['utterance@Ben', [[2.5, 4, 'como estas']]],
+    [
+      'words@Ben',
+      [
+        [2.5, 3.2, 'como'],
+        [3.2, 4, 'estas'],
+      ],
+    ],
+    [
+      'trans@en',
+      [
+        [0.5, 2, 'hello'],
+        [2.5, 4, 'how are you'],
+        [4.5, 5.5, 'fine'],
+      ],
+    ],
+    [
+      'gloss@en',
+      [
+        [0.5, 1, 'hi'],
+        [1, 1.5, 'what'],
+        [1.5, 2, 'such'],
+        [2.5, 3.2, 'how'],
+        [3.2, 4, 'are'],
+        [4.5, 5.5, 'well'],
+      ],
+    ],
+  ];
+  it('imports every value of both speakers with no holder asked, the speaker "en" kept or not', () => {
+    let t = set(tableOf(tiers), 'utterance', B.SENTENCES);
+    t = set(t, 'words', B.WORDS);
+    t = set(t, 'trans', B.ON_SENTENCE);
+    t = set(t, 'gloss', B.ON_WORD);
+    expect(row(t, 'trans').holders).toBeUndefined();
+    expect(row(t, 'gloss').holders).toBeUndefined();
+    const { s, doc } = build(t);
+    expect(doc.sentences.map((x) => x.fields?.trans)).toEqual(['hello', 'how are you', 'fine']);
+    expect(doc.words.map((w) => w.fields?.gloss)).toEqual([
+      'hi',
+      'what',
+      'such',
+      'how',
+      'are',
+      'well',
+    ]);
+    expect(s.timesStray ?? []).toEqual([]);
   });
 });

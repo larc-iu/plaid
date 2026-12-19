@@ -490,7 +490,7 @@
   " ({n} files)": " ({n} fichiers)",
   "Inside {tier}": "Dans {tier}",
   "points, with no Sentences tier yet": "des points, sans tier Phrases pour l’instant",
-  "points, in no sentence of their speaker": "des points, dans aucune phrase de leur locuteur",
+  "points, in no sentence": "des points, dans aucune phrase",
   "{n, plural, one {# tier left out.} other {# tiers left out.}}": "{n, plural, one {# tier non importé.} other {# tiers non importés.}}",
   "{n, plural, one {# word has times of its own, which are not kept: Plaid keeps no times finer than the segments of a sentence.} other {# words have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.}}": "{n, plural, one {# mot a ses propres temps, qui ne sont pas gardés : Plaid ne garde aucun temps plus fin que les segments d’une phrase.} other {# mots ont leurs propres temps, qui ne sont pas gardés : Plaid ne garde aucun temps plus fin que les segments d’une phrase.}}",
   "{n, plural, one {# morpheme has times of its own, which are not kept: Plaid keeps no times finer than the segments of a sentence.} other {# morphemes have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.}}": "{n, plural, one {# morphème a ses propres temps, qui ne sont pas gardés : Plaid ne garde aucun temps plus fin que les segments d’une phrase.} other {# morphèmes ont leurs propres temps, qui ne sont pas gardés : Plaid ne garde aucun temps plus fin que les segments d’une phrase.}}",

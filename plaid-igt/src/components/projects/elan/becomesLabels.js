@@ -35,7 +35,7 @@ export const LEFT_OUT_LABEL = Object.freeze({
   [LEFT_OUT.ABOVE]: msg('above the sentences, not one per sentence'),
   [LEFT_OUT.NO_PARENT]: msg('its parent tier is not in the file'),
   [LEFT_OUT.POINTS]: msg('points, with no Sentences tier yet'),
-  [LEFT_OUT.POINTS_ALONE]: msg('points, in no sentence of their speaker'),
+  [LEFT_OUT.POINTS_ALONE]: msg('points, in no sentence'),
 });
 
 /** Some files named: one or two in full, of three or more the first and how many more. */

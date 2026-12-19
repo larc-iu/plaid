@@ -685,14 +685,52 @@ export function timeIn(child, parent, first = false) {
 }
 
 /**
+ * How many of `mids` (sorted midpoints of a holder tier's annotations) lie
+ * strictly inside the timed annotation `a`: a function of `a`. Strictly, so
+ * a note from 0 to 3 s over sentences of 0 to 2 and 2 to 4 holds one
+ * midpoint, as its mirror from 3 to 6 over 2 to 4 and 4 to 6 does.
+ */
+export function midpointsInside(mids) {
+  const firstAbove = (at, orEqual) => {
+    let lo = 0;
+    let hi = mids.length;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (orEqual ? mids[m] < at : mids[m] <= at) lo = m + 1;
+      else hi = m;
+    }
+    return lo;
+  };
+  return (a) =>
+    a.beginMs == null || a.endMs == null || a.endMs <= a.beginMs
+      ? 0
+      : firstAbove(a.endMs, true) - firstAbove(a.beginMs, false);
+}
+
+// The distinct midpoints of `spans`, sorted: two tiers' annotations on the
+// same times (two speakers' turns, two transcriptions) count once.
+const midsOf = (spans) =>
+  [
+    ...new Set(
+      spans
+        .filter((a) => a.beginMs != null && a.endMs != null && a.endMs > a.beginMs)
+        .map((a) => (a.beginMs + a.endMs) / 2),
+    ),
+  ].sort((x, y) => x - y);
+
+/**
  * The annotation of `spans` (the timed annotations of one tier, which do
- * not overlap) that holds a timed annotation, by timeIn: a function from an
- * annotation to its holder, or null.
+ * not overlap) that holds a timed annotation (the owner's rule A of
+ * 2026-12-19): the one its midpoint lies in, by timeIn, where it does not
+ * hold the midpoints of two or more of `spans` itself. An annotation over
+ * several sentences, words or morphemes belongs to none of them. A
+ * function from an annotation to its holder, or null.
  */
 export function holderOfAnnotation(spans) {
   const sorted = spans
     .filter((a) => a.beginMs != null && a.endMs != null && a.endMs > a.beginMs)
     .sort((x, y) => x.beginMs - y.beginMs || y.endMs - x.endMs);
+  const inside = midpointsInside(midsOf(sorted));
   // The last span starting at or before `at` (strictly before, `strict`).
   const lastFrom = (at, strict) => {
     let lo = 0;
@@ -714,9 +752,19 @@ export function holderOfAnnotation(spans) {
       const at = lastFrom(a.beginMs, false);
       return at >= 0 && timeIn(a, sorted[at], true) ? sorted[at] : null;
     }
+    if (inside(a) > 1) return null;
     const at = lastFrom((a.beginMs + a.endMs) / 2, false);
     return at >= 0 && timeIn(a, sorted[at]) ? sorted[at] : null;
   };
+}
+
+/**
+ * Whether the timed annotation `a` holds the midpoints of two or more of
+ * `spans` (rule A): it belongs to none of them. A function of `a`.
+ */
+export function holdsSeveral(spans) {
+  const inside = midpointsInside(midsOf(spans));
+  return (a) => inside(a) > 1;
 }
 
 // Whether an annotation of `tier` and one of `spans` hold one another by
@@ -726,12 +774,6 @@ function meets(tier, spans) {
   if (tier.annotations.some((a) => of(a))) return true;
   const back = holderOfAnnotation(tier.annotations);
   return spans.some((a) => back(a));
-}
-
-// How many annotations of `tier` an annotation of `spans` holds (timeIn).
-function heldCount(tier, spans) {
-  const of = holderOfAnnotation(spans);
-  return tier.annotations.filter((a) => of(a)).length;
 }
 
 // Whether every annotation of `tier` is on the very times of one of `spans`.
@@ -780,9 +822,11 @@ export function holderTierOf(tier, holders, how = 'inside') {
 
 /**
  * Every tier of `holders` that could hold `tier` by its times (`how` as
- * timesFit's), by id: those of its own speaker, or, for a tier of no
- * speaker with none of its own, those of any speaker. Inside, a tier holds
- * it where it holds at least one of its annotations, the most first.
+ * timesFit's), by id. On their very times, or meeting them: those of its
+ * own speaker, or, for a tier of no speaker with none of its own, those of
+ * any speaker. Inside: every tier one of whose annotations holds one of
+ * its annotations by rule A, whatever the speakers (rule H), its own
+ * speaker's first.
  */
 export function holderTiersOf(tier, holders, how = 'inside') {
   const who = tier.participant ?? '';
@@ -790,15 +834,57 @@ export function holderTiersOf(tier, holders, how = 'inside') {
   const pick = (list) => {
     if (how === 'on') return list.filter((x) => allOn(tier, x.annotations)).map((x) => x.id);
     if (how === 'meet') return list.filter((x) => meets(tier, x.annotations)).map((x) => x.id);
+    // Rule A over every tier of the holder together (rule B): an annotation
+    // holding the midpoints of two or more of their annotations belongs to
+    // none, and a tier most of whose annotations do so (groups of words over
+    // the words, a title over the sentences) is inside none of them.
+    const over = holdsSeveral(list.flatMap((x) => x.annotations));
+    const timed = tier.annotations.filter((a) => a.beginMs != null && a.endMs > a.beginMs);
+    const several = timed.filter(over);
+    if (several.length * 2 > timed.length) return [];
+    const mine = tier.annotations.filter((a) => !over(a));
     return list
-      .map((x) => [x.id, heldCount(tier, x.annotations)])
+      .map((x) => {
+        const of = holderOfAnnotation(x.annotations);
+        return [x.id, mine.filter((a) => of(a)).length];
+      })
       .filter(([, n]) => n > 0)
       .sort((a, b) => b[1] - a[1])
       .map(([id]) => id);
   };
-  const own = pick(others.filter((x) => (x.participant ?? '') === who));
-  if (own.length || who) return own;
-  return pick(others);
+  if (how !== 'inside') {
+    const own = pick(others.filter((x) => (x.participant ?? '') === who));
+    if (own.length || who) return own;
+    return pick(others);
+  }
+  // By times, whatever speaker either names (the owner's rule H): its own
+  // speaker's first, which win where two hold one annotation (belongingOf).
+  const ids = pick(others);
+  const mine = new Set(others.filter((x) => (x.participant ?? '') === who).map((x) => x.id));
+  return [...ids.filter((id) => mine.has(id)), ...ids.filter((id) => !mine.has(id))];
+}
+
+/**
+ * The tiers of `holders` (by id, in `ids`' order, as holderTiersOf gives
+ * them) each annotation of `tier` belongs to (rules A and B of 2026-12-19):
+ * a function from an annotation to the ids of the tiers one of whose
+ * annotations holds it, by its midpoint, where it holds the midpoints of
+ * no two of all their annotations together. Two ids where two speakers'
+ * turns overlap there, none where it lies in no turn or over several.
+ */
+export function belongingOf(tier, holders, ids) {
+  const list = ids.map((id) => holders.find((x) => x.id === id)).filter(Boolean);
+  const over = holdsSeveral(list.flatMap((x) => x.annotations));
+  const ofs = list.map((x) => [x.id, holderOfAnnotation(x.annotations)]);
+  const who = tier.participant ?? '';
+  const own = new Set(list.filter((x) => (x.participant ?? '') === who).map((x) => x.id));
+  return (a) => {
+    if (over(a)) return [];
+    const ids2 = ofs.filter(([, of]) => of(a)).map(([id]) => id);
+    // Where two tiers hold it, the one of its own speaker, if one is.
+    const mine = ids2.filter((id) => own.has(id));
+    return ids2.length > 1 && mine.length === 1 ? mine : ids2;
+  };
 }
 
 /**
@@ -831,36 +917,6 @@ function sameSpeaker(files, { file, id, holder }) {
 export function insideTimesOf(files, node, holder) {
   const { fit, unfit } = timesFit(files, node, holder, 'inside');
   return fit.length > 0 && !unfit.length;
-}
-
-/**
- * Whether the tiers of `holder` hold every annotation of every tier of
- * `node`, in every file of `files` that has both, by timeIn, each by an
- * annotation no shorter than itself: a tier above `node` (groups that hold
- * the words, not phones each a word's midpoint falls in), with at least one.
- */
-export function holdsEvery(files, holder, node) {
-  let any = false;
-  for (const file of files) {
-    const tiers = new Map(file.tiers.map((x) => [x.id, x]));
-    const holders = tierIdsIn(holder, file.fileName)
-      .map((hid) => tiers.get(hid))
-      .filter(Boolean);
-    if (!holders.length) continue;
-    const spans = holders.flatMap((x) => x.annotations);
-    for (const id of tierIdsIn(node, file.fileName)) {
-      const tier = tiers.get(id);
-      if (!tier?.annotations.length) continue;
-      const of = holderOfAnnotation(spans);
-      const held = (a) => {
-        const h = of(a);
-        return !!h && h.endMs - h.beginMs >= a.endMs - a.beginMs;
-      };
-      if (!tier.annotations.every(held)) return false;
-      any = true;
-    }
-  }
-  return any;
 }
 
 const oneEachCache = new WeakMap();
