@@ -371,12 +371,13 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     const row = [...(tableRef.current?.querySelectorAll('[data-row-key]') ?? [])].find(
       (el) => el.dataset.rowKey === key,
     );
-    const menu = row?.querySelector('select[data-becomes]') ?? row?.querySelector('select');
+    const menu = row?.querySelector('select');
     if (!menu) return;
     focusRow.current = null;
     menu.focus();
   };
-  useEffect(focusChoice);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(focusChoice, [tab, rows]);
   // A row not chosen once chosen hands the focus to the next row not chosen
   // below it, so the few picks of a file go one after another.
   const chosenFrom = useRef(null);
