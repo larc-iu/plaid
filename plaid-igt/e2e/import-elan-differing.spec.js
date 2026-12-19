@@ -90,7 +90,7 @@ test('files whose tiers differ are each shown, and every file is imported', asyn
     file('b.eaf', eaf('Phrase', 'field')),
     file('c.eaf', eaf('utterance')),
   ]);
-  await toTable(page, ['Phrase', 'utterance']);
+  await toTable(page, ['Phrase', 'utterance'], { w: 'words' });
   await expect(page.getByText(/^3 documents · 3 sentences/)).toBeVisible();
   await importAll(page, 3);
   const docs = await client.projects.listDocuments(projectId);
@@ -99,7 +99,7 @@ test('files whose tiers differ are each shown, and every file is imported', asyn
   // Added to the project: the same differences.
   await openWizard(page, projectId);
   await chooseFiles(page, [file('d.eaf', eaf('Phrase', 'field')), file('e.eaf', eaf('utterance'))]);
-  await toTable(page, ['Phrase', 'utterance']);
+  await toTable(page, ['Phrase', 'utterance'], { w: 'words' });
   await expect(page.getByText(/^2 documents · 2 sentences/)).toBeVisible();
   await importAll(page, 2);
   expect((await client.projects.listDocuments(projectId)).map((d) => d.name).sort()).toEqual([
@@ -514,7 +514,7 @@ test('a setting that reaches another pattern by the tier’s name is said there,
         ),
     );
   await chooseFiles(page, [file('a.eaf', worded('wd')), file('b.eaf', worded('words'))]);
-  await toTable(page, ['Phrase']);
+  await toTable(page, ['Phrase'], { wd: 'words', words: 'words' });
   const tab = (name) => ({
     click: () =>
       expect(async () => {

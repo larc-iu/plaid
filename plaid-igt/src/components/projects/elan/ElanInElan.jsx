@@ -293,6 +293,7 @@ const TierRow = ({
             the name box goes under the menu when both do not fit. */}
         <span className="flex min-w-0 flex-wrap items-center gap-1">
           <select
+            data-becomes
             aria-label={t('{tier} becomes', { tier: r.label })}
             className={cn(
               'h-7 min-w-0 max-w-[calc(100%-1.25rem)] rounded-md border bg-background px-1 text-[12.5px]',

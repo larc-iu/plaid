@@ -127,8 +127,17 @@ describe('what a conversion carries', () => {
     expect(xml).toContain('<morph type="suffix">');
   });
 
-  // The export's sentences, which an ELAN file read back does not state.
-  const SENTENCES = { roles: { value: { 'Sentence:Sentence': 'utterance' } } };
+  // The export's sentences, words and morphemes, which an ELAN file read
+  // back does not state.
+  const SENTENCES = {
+    roles: {
+      value: {
+        'Sentence:Sentence': 'utterance',
+        'Sentence:Sentence/Word:Word': 'word',
+        'Sentence:Sentence/Word:Word/Morph:Morph': 'morpheme',
+      },
+    },
+  };
 
   it('gives a text with no times placeholder times in ELAN, and reads them back as none', async () => {
     const out = await convert(ALL().flextext, { from: 'flextext', to: 'elan' });

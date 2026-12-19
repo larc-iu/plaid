@@ -186,10 +186,12 @@ export function readBackFiles(to, files) {
  * unless chosen. So each is answered as the export wrote it.
  *
  * ELAN: the sentences on the top tiers, the segments on the one tier inside
- * them (Included_In), each field on a one-to-one tier under what it
- * annotates, values or none. In turn: each top tier not chosen is the
- * sentences, each such tier under the sentences not chosen is the segments,
- * and each one-to-one tier with no annotations under the sentences, words or
+ * them (Included_In), the words dividing the sentences and the morphemes
+ * the words, each field on a one-to-one tier under what it annotates,
+ * values or none. In turn: each top tier not chosen is the sentences, each
+ * such tier under the sentences not chosen is the segments, a dividing tier
+ * under the sentences the words and one under the words the morphemes, and
+ * each one-to-one tier with no annotations under the sentences, words or
  * morphemes is their field.
  *
  * TextGrid: every tier is a top tier. For each speaker the export writes the
@@ -238,6 +240,15 @@ export async function readBackChoices(from, files, choices, mint) {
     role == null && i.about.stereotype === 'Included_In' && parent === 'utterance'
       ? 'alignment'
       : null,
+  );
+  // Our export's words divide the sentences and its morphemes the words:
+  // nothing presets them, so the read-back answers them.
+  const divides = (i) => /Subdivision$/.test(i.about.stereotype ?? '');
+  given = await answer(given, (i, role, parent) =>
+    role == null && divides(i) && parent === 'utterance' ? 'word' : null,
+  );
+  given = await answer(given, (i, role, parent) =>
+    role == null && divides(i) && parent === 'word' ? 'morpheme' : null,
   );
   return answer(given, (i, role, parent) =>
     role === 'off' && i.about.stereotype === 'Symbolic_Association' && !i.about.annotations

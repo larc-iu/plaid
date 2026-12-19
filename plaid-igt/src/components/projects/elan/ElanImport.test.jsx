@@ -132,11 +132,16 @@ const ASSISTANT = {
 };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
-// An answer that sets the sentences, which the files leave not chosen.
+// An answer that sets the sentences, the words and the morphemes, which the
+// files leave not chosen.
 const UTT = (data) => ({
   say: 'Fine.',
   asks: false,
-  set: [{ tier: data.tiers.find((x) => x.tier === 'utt').id, becomes: 'sentences' }],
+  set: [
+    { tier: data.tiers.find((x) => x.tier === 'utt').id, becomes: 'sentences' },
+    { tier: data.tiers.find((x) => x.tier === 'wd').id, becomes: 'words' },
+    { tier: data.tiers.find((x) => x.tier === 'mb').id, becomes: 'morphemes' },
+  ],
   noticed: [],
 });
 
@@ -200,8 +205,10 @@ const onSelect = (el, value) =>
   });
 
 // The files chosen, Next, and the tiers of `pick` set as a person sets
-// them: only what ELAN states is set before, so the sentences are chosen.
-const open = async (files = [new File([eaf()], 'a.eaf')], { pick = { utt: 'sentences' } } = {}) => {
+// them: only what ELAN states is set before, so the sentences, the words
+// and the morphemes are chosen.
+const SPINE = { utt: 'sentences', wd: 'words', mb: 'morphemes' };
+const open = async (files = [new File([eaf()], 'a.eaf')], { pick = SPINE } = {}) => {
   view = await renderComponent(
     <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
       <Routes>
@@ -304,10 +311,14 @@ describe('the ELAN import', () => {
     expect(document.activeElement).toBe(becomes('utt'));
     // Leave out the rest of this pattern: one step, said, and undone.
     await onSelect(becomes('utt'), 'sentences');
-    expect(text()).toContain('1 tier to choose.');
+    // Nothing under the sentences is set for the person: wd waits too, and
+    // has the focus, the next row to choose.
+    expect(text()).toContain('2 tiers to choose.');
+    expect(document.activeElement).toBe(becomes('wd'));
     await press('Leave out the rest');
     expect(becomes('notes').value).toBe('out');
-    expect(text()).toContain('1 tier left out in this pattern.');
+    expect(becomes('wd').value).toBe('out');
+    expect(text()).toContain('2 tiers left out in this pattern.');
     await press('Undo');
     expect(becomes('notes').value).toBe('');
     expect(text()).not.toContain('left out in this pattern');
@@ -457,7 +468,7 @@ describe('the ELAN import', () => {
     await open(
       [new File([eaf()], 'a.eaf'), new File([eaf()], 'b.eaf'), new File([wide], 'c.eaf')],
       {
-        pick: { utt: 'sentences', ref: 'sentences' },
+        pick: { utt: 'sentences', ref: 'sentences', wd: 'words', mb: 'morphemes' },
       },
     );
     const header = (label) =>
@@ -845,6 +856,14 @@ describe('the ELAN import', () => {
       .replaceAll('TIER_ID="wd"', 'TIER_ID="words"')
       .replaceAll('PARENT_REF="wd"', 'PARENT_REF="words"');
     await open([new File([eaf()], 'a.eaf'), new File([words], 'b.eaf')]);
+    await toTab('Pattern 2');
+    for (const [tier, value] of Object.entries({
+      utt: 'sentences',
+      words: 'words',
+      mb: 'morphemes',
+    })) {
+      if (becomes(tier)?.value === '') await onSelect(becomes(tier), value);
+    }
     await toTab('Pattern 1');
     const was = becomes('ge').value;
     await onSelect(becomes('ge'), 'out');
@@ -946,6 +965,8 @@ describe('the ELAN import with an assistant', () => {
       set: [
         { tier: tierId(data, 'ge'), becomes: 'glosses' },
         { tier: tierId(data, 'utt'), becomes: 'sentences' },
+        { tier: tierId(data, 'wd'), becomes: 'words' },
+        { tier: tierId(data, 'mb'), becomes: 'morphemes' },
       ],
       noticed: [],
     }));
@@ -957,7 +978,7 @@ describe('the ELAN import with an assistant', () => {
     expect(first.becomes).toBe('not chosen');
     expect(first.choices).toEqual(['sentences', 'on every sentence', 'leave out']);
     expect(becomes('ge').value).toBe('glosses');
-    expect(marked()).toEqual(['utt becomes', 'ge becomes']);
+    expect(marked()).toEqual(['utt becomes', 'wd becomes', 'mb becomes', 'ge becomes']);
     // The section of a row the assistant set has its mark on its header.
     expect(
       [...view.container.querySelectorAll('button[aria-expanded]')]
@@ -966,12 +987,12 @@ describe('the ELAN import with an assistant', () => {
     ).not.toBeNull();
     // One line for the pattern, its settings under the triangle, and the
     // model's sentence hidden, as it asks nothing.
-    expect(lineTexts()).toEqual(['Pattern 1: 2 tiers set.']);
-    expect(details()).toEqual(['utt → Sentences', 'ge → Glosses']);
+    expect(lineTexts()).toEqual(['Pattern 1: 4 tiers set.']);
+    expect(details()).toEqual(['utt → Sentences', 'wd → Words', 'mb → Morphemes', 'ge → Glosses']);
     expect(chat().textContent).not.toContain('The glosses are in English.');
     // A person's change takes the mark away, and the next request says so.
     await onSelect(becomes('ge'), 'onMorpheme');
-    expect(marked()).toEqual(['utt becomes']);
+    expect(marked()).toEqual(['utt becomes', 'wd becomes', 'mb becomes']);
     requests.answers.push((data) => ({
       say: 'Done.',
       asks: false,
@@ -1079,18 +1100,20 @@ describe('the ELAN import with an assistant', () => {
       asks: false,
       set: [
         { tier: tierId(data, 'utt'), becomes: 'sentences' },
+        { tier: tierId(data, 'wd'), becomes: 'words' },
+        { tier: tierId(data, 'mb'), becomes: 'morphemes' },
         { tier: tierId(data, 'ge'), becomes: 'glosses' },
       ],
       noticed: [],
     }));
     // Pattern 1 done, Pattern 3 goes out beside Pattern 2.
     await waitFor(() => requests.held.length === 3);
-    expect(lines()[0].slice(2)).toEqual(['done, 2 tiers set', '']);
-    // Pattern 2 sets nothing of its own, but utt and ge are its rows too:
+    expect(lines()[0].slice(2)).toEqual(['done, 4 tiers set', '']);
+    // Pattern 2 sets nothing of its own, but its four rows are its rows too:
     // set, as the chat says it.
     await answer(1, () => ({ say: '', asks: false, set: [], noticed: [] }));
-    await waitFor(() => lines()[1][2] === 'done, 2 tiers set');
-    expect(lines().map((l) => l[2])).toEqual(['done, 2 tiers set', 'done, 2 tiers set', 'waiting']);
+    await waitFor(() => lines()[1][2] === 'done, 4 tiers set');
+    expect(lines().map((l) => l[2])).toEqual(['done, 4 tiers set', 'done, 4 tiers set', 'waiting']);
     await answer(2, { unfilled: 'busy' });
     await waitFor(() => !waiting());
     expect(chat().textContent).toContain('No answer (busy): Pattern 3');
@@ -1133,6 +1156,8 @@ describe('the ELAN import with an assistant', () => {
       asks: false,
       set: [
         { tier: tierId(data, 'utt'), becomes: 'sentences' },
+        { tier: tierId(data, 'wd'), becomes: 'words' },
+        { tier: tierId(data, 'mb'), becomes: 'morphemes' },
         { tier: tierId(data, 'ge'), becomes: 'glosses' },
       ],
       noticed: [],
@@ -1146,10 +1171,10 @@ describe('the ELAN import with an assistant', () => {
     await waitFor(() => document.activeElement === tabNamed('Overview'));
     expect(runs()).toHaveLength(1);
     const [run] = runs();
-    // utt and ge are rows of both patterns: the setting is said where it
+    // The four are rows of both patterns: the setting is said where it
     // holds, and Pattern 2 is not said to have no change.
-    expect(lineTexts()).toEqual(['Patterns 1 and 2: 2 tiers set.']);
-    expect(details()).toEqual(['utt → Sentences', 'ge → Glosses']);
+    expect(lineTexts()).toEqual(['Patterns 1 and 2: 4 tiers set.']);
+    expect(details()).toEqual(['utt → Sentences', 'wd → Words', 'mb → Morphemes', 'ge → Glosses']);
     expect(run.textContent).not.toContain('The glosses are in English.');
     // The read over, the open tab has the focus.
     expect(document.activeElement).toBe(tabNamed('Overview'));
@@ -1168,12 +1193,18 @@ describe('the ELAN import with an assistant', () => {
       noticed: [],
     }));
     await open();
-    await waitFor(() => chat()?.textContent.includes('Pattern 1: 1 tier set.'));
+    await waitFor(() => chat()?.textContent.includes('Pattern 1: 3 tiers set.'));
     await reply('Glosses in ge, and no translation.');
     await waitFor(() => chat().textContent.includes('Done.'));
     expect(lineTexts()).toEqual(['Pattern 1: 2 tiers set.', 'Done.']);
     expect(details()).toEqual(['ge → Glosses', 'ft → Leave out']);
-    expect(marked().sort()).toEqual(['ft becomes', 'ge becomes', 'utt becomes']);
+    expect(marked().sort()).toEqual([
+      'ft becomes',
+      'ge becomes',
+      'mb becomes',
+      'utt becomes',
+      'wd becomes',
+    ]);
   });
 
   it('shows the sentence of a turn that asks something, though it set nothing', async () => {
@@ -1306,7 +1337,8 @@ describe('the ELAN import with an assistant', () => {
     });
     expect(Object.keys(again.schema.properties.set.properties)).toEqual([utt]);
     await waitFor(() => chat()?.textContent.includes('Pattern 1:'));
-    expect(lineTexts()).toEqual(['Pattern 1: 1 tier set.']);
+    // wd under the sentences is not set for the person: it waits.
+    expect(lineTexts()).toEqual(['Pattern 1: 1 tier set, 1 to choose.']);
   });
 
   it('asks once more about two tiers it gave one field, with why, then sets them back as they were', async () => {
@@ -1336,7 +1368,7 @@ describe('the ELAN import with an assistant', () => {
     expect(nameBox('ft').value).toBe('ft');
     expect(text()).not.toContain('one field');
     expect(view.container.querySelector('ul[aria-label="Tiers to change"]')).toBeNull();
-    expect(lineTexts()).toEqual(['Pattern 1: 1 tier set.']);
+    expect(lineTexts()).toEqual(['Pattern 1: 1 tier set, 1 to choose.']);
   });
 
   it('lets the assistant take the text of a tier of numbers from its words, said in the row and In Plaid at once', async () => {
@@ -1346,7 +1378,10 @@ describe('the ELAN import with an assistant', () => {
     requests.answers.push((data) => ({
       say: '',
       asks: false,
-      set: { [tierId(data, 'utt')]: { becomes: 'sentences', textFromWords: true } },
+      set: {
+        [tierId(data, 'utt')]: { becomes: 'sentences', textFromWords: true },
+        [tierId(data, 'wd')]: { becomes: 'words' },
+      },
       noticed: [],
     }));
     await open([new File([numbered], 'a.eaf')], { pick: {} });
@@ -1356,7 +1391,7 @@ describe('the ELAN import with an assistant', () => {
     await waitFor(() => textFrom()?.value === 'words');
     expect(textFrom().value).toBe('words');
     await waitFor(() => preview().textContent.includes('amigos'));
-    expect(details()).toEqual(['utt → Sentences', 'utt: text from the words']);
+    expect(details()).toEqual(['utt → Sentences', 'wd → Words', 'utt: text from the words']);
   });
 
   it('says why there is no answer where the service says it', async () => {

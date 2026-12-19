@@ -365,6 +365,27 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     row?.querySelector('select')?.focus();
   };
   useEffect(focusChoice, [tab]);
+  // A row not chosen once chosen hands the focus to the next row not chosen
+  // below it, so the few picks of a file go one after another.
+  const chosenFrom = useRef(null);
+  const onRow = (key, value) => {
+    const was = rows.find((r) => r.key === key)?.becomes;
+    if (was == null && value.becomes != null) chosenFrom.current = key;
+    tbl.setRow(key, value);
+  };
+  useEffect(() => {
+    const key = chosenFrom.current;
+    if (!key) return;
+    chosenFrom.current = null;
+    const els = [...(tableRef.current?.querySelectorAll('[data-row-key]') ?? [])];
+    const at = els.findIndex((el) => el.dataset.rowKey === key);
+    if (at < 0) return;
+    const next = els
+      .slice(at + 1)
+      .map((el) => el.querySelector('select[data-becomes]'))
+      .find((sel) => sel && !sel.disabled && sel.value === '');
+    next?.focus();
+  }, [tbl.table]);
   const toChoose = (g) => {
     focusRow.current = g.rows[0];
     const to = structureTab(g.index - 1);
@@ -814,7 +835,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               disabled={!editable}
               onFile={(name) => setView({ file: name, index: null })}
               onIndex={(i) => setView({ file: fileName, index: i })}
-              onRow={tbl.setRow}
+              onRow={onRow}
               onPoint={point}
               onJump={jump}
             />

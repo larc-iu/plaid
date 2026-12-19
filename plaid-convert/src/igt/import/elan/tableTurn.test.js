@@ -52,11 +52,19 @@ const tableOf = (files) =>
     startTable({
       fields: { Sentence: ['Translation'], Word: [], Morpheme: [] },
       entryFields: ['pos', 'definition'],
+      // The words and morphemes as an earlier import set them: nothing
+      // presets them.
       priorTiers: () => ({
         tx: ['sentences'],
         'tx@A': ['sentences'],
         'tx@B': ['sentences'],
         AvisSam: ['sentences'],
+        wd: ['words'],
+        'wd@A': ['words'],
+        'wd@B': ['words'],
+        mb: ['morphemes'],
+        'mb@A': ['morphemes'],
+        'mb@B': ['morphemes'],
       }),
     }),
     files.map(([name, text]) => readEaf(text, name, { structural: true })),
@@ -422,8 +430,8 @@ describe('an answer', () => {
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utterance" TIME_ALIGNABLE="true" CONSTRAINTS="Time_Subdivision"/>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
 </ANNOTATION_DOCUMENT>`;
-    const t = tableOf([['a.eaf', text]]);
-    expect(row(t, 'utt').becomes).toBe(B.WORDS);
+    let t = tableOf([['a.eaf', text]]);
+    t = setRow(t, row(t, 'utt').key, { becomes: B.WORDS });
     const r = turnRequest(t);
     // Possible once utt is the sentences, not where it is the words.
     expect(row(t, 'free trans').choices).not.toContain(B.ON_SENTENCE);

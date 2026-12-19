@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
 import { emptySession, sessionBuild, sessionProblems, TEXT_FROM } from './session.js';
-import { adoptBatch, setName, setRole, setTextFrom } from '../../../../test/elanRoles.js';
+import {
+  adoptBatch,
+  setName,
+  setRole,
+  setTextFrom,
+  withSpine,
+} from '../../../../test/elanRoles.js';
 import { nodeLabel, ROLES } from './schema.js';
 import { addFiles, BECOMES, BY, rowsOf, setRow, startTable, tableSession } from './table.js';
 
@@ -10,7 +16,7 @@ const tableWith = (text, name) => {
   let t = addFiles(startTable(), [readEaf(text, name)]);
   const tx = rowsOf(t).find((r) => r.label === 'tx' && !r.parentKey);
   t = setRow(t, tx.key, { becomes: BECOMES.SENTENCES }, { by: BY.ASSISTANT });
-  return t;
+  return withSpine(t);
 };
 import { english } from '../../../../test/english.js';
 

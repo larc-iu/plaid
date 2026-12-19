@@ -39,7 +39,7 @@ const eaf = ({
 
 // The turns: the tiers are t1 (tx), t2 (wd) and t3 (ft or free) in each
 // request, and `set` is keyed by them. The first read sets t1, the
-// sentences, which the import leaves not chosen. Each answer has every
+// sentences, and t2, the words, which the import leaves not chosen. Each answer has every
 // property the page's schema requires, as the service checks it against the
 // schema and asks again on a mismatch: `asks` true where `say` is a
 // question, `noticed` empty unless given. Two patterns are read at once, so
@@ -59,7 +59,7 @@ const answer = (args) => ({
 const SCRIPT = [
   answer({
     say: 'Is “hi friends” worth keeping?',
-    set: { t1: { becomes: 'sentences' }, t3: { becomes: 'leave out' } },
+    set: { t1: { becomes: 'sentences' }, t2: { becomes: 'words' }, t3: { becomes: 'leave out' } },
   }),
   answer({
     say: 'Then “hi friends” goes in Translation.',
@@ -76,7 +76,7 @@ const TWO_KINDS = [
     when: has('a.eaf', '!Keep it'),
     ...answer({
       say: 'Is “hi friends” worth keeping?',
-      set: { t1: { becomes: 'sentences' }, t3: { becomes: 'leave out' } },
+      set: { t1: { becomes: 'sentences' }, t2: { becomes: 'words' }, t3: { becomes: 'leave out' } },
     }),
   },
   {
@@ -85,6 +85,7 @@ const TWO_KINDS = [
       say: '“bye friends” goes in Translation.',
       set: {
         t1: { becomes: 'sentences' },
+        t2: { becomes: 'words' },
         t3: { becomes: 'on every sentence', name: 'Translation' },
       },
     }),
@@ -105,6 +106,7 @@ const NOTICED = [
     say: 'Does the sentence look right?',
     set: {
       t1: { becomes: 'sentences' },
+      t2: { becomes: 'words' },
       t3: { becomes: 'on every sentence', name: 'Translation' },
     },
     noticed: [{ what: 'Pause marks stand as words', example: '<p:>' }],
@@ -116,7 +118,7 @@ const NOTICED_TWO = ['a.eaf', 'b.eaf'].map((name) => ({
   when: has(name),
   ...answer({
     say: 'Does the sentence look right?',
-    set: { t1: { becomes: 'sentences' }, t3: { becomes: 'leave out' } },
+    set: { t1: { becomes: 'sentences' }, t2: { becomes: 'words' }, t3: { becomes: 'leave out' } },
     noticed: [
       { what: 'Pause marks stand as words', example: '<p:>' },
       { what: `Odd in ${name}`, example: name },
@@ -175,15 +177,16 @@ test('the assistant sets the ELAN import’s rows from its chat, a reply making 
     });
     // What the turn set, one line, the settings under its triangle, then its
     // words, as they ask something.
-    await expect(chat).toContainText('Pattern 1: 2 tiers set.');
-    await chat.getByText('Pattern 1: 2 tiers set.').click();
+    await expect(chat).toContainText('Pattern 1: 3 tiers set.');
+    await chat.getByText('Pattern 1: 3 tiers set.').click();
     await expect(chat.getByText('tx → Sentences', { exact: true })).toBeVisible();
+    await expect(chat.getByText('wd → Words', { exact: true })).toBeVisible();
     await expect(chat.getByText('ft → Leave out', { exact: true })).toBeVisible();
     // The row, set and marked, the person's to change.
     // Left out after the table was shown, it stays in its place.
     await expect(becomes(page, 'ft')).toHaveValue('out');
     await expect(becomes(page, 'ft')).toBeEnabled();
-    await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(2);
+    await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(3);
     const preview = page.getByRole('region', { name: 'In Plaid' });
     await expect(preview.getByText('amigos', { exact: true })).toBeVisible();
     await expect(preview.getByText('hi friends')).toHaveCount(0);
@@ -266,9 +269,9 @@ test('the assistant takes two kinds of file one after the other with no click, a
     await expect(chat.getByText('Is “hi friends” worth keeping?')).toBeVisible({
       timeout: 60_000,
     });
-    await expect(chat).toContainText('Pattern 1: 2 tiers set.');
-    // tx is a row of both: Pattern 2 sets it too, or finds it set.
-    await expect(chat).toContainText(/Pattern 2: [12] tiers? set\./);
+    await expect(chat).toContainText('Pattern 1: 3 tiers set.');
+    // tx and wd are rows of both: Pattern 2 sets them too, or finds them set.
+    await expect(chat).toContainText(/Pattern 2: [1-3] tiers? set\./);
     await expect(chat.getByText('“bye friends” goes in Translation.')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Import/ })).toBeEnabled();
     await shoot(page, '6-after-turns');
@@ -287,8 +290,8 @@ test('the assistant takes two kinds of file one after the other with no click, a
     await expect(chat.getByLabel('Reply')).toBeEnabled();
     await expect(chat.getByLabel('Reply')).toBeFocused();
     await expect(becomes(page, 'free')).toHaveValue('out');
-    // Only tx, the assistant's, keeps its mark in b.eaf's tab.
-    await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(1);
+    // Only tx and wd, the assistant's, keep their marks in b.eaf's tab.
+    await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(2);
     await openTab(page.locator('[role="tab"][title="a.eaf"]'));
     await expect(becomes(page, 'ft')).toHaveValue('onSentence');
     await expect(fieldName(page, 'ft')).toHaveValue('Translation');
@@ -430,7 +433,10 @@ const SLOW = { wait: 1500, pace: 700, pieces: 6 };
 const LIVE = [
   {
     when: has('a.eaf'),
-    ...answer({ say: '', set: { t1: { becomes: 'sentences' }, t3: { becomes: 'leave out' } } }),
+    ...answer({
+      say: '',
+      set: { t1: { becomes: 'sentences' }, t2: { becomes: 'words' }, t3: { becomes: 'leave out' } },
+    }),
   },
   { when: has('b.eaf'), content: 'Hmm.' },
   {
@@ -486,18 +492,18 @@ test('while the assistant first reads, each pattern says how far its turn is, li
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     const waiting = page.locator('section[aria-label="Assistant"][aria-busy]');
     const state = (n) => waiting.locator(`li[data-structure="${n}"] > span:nth-child(3)`);
-    await expect(state(1)).toHaveText('done, 2 tiers set', { timeout: 60_000 });
+    await expect(state(1)).toHaveText('done, 3 tiers set', { timeout: 60_000 });
     await expect(
       waiting.getByText(
         'The assistant is inspecting your files and choosing a place in Plaid for each tier. You will review its choices next.',
       ),
     ).toBeVisible();
-    // Words and no setting: never "no answer". tx, set by the first, is a
-    // row of the second too.
-    await expect(state(2)).toHaveText('done, 1 tier set', { timeout: 30_000 });
+    // Words and no setting: never "no answer". tx and wd, set by the first,
+    // are rows of the second too.
+    await expect(state(2)).toHaveText('done, 2 tiers set', { timeout: 30_000 });
     await expect(state(3)).toHaveText('sent, no reply yet', { timeout: 30_000 });
     // Two at a time: the fourth goes out beside the third.
-    await expect(state(4)).toHaveText('done, 2 tiers set', { timeout: 30_000 });
+    await expect(state(4)).toHaveText('done, 3 tiers set', { timeout: 30_000 });
     await shoot(page, 'live-1-sent');
     await expect(state(3)).toHaveText(/^thinking, \d+ characters$/);
     await expect(waiting.getByRole('status')).toHaveText('Pattern 3: thinking');

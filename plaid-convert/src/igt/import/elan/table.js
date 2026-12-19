@@ -253,17 +253,13 @@ function placeUnder(byKey, row, becomes, onSentences) {
   return { choices: [B.OUT], why: underField ? LEFT_OUT.UNDER_FIELD : LEFT_OUT.NOT_UNDER };
 }
 
-const SUBDIVISIONS = new Set(['Symbolic_Subdivision', 'Time_Subdivision']);
-
 // What a row starts as from what the files state alone, or null where that
 // says nothing (not chosen): a tier with no annotations, or under a tier
-// left out, is left out. A subtitle file's cues are its sentences. Under
-// the sentences their one subdivision is the words, and under the words
-// their one subdivision the morphemes. A one-to-one tier is a value at its
-// level. Every other top tier with annotations, a second subdivision, a
-// tier in time inside its parent and anything else is for a person or an
-// assistant to set.
-function structuralOf(row, choices, becomes, subdivisions, subtitles) {
+// left out, is left out. A subtitle file's cues are its sentences. A
+// one-to-one tier is a value at its level. Every other tier with
+// annotations, the words and the morphemes among them, is for a person or
+// an assistant to set.
+function structuralOf(row, choices, becomes, subtitles) {
   if (choices.length === 1) return choices[0];
   if (!row.annotationCount) return B.OUT;
   if (!row.parentKey) {
@@ -274,10 +270,8 @@ function structuralOf(row, choices, becomes, subdivisions, subtitles) {
   if (row.stereotype === 'Symbolic_Association') {
     return choices.find((c) => SCOPE_OF[c] && c !== B.GLOSSES && c !== B.ENTRY) ?? null;
   }
-  const spine = parent === B.SENTENCES ? B.WORDS : parent === B.WORDS ? B.MORPHEMES : null;
-  if (spine && SUBDIVISIONS.has(row.stereotype) && choices.includes(spine) && subdivisions === 1) {
-    return spine;
-  }
+  // Nothing under the sentences is preset as the words or the morphemes
+  // (the owner's ruling of 2026-12-19): a person or the assistant chooses.
   return null;
 }
 
@@ -422,20 +416,6 @@ export function rowsOf(t) {
       },
     ]),
   );
-  // How many subdivisions with annotations each row has under it, the most
-  // in any one set of files (a set's files have the same tiers): `wd` in
-  // one set and `words` in another are each that set's one.
-  const subdivisionsUnder = new Map();
-  for (const g of s.comparison?.groups ?? []) {
-    const count = new Map();
-    for (const n of g.nodes) {
-      if (!n.parentKey || !n.annotationCount || !SUBDIVISIONS.has(n.stereotype)) continue;
-      const parent = g.rowOf.get(n.parentKey);
-      count.set(parent, (count.get(parent) ?? 0) + 1);
-    }
-    for (const [k, n] of count)
-      subdivisionsUnder.set(k, Math.max(n, subdivisionsUnder.get(k) ?? 0));
-  }
   const labels = shownLabels(nodes);
   const out = nodes.map((row) => {
     const underAboveOn =
@@ -457,9 +437,7 @@ export function rowsOf(t) {
     // offers it: a second import lands on the same fields.
     const prior = priorOf(row);
     const fromPrior = prior && choices.includes(prior[0]) ? prior : null;
-    const preset = fromPrior
-      ? fromPrior[0]
-      : structuralOf(row, choices, becomes, subdivisionsUnder.get(row.parentKey) ?? 0, subtitles);
+    const preset = fromPrior ? fromPrior[0] : structuralOf(row, choices, becomes, subtitles);
     const named = fromPrior?.[1] || tierFieldName(row);
     const given = t.set[row.key];
     // A row set by hand keeps what it was in its menu: choosing it again
@@ -652,7 +630,10 @@ export function setRoles(t, roles, names = {}) {
         `"${key}" (${label}) cannot be ${role} where it sits. It can be ${can.join(', ')}.`,
       );
     }
-    if (role == null && (names[key] == null || becomes == null)) continue;
+    // Null is no answer: a row not chosen, or under one not chosen, stays
+    // so through describe's loop. A name alone renames a field the files'
+    // structure set.
+    if (role == null && (names[key] == null || !NAMED.has(becomes))) continue;
     t = setRow(t, key, { becomes, name: names[key] ?? undefined }, { by: BY.ASSISTANT });
   }
   return t;

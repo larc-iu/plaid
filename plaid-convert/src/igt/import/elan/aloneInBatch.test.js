@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
 import { sessionBuild, sessionProblems } from './session.js';
+import { withSpine } from '../../../../test/elanRoles.js';
 import {
   addFiles,
   BECOMES,
@@ -719,7 +720,7 @@ describe('a file in a batch', () => {
   });
 
   it('keeps the morphemes and glosses of a file whose speakers’ tiers differ in type', () => {
-    const t = pick(tableOf(['plain.eaf', 'mixed-types.eaf']), { tx: B.SENTENCES });
+    const t = withSpine(pick(tableOf(['plain.eaf', 'mixed-types.eaf']), { tx: B.SENTENCES }));
     const d = defaultsIn(t, 'mixed-types.eaf');
     expect(d['mb@A'][0]).toBe('morphemes');
     expect(d['mb@B'][0]).toBe('morphemes');
@@ -729,6 +730,8 @@ describe('a file in a batch', () => {
     let t = tableOf(['tx-ab.eaf']);
     expect([row(t, 'tx-A').becomes, row(t, 'tx-B').becomes]).toEqual([null, null]);
     t = pick(t, { 'tx-A': B.SENTENCES, 'tx-B': B.SENTENCES });
+    expect(row(t, 'wd-B').becomes).toBeNull();
+    t = withSpine(t);
     expect(row(t, 'wd-B').becomes).toBe(B.WORDS);
     expect(documentIn(t, 'tx-ab.eaf').sentences).toHaveLength(4);
   });
@@ -962,7 +965,7 @@ describe('a file in a batch', () => {
   });
 
   it('keeps a row’s previous choice in its menu, so one step undoes one step', () => {
-    const t0 = pick(tableOf(['ref-doreco.eaf']), { ref: B.SENTENCES });
+    const t0 = pick(tableOf(['ref-doreco.eaf']), { ref: B.SENTENCES, wd: B.WORDS });
     const wd = row(t0, 'wd');
     let t = setRow(t0, wd.key, { becomes: B.SENTENCES });
     expect(row(t, 'wd').choices).toContain(wd.becomes ?? B.OUT);

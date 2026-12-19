@@ -210,17 +210,16 @@ The ELAN, TextGrid and subtitle imports ask `roles` and `fieldNames` once
 for all the files, one item a tier. Nothing in the files is guessed. A
 tier's `roles` value is null, not chosen, unless what the files state sets
 it: a tier with no annotations, or under a tier left out, is left out
-(`"off"`), and a subtitle file's cues are the sentences. Under a tier given
-the sentences, its one subdivision with annotations is the words, under the
-words their one subdivision the morphemes, and a one-to-one tier
-(Symbolic_Association) is a field of the sentence, word or morpheme it hangs
-from. Every other tier, every top tier of an ELAN file or a TextGrid among
-them, waits for an answer: its options are null and every role. While any
+(`"off"`), a subtitle file's cues are the sentences, and a one-to-one tier
+(Symbolic_Association) under a tier given the sentences, the words or the
+morphemes is a field of it. Every other tier, the words and morphemes
+included and every top tier of an ELAN file or a TextGrid among them, waits
+for an answer: its options are null and every role. While any
 tier is not chosen, `problems` holds one line naming each such tier with its
 key and saying how to answer, as `{"roles": {"value": {":utterance":
 "utterance"}}}`, and `convert` refuses with that line. There is no default.
-A tier answered for the sentences then sets what its structure sets under
-it. A TextGrid states no tree, so each of its tiers is a top tier, and
+A tier answered for the sentences, words or morphemes then sets the
+one-to-one tiers under it as fields. A TextGrid states no tree, so each of its tiers is a top tier, and
 what a tier may be follows from the answers given for the others, by
 times alone and per speaker. Once a tier is answered `"utterance"`, a tier
 whose every interval lies inside its intervals may be `"word"` or

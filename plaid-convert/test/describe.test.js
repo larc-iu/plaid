@@ -164,11 +164,11 @@ group('an answer not on offer is refused in a sentence', () => {
     refuses('lexicon', { header: { value: 'yes' } }, /"yes" is not true or false/));
   it('a mapping the import refuses', async () => {
     const choices = { roles: { value: { ':utterance': ROLES.OFF } } };
-    const described = await describe(ALL().eaf, { from: 'eaf', choices: answered('eaf', choices) });
+    const described = await describe(ALL().eaf, { from: 'eaf', choices });
     expect(described.problems.length).toBeGreaterThan(0);
-    await expect(
-      convert(ALL().eaf, { from: 'eaf', to: 'elan', choices: answered('eaf', choices) }),
-    ).rejects.toThrow(/sentences/);
+    await expect(convert(ALL().eaf, { from: 'eaf', to: 'elan', choices })).rejects.toThrow(
+      /sentences/,
+    );
   });
 });
 
@@ -195,7 +195,8 @@ group('tiers nothing in the files sets', () => {
     await expect(convert(files, { from: 'eaf', to: 'plaintext' })).rejects.toThrow(
       /Choose what each of these tiers becomes.*\n {2}"A" \(":utterance"\)\n.*\n {2}"ft" \(":utterance\/ft:ft"\)$/s,
     );
-    // The sentences answered, what ELAN's types state sets the rest.
+    // The sentences, words and morphemes answered, what ELAN's types state
+    // sets the rest.
     const after = await describe(files, { from: 'eaf', choices: answered('eaf') });
     expect(after.problems).toEqual([]);
     expect(after.choices.roles.value).toEqual({
@@ -210,12 +211,30 @@ group('tiers nothing in the files sets', () => {
   it('eaf: takes the file describe printed back with one value changed, the rest still null', async () => {
     const files = ALL().eaf;
     const described = await describe(files, { from: 'eaf' });
-    // A null given back is no answer: what the structure sets fills it.
+    // A null given back is no answer: a tier under one not chosen stays
+    // null through the loop, never "off", and the refusal names it.
     const back = changed(described, { roles: { ':utterance': ROLES.UTTERANCE } });
     const after = await describe(files, { from: 'eaf', choices: back });
-    expect(after.problems).toEqual([]);
-    expect(after.choices.roles.value[':utterance/wd:wd']).toBe(ROLES.WORD);
-    const out = await convert(files, { from: 'eaf', to: 'plaintext', choices: back });
+    const waiting = {
+      ':utterance': ROLES.UTTERANCE,
+      ':utterance/wd:wd': null,
+      ':utterance/wd:wd/mb:mb': null,
+      ':utterance/wd:wd/mb:mb/ge:ge': null,
+      ':utterance/ft:ft': ROLES.SENTENCE_FIELD,
+    };
+    expect(after.choices.roles.value).toEqual(waiting);
+    expect(after.problems[0]).toContain('":utterance/wd:wd"');
+    const again = await describe(files, { from: 'eaf', choices: after.choices });
+    expect(again.choices.roles.value).toEqual(waiting);
+    // The words and morphemes answered in that file: the gloss tier is the
+    // morphemes' field, as the files' structure sets it.
+    const done = changed(again, {
+      roles: { ':utterance/wd:wd': ROLES.WORD, ':utterance/wd:wd/mb:mb': ROLES.MORPHEME },
+    });
+    const last = await describe(files, { from: 'eaf', choices: done });
+    expect(last.problems).toEqual([]);
+    expect(last.choices.roles.value[':utterance/wd:wd/mb:mb/ge:ge']).toBe(ROLES.MORPH_FIELD);
+    const out = await convert(files, { from: 'eaf', to: 'plaintext', choices: done });
     expect(textOf(out)).toMatch(/\S/);
   });
 

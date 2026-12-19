@@ -47,21 +47,29 @@ export const chooseFiles = async (page, files) => {
 
 /**
  * Go on from the files to the one screen of tiers, and set the tiers of
- * `sentences` to Sentences where they are not chosen, as a person does: the
- * import sets only what ELAN states, never which tier holds the sentences.
+ * `sentences` to Sentences, then those of `spine` as it says (the words and
+ * the morphemes), where they are not chosen, as a person does: the import
+ * sets only what ELAN states, never which tier holds the sentences, the
+ * words or the morphemes.
  */
-export const toTable = async (page, sentences = ['tx']) => {
+export const toTable = async (
+  page,
+  sentences = ['tx'],
+  spine = { wd: 'words', mb: 'morphemes' },
+) => {
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(page.getByRole('region', { name: 'In ELAN', exact: true })).toBeVisible();
-  await chooseSentences(page, sentences);
+  await choose(page, [...sentences.map((tier) => [tier, 'sentences']), ...Object.entries(spine)]);
 };
 
-/** Each tier of `tiers` not chosen yet set to Sentences. */
-const chooseSentences = async (page, tiers) => {
-  for (const tier of tiers) {
-    const menu = becomes(page, tier);
-    if ((await menu.count()) && (await menu.inputValue()) === '') {
-      await menu.selectOption('sentences');
+/** Each tier of `settings`, `[tier, becomes]`, not chosen yet set so. */
+export const choose = async (page, settings) => {
+  for (const [tier, value] of settings) {
+    // Every row of that name drawn, where its place offers the setting.
+    for (const menu of await becomes(page, tier).all()) {
+      if ((await menu.inputValue()) !== '') continue;
+      if (!(await menu.locator(`option[value="${value}"]`).count())) continue;
+      await menu.selectOption(value);
     }
   }
 };

@@ -699,7 +699,14 @@ describe('the package with files that differ', () => {
       expect.stringMatching(/^Choose what each of these tiers becomes/),
     ]);
     const sentences = {
-      roles: { value: { 'Phrase:utt': ROLES.UTTERANCE, 'utterance:utt': ROLES.UTTERANCE } },
+      roles: {
+        value: {
+          'Phrase:utt': ROLES.UTTERANCE,
+          'utterance:utt': ROLES.UTTERANCE,
+          'Phrase:utt/wd:words': ROLES.WORD,
+          'utterance:utt/wd:words': ROLES.WORD,
+        },
+      },
     };
     const described = await describeImport(files(), given({ from: 'eaf', choices: sentences }));
     expect(described.problems).toEqual([]);
@@ -731,7 +738,13 @@ describe('the package with files that differ', () => {
 
   it('answers each row on its own', async () => {
     const choices = {
-      roles: { value: { 'Phrase:utt': ROLES.UTTERANCE, 'utterance:utt': ROLES.OFF } },
+      roles: {
+        value: {
+          'Phrase:utt': ROLES.UTTERANCE,
+          'Phrase:utt/wd:words': ROLES.WORD,
+          'utterance:utt': ROLES.OFF,
+        },
+      },
     };
     const described = await describeImport(files(), given({ from: 'eaf', choices }));
     // What hangs under a tier left out is left out.

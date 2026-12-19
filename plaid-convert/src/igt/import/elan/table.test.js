@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
 import { emptySession, sessionBuild, sessionProblems, TEXT_FROM } from './session.js';
-import { adoptBatch, setRole } from '../../../../test/elanRoles.js';
+import { adoptBatch, setRole, withSpine } from '../../../../test/elanRoles.js';
 import { readTextGrid } from './readTextGrid.js';
 import { buildElanBatch } from './buildDocuments.js';
 import { nodeLabel, ROLES } from './schema.js';
@@ -56,7 +56,7 @@ ${extra}
 const media = { byFile: new Map(), tracks: new Map() };
 // The files' table with the top rows named in `sentences` set to Sentences
 // by a person, as the table sets no top tier itself.
-const tableOf = (files, { sentences = ['tx'], ...options } = {}) => {
+const tableOf = (files, { sentences = ['tx'], spine = true, ...options } = {}) => {
   let t = addFiles(
     startTable({ schema: { skipEmptyTiers: true }, ...options }),
     files.map(([name, text]) => readEaf(text, name, { structural: true })),
@@ -66,13 +66,13 @@ const tableOf = (files, { sentences = ['tx'], ...options } = {}) => {
       t = setRow(t, r.key, { becomes: B.SENTENCES }, { by: BY.ASSISTANT });
     }
   }
-  return t;
+  return spine ? withSpine(t) : t;
 };
 const row = (t, label) => rowsOf(t).find((r) => r.label === label);
 const keyOf = (t, label) => row(t, label).key;
 
 describe('the rows', () => {
-  it('start not chosen at the top, and below the sentences as ELAN states, never as glosses or entry fields', () => {
+  it('start not chosen at the top and below the sentences, a one-to-one tier a value at its level, never glosses or entry fields', () => {
     const open = tableOf([['a.eaf', eaf()]], { sentences: [] });
     expect(rowsOf(open).map((r) => [r.label, r.becomes])).toEqual([
       ['tx', null],
@@ -84,6 +84,18 @@ describe('the rows', () => {
       ['nt', B.OUT],
     ]);
     expect(row(open, 'wd').why).toBe(LEFT_OUT.NOT_UNDER);
+    // Nothing under the sentences is preset as the words or the morphemes.
+    const bare = tableOf([['a.eaf', eaf()]], { spine: false });
+    expect(rowsOf(bare).map((r) => [r.label, r.becomes])).toEqual([
+      ['tx', B.SENTENCES],
+      ['wd', null],
+      ['mb', B.OUT],
+      ['gl', B.OUT],
+      ['ps', B.OUT],
+      ['ft', B.ON_SENTENCE],
+      ['nt', B.OUT],
+    ]);
+    // Once a person sets them, a one-to-one tier is a value at its level.
     const t = tableOf([['a.eaf', eaf()]]);
     expect(rowsOf(t).map((r) => [r.label, r.becomes, r.name])).toEqual([
       ['tx', B.SENTENCES, null],
@@ -95,7 +107,9 @@ describe('the rows', () => {
       ['nt', B.OUT, null],
     ]);
     expect(row(t, 'nt').why).toBe(LEFT_OUT.EMPTY);
-    expect(rowsOf(t).every((r) => r.by === null || r.label === 'tx')).toBe(true);
+    expect(rowsOf(t).every((r) => r.by === null || ['tx', 'wd', 'mb'].includes(r.label))).toBe(
+      true,
+    );
   });
 
   it('never set a tier of signs inside the sentences to Times only, so each sentence keeps its own times', () => {
@@ -648,6 +662,8 @@ describe('a top tier of one span over the recording', () => {
     // The span above them is no value of each: left out, and why.
     expect(row(t, 'span').choices).toEqual([B.OUT]);
     expect(row(t, 'span').why).toBe(LEFT_OUT.ABOVE);
+    expect(row(t, 'wd').becomes).toBeNull();
+    t = withSpine(t);
     expect(row(t, 'wd').becomes).toBe(B.WORDS);
     expect(row(t, 'free trans').choices).toContain(B.ON_SENTENCE);
     t = setRow(t, keyOf(t, 'free trans'), { becomes: B.ON_SENTENCE, name: 'Translation' });
