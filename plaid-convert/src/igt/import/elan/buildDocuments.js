@@ -53,6 +53,7 @@ import { chainOrder, isAlignableStereotype, stereotypeOf } from './readEaf.js';
 import {
   ELAN_FIELD_NAMES_PROPERTY,
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
+  ELAN_NO_WORDS_PROPERTY,
 } from '../../domain/elanFieldNames.js';
 import {
   DEFAULT_IGNORED_TOKENS,
@@ -150,6 +151,7 @@ const INTERNAL_PROPERTIES = new Set([
   'URN',
   ELAN_FIELD_NAMES_PROPERTY,
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
+  ELAN_NO_WORDS_PROPERTY,
 ]);
 
 /**
@@ -1646,7 +1648,8 @@ function buildGroup(files, nodes, roles, options = {}) {
     for (const w of tiersOfNodes(eaf, wordNodes)) {
       // An empty word tier changes nothing in its file: the words are made
       // from the text, as in a file with no word tier (the owner's rule J).
-      if (!w.annotations.length) continue;
+      // Our own export of a document with no words says so (noWords).
+      if (!w.annotations.length && !eaf.noWords) continue;
       let up = w.parentRef ? tierById.get(w.parentRef) : null;
       for (let guard = 0; up && guard < 50; guard += 1) {
         underWords.add(up.id);

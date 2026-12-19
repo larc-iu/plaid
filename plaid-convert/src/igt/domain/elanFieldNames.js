@@ -20,6 +20,13 @@ export const ELAN_FIELD_NAMES_PROPERTY = 'plaid-igt:fieldNames';
 // the export wrote (arePlaceholderTimes).
 export const ELAN_PLACEHOLDER_TIMES_PROPERTY = 'plaid-igt:placeholderTimes';
 
+// "true" when the exporter wrote a document of sentences with no word at all
+// (an untokenized document). Its Word tier is then empty on purpose, and the
+// import keeps the document without words. An empty Word tier in any other
+// file changes nothing in that file: its words come from the text (the
+// owner's rule J, buildDocuments.js).
+export const ELAN_NO_WORDS_PROPERTY = 'plaid-igt:noWords';
+
 // Each sentence's span in a document with no time at all, in milliseconds.
 const PLACEHOLDER_MS = 2000;
 

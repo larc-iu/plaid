@@ -25,6 +25,7 @@ import { SaxesParser } from 'saxes';
 import {
   ELAN_FIELD_NAMES_PROPERTY,
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
+  ELAN_NO_WORDS_PROPERTY,
   arePlaceholderTimes,
   readElanFieldNames,
 } from '../../domain/elanFieldNames.js';
@@ -397,6 +398,9 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     // The file carries our exporter's placeholder mark and its times are still
     // all the export's, so they were dropped.
     placeholderTimes,
+    // Our exporter wrote a document with no words: its empty Word tier
+    // means no words, not words from the text.
+    noWords: properties[ELAN_NO_WORDS_PROPERTY] === 'true',
     // How many annotations name a time slot the file does not have.
     missingSlots,
     // The later tiers of an id an earlier one has, `{id, values}`.

@@ -78,6 +78,7 @@ import { mediaTypeForName } from '../domain/media/mediaTypes.js';
 import {
   ELAN_FIELD_NAMES_PROPERTY,
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
+  ELAN_NO_WORDS_PROPERTY,
   placeholderSpan,
   writeElanFieldNames,
 } from '../domain/elanFieldNames.js';
@@ -616,7 +617,12 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
   for (const [key, value] of Object.entries(userMetadata(docData.metadata))) {
     if (value === null || value === undefined || value === '') continue;
     if (key === MEDIA_FILE_FIELD && docData.mediaUrl) continue;
-    if (key === ELAN_FIELD_NAMES_PROPERTY || key === ELAN_PLACEHOLDER_TIMES_PROPERTY) continue;
+    if (
+      key === ELAN_FIELD_NAMES_PROPERTY ||
+      key === ELAN_PLACEHOLDER_TIMES_PROPERTY ||
+      key === ELAN_NO_WORDS_PROPERTY
+    )
+      continue;
     header.push(`    <PROPERTY NAME="${xmlEscape(key)}">${xmlEscape(value)}</PROPERTY>`);
   }
   const renamedFields = writeElanFieldNames(fieldOfTier);
@@ -627,6 +633,9 @@ export function buildEafDocument(igtDoc, options = {}, context = {}) {
   }
   if (model.placeholder) {
     header.push(`    <PROPERTY NAME="${ELAN_PLACEHOLDER_TIMES_PROPERTY}">true</PROPERTY>`);
+  }
+  if (model.sentences.length && model.sentences.every((s) => !s.words.length)) {
+    header.push(`    <PROPERTY NAME="${ELAN_NO_WORDS_PROPERTY}">true</PROPERTY>`);
   }
   header.push('  </HEADER>');
 

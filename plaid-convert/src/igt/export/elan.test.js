@@ -14,6 +14,7 @@ import {
 import {
   ELAN_FIELD_NAMES_PROPERTY,
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
+  ELAN_NO_WORDS_PROPERTY,
 } from '../domain/elanFieldNames.js';
 import { readEaf } from '../import/elan/readEaf.js';
 import { readMorphForm } from '../import/elan/buildDocuments.js';
@@ -413,6 +414,22 @@ describe('time alignment', () => {
         expect(sentenceSpans(dom)).toHaveLength(3);
       }
     }
+  });
+
+  it('marks a document of sentences with no word, so its empty Word tier reads back as no words', () => {
+    const words = twoSentenceDoc();
+    expect(withAttr(build(words, OPTIONS), 'PROPERTY', 'NAME', ELAN_NO_WORDS_PROPERTY)).toBeNull();
+    expect(readEaf(buildEafDocument(words, OPTIONS, CONTEXT), 'a.eaf').noWords).toBe(false);
+    const none = {
+      ...words,
+      sortedSentences: words.sortedSentences.map((s) =>
+        makeSentence({ begin: s.begin, end: s.end, tokens: [] }),
+      ),
+    };
+    expect(
+      withAttr(build(none, OPTIONS), 'PROPERTY', 'NAME', ELAN_NO_WORDS_PROPERTY).textContent,
+    ).toBe('true');
+    expect(readEaf(buildEafDocument(none, OPTIONS, CONTEXT), 'b.eaf').noWords).toBe(true);
   });
 
   it('reads placeholder times back as no times, and real times as they are', () => {
