@@ -55,9 +55,9 @@ const Tabs = React.forwardRef(({ value, onValueChange, guard, ...props }, ref) =
 });
 Tabs.displayName = TabsPrimitive.Root.displayName;
 
-// The width of the edge fade (scrollEdges.js) in pixels, for scrolling a tab
-// clear of it.
-const fadePx = () => 2 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+// The width of the edge fade and the chevron under it (scrollEdges.js, 2rem
+// and 1.5rem) in pixels, for scrolling a tab clear of both.
+const fadePx = () => 3.5 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
 
 // A tab strip that does not fit SCROLLS, and keeps the tab you are on in
 // sight. It used to be an inline-flex row of nowrap triggers with nowhere to

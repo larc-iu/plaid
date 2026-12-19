@@ -5,6 +5,9 @@
 export const NO_EDGES = { start: false, end: false, rtl: false };
 
 const FADE = '2rem';
+// The chevron's width (ScrollEdgeCue, h-6 w-6): nothing of the content shows
+// under it, so no label runs into the arrow, and the fade starts past it.
+const CUE = '1.5rem';
 
 // Whether content lies past the start and the end of the box, in its own
 // direction. In a right-to-left box `scrollLeft` runs from 0 down to minus
@@ -23,8 +26,10 @@ export const sameEdges = (a, b) => a.start === b.start && a.end === b.end && a.r
 const fadeMask = ({ start, end, rtl }) => {
   if (!start && !end) return null;
   const toward = rtl ? 'to left' : 'to right';
-  const from = start ? `transparent, black ${FADE}` : 'black';
-  const to = end ? `black calc(100% - ${FADE}), transparent` : 'black';
+  const from = start ? `transparent, transparent ${CUE}, black calc(${CUE} + ${FADE})` : 'black';
+  const to = end
+    ? `black calc(100% - ${CUE} - ${FADE}), transparent calc(100% - ${CUE}), transparent`
+    : 'black';
   return `linear-gradient(${toward}, ${from}, ${to})`;
 };
 

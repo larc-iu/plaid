@@ -38,7 +38,7 @@ describe('a tab strip that does not fit', () => {
       list.dispatchEvent(new Event('scroll'));
     });
     expect(list.style.maskImage).toBe(
-      'linear-gradient(to right, black, black calc(100% - 2rem), transparent)',
+      'linear-gradient(to right, black, black calc(100% - 1.5rem - 2rem), transparent calc(100% - 1.5rem), transparent)',
     );
 
     await view.step(() => {
@@ -46,14 +46,16 @@ describe('a tab strip that does not fit', () => {
       list.dispatchEvent(new Event('scroll'));
     });
     expect(list.style.maskImage).toBe(
-      'linear-gradient(to right, transparent, black 2rem, black calc(100% - 2rem), transparent)',
+      'linear-gradient(to right, transparent, transparent 1.5rem, black calc(1.5rem + 2rem), black calc(100% - 1.5rem - 2rem), transparent calc(100% - 1.5rem), transparent)',
     );
 
     await view.step(() => {
       size(list, { scrollWidth: 800, clientWidth: 500, scrollLeft: 300 });
       list.dispatchEvent(new Event('scroll'));
     });
-    expect(list.style.maskImage).toBe('linear-gradient(to right, transparent, black 2rem, black)');
+    expect(list.style.maskImage).toBe(
+      'linear-gradient(to right, transparent, transparent 1.5rem, black calc(1.5rem + 2rem), black)',
+    );
     await view.unmount();
   });
 
@@ -179,8 +181,9 @@ describe('a tab strip that does not fit', () => {
       });
       // A change of the current tab is what reveals it.
       await view.rerender(onTwo('two'));
-      // Its right edge (560) at 500 - 32, the start of the fade.
-      expect(list.scrollLeft).toBe(92);
+      // Its right edge (560) at 500 - 56, the start of the fade before the
+      // chevron.
+      expect(list.scrollLeft).toBe(116);
       await view.unmount();
     });
 
@@ -207,7 +210,7 @@ describe('a tab strip that does not fit', () => {
       const watching = observers[0];
       await view.step(() => {
         list.scrollLeft = 0;
-        layout(list, 600);
+        layout(list, 620);
         watching.cb([]);
       });
       expect(list.scrollLeft).toBe(0);
@@ -215,7 +218,7 @@ describe('a tab strip that does not fit', () => {
         layout(list, 500);
         watching.cb([]);
       });
-      expect(list.scrollLeft).toBe(92);
+      expect(list.scrollLeft).toBe(116);
       await view.unmount();
     });
   });
