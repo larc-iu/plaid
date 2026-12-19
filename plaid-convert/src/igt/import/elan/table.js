@@ -507,6 +507,20 @@ export function rowsOf(t) {
     });
     let { choices } = placed;
     const { why, byTimes = [] } = placed;
+    // No sentences inside a tier kept as a value on each sentence or as
+    // times only: they are inside the sentences already (REV R5-M3). An id
+    // above the sentences is no such tier.
+    let up = row.parentKey ? byKey.get(row.parentKey) : null;
+    for (let g = 0; up && g < 50; g += 1) {
+      if (
+        !above.has(up.key) &&
+        (becomes[up.key] === B.ON_SENTENCE || becomes[up.key] === B.TIMES)
+      ) {
+        choices = choices.filter((c) => c !== B.SENTENCES);
+        break;
+      }
+      up = up.parentKey ? byKey.get(up.parentKey) : null;
+    }
     // A file an earlier import brought into the project starts as that
     // import set it, where every file of the row agrees and the place
     // offers it: a second import lands on the same fields.
@@ -545,9 +559,9 @@ export function rowsOf(t) {
       scope: SCOPE_OF[value] ?? null,
       by: given && choices.includes(given.becomes) ? (t.by[row.key] ?? null) : null,
       why: value !== B.OUT ? null : (why ?? (row.manyPerParent ? LEFT_OUT.SEVERAL : null)),
-      // Set, and not offered now: the tier it lay inside is not the
-      // sentences, words or morphemes any more. Not chosen again till it is.
-      lapsed: !!given && !choices.includes(given.becomes) && value == null,
+      // Set, and not offered now: the tier it lay inside or under is set
+      // otherwise. Not chosen again till it is, or its one choice now.
+      lapsed: !!given && !choices.includes(given.becomes),
       times: timesFacts.get(row.key) ?? null,
       // The sentences row a top row is on the very times of, where it is
       // set as a value on each sentence: what is under it hangs there.

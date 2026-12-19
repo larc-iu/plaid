@@ -738,7 +738,10 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     : all && unchosen.length
       ? { index: 0, rows: [...new Set(unchosen.flatMap((g) => g.rows))] }
       : null;
-  const lapsedHere = (all ? rows : groupRows).filter((r) => r.lapsed);
+  const lapsedAll = (all ? rows : groupRows).filter((r) => r.lapsed);
+  const lapsedHere = lapsedAll.filter((r) => r.becomes == null);
+  // Set, and filled now with the one choice the row has left.
+  const lapsedFilled = lapsedAll.filter((r) => r.becomes != null);
   const rest = restLeftOut(tbl.table);
   const restHere =
     rest && (all ? rest.index === 0 : group && rest.index === groups.indexOf(group) + 1)
@@ -873,6 +876,14 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                   {t(
                     '{n, plural, one {# tier set inside another tier’s times is not chosen again: that tier is set otherwise now.} other {# tiers set inside other tiers’ times are not chosen again: those tiers are set otherwise now.}}',
                     { n: lapsedHere.length },
+                  )}
+                </p>
+              )}
+              {lapsedFilled.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {t(
+                    '{n, plural, one {# tier no longer offers what it was set to, as the tier above it is set otherwise: {tiers}.} other {# tiers no longer offer what they were set to, as the tiers above them are set otherwise: {tiers}.}}',
+                    { n: lapsedFilled.length, tiers: listOf(lapsedFilled.map((r) => r.label)) },
                   )}
                 </p>
               )}

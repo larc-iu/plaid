@@ -788,6 +788,15 @@ describe('a second transcription on the times of the sentences, with tiers under
     expect(doc.sentences[0].fields).toMatchObject({ text1: 'nkjaan=ca', trans: 'long ago' });
     expect(built.stats.skipped).toEqual([]);
   });
+
+  it('says a row set inside it has lapsed once it is left out, though its one choice fills it (REV R5-M3)', () => {
+    let t = tableOf([['s4.eaf', two]], { sentences: ['text0'], spine: false });
+    t = setRow(t, keyOf(t, 'text1'), { becomes: B.ON_SENTENCE });
+    t = setRow(t, keyOf(t, 'morph'), { becomes: B.WORDS });
+    expect(row(t, 'morph').choices).not.toContain(B.SENTENCES);
+    t = setRow(t, keyOf(t, 'text1'), { becomes: B.OUT });
+    expect(row(t, 'morph')).toMatchObject({ becomes: B.OUT, lapsed: true });
+  });
 });
 
 // RP16 H1: an id over the several sentences of a story (RINCO's stories),
