@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, RefreshCw, Square } from 'lucide-react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider.jsx';
 import { Tabs, TabsList, TabsTrigger } from '@ui/components/ui/tabs';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
@@ -453,12 +453,16 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     window.addEventListener('beforeunload', ask);
     return () => window.removeEventListener('beforeunload', ask);
   }, [unsaved]);
+  const importPath = useRef(location.pathname);
+  importPath.current = location.pathname;
   // A link in the app that leaves the import (a breadcrumb, the menu) asks
   // first, before the router sees the click. A link to the import's own
   // address, a tab and a click that opens a new tab do not.
   useEffect(() => {
     if (!unsaved) return undefined;
-    const route = (u) => u.hash.replace(/\?.*$/, '');
+    // The route a link goes to: the hash of the app's addresses, else the
+    // path, so a link within the import never asks, written either way.
+    const route = (u) => (u.hash ? u.hash.slice(1) : u.pathname).replace(/\?.*$/, '');
     const onClick = (e) => {
       if (e.defaultPrevented || e.button !== 0) return;
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -470,7 +474,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       if (target && target !== '_self') return;
       const url = new URL(anchor.href, window.location.href);
       const here = new URL(window.location.href);
-      if (url.origin !== here.origin || route(url) === route(here)) return;
+      if (url.origin !== here.origin || route(url) === importPath.current) return;
       e.preventDefault();
       e.stopPropagation();
       confirm({
@@ -964,8 +968,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               <ul className="mt-2 flex flex-col gap-0.5 text-sm" aria-label={t('Tiers to choose')}>
                 {unchosen.map((g) => (
                   <li key={g.id}>
-                    <a
-                      href={tabHref(location.pathname, structureTab(g.index - 1))}
+                    <Link
+                      to={tabHref(location.pathname, structureTab(g.index - 1))}
                       className="underline underline-offset-2 hover:text-foreground"
                       onClick={(e) => {
                         e.preventDefault();
@@ -976,7 +980,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                         'Pattern {i}: {n, plural, one {# tier to choose} other {# tiers to choose}}',
                         { i: g.index, n: g.rows.length },
                       )}
-                    </a>
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -987,8 +991,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               <ul className="mt-2 flex flex-col gap-0.5 text-sm" aria-label={t('Tiers to change')}>
                 {toChange.map((g) => (
                   <li key={`${g.id}\u0000${g.rows.join('\u0000')}\u0000${g.problem.message}`}>
-                    <a
-                      href={tabHref(location.pathname, structureTab(g.index - 1))}
+                    <Link
+                      to={tabHref(location.pathname, structureTab(g.index - 1))}
                       className="underline underline-offset-2 hover:text-foreground"
                       onClick={(e) => {
                         e.preventDefault();
@@ -996,7 +1000,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                       }}
                     >
                       {t('Pattern {i}: {why}', { i: g.index, why: tm(g.problem) })}
-                    </a>
+                    </Link>
                   </li>
                 ))}
               </ul>

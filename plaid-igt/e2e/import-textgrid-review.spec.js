@@ -73,6 +73,16 @@ test("no tier is chosen until a person chooses, and a tier on the sentences' tim
   await expect(becomes(page, 'translation')).toHaveValue('');
   await expect(page.getByText('2 tiers to choose.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Import 1 document', exact: true })).toBeDisabled();
+  // The Import card's link opens the pattern within the import, never
+  // asking to leave it.
+  const link = page.getByRole('link', { name: 'Pattern 1: 2 tiers to choose' });
+  await expect(link).toHaveAttribute('href', /^#\//);
+  await link.click();
+  await expect(page.getByRole('tab', { name: /Pattern 1/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByText('Leave import?')).toHaveCount(0);
   await becomes(page, 'transcription').selectOption('sentences');
   // Nothing is read off the times: the translation still waits.
   await expect(becomes(page, 'translation')).toHaveValue('');
