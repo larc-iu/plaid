@@ -77,6 +77,38 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
       )
     : null;
 
+  // Which of those documents were edited in Plaid since the import made
+  // them, by document id: a document whose newest audit entry is not the one
+  // that made it. Read only while Replace is chosen, which deletes them.
+  const [edited, setEdited] = useState(new Map());
+  const replacing = priorMode === 'replace' && status !== 'running';
+  const priorIds = imported ? [...new Set([...imported.values()].map((d) => d.id))] : [];
+  const priorKey = replacing ? priorIds.join('\u0000') : '';
+  useEffect(() => {
+    if (!priorKey) return undefined;
+    let cancelled = false;
+    const ids = priorKey.split('\u0000').filter((id) => !edited.has(id));
+    Promise.all(
+      ids.map(async (id) => {
+        const [first, last] = await Promise.all([
+          client.documents.auditPage(id, { order: 'asc', limit: 1, opsLimit: 1 }),
+          client.documents.auditPage(id, { order: 'desc', limit: 1, opsLimit: 1 }),
+        ]);
+        // The import's writes are one operation, one entry of the log.
+        const entry = (page) => page.entries?.[0]?.groupId ?? page.entries?.[0]?.id ?? null;
+        const made = entry(first);
+        const latest = entry(last);
+        return [id, !!made && !!latest && made !== latest];
+      }),
+    )
+      .then((read) => !cancelled && setEdited((was) => new Map([...was, ...read])))
+      .catch((err) => console.error('Could not read the documents’ edits:', err));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, priorKey]);
+
   /**
    * Run the import of `build`. `mapping` is what the build was made with
    * (roles, field names, text sources, files), which a retry compares.
@@ -214,6 +246,8 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
     runError,
     results,
     imported,
+    /** Whether each document Replace would delete was edited since its import, by id, once read. */
+    edited,
     priorMode,
     setPriorMode,
     start,

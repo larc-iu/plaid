@@ -32,11 +32,13 @@ const eaf = (utterances) => {
 };
 
 let projectId = null;
+let replaceProjectId = null;
 
 test.afterAll(async () => {
-  if (projectId) {
+  for (const id of [projectId, replaceProjectId]) {
+    if (!id) continue;
     await makeClient()
-      .projects.delete(projectId)
+      .projects.delete(id)
       .catch((e) => console.error('cleanup failed:', e.message));
   }
 });
@@ -109,4 +111,46 @@ test('an .eaf with no word tier gets words without punctuation', async ({ page }
   await importAll(page, 1);
   const second = (await client.projects.listDocuments(projectId)).find((d) => d.id !== story.id);
   expect(await storedWords(client, second.id)).toEqual(["k'a", 'ama', 'kilu']);
+});
+
+test('Replace names the documents it deletes and those edited since their import, and says so on its button', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await page.goto('about:blank');
+  await seedAuth(page);
+  const client = makeClient();
+  const id = await newElanProject(page, `elan replace ${Date.now()}`);
+  replaceProjectId = id;
+  const files = [
+    { name: 'one.eaf', mimeType: 'text/xml', buffer: eaf(['ama sipa']) },
+    { name: 'two.eaf', mimeType: 'text/xml', buffer: eaf(['tuni wari']) },
+  ];
+  await chooseFiles(page, files);
+  await toTable(page, ['Transcription']);
+  await importAll(page, 2);
+  // One of the two edited in Plaid since.
+  const docs = await client.projects.listDocuments(id);
+  const one = docs.find((d) => d.name === 'one');
+  await client.documents.update(one.id, 'one, edited');
+
+  await openWizard(page, id);
+  await chooseFiles(page, files);
+  await expect(page.getByText('2 of these files were imported before')).toBeVisible();
+  await page.getByRole('radio', { name: /^Replace them/ }).check();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(
+    page.getByText(
+      'Replaces 2 documents, deleted with everything added to them since their import: one, edited and two.',
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByText('1 of them was edited in Plaid since its import: one, edited.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Replace 2 documents', exact: true }).click();
+  await expect(page.getByRole('main').getByText('Import complete')).toBeVisible({
+    timeout: 90_000,
+  });
+  const after = await client.projects.listDocuments(id);
+  expect(after.map((d) => d.name).sort()).toEqual(['one', 'two']);
 });

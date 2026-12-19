@@ -62,6 +62,15 @@ const CARD = 'rounded-lg border bg-card p-4';
 // for each pattern (a set of files with the same tiers), `s1`, `s2`, …,
 // largest first. Kept in the address as `?view=`.
 const OVERVIEW = 'overview';
+
+// Documents by name, the first five and how many more.
+const docNames = (docs) =>
+  docs.length > 5
+    ? t('{files} and {n} more', {
+        files: listOf(docs.slice(0, 5).map((d) => d.name)),
+        n: docs.length - 5,
+      })
+    : listOf(docs.map((d) => d.name));
 const structureTab = (i) => `s${i + 1}`;
 
 /** How to read the Overview, above its rows. */
@@ -402,6 +411,21 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       : [],
   );
   const toImport = (tbl.files || []).length - keptFiles.size;
+  // The documents Replace deletes and makes again, by name, and those of
+  // them edited in Plaid since their import, once read.
+  const replaced =
+    run.priorMode === 'replace'
+      ? [
+          ...new Map(
+            (tbl.files || [])
+              .map((f) => run.imported?.get(f.fileName))
+              .filter(Boolean)
+              .map((d) => [d.id, d]),
+          ).values(),
+        ]
+      : [];
+  const editedSince = replaced.filter((d) => run.edited.get(d.id));
+  const added = toImport - replaced.length;
   const keptKey = [...keptFiles].sort().join('\u0000');
   // Read before the import only: the run and its finished view keep the
   // table it was started from.
@@ -941,6 +965,24 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                 {t('Nothing will be added: every file was imported before and is kept.')}
               </p>
             )}
+            {replaced.length > 0 && !run.running && (
+              <div className="mt-2 flex flex-col gap-1 text-sm">
+                <p>
+                  {t(
+                    '{n, plural, one {Replaces # document, deleted with everything added to it since its import: {names}.} other {Replaces # documents, deleted with everything added to them since their import: {names}.}}',
+                    { n: replaced.length, names: docNames(replaced) },
+                  )}
+                </p>
+                {editedSince.length > 0 && (
+                  <p>
+                    {t(
+                      '{n, plural, one {# of them was edited in Plaid since its import: {names}.} other {# of them were edited in Plaid since their import: {names}.}}',
+                      { n: editedSince.length, names: docNames(editedSince) },
+                    )}
+                  </p>
+                )}
+              </div>
+            )}
             <div className="mt-3">
               <AdditionStatus run={run} />
             </div>
@@ -964,8 +1006,17 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                   <>
                     <RefreshCw className="h-4 w-4" /> {t('Retry import')}
                   </>
-                ) : (
+                ) : !replaced.length ? (
                   t('Import {n, plural, one {# document} other {# documents}}', { n: toImport })
+                ) : !added ? (
+                  t('Replace {n, plural, one {# document} other {# documents}}', {
+                    n: replaced.length,
+                  })
+                ) : (
+                  t('Import {added}, replace {n, plural, one {# document} other {# documents}}', {
+                    added,
+                    n: replaced.length,
+                  })
                 )}
               </Button>
             </div>

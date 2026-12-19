@@ -365,6 +365,12 @@ const TierRow = ({
             {t('Fills the entry field of this name.')}
           </span>
         )}
+        {/* A row that can only be left out says why. */}
+        {r.choices.length < 2 && r.why && LEFT_OUT_LABEL[r.why] && (
+          <span className="text-[11px] text-muted-foreground">
+            {t('Left out: {why}.', { why: t(LEFT_OUT_LABEL[r.why]) })}
+          </span>
+        )}
         {problems.map((p) => (
           <span key={p} className="text-xs text-destructive">
             {p}

@@ -456,5 +456,10 @@
   "{structures}: {outcome}.": "{structures} : {outcome}.",
   "{n, plural, one {# tier left out in all patterns.} other {# tiers left out in all patterns.}}": "{n, plural, one {# tier non importé dans tous les modèles.} other {# tiers non importés dans tous les modèles.}}",
   "Where the text of each sentence tier comes from": "D’où vient le texte de chaque tier de phrases",
-  "{n, plural, one {Not an annotation file or a recording.} other {Not annotation files or recordings.}}": "{n, plural, one {Ni un fichier d’annotation ni un enregistrement.} other {Ni des fichiers d’annotation ni des enregistrements.}}"
+  "{n, plural, one {Not an annotation file or a recording.} other {Not annotation files or recordings.}}": "{n, plural, one {Ni un fichier d’annotation ni un enregistrement.} other {Ni des fichiers d’annotation ni des enregistrements.}}",
+  "Left out: {why}.": "Non importé : {why}.",
+  "Replace {n, plural, one {# document} other {# documents}}": "Remplacer {n, plural, one {# document} other {# documents}}",
+  "Import {added}, replace {n, plural, one {# document} other {# documents}}": "Importer {added}, remplacer {n, plural, one {# document} other {# documents}}",
+  "{n, plural, one {Replaces # document, deleted with everything added to it since its import: {names}.} other {Replaces # documents, deleted with everything added to them since their import: {names}.}}": "{n, plural, one {Remplace # document, supprimé avec tout ce qui y a été ajouté depuis son import : {names}.} other {Remplace # documents, supprimés avec tout ce qui y a été ajouté depuis leur import : {names}.}}",
+  "{n, plural, one {# of them was edited in Plaid since its import: {names}.} other {# of them were edited in Plaid since their import: {names}.}}": "{n, plural, one {# d’entre eux a été modifié dans Plaid depuis son import : {names}.} other {# d’entre eux ont été modifiés dans Plaid depuis leur import : {names}.}}"
 }
