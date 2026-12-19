@@ -1171,6 +1171,19 @@ function buildGroup(files, nodes, roles, options = {}) {
       }
       return out;
     };
+    // The annotations on the way from `ann` of `tier` down to the tier
+    // above `node` (pathTo), each with its tier: every one of them, none
+    // dropped, where a step holds more than one.
+    const throughPath = (ann, tier, node) => {
+      let at = [[ann, tier]];
+      for (const step of pathTo(tier, node).slice(0, -1)) {
+        at = at.flatMap(([a, tr]) =>
+          childrenOn(a, tr, [step]).map((c) => [c, tierOfAnnotation.get(c.id) ?? tr]),
+        );
+        if (!at.length) break;
+      }
+      return at;
+    };
     // The words of a sentence: on its tier, or on a one-to-one tier under it
     // (a text under a tier of ids), read through that tier (pathTo).
     const wordsOn = (ann, tier) => {
@@ -1192,6 +1205,16 @@ function buildGroup(files, nodes, roles, options = {}) {
     // space, in their order, none dropped, and is said once per tier with
     // the number of parents (severalJoined).
     const severalJoined = new Map();
+    // Every annotation a field took its value from: what a field tier holds
+    // beyond them is said as not imported (notReached), so every value is
+    // imported or counted.
+    const fieldRead = new Set();
+    // Every annotation another line already counts as not imported.
+    const countedAnns = new Set();
+    const counting = (anns) => {
+      for (const a of anns) countedAnns.add(a);
+      return anns.length;
+    };
     // A top tier chosen as a sentence field is on the very times of the
     // sentences (table.js offers it only so): its value on a sentence is the
     // one of the same speaker at the same times.
@@ -1234,7 +1257,9 @@ function buildGroup(files, nodes, roles, options = {}) {
     const fieldValueOn = (parentAnn, parentTier, node) => {
       const timesKey = `${parentTier.participant ?? ''}\u0000${parentAnn.beginMs}\u0000${parentAnn.endMs}`;
       if (onTimes.has(node)) {
-        return claim(node, onTimes.get(node).get(timesKey), parentAnn)?.value?.trim() ?? '';
+        const own = claim(node, onTimes.get(node).get(timesKey), parentAnn);
+        if (own) fieldRead.add(own);
+        return own?.value?.trim() ?? '';
       }
       let ann = parentAnn;
       let tier = parentTier;
@@ -1247,12 +1272,8 @@ function buildGroup(files, nodes, roles, options = {}) {
         ann = topAnn;
         tier = tierOfAnnotation.get(topAnn.id) ?? tier;
       }
-      for (const step of pathTo(parentTier, node).slice(0, -1)) {
-        ann = childrenOn(ann, tier, [step])[0];
-        if (!ann) return '';
-        tier = tierOfAnnotation.get(ann.id) ?? tier;
-      }
-      const found = childrenOn(ann, tier, [node]);
+      const found = throughPath(ann, tier, node).flatMap(([a, tr]) => childrenOn(a, tr, [node]));
+      for (const a of found) fieldRead.add(a);
       if (found.length > 1) {
         severalJoined.set(node, (severalJoined.get(node) ?? 0) + 1);
         return found
@@ -1333,7 +1354,10 @@ function buildGroup(files, nodes, roles, options = {}) {
         ),
       ];
       return kids.reduce(
-        (n, k) => n + (counted(k.tier) && filled(k.ann) ? 1 : 0) + lostUnder(k.ann, k.tier, seen),
+        (n, k) =>
+          n +
+          (counted(k.tier) && filled(k.ann) ? counting([k.ann]) : 0) +
+          lostUnder(k.ann, k.tier, seen),
         0,
       );
     };
@@ -1350,7 +1374,7 @@ function buildGroup(files, nodes, roles, options = {}) {
         const anns = tier.annotations.filter(filled);
         if (parent && st && isAlignableStereotype(st)) {
           const { placed } = placementOf(tier, parent);
-          const n = anns.filter((a) => a.kind === 'alignable' && !placed.has(a)).length;
+          const n = counting(anns.filter((a) => a.kind === 'alignable' && !placed.has(a)));
           if (n) {
             out.push(
               change(
@@ -1364,7 +1388,7 @@ function buildGroup(files, nodes, roles, options = {}) {
             );
           }
         }
-        const dangling = anns.filter((a) => a.ref && !tierOfAnnotation.has(a.ref)).length;
+        const dangling = counting(anns.filter((a) => a.ref && !tierOfAnnotation.has(a.ref)));
         if (dangling) {
           out.push(
             change(
@@ -1380,13 +1404,15 @@ function buildGroup(files, nodes, roles, options = {}) {
         // A reference to an annotation of another tier that readEaf could not
         // point at one of the parent tier (referToParentTier).
         const astray = parent
-          ? anns.filter(
-              (a) =>
-                a.kind === 'ref' &&
-                a.ref &&
-                tierOfAnnotation.has(a.ref) &&
-                tierOfAnnotation.get(a.ref).id !== tier.parentRef,
-            ).length
+          ? counting(
+              anns.filter(
+                (a) =>
+                  a.kind === 'ref' &&
+                  a.ref &&
+                  tierOfAnnotation.has(a.ref) &&
+                  tierOfAnnotation.get(a.ref).id !== tier.parentRef,
+              ),
+            )
           : 0;
         if (astray) {
           out.push(
@@ -1401,7 +1427,7 @@ function buildGroup(files, nodes, roles, options = {}) {
           );
         }
         if (parent && !Object.hasOwn(eaf.linguisticTypes || {}, tier.typeRef)) {
-          const n = anns.filter((a) => a.kind === 'alignable').length;
+          const n = counting(anns.filter((a) => a.kind === 'alignable'));
           if (n) {
             out.push(
               change(
@@ -1538,7 +1564,11 @@ function buildGroup(files, nodes, roles, options = {}) {
         [...onTimes.values()].reduce((n, at) => {
           const a = at.get(`${u.tier.participant ?? ''}\u0000${u.ann.beginMs}\u0000${u.ann.endMs}`);
           if (!a || claimedBy.has(a)) return n;
-          return n + (filled(a) ? 1 : 0) + lostUnder(a, tierOfAnnotation.get(a.id) ?? u.tier, seen);
+          return (
+            n +
+            (filled(a) ? counting([a]) : 0) +
+            lostUnder(a, tierOfAnnotation.get(a.id) ?? u.tier, seen)
+          );
         }, 0);
       // One set of annotations seen for each sentence: a sentence tier in
       // time under its id tier is not counted twice.
@@ -2025,6 +2055,37 @@ function buildGroup(files, nodes, roles, options = {}) {
             { tier: nodeLabel(node), n },
           ),
           CHANGE.ON_TWO_SENTENCES,
+          { n, names: [nodeLabel(node)] },
+        ),
+      );
+    }
+    // The values of a field tier no field took, as under an annotation not
+    // imported or none at all, by tier. A top tier's taken twice are
+    // counted as such (onTwice).
+    for (const node of [
+      ...sentFieldNodes,
+      ...wordFieldNodes,
+      ...morphFieldNodes,
+      ...morphTypeNodes,
+      ...orthographyNodes,
+    ]) {
+      const n = tiersOfNodes(eaf, [node])
+        .flatMap((tier) => tier.annotations)
+        .filter(
+          (a) =>
+            String(a.value ?? '').trim() &&
+            !fieldRead.has(a) &&
+            !claimedBy.has(a) &&
+            !countedAnns.has(a),
+        ).length;
+      if (!n) continue;
+      docWarnings.push(
+        change(
+          message(
+            '{n, plural, one {# value} other {# values}} of {tier} {n, plural, one {is} other {are}} under no annotation imported, and not imported.',
+            { tier: nodeLabel(node), n },
+          ),
+          CHANGE.LEFT_OUT,
           { n, names: [nodeLabel(node)] },
         ),
       );

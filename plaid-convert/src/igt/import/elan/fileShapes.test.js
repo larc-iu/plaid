@@ -680,3 +680,49 @@ describe('a file whose times are all whole seconds, two seconds each', () => {
     expect(build.documents[0].sentences).toHaveLength(2);
   });
 });
+
+// RP16 H3: DoReCo's ruul1235, made small. Under the sentences ref@GW106, the
+// phonological line tx@GW106 and the orthographic line tx@A, both of
+// PARTICIPANT GW106, and orig@A under tx@A. Another speaker's ref@UNK1 has
+// tx@B with orig@B under it.
+describe('two tiers of one base name and one speaker under one parent', () => {
+  const ref = (id, of, v) =>
+    `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+  const tier = (id, type, parent, participant, body) =>
+    `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="${type}"${parent ? ` PARENT_REF="${parent}"` : ''} PARTICIPANT="${participant}">${body}</TIER>`;
+  const RUUL = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="1800"/></TIME_ORDER>
+${tier('ref@GW106', 'ref', null, 'GW106', '<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="r1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>0001</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>')}
+${tier('tx@GW106', 'tx', 'ref@GW106', 'GW106', ref('p1', 'r1', 'amaβara'))}
+${tier('tx@A', 'otx', 'ref@GW106', 'GW106', ref('o1', 'r1', 'Amabara'))}
+${tier('orig@A', 'orig', 'tx@A', 'GW106', ref('g1', 'o1', 'Amabara (orig)'))}
+${tier('ref@UNK1', 'ref', null, 'UNK1', '<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="r2" TIME_SLOT_REF1="t2" TIME_SLOT_REF2="t3"><ANNOTATION_VALUE>0002</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>')}
+${tier('tx@B', 'otx', 'ref@UNK1', 'UNK1', ref('o2', 'r2', 'Yee'))}
+${tier('orig@B', 'orig', 'tx@B', 'UNK1', ref('g2', 'o2', 'Yee (orig)'))}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="ref" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="tx" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="otx" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="orig" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+
+  it('are two rows named by their full ids, every value imported, and a speaker’s field meets no other speaker’s', () => {
+    let t = addFiles(startTable(), [readEaf(RUUL, 'ruul.eaf')]);
+    const labels = rowsOf(t).map((r) => r.label);
+    // tx@B, alone of its speaker's, keeps its base name.
+    expect(labels).toEqual(['ref', 'tx@GW106', 'tx@A', 'orig@A', 'tx', 'orig@B']);
+    const refRow = rowsOf(t).find((r) => r.label === 'ref');
+    t = setRow(t, refRow.key, { becomes: BECOMES.SENTENCES });
+    // Each a value on each sentence, as the files state, orig@A and orig@B
+    // both named "orig": two speakers, so no clash.
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const doc = sessionBuild(s, { media }).documents[0];
+    expect(doc.sentences.map((x) => x.fields)).toEqual([
+      { 'tx@GW106': 'amaβara', 'tx@A': 'Amabara', orig: 'Amabara (orig)' },
+      { tx: 'Yee', orig: 'Yee (orig)' },
+    ]);
+    expect(doc.warnings.filter((w) => w.values?.change?.kind === 'severalJoined')).toEqual([]);
+  });
+});

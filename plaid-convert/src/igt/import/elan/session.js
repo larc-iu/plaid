@@ -140,7 +140,8 @@ export function sessionBuildFile(s, fileName, options) {
  * a field's values by its name, so one tier's would replace the other's.
  * Per-speaker tiers of one row are one tier here and never meet themselves,
  * nor do tiers under two different sentence tiers (two speakers'), as a
- * sentence is of one of them.
+ * sentence is of one of them, nor two rows of no speaker in common (DoReCo's
+ * `orig@A` under `tx@A` and `orig@B` under `tx@B`).
  * Each problem's values carry `rows`, the row keys it names.
  */
 function sharedFields(s) {
@@ -162,10 +163,23 @@ function sharedFields(s) {
       const name = nameKey(s.fieldNames?.[row] || defaultFieldName(node)).trim();
       const at = `${scope}\u0000${name}\u0000${sentencesOf(node)}`;
       if (!rowsOf.has(at)) rowsOf.set(at, new Map());
-      rowsOf.get(at).set(row, nodeLabel(node));
+      const prev = rowsOf.get(at).get(row);
+      rowsOf.get(at).set(row, {
+        label: nodeLabel(node),
+        speakers: [...(prev?.speakers ?? []), ...(node.participants ?? [])],
+      });
     }
     const glosses = new Set(s.gloss ?? []);
-    for (const [at, rows] of rowsOf) {
+    // Two rows meet where they share a speaker, or either has none.
+    const meet = (a, b) =>
+      !a.speakers.length || !b.speakers.length || a.speakers.some((x) => b.speakers.includes(x));
+    for (const [at, all] of rowsOf) {
+      const list = [...all];
+      const rows = new Map(
+        list
+          .filter(([k, a]) => list.some(([j, b]) => j !== k && meet(a, b)))
+          .map(([k, a]) => [k, a.label]),
+      );
       if (rows.size < 2) continue;
       const values = {
         tiers: [...rows.values()].join(', '),

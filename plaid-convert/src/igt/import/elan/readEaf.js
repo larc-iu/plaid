@@ -375,6 +375,7 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   }
 
   referToParentTier(tiers);
+  apartByName(tiers);
 
   const stem = String(fileName)
     .split('/')
@@ -416,6 +417,24 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
  * Anything else is left as written, and the build counts it as not imported.
  * Changes the tiers' annotations in place.
  */
+/**
+ * Two tiers of one file with one base name and one speaker under one parent
+ * tier, or both top tiers, are two tiers all the same: DoReCo's `tx@GW106`
+ * and `tx@A` of PARTICIPANT GW106 are the phonological and the orthographic
+ * line. Each then keeps its full id as its name, so they stay two rows.
+ */
+function apartByName(tiers) {
+  const byPlace = new Map();
+  for (const tier of tiers) {
+    const at = `${tier.parentRef ?? ''}\u0000${tier.participant}\u0000${tier.baseName}`;
+    byPlace.set(at, [...(byPlace.get(at) ?? []), tier]);
+  }
+  for (const list of byPlace.values()) {
+    if (new Set(list.map((x) => x.id)).size < 2) continue;
+    for (const tier of list) tier.baseName = tier.id;
+  }
+}
+
 function referToParentTier(tiers) {
   const byId = new Map();
   for (const tier of tiers) for (const ann of tier.annotations) byId.set(ann.id, { ann, tier });
