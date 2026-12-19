@@ -90,10 +90,14 @@ const structuresText = (nums) =>
  * it asks something, answers the person's reply, or is all it gave. Then a
  * line for each reason of no answer, with Retry on the last message alone.
  */
-const RunMessage = ({ turns, replied, open = [], helper, last }) => {
-  if (replied) return <ReplyMessage turns={turns} open={open} helper={helper} last={last} />;
+const RunMessage = ({ turns, replied, open = [], at, helper, last }) => {
+  // The table as the run left it (R7-L1): an entry says what its reply did
+  // then, never redrawn against the table now.
+  const then = at ?? helper;
+  if (replied)
+    return <ReplyMessage turns={turns} open={open} then={then} helper={helper} last={last} />;
   const numbered = turns
-    .map((x) => ({ ...x, n: helper.structureOf(x.files) }))
+    .map((x) => ({ ...x, n: then.structureOf(x.files) }))
     .filter((x) => x.n != null);
   const answered = numbered.filter((x) => !x.failed);
   const failed = numbered.filter((x) => x.failed);
@@ -103,7 +107,7 @@ const RunMessage = ({ turns, replied, open = [], helper, last }) => {
   const setIn = new Map();
   for (const x of answered) {
     for (const y of x.set) {
-      const nums = helper.structuresOf(y.key);
+      const nums = then.structuresOf(y.key);
       for (const n of nums.length ? nums : [x.n]) {
         const list = setIn.get(n) ?? [];
         if (!list.some((z) => z.key === y.key)) list.push(y);
@@ -264,27 +268,28 @@ const NoAnswer = ({ failed, replied, helper, last }) => {
  * A reply's one message (the owner's rule I): a total, "Changed 12 tiers in
  * 4 patterns, 3 kept as you set them", then, folded, one line for each
  * pattern a change is in, each change once, and what was kept or could not
- * be set, each once. Only what the table holds now. The assistant's words
+ * be set, each once. Only what the table held when the reply was applied
+ * (`then`), never redrawn. The assistant's words
  * once each, after the total.
  */
-const ReplyMessage = ({ turns, open, helper, last }) => {
+const ReplyMessage = ({ turns, open, then, helper, last }) => {
   const numbered = turns
-    .map((x) => ({ ...x, n: helper.structureOf(x.files) }))
+    .map((x) => ({ ...x, n: then.structureOf(x.files) }))
     .filter((x) => x.n != null);
   const answered = numbered.filter((x) => !x.failed);
   const failed = numbered.filter((x) => x.failed);
-  // Each change once, where the row holds it now.
+  // Each change once, where the row held it when the reply was applied.
   const changes = new Map();
   for (const x of answered) {
     for (const y of [...x.set, ...(x.followed ?? [])]) {
       if (changes.has(y.key)) continue;
-      const now = helper.rowOf(y.key);
+      const now = then.rowOf(y.key);
       if (!now || now.becomes !== y.becomes) continue;
       // name-ok: the field name the answer gave, against the same row's field name now
       if (NAMED.has(y.becomes) && y.name && now.name !== y.name) continue;
       changes.set(y.key, {
         ...y,
-        nums: helper.structuresOf(y.key).length ? helper.structuresOf(y.key) : [x.n],
+        nums: then.structuresOf(y.key).length ? then.structuresOf(y.key) : [x.n],
       });
     }
   }
@@ -569,6 +574,7 @@ export const AssistantChat = ({ helper }) => {
                 turns={m.turns}
                 replied={m.replied}
                 open={m.open}
+                at={m.at}
                 helper={helper}
                 last={i === helper.messages.length - 1}
               />

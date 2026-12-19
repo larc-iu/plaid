@@ -200,6 +200,16 @@ test('the assistant sets the ELAN import’s rows from its chat, a reply making 
     await expect(becomes(page, 'ft')).toHaveValue('onSentence');
     await expect(fieldName(page, 'ft')).toHaveValue('Translation');
     await expect(preview.getByText('hi friends')).toBeVisible();
+    // The reply's entry says what it did then (R7-L1): left out by the
+    // person afterwards, ft is still the change the reply made.
+    await expect(chat.getByText('Changed 1 tier in 1 pattern.')).toBeVisible();
+    await becomes(page, 'ft').selectOption('out');
+    await expect(chat.getByText('Changed 1 tier in 1 pattern.')).toBeVisible();
+    await expect(chat.getByText('No change.')).toHaveCount(0);
+    await chat.getByText('Changed 1 tier in 1 pattern.').click();
+    await shoot(page, 'r8-reply-kept');
+    await becomes(page, 'ft').selectOption('onSentence');
+    await fieldName(page, 'ft').fill('Translation');
 
     // Each turn was one forced call of the answer tool, with the reply in
     // the second.

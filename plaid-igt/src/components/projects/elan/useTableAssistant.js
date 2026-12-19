@@ -58,6 +58,20 @@ export const NO_ASSISTANT = '';
  * @param table  the table as it is now
  * @param setTable  puts a table in its place
  */
+/**
+ * What a chat entry reads of a table: the number of the structure `files`
+ * are of, the row `key`, and the numbers of the structures that have it,
+ * each counted from 1.
+ */
+const tableView = (table) => ({
+  structureOf: (files) => {
+    const i = groupsOf(table).findIndex((g) => g.files.includes(files?.[0]));
+    return i < 0 ? null : i + 1;
+  },
+  rowOf: (key) => rowsOf(table).find((r) => r.key === key) ?? null,
+  structuresOf: (key) => groupsOf(table).flatMap((g, i) => (g.rows.includes(key) ? [i + 1] : [])),
+});
+
 export function useTableAssistant({ client, projectId, table, setTable }) {
   const assistants = useFillAssistants(client, projectId, IGT_ASSISTANT.app);
   // The assistant chosen, null for the first one online, NO_ASSISTANT for none.
@@ -157,7 +171,9 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
               }
             : x,
         );
-      const message = { by: 'assistant', run: runId, replied, turns: ordered, open };
+      // The table as this run left it, for the entry to read from for good.
+      const at = tableView(latest.current);
+      const message = { by: 'assistant', run: runId, replied, turns: ordered, open, at };
       setMessages((m) =>
         m.some((x) => x.run === runId)
           ? m.map((x) => (x.run === runId ? message : x))
@@ -399,15 +415,7 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
     reading,
     lines,
     change,
-    /** The number of the structure `files` are of, counted from 1, or null. */
-    structureOf: (files) => {
-      const i = groupsOf(table).findIndex((g) => g.files.includes(files?.[0]));
-      return i < 0 ? null : i + 1;
-    },
-    /** The row `key` as the table holds it now, or null. */
-    rowOf: (key) => rowsOf(table).find((r) => r.key === key) ?? null,
-    /** The numbers of the structures that have the row `key`, from 1. */
-    structuresOf: (key) => groupsOf(table).flatMap((g, i) => (g.rows.includes(key) ? [i + 1] : [])),
+    ...tableView(table),
     /** The number of the structure of id `id`, from 1, or null. */
     numberOf: (id) => {
       const i = groupsOf(table).findIndex((g) => g.id === id);

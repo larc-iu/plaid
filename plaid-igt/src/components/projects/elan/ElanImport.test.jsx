@@ -1270,6 +1270,27 @@ describe('the ELAN import with an assistant', () => {
     ]);
   });
 
+  it('keeps what a reply did after the person sets its row otherwise (R7-L1)', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push(UTT);
+    requests.answers.push((data) => ({
+      say: 'Done.',
+      asks: false,
+      set: [{ tier: tierId(data, 'ge'), becomes: 'glosses' }],
+      noticed: [],
+    }));
+    await open();
+    await waitFor(() => chat()?.textContent.includes('Pattern 1: 3 tiers set.'));
+    await reply('Glosses in ge.');
+    await waitFor(() => chat().textContent.includes('Done.'));
+    expect(lineTexts()).toEqual(['Changed 1 tier in 1 pattern.', 'Done.']);
+    // The person leaves ge out: the entry still says what the reply did.
+    await onSelect(becomes('ge'), 'out');
+    expect(becomes('ge').value).toBe('out');
+    expect(lineTexts()).toEqual(['Changed 1 tier in 1 pattern.', 'Done.']);
+    expect(details()).toEqual(['Pattern 1: ge → Glosses']);
+  });
+
   it('shows the sentence of a turn that asks something, though it set nothing', async () => {
     services.list = [ASSISTANT];
     requests.answers.push(() => ({ say: 'Is ft in English?', asks: true, set: [], noticed: [] }));
