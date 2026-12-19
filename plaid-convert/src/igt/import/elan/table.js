@@ -528,15 +528,23 @@ export function rowsOf(t) {
   }
   // Each TextGrid tier's tiers that hold its every interval, and those on its
   // very times, for the assistant (tableTurn.js).
-  const timesFacts = new Map(
-    tgTops.map((n) => [
-      n.key,
-      {
-        inside: tgTops.filter((x) => x !== n && insideTimesOf(files, n, x)).map((x) => x.key),
-        same: tgTops.filter((x) => x !== n && onTimesOf(files, n, x)).map((x) => x.key),
-      },
-    ]),
-  );
+  // Read only when asked: every pair of a batch's top tiers is many (RP20
+  // M1: seconds a choice at 229 files).
+  const tgTopKeys = new Set(tgTops.map((n) => n.key));
+  const factsCache = new Map();
+  const timesFacts = {
+    get: (key) => {
+      if (!tgTopKeys.has(key)) return undefined;
+      if (!factsCache.has(key)) {
+        const n = byKey.get(key);
+        factsCache.set(key, {
+          inside: tgTops.filter((x) => x !== n && insideTimesOf(files, n, x)).map((x) => x.key),
+          same: tgTops.filter((x) => x !== n && onTimesOf(files, n, x)).map((x) => x.key),
+        });
+      }
+      return factsCache.get(key);
+    },
+  };
   // A top row on the very times of the sentences, every tier of it, set as
   // a value on each sentence, holds what is under it as the sentences do:
   // the tiers under a second transcription (eaftox's text1, with morph and
@@ -651,7 +659,9 @@ export function rowsOf(t) {
       // Set, and not offered now: the tier it lay inside or under is set
       // otherwise. Not chosen again till it is, or its one choice now.
       lapsed: !!given && !choices.includes(given.becomes),
-      times: timesFacts.get(row.key) ?? null,
+      get times() {
+        return timesFacts.get(row.key) ?? null;
+      },
       // The sentences row a top row is on the very times of, where it is
       // set as a value on each sentence: what is under it hangs there.
       beside: value === B.ON_SENTENCE ? (beside.get(row.key) ?? null) : null,

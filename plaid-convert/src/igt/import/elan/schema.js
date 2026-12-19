@@ -75,12 +75,25 @@ export const SCOPE_OF_ROLE = {
 /** One tier of one file, as a row's `refs` hold it. */
 export const refOf = (fileName, tierId) => `${fileName}\u0000${tierId}`;
 
+// Each row's tier ids by file, read once per `refs` (a batch of 229 files
+// asks thousands of times).
+const idsByFile = new WeakMap();
 /** The tier ids a row holds in the file `fileName`. */
-export const tierIdsIn = (node, fileName) =>
-  (node.refs ?? []).flatMap((ref) => {
-    const at = ref.indexOf('\u0000');
-    return ref.slice(0, at) === fileName ? [ref.slice(at + 1)] : [];
-  });
+export const tierIdsIn = (node, fileName) => {
+  const refs = node.refs ?? [];
+  let by = idsByFile.get(refs);
+  if (!by) {
+    by = new Map();
+    for (const ref of refs) {
+      const at = ref.indexOf('\u0000');
+      const file = ref.slice(0, at);
+      if (!by.has(file)) by.set(file, []);
+      by.get(file).push(ref.slice(at + 1));
+    }
+    idsByFile.set(refs, by);
+  }
+  return [...(by.get(fileName) ?? [])];
+};
 
 const nodeKey = (parentKey, baseName, typeRef) =>
   `${parentKey ? `${parentKey}/` : ''}${baseName}:${typeRef}`;
