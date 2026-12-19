@@ -76,8 +76,10 @@ const read = async (name) => ({ name, bytes: new Uint8Array(await readFile(name)
 const inputs = [await read('story.eaf'), await read('story.wav')];
 const { choices } = await describe(inputs, { from: 'eaf' });
 choices.name.value = 'Story';
-// Nothing in an ELAN file says which tier holds the sentences: here, the first.
-choices.roles.value[choices.roles.items[0].key] = 'utterance';
+// Nothing in an ELAN file says which tiers hold the sentences, the words and
+// the morphemes: here, the first three.
+const [s, w, m] = choices.roles.items;
+Object.assign(choices.roles.value, { [s.key]: 'utterance', [w.key]: 'word', [m.key]: 'morpheme' });
 const { files, warnings, losses } = await convert(inputs, { from: 'eaf', to: 'flextext', choices });
 for (const f of files) await writeFile(f.name, f.bytes);
 console.log(warnings, losses.targets[0].sentence);
@@ -101,7 +103,8 @@ plaid-convert losses eaf story.eaf story.wav --choices choices.json
 ```
 
 Before the conversion, change in `choices.json` the `null` of the tier
-that holds the sentences, under `roles`, to `"utterance"`. Without it the
+that holds the sentences, under `roles`, to `"utterance"`, and those of the
+words and the morphemes to `"word"` and `"morpheme"`. Without them the
 conversion stops and names each tier still to choose.
 
 `describe` prints the choices the import offers, each with the value it
@@ -145,8 +148,14 @@ import { convertInWorker, describeInWorker } from './plaid-convert/plaid-convert
 
 document.getElementById('files').addEventListener('change', async (e) => {
   const { choices } = await describeInWorker(e.target.files, { from: 'eaf' });
-  // Nothing in an ELAN file says which tier holds the sentences: here, the first.
-  choices.roles.value[choices.roles.items[0].key] = 'utterance';
+  // Nothing in an ELAN file says which tiers hold the sentences, the words
+  // and the morphemes: here, the first three.
+  const [s, w, m] = choices.roles.items;
+  Object.assign(choices.roles.value, {
+    [s.key]: 'utterance',
+    [w.key]: 'word',
+    [m.key]: 'morpheme',
+  });
   const { files } = await convertInWorker(e.target.files, {
     from: 'eaf',
     to: 'flextext',
