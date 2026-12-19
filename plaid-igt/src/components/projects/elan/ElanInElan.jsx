@@ -532,7 +532,7 @@ const TierRow = ({
           >
             {!r.holder && (
               <option value="" disabled>
-                {t('Choose the tier it lies in')}
+                {t('Choose its holder')}
               </option>
             )}
             {r.holders.map((h) => (

@@ -336,6 +336,7 @@ const ROLE_LABELS = {
   [ROLES.WORD_FIELD]: message('Word field'),
   [ROLES.MORPH_FIELD]: message('Morpheme field'),
   [ROLES.ORTHOGRAPHY]: message('Orthography'),
+  [ROLES.DOCUMENT_FIELD]: message('Document field'),
 };
 
 // A lexicon table's three policies share their values ('skip' is each's).
@@ -487,7 +488,7 @@ function reviewElan(source, answers, { mint }) {
   if (fromNames.length) {
     const fromName = answers.take('speakerFromName', {
       type: 'each',
-      label: message('Whether the text after "@" in tier names is a speaker'),
+      label: message('Speaker from the text after "@" in tier names'),
       items: fromNames.map(({ speaker }) => ({
         key: speaker,
         label: speaker,
@@ -599,14 +600,14 @@ function reviewElan(source, answers, { mint }) {
   });
   const textFrom = answers.given('textFrom', textFromSpec({}));
   for (const [key, from] of Object.entries(textFrom)) t = setTextFrom(t, key, from);
-  // The tier each tier set by its times lies in, where tiers of more than
+  // Holder of each tier set by its times, where tiers of more than
   // one could hold it (two speakers' sentences on the same times): never
   // the first silently, as on screen (the owner's ruling of 2026-12-19).
   const holding = rowsOf(t).filter((r) => r.holders);
   if (holding.length) {
     const holder = answers.given('holder', {
       type: 'each',
-      label: message('The tier each tier set by its times lies in'),
+      label: message('Holder of each tier set by its times'),
       items: holding.map((r) => ({
         key: r.key,
         label: r.label,

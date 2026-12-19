@@ -1010,6 +1010,7 @@ function buildGroup(files, nodes, roles, options = {}) {
   const wordFieldNodes = byRole.get(ROLES.WORD_FIELD) || [];
   const morphFieldNodes = byRole.get(ROLES.MORPH_FIELD) || [];
   const orthographyNodes = byRole.get(ROLES.ORTHOGRAPHY) || [];
+  const documentFieldNodes = byRole.get(ROLES.DOCUMENT_FIELD) || [];
   const morphTypeNodes = byRole.get(ROLES.MORPH_TYPE) || [];
   // The sentence tiers whose text is written from their words, as the
   // person chose or the fixed rule says (session.js sessionBuild). Only
@@ -2305,6 +2306,16 @@ function buildGroup(files, nodes, roles, options = {}) {
         continue;
       }
       metadata[key] = value;
+    }
+    // A top tier set as a field of the document (a text's title): its one
+    // value, under its name.
+    for (const node of documentFieldNodes) {
+      const value = tiersOfNodes(eaf, [node])
+        .flatMap((tier) => tier.annotations)
+        .map((a) => String(a.value ?? '').trim())
+        .filter(Boolean)
+        .join(' ');
+      if (value) metadata[nameOf(node)] = value;
     }
     if (recordMediaName && eaf.media.length) {
       const name = eaf.media[0].relativeUrl || eaf.media[0].url;

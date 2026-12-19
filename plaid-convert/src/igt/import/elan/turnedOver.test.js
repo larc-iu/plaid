@@ -88,3 +88,23 @@ describe('a transcription with one annotation for each id', () => {
     ]);
   });
 });
+
+// Ruling 8 after RP17 H3: a top tier of at most one value per file.
+describe('a title tier', () => {
+  const titled = `${head([0, 1000, 1200, 2000, 0, 2000])}
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="top">${al('x1', 0, 1, 'ama maka')}${al('x2', 2, 3, 'buru')}</TIER>
+<TIER TIER_ID="title" LINGUISTIC_TYPE_REF="top">${al('h1', 4, 5, 'The dog')}</TIER>
+${types}`;
+
+  it('may be on the document, a document field under its name (RP17 H3)', () => {
+    let t = tableOf(titled);
+    t = set(t, 'tx', B.SENTENCES);
+    expect(row(t, 'title').choices).toEqual(expect.arrayContaining([B.ON_DOCUMENT, B.OUT]));
+    t = set(t, 'title', B.ON_DOCUMENT);
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    const built = sessionBuild(s, { media: matchMediaFiles(s.files, []) });
+    expect(built.documents[0].metadata).toMatchObject({ title: 'The dog' });
+    expect(built.stats.skipped).toEqual([]);
+  });
+});

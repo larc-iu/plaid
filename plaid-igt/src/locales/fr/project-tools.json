@@ -125,6 +125,7 @@
   "Search word forms, morphemes, annotations, or lexicon links across every document in this project.": "Recherchez des formes de mots, des morphèmes, des annotations ou des liens au lexique dans tous les documents de ce projet.",
   "Select all in {name}": "Tout sélectionner dans {name}",
   "Sentence field": "Champ de phrase",
+  "Document field": "Champ du document",
   "Sentence {i} of {n}": "Phrase {i} sur {n}",
   "Sentence {sentence}": "Phrase {sentence}",
   "Show all {n}": "Afficher les {n}",

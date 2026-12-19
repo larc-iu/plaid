@@ -134,7 +134,8 @@ describe('the rows', () => {
 
   it('offer what the place of their tier allows', () => {
     const t = tableOf([['a.eaf', eaf()]]);
-    expect(row(t, 'tx').choices).toEqual([B.SENTENCES, B.OUT]);
+    // One sentence in the file: it may also be a field of the document.
+    expect(row(t, 'tx').choices).toEqual([B.SENTENCES, B.ON_DOCUMENT, B.OUT]);
     expect(row(t, 'wd').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.OUT]);
     expect(row(t, 'mb').choices).toEqual([B.MORPHEMES, B.ON_WORD, B.SPELLING, B.OUT]);
     expect(row(t, 'gl').choices).toEqual([B.GLOSSES, B.ENTRY, B.ON_MORPHEME, B.MORPH_TYPE, B.OUT]);
@@ -480,7 +481,7 @@ describe('the session', () => {
     let t = tableOf([['s.eaf', seg]], { sentences: ['A_phrase-segnum-ru'] });
     expect(row(t, 'A_phrase-segnum-ru')).toMatchObject({
       becomes: B.SENTENCES,
-      choices: [B.SENTENCES, B.OUT],
+      choices: [B.SENTENCES, B.ON_DOCUMENT, B.OUT],
     });
     expect(row(t, 'wd').becomes).toBe(B.WORDS);
     // Its own text, where the words are not found: that sentence is
@@ -680,9 +681,9 @@ describe('a top tier of one span over the recording', () => {
     expect(row(t, 'utt').choices).toContain(B.SENTENCES);
     expect(row(t, 'free trans').choices).not.toContain(B.ON_SENTENCE);
     t = setRow(t, keyOf(t, 'utt'), { becomes: B.SENTENCES });
-    // The span above them is no value of each: left out, and why.
-    expect(row(t, 'span').choices).toEqual([B.OUT]);
-    expect(row(t, 'span').why).toBe(LEFT_OUT.ABOVE);
+    // The span above them is no value of each: one per file, a field of
+    // the document, or left out.
+    expect(row(t, 'span').choices).toEqual([B.ON_DOCUMENT, B.OUT]);
     expect(row(t, 'wd').becomes).toBeNull();
     t = withSpine(t);
     expect(row(t, 'wd').becomes).toBe(B.WORDS);
@@ -760,7 +761,7 @@ describe('a transcription under a top tier of ids', () => {
     expect(row(t, 'text')).toMatchObject({ becomes: null });
     expect(row(t, 'text').choices).toContain(B.SENTENCES);
     t = setRow(t, keyOf(t, 'text'), { becomes: B.SENTENCES });
-    expect(row(t, 'id').choices).toEqual([B.ON_SENTENCE, B.OUT]);
+    expect(row(t, 'id').choices).toEqual([B.ON_SENTENCE, B.ON_DOCUMENT, B.OUT]);
     t = setRow(t, keyOf(t, 'id'), { becomes: B.ON_SENTENCE });
     const s = tableSession(t);
     expect(sessionProblems(s)).toEqual([]);

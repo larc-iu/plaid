@@ -16,6 +16,7 @@ const BECOMES_LABEL = Object.freeze({
   [BECOMES.TIMES]: msg('Times only'),
   [BECOMES.SPELLING]: msg('Orthography'),
   [BECOMES.MORPH_TYPE]: msg('Morpheme type'),
+  [BECOMES.ON_DOCUMENT]: msg('On the document'),
 });
 
 /**

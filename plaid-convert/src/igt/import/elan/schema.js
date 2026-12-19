@@ -53,6 +53,9 @@ export const ROLES = Object.freeze({
   WORD_FIELD: 'wordField',
   MORPH_FIELD: 'morphField',
   ORTHOGRAPHY: 'orthography',
+  // A top tier of at most one annotation per file (a text's title), kept
+  // as a document field under its name, as the header properties are.
+  DOCUMENT_FIELD: 'documentField',
 });
 
 export const NAMED_ROLES = new Set([

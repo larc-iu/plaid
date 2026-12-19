@@ -735,6 +735,43 @@ describe('a person’s row and the turns about it', () => {
     expect(got.kept).toEqual(['tx']);
   });
 
+  it('keeps a person’s words in the sentences they lie in when an answer sets a second tier on the same times (REV R5b-M1)', () => {
+    const iv = (name, list) => [
+      '"IntervalTier"',
+      `"${name}"`,
+      '0',
+      '2',
+      String(list.length),
+      ...list.flatMap(([b, e, x]) => [String(b), String(e), `"${x}"`]),
+    ];
+    const grid = [
+      'File type = "ooTextFile"',
+      'Object class = "TextGrid"',
+      '0',
+      '2',
+      '<exists>',
+      '3',
+      ...iv('sent1', [[0, 2, 'los perros']]),
+      ...iv('sent2', [[0, 2, 'the dogs']]),
+      ...iv('words', [
+        [0, 1, 'los'],
+        [1, 2, 'perros'],
+      ]),
+    ].join('\n');
+    let t = addFiles(startTable(), [readTextGrid(grid, 'a.TextGrid')]);
+    t = setRow(t, row(t, 'sent2').key, { becomes: B.SENTENCES });
+    t = setRow(t, row(t, 'words').key, { becomes: B.WORDS });
+    const request = turnRequest(t, { replied: true });
+    const got = applyTurn(
+      t,
+      { say: 'x', set: [{ tier: idOf(request, 'sent1'), becomes: 'sentences' }] },
+      request,
+    );
+    expect(row(got.table, 'words')).toMatchObject({ becomes: B.WORDS });
+    expect(row(got.table, 'sent1').becomes).not.toBe(B.SENTENCES);
+    expect(got.kept).toEqual(['words']);
+  });
+
   it('leaves the tier a person’s row lies under as it is, and counts that row kept', () => {
     let t = plain();
     t = setRow(t, row(t, 'tx').key, { becomes: B.SENTENCES }, { by: BY.ASSISTANT });

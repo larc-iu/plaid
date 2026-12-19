@@ -91,7 +91,8 @@ Decide from the contents and where each tier sits, not from its name alone:
 - times only: only the times of pieces of a sentence, their text not kept.
 - spelling: another spelling of the same word, such as the word in another script.
 - morpheme type: only values such as prefix, suffix, root, stem, proclitic, enclitic. Never a part of speech.
-- leave out: what is not language data, such as ids and numbers, pause or timing marks, single sounds, or one name for the whole file.
+- on the document: one value for the whole file, such as the text's title.
+- leave out: what is not language data, such as ids and numbers, pause or timing marks, or single sounds.
 
 The data:
 - \`tiers\`: each tier of these files, with \`under\` (the tier above it), \`annotations\` (how many), \`examples\` of its contents, \`choices\` (what it may become where it sits, once the tiers above it are set) and \`becomes\` (what it becomes now). A choice also needs the tiers above it set to fit: words under sentences, morphemes under words, glosses under morphemes. A tier of a TextGrid has no tier above it: \`inside\` lists the tiers whose intervals hold its every interval, and \`sameTimes\` those on its very times. Such a tier can be the words or time alignment once a tier it is inside is the sentences, the morphemes once one is the words, a value on each word or morpheme once a tier on its times is the words or morphemes. Set the sentences and these in one answer.
@@ -123,6 +124,7 @@ const VALUE_OF = {
   [BECOMES.TIMES]: 'times only',
   [BECOMES.SPELLING]: 'spelling',
   [BECOMES.MORPH_TYPE]: 'morpheme type',
+  [BECOMES.ON_DOCUMENT]: 'on the document',
   [BECOMES.OUT]: 'leave out',
 };
 const BECOMES_OF = Object.fromEntries(Object.entries(VALUE_OF).map(([b, v]) => [v, b]));
@@ -410,7 +412,15 @@ function personRowsMoved(before, after) {
     .filter((r) => before.by?.[r.key] === BY.PERSON)
     .filter((r) => {
       const x = now.get(r.key);
-      return !x || x.becomes !== r.becomes || (x.lapsed && !r.lapsed);
+      // Nor where the tier it lies in changes or is to pick again (a second
+      // tier set to Sentences on the same times, REV R5b-M1).
+      return (
+        !x ||
+        x.becomes !== r.becomes ||
+        (x.lapsed && !r.lapsed) ||
+        (x.holder ?? null) !== (r.holder ?? null) ||
+        (!!x.holders && !x.holder)
+      );
     })
     .map((r) => r.key);
 }

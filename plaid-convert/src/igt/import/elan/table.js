@@ -55,6 +55,7 @@ export const BECOMES = Object.freeze({
   TIMES: 'times',
   SPELLING: 'spelling',
   MORPH_TYPE: 'morphType',
+  ON_DOCUMENT: 'onDocument',
   OUT: 'out',
 });
 
@@ -84,6 +85,7 @@ const ROLE_OF = {
   [B.TIMES]: ROLES.ALIGNMENT,
   [B.SPELLING]: ROLES.ORTHOGRAPHY,
   [B.MORPH_TYPE]: ROLES.MORPH_TYPE,
+  [B.ON_DOCUMENT]: ROLES.DOCUMENT_FIELD,
   [B.OUT]: ROLES.OFF,
 };
 
@@ -418,6 +420,21 @@ export function rowsOf(t) {
   // every file: a Symbolic_Association, or a subdivision that divides none
   // (Myaamia's orth under ref).
   const oneEach = (n) => n.stereotype === 'Symbolic_Association' || oneEachOf(files, n);
+  // Whether a row has at most one value in each file.
+  const tierOfRef = new Map(files.flatMap((f) => f.tiers.map((x) => [refOf(f.fileName, x.id), x])));
+  const onePerFile = (n) => {
+    const per = new Map();
+    for (const ref of n.refs ?? []) {
+      const file = ref.slice(0, ref.indexOf('\u0000'));
+      const k = (tierOfRef.get(ref)?.annotations ?? []).filter((a) =>
+        String(a.value ?? '').trim(),
+      ).length;
+      per.set(file, (per.get(file) ?? 0) + k);
+    }
+    return (
+      per.size > 0 && [...per.values()].every((k) => k <= 1) && [...per.values()].some((k) => k)
+    );
+  };
   const above = new Map();
   // A row set as the sentences, one-to-one with its top row (the owner's
   // ruling of 2026-12-19): the other rows under that top row are offered as
@@ -558,6 +575,12 @@ export function rowsOf(t) {
     let { choices } = placed;
     let { why } = placed;
     const { byTimes = [] } = placed;
+    // A top tier of at most one value per file (a text's title) may be a
+    // field of the document (the owner's ruling of 2026-12-19).
+    if (!row.parentKey && row.annotationCount > 0 && onePerFile(row)) {
+      choices = [...choices.filter((c) => c !== B.OUT), B.ON_DOCUMENT, B.OUT];
+      if (why) why = null;
+    }
     // A Praat point tier (RP15 H2) is a value on the sentence, word or
     // morpheme its points fall in, never a unit of its own nor its times.
     if (pointRows.has(row.key)) {
@@ -889,6 +912,7 @@ export const BECOMES_OF_ROLE = Object.freeze({
   [ROLES.ALIGNMENT]: B.TIMES,
   [ROLES.ORTHOGRAPHY]: B.SPELLING,
   [ROLES.MORPH_TYPE]: B.MORPH_TYPE,
+  [ROLES.DOCUMENT_FIELD]: B.ON_DOCUMENT,
   [ROLES.OFF]: B.OUT,
 });
 const ROLE_OF_BECOMES = Object.fromEntries(

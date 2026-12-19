@@ -976,7 +976,12 @@ describe('the ELAN import with an assistant', () => {
     // Asked about the row not chosen, with every setting its place may take.
     const first = requests.list[0].data.tiers.find((x) => x.tier === 'utt');
     expect(first.becomes).toBe('not chosen');
-    expect(first.choices).toEqual(['sentences', 'on every sentence', 'leave out']);
+    expect(first.choices).toEqual([
+      'sentences',
+      'on every sentence',
+      'on the document',
+      'leave out',
+    ]);
     expect(becomes('ge').value).toBe('glosses');
     expect(marked()).toEqual(['utt becomes', 'wd becomes', 'mb becomes', 'ge becomes']);
     // The section of a row the assistant set has its mark on its header.
@@ -1363,7 +1368,9 @@ describe('the ELAN import with an assistant', () => {
     const utt = tierId(again.data, 'utt');
     expect(again.data.again).toEqual({
       tiers: [utt],
-      refused: [{ tier: utt, gave: 'glosses', choicesNow: ['sentences', 'leave out'] }],
+      refused: [
+        { tier: utt, gave: 'glosses', choicesNow: ['sentences', 'on the document', 'leave out'] },
+      ],
     });
     expect(Object.keys(again.schema.properties.set.properties)).toEqual([utt]);
     await waitFor(() => chat()?.textContent.includes('Pattern 1:'));

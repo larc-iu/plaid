@@ -942,7 +942,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               {lapsedHere.length > 0 && (
                 <p className="text-xs text-muted-foreground">
                   {t(
-                    '{n, plural, one {To choose again, as the tier it lay inside is set otherwise now: {tiers}.} other {To choose again, as the tiers they lay inside are set otherwise now: {tiers}.}}',
+                    '{n, plural, one {To choose again, its parent changed: {tiers}.} other {To choose again, their parents changed: {tiers}.}}',
                     { n: lapsedHere.length, tiers: listOf(lapsedHere.map((r) => r.label)) },
                   )}
                 </p>
