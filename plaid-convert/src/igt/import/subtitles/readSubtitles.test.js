@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readSubtitles, parseCueTime, SubtitleError } from './readSubtitles.js';
-import { compareSchemas, suggestRoles, ROLES } from '../elan/schema.js';
+import { compareSchemas, ROLES } from '../elan/schema.js';
+import { presetRoles } from '../elan/session.js';
 import { buildElanDocuments as buildElanDocumentsSaid } from '../elan/buildDocuments.js';
 import { decodeText } from '../../../ui/lib/textFile.js';
 import { buildSubtitles, defaultSubtitleOptions } from '../../export/subtitles.js';
@@ -14,8 +15,10 @@ const buildElanDocuments = (...args) => english(buildElanDocumentsSaid(...args))
 
 const build = (text, name) => {
   const parsed = [readSubtitles(text, name)];
-  const { nodes } = compareSchemas(parsed);
-  const roles = suggestRoles(nodes);
+  const comparison = compareSchemas(parsed);
+  const { nodes } = comparison;
+  // A subtitle file's cues are its sentences, which nothing needs to choose.
+  const roles = presetRoles(comparison, {}, new Set());
   return { parsed, nodes, roles, doc: buildElanDocuments(parsed, nodes, roles).documents[0] };
 };
 

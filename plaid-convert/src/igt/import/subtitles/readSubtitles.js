@@ -268,5 +268,7 @@ export function readSubtitles(text, fileName = 'file.srt') {
     linguisticTypes: { ...LINGUISTIC_TYPES },
     tiers: [...tiers.values()],
     warnings,
+    // A cue is a sentence (session.js presetRoles).
+    subtitles: true,
   };
 }

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { readTextGrid, readTextGridFile, preferTiers } from './readTextGrid.js';
 import { EafError } from './readEaf.js';
-import { compareSchemas, suggestRoles, validateRoles, ROLES } from './schema.js';
+import { compareSchemas, validateRoles, ROLES } from './schema.js';
+import { presetRoles } from './session.js';
 import { buildElanDocuments, matchMediaFiles } from './buildDocuments.js';
 import { adoptBatch, emptySession, sessionBuild, sessionProblems, setRole } from './session.js';
 import { buildTextGrid } from '../../export/textgrid.js';
@@ -67,10 +68,18 @@ const FIELD = longGrid(5, [
   ],
 ]);
 
+// The first top tier given the sentences, and the tiers under it what the
+// files' structure sets them to.
+const sentencesFirst = (comparison) => {
+  const top = comparison.nodes.find((n) => !n.parentKey && n.annotationCount);
+  return presetRoles(comparison, { [top.key]: ROLES.UTTERANCE }, new Set([top.key]));
+};
+
 const build = (grids) => {
   const parsed = grids.map(([text, name]) => readTextGrid(text, name));
-  const { nodes } = compareSchemas(parsed);
-  const roles = suggestRoles(nodes);
+  const comparison = compareSchemas(parsed);
+  const { nodes } = comparison;
+  const roles = sentencesFirst(comparison);
   return { parsed, nodes, roles, build: buildElanDocuments(parsed, nodes, roles) };
 };
 
@@ -158,8 +167,9 @@ describe('readTextGrid', () => {
       ],
     ]);
     const parsed = [readTextGrid(grid, 'a.TextGrid')];
-    const { nodes } = compareSchemas(parsed);
-    const roles = suggestRoles(nodes);
+    const comparison = compareSchemas(parsed);
+    const { nodes } = comparison;
+    const roles = sentencesFirst(comparison);
     const words = nodes.find((n) => n.baseName === 'words');
     roles[words.key] = ROLES.WORD;
     expect(validateRoles(nodes, roles)).toEqual([]);
@@ -653,8 +663,18 @@ describe('TextGrids whose tiers differ', () => {
       ),
     ];
     let s = adoptBatch(emptySession(), parsed);
-    const rows = s.comparison.nodes.map((n) => [n.baseName, n.files, s.roles[n.key]]);
-    expect(rows).toEqual([
+    const rows = () => s.comparison.nodes.map((n) => [n.baseName, n.files, s.roles[n.key]]);
+    // Nothing is guessed: each top tier waits to be chosen, and so does
+    // what hangs under it.
+    expect(rows()).toEqual([
+      ['transcription', ['a.TextGrid'], null],
+      ['translation', ['a.TextGrid'], null],
+      ['utterance', ['b.TextGrid'], null],
+      ['translation', ['b.TextGrid'], null],
+    ]);
+    s = setRole(s, s.comparison.nodes[0].key, ROLES.UTTERANCE);
+    s = setRole(s, s.comparison.nodes[2].key, ROLES.UTTERANCE);
+    expect(rows()).toEqual([
       ['transcription', ['a.TextGrid'], ROLES.UTTERANCE],
       ['translation', ['a.TextGrid'], ROLES.SENTENCE_FIELD],
       ['utterance', ['b.TextGrid'], ROLES.UTTERANCE],
@@ -694,7 +714,8 @@ describe('TextGrids whose tiers differ', () => {
     let s = adoptBatch(emptySession(), parsed);
     const row = (name, file) =>
       s.comparison.nodes.find((n) => n.baseName === name && n.files.includes(file));
-    expect(s.roles[row('x', 'a.TextGrid').key]).toBe(ROLES.UTTERANCE);
+    s = setRole(s, row('x', 'a.TextGrid').key, ROLES.UTTERANCE);
+    s = setRole(s, row('y', 'b.TextGrid').key, ROLES.UTTERANCE);
     expect(s.roles[row('x', 'b.TextGrid').key]).toBe(ROLES.SENTENCE_FIELD);
     // x left out in a, then picked as the sentences in b: read again, x
     // comes first in b and joins a's row, which takes the pick.

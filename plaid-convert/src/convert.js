@@ -187,14 +187,28 @@ export function readBackFiles(to, files) {
  * is a fault of the code (a required argument missing, say), not a refusal,
  * and is thrown rather than read as one.
  */
+/**
+ * `choices` for reading back, as format `from`, files an export wrote.
+ * Nothing in an ELAN file or a TextGrid states which tier holds the
+ * sentences. The export writes them on its top tiers, so each top tier not
+ * chosen is the sentences.
+ */
+export async function readBackChoices(from, files, choices, mint) {
+  if (from !== 'eaf' && from !== 'textgrid') return choices;
+  const { roles } = (await describe(files, { from, choices, mint })).choices;
+  const tops = roles.items
+    .filter((i) => i.about.parent == null && roles.value[i.key] == null)
+    .map((i) => [i.key, 'utterance']);
+  return tops.length ? { ...choices, roles: { value: Object.fromEntries(tops) } } : choices;
+}
+
 async function measureBack(to, files, fromPlaid, mint) {
   if (!READ_BACK[to]) return null;
   try {
-    const again = await importWithoutServer(readBackFiles(to, files), {
-      from: READ_BACK[to],
-      choices: { name: { value: 'Read back' } },
-      mint,
-    });
+    const back = readBackFiles(to, files);
+    const from = READ_BACK[to];
+    const choices = await readBackChoices(from, back, { name: { value: 'Read back' } }, mint);
+    const again = await importWithoutServer(back, { from, choices, mint });
     const snapshot = await snapshotOfReads(again.reads, { media: false });
     return new Map(projectFeatures(snapshot, { fromPlaid }).map((f) => [f.id, f.count]));
   } catch (e) {

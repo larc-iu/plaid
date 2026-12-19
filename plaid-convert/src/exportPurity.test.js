@@ -10,7 +10,7 @@ import { File as NodeFile } from 'node:buffer';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { EXPORTS, exportReads, importWithoutServer } from './convert.js';
 import { sequentialIds } from './ids.js';
-import { ALL } from '../test/fixtures.js';
+import { answered, ALL } from '../test/fixtures.js';
 
 const EXPORTED_AT = '2026-12-08T12:00:00.000Z';
 
@@ -66,7 +66,7 @@ describe('every format writes the same bytes twice, touching no clock, chance or
       // The import too, given its ids.
       const { reads } = await importWithoutServer(files, {
         from,
-        choices: { name: { value: 'Same twice' } },
+        choices: answered(from, { name: { value: 'Same twice' } }),
         mint: sequentialIds(Date.parse(EXPORTED_AT)),
       });
       for (const to of Object.keys(EXPORTS)) {

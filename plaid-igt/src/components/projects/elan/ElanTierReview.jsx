@@ -69,7 +69,7 @@ const FILES_SHOWN = 5;
 const otherLines = (node, byKey, roles) => {
   const lines = new Map();
   for (const other of (node.others ?? []).map((key) => byKey.get(key)).filter(Boolean)) {
-    const role = roles[other.key] ?? ROLES.OFF;
+    const role = roles[other.key] ?? null;
     const name = rowLabel(other);
     const id = JSON.stringify([name, role]);
     if (!lines.has(id)) {
@@ -84,15 +84,23 @@ const otherLines = (node, byKey, roles) => {
   const out = [...lines.values()].map(({ id, name, role, files }) => ({
     id,
     text:
-      role === ROLES.OFF
-        ? t('In {n, plural, one {# other file} other {# other files}}, “{name}” is not imported.', {
+      role == null
+        ? t('In {n, plural, one {# other file} other {# other files}}, “{name}” is not chosen.', {
             n: files.size,
             name,
           })
-        : t(
-            'In {n, plural, one {# other file} other {# other files}}, “{name}” is mapped to {role}.',
-            { n: files.size, name, role: roleLabel(role) },
-          ),
+        : role === ROLES.OFF
+          ? t(
+              'In {n, plural, one {# other file} other {# other files}}, “{name}” is not imported.',
+              {
+                n: files.size,
+                name,
+              },
+            )
+          : t(
+              'In {n, plural, one {# other file} other {# other files}}, “{name}” is mapped to {role}.',
+              { n: files.size, name, role: roleLabel(role) },
+            ),
   }));
   if (more > 0) {
     out.push({
@@ -242,9 +250,7 @@ export const ElanTierReview = ({
   // A sentence row whose text is from the words keeps its values as a
   // sentence field, named as a field row's is.
   const keptScope = (node) =>
-    roles[node.key] === ROLES.UTTERANCE &&
-    batch.textFrom?.[node.key]?.value === TEXT_FROM.WORDS &&
-    batch.textFrom[node.key].keepsField
+    roles[node.key] === ROLES.UTTERANCE && batch.textFrom?.[node.key]?.value === TEXT_FROM.WORDS
       ? 'Sentence'
       : undefined;
   const nameControl = (node, scope) =>
@@ -308,7 +314,7 @@ export const ElanTierReview = ({
               { b: (c) => <span className="font-medium">{c}</span> },
             )}
             {files.length > 1 &&
-              ` ${t('Tiers are matched across files by name and by what they become, wherever they sit in the tree. Speaker suffixes are ignored.')}`}
+              ` ${t('Tiers are matched across files by name and type under the same parent. A speaker the file declares is left out of the name.')}`}
           </p>
         )}
         {toolbar}
@@ -379,12 +385,19 @@ export const ElanTierReview = ({
                   )}
                   {keptScope(node) && nameControl(node, keptScope(node))}
                   <Select
-                    value={roles[node.key] ?? ROLES.OFF}
+                    value={roles[node.key] ?? ''}
                     disabled={!editable}
                     onValueChange={(v) => batch.setRole(node.key, v)}
                   >
-                    <SelectTrigger className="h-8 w-44 shrink-0">
-                      <SelectValue />
+                    <SelectTrigger
+                      aria-label={t('{tier} becomes', { tier: rowLabel(node) })}
+                      className={`h-8 w-44 shrink-0 ${
+                        roles[node.key] == null
+                          ? 'border-dashed border-muted-foreground/60 text-muted-foreground'
+                          : ''
+                      }`}
+                    >
+                      <SelectValue placeholder={t('Choose')} />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value={ROLES.OFF}>{t(OFF_LABEL)}</SelectItem>
@@ -435,6 +448,13 @@ export const ElanTierReview = ({
               })()}
             </div>
           ))}
+          {batch.notChosen?.size > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {t('{n, plural, one {# tier to choose.} other {# tiers to choose.}}', {
+                n: batch.notChosen.size,
+              })}
+            </p>
+          )}
           {emptyCount > 0 && (
             <button
               type="button"

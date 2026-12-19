@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { convert as convertWith, describe as describeWith } from './convert.js';
 import { uuidv7 } from './client/ids.js';
 import { ChoiceError } from './choices.js';
-import { ALL, eaf } from '../test/fixtures.js';
+import { answered, ALL, eaf } from '../test/fixtures.js';
 import { ROLES } from './igt/import/elan/schema.js';
 
 // The package takes the ids and the time from its caller: these give
@@ -67,7 +67,7 @@ group('nested near misses', () => {
   const files = [renamed('one.eaf', 'Words', 'Morphs'), renamed('two.eaf', 'words', 'morphs')];
 
   it('merge parents first, in either order of the answers', async () => {
-    const first = await describe(files, { from: 'eaf' });
+    const first = await describe(files, { from: 'eaf', choices: answered('eaf') });
     const morphs = first.choices.nearMisses.items.find((i) => i.key === 'morphs');
     // Not mergeable until the words are.
     expect(morphs.options.map((o) => o.value)).toEqual([null, 'separate']);
@@ -75,7 +75,10 @@ group('nested near misses', () => {
       { words: 'Words', morphs: 'Morphs' },
       { morphs: 'Morphs', words: 'Words' },
     ]) {
-      const d = await describe(files, { from: 'eaf', choices: { nearMisses: { value } } });
+      const d = await describe(files, {
+        from: 'eaf',
+        choices: answered('eaf', { nearMisses: { value } }),
+      });
       expect(d.problems).toEqual([]);
       expect(d.choices.nearMisses.value).toEqual({ words: 'Words', morphs: 'Morphs' });
       expect(d.choices.nearMisses.items.find((i) => i.key === 'morphs').options).toContainEqual(
@@ -85,20 +88,23 @@ group('nested near misses', () => {
     const out = await convert(files, {
       from: 'eaf',
       to: 'plaintext',
-      choices: { nearMisses: { value: { morphs: 'Morphs', words: 'Words' } } },
+      choices: answered('eaf', { nearMisses: { value: { morphs: 'Morphs', words: 'Words' } } }),
     });
     expect(out.files).toHaveLength(1);
   });
 
   it('still refuses a merge the parents never allow', async () => {
     await expect(
-      describe(files, { from: 'eaf', choices: { nearMisses: { value: { morphs: 'Morphs' } } } }),
+      describe(files, {
+        from: 'eaf',
+        choices: answered('eaf', { nearMisses: { value: { morphs: 'Morphs' } } }),
+      }),
     ).rejects.toThrow(/"Morphs" for "morphs" is not one of null, "separate"/);
   });
 });
 
 group('TextGrid sentences', () => {
-  // t1 is left out by the review, t2 holds the sentences, t3 halves them.
+  // t1 holds one value, t2 the sentences, and t3 is on t2's very times.
   const files = [
     textGrid([
       [
@@ -131,7 +137,8 @@ group('TextGrid sentences', () => {
       keyOf(first, 't1'),
       Object.keys(first.choices.roles.value).find((k) => k.includes('t3')),
     ];
-    expect(first.choices.roles.value[t1]).toBe(ROLES.OFF);
+    // Nothing is guessed: every tier with intervals starts not chosen.
+    expect(first.choices.roles.value[t1]).toBeNull();
     const pick = await describe(files, {
       from: 'textgrid',
       choices: { roles: { value: { [t3]: ROLES.UTTERANCE } } },
@@ -234,11 +241,11 @@ group('names core refuses', () => {
     ],
   ]) {
     it(`says ${what} before converting`, async () => {
-      const d = await describe(ALL().eaf, { from: 'eaf', choices });
+      const d = await describe(ALL().eaf, { from: 'eaf', choices: answered('eaf', choices) });
       expect(d.problems).toEqual([expect.stringMatching(/Name (cannot be blank|is too long)/)]);
-      await expect(convert(ALL().eaf, { from: 'eaf', to: 'elan', choices })).rejects.toThrow(
-        ChoiceError,
-      );
+      await expect(
+        convert(ALL().eaf, { from: 'eaf', to: 'elan', choices: answered('eaf', choices) }),
+      ).rejects.toThrow(ChoiceError);
     });
   }
 });

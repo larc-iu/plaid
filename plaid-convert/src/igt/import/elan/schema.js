@@ -10,19 +10,18 @@
 // project at different times differ in tree shape (a phrase-text tier present
 // or not, a paragraph tier above it or not), and every tier below a moved one
 // sits at a new path. A colleague's 23 such files split ten ways, each
-// importing cleanly on its own. So each tree shape is a GROUP, its roles are
-// suggested on its own tree, and the groups are joined into one mapping table
-// by what their tiers become and what they are called (identityOf). A tier
-// only some files have is a row only some files fill, which loses nothing.
+// importing cleanly on its own. So each tree shape is a GROUP, and the groups
+// are joined into one mapping table by each tier's place under its parent,
+// name and type (identityOf). No role is guessed: a tier is read by what the
+// files state alone. A tier only some files have is a row only some files
+// fill, which loses nothing.
 //
-// WHERE FILES DIFFER the table has more rows, never a refusal. A tier name
-// suggested as one thing in some files and another in others is a row for
-// each, and so is a sentence, word or morpheme tier called one thing in some
-// files and another in others. Each such row is answered on its own and says
-// what the tier is in the other files (`others`). Nothing is guessed across
-// files beyond the joining: no near names, no majority, no file left out. A
-// mapping that leaves some files without what an import needs is refused
-// group by group, naming those files (validateBatch).
+// WHERE FILES DIFFER the table has more rows, never a refusal. Each row is
+// answered on its own and says where a tier of its name is in the other
+// files (`others`). Nothing is guessed across files beyond the joining: no
+// near names, no majority, no file left out. A mapping that leaves some files
+// without what an import needs is refused group by group, naming those files
+// (validateBatch).
 //
 // WHAT "THE SAME TREE" MEANS, for a group. Not the same TIER_IDs: ELAN names
 // tiers `basename@participant`, and a top tier is often just the speaker's name, so
@@ -39,7 +38,6 @@
 // exporter gives every Symbolic_Association tier the same type).
 
 import { stereotypeOf, isAlignableStereotype } from './readEaf.js';
-import { parseElanFlexTierName } from './tierNaming.js';
 import { byCodePoint } from '../../view/order.js';
 import { message, msg } from '../../../messages.js';
 
@@ -63,15 +61,6 @@ export const NAMED_ROLES = new Set([
   ROLES.MORPH_FIELD,
   ROLES.ORTHOGRAPHY,
 ]);
-
-/**
- * A FLEx segment-number tier, from ELAN's FLEx import. A segment number is the
- * sentence's position, which the document keeps, so it is never a field.
- */
-export const isSegmentNumberTier = (node) => {
-  const flex = parseElanFlexTierName(node.baseName);
-  return flex?.level === 'phrase' && flex.itemType === 'segnum';
-};
 
 /** The scope a field role writes to, for looking a name up among the project's. */
 export const SCOPE_OF_ROLE = {
@@ -171,8 +160,8 @@ export function tierSchema(eaf, canonical = null, { twinTypes = true } = {}) {
       // time-aligned whatever its type declares: a constraint says how a
       // tier depends on its parent, and some tools write one on a top tier
       // all the same (a DoReCo file cut by script gives its `ref` tier
-      // Symbolic_Association), which left the file with no sentence tier to
-      // suggest. Any tier of the row decides (all speakers' together, an
+      // Symbolic_Association), which left the file with no tier that could be
+      // the sentences. Any tier of the row decides (all speakers' together, an
       // empty one first among them), below.
       const typeRef = typeOfKey.get(key) ?? tier.typeRef;
       const stereotype = stereotypeOf(eaf, { typeRef });
@@ -192,8 +181,6 @@ export function tierSchema(eaf, canonical = null, { twinTypes = true } = {}) {
         manyPerParent: false,
         // It names a parent tier the file does not have.
         orphan: Boolean(tier.parentRef && !parent),
-        // A top tier hung on another's very times (readEaf.js hangSameTimes).
-        sameTimes: Boolean(tier.sameTimes),
       };
       nodes.set(key, node);
     }
@@ -440,73 +427,48 @@ export const nodeLabel = (node) => {
   return `${ids.slice(0, LABEL_IDS).join(', ')}${ids.length > LABEL_IDS ? ', …' : ''}`;
 };
 
-// The roles that give a document its shape. A group has at most one tier in
-// each as suggested.
+// The roles that give a document its shape.
 const SPINE = [ROLES.UTTERANCE, ROLES.WORD, ROLES.MORPHEME];
 
-// What a node is across groups: its role and its name. A tier left out joins
-// only a tier of the same name AND type, since nothing about it says what it
-// is (and only under the same parent, joinGroups).
-const identityOf = (node, role) => {
-  if (role === ROLES.OFF) return `${role}\u0000${node.baseName}\u0000${node.typeRef}`;
-  return `${role}\u0000${node.baseName}`;
-};
+// What a node is across groups: its name and type, joined only under the
+// same parent (joinGroups), since nothing else about it says what it is.
+const identityOf = (node) => `${node.baseName}\u0000${node.typeRef}`;
 
 /**
  * Join the groups' nodes into one list of ROWS, the mapping table's. The
  * largest group's nodes are rows as they are. A node of another group joins
- * the one row with its identity (identityOf). Of several such rows it joins
- * the one made from a node with its own key, the same place in the tree.
- * Otherwise it becomes a row of its own under the row its parent joined. Each
- * group gets `rowOf`, its node keys to row keys.
+ * the one row of its name and type (identityOf) under the row its parent
+ * joined. Of several such rows it joins the one made from a node with its
+ * own key, the same place in the tree. Otherwise it becomes a row of its own.
+ * Each group gets `rowOf`, its node keys to row keys.
  *
  * A row holds every tier of every file that joined it. `files` names those
  * files in the batch's order and `fileCount` counts them.
  *
- * A row is keyed by the place in the tree it was made from (keyRows): the
- * bare place where it is that place's one row, the place and its suggested
- * role, `Paragraph:default (utterance)`, on every row where the place has
- * several. A key therefore never names a row of another role, whatever the
- * sizes or the order of the files.
- *
- * `apart` is set where the sentences, words or morphemes of some files are
- * one row and those of other files another (splitRoles). A node under such a
- * row then joins only a row under that same row, so each is drawn under the
- * parent it has in its files.
+ * `structural` is the ELAN screen's table's: two tiers of one name count as
+ * one place only where their types are the same too.
  */
-function joinGroups(groups, order, apart = false, structural = false) {
+function joinGroups(groups, order, structural = false) {
   const rows = new Map();
   const byIdentity = new Map();
-  const suggested = {};
   const madeFrom = new Map();
-  const spine = (key) => key != null && SPINE.includes(suggested[key]);
-  const underSame = (row, parent) =>
-    row.parentKey === parent || (!spine(row.parentKey) && !spine(parent));
   groups.forEach((group, gi) => {
     group.rowOf = new Map();
     const joined = new Set();
     for (const node of group.nodes) {
-      const role = group.roles[node.key] ?? ROLES.OFF;
-      const id = identityOf(node, role);
+      const id = identityOf(node);
       const parent = node.parentKey ? (group.rowOf.get(node.parentKey) ?? null) : null;
       const all = byIdentity.get(id) ?? [];
-      // A tier left out joins only a row under the row its parent joined.
-      // Nothing about it says what it is, so the questions may make it
-      // anything, and a row has one parent: a tier of sounds under the words
-      // in some files and under the morphemes in others is two rows.
-      const matches = all.filter((k) =>
-        role === ROLES.OFF
-          ? rows.get(k).parentKey === parent
-          : !apart || underSame(rows.get(k), parent),
-      );
+      // A row has one parent: a tier of sounds under the words in some files
+      // and under the morphemes in others is two rows.
+      const matches = all.filter((k) => rows.get(k).parentKey === parent);
       // Of several, the one made from a tier in the same place in the tree.
       const own =
         matches.length > 1 ? matches.filter((k) => madeFrom.get(k) === node.key) : matches;
       // Two tiers of one name under one parent (in one layout, such as two
       // speakers' words, one in time and one dividing the sentences): a
       // tier of that name joins none of them, and none of them joins
-      // another layout's row. Which one it is is not for the name to say,
-      // and a row has one role.
+      // another layout's row. Which one it is is not for the name to say.
       // Read structurally (the ELAN screen's table), only rows of the same
       // name AND type count: a top tier named `ev` of another type in other
       // files is another row, and does not part every later `ev` from its own.
@@ -549,7 +511,6 @@ function joinGroups(groups, order, apart = false, structural = false) {
         rows.set(key, row);
         madeFrom.set(key, node.key);
         byIdentity.set(id, [...all, key]);
-        suggested[key] = role;
       }
       row.files.push(...fileNames(group));
       row.fileCount += group.files.length;
@@ -558,20 +519,17 @@ function joinGroups(groups, order, apart = false, structural = false) {
     }
   });
   for (const row of rows.values()) row.files.sort((a, b) => order.get(a) - order.get(b));
-  return keyRows(rows, madeFrom, suggested, groups);
+  return keyRows(rows, madeFrom, groups);
 }
 
 /**
- * Give each row its key, a fixed rule of its place and its suggested role.
- * A place with one row is keyed by the place, `ID:utt`. A place with several
- * rows keys every one of them with its role, `ID:utt (off)` and `ID:utt
- * (utterance)`, so no row of such a place has the bare key and nothing hangs
- * on which tree shape is the largest or which file came first. A saved bare
- * key whose place now has several rows names no row and is refused. Should a
- * key still be taken (two rows of one place and one role, under split
- * parents, or a type named like a role in brackets), the role is added again.
+ * Give each row its key, a fixed rule of its place. A place with one row is
+ * keyed by the place, `ID:utt`. A place with several rows keys every one of
+ * them with its number there, in the order the rows were made, `ID:utt (1)`
+ * and `ID:utt (2)`, so a saved bare key whose place now has several rows
+ * names no row and is refused.
  */
-function keyRows(rows, madeFrom, suggested, groups) {
+function keyRows(rows, madeFrom, groups) {
   const rowsAt = new Map();
   for (const tmp of rows.keys()) {
     const place = madeFrom.get(tmp);
@@ -579,38 +537,25 @@ function keyRows(rows, madeFrom, suggested, groups) {
   }
   const keyOf = new Map();
   const taken = new Set();
+  const seen = new Map();
   for (const tmp of rows.keys()) {
     const place = madeFrom.get(tmp);
-    const role = suggested[tmp];
-    let key = rowsAt.get(place) > 1 ? `${place} (${role})` : place;
-    while (taken.has(key)) key = `${key} (${role})`;
+    const n = (seen.get(place) ?? 0) + 1;
+    seen.set(place, n);
+    let key = rowsAt.get(place) > 1 ? `${place} (${n})` : place;
+    while (taken.has(key)) key = `${key} (${n})`;
     taken.add(key);
     keyOf.set(tmp, key);
   }
-  const named = {};
   for (const [tmp, row] of rows) {
     row.key = keyOf.get(tmp);
     if (row.parentKey != null) row.parentKey = keyOf.get(row.parentKey);
-    named[row.key] = suggested[tmp];
   }
   for (const group of groups) {
     for (const [nodeKey, tmp] of group.rowOf) group.rowOf.set(nodeKey, keyOf.get(tmp));
   }
-  return { rows: orderTree([...rows.values()]), suggested: named };
+  return orderTree([...rows.values()]);
 }
-
-/**
- * Whether some spine role (sentences, words, morphemes) is suggested on more
- * than one row: the tier is named one way in some files and another way in
- * others. Never so in a batch whose rows all join, which keeps its rows.
- */
-const splitRoles = (suggested) => {
-  const seen = new Map();
-  for (const role of Object.values(suggested)) {
-    if (SPINE.includes(role)) seen.set(role, (seen.get(role) ?? 0) + 1);
-  }
-  return [...seen.values()].some((n) => n > 1);
-};
 
 // At most this many of the rows that hold a row's tier in other files are
 // named on it (`others`), the first in table order. The screen says at most
@@ -618,63 +563,31 @@ const splitRoles = (suggested) => {
 const OTHERS_KEPT = 20;
 
 /**
- * The rows that hold a row's tier in other files: those of the same tier
- * name, and for the sentences, words or morphemes those suggested the same
- * under another name, that share no file with it. Set on each row as
- * `others`, at most OTHERS_KEPT row keys in table order, and `otherCount`,
- * how many there are. Each row looks only at the rows it names and at those
- * that share a file with it, so a batch of many names is not read once for
- * every row.
+ * The rows of a row's tier name that share no file with it: the same tier
+ * in other files, at another place. Set on each row as `others`, at most
+ * OTHERS_KEPT row keys in table order, and `otherCount`, how many there are.
  */
-function markOthers(rows, suggested) {
-  const at = new Map(rows.map((r, i) => [r.key, i]));
+function markOthers(rows) {
+  const byName = new Map();
+  const byFile = new Map();
   const push = (map, key, row) => {
     if (!map.has(key)) map.set(key, []);
     map.get(key).push(row);
   };
-  const byName = new Map();
-  const byRole = new Map();
-  const byNameAndRole = new Map();
-  const byFile = new Map();
   for (const row of rows) {
-    const role = suggested[row.key];
     push(byName, nodeLabel(row), row);
-    if (SPINE.includes(role)) {
-      push(byRole, role, row);
-      push(byNameAndRole, `${role}\u0000${nodeLabel(row)}`, row);
-    }
     for (const f of row.files) push(byFile, f, row);
   }
   for (const row of rows) {
-    const role = suggested[row.key];
     const sameName = byName.get(nodeLabel(row));
-    const sameRole = SPINE.includes(role) ? byRole.get(role) : [];
-    const both = SPINE.includes(role) ? byNameAndRole.get(`${role}\u0000${nodeLabel(row)}`) : [];
-    const kin = (o) =>
-      nodeLabel(o) === nodeLabel(row) || (SPINE.includes(role) && suggested[o.key] === role);
-    // Itself and the kin that share a file with it, which are not others.
+    // Itself and the rows of its name that share a file with it.
     const near = new Set([row]);
-    for (const f of row.files) for (const o of byFile.get(f)) if (kin(o)) near.add(o);
-    row.otherCount = sameName.length + sameRole.length - both.length - near.size;
-    // The first of the others in table order, from the two lists merged.
-    const kept = [];
-    let i = 0;
-    let j = 0;
-    while (kept.length < OTHERS_KEPT && (i < sameName.length || j < sameRole.length)) {
-      const a = sameName[i];
-      const b = sameRole[j];
-      let next;
-      if (b === undefined || (a !== undefined && at.get(a.key) <= at.get(b.key))) {
-        next = a;
-        i += 1;
-        if (next === b) j += 1;
-      } else {
-        next = b;
-        j += 1;
-      }
-      if (!near.has(next)) kept.push(next.key);
+    for (const f of row.files) {
+      for (const o of byFile.get(f)) if (nodeLabel(o) === nodeLabel(row)) near.add(o);
     }
-    row.others = kept;
+    const others = sameName.filter((o) => !near.has(o));
+    row.otherCount = others.length;
+    row.others = others.slice(0, OTHERS_KEPT).map((o) => o.key);
   }
 }
 
@@ -683,18 +596,17 @@ const fileNames = (group) => group.files.map((f) => f.fileName);
 /**
  * Group parsed files by schema and join the groups into one mapping table.
  *
- * Each group's roles are suggested on its own tree (suggestRoles), and the
- * rows (`nodes`) carry those suggestions as `suggested`. A tier that differs
- * between files is a row for each way it differs, each with `others` (see
- * markOthers). A mapping chosen on the rows is each group's through
- * groupRoles, and a batch is validated and built group by group
- * (validateBatch, buildElanBatch), since a field is found through its own
- * file's tree.
+ * A tier that differs between files is a row for each way it differs, each
+ * with `others` (see markOthers). A mapping chosen on the rows is each
+ * group's through groupRoles, and a batch is validated and built group by
+ * group (validateBatch, buildElanBatch), since a field is found through its
+ * own file's tree. No role is suggested: what a row starts as is the
+ * caller's (session.js presetRoles, table.js structuralOf).
  *
- * `options.structural` is the ELAN screen's table's: no role is suggested,
- * and tiers of one name and different types are different rows.
+ * `options.structural` is the ELAN screen's table's: tiers of one name and
+ * different types are different rows.
  *
- * @returns {{files, nodes, suggested, groups, nearMisses}}
+ * @returns {{files, nodes, groups, nearMisses, structural}}
  */
 export function compareSchemas(files, canonical = null, options = {}) {
   const groups = new Map();
@@ -734,27 +646,16 @@ export function compareSchemas(files, canonical = null, options = {}) {
   const list = [...groups.values()].sort(
     (a, b) => b.files.length - a.files.length || byCodePoint(firstName(a), firstName(b)),
   );
-  // Read structurally (the ELAN screen's table), no role is suggested: the
-  // rows join by their place in the tree, name and type alone, and the
-  // table sets what ELAN states (table.js structuralOf).
-  for (const group of list) {
-    group.roles = options.structural
-      ? Object.fromEntries(group.nodes.map((n) => [n.key, ROLES.OFF]))
-      : suggestRoles(group.nodes);
-  }
   // Across every group, not just the largest: a name misspelled in one file is
   // exactly what splits a batch in two, and that pair is the one worth showing.
   const misses = nearMisses(list.flatMap((g) => g.nodes));
   const order = new Map(files.map((f, i) => [f.fileName, i]));
   const structural = Boolean(options.structural);
-  let joined = joinGroups(list, order, false, structural);
-  if (splitRoles(joined.suggested)) joined = joinGroups(list, order, true, structural);
-  const { rows, suggested } = joined;
-  markOthers(rows, suggested);
+  const rows = joinGroups(list, order, structural);
+  markOthers(rows);
   return {
     files,
     nodes: rows,
-    suggested,
     groups: list,
     nearMisses: misses,
     structural: Boolean(options.structural),
@@ -850,202 +751,6 @@ export function validateBatch(comparison, roles, { notChosen = null } = {}) {
   return out;
 }
 
-// ---- role suggestion -------------------------------------------------------
-
-// Tier-name conventions that recur across ELAN corpora (Toolbox/Shoebox
-// lineage, and what ELAN's own interlinearization produces). Matched on the
-// normalized base name, case-insensitively, as a fallback AFTER the structural
-// rules — position in the tier tree is far more reliable than a name.
-const NAME_HINTS = [
-  [/^(mb|morph|morphemes?|mor)$/i, ROLES.MORPHEME],
-  [/^(ge|gl|gloss(es)?|gls|eng)$/i, ROLES.MORPH_FIELD],
-  [/^(ps|pos|category|msa)$/i, ROLES.WORD_FIELD],
-  [/^(ft|tr|translations?|free|fte?)$/i, ROLES.SENTENCE_FIELD],
-  [/^(wd|w|words?|tx|t|text)$/i, ROLES.WORD],
-  [/^(ipa|phon(etic)?|ortho\w*)$/i, ROLES.ORTHOGRAPHY],
-  [/^(note|notes|comment)$/i, ROLES.SENTENCE_FIELD],
-];
-
-const hintFor = (node) => NAME_HINTS.find(([re]) => re.test(node.baseName))?.[1] ?? null;
-
-const isSubdivisionTier = (n) =>
-  n.stereotype === 'Symbolic_Subdivision' || n.stereotype === 'Time_Subdivision';
-
-/**
- * The likeliest morphemes among tiers that divide a word tier (the ELAN
- * wizard's choices for its Morphemes step, `nodes` the rows they are among):
- * the first that is not a tier in time with nothing under it. A tier in time
- * under the words with no tier below it is the sounds of a forced aligner as
- * often as morphemes: across 110 real files every phone tier taken for the
- * morphemes was one, and every morpheme tier in time had its glosses under
- * it. A tier that divides the words by reference stays a candidate with
- * nothing under it, as our own export writes morphemes no one has glossed.
- * Null for none.
- */
-export const likeliestMorphemes = (candidates, nodes) =>
-  candidates.find(
-    (n) =>
-      !(n.alignable && n.stereotype) ||
-      nodes.some((c) => c.parentKey === n.key && c.filledCount > 0),
-  ) ?? null;
-
-// Names that a transcription tier goes by, and names that say a tier is
-// certainly NOT the transcription. Only used to break ties between equally
-// plausible root tiers: a file whose tiers all hold one annotation gives the
-// annotation count nothing to say, and picking alphabetically got the Abui
-// sample's `gloss` tier instead of its `transcription` tier.
-const TRANSCRIPTION_NAME =
-  /^(transcription|utterance|phrase|sentence|speech|spch|text|tx|t|ref|default|words?|wd)$/i;
-const NOT_TRANSCRIPTION_NAME =
-  /^(gloss(es)?|ge|gl|translations?|ft|tr|note|notes|comment|ipa|phon(etic)?|gesture\w*)$/i;
-
-// Ranked best-first: a transcription-ish name wins, a gloss-ish name loses, and
-// the annotation count decides among equals.
-const nameScore = (name, weight) =>
-  (TRANSCRIPTION_NAME.test(name) ? weight : 0) - (NOT_TRANSCRIPTION_NAME.test(name) ? weight : 0);
-
-// The tier's own name counts double, but its LINGUISTIC_TYPE counts too: the
-// type is the file's schema-level declaration of what kind of tier this is, and
-// it breaks ties the name cannot. In the Abui fixture three roots are all
-// named plausibly (`Phrase`, `phrase`, `transcription`) and all hold one
-// annotation, so without the type the winner came down to sort order and the
-// filler tier won.
-//
-// Roots still equal after both go to one that has tiers beneath it: a template
-// file's `Language` tier holds one annotation and nothing below, beside the
-// utterance tier that carries the words and glosses, and file order took it.
-//
-// Before any name, a root with more than one annotation holding text comes
-// before one with one or none. A tier of one annotation is a title, a
-// language name or a stray mark, never the sentences of a file that has a
-// tier of many: a template's title tier of type `Text` won over the three
-// phrases with their words, and ELAN's `default` tier holding one stray
-// character over 176 transcribed sentences. Among roots of one annotation
-// each (the Abui sample's) the names still decide.
-const rankRoots = (roots, nodes) => {
-  const parents = new Set(nodes.map((n) => n.parentKey));
-  return roots
-    .map((n) => ({
-      n,
-      many: n.filledCount > 1 ? 1 : 0,
-      score: nameScore(n.baseName, 2) + nameScore(n.typeRef, 1),
-      children: parents.has(n.key) ? 1 : 0,
-    }))
-    .sort(
-      (a, b) =>
-        b.many - a.many ||
-        b.score - a.score ||
-        b.n.annotationCount - a.n.annotationCount ||
-        b.children - a.children,
-    )
-    .map((x) => x.n);
-};
-
-/**
- * Pre-fill the mapping from the tier tree. Structure decides first: the best
- * top-level alignable node is the utterance, the subdivision beneath it is the
- * word and the one under that is the morpheme, and an alignable subdivision the
- * word did not claim is finer time alignment. Names break ties and choose
- * between the three field scopes.
- *
- * A word tier may be EITHER stereotype. Symbolic_Subdivision is what our own
- * exporter writes, but real corpora routinely give each word its own time with
- * Time_Subdivision (the Poio sample does), and treating those as alignment
- * collapsed the whole interlinear hierarchy beneath them.
- *
- * Every root that looks like an utterance is taken, not just the first: a
- * corpus may give each speaker a whole tier tree of their own, named by prefix
- * (`W-Spch`, `K-Spch`) rather than by `@participant`, and dropping the others
- * would silently discard a speaker.
- */
-export function suggestRoles(nodes) {
-  const roles = {};
-  for (const n of nodes) roles[n.key] = ROLES.OFF;
-  const childrenOf = (key) => nodes.filter((n) => n.parentKey === key);
-  const isSubdivision = isSubdivisionTier;
-
-  // A top-level tier with no text holds no sentences. ELAN's own FLEx import
-  // writes one (a paragraph tier of blank, time-aligned annotations) with the
-  // phrases Included_In it, and taking it gave a document of nothing. Such a
-  // tier stands aside for its time-aligned children that do hold text.
-  const tops = nodes.filter((n) => !n.parentKey && n.alignable);
-  const withText = tops.flatMap((n) =>
-    n.filledCount > 0
-      ? [n]
-      : childrenOf(n.key).filter((c) => c.alignable && c.stereotype && c.filledCount > 0),
-  );
-  // A batch in which no tier holds any annotation at all still has a
-  // sentence tier: the empty one, and a tier of blank annotations still
-  // stands aside.
-  const candidates = withText.length ? withText : tops.filter((n) => n.annotationCount === 0);
-  const roots = rankRoots(candidates, nodes);
-  if (!roots.length) return roles;
-
-  // The best of them is the sentences. EXACTLY ONE sentence tier is
-  // suggested, and mapping several is the person's choice.
-  const utterances = [roots[0]];
-
-  for (const utterance of utterances) {
-    roles[utterance.key] = ROLES.UTTERANCE;
-    const subdivisions = childrenOf(utterance.key).filter(isSubdivision);
-    const word =
-      subdivisions.find((n) => hintFor(n) === ROLES.WORD) ??
-      subdivisions.slice().sort((a, b) => b.annotationCount - a.annotationCount)[0] ??
-      null;
-    if (word) {
-      roles[word.key] = ROLES.WORD;
-      const morphCandidates = childrenOf(word.key)
-        .filter(isSubdivision)
-        .filter((n) => likeliestMorphemes([n], nodes));
-      const morph =
-        morphCandidates.find((n) => hintFor(n) === ROLES.MORPHEME) ?? morphCandidates[0] ?? null;
-      if (morph) {
-        roles[morph.key] = ROLES.MORPHEME;
-        // ELAN's FLEx import gives the morph type a tier of its own.
-        for (const child of childrenOf(morph.key)) {
-          if (parseElanFlexTierName(child.baseName)?.itemType === 'type') {
-            roles[child.key] = ROLES.MORPH_TYPE;
-          }
-        }
-      }
-    }
-    // Any alignable child the word did not claim carries finer time. That is
-    // Included_In as well as Time_Subdivision: both hold real times, and
-    // Included_In is what our own exporter writes for its segment tier.
-    for (const child of childrenOf(utterance.key)) {
-      if (roles[child.key] !== ROLES.OFF) continue;
-      if (child.alignable && child.stereotype) roles[child.key] = ROLES.ALIGNMENT;
-    }
-  }
-
-  // Everything still unassigned becomes a field at the scope of the sentence,
-  // word or morpheme it hangs from (anchorOf), except an orthography, which a
-  // name has to claim explicitly.
-  const scopeOfAnchor = (node) => {
-    const anchorRole = roles[anchorOf(nodes, node, roles)?.key];
-    if (anchorRole === ROLES.UTTERANCE) return ROLES.SENTENCE_FIELD;
-    if (anchorRole === ROLES.WORD) return ROLES.WORD_FIELD;
-    if (anchorRole === ROLES.MORPHEME) return ROLES.MORPH_FIELD;
-    return null;
-  };
-  // A tier with several annotations under one parent annotation (sounds
-  // under a morpheme, a doubled gloss) is suggested as any other: a field of
-  // it keeps them joined, and the build says so (buildDocuments.js).
-  for (const node of nodes) {
-    if (roles[node.key] !== ROLES.OFF) continue;
-    const flex = parseElanFlexTierName(node.baseName);
-    if (isSegmentNumberTier(node)) continue;
-    const scope = scopeOfAnchor(node);
-    const spelling = flex?.level === 'word' && flex.itemType === 'txt';
-    if ((spelling || hintFor(node) === ROLES.ORTHOGRAPHY) && scope === ROLES.WORD_FIELD) {
-      roles[node.key] = ROLES.ORTHOGRAPHY;
-      continue;
-    }
-    roles[node.key] = scope ?? ROLES.OFF;
-  }
-  return roles;
-}
-
 /**
  * The sentence, word or morpheme tier a tier hangs from: its parent, or, up a
  * chain of Symbolic_Association tiers, the first ancestor that is not one. A
@@ -1058,7 +763,7 @@ export function suggestRoles(nodes) {
  * above it, picked for the sentences, is what a translation under it hangs
  * from, not the id tier.
  */
-function anchorOf(nodes, node, roles = {}) {
+export function anchorOf(nodes, node, roles = {}) {
   const byKey = new Map(nodes.map((n) => [n.key, n]));
   let cur = node.parentKey ? byKey.get(node.parentKey) : null;
   let guard = 0;

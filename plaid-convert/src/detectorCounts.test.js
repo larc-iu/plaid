@@ -6,6 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { fixtureCases } from '../test/losses.js';
+import { answered } from '../test/fixtures.js';
 import pinned from '../test/detectorCounts.json';
 import { importWithoutServer as importWithoutServerWith } from './convert.js';
 import { uuidv7 } from './client/ids.js';
@@ -21,7 +22,10 @@ const importWithoutServer = (inputs, options) => importWithoutServerWith(inputs,
 describe('the catalog counts the fixtures as counted by hand', () => {
   for (const c of fixtureCases()) {
     it(c.caseName, async () => {
-      const { reads } = await importWithoutServer(c.files, { from: c.from });
+      const { reads } = await importWithoutServer(c.files, {
+        from: c.from,
+        choices: answered(c.from),
+      });
       const snap = await snapshotOfReads(reads, { media: false });
       const counts = Object.fromEntries(projectFeatures(snap).map((f) => [f.id, f.count]));
       expect(counts).toEqual(pinned[c.caseName]);

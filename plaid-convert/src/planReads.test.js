@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readPlan, readsOfPlan } from './planReads.js';
 import { convert as convertWith } from './convert.js';
 import { uuidv7 } from './client/ids.js';
-import { eaf, wav } from '../test/fixtures.js';
+import { answered, eaf, wav } from '../test/fixtures.js';
 import { formatMessage } from './messages.js';
 
 // The package takes the ids and the time from its caller: these give
@@ -602,6 +602,7 @@ describe('a recording core would refuse', () => {
       from: 'eaf',
       to: 'textgrid',
       measure: false,
+      choices: answered('eaf'),
     });
     expect(out.files).toHaveLength(1);
     expect(out.warnings.some((w) => /media upload failed/.test(formatMessage(w)))).toBe(true);

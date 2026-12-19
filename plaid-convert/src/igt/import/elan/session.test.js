@@ -4,7 +4,7 @@ import {
   applyMapping,
   chooseNearMiss,
   emptySession,
-  newFieldNames,
+  notChosenOf,
   readAnnotationFile,
   removeFile,
   sessionBuild,
@@ -16,8 +16,8 @@ import {
 import { readEaf } from './readEaf.js';
 import { english } from '../../../../test/english.js';
 import { readTextGrid } from './readTextGrid.js';
-import { compareSchemas, ROLES } from './schema.js';
-import { defaultFieldName, matchMediaFiles } from './buildDocuments.js';
+import { ROLES } from './schema.js';
+import { matchMediaFiles } from './buildDocuments.js';
 
 // The review's rules, one test each, on the session the two ELAN screens hold
 // (useElanBatch) and the converter runs.
@@ -76,37 +76,27 @@ const deepFreeze = (o) => {
 };
 
 describe('adopting a batch', () => {
-  it("takes the schema's suggested roles", () => {
-    const parsed = [readEaf(TREE, 'story.eaf')];
-    const s = adoptBatch(emptySession(), parsed);
-    expect(s.roles).toEqual(compareSchemas(parsed).suggested);
-    expect(roleOf(s, 'tx')).toBe(ROLES.UTTERANCE);
-    expect(roleOf(s, 'ft')).toBe(ROLES.SENTENCE_FIELD);
+  it('starts each top tier not chosen, an empty tier left out, and what hangs under it not chosen', () => {
+    let s = adoptBatch(emptySession(), [readEaf(TREE, 'story.eaf')]);
+    expect([roleOf(s, 'tx'), roleOf(s, 'ft'), roleOf(s, 'note')]).toEqual([null, null, ROLES.OFF]);
+    expect([...notChosenOf(s)].sort()).toEqual([keyOf(s, 'tx'), keyOf(s, 'ft')].sort());
+    // Not a problem of the files: the screens wait for the rows, and the
+    // preview builds what is chosen so far.
+    expect(sessionProblems(s)).toEqual([]);
+    // The sentences chosen, a one-to-one tier under them is a field of each.
+    s = setRole(s, keyOf(s, 'tx'), ROLES.UTTERANCE);
+    expect([roleOf(s, 'tx'), roleOf(s, 'ft'), roleOf(s, 'note')]).toEqual([
+      ROLES.UTTERANCE,
+      ROLES.SENTENCE_FIELD,
+      ROLES.OFF,
+    ]);
+    expect(notChosenOf(s).size).toBe(0);
+    expect(sessionProblems(s)).toEqual([]);
   });
 
-  it("names each field as a new project's would, else after its tier", () => {
-    const parsed = [readEaf(TREE, 'story.eaf')];
-    const s = adoptBatch(emptySession(), parsed);
-    const { nodes, suggested } = compareSchemas(parsed);
-    const placed = newFieldNames(nodes, suggested);
-    for (const n of nodes) expect(s.fieldNames[n.key]).toBe(placed[n.key] ?? defaultFieldName(n));
-  });
-
-  it('names fields by what namesFor places, before the tier name', () => {
-    const s = adoptBatch(emptySession(), [readEaf(TREE, 'story.eaf')], {
-      namesFor: (nodes) => ({ [nodes.find((n) => n.baseName === 'ft').key]: 'Translation' }),
-    });
-    expect(nameOf(s, 'ft')).toBe('Translation');
-    expect(nameOf(s, 'tx')).toBe('tx');
-  });
-
-  it('gives an empty tier no role with skipEmptyTiers, and still its suggested name', () => {
-    const parsed = [readEaf(TREE, 'story.eaf')];
-    const kept = adoptBatch(emptySession(), parsed);
-    const skipped = adoptBatch(emptySession(), parsed, { skipEmptyTiers: true });
-    expect(roleOf(kept, 'note')).toBe(ROLES.SENTENCE_FIELD);
-    expect(roleOf(skipped, 'note')).toBe(ROLES.OFF);
-    expect(nameOf(skipped, 'note')).toBe(nameOf(kept, 'note'));
+  it('names each field after its tier', () => {
+    const s = adoptBatch(emptySession(), [readEaf(TREE, 'story.eaf')]);
+    expect([nameOf(s, 'tx'), nameOf(s, 'ft'), nameOf(s, 'note')]).toEqual(['tx', 'ft', 'note']);
   });
 
   it('keeps the roles and names already chosen for tiers that are read again', () => {
@@ -121,24 +111,16 @@ describe('adopting a batch', () => {
     expect([...s.namesChosen]).toEqual([keyOf(s, 'tx')]);
   });
 
-  it('suggests field names anew as files come and go, and keeps only a chosen one', () => {
-    // A suggestion that depends on the set: the name says how many files.
-    const namesFor = (nodes) =>
-      Object.fromEntries(nodes.map((n) => [n.key, `${n.baseName} ${n.fileCount}`]));
-    const parsed = [readEaf(TREE, 'story.eaf'), readEaf(TREE, 'again.eaf')];
-    let s = adoptBatch(emptySession(), parsed, { namesFor });
-    expect(nameOf(s, 'ft')).toBe('ft 2');
-    s = setName(s, keyOf(s, 'tx'), 'Text');
-    s = removeFile(s, 'again.eaf', { namesFor });
-    expect(nameOf(s, 'ft')).toBe('ft 1');
-    expect(nameOf(s, 'tx')).toBe('Text');
-  });
-
   it('gives files whose sentence tiers are named differently a row each, and builds both', () => {
     const one = readEaf(eaf([{ id: 'A', anns: [['a1', 'x', 0, 100]] }]), 'one.eaf');
     // The sentences are tier A in one file and tier B in the other.
     const two = readEaf(eaf([{ id: 'B', anns: [['b1', 'y', 0, 100]] }]), 'two.eaf');
     let s = adoptBatch(emptySession(), [one, two]);
+    expect(s.comparison.nodes.map((n) => [n.key, s.roles[n.key]])).toEqual([
+      ['A:u', null],
+      ['B:u', null],
+    ]);
+    s = setRole(setRole(s, 'A:u', ROLES.UTTERANCE), 'B:u', ROLES.UTTERANCE);
     expect(s.comparison.nodes.map((n) => [n.key, n.files, s.roles[n.key]])).toEqual([
       ['A:u', ['one.eaf'], ROLES.UTTERANCE],
       ['B:u', ['two.eaf'], ROLES.UTTERANCE],
@@ -279,7 +261,7 @@ describe('giving a tier a role', () => {
 
   it('reads a TextGrid again with the tier picked for the sentences first', () => {
     let s = adoptBatch(emptySession(), [readTextGrid(SAME_TIMES, 'Story.TextGrid')]);
-    expect(roleOf(s, 'translation')).toBe(ROLES.UTTERANCE);
+    expect(roleOf(s, 'translation')).toBeNull();
     s = setRole(s, keyOf(s, 'transcription'), ROLES.UTTERANCE);
     expect(
       s.comparison.nodes.map((n) => [
@@ -304,8 +286,9 @@ describe('giving a tier a role', () => {
       },
       names: { [keyOf(s, 'ft')]: 'Translation', gone: 'X' },
     });
+    // The sentences are not in the mapping, so they wait to be chosen.
     expect(s.roles).toEqual({
-      [tx]: ROLES.UTTERANCE,
+      [tx]: null,
       [keyOf(s, 'ft')]: ROLES.SENTENCE_FIELD,
       [keyOf(s, 'note')]: ROLES.OFF,
     });
@@ -350,9 +333,9 @@ describe('giving a tier a role', () => {
     expect(sessionProblems(s)).toEqual([]);
   });
 
-  it('makes a tier left out by the review, not the person, a field when it moves under', () => {
-    // Fewer times than the transcription, so the review suggests no role for
-    // it, and choosing Sentences for the transcription again reads it under.
+  it('makes a top tier not chosen a field when it moves under', () => {
+    // Fewer times than the transcription, and first: choosing Sentences for
+    // the transcription reads it again under that.
     const file = grid([
       ['translation', [[0, 1, 'the dogs run']]],
       [
@@ -364,8 +347,7 @@ describe('giving a tier a role', () => {
       ],
     ]);
     let s = adoptBatch(emptySession(), [readTextGrid(file, 'S.TextGrid')]);
-    expect(roleOf(s, 'transcription')).toBe(ROLES.UTTERANCE);
-    expect(roleOf(s, 'translation')).toBe(ROLES.OFF);
+    expect([roleOf(s, 'translation'), roleOf(s, 'transcription')]).toEqual([null, null]);
     s = setRole(s, keyOf(s, 'transcription'), ROLES.UTTERANCE);
     expect(roleOf(s, 'translation')).toBe(ROLES.SENTENCE_FIELD);
   });
@@ -377,11 +359,12 @@ describe('giving a tier a role', () => {
     expect(roleOf(s, 'notes')).toBe(ROLES.OFF);
   });
 
-  it('makes a tier inside the times of the sentences time alignment', () => {
+  it('leaves a tier inside the times of the sentences to choose, and builds it as time alignment', () => {
     let s = adoptBatch(emptySession(), [readTextGrid(WORDS_FIRST, 'W.TextGrid')]);
     s = setRole(s, keyOf(s, 'utterance'), ROLES.UTTERANCE);
     expect(roleOf(s, 'utterance')).toBe(ROLES.UTTERANCE);
-    expect(roleOf(s, 'words')).toBe(ROLES.ALIGNMENT);
+    expect(roleOf(s, 'words')).toBeNull();
+    s = setRole(s, keyOf(s, 'words'), ROLES.ALIGNMENT);
     const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
     expect(doc.body).toBe('los perros');
     expect(doc.alignments).toHaveLength(2);
@@ -397,7 +380,7 @@ describe('giving a tier a role', () => {
 
 describe('the build', () => {
   it('writes the recording name only when asked', () => {
-    const s = adoptBatch(emptySession(), [
+    let s = adoptBatch(emptySession(), [
       readEaf(
         TREE.replace(
           '<HEADER TIME_UNITS="milliseconds"/>',
@@ -406,6 +389,7 @@ describe('the build', () => {
         'story.eaf',
       ),
     ]);
+    s = setRole(s, keyOf(s, 'tx'), ROLES.UTTERANCE);
     const media = matchMediaFiles(s.files, [new File([new Uint8Array(4)], 'story.wav')]);
     const name = (b) => JSON.stringify(b.documents[0].metadata ?? {});
     const on = sessionBuild(s, { media });

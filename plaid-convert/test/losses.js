@@ -31,10 +31,11 @@ import {
   READ_BACK,
   convert as convertWith,
   importWithoutServer as importWithoutServerWith,
+  readBackChoices,
   readBackFiles,
 } from '../src/convert.js';
 import { uuidv7 } from '../src/client/ids.js';
-import { ALL, fwbackup } from './fixtures.js';
+import { answered, ALL, fwbackup } from './fixtures.js';
 
 // The package takes the ids and the time from its caller: these give
 // fresh ids and one fixed time, as the converter's tool gives fresh ids
@@ -204,16 +205,27 @@ export async function checkLosses({ caseName, from, files, choices = {}, to }) {
   if (!back) return null;
   // The report as the loss list makes it: a measured one agrees with what
   // came back by construction.
-  const converted = await convert(files, { from, to, choices, measure: false });
+  const converted = await convert(files, {
+    from,
+    to,
+    choices: answered(from, choices),
+    measure: false,
+  });
   const report = converted.losses;
   const [target] = report.targets;
   const listId = EXPORT_LOSS_LISTS[to];
   const list = listId ? LOSS_LISTS[listId] : null;
   let again;
   try {
-    again = await importWithoutServer(readBackFiles(to, converted.files), {
+    const backFiles = readBackFiles(to, converted.files);
+    again = await importWithoutServer(backFiles, {
       from: back,
-      choices: { name: { value: `${caseName} again` } },
+      choices: await readBackChoices(
+        back,
+        backFiles,
+        { name: { value: `${caseName} again` } },
+        uuidv7,
+      ),
     });
   } catch (e) {
     // The converter's own reader refuses what its writer wrote: a finding

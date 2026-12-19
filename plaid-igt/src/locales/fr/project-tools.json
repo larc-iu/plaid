@@ -173,7 +173,6 @@
   "This vocabulary belongs to another project.": "Ce vocabulaire appartient à un autre projet.",
   "Tick the entries to merge and choose the survivor. Every word and morpheme linked to the others is re-linked to the survivor. The survivor’s fields are kept, it takes the others’ examples from documents, and the other entries are deleted.": "Cochez les entrées à fusionner et choisissez celle qui est gardée. Chaque mot et morphème lié aux autres est lié à nouveau à l’entrée gardée. Ses champs sont conservés, elle reçoit les exemples des autres tirés des documents, et les autres entrées sont supprimées.",
   "Tiers": "Tiers",
-  "Tiers are matched across files by name and by what they become, wherever they sit in the tree. Speaker suffixes are ignored.": "Les tiers sont mis en correspondance entre fichiers par leur nom et par ce qu’ils deviennent, où qu’ils se trouvent dans l’arbre. Les suffixes de locuteur sont ignorés.",
   "Tiers are matched by exact name. These read alike, which usually means a typo.": "Les tiers sont mis en correspondance par leur nom exact. Ceux-ci se ressemblent, ce qui signale en général une faute de frappe.",
   "Too many hits in this document to show them all. Narrow the search to see the rest.": "Trop de résultats dans ce document pour tous les afficher. Resserrez la recherche pour voir le reste.",
   "Try again or simplify the query.": "Réessayez ou simplifiez la requête.",
@@ -670,5 +669,7 @@
   "In every test sentence, the model's values match the correct ones.": "Dans chaque phrase de test, les valeurs du modèle correspondent aux valeurs correctes.",
   "No value": "Aucune valeur",
   "Suggest a mapping": "Suggérer une correspondance",
-  "No mapping was suggested.": "Aucune correspondance n’a été suggérée."
+  "No mapping was suggested.": "Aucune correspondance n’a été suggérée.",
+  "Tiers are matched across files by name and type under the same parent. A speaker the file declares is left out of the name.": "Les tiers sont mis en correspondance entre fichiers par leur nom et leur type sous le même parent. Un locuteur que le fichier déclare est retiré du nom.",
+  "In {n, plural, one {# other file} other {# other files}}, “{name}” is not chosen.": "{n, plural, one {Dans # autre fichier} other {Dans # autres fichiers}}, « {name} » n’est pas choisi."
 }

@@ -8,12 +8,11 @@
 // are particular here.
 //
 // FIELDS ARE THE PROJECT'S. A tier maps onto a field this project already has,
-// chosen from a list. Creating a field is possible and deliberate: it is a
-// separate choice in the picker, and a name that reads like an existing field
-// says so before the run.
+// chosen from a list, or a new field named after the tier. A field is matched
+// by its exact name only: nothing reads a tier name as like a field's.
 //
-// EMPTY TIERS ARE OFF. A template carries tiers nobody has filled in yet, and
-// in a project that already has its fields those would only add empty ones.
+// NOTHING IS GUESSED. Every tier with intervals starts not chosen, an empty
+// tier is left out, and the import waits until every tier is chosen.
 
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -32,16 +31,14 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import { useClientApart } from '@/hooks/useClientApart';
 import { notifyError, humanizeError } from '@/utils/feedback';
-import { missingFields, similarField } from '../../import/elan/fieldTargets';
+import { missingFields } from '../../import/elan/fieldTargets';
 import { existingFields } from '../../domain/fieldInventory';
 import { missingOrthographies } from '../../import/projectSetup';
-import { discoverExportLayers } from '../../export/exportLayers';
 import { shownNodeLabel } from './elan/shownNodeLabel.js';
-import { fieldWorksFieldNames, suggestFieldNames } from '../../import/elan/tierNaming';
 import { defaultFieldName } from '../../import/elan/buildDocuments';
 import { useDocumentTitle } from '@ui/hooks/useDocumentTitle.js';
 import { useElanBatch } from './elan/useElanBatch';
-import { fieldTierEntries, partitionPicked } from '@/import/elan/session';
+import { partitionPicked } from '@/import/elan/session';
 import { ElanProblems, ElanTierReview } from './elan/ElanTierReview.jsx';
 import { SuggestMapping } from './elan/SuggestMapping.jsx';
 import { elanCounts } from '@/import/elan/preview.js';
@@ -92,34 +89,11 @@ export const ImportElanDocuments = () => {
   const fieldNamesByScope = Object.fromEntries(
     Object.entries(fields).map(([scope, list]) => [scope, list.map((f) => f.name)]),
   );
-  // What those fields record about their own language, keyed "<scope>:<name>".
-  const fieldLangs = project ? discoverExportLayers(project).fieldLangs : {};
 
   const batch = useElanBatch({
-    skipEmptyTiers: true,
     // Words with no tier of their own are split as this project's Tokenize
     // tab splits them.
     ignoredTokens: project ? getIgnoredTokensConfig(project) : undefined,
-    // Place every tier we can on the project's own fields: first by the
-    // FieldWorks tier-naming convention (Translation-gls-nl → "Translation
-    // (nl)"), then by a name that simply reads alike. A FieldWorks-shaped tier
-    // left over is named as the FLEx importer would name its field, counting
-    // the languages the project's fields are in already. Anything else keeps
-    // the tier's name and waits for the picker.
-    namesFor: (nodes, roles) => {
-      const entries = fieldTierEntries(nodes, roles);
-      const placed = suggestFieldNames(entries, fields, fieldLangs);
-      for (const e of entries) {
-        if (placed[e.key]) continue;
-        const alike = similarField(fields, e.scope, e.name);
-        if (alike) placed[e.key] = alike;
-      }
-      const fresh = fieldWorksFieldNames(
-        entries.filter((e) => !placed[e.key]),
-        Object.values(fieldLangs),
-      );
-      return { ...fresh, ...placed };
-    },
   });
 
   const limits = useServerLimits();
@@ -194,7 +168,11 @@ export const ImportElanDocuments = () => {
     });
 
   const editable = stage === 'review' && run.status === 'idle';
-  const canRun = editable && !!batch.build && batch.undecidedNearMisses.length === 0;
+  const canRun =
+    editable &&
+    !!batch.build &&
+    batch.undecidedNearMisses.length === 0 &&
+    batch.notChosen.size === 0;
   const projectHref = `/projects/${projectId}`;
 
   // What a row's name does to the project, said on the row: a field or an
@@ -210,21 +188,11 @@ export const ImportElanDocuments = () => {
     }
     const added = newFields.find((f) => f.scope === scope && f.name === name);
     if (!added) return null;
-    return added.similarTo
-      ? {
-          tone: 'warn',
-          text: t('new field, and this project already has “{name}”', { name: added.similarTo }),
-        }
-      : { text: t('new field') };
+    return { text: t('new field') };
   };
 
-  // What a tier's new field is called: the FLEx importer's name for it when the
-  // tier is FieldWorks-shaped, else the tier's own.
-  const newFieldName = (node) =>
-    fieldWorksFieldNames(
-      [{ key: node.key, name: defaultFieldName(node) }],
-      Object.values(fieldLangs),
-    )[node.key] ?? defaultFieldName(node);
+  // What a tier's new field is called: the tier's own base name.
+  const newFieldName = (node) => defaultFieldName(node);
 
   // The field a tier writes to: one of the project's, or a new one by name.
   // `kept` as rowNote's.

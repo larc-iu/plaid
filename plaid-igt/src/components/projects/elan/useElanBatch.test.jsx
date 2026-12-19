@@ -9,8 +9,8 @@ import { ROLES } from '@/import/elan/schema';
 
 vi.mock('@/utils/feedback', () => ({ notifyError: vi.fn(), notifyInfo: vi.fn() }));
 
-// Only one utterance root is ever suggested, so a corpus whose second speaker
-// has a tier tree of their own is mapped by hand.
+// Nothing is guessed: every tier with annotations starts not chosen, and the
+// import waits for every one.
 
 const eaf = (tiers) => {
   const slots = [];
@@ -35,7 +35,7 @@ ${body}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="u" TIME_ALIGNABLE="true"/><LINGUISTI
 </ANNOTATION_DOCUMENT>`;
 };
 
-// One speaker's tier, plus a second speaker's, which nothing suggests a role for.
+// One speaker's tier, plus a second speaker's.
 const TWO_SPEAKERS = [
   { id: 'Ana', anns: [['a1', 'los perros', 0, 1000]] },
   { id: 'Bo', anns: [['b1', 'los gatos', 1000, 2000]] },
@@ -64,12 +64,16 @@ const mount = async (options) => {
 const keyOf = (batch, baseName) => batch.nodes.find((n) => n.baseName === baseName)?.key;
 
 describe('useElanBatch mapping', () => {
-  it('suggests a role for one speaker only', async () => {
+  it('starts every speaker not chosen, and counts the tiers to choose', async () => {
     const v = await mount();
     await v.step(() => v.read().readFiles(picked(TWO_SPEAKERS)));
     const batch = v.read();
-    expect(batch.roles[keyOf(batch, 'Ana')]).toBe(ROLES.UTTERANCE);
-    expect(batch.roles[keyOf(batch, 'Bo')]).toBe(ROLES.OFF);
+    expect(batch.roles[keyOf(batch, 'Ana')]).toBeNull();
+    expect(batch.roles[keyOf(batch, 'Bo')]).toBeNull();
+    expect(batch.notChosen.size).toBe(2);
+    await v.step(() => v.read().setRole(keyOf(v.read(), 'Ana'), ROLES.UTTERANCE));
+    await v.step(() => v.read().setRole(keyOf(v.read(), 'Bo'), ROLES.OFF));
+    expect(v.read().notChosen.size).toBe(0);
     await v.unmount();
   });
 
@@ -97,8 +101,8 @@ describe('useElanBatch mapping', () => {
   });
 });
 
-// A top tier of ids over the words: where the text comes from is suggested,
-// shown and chosen per sentence row.
+// A top tier of ids over the words: where the text comes from is the fixed
+// rule's until chosen per sentence row.
 describe('useElanBatch where the text comes from', () => {
   const IDS = [
     { id: 'ref', anns: [['r1', 'k01', 0, 1000]] },
@@ -112,16 +116,18 @@ describe('useElanBatch where the text comes from', () => {
     },
   ];
 
-  it('suggests the words, and never places them on the ids a person chooses', async () => {
+  it('takes the words once chosen, and never places them on the ids', async () => {
     const v = await mount();
     await v.step(() => v.read().readFiles(picked(IDS)));
     const ref = keyOf(v.read(), 'ref');
+    await v.step(() => v.read().setRole(ref, ROLES.UTTERANCE));
     await v.step(() => v.read().setRole(keyOf(v.read(), 'wd'), ROLES.WORD));
+    expect(v.read().textFrom[ref]).toMatchObject({ value: 'tier', suggested: 'tier' });
+    await v.step(() => v.read().setTextFrom(ref, 'words'));
     expect(v.read().textFrom[ref]).toEqual({
       value: 'words',
-      suggested: 'words',
-      chosen: false,
-      keepsField: true,
+      suggested: 'tier',
+      chosen: true,
       sentences: 1,
       fromWords: 1,
       files: ['corpus.eaf'],
@@ -134,9 +140,8 @@ describe('useElanBatch where the text comes from', () => {
     await v.step(() => v.read().setTextFrom(ref, 'tier'));
     expect(v.read().textFrom[ref]).toEqual({
       value: 'tier',
-      suggested: 'words',
+      suggested: 'tier',
       chosen: true,
-      keepsField: true,
       sentences: 1,
       fromWords: 1,
       files: ['corpus.eaf'],
@@ -154,6 +159,7 @@ describe('useElanBatch words without a word tier', () => {
   const wordsOf = async (options) => {
     const v = await mount(options);
     await v.step(() => v.read().readFiles(picked(PUNCTUATED)));
+    await v.step(() => v.read().setRole(keyOf(v.read(), 'Ana'), ROLES.UTTERANCE));
     const [doc] = v.read().build.documents;
     await v.unmount();
     return doc.words.map((w) => [...doc.body].slice(w.begin, w.end).join(''));
@@ -303,7 +309,7 @@ describe('useElanBatch TextGrid tiers on the same times', () => {
     const v = await mount();
     await v.step(() => v.read().readFiles([new File([TRANSLATION_FIRST], 'Story.TextGrid')]));
     const before = v.read();
-    expect(before.roles[keyOf(before, 'translation')]).toBe(ROLES.UTTERANCE);
+    expect(before.roles[keyOf(before, 'translation')]).toBeNull();
     // Left out by the person, so it stays out through the pick.
     await v.step(() => {
       before.setRole(keyOf(before, 'notes'), ROLES.OFF);
@@ -423,9 +429,11 @@ describe('useElanBatch TextGrid tiers on the same times', () => {
     ]);
     await v.step(() => v.read().readFiles([new File([file], 'W.TextGrid')]));
     await pick(v, 'utterance', ROLES.UTTERANCE);
+    // In the times of the sentences says nothing of what a tier is.
+    expect(v.read().roles[keyOf(v.read(), 'words')]).toBeNull();
+    await pick(v, 'words', ROLES.ALIGNMENT);
     const after = v.read();
     expect(after.roles[keyOf(after, 'utterance')]).toBe(ROLES.UTTERANCE);
-    expect(after.roles[keyOf(after, 'words')]).toBe(ROLES.ALIGNMENT);
     expect(after.problems).toEqual([]);
     const [doc] = after.build.documents;
     expect(doc.body).toBe('los perros\nel gato');
@@ -447,8 +455,8 @@ describe('useElanBatch TextGrid tiers on the same times', () => {
     ]);
     await v.step(() => v.read().readFiles([new File([file], 'S.TextGrid')]));
     const before = v.read();
-    expect(before.roles[keyOf(before, 'transcription')]).toBe(ROLES.UTTERANCE);
-    expect(before.roles[keyOf(before, 'translation')]).toBe(ROLES.OFF);
+    expect(before.roles[keyOf(before, 'transcription')]).toBeNull();
+    expect(before.roles[keyOf(before, 'translation')]).toBeNull();
     await pick(v, 'transcription', ROLES.UTTERANCE);
     const b = v.read();
     expect(b.roles[keyOf(b, 'translation')]).toBe(ROLES.SENTENCE_FIELD);

@@ -7,7 +7,7 @@
 
 import { describe as group, expect, it } from 'vitest';
 import { convert, describe, losses } from '../tool/index.js';
-import { ALL, cldf, eaf, fwbackup, lexiconTsv } from './fixtures.js';
+import { answered, ALL, cldf, eaf, fwbackup, lexiconTsv } from './fixtures.js';
 
 const values = (described, changes) =>
   Object.fromEntries(
@@ -21,7 +21,7 @@ const byId = (rows) => Object.fromEntries(rows.map((r) => [r.id, r]));
 
 group('a conversion’s loss report', () => {
   it('says what its target has no place for, with counts and the documents to look in', async () => {
-    const out = await convert(ALL().eaf, { from: 'eaf', to: 'cldf' });
+    const out = await convert(ALL().eaf, { from: 'eaf', to: 'cldf', choices: answered('eaf') });
     const { losses: report } = out;
     expect(structuredClone(report)).toEqual(report);
     expect(report.targets.map((t) => t.to)).toEqual(['cldf']);
@@ -40,7 +40,9 @@ group('a conversion’s loss report', () => {
   });
 
   it('counts Plaid’s own settings when the source is a Plaid IGT archive', async () => {
-    const archive = (await convert(ALL().eaf, { from: 'eaf', to: 'plaid-igt-json' })).files;
+    const archive = (
+      await convert(ALL().eaf, { from: 'eaf', to: 'plaid-igt-json', choices: answered('eaf') })
+    ).files;
     const back = await convert(archive, { from: 'native', to: 'elan' });
     expect(back.losses.fromPlaid).toBe(true);
     expect(back.losses.features.some((f) => f.group === 'settings')).toBe(true);
@@ -63,8 +65,8 @@ group('a conversion’s loss report', () => {
 
 group('losses(), without converting', () => {
   it('reports every target on offer, what a subtitle file keeps included', async () => {
-    const report = await losses(ALL().eaf, { from: 'eaf' });
-    const offered = (await describe(ALL().eaf, { from: 'eaf' })).targets;
+    const report = await losses(ALL().eaf, { from: 'eaf', choices: answered('eaf') });
+    const offered = (await describe(ALL().eaf, { from: 'eaf', choices: answered('eaf') })).targets;
     expect(report.targets.map((t) => t.to)).toEqual(offered);
     const targets = byId(report.targets.map((t) => ({ ...t, id: t.to })));
     expect(targets['plaid-igt-json'].lost).toEqual([]);
@@ -89,12 +91,12 @@ group('losses(), without converting', () => {
   });
 
   it('comes in English, describe’s labels too', async () => {
-    const report = await losses(ALL().eaf, { from: 'eaf' });
+    const report = await losses(ALL().eaf, { from: 'eaf', choices: answered('eaf') });
     const cldfTarget = report.targets.find((t) => t.to === 'cldf');
     expect(byId(cldfTarget.lost)['alignment.times'].sentence).toBe(
       'This format has no place for 4 time-aligned segments.',
     );
-    const { choices } = await describe(ALL().eaf, { from: 'eaf' });
+    const { choices } = await describe(ALL().eaf, { from: 'eaf', choices: answered('eaf') });
     expect(choices.name.label).toBe('Project name');
     expect(Object.values(choices).every((c) => typeof c.label === 'string')).toBe(true);
   }, 30_000);
@@ -103,9 +105,9 @@ group('losses(), without converting', () => {
 group('what the source’s reader did not read', () => {
   it('counts an ELAN tier given no role by its values', async () => {
     const files = ALL().eaf;
-    const d = await describe(files, { from: 'eaf' });
+    const d = await describe(files, { from: 'eaf', choices: answered('eaf') });
     const choices = values(d, { roles: (r) => ({ ...r, ':utterance/ft:ft': 'off' }) });
-    const report = await losses(files, { from: 'eaf', choices });
+    const report = await losses(files, { from: 'eaf', choices: answered('eaf', choices) });
     expect(byId(report.notRead).tiersOff).toEqual({
       id: 'tiersOff',
       count: 4,
@@ -119,7 +121,7 @@ group('what the source’s reader did not read', () => {
 
   it('gives the import’s own warnings one shape, with their count', async () => {
     // The .eaf names a recording that was not given.
-    const report = await losses([eaf()], { from: 'eaf' });
+    const report = await losses([eaf()], { from: 'eaf', choices: answered('eaf') });
     const m = byId(report.notRead).messages;
     expect(m.count).toBe(report.warnings.length);
     expect(m.details).toEqual(report.warnings);

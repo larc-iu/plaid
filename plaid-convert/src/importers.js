@@ -54,9 +54,12 @@ import {
   partitionPicked,
   readAnnotationFile,
   sessionBuild,
+  notChosenOf,
   sessionProblems,
   setName,
   setRole,
+  setTextFrom,
+  TEXT_FROM,
   undecidedNearMisses,
 } from './igt/import/elan/session.js';
 import { nodeLabel, ROLES } from './igt/import/elan/schema.js';
@@ -554,15 +557,24 @@ function reviewElan(source, answers, { mint }) {
       ...(n.otherCount ? { others: n.others, otherCount: n.otherCount } : {}),
     },
   }));
-  const roles = answers.given('roles', {
+  // Each tier's value is what the files' structure sets it to, null where
+  // it says nothing (session.js presetRoles): nothing is suggested, and the
+  // import waits for every tier not chosen.
+  const rolesGiven = answers.given('roles', {
     type: 'each',
     label: message('What each tier becomes'),
     items: rows.map((r) => ({
       ...r,
-      options: Object.values(ROLES).map((v) => ({ value: v, label: ROLE_LABELS[v] })),
+      options: [
+        { value: null, label: message('Not chosen') },
+        ...Object.values(ROLES).map((v) => ({ value: v, label: ROLE_LABELS[v] })),
+      ],
     })),
     value: before.roles,
   });
+  // Not chosen is no answer: a tier given back as null is what the structure
+  // then sets it to, or waits, as one left out of the answers does.
+  const roles = Object.fromEntries(Object.entries(rolesGiven).filter(([, v]) => v != null));
   const names = answers.given('fieldNames', {
     type: 'each',
     label: message(
@@ -598,7 +610,12 @@ function reviewElan(source, answers, { mint }) {
   // the sentences again for the tier that has them reads nothing again.
   const given = (map, pick) => nodes.filter((n) => Object.hasOwn(map, n.key) && pick(map[n.key]));
   const apply = (n) => {
-    if (s.roles[keyNow(n.key)] !== roles[n.key]) s = setRole(s, keyNow(n.key), roles[n.key]);
+    const key = keyNow(n.key);
+    // An answer the structure already gives is still the person's: it holds
+    // whatever the rows above it are then set to.
+    if (s.roles[key] !== roles[n.key] || !s.rolesChosen.has(key)) {
+      s = setRole(s, key, roles[n.key]);
+    }
   };
   given(roles, (r) => r === ROLES.UTTERANCE).forEach(apply);
   given(roles, (r) => r !== ROLES.UTTERANCE).forEach(apply);
@@ -618,6 +635,40 @@ function reviewElan(source, answers, { mint }) {
     'fieldNames',
     Object.fromEntries(nodes.map((n) => [n.key, s.fieldNames[keyNow(n.key)]])),
   );
+  // Every tier still not chosen, named, and how to choose it.
+  const open = [...notChosenOf(s)];
+  if (open.length) {
+    const named = s.comparison.nodes.filter((n) => open.includes(n.key));
+    problems.push(
+      `Choose what each of these tiers becomes, as choice "roles" by tier key, such as {"roles": {"value": {${JSON.stringify(named[0].key)}: "utterance"}}} (the values are ${Object.values(
+        ROLES,
+      )
+        .map((v) => JSON.stringify(v))
+        .join(
+          ', ',
+        )}): ${named.map((n) => `${JSON.stringify(nodeLabel(n))} (${JSON.stringify(n.key)})`).join(', ')}. A tier under one given the sentences may then be set by the files' structure.`,
+    );
+  }
+  // Where the text of each tier set to the sentences comes from: its own
+  // annotations, or its words joined. The fixed rule takes the words only in
+  // a file whose annotations of the tier are all blank.
+  const textFromSpec = (values) => ({
+    type: 'each',
+    label: message('Where the text of each sentence tier comes from'),
+    items: s.comparison.nodes
+      .filter((n) => s.roles[n.key] === ROLES.UTTERANCE)
+      .map((n) => ({
+        key: n.key,
+        label: nodeLabel(n),
+        options: [
+          { value: TEXT_FROM.TIER, label: message('Text from this tier') },
+          { value: TEXT_FROM.WORDS, label: message('Text from the words') },
+        ],
+      })),
+    value: values,
+  });
+  const textFrom = answers.given('textFrom', textFromSpec({}));
+  for (const [key, from] of Object.entries(textFrom)) s = setTextFrom(s, key, from);
   problems.push(...sessionProblems(s));
 
   const recordMediaName = answers.take('recordMediaName', {
@@ -667,9 +718,16 @@ function reviewElan(source, answers, { mint }) {
     notes.push(`No file names these recordings: ${media.unmatched.map((f) => f.name).join(', ')}`);
   }
 
-  // Where each sentence tier's text comes from is the fixed rule's, as on the
-  // import screen, which asks nothing of it (import/elan/session.js).
   const build = problems.length ? null : sessionBuild(s, { media, recordMediaName });
+  answers.settle(
+    'textFrom',
+    Object.fromEntries(
+      textFromSpec({}).items.map(({ key }) => [
+        key,
+        build?.textFrom[key]?.value ?? s.textFrom[key] ?? TEXT_FROM.TIER,
+      ]),
+    ),
+  );
   // The tiers given no role, by their values, as the review screen counts them.
   const skipped = build?.stats.skipped ?? [];
   const replaced = build?.stats.keptReplaced ?? { values: 0, fields: [] };

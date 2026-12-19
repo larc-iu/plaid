@@ -160,7 +160,11 @@ export const ImportElanProject = () => {
   // The answers lock while a stopped run's project is still there.
   const editable = stage === 'review' && !unfinished;
   const canRun =
-    editable && !!batch.build && !!projectName.trim() && batch.undecidedNearMisses.length === 0;
+    editable &&
+    !!batch.build &&
+    !!projectName.trim() &&
+    batch.undecidedNearMisses.length === 0 &&
+    batch.notChosen.size === 0;
 
   return (
     <div className={FORM_PAGE_WIDTH}>

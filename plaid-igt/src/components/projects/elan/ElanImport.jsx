@@ -128,7 +128,6 @@ const setupOf = (project) => {
     fields: names,
     entryFields: entryFieldNames(project),
     glossField: glossFieldOf(project),
-    schema: { skipEmptyTiers: true },
   };
 };
 

@@ -15,7 +15,7 @@ import { addFiles, BECOMES, BY, rowsOf, setRow, startTable, tableSession } from 
 
 // A file's table as the ELAN screen reads it, `tx` set to Sentences.
 const tableWith = (text, name) => {
-  let t = addFiles(startTable(), [readEaf(text, name, { structural: true })]);
+  let t = addFiles(startTable(), [readEaf(text, name)]);
   const tx = rowsOf(t).find((r) => r.label === 'tx' && !r.parentKey);
   t = setRow(t, tx.key, { becomes: BECOMES.SENTENCES }, { by: BY.ASSISTANT });
   return t;
@@ -53,8 +53,13 @@ const tier = (id, type, parent, anns) =>
   `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="${type}"${parent ? ` PARENT_REF="${parent}"` : ''}>${anns.join('')}</TIER>`;
 
 const media = { byFile: new Map(), tracks: new Map() };
-const sessionOf = (...files) => adoptBatch(emptySession(), files);
 const keyOf = (s, name) => s.comparison.nodes.find((n) => n.baseName === name)?.key;
+// A file's session with the sentences given to the tier named `sentences`,
+// as a person gives them: nothing in the file says which tier holds them.
+const sessionOf = (parsed, sentences = 'tx') => {
+  const s = adoptBatch(emptySession(), [parsed]);
+  return setRole(s, keyOf(s, sentences), ROLES.UTTERANCE);
+};
 const roleOf = (s, name) => s.roles[keyOf(s, name)];
 const losses = (build) => build.documentWarnings.map((w) => english(w.text));
 
@@ -76,7 +81,7 @@ describe('a reference to an annotation on another tier than the parent', () => {
       's1',
       's2',
     ]);
-    const s = sessionOf(parsed);
+    const s = sessionOf(parsed, 's');
     expect(roleOf(s, 'g')).toBe(ROLES.SENTENCE_FIELD);
     const build = sessionBuild(s, { media });
     expect(build.documents[0].sentences.map((x) => x.fields.g)).toEqual(['one two', 'three']);
@@ -113,7 +118,7 @@ describe('a reference to an annotation on another tier than the parent', () => {
         tier('g', 'assoc', 's', [ref('g1', 'n1', 'one')]),
       ].join('\n'),
     );
-    const s = sessionOf(readEaf(OTHER_TREE, 'c.eaf'));
+    const s = sessionOf(readEaf(OTHER_TREE, 'c.eaf'), 's');
     const build = sessionBuild(s, { media });
     expect(build.documents[0].sentences[0].fields.g).toBeUndefined();
     expect(losses(build)).toContain(
@@ -133,7 +138,7 @@ describe('a transcription under an id tier', () => {
   );
 
   it('imports with the transcription as the sentences and the id tier left out', () => {
-    let s = sessionOf(readEaf(IDS, 'd.eaf'));
+    let s = adoptBatch(emptySession(), [readEaf(IDS, 'd.eaf')]);
     s = setRole(s, keyOf(s, 'id'), ROLES.OFF);
     s = setRole(s, keyOf(s, 'utt'), ROLES.UTTERANCE);
     s = setRole(s, keyOf(s, 'tr'), ROLES.SENTENCE_FIELD);
@@ -144,8 +149,11 @@ describe('a transcription under an id tier', () => {
   });
 });
 
-describe('the suggested sentence tier', () => {
-  it('is never a tier of one annotation beside one of more with words under it', () => {
+describe('the sentence tier', () => {
+  it('is never guessed: every top tier with annotations starts not chosen', () => {
+    // A title of one annotation beside a tier of many with words under it,
+    // a stray tier of one annotation, a tier named transcription: none of
+    // their counts or names sets a tier.
     const TITLE = eafOf(
       { t1: 0, t2: 1000, t3: 2000, t4: 3000 },
       [
@@ -161,33 +169,21 @@ describe('the suggested sentence tier', () => {
           ref('w3', 'm2', 'tres'),
           ref('w4', 'm3', 'cuatro'),
         ]),
+        tier('transcription', 'top', null, [timed('t1', 't1', 't2', 'uno')]),
+        tier('empty', 'top', null, []),
       ].join('\n'),
     );
-    const s = sessionOf(readEaf(TITLE, 'e.eaf'));
-    expect(roleOf(s, 'main')).toBe(ROLES.UTTERANCE);
-    expect(roleOf(s, 'text')).toBe(ROLES.OFF);
-  });
-
-  it('is never a tier of one annotation beside one of many', () => {
-    const STRAY = eafOf(
-      { t1: 0, t2: 1000, t3: 2000 },
-      [
-        tier('default', 'top', null, [timed('d1', 't1', 't2', '.')]),
-        tier('main', 'top', null, [timed('m1', 't1', 't2', 'uno'), timed('m2', 't2', 't3', 'dos')]),
-      ].join('\n'),
-    );
-    expect(roleOf(sessionOf(readEaf(STRAY, 'f.eaf')), 'main')).toBe(ROLES.UTTERANCE);
-  });
-
-  it('still goes by the name among tiers of one annotation each', () => {
-    const ONES = eafOf(
-      { t1: 0, t2: 1000 },
-      [
-        tier('notes', 'top', null, [timed('n1', 't1', 't2', 'x')]),
-        tier('transcription', 'top', null, [timed('m1', 't1', 't2', 'uno')]),
-      ].join('\n'),
-    );
-    expect(roleOf(sessionOf(readEaf(ONES, 'g.eaf')), 'transcription')).toBe(ROLES.UTTERANCE);
+    let s = adoptBatch(emptySession(), [readEaf(TITLE, 'e.eaf')]);
+    expect(['text', 'main', 'w', 'transcription', 'empty'].map((n) => roleOf(s, n))).toEqual([
+      null,
+      null,
+      null,
+      null,
+      ROLES.OFF,
+    ]);
+    // Chosen, the one subdivision under the sentences is the words.
+    s = setRole(s, keyOf(s, 'main'), ROLES.UTTERANCE);
+    expect(roleOf(s, 'w')).toBe(ROLES.WORD);
   });
 });
 
@@ -201,112 +197,21 @@ describe('a top tier on the times of another', () => {
     timed('b1', 't1', 't2', 'one'),
     timed('b2', 't2', 't3', 'two'),
   ]);
-  const PAIR = eafOf({ t1: 0, t2: 1000, t3: 2000 }, [TX, WD, TL].join('\n'));
 
-  it('hangs under the one with words, whichever comes first, and not where neither has', () => {
-    const first = readEaf(eafOf({ t1: 0, t2: 1000, t3: 2000 }, [TL, TX, WD].join('\n')), 'o.eaf');
-    expect(first.tiers.find((t) => t.id === 'tl').parentRef).toBe('tx');
-    expect(first.tiers.find((t) => t.id === 'tx').parentRef).toBeNull();
-    expect(roleOf(sessionOf(first), 'tx')).toBe(ROLES.UTTERANCE);
-    const neither = readEaf(eafOf({ t1: 0, t2: 1000, t3: 2000 }, [TL, TX].join('\n')), 'p.eaf');
-    expect(neither.tiers.map((t) => t.parentRef)).toEqual([null, null]);
-  });
-
-  it('stays a top tier where another tier of its type is not on its sentences’ times', () => {
-    // Two speakers' extra tiers of one type: B's on the times of B's
-    // sentences, A's not.
-    const speaker = (p, times) =>
-      [
-        tier(`tx@${p}`, 'top', null, [
-          timed(`${p}a1`, 't1', 't2', 'uno'),
-          timed(`${p}a2`, 't2', 't3', 'dos'),
-        ]),
-        tier(`wd@${p}`, 'sub', `tx@${p}`, [
-          ref(`${p}w1`, `${p}a1`, 'uno'),
-          ref(`${p}w2`, `${p}a2`, 'dos'),
-        ]),
-        tier(`ex@${p}`, 'ext', null, [
-          timed(`${p}e1`, 't1', 't2', 'x'),
-          timed(`${p}e2`, 't2', times, 'y'),
-        ]),
-      ]
-        .join('\n')
-        .replaceAll('<TIER ', `<TIER PARTICIPANT="${p}" `);
-    const two = eafOf(
-      { t1: 0, t2: 1000, t3: 2000, t4: 1500 },
-      [speaker('A', 't4'), speaker('B', 't3')].join('\n'),
-    ).replace(
-      '</ANNOTATION_DOCUMENT>',
-      '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="ext" TIME_ALIGNABLE="true"/></ANNOTATION_DOCUMENT>',
-    );
-    const parsed = readEaf(two, 'q.eaf');
-    expect(parsed.tiers.filter((t) => t.id.startsWith('ex')).map((t) => t.parentRef)).toEqual([
-      null,
-      null,
-    ]);
-  });
-
-  it('hangs under it as a sentence field', () => {
-    const parsed = readEaf(PAIR, 'h.eaf');
-    const tl = parsed.tiers.find((t) => t.id === 'tl');
-    expect(tl.parentRef).toBe('tx');
-    expect(tl.annotations.map((a) => a.ref)).toEqual(['a1', 'a2']);
-    const s = sessionOf(parsed);
-    expect(roleOf(s, 'tx')).toBe(ROLES.UTTERANCE);
-    expect(roleOf(s, 'tl')).toBe(ROLES.SENTENCE_FIELD);
-    const build = sessionBuild(s, { media });
-    expect(build.documents[0].sentences.map((x) => x.fields.tl)).toEqual(['one', 'two']);
-  });
-
-  it('stays a top tier when a single time differs, when it has tiers under it, or when the counts differ', () => {
-    const differs = eafOf(
-      { t1: 0, t2: 1000, t3: 2000, t4: 1500 },
-      [
-        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno'), timed('a2', 't2', 't3', 'dos')]),
-        tier('tl', 'top', null, [timed('b1', 't1', 't2', 'one'), timed('b2', 't2', 't4', 'two')]),
-      ].join('\n'),
-    );
-    expect(readEaf(differs, 'i.eaf').tiers.find((t) => t.id === 'tl').parentRef).toBeNull();
-    const parent = eafOf(
-      { t1: 0, t2: 1000 },
-      [
-        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno')]),
-        tier('tl', 'top', null, [timed('b1', 't1', 't2', 'one')]),
-        tier('n', 'assoc', 'tl', [ref('c1', 'b1', 'x')]),
-      ].join('\n'),
-    );
-    expect(readEaf(parent, 'j.eaf').tiers.find((t) => t.id === 'tl').parentRef).toBeNull();
-    const fewer = eafOf(
-      { t1: 0, t2: 1000, t3: 2000 },
-      [
-        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno'), timed('a2', 't2', 't3', 'dos')]),
-        tier('tl', 'top', null, [timed('b1', 't1', 't2', 'one')]),
-      ].join('\n'),
-    );
-    expect(readEaf(fewer, 'k.eaf').tiers.find((t) => t.id === 'tl').parentRef).toBeNull();
-  });
-
-  it('stays a top tier when a third top tier is on the same times, or the earlier one is blank', () => {
-    const three = eafOf(
-      { t1: 0, t2: 1000, t3: 2000 },
-      [
-        tier('lang', 'top', null, [timed('l1', 't1', 't2', 'Xi'), timed('l2', 't2', 't3', 'Xi')]),
-        tier('src', 'top', null, [
-          timed('s1', 't1', 't2', 'p. 1'),
-          timed('s2', 't2', 't3', 'p. 2'),
-        ]),
-        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno'), timed('a2', 't2', 't3', 'dos')]),
-      ].join('\n'),
-    );
-    expect(readEaf(three, 'n.eaf').tiers.map((t) => t.parentRef)).toEqual([null, null, null]);
-    const blank = eafOf(
-      { t1: 0, t2: 1000, t3: 2000 },
-      [
-        tier('code', 'top', null, [timed('c1', 't1', 't2', ''), timed('c2', 't2', 't3', '')]),
-        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno'), timed('a2', 't2', 't3', 'dos')]),
-      ].join('\n'),
-    );
-    expect(readEaf(blank, 'o.eaf').tiers.find((t) => t.id === 'tx').parentRef).toBeNull();
+  it('stays a top tier, not chosen: sharing times says nothing of what it is', () => {
+    for (const order of [
+      [TX, WD, TL],
+      [TL, TX, WD],
+    ]) {
+      const parsed = readEaf(eafOf({ t1: 0, t2: 1000, t3: 2000 }, order.join('\n')), 'o.eaf');
+      expect(parsed.tiers.find((t) => t.id === 'tl').parentRef).toBeNull();
+      const s = sessionOf(parsed);
+      expect([roleOf(s, 'tx'), roleOf(s, 'wd'), roleOf(s, 'tl')]).toEqual([
+        ROLES.UTTERANCE,
+        ROLES.WORD,
+        null,
+      ]);
+    }
   });
 });
 
@@ -427,8 +332,8 @@ describe('a tier with several annotations under one parent', () => {
     let s = sessionOf(readEaf(SOUNDS, 'q.eaf'));
     expect(roleOf(s, 'ft')).toBe(ROLES.SENTENCE_FIELD);
     expect(s.comparison.nodes.find((n) => n.baseName === 'ph').manyPerParent).toBe(true);
-    // The morphemes are the suggestion's, so ph is taken there: as a word
-    // field it is chosen by hand.
+    // The one subdivision under the words is the morphemes, as the file's
+    // structure sets it: as a word field it is chosen by hand.
     s = setRole(s, keyOf(s, 'ph'), ROLES.WORD_FIELD);
     const build = sessionBuild(s, { media });
     expect(build.documents[0].words[0].fields.ph).toBe('u n o');
@@ -471,8 +376,10 @@ ${Object.values(TYPES).join('')}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTR
 </ANNOTATION_DOCUMENT>`;
 
   it('is not matched inside a word, and the sentence keeps its own time', () => {
-    const s = sessionOf(readEaf(SEGMENT, 's.eaf'));
-    expect(roleOf(s, 'seg')).toBe(ROLES.ALIGNMENT);
+    let s = sessionOf(readEaf(SEGMENT, 's.eaf'));
+    // Included_In says a tier has times, not what it is.
+    expect(roleOf(s, 'seg')).toBeNull();
+    s = setRole(s, keyOf(s, 'seg'), ROLES.ALIGNMENT);
     const build = sessionBuild(s, { media });
     const [a] = build.documents[0].alignments;
     expect([a.begin, a.end, a.timeBegin, a.timeEnd]).toEqual([0, 12, 0, 1]);
@@ -583,7 +490,7 @@ describe('a tier named after its own participant', () => {
         '<TIER PARTICIPANT="Remember-me" ',
       ),
     );
-    const s = sessionOf(readEaf(ONE, 'p.eaf'));
+    const s = adoptBatch(emptySession(), [readEaf(ONE, 'p.eaf')]);
     expect(s.comparison.nodes.map(nodeLabel)).toEqual(['Remember-me']);
   });
 });
@@ -621,10 +528,12 @@ describe('the losses of a batch', () => {
     ).replace('</ANNOTATION_DOCUMENT>', `${INC}</ANNOTATION_DOCUMENT>`);
 
   it('are one line for each kind, its count summed over the documents', () => {
-    const s = adoptBatch(emptySession(), [
+    let s = adoptBatch(emptySession(), [
       readEaf(segment('id_0001'), 'a.eaf'),
       readEaf(segment('id_0002'), 'b.eaf'),
     ]);
+    s = setRole(s, keyOf(s, 'tx'), ROLES.UTTERANCE);
+    s = setRole(s, keyOf(s, 'seg'), ROLES.ALIGNMENT);
     const build = sessionBuild(s, { media });
     expect(build.documentWarnings).toHaveLength(2);
     expect(build.losses.map((l) => [english([l.text])[0], l.documents])).toEqual([
@@ -659,7 +568,8 @@ describe('a gloss tier with two values under one morpheme', () => {
     t = setRow(t, gl.key, { becomes: BECOMES.ON_MORPHEME });
     const s = tableSession(t);
     expect(roleOf(s, 'gl')).toBe(ROLES.MORPH_FIELD);
-    expect(roleOf(sessionOf(readEaf(DOUBLED, 'g.eaf')), 'gl')).toBe(ROLES.MORPH_FIELD);
+    // Nor in a session: nothing sets a subdivision of the morphemes.
+    expect(roleOf(sessionOf(readEaf(DOUBLED, 'g.eaf')), 'gl')).toBeNull();
     const build = sessionBuild(s, { media });
     expect(build.documents[0].words.map((x) => x.morphemes[0]?.fields.gl ?? null)).toEqual([
       'one two',
@@ -732,5 +642,43 @@ describe('a sentence tier whose words are not all in its text, read from the tie
       sentences: 2,
       fromWords: 1,
     });
+  });
+});
+
+describe('a file whose times are all whole seconds, two seconds each', () => {
+  // The times a Plaid export gives a text with none, with words under the
+  // sentences so the text is from the tier and the words alike.
+  const EVEN = (mark) =>
+    eafOf(
+      { t1: 0, t2: 2000, t3: 4000 },
+      [
+        tier('tx', 'top', null, [timed('a1', 't1', 't2', 'uno'), timed('a2', 't2', 't3', 'dos')]),
+        tier('wd', 'sub', 'tx', [ref('w1', 'a1', 'uno'), ref('w2', 'a2', 'dos')]),
+      ].join('\n'),
+    ).replace(
+      '<HEADER TIME_UNITS="milliseconds"/>',
+      mark
+        ? '<HEADER TIME_UNITS="milliseconds"><PROPERTY NAME="plaid-igt:placeholderTimes">true</PROPERTY></HEADER>'
+        : '<HEADER TIME_UNITS="milliseconds"/>',
+    );
+  const times = (doc) => doc.alignments.map((a) => [a.timeBegin, a.timeEnd]);
+
+  it('keeps them as times, whatever the text is from', () => {
+    for (const from of [TEXT_FROM.TIER, TEXT_FROM.WORDS]) {
+      let s = sessionOf(readEaf(EVEN(false), 'w.eaf'));
+      s = setTextFrom(s, keyOf(s, 'tx'), from);
+      const build = sessionBuild(s, { media });
+      expect(times(build.documents[0])).toEqual([
+        [0, 2],
+        [2, 4],
+      ]);
+      expect(losses(build).join('\n')).not.toMatch(/placeholder/);
+    }
+  });
+
+  it('drops them only where the file carries the mark of a Plaid export', () => {
+    const build = sessionBuild(sessionOf(readEaf(EVEN(true), 'w.eaf')), { media });
+    expect(times(build.documents[0])).toEqual([]);
+    expect(build.documents[0].sentences).toHaveLength(2);
   });
 });

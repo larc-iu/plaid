@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { similarField, missingFields } from './fieldTargets.js';
-import { existingFields } from '../../domain/fieldInventory.js';
+import { missingFields } from './fieldTargets.js';
 import { missingOrthographies, planNewFields, planOrthographies } from '../projectSetup.js';
 
 const role = (r) => ({ plaid: { role: r } });
@@ -38,41 +37,21 @@ const PROJECT = {
   ],
 };
 
-describe('similarField', () => {
-  const existing = existingFields(PROJECT);
-
-  it('matches through case, spacing and punctuation', () => {
-    expect(similarField(existing, 'Sentence', 'translation')).toBe('Translation');
-    expect(similarField(existing, 'Sentence', 'Trans-lation')).toBe('Translation');
-    expect(similarField(existing, 'Word', 'gloss')).toBe('Gloss');
-  });
-
-  it('ignores the writing-system tag, which is the naming convention', () => {
-    // "Translation (pmy)" is a sibling of "Translation", not a duplicate name,
-    // but it still reads alike and is worth pointing at.
-    expect(similarField(existing, 'Sentence', 'Translation (pmy)')).toBe('Translation');
-  });
-
-  it('is null for an exact match and for a genuinely new name', () => {
-    expect(similarField(existing, 'Sentence', 'Translation')).toBeNull();
-    expect(similarField(existing, 'Sentence', 'Speaker')).toBeNull();
-    expect(similarField(existing, 'Morpheme', 'Gloss')).toBeNull(); // other scope
-  });
-});
-
 describe('missingFields', () => {
-  it('lists only what the project lacks, with a near-name when there is one', () => {
+  it('lists only what the project lacks, matched by exact name and scope, never by likeness', () => {
     expect(
       missingFields(PROJECT, [
         { name: 'Translation', scope: 'Sentence' },
         { name: 'Translation (pmy)', scope: 'Sentence' },
         { name: 'Gloss', scope: 'Morpheme' },
         { name: 'Speaker', scope: 'Sentence' },
+        { name: 'translation', scope: 'Sentence' },
       ]),
     ).toEqual([
-      { name: 'Translation (pmy)', scope: 'Sentence', lang: null, similarTo: 'Translation' },
-      { name: 'Gloss', scope: 'Morpheme', lang: null, similarTo: null },
-      { name: 'Speaker', scope: 'Sentence', lang: null, similarTo: null },
+      { name: 'Translation (pmy)', scope: 'Sentence', lang: null },
+      { name: 'Gloss', scope: 'Morpheme', lang: null },
+      { name: 'Speaker', scope: 'Sentence', lang: null },
+      { name: 'translation', scope: 'Sentence', lang: null },
     ]);
   });
 

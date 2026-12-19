@@ -632,6 +632,32 @@ export const lexiconTsv = (name = 'lake-lexicon.tsv') =>
     ].join('\n'),
   );
 
+/**
+ * The answers each made-up input needs to convert: the tier that holds the
+ * sentences, which nothing in the files states (an ELAN file's top tier, a
+ * TextGrid's first tier). Every tier under it is then what the files'
+ * structure sets it to. A subtitle file's cues are its sentences.
+ */
+export const ANSWERS = Object.freeze({
+  eaf: { roles: { value: { ':utterance': 'utterance' } } },
+  textgrid: { roles: { value: { 'utterance:TextGrid': 'utterance' } } },
+});
+
+/**
+ * `choices` over what format `from`'s made-up input needs (ANSWERS). A tier
+ * `choices` leaves null, not chosen, takes the answer.
+ */
+export const answered = (from, choices = {}) => {
+  const own = ANSWERS[from];
+  if (!own) return choices;
+  const given = Object.entries(choices.roles?.value ?? {}).filter(([, v]) => v != null);
+  return {
+    ...own,
+    ...choices,
+    roles: { value: { ...own.roles.value, ...Object.fromEntries(given) } },
+  };
+};
+
 /** Every made-up input, by the import format it is in, with its extra files. */
 export const ALL = () => ({
   eaf: [eaf(), wav()],

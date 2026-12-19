@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readEaf } from './readEaf.js';
-import { compareSchemas, ROLES, suggestRoles } from './schema.js';
+import { compareSchemas, ROLES } from './schema.js';
 import { buildElanDocuments } from './buildDocuments.js';
 
 // One sentence that holds more words than the engine takes as the arguments
@@ -42,8 +42,9 @@ function oneSentence(constraint) {
 const read = (constraint) => {
   const parsed = [readEaf(oneSentence(constraint), 'big.eaf')];
   const { nodes } = compareSchemas(parsed);
-  // The word tier is the words, whichever way it is tied to its sentence.
-  const roles = { ...suggestRoles(nodes), 'tx:utt/wd:wd': ROLES.WORD };
+  // The sentences, and the word tier the words, whichever way it is tied to
+  // its sentence.
+  const roles = { 'tx:utt': ROLES.UTTERANCE, 'tx:utt/wd:wd': ROLES.WORD };
   return buildElanDocuments(parsed, nodes, roles).documents[0];
 };
 

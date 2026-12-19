@@ -16,7 +16,7 @@ import {
 import { uuidv7 } from '../src/client/ids.js';
 import { IMPORTS } from '../src/importers.js';
 import { english } from './english.js';
-import { ALL, eaf, srt, wav } from './fixtures.js';
+import { answered, ALL, eaf, srt, wav } from './fixtures.js';
 import { validateExport } from '../../plaid-igt/e2e/fidelity/validators.mjs';
 import { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
@@ -63,7 +63,7 @@ describe('every made-up input converts to every format that can take it', () => 
   for (const [from, files] of Object.entries(ALL())) {
     for (const to of TARGETS(from)) {
       it(`${from} to ${to}`, async () => {
-        const out = await convert(files, { from, to });
+        const out = await convert(files, { from, to, choices: answered(from) });
         expect(out.files).toHaveLength(1);
         // The format's own validator, where there is one (an XSD or RELAX NG
         // schema through xmllint, pycldf), skipped where the tool is missing
@@ -84,7 +84,7 @@ describe('every made-up input converts to every format that can take it', () => 
   for (const from of ['flextext', 'fwbackup', 'cldf']) {
     for (const to of TIMED_TARGETS) {
       it(`refuses ${from} to ${to}, a format of times, since nothing in it is timed`, async () => {
-        await expect(convert(ALL()[from], { from, to })).rejects.toThrow(
+        await expect(convert(ALL()[from], { from, to, choices: answered(from) })).rejects.toThrow(
           /nothing read from these files is timed/,
         );
       });
@@ -106,7 +106,11 @@ describe('every made-up input converts to every format that can take it', () => 
 
 describe('what a conversion carries', () => {
   it('carries an ELAN corpus into FLEx with its words, morphemes and times', async () => {
-    const out = await convert([eaf(), wav()], { from: 'eaf', to: 'flextext' });
+    const out = await convert([eaf(), wav()], {
+      from: 'eaf',
+      to: 'flextext',
+      choices: answered('eaf'),
+    });
     const xml = Object.values(texts(out.files[0])).find((t) => t.includes('<document'));
     for (const form of ['tamika', 'tami', 'ka', 'sawé']) expect(xml).toContain(`>${form}</item>`);
     expect(xml).toContain('begin-time-offset="2900" end-time-offset="3800"');
@@ -123,6 +127,9 @@ describe('what a conversion carries', () => {
     expect(xml).toContain('<morph type="suffix">');
   });
 
+  // The export's sentences, which an ELAN file read back does not state.
+  const SENTENCES = { roles: { value: { 'Sentence:Sentence': 'utterance' } } };
+
   it('gives a text with no times placeholder times in ELAN, and reads them back as none', async () => {
     const out = await convert(ALL().flextext, { from: 'flextext', to: 'elan' });
     const xml = Object.values(texts(out.files[0])).find((t) => t.includes('ANNOTATION_DOCUMENT'));
@@ -136,7 +143,7 @@ describe('what a conversion carries', () => {
     // Through ELAN and back: still no time anywhere, and the mark is no field.
     const back = await importWithoutServer(
       [{ name: 'lake.eaf', bytes: new TextEncoder().encode(xml) }],
-      { from: 'eaf' },
+      { from: 'eaf', choices: SENTENCES },
     );
     const [doc] = (await snapshotOfReads(back.reads)).documents;
     expect(doc.tokens.filter((t) => t.layer === 'token:time-alignment')).toEqual([]);
@@ -166,7 +173,7 @@ describe('what a conversion carries', () => {
       ),
     });
     const files = [copy('Uno', true), copy('Dos', false), copy('Tres', true)];
-    const again = await convert(files, { from: 'eaf', to: 'elan' });
+    const again = await convert(files, { from: 'eaf', to: 'elan', choices: SENTENCES });
     const said = english(again.warnings);
     expect(said.filter((w) => /have no times|has no times/.test(w))).toEqual([
       '2 documents have no times. Their sentences were given placeholder times of 2 seconds each.',
@@ -185,7 +192,11 @@ describe('what a conversion carries', () => {
   });
 
   it('carries decomposed and astral letters through, composed as core stores them', async () => {
-    const out = await convert([eaf(), wav()], { from: 'eaf', to: 'elan' });
+    const out = await convert([eaf(), wav()], {
+      from: 'eaf',
+      to: 'elan',
+      choices: answered('eaf'),
+    });
     const xml = Object.values(texts(out.files[0])).find((t) => t.includes('ANNOTATION_DOCUMENT'));
     const composed = `p${String.fromCodePoint(0xe9)}ta`;
     expect(xml).toContain(composed);
@@ -196,7 +207,7 @@ describe('what a conversion carries', () => {
   it('converts a document with recordings only a browser can mix with none, and says so', async () => {
     const out = await convert(
       [eaf('lake.eaf', { media: ['left.wav', 'right.wav'] }), wav('left.wav'), wav('right.wav')],
-      { from: 'eaf', to: 'elan' },
+      { from: 'eaf', to: 'elan', choices: answered('eaf') },
     );
     expect(english(out.notes)).toEqual(
       expect.arrayContaining([expect.stringMatching(/names 2 recordings, which only a browser/)]),
@@ -211,7 +222,11 @@ describe('what a conversion carries', () => {
     const right = wav('right.wav', 5);
     const out = await convert(
       [eaf('lake.eaf', { media: ['left.wav', 'right.wav'] }), wav('left.wav'), right],
-      { from: 'eaf', to: 'elan', choices: { recordings: { value: { 'lake.eaf': 'right.wav' } } } },
+      {
+        from: 'eaf',
+        to: 'elan',
+        choices: answered('eaf', { recordings: { value: { 'lake.eaf': 'right.wav' } } }),
+      },
     );
     const stored = Object.entries(entries(out.files[0])).filter(([p]) => /\.wav$/i.test(p));
     expect(stored).toHaveLength(1);
@@ -223,7 +238,11 @@ describe('what a conversion carries', () => {
 
   it('carries the recording over to ELAN byte for byte', async () => {
     const recording = wav();
-    const out = await convert([eaf(), recording], { from: 'eaf', to: 'elan' });
+    const out = await convert([eaf(), recording], {
+      from: 'eaf',
+      to: 'elan',
+      choices: answered('eaf'),
+    });
     const files = entries(out.files[0]);
     const stored = Object.entries(files).find(([p]) => /\.wav$/i.test(p));
     expect(stored?.[1]).toEqual(recording.bytes);
@@ -267,7 +286,12 @@ describe('what a conversion carries', () => {
   it("reports the import's progress, then the export's, then the loss report's", async () => {
     for (const from of ['eaf', 'fwbackup', 'cldf', 'flextext']) {
       const seen = [];
-      await convert(ALL()[from], { from, to: 'plaintext', onProgress: (p) => seen.push(p) });
+      await convert(ALL()[from], {
+        from,
+        to: 'plaintext',
+        onProgress: (p) => seen.push(p),
+        choices: answered(from),
+      });
       expect(seen[0]).toEqual({ stage: 'import', phase: 'read' });
       const phases = new Set(seen.filter((p) => p.stage === 'import').map((p) => p.phase));
       // A plan is read as it stands and writes nothing, so reading is all
@@ -284,11 +308,16 @@ describe('what a conversion carries', () => {
 
   it('reads File objects as a page hands them over, not only {name, bytes}', async () => {
     const asFile = ({ name, bytes }) => new File([bytes], name);
-    const out = await convert([eaf(), wav()].map(asFile), { from: 'eaf', to: 'elan' });
+    const out = await convert([eaf(), wav()].map(asFile), {
+      from: 'eaf',
+      to: 'elan',
+      choices: answered('eaf'),
+    });
     const files = entries(out.files[0]);
     expect(Object.entries(files).find(([p]) => /\.wav$/i.test(p))?.[1]).toEqual(wav().bytes);
     expect(out.warnings).toEqual(
-      (await convert([eaf(), wav()], { from: 'eaf', to: 'elan' })).warnings,
+      (await convert([eaf(), wav()], { from: 'eaf', to: 'elan', choices: answered('eaf') }))
+        .warnings,
     );
   });
 
@@ -325,7 +354,9 @@ describe('what a conversion carries', () => {
 // refusal, and every report said what the loss list says instead.
 describe('a conversion measures what its output reads back as', () => {
   it('eaf to elan', async () => {
-    const [report] = (await convert(ALL().eaf, { from: 'eaf', to: 'elan' })).losses.targets;
+    const [report] = (
+      await convert(ALL().eaf, { from: 'eaf', to: 'elan', choices: answered('eaf') })
+    ).losses.targets;
     expect(report.measured).toBe(true);
     expect(report.summary).toMatchObject({ changed: 12, dropped: 0 });
   });
@@ -350,7 +381,7 @@ describe('an archive written with no server reads back as it was', () => {
       // Each a plan read as the project it makes, both by the same reader: this
       // tests the archive writer and the native planner, and the parity run
       // holds the reader to core.
-      const first = await importWithoutServer(files, { from, choices: named });
+      const first = await importWithoutServer(files, { from, choices: answered(from, named) });
       const archive = await exportReads(first.reads, 'plaid-igt-json', {
         exportedAt: new Date().toISOString(),
       });
@@ -376,7 +407,7 @@ describe('an archive with a link whose label is off its list', () => {
     const at = { exportedAt: '2026-01-01T00:00:00.000Z', measure: false };
     const named = { name: { value: 'Round trip' } };
     const toArchive = (files, from) =>
-      convert(files, { from, to: 'plaid-igt-json', choices: named, ...at });
+      convert(files, { from, to: 'plaid-igt-json', choices: answered(from, named), ...at });
     const read = (out) =>
       Object.fromEntries(
         Object.entries(unzipSync(out.files[0].bytes)).map(([p, b]) => [

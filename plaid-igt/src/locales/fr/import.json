@@ -84,7 +84,6 @@
   "The annotation rules were not set: {reason}": "Les règles d’annotation n’ont pas été définies : {reason}",
   "The dataset descriptor ({file}) declares no readable tables.": "Le descripteur du jeu de données ({file}) ne déclare aucune table lisible.",
   "The document in {file} has no id.": "Le document dans {file} n’a pas d’identifiant.",
-  "The file names no recording and its times all fall on whole seconds, so they are placeholders and no time alignment is imported.": "Le fichier ne nomme aucun enregistrement et ses temps tombent tous sur des secondes entières : ce sont donc des valeurs provisoires et aucun alignement temporel n’est importé.",
   "The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.": "Les temps du fichier sont tous encore les valeurs provisoires que lui a données un export Plaid : aucun alignement temporel n’est donc importé.",
   "The recording is over the size limit.": "L’enregistrement dépasse la taille maximale.",
   "The recording is over the {size} limit.": "L’enregistrement dépasse la limite de {size}.",
@@ -345,7 +344,6 @@
   "{tiers} are one field, “{name}”.": "{tiers} forment un seul champ, « {name} ».",
   "{tier} becomes": "{tier} devient",
   "“{tier}” needs a name.": "« {tier} » doit avoir un nom.",
-  "{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}}": "{n, plural, one {# phrase de « {tier} » prend son texte des mots, qui ne se trouvent pas tous dans son texte.} other {# phrases de « {tier} » prennent leur texte des mots, qui ne se trouvent pas tous dans leur texte.}}",
   "above the sentences, not one per sentence": "au-dessus des phrases, pas une par phrase",
   "its parent tier is not in the file": "son tier parent n’est pas dans le fichier",
   "Fills the entry field of this name.": "Remplit le champ d’entrée de ce nom.",
@@ -461,5 +459,6 @@
   "{tier}: text from the words": "{tier} : texte tiré des mots",
   "{n, plural, one {# setting named no tier} other {# settings named no tier}}": "{n, plural, one {# réglage ne nomme aucun tier} other {# réglages ne nomment aucun tier}}",
   "{structures}: {outcome}.": "{structures} : {outcome}.",
-  "{n, plural, one {# tier left out in all patterns.} other {# tiers left out in all patterns.}}": "{n, plural, one {# tier non importé dans tous les modèles.} other {# tiers non importés dans tous les modèles.}}"
+  "{n, plural, one {# tier left out in all patterns.} other {# tiers left out in all patterns.}}": "{n, plural, one {# tier non importé dans tous les modèles.} other {# tiers non importés dans tous les modèles.}}",
+  "Where the text of each sentence tier comes from": "D’où vient le texte de chaque tier de phrases"
 }

@@ -41,8 +41,7 @@ const buildOf = (session, options, fileName = null) => {
 
 /**
  * @param options  the table's (startTable): the project's `fields` by
- *   level, `glossField`, and `schema` (adoptBatch's skipEmptyTiers,
- *   namesFor). Read once.
+ *   level and `glossField`. Read once.
  * @param ignoredTokens  the stored ignored-tokens rule of the project.
  * @param prepareOptions  prepareRecording's, for a test to say what the
  *   browser plays.
@@ -115,7 +114,7 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
     const parsed = [];
     for (const file of eafs) {
       try {
-        parsed.push(await readAnnotationFile(file, { structural: true }));
+        parsed.push(await readAnnotationFile(file));
       } catch (e) {
         unread.push({ name: file.name, why: messageOf(e) });
       }

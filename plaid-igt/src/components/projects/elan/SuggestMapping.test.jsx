@@ -61,8 +61,8 @@ vi.mock('@/utils/tokenizationUtils', async (real) => ({
 const { ImportElanDocuments } = await import('../ImportElanDocuments.jsx');
 
 // One Praat file: the sentences "tx", a free translation "ft" on the same
-// interval, and a "note" tier on it too, which the fixed rules also take as a
-// sentence field.
+// interval, and a "note" tier on it too. A TextGrid states no hierarchy, so
+// ft and note are read under tx, and all three wait to be chosen.
 const GRID = [
   'File type = "ooTextFile"',
   'Object class = "TextGrid"',
@@ -152,21 +152,16 @@ describe('Suggest a mapping', () => {
     services.list = [ASSISTANT('igt:assist:a', { fill: undefined })];
     await open();
     expect(suggestButton()).toBeUndefined();
-    expect(buttonNamed('Import').disabled).toBe(false);
+    // The tiers wait to be chosen.
+    expect(text()).toContain('3 tiers to choose.');
+    expect(buttonNamed('Import').disabled).toBe(true);
   });
 
   it('asks the first assistant by id for the tiers and the table’s choices, then fills the rows', async () => {
     services.list = [ASSISTANT('igt:assist:b'), ASSISTANT('igt:assist:a')];
     await open();
-    // The fixed rules' start: tx the sentences, ft and note sentence fields.
-    // The fixed rules' start: tx the sentences, ft and note new sentence fields.
-    expect(rolesShown()).toEqual([
-      'Sentences',
-      'New field…',
-      'Sentence field',
-      'New field…',
-      'Sentence field',
-    ]);
+    // Nothing guessed: every tier waits to be chosen.
+    expect(rolesShown()).toEqual(['Choose', 'Choose', 'Choose']);
     const before = rolesShown();
     requests.answer = {
       rows: [
@@ -309,6 +304,9 @@ describe('Suggest a mapping', () => {
   it('drops the answer when a row is changed by hand while it is out', async () => {
     services.list = [ASSISTANT('igt:assist:a')];
     await open();
+    // A first answer gives tx the sentences, so ft is a field with a name box.
+    requests.answer = { rows: [{ tier: 't1', role: 'utterance' }], why: '' };
+    await press();
     await waitThen(async () => {
       const box = view.container.querySelector('input[aria-label="New field name for ft"]');
       const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;

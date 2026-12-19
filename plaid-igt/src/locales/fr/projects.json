@@ -174,7 +174,6 @@
   "exported {when}": "exporté le {when}",
   "exported {when} (as of {asOf})": "exporté le {when} (état au {asOf})",
   "new field": "nouveau champ",
-  "new field, and this project already has “{name}”": "nouveau champ, et ce projet a déjà « {name} »",
   "new orthography": "nouvelle orthographe",
   "none": "aucun",
   "unnamed": "sans nom",

@@ -40,18 +40,11 @@ import {
   topFieldOnSentences,
   groupRoles,
   groupValues,
-  isSegmentNumberTier,
   namedFiles,
 } from './schema.js';
 import { readAffixMarkers } from '../../domain/affixMarkers.js';
 import { entryForm } from '../../../client/entryForms.js';
 import { joinPhrase } from '../flex/flextextParser.js';
-import {
-  fieldOfMorphemeTier,
-  fieldWorksFieldNames,
-  parseElanFlexTierName,
-  parseFlexTierName,
-} from './tierNaming.js';
 import { chainOrder, isAlignableStereotype, stereotypeOf } from './readEaf.js';
 import {
   ELAN_FIELD_NAMES_PROPERTY,
@@ -495,19 +488,11 @@ function documentMedia(eaf, mediaByFile, mediaTracks, warnings) {
 }
 
 /**
- * Default target name for a field/orthography node: the tier's name, except a
- * word's text in another writing system from ELAN's FLEx import
- * (`A_word-txt-dis-Latn-AF`), which is named by that writing system as the
- * FLEx importer names an orthography, and a tier "Gloss (morpheme)", which
- * is the field Gloss (fieldOfMorphemeTier).
+ * Default target name for a field/orthography node: the tier's base name.
+ * Tiers named after their participants give one field, of a fixed name.
  */
-export const defaultFieldName = (node) => {
-  // Tiers named after their participants give one field, of a fixed name.
-  const label = node.baseName || (node.tierIds?.length === 1 ? node.tierIds[0] : '(speaker tier)'); // i18n-ignore: a stored field name
-  const flex = parseElanFlexTierName(label);
-  if (flex?.level === 'word' && flex.itemType === 'txt' && flex.ws) return nameKey(flex.ws);
-  return nameKey(fieldOfMorphemeTier(label));
-};
+export const defaultFieldName = (node) =>
+  nameKey(node.baseName || (node.tierIds?.length === 1 ? node.tierIds[0] : '(speaker tier)')); // i18n-ignore: a stored field name
 
 /**
  * Whether a time-aligned child annotation (Time_Subdivision, Included_In)
@@ -777,7 +762,7 @@ function lossLines(documents) {
  * @param roles  {rowKey: ROLES.*}
  * @param options  as buildElanDocuments, with fieldNames filed by row key,
  *   and textFromWords the row keys of the sentence tiers whose text is
- *   written from their words. `stats.textRead` is then by row key.
+ *   written from their words. `stats.textSource` is by row key.
  */
 export function buildElanBatch(comparison, roles, options = {}) {
   const fromWords = new Set(options.textFromWords ?? []);
@@ -795,8 +780,7 @@ export function buildElanBatch(comparison, roles, options = {}) {
       ...options,
       fieldNames: groupValues(group, options.fieldNames || {}),
       // The ELAN screen's table (structural): a Times only tier's text, which
-      // no document keeps, is counted among the values left out, and no tier
-      // is told by its name (a segment-number tier keeps its values too).
+      // no document keeps, is counted among the values left out.
       structural: Boolean(comparison.structural),
       notChosen: groupValues(
         group,
@@ -812,19 +796,8 @@ export function buildElanBatch(comparison, roles, options = {}) {
       ),
     }),
   }));
-  const textRead = {};
-  const textReadIn = {};
   const textSource = {};
   for (const { group, built } of parts) {
-    for (const [nodeKey, read] of Object.entries(built.stats.textRead)) {
-      const row = group.rowOf.get(nodeKey);
-      const sum = textRead[row] ?? { words: 0, found: 0 };
-      textRead[row] = { words: sum.words + read.words, found: sum.found + read.found };
-    }
-    for (const [at, read] of Object.entries(built.stats.textReadIn)) {
-      const [file, nodeKey] = at.split('\u0000');
-      textReadIn[`${file}\u0000${group.rowOf.get(nodeKey)}`] = read;
-    }
     for (const [nodeKey, text] of Object.entries(built.stats.textSource)) {
       const row = group.rowOf.get(nodeKey);
       const sum = textSource[row] ?? { sentences: 0, fromWords: 0, files: [] };
@@ -886,8 +859,6 @@ export function buildElanBatch(comparison, roles, options = {}) {
       words: sum('words'),
       morphemes: sum('morphemes'),
       alignments: sum('alignments'),
-      textRead,
-      textReadIn,
       textSource,
       keptReplaced: {
         values: stats.reduce((n, s) => n + s.keptReplaced.values, 0),
@@ -992,9 +963,6 @@ function batchWarnings(files, mediaByFile) {
 }
 
 function buildGroup(files, nodes, roles, options = {}) {
-  // A segment-number tier, told by its name, is not kept as a field, except
-  // on the ELAN screen's table, which tells no tier by its name.
-  const segmentNumbers = (node) => !options.structural && isSegmentNumberTier(node);
   const fieldNames = options.fieldNames || {};
   const mediaByFile = options.mediaByFile || null;
   const mediaTracks = options.mediaTracks || null;
@@ -1018,10 +986,9 @@ function buildGroup(files, nodes, roles, options = {}) {
   const orthographyNodes = byRole.get(ROLES.ORTHOGRAPHY) || [];
   const morphTypeNodes = byRole.get(ROLES.MORPH_TYPE) || [];
   // The sentence tiers whose text is written from their words, as the
-  // person chose or took the suggestion (session.js sessionBuild). Only
+  // person chose or the fixed rule says (session.js sessionBuild). Only
   // where some tier is the words. Their own values are kept as a sentence
-  // field, named as a field tier is (nameOf), except a segment-number tier's,
-  // which the review leaves out as a field too (schema.js suggestRoles).
+  // field, named as a field tier is (nameOf).
   // `textFromWordsIn` names them for one file, `${fileName}\u0000${key}`:
   // a tier written from its words in some files of the row and not others,
   // as each file reads alone (session.js).
@@ -1031,7 +998,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     (n) =>
       fromWordsKeys.has(n.key) || files.some((f) => fromWordsIn.has(`${f.fileName}\u0000${n.key}`)),
   );
-  const keptNodes = fromWordsNodes.filter((n) => !segmentNumbers(n));
+  const keptNodes = fromWordsNodes;
   // The tiers written from their words in one file, and those kept.
   const fromWordsTiersIn = (eaf) =>
     new Set(
@@ -1059,16 +1026,8 @@ function buildGroup(files, nodes, roles, options = {}) {
     pathCache.set(cacheKey, found);
     return found;
   };
-  // A field nobody named is called what the review screen would have offered:
-  // the FLEx importer's name for a FieldWorks-shaped tier, else the tier's.
-  const fieldWorksNames = fieldWorksFieldNames(
-    [...keptNodes, ...sentFieldNodes, ...wordFieldNodes, ...morphFieldNodes].map((node) => ({
-      key: node.key,
-      name: defaultFieldName(node),
-    })),
-  );
-  const nameOf = (node) =>
-    nameKey(fieldNames[node.key] || fieldWorksNames[node.key] || defaultFieldName(node)).trim();
+  // A field nobody named is called after its tier.
+  const nameOf = (node) => nameKey(fieldNames[node.key] || defaultFieldName(node)).trim();
 
   const documents = [];
   const stats = {
@@ -1078,12 +1037,6 @@ function buildGroup(files, nodes, roles, options = {}) {
     morphemes: 0,
     alignments: 0,
     speakers: new Set(),
-    // Per sentence tier read from its own values, by node key: the forms on
-    // the word tier under its sentences and how many of them are found, in
-    // order, in the sentence's text. What the text's source is suggested by.
-    textRead: {},
-    // The same by file, `${fileName}\u0000${key}`.
-    textReadIn: {},
     // Each sentence tier's sentences, how many of them take their text from
     // their words, and the files of those.
     textSource: {},
@@ -1123,9 +1076,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     // What the reader of a subtitle file could not read comes first.
     const docWarnings = [...(eaf.warnings || [])];
     const fromWordsTiers = fromWordsTiersIn(eaf);
-    const keptTiers = new Set(
-      [...fromWordsTiers].filter((id) => !segmentNumbers(nodeOfTier.get(id))),
-    );
+    const keptTiers = fromWordsTiers;
 
     // Both indexes are built ONCE per file. tierOfAnnotation used to be rebuilt
     // inside the per-utterance loop, which re-scanned every annotation in the
@@ -1452,38 +1403,6 @@ function buildGroup(files, nodes, roles, options = {}) {
           .replace(SPACES, ' ')
           .trim(),
       );
-    // The words a sentence tier holds and how many of their forms its text
-    // spells, each a whole word (no letter, mark or digit on either side)
-    // found after the one before it, case aside.
-    const countFound = (key, text, forms) => {
-      const read = stats.textRead[key] ?? { words: 0, found: 0 };
-      const before = { ...read };
-      const folded = text.normalize('NFC').toLowerCase();
-      let at = 0;
-      for (const form of forms) {
-        if (!form) continue;
-        read.words += 1;
-        const want = form.normalize('NFC').toLowerCase();
-        let i = folded.indexOf(want, at);
-        while (
-          i >= 0 &&
-          (ENDS_IN_WORD.test(folded.slice(0, i)) ||
-            STARTS_IN_WORD.test(folded.slice(i + want.length)))
-        ) {
-          i = folded.indexOf(want, i + 1);
-        }
-        if (i < 0) continue;
-        read.found += 1;
-        at = i + want.length;
-      }
-      stats.textRead[key] = read;
-      const own = `${eaf.fileName}\u0000${key}`;
-      const mine = stats.textReadIn[own] ?? { words: 0, found: 0 };
-      stats.textReadIn[own] = {
-        words: mine.words + (read.words - before.words),
-        found: mine.found + (read.found - before.found),
-      };
-    };
     // Whether the word forms that hold text are all found in `text`, in
     // order, none cutting a word of it (as the words are then placed).
     const exactly = (t, forms) => {
@@ -1537,7 +1456,6 @@ function buildGroup(files, nodes, roles, options = {}) {
             .trim();
           if (own) {
             const forms = formsOf(wordsOn(ann, tier));
-            countFound(nodeOfTier.get(tier.id).key, own, forms);
             const named = forms.filter(Boolean);
             differs = named.length > 0 && !placesExactly(own, named);
           }
@@ -1741,11 +1659,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       // its value is written after, and a sentence where both have one is
       // counted and said (keptOverwritten).
       let kept = null;
-      if (
-        piece.rebuilt &&
-        (keptTiers.has(piece.tier.id) ||
-          (piece.differs && !segmentNumbers(nodeOfTier.get(piece.tier.id))))
-      ) {
+      if (piece.rebuilt && (keptTiers.has(piece.tier.id) || piece.differs)) {
         const own = String(piece.ann.value ?? '').trim();
         kept = nameOf(nodeOfTier.get(piece.tier.id));
         if (own) fields[kept] = own;
@@ -2036,28 +1950,17 @@ function buildGroup(files, nodes, roles, options = {}) {
         ),
       );
     }
-    // A segment-number tier's own values are never kept (above), so its line
-    // names no field.
     for (const [node, n] of differing) {
       differed.add(node);
       docWarnings.push(
-        segmentNumbers(node)
-          ? change(
-              message(
-                '{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}}',
-                { n, tier: nodeLabel(node) },
-              ),
-              CHANGE.TEXT_DIFFERS,
-              { n, names: [nodeLabel(node)] },
-            )
-          : change(
-              message(
-                '{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}} That text is kept as the field “{field}”.',
-                { n, tier: nodeLabel(node), field: nameOf(node) },
-              ),
-              CHANGE.TEXT_DIFFERS,
-              { n, names: [nodeLabel(node)] },
-            ),
+        change(
+          message(
+            '{n, plural, one {# sentence of “{tier}” takes its text from the words, which are not all found in its text.} other {# sentences of “{tier}” take their text from the words, which are not all found in their text.}} That text is kept as the field “{field}”.',
+            { n, tier: nodeLabel(node), field: nameOf(node) },
+          ),
+          CHANGE.TEXT_DIFFERS,
+          { n, names: [nodeLabel(node)] },
+        ),
       );
     }
     // Said where other sentences of the file have times: a file with none
@@ -2121,37 +2024,6 @@ function buildGroup(files, nodes, roles, options = {}) {
           { n: keptOverwritten.sentences, names: [...keptOverwritten.fields] },
         ),
       );
-    }
-
-    // ELAN's FLEx import has no recording to align to and gives each phrase
-    // a stretch of whole seconds instead. Times like that are placeholders,
-    // and a document aligned to them would play the wrong stretch of any
-    // recording attached later, so they are left out. The test is narrow on
-    // purpose, all of: every sentence written from its words, no recording
-    // named or chosen, and every time on a whole second. Any other file keeps
-    // its times, including one whose recording was never linked.
-    if (
-      alignments.length &&
-      utteranceTiers.length &&
-      utteranceTiers.every((t) => fromWordsTiers.has(t.id)) &&
-      !eaf.media.length &&
-      !mediaByFile?.get(eaf.fileName)
-    ) {
-      const times = eaf.tiers.flatMap((t) =>
-        t.annotations.flatMap((a) => [a.beginMs, a.endMs]).filter((ms) => ms != null),
-      );
-      if (times.length && times.every((ms) => ms % 1000 === 0)) {
-        docWarnings.push(
-          change(
-            message(
-              'The file names no recording and its times all fall on whole seconds, so they are placeholders and no time alignment is imported.',
-            ),
-            CHANGE.PLACEHOLDER_TIMES,
-            { n: 1 },
-          ),
-        );
-        alignments.length = 0;
-      }
     }
 
     // A file our own export gave placeholder times to, none of them changed
@@ -2267,7 +2139,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     list.map((node) => ({
       name: name(node),
       scope,
-      lang: parseFlexTierName(nodeLabel(node))?.ws ?? null,
+      lang: null,
     }));
   // Two nodes may deliberately carry the same field name (one tier per speaker),
   // and the project needs that span layer once, not twice.
@@ -2285,13 +2157,11 @@ function buildGroup(files, nodes, roles, options = {}) {
     schema: {
       // The writing system the transcription tier's name declares, when it
       // does (`Transcription-txt-oni`): the language documented.
-      baselineLang: parseFlexTierName(nodeLabel(utteranceNodes[0]))?.ws ?? null,
+      baselineLang: null,
       fields: dedupeFields([
         ...fieldsOf(keptNodes, 'Sentence'),
         ...fieldsOf(
-          utteranceNodes.filter(
-            (n) => differed.has(n) && !keptNodes.includes(n) && !segmentNumbers(n),
-          ),
+          utteranceNodes.filter((n) => differed.has(n) && !keptNodes.includes(n)),
           'Sentence',
         ),
         ...fieldsOf(sentFieldNodes, 'Sentence'),

@@ -25,7 +25,7 @@
 
 import { adoptBatch, emptySession, removeFile } from './session.js';
 import { nodeLabel, onTimesOf, ROLES, tierIdsIn } from './schema.js';
-import { fieldOfMorphemeTier } from './tierNaming.js';
+import { defaultFieldName } from './buildDocuments.js';
 import { message } from '../../../messages.js';
 import { nameKey } from '../../../ui/lib/nameKey.js';
 
@@ -97,7 +97,6 @@ export const BY = Object.freeze({ PERSON: 'person', ASSISTANT: 'assistant' });
  *   vocabulary entry may take.
  * @param options.glossField  the project's morpheme field tied to the
  *   entries' gloss, the field a tier set to Glosses fills, or null.
- * @param options.schema  adoptBatch's options (skipEmptyTiers, namesFor).
  */
 export const startTable = (options = {}) => ({
   session: emptySession(),
@@ -158,18 +157,9 @@ export const dropFile = (t, fileName) => {
 };
 
 // The table's schema options: rows joined by their place in the tree, name
-// and type alone, with no role guessed (compareSchemas' `structural`), read
-// once for each options object so the caches below hold. A field is named
-// after its tier (tierFieldName), so no `namesFor`.
-const tableSchemas = new WeakMap();
-const NO_SCHEMA = {};
-function schemaOf(t) {
-  const schema = t.options.schema ?? NO_SCHEMA;
-  if (!tableSchemas.has(schema)) {
-    tableSchemas.set(schema, { ...schema, structural: true, namesFor: null });
-  }
-  return tableSchemas.get(schema);
-}
+// and type alone (compareSchemas' `structural`).
+const SCHEMA = Object.freeze({ structural: true });
+const schemaOf = () => SCHEMA;
 
 const isSubdivisionLike = (row) => !!row.stereotype && row.stereotype !== 'Symbolic_Association';
 
@@ -286,15 +276,9 @@ function structuralOf(row, choices, becomes, subdivisions) {
   return null;
 }
 
-// A field's name from its tier: the tier's base name, the field our own
-// export names in "Gloss (morpheme)", and for tiers named after their
-// speakers one name for all.
-const tierFieldName = (row) =>
-  nameKey(
-    fieldOfMorphemeTier(
-      row.baseName || (row.tierIds?.length === 1 ? row.tierIds[0] : '(speaker tier)'), // i18n-ignore: a stored field name
-    ),
-  );
+// A field's name from its tier: the tier's base name, and for tiers named
+// after their speakers one name for all.
+const tierFieldName = (row) => defaultFieldName(row);
 
 const rowsCache = new WeakMap();
 
@@ -747,7 +731,6 @@ export function tableSession(t) {
         ([k]) => rows.find((r) => r.key === k)?.becomes === B.SENTENCES,
       ),
     ),
-    textRule: 'blank',
     // Rows not chosen yet: no problem of their files is said for want of
     // sentences, and none is counted as left out (validateBatch,
     // buildElanBatch), as Import waits for them.

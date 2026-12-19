@@ -14,7 +14,7 @@ import {
   applyMapping,
   chooseNearMiss,
   emptySession,
-  newFieldNames,
+  notChosenOf,
   RECORD_MEDIA_NAME_BY_DEFAULT,
   partitionPicked,
   readAnnotationFile,
@@ -31,20 +31,14 @@ import { readyRecordings } from '@/utils/readyRecordings';
 import { t } from '@ui/lib/i18n.js';
 
 /**
- * @param options.skipEmptyTiers  give a tier with no annotations no role
- *   (session.js applySchema).
- * @param options.namesFor  (nodes, roles) => {nodeKey: fieldName} for the tiers
- *   it can place. A caller with a project in hand uses it to pre-map tiers onto
- *   the fields that project already has; anything it leaves out falls back to
- *   the tier's own name. It decides for the whole batch at once because some
- *   pairings only follow from the set (see suggestFieldNames).
+ * Every tier with annotations starts not chosen unless what the files state
+ * sets it (session.js presetRoles), and each field is named after its tier.
+ *
  * @param options.ignoredTokens  the stored ignored-tokens rule of the project
  *   the documents go into, which makes the words of an utterance no tier
  *   divides. Left out, the rule a new project starts with.
  */
 export function useElanBatch({
-  skipEmptyTiers = false,
-  namesFor = newFieldNames,
   ignoredTokens = undefined,
   // prepareRecording's options, for a test to say what the browser plays.
   prepareOptions = undefined,
@@ -54,7 +48,6 @@ export function useElanBatch({
   // The recording being converted to PCM WAV, by name, or null.
   const [decoding, setDecoding] = useState(null);
   const [recordMediaName, setRecordMediaName] = useState(RECORD_MEDIA_NAME_BY_DEFAULT);
-  const schemaOptions = { skipEmptyTiers, namesFor };
 
   const { files, comparison, roles, fieldNames, textFrom, nearMissGroups, nearMissChoices } =
     session;
@@ -109,7 +102,7 @@ export function useElanBatch({
     }
     const parsed = [];
     for (const file of eafs) parsed.push(await readAnnotationFile(file));
-    setSession((s) => adoptBatch(s, parsed, schemaOptions));
+    setSession((s) => adoptBatch(s, parsed));
     return true;
   };
 
@@ -127,14 +120,15 @@ export function useElanBatch({
     fieldNames,
     build,
     problems,
+    // The row keys not chosen yet: the import waits for every one.
+    notChosen: notChosenOf(session),
     nearMissGroups,
     nearMissChoices,
     undecidedNearMisses: undecidedNearMisses(session),
     readFiles,
-    removeEaf: (fileName) => setSession((s) => removeFile(s, fileName, schemaOptions)),
+    removeEaf: (fileName) => setSession((s) => removeFile(s, fileName)),
     removeMedia: (file) => setMediaFiles((prev) => prev.filter((f) => f !== file)),
-    chooseNearMiss: (fold, choice) =>
-      setSession((s) => chooseNearMiss(s, fold, choice, schemaOptions)),
+    chooseNearMiss: (fold, choice) => setSession((s) => chooseNearMiss(s, fold, choice)),
     setRole: (key, role) => setSession((s) => setRole(s, key, role)),
     setName: (key, name) => setSession((s) => setName(s, key, name)),
     // A whole mapping at once, {roles, names} by row key, as if chosen row by

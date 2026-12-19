@@ -59,7 +59,7 @@ export const isAlignableStereotype = (s) =>
  * separator, so this reads ELAN's own record of who is speaking rather than
  * guessing at a naming style.
  */
-export function baseTierName(id, participant, { bareAt = true } = {}) {
+export function baseTierName(id, participant) {
   const tierId = String(id ?? '');
   const who = String(participant ?? '').trim();
   if (who) {
@@ -71,9 +71,7 @@ export function baseTierName(id, participant, { bareAt = true } = {}) {
       return tierId.slice(who.length + 1);
     }
   }
-  if (!bareAt) return tierId;
-  const at = tierId.lastIndexOf('@');
-  return at > 0 ? tierId.slice(0, at) : tierId;
+  return tierId;
 }
 
 /**
@@ -90,13 +88,12 @@ export function baseTierName(id, participant, { bareAt = true } = {}) {
  *   tiers: Array<{id, baseName, participant, typeRef, parentRef, annotator, annotations}>,
  *   placeholderTimes: boolean,
  * }}
- * @param options.structural  read only what the file states, for the ELAN
- *   screen's table: a tier's name loses only its stated participant (no
- *   `@` taken off a tier of no participant), and no top tier is hung on
- *   another's times (hangSameTimes). The Praat and subtitle screens and the
- *   converter read as before.
+ *
+ * Only what the file states is read: a tier's name loses only its stated
+ * participant (no `@` taken off a tier of no participant), and a top tier
+ * stays a top tier.
  */
-export function readEaf(xmlText, fileName = 'file.eaf', { structural = false } = {}) {
+export function readEaf(xmlText, fileName = 'file.eaf') {
   const parser = new SaxesParser({ xmlns: false });
   const timeSlots = new Map(); // id → ms | null
   const linguisticTypes = {};
@@ -169,9 +166,7 @@ export function readEaf(xmlText, fileName = 'file.eaf', { structural = false } =
           parentRef: a.PARENT_REF ?? null,
           annotations: [],
         };
-        currentTier.baseName = baseTierName(currentTier.id, currentTier.participant, {
-          bareAt: !structural,
-        });
+        currentTier.baseName = baseTierName(currentTier.id, currentTier.participant);
         tiers.push(currentTier);
         break;
       case 'ALIGNABLE_ANNOTATION':
@@ -343,7 +338,6 @@ export function readEaf(xmlText, fileName = 'file.eaf', { structural = false } =
   }
 
   referToParentTier(tiers);
-  if (!structural) hangSameTimes(tiers, linguisticTypes);
 
   const stem = String(fileName)
     .split('/')
@@ -425,101 +419,6 @@ function referToParentTier(tiers) {
       const under = below.get(ann.ref) ?? [];
       if (under.length === 1) [ann.ref] = under;
     }
-  }
-}
-
-/**
- * Hang a top tier on the times of another top tier under it, one value per
- * annotation, as the TextGrid reader does (readTextGrid.js): a translation
- * written as a top tier of its own, as ELAN's import of delimited text writes
- * one, is then a sentence field of the transcription. Fixed rules, all of,
- * whatever the order of the tiers in the file:
- *
- *   - the tier has no parent and no tier under it;
- *   - the other tier has no parent and has tiers under it (the words of the
- *     transcription). Where neither has, both stay top tiers, for a person
- *     to choose between;
- *   - both have more than one annotation holding text, every annotation
- *     with both its times, no two at the same times;
- *   - the other tier is of the same participant and has as many
- *     annotations;
- *   - every annotation of the tier has the very times of one of the other
- *     tier's;
- *   - every other top tier of its type with nothing under it is hung so too;
- *   - no third top tier is on those times too. Three tiers on one set of
- *     times (a template's language, source and utterance tiers, each line
- *     at one time) say nothing about which one the others belong to.
- *
- * A tier of one annotation is a title or a name more often than a
- * translation (the sentence tier's choice says the same, schema.js
- * rankRoots), and a tier of blank annotations holds nothing, so two
- * annotations with text at least. The tier gets a type
- * of its own, its type's name and "(same times)", Symbolic_Association, and
- * its annotations refer to the earlier tier's. Changes the tiers in place.
- */
-function hangSameTimes(tiers, linguisticTypes) {
-  const parents = new Set(tiers.map((t) => t.parentRef).filter(Boolean));
-  const timesOf = (ann) => `${ann.beginMs}\u0000${ann.endMs}`;
-  // A tier's annotations by their times, or null when it is not such a tier.
-  const index = new Map();
-  const byTimes = (tier) => {
-    if (!index.has(tier)) {
-      const ok =
-        !tier.parentRef &&
-        tier.annotations.filter((a) => a.value.trim()).length > 1 &&
-        tier.annotations.every(
-          (a) => a.kind === 'alignable' && a.beginMs != null && a.endMs != null,
-        );
-      const map = ok ? new Map(tier.annotations.map((a) => [timesOf(a), a])) : null;
-      index.set(tier, map && map.size === tier.annotations.length ? map : null);
-    }
-    return index.get(tier);
-  };
-  // Each tier's top tiers on its very times, read before any tier is hung.
-  const on = (tier) =>
-    tiers.filter(
-      (h) =>
-        h !== tier &&
-        h.participant === tier.participant &&
-        h.annotations.length === tier.annotations.length &&
-        byTimes(h) &&
-        tier.annotations.every((a) => byTimes(h).has(timesOf(a))),
-    );
-  const hosts = new Map(
-    tiers.map((tier) => [tier, !parents.has(tier.id) && byTimes(tier) ? on(tier) : []]),
-  );
-  const hostOf = new Map();
-  for (const tier of tiers) {
-    const [host, ...more] = hosts.get(tier);
-    if (host && !more.length && parents.has(host.id)) hostOf.set(tier, host);
-  }
-  for (const [tier, host] of hostOf) {
-    // Every top tier of its type with nothing under it, or none: one
-    // signer's or speaker's tier of a type is not a field where another's of
-    // that type is a tier of its own.
-    const alike = (t) => t.typeRef === tier.typeRef && !t.parentRef && !parents.has(t.id);
-    if (tiers.some((t) => alike(t) && !hostOf.has(t))) continue;
-    const type = `${tier.typeRef} (same times)`; // i18n-ignore: a tier type's name, as a file's are
-    const taken = linguisticTypes[type];
-    if (taken && taken.constraint !== STEREOTYPES.SYMBOLIC_ASSOCIATION) continue;
-    linguisticTypes[type] = { constraint: STEREOTYPES.SYMBOLIC_ASSOCIATION, timeAlignable: false };
-    const at = byTimes(host);
-    tier.parentRef = host.id;
-    tier.typeRef = type;
-    // It keeps its times, so a person may still take it for the sentences
-    // in place of the tier it hangs from (table.js).
-    tier.sameTimes = true;
-    tier.annotations = tier.annotations.map((a) => ({
-      id: a.id,
-      kind: 'ref',
-      value: a.value,
-      ref: at.get(timesOf(a)).id,
-      previous: null,
-      slotIndex: a.slotIndex ?? null,
-      endSlotIndex: a.endSlotIndex ?? null,
-      beginMs: a.beginMs,
-      endMs: a.endMs,
-    }));
   }
 }
 

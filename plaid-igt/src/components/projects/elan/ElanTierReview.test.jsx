@@ -118,7 +118,7 @@ describe('where the text of a sentence tier comes from', () => {
       nearMissGroups: [],
       undecidedNearMisses: [],
       textFrom: {
-        [NODE.key]: { value: from, suggested: 'words', chosen: false, keepsField: true, ...over },
+        [NODE.key]: { value: from, suggested: 'words', chosen: false, ...over },
       },
       setTextFrom: vi.fn(),
     });
@@ -136,10 +136,6 @@ describe('where the text of a sentence tier comes from', () => {
     view = await renderComponent(<ElanTierReview batch={withText('tier')} editable />);
     expect(nameBox(view.container)).toBeNull();
     await view.unmount();
-    // A segment-number tier keeps no field, so it has no name.
-    const segnum = withText('words', { keepsField: false });
-    view = await renderComponent(<ElanTierReview batch={segnum} editable />);
-    expect(nameBox(view.container)).toBeNull();
   });
 
   it('gives the kept field the screen’s own field control and note', async () => {
