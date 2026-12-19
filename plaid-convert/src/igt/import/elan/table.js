@@ -904,7 +904,6 @@ export function setSpeakerFromName(t, speaker, on) {
   const set = {};
   const by = {};
   const textFrom = {};
-  const carried = new Map();
   for (const n of next.session.comparison?.nodes ?? []) {
     const was = (n.refs ?? []).map((ref) => rowOfRef.get(ref)).find((k) => t.set[k]);
     if (!was) continue;
@@ -912,19 +911,11 @@ export function setSpeakerFromName(t, speaker, on) {
     set[n.key] = entry;
     if (t.by[was]) by[n.key] = t.by[was];
     if (t.textFrom?.[was]) textFrom[n.key] = t.textFrom[was];
-    carried.set(n.key, entry.becomes);
   }
-  let out = { ...next, set, by, textFrom };
-  // A setting the new place does not offer is dropped.
-  for (let guard = 0; guard < 5; guard += 1) {
-    const bad = rowsOf(out).filter(
-      (r) => carried.has(r.key) && out.set[r.key] && !r.choices.includes(out.set[r.key].becomes),
-    );
-    if (!bad.length) break;
-    const drop = new Set(bad.map((r) => r.key));
-    const strip = (m) => Object.fromEntries(Object.entries(m).filter(([k]) => !drop.has(k)));
-    out = { ...out, set: strip(out.set), by: strip(out.by), textFrom: strip(out.textFrom) };
-  }
+  // A setting the new place does not offer stays, and the row reads as
+  // lapsed, shown and counted as any row whose setting is no longer offered
+  // (REV R7-L2).
+  const out = { ...next, set, by, textFrom };
   return out;
 }
 

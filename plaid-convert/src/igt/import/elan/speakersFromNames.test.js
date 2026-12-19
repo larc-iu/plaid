@@ -1,7 +1,7 @@
 // The owner's ruling of 2026-12-19 after RP18 H2 and H3: one line lists
 // each speaker read from the text after "@" in a tier name. Unticked, every
 // tier with that ending is read by its whole name, of no speaker, in every
-// pattern; the rows keep their settings where still offered, and the import
+// pattern; the rows keep their settings, lapsed where no longer offered, and the import
 // honours it. Synthetic files of the hunter's shapes.
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
@@ -128,5 +128,31 @@ describe('speakers read from tier names', () => {
     ]);
     t = setSpeakerFromName(t, 'en', true);
     expect(rows(t, 'text')[0].becomes).toBe(B.SENTENCES);
+  });
+
+  it('unticked, a person’s setting the row no longer offers is lapsed, shown and counted, never cleared (REV R7-L2)', () => {
+    // The reviewer's b3.eaf: Ana's comment inside Ben's turn.
+    const b3 = eaf([
+      [
+        'tx@Ana',
+        [
+          ['hola Ben', 500, 2000],
+          ['bien', 4500, 5500],
+        ],
+      ],
+      ['tx@Ben', [['como estas Ana', 2500, 4000]]],
+      ['com@Ana', [['ana laughs', 3000, 3500]]],
+    ]);
+    let t = tableOf([['b3.eaf', b3]]);
+    t = setRow(t, rows(t, 'com')[0].key, { becomes: B.SENTENCES });
+    t = setRow(t, rows(t, 'tx')[0].key, { becomes: B.WORDS });
+    t = setSpeakerFromName(t, 'Ben', false);
+    const [tx] = rows(t, 'tx');
+    expect(tx.choices).not.toContain(B.WORDS);
+    expect(tx).toMatchObject({ becomes: null, lapsed: true });
+    expect(rows(t, 'tx@Ben')[0]).toMatchObject({ becomes: B.WORDS, by: BY.PERSON });
+    // Ticked again, the setting is back.
+    t = setSpeakerFromName(t, 'Ben', true);
+    expect(rows(t, 'tx')[0]).toMatchObject({ becomes: B.WORDS, by: BY.PERSON, lapsed: false });
   });
 });
