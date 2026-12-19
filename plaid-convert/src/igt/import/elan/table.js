@@ -1126,7 +1126,7 @@ export const restLeftOut = (t) => {
   };
   const items = t.rest.moved.map((m) => {
     const r = byKey.get(m.key);
-    return { key: m.key, label: r?.label ?? m.key, values: r?.row.annotationCount ?? 0, r };
+    return { key: m.key, label: r?.label ?? m.key, values: r?.row.filledCount ?? 0, r };
   });
   const under = new Map();
   for (const it of items) {

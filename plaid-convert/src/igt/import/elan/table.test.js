@@ -321,6 +321,17 @@ describe('rows not chosen', () => {
     expect(tx.rows.map((x) => x.label)).toEqual(expect.arrayContaining(underTx));
   });
 
+  it('left out in one step count only the annotations with text as values (RP20 M3)', () => {
+    const blank = notes.replace(
+      '</ANNOTATION></TIER>\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+      '</ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="n2" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE> </ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+    );
+    expect(blank).not.toBe(notes);
+    const t = tableOf([['b.eaf', blank]]);
+    const rest = restLeftOut(leaveOutRest(t, 0));
+    expect(rest.items.find((x) => x.label === 'notes').values).toBe(1);
+  });
+
   it('are left out in one step for a pattern, said, and put back in one step', () => {
     const t = both(['tx']);
     const out = leaveOutRest(t, 2);
