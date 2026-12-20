@@ -18,7 +18,6 @@
 
 import { BECOMES as B, KIND, fieldOf, tierName } from './settings.js';
 import { linkParents, placeAmong, timesOf } from './place.js';
-import { stereotypeOf } from './readEaf.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { SPACES, formsOf, placesExactly } from './sentenceText.js';
 import { readMorphForm } from './buildDocuments.js';
@@ -46,6 +45,13 @@ export const UNIT_OF = Object.freeze({
   sentenceField: 'sentence',
   wordField: 'word',
   morphemeField: 'morpheme',
+});
+
+// The setting whose annotations are the units of each level.
+const UNIT_SETTING = Object.freeze({
+  sentence: B.SENTENCES,
+  word: B.WORDS,
+  morpheme: B.MORPHEMES,
 });
 
 const isBlank = (a) => !String(a.value ?? '').trim();
@@ -121,13 +127,13 @@ export function outcomesOfFile(file, settings, options = {}) {
     }
   }
 
-  // The units so far, by level, and placing among them: up the links in
-  // ELAN to the first unit of the level needed, past anything else (edge
-  // ruling 1). Where the links reach none, by its own times (place.js), and
-  // with none of its own it is in no unit (ruling after E4). Its own times:
-  // an aligned annotation's, or for one of a Symbolic_Association tier
-  // those of the annotation it stands for, as ELAN gives it. A part of a
-  // Symbolic_Subdivision has none.
+  // The units so far, by level, and placing among them (the ruling on
+  // links and inherited times). Up the links in ELAN: the first annotation
+  // of a tier set to the level needed decides, its unit, or where it is
+  // not one (blank, or itself not placed) no unit. Where the links never
+  // meet such a tier, by times (place.js): its own, else those of its
+  // nearest linked ancestor with times, as ELAN reads a symbolic
+  // annotation. With none, in no unit.
   const levelOf = new Map();
   const placer = (level) => {
     const units = [];
@@ -140,13 +146,11 @@ export function outcomesOfFile(file, settings, options = {}) {
     return placeAmong(units);
   };
   const own = (a) => a.kind === 'alignable' && a.beginMs != null && a.endMs != null;
-  const ownTimesOf = (a) => {
+  const linkedTimesOf = (a) => {
     const seen = new Set();
-    for (let x = a; x && !seen.has(x); x = byId.get(x.ref)) {
+    for (let x = a; x && !seen.has(x); x = parentOf.get(x)) {
       seen.add(x);
       if (own(x)) return timesOf(byId, x);
-      if (x.kind !== 'ref' || stereotypeOf(file, tierOf.get(x).tier) !== 'Symbolic_Association')
-        return null;
     }
     return null;
   };
@@ -154,9 +158,10 @@ export function outcomesOfFile(file, settings, options = {}) {
     const seen = new Set([a]);
     for (let p = parentOf.get(a); p && !seen.has(p); p = parentOf.get(p)) {
       seen.add(p);
-      if (levelOf.get(p) === level) return { unit: p };
+      if (settings.get(tierOf.get(p).name)?.becomes === UNIT_SETTING[level])
+        return levelOf.get(p) === level ? { unit: p } : { why: 'noUnit' };
     }
-    const times = ownTimesOf(a);
+    const times = linkedTimesOf(a);
     return times ? among(times, tierOf.get(a).speaker) : { why: 'noUnit' };
   };
   // A value placed on its unit in `into`, or its outcome said.

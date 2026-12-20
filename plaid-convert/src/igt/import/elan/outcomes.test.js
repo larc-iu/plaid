@@ -344,6 +344,66 @@ describe('placing by links', () => {
     expect(linkParents(file, byId).get(byId.get('w3')).id).toBe('r2');
   });
 
+  it('gives a part with no times its nearest linked ancestor’s, where no link meets the level (the links ruling)', () => {
+    // DoReCo with no word times: "wd" divides the numbers "ref", which are
+    // left out, and "tx" stands for "ref". The words take ref's times.
+    const tiers = [
+      {
+        id: 'ref',
+        anns: [
+          ['r1', '0001', 0, 1000],
+          ['r2', '0002', 1000, 2000],
+        ],
+      },
+      {
+        id: 'tx',
+        type: 'assoc',
+        parent: 'ref',
+        anns: [
+          ['t1', 'a b', 'r1'],
+          ['t2', 'c', 'r2'],
+        ],
+      },
+      {
+        id: 'wd',
+        type: 'subdiv',
+        parent: 'ref',
+        anns: [
+          ['w1', 'a', 'r1'],
+          ['w2', 'b', 'r1', 'w1'],
+          ['w3', 'c', 'r2'],
+        ],
+      },
+      { id: 'mb', type: 'subdiv', parent: 'wd', anns: [['m3', 'c', 'w3']] },
+    ];
+    const { at } = run(tiers, { ref: B.OUT, tx: B.SENTENCES, wd: B.WORDS, mb: B.MORPHEMES }, TYPES);
+    expect(at('w1')).toEqual(['word', 't1']);
+    expect(at('w2')).toEqual(['word', 't1']);
+    expect(at('w3')).toEqual(['word', 't2']);
+    expect(at('m3')).toEqual([null, 'sameAsWord']);
+    // A link that meets a tier set to the level decides, even where that
+    // annotation is not imported: no fallback by times.
+    const blank = tiers.map((t) =>
+      t.id === 'wd'
+        ? {
+            ...t,
+            anns: [
+              ['w1', 'a', 'r1'],
+              ['w2', 'b', 'r1', 'w1'],
+              ['w3', '', 'r2'],
+            ],
+          }
+        : t,
+    );
+    const { at: at2 } = run(
+      blank,
+      { ref: B.OUT, tx: B.SENTENCES, wd: B.WORDS, mb: B.MORPHEMES },
+      TYPES,
+    );
+    expect(at2('w3')).toEqual([null, 'empty']);
+    expect(at2('m3')).toEqual([null, 'noUnit']);
+  });
+
   it('gives no unit to a reference to an annotation the file does not have', () => {
     const { at } = run(
       [
