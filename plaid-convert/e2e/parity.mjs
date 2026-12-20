@@ -195,13 +195,13 @@ const CHOSEN = {
   flextext: { analysisWss: ['fr'] },
   cldf: { glossScope: 'Word', groupBy: '__single__' },
   eaf: {
-    roles: { ':utterance/ft:ft': 'off' },
-    fieldNames: { ':utterance/wd:wd/mb:mb/ge:ge': 'Gloss' },
+    roles: { ft: 'out' },
+    fieldNames: { ge: 'Gloss' },
     recordMediaName: false,
   },
   // The translation picked for the sentences, the transcription its field.
   textgrid: {
-    roles: { 'translation:TextGrid': 'utterance', 'utterance:TextGrid': 'sentenceField' },
+    roles: { translation: 'sentences', utterance: 'onSentence' },
   },
   srt: { recordMediaName: false },
   vtt: { recordMediaName: false },
@@ -222,7 +222,7 @@ async function runCase(core, caseName, { from, files, choices = {} }) {
   const user = core.user;
   // The sentences of the made-up input, which nothing in an ELAN file or a
   // TextGrid states, unless the case gives them to another tier.
-  const sentencesGiven = Object.values(choices.roles?.value ?? {}).includes('utterance');
+  const sentencesGiven = Object.values(choices.roles?.value ?? {}).includes('sentences');
   const given = sentencesGiven ? choices : answered(from, choices);
   const named = { ...given, name: { value: `${caseName} parity` } };
   let onCore;

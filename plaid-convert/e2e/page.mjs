@@ -372,7 +372,7 @@ async function main() {
       await choose('eaf');
       await answer('eaf', 'eaf');
       const { choices } = await node.describe(fixtures.eaf, { from: 'eaf' });
-      const ft = choices.roles.items.findIndex((i) => i.key.endsWith('/ft:ft'));
+      const ft = choices.roles.items.findIndex((i) => i.key === 'ft');
       await tab.fill('#choice-name', 'Lake stories');
       await tab.press('#choice-name', 'Tab');
       await idle();
@@ -381,14 +381,14 @@ async function main() {
         os.map((o) => o.textContent),
       );
       const labels = choices.roles.items[ft].options.map((o) => o.label);
-      if (shownRoles.join() !== labels.join() || labels.includes('sentenceField')) {
+      if (shownRoles.join() !== labels.join() || labels.includes('onSentence')) {
         fail(label, `the roles read ${shownRoles.join(', ')}`);
       }
-      await tab.selectOption(`#choice-roles-${ft}`, { label: 'Don’t import' });
+      await tab.selectOption(`#choice-roles-${ft}`, { label: 'Leave out' });
       await idle();
       const given = answered('eaf', {
         name: { value: 'Lake stories' },
-        roles: { value: { [choices.roles.items[ft].key]: 'off' } },
+        roles: { value: { [choices.roles.items[ft].key]: 'out' } },
       });
       const expected = await node.convert(fixtures.eaf, {
         from: 'eaf',
