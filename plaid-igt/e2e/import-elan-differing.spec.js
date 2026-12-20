@@ -9,13 +9,16 @@ import {
   becomes,
   menus,
   structure,
+  structureTab,
+  toStructure,
 } from './elanWizard.js';
 
 // A batch of .eaf files that differ: the sentence tier is "Phrase" in two
 // files and "utterance" in a third, and `w` divides the sentences into words
-// in some files and is missing in others. One drawing for each structure of
-// tiers, one setting for each tier name, whatever file it is in. Through the import, into a new project and then
-// into the same one again, every file is imported. A file that will import
+// in some files and is missing in others. One tab for each structure of
+// tiers, one setting for each tier, whatever file it is in. Through the
+// import, into a new project and then into the same one again, every file is
+// imported. A file that will import
 // with no sentences is named before the import, which goes ahead. The
 // projects are deleted afterwards.
 
@@ -92,10 +95,14 @@ test('files whose tiers differ are each shown, and every file is imported', asyn
     file('c.eaf', eaf('utterance')),
   ]);
   await toTable(page, ['Phrase', 'utterance'], { w: 'words' });
-  // One drawing for each structure, a name's one setting in each that has it.
-  await expect(page.locator('[data-structure]')).toHaveCount(3);
-  await expect(menus(page, 'Phrase')).toHaveCount(2);
-  for (const menu of await menus(page, 'Phrase').all()) await expect(menu).toHaveValue('sentences');
+  // One tab for each structure, its drawing alone shown, each done.
+  await expect(page.getByRole('tab')).toHaveCount(3);
+  await expect(page.locator('[data-structure]')).toHaveCount(1);
+  for (const i of [1, 2, 3]) {
+    await toStructure(page, i);
+    await expect(structureTab(page, i)).toContainText('Done');
+    await expect(menus(page, 'Phrase').or(menus(page, 'utterance'))).toHaveValue('sentences');
+  }
   await expect(page.getByText(/^3 documents · 3 sentences/)).toBeVisible();
   await importAll(page, 3);
   const docs = await client.projects.listDocuments(projectId);
@@ -228,14 +235,20 @@ test('two kinds of file that differ under the words each get their own morphemes
   await toTable(page, ['ref']);
   // A tier in time under another is not chosen: wd set to the words, mb to
   // the morphemes, and the rest left out in one step.
+  // Each file its own structure, each drawn in its tab.
+  await expect(structure(page, 1, 2).getByLabel('File', { exact: true })).toHaveValue('s.eaf');
   await becomes(page, 'wd').selectOption('words');
+  await toStructure(page, 2);
+  await expect(structure(page, 2, 2).getByLabel('File', { exact: true })).toHaveValue('m.eaf');
+  await expect(becomes(page, 'wd')).toHaveValue('words');
   await becomes(page, 'mb').selectOption('morphemes');
   await expect(becomes(page, 'gl')).toHaveValue('onMorpheme');
+  // ph is under the words in one and under the morphemes in the other: two
+  // tiers, both left out in one step.
   await page.getByRole('button', { name: 'Leave out the rest' }).click();
   await expect(becomes(page, 'ph')).toHaveValue('out');
-  // Each file its own structure, each drawn.
-  await expect(structure(page, 1, 2).getByLabel('File', { exact: true })).toHaveValue('s.eaf');
-  await expect(structure(page, 2, 2).getByLabel('File', { exact: true })).toHaveValue('m.eaf');
+  await toStructure(page, 1);
+  await expect(becomes(page, 'ph')).toHaveValue('out');
   await importAll(page, 2);
   const client = makeClient();
   const docs = await client.projects.listDocuments(projectId);
@@ -252,7 +265,7 @@ test('two kinds of file that differ under the words each get their own morphemes
   expect(await morphemesOf('s')).toBe(0);
 });
 
-test('a tier of one file alone is drawn on arrival, in a structure of its own with its file count', async ({
+test('a tier of one file alone is in a structure of its own, a tab with its file count', async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -266,9 +279,11 @@ test('a tier of one file alone is drawn on arrival, in a structure of its own wi
     file('c.eaf', eaf('Phrase', 'field')),
   ]);
   await toTable(page, ['Phrase']);
-  await expect(page.getByRole('tab')).toHaveCount(0);
-  await expect(becomes(page, 'w')).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect(structureTab(page, 1)).toContainText('2 files');
+  await expect(structureTab(page, 2)).toContainText('1 file');
   await expect(structure(page, 1, 2).getByText('2 files', { exact: true })).toBeVisible();
+  await toStructure(page, 2);
   const own = structure(page, 2, 2);
   await expect(own.getByText('1 file', { exact: true })).toBeVisible();
   await expect(own.getByLabel('File')).toHaveValue('c.eaf');
@@ -277,7 +292,7 @@ test('a tier of one file alone is drawn on arrival, in a structure of its own wi
   ).toBeVisible();
 });
 
-test('a setting made in one drawing shows in every drawing, in the counts and in each In Plaid', async ({
+test('a setting made in one tab shows in every tab, in the counts and in each In Plaid', async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -294,24 +309,38 @@ test('a setting made in one drawing shows in every drawing, in the counts and in
   // Three structures: w divides Phrase in a and is one to one with it in
   // c, so they are two tiers, each with a setting of its own.
   const [one, two, three] = [1, 2, 3].map((i) => structure(page, i, 3));
+  await expect(one).toBeVisible();
+  await expect(structureTab(page, 1)).toContainText('2 to choose');
+  await expect(structureTab(page, 2)).toContainText('1 to choose');
+  await toStructure(page, 2);
   await expect(two.getByLabel('File')).toHaveValue('b.eaf');
   const phrase = (s) => s.locator('[data-row-name="Phrase"] select[data-becomes]');
-  await expect(phrase(one)).toHaveValue('');
   await phrase(two).selectOption('sentences');
-  await expect(phrase(one)).toHaveValue('sentences');
-  await expect(phrase(three)).toHaveValue('sentences');
+  // Phrase set in one structure is set in the others, their counts with it.
+  await expect(structureTab(page, 2)).toContainText('Done');
+  await expect(structureTab(page, 1)).toContainText('1 to choose');
+  await expect(structureTab(page, 3)).toContainText('Done');
+  await expect(two.getByRole('region', { name: 'In Plaid' }).getByText('amigos')).toBeVisible();
   // The one-to-one w is a field of the sentences by the presets, the w
   // that divides them is to choose.
   await expect(page.getByText('1 tier to choose.')).toBeVisible();
-  await expect(two.getByRole('region', { name: 'In Plaid' }).getByText('amigos')).toBeVisible();
+  // Done here, the tab offers the next structure with tiers to choose.
+  await page.locator('[data-next-structure]').click();
+  await expect(phrase(one)).toHaveValue('sentences');
   const words = page.getByLabel('Phrase > w (Symbolic_Subdivision) becomes', { exact: true });
   const free = page.getByLabel('Phrase > w (Symbolic_Association) becomes', { exact: true });
   await expect(words).toHaveValue('');
-  await expect(free).toHaveValue('onSentence');
   await words.selectOption('words');
+  await expect(structureTab(page, 1)).toContainText('Done');
+  // None left: no next structure, the Import card is what is offered.
+  await expect(page.locator('[data-next-structure]')).toHaveCount(0);
+  await toStructure(page, 3);
+  await expect(phrase(three)).toHaveValue('sentences');
   await expect(free).toHaveValue('onSentence');
   await free.selectOption('onWord');
+  await toStructure(page, 1);
   await expect(words).toHaveValue('words');
+  await toStructure(page, 3);
   await free.selectOption('onSentence');
   await expect(
     three.getByLabel('Field name for Phrase > w (Symbolic_Association)', { exact: true }),

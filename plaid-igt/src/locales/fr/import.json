@@ -411,5 +411,9 @@
   "Two annotation files are named {names}. Rename one to convert both.": "Deux fichiers d’annotation sont nommés {names}. Renommez-en un pour convertir les deux.",
   "Structure {i} of {n}": "Structure {i} sur {n}",
   "{n, plural, one {# file} other {# files}}": "{n, plural, one {# fichier} other {# fichiers}}",
-  "{n, plural, one {Each tier’s setting is at the end of its line.} other {One drawing for each structure of tiers. Tiers of the same name and type under the same tiers share one setting in all # files.}}": "{n, plural, one {Le réglage de chaque tier est au bout de sa ligne.} other {Un dessin pour chaque structure de tiers. Les tiers de même nom et de même type sous les mêmes tiers ont un seul réglage dans les # fichiers.}}"
+  "{n, plural, one {Each tier’s setting is at the end of its line.} other {One tab for each structure of tiers. Tiers of the same name and type under the same tiers share one setting in all # files.}}": "{n, plural, one {Le réglage de chaque tier est au bout de sa ligne.} other {Un onglet pour chaque structure de tiers. Les tiers de même nom et de même type sous les mêmes tiers ont un seul réglage dans les # fichiers.}}",
+  "Structures": "Structures",
+  "Structure {i}": "Structure {i}",
+  "{n} to choose": "{n} à choisir",
+  "Go to structure {i}": "Aller à la structure {i}"
 }

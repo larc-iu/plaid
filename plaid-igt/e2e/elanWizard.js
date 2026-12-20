@@ -46,7 +46,7 @@ export const chooseFiles = async (page, files) => {
 };
 
 /**
- * Go on from the files to the drawings of tiers, and set the tiers of
+ * Go on from the files to the structures of tiers, and set the tiers of
  * `sentences` to Sentences, then those of `spine` as it says (the words and
  * the morphemes), where they are not chosen, as a person does: the import
  * sets only what ELAN states, never which tier holds the sentences, the
@@ -62,16 +62,34 @@ export const toTable = async (
   await choose(page, [...sentences.map((tier) => [tier, 'sentences']), ...Object.entries(spine)]);
 };
 
-/** Each tier of `settings`, `[tier, becomes]`, not chosen yet set so. */
+/**
+ * Each tier of `settings`, `[tier, becomes]`, not chosen yet set so, in
+ * every structure's tab in turn, then back to the first.
+ */
 const choose = async (page, settings) => {
-  for (const [tier, value] of settings) {
-    // The name's menus, one in each drawing that has it, all one setting.
-    for (const menu of await menus(page, tier).all()) {
-      if ((await menu.inputValue()) !== '') continue;
-      if (!(await menu.locator(`option[value="${value}"]`).count())) continue;
-      await menu.selectOption(value);
+  const tabs = await page.getByRole('tab').count();
+  for (let i = 1; i <= Math.max(1, tabs); i += 1) {
+    if (tabs) await toStructure(page, i);
+    for (const [tier, value] of settings) {
+      for (const menu of await menus(page, tier).all()) {
+        if ((await menu.inputValue()) !== '') continue;
+        if (!(await menu.locator(`option[value="${value}"]`).count())) continue;
+        await menu.selectOption(value);
+      }
     }
   }
+  if (tabs) await toStructure(page, 1);
+};
+
+/** The tab of structure `i`, by its label, which starts "Structure i". */
+export const structureTab = (page, i) =>
+  page.getByRole('tab', { name: new RegExp(`^Structure ${i}(?!\\d)`) });
+
+/** Show structure `i`, its tab pressed, and wait for its drawing. */
+export const toStructure = async (page, i) => {
+  await structureTab(page, i).click();
+  await expect(structureTab(page, i)).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator(`[data-structure="${i}"]`)).toBeVisible();
 };
 
 /** Press Import and wait for the run to finish. */
@@ -88,19 +106,19 @@ export const importAll = async (page, count) => {
 const lines = (page, tier) => page.locator(`[data-row-key="${tier}"], [data-row-name="${tier}"]`);
 
 /**
- * Every menu of what a tier becomes: one at the end of its first line in
- * each drawing of a structure that has it, all showing one setting.
+ * Every menu of what a tier becomes in the structure shown: one at the end
+ * of its first line, more where a file has several tiers that are one tier.
  */
 export const menus = (page, tier) => lines(page, tier).locator('select[data-becomes]');
 
-/** The menu of what a tier becomes, in the first drawing that has it. */
+/** The menu of what a tier becomes, in the structure shown. */
 export const becomes = (page, tier) => menus(page, tier).first();
 
-/** The field-name box of a tier kept as a field, in the first drawing. */
+/** The field-name box of a tier kept as a field, in the structure shown. */
 export const fieldName = (page, tier) =>
   lines(page, tier).locator('input[aria-label^="Field name for"]').first();
 
-/** The drawing of structure `i` of `n`. */
+/** The drawing of structure `i` of `n`, there while its tab is shown. */
 export const structure = (page, i, n) =>
   page.getByRole('region', { name: `Structure ${i} of ${n}`, exact: true });
 

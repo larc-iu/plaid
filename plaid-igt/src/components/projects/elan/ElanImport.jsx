@@ -1,20 +1,23 @@
 // The ELAN, TextGrid and subtitle import: the files, then one screen. On the
-// left In ELAN, one drawing for each structure of tiers in the upload, each
-// tier's setting at the end of its line, with In Plaid under each, the same
-// stretch as Plaid will show it (ElanStructure). On the right the chat with
-// the assistant, if any, then the Import card. Every number on the screen
+// left In ELAN, one tab for each structure of tiers in the upload, gone
+// through one by one: each holds the structure's drawing, each tier's
+// setting at the end of its line, with In Plaid under it, the same stretch
+// as Plaid will show it (ElanStructure). On the right the chat with the
+// assistant, if any, then the Import card, for the whole upload. Every number on the screen
 // and every document Import writes come from the same outcomes
 // (import/elan/outcomes.js, useElanImport).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, RefreshCw, Square } from 'lucide-react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowRight, Check, Loader2, RefreshCw, Square } from 'lucide-react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider.jsx';
 import { Button } from '@ui/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@ui/components/ui/tabs';
+import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { cn } from '@ui/lib/utils';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { t } from '@ui/lib/i18n.js';
-import { BECOMES, fieldOf } from '@/import/elan/settings';
+import { BECOMES, fieldOf, tierKeys } from '@/import/elan/settings';
 import { namedFiles } from '@/import/elan/counts';
 import { sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { importChanges } from '@/import/elan/changes';
@@ -140,12 +143,41 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const viewOf = (key) => views.get(key) ?? NO_VIEW;
   const setView = (key, v) => setViews((m) => new Map(m).set(key, v));
   const { structures, setPreviewFiles } = tbl;
-  const shownFiles = structures.map(
-    (st) => (st.files.find((f) => f.fileName === viewOf(st.key).file) ?? st.files[0]).fileName,
+  // How many tiers of each structure are not chosen yet: a tier set in one
+  // structure is set in every structure that has it.
+  const left = useMemo(
+    () =>
+      structures.map(
+        (st) =>
+          new Set(
+            st.files.flatMap((f) => [...tierKeys(f).values()].filter((k) => !tbl.settings.has(k))),
+          ).size,
+      ),
+    [structures, tbl.settings],
   );
-  const shownKey = shownFiles.join('\u0000');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => setPreviewFiles(shownFiles), [shownKey, setPreviewFiles]);
+  // The structure shown, by its number, in the address (`?structure=2`).
+  const numbers = useMemo(() => structures.map((_, i) => String(i + 1)), [structures]);
+  const [tab, setTab, tabHref] = useTabParam(numbers, '1', {
+    param: 'structure',
+    ready: at === 'table',
+  });
+  const shown = Math.max(0, numbers.indexOf(tab));
+  // The next structure after the one shown with tiers to choose, in order
+  // and round to the first, or -1.
+  const nextOpen = (() => {
+    for (let k = 1; k < structures.length; k += 1) {
+      const j = (shown + k) % structures.length;
+      if (left[j]) return j;
+    }
+    return -1;
+  })();
+  const shownFile = structures.length
+    ? (
+        structures[shown].files.find((f) => f.fileName === viewOf(structures[shown].key).file) ??
+        structures[shown].files[0]
+      ).fileName
+    : null;
+  useEffect(() => setPreviewFiles(shownFile ? [shownFile] : []), [shownFile, setPreviewFiles]);
 
   // Show one: the file and stretch of an outcome in its structure's
   // drawing, the value marked.
@@ -165,9 +197,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       });
     }
     setView(structures[i].key, { file: o.file, index: k, mark: o.ann });
-    tableRef.current
-      ?.querySelector(`[data-structure="${i + 1}"]`)
-      ?.scrollIntoView?.({ block: 'nearest' });
+    if (i !== shown) setTab(String(i + 1));
+    else
+      tableRef.current
+        ?.querySelector(`[data-structure="${i + 1}"]`)
+        ?.scrollIntoView?.({ block: 'nearest' });
   };
 
   // While the assistant first reads, its Stop has the focus.
@@ -196,8 +230,25 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       .find((sel) => sel && !sel.disabled && sel.value === '')
       ?.focus();
   }, [tbl.settings]);
-  const toFirstUnchosen = () =>
+  // The first tier not chosen, in the first structure with one: its tab
+  // shown, then its menu given the focus.
+  const focusUnchosen = useRef(false);
+  const focusFirstUnchosen = () =>
     tableRef.current?.querySelector('[data-unchosen] select[data-becomes]')?.focus();
+  const toFirstUnchosen = () => {
+    const i = left.findIndex((n) => n > 0);
+    if (i < 0) return;
+    if (i === shown) focusFirstUnchosen();
+    else {
+      focusUnchosen.current = true;
+      setTab(String(i + 1));
+    }
+  };
+  useEffect(() => {
+    if (!focusUnchosen.current) return;
+    focusUnchosen.current = false;
+    focusFirstUnchosen();
+  }, [tab]);
 
   // Where a step's change took away the control that had the focus, it goes
   // to the step's next control, never to the page.
@@ -310,10 +361,18 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     });
   };
 
+  // On to the screen, on the first structure with tiers to choose.
   const goOn = () => {
     if (!tbl.files.length || reading) return;
     setViews(new Map());
-    setAt('table');
+    const open = left.findIndex((n) => n > 0);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('step', 'table');
+      if (open > 0) next.set('structure', String(open + 1));
+      else next.delete('structure');
+      return next;
+    });
     helper.start();
   };
 
@@ -450,6 +509,31 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   }
 
   const hasGloss = glosses.length > 0;
+  // One structure's drawing and In Plaid.
+  const structureView = (i) => {
+    const st = structures[i];
+    return (
+      <ElanStructure
+        key={st.key}
+        structure={st}
+        number={i + 1}
+        count={structures.length}
+        view={viewOf(st.key)}
+        onView={(v) => setView(st.key, v)}
+        preview={tbl.previews.get(shownFile) ?? null}
+        settings={tbl.settings}
+        chosen={tbl.chosen}
+        by={tbl.by}
+        counts={tbl.counts}
+        total={tbl.files.length}
+        options={options}
+        disabled={!editable}
+        busy={tbl.building}
+        onSet={onSet}
+        onShow={showOutcome}
+      />
+    );
+  };
   return (
     // Left, In ELAN over In Plaid. Right, the chat and the Import card. One
     // column below lg.
@@ -465,7 +549,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           >
             <p className="text-xs text-muted-foreground">
               {t(
-                '{n, plural, one {Each tier’s setting is at the end of its line.} other {One drawing for each structure of tiers. Tiers of the same name and type under the same tiers share one setting in all # files.}}',
+                '{n, plural, one {Each tier’s setting is at the end of its line.} other {One tab for each structure of tiers. Tiers of the same name and type under the same tiers share one setting in all # files.}}',
                 { n: tbl.files.length },
               )}
             </p>
@@ -491,27 +575,50 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                 )}
               </p>
             )}
-            {structures.map((st, i) => (
-              <ElanStructure
-                key={st.key}
-                structure={st}
-                number={i + 1}
-                count={structures.length}
-                view={viewOf(st.key)}
-                onView={(v) => setView(st.key, v)}
-                preview={tbl.previews.get(shownFiles[i]) ?? null}
-                settings={tbl.settings}
-                chosen={tbl.chosen}
-                by={tbl.by}
-                counts={tbl.counts}
-                total={tbl.files.length}
-                options={options}
-                disabled={!editable}
-                busy={tbl.building}
-                onSet={onSet}
-                onShow={showOutcome}
-              />
-            ))}
+            {structures.length > 1 ? (
+              <Tabs value={tab} onValueChange={setTab}>
+                <TabsList aria-label={t('Structures')}>
+                  {structures.map((st, i) => (
+                    <TabsTrigger
+                      key={st.key}
+                      value={numbers[i]}
+                      to={tabHref(location.pathname, numbers[i])}
+                      data-left={left[i]}
+                    >
+                      {t('Structure {i}', { i: i + 1 })}
+                      <span className="text-xs tabular-nums text-muted-foreground">
+                        {t('{n, plural, one {# file} other {# files}}', { n: st.files.length })}
+                      </span>
+                      {left[i] ? (
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          {t('{n} to choose', { n: left[i] })}
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
+                          <Check className="h-3.5 w-3.5" aria-hidden />
+                          {t('Done')}
+                        </span>
+                      )}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                <TabsContent value={tab} className="mt-3 flex flex-col gap-3">
+                  {structureView(shown)}
+                  {!left[shown] && nextOpen >= 0 && (
+                    <div className="flex justify-end">
+                      <Button asChild data-next-structure>
+                        <Link to={tabHref(location.pathname, numbers[nextOpen])}>
+                          {t('Go to structure {i}', { i: nextOpen + 1 })}
+                          <ArrowRight className="h-4 w-4" aria-hidden />
+                        </Link>
+                      </Button>
+                    </div>
+                  )}
+                </TabsContent>
+              </Tabs>
+            ) : (
+              structures.length > 0 && structureView(0)
+            )}
           </section>
         </fieldset>
       </div>

@@ -7,7 +7,14 @@ import {
   skipUnlessAgent,
   startIgtAssistant,
 } from './assistantService.js';
-import { openWizard, chooseFiles, importAll, becomes, fieldName } from './elanWizard.js';
+import {
+  openWizard,
+  chooseFiles,
+  importAll,
+  becomes,
+  fieldName,
+  toStructure,
+} from './elanWizard.js';
 
 // The assistant beside the ELAN import: the real IGT assistant on a scripted
 // model answers each turn's fill request. Its first read runs after Files
@@ -241,15 +248,20 @@ test('the assistant reads two files in one request, and a reply never changes a 
     await expect(page.getByRole('button', { name: 'Import 2 documents' })).toBeEnabled();
     await shoot(page, 'after-read');
 
+    // b.eaf's structure has free, a.eaf's ft.
+    await toStructure(page, 2);
     await becomes(page, 'free').selectOption('out');
-    // The names marked, each marked in every drawing that has it.
+    // The tiers marked in the structure shown, and in the other.
     const marked = () =>
       page
         .getByRole('img', { name: 'Set by assistant' })
         .evaluateAll(
           (els) => new Set(els.map((el) => el.closest('[data-row-key]').dataset.rowKey)).size,
         );
+    await expect.poll(marked).toBe(2);
+    await toStructure(page, 1);
     await expect.poll(marked).toBe(3);
+    await toStructure(page, 2);
     await chat.getByLabel('Reply').fill('Keep free too');
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(chat.getByText('No change, 1 kept as you set it.')).toBeVisible({

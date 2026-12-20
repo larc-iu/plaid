@@ -2121,19 +2121,20 @@ The files' header properties, such as an author or a font setting, become docume
 **Next** opens one screen: on the left **In ELAN**, and on the right the **Assistant** box, when an assistant is chosen, above the **Import** card.
 
 **In ELAN** draws the files as ELAN shows them, one drawing for each structure of tiers.
-Files have one structure when they have the same tiers, of the same types, under the same parent tiers. The drawings are stacked, the structure of the most files first, such as **Structure 1 of 3** with "12 files".
+Files have one structure when they have the same tiers, of the same types, under the same parent tiers. Each structure has a tab, the structure of the most files first, such as **Structure 1** with "12 files" and "3 to choose", or **Done** once each of its tiers is set. The screen opens on the first structure with tiers to choose. The tab is in the page's address, so a link opens the same structure. Files of one structure alone show its drawing with no tabs.
+When the last tier of a structure is set, a button at its foot, such as **Go to structure 2**, goes to the next structure with tiers to choose. With none left, the **Import** card is what remains.
 A drawing shows one file of its structure, picked by name in the **File** menu: the tier names down the side, indented under their parent tiers, and the annotations of one sentence in their order. The arrows step through the sentences. Before a tier is set to **Sentences**, the file's top tiers give the sentences drawn.
 A value the import does not take is dimmed, with the reason in its tooltip, and dashed where it is lost.
 
 At the end of each tier's line is its setting.
 A tier whose name has an "@", such as `tx@Ana`, has the setting of the name `tx@`, and its speaker is what follows the last "@". A tier with no "@" has the setting of its whole name, and its speaker is the participant the file declares for it, if any.
-Tiers of one name and one type under tiers of the same names are one tier, with one setting for all the files: a change in one drawing shows at once in every drawing with that tier.
+Tiers of one name and one type under tiers of the same names are one tier, with one setting for all the files: a change in one structure shows at once in every structure with that tier, and in its tab's count.
 A tier's type is its ELAN type, such as Symbolic Association, and a top tier has none.
 So `ft` under `tx` and `ft` under `wd` are two tiers with a setting each, and so are an `ft` in Symbolic Association with `tx` and an `ft` Included In `tx`.
 The tiers of each speaker under the tiers of each speaker, such as `ft@Ana` under `tx@Ana` and `ft@Ben` under `tx@Ben`, are one tier.
 Where a file has several tiers that are one tier, such as one for each speaker, the first carries the menu and the others show its setting.
 Under the menu, a line says what the setting imports and what it does not, summed over all the files: how many values are imported, left out, or not imported and why, such as "3 not imported: in no sentence, in a.eaf", and how many were joined with others into one field, such as "4 joined into 2 fields".
-**Show one** beside a reason draws the file and sentence of the first such value in its structure's drawing, with that value outlined.
+**Show one** beside a reason opens the structure of the first such value and draws its file and sentence, with that value outlined.
 
 Under each drawing, **In Plaid** shows the same sentence of the same file as Plaid will show it with the settings on screen, and changes at once with every setting. Its triangle folds it to its title line.
 
@@ -2146,7 +2147,7 @@ The import sets only what the files' structure states, never from a tier's name 
 
 Tiers the import leaves out by the files' structure fold into one line at the foot of each drawing, with their number and the reasons. The line opens to show them in place, each with its menu.
 Every other tier starts not chosen: its menu reads **Choose**, with a grey mark, and **Import** waits until each is chosen.
-The **Import** card counts the tiers to choose, and the count takes the focus to the first of them. Choosing one moves the focus to the next one not chosen below it.
+The **Import** card counts the tiers to choose in all the structures, and the count opens the first structure with one and takes the focus to its first tier not chosen. Choosing one moves the focus to the next one not chosen below it.
 **Leave out the rest** sets every tier not chosen to **Leave out**, once a tier is **Sentences**.
 
 [cols="1,3"]

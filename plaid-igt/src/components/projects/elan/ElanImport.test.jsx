@@ -92,8 +92,9 @@ vi.mock('@/utils/tokenizationUtils', async (real) => ({
 const { ImportElanWizard } = await import('../ImportElanWizard.jsx');
 
 // Sentences `utt` of three words `wd`, morphemes `mb` with glosses `ge`
-// under them, a translation `ft` and an empty tier `nt`. `tier` renames ft.
-const eaf = ({ ft = 'ft' } = {}) => {
+// under them, a translation `ft` and an empty tier `nt`. `ft` renames ft,
+// `extra` adds a top tier of that name with one value.
+const eaf = ({ ft = 'ft', extra = null } = {}) => {
   const ref = (id, of, v, prev) =>
     `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -106,6 +107,7 @@ const eaf = ({ ft = 'ft' } = {}) => {
 <TIER TIER_ID="ge" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="mb">${ref('g1', 'm1', 'hello')}${ref('g2', 'm2', 'my')}${ref('g3', 'm3', 'PL')}${ref('g4', 'm4', 'friend')}${ref('g5', 'm5', 'PL')}</TIER>
 <TIER TIER_ID="${ft}" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt">${ref('f1', 'a1', 'hello my friends')}</TIER>
 <TIER TIER_ID="nt" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="utt"></TIER>
+${extra ? `<TIER TIER_ID="${extra}" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="x1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>a note</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>` : ''}
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
@@ -288,36 +290,65 @@ describe('the ELAN import', () => {
     expect(importButton().disabled).toBe(false);
   });
 
-  it('draws one structure a drawing, and a setting made in one shows in every drawing that has the name', async () => {
-    await open([new File([eaf()], 'a.eaf'), new File([eaf({ ft: 'tr' })], 'b.eaf')]);
-    const drawings = [...view.container.querySelectorAll('[data-structure]')];
-    expect(drawings.map((d) => d.getAttribute('aria-label'))).toEqual([
-      'Structure 1 of 2',
-      'Structure 2 of 2',
-    ]);
-    const menu = (d, tier) => d.querySelector(`[data-row-name="${tier}"] select[data-becomes]`);
-    expect(menu(drawings[1], 'utt').value).toBe('sentences');
-    expect(menu(drawings[1], 'ft')).toBeNull();
-    await onSelect(menu(drawings[1], 'wd'), 'out');
-    expect(menu(drawings[0], 'wd').value).toBe('out');
-    for (const d of drawings) {
-      expect(d.querySelector('[data-row-name="wd"] [data-row-line]').textContent).toContain(
-        '6 left out',
+  it('shows a tab for each structure, gone through in order, a setting made in one counted in every tab', async () => {
+    await open(
+      [new File([eaf()], 'a.eaf'), new File([eaf({ ft: 'tr', extra: 'note' })], 'b.eaf')],
+      {
+        pick: {},
+      },
+    );
+    const tabs = () => [...view.container.querySelectorAll('[role="tab"]')];
+    const drawn = () =>
+      [...view.container.querySelectorAll('[data-structure]')].map((d) =>
+        d.getAttribute('aria-label'),
       );
-      expect(d.querySelector('section[aria-label="In Plaid"]')).not.toBeNull();
-    }
-    // The tiers drawn in each file's tree, a child after its parent, deeper.
-    const lines = [...drawings[0].querySelectorAll('[data-drawn-tier]')].map(
+    const next = () => view.container.querySelector('[data-next-structure]');
+    expect(tabs().map((x) => x.dataset.left)).toEqual(['5', '6']);
+    expect(tabs()[0].textContent).toBe('Structure 11 file5 to choose');
+    expect(drawn()).toEqual(['Structure 1 of 2']);
+    // The count on the Import card goes to the first structure and tier
+    // not chosen, from another tab.
+    // A tab acts on the press of the mouse, as the shared tabs do.
+    await view.step(async () => {
+      tabs()[1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      await settle();
+    });
+    expect(drawn()).toEqual(['Structure 2 of 2']);
+    await press('7 tiers to choose');
+    expect(drawn()).toEqual(['Structure 1 of 2']);
+    expect(document.activeElement).toBe(becomes('utt'));
+    // A tier set in one structure is set in the other, its count with it.
+    for (const [tier, value] of Object.entries(SPINE)) await onSelect(becomes(tier), value);
+    expect(tabs().map((x) => x.dataset.left)).toEqual(['0', '1']);
+    expect(tabs()[0].textContent).toContain('Done');
+    // Its last tier set, the structure offers the next one with tiers to choose.
+    expect(next().textContent).toBe('Go to structure 2');
+    await click(next());
+    expect(drawn()).toEqual(['Structure 2 of 2']);
+    expect(becomes('wd').value).toBe('words');
+    expect(next()).toBeNull();
+    await onSelect(becomes('note'), 'out');
+    expect(tabs()[1].textContent).toContain('Done');
+    expect(next()).toBeNull();
+    expect(rowOf('wd').querySelector('[data-row-line]').textContent).toContain('6 imported');
+    // The tiers drawn in the file's tree, a child after its parent, deeper.
+    const lines = [...view.container.querySelectorAll('[data-drawn-tier]')].map(
       (l) => l.dataset.drawnTier,
     );
     expect(lines.indexOf('mb')).toBeGreaterThan(lines.indexOf('wd'));
     const indent = (id) =>
       parseFloat(
-        drawings[0]
+        view.container
           .querySelector(`[data-drawn-tier="${id}"] > div`)
           .style.paddingInlineStart.match(/([\d.]+)ch/)[1],
       );
     expect(indent('mb')).toBeGreaterThan(indent('wd'));
+  });
+
+  it('shows no tabs for one structure', async () => {
+    await open();
+    expect(view.container.querySelectorAll('[role="tab"]')).toHaveLength(0);
+    expect(view.container.querySelectorAll('[data-structure]')).toHaveLength(1);
   });
 
   it('folds the tiers the presets left out into one line that opens them, each with its menu', async () => {
