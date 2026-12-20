@@ -3,15 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
 import { readSubtitles } from '../subtitles/readSubtitles.js';
-import {
-  LOST,
-  METADATA_LIMIT,
-  REASONS,
-  UNIT_OF,
-  inOrder,
-  outcomesOf,
-  outcomesOfFile,
-} from './outcomes.js';
+import { LOST, REASONS, UNIT_OF, inOrder, outcomesOf, outcomesOfFile } from './outcomes.js';
+import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { linkParents, placeAmong, sourceOf, timesOf } from './place.js';
 import { BECOMES as B, KIND, fieldOf, leaveOutRest, tierName, withPresets } from './settings.js';
 import { countsOf, filesWithoutSentences } from './counts.js';
@@ -465,8 +458,8 @@ describe('morphemes', () => {
 });
 
 describe('fields', () => {
-  it('leaves out a field core keeps as metadata whose joined value is too long', () => {
-    const half = 'x'.repeat(METADATA_LIMIT / 2);
+  it('leaves out a field whose joined value is too long for core', () => {
+    const half = 'x'.repeat(METADATA_STRING_LENGTH / 2);
     const tiers = [
       { id: 'tx', anns: [['s1', 'a', 0, 1000]] },
       {
@@ -491,8 +484,7 @@ describe('fields', () => {
       dc: B.ON_DOCUMENT,
       d2: B.ON_DOCUMENT,
     });
-    // A span value has no limit.
-    expect(at('n1')).toEqual(['sentenceField', 's1']);
+    expect(at('n1')).toEqual([null, 'tooLong']);
     expect(at('d1')).toEqual([null, 'tooLong']);
     expect(at('d2')).toEqual([null, 'tooLong']);
     expect(at('e1')).toEqual(['document', null]);

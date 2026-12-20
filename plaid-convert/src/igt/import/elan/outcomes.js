@@ -19,6 +19,7 @@
 import { BECOMES as B, KIND, fieldOf, tierName } from './settings.js';
 import { linkParents, placeAmong, timesOf } from './place.js';
 import { stereotypeOf } from './readEaf.js';
+import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { SPACES, formsOf, placesExactly } from './sentenceText.js';
 import { readMorphForm } from './buildDocuments.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
@@ -37,14 +38,6 @@ export const REASONS = Object.freeze([
 
 /** The reasons that lose a value. `notChosen` waits, the rest lose nothing. */
 export const LOST = new Set(['leftOut', 'noUnit', 'over', 'otherSpeaker', 'tooLong']);
-
-/**
- * The longest string core stores in metadata, in UTF-16 units (a JS
- * string's length): plaid.sql.metadata max-metadata-string-length, which
- * Clojure's count measures so. A field value on a sentence, word or
- * morpheme is a span value, which core does not limit.
- */
-export const METADATA_LIMIT = 10 * 1024;
 
 /** The level of the unit each destination is placed in. */
 export const UNIT_OF = Object.freeze({
@@ -231,8 +224,8 @@ export function outcomesOfFile(file, settings, options = {}) {
     }
   }
 
-  // Field values. Those core stores as metadata (a document field, a
-  // spelling) are all too long where their joined value is (METADATA_LIMIT).
+  // Field values, all too long where their joined value, trimmed as it is
+  // stored, is longer than core keeps (coreLimits.js, UTF-16 units).
   for (const [unit, list] of valuesOn) {
     const fields = new Map();
     for (const a of list) {
@@ -242,10 +235,8 @@ export function outcomesOfFile(file, settings, options = {}) {
     for (const values of fields.values()) {
       const length = values.reduce((n, a) => n + String(a.value).trim().length + 1, -1);
       for (const a of values) {
-        const { becomes } = settings.get(tierOf.get(a).name);
-        const { to } = KIND[becomes];
-        const metadata = to === 'document' || becomes === B.SPELLING;
-        if (metadata && length > METADATA_LIMIT) decide(a, null, { why: 'tooLong' });
+        const { to } = KIND[settings.get(tierOf.get(a).name).becomes];
+        if (length > METADATA_STRING_LENGTH) decide(a, null, { why: 'tooLong' });
         else decide(a, to, { unit: unit === file ? null : unit.id });
       }
     }
