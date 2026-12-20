@@ -83,16 +83,6 @@ export const importAll = async (page, count) => {
   });
 };
 
-/**
- * A tab clicked, and waited for: the router draws a tab's view in a
- * transition, a moment after the click, so until the tab is selected the
- * view before it is still drawn.
- */
-export const openTab = async (el) => {
-  await el.click();
-  await expect(el).toHaveAttribute('aria-selected', 'true');
-};
-
 /** The menu of what a tier becomes. */
 export const becomes = (page, tier) => page.getByLabel(`${tier} becomes`, { exact: true });
 

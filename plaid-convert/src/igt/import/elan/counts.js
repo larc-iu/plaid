@@ -5,24 +5,53 @@ import { LOST } from './outcomes.js';
 import { BECOMES as B, tierName } from './settings.js';
 import { message } from '../../../messages.js';
 
-const tallyOf = () => ({ annotations: 0, imported: 0, lost: 0, to: {}, why: {}, files: [] });
+const tallyOf = () => ({
+  annotations: 0,
+  imported: 0,
+  lost: 0,
+  to: {},
+  why: {},
+  files: [],
+  whyFiles: {},
+  first: {},
+  fromWords: 0,
+  firstFromWords: null,
+  wordTimes: 0,
+  morphemeTimes: 0,
+});
+
+const addFile = (list, file) => {
+  if (!list.includes(file)) list.push(file);
+};
 
 const count = (t, o) => {
   t.annotations += 1;
   if (o.to) {
     t.imported += 1;
     t.to[o.to] = (t.to[o.to] ?? 0) + 1;
+    if (o.text === 'words') {
+      t.fromWords += 1;
+      t.firstFromWords ??= o;
+    }
+    if (o.ownTimes && o.to === 'word') t.wordTimes += 1;
+    if (o.ownTimes && o.to === 'morpheme') t.morphemeTimes += 1;
   } else {
     t.why[o.why] = (t.why[o.why] ?? 0) + 1;
     if (LOST.has(o.why)) t.lost += 1;
+    addFile((t.whyFiles[o.why] ??= []), o.file);
+    t.first[o.why] ??= o;
   }
-  if (!t.files.includes(o.file)) t.files.push(o.file);
+  addFile(t.files, o.file);
 };
 
 /**
  * The outcomes summed: in all, by tier name and by file, each a tally
  * `{annotations, imported, lost, to: {destination: n}, why: {reason: n},
- * files}`, `files` the names of the files it has outcomes in, in order.
+ * files, whyFiles, first, fromWords, firstFromWords, wordTimes,
+ * morphemeTimes}`: `files` the names of the files it has outcomes in, in
+ * order, `whyFiles` those of each reason, `first` the first outcome of each
+ * reason, `fromWords` the sentences made of their words (the first of them
+ * `firstFromWords`), and the times of words and morphemes not kept.
  */
 export function countsOf(outcomes) {
   const all = tallyOf();

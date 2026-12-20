@@ -1,22 +1,18 @@
-// Step 1 of the review: what was chosen, and what each file becomes.
+// The Files step: what was chosen, and what each file becomes.
 //
-// One row per .eaf, saying the document it turns into and whether the project
-// has it already, with its recording nested under it. This used to be three
-// boxes (the files, the documents, the files imported before), each naming the
-// same file again, and the person had to join them by eye. A recording no .eaf
-// names comes last, since it goes nowhere.
+// One row per annotation file, each a new document, with its recording
+// nested under it. A recording no file names comes last, since it goes
+// nowhere.
 
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { AudioLines, FileText, Film, Plus, X } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { Progress } from '@ui/components/ui/progress';
 import { formatBytes } from '@/utils/formatBytes';
-import { listOf, t, tx } from '@ui/lib/i18n.js';
+import { listOf, t } from '@ui/lib/i18n.js';
 import { conversionNeed, conversionNote, estimateMp3Bytes } from '@/domain/media/transcodeToMp3';
 import { FALLBACK_RATE, SMALL_RATE, mixBytes, mixRate } from '@/domain/media/mixdown';
 import { headerPropertiesOf, mixesTracks } from '@/import/elan/buildDocuments';
-import { Panel } from '../ImportPanels.jsx';
 import { ElanSection } from './ElanSection.jsx';
 
 // A corpus is hundreds of files, and the first screenful says what the rest say.
@@ -64,29 +60,6 @@ const Row = ({ icon, name, children, nested = false, onRemove }) => {
   );
 };
 
-// What to do with the files imported before, said for one file or several.
-const PRIOR_MODES = [
-  ['skip', (n) => t('{n, plural, one {Keep it} other {Keep them}}', { n }), null],
-  [
-    'replace',
-    (n) => t('{n, plural, one {Replace it} other {Replace them}}', { n }),
-    (n) =>
-      t(
-        '{n, plural, one {Deletes the document and everything added to it since.} other {Deletes each document and everything added to it since.}}',
-        { n },
-      ),
-  ],
-  [
-    'copy',
-    (n) => t('{n, plural, one {Add a copy} other {Add copies}}', { n }),
-    (n) =>
-      t(
-        '{n, plural, one {A new document beside it, named with a number.} other {A new document beside each, named with a number.}}',
-        { n },
-      ),
-  ],
-];
-
 /**
  * @param files       parsed .eaf objects (readEaf output)
  * @param mediaFiles  the recordings picked alongside them
@@ -94,11 +67,6 @@ const PRIOR_MODES = [
  * @param durations   Map<File, seconds|null>
  * @param maxBytes    the server's media limit, or null when it has not said
  * @param documents   what the mapping builds, one per .eaf, or null until it can
- * @param imported    Map<.eaf file name, the project's document> for files an
- *                    earlier run finished. Null where there is no project yet,
- *                    and then no row says "new" either.
- * @param copies      Map<.eaf file name, documents> of the copies of those
- *                    documents in the project, which no import replaces
  * @param recordMediaName  whether each recording's file name goes in a Media
  *                    file metadata field, and onRecordMediaName to change it
  * @param keepProperties  whether the files' HEADER properties become document
@@ -119,11 +87,6 @@ export const ElanFiles = ({
   editable = true,
   converting = null,
   documents = null,
-  imported = null,
-  copies = null,
-  projectId = null,
-  priorMode = 'skip',
-  onPriorMode = null,
   onAddFiles = null,
   onRemoveEaf = null,
   onRemoveMedia = null,
@@ -196,7 +159,6 @@ export const ElanFiles = ({
 
   const eafs = files || [];
   const listed = showAll ? eafs : eafs.slice(0, LIST_LIMIT);
-  const importedCount = imported ? eafs.filter((f) => imported.has(f.fileName)).length : 0;
   // The header properties the files give values, each a document field.
   const properties = headerPropertiesOf(eafs);
   // The Media file field is a choice only once a recording goes with a file.
@@ -207,10 +169,6 @@ export const ElanFiles = ({
     const unused = notUsed.has(file);
     const need = !track && !unused && needOf(file);
     const smaller = convertedBytes(durations.get(file));
-    const existing = imported?.get(eaf.fileName);
-    // Kept as it is, the file's document is not remade, so its recording has
-    // one place left to go.
-    const kept = existing && priorMode === 'skip' && !unused;
     return (
       <Row
         key={`media:${at}:${file.name}`}
@@ -240,13 +198,6 @@ export const ElanFiles = ({
             {smaller
               ? t('becomes a {size} MP3', { size: formatBytes(smaller) })
               : t('becomes an MP3')}
-          </span>
-        )}
-        {kept && (
-          <span className={TONES.muted}>
-            {existing.mediaUrl
-              ? t('not used, the document has a recording')
-              : t('added to the document')}
           </span>
         )}
       </Row>
@@ -289,7 +240,6 @@ export const ElanFiles = ({
       <ul className="flex flex-col divide-y rounded-md border px-3">
         {listed.map((eaf) => {
           const doc = docOf.get(eaf.fileName);
-          const existing = imported?.get(eaf.fileName);
           const recording = media.byFile.get(eaf.fileName);
           const named = eaf.media?.[0]?.relativeUrl || eaf.media?.[0]?.url || '';
           // Several recordings named by one file: a row each, chosen or not.
@@ -320,38 +270,6 @@ export const ElanFiles = ({
                     </span>
                   )}
                 </Row>
-                {/* What the project holds of the file, on a line of its own
-                    under it, the same in every row. */}
-                {(existing || copies?.get(eaf.fileName)) && (
-                  <li className="flex flex-wrap gap-x-2 pb-1 ps-6 text-xs">
-                    {existing && (
-                      <span className={TONES.warn}>
-                        {tx('in this project as <a>{name}</a>', {
-                          name: existing.name,
-                          a: (c) => (
-                            <Link
-                              to={`/projects/${projectId}/documents/${existing.id}`}
-                              className="underline underline-offset-2"
-                            >
-                              {c}
-                            </Link>
-                          ),
-                        })}
-                      </span>
-                    )}
-                    {copies?.get(eaf.fileName) && (
-                      <span className={TONES.muted}>
-                        {t(
-                          '{n, plural, one {and a copy, which is not replaced: {names}} other {and # copies, which are not replaced: {names}}}',
-                          {
-                            n: copies.get(eaf.fileName).length,
-                            names: listOf(copies.get(eaf.fileName).map((d) => d.name)),
-                          },
-                        )}
-                      </span>
-                    )}
-                  </li>
-                )}
                 {several
                   ? several.map((tr, at) =>
                       !tr.file
@@ -471,42 +389,6 @@ export const ElanFiles = ({
             names: listOf(properties),
           })}
         </label>
-      )}
-
-      {importedCount > 0 && onPriorMode && (
-        <Panel
-          title={
-            // The one file chosen is "this file", never "1 of these files".
-            eafs.length === 1
-              ? t('This file was imported before')
-              : t(
-                  '{n, plural, one {{n} of these files was} other {{n} of these files were}} imported before',
-                  { n: importedCount },
-                )
-          }
-        >
-          <div role="radiogroup" className="mt-2 flex flex-col gap-1 text-xs">
-            {PRIOR_MODES.map(([mode, label, hint]) => (
-              <label key={mode} className="flex cursor-pointer items-start gap-2">
-                <input
-                  type="radio"
-                  name="prior-mode"
-                  className="mt-0.5"
-                  value={mode}
-                  disabled={!editable}
-                  checked={priorMode === mode}
-                  onChange={() => onPriorMode(mode)}
-                />
-                <span>
-                  {label(importedCount)}
-                  {hint && (
-                    <span className="block text-muted-foreground">{hint(importedCount)}</span>
-                  )}
-                </span>
-              </label>
-            ))}
-          </div>
-        </Panel>
       )}
 
       {converting ? (

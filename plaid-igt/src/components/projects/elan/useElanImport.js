@@ -1,0 +1,230 @@
+// The ELAN, TextGrid and subtitle import's state in React: the files read,
+// the recordings picked beside them, one setting per tier name and who set
+// it, and what they build. Every number the screen shows and every document
+// Import writes come from the same outcomes (import/elan/outcomes.js), each
+// file's kept until a setting of one of its names changes.
+
+import { useDeferredValue, useMemo, useRef, useState } from 'react';
+import {
+  BECOMES,
+  NAMED,
+  leaveOutRest,
+  tierName,
+  tierSummary,
+  withPresets,
+} from '@/import/elan/settings';
+import { outcomesOfFile } from '@/import/elan/outcomes';
+import { writeDocuments } from '@/import/elan/writeDocuments';
+import { countsOf, filesWithoutSentences } from '@/import/elan/counts';
+import { BY } from '@/import/elan/tableTurn';
+import {
+  partitionPicked,
+  readAnnotationFile,
+  RECORD_MEDIA_NAME_BY_DEFAULT,
+} from '@/import/elan/session';
+import { matchMediaFiles } from '@/import/elan/buildDocuments';
+import { readyRecordings } from '@/utils/readyRecordings';
+import { messageOf } from '../../../../../plaid-convert/src/messages.js';
+
+// The settings of the names in `file`, as a key that changes only when one
+// of them does.
+const keyOf = (file, settings) =>
+  JSON.stringify(
+    [...new Set(file.tiers.map((t) => tierName(t).name))].map((n) => [n, settings.get(n) ?? null]),
+  );
+
+/**
+ * The documents the outcomes give, or null where writing them throws (the
+ * invariant of outcomes.js, a breach the screen says in red).
+ */
+const writeOf = (files, outcomes, settings, options) => {
+  try {
+    return { ...writeDocuments(files, outcomes, settings, options), outcomes };
+  } catch (e) {
+    console.error('ELAN build failed:', e);
+    return null;
+  }
+};
+
+/**
+ * @param options  `{fields, entryFields, glossField}` of the project, read once
+ * @param ignoredTokens  the stored ignored-tokens rule of the project
+ * @param prepareOptions  prepareRecording's, for a test to say what the
+ *   browser plays
+ */
+export function useElanImport({ options, ignoredTokens = undefined, prepareOptions = undefined }) {
+  const [files, setFiles] = useState([]);
+  // The settings someone set, by tier name, and who set each (BY).
+  const [chosen, setChosen] = useState(() => new Map());
+  const [by, setBy] = useState(() => new Map());
+  const [mediaFiles, setMediaFiles] = useState([]);
+  // The recording being converted to PCM WAV, by name, or null.
+  const [decoding, setDecoding] = useState(null);
+  const [recordMediaName, setRecordMediaName] = useState(RECORD_MEDIA_NAME_BY_DEFAULT);
+  // Whether the files' HEADER properties become document fields.
+  const [keepProperties, setKeepProperties] = useState(true);
+
+  const settings = useMemo(() => withPresets(files, chosen), [files, chosen]);
+  const summary = useMemo(() => tierSummary(files), [files]);
+  const media = useMemo(() => matchMediaFiles(files, mediaFiles), [files, mediaFiles]);
+  const glossField = options.glossField || undefined;
+
+  // Each file's outcomes, kept while the settings of its names stay.
+  const cache = useRef(new WeakMap());
+  const outcomesOf = (file, s) => {
+    const key = keyOf(file, s);
+    const had = cache.current.get(file);
+    if (had?.key === key) return had.outcomes;
+    let outcomes;
+    try {
+      outcomes = outcomesOfFile(file, s, { glossField });
+    } catch (e) {
+      console.error('ELAN outcomes failed:', e);
+      outcomes = null;
+    }
+    cache.current.set(file, { key, outcomes });
+    return outcomes;
+  };
+  const writeOptions = {
+    mediaByFile: media.byFile,
+    mediaTracks: media.tracks,
+    recordMediaName,
+    keepProperties,
+    ignoredTokens,
+    glossField,
+  };
+
+  // The whole batch, for the rows, the totals, the changes and Import, drawn
+  // after each choice's preview: a batch of DoReCo's size takes most of a
+  // second. `building` while it is behind the settings.
+  const settled = useDeferredValue(settings);
+  const build = useMemo(() => {
+    if (!files.length) return null;
+    const lists = files.map((f) => outcomesOf(f, settled));
+    if (lists.some((l) => !l)) return null;
+    return writeOf(files, lists.flat(), settled, writeOptions);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files, settled, media, recordMediaName, keepProperties, ignoredTokens, glossField]);
+
+  // The preview's file, written alone at once on every choice, from the
+  // same outcomes.
+  const [previewFile, setPreviewFile] = useState(null);
+  const preview = useMemo(() => {
+    const file = files.find((f) => f.fileName === previewFile);
+    if (!file) return null;
+    const outcomes = outcomesOf(file, settings);
+    return outcomes ? writeOf([file], outcomes, settings, writeOptions) : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files, previewFile, settings, media, recordMediaName, keepProperties, ignoredTokens]);
+
+  /**
+   * Read the chosen files: the annotation files into the batch, the
+   * recordings staged. Gives back those not read, `[{name, why}]`: a file
+   * the browser types as neither audio nor video is no recording, and an
+   * annotation file that cannot be read says why by its own error.
+   */
+  const readFiles = async (fileList) => {
+    const { eafs, media: rest } = partitionPicked(fileList);
+    const isRecording = (f) => /^(audio|video)\//.test(f.type ?? '');
+    const picked = rest.filter(isRecording);
+    const unread = rest.filter((f) => !isRecording(f)).map((f) => ({ name: f.name, why: null }));
+    let ready = [];
+    if (picked.length) {
+      try {
+        ready = await readyRecordings(picked, { ...prepareOptions, onConvert: setDecoding });
+      } finally {
+        setDecoding(null);
+      }
+    }
+    // The same picked file given twice is staged once, never two of one
+    // name and size (B-H7).
+    if (ready.length) {
+      setMediaFiles((prev) => [...prev, ...ready.filter((f) => !prev.includes(f))]);
+    }
+    const parsed = [];
+    for (const file of eafs) {
+      try {
+        parsed.push(await readAnnotationFile(file));
+      } catch (e) {
+        unread.push({ name: file.name, why: messageOf(e) });
+      }
+    }
+    if (parsed.length) {
+      // A file of the same name as one read is read again in its place.
+      setFiles((prev) => [
+        ...prev.filter((f) => !parsed.some((p) => p.fileName === f.fileName)),
+        ...parsed,
+      ]);
+    }
+    return unread;
+  };
+
+  // What the import does with each name, Map by name (countsOf byName).
+  const counts = useMemo(() => (build ? countsOf(build.outcomes).byName : null), [build]);
+  const unchosen = summary.filter((n) => !settings.has(n.name)).map((n) => n.name);
+
+  return {
+    files,
+    summary,
+    settings,
+    chosen,
+    by,
+    mediaFiles,
+    setMediaFiles,
+    media,
+    decoding,
+    recordMediaName,
+    setRecordMediaName,
+    keepProperties,
+    setKeepProperties,
+    build,
+    counts,
+    building: settled !== settings,
+    /** The names not chosen yet, which Import waits for. */
+    unchosen,
+    /** The files with no tier set to Sentences, which refuse Import. */
+    withoutSentences: useMemo(
+      () => (unchosen.length ? [] : filesWithoutSentences(files, settings)),
+      [files, settings, unchosen.length],
+    ),
+    setPreviewFile,
+    preview,
+    readFiles,
+    removeEaf: (fileName) => setFiles((prev) => prev.filter((f) => f.fileName !== fileName)),
+    removeMedia: (file) => setMediaFiles((prev) => prev.filter((f) => f !== file)),
+    /** A person's setting of a name, `{becomes, field}`. */
+    setName: (name, value) => {
+      const field = NAMED.has(value.becomes)
+        ? (value.field ?? settings.get(name)?.field ?? name)
+        : undefined;
+      setChosen((m) =>
+        new Map(m).set(name, {
+          becomes: value.becomes,
+          ...(field != null ? { field } : {}),
+        }),
+      );
+      setBy((m) => new Map(m).set(name, BY.PERSON));
+    },
+    /** Every name not chosen left out, as the person's. */
+    leaveOutRest: () => {
+      const all = leaveOutRest(files, settings);
+      setChosen((m) => {
+        const next = new Map(m);
+        for (const [name, s] of all) if (!settings.has(name)) next.set(name, s);
+        return next;
+      });
+      setBy((m) => {
+        const next = new Map(m);
+        for (const name of all.keys()) if (!settings.has(name)) next.set(name, BY.PERSON);
+        return next;
+      });
+    },
+    /** The settings and who set them, as an assistant's turn leaves them. */
+    replace: ({ chosen: c, by: b }) => {
+      setChosen(c);
+      setBy(b);
+    },
+    /** Whether some name is set to Sentences. */
+    hasSentences: [...settings.values()].some((s) => s.becomes === BECOMES.SENTENCES),
+  };
+}

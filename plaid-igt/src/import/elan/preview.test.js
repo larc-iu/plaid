@@ -99,19 +99,15 @@ describe('elanCounts', () => {
     expect(elanCounts(null)).toBe('');
   });
 
-  it('counts only the documents written, an earlier import’s kept file left out', () => {
-    const doc = (id, words) => ({
-      id,
-      sentences: [{}],
-      words: Array.from({ length: words }, () => ({ morphemes: [{}, {}] })),
-      alignments: [{}],
-    });
-    const build = {
-      documents: [doc('a.eaf', 3), doc('b.eaf', 4)],
-      stats: { sentences: 2, words: 7, morphemes: 14, alignments: 2, speakers: [] },
+  it('counts the words made from the sentences’ text with those of the tiers', () => {
+    const stats = {
+      sentences: 2,
+      words: 1,
+      wordsFromText: 3,
+      morphemes: 0,
+      alignments: 0,
+      speakers: [],
     };
-    expect(elanCounts(build, new Set(['a.eaf']))).toBe(
-      '1 document · 1 sentence · 4 words · 8 morphemes · 1 time-aligned segment',
-    );
+    expect(elanCounts({ documents: [{}], stats })).toBe('1 document · 2 sentences · 4 words');
   });
 });

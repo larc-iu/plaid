@@ -144,3 +144,68 @@ export function leaveOutRest(files, settings) {
   }
   return out;
 }
+
+/** How many examples of a tier name tierSummary keeps. */
+const EXAMPLES = 4;
+
+/**
+ * What each tier name holds across `files`, in the order the names first
+ * come: `{name, files, annotations, filled, speakers, kinds, examples}`,
+ * `files` the names of the files that have it, `filled` its values with
+ * text, `speakers` its speakers, `kinds` each kind of tier it is
+ * (`{stereotype, parent, files}`, the parent tier's name and how many files
+ * have that kind), `examples` its first distinct values with text.
+ */
+export function tierSummary(files) {
+  const names = new Map();
+  for (const file of files) {
+    const byId = new Map(file.tiers.map((t) => [t.id, t]));
+    for (const tier of file.tiers) {
+      const { name, speaker } = tierName(tier);
+      if (!names.has(name))
+        names.set(name, {
+          name,
+          files: [],
+          annotations: 0,
+          filled: 0,
+          speakers: [],
+          kinds: [],
+          examples: [],
+        });
+      const n = names.get(name);
+      if (!n.files.includes(file.fileName)) n.files.push(file.fileName);
+      n.annotations += tier.annotations.length;
+      for (const a of tier.annotations) {
+        const value = String(a.value ?? '').trim();
+        if (!value) continue;
+        n.filled += 1;
+        if (n.examples.length < EXAMPLES && !n.examples.includes(value)) n.examples.push(value);
+      }
+      if (speaker && !n.speakers.includes(speaker)) n.speakers.push(speaker);
+      const parentTier = tier.parentRef ? byId.get(tier.parentRef) : null;
+      const kind = {
+        stereotype: parentTier ? stereotypeOf(file, tier) : null,
+        parent: parentTier ? tierName(parentTier).name : null,
+      };
+      const same = n.kinds.find(
+        (k) => k.stereotype === kind.stereotype && k.parent === kind.parent,
+      );
+      if (same) same.files += 1;
+      else n.kinds.push({ ...kind, files: 1 });
+    }
+  }
+  return [...names.values()];
+}
+
+/**
+ * The settings that name a field, the field box beside them: every field
+ * setting but Glosses, which fill the project's gloss field.
+ */
+export const NAMED = new Set([
+  B.ON_SENTENCE,
+  B.ON_WORD,
+  B.ON_MORPHEME,
+  B.ENTRY,
+  B.SPELLING,
+  B.ON_DOCUMENT,
+]);

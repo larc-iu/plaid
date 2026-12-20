@@ -1,0 +1,236 @@
+// The assistant beside the ELAN import's table. Each turn is one fill
+// request (plaid-ui components/assistant/fill.js) for the whole batch
+// (import/elan/tableTurn.js). Where its answer leaves names not chosen, it
+// is asked once more about exactly those. The answers go on the settings
+// once, when the turn ends, never on a name a person set, and the chat
+// entry is made from what was applied, so it never redraws and Stop leaves
+// nothing unsaid (B-H3).
+//
+// On arrival at the table, the first read, while the page shows only a
+// waiting view with the turn's live state (`firstRead`, `line`). A reply
+// runs one turn with the person's words, the table shown and frozen. A turn
+// that fails or gives nothing leaves the settings as they were, with Retry.
+// A turn may also list things in the files that look like they need
+// cleaning, which the finished import offers to the project's assistant
+// (ElanCleanup.jsx).
+
+import { useEffect, useRef, useState } from 'react';
+import { askFill, NoAnswer, useFillAssistants } from '@ui/components/assistant/fill.js';
+import { language } from '@ui/lib/i18n.js';
+import { IGT_ASSISTANT } from '../assistant/adapter.js';
+import { withPresets } from '@/import/elan/settings';
+import {
+  applyTurn,
+  keepNoticed,
+  personEntry,
+  turnEntry,
+  turnRequest,
+} from '@/import/elan/tableTurn';
+
+// The phases the service tells of its call (plaid-agent core/fill.py
+// FillProgress), any other ignored.
+const PHASES = new Set(['sent', 'thinking', 'writing', 'again']);
+
+/** The value of None in the choice of assistant. */
+export const NO_ASSISTANT = '';
+
+/**
+ * @param state  `() => ({files, summary, settings, chosen, by, counts})`,
+ *   the import as it stands
+ * @param apply  puts `{chosen, by}` in place of the settings
+ * @param options  `{fields, entryFields}` of the project
+ */
+export function useElanAssistant({ client, projectId, state, apply, options }) {
+  const assistants = useFillAssistants(client, projectId, IGT_ASSISTANT.app);
+  // The assistant chosen, null for the first one online, NO_ASSISTANT for none.
+  // One chosen that has gone offline is none, never another in its place.
+  const [chosen, setChosen] = useState(null);
+  const service =
+    chosen == null
+      ? (assistants[0] ?? null)
+      : (assistants.find((s) => s.serviceId === chosen) ?? null);
+  // The chat, oldest first, each entry plain data made once: {by: 'person',
+  // text}, {by: 'assistant', say, asks, said, set, kept, noChoice},
+  // {by: 'failed', why, replied}, {by: 'stopped', replied}.
+  const [messages, setMessages] = useState([]);
+  const [working, setWorking] = useState(false);
+  const [firstRead, setFirstRead] = useState(false);
+  // The turn's live state: {phase, chars, began, again}.
+  const [line, setLine] = useState(null);
+  const [noticed, setNoticed] = useState([]);
+  const conversation = useRef([]);
+  const out = useRef(null);
+  const read = useRef(false);
+  useEffect(() => () => out.current?.abort(), []);
+
+  const run = async ({ replied = false, first = false } = {}) => {
+    if (!service) return;
+    out.current?.abort();
+    const controller = new AbortController();
+    out.current = controller;
+    setWorking(true);
+    setFirstRead(first);
+    setLine({ phase: 'waiting', chars: 0, began: Date.now(), again: false });
+    const start = state();
+    const ask = async (s, again) => {
+      const settings = withPresets(start.files, s.chosen);
+      const request = turnRequest(start.summary, settings, s.by, again ? null : start.counts, {
+        ...options,
+        conversation: conversation.current,
+        language: language(),
+        replied,
+        again,
+      });
+      let settled = false;
+      const answer = await askFill(
+        client,
+        projectId,
+        service,
+        { task: request.task, data: request.data, schema: request.schema },
+        controller.signal,
+        (p) => {
+          if (!settled && !controller.signal.aborted && PHASES.has(p.phase)) {
+            setLine((l) => ({ ...l, phase: again ? 'again' : p.phase, chars: p.chars ?? 0 }));
+          }
+        },
+      );
+      settled = true;
+      return { got: applyTurn(s, answer, request), settings };
+    };
+    try {
+      const first = await ask({ chosen: start.chosen, by: start.by }, null);
+      if (controller.signal.aborted) return;
+      if (!first.got) {
+        setMessages((m) => [...m, { by: 'failed', why: 'empty', replied }]);
+        return;
+      }
+      let got = first.got;
+      // Once more for the names still not chosen, each of them alone.
+      const left = start.summary
+        .map((n) => n.name)
+        .filter((name) => !withPresets(start.files, got.chosen).has(name));
+      if (left.length) {
+        setLine((l) => ({ ...l, phase: 'again', chars: 0, again: true }));
+        try {
+          const second = await ask(got, left);
+          if (controller.signal.aborted) return;
+          if (second.got) {
+            const s2 = second.got;
+            const setNames = new Set(s2.set.map((x) => x.name));
+            got = {
+              ...s2,
+              say: got.say,
+              asks: got.asks || s2.asks,
+              set: [...got.set.filter((x) => !setNames.has(x.name)), ...s2.set],
+              kept: [...new Set([...got.kept, ...s2.kept])],
+              noChoice: [...got.noChoice, ...s2.noChoice].filter(
+                (x, i, all) =>
+                  !setNames.has(x.name) && all.findIndex((y) => y.name === x.name) === i,
+              ),
+              unknown: got.unknown + s2.unknown,
+              noticed: keepNoticed(got.noticed, s2.noticed),
+            };
+          }
+        } catch (e) {
+          if (controller.signal.aborted) return;
+          // The first answer stands, its second request lost.
+          if (!(e instanceof NoAnswer)) console.error('The assistant’s second request failed:', e);
+        }
+      }
+      // Applied once, as the turn ends, and said from what was applied.
+      apply({ chosen: got.chosen, by: got.by });
+      conversation.current = [...conversation.current, turnEntry(got)];
+      setNoticed((n) => keepNoticed(n, got.noticed));
+      setMessages((m) => [
+        ...m,
+        {
+          by: 'assistant',
+          say: got.say,
+          asks: got.asks,
+          set: got.set,
+          kept: got.kept,
+          noChoice: got.noChoice,
+        },
+      ]);
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      // The model wrote to the person and set nothing: its words, whole.
+      if (e instanceof NoAnswer && e.said) {
+        conversation.current = [...conversation.current, turnEntry({ say: e.said, set: [] })];
+        setMessages((m) => [
+          ...m,
+          { by: 'assistant', say: e.said, said: true, asks: true, set: [], kept: [], noChoice: [] },
+        ]);
+        return;
+      }
+      if (!(e instanceof NoAnswer)) console.error('The assistant’s turn failed:', e);
+      setMessages((m) => [
+        ...m,
+        { by: 'failed', why: e instanceof NoAnswer ? e.why : null, replied },
+      ]);
+    } finally {
+      if (out.current === controller) {
+        out.current = null;
+        setWorking(false);
+        setFirstRead(false);
+        setLine(null);
+      }
+    }
+  };
+
+  const forget = () => {
+    out.current?.abort();
+    out.current = null;
+    read.current = false;
+    conversation.current = [];
+    setMessages([]);
+    setNoticed([]);
+    setWorking(false);
+    setFirstRead(false);
+    setLine(null);
+  };
+
+  return {
+    assistants,
+    service,
+    choose: (id) => {
+      setChosen(id);
+      // None: the chat and what was noticed go, and an assistant chosen
+      // again starts afresh.
+      if (id === NO_ASSISTANT) forget();
+    },
+    noticed,
+    messages,
+    working,
+    firstRead,
+    line,
+    /** The first read, once for the import. */
+    start: () => {
+      if (read.current || !service) return;
+      read.current = true;
+      run({ first: true });
+    },
+    /** The last turn again, as a turn answering the reply where `replied`. */
+    retry: (replied = false) => {
+      if (!working) run({ replied });
+    },
+    /** The person's words, and a turn. */
+    reply: (text) => {
+      const said = String(text).trim();
+      if (!said || working) return;
+      conversation.current = [...conversation.current, personEntry({ reply: said })];
+      setMessages((m) => [...m, { by: 'person', text: said }]);
+      run({ replied: true });
+    },
+    /** No more turns: nothing of the turn out is applied. */
+    stop: () => {
+      if (!out.current) return;
+      out.current.abort();
+      out.current = null;
+      setMessages((m) => [...m, { by: 'stopped', replied: !firstRead }]);
+      setWorking(false);
+      setFirstRead(false);
+      setLine(null);
+    },
+  };
+}

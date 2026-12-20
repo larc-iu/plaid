@@ -1,0 +1,161 @@
+// The property the import screen rests on: every number it shows is a sum
+// over the build's outcomes, the same outcomes Import writes. Each row's
+// line (countsOf byName), the changes on import (importChanges) and the
+// documents' own counts (sumsOf), over random settings of made-up files.
+
+import { describe, expect, it } from 'vitest';
+import { readEaf } from './readEaf.js';
+import { BECOMES as B, NAMED, tierSummary, withPresets } from './settings.js';
+import { buildFromOutcomes } from './writeDocuments.js';
+import { countsOf } from './counts.js';
+import { CHANGE, importChanges } from './changes.js';
+import { eafXml, sumsOf } from '../../../../test/elanOutcomes.js';
+
+const SUB = 'Symbolic_Subdivision';
+const ASSOC = 'Symbolic_Association';
+const INCL = 'Included_In';
+// Two speakers' sentences, words under them and morphemes under the
+// words, glosses, a translation, a timed tier of notes inside the
+// sentences and one over two of them, a title over the whole file, and
+// blanks here and there.
+const story = eafXml(
+  [
+    {
+      id: 'tx@A',
+      participant: 'A',
+      anns: [
+        ['a1', 'los perros', 0, 1000],
+        ['a2', '', 1000, 2000],
+        ['a3', 'come', 2000, 3000],
+      ],
+    },
+    { id: 'tx@B', participant: 'B', anns: [['b1', 'si', 500, 1500]] },
+    {
+      id: 'wd@A',
+      type: 'sub',
+      parent: 'tx@A',
+      anns: [
+        ['w1', 'los', 'a1'],
+        ['w2', 'perros', 'a1', 'w1'],
+        ['w3', 'come', 'a3'],
+      ],
+    },
+    { id: 'wd@B', type: 'sub', parent: 'tx@B', anns: [['wb1', 'si', 'b1']] },
+    {
+      id: 'mb@A',
+      type: 'sub',
+      parent: 'wd@A',
+      anns: [
+        ['m1', 'lo', 'w1'],
+        ['m2', '-s', 'w1', 'm1'],
+        ['m3', 'perro', 'w2'],
+        ['m4', '-s', 'w2', 'm3'],
+        ['m5', 'come', 'w3'],
+      ],
+    },
+    {
+      id: 'ge@A',
+      type: 'assoc',
+      parent: 'mb@A',
+      anns: [
+        ['g1', 'the', 'm1'],
+        ['g2', 'PL', 'm2'],
+        ['g3', 'dog', 'm3'],
+        ['g4', '', 'm4'],
+        ['g5', 'eat', 'm5'],
+      ],
+    },
+    {
+      id: 'ft@A',
+      type: 'assoc',
+      parent: 'tx@A',
+      anns: [
+        ['f1', 'the dogs', 'a1'],
+        ['f3', 'eats', 'a3'],
+      ],
+    },
+    {
+      id: 'nt',
+      type: 'incl',
+      anns: [
+        ['n1', 'laugh', 100, 400],
+        ['n2', 'over', 800, 2500],
+      ],
+    },
+    { id: 'title', anns: [['t1', 'The dogs', 0, 3000]] },
+    { id: 'empty', anns: [] },
+  ],
+  { sub: SUB, assoc: ASSOC, incl: INCL },
+);
+const plain = eafXml([
+  { id: 'tx@A', participant: 'A', anns: [['p1', 'uno dos', 0, 900]] },
+  { id: 'ft@A', type: 'assoc', parent: 'tx@A', anns: [['pf1', 'one two', 'p1']] },
+  { id: 'title', anns: [['pt1', 'Count', 0, 900]] },
+]);
+const FILES = [readEaf(story, 'story.eaf'), readEaf(plain, 'plain.eaf')];
+const ALL = Object.values(B);
+
+// A random choice of settings, the sentences most often on tx.
+const random = (rand, names) => {
+  const chosen = new Map();
+  for (const name of names) {
+    if (rand(4) === 0) continue;
+    const becomes = name === 'tx' && rand(3) ? B.SENTENCES : ALL[rand(ALL.length)];
+    chosen.set(name, NAMED.has(becomes) ? { becomes, field: rand(2) ? name : 'F' } : { becomes });
+  }
+  return chosen;
+};
+
+const LOST_KIND = {
+  leftOut: CHANGE.LEFT_OUT,
+  noUnit: CHANGE.NO_UNIT,
+  over: CHANGE.OVER,
+  otherSpeaker: CHANGE.OTHER_SPEAKER,
+  tooLong: CHANGE.TOO_LONG,
+};
+
+describe('every number on the import screen', () => {
+  it('is a sum over the outcomes Import writes, whatever the settings', () => {
+    let seed = 11;
+    const rand = (n) => {
+      seed = (seed * 1103515245 + 12345) % 2 ** 31;
+      return seed % n;
+    };
+    const summary = tierSummary(FILES);
+    const names = summary.map((n) => n.name);
+    for (let round = 0; round < 300; round += 1) {
+      const settings = withPresets(FILES, random(rand, names));
+      const build = buildFromOutcomes(FILES, settings);
+      const { outcomes } = build;
+      const counts = countsOf(outcomes);
+      // One outcome for each annotation of the files.
+      const annotations = FILES.flatMap((f) => f.tiers.flatMap((t) => t.annotations)).length;
+      expect(outcomes).toHaveLength(annotations);
+      // Each row: its values, those imported and those not, by reason.
+      for (const n of summary) {
+        const c = counts.byName.get(n.name) ?? { annotations: 0, imported: 0, why: {}, to: {} };
+        const mine = outcomes.filter((o) => o.name === n.name);
+        expect(c.annotations).toBe(n.annotations);
+        expect(c.annotations).toBe(mine.length);
+        expect(c.imported).toBe(mine.filter((o) => o.to).length);
+        expect(c.imported + Object.values(c.why).reduce((a, b) => a + b, 0)).toBe(c.annotations);
+        for (const [why, k] of Object.entries(c.why))
+          expect(k).toBe(mine.filter((o) => o.why === why).length);
+      }
+      // The changes on import: each kind's count the outcomes of its reason.
+      const changes = importChanges(build);
+      const nOf = (kind) => changes.find((c) => c.kind === kind)?.n ?? 0;
+      for (const [why, kind] of Object.entries(LOST_KIND))
+        expect(nOf(kind)).toBe(outcomes.filter((o) => o.why === why).length);
+      expect(nOf(CHANGE.TEXT_FROM_WORDS)).toBe(
+        outcomes.filter((o) => o.to && o.text === 'words').length,
+      );
+      expect(nOf(CHANGE.DOCUMENT_JOINED)).toBe(outcomes.filter((o) => o.to === 'document').length);
+      // The Import card's counts and each document's units and fields.
+      expect(build.documents).toHaveLength(FILES.length);
+      expect(build.stats.sentences).toBe(outcomes.filter((o) => o.to === 'sentence').length);
+      expect(build.stats.words).toBe(outcomes.filter((o) => o.to === 'word').length);
+      expect(sumsOf(FILES, build, settings)).toEqual([]);
+    }
+  });
+});

@@ -111,11 +111,10 @@ test('at 1000 pixels each tier’s Becomes control is on screen, the preview wra
   const preview = page.getByRole('region', { name: 'In Plaid' });
   await expect(preview.getByText('doce', { exact: true })).toBeVisible();
   expect(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  // A tier's name is a button, and Tab goes on to its Becomes control.
-  await page.getByRole('button', { name: 'First annotation of ft' }).focus();
+  // The keyboard reaches each row's Becomes control.
+  await becomes(page, 'wd').focus();
   await page.keyboard.press('Tab');
   await expect(becomes(page, 'ft')).toBeFocused();
-  await page.keyboard.press('ArrowDown');
 });
 
 test('browser Back from the table goes to the Files step with the files kept, and Forward comes back', async ({
@@ -178,11 +177,6 @@ test('scrolled, the Import card stays below the app’s header', async ({ page }
     ),
   ]);
   await toTable(page);
-  // Every section open, so the page is taller than the window.
-  for (const name of ['tx2']) {
-    const head = page.getByRole('button', { name: new RegExp(`^${name}, `) });
-    if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
-  }
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   const heading = page.getByRole('heading', { name: 'Import', exact: true });
   const box = await heading.boundingBox();

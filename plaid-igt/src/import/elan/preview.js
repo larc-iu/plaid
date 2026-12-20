@@ -101,33 +101,20 @@ export function previewSentence(doc, index = 0) {
   };
 }
 
-/**
- * The batch in numbers, for the line beside the Import button: of the
- * documents the run writes, `kept` the ids (file names) of those it leaves
- * as an earlier import made them.
- */
-export const elanCounts = (build, kept = new Set()) => {
+/** The batch in numbers, for the line beside the Import button. */
+export const elanCounts = (build) => {
   if (!build) return '';
-  const written = build.documents.filter((d) => !kept.has(d.id));
-  const stats =
-    written.length === build.documents.length
-      ? build.stats
-      : {
-          sentences: written.reduce((n, d) => n + d.sentences.length, 0),
-          words: written.reduce((n, d) => n + d.words.length, 0),
-          morphemes: written.reduce(
-            (n, d) => n + d.words.reduce((m, w) => m + (w.morphemes?.length ?? 0), 0),
-            0,
-          ),
-          alignments: written.reduce((n, d) => n + (d.alignments?.length ?? 0), 0),
-          speakers: build.stats.speakers,
-        };
+  const written = build.documents;
+  const stats = build.stats;
   // Each count is its own phrase, and `{n}` inside the plural writes the
   // number as it is, with no grouping.
   return [
     t('{n, plural, one {{n} document} other {{n} documents}}', { n: written.length }),
     t('{n, plural, one {{n} sentence} other {{n} sentences}}', { n: stats.sentences }),
-    t('{n, plural, one {{n} word} other {{n} words}}', { n: stats.words }),
+    // The words of the tiers and those made from the sentences' text.
+    t('{n, plural, one {{n} word} other {{n} words}}', {
+      n: stats.words + (stats.wordsFromText ?? 0),
+    }),
     stats.morphemes
       ? t('{n, plural, one {{n} morpheme} other {{n} morphemes}}', { n: stats.morphemes })
       : null,

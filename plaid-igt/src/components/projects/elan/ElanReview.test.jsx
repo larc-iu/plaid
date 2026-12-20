@@ -59,33 +59,6 @@ describe('ElanFiles', () => {
     );
     expect(rowOf('story.wav')).toContain('matched by file name');
   });
-
-  it('marks what the project has, asks once, and says where a kept recording goes', async () => {
-    const imported = new Map([['story.eaf', { id: 'd1', name: 'Story', mediaUrl: null }]]);
-    const picked = [];
-    view = await renderComponent(
-      <MemoryRouter>
-        <ElanFiles
-          {...base}
-          imported={imported}
-          copies={new Map([['story.eaf', [{ id: 'd2', name: 'Story (2)' }]]])}
-          projectId="p1"
-          priorMode="skip"
-          onPriorMode={(m) => picked.push(m)}
-        />
-      </MemoryRouter>,
-    );
-    // On a line of its own under the file, with the copies no import replaces.
-    expect(rowOf('in this project as Story')).toBe(
-      'in this project as Storyand a copy, which is not replaced: Story (2)',
-    );
-    expect(view.container.querySelector('a[href="/projects/p1/documents/d1"]')).not.toBeNull();
-    expect(rowOf('song.eaf')).not.toContain('in this project');
-    expect(rowOf('story.wav')).toContain('added to the document');
-    expect(view.container.textContent).toContain('1 of these files was imported before');
-    await view.step(() => view.container.querySelector('input[value="copy"]').click());
-    expect(picked).toEqual(['copy']);
-  });
 });
 
 describe('ElanFiles with several recordings on one file', () => {

@@ -1,0 +1,247 @@
+// One file as ELAN draws it: a file picker over every file, the sentence
+// stepper, and the stretch of one sentence, a tier a line, each annotation
+// marked from its own outcome (import/elan/outcomes.js). A value not
+// imported is dimmed, its reason in its tooltip.
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Button } from '@ui/components/ui/button';
+import { cn } from '@ui/lib/utils';
+import { msg, t } from '@ui/lib/i18n.js';
+import { tierName } from '@/import/elan/settings';
+import { LOST } from '@/import/elan/outcomes';
+import { byCodePoint } from '@/view/order';
+import { becomesLabel } from './becomesLabels.js';
+import { startsRightToLeft, timeLayout } from './timeLayout.js';
+
+const pad = (n, w = 2) => String(Math.floor(n)).padStart(w, '0');
+
+/** A time as ELAN writes it: 00:00:02.140. */
+const clock = (ms) => {
+  const s = ms / 1000;
+  return `${pad(s / 3600)}:${pad((s % 3600) / 60)}:${pad(s % 60)}.${pad(ms % 1000, 3)}`;
+};
+
+// The boxes' em in px, and their text's width in the type `font`, an
+// estimate where the page cannot measure (a test's page).
+const BOX_EM_PX = 12.5;
+const measurer = (font) => {
+  const ctx =
+    font && typeof navigator !== 'undefined' && !/jsdom/i.test(navigator.userAgent)
+      ? document.createElement('canvas').getContext('2d')
+      : null;
+  if (!ctx) return (text) => [...text].length * 0.6 * BOX_EM_PX;
+  ctx.font = font;
+  return (text) => ctx.measureText(text).width;
+};
+
+// Why a value is not imported, in its tooltip (outcomes.js REASONS).
+const WHY = {
+  notChosen: msg('not chosen yet'),
+  leftOut: msg('left out'),
+  empty: msg('empty'),
+  noUnit: msg('in no sentence, word or morpheme'),
+  over: msg('over two sentences, words or morphemes'),
+  otherSpeaker: msg('only on another speaker’s sentences'),
+  tooLong: msg('too long for a field'),
+  sameAsWord: msg('the same as its word'),
+};
+
+const GRID = 'grid grid-cols-[var(--names)_minmax(var(--track),1fr)_9rem]';
+const STUCK = 'sticky z-10 bg-inherit';
+
+// The file's tiers in tree order, each with its depth.
+const treeOf = (file) => {
+  const ids = new Set(file.tiers.map((x) => x.id));
+  const kids = new Map();
+  for (const x of file.tiers) {
+    const p = x.parentRef && ids.has(x.parentRef) ? x.parentRef : '';
+    kids.set(p, [...(kids.get(p) ?? []), x]);
+  }
+  const out = [];
+  const walk = (p, depth) => {
+    for (const x of kids.get(p) ?? []) {
+      if (out.some((y) => y.tier === x)) continue;
+      out.push({ tier: x, depth });
+      walk(x.id, depth + 1);
+    }
+  };
+  walk('', 0);
+  return out;
+};
+
+/**
+ * @param files  every file of the batch, as read
+ * @param file  the file shown
+ * @param sentences  its sentences (stretch.js sentencesOf), `index` the one shown
+ * @param stretch  that sentence's stretch (stretchOf), an annotation marked
+ *   where Show one points at it
+ * @param outcomes  the file's outcomes by annotation id
+ * @param settings  the settings in effect, by name
+ */
+export const ElanDrawing = ({
+  files,
+  file,
+  sentences,
+  index,
+  stretch,
+  outcomes,
+  settings,
+  onFile,
+  onIndex,
+}) => {
+  const [font, setFont] = useState(null);
+  const probe = useRef(null);
+  useEffect(() => {
+    if (probe.current) setFont(getComputedStyle(probe.current).font);
+  }, []);
+  const layout = useMemo(
+    () => (stretch ? timeLayout(stretch, measurer(font), BOX_EM_PX) : null),
+    [stretch, font],
+  );
+  const rows = useMemo(() => (file ? treeOf(file) : []), [file]);
+  const names = useMemo(() => [...files.map((f) => f.fileName)].sort(byCodePoint), [files]);
+  const rtl = startsRightToLeft(sentences?.[index]?.value);
+  const scroller = useRef(null);
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollLeft = rtl ? el.scrollWidth : 0;
+  }, [stretch, rtl]);
+  const namesCh = Math.min(
+    24,
+    Math.max(8, ...rows.map((r) => [...r.tier.id].length * 1.2 + r.depth * 1.6 + 2.5)),
+  );
+  return (
+    <div className="overflow-hidden rounded-md border border-[#c9c9c9] bg-[#f7f7f7] text-[12.5px] leading-snug">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[#c9c9c9] bg-[#e9e9e9] px-2 py-1 text-[#555]">
+        <select
+          aria-label={t('File')}
+          className="h-7 max-w-full rounded-md border bg-background px-1 text-[12.5px] text-foreground"
+          value={file?.fileName ?? ''}
+          onChange={(e) => onFile(e.target.value)}
+        >
+          {names.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <span className="ms-auto flex items-center gap-1.5">
+          {stretch?.begin != null && (
+            <span className="tabular-nums">
+              {t('{begin} to {end}', { begin: clock(stretch.begin), end: clock(stretch.end) })}
+            </span>
+          )}
+          {sentences.length > 0 && (
+            <span className="tabular-nums">
+              {t('Sentence {i} of {n}', { i: index + 1, n: sentences.length })}
+            </span>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="h-6 w-6"
+            aria-label={t('Previous sentence')}
+            disabled={index <= 0}
+            onClick={() => onIndex(index - 1)}
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="h-6 w-6"
+            aria-label={t('Next sentence')}
+            disabled={index >= sentences.length - 1}
+            onClick={() => onIndex(index + 1)}
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </Button>
+        </span>
+      </div>
+      <div
+        ref={scroller}
+        className="overflow-x-auto"
+        style={{
+          '--track': `${Math.max(80, Math.ceil(layout?.width ?? 0))}px`,
+          '--names': `${namesCh}ch`,
+        }}
+      >
+        <div className="w-max min-w-full">
+          <span
+            ref={probe}
+            aria-hidden
+            className="invisible absolute font-text text-[12.5px] leading-[14px]"
+          />
+          {rows.map(({ tier, depth }) => {
+            const list = stretch?.tiers[tier.id] ?? [];
+            const s = settings.get(tierName(tier).name);
+            return (
+              <div
+                key={tier.id}
+                data-drawn-tier={tier.id}
+                className={cn(GRID, 'min-h-[1.6rem] border-b border-[#e2e2e2] last:border-b-0')}
+              >
+                <div
+                  className={cn(
+                    STUCK,
+                    'start-0 flex min-w-0 items-center border-e border-[#d6d6d6] py-0.5 pe-1.5',
+                  )}
+                  style={{ paddingInlineStart: `calc(6px + ${depth * 1.6}ch)` }}
+                >
+                  <span className="min-w-0 truncate font-semibold text-[#b0271f]" title={tier.id}>
+                    {tier.id}
+                  </span>
+                </div>
+                <div className="relative min-w-0 overflow-hidden" dir={rtl ? 'rtl' : undefined}>
+                  {list.map((a) => {
+                    const [from, to] = layout?.at.get(a.id) ?? [a.from, a.to];
+                    const o = outcomes.get(a.id);
+                    const out = o && !o.to && o.why !== 'empty' && o.why !== 'sameAsWord';
+                    const title = out
+                      ? t('{value}: not imported, {why}', { value: a.value, why: t(WHY[o.why]) })
+                      : a.value;
+                    return (
+                      <span
+                        key={a.id}
+                        title={title}
+                        data-annotation
+                        data-why={out ? o.why : undefined}
+                        data-marked={a.marked || undefined}
+                        className={cn(
+                          'absolute top-1 h-4 truncate border-x border-b px-0.5 font-text text-[12.5px] leading-[14px]',
+                          a.value ? 'border-[#333]' : 'border-[#bbb]',
+                          out && 'opacity-45',
+                          out && LOST.has(o.why) && 'border-dashed',
+                          a.marked &&
+                            'bg-muted opacity-100 outline-dashed outline-2 outline-offset-1 outline-foreground',
+                        )}
+                        style={{
+                          [rtl ? 'right' : 'left']: `calc(${from * 100}% + 1px)`,
+                          width: `calc(${(to - from) * 100}% - 2px)`,
+                        }}
+                        dir="auto"
+                      >
+                        {a.value}
+                      </span>
+                    );
+                  })}
+                </div>
+                <div
+                  className={cn(
+                    STUCK,
+                    'end-0 flex min-w-0 items-center border-s border-[#d6d6d6] px-1.5 text-[11px] text-muted-foreground',
+                  )}
+                >
+                  <span className="truncate">{s ? becomesLabel(s.becomes) : t('Not chosen')}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};

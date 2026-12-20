@@ -53,6 +53,21 @@ const LINE = {
       '{n, plural, one {# mark, such as a pause, beside a value: not imported} other {# marks, such as a pause, beside a value: not imported}}',
       { n },
     ),
+  [CHANGE.NO_UNIT]: (n) =>
+    t(
+      '{n, plural, one {# value in no sentence, word or morpheme: not imported} other {# values in no sentence, word or morpheme: not imported}}',
+      { n },
+    ),
+  [CHANGE.OVER]: (n) =>
+    t(
+      '{n, plural, one {# value over two sentences, words or morphemes: not imported} other {# values over two sentences, words or morphemes: not imported}}',
+      { n },
+    ),
+  [CHANGE.OTHER_SPEAKER]: (n) =>
+    t(
+      '{n, plural, one {# value only on another speaker’s sentences: not imported} other {# values only on another speaker’s sentences: not imported}}',
+      { n },
+    ),
   [CHANGE.TOO_LONG]: (n) =>
     t(
       '{n, plural, one {# value longer than {max, number} characters: not imported} other {# values longer than {max, number} characters: not imported}}',

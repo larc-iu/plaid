@@ -10,8 +10,6 @@ import {
 import { defaultIgnoredTokensSetup, storedIgnoredTokens } from '../../domain/igtConfig.js';
 import { DEFAULT_LINK_LABELS, linkLayerIds } from '../../domain/sentenceLinks.js';
 import { tm } from '@ui/lib/i18n.js';
-import { readElanTiers } from '@ui/domain/textDirection.js';
-import { priorImportsIn } from '../stamps.js';
 
 const role = (r) => ({ plaid: { role: r } });
 const scoped = (name, scope, extra = {}) => ({
@@ -188,7 +186,7 @@ describe('planElanProject', () => {
 
   it('carries the warnings, the recordings and the tally', () => {
     expect(plan.warnings.map((x) => x.text)).toEqual(['a batch warning']);
-    expect(plan.results).toMatchObject({ imported: 1, skipped: 0 });
+    expect(plan.results).toEqual({ imported: 1, done: 0 });
     const withWav = planElanProject(
       { ...BUILD, documents: [doc('a.eaf', 'Story', { mediaFile: { name: 'a.wav' } })] },
       'C',
@@ -227,8 +225,6 @@ describe('planElanProject, the labels of links between sentences', () => {
 });
 
 describe('planElanAddition', () => {
-  const prior = (docs) => ({ find: (source) => docs[source] ?? null });
-
   it('adds the missing fields under their parents and the missing orthography, compared and set', () => {
     const build = {
       ...BUILD,
@@ -237,11 +233,7 @@ describe('planElanAddition', () => {
         fields: [...BUILD.schema.fields, { name: 'Note', scope: 'Word' }],
       },
     };
-    const plan = planElanAddition(
-      build,
-      { project: PROJECT, prior: prior({}) },
-      { mint: counter() },
-    );
+    const plan = planElanAddition(build, { project: PROJECT }, { mint: counter() });
     expect(plan.project.id).toBe('p1');
     expect(plan.project.name).toBeUndefined();
     const [wl] = plan.project.textLayers[0].tokenLayers;
@@ -261,76 +253,8 @@ describe('planElanAddition', () => {
     expect(words.spanLayers.map((l) => l.id)).toEqual(['sl-POS']);
   });
 
-  it('keeps a document an earlier import made, and gives it the recording when it has none', () => {
-    const build = {
-      ...BUILD,
-      documents: [doc('a.eaf', 'Story', { mediaFile: { name: 'a.wav' } })],
-    };
-    const kept = planElanAddition(build, {
-      project: PROJECT,
-      prior: prior({ 'a.eaf': { id: 'd-old', name: 'Story' } }),
-    });
-    expect(kept.documents).toEqual([]);
-    expect(kept.results).toMatchObject({ skipped: 1, imported: 0 });
-    expect(kept.media).toEqual([expect.objectContaining({ documentId: 'd-old', existing: true })]);
-    const has = planElanAddition(build, {
-      project: PROJECT,
-      prior: prior({ 'a.eaf': { id: 'd-old', mediaUrl: '/m' } }),
-    });
-    expect(has.media).toEqual([]);
-    expect(has.results.recordingsUnused).toBe(1);
-  });
-
-  it('replaces it when asked, in the same request', () => {
-    const plan = planElanAddition(
-      BUILD,
-      { project: PROJECT, prior: prior({ 'a.eaf': { id: 'd-old' } }) },
-      { priorMode: 'replace' },
-    );
-    expect(plan.deletedDocuments).toEqual(['d-old']);
-    expect(plan.results).toMatchObject({ redone: 1, imported: 1 });
-    // Deleted with its own replacement, never before it (RP36 H2).
-    expect(plan.replaces).toEqual({ [plan.documents[0].id]: ['d-old'] });
-  });
-
-  it('keeps what each tier was set to on the document, in the app’s namespace', () => {
-    const tiers = { gl: ['glosses', 'GL'], ft: ['onSentence', 'Translation'] };
-    const build = { ...BUILD, documents: [{ ...doc('a.eaf', 'Story'), importTiers: tiers }] };
-    const plan = planElanAddition(build, { project: PROJECT, prior: prior({}) });
-    const { metadata } = plan.documents[0];
-    expect(metadata.plaid).toEqual({ elanTiers: tiers });
-    expect(readElanTiers(metadata)).toEqual(tiers);
-  });
-
-  it('adds a copy beside it with the mark of the document it copies, a header property named like one dropped', () => {
-    const build = {
-      ...BUILD,
-      documents: [doc('a.eaf', 'Story', { metadata: { Source: 'n', importSource: 'x:a.eaf' } })],
-    };
-    const plan = planElanAddition(
-      build,
-      { project: PROJECT, prior: prior({ 'a.eaf': { id: 'd-old' } }) },
-      { priorMode: 'copy' },
-    );
-    expect(plan.documents[0]).toMatchObject({
-      name: 'Story',
-      freeName: true,
-      metadata: { Source: 'n', importSource: 'd-old:a.eaf' },
-    });
-    // Named as a copy by a later run, never taken for the document made.
-    const later = priorImportsIn([{ id: plan.documents[0].id, ...plan.documents[0] }]);
-    expect(later.find('a.eaf')).toBe(null);
-    expect(later.copiesOf('a.eaf').map((d) => d.name)).toEqual(['Story']);
-    expect(plan.results).toMatchObject({ copied: 1, imported: 0 });
-    expect(plan.deletedDocuments).toEqual([]);
-  });
-
   it('leaves out the files a failed run finished', () => {
-    const plan = planElanAddition(
-      BUILD,
-      { project: PROJECT, prior: prior({}) },
-      { done: ['a.eaf'], priorMode: 'copy' },
-    );
+    const plan = planElanAddition(BUILD, { project: PROJECT }, { done: ['a.eaf'] });
     expect(plan.documents).toEqual([]);
     expect(plan.results.done).toBe(1);
   });
@@ -351,11 +275,8 @@ describe('planElanAddition', () => {
         { text: 'Only c.', documents: ['C'] },
       ],
     };
-    // c.eaf was imported before and is kept: its line goes.
-    const plan = planElanAddition(build, {
-      project: PROJECT,
-      prior: prior({ 'c.eaf': { id: 'd-c', name: 'C' } }),
-    });
+    // c.eaf was written by a failed run before: its line goes.
+    const plan = planElanAddition(build, { project: PROJECT }, { done: ['c.eaf'] });
     expect(plan.warnings.filter((w) => w.text !== 'a batch warning')).toEqual([
       { text: lost, document: null, documents: ['A', 'B'] },
       { text: only, document: 'B', documents: ['B'] },
@@ -372,7 +293,7 @@ describe('planElanAddition', () => {
         },
       ],
     };
-    const plan = planElanAddition(BUILD, { project: noAlign, prior: prior({}) });
+    const plan = planElanAddition(BUILD, { project: noAlign });
     expect(plan.warnings.map((w) => tm(w.text))).toContain(
       '"Story": 1 aligned segments were skipped. This project is not set up for time alignment.',
     );
@@ -385,7 +306,7 @@ describe('planElanAddition', () => {
       ...BUILD,
       schema: { ...BUILD.schema, documentMetadata: [{ name: 'Date' }, { name: 'Source' }] },
     };
-    const plan = planElanAddition(build, { project: listed, prior: prior({}) });
+    const plan = planElanAddition(build, { project: listed });
     expect(plan.project.setConfig.find((c) => c.key === 'documentMetadata')).toEqual({
       namespace: 'igt',
       key: 'documentMetadata',
@@ -397,23 +318,16 @@ describe('planElanAddition', () => {
       config: { igt: { documentMetadata: [{ name: 'Source' }, { name: 'Date' }] } },
     };
     expect(
-      planElanAddition(build, { project: all, prior: prior({}) }).project.setConfig.map(
-        (c) => c.key,
-      ),
+      planElanAddition(build, { project: all }).project.setConfig.map((c) => c.key),
     ).not.toContain('documentMetadata');
   });
 });
 
 describe('service defaults on a new ELAN project', () => {
-  const prior = () => ({ find: () => null });
   it('are proposed from the fields the first addition makes, over none', () => {
     const empty = planEmptyElanProject('Corpus', { mint: counter() }).project;
     expect(empty.config.igt.serviceDefaults).toBeUndefined();
-    const plan = planElanAddition(
-      BUILD,
-      { project: empty, prior: prior({}) },
-      { proposeServiceDefaults: true },
-    );
+    const plan = planElanAddition(BUILD, { project: empty }, { proposeServiceDefaults: true });
     const set = plan.project.setConfig.find((c) => c.key === 'serviceDefaults');
     expect(set).toMatchObject({ namespace: 'igt', expected: null });
     const translation = plan.project.textLayers
@@ -426,17 +340,13 @@ describe('service defaults on a new ELAN project', () => {
   it('are left alone on a project that has some', () => {
     const empty = planEmptyElanProject('Corpus', { mint: counter() }).project;
     const set = { ...empty, config: { igt: { ...empty.config.igt, serviceDefaults: {} } } };
-    const plan = planElanAddition(
-      BUILD,
-      { project: set, prior: prior({}) },
-      { proposeServiceDefaults: true },
-    );
+    const plan = planElanAddition(BUILD, { project: set }, { proposeServiceDefaults: true });
     expect(plan.project.setConfig.map((c) => c.key)).not.toContain('serviceDefaults');
   });
 
   it('are never written when documents are added to a project', () => {
     const empty = planEmptyElanProject('Corpus', { mint: counter() }).project;
-    const plan = planElanAddition(BUILD, { project: empty, prior: prior({}) });
+    const plan = planElanAddition(BUILD, { project: empty });
     expect(plan.project.setConfig.map((c) => c.key)).not.toContain('serviceDefaults');
   });
 });
@@ -455,22 +365,18 @@ describe('planEmptyElanProject', () => {
 });
 
 describe('doneForRetry', () => {
-  const mapping = {
-    roles: { a: 'utterance' },
-    fieldNames: {},
-    files: ['a.eaf'],
-    priorMode: 'copy',
-  };
-  it('keeps the finished files only while the mapping and the choice stay', () => {
+  const mapping = { settings: [['tx', { becomes: 'sentences' }]], files: ['a.eaf'] };
+  it('keeps the finished files only while the whole input of the build stays', () => {
     const finished = { mapping, sources: ['a.eaf'] };
     expect(doneForRetry(finished, mapping)).toEqual(['a.eaf']);
-    expect(doneForRetry(finished, { ...mapping, priorMode: 'replace' })).toEqual([]);
+    expect(
+      doneForRetry(finished, { ...mapping, settings: [['tx', { becomes: 'words' }]] }),
+    ).toEqual([]);
     expect(doneForRetry(null, mapping)).toEqual([]);
   });
 });
 
 describe('planElanAddition, a vocabulary from the analysis', () => {
-  const prior = { find: () => null };
   const named = { ...PROJECT, name: 'Story time' };
   const VOCAB = 'v1';
   const own = (items, fields = { gloss: { inline: true, role: 'gloss' } }) => ({
@@ -489,7 +395,7 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
   it('makes a vocabulary named after the project, an entry per form, type and gloss, and links every morpheme', () => {
     const plan = planElanAddition(
       BUILD,
-      { project: named, prior },
+      { project: named },
       { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
     );
     const [vocab] = plan.project.vocabs;
@@ -539,7 +445,7 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
     };
     const plan = planElanAddition(
       build,
-      { project: named, prior },
+      { project: named },
       { mint: counter(), vocabulary: { glossFields: ['ge'] } },
     );
     const ml = plan.project.textLayers[0].tokenLayers.find((l) => l.id === 'ml');
@@ -553,7 +459,7 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
     const project = withVocab(read);
     const plan = planElanAddition(
       BUILD,
-      { project, prior, vocabularies: [read] },
+      { project, vocabularies: [read] },
       { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
     );
     const [vocab] = plan.project.vocabs;
@@ -573,7 +479,7 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
     ]);
     const plan = planElanAddition(
       BUILD,
-      { project: withVocab(read), prior, vocabularies: [read] },
+      { project: withVocab(read), vocabularies: [read] },
       { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
     );
     expect(plan.project.vocabs).toBeUndefined();
@@ -605,7 +511,7 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
   it('takes each entry’s most frequent value of a field kept once per entry, tied as it is made', () => {
     const plan = planElanAddition(
       withPos(),
-      { project: named, prior },
+      { project: named },
       { mint: counter(), vocabulary: { glossFields: ['Gloss'], entryFields: ['ps'] } },
     );
     const [vocab] = plan.project.vocabs;
@@ -620,7 +526,7 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
     // Not chosen, no entry field, though the field is there.
     const none = planElanAddition(
       withPos(),
-      { project: named, prior },
+      { project: named },
       { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
     );
     expect(none.project.vocabs[0].items.every((it) => !('ps' in it.metadata))).toBe(true);
@@ -629,7 +535,7 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
   it('fills a new vocabulary’s Part of speech when the field is named pos, and only then', () => {
     const plan = planElanAddition(
       withPos('pos'),
-      { project: named, prior },
+      { project: named },
       { mint: counter(), vocabulary: { glossFields: ['Gloss'], entryFields: ['pos'] } },
     );
     const [vocab] = plan.project.vocabs;
@@ -673,7 +579,7 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
     };
     const plan = planElanAddition(
       BUILD,
-      { project, prior },
+      { project },
       { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
     );
     const [vocab] = plan.project.vocabs;
@@ -682,7 +588,7 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
   });
 
   it('writes no vocabulary without a gloss', () => {
-    const plan = planElanAddition(BUILD, { project: named, prior }, { mint: counter() });
+    const plan = planElanAddition(BUILD, { project: named }, { mint: counter() });
     expect(plan.project.vocabs).toBeUndefined();
     expect(plan.documents[0].vocabLinks).toBeUndefined();
   });

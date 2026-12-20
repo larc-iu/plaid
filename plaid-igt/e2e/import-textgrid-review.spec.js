@@ -73,16 +73,10 @@ test("no tier is chosen until a person chooses, and a tier on the sentences' tim
   await expect(becomes(page, 'translation')).toHaveValue('');
   await expect(page.getByText('2 tiers to choose.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Import 1 document', exact: true })).toBeDisabled();
-  // The Import card's link opens the pattern within the import, never
-  // asking to leave it.
-  const link = page.getByRole('link', { name: 'Pattern 1: 2 tiers to choose' });
-  await expect(link).toHaveAttribute('href', /^#\//);
-  await link.click();
-  await expect(page.getByRole('tab', { name: /Pattern 1/ })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
-  await expect(page.getByText('Leave import?')).toHaveCount(0);
+  // The Import card's count takes the focus to the first row to choose,
+  // the translation, listed first.
+  await page.getByRole('button', { name: '2 tiers to choose', exact: true }).click();
+  await expect(becomes(page, 'translation')).toBeFocused();
   await becomes(page, 'transcription').selectOption('sentences');
   // Nothing is read off the times: the translation still waits.
   await expect(becomes(page, 'translation')).toHaveValue('');
@@ -93,11 +87,9 @@ test("no tier is chosen until a person chooses, and a tier on the sentences' tim
 });
 
 // A forced aligner's TextGrid: a sentence, the pause groups inside it, the
-// words inside it, the phones inside the words. Once the sentence tier is
-// set, the others are offered by their times alone, and they import so: the
-// words inside their sentence, the phones their morphemes. The pause groups
-// have no setting for their times alone (the owner's ruling of 2026-12-20):
-// left out, and the sentence keeps its own time.
+// words inside it, the phones inside the words. Set by a person, they import
+// by their times: the words inside their sentence, the phones their
+// morphemes. The pause groups left out, the sentence keeps its own time.
 test('tiers inside the sentences import as the words and their morphemes once the sentences are set, the sentence its own time', async ({
   page,
 }) => {
@@ -140,20 +132,16 @@ test('tiers inside the sentences import as the words and their morphemes once th
     },
   ]);
   await page.getByRole('button', { name: 'Next', exact: true }).click();
+  // Every row offers all twelve settings, and nothing is set.
   const options = async (tier) =>
     becomes(page, tier)
       .locator('option')
       .evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
-  // Nothing offered by times before the sentences are set, and nothing set.
-  await expect.poll(() => options('words')).toEqual(['sentences', 'out']);
-  await becomes(page, 'utterance').selectOption('sentences');
-  await expect.poll(() => options('words')).toContain('words');
+  await expect.poll(() => options('words')).toHaveLength(12);
   await expect(becomes(page, 'words')).toHaveValue('');
-  expect(await options('phones')).not.toContain('morphemes');
+  await becomes(page, 'utterance').selectOption('sentences');
   await becomes(page, 'words').selectOption('words');
-  await expect.poll(() => options('phones')).toContain('morphemes');
   await becomes(page, 'phones').selectOption('morphemes');
-  expect(await options('groups')).not.toContain('times');
   await becomes(page, 'groups').selectOption('out');
   await importAll(page, 1);
 

@@ -129,8 +129,7 @@ const linked = async (client, documentId, vocab) => {
   });
 };
 
-// Never preselected, also where the project's gloss field is ge: the
-// person sets ge to Glosses.
+// Never preselected: the person sets ge to Glosses.
 const setGloss = async (page) => {
   await toTable(page);
   await expect(becomes(page, 'ge')).not.toHaveValue('glosses');
@@ -165,11 +164,11 @@ test('glossed morphemes make a vocabulary in the same import, and a second impor
   let vocab = await client.vocabLayers.get(project.vocabs[0].id, true);
   const entries = (v) => v.items.map((it) => `${it.form} ${it.metadata.gloss}`).sort();
   expect(entries(vocab)).toEqual(['an 3PL', 'ladr bark', 'lo the', 'perro dog', 's PL']);
-  // The gloss field is tied to the entries' gloss.
+  // The gloss field, Gloss in a new project, is tied to the entries' gloss.
   const ge = project.textLayers
     .flatMap((t) => t.tokenLayers)
     .flatMap((l) => l.spanLayers)
-    .find((l) => l.name === 'ge');
+    .find((l) => l.name === 'Gloss');
   expect(ge.config.igt.lexiconField).toBe('gloss');
   const [first] = await client.projects.listDocuments(projectId);
   expect(await linked(client, first.id, vocab)).toEqual([
@@ -199,8 +198,8 @@ test('glossed morphemes make a vocabulary in the same import, and a second impor
   await page.locator('.igt-island .igt-token-col').first().waitFor({ state: 'visible' });
   await shoot(page, '4-document');
 
-  // The same project again: ge set to Glosses fills the field the first
-  // import made, and the entries already there are linked to.
+  // The same project again: ge set to Glosses fills the project's gloss
+  // field, the one the first import made, and the entries already there are linked to.
   await openWizard(page, projectId);
   await chooseFiles(page, [file('second.eaf', SECOND)]);
   await setGloss(page);

@@ -1,5 +1,5 @@
 // The words for how a structure's turn went, in the waiting view, the chat's
-// working line and its messages (useTableAssistant.js).
+// working line and its messages (useElanAssistant.js).
 
 import { t } from '@ui/lib/i18n.js';
 
@@ -19,7 +19,7 @@ export const WHY = {
 };
 
 /**
- * A structure's state in a run (useTableAssistant `lines`), with its count
+ * A structure's state in a run (useElanAssistant `line`), with its count
  * where `counts`: what the service said of its call, or the result.
  */
 export const stateText = (line, { counts = true } = {}) => {

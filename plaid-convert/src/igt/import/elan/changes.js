@@ -7,8 +7,8 @@
 //
 // Pure. The kinds are codes, never read from a warning's words.
 
-import { TEXT_FROM } from './session.js';
 import { message } from '../../../messages.js';
+import { countsOf } from './counts.js';
 
 // The screen says the limit a value too long went past (CHANGE.TOO_LONG).
 export { METADATA_STRING_LENGTH } from '../coreLimits.js';
@@ -32,6 +32,11 @@ export const CHANGE = Object.freeze({
   MARKS_BESIDE: 'marksBeside',
   // Values longer than core stores, not imported (RP36 H1).
   TOO_LONG: 'tooLong',
+  // Values in no sentence, word or morpheme, over two or more, or only in
+  // another speaker's (outcomes.js).
+  NO_UNIT: 'noUnit',
+  OVER: 'over',
+  OTHER_SPEAKER: 'otherSpeaker',
   EMPTY_WORDS: 'emptyWords',
   SEVERAL_JOINED: 'severalJoined',
   ON_TWO_SENTENCES: 'onTwoSentences',
@@ -128,7 +133,7 @@ export function buildChanges(build, labelOf = (key) => key) {
   if (!build) return [];
   const files = new Map(build.documents.map((d) => [d.name, d.id]));
   const fromWords = Object.entries(build.textFrom ?? {}).flatMap(([key, e]) =>
-    e.value === TEXT_FROM.WORDS && e.fromWords
+    e.value === 'words' && e.fromWords
       ? [
           {
             change: {
@@ -150,6 +155,47 @@ export function buildChanges(build, labelOf = (key) => key) {
     [
       ...leftOut,
       ...fromWords,
+      ...build.warnings.map((text) => ({ text, documents: null })),
+      ...build.losses.map((l) => ({ text: l.text, documents: l.documents })),
+    ],
+    (name) => files.get(name) ?? name,
+  );
+}
+
+// The change of each reason that loses a value (outcomes.js LOST).
+const OF_REASON = {
+  leftOut: CHANGE.LEFT_OUT,
+  noUnit: CHANGE.NO_UNIT,
+  over: CHANGE.OVER,
+  otherSpeaker: CHANGE.OTHER_SPEAKER,
+  tooLong: CHANGE.TOO_LONG,
+};
+
+/**
+ * The changes an import from outcomes makes (writeDocuments.js
+ * buildFromOutcomes), one for each kind (changesOf): the values not
+ * imported by reason, the sentences made of their words, the times of words
+ * and morphemes not kept and the values on the document, each summed over
+ * the outcomes by tier name, then the build's own lines.
+ */
+export function importChanges(build) {
+  if (!build) return [];
+  const files = new Map(build.documents.map((d) => [d.name, d.id]));
+  const entries = [];
+  const add = (kind, n, name, list) => {
+    if (n) entries.push({ change: { kind, n, names: [name], files: list } });
+  };
+  for (const [name, c] of countsOf(build.outcomes).byName) {
+    for (const [why, kind] of Object.entries(OF_REASON))
+      add(kind, c.why[why], name, c.whyFiles[why]);
+    add(CHANGE.TEXT_FROM_WORDS, c.fromWords, name, c.files);
+    add(CHANGE.WORD_TIMES, c.wordTimes, name, c.files);
+    add(CHANGE.MORPHEME_TIMES, c.morphemeTimes, name, c.files);
+    add(CHANGE.DOCUMENT_JOINED, c.to.document, name, c.files);
+  }
+  return changesOf(
+    [
+      ...entries,
       ...build.warnings.map((text) => ({ text, documents: null })),
       ...build.losses.map((l) => ({ text: l.text, documents: l.documents })),
     ],

@@ -7,18 +7,15 @@
 //   planElanAddition(build, snapshot, choices)   documents added to a project
 //
 // An addition is planned from a snapshot of the project as the screen read
-// it: `{project, prior}`, the project (`projects.get`) and what earlier
-// imports left in it (`priorImports`, stamps.js). What it writes on things
+// it: `{project}`, the project (`projects.get`). What it writes on things
 // that exist is written only if they still hold what the snapshot read
-// (the metadata and orthography cells are compared and set), and a
-// document it replaces that is gone refuses it, so a project changed
-// between the read and the write refuses the import rather than taking a
-// guess at a merge.
+// (the metadata and orthography cells are compared and set), so a project
+// changed between the read and the write refuses the import rather than
+// taking a guess at a merge.
 
 import { requireMint } from '../mint.js';
 import { message } from '../../../messages.js';
 import { importStamp } from '../stamps.js';
-import { withElanTiers } from '../../../ui/domain/textDirection.js';
 import {
   planNewFields,
   planOrthographies,
@@ -61,10 +58,9 @@ export function deriveSetupData(build, projectName) {
 
 /**
  * The files a failed run finished, `{ mapping, sources }`, as the `done` of a
- * retry: only while the retry runs with the same mapping (roles, field names,
- * where each sentence tier's text comes from, files) and the same choice for
- * files imported before, since a changed one would make those documents
- * differently.
+ * retry: only while the retry runs with the same `mapping`, the whole input
+ * of the build (files, settings and options), since any change would make
+ * those documents differently.
  */
 export const doneForRetry = (finished, mapping) =>
   finished && JSON.stringify(finished.mapping) === JSON.stringify(mapping) ? finished.sources : [];
@@ -73,25 +69,16 @@ export const doneForRetry = (finished, mapping) =>
 // i18n-ignore: an audit label, stored on the server
 export const ELAN_OPERATION = { label: 'Import ELAN corpus', kind: 'import', ref: 'format:elan' };
 
-const emptyResults = () => ({
-  imported: 0,
-  skipped: 0,
-  redone: 0,
-  copied: 0,
-  done: 0,
-  recordingsAdded: 0,
-  recordingsUnused: 0,
-});
+const emptyResults = () => ({ imported: 0, done: 0 });
 
 /**
- * The documents of `build` under `targets`, with what each earlier import
- * left settled by `priorMode` ('skip', 'replace' or 'copy'). `done` are the
- * source ids a failed run of the screen already finished, kept whatever
- * `priorMode` says. Fills `out` (`documents`, `deletedDocuments`, `media`,
- * `warnings`, `results`, and `replaces`: for each document that replaces
- * an earlier one, by its id, the ids it replaces).
+ * The documents of `build` under `targets`, each a new document: importing
+ * a file again adds it again (the owner's ruling of 2026-12-20). `done`
+ * are the source ids a failed run of the screen already finished, which a
+ * retry of the same build does not write twice. Fills `out` (`documents`,
+ * `media`, `warnings`, `results`).
  */
-function planDocuments(build, targets, out, { prior, priorMode, done, mint, planned = [] }) {
+function planDocuments(build, targets, out, { done, mint, planned = [] }) {
   const warn = (text, document = null) => out.warnings.push({ text, document });
   for (const w of build.warnings) warn(w);
   // The names of the documents written, for the losses said after them.
@@ -101,47 +88,13 @@ function planDocuments(build, targets, out, { prior, priorMode, done, mint, plan
       out.results.done += 1;
       continue;
     }
-    const existing = prior?.find(doc.id) ?? null;
-    // Core names the copy "Name (2)".
-    const copy = priorMode === 'copy' && !!existing;
-    if (existing && !copy) {
-      if (priorMode !== 'replace') {
-        out.results.skipped += 1;
-        // The recording chosen for a file whose document is kept goes to that
-        // document when it has none, and is left alone when it has one.
-        const has = doc.mediaFile || doc.mediaTracks?.length >= 2;
-        if (has && existing.mediaUrl) out.results.recordingsUnused += 1;
-        else if (has) {
-          out.media.push({
-            documentId: existing.id,
-            name: doc.name,
-            file: doc.mediaFile,
-            tracks: doc.mediaTracks,
-            existing: true,
-          });
-        }
-        continue;
-      }
-      out.deletedDocuments.push(existing.id);
-      out.results.redone += 1;
-    }
-    // The document this one replaces, deleted only in the request that
-    // writes this one (splitForIngest), so a run that stops leaves every
-    // document not reached as it was (RP36 H2).
-    const replacing = existing && !copy ? existing.id : null;
     const { document, alignmentsSkipped } = planBuiltDocument(doc, targets, {
       name: doc.name,
-      // A copy carries the mark of the document it copies, as a document
-      // copy does: a later run names it as a copy, never takes it for a
-      // document it made (stamps.js).
-      metadata: copy
-        ? importStamp(doc.metadata, doc.id, existing.id)
-        : (id) => importStamp(withElanTiers(doc.metadata, doc.importTiers), doc.id, id),
+      metadata: (id) => importStamp(doc.metadata, doc.id, id),
       mint,
     });
     out.documents.push(document);
     out.sources.push(doc.id);
-    if (replacing) (out.replaces ??= {})[document.id] = [replacing];
     planned.push({ doc, document });
     if (alignmentsSkipped) {
       warn(
@@ -161,8 +114,7 @@ function planDocuments(build, targets, out, { prior, priorMode, done, mint, plan
       });
     }
     written.add(doc.name);
-    if (copy) out.results.copied += 1;
-    else out.results.imported += 1;
+    out.results.imported += 1;
   }
   // The documents' losses one line for each kind, as Review showed them
   // before the run (build.losses), those of a document it writes. A line of
@@ -197,7 +149,7 @@ export function planElanProject(build, projectName, { mint, sentenceLinks } = {}
     warnings: [],
     results: emptyResults(),
   };
-  planDocuments(build, targets, out, { prior: null, priorMode: 'skip', done: [], mint });
+  planDocuments(build, targets, out, { done: [], mint });
   return out;
 }
 
@@ -222,14 +174,13 @@ export const planEmptyElanProject = (projectName, options) =>
  * Documents added to the project `snapshot.project` from the files: the
  * fields and orthographies the build names that the project lacks, the
  * document metadata it does not list, with `proposeServiceDefaults` (a project made empty for this
- * import) the service defaults its new fields propose, and each document, with what an
- * earlier import of the same file left (`snapshot.prior`) kept, replaced or
- * copied as `priorMode` says. `done` as in `planDocuments`.
+ * import) the service defaults its new fields propose, and each document as
+ * a new one. `done` as in `planDocuments`.
  */
 export function planElanAddition(
   build,
   snapshot,
-  { priorMode = 'skip', done = [], mint, proposeServiceDefaults = false, vocabulary = null } = {},
+  { done = [], mint, proposeServiceDefaults = false, vocabulary = null } = {},
 ) {
   requireMint(mint, 'planElanAddition');
   const read = snapshot.project;
@@ -322,7 +273,7 @@ export function planElanAddition(
     added: { fields: added.map((a) => a.layer.name), orthographies: orthographies?.missing ?? [] },
   };
   const planned = [];
-  planDocuments(build, targets, out, { prior: snapshot.prior, priorMode, done, mint, planned });
+  planDocuments(build, targets, out, { done, mint, planned });
   if (vocabFields) planVocabulary(out, planned, targets, { read, targetRead, vocabFields, mint });
   return out;
 }
