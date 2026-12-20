@@ -64,10 +64,12 @@ FILL_PROTOCOL = 1
 FILL_TOOL = 'answer'
 
 #: Seconds the call may take, or the operator's own deadline when shorter.
-FILL_TIMEOUT_S = 120
+FILL_TIMEOUT_S = 300
 
-#: The most the call may write, or the operator's own cap when lower.
-FILL_MAX_TOKENS = 4096
+#: The most the call may write, or the operator's own cap when lower. An
+#: import's answer has one entry for each tier name of the whole upload, and
+#: a hundred of them do not fit in 4,096 tokens.
+FILL_MAX_TOKENS = 16384
 
 #: The most characters of task, data and schema together. A form's data is
 #: small. More than this is a page that sent the wrong thing.
