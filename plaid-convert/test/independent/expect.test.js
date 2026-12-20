@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from '../../src/igt/import/elan/readEaf.js';
 import { readTextGrid } from '../../src/igt/import/elan/readTextGrid.js';
-import { BECOMES as B, expectOutcomes, tierNameOf } from './expect.js';
+import { BECOMES as B, expectOutcomes as expectByKey, tierKeyOf, tierNameOf } from './expect.js';
 import { checkFile, clean } from './check.js';
 
 const TYPES = {
@@ -97,6 +97,56 @@ const brief = (list) =>
     ]),
   );
 const settings = (o) => new Map(Object.entries(o));
+// Settings are by tier key. For a test's ease each entry may name a row
+// instead, which sets every tier of that row name in the file.
+const keyed = (file, given) => {
+  const entries = given instanceof Map ? [...given] : Object.entries(given);
+  const out = new Map(entries);
+  for (const [name, v] of entries)
+    for (const t of file.tiers) if (tierNameOf(t).name === name) out.set(tierKeyOf(file, t), v);
+  return given instanceof Map ? out : Object.fromEntries(out);
+};
+const expectOutcomes = (file, given, options) => expectByKey(file, keyed(file, given), options);
+
+describe('tier keys (the owner, 2026-12-20: what the same tier means)', () => {
+  const f = eaf({
+    tiers: [
+      { id: 'tx@A', anns: [{ id: 's1', b: 0, e: 1000, v: 'a' }] },
+      { id: 'tx@B', anns: [{ id: 's2', b: 1000, e: 2000, v: 'b' }] },
+      { id: 'wd@A', type: 'ssub', parent: 'tx@A', anns: [] },
+      { id: 'wd@B', type: 'ssub', parent: 'tx@B', anns: [] },
+      { id: 'ft@A', type: 'assoc', parent: 'tx@A', anns: [] },
+      { id: 'ft@B', type: 'assoc', parent: 'wd@B', anns: [] },
+      { id: 'nt', type: 'assoc', parent: 'tx@A', anns: [] },
+      { id: 'lost', type: 'assoc', parent: 'nowhere', anns: [] },
+    ],
+  });
+  const key = (id) =>
+    tierKeyOf(
+      f,
+      f.tiers.find((t) => t.id === id),
+    );
+  it('gives the tiers of each speaker under the tiers of each speaker one key', () => {
+    expect(key('tx@A')).toBe('tx@');
+    expect(key('wd@A')).toBe('tx@ > wd@ (Symbolic_Subdivision)');
+    expect(key('wd@B')).toBe(key('wd@A'));
+  });
+  it('tells apart one name under two parents, and one name of two link types', () => {
+    expect(key('ft@A')).toBe('tx@ > ft@ (Symbolic_Association)');
+    expect(key('ft@B')).toBe('tx@ > wd@ > ft@ (Symbolic_Association)');
+    const g = eaf({
+      tiers: [
+        { id: 'tx@A', anns: [{ id: 's1', b: 0, e: 1000, v: 'a' }] },
+        { id: 'nt', type: 'inc', parent: 'tx@A', anns: [] },
+      ],
+    });
+    expect(key('nt')).toBe('tx@ > nt (Symbolic_Association)');
+    expect(tierKeyOf(g, g.tiers[1])).toBe('tx@ > nt (Included_In)');
+  });
+  it('takes a tier whose parent the file does not have as a top tier', () => {
+    expect(key('lost')).toBe('lost');
+  });
+});
 
 describe('tier names', () => {
   it('reads name@ rows, the speaker after the "@", and a declared participant only with no "@"', () => {

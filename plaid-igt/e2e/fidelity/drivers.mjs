@@ -30,7 +30,7 @@ import { matchMediaFiles } from '../../src/import/elan/buildDocuments.js';
 import { ELAN_OPERATION, planElanProject } from '../../src/import/elan/plan.js';
 import { ingestLimitsFor } from '../../src/import/ingest.js';
 import { readEaf } from '../../src/import/elan/readEaf.js';
-import { tierName, withPresets } from '../../src/import/elan/settings.js';
+import { tierKeys, withPresets } from '../../src/import/elan/settings.js';
 import { filesWithoutSentences } from '../../src/import/elan/counts.js';
 import { buildFromOutcomes } from '../../src/import/elan/writeDocuments.js';
 import { readBackChoices } from '../../../plaid-convert/src/convert.js';
@@ -128,7 +128,7 @@ async function importElan(client, bytes, name) {
 
   // Nothing in an ELAN file states which tier holds the sentences or the
   // segments, and a field tier with no annotations is left out unless chosen:
-  // those answered as the export wrote them (readBackChoices), by tier name,
+  // those answered as the export wrote them (readBackChoices), by tier key,
   // every other tier what the files' structure presets.
   const notes = [];
   const answers = (await readBackChoices('eaf', eafs, {}, uuidv7)).roles?.value ?? {};
@@ -138,8 +138,8 @@ async function importElan(client, bytes, name) {
       .map(([tier, becomes]) => [tier, { becomes }]),
   );
   const settings = withPresets(files, chosen);
-  const names = new Set(files.flatMap((f) => f.tiers.map((t) => tierName(t).name)));
-  const open = [...names].filter((n) => !settings.has(n));
+  const keys = new Set(files.flatMap((f) => [...tierKeys(f).values()]));
+  const open = [...keys].filter((k) => !settings.has(k));
   if (open.length) throw new Error(`tiers the export's structure does not set: ${open}`);
   const without = filesWithoutSentences(files, settings);
   if (without.length) throw new Error(`files with no tier set to Sentences: ${without}`);

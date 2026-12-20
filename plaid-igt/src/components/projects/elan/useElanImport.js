@@ -1,8 +1,8 @@
 // The ELAN, TextGrid and subtitle import's state in React: the files read,
-// the recordings picked beside them, one setting per tier name and who set
-// it, and what they build. Every number the screen shows and every document
+// the recordings picked beside them, one setting per tier (by its key,
+// settings.js tierKeys) and who set it, and what they build. Every number the screen shows and every document
 // Import writes come from the same outcomes (import/elan/outcomes.js), each
-// file's kept until a setting of one of its names changes.
+// file's kept until a setting of one of its tiers changes.
 
 import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import {
@@ -11,7 +11,7 @@ import {
   defaultField,
   leaveOutRest,
   structuresOf,
-  tierName,
+  tierKeys,
   tierSummary,
   withPresets,
 } from '@/import/elan/settings';
@@ -29,12 +29,10 @@ import { readyRecordings } from '@/utils/readyRecordings';
 import { messageOf } from '../../../../../plaid-convert/src/messages.js';
 import { t } from '@ui/lib/i18n.js';
 
-// The settings of the names in `file`, as a key that changes only when one
+// The settings of the tiers in `file`, as a key that changes only when one
 // of them does.
 const keyOf = (file, settings) =>
-  JSON.stringify(
-    [...new Set(file.tiers.map((t) => tierName(t).name))].map((n) => [n, settings.get(n) ?? null]),
-  );
+  JSON.stringify([...new Set(tierKeys(file).values())].map((k) => [k, settings.get(k) ?? null]));
 
 /**
  * The documents the outcomes give, or null where writing them throws (the
@@ -71,7 +69,7 @@ export function buildOf(files, settings, options, outcomesOf = null) {
  */
 export function useElanImport({ options, ignoredTokens = undefined, prepareOptions = undefined }) {
   const [files, setFiles] = useState([]);
-  // The settings someone set, by tier name, and who set each (BY).
+  // The settings someone set, by tier key, and who set each (BY).
   const [chosen, setChosen] = useState(() => new Map());
   const [by, setBy] = useState(() => new Map());
   const [mediaFiles, setMediaFiles] = useState([]);
@@ -87,7 +85,7 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
   const media = useMemo(() => matchMediaFiles(files, mediaFiles), [files, mediaFiles]);
   const glossField = options.glossField || undefined;
 
-  // Each file's outcomes, kept while the settings of its names stay.
+  // Each file's outcomes, kept while the settings of its tiers stay.
   const cache = useRef(new WeakMap());
   const outcomesOf = (file, s) => {
     const key = keyOf(file, s);
@@ -185,9 +183,9 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
     return unread;
   };
 
-  // What the import does with each name, Map by name (countsOf byName).
-  const counts = useMemo(() => (build ? countsOf(build.outcomes).byName : null), [build]);
-  const unchosen = summary.filter((n) => !settings.has(n.name)).map((n) => n.name);
+  // What the import does with each tier, Map by key (countsOf byKey).
+  const counts = useMemo(() => (build ? countsOf(build.outcomes).byKey : null), [build]);
+  const unchosen = summary.filter((n) => !settings.has(n.key)).map((n) => n.key);
 
   return {
     files,
@@ -206,7 +204,7 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
     build,
     counts,
     building: settled !== settings,
-    /** The names not chosen yet, which Import waits for. */
+    /** The keys of the tiers not chosen yet, which Import waits for. */
     unchosen,
     /** The files with no tier set to Sentences, which refuse Import. */
     withoutSentences: useMemo(
@@ -220,30 +218,30 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
     readFiles,
     removeEaf: (fileName) => setFiles((prev) => prev.filter((f) => f.fileName !== fileName)),
     removeMedia: (file) => setMediaFiles((prev) => prev.filter((f) => f !== file)),
-    /** A person's setting of a name, `{becomes, field}`. */
-    setName: (name, value) => {
+    /** A person's setting of a tier, by its key, `{becomes, field}`. */
+    setTier: (key, value) => {
       const field = NAMED.has(value.becomes)
-        ? (value.field ?? settings.get(name)?.field ?? defaultField(files, name))
+        ? (value.field ?? settings.get(key)?.field ?? defaultField(files, key))
         : undefined;
       setChosen((m) =>
-        new Map(m).set(name, {
+        new Map(m).set(key, {
           becomes: value.becomes,
           ...(field != null ? { field } : {}),
         }),
       );
-      setBy((m) => new Map(m).set(name, BY.PERSON));
+      setBy((m) => new Map(m).set(key, BY.PERSON));
     },
-    /** Every name not chosen left out, as the person's. */
+    /** Every tier not chosen left out, as the person's. */
     leaveOutRest: () => {
       const all = leaveOutRest(files, settings);
       setChosen((m) => {
         const next = new Map(m);
-        for (const [name, s] of all) if (!settings.has(name)) next.set(name, s);
+        for (const [key, s] of all) if (!settings.has(key)) next.set(key, s);
         return next;
       });
       setBy((m) => {
         const next = new Map(m);
-        for (const name of all.keys()) if (!settings.has(name)) next.set(name, BY.PERSON);
+        for (const key of all.keys()) if (!settings.has(key)) next.set(key, BY.PERSON);
         return next;
       });
     },
@@ -252,7 +250,7 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
       setChosen(c);
       setBy(b);
     },
-    /** Whether some name is set to Sentences. */
+    /** Whether some tier is set to Sentences. */
     hasSentences: [...settings.values()].some((s) => s.becomes === BECOMES.SENTENCES),
   };
 }

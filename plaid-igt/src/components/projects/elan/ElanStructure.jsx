@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
-import { BECOMES, fieldOf, tierName } from '@/import/elan/settings';
+import { BECOMES, fieldOf, tierKeys } from '@/import/elan/settings';
 import { openingOf, sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { ElanDrawing } from './ElanDrawing.jsx';
 import { ElanPlaidPreview, PlaidHeading } from './ElanPlaidPreview.jsx';
@@ -76,15 +76,13 @@ export const ElanStructure = ({
         ...new Set(
           [...settings]
             .filter(([, s]) => s.becomes === BECOMES.ON_DOCUMENT)
-            .map(([name, s]) => fieldOf(s, name)),
+            .map(([key, s]) => fieldOf(s, key)),
         ),
       ]
         .filter((name) => doc.metadata?.[name] != null)
         .map((name) => [name, doc.metadata[name]])
     : [];
-  const notChosen = [...new Set(file.tiers.map((x) => tierName(x).name))].filter(
-    (n) => !settings.has(n),
-  );
+  const notChosen = [...new Set(tierKeys(file).values())].filter((k) => !settings.has(k));
 
   return (
     <section

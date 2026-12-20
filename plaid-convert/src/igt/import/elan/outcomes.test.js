@@ -12,7 +12,7 @@ import { eafXml, settingsOf } from '../../../../test/elanOutcomes.js';
 
 const run = (tiers, settings, types, options) => {
   const file = readEaf(eafXml(tiers, types), 'a.eaf');
-  const outs = outcomesOf([file], settingsOf(settings), options);
+  const outs = outcomesOf([file], settingsOf(settings, [file]), options);
   const of = (id) => outs.find((o) => o.ann === id);
   const at = (id) => {
     const o = of(id);
@@ -274,7 +274,8 @@ describe('placing by links', () => {
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="timesub" TIME_ALIGNABLE="true" CONSTRAINTS="Time_Subdivision"/>
 </ANNOTATION_DOCUMENT>`;
-    const outs = outcomesOf([readEaf(xml, 'u.eaf')], settingsOf({ tx: B.SENTENCES, wd: B.WORDS }));
+    const u = readEaf(xml, 'u.eaf');
+    const outs = outcomesOf([u], settingsOf({ tx: B.SENTENCES, wd: B.WORDS }, [u]));
     expect(outs.filter((o) => o.to === 'word').map((o) => [o.ann, o.unit, o.ownTimes])).toEqual([
       ['w1', 's1', false],
       ['w2', 's1', false],
@@ -295,7 +296,8 @@ describe('placing by links', () => {
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="timesub" TIME_ALIGNABLE="true" CONSTRAINTS="Time_Subdivision"/>
 </ANNOTATION_DOCUMENT>`;
-    const outs = outcomesOf([readEaf(xml, 'u.eaf')], settingsOf({ tx: B.SENTENCES, wd: B.WORDS }));
+    const u = readEaf(xml, 'u.eaf');
+    const outs = outcomesOf([u], settingsOf({ tx: B.SENTENCES, wd: B.WORDS }, [u]));
     expect(outs.find((o) => o.ann === 'w1')).toMatchObject({ to: null, why: 'noUnit' });
   });
 
@@ -687,9 +689,9 @@ describe('outcomes of every annotation', () => {
     const one = readEaf(eafXml([{ id: 'tx', anns: [['s1', 'a', 0, 1]] }]), 'one.eaf');
     const two = readEaf(eafXml([{ id: 'ft', anns: [['f1', 'b', 0, 1]] }]), 'two.eaf');
     const outs = outcomesOf([one, two], settingsOf({ tx: B.SENTENCES, ft: B.OUT }));
-    const { all, byName, byFile } = countsOf(outs);
+    const { all, byKey, byFile } = countsOf(outs);
     expect([all.annotations, all.imported, all.lost]).toEqual([2, 1, 1]);
-    expect(byName.get('ft').why).toEqual({ leftOut: 1 });
+    expect(byKey.get('ft').why).toEqual({ leftOut: 1 });
     expect(byFile.get('one.eaf').to).toEqual({ sentence: 1 });
     expect(filesWithoutSentences([one, two], settingsOf({ tx: B.SENTENCES }))).toEqual(['two.eaf']);
   });
@@ -737,10 +739,13 @@ describe('settings', () => {
     const unset = withPresets([file]);
     expect([...unset]).toEqual([
       ['id', { becomes: B.OUT }],
-      ['cm', { becomes: B.OUT }],
+      ['id > cm (Symbolic_Association)', { becomes: B.OUT }],
     ]);
     const set = withPresets([file], settingsOf({ tx: B.SENTENCES }));
-    expect(set.get('ft')).toEqual({ becomes: B.ON_SENTENCE, field: 'ft' });
+    expect(set.get('tx > ft (Symbolic_Association)')).toEqual({
+      becomes: B.ON_SENTENCE,
+      field: 'ft',
+    });
     expect(set.has('other')).toBe(false);
     expect(leaveOutRest([file], set).get('other')).toEqual({ becomes: B.OUT });
     const cues = readSubtitles('1\n00:00:01,000 --> 00:00:02,000\nhola\n', 'c.srt');

@@ -220,32 +220,41 @@ import uses as it stands. `problems` are what refuses the import as it
 stands, and `targets` the output formats that can take it.
 
 The ELAN, TextGrid and subtitle imports ask `roles` and `fieldNames` once
-for all the files, one item a tier name, keyed by the name. One fixed rule
-gives the name: a tier named `base@speaker`, split at the last "@" with
-both parts non-empty, is the tier `base` of speaker `speaker`, unless an
-ELAN file declares another `PARTICIPANT` for it. Then the name is the whole
-id. Any other tier's name is its id as written. So the tiers of two
-speakers are one item, and a tier of one name is one item in every file,
-whatever its parent or type there. An item's `about` says in how many files
-it is (`fileCount`), how many annotations it has, its speakers, and each
-kind of tier it is (`kinds`: its type and its parent's name, with a count
-of files).
+for all the files, one item a tier, keyed by the tier's path. A tier's row
+name comes first, by one fixed rule: a tier named `base@speaker`, split at
+the last "@" with both parts non-empty, is on the row `base@`, its speaker
+`speaker`. Any other tier is on the row of its whole id, its speaker the
+`PARTICIPANT` the file declares. Two tiers are one item, with one setting
+for all the files, only where they have the same row name, the same link
+type to their parent (the ELAN constraint, none for a top tier, a TextGrid
+or subtitle tier) and the same row names of the tiers above them up to the
+root. The key says all three: the row names from the root down, joined by
+" > ", then the link type in brackets, as `tx@ > ft@
+(Symbolic_Association)`. A top tier's key is its row name, as `tx@`. A
+tier whose `PARENT_REF` names no tier of the file is a top tier. So the
+tiers of two speakers under their own parents are one item, and `ft` under
+`tx` and `ft` under `wd` are two. An item's `about` says its row `name`,
+the row names `above` it, its `parent` and its parent's key (`parentKey`),
+its `stereotype`, in how many files it is (`fileCount`), how many
+annotations it has and its speakers.
 
 A `roles` value is one of 12 settings: `"sentences"`, `"words"`,
 `"morphemes"`, `"glosses"`, `"entry"`, `"onMorpheme"`, `"onWord"`,
 `"onSentence"`, `"spelling"`, `"morphType"`, `"onDocument"` and `"out"`.
 Every item offers all 12. Nothing in the files is guessed. A value is null,
-not chosen, unless a preset sets it: a name with no annotation in any file,
-or whose tiers all hang under names left out, is `"out"`, a subtitle file's
-cues are `"sentences"`, and a name whose tiers are all one-to-one
-(Symbolic_Association) under names of one level is a field on that level.
+not chosen, unless a preset sets it: a tier with no annotation in any file,
+or under tiers left out, is `"out"`, a subtitle file's
+cues are `"sentences"`, and a tier that is one-to-one
+(Symbolic_Association) under tiers of one level is a field on that level.
 While any item is not chosen, `problems` holds one line naming each such
 tier and saying how to answer, as `{"roles": {"value": {"tx":
-"sentences"}}}`, and `convert` refuses with that line. A key that is not a
-tier name is refused, and the refusal lists the names.
+"sentences"}}}`, and `convert` refuses with that line. A tier's bare row
+name is taken for its key where the upload has one tier of that name.
+Where it has several, the bare name is refused, and the refusal lists their
+keys. Any other key is refused, and the refusal lists the keys.
 
-`fieldNames` names the field each field setting fills, the tier's name until
-given. Glosses fill the gloss field. A tier set to `"sentences"` keeps its
+`fieldNames` names the field each field setting fills, the tier's row name
+less a final "@" until given. Glosses fill the gloss field. A tier set to `"sentences"` keeps its
 line in the field it names where the sentence is made of its words.
 
 Every annotation then has exactly one outcome. A value set to a field or to

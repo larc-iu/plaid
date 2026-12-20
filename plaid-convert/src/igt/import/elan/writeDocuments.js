@@ -13,7 +13,7 @@ import { makeCpIndexer, cutsAWord, composeOnEdges, placingSpelling } from '../al
 import { exactly, foldedSurfaces, formsOf, SPACES, textFromPieces } from './sentenceText.js';
 import { inOrder, outcomesOf } from './outcomes.js';
 import { sourceOf } from './place.js';
-import { BECOMES as B, KIND, baseOf, fieldOf, tierName } from './settings.js';
+import { BECOMES as B, KIND, baseOf, fieldOf, tierKey, tierName } from './settings.js';
 import {
   INTERNAL_PROPERTIES,
   markedTypeOf,
@@ -82,7 +82,7 @@ export function writeDocuments(files, outcomes, settings, options = {}) {
   for (const file of files) {
     for (const tier of file.tiers) {
       const { name } = tierName(tier);
-      const setting = settings.get(name);
+      const setting = settings.get(tierKey(file, tier));
       const scope = setting && SCOPE[KIND[setting.becomes]?.to];
       if (!scope) continue;
       if (setting.becomes === B.SPELLING) schema.orthographies.add(setting.field || baseOf(name));
@@ -181,7 +181,7 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     (o.to === 'word' ? at.word : o.to === 'morpheme' ? at.morpheme : at.fields).push(o);
   }
   const onUnit = (id) => on.get(id) ?? { word: [], morpheme: [], fields: [] };
-  const settingOf = (o) => settings.get(o.name);
+  const settingOf = (o) => settings.get(o.key);
   // A unit's field values joined, by field, in time order, else file order.
   const joined = (list, sep = ' ', into = Object.create(null)) => {
     const timed = list.every((o) => isTimed(sourceOf(byId, annOf(o))));

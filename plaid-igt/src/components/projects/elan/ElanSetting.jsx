@@ -1,8 +1,8 @@
-// One tier name's setting as the ELAN drawings show it at the end of a
+// One tier's setting as the ELAN drawings show it at the end of a
 // tier's line: the menu of every setting, the field name where the setting
 // has one, who set it, and, from the import's own outcomes, what that
 // setting imports and leaves out, with Show one. Every drawing that has the
-// name shows the same one setting.
+// tier (the same key, settings.js tierKeys) shows the same one setting.
 
 import { useId } from 'react';
 import { CircleDashed } from 'lucide-react';
@@ -43,7 +43,7 @@ const notImportedText = (why, level, n) => {
 };
 
 /**
- * What a name's setting does over the whole upload, from its tally
+ * What a tier's setting does over the whole upload, from its tally
  * (counts.js): how many imported, how many not and why, each with its files
  * where only some have it, and a Show one for the first of each.
  */
@@ -115,10 +115,10 @@ export const SettingLine = ({ setting, c, total, busy, onShow }) => {
 };
 
 /**
- * A name's setting: its menu with every setting, who set it, and the field
- * name box where the setting has one. `onSet(name, {becomes, field})`.
+ * A tier's setting: its menu with every setting, who set it, and the field
+ * name box where the setting has one. `onSet(tierKey, {becomes, field})`.
  */
-export const SettingControl = ({ name, setting, by, fields, disabled, onSet }) => {
+export const SettingControl = ({ tierKey, setting, by, fields, disabled, onSet }) => {
   const listId = useId();
   const open = !setting;
   const named = setting && NAMED.has(setting.becomes);
@@ -126,14 +126,14 @@ export const SettingControl = ({ name, setting, by, fields, disabled, onSet }) =
     <span className="flex min-w-0 flex-wrap items-center gap-1">
       <select
         data-becomes
-        aria-label={t('{tier} becomes', { tier: name })}
+        aria-label={t('{tier} becomes', { tier: tierKey })}
         className={cn(
           'h-7 min-w-0 max-w-[calc(100%-1.25rem)] flex-1 rounded-md border bg-background px-1 text-[12.5px] text-foreground',
           open && 'border-dashed border-muted-foreground/60 text-muted-foreground',
         )}
         disabled={disabled}
         value={setting?.becomes ?? ''}
-        onChange={(e) => onSet(name, { becomes: e.target.value })}
+        onChange={(e) => onSet(tierKey, { becomes: e.target.value })}
       >
         {open && (
           <option value="" disabled>
@@ -162,13 +162,13 @@ export const SettingControl = ({ name, setting, by, fields, disabled, onSet }) =
       {named && (
         <>
           <input
-            aria-label={t('Field name for {tier}', { tier: name })}
+            aria-label={t('Field name for {tier}', { tier: tierKey })}
             className="h-7 w-full min-w-0 rounded-md border bg-background px-1.5 text-[12.5px] text-foreground"
             title={setting.field ?? ''}
             list={listId}
             disabled={disabled}
             value={setting.field ?? ''}
-            onChange={(e) => onSet(name, { becomes: setting.becomes, field: e.target.value })}
+            onChange={(e) => onSet(tierKey, { becomes: setting.becomes, field: e.target.value })}
           />
           <datalist id={listId}>
             {fields.map((f) => (

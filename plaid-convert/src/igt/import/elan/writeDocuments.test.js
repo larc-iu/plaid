@@ -66,19 +66,23 @@ const TOOLBOX = [
     ],
   },
 ];
-const TOOLBOX_SET = settingsOf({
-  'tx@': B.SENTENCES,
-  'ft@': B.ON_SENTENCE,
-  'wd@': B.WORDS,
-  'mb@': B.MORPHEMES,
-  'ge@': B.GLOSSES,
-  title: B.ON_DOCUMENT,
-});
+const toolboxSet = (files) =>
+  settingsOf(
+    {
+      'tx@': B.SENTENCES,
+      'ft@': B.ON_SENTENCE,
+      'wd@': B.WORDS,
+      'mb@': B.MORPHEMES,
+      'ge@': B.GLOSSES,
+      title: B.ON_DOCUMENT,
+    },
+    files,
+  );
 
 describe('writeDocuments', () => {
   it('writes the sentences, words, morphemes and fields the outcomes give', () => {
     const files = [readEaf(eafXml(TOOLBOX, TYPES), 'ana.eaf')];
-    const build = buildFromOutcomes(files, TOOLBOX_SET);
+    const build = buildFromOutcomes(files, toolboxSet(files));
     const [doc] = build.documents;
     expect(doc.body).toBe('los perros\ncorren');
     expect(doc.sentences.map((s) => ({ ...s.fields }))).toEqual([{ ft: 'the dogs' }, {}]);
@@ -100,7 +104,7 @@ describe('writeDocuments', () => {
       [3, 4, 'Ana'],
     ]);
     expect(build.stats).toMatchObject({ sentences: 2, words: 3, morphemes: 2, speakers: ['Ana'] });
-    expect(sumsOf(files, build, TOOLBOX_SET)).toEqual([]);
+    expect(sumsOf(files, build, toolboxSet(files))).toEqual([]);
   });
 
   it('makes a sentence of its words where they are not in its line, the line kept as a field', () => {
@@ -124,7 +128,7 @@ describe('writeDocuments', () => {
         'n.eaf',
       ),
     ];
-    const settings = settingsOf({ tx: B.SENTENCES, wd: B.WORDS });
+    const settings = settingsOf({ tx: B.SENTENCES, wd: B.WORDS }, files);
     const build = buildFromOutcomes(files, settings);
     const [doc] = build.documents;
     expect(doc.body).toBe('ko lo');
@@ -135,7 +139,7 @@ describe('writeDocuments', () => {
 
   it('makes words of a sentence no tier gives words to, by the Tokenize rule', () => {
     const files = [readEaf(eafXml([{ id: 'tx', anns: [['s1', 'ko lo', 0, 1000]] }]), 't.eaf')];
-    const settings = settingsOf({ tx: B.SENTENCES });
+    const settings = settingsOf({ tx: B.SENTENCES }, files);
     const build = writeDocuments(files, outcomesOf(files, settings), settings);
     expect(build.documents[0].words).toHaveLength(2);
     expect(build.stats).toMatchObject({ words: 0, wordsFromText: 2 });
@@ -152,11 +156,14 @@ describe('writeDocuments', () => {
         'p.eaf',
       ),
     ];
-    const settings = settingsOf({
-      tx: B.SENTENCES,
-      ['__proto__']: B.ON_SENTENCE,
-      constructor: B.ON_DOCUMENT,
-    });
+    const settings = settingsOf(
+      {
+        tx: B.SENTENCES,
+        ['__proto__']: B.ON_SENTENCE,
+        constructor: B.ON_DOCUMENT,
+      },
+      files,
+    );
     const [doc] = buildFromOutcomes(files, settings).documents;
     expect(Object.entries(doc.sentences[0].fields)).toEqual([['__proto__', 'x']]);
     expect(Object.hasOwn(doc.metadata, 'constructor') && doc.metadata.constructor).toBe('y');
@@ -239,11 +246,14 @@ describe('our own exports read back on the build from outcomes', () => {
     );
     const files = [readEaf(xml, 'Cuento.eaf')];
     // The person sets the sentences, words and morphemes, the presets the rest.
-    const chosen = settingsOf({
-      'Sentence@': B.SENTENCES,
-      'Word@': B.WORDS,
-      'Morph@': B.MORPHEMES,
-    });
+    const chosen = settingsOf(
+      {
+        'Sentence@': B.SENTENCES,
+        'Word@': B.WORDS,
+        'Morph@': B.MORPHEMES,
+      },
+      files,
+    );
     const settings = withPresets(files, chosen);
     const build = buildFromOutcomes(files, settings);
     const [doc] = build.documents;
@@ -272,16 +282,19 @@ describe('our own exports read back on the build from outcomes', () => {
     const doc = makeFixtureDoc({ alignmentTokens: [makeAlignmentToken('a1', 0, 14, 1.25, 3.5)] });
     const text = buildTextGrid(doc, { sentFields: ['Translation'], morphFields: ['Gloss'] });
     const files = [readTextGrid(text, 'Test.TextGrid')];
-    const settings = settingsOf({
-      Sentence: B.SENTENCES,
-      Translation: B.ON_SENTENCE,
-      ...Object.fromEntries(
-        files[0].tiers
-          .map((t) => t.id)
-          .filter((id) => !['Sentence', 'Translation'].includes(id))
-          .map((id) => [id, B.OUT]),
-      ),
-    });
+    const settings = settingsOf(
+      {
+        Sentence: B.SENTENCES,
+        Translation: B.ON_SENTENCE,
+        ...Object.fromEntries(
+          files[0].tiers
+            .map((t) => t.id)
+            .filter((id) => !['Sentence', 'Translation'].includes(id))
+            .map((id) => [id, B.OUT]),
+        ),
+      },
+      files,
+    );
     const build = buildFromOutcomes(files, settings);
     const [d] = build.documents;
     expect(d.body).toBe('perros corren.');
@@ -299,7 +312,7 @@ describe('writeDocuments, as RP37 to RP40 found it', () => {
       `<HEADER TIME_UNITS="milliseconds"><PROPERTY NAME="Notes">${long}</PROPERTY><PROPERTY NAME="Place">Kampala</PROPERTY></HEADER>`,
     );
     const files = [readEaf(xml, 'a.eaf')];
-    const build = buildFromOutcomes(files, settingsOf({ tx: B.SENTENCES }));
+    const build = buildFromOutcomes(files, settingsOf({ tx: B.SENTENCES }, files));
     const [doc] = build.documents;
     expect(doc.metadata.Notes).toBeUndefined();
     expect(doc.metadata.Place).toBe('Kampala');
@@ -317,7 +330,10 @@ describe('writeDocuments, as RP37 to RP40 found it', () => {
         'r.eaf',
       ),
     ];
-    const build = buildFromOutcomes(files, settingsOf({ tx: B.SENTENCES, 'tx@': B.SENTENCES }));
+    const build = buildFromOutcomes(
+      files,
+      settingsOf({ tx: B.SENTENCES, 'tx@': B.SENTENCES }, files),
+    );
     const [doc] = build.documents;
     expect(doc.body).toBe('first\nsecond');
     expect(doc.alignments.map((x) => x.speaker)).toEqual(['GW106', 'A']);
@@ -344,7 +360,7 @@ describe('writeDocuments, as RP37 to RP40 found it', () => {
     ];
     const build = buildFromOutcomes(
       files,
-      settingsOf({ 'tx@': B.SENTENCES, 'mb@': B.OUT, mb: B.ON_SENTENCE }),
+      settingsOf({ 'tx@': B.SENTENCES, 'mb@': B.OUT, mb: B.ON_SENTENCE }, files),
     );
     const of = (id) => build.outcomes.find((o) => o.ann === id);
     expect([of('m1').name, of('m1').why]).toEqual(['mb@', 'leftOut']);
@@ -365,9 +381,9 @@ describe('writeDocuments, as RP37 to RP40 found it', () => {
     const files = [readEaf(xml(''), 'a.eaf'), readEaf(xml('@Ada'), 'b.eaf')];
     const settings = withPresets(
       files,
-      settingsOf({ 'Gloss (morpheme)': B.ON_SENTENCE, 'Gloss (morpheme)@': B.ON_SENTENCE }),
+      settingsOf({ 'Gloss (morpheme)': B.ON_SENTENCE, 'Gloss (morpheme)@': B.ON_SENTENCE }, files),
     );
-    expect(settings.get('Gloss (morpheme)').field).toBe('Gloss');
-    expect(settings.get('Gloss (morpheme)@').field).toBe('Gloss');
+    expect(settings.get('tx > Gloss (morpheme) (Symbolic_Association)').field).toBe('Gloss');
+    expect(settings.get('tx@ > Gloss (morpheme)@ (Symbolic_Association)').field).toBe('Gloss');
   });
 });

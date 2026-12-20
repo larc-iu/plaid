@@ -79,7 +79,7 @@ function counter() {
 describe('the screen and the command line', () => {
   it('build the same documents from the same files and settings', async () => {
     const file = readEaf(XML, 'story.eaf');
-    const settings = withPresets([file], settingsOf(CHOSEN));
+    const settings = withPresets([file], settingsOf(CHOSEN, [file]));
     // The screen, into a new project.
     const screen = buildOf([file], settings, {
       ...((m) => ({ mediaByFile: m.byFile, mediaTracks: m.tracks }))(matchMediaFiles([file], [])),
@@ -144,7 +144,7 @@ describe('the screen and the command line', () => {
         const all = { ...chosen };
         for (const t of file.tiers)
           all[t.id.includes('@') ? `${t.id.split('@')[0]}@` : t.id] ??= 'out';
-        const settings = withPresets([file], settingsOf(all));
+        const settings = withPresets([file], settingsOf(all, [file]));
         const screen = buildOf([file], settings, {
           mediaByFile: new Map(),
           mediaTracks: new Map(),

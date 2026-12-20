@@ -37,16 +37,18 @@ const eaf = (ft = 'ft') => `<?xml version="1.0" encoding="UTF-8"?>
 const files = [readEaf(eaf(), 'a.eaf'), readEaf(eaf('tr'), 'b.eaf')];
 const FIELDS = { fields: { Sentence: ['Translation'] }, entryFields: ['pos'] };
 
-// The request for `chosen` (Map by name), set by `by`.
+// Each tier's key by its name: every name here is one tier.
+const K = Object.fromEntries(tierSummary(files).map((n) => [n.name, n.key]));
+// The request for `chosen` (Map by key), set by `by`.
 const requestOf = (chosen = new Map(), by = new Map(), more = {}) => {
   const settings = withPresets(files, chosen);
-  const counts = countsOf(outcomesOf(files, settings)).byName;
+  const counts = countsOf(outcomesOf(files, settings)).byKey;
   return turnRequest(tierSummary(files), settings, by, counts, { ...FIELDS, ...more });
 };
-const idOf = (request, name) => [...request.ids].find(([, n]) => n === name)[0];
+const idOf = (request, name) => [...request.ids].find(([, k]) => k === K[name])[0];
 
 describe('the request of a turn', () => {
-  it('names each tier once by a short id, with its examples, kinds and what it imports now', () => {
+  it('names each tier once by a short id, with its examples, the tiers above it and what it imports now', () => {
     const chosen = new Map([['tx', { becomes: B.SENTENCES }]]);
     const r = requestOf(chosen, new Map([['tx', BY.PERSON]]));
     expect(r.data.tiers.map((t) => t.tier)).toEqual(['tx', 'wd', 'mb', 'gl', 'ps', 'ft', 'tr']);
@@ -55,7 +57,9 @@ describe('the request of a turn', () => {
     expect(tx.now.imported).toBe(2);
     const ft = r.data.tiers.find((t) => t.tier === 'ft');
     expect(ft).toMatchObject({ files: 1, examples: ['the dogs'] });
-    expect(ft.kinds).toEqual([{ under: 'tx', type: 'Symbolic_Association', files: 1 }]);
+    expect(ft).toMatchObject({ under: ['tx'], type: 'Symbolic_Association' });
+    expect(r.data.tiers.find((t) => t.tier === 'gl').under).toEqual(['tx', 'wd', 'mb']);
+    expect(tx.under).toBeUndefined();
     expect(r.data.fileCount).toBe(2);
     expect(r.data.fields.sentence).toEqual(['Translation']);
   });
@@ -68,7 +72,7 @@ describe('the request of a turn', () => {
   });
 
   it('asks again only about the names a first answer left', () => {
-    const r = requestOf(new Map(), new Map(), { again: ['gl'] });
+    const r = requestOf(new Map(), new Map(), { again: [K.gl] });
     expect(Object.keys(r.schema.properties.set.properties)).toEqual([idOf(r, 'gl')]);
     expect(r.data.again).toEqual([idOf(r, 'gl')]);
   });
@@ -102,23 +106,24 @@ describe('an answer put on the settings', () => {
       r,
     );
     expect(out.chosen.get('tx')).toEqual({ becomes: B.SENTENCES });
-    expect(out.chosen.get('wd')).toEqual({ becomes: B.WORDS });
-    expect(out.chosen.get('ft')).toEqual({ becomes: B.ON_SENTENCE, field: 'Translation' });
+    expect(out.chosen.get(K.wd)).toEqual({ becomes: B.WORDS });
+    expect(out.chosen.get(K.ft)).toEqual({ becomes: B.ON_SENTENCE, field: 'Translation' });
     expect(out.by.get('tx')).toBe(BY.ASSISTANT);
-    expect(out.set.map((x) => x.name)).toEqual(['tx', 'wd', 'ft']);
+    expect(out.set.map((x) => x.key)).toEqual(['tx', K.wd, K.ft]);
+    expect(out.set.map((x) => x.id)).toEqual([idOf(r, 'tx'), idOf(r, 'wd'), idOf(r, 'ft')]);
   });
 
   it('never changes a name a person set, and counts it kept as they set it', () => {
-    const chosen = new Map([['ft', { becomes: B.OUT }]]);
-    const by = new Map([['ft', BY.PERSON]]);
+    const chosen = new Map([[K.ft, { becomes: B.OUT }]]);
+    const by = new Map([[K.ft, BY.PERSON]]);
     const r = requestOf(chosen, by);
     const out = applyTurn(
       { chosen, by },
       { say: '', asks: false, set: { [idOf(r, 'ft')]: { becomes: 'on every sentence' } } },
       r,
     );
-    expect(out.chosen.get('ft')).toEqual({ becomes: B.OUT });
-    expect(out.kept).toEqual(['ft']);
+    expect(out.chosen.get(K.ft)).toEqual({ becomes: B.OUT });
+    expect(out.kept).toEqual([K.ft]);
     expect(out.set).toEqual([]);
   });
 
@@ -129,9 +134,9 @@ describe('an answer put on the settings', () => {
       { set: { [idOf(r, 'gl')]: { becomes: 'translation' }, zz: { becomes: 'words' } } },
       r,
     );
-    expect(out.noChoice).toEqual([{ name: 'gl', gave: 'translation' }]);
+    expect(out.noChoice).toEqual([{ key: K.gl, gave: 'translation' }]);
     expect(out.unknown).toBe(1);
-    expect(out.chosen.has('gl')).toBe(false);
+    expect(out.chosen.has(K.gl)).toBe(false);
   });
 
   it('is null for an answer that is not an object', () => {
@@ -171,8 +176,8 @@ describe('an answer put on the settings', () => {
       for (const n of names.slice(0, 7)) {
         if (rand(2)) continue;
         const becomes = settingsOf[rand(settingsOf.length)];
-        chosen.set(n, becomes === B.ON_SENTENCE ? { becomes, field: n } : { becomes });
-        by.set(n, rand(2) ? BY.PERSON : BY.ASSISTANT);
+        chosen.set(K[n], becomes === B.ON_SENTENCE ? { becomes, field: n } : { becomes });
+        by.set(K[n], rand(2) ? BY.PERSON : BY.ASSISTANT);
       }
       const r = requestOf(chosen, by);
       const set = {};
@@ -191,7 +196,7 @@ describe('an answer put on the settings', () => {
         if (who !== BY.PERSON) continue;
         expect(out.chosen.get(n)).toEqual(chosen.get(n));
         expect(out.by.get(n)).toBe(BY.PERSON);
-        expect(out.set.some((x) => x.name === n)).toBe(false);
+        expect(out.set.some((x) => x.key === n)).toBe(false);
       }
     }
   });
@@ -206,11 +211,14 @@ describe('the chat entries and the noticed list', () => {
 
   it('writes a turn and a reply as plain entries', () => {
     expect(
-      turnEntry({ say: 'Done.', set: [{ name: 'ft', becomes: B.ON_SENTENCE, field: 'Tr' }] }),
+      turnEntry({
+        say: 'Done.',
+        set: [{ key: K.ft, id: 't6', becomes: B.ON_SENTENCE, field: 'Tr' }],
+      }),
     ).toEqual({
       by: 'assistant',
       say: 'Done.',
-      set: [{ tier: 'ft', becomes: 'on every sentence', name: 'Tr' }],
+      set: [{ tier: 't6', becomes: 'on every sentence', name: 'Tr' }],
     });
     expect(personEntry({ reply: '  ft is a translation ' })).toEqual({
       by: 'person',

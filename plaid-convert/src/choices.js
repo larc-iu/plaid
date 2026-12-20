@@ -15,10 +15,14 @@
 //   number  value is a whole number from `min` to `max`.
 //   one     value is the `value` of one of `options` ([{value, label}]).
 //   some    value is a list of option values, each once. `min` is the fewest.
-//   each    one answer per item of `items` ([{key, label, options?, about?}]),
-//           value an object by item key: one of the item's options where it
-//           has them, else a string. A given value may name only some keys,
-//           and the rest keep theirs. `about` is what the suggestion for the
+//   each    one answer per item of `items` ([{key, label, options?, about?,
+//           also?}]), value an object by item key: one of the item's options
+//           where it has them, else a string. A given value may name only
+//           some keys, and the rest keep theirs. `also` lists other names an
+//           answer may give an item by: a name that is no key and is `also`
+//           of one item is that item's, of two or more is refused. Of two
+//           answers for one item a null is none, and two others that
+//           differ are refused. `about` is what the suggestion for the
 //           item rests on, to show beside it. `name: true` holds each answer
 //           to core's rule for names, as for a text.
 //
@@ -85,10 +89,26 @@ function check(id, spec, value) {
         fail(`${shown(value)} is not an object of answers by key.`);
       }
       const items = new Map(spec.items.map((i) => [i.key, i]));
+      const also = new Map();
+      for (const i of spec.items)
+        for (const a of i.also ?? []) also.set(a, [...(also.get(a) ?? []), i]);
+      const out = {};
       for (const [key, v] of Object.entries(value)) {
-        const item = own(value, key) && items.get(key);
+        let item = own(value, key) && items.get(key);
+        if (!item && also.get(key)?.length > 1)
+          fail(
+            `${shown(key)} could be any of ${also
+              .get(key)
+              .map((i) => shown(i.key))
+              .join(', ')}: give one of them.`,
+          );
+        if (!item) item = also.get(key)?.[0];
         if (!item)
           fail(`there is no ${shown(key)} (there are ${[...items.keys()].map(shown).join(', ')}).`);
+        // Two answers for one item: a null is none, two others must agree.
+        if (own(out, item.key) && out[item.key] != null && v != null && out[item.key] !== v)
+          fail(`${shown(item.key)} is given two answers.`);
+        if (!own(out, item.key) || out[item.key] == null) out[item.key] = v;
         if (item.options) {
           if (!isOption(item.options, v)) {
             fail(`${shown(v)} for ${shown(key)} is not one of ${optionList(item.options)}.`);
@@ -97,7 +117,7 @@ function check(id, spec, value) {
           fail(`${shown(v)} for ${shown(key)} is not text.`);
         }
       }
-      return value;
+      return out;
     }
     default:
       throw new Error(`a choice of unknown type ${spec.type}`);

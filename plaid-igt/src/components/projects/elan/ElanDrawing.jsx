@@ -3,8 +3,8 @@
 // the file shown, a tier a line in the file's tree, each annotation marked
 // from its own outcome (import/elan/outcomes.js). A value not imported is
 // dimmed, its reason in its tooltip. At the end of each tier's line, the
-// setting of its name (ElanSetting.jsx), the one setting every drawing that
-// has the name shows. Tiers the presets left out and nobody set fold into
+// setting of the tier (ElanSetting.jsx), by its key (settings.js tierKeys),
+// the one setting every drawing that has the tier shows. Tiers the presets left out and nobody set fold into
 // one line at the bottom, which opens them in place.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -12,18 +12,18 @@ import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
 import { msg, t } from '@ui/lib/i18n.js';
-import { BECOMES, tierName } from '@/import/elan/settings';
+import { BECOMES, tierKey, tierKeys, tierName } from '@/import/elan/settings';
 import { LOST } from '@/import/elan/outcomes';
 import { byCodePoint } from '@/view/order';
 import { becomesLabel, fieldsFor } from './becomesLabels.js';
 import { SettingControl, SettingLine } from './ElanSetting.jsx';
 import { startsRightToLeft, timeLayout } from './timeLayout.js';
 
-// Whether a name has a value with text in `files`.
-const hasText = (files, name) =>
+// Whether a tier, by its key, has a value with text in `files`.
+const hasText = (files, key) =>
   files.some((f) =>
     f.tiers.some(
-      (x) => tierName(x).name === name && x.annotations.some((a) => String(a.value ?? '').trim()),
+      (x) => tierKey(f, x) === key && x.annotations.some((a) => String(a.value ?? '').trim()),
     ),
   );
 
@@ -99,11 +99,11 @@ const treeOf = (file, hidden = () => false) => {
  * @param stretch  that sentence's stretch (stretchOf), an annotation marked
  *   where Show one points at it
  * @param outcomes  the file's outcomes by annotation id
- * @param settings  the settings in effect, by name
- * @param chosen  the settings someone set, by name: a tier the presets left
- *   out and nobody set folds
- * @param by  who set each name (BY)
- * @param counts  countsOf(outcomes).byName over the whole upload, or null
+ * @param settings  the settings in effect, by tier key
+ * @param chosen  the settings someone set, by tier key: a tier the presets
+ *   left out and nobody set folds
+ * @param by  who set each tier (BY)
+ * @param counts  countsOf(outcomes).byKey over the whole upload, or null
  * @param total  how many files the upload has
  * @param options  the project's `fields` by scope and `entryFields`
  * @param busy  whether the counts are behind the settings
@@ -131,7 +131,7 @@ export const ElanDrawing = ({
   onIndex,
 }) => {
   const [unfolded, setUnfolded] = useState(false);
-  const foldedName = (name) => !chosen.has(name) && settings.get(name)?.becomes === BECOMES.OUT;
+  const foldedKey = (key) => !chosen.has(key) && settings.get(key)?.becomes === BECOMES.OUT;
   const [font, setFont] = useState(null);
   const probe = useRef(null);
   useEffect(() => {
@@ -141,20 +141,18 @@ export const ElanDrawing = ({
     () => (stretch ? timeLayout(stretch, measurer(font), BOX_EM_PX) : null),
     [stretch, font],
   );
-  const folded = file
-    ? [...new Set(file.tiers.map((x) => tierName(x).name))].filter(foldedName)
-    : [];
+  const folded = file ? [...new Set(tierKeys(file).values())].filter(foldedKey) : [];
   const foldKey = folded.join('\u0000');
   const rows = useMemo(
-    () => (file ? treeOf(file, (x) => !unfolded && foldedName(tierName(x).name)) : []),
+    () => (file ? treeOf(file, (x) => !unfolded && foldedKey(tierKey(file, x))) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [file, unfolded, foldKey],
   );
   const reasons = [
-    folded.some((name) => !hasText(files, name)) ? t('empty') : null,
-    folded.some((name) => hasText(files, name)) ? t('under a tier left out') : null,
+    folded.some((key) => !hasText(files, key)) ? t('empty') : null,
+    folded.some((key) => hasText(files, key)) ? t('under a tier left out') : null,
   ].filter(Boolean);
-  // The first line of each name holds its setting.
+  // The first line of each tier key holds its setting.
   const first = new Set();
   const names = useMemo(() => [...files.map((f) => f.fileName)].sort(byCodePoint), [files]);
   const rtl = startsRightToLeft(sentences?.[index]?.value);
@@ -241,15 +239,16 @@ export const ElanDrawing = ({
           />
           {rows.map(({ tier, depth }) => {
             const list = stretch?.tiers[tier.id] ?? [];
-            const name = tierName(tier).name;
-            const s = settings.get(name) ?? null;
-            const holds = !first.has(name);
-            first.add(name);
+            const key = tierKey(file, tier);
+            const s = settings.get(key) ?? null;
+            const holds = !first.has(key);
+            first.add(key);
             return (
               <div
                 key={tier.id}
                 data-drawn-tier={tier.id}
-                data-row-key={holds ? name : undefined}
+                data-row-key={holds ? key : undefined}
+                data-row-name={holds ? tierName(tier).name : undefined}
                 data-unchosen={(holds && !s) || undefined}
                 className={cn(GRID, 'min-h-[1.6rem] border-b border-[#e2e2e2] last:border-b-0')}
               >
@@ -307,23 +306,23 @@ export const ElanDrawing = ({
                   {holds ? (
                     <>
                       <SettingControl
-                        name={name}
+                        tierKey={key}
                         setting={s}
-                        by={by.get(name)}
+                        by={by.get(key)}
                         fields={fieldsFor(s, options)}
                         disabled={disabled}
                         onSet={onSet}
                       />
                       <SettingLine
                         setting={s}
-                        c={counts?.get(name) ?? null}
+                        c={counts?.get(key) ?? null}
                         total={total}
                         busy={busy}
                         onShow={onShow}
                       />
                     </>
                   ) : (
-                    // A second tier of the name, another speaker's: its
+                    // A second tier of the key, another speaker's: its
                     // setting is the line above's.
                     <span className="truncate py-1 text-[11px] text-muted-foreground">
                       {s ? becomesLabel(s.becomes) : t('Not chosen')}

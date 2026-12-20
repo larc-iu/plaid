@@ -83,18 +83,22 @@ export const importAll = async (page, count) => {
   });
 };
 
-/**
- * Every menu of what a tier name becomes: one at the end of its first line
- * in each drawing of a structure that has it, all showing one setting.
- */
-export const menus = (page, tier) => page.getByLabel(`${tier} becomes`, { exact: true });
+// A tier's line, by its key (settings.js tierKeys) or by its row name,
+// which in these specs' files is one tier.
+const lines = (page, tier) => page.locator(`[data-row-key="${tier}"], [data-row-name="${tier}"]`);
 
-/** The menu of what a tier name becomes, in the first drawing that has it. */
+/**
+ * Every menu of what a tier becomes: one at the end of its first line in
+ * each drawing of a structure that has it, all showing one setting.
+ */
+export const menus = (page, tier) => lines(page, tier).locator('select[data-becomes]');
+
+/** The menu of what a tier becomes, in the first drawing that has it. */
 export const becomes = (page, tier) => menus(page, tier).first();
 
-/** The field-name box of a tier name kept as a field, in the first drawing. */
+/** The field-name box of a tier kept as a field, in the first drawing. */
 export const fieldName = (page, tier) =>
-  page.getByLabel(`Field name for ${tier}`, { exact: true }).first();
+  lines(page, tier).locator('input[aria-label^="Field name for"]').first();
 
 /** The drawing of structure `i` of `n`. */
 export const structure = (page, i, n) =>

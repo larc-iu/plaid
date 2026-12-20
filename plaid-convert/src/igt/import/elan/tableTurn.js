@@ -1,21 +1,22 @@
 // The assistant beside the ELAN import's table: two pure halves around one
 // fill request (plaid-ui components/assistant/fill.js) for the whole batch.
 //
-// turnRequest says what the assistant is given: each tier name once, by a
-// short id (t1, t2, ...), with its counts, examples, the kinds of tier it is
-// in the files, its setting, whether a person set it, and what the import's
+// turnRequest says what the assistant is given: each tier once (one key of
+// settings.js tierKeys), by a short id (t1, t2, ...), with its name, the
+// names of the tiers above it and its ELAN type, counts, examples, its
+// setting, whether a person set it, and what the import's
 // outcomes say of it now. Its answer is `say`, one short sentence, `asks`,
 // `set`, a setting by id, and `noticed`, things in the contents that look
 // like they need cleaning after the import (this assistant never edits
 // data).
 //
 // applyTurn puts the answer on the settings: any of the twelve settings for
-// any name, never one a person set (such an answer is counted, kept as they
+// any tier, never one a person set (such an answer is counted, kept as they
 // set it). What it set comes back as plain data, for the chat to say.
 // Nothing here reads what the assistant says. `say` is shown as it came, cut
 // at a word to SAY_CHARS (sayOf).
 
-import { BECOMES, NAMED } from './settings.js';
+import { BECOMES, NAMED, baseOf } from './settings.js';
 import { REASONS } from './outcomes.js';
 
 /** The most characters of the assistant's sentence, as the schema says. */
@@ -60,7 +61,7 @@ export const REQUEST_CHARS = 95_000;
 // task." This text is the whole of what the assistant is told about the
 // table, beside plaid-agent's fixed line about the tool.
 // i18n-ignore: sent to the model, which answers in `language`.
-export const TURN_TASK = `A person is importing ELAN, Praat or subtitle files into a collection of interlinear text. They may not be a linguist and may not know ELAN's words. Beside you is a table with one row for each tier name (a named row of annotations) of all their files, and what it becomes in the import. A name means the same in every file. Every tier whose \`becomes\` is "not chosen" is yours to set: the import waits until each one is set, and anything you leave is left for the person. Set those, and change another tier only where its contents plainly say otherwise. They see your settings in the table, where they may change any. Your \`say\` goes in a chat beside the table, where they may reply.
+export const TURN_TASK = `A person is importing ELAN, Praat or subtitle files into a collection of interlinear text. They may not be a linguist and may not know ELAN's words. Beside you is a list of the tiers (named rows of annotations) of all their files, and what each becomes in the import. Tiers of one name with the same type under tiers of the same names are one tier, and mean the same in every file. Every tier whose \`becomes\` is "not chosen" is yours to set: the import waits until each one is set, and anything you leave is left for the person. Set those, and change another tier only where its contents plainly say otherwise. They see your settings in the table, where they may change any. Your \`say\` goes in a chat beside the table, where they may reply.
 
 Decide from the contents and where each tier sits, not from its name alone:
 - sentences: the transcription, one annotation a sentence. Where each speaker has a tier of their own, these are one name. Where a tier of words lies under it, the sentence keeps its own text where its words are found in it, else its text is made from its words.
@@ -76,10 +77,10 @@ Decide from the contents and where each tier sits, not from its name alone:
 A value goes to the sentence, word or morpheme it is linked to in ELAN, else to the one whose times hold it.
 
 The data:
-- \`tiers\`: each tier name, with \`annotations\` (how many in all), \`files\` (how many files have it), \`examples\` of its contents, \`kinds\` (where it sits: \`under\` the tier above it, \`type\` its ELAN constraint, and in how many \`files\`), \`speakers\` (how many speakers have it), \`becomes\` (what it becomes now) and \`now\` (what the import does with its values as set: \`imported\`, and \`notImported\` by reason: notChosen, leftOut, empty, noUnit (in no sentence, word or morpheme), over (over two or more), otherSpeaker (only in another speaker's), tooLong, sameAsWord).
+- \`tiers\`: each tier, with \`tier\` its name, \`under\` the names of the tiers above it (the nearest last, none for a top tier), \`type\` its ELAN constraint, \`annotations\` (how many in all), \`files\` (how many files have it), \`examples\` of its contents, \`speakers\` (how many speakers have it), \`becomes\` (what it becomes now) and \`now\` (what the import does with its values as set: \`imported\`, and \`notImported\` by reason: notChosen, leftOut, empty, noUnit (in no sentence, word or morpheme), over (over two or more), otherSpeaker (only in another speaker's), tooLong, sameAsWord).
   - \`fixed\`: the person set this tier. It stays as they set it, on a reply too: a setting for it is not applied.
 - \`replied\`: true when this turn answers the person's reply.
-- \`conversation\`: this exchange so far, oldest first. An entry of yours has \`set\`, what your answer changed.
+- \`conversation\`: this exchange so far, oldest first. An entry of yours has \`set\`, what your answer changed, each tier by its id.
 
 Each turn:
 - \`set\` has a key for each tier whose setting should change, its id (\`t3\`), with \`becomes\`, every "not chosen" tier among them.
@@ -108,7 +109,7 @@ const BECOMES_OF = Object.fromEntries(Object.entries(VALUE_OF).map(([b, v]) => [
 // A name not chosen yet, as the assistant reads it. Never a setting.
 const NOT_CHOSEN = 'not chosen';
 
-/** Who set a name: a person or the assistant. A preset has no one. */
+/** Who set a tier: a person or the assistant. A preset has no one. */
 export const BY = Object.freeze({ PERSON: 'person', ASSISTANT: 'assistant' });
 
 const LEVEL = { Sentence: 'sentence', Word: 'word', Morpheme: 'morpheme' };
@@ -121,10 +122,10 @@ const cut = (text, n) => {
 /**
  * What the assistant is asked for one turn about the whole batch.
  *
- * @param summary  tierSummary(files), each tier name once
- * @param settings  the settings in effect (withPresets), Map by name
- * @param by  who set each name, Map by name (BY)
- * @param counts  countsOf(outcomes).byName, what the import does now, or
+ * @param summary  tierSummary(files), each tier (key) once
+ * @param settings  the settings in effect (withPresets), Map by key
+ * @param by  who set each tier, Map by key (BY)
+ * @param counts  countsOf(outcomes).byKey, what the import does now, or
  *   null where nothing is built
  * @param options.fields  the project's field names by scope, and
  *   `entryFields`, its entry fields
@@ -132,10 +133,11 @@ const cut = (text, n) => {
  *   personEntry)
  * @param options.language  the interface's language code ('en', 'fr')
  * @param options.replied  whether the turn answers the person's reply
- * @param options.again  the names a first answer left not chosen, asked
+ * @param options.again  the keys a first answer left not chosen, asked
  *   about once more, or null
- * @returns {{task, data, schema, ids, current}}  `ids` maps a short id to
- *   its name, `current` the settings it was asked with.
+ * @returns {{task, data, schema, ids, idOf, rows, current}}  `ids` maps a
+ *   short id to its key, `idOf` the reverse, `rows` each key's summary,
+ *   `current` the settings it was asked with.
  */
 export function turnRequest(
   summary,
@@ -154,29 +156,31 @@ export function turnRequest(
   const ids = new Map();
   const idOf = new Map();
   summary.forEach((n, i) => {
-    ids.set(`t${i + 1}`, n.name);
-    idOf.set(n.name, `t${i + 1}`);
+    ids.set(`t${i + 1}`, n.key);
+    idOf.set(n.key, `t${i + 1}`);
   });
-  // A model now and then answers with a tier's name where its id is asked.
-  for (const n of summary) if (!ids.has(n.name)) ids.set(n.name, n.name);
+  // A model now and then answers with a tier's name where its id is asked:
+  // taken where one tier has that name.
+  for (const n of summary) {
+    // name-ok: a tier's name is the file's own identifier, read for the tier it names
+    if (!ids.has(n.name) && summary.filter((m) => m.name === n.name).length === 1)
+      ids.set(n.name, n.key);
+  }
   const tiers = (examples) =>
     summary.map((n) => {
-      const s = settings.get(n.name);
-      const c = counts?.get(n.name);
+      const s = settings.get(n.key);
+      const c = counts?.get(n.key);
       return {
-        id: idOf.get(n.name),
+        id: idOf.get(n.key),
         tier: n.name,
+        ...(n.above.length ? { under: n.above, type: n.stereotype } : {}),
         annotations: n.annotations,
         files: n.files.length,
         examples: n.examples.slice(0, examples).map((v) => cut(v, EXAMPLE_CHARS)),
-        kinds: n.kinds.map((k) => ({
-          ...(k.parent != null ? { under: k.parent, type: k.stereotype } : {}),
-          files: k.files,
-        })),
         ...(n.speakers.length > 1 ? { speakers: n.speakers.length } : {}),
         becomes: s ? VALUE_OF[s.becomes] : NOT_CHOSEN,
-        ...(s && NAMED.has(s.becomes) ? { name: s.field || n.name } : {}),
-        ...(by.get(n.name) === BY.PERSON ? { fixed: true } : {}),
+        ...(s && NAMED.has(s.becomes) ? { name: s.field || baseOf(n.name) } : {}),
+        ...(by.get(n.key) === BY.PERSON ? { fixed: true } : {}),
         ...(c
           ? {
               now: {
@@ -189,7 +193,7 @@ export function turnRequest(
           : {}),
       };
     });
-  const asked = again ? summary.filter((n) => again.includes(n.name)) : summary;
+  const asked = again ? summary.filter((n) => again.includes(n.key)) : summary;
   const schema = {
     type: 'object',
     properties: {
@@ -202,7 +206,7 @@ export function turnRequest(
         type: 'object',
         properties: Object.fromEntries(
           asked.map((n) => [
-            idOf.get(n.name),
+            idOf.get(n.key),
             {
               type: 'object',
               properties: {
@@ -245,10 +249,12 @@ export function turnRequest(
       entryFields: [...entryFields],
       tiers: tiers(examples),
       conversation: entries,
-      ...(again ? { again: asked.map((n) => idOf.get(n.name)) } : {}),
+      ...(again ? { again: asked.map((n) => idOf.get(n.key)) } : {}),
     },
     schema,
     ids,
+    idOf,
+    rows: new Map(summary.map((n) => [n.key, n])),
     current: settings,
   });
   // Over the limit, the conversation goes first down to its last exchange,
@@ -273,16 +279,16 @@ const sameSetting = (a, b) =>
 /**
  * The assistant's answer put on the settings.
  *
- * @param state  `{chosen, by}`: the settings someone set (Map by name) and
- *   who set each (Map by name)
+ * @param state  `{chosen, by}`: the settings someone set (Map by key) and
+ *   who set each (Map by key)
  * @param reply  the assistant's answer, an object
  * @param request  turnRequest's result
  * @returns {{chosen, by, say, asks, set, kept, noChoice, unknown, noticed}|null}
- *   `set` each setting it made, in the table's order, `{name, becomes,
+ *   `set` each setting it made, in the request's order, `{key, id, becomes,
  *   field, from}` (`from` the setting before, null for none). `kept` the
- *   names a person set that the answer would change, never changed.
- *   `noChoice` the names given a setting that is none of the twelve,
- *   `{name, gave}`. `unknown` counts the settings naming no tier. Null when
+ *   keys a person set that the answer would change, never changed.
+ *   `noChoice` the keys given a setting that is none of the twelve,
+ *   `{key, gave}`. `unknown` counts the settings naming no tier. Null when
  *   the answer is not an object.
  */
 export function applyTurn(state, reply, request) {
@@ -304,40 +310,46 @@ export function applyTurn(state, reply, request) {
   const order = [...new Set(request.ids.values())];
   for (const a of list) {
     if (!a || typeof a !== 'object') continue;
-    const name = request.ids.get(a.tier);
-    if (!name) {
+    const key = request.ids.get(a.tier);
+    if (!key) {
       unknown += 1;
       continue;
     }
-    // Of two settings of one name, the first given.
-    if (done.has(name)) continue;
-    done.add(name);
+    // Of two settings of one tier, the first given.
+    if (done.has(key)) continue;
+    done.add(key);
     const becomes = BECOMES_OF[a.becomes];
-    const before = request.current.get(name) ?? null;
+    const before = request.current.get(key) ?? null;
+    const row = request.rows?.get(key);
     const given = typeof a.name === 'string' ? cut(a.name.trim(), NAME_CHARS) : '';
     const next = becomes
       ? {
           becomes,
           ...(NAMED.has(becomes)
-            ? { field: given || (before && NAMED.has(before.becomes) ? before.field : '') || name }
+            ? {
+                field:
+                  given ||
+                  (before && NAMED.has(before.becomes) ? before.field : '') ||
+                  baseOf(row?.name ?? key),
+              }
             : {}),
         }
       : null;
-    if (by.get(name) === BY.PERSON) {
-      if (!sameSetting(next, before)) kept.push(name);
+    if (by.get(key) === BY.PERSON) {
+      if (!sameSetting(next, before)) kept.push(key);
       continue;
     }
     if (!next) {
-      noChoice.push({ name, gave: String(a.becomes ?? '') });
+      noChoice.push({ key, gave: String(a.becomes ?? '') });
       continue;
     }
-    // A setting the name has already is no change, and leaves it unmarked.
+    // A setting the tier has already is no change, and leaves it unmarked.
     if (sameSetting(next, before)) continue;
-    chosen.set(name, next);
-    by.set(name, BY.ASSISTANT);
-    set.push({ name, ...next, from: before });
+    chosen.set(key, next);
+    by.set(key, BY.ASSISTANT);
+    set.push({ key, id: request.idOf?.get(key) ?? key, ...next, from: before });
   }
-  set.sort((x, y) => order.indexOf(x.name) - order.indexOf(y.name));
+  set.sort((x, y) => order.indexOf(x.key) - order.indexOf(y.key));
   return {
     chosen,
     by,
@@ -355,8 +367,8 @@ export function applyTurn(state, reply, request) {
 export const turnEntry = ({ say, set }) => ({
   by: 'assistant',
   say,
-  set: set.map(({ name, becomes, field }) => ({
-    tier: name,
+  set: set.map(({ id, becomes, field }) => ({
+    tier: id,
     becomes: VALUE_OF[becomes],
     ...(field != null ? { name: field } : {}),
   })),

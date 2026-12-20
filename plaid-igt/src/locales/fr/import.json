@@ -364,8 +364,8 @@
   "{tier}: the choice “{gave}” does not exist, not set": "{tier} : le choix « {gave} » n’existe pas, non défini",
   "Each tier left may be the sentences: set one to Sentences first.": "Chaque tier restant peut être les phrases : choisissez d’abord Phrases pour l’un d’eux.",
   "{n, plural, one {# value longer than {max, number} characters: not imported} other {# values longer than {max, number} characters: not imported}}": "{n, plural, one {# valeur de plus de {max, number} caractères : non importée} other {# valeurs de plus de {max, number} caractères : non importées}}",
-  "What each tier becomes, by tier name": "Ce que devient chaque tier, par nom de tier",
-  "The field or orthography each tier fills, by tier name": "Le champ ou l’orthographe que remplit chaque tier, par nom de tier",
+  "What each tier becomes, by tier": "Ce que devient chaque tier, tier par tier",
+  "The field or orthography each tier fills, by tier": "Le champ ou l’orthographe que remplit chaque tier, tier par tier",
   "{n, plural, one {# document written before this: {names}.} other {# documents written before this: {names}.}}": "{n, plural, one {# document écrit avant cela : {names}.} other {# documents écrits avant cela : {names}.}}",
   "No document written.": "Aucun document écrit.",
   "The project could not be read again. Reload the page to see its new fields.": "Le projet n’a pas pu être relu. Rechargez la page pour voir ses nouveaux champs.",
@@ -411,5 +411,5 @@
   "Two annotation files are named {names}. Rename one to convert both.": "Deux fichiers d’annotation sont nommés {names}. Renommez-en un pour convertir les deux.",
   "Structure {i} of {n}": "Structure {i} sur {n}",
   "{n, plural, one {# file} other {# files}}": "{n, plural, one {# fichier} other {# fichiers}}",
-  "{n, plural, one {Each tier’s setting is at the end of its line.} other {One drawing for each structure of tiers. A tier name has one setting in all # files.}}": "{n, plural, one {Le réglage de chaque tier est au bout de sa ligne.} other {Un dessin pour chaque structure de tiers. Un nom de tier a un seul réglage dans les # fichiers.}}"
+  "{n, plural, one {Each tier’s setting is at the end of its line.} other {One drawing for each structure of tiers. Tiers of the same name and type under the same tiers share one setting in all # files.}}": "{n, plural, one {Le réglage de chaque tier est au bout de sa ligne.} other {Un dessin pour chaque structure de tiers. Les tiers de même nom et de même type sous les mêmes tiers ont un seul réglage dans les # fichiers.}}"
 }

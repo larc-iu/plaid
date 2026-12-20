@@ -14,6 +14,7 @@ import { readEaf, stereotypeOf } from '../../../../plaid-convert/src/igt/import/
 import { readTextGridFile } from '../../../../plaid-convert/src/igt/import/elan/readTextGrid.js';
 import {
   BECOMES as B,
+  tierKey,
   tierName,
   withPresets,
 } from '../../../../plaid-convert/src/igt/import/elan/settings.js';
@@ -40,7 +41,7 @@ const filesUnder = (dir) => {
   return out;
 };
 
-// The settings of one file, by tier name, as said above.
+// The settings of one file, by tier key, as said above.
 function settingsOf(parsed) {
   const byId = new Map(parsed.tiers.map((t) => [t.id, t]));
   const under = (t) => parsed.tiers.filter((x) => x.parentRef === t.id);
@@ -48,23 +49,23 @@ function settingsOf(parsed) {
   const tops = parsed.tiers.filter((t) => !t.parentRef && t.annotations.length);
   if (!tops.length) return null;
   const top = tops.reduce((a, b) => (size(b) > size(a) ? b : a));
-  const chosen = new Map([[tierName(top).name, { becomes: B.SENTENCES }]]);
+  const key = (t) => tierKey(parsed, t);
+  const chosen = new Map([[key(top), { becomes: B.SENTENCES }]]);
   const divides = (t) => /Subdivision|Included_In/.test(stereotypeOf(parsed, t) ?? '');
   const words = under(top).find(divides);
   if (words) {
-    chosen.set(tierName(words).name, { becomes: B.WORDS });
+    chosen.set(key(words), { becomes: B.WORDS });
     const morphemes = under(words).find(divides);
-    if (morphemes) chosen.set(tierName(morphemes).name, { becomes: B.MORPHEMES });
+    if (morphemes) chosen.set(key(morphemes), { becomes: B.MORPHEMES });
   }
   const settings = withPresets([parsed], chosen);
   for (const t of parsed.tiers) {
-    const { name } = tierName(t);
-    if (settings.has(name)) continue;
+    if (settings.has(key(t))) continue;
     const parent = t.parentRef ? byId.get(t.parentRef) : null;
     settings.set(
-      name,
-      parent && tierName(parent).name === tierName(top).name
-        ? { becomes: B.ON_SENTENCE, field: name }
+      key(t),
+      parent && key(parent) === key(top)
+        ? { becomes: B.ON_SENTENCE, field: tierName(t).name }
         : { becomes: B.OUT },
     );
   }

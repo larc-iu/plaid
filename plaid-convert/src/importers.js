@@ -51,10 +51,15 @@ import {
   partitionPicked,
   readAnnotationFile,
 } from './igt/import/elan/session.js';
-import { BECOMES, KIND, defaultField, tierName, withPresets } from './igt/import/elan/settings.js';
+import {
+  BECOMES,
+  KIND,
+  defaultField,
+  tierSummary,
+  withPresets,
+} from './igt/import/elan/settings.js';
 import { countsOf, filesWithoutSentences } from './igt/import/elan/counts.js';
 import { buildFromOutcomes } from './igt/import/elan/writeDocuments.js';
-import { stereotypeOf } from './igt/import/elan/readEaf.js';
 import {
   headerPropertiesOf,
   matchMediaFiles,
@@ -474,67 +479,39 @@ const BECOMES_LABELS = {
   [BECOMES.OUT]: message('Leave out'),
 };
 
-// What each tier name holds across the files: how many files, values and
-// speakers, and each kind of tier it is (its stereotype and parent's name).
-function tierNamesOf(files) {
-  const names = new Map();
-  for (const file of files) {
-    const byId = new Map(file.tiers.map((t) => [t.id, t]));
-    for (const tier of file.tiers) {
-      const { name, speaker } = tierName(tier);
-      if (!names.has(name))
-        names.set(name, {
-          files: new Set(),
-          annotations: 0,
-          filled: 0,
-          speakers: new Set(),
-          kinds: [],
-        });
-      const n = names.get(name);
-      n.files.add(file.fileName);
-      n.annotations += tier.annotations.length;
-      n.filled += tier.annotations.filter((a) => String(a.value ?? '').trim()).length;
-      if (speaker) n.speakers.add(speaker);
-      const parentTier = tier.parentRef ? byId.get(tier.parentRef) : null;
-      const kind = {
-        stereotype: parentTier ? stereotypeOf(file, tier) : null,
-        parent: parentTier ? tierName(parentTier).name : null,
-      };
-      const same = n.kinds.find(
-        (k) => k.stereotype === kind.stereotype && k.parent === kind.parent,
-      );
-      if (same) same.files += 1;
-      else n.kinds.push({ ...kind, files: 1 });
-    }
-  }
-  return names;
-}
-
 function reviewElan(source, answers, { mint }) {
   const files = source.parsed;
   const problems = [];
   const notes = [];
   const name = answers.take('name', nameChoice(ELAN_PROJECT_NAME));
-  const names = tierNamesOf(files);
-  const items = [...names].map(([key, n]) => ({
-    key,
-    label: key,
+  // Each tier by its key (settings.js tierKeys): its row names from the
+  // root, then its link type. A tier's bare name is taken for it where the
+  // upload has one tier of that name.
+  const summary = tierSummary(files);
+  const items = summary.map((n) => ({
+    key: n.key,
+    label: n.key,
+    // name-ok: a tier's name is the file's own identifier, read for the tier it names
+    ...(n.name !== n.key && summary.filter((m) => m.name === n.name).length === 1
+      ? { also: [n.name] }
+      : {}),
     about: {
-      // The kind of tier it is in most files, then every kind.
-      parent: n.kinds[0].parent,
-      stereotype: n.kinds[0].stereotype,
-      kinds: n.kinds,
+      name: n.name,
+      above: n.above,
+      parent: n.parent,
+      parentKey: n.parentKey,
+      stereotype: n.stereotype,
       annotations: n.annotations,
       filled: n.filled,
-      speakers: [...n.speakers],
-      fileCount: n.files.size,
+      speakers: n.speakers,
+      fileCount: n.files.length,
     },
   }));
-  // Every tier name has one setting for all the files. A name given none is
+  // Every tier has one setting for all the files. A tier given none is
   // preset where the files say what it is, else not chosen.
   const roles = answers.given('roles', {
     type: 'each',
-    label: message('What each tier becomes, by tier name'),
+    label: message('What each tier becomes, by tier'),
     items: items.map((r) => ({
       ...r,
       options: [
@@ -545,8 +522,8 @@ function reviewElan(source, answers, { mint }) {
   });
   const fieldNames = answers.given('fieldNames', {
     type: 'each',
-    label: message('The field or orthography each tier fills, by tier name'),
-    items: items.map(({ key, label }) => ({ key, label })),
+    label: message('The field or orthography each tier fills, by tier'),
+    items: items.map(({ key, label, also }) => ({ key, label, ...(also ? { also } : {}) })),
     name: true,
   });
   const chosen = new Map();
@@ -582,7 +559,7 @@ function reviewElan(source, answers, { mint }) {
   const open = items.filter(({ key }) => !settings.has(key)).map(({ key }) => key);
   if (open.length) {
     problems.push(
-      `Choose what each of these tiers becomes, as choice "roles" by tier name, {"roles": {"value": {"<tier name>": "<setting>"}}}, the setting one of ${Object.values(
+      `Choose what each of these tiers becomes, as choice "roles" by tier, {"roles": {"value": {"<tier>": "<setting>"}}}, a tier by its path as below (its bare name where the upload has one tier of that name), the setting one of ${Object.values(
         BECOMES,
       )
         .map((v) => JSON.stringify(v))
@@ -662,13 +639,13 @@ function reviewElan(source, answers, { mint }) {
           recordMediaName,
           keepProperties,
         });
-  // The values not read, by tier name: those left out, then those not
+  // The values not read, by tier: those left out, then those not
   // imported, one line for each reason as the screen's rows say them, so
   // no value is counted twice (RP39 M1).
-  const { byName } = build ? countsOf(build.outcomes) : { byName: new Map() };
+  const { byKey } = build ? countsOf(build.outcomes) : { byKey: new Map() };
   const line = (id, whys) => {
     const of = (c) => whys.reduce((n, why) => n + (c.why[why] ?? 0), 0);
-    const rows = [...byName].filter(([, c]) => of(c));
+    const rows = [...byKey].filter(([, c]) => of(c));
     return {
       id,
       count: rows.reduce((n, [, c]) => n + of(c), 0),

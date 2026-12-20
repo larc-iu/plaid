@@ -1,6 +1,7 @@
-// The settings of an ELAN, TextGrid or subtitle import: one per tier name
-// for the whole upload, `Map<name, {becomes, field}>`. A name with no
-// setting is not chosen yet. Pure.
+// The settings of an ELAN, TextGrid or subtitle import: one per tier for
+// the whole upload, `Map<key, {becomes, field}>`, the key that says which
+// tiers are the same tier (tierKeys). A key with no setting is not chosen
+// yet. Pure.
 
 import { speakerOfName, stereotypeOf } from './readEaf.js';
 import { ELAN_FIELD_NAMES_PROPERTY, readElanFieldNames } from '../../domain/elanFieldNames.js';
@@ -57,6 +58,53 @@ export function tierName(tier) {
   return { name: id, speaker: String(tier.participant ?? '').normalize('NFC') };
 }
 
+const KEYS = new WeakMap();
+
+/**
+ * The key of each tier of `file`, Map from the tier as read: the one rule
+ * of what the same tier is (owner, 2026-12-20). Two tiers are the same
+ * tier, with one setting for the whole upload, where they have the same
+ * row name (tierName), the same link type to their parent (the ELAN
+ * stereotype, none for a top tier, a TextGrid or subtitle tier) and the
+ * same row names of their ancestors up to the root. The key is written as
+ * those row names, root first, joined by " > ", then the link type as the
+ * file writes it in brackets: `tx@ > ft@ (Symbolic_Association)`. A top
+ * tier's key is its row name. A PARENT_REF that names no tier of the file
+ * makes a top tier. Parsed files never change, so each file's keys are
+ * worked out once.
+ */
+export function tierKeys(file) {
+  const had = KEYS.get(file);
+  if (had) return had;
+  const keys = new Map();
+  for (const [tier, { path, type }] of tierPaths(file))
+    keys.set(tier, type ? `${path.join(' > ')} (${type})` : path.join(' > '));
+  KEYS.set(file, keys);
+  return keys;
+}
+
+// Each tier's row names from the root to itself, and its link type to its
+// parent (null for a top tier), the parts of its key.
+function tierPaths(file) {
+  const byId = new Map();
+  for (const t of file.tiers) if (!byId.has(t.id)) byId.set(t.id, t);
+  const parentOf = (t) => (t.parentRef ? (byId.get(t.parentRef) ?? null) : null);
+  const out = new Map();
+  for (const tier of file.tiers) {
+    const path = [];
+    const seen = new Set();
+    for (let x = tier; x && !seen.has(x); x = parentOf(x)) {
+      seen.add(x);
+      path.unshift(tierName(x).name);
+    }
+    out.set(tier, { path, type: parentOf(tier) ? stereotypeOf(file, tier) : null });
+  }
+  return out;
+}
+
+/** The key of one tier of `file` (tierKeys). */
+export const tierKey = (file, tier) => tierKeys(file).get(tier);
+
 /** A row's name as a field's: the row "base@" fills the field "base". */
 export const baseOf = (name) => (name.endsWith('@') && name.length > 1 ? name.slice(0, -1) : name);
 
@@ -79,32 +127,36 @@ const filled = (a) => String(a.value ?? '').trim() !== '';
  * field our own export's record says the tier is.
  */
 /**
- * The field a row fills unless a person names one: the name our own export
- * recorded for its tiers (ELAN_FIELD_NAMES_PROPERTY) in a file that has
- * them, else the row's name less a final "@".
+ * The field the tiers of `key` fill unless a person names one, from their
+ * row name, never their key: the name our own export recorded for its
+ * tiers (ELAN_FIELD_NAMES_PROPERTY) in a file that has them, else the row
+ * name less a final "@".
  */
-export function defaultField(files, name) {
+export function defaultField(files, key) {
+  let name = null;
   for (const file of files) {
-    if (!file.tiers.some((t) => tierName(t).name === name)) continue;
+    const tier = file.tiers.find((t) => tierKey(file, t) === key);
+    if (!tier) continue;
+    name ??= tierName(tier).name;
     const field = readElanFieldNames(file.properties?.[ELAN_FIELD_NAMES_PROPERTY]).get(
       baseOf(name),
     );
     if (field) return field;
   }
-  return baseOf(name);
+  return baseOf(name ?? key);
 }
 
 export function withPresets(files, chosen = new Map()) {
   const tiers = files.flatMap((file) => {
-    const byId = new Map(file.tiers.map((t) => [t.id, t]));
+    const byId = new Map();
+    for (const t of file.tiers) if (!byId.has(t.id)) byId.set(t.id, t);
     return file.tiers.map((tier) => {
       const parent = tier.parentRef ? byId.get(tier.parentRef) : null;
-      const { name } = tierName(tier);
       return {
-        name,
+        name: tierKey(file, tier),
         file,
         tier,
-        parent: parent ? tierName(parent).name : null,
+        parent: parent ? tierKey(file, parent) : null,
         association: !!parent && stereotypeOf(file, tier) === 'Symbolic_Association',
       };
     });
@@ -154,46 +206,55 @@ export function withPresets(files, chosen = new Map()) {
   return out;
 }
 
-/** Every name of `files` with no setting in `settings` set to Leave out. */
+/** Every tier of `files` with no setting in `settings` set to Leave out, by key. */
 export function leaveOutRest(files, settings) {
   const out = new Map(settings);
   for (const file of files) {
-    for (const tier of file.tiers) {
-      const { name } = tierName(tier);
-      if (!out.has(name)) out.set(name, { becomes: B.OUT });
-    }
+    for (const key of tierKeys(file).values()) if (!out.has(key)) out.set(key, { becomes: B.OUT });
   }
   return out;
 }
 
-/** How many examples of a tier name tierSummary keeps. */
+/** How many examples of a tier tierSummary keeps. */
 const EXAMPLES = 4;
 
 /**
- * What each tier name holds across `files`, in the order the names first
- * come: `{name, files, annotations, filled, speakers, kinds, examples}`,
+ * What each tier (tierKeys) holds across `files`, in the order the keys
+ * first come: `{key, name, above, parent, stereotype, files, annotations,
+ * filled, speakers, examples}`, `name` its row name, `above` the row names
+ * of the tiers above it, root first, `parent` the nearest of them,
+ * `parentKey` that tier's key in the first file and `stereotype` its link
+ * type (null for a top tier),
  * `files` the names of the files that have it, `filled` its values with
- * text, `speakers` its speakers, `kinds` each kind of tier it is
- * (`{stereotype, parent, files}`, the parent tier's name and how many files
- * have that kind), `examples` its first distinct values with text.
+ * text, `speakers` its speakers, `examples` its first distinct values with
+ * text.
  */
 export function tierSummary(files) {
-  const names = new Map();
+  const keys = new Map();
   for (const file of files) {
-    const byId = new Map(file.tiers.map((t) => [t.id, t]));
+    const paths = tierPaths(file);
     for (const tier of file.tiers) {
+      const key = tierKey(file, tier);
       const { name, speaker } = tierName(tier);
-      if (!names.has(name))
-        names.set(name, {
+      if (!keys.has(key)) {
+        const { path, type } = paths.get(tier);
+        const above = path.slice(0, -1);
+        const parentTier = tier.parentRef ? file.tiers.find((t) => t.id === tier.parentRef) : null;
+        keys.set(key, {
+          key,
           name,
+          above,
+          parent: above.length ? above[above.length - 1] : null,
+          parentKey: parentTier ? tierKey(file, parentTier) : null,
+          stereotype: type,
           files: [],
           annotations: 0,
           filled: 0,
           speakers: [],
-          kinds: [],
           examples: [],
         });
-      const n = names.get(name);
+      }
+      const n = keys.get(key);
       if (!n.files.includes(file.fileName)) n.files.push(file.fileName);
       n.annotations += tier.annotations.length;
       for (const a of tier.annotations) {
@@ -203,19 +264,9 @@ export function tierSummary(files) {
         if (n.examples.length < EXAMPLES && !n.examples.includes(value)) n.examples.push(value);
       }
       if (speaker && !n.speakers.includes(speaker)) n.speakers.push(speaker);
-      const parentTier = tier.parentRef ? byId.get(tier.parentRef) : null;
-      const kind = {
-        stereotype: parentTier ? stereotypeOf(file, tier) : null,
-        parent: parentTier ? tierName(parentTier).name : null,
-      };
-      const same = n.kinds.find(
-        (k) => k.stereotype === kind.stereotype && k.parent === kind.parent,
-      );
-      if (same) same.files += 1;
-      else n.kinds.push({ ...kind, files: 1 });
     }
   }
-  return [...names.values()];
+  return [...keys.values()];
 }
 
 /**
@@ -233,21 +284,14 @@ export const NAMED = new Set([
 
 /**
  * The files grouped by their tier structure, for display only: a file's
- * structure is the set of its (tier name, parent tier name) pairs, by that
- * one fixed rule. Gives `[{key, files}]`, the structure of the most files
- * first, a tie in the order of each one's first file.
+ * structure is the set of its tiers' keys (tierKeys), by that one fixed
+ * rule. Gives `[{key, files}]`, the structure of the most files first, a
+ * tie in the order of each one's first file.
  */
 export function structuresOf(files) {
   const groups = new Map();
   for (const file of files) {
-    const byId = new Map(file.tiers.map((t) => [t.id, t]));
-    const pairs = new Set(
-      file.tiers.map((tier) => {
-        const parent = tier.parentRef ? byId.get(tier.parentRef) : null;
-        return JSON.stringify([tierName(tier).name, parent ? tierName(parent).name : null]);
-      }),
-    );
-    const key = [...pairs].sort().join('\n');
+    const key = [...new Set(tierKeys(file).values())].sort().join('\n');
     if (!groups.has(key)) groups.set(key, { key, files: [] });
     groups.get(key).files.push(file);
   }

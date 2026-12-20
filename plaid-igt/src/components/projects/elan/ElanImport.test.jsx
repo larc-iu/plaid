@@ -161,10 +161,12 @@ const click = (el) =>
     await settle();
   });
 const press = (name) => click(button(name));
-const becomes = (tier) => view.container.querySelector(`select[aria-label="${tier} becomes"]`);
+// A tier's menu and lines by its row name: each name here is one tier.
+const becomes = (tier) =>
+  view.container.querySelector(`[data-row-name="${tier}"] select[data-becomes]`);
 const nameBox = (tier) =>
-  view.container.querySelector(`input[aria-label="Field name for ${tier}"]`);
-const rowOf = (tier) => view.container.querySelector(`[data-row-key="${tier}"]`);
+  view.container.querySelector(`[data-row-name="${tier}"] input[aria-label^="Field name for"]`);
+const rowOf = (tier) => view.container.querySelector(`[data-row-name="${tier}"]`);
 const preview = () => view.container.querySelector('section[aria-label="In Plaid"]');
 const importButton = () =>
   [...view.container.querySelectorAll('button')].find((b) =>
@@ -172,7 +174,7 @@ const importButton = () =>
   );
 const marked = () =>
   [...view.container.querySelectorAll('[aria-label="Set by assistant"]')].map(
-    (m) => m.closest('[data-row-key]').dataset.rowKey,
+    (m) => m.closest('[data-row-key]').dataset.rowName,
   );
 const onSelect = (el, value) =>
   view.step(async () => {
@@ -219,11 +221,21 @@ describe('the ELAN import', () => {
   it('shows one row for each tier name, each menu with all twelve choices, and no tabs', async () => {
     await open();
     expect(view.container.querySelectorAll('[role="tab"]')).toHaveLength(0);
-    const rows = [...view.container.querySelectorAll('[data-row-key]')].map(
+    const keys = [...view.container.querySelectorAll('[data-row-key]')].map(
       (r) => r.dataset.rowKey,
     );
-    expect(new Set(rows).size).toBe(rows.length);
-    expect(rows).toEqual(expect.arrayContaining(['utt', 'wd', 'mb', 'ge', 'ft']));
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        'utt',
+        'utt > wd (Symbolic_Subdivision)',
+        'utt > wd > mb (Symbolic_Subdivision)',
+      ]),
+    );
+    // Each menu named by its tier's key.
+    expect(becomes('wd').getAttribute('aria-label')).toBe(
+      'utt > wd (Symbolic_Subdivision) becomes',
+    );
     for (const tier of ['utt', 'ge', 'ft']) {
       const options = [...becomes(tier).options].filter((o) => o.value !== '');
       expect(options).toHaveLength(12);
@@ -283,13 +295,13 @@ describe('the ELAN import', () => {
       'Structure 1 of 2',
       'Structure 2 of 2',
     ]);
-    const menu = (d, tier) => d.querySelector(`select[aria-label="${tier} becomes"]`);
+    const menu = (d, tier) => d.querySelector(`[data-row-name="${tier}"] select[data-becomes]`);
     expect(menu(drawings[1], 'utt').value).toBe('sentences');
     expect(menu(drawings[1], 'ft')).toBeNull();
     await onSelect(menu(drawings[1], 'wd'), 'out');
     expect(menu(drawings[0], 'wd').value).toBe('out');
     for (const d of drawings) {
-      expect(d.querySelector('[data-row-key="wd"] [data-row-line]').textContent).toContain(
+      expect(d.querySelector('[data-row-name="wd"] [data-row-line]').textContent).toContain(
         '6 left out',
       );
       expect(d.querySelector('section[aria-label="In Plaid"]')).not.toBeNull();

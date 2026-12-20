@@ -1,8 +1,8 @@
 // The assistant beside the ELAN import's table. Each turn is one fill
 // request (plaid-ui components/assistant/fill.js) for the whole batch
-// (import/elan/tableTurn.js). Where its answer leaves names not chosen, it
+// (import/elan/tableTurn.js). Where its answer leaves tiers not chosen, it
 // is asked once more about exactly those. The answers go on the settings
-// once, when the turn ends, never on a name a person set, and the chat
+// once, when the turn ends, never on a tier a person set, and the chat
 // entry is made from what was applied, so it never redraws and Stop leaves
 // nothing unsaid (B-H3).
 //
@@ -105,10 +105,10 @@ export function useElanAssistant({ client, projectId, state, apply, options }) {
         return;
       }
       let got = first.got;
-      // Once more for the names still not chosen, each of them alone.
+      // Once more for the tiers still not chosen, each of them alone.
       const left = start.summary
-        .map((n) => n.name)
-        .filter((name) => !withPresets(start.files, got.chosen).has(name));
+        .map((n) => n.key)
+        .filter((key) => !withPresets(start.files, got.chosen).has(key));
       if (left.length) {
         setLine((l) => ({ ...l, phase: 'again', chars: 0, again: true }));
         try {
@@ -116,17 +116,15 @@ export function useElanAssistant({ client, projectId, state, apply, options }) {
           if (controller.signal.aborted) return;
           if (second.got) {
             const s2 = second.got;
-            const setNames = new Set(s2.set.map((x) => x.name));
+            const setKeys = new Set(s2.set.map((x) => x.key));
             got = {
               ...s2,
               say: got.say,
               asks: got.asks || s2.asks,
-              set: [...got.set.filter((x) => !setNames.has(x.name)), ...s2.set],
+              set: [...got.set.filter((x) => !setKeys.has(x.key)), ...s2.set],
               kept: [...new Set([...got.kept, ...s2.kept])],
               noChoice: [...got.noChoice, ...s2.noChoice].filter(
-                (x, i, all) =>
-                  // name-ok: a tier name is the file's own identifier, the key of every setting
-                  !setNames.has(x.name) && all.findIndex((y) => y.name === x.name) === i,
+                (x, i, all) => !setKeys.has(x.key) && all.findIndex((y) => y.key === x.key) === i,
               ),
               unknown: got.unknown + s2.unknown,
               noticed: keepNoticed(got.noticed, s2.noticed),

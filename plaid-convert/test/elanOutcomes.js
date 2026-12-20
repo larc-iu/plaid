@@ -2,7 +2,7 @@
 // small made-up .eaf files, settings, and the check that every count of a
 // build is a sum over its outcomes.
 
-import { BECOMES as B, fieldOf } from '../src/igt/import/elan/settings.js';
+import { BECOMES as B, fieldOf, tierKeys, tierName } from '../src/igt/import/elan/settings.js';
 
 // An .eaf from tiers `{id, type, parent, participant, anns}`, an annotation
 // `[id, value, beginMs, endMs]` (null times: a slot with no time) or
@@ -37,9 +37,19 @@ ${Object.entries(allTypes)
 </ANNOTATION_DOCUMENT>`;
 }
 
-// Settings from `{name: becomes}` or `{name: {becomes, field}}`.
-export const settingsOf = (o) =>
-  new Map(Object.entries(o).map(([k, v]) => [k, typeof v === 'string' ? { becomes: v } : v]));
+// Settings by tier key from `{tier: becomes}` or `{tier: {becomes, field}}`,
+// a tier given by its key or, for a test's ease, by its row name, which
+// sets every tier of that name in `files`. Without `files`, by key alone.
+export const settingsOf = (o, files = []) => {
+  const out = new Map();
+  for (const [k, v] of Object.entries(o)) {
+    const s = typeof v === 'string' ? { becomes: v } : v;
+    out.set(k, s);
+    for (const f of files)
+      for (const [tier, key] of tierKeys(f)) if (tierName(tier).name === k) out.set(key, s);
+  }
+  return out;
+};
 
 /**
  * Every count of the build a sum over its outcomes: per document the
@@ -70,8 +80,8 @@ export function sumsOf(files, build, settings, options = {}) {
     }
     const named = new Map();
     for (const o of outs) {
-      if (!o.to?.endsWith('Field') || settings.get(o.name).becomes === B.MORPH_TYPE) continue;
-      const name = fieldOf(settings.get(o.name), o.name, options);
+      if (!o.to?.endsWith('Field') || settings.get(o.key).becomes === B.MORPH_TYPE) continue;
+      const name = fieldOf(settings.get(o.key), o.name, options);
       const key = `${o.unit}\u0000${name}`;
       named.set(key, [...(named.get(key) ?? []), o]);
       const value = units.get(o.unit)?.[name];
@@ -88,12 +98,12 @@ export function sumsOf(files, build, settings, options = {}) {
       0,
     );
     const keptOwn = kept.filter(
-      (o) => !named.has(`${o.ann}\u0000${settings.get(o.name).field || o.name}`),
+      (o) => !named.has(`${o.ann}\u0000${settings.get(o.key).field || o.name}`),
     );
     say(file, 'field entries', entries, named.size + keptOwn.length);
     const lines = outs.filter((o) => o.to === 'document');
     for (const o of lines) {
-      const name = fieldOf(settings.get(o.name), o.name, options);
+      const name = fieldOf(settings.get(o.key), o.name, options);
       if (!String(doc.metadata[name] ?? '').includes(String(o.value).trim()))
         gaps.push(`${file} ${o.ann} is not a line of ${name}`);
     }

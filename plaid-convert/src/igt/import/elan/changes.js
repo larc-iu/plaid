@@ -114,22 +114,22 @@ const OF_REASON = {
  * buildFromOutcomes), one for each kind (changesOf): the values not
  * imported by reason, the sentences made of their words, the times of words
  * and morphemes not kept and the values on the document, each summed over
- * the outcomes by tier name, then the build's own lines.
+ * the outcomes by tier key, then the build's own lines.
  */
 export function importChanges(build) {
   if (!build) return [];
   const files = new Map(build.documents.map((d) => [d.name, d.id]));
   const entries = [];
-  const add = (kind, n, name, list) => {
-    if (n) entries.push({ change: { kind, n, names: [name], files: list } });
+  const add = (kind, n, key, list) => {
+    if (n) entries.push({ change: { kind, n, names: [key], files: list } });
   };
-  for (const [name, c] of countsOf(build.outcomes).byName) {
+  for (const [key, c] of countsOf(build.outcomes).byKey) {
     for (const [why, kind] of Object.entries(OF_REASON))
-      add(kind, c.why[why], name, c.whyFiles[why]);
-    add(CHANGE.TEXT_FROM_WORDS, c.fromWords, name, c.files);
-    add(CHANGE.WORD_TIMES, c.wordTimes, name, c.files);
-    add(CHANGE.MORPHEME_TIMES, c.morphemeTimes, name, c.files);
-    add(CHANGE.DOCUMENT_JOINED, c.to.document, name, c.files);
+      add(kind, c.why[why], key, c.whyFiles[why]);
+    add(CHANGE.TEXT_FROM_WORDS, c.fromWords, key, c.files);
+    add(CHANGE.WORD_TIMES, c.wordTimes, key, c.files);
+    add(CHANGE.MORPHEME_TIMES, c.morphemeTimes, key, c.files);
+    add(CHANGE.DOCUMENT_JOINED, c.to.document, key, c.files);
   }
   return changesOf(
     [

@@ -273,7 +273,7 @@ test('a tier of one file alone is drawn on arrival, in a structure of its own wi
   await expect(own.getByText('1 file', { exact: true })).toBeVisible();
   await expect(own.getByLabel('File')).toHaveValue('c.eaf');
   await expect(
-    own.locator('[data-row-key="w"]').getByText('hello friends', { exact: true }),
+    own.locator('[data-row-name="w"]').getByText('hello friends', { exact: true }),
   ).toBeVisible();
 });
 
@@ -291,27 +291,36 @@ test('a setting made in one drawing shows in every drawing, in the counts and in
     file('c.eaf', eaf('Phrase', 'field')),
   ]);
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  // a and c have one structure (a tier w under Phrase), b another.
-  const one = structure(page, 1, 2);
-  const two = structure(page, 2, 2);
-  await expect(one.getByText('2 files', { exact: true })).toBeVisible();
+  // Three structures: w divides Phrase in a and is one to one with it in
+  // c, so they are two tiers, each with a setting of its own.
+  const [one, two, three] = [1, 2, 3].map((i) => structure(page, i, 3));
   await expect(two.getByLabel('File')).toHaveValue('b.eaf');
-  const phrase = (s) => s.getByLabel('Phrase becomes', { exact: true });
+  const phrase = (s) => s.locator('[data-row-name="Phrase"] select[data-becomes]');
   await expect(phrase(one)).toHaveValue('');
   await phrase(two).selectOption('sentences');
   await expect(phrase(one)).toHaveValue('sentences');
+  await expect(phrase(three)).toHaveValue('sentences');
+  // The one-to-one w is a field of the sentences by the presets, the w
+  // that divides them is to choose.
   await expect(page.getByText('1 tier to choose.')).toBeVisible();
   await expect(two.getByRole('region', { name: 'In Plaid' }).getByText('amigos')).toBeVisible();
+  const words = page.getByLabel('Phrase > w (Symbolic_Subdivision) becomes', { exact: true });
+  const free = page.getByLabel('Phrase > w (Symbolic_Association) becomes', { exact: true });
+  await expect(words).toHaveValue('');
+  await expect(free).toHaveValue('onSentence');
+  await words.selectOption('words');
+  await expect(free).toHaveValue('onSentence');
+  await free.selectOption('onWord');
+  await expect(words).toHaveValue('words');
+  await free.selectOption('onSentence');
   await expect(
-    one.getByRole('region', { name: 'In Plaid' }).getByText('w: not chosen'),
-  ).toBeVisible();
-  await one.getByLabel('w becomes', { exact: true }).selectOption('onSentence');
-  await expect(one.getByLabel('Field name for w', { exact: true })).toHaveValue('w');
+    three.getByLabel('Field name for Phrase > w (Symbolic_Association)', { exact: true }),
+  ).toHaveValue('w');
   await expect(page.getByText(/^3 documents · 3 sentences/)).toBeVisible();
   await expect(
-    one.getByRole('region', { name: 'In Plaid' }).getByText('hola amigos'),
+    three.getByRole('region', { name: 'In Plaid' }).getByText('hello friends'),
   ).toBeVisible();
-  await expect(page.getByText('1 tier to choose.')).toHaveCount(0);
+  await expect(page.getByText(/ to choose\./)).toHaveCount(0);
 });
 
 test('In Plaid folds to its title line and opens again', async ({ page }) => {

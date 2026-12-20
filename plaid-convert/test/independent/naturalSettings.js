@@ -1,6 +1,7 @@
 // The real corpora on larc under ~/.plaid_fixtures/realdata (read only,
 // never copied into the repository) and, for each, the plain setup a
-// linguist would choose: one setting per tier name for the whole upload.
+// linguist would choose: one setting per tier (expect.js tierKeyOf) for the
+// whole upload, the tables naming tiers by their row names.
 //
 // One corpus is one upload: a DoReCo language in one format, a repository,
 // a folder of a Zenodo set. Each has a hand-made table of the tiers that
@@ -10,7 +11,7 @@
 // corpus's own `top` choice. Tests may go by names; the import may not.
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { BECOMES as B, tierNameOf } from './expect.js';
+import { BECOMES as B, tierKeyOf, tierNameOf } from './expect.js';
 
 const S = B.SENTENCES;
 const W = B.WORDS;
@@ -349,26 +350,29 @@ const LEVEL_FIELD = {
 };
 
 /**
- * The settings of one corpus from its parsed files: Map<tierName, {becomes, field}>.
- * Every name of every file has a setting.
+ * The settings of one corpus from its parsed files: Map<tier key, {becomes, field}>.
+ * Every tier of every file has a setting.
  */
 export function naturalSettings(corpusId, files) {
   const { table, top, dorecoPs } = tableOf(corpusId);
-  // Per name: whether it has a value, and its parent names by count.
+  // Per key: its row name, whether it has a value, and its parents' keys
+  // by count.
   const names = new Map();
   for (const f of files) {
-    const byId = new Map(f.tiers.map((t) => [t.id, t]));
+    const byId = new Map();
+    for (const t of f.tiers) if (!byId.has(t.id)) byId.set(t.id, t);
     for (const t of f.tiers) {
-      const { name } = tierNameOf(t);
-      if (!names.has(name)) names.set(name, { filled: false, parents: new Map() });
-      const n = names.get(name);
+      const key = tierKeyOf(f, t);
+      if (!names.has(key))
+        names.set(key, { name: tierNameOf(t).name, filled: false, parents: new Map() });
+      const n = names.get(key);
       if (t.annotations.some((a) => String(a.value ?? '').trim())) n.filled = true;
       const p = t.parentRef ? byId.get(t.parentRef) : null;
-      const pn = p ? tierNameOf(p).name : '';
+      const pn = p ? tierKeyOf(f, p) : '';
       n.parents.set(pn, (n.parents.get(pn) ?? 0) + 1);
     }
   }
-  const hasMorphemes = names.get('mb@')?.filled;
+  const hasMorphemes = [...names.values()].some((n) => n.name === 'mb@' && n.filled);
   // A table names a tier as its files name it: the row "x@" of the tiers
   // "x@speaker" by "x" where the table has no "x@".
   const entry = (name) =>
@@ -378,14 +382,15 @@ export function naturalSettings(corpusId, files) {
         ? name.slice(0, -1)
         : null;
   const chosen = new Map();
-  const choose = (name, depth = 0) => {
-    if (chosen.has(name)) return chosen.get(name);
+  const choose = (key, depth = 0) => {
+    if (chosen.has(key)) return chosen.get(key);
+    const name = names.get(key)?.name ?? key;
     let becomes;
     if (entry(name) != null) becomes = table[entry(name)];
     else if (dorecoPs && name === 'ps@' && files.every((f) => f.textGrid)) {
       becomes = hasMorphemes ? OM : OW;
     } else {
-      const n = names.get(name);
+      const n = names.get(key);
       if (!n || !n.filled) becomes = OUT;
       else {
         const [parent] = [...n.parents].sort((x, y) => y[1] - x[1])[0];
@@ -396,10 +401,10 @@ export function naturalSettings(corpusId, files) {
         }
       }
     }
-    chosen.set(name, becomes);
+    chosen.set(key, becomes);
     return becomes;
   };
   const settings = new Map();
-  for (const name of names.keys()) settings.set(name, { becomes: choose(name), field: name });
+  for (const [key, n] of names) settings.set(key, { becomes: choose(key), field: n.name });
   return settings;
 }

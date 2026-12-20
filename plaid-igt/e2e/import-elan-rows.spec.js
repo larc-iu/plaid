@@ -103,7 +103,7 @@ test('a value in no sentence is counted on its row, shown, said in Changes on im
   await expect(menus(page, 'utterance@')).toHaveCount(1);
   await becomes(page, 'utterance@').selectOption('sentences');
   await becomes(page, 'words@').selectOption('words');
-  const row = page.locator('[data-row-key="words@"]');
+  const row = page.locator('[data-row-name="words@"]');
   await expect(row.getByText('1 not imported: in no sentence')).toBeVisible();
   await expect(row.getByText('5 imported')).toBeVisible();
   await row.getByRole('button', { name: 'Show one' }).click();

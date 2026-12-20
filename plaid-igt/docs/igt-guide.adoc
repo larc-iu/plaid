@@ -2114,20 +2114,24 @@ Choose which under **Part-of-speech language** on the review screen.
 The ELAN import then opens inside it.
 In a project you already have, it is **New document → Import from ELAN** on the Documents tab.
 
-**Files** takes the `.eaf` files, TextGrids and subtitle files, and their recordings. Choose all of them at once: one setting holds for a tier name in every file, and one vocabulary is made from all of them.
+**Files** takes the `.eaf` files, TextGrids and subtitle files, and their recordings. Choose all of them at once: one setting holds for a tier in every file, and one vocabulary is made from all of them.
 Each file becomes a new document, also a file imported before.
 The files' header properties, such as an author or a font setting, become document fields unless the box that names them on the Files step is cleared.
 **Import** waits while a recording is converted.
 **Next** opens one screen: on the left **In ELAN**, and on the right the **Assistant** box, when an assistant is chosen, above the **Import** card.
 
 **In ELAN** draws the files as ELAN shows them, one drawing for each structure of tiers.
-Files have one structure when they have the same tiers under the same parent tiers. The drawings are stacked, the structure of the most files first, such as **Structure 1 of 3** with "12 files".
+Files have one structure when they have the same tiers, of the same types, under the same parent tiers. The drawings are stacked, the structure of the most files first, such as **Structure 1 of 3** with "12 files".
 A drawing shows one file of its structure, picked by name in the **File** menu: the tier names down the side, indented under their parent tiers, and the annotations of one sentence in their order. The arrows step through the sentences. Before a tier is set to **Sentences**, the file's top tiers give the sentences drawn.
 A value the import does not take is dimmed, with the reason in its tooltip, and dashed where it is lost.
 
 At the end of each tier's line is its setting.
 A tier whose name has an "@", such as `tx@Ana`, has the setting of the name `tx@`, and its speaker is what follows the last "@". A tier with no "@" has the setting of its whole name, and its speaker is the participant the file declares for it, if any.
-A tier name has one setting for all the files: a change in one drawing shows at once in every drawing with that name. Where a file has several tiers of one name, such as one for each speaker, the first carries the menu and the others show its setting.
+Tiers of one name and one type under tiers of the same names are one tier, with one setting for all the files: a change in one drawing shows at once in every drawing with that tier.
+A tier's type is its ELAN type, such as Symbolic Association, and a top tier has none.
+So `ft` under `tx` and `ft` under `wd` are two tiers with a setting each, and so are an `ft` in Symbolic Association with `tx` and an `ft` Included In `tx`.
+The tiers of each speaker under the tiers of each speaker, such as `ft@Ana` under `tx@Ana` and `ft@Ben` under `tx@Ben`, are one tier.
+Where a file has several tiers that are one tier, such as one for each speaker, the first carries the menu and the others show its setting.
 Under the menu, a line says what the setting imports and what it does not, summed over all the files: how many values are imported, left out, or not imported and why, such as "3 not imported: in no sentence, in a.eaf", and how many were joined with others into one field, such as "4 joined into 2 fields".
 **Show one** beside a reason draws the file and sentence of the first such value in its structure's drawing, with that value outlined.
 
@@ -2194,13 +2198,13 @@ A file whose sentence tier holds only empty annotations becomes a document with 
 
 When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
 With an assistant chosen, **Next** shows a waiting view while the assistant reads the files: the number of files, the line "The assistant is inspecting your files and choosing a place in Plaid for each tier. You will review its choices next.", how far its turn is, and **Stop**, which ends the read and sets nothing.
-The assistant is asked once for the whole batch by tier names, and once more for the names its answer left not chosen.
+The assistant is asked once for the whole batch, tier by tier, and once more for the tiers its answer left not chosen.
 It sets tiers directly. A setting it made carries the assistant's mark, named "Set by assistant", until you change it. A setting you made stays as you made it: the assistant never changes it, and such an answer is counted as kept as you set it.
 Each answer is one message in the box, which never changes afterwards, such as "3 tiers set, 1 kept as you set it." Its triangle opens its settings, one a line.
 A reply typed in the box goes to the assistant, which answers with the settings as they stand. Meanwhile the settings cannot be changed.
 The assistant does not change the files' contents.
 Anything in need of cleaning in its view, such as pause marks standing as words, is listed under **To clean up** when the import is complete, and **Clean up** opens the project's **Assistant** tab with a first message naming it.
-The assistant is sent each tier name, its number of annotations and files, a few of its values, its parent tiers and types, its current setting or "not chosen", what the import does with it now, and the project's field names.
+The assistant is sent each tier's name, the names of the tiers above it, its type, its number of annotations and files, a few of its values, its current setting or "not chosen", what the import does with it now, and the project's field names.
 
 An annotation that ends before or where it starts, or starts before 0, is read without its time, and the import says so.
 

@@ -109,7 +109,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     ...new Set(
       [...tbl.settings]
         .filter(([, s]) => s.becomes === BECOMES.ENTRY)
-        .map(([name, s]) => fieldOf(s, name, options)),
+        .map(([key, s]) => fieldOf(s, key, options)),
     ),
   ];
   const vocab = useImportVocabulary({
@@ -177,11 +177,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   // A row not chosen once chosen hands the focus to the next row not chosen
   // below it, so the few picks of a batch go one after another.
   const chosenFrom = useRef(null);
-  const onSet = (name, value) => {
-    if (!tbl.settings.has(name)) {
+  const onSet = (key, value) => {
+    if (!tbl.settings.has(key)) {
       chosenFrom.current = document.activeElement?.closest?.('[data-row-key]') ?? null;
     }
-    tbl.setName(name, value);
+    tbl.setTier(key, value);
   };
   useEffect(() => {
     const from = chosenFrom.current;
@@ -465,7 +465,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           >
             <p className="text-xs text-muted-foreground">
               {t(
-                '{n, plural, one {Each tier’s setting is at the end of its line.} other {One drawing for each structure of tiers. A tier name has one setting in all # files.}}',
+                '{n, plural, one {Each tier’s setting is at the end of its line.} other {One drawing for each structure of tiers. Tiers of the same name and type under the same tiers share one setting in all # files.}}',
                 { n: tbl.files.length },
               )}
             </p>

@@ -2,7 +2,7 @@
 // Nothing here decides where a value goes. Pure.
 
 import { LOST } from './outcomes.js';
-import { BECOMES as B, tierName } from './settings.js';
+import { BECOMES as B, tierKeys } from './settings.js';
 import { message } from '../../../messages.js';
 
 const tallyOf = () => ({
@@ -53,7 +53,7 @@ const count = (t, o) => {
 };
 
 /**
- * The outcomes summed: in all, by tier name and by file, each a tally
+ * The outcomes summed: in all, by tier key (settings.js tierKeys) and by file, each a tally
  * `{annotations, imported, lost, to: {destination: n}, why: {reason: n},
  * files, whyFiles, first, fromWords, firstFromWords, wordTimes,
  * morphemeTimes}`: `files` the names of the files it has outcomes in, in
@@ -65,19 +65,19 @@ const count = (t, o) => {
  */
 export function countsOf(outcomes) {
   const all = tallyOf();
-  const byName = new Map();
+  const byKey = new Map();
   const byFile = new Map();
   for (const o of outcomes) {
     count(all, o);
     for (const [map, key] of [
-      [byName, o.name],
+      [byKey, o.key],
       [byFile, o.file],
     ]) {
       if (!map.has(key)) map.set(key, tallyOf());
       count(map.get(key), o);
     }
   }
-  return { all, byName, byFile };
+  return { all, byKey, byFile };
 }
 
 /** The reasons a row says, in this order: every reason a set row can have. */
@@ -117,7 +117,9 @@ export function rowLine(tally, setting) {
  */
 export const filesWithoutSentences = (files, settings) =>
   files
-    .filter((f) => !f.tiers.some((t) => settings.get(tierName(t).name)?.becomes === B.SENTENCES))
+    .filter(
+      (f) => ![...tierKeys(f).values()].some((key) => settings.get(key)?.becomes === B.SENTENCES),
+    )
     .map((f) => f.fileName);
 
 // At most this many file names in a line, then how many more.

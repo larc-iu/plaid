@@ -60,7 +60,7 @@ const settingLine = (x) => {
   const named = NAMED.has(x.becomes) && x.field;
   if (x.from != null && x.from.becomes !== x.becomes) {
     const values = {
-      tier: x.name,
+      tier: x.key,
       from: becomesLabel(x.from.becomes),
       becomes: becomesLabel(x.becomes),
     };
@@ -70,11 +70,11 @@ const settingLine = (x) => {
   }
   return named
     ? t('{tier} → {becomes} ({name})', {
-        tier: x.name,
+        tier: x.key,
         becomes: becomesLabel(x.becomes),
         name: x.field,
       })
-    : t('{tier} → {becomes}', { tier: x.name, becomes: becomesLabel(x.becomes) });
+    : t('{tier} → {becomes}', { tier: x.key, becomes: becomesLabel(x.becomes) });
 };
 
 /**
@@ -100,7 +100,7 @@ const TurnMessage = ({ m }) => {
     ...m.set.map(settingLine),
     ...m.kept.map((tier) => t('{tier}: kept as you set it', { tier })),
     ...m.noChoice.map((y) =>
-      t('{tier}: the choice “{gave}” does not exist, not set', { tier: y.name, gave: y.gave }),
+      t('{tier}: the choice “{gave}” does not exist, not set', { tier: y.key, gave: y.gave }),
     ),
   ];
   // The assistant's sentence whenever it gave one (RP38 M5: a reply that set

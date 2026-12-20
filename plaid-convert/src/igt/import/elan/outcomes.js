@@ -4,7 +4,7 @@
 // count is a sum over it (counts.js). Nothing else decides. Pure.
 //
 // An outcome is plain data, built once:
-//   { file, tier, name, speaker, ann, value,
+//   { file, tier, key, name, speaker, ann, value,
 //     to:   'sentence' | 'word' | 'morpheme' | 'sentenceField' | 'wordField'
 //           | 'morphemeField' | 'document' | null,
 //     unit: for a sentence its own id, for a word, morpheme or field value
@@ -17,8 +17,10 @@
 //           which are not kept,
 //     field, joined: field values only, the field it fills and how many
 //           values of that unit fill it, joined into one }
+// `key` is the tier's key (settings.js tierKeys), which its setting is
+// found by, `name` its row name.
 
-import { BECOMES as B, KIND, fieldOf, tierName } from './settings.js';
+import { BECOMES as B, KIND, fieldOf, tierKey, tierName } from './settings.js';
 import { linkParents, placeAmong, timesOf } from './place.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { SPACES, formsOf, placesExactly } from './sentenceText.js';
@@ -76,7 +78,7 @@ export const inOrder = (anns) =>
     : anns;
 
 /**
- * Every outcome of `files` under `settings` (Map of tier name to
+ * Every outcome of `files` under `settings` (Map of tier key to
  * `{becomes, field}`), files in order, then tiers and annotations in file
  * order. `options.glossField` is the field Glosses fill.
  */
@@ -85,10 +87,10 @@ export const outcomesOf = (files, settings, options = {}) =>
 
 /** The outcomes of one file, which depend on that file and the settings alone. */
 export function outcomesOfFile(file, settings, options = {}) {
-  const tiers = file.tiers.map((tier) => ({ tier, ...tierName(tier) }));
+  const tiers = file.tiers.map((tier) => ({ tier, key: tierKey(file, tier), ...tierName(tier) }));
   // Where two or more tiers set to Sentences in the file have no speaker,
   // each one's sentences are its own: the tier's name is their speaker.
-  const bare = tiers.filter((t) => !t.speaker && settings.get(t.name)?.becomes === B.SENTENCES);
+  const bare = tiers.filter((t) => !t.speaker && settings.get(t.key)?.becomes === B.SENTENCES);
   if (bare.length > 1) for (const t of bare) t.speaker = t.name;
   const byId = new Map();
   const tierOf = new Map();
@@ -106,6 +108,7 @@ export function outcomesOfFile(file, settings, options = {}) {
     decided.set(a, {
       file: file.fileName,
       tier: t.tier.id,
+      key: t.key,
       name: t.name,
       speaker: t.speaker,
       ann: a.id,
@@ -121,7 +124,7 @@ export function outcomesOfFile(file, settings, options = {}) {
   // values are decided at once, the rest wait for their step.
   const pending = new Map(Object.keys(KIND).map((k) => [k, []]));
   for (const t of tiers) {
-    const s = settings.get(t.name);
+    const s = settings.get(t.key);
     for (const a of t.tier.annotations) {
       const blank = isBlank(a);
       if (!s || (s.becomes !== B.OUT && !KIND[s.becomes]))
@@ -164,7 +167,7 @@ export function outcomesOfFile(file, settings, options = {}) {
     const seen = new Set([a]);
     for (let p = parentOf.get(a); p && !seen.has(p); p = parentOf.get(p)) {
       seen.add(p);
-      if (settings.get(tierOf.get(p).name)?.becomes === UNIT_SETTING[level])
+      if (settings.get(tierOf.get(p).key)?.becomes === UNIT_SETTING[level])
         return levelOf.get(p) === level ? { unit: p } : { why: 'noUnit' };
     }
     const times = linkedTimesOf(a);
@@ -240,13 +243,13 @@ export function outcomesOfFile(file, settings, options = {}) {
   for (const [unit, list] of valuesOn) {
     const fields = new Map();
     for (const a of list) {
-      const { name } = tierOf.get(a);
-      add(fields, fieldOf(settings.get(name), name, options), a);
+      const { key, name } = tierOf.get(a);
+      add(fields, fieldOf(settings.get(key), name, options), a);
     }
     for (const [field, values] of fields) {
       const length = values.reduce((n, a) => n + String(a.value).trim().length + 1, -1);
       for (const a of values) {
-        const { to } = KIND[settings.get(tierOf.get(a).name).becomes];
+        const { to } = KIND[settings.get(tierOf.get(a).key).becomes];
         if (length > METADATA_STRING_LENGTH) decide(a, null, { why: 'tooLong' });
         else decide(a, to, { unit: unit === file ? null : unit.id, field, joined: values.length });
       }

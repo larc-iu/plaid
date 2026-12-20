@@ -158,8 +158,12 @@ group('an answer not on offer is refused in a sentence', () => {
     refuses('eaf', { roles: { value: { nope: 'word' } } }, /there is no "nope"/));
   it('a setting that is not a setting', () =>
     refuses('eaf', { roles: { value: { A: 'gloss' } } }, /"gloss" for "A"/));
-  it('a tier by an old row key, naming the tier names', () =>
-    refuses('eaf', { roles: { value: { ':utterance': 'sentences' } } }, /there are "A", "wd@"/));
+  it('a tier by an old row key, naming the tiers', () =>
+    refuses(
+      'eaf',
+      { roles: { value: { ':utterance': 'sentences' } } },
+      /there are "A", "A > wd@ \(Symbolic_Subdivision\)"/,
+    ));
   it('a number out of range', () =>
     refuses('lexicon', { skip: { value: 99 } }, /not a whole number from 0 to/));
   it('true or false that is neither', () =>
@@ -174,11 +178,17 @@ group('an answer not on offer is refused in a sentence', () => {
   });
 });
 
+// The tiers of the made-up .eaf by their keys (settings.js tierKeys).
+const WD = 'A > wd@ (Symbolic_Subdivision)';
+const MB = 'A > wd@ > mb@ (Symbolic_Subdivision)';
+const GE = 'A > wd@ > mb@ > ge@ (Symbolic_Association)';
+const FT = 'A > ft@ (Symbolic_Association)';
+
 group('tiers nothing in the files sets', () => {
-  it('eaf: describes each tier name not chosen, offering every setting, and converts none until answered', async () => {
+  it('eaf: describes each tier not chosen, by its path, offering every setting, and converts none until answered', async () => {
     const files = ALL().eaf;
     const described = await describe(files, { from: 'eaf' });
-    const names = ['A', 'wd@', 'mb@', 'ge@', 'ft@'];
+    const names = ['A', WD, MB, GE, FT];
     // No suggestion: every tier not chosen, every setting offered.
     expect(described.choices.roles.value).toEqual(Object.fromEntries(names.map((k) => [k, null])));
     for (const item of described.choices.roles.items) {
@@ -187,19 +197,19 @@ group('tiers nothing in the files sets', () => {
     // One plain problem naming every tier still to choose, and how to answer.
     expect(described.problems).toHaveLength(1);
     for (const k of names) expect(described.problems[0]).toContain(JSON.stringify(k));
-    expect(described.problems[0]).toContain('{"roles": {"value": {"<tier name>": "<setting>"}}}');
+    expect(described.problems[0]).toContain('{"roles": {"value": {"<tier>": "<setting>"}}}');
     await expect(convert(files, { from: 'eaf', to: 'plaintext' })).rejects.toThrow(
-      /Choose what each of these tiers becomes.*\n {2}"A"\n.*\n {2}"ft@"$/s,
+      /Choose what each of these tiers becomes.*\n {2}"A"\n.*\n {2}"A > ft@ \(Symbolic_Association\)"$/s,
     );
     // The sentences, words and morphemes answered, the presets set the rest.
     const after = await describe(files, { from: 'eaf', choices: answered('eaf') });
     expect(after.problems).toEqual([]);
     expect(after.choices.roles.value).toEqual({
       A: BECOMES.SENTENCES,
-      'wd@': BECOMES.WORDS,
-      'mb@': BECOMES.MORPHEMES,
-      'ge@': BECOMES.ON_MORPHEME,
-      'ft@': BECOMES.ON_SENTENCE,
+      [WD]: BECOMES.WORDS,
+      [MB]: BECOMES.MORPHEMES,
+      [GE]: BECOMES.ON_MORPHEME,
+      [FT]: BECOMES.ON_SENTENCE,
     });
   });
 
@@ -211,21 +221,22 @@ group('tiers nothing in the files sets', () => {
     const after = await describe(files, { from: 'eaf', choices: back });
     const waiting = {
       A: BECOMES.SENTENCES,
-      'wd@': null,
-      'mb@': null,
-      'ge@': null,
-      'ft@': BECOMES.ON_SENTENCE,
+      [WD]: null,
+      [MB]: null,
+      [GE]: null,
+      [FT]: BECOMES.ON_SENTENCE,
     };
     expect(after.choices.roles.value).toEqual(waiting);
-    expect(after.problems[0]).toContain('"wd@"');
+    expect(after.problems[0]).toContain(JSON.stringify(WD));
     const again = await describe(files, { from: 'eaf', choices: after.choices });
     expect(again.choices.roles.value).toEqual(waiting);
-    // The words and morphemes answered: the gloss tier is on every
-    // morpheme, as the presets set it.
-    const done = changed(again, { roles: { 'wd@': BECOMES.WORDS, 'mb@': BECOMES.MORPHEMES } });
+    // The words and morphemes answered, the words by the bare name of the
+    // one tier of that name: the gloss tier is on every morpheme, as the
+    // presets set it.
+    const done = changed(again, { roles: { 'wd@': BECOMES.WORDS, [MB]: BECOMES.MORPHEMES } });
     const last = await describe(files, { from: 'eaf', choices: done });
     expect(last.problems).toEqual([]);
-    expect(last.choices.roles.value['ge@']).toBe(BECOMES.ON_MORPHEME);
+    expect(last.choices.roles.value[GE]).toBe(BECOMES.ON_MORPHEME);
     const out = await convert(files, { from: 'eaf', to: 'plaintext', choices: done });
     expect(textOf(out)).toMatch(/\S/);
   });

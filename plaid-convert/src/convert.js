@@ -224,7 +224,7 @@ export async function readBackChoices(from, files, choices, mint) {
   const answer = async (given, roleOf) => {
     const { roles } = (await describe(files, { from, choices: given, mint })).choices;
     const answers = roles.items
-      .map((i) => [i.key, roleOf(i, roles.value[i.key], roles.value[i.about.parent])])
+      .map((i) => [i.key, roleOf(i, roles.value[i.key], roles.value[i.about.parentKey])])
       .filter(([, role]) => role);
     if (!answers.length) return given;
     return {

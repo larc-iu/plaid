@@ -1,5 +1,5 @@
 // The independent checker's own answer: from one parsed file (readEaf or
-// readTextGrid, never changed) and the settings (one per tier name), the
+// readTextGrid, never changed) and the settings (one per tier, by key), the
 // outcome every annotation of the file must have, written from the rules
 // in docs/elan-wizard/REBUILD.md, REBUILD-DESIGN.md sections A and B, and
 // the owner's rulings at the end of CONTRACT.md. It shares no code with the
@@ -75,7 +75,37 @@ export function tierNameOf(tier) {
   return { name: id, speaker: declared };
 }
 
-/** The setting of a name: a Map or a plain object, `{becomes, field}` or a bare string. */
+/**
+ * The key of a tier, by the owner's ruling of 2026-12-20 (evening) on
+ * what the same tier means: tiers are the same tier, with one setting,
+ * where they have the same row name (tierNameOf), the same link type to
+ * their parent (the ELAN constraint of the tier's linguistic type, none for
+ * a top tier, a TextGrid or subtitle tier) and the same chain of row names
+ * of their ancestors up to the root. Written as the import writes it: the
+ * row names from the root down to the tier joined by " > ", then the link
+ * type in brackets where there is one. A parent reference naming no tier
+ * of the file makes a top tier.
+ */
+export function tierKeyOf(file, tier) {
+  const parentOf = (t) => {
+    if (!t.parentRef) return null;
+    for (const x of file.tiers) if (x.id === t.parentRef) return x;
+    return null;
+  };
+  const names = [];
+  const seen = [];
+  let cur = tier;
+  while (cur && !seen.includes(cur)) {
+    seen.push(cur);
+    names.unshift(tierNameOf(cur).name);
+    cur = parentOf(cur);
+  }
+  const parent = parentOf(tier);
+  const type = parent ? (file.linguisticTypes?.[tier.typeRef]?.constraint ?? null) : null;
+  return names.join(' > ') + (type ? ` (${type})` : '');
+}
+
+/** The setting of a key: a Map or a plain object, `{becomes, field}` or a bare string. */
 export function settingOf(settings, name) {
   let s;
   if (settings instanceof Map) s = settings.get(name);
@@ -88,7 +118,7 @@ export function settingOf(settings, name) {
 /**
  * Every annotation of one file and its outcome, in file order (tiers, then
  * annotations), blank ones included. An outcome:
- *   {file, tier, name, speaker, ann, blank, to, unit, why, text, ownTimes, undecided}
+ *   {file, tier, name, key, speaker, ann, blank, to, unit, why, text, ownTimes, undecided}
  * `unit` is the annotation id of the sentence, word or morpheme it is or
  * sits on. `undecided` is null, or a short description and then `to`,
  * `unit` and `why` are all null.
@@ -99,17 +129,18 @@ export function expectOutcomes(file, settings, options = {}) {
   const limit = options.fieldLimit ?? FIELD_LIMIT;
   const glossField = options.glossField ?? 'Gloss';
 
-  // The tiers, each with its name, speaker and setting.
+  // The tiers, each with its name, key, speaker and setting.
   const tiers = file.tiers.map((tier) => {
     const { name, speaker } = tierNameOf(tier);
-    const s = settingOf(settings, name);
+    const key = tierKeyOf(file, tier);
+    const s = settingOf(settings, key);
     const becomes = s ? s.becomes : null;
     if (becomes != null && !Object.values(BECOMES).includes(becomes)) {
-      throw new Error(`unknown setting for ${name}: ${becomes}`);
+      throw new Error(`unknown setting for ${key}: ${becomes}`);
     }
     let field = s?.field ?? name;
     if (becomes === BECOMES.GLOSSES) field = glossField;
-    return { tier, name, speaker, becomes, field };
+    return { tier, name, key, speaker, becomes, field };
   });
   // The speaker of sentences from tiers with none (same rulings): where
   // two or more tiers set to Sentences in the file have no speaker, each
@@ -438,6 +469,7 @@ export function expectOutcomes(file, settings, options = {}) {
         file: file.fileName,
         tier: t.tier.id,
         name: t.name,
+        key: t.key,
         speaker: t.speaker,
         ann: a.id,
         blank: blank(a),

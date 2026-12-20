@@ -98,12 +98,12 @@ const ALL = Object.values(B);
 // A random choice of settings, most often the sentences on tx, the words
 // on wd and the morphemes on mb, so that each reason comes up.
 const LIKELY = { 'tx@': B.SENTENCES, 'wd@': B.WORDS, 'mb@': B.MORPHEMES };
-const random = (rand, names) => {
+const random = (rand, summary) => {
   const chosen = new Map();
-  for (const name of names) {
+  for (const { key, name } of summary) {
     if (rand(4) === 0) continue;
     const becomes = LIKELY[name] && rand(3) ? LIKELY[name] : ALL[rand(ALL.length)];
-    chosen.set(name, NAMED.has(becomes) ? { becomes, field: rand(2) ? name : 'F' } : { becomes });
+    chosen.set(key, NAMED.has(becomes) ? { becomes, field: rand(2) ? name : 'F' } : { becomes });
   }
   return chosen;
 };
@@ -126,9 +126,8 @@ describe('every number on the import screen', () => {
       return Math.floor((seed / 2 ** 31) * n);
     };
     const summary = tierSummary(FILES);
-    const names = summary.map((n) => n.name);
     for (let round = 0; round < 300; round += 1) {
-      const settings = withPresets(FILES, random(rand, names));
+      const settings = withPresets(FILES, random(rand, summary));
       const build = buildFromOutcomes(FILES, settings);
       const { outcomes } = build;
       const counts = countsOf(outcomes);
@@ -137,8 +136,8 @@ describe('every number on the import screen', () => {
       expect(outcomes).toHaveLength(annotations);
       // Each row: its values, those imported and those not, by reason.
       for (const n of summary) {
-        const c = counts.byName.get(n.name) ?? { annotations: 0, imported: 0, why: {}, to: {} };
-        const mine = outcomes.filter((o) => o.name === n.name);
+        const c = counts.byKey.get(n.key) ?? { annotations: 0, imported: 0, why: {}, to: {} };
+        const mine = outcomes.filter((o) => o.key === n.key);
         expect(c.annotations).toBe(n.annotations);
         expect(c.annotations).toBe(mine.length);
         expect(c.imported).toBe(mine.filter((o) => o.to).length);
@@ -148,13 +147,13 @@ describe('every number on the import screen', () => {
         // What the row shows adds up: its values are those imported plus
         // each reason it names, so no reason goes unsaid (RP37 M1, which
         // the sums over every reason above could not see).
-        const line = rowLine(c, settings.get(n.name));
+        const line = rowLine(c, settings.get(n.key));
         expect(line.values).toBe(mine.filter((o) => o.why !== 'empty').length);
         if (line.imported != null) {
           expect(line.imported + line.notImported.reduce((a, x) => a + x.n, 0)).toBe(line.values);
           for (const o of mine)
             if (!o.to && o.why !== 'empty') expect(ROW_REASONS).toContain(o.why);
-        } else if (!settings.get(n.name)) expect(line.values).toBe(n.filled);
+        } else if (!settings.get(n.key)) expect(line.values).toBe(n.filled);
         // The values it says are joined: those sharing a field of a unit.
         expect(c.joined ?? 0).toBe(mine.filter((o) => o.unit && o.joined > 1).length);
       }
