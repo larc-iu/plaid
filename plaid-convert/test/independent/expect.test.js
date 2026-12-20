@@ -160,16 +160,36 @@ describe('placement by times', () => {
     expect(brief(expectOutcomes(f, set)).v).toBe('noUnit');
   });
 
-  it("a value whose midpoint is on a unit's edge is undecided", () => {
+  it("a midpoint on a unit's end is inside it, on its start outside (start, end]", () => {
     const f = two([{ id: 'v', b: 800, e: 1200, v: 'x' }]);
-    const o = expectOutcomes(f, set).find((x) => x.ann === 'v');
-    expect(o.undecided).toMatch(/midpoint is on a unit's edge/);
+    expect(brief(expectOutcomes(f, set)).v).toBe('sentenceField s1');
   });
 
-  it("a unit's midpoint on the value's edge is undecided", () => {
+  it("a unit's midpoint on the value's start is not held, on its end it is", () => {
+    // s1's midpoint 500 on the start: held only s2's 1500, so not over.
     const f = two([{ id: 'v', b: 500, e: 1600, v: 'x' }]);
-    const o = expectOutcomes(f, set).find((x) => x.ann === 'v');
-    expect(o.undecided).toMatch(/midpoint is on its own edge/);
+    expect(brief(expectOutcomes(f, set)).v).toBe('sentenceField s2');
+    // s1's midpoint 500 on the end, s2's 1500 inside: over.
+    const g = two([
+      { id: 'v', b: 100, e: 500, v: 'x' },
+      { id: 'w', b: 400, e: 1500, v: 'y' },
+    ]);
+    expect(brief(expectOutcomes(g, set))).toMatchObject({ v: 'sentenceField s1', w: 'over' });
+  });
+
+  it('of two units holding the midpoint, the shortest, then the earliest start', () => {
+    const f = eaf({
+      tiers: [
+        { id: 'tx@A', anns: [{ id: 'a1', b: 0, e: 2000, v: 'one' }] },
+        { id: 'tx@B', anns: [{ id: 'b1', b: 500, e: 2500, v: 'two' }] },
+        { id: 'tx@C', anns: [{ id: 'c1', b: 0, e: 2000, v: 'three' }] },
+        { id: 'tr', anns: [{ id: 'v', b: 1100, e: 1300, v: 'x' }] },
+      ],
+    });
+    // a1 and c1 tie on length and start: the first in tier order.
+    expect(brief(expectOutcomes(f, settings({ tx: B.SENTENCES, tr: B.ON_SENTENCE }))).v).toBe(
+      'sentenceField a1',
+    );
   });
 });
 
@@ -255,7 +275,7 @@ describe('points (TextGrid)', () => {
       ],
     },
   ]);
-  it('a point is in the interval holding it, on a boundary the one ending there', () => {
+  it('a point is in the interval holding it in (start, end]', () => {
     // a1, a2 the sentences, a3 to a7 the points
     expect(brief(expectOutcomes(f, settings({ tx: B.SENTENCES, p: B.ON_SENTENCE })))).toEqual({
       a1: 'sentence a1',
@@ -263,7 +283,7 @@ describe('points (TextGrid)', () => {
       a3: 'sentenceField a1',
       a4: 'sentenceField a1',
       a5: 'sentenceField a2',
-      a6: 'sentenceField a1',
+      a6: 'noUnit',
       a7: 'noUnit',
     });
   });
@@ -307,7 +327,7 @@ describe('parent links', () => {
     ],
   });
 
-  it('follow the links, a link to a unit of another level or to nothing is in no unit', () => {
+  it('follow the links past a unit of another level, then the times, a link to nothing is in none', () => {
     const s = settings({
       tx: B.SENTENCES,
       wd: B.WORDS,
@@ -326,7 +346,9 @@ describe('parent links', () => {
       m3: 'sameAsWord',
       g1: 'morphemeField m1',
       g2: 'morphemeField m2',
-      p1: 'noUnit',
+      // climbs past w1 and s1, then by its times (s1's) the morphemes all
+      // on those very times: the first in file order
+      p1: 'morphemeField m1',
       f1: 'sentenceField s1',
       x1: 'noUnit',
     });
@@ -355,6 +377,28 @@ describe('parent links', () => {
       w1: 'notChosen',
       g1: 'notChosen',
     });
+  });
+});
+
+describe('two tiers of one level', () => {
+  it('a Words tier under a Words tier is words too, each in a sentence', () => {
+    const f = eaf({
+      tiers: [
+        { id: 'tx', anns: [{ id: 's1', b: 0, e: 1000, v: 'ab' }] },
+        { id: 'wd', type: 'ssub', parent: 'tx', anns: [{ id: 'w1', ref: 's1', v: 'ab' }] },
+        {
+          id: 'wd2',
+          type: 'ssub',
+          parent: 'wd',
+          anns: [
+            { id: 'v1', ref: 'w1', v: 'a' },
+            { id: 'v2', ref: 'w1', v: 'b' },
+          ],
+        },
+      ],
+    });
+    const o = expectOutcomes(f, settings({ tx: B.SENTENCES, wd: B.WORDS, wd2: B.WORDS }));
+    expect(brief(o)).toEqual({ s1: 'sentence s1', w1: 'word s1', v1: 'word s1', v2: 'word s1' });
   });
 });
 
@@ -485,7 +529,7 @@ describe('the time fallback', () => {
     });
   });
 
-  it('linked under a non-unit, then a unit, where link and times disagree, is undecided', () => {
+  it('a chain that reaches no unit of the level needed is placed by its times', () => {
     const f = eaf({
       tiers: [
         { id: 'tx', anns: [{ id: 's1', b: 0, e: 1000, v: 'a b' }] },
@@ -503,9 +547,7 @@ describe('the time fallback', () => {
       ],
     });
     const s = settings({ tx: B.SENTENCES, wd: B.WORDS, note: B.LEAVE_OUT, x: B.ON_WORD });
-    const o = expectOutcomes(f, s).find((y) => y.ann === 'x1');
-    expect(o.undecided).toMatch(/link gives noUnit, the times give a unit/);
-    // Where both agree it is decided: on the sentence by link and by times.
+    expect(brief(expectOutcomes(f, s)).x1).toBe('wordField w1');
     const agree = settings({ tx: B.SENTENCES, wd: B.WORDS, note: B.LEAVE_OUT, x: B.ON_SENTENCE });
     expect(brief(expectOutcomes(f, agree)).x1).toBe('sentenceField s1');
   });
@@ -594,7 +636,7 @@ describe('sentences', () => {
       s1: 'sentence s1',
       f1: 'sentence f1',
       c1: 'sentenceField s1',
-      c2: 'undecided',
+      c2: 'sentenceField s1',
     });
   });
 });
@@ -646,6 +688,19 @@ describe('fields', () => {
       v3: 'tooLong',
       v4: 'tooLong',
     });
+  });
+
+  it('counts characters in UTF-16 units, as the server does', () => {
+    const f = eaf({
+      tiers: [
+        { id: 'tx', anns: [{ id: 's1', b: 0, e: 1000, v: 'a' }] },
+        // 5,121 code points, 10,242 UTF-16 units
+        { id: 'tr', anns: [{ id: 'v1', b: 0, e: 1000, v: '\u{1F600}'.repeat(5121) }] },
+      ],
+    });
+    expect(brief(expectOutcomes(f, settings({ tx: B.SENTENCES, tr: B.ON_SENTENCE }))).v1).toBe(
+      'tooLong',
+    );
   });
 
   it('a tier named __proto__ or constructor is a tier like any other', () => {

@@ -5,11 +5,10 @@
 // the owner's rulings at the end of CONTRACT.md. It shares no code with the
 // import: brute force, one plain loop per rule.
 //
-// Where the documents leave a case open, the outcome is `undecided` with a
-// short description and no destination or reason. The checker then does not
-// compare that annotation. A case is open when two plain readings of the
-// written rules give different outcomes for it: each reading is computed and
-// the outcome is decided only where they agree.
+// The edge rulings at the end of REBUILD.md decide the cases the checker
+// first left open. Where the documents still leave a case open, the outcome
+// is `undecided` with a short description and no destination or reason, and
+// the checker does not compare that annotation.
 
 /** The 12 settings, by the words of REBUILD-DESIGN.md. A name absent is not chosen. */
 export const BECOMES = Object.freeze({
@@ -87,8 +86,6 @@ export function settingOf(settings, name) {
   return { becomes: s.becomes ?? null, field: s.field ?? null };
 }
 
-const codePoints = (s) => [...s].length;
-
 /**
  * Every annotation of one file and its outcome, in file order (tiers, then
  * annotations), blank ones included. An outcome:
@@ -149,9 +146,41 @@ export function expectOutcomes(file, settings, options = {}) {
     return null;
   };
 
-  // The link parent: the annotation a reference names, or for a timed
+  // Placement among units by times, the one function of REBUILD.md and its
+  // edge rulings. A unit holds the instants in (start, end]. In order: the
+  // units counted are the value's own speaker's where that speaker has units
+  // here, else all (rule P). A unit on the very times of the value, the
+  // first in file order. A value holding the midpoints of two or more units
+  // is over. Else the unit holding the value's midpoint, the shortest, then
+  // the earliest start, then the first in file order. Else in another
+  // speaker's unit, or in none.
+  // `units`: [{ann, speaker, b, e}] in file order. Returns {unit} or {why}.
+  const placeAmong = (t, speaker, units) => {
+    const own = speaker !== '' && units.some((u) => u.speaker === speaker);
+    const counted = own ? units.filter((u) => u.speaker === speaker) : units;
+    const exact = counted.find((u) => u.b === t[0] && u.e === t[1]);
+    if (exact) return { unit: exact };
+    const mids = counted.filter((u) => {
+      const um2 = u.b + u.e;
+      return 2 * t[0] < um2 && um2 <= 2 * t[1];
+    });
+    if (mids.length >= 2) return { why: 'over' };
+    const m2 = t[0] + t[1];
+    const holds = (u) => 2 * u.b < m2 && m2 <= 2 * u.e;
+    const h = counted.filter(holds);
+    if (h.length) {
+      const sorted = [...h].sort((x, y) => x.e - x.b - (y.e - y.b) || x.b - y.b);
+      return { unit: sorted[0] };
+    }
+    if (own && units.some((u) => u.speaker !== speaker && holds(u))) return { why: 'otherSpeaker' };
+    return { why: 'noUnit' };
+  };
+
+  // The link parent: the annotation a reference names. For a timed
   // annotation on a tier with a parent tier, the parent tier's annotation
-  // holding its midpoint, else the one whose time slots hold its slots.
+  // the same placement function gives (edge ruling 4), none when it gives
+  // none. For an untimed one, the parent annotation whose time slots hold
+  // its slots.
   const linkParent = (a) => {
     if (a.kind === 'ref') return { parent: byId.get(a.ref) ?? null };
     const t = tierOf.get(a);
@@ -160,22 +189,13 @@ export function expectOutcomes(file, settings, options = {}) {
     if (!pt) return { parent: null };
     const own = ownTimes(a);
     if (own) {
-      const m2 = own[0] + own[1];
-      const inside = pt.tier.annotations.filter((p) => {
+      const units = [];
+      for (const p of pt.tier.annotations) {
         const pt2 = ownTimes(p);
-        return pt2 && 2 * pt2[0] < m2 && m2 < 2 * pt2[1];
-      });
-      if (inside.length === 1) return { parent: inside[0] };
-      if (inside.length > 1) {
-        return { undecided: 'its midpoint is inside two annotations of its parent tier' };
+        if (pt2) units.push({ ann: p, speaker: pt.speaker, b: pt2[0], e: pt2[1] });
       }
-      const edge = pt.tier.annotations.filter((p) => {
-        const pt2 = ownTimes(p);
-        return pt2 && (2 * pt2[0] === m2 || 2 * pt2[1] === m2);
-      });
-      if (edge.length) {
-        return { undecided: 'its midpoint is on the edge of an annotation of its parent tier' };
-      }
+      const r = placeAmong(own, t.speaker, units);
+      return { parent: r.unit ? r.unit.ann : null };
     }
     if (a.slotIndex == null || a.endSlotIndex == null) return { parent: null };
     const bySlot = pt.tier.annotations.filter(
@@ -187,7 +207,9 @@ export function expectOutcomes(file, settings, options = {}) {
     );
     if (bySlot.length === 1) return { parent: bySlot[0] };
     if (bySlot.length > 1) {
-      return { undecided: 'its time slots are inside two annotations of its parent tier' };
+      return {
+        undecided: 'untimed, and its time slots are inside two annotations of its parent tier',
+      };
     }
     return { parent: null };
   };
@@ -197,42 +219,29 @@ export function expectOutcomes(file, settings, options = {}) {
   const wordUnits = new Set();
   const morphemeUnits = new Set();
 
-  // The level of an annotation met on a climb, at a step of the order of
-  // REBUILD-DESIGN.md A5: 'sentence', 'word', 'morpheme', null when it is
-  // not a unit, 'unknown' when the step cannot know yet.
-  const levelOf = (p, step) => {
-    const b = tierOf.get(p).becomes;
-    if (b === BECOMES.SENTENCES) {
-      if (step === 'words') return 'sentence';
-      return sentenceUnits.has(p) ? 'sentence' : null;
+  // Is this annotation a unit of the level, at a step of the order of
+  // REBUILD-DESIGN.md A5? While words are placed, every annotation of a
+  // Sentences tier is a provisional sentence.
+  const isUnit = (p, level, step) => {
+    if (level === 'sentence') {
+      return step === 'words' ? tierOf.get(p).becomes === BECOMES.SENTENCES : sentenceUnits.has(p);
     }
-    if (b === BECOMES.WORDS) {
-      if (step === 'words') return 'unknown';
-      return wordUnits.has(p) ? 'word' : null;
-    }
-    if (b === BECOMES.MORPHEMES) {
-      if (step !== 'fields') return 'unknown';
-      return morphemeUnits.has(p) ? 'morpheme' : null;
-    }
-    return null;
+    if (level === 'word') return wordUnits.has(p);
+    return morphemeUnits.has(p);
   };
 
-  const climb = (a, step) => {
+  // Edge ruling 1: climb the links until a unit of the level needed. Any
+  // other annotation, a unit of another level too, is passed.
+  const climb = (a, level, step) => {
     const seen = new Set([a]);
     let cur = a;
-    let passed = false;
     for (;;) {
       const lp = linkParent(cur);
       if (lp.undecided) return { undecided: lp.undecided };
       const p = lp.parent;
-      if (!p || seen.has(p)) return { unit: null, passed };
+      if (!p || seen.has(p)) return { unit: null };
       seen.add(p);
-      const level = levelOf(p, step);
-      if (level === 'unknown') {
-        return { undecided: 'linked under a tier of words or morphemes not yet placed' };
-      }
-      if (level) return { unit: p, level, passed };
-      passed = true;
+      if (isUnit(p, level, step)) return { unit: p };
       cur = p;
     }
   };
@@ -247,12 +256,7 @@ export function expectOutcomes(file, settings, options = {}) {
     unitsCache.set(key, list);
     for (const t of tiers) {
       for (const a of t.tier.annotations) {
-        let is;
-        if (level === 'sentence') {
-          is = step === 'words' ? t.becomes === BECOMES.SENTENCES : sentenceUnits.has(a);
-        } else if (level === 'word') is = wordUnits.has(a);
-        else is = morphemeUnits.has(a);
-        if (!is) continue;
+        if (!isUnit(a, level, step)) continue;
         const tt = timesOf(a);
         if (tt) list.push({ ann: a, speaker: t.speaker, b: tt[0], e: tt[1] });
       }
@@ -260,116 +264,16 @@ export function expectOutcomes(file, settings, options = {}) {
     return list;
   };
 
-  // One reading of placement among units by times. `mid` is how a midpoint
-  // on a unit's edge is read ('point': the point rule, a unit ending there
-  // first; 'startOpen': [begin, end)). `over` is whether a unit's midpoint on
-  // the value's own edge is held ('inclusive') or not ('strict').
-  const amongOne = (t, { own, counted, others }, dest, mid, over) => {
-    const exact = counted.find((u) => u.b === t[0] && u.e === t[1]);
-    if (exact) return { to: dest, unit: exact.ann.id };
-    const mids = counted.filter((u) => {
-      const um2 = u.b + u.e;
-      return over === 'inclusive'
-        ? 2 * t[0] <= um2 && um2 <= 2 * t[1]
-        : 2 * t[0] < um2 && um2 < 2 * t[1];
-    });
-    if (mids.length >= 2) return { why: 'over' };
-    const m2 = t[0] + t[1];
-    const holders = (list) => {
-      if (mid === 'startOpen') return list.filter((u) => 2 * u.b <= m2 && m2 < 2 * u.e);
-      const ending = list.filter((u) => 2 * u.b < m2 && m2 <= 2 * u.e);
-      return ending.length ? ending : list.filter((u) => 2 * u.b === m2);
-    };
-    const h = holders(counted);
-    if (h.length) {
-      const sorted = [...h].sort((x, y) => x.e - x.b - (y.e - y.b) || x.b - y.b);
-      if (
-        sorted.length > 1 &&
-        sorted[0].e - sorted[0].b === sorted[1].e - sorted[1].b &&
-        sorted[0].b === sorted[1].b
-      ) {
-        return { undecided: 'two units of the very same times hold its midpoint' };
-      }
-      return { to: dest, unit: sorted[0].ann.id };
-    }
-    if (own && holders(others).length) {
-      return { why: 'otherSpeaker' };
-    }
-    return { why: 'noUnit' };
-  };
-
-  const same = (x, y) =>
-    (x.to ?? null) === (y.to ?? null) &&
-    (x.unit ?? null) === (y.unit ?? null) &&
-    (x.why ?? null) === (y.why ?? null);
-
-  // The units a speaker's value is placed among (rule P): its own speaker's
-  // where that speaker has units of the level, else every speaker's.
-  const countedCache = new Map();
-  const countedFor = (level, step, speaker) => {
-    const key = `${level}\u0000${step}\u0000${speaker}`;
-    if (!countedCache.has(key)) {
-      const units = unitsAt(level, step);
-      const own = speaker !== '' && units.some((u) => u.speaker === speaker);
-      countedCache.set(key, {
-        own,
-        counted: own ? units.filter((u) => u.speaker === speaker) : units,
-        others: own ? units.filter((u) => u.speaker !== speaker) : [],
-      });
-    }
-    return countedCache.get(key);
-  };
-
-  const among = (a, t, level, dest, step) => {
-    const speaker = tierOf.get(a).speaker;
-    const units = countedFor(level, step, speaker);
-    const mids = t[0] === t[1] ? ['point'] : ['point', 'startOpen'];
-    const readings = [];
-    for (const mid of mids) {
-      for (const over of ['inclusive', 'strict']) {
-        readings.push({ mid, over, r: amongOne(t, units, dest, mid, over) });
-      }
-    }
-    const undecided = readings.find((x) => x.r.undecided);
-    if (undecided) return undecided.r;
-    if (readings.every((x) => same(x.r, readings[0].r))) return readings[0].r;
-    const byMid = readings.some((x) => x.over === 'inclusive' && !same(x.r, readings[0].r));
-    return {
-      undecided: byMid
-        ? "its midpoint is on a unit's edge, and the readings of that edge differ"
-        : "a unit's midpoint is on its own edge, and the readings of that edge differ",
-    };
-  };
-
+  // Links first, and only where the chain ends without a unit of the level,
+  // the times.
   const place = (a, level, dest, step) => {
-    const c = climb(a, step);
+    const c = climb(a, level, step);
     if (c.undecided) return { undecided: c.undecided };
-    const byLink = c.unit
-      ? c.level === level
-        ? { to: dest, unit: c.unit.id }
-        : { why: 'noUnit' }
-      : null;
-    if (byLink && !c.passed) return byLink;
+    if (c.unit) return { to: dest, unit: c.unit.id };
     const t = timesOf(a);
-    const byTimes = t ? among(a, t, level, dest, step) : { why: 'noUnit' };
-    if (!byLink) return byTimes;
-    // Linked under an annotation that is not a unit, then a unit: the design
-    // follows the link, the owner's ruling places a tier linked under a tier
-    // that is not a unit by its times. Decided only where both agree.
-    if (byTimes.undecided) return byTimes;
-    if (same(byLink, byTimes)) return byLink;
-    const gives = (r) => r.why ?? 'a unit';
-    if (!t) {
-      return {
-        undecided: `linked under a non-unit, then a unit, with no times: the link gives ${gives(byLink)}, by times it is in none`,
-      };
-    }
-    return {
-      undecided:
-        byLink.to && byTimes.to
-          ? 'linked under a non-unit, then a unit: the link and the times give two different units'
-          : `linked under a non-unit, then a unit: the link gives ${gives(byLink)}, the times give ${gives(byTimes)}`,
-    };
+    if (!t) return { why: 'noUnit' };
+    const r = placeAmong(t, tierOf.get(a).speaker, unitsAt(level, step));
+    return r.unit ? { to: dest, unit: r.unit.ann.id } : { why: r.why };
   };
 
   const annsOf = (becomesList) => {
@@ -501,18 +405,21 @@ export function expectOutcomes(file, settings, options = {}) {
       groups.get(key).push(a);
     }
   }
+  // Characters as the server counts them (edge ruling 6): plaid-core
+  // sql/metadata.clj max-metadata-string-length is (* 10 1024) and is tested
+  // with Clojure's `count` on a Java String, which is UTF-16 units, so
+  // JavaScript's `length`. Whether the value is measured as read or trimmed
+  // is not ruled: where the two verdicts differ the outcome is undecided.
   for (const list of groups.values()) {
     const seps = list.length - 1;
-    const raw = list.reduce((n, a) => n + codePoints(String(a.value)), seps);
-    const trimmed = list.reduce((n, a) => n + codePoints(String(a.value).trim()), seps);
-    const units16 = list.reduce((n, a) => n + String(a.value).length, seps);
-    const verdicts = [raw > limit, trimmed > limit, units16 > limit];
-    if (verdicts.every((v) => v === verdicts[0])) {
-      if (verdicts[0]) for (const a of list) out.set(a, { why: 'tooLong' });
+    const raw = list.reduce((n, a) => n + String(a.value).length, seps);
+    const trimmed = list.reduce((n, a) => n + String(a.value).trim().length, seps);
+    if (raw > limit === trimmed > limit) {
+      if (raw > limit) for (const a of list) out.set(a, { why: 'tooLong' });
     } else {
       for (const a of list) {
         out.set(a, {
-          undecided: 'its field is over the limit or not depending on how characters are counted',
+          undecided: 'its field is over the limit as read and not once trimmed',
         });
       }
     }
