@@ -24,15 +24,18 @@ const OUT = B.LEAVE_OUT;
 
 export const REALDATA = '/home/lgessler/.plaid_fixtures/realdata';
 
+// DoReCo's tiers are each speaker's, "tx@PKZ", so on the rows "tx@" and
+// the rest (the tier name rule): a plain "mb" beside them (Kamas's INEL
+// tiers) is a row of its own, which the presets set.
 const DORECO = {
-  ref: OUT,
-  tx: S,
-  ft: OS,
-  wd: W,
-  mb: M,
-  gl: G,
-  ph: OUT,
-  'doreco-mb-algn': OUT,
+  'ref@': OUT,
+  'tx@': S,
+  'ft@': OS,
+  'wd@': W,
+  'mb@': M,
+  'gl@': G,
+  'ph@': OUT,
+  'doreco-mb-algn@': OUT,
 };
 
 // The tables, by corpus id prefix. `top` is the choice for a top tier the
@@ -365,13 +368,21 @@ export function naturalSettings(corpusId, files) {
       n.parents.set(pn, (n.parents.get(pn) ?? 0) + 1);
     }
   }
-  const hasMorphemes = names.get('mb')?.filled;
+  const hasMorphemes = names.get('mb@')?.filled;
+  // A table names a tier as its files name it: the row "x@" of the tiers
+  // "x@speaker" by "x" where the table has no "x@".
+  const entry = (name) =>
+    Object.prototype.hasOwnProperty.call(table, name)
+      ? name
+      : name.endsWith('@') && Object.prototype.hasOwnProperty.call(table, name.slice(0, -1))
+        ? name.slice(0, -1)
+        : null;
   const chosen = new Map();
   const choose = (name, depth = 0) => {
     if (chosen.has(name)) return chosen.get(name);
     let becomes;
-    if (Object.prototype.hasOwnProperty.call(table, name)) becomes = table[name];
-    else if (dorecoPs && name === 'ps' && files.every((f) => f.textGrid)) {
+    if (entry(name) != null) becomes = table[entry(name)];
+    else if (dorecoPs && name === 'ps@' && files.every((f) => f.textGrid)) {
       becomes = hasMorphemes ? OM : OW;
     } else {
       const n = names.get(name);

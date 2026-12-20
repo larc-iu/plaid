@@ -99,19 +99,20 @@ const brief = (list) =>
 const settings = (o) => new Map(Object.entries(o));
 
 describe('tier names', () => {
-  it('reads name@speaker, a declared participant, and another participant', () => {
-    expect(tierNameOf({ id: 'gl@Ana', participant: 'Ana', nameSpeaker: {} })).toEqual({
-      name: 'gl',
+  it('reads name@ rows, the speaker after the "@", and a declared participant only with no "@"', () => {
+    expect(tierNameOf({ id: 'gl@Ana', participant: 'Ana' })).toEqual({
+      name: 'gl@',
       speaker: 'Ana',
     });
     expect(tierNameOf({ id: 'tx@GW106', participant: 'GW106' })).toEqual({
-      name: 'tx',
+      name: 'tx@',
       speaker: 'GW106',
     });
     expect(tierNameOf({ id: 'tx@A', participant: 'GW106' })).toEqual({
-      name: 'tx@A',
-      speaker: 'GW106',
+      name: 'tx@',
+      speaker: 'A',
     });
+    expect(tierNameOf({ id: 'mb', participant: 'PKZ' })).toEqual({ name: 'mb', speaker: 'PKZ' });
     expect(tierNameOf({ id: 'A_Translation', participant: 'A' })).toEqual({
       name: 'A_Translation',
       speaker: 'A',
@@ -186,9 +187,9 @@ describe('placement by times', () => {
         { id: 'tr', anns: [{ id: 'v', b: 1100, e: 1300, v: 'x' }] },
       ],
     });
-    // a1 and c1 tie on length and start: the first in tier order.
-    expect(brief(expectOutcomes(f, settings({ tx: B.SENTENCES, tr: B.ON_SENTENCE }))).v).toBe(
-      'sentenceField a1',
+    // a1 and c1 tie on their very times: in neither (the ruling on ties).
+    expect(brief(expectOutcomes(f, settings({ 'tx@': B.SENTENCES, tr: B.ON_SENTENCE }))).v).toBe(
+      'over',
     );
   });
 });
@@ -202,7 +203,7 @@ describe('speakers', () => {
         tr,
       ],
     });
-  const set = settings({ tx: B.SENTENCES, tr: B.ON_SENTENCE });
+  const set = settings({ 'tx@': B.SENTENCES, tr: B.ON_SENTENCE, 'tr@': B.ON_SENTENCE });
 
   it('an unmarked tier goes on the shortest unit of any speaker', () => {
     const f = file({ id: 'tr', anns: [{ id: 'v', b: 1200, e: 1400, v: 'x' }] });
@@ -251,6 +252,32 @@ describe('speakers', () => {
     });
     const s = settings({ S1: B.SENTENCES, S2: B.SENTENCES, G: B.ON_SENTENCE });
     expect(brief(expectOutcomes(f, s)).v).toBe('sentenceField a1');
+  });
+});
+
+describe('speakers of sentences from tiers with none', () => {
+  it('two or more such tiers set to Sentences: each one’s sentences are its own', () => {
+    const f = eaf({
+      tiers: [
+        { id: 'Ana', anns: [{ id: 'a1', b: 0, e: 4000, v: 'long' }] },
+        { id: 'Ben', anns: [{ id: 'b1', b: 1000, e: 2000, v: 'short' }] },
+        { id: 'tr@Ana', anns: [{ id: 'v', b: 1200, e: 1400, v: 'x' }] },
+      ],
+    });
+    const o = expectOutcomes(
+      f,
+      settings({ Ana: B.SENTENCES, Ben: B.SENTENCES, 'tr@': B.ON_SENTENCE }),
+    );
+    expect(o.find((x) => x.ann === 'a1').speaker).toBe('Ana');
+    expect(o.find((x) => x.ann === 'b1').speaker).toBe('Ben');
+    // Ana's value goes on Ana's sentence, not the shorter one of Ben's.
+    expect(brief(o).v).toBe('sentenceField a1');
+  });
+
+  it('one such tier: its sentences have no speaker', () => {
+    const f = eaf({ tiers: [{ id: 'Ana', anns: [{ id: 'a1', b: 0, e: 4000, v: 'long' }] }] });
+    const o = expectOutcomes(f, settings({ Ana: B.SENTENCES }));
+    expect(o.find((x) => x.ann === 'a1').speaker).toBe('');
   });
 });
 
@@ -347,8 +374,8 @@ describe('parent links', () => {
       g1: 'morphemeField m1',
       g2: 'morphemeField m2',
       // climbs past w1 and s1, then by its times (s1's) the morphemes all
-      // on those very times: the first in file order
-      p1: 'morphemeField m1',
+      // on those very times: a tie, in none of them
+      p1: 'over',
       f1: 'sentenceField s1',
       x1: 'noUnit',
     });
@@ -729,11 +756,13 @@ describe('sentences', () => {
       ],
     });
     const o = expectOutcomes(f, settings({ tx: B.SENTENCES, ft: B.SENTENCES, c: B.ON_SENTENCE }));
+    // Two sentences of no speaker on the same times, each its tier's: a
+    // value on both, or inside both, is in neither (the ruling on ties).
     expect(brief(o)).toEqual({
       s1: 'sentence s1',
       f1: 'sentence f1',
-      c1: 'sentenceField s1',
-      c2: 'sentenceField s1',
+      c1: 'over',
+      c2: 'over',
     });
   });
 });

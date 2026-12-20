@@ -56,22 +56,21 @@ export const FIELD_LIMIT = 10240;
 const blank = (a) => String(a.value ?? '').trim() === '';
 
 /**
- * The tier name and speaker of REBUILD-DESIGN.md B1, from the tier's id and
- * the PARTICIPANT the file declares. readEaf marks a speaker it read from the
- * name with `nameSpeaker`, so the declared participant is the participant
- * only when that mark is absent.
+ * The tier name and speaker, by the owner's tier name rule (REBUILD.md,
+ * rulings after role-play round 10): an id holding an "@", split at the
+ * last one with both parts non-empty, is on the row "base@" and its speaker
+ * is the part after the "@". Any other id is on the row of its whole id,
+ * its speaker the PARTICIPANT the file declares. The PARTICIPANT never
+ * changes the row.
  */
 export function tierNameOf(tier) {
   const id = String(tier.id ?? '').normalize('NFC');
-  const declared = tier.nameSpeaker ? '' : String(tier.participant ?? '').trim();
+  const declared = String(tier.participant ?? '').trim();
   const at = id.lastIndexOf('@');
   if (at >= 0) {
     const base = id.slice(0, at).trim();
     const speaker = id.slice(at + 1).trim();
-    if (base && speaker) {
-      if (declared && declared !== speaker) return { name: id, speaker: declared };
-      return { name: base, speaker };
-    }
+    if (base && speaker) return { name: `${base}@`, speaker };
   }
   return { name: id, speaker: declared };
 }
@@ -112,6 +111,11 @@ export function expectOutcomes(file, settings, options = {}) {
     if (becomes === BECOMES.GLOSSES) field = glossField;
     return { tier, name, speaker, becomes, field };
   });
+  // The speaker of sentences from tiers with none (same rulings): where
+  // two or more tiers set to Sentences in the file have no speaker, each
+  // one's sentences take the tier's own name as their speaker.
+  const noSpeaker = tiers.filter((t) => t.becomes === BECOMES.SENTENCES && t.speaker === '');
+  if (noSpeaker.length >= 2) for (const t of noSpeaker) t.speaker = t.tier.id;
 
   const tierOf = new Map(); // annotation object -> tier entry
   const byId = new Map(); // annotation id -> annotation, the first of an id
@@ -151,17 +155,19 @@ export function expectOutcomes(file, settings, options = {}) {
   // Placement among units by times, the one function of REBUILD.md and its
   // edge rulings. A unit holds the instants in (start, end]. In order: the
   // units counted are the value's own speaker's where that speaker has units
-  // here, else all (rule P). A unit on the very times of the value, the
-  // first in file order. A value holding the midpoints of two or more units
-  // is over. Else the unit holding the value's midpoint, the shortest, then
-  // the earliest start, then the first in file order. Else in another
-  // speaker's unit, or in none.
+  // here, else all (rule P). A unit on the very times of the value. A value
+  // holding the midpoints of two or more units is over. Else the unit
+  // holding the value's midpoint, the shortest, then the earliest start.
+  // Ties (rulings after role-play round 10): where two or more units of the
+  // same priority have identical times and all hold the value, it belongs
+  // to none, `over`. Else in another speaker's unit, or in none.
   // `units`: [{ann, speaker, b, e}] in file order. Returns {unit} or {why}.
   const placeAmong = (t, speaker, units) => {
     const own = speaker !== '' && units.some((u) => u.speaker === speaker);
     const counted = own ? units.filter((u) => u.speaker === speaker) : units;
-    const exact = counted.find((u) => u.b === t[0] && u.e === t[1]);
-    if (exact) return { unit: exact };
+    const exact = counted.filter((u) => u.b === t[0] && u.e === t[1]);
+    if (exact.length >= 2) return { why: 'over' };
+    if (exact.length === 1) return { unit: exact[0] };
     const mids = counted.filter((u) => {
       const um2 = u.b + u.e;
       return 2 * t[0] < um2 && um2 <= 2 * t[1];
@@ -172,7 +178,10 @@ export function expectOutcomes(file, settings, options = {}) {
     const h = counted.filter(holds);
     if (h.length) {
       const sorted = [...h].sort((x, y) => x.e - x.b - (y.e - y.b) || x.b - y.b);
-      return { unit: sorted[0] };
+      const [best] = sorted;
+      const same = sorted.filter((u) => u.b === best.b && u.e === best.e);
+      if (same.length >= 2) return { why: 'over' };
+      return { unit: best };
     }
     if (own && units.some((u) => u.speaker !== speaker && holds(u))) return { why: 'otherSpeaker' };
     return { why: 'noUnit' };
