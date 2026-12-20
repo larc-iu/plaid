@@ -30,7 +30,12 @@ import {
 } from '../../../../plaid-convert/src/igt/import/elan/session.js';
 import { refOf } from '../../../../plaid-convert/src/igt/import/elan/schema.js';
 
-const SETS = ['realdata/doreco-eaf', 'realdata/raw/doreco-more', 'realdata/github-eaf'];
+// VALUES_COUNTED_SETS, comma-separated folders of the fixtures, runs it
+// over others (every real file: realdata/raw, realdata/doreco-eaf, ...).
+const SETS = (
+  process.env.VALUES_COUNTED_SETS ??
+  'realdata/doreco-eaf,realdata/raw/doreco-more,realdata/github-eaf'
+).split(',');
 const LIMIT = Number(process.env.VALUES_COUNTED_FILES ?? 400);
 const media = { byFile: new Map(), tracks: new Map() };
 const KEEP = [B.WORDS, B.MORPHEMES, B.ON_SENTENCE, B.ON_WORD, B.ON_MORPHEME];
@@ -117,6 +122,86 @@ function keptAll(parsed) {
     if (FIELD.has(r.becomes)) t = setRow(t, r.key, { becomes: r.becomes, name: `f:${r.key}` });
   }
   return t;
+}
+
+const isMarkValue = (v) => {
+  const x = String(v ?? '').trim();
+  return !/[\p{L}\p{N}]/u.test(x) || /^<[^<>]*>$/u.test(x);
+};
+// Per field tier on each sentence of `t`, by an oracle of its own, not the
+// import's code: each value on the very times of an imported sentence, its
+// own speaker's first, or whose midpoint lies in exactly one imported
+// sentence and that holds no two sentences' midpoints (rule A: its own
+// speaker's where that speaker has a Sentences tier, else all), must be in
+// that sentence's field. `lost` lists those that are not, `overA` counts the
+// values rule A keeps out of their one sentence, `wrongReason` the rows
+// counting more values "in no sentence" than lie in none.
+function onUnits(parsed, t, doc) {
+  const byId = new Map();
+  for (const x of parsed.tiers) for (const a of x.annotations) byId.set(a.id, [x, a]);
+  const timedOf = (a) => (a.beginMs == null && a.ref ? (byId.get(a.ref)?.[1] ?? a) : a);
+  const units = doc.sentences
+    .map((s) => {
+      const [x, a] = byId.get(s.annotation) ?? [];
+      return a ? { s, who: x.participant ?? '', a: timedOf(a) } : null;
+    })
+    .filter((u) => u && u.a.beginMs != null && u.a.endMs > u.a.beginMs);
+  const rows = rowsOf(t);
+  const tiersOf = (r) =>
+    parsed.tiers.filter((x) => (r.row.refs ?? []).some((ref) => ref.endsWith(`\u0000${x.id}`)));
+  const speakers = new Set(
+    rows
+      .filter((r) => r.becomes === B.SENTENCES)
+      .flatMap((r) => tiersOf(r).map((x) => x.participant ?? '')),
+  );
+  const mid = (a) => (a.beginMs + a.endMs) / 2;
+  const holds = (u, a) =>
+    a.beginMs === a.endMs
+      ? a.beginMs > u.a.beginMs && a.beginMs <= u.a.endMs
+      : mid(a) >= u.a.beginMs && mid(a) < u.a.endMs;
+  const over = (a, list) =>
+    new Set(list.map((u) => mid(u.a)).filter((m) => m > a.beginMs && m < a.endMs)).size > 1;
+  const lost = [];
+  let overA = 0;
+  let checked = 0;
+  const wrongReason = [];
+  for (const r of rows.filter((x) => x.becomes === B.ON_SENTENCE)) {
+    let none = 0;
+    for (const tier of tiersOf(r)) {
+      const who = tier.participant ?? '';
+      const counted = who && speakers.has(who) ? units.filter((u) => u.who === who) : units;
+      for (const a0 of tier.annotations) {
+        const v = String(a0.value ?? '').trim();
+        if (!v) continue;
+        const a = timedOf(a0);
+        if (a.beginMs == null || a.endMs == null) continue;
+        const exact = units.filter((u) => u.a.beginMs === a.beginMs && u.a.endMs === a.endMs);
+        let to = exact.find((u) => u.who === who) ?? exact[0] ?? null;
+        if (!to) {
+          const holders = units.filter((u) => holds(u, a));
+          if (!holders.length || over(a, counted)) none += 1;
+          if (holders.length === 1) {
+            if (over(a, counted)) overA += isMarkValue(v) ? 0 : 1;
+            else to = holders[0];
+          }
+        }
+        if (!to || isMarkValue(v)) continue;
+        checked += 1;
+        if (!String(to.s.fields?.[r.name] ?? '').includes(v))
+          lost.push(
+            `${tier.id} ${a.beginMs}-${a.endMs} "${v.slice(0, 30)}"${exact.length ? ' exact' : ''}`,
+          );
+      }
+    }
+    const said = doc.warnings
+      .filter(
+        (w) => w.values?.change?.kind === 'notHeld' && w.values.change.names?.includes(r.label),
+      )
+      .reduce((n, w) => n + (w.values.change.n ?? 0), 0);
+    if (said > none)
+      wrongReason.push(`${r.label}: ${said} said in no sentence, ${none} lie in none`);
+  }
+  return { lost, overA, checked, wrongReason };
 }
 
 // The tiers On the document checked, over every check.
@@ -248,6 +333,9 @@ const files = SETS.flatMap((s) => (haveFixture(fixture(s)) ? eafsUnder(fixture(s
 describe.skipIf(!files.length)('every value of a field tier', () => {
   it('is imported or counted, over the real sets', async () => {
     const gaps = [];
+    const lost = [];
+    const wrong = [];
+    let onUnitsChecked = 0;
     let tiersChecked = 0;
     let refused = 0;
     for (const path of files) {
@@ -281,12 +369,23 @@ describe.skipIf(!files.length)('every value of a field tier', () => {
       const one = check(path, parsed, t, build);
       gaps.push(...one.gaps);
       tiersChecked += one.tiersChecked;
+      // Imported on the sentence it lies on, and in no sentence only where
+      // it lies in none (R9-H1, R9-H2).
+      const on = onUnits(parsed, t, doc);
+      const name = path.split('/').pop();
+      lost.push(...on.lost.map((x) => `${name} ${x}`));
+      wrong.push(...on.wrongReason.map((x) => `${name} ${x}`));
+      onUnitsChecked += on.checked;
     }
     process.stderr.write(
       `values counted: ${tiersChecked} field tiers (${docTiersChecked} On the document) of ${files.length} files (${files.filter((f) => /\.textgrid$/i.test(f)).length} TextGrids), ${refused} built nothing\n`,
     );
+    process.stderr.write(`values on a sentence checked: ${onUnitsChecked}\n`);
     expect(tiersChecked).toBeGreaterThan(0);
     expect(gaps).toEqual([]);
+    expect(onUnitsChecked).toBeGreaterThan(0);
+    expect(lost).toEqual([]);
+    expect(wrong).toEqual([]);
   }, 600_000);
 });
 

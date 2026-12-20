@@ -917,7 +917,8 @@ describe('a top tier holding several sentences inside its annotations', () => {
     expect(sessionProblems(s)).toEqual([]);
     const [doc, each] = sessionBuild(s, { media }).documents;
     expect(doc.sentences.map((x) => x.fields)).toEqual([{}, {}]);
-    expect(doc.warnings.map((w) => w.values?.change?.kind)).toContain('leftOut');
+    // Said as in no sentence, as its row says (placeAmong, rule A).
+    expect(doc.warnings.map((w) => w.values?.change?.kind)).toContain('notHeld');
     expect(each.sentences.map((x) => x.fields)).toEqual([{ ID: 'story1' }, {}]);
   });
 });

@@ -241,11 +241,17 @@ its intervals `"morphField"`, `"morphType"` or the glosses. The sentences
 are set first, then the words, then the morphemes, whatever the order of
 the answers. A refusal says what the tier can be given the other answers.
 Nothing is set by times alone.
-An annotation inside two sentences, such as where two speakers' turns
-overlap, goes to its own speaker's, else to the shorter one, else to the one
-that starts first: there is nothing more to answer. One over the middles of
-two or more sentences, of its own speaker where it has some, else of every
-tier answered `"utterance"` together, is in none of them and counted. The same holds for the words and the morphemes. A
+An annotation goes to a sentence by these rules, in order, and there is
+nothing more to answer. On the very times of a sentence, it goes to that
+one, its own speaker's first, else any speaker's. Over the middles of two
+or more sentences, of its own speaker where it has a tier answered
+`"utterance"`, else of every such tier together, it is in none and counted.
+Otherwise it goes to its own speaker's sentence holding its middle, else to
+the shortest sentence holding it, else to the one that starts first. An
+empty annotation counts only on a tier with no text at all, whose
+sentences take their text from their words, and a sentence field's value
+goes only to a sentence imported. The same holds for the words and the
+morphemes, tier by tier. A
 tier answered `"documentField"` gives one field of the document holding
 every value of the tier in time order, one a line. A sentence has one time range,
 its own annotation's times: no tier cuts it into pieces, and the times of

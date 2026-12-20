@@ -113,16 +113,21 @@ describe.skipIf(!haveFixture(KAMAS))('Kamas (RP27 H2 and H3)', () => {
     }
   });
 
-  it('ft On the document holds every translation, one a line, none lost (rule O)', () => {
-    // RP27's walk: tx Sentences, ft On the document.
+  it('ft is not offered On the document, and a tier over sentences holds every value there, one a line (rule O)', () => {
+    // RP27's walk, tx Sentences. Every ft value is on its own speaker's
+    // sentence, none over two of them (placeAmong, rule A), so ft is not
+    // offered On the document (rule C). mb-PKZ, whose values run over
+    // sentences, is, and keeps every value, one a line.
     const w = open([KAMAS]);
     w.set('tx', B.SENTENCES);
-    expect(w.row('ft').choices).toContain(B.ON_DOCUMENT);
-    w.set('ft', B.ON_DOCUMENT, 'ft');
+    expect(w.row('ft').choices).not.toContain(B.ON_DOCUMENT);
+    const label = 'mb-PKZ (mb-PKZ)';
+    expect(w.row(label).choices).toContain(B.ON_DOCUMENT);
+    w.set(label, B.ON_DOCUMENT, 'notes');
     const [doc] = w.build();
-    const n = filled(w.files[0], /^ft@/);
-    expect(n).toBeGreaterThan(500);
-    expect(doc.metadata.ft.split('\n')).toHaveLength(n);
+    const n = filled(w.files[0], /^mb-PKZ/);
+    expect(n).toBeGreaterThan(1);
+    expect(doc.metadata.notes.split('\n')).toHaveLength(n);
     const joined = doc.warnings.find((x) => x.values?.change?.kind === 'documentJoined');
     expect(joined.values.change.n).toBe(n);
   });

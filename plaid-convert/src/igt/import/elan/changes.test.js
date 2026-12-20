@@ -153,7 +153,7 @@ describe('the changes of an import', () => {
     expect(out.items).toContainEqual({ names: ['voice'], n: 1, files: ['a.eaf'] });
   });
 
-  it('counts the id on the times of an empty sentence as left out under it', () => {
+  it('counts the id on the times of an empty sentence as in no sentence', () => {
     // Review item 3: `ref` set On every sentence, its value on the empty
     // second sentence goes nowhere.
     const xml = eaf('a').replace(
@@ -166,8 +166,10 @@ describe('the changes of an import', () => {
     expect(ref.choices).toContain(BECOMES.ON_SENTENCE);
     t = setRow(t, ref.key, { becomes: BECOMES.ON_SENTENCE });
     const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
-    const under = buildChanges(build).find((c) => c.kind === CHANGE.UNDER_EMPTY);
-    expect(under).toMatchObject({ n: 1 });
+    // An empty annotation is no sentence (placeAmong): the id on its times
+    // is in none, and said so.
+    const none = buildChanges(build).find((c) => c.kind === CHANGE.NOT_HELD);
+    expect(none).toMatchObject({ n: 1 });
   });
 
   it('sums a kind over its tiers, and keeps a warning with no kind as it is', () => {

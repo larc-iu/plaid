@@ -26,7 +26,7 @@
 import { adoptBatch, emptySession, removeFile } from './session.js';
 import {
   belongingOf,
-  holdsSeveral,
+  OVER,
   placeAmong,
   insideTimesOf,
   onTimesOf,
@@ -538,26 +538,25 @@ export function rowsOf(t) {
     (n) => setTo(n, B.MORPHEMES) && ((tgTops.includes(n) && inWords(n)) || timedSpine(n)),
   );
   const inMorphemes = (n) => morphTops.some((x) => x !== n && someFit(n, x, 'inside', morphTops));
-  // Whether some annotation of a top row holds the midpoints of two or more
-  // sentences of its file, of every tier set to Sentences together (rule
-  // C): the recording's date, a note over a stretch. It may then be On the
-  // document.
+  // Whether some value of a top row is over two or more sentences of its
+  // file (placeAmong, rule A): the recording's date, a note over a stretch.
+  // It may then be On the document (rule C). Every sentence annotation
+  // counts here, an empty one too: it asks how the tier lies, not where a
+  // value goes.
   const overSentences = (n) =>
     !sentenceRows.includes(n) &&
     !above.has(n.key) &&
     files.some((f) => {
-      const ids = tierIdsIn(n, f.fileName);
-      if (!ids.length) return false;
-      const spans = sentenceTimeRows.flatMap((x) =>
-        tierIdsIn(x, f.fileName).flatMap(
-          (id) => tierOfRef.get(refOf(f.fileName, id))?.annotations ?? [],
-        ),
-      );
-      if (spans.length < 2) return false;
-      const over = holdsSeveral(spans);
-      return ids.some((id) =>
-        (tierOfRef.get(refOf(f.fileName, id))?.annotations ?? []).some(
-          (a) => String(a.value ?? '').trim() && over(a),
+      const tiersOf = (x) =>
+        tierIdsIn(x, f.fileName)
+          .map((id) => tierOfRef.get(refOf(f.fileName, id)))
+          .filter(Boolean);
+      const own = tiersOf(n);
+      if (!own.length) return false;
+      const place = placeAmong(sentenceTimeRows.flatMap(tiersOf));
+      return own.some((tier) =>
+        tier.annotations.some(
+          (a) => String(a.value ?? '').trim() && place(a, tier.participant ?? '') === OVER,
         ),
       );
     });
@@ -1428,14 +1427,6 @@ const TREE_TYPES = Object.freeze({
   [TYPE_INSIDE]: { constraint: 'Included_In', timeAlignable: true },
 });
 
-// Whether some annotation of `inner` lies inside (or on) one of `outer`'s.
-const anyInside = (inner, outer) =>
-  inner.annotations.some((a) =>
-    outer.annotations.some(
-      (o) => a.beginMs != null && o.beginMs != null && o.beginMs <= a.beginMs && o.endMs >= a.endMs,
-    ),
-  );
-
 /**
  * Whether a top row is on the very times of the sentences of `sentences` in
  * at least one tier of it, its speaker's (schema.js topFieldOnSentences).
@@ -1511,42 +1502,26 @@ function timesPlan(files, rows) {
         for (const id of tierIdsIn(r.row, f.fileName)) {
           const tier = tiers.get(id);
           if (!tier?.annotations.length) continue;
-          // A value on each sentence on their very times, or holding some
-          // inside it (an id over a story), is read as a top tier is.
+          // A top tier kept as a value on each sentence is read as a top tier
+          // is, each value where placeAmong puts it, tier by tier (R9-H1):
+          // never hung under a sentence tier. The values no sentence takes
+          // are not imported, and named on the row.
           if (r.becomes === B.ON_SENTENCE && !r.parentKey) {
-            const own = holding.filter(
-              (x) => (x.tier.participant ?? '') === (tier.participant ?? ''),
+            const place = placeAmong(holding.map((x) => x.tier));
+            const lost = tier.annotations.filter(
+              (a) => String(a.value ?? '').trim() && !place(a, tier.participant ?? '').span,
             );
-            if (own.some((x) => anyInside(x.tier, tier))) {
-              // As the build reads it (placeAmong, rules A, M and N): a
-              // value over two or more sentences, or in none and over none,
-              // is not imported, and named on the row (RP21 H5).
-              const timed = (y) => y.beginMs != null && y.endMs != null;
-              const place = placeAmong(
-                holding.map((x) => x.tier),
-                { orHeld: true },
-              );
-              // A value on the very times of a sentence of its speaker is
-              // that sentence's, as the build reads it, whatever other
-              // speaker's sentences it holds.
-              const span = (y) => `${y.beginMs}\u0000${y.endMs}`;
-              const exact = new Set(own.flatMap((x) => x.tier.annotations.filter(timed).map(span)));
-              const placed = (a) => exact.has(span(a)) || !!place(a, tier.participant ?? '');
-              const lost = tier.annotations.filter(
-                (a) => String(a.value ?? '').trim() && timed(a) && !placed(a),
-              );
-              if (lost.length)
-                stray.push({
-                  key: r.key,
-                  label: r.label,
-                  file: f.fileName,
-                  id,
-                  values: lost.length,
-                  level,
-                  first: firstOf(lost),
-                });
-              continue;
-            }
+            if (lost.length)
+              stray.push({
+                key: r.key,
+                label: r.label,
+                file: f.fileName,
+                id,
+                values: lost.length,
+                level,
+                first: firstOf(lost),
+              });
+            continue;
           }
           // Each annotation in the unit that takes it (placeAmong, rules A,
           // M and N).
@@ -1796,11 +1771,10 @@ function besideMoved(s, rows) {
         const up = tier?.parentRef ? tiers.get(tier.parentRef) : null;
         const sid = up && holderTierOf(up, sentences, 'on');
         if (!sid) continue;
-        const times = new Map(
-          tiers.get(sid).annotations.map((a) => [`${a.beginMs}\u0000${a.endMs}`, a.id]),
-        );
+        // Each annotation of it onto the sentence placeAmong puts it in.
+        const place = placeAmong([tiers.get(sid)]);
         const onto = new Map(
-          up.annotations.map((a) => [a.id, times.get(`${a.beginMs}\u0000${a.endMs}`)]),
+          up.annotations.map((a) => [a.id, place(a, up.participant ?? '').span?.id]),
         );
         moved.set(id, {
           ...tier,

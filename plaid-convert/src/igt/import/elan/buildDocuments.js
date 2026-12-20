@@ -39,7 +39,6 @@ import {
   shownLabels,
   topFieldOnSentences,
   timeIn,
-  holderOfAnnotation,
   placeAmong,
   isMark,
   groupRoles,
@@ -513,13 +512,13 @@ export function placeChildren(childTier, parentTier) {
   // parent's end slot, so a child running on into the next parent lies in
   // none.
   const chain = new Map(bySlot.map((p) => [p.slotIndex, p]));
-  // By its midpoint, a point by where it falls (schema.js timeIn).
-  const timedHolder = holderOfAnnotation(byTime);
+  // Where placeAmong puts it among the parents.
+  const timedHolder = placeAmong([{ id: parentTier.id, annotations: byTime }]);
   for (const child of childTier.annotations) {
     // No unit of its level takes it (table.js timesPlan, rule N).
     if (child.noHolder) continue;
     let parent = null;
-    if (isTimed(child)) parent = timedHolder(child);
+    if (isTimed(child)) parent = timedHolder(child).span ?? null;
     if (!parent && isSlotted(child)) {
       const p = lastAtOrBefore(bySlot, (a) => a.slotIndex, child.slotIndex);
       if (p && liesIn(child, p)) parent = p;
@@ -1166,63 +1165,67 @@ function buildGroup(files, nodes, roles, options = {}) {
       for (const a of anns) countedAnns.add(a);
       return anns.length;
     };
-    // A top tier chosen as a sentence field is on the very times of the
-    // sentences (table.js offers it only so): its value on a sentence is the
-    // one of the same speaker at the same times.
-    const onTimes = new Map();
-    // And each one's annotations by speaker, for a sentence on no annotation's
-    // very times: the one whose midpoint lies in it, or that holds it by its
-    // midpoint, where it holds no other sentence (the owner's ruling of
-    // 2026-12-19). One over several sentences (an id over a story) is on
-    // none of them, and counted (notReached).
+    // The top tiers chosen as a sentence field, and each one's timed
+    // annotations by speaker: each goes on the sentence placeAmong puts it
+    // in, and one no sentence takes is counted (inNoSentence).
+    const onTimes = new Set();
     const aroundOf = new Map();
     const utteranceTierSet = new Set(utteranceNodes.flatMap((n) => n.tierIds));
-    // Where each value goes (placeAmong, the owner's rules A, M and N of
-    // 2026-12-20): never over the midpoints of two or more sentences of
-    // every Sentences tier together, else in the sentence of its own speaker
-    // holding its midpoint, else in the shortest sentence holding it, else
-    // the one sentence it holds where its midpoint lies in none (an id over a
-    // story of one sentence).
+    // Where each value goes (placeAmong), among the sentences imported (read
+    // once they are known), one on a one-to-one tier with the times of the
+    // annotation it refers to.
     let placer = null;
-    const placeOf = () =>
-      (placer ??= placeAmong(
+    const placeOf = () => {
+      if (placer) return placer;
+      const imported = new Set(utterances.map((u) => u.ann));
+      placer = placeAmong(
         eaf.tiers
           .filter((x) => utteranceTierSet.has(x.id))
           .map((x) => ({
             id: x.id,
             participant: x.participant ?? '',
             annotations: x.annotations
+              .filter((a) => imported.has(a))
               .map((a) => (a.beginMs == null && a.ref ? (annotationById.get(a.ref) ?? a) : a))
               .filter((a) => a.beginMs != null && a.endMs != null),
           })),
-        { orHeld: true },
-      ));
+      );
+      return placer;
+    };
     const sentenceOf = new Map();
     const placedIn = (a, who) => {
-      if (!sentenceOf.has(a)) sentenceOf.set(a, placeOf()(a, who)?.span ?? null);
+      if (!sentenceOf.has(a)) sentenceOf.set(a, placeOf()(a, who).span ?? null);
       return sentenceOf.get(a);
     };
-    // The values of a top field tier on each sentence, by sentence.
+    // The values of a top field tier on each sentence, by sentence, in time
+    // order, and those no sentence takes.
     const bySentence = new Map();
-    const aroundAll = (node, who, sentence) => {
+    const inNoSentence = new Map();
+    const placedOf = (node) => {
       if (!bySentence.has(node)) {
         const m = new Map();
+        const none = [];
         for (const x of aroundOf.get(node) ?? []) {
-          const at = placedIn(x.a, x.who);
-          if (!at) continue;
-          if (!m.has(at)) m.set(at, []);
-          m.get(at).push(x.a);
+          const at = x.a.beginMs == null ? null : placedIn(x.a, x.who);
+          if (!at) none.push(x.a);
+          else
+            m.set(
+              at,
+              [...(m.get(at) ?? []), x.a].sort((p, q) => p.beginMs - q.beginMs),
+            );
         }
         bySentence.set(node, m);
+        inNoSentence.set(node, none);
       }
-      return bySentence.get(node).get(sentence) ?? [];
+      return bySentence.get(node);
     };
-    const around = (node, who, sentence, sentenceTier) =>
-      aroundAll(node, who, sentence, sentenceTier)[0] ?? null;
+    const timedOf = (ann) =>
+      ann.beginMs == null && ann.ref ? (annotationById.get(ann.ref) ?? ann) : ann;
+    const aroundAll = (node, sentence) => placedOf(node).get(timedOf(sentence)) ?? [];
     for (const node of sentFieldNodes) {
       if (node.parentKey) continue;
-      // Only on the very times of the sentences (validateRoles refuses the
-      // rest): never a field whose values would all be dropped.
+      // Only with a value in some sentence (validateRoles refuses the rest):
+      // never a field whose values would all be dropped.
       if (!topFieldOnSentences(files, nodes, roles, node)) {
         throw new FormatError(
           message('"{tier}" is a sentence field, so it must sit under the sentences.', {
@@ -1230,20 +1233,11 @@ function buildGroup(files, nodes, roles, options = {}) {
           }),
         );
       }
-      const at = new Map();
-      for (const tier of tiersOfNodes(eaf, [node])) {
-        for (const a of tier.annotations) {
-          if (a.beginMs == null || a.endMs == null) continue;
-          at.set(`${tier.participant ?? ''}\u0000${a.beginMs}\u0000${a.endMs}`, a);
-        }
-      }
-      onTimes.set(node, at);
+      onTimes.add(node);
       aroundOf.set(
         node,
         tiersOfNodes(eaf, [node]).flatMap((tier) =>
-          tier.annotations
-            .filter((a) => a.beginMs != null && a.endMs != null)
-            .map((a) => ({ who: tier.participant ?? '', a })),
+          tier.annotations.map((a) => ({ who: tier.participant ?? '', a })),
         ),
       );
     }
@@ -1278,33 +1272,17 @@ function buildGroup(files, nodes, roles, options = {}) {
     const fieldValueOn = (parentAnn, parentTier, node) => {
       // A sentence on a one-to-one tier has the times of the annotation it
       // refers to (a transcription under a tier of ids).
-      const timed =
-        parentAnn.beginMs == null && parentAnn.ref
-          ? (annotationById.get(parentAnn.ref) ?? parentAnn)
-          : parentAnn;
-      const timesKey = `${parentTier.participant ?? ''}\u0000${timed.beginMs}\u0000${timed.endMs}`;
-      const who = parentTier.participant ?? '';
-      // The annotation of a top field tier on the sentence's very times,
-      // claimed by one sentence, else the one the sentence lies inside, on
-      // each sentence inside it.
-      const topOn = (top) => {
-        const exact = onTimes.get(top).get(timesKey);
-        if (exact) return claim(top, exact, parentAnn);
-        if (timed.beginMs == null) return null;
-        return claim(top, around(top, who, timed, parentTier), parentAnn);
-      };
+      const timed = timedOf(parentAnn);
+      // The first annotation of a top field tier placed in the sentence,
+      // claimed by one sentence.
+      const topOn = (top) => claim(top, aroundAll(top, timed)[0] ?? null, parentAnn);
       if (onTimes.has(node)) {
         // Every value of the sentence, joined in time order and counted
         // (RP21 H5: a translation beside a pause mark in one sentence).
-        const exact = onTimes.get(node).get(timesKey);
-        const all =
-          timed.beginMs == null
-            ? []
-            : aroundAll(node, who, timed, parentTier).filter((a) => a !== exact);
+        const all = aroundAll(node, timed);
         const own = withoutMarks(
           node,
-          [exact, ...all]
-            .filter(Boolean)
+          all
             .map((a) => claim(node, a, parentAnn))
             .filter(Boolean)
             .sort((x, y) => x.beginMs - y.beginMs),
@@ -1646,15 +1624,20 @@ function buildGroup(files, nodes, roles, options = {}) {
       // A top tier set to a value on each sentence by its times (an id)
       // loses its value on an empty sentence too, and what hangs under it.
       const onBlank = (u, seen) =>
-        [...onTimes.values()].reduce((n, at) => {
-          const a = at.get(`${u.tier.participant ?? ''}\u0000${u.ann.beginMs}\u0000${u.ann.endMs}`);
-          if (!a || claimedBy.has(a)) return n;
-          return (
+        [...onTimes].reduce(
+          (n, node) =>
             n +
-            (filled(a) ? counting([a]) : 0) +
-            lostUnder(a, tierOfAnnotation.get(a.id) ?? u.tier, seen)
-          );
-        }, 0);
+            aroundAll(node, u.ann)
+              .filter((a) => !claimedBy.has(a) && !countedAnns.has(a))
+              .reduce(
+                (k, a) =>
+                  k +
+                  (filled(a) ? counting([a]) : 0) +
+                  lostUnder(a, tierOfAnnotation.get(a.id) ?? u.tier, seen),
+                0,
+              ),
+          0,
+        );
       // One set of annotations seen for each sentence: a sentence tier in
       // time under its id tier is not counted twice.
       const under = blankUtterances.reduce((n, u) => {
@@ -2133,6 +2116,25 @@ function buildGroup(files, nodes, roles, options = {}) {
           ),
         );
       }
+    }
+    // The values of a top field tier no sentence takes (placeAmong), as the
+    // row counts them (table.js timesPlan).
+    for (const node of onTimes) {
+      placedOf(node);
+      const n = counting(
+        inNoSentence.get(node).filter((a) => filled(a) && !fieldRead.has(a) && !countedAnns.has(a)),
+      );
+      if (!n) continue;
+      docWarnings.push(
+        change(
+          message(
+            '{n, plural, one {# value of {tier} is} other {# values of {tier} are}} in no sentence, and not imported.',
+            { tier: shownLabel(node), n },
+          ),
+          CHANGE.NOT_HELD,
+          { n, names: [shownLabel(node)] },
+        ),
+      );
     }
     // The values of a field tier no field took, as under an annotation not
     // imported or none at all, by tier. A top tier's taken twice are

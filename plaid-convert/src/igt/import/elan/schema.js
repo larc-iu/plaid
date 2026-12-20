@@ -726,19 +726,13 @@ const midsOf = (spans) =>
     ),
   ].sort((x, y) => x - y);
 
-/**
- * The annotation of `spans` (the timed annotations of one tier, which do
- * not overlap) that holds a timed annotation (the owner's rule A of
- * 2026-12-19): the one its midpoint lies in, by timeIn, where it does not
- * hold the midpoints of two or more of `spans` itself. An annotation over
- * several sentences, words or morphemes belongs to none of them. A
- * function from an annotation to its holder, or null.
- */
-export function holderOfAnnotation(spans) {
+// The timed annotations of `spans` sorted by start, and a function from an
+// annotation to the one of them holding its midpoint (timeIn), a point by
+// where it falls, or null: one tier's units, which do not overlap.
+function holderIn(spans) {
   const sorted = spans
     .filter((a) => a.beginMs != null && a.endMs != null && a.endMs > a.beginMs)
     .sort((x, y) => x.beginMs - y.beginMs || y.endMs - x.endMs);
-  const inside = midpointsInside(midsOf(sorted));
   // The last span starting at or before `at` (strictly before, `strict`).
   const lastFrom = (at, strict) => {
     let lo = 0;
@@ -751,7 +745,6 @@ export function holderOfAnnotation(spans) {
     return lo - 1;
   };
   return (a) => {
-    if (a.beginMs == null || a.endMs == null) return null;
     if (a.beginMs === a.endMs) {
       // A point: the interval that ends at or after it and starts before it,
       // else the one starting on it.
@@ -760,28 +753,9 @@ export function holderOfAnnotation(spans) {
       const at = lastFrom(a.beginMs, false);
       return at >= 0 && timeIn(a, sorted[at], true) ? sorted[at] : null;
     }
-    if (inside(a) > 1) return null;
     const at = lastFrom((a.beginMs + a.endMs) / 2, false);
     return at >= 0 && timeIn(a, sorted[at]) ? sorted[at] : null;
   };
-}
-
-/**
- * Whether the timed annotation `a` holds the midpoints of two or more of
- * `spans` (rule A): it belongs to none of them. A function of `a`.
- */
-export function holdsSeveral(spans) {
-  const inside = midpointsInside(midsOf(spans));
-  return (a) => inside(a) > 1;
-}
-
-// Whether an annotation of `tier` and one of `spans` hold one another by
-// timeIn (an id over a story holds sentences, a sentence holds a comment).
-function meets(tier, spans) {
-  const of = holderOfAnnotation(spans);
-  if (tier.annotations.some((a) => of(a))) return true;
-  const back = holderOfAnnotation(tier.annotations);
-  return spans.some((a) => back(a));
 }
 
 // Whether every annotation of `tier` is on the very times of one of `spans`.
@@ -850,65 +824,67 @@ export function holderTierOf(tier, holders, how = 'inside', level = null) {
   return holderTiersOf(tier, holders, how, level)[0] ?? null;
 }
 
-// Whether an annotation holds the midpoints of two or more annotations of
-// `list`'s tiers together, whoever their speakers (the owner's rules A and
-// N): it belongs to none of them.
+/** A value no unit takes: over two or more units (rule A), or in none. */
+export const OVER = Object.freeze({ none: 'over' });
+export const OUTSIDE = Object.freeze({ none: 'outside' });
+
 /**
- * Rule A as rule N reads it: how many units of the tiers `list` an
- * annotation of speaker `who` holds the midpoints of, a function of `who`
- * then the annotation. The units of its own speaker's tiers where it has a
- * speaker and `list` holds a tier of that speaker (a word of Ana's over a
- * pause of Ben's is in Ana's sentence), else those of every tier together
- * (a title over Ana's and Ben's sentences is in none).
+ * Which unit a value belongs to: the one place this is decided (the owner's
+ * rules A, M and N of 2026-12-20). Among the units (sentences, words or
+ * morphemes) of the tiers `list`, each `{id, participant, annotations}`, a
+ * value `a` of speaker `who` goes:
+ * 1. On a unit's very times: to that unit, its own speaker's first, else
+ *    any speaker's.
+ * 2. Rule A: holding the midpoints of two or more units, to none. The units
+ *    counted are its own speaker's where `list` has a tier of that speaker,
+ *    else all of them.
+ * 3. Rule M: to its own speaker's unit holding its midpoint, else the
+ *    shortest unit of any speaker holding it, the earliest on a tie. No unit
+ *    holds it: none.
+ * A function `(a, who)` to `{id, span}`, or OVER or OUTSIDE.
  */
-function unitsHeld(list) {
-  const all = midpointsInside(midsOf(list.flatMap((x) => x.annotations)));
+export function placeAmong(list) {
+  const key = (y) => `${y.beginMs}\u0000${y.endMs}`;
+  // A unit is a timed annotation that is imported: one with text, or any of
+  // a tier with no text at all, whose units take their text from what lies
+  // in them (session.js blankIn).
+  const filled = (y) => String(y.value ?? '').trim();
+  const tiers = list.map((x) => ({
+    id: x.id,
+    who: x.participant ?? '',
+    units: x.annotations.filter(
+      (y) => y.beginMs != null && y.endMs > y.beginMs && (filled(y) || !x.annotations.some(filled)),
+    ),
+  }));
+  const exact = new Map();
+  for (const t of tiers) {
+    t.of = holderIn(t.units);
+    for (const span of t.units)
+      exact.set(key(span), [...(exact.get(key(span)) ?? []), { ...t, span }]);
+  }
+  const midsAmong = (ts) => midpointsInside(midsOf(ts.flatMap((t) => t.units)));
+  const all = midsAmong(tiers);
   const byWho = new Map();
-  return (who) => {
-    if (!who) return all;
+  const held = (who) => {
     if (!byWho.has(who)) {
-      const own = list.filter((x) => (x.participant ?? '') === who);
-      byWho.set(who, own.length ? midpointsInside(midsOf(own.flatMap((x) => x.annotations))) : all);
+      const own = tiers.filter((t) => t.who === who);
+      byWho.set(who, who && own.length ? midsAmong(own) : all);
     }
     return byWho.get(who);
   };
-}
-
-function overNone(list, who = '') {
-  const inside = unitsHeld(list)(who);
-  return (a) => inside(a) > 1;
-}
-
-/**
- * Where each annotation goes among the units (sentences, words or
- * morphemes) of the tiers `list`, each `{id, participant, annotations}`
- * (the owner's rules A, M and N of 2026-12-20). An annotation holding the
- * midpoints of two or more units belongs to none: of its own speaker's
- * tiers where it has some, else of all the tiers together (unitsHeld).
- * Else it goes to the unit of its own speaker `who` holding its midpoint,
- * if one does, else to the shortest unit of any speaker holding it, the
- * earliest on a tie, then the first tier. With `orHeld`, one whose midpoint
- * lies in no unit and that holds one unit's midpoint goes to that unit (an
- * id over a story of one sentence). A function `(a, who)` to `{id, span}`,
- * or null.
- */
-export function placeAmong(list, { orHeld = false } = {}) {
-  const ofs = list.map((x) => ({
-    id: x.id,
-    who: x.participant ?? '',
-    of: holderOfAnnotation(x.annotations),
-    spans: x.annotations,
-  }));
-  const held = unitsHeld(list);
-  const timed = (y) => y.beginMs != null && y.endMs != null && y.endMs > y.beginMs;
   return (a, who = '') => {
-    if (a.beginMs == null || a.endMs == null) return null;
-    if (held(who)(a) > 1) return null;
+    if (a.beginMs == null || a.endMs == null) return OUTSIDE;
+    const on = exact.get(key(a));
+    if (on) {
+      const u = on.find((x) => x.who === who) ?? on[0];
+      return { id: u.id, span: u.span };
+    }
+    if (held(who)(a) > 1) return OVER;
     let best = null;
-    for (const x of ofs) {
-      const span = x.of(a);
+    for (const t of tiers) {
+      const span = t.of(a);
       if (!span) continue;
-      const c = { id: x.id, span, own: x.who === who, length: span.endMs - span.beginMs };
+      const c = { id: t.id, span, own: t.who === who, length: span.endMs - span.beginMs };
       if (
         !best ||
         (c.own && !best.own) ||
@@ -918,50 +894,40 @@ export function placeAmong(list, { orHeld = false } = {}) {
       )
         best = c;
     }
-    if (best) return { id: best.id, span: best.span };
-    if (!orHeld || a.endMs <= a.beginMs) return null;
-    for (const x of ofs) {
-      const span = x.spans.find((y) => timed(y) && timeIn(y, a));
-      if (span) return { id: x.id, span };
-    }
-    return null;
+    return best ? { id: best.id, span: best.span } : OUTSIDE;
   };
 }
 
 /**
  * Every tier of `holders` that could hold `tier` by its times (`how` as
- * timesFit's), by id. On their very times, or meeting them: those of its
- * own speaker, or, for a tier of no speaker with none of its own, those of
- * any speaker. Inside: every tier one of whose annotations holds one of
- * its annotations by rule A, whatever the speakers (rule H), its own
- * speaker's first.
+ * timesFit's), by id. On their very times: those of its own speaker, or,
+ * for a tier of no speaker with none of its own, those of any speaker.
+ * Inside: every tier placeAmong puts one of its values in, whatever the
+ * speakers (rule H), its own speaker's first, then by how many.
  */
 export function holderTiersOf(tier, holders, how = 'inside', level = null) {
   const who = tier.participant ?? '';
   const others = holders.filter((x) => x !== tier);
   const pick = (list) => {
     if (how === 'on') return list.filter((x) => allOn(tier, x.annotations)).map((x) => x.id);
-    if (how === 'meet') return list.filter((x) => meets(tier, x.annotations)).map((x) => x.id);
-    // Rules A and N: an annotation holding the midpoints of two or more
-    // units of the level (`level`, else `list`), its own speaker's where it
-    // has some, else every tier's together (unitsHeld), belongs to none, and a tier most of whose
-    // annotations belong to none so (groups of words over the words, a
-    // title over two speakers' sentences) is inside none of them.
-    const over = overNone(level ? level.filter((x) => x !== tier) : list, who);
-    // Of its values, not its blanks or marks (DoReCo's "<p:>" on every
-    // pause, each in one pause word).
-    const timed = tier.annotations.filter(
+    // Each value where placeAmong puts it among the units of the level
+    // (`level`, else `list`). A tier most of whose values are over two or
+    // more units (groups of words over the words, a title over two
+    // speakers' sentences) is inside none of them. Of its values, not its
+    // blanks or marks (DoReCo's "<p:>" on every pause, each in one pause
+    // word).
+    const place = placeAmong(level ? level.filter((x) => x !== tier) : list);
+    const values = tier.annotations.filter(
       (a) => a.beginMs != null && a.endMs > a.beginMs && !isMark(a.value),
     );
-    const several = timed.filter(over);
-    if (several.length * 2 > timed.length) return [];
-    const mine = tier.annotations.filter((a) => !over(a));
-    return list
-      .map((x) => {
-        const of = holderOfAnnotation(x.annotations);
-        return [x.id, mine.filter((a) => of(a)).length];
-      })
-      .filter(([, n]) => n > 0)
+    if (values.filter((a) => place(a, who) === OVER).length * 2 > values.length) return [];
+    const n = new Map(list.map((x) => [x.id, 0]));
+    for (const a of tier.annotations) {
+      const p = place(a, who);
+      if (p.span && n.has(p.id)) n.set(p.id, n.get(p.id) + 1);
+    }
+    return [...n]
+      .filter(([, k]) => k > 0)
       .sort((a, b) => b[1] - a[1])
       .map(([id]) => id);
   };
@@ -989,7 +955,7 @@ export function belongingOf(tier, holders, ids) {
   const keep = new Set(ids);
   return (a) => {
     const p = place(a, who);
-    return p && keep.has(p.id) ? [p.id] : [];
+    return p.span && keep.has(p.id) ? [p.id] : [];
   };
 }
 
@@ -1027,9 +993,9 @@ export function insideTimesOf(files, node, holder) {
 
 /**
  * Whether the rows `a` and `b` have one-to-one intervals (rule E on timed
- * tiers, RP27 H3): every file holding either holds both with text, and
- * each tier of either with text has a tier of the other on the very same
- * times, of the same speaker where both name one, in at least one file.
+ * tiers, RP27 H3): in each file holding both with text, each tier of either
+ * with text has a tier of the other on the very same times, of the same
+ * speaker where both name one, and at least one file does.
  */
 export function sameIntervalsOf(files, a, b) {
   const timesOf = (tier) =>
@@ -1051,10 +1017,9 @@ export function sameIntervalsOf(files, a, b) {
         .map((x) => ({ who: x.participant ?? '', times: timesOf(x) }));
     const xa = of(as);
     const xb = of(bs);
-    if (!xa.length && !xb.length) continue;
-    // A file with one and not the other: no swap, or that file would be
-    // left with no sentences.
-    if (!xa.length || !xb.length) return false;
+    // A file with one and not the other says nothing: the swap leaves it
+    // with no sentences, which the import says (as an .eaf's batch does).
+    if (!xa.length || !xb.length) continue;
     const pairs = (p, q) =>
       p.every((x) =>
         q.some((y) => y.times === x.times && (!x.who || !y.who || x.who === y.who) && x.times),
@@ -1106,14 +1071,12 @@ export function oneEachOf(files, node) {
 }
 
 /**
- * Whether a top tier set as a sentence field meets, in some file, a tier
- * set as the sentences (a top tier or one under it) by its times: one of
- * its annotations lies in a sentence by its midpoint, or holds one. Its
- * value on a sentence is the one on the sentence's times, else the one
- * whose midpoint lies in it or that holds it and no other sentence
- * (buildDocuments.js). Its values on no sentence, and those holding
- * several, are not imported and are counted (the owner's ruling of
- * 2026-12-19).
+ * Whether a top tier set as a sentence field has, in some file, a value
+ * that placeAmong puts in a sentence of a tier set as the sentences (a top
+ * tier or one under it), or lies on that tier's very times (as it is
+ * offered, empty annotations too). Each value goes on the sentence
+ * placeAmong puts it in (buildDocuments.js), and those no sentence takes
+ * are counted.
  */
 export const topFieldOnSentences = (files, nodes, roles, node) =>
   !node.parentKey &&
@@ -1124,7 +1087,8 @@ export const topFieldOnSentences = (files, nodes, roles, node) =>
       // under a tier of ids).
       ((n.parentKey === node.key &&
         (n.stereotype === 'Symbolic_Association' || oneEachOf(files, n))) ||
-        timesFit(files, node, n, 'meet').fit.length > 0),
+        timesFit(files, node, n, 'inside').fit.length > 0 ||
+        timesFit(files, node, n, 'on').fit.length > 0),
   );
 
 /**

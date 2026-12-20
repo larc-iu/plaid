@@ -11,6 +11,7 @@ import { readTextGrid } from './readTextGrid.js';
 import { readEaf } from './readEaf.js';
 import { matchMediaFiles } from './buildDocuments.js';
 import { sessionBuild, sessionProblems } from './session.js';
+import { formatMessage } from '../../../messages.js';
 import {
   addFiles,
   BECOMES as B,
@@ -155,15 +156,21 @@ describe('RP27 H3: a tier on the very intervals of the Sentences tier swaps with
     }
   }
 
-  it('no swap where a file has one tier and not the other, or the other holds no text', () => {
-    // b.TextGrid has ref alone: a swap would leave it with no sentences.
+  it('swaps in a batch where a file has one tier and not the other, which is then said, and never with a tier of blanks', () => {
+    // b.TextGrid has ref alone: the swap leaves it with no sentences, and
+    // Import is blocked saying so, as an .eaf's batch is (R9-H3). Never
+    // the sentences twice in a.TextGrid.
     let t = start([
       readTextGrid(grid(S9), 'a.TextGrid'),
       readTextGrid(grid([S9[0]]), 'b.TextGrid'),
     ]);
     t = set(t, 'ref', B.SENTENCES);
     t = set(t, 'utterance', B.SENTENCES);
-    expect(row(t, 'ref').becomes).toBe(B.SENTENCES);
+    expect(row(t, 'ref').becomes).toBe(B.ON_SENTENCE);
+    expect(sessionProblems(tableSession(t)).map((p) => formatMessage(p))).toEqual([
+      '1 of 2 files has no tier set to Sentences: b.TextGrid.',
+      '"ref" is a sentence field, so it must sit under the sentences. In 1 of 2 files: b.TextGrid.',
+    ]);
     // A tier of blanks on the very times swaps with nothing.
     let u = start([
       readEaf(
@@ -663,5 +670,41 @@ describe('role-play round 7 MEDIUMs', () => {
     const after = rowsOf(t).find((r) => r.key === tx.key);
     expect(after.swapped).toBeTruthy();
     expect(after.swapLost).toBe(1);
+  });
+});
+
+// R9-H1: a row of tx, and tx@C of a third speaker with no sentence tier of
+// their own, beside ref on the very times of tx. Each tier is read on its
+// own: every value lies on or in an imported sentence, so every one is
+// imported, and none is said to be under no annotation.
+describe('a row mixing tiers on the sentences’ times and one that is not (R9-H1)', () => {
+  it('imports every value of every tier of the row, and counts none', () => {
+    let t = tableOf([
+      [
+        'ref',
+        [
+          [0, 2, '0001'],
+          [3, 5, '0002'],
+        ],
+      ],
+      [
+        'tx',
+        [
+          [0, 2, 'uno dos'],
+          [3, 5, 'tres'],
+        ],
+      ],
+      ['tx@C', [[0.5, 1.5, 'cinco']]],
+    ]);
+    t = set(t, 'ref', B.SENTENCES);
+    t = set(t, 'tx', B.ON_SENTENCE, { name: 'tx' });
+    const s = tableSession(t);
+    expect(sessionProblems(s)).toEqual([]);
+    expect(s.timesStray ?? []).toEqual([]);
+    const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
+    expect(doc.sentences.map((x) => x.fields.tx)).toEqual(['uno dos cinco', 'tres']);
+    expect(
+      doc.warnings.filter((w) => ['leftOut', 'notHeld'].includes(w.values?.change?.kind)),
+    ).toEqual([]);
   });
 });
