@@ -176,7 +176,7 @@ test('a transcription with one annotation per id is the sentences, a title is on
   expect(JSON.stringify(raw.metadata ?? {})).toContain('The dog');
 });
 
-test('a pause mark among a Times only tier’s segments is skipped and counted on its row, and the other segments keep their times', async ({
+test('a tier of words in time has no setting for its times alone, and the sentence keeps its own time', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -204,10 +204,12 @@ test('a pause mark among a Times only tier’s segments is skipped and counted o
   ]);
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await becomes(page, 'tx').selectOption('sentences');
-  await becomes(page, 'wd').selectOption('times');
-  await expect(
-    page.getByText('1 segment matches no word of its sentence, not imported.'),
-  ).toBeVisible();
+  const options = await becomes(page, 'wd')
+    .locator('option')
+    .evaluateAll((os) => os.map((o) => o.value).filter(Boolean));
+  expect(options).toContain('words');
+  expect(options).not.toContain('times');
+  await becomes(page, 'wd').selectOption('out');
   await importAll(page, 1);
   const { raw } = await tokensOf(id);
   const [tl] = raw.textLayers;
@@ -217,10 +219,6 @@ test('a pause mark among a Times only tier’s segments is skipped and counted o
     .tokens.slice()
     .sort((a, b) => a.begin - b.begin)
     .map((t) => [chars.slice(t.begin, t.end).join(''), t.metadata.timeBegin, t.metadata.timeEnd]);
-  // The sentence now runs from 0.7 s, its pause at the edge left out.
-  expect(segments).toEqual([
-    ['uno', 0.7, 1],
-    ['dos', 1, 1.5],
-    ['tres', 1.5, 2],
-  ]);
+  // The owner's ruling of 2026-12-20: one time range, the sentence's own.
+  expect(segments).toEqual([['uno dos tres', 0.5, 2]]);
 });

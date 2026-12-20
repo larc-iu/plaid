@@ -27,7 +27,6 @@
 
 import {
   makeCpIndexer,
-  matchesAt,
   alignWords,
   alignSurfaces,
   cutsAWord,
@@ -65,7 +64,7 @@ import { tokenizeText } from '../../utils/tokenizationUtils.js';
 import { isTokenIgnored } from '../../../ui/domain/igtWordBreaks.js';
 import { byCodePoint } from '../../view/order.js';
 import { cpLength, cpSlice } from '../../../client/codepoint.js';
-import { keepTimeRule, timeProblem } from '../../domain/alignmentTimes.js';
+import { keepTimeRule } from '../../domain/alignmentTimes.js';
 import { nameKey, sameName } from '../../../ui/lib/nameKey.js';
 import { isolate } from '../../../ui/lib/bidi.js';
 import { FormatError, message } from '../../../messages.js';
@@ -73,18 +72,10 @@ import { CHANGE, change } from './changes.js';
 
 // A value that is only punctuation (or symbols), as FLEx's punctuation is.
 const PUNCTUATION = /^[\p{P}\p{S}]+$/u;
-// A letter, mark, digit or joiner ("_") at the end or start of a string: a
-// word, or an id, goes on. Not in a script written without spaces between
-// words (Chinese, Japanese, Thai, Lao, Khmer, Burmese, Tibetan), where every
-// word has letters on both sides and only the forms divide the text.
-const UNSPACED =
-  '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}\\p{Script=Tibetan}';
 // Ordinary whitespace, collapsed to one space in a text: a no-break space
 // (French punctuation) and a narrow one (which joins a Mongolian stem and
 // its suffix) are part of the text and stay.
 const SPACES = /[^\S\u00A0\u202F]+/g;
-const ENDS_IN_WORD = new RegExp(`(?![${UNSPACED}])[\\p{L}\\p{M}\\p{N}\\p{Pc}]$`, 'u');
-const STARTS_IN_WORD = new RegExp(`^(?![${UNSPACED}])[\\p{L}\\p{M}\\p{N}\\p{Pc}]`, 'u');
 
 /** EAF milliseconds → Plaid seconds. */
 const toSeconds = (ms) => Math.round(ms) / 1000;
@@ -93,53 +84,6 @@ const toSeconds = (ms) => Math.round(ms) / 1000;
 // millisecond, else its milliseconds.
 const beginOf = (ann) => ann.beginSeconds ?? toSeconds(ann.beginMs);
 const endOf = (ann) => ann.endSeconds ?? toSeconds(ann.endMs);
-// One side's time, or null where the file gives it none.
-const timeOf = (ann, side) => {
-  const seconds = ann[`${side}Seconds`];
-  const ms = ann[`${side}Ms`];
-  return seconds ?? (ms == null ? null : toSeconds(ms));
-};
-
-/**
- * The times of an utterance's segments, in order, as `[begin, end]` each. A
- * time subdivision may leave the slot between two segments unaligned, which
- * ELAN shows evenly spaced between the times either side of it, and so it is
- * here. The utterance's own times stand at either end. Read as 0 s, such a
- * side overlapped every utterance before it.
- */
-function segmentSides(segments, utterance) {
-  // A side with no time shares its point with the side of the segment
-  // beside it, as the two share one slot.
-  const points = [];
-  const at = segments.map((seg, i) => {
-    const begin = timeOf(seg, 'begin');
-    const before = points[points.length - 1];
-    let b;
-    if (i > 0 && (begin == null || before.t == null)) {
-      before.t ??= begin;
-      b = before;
-    } else {
-      b = { t: begin };
-      points.push(b);
-    }
-    const e = { t: timeOf(seg, 'end') };
-    points.push(e);
-    return [b, e];
-  });
-  if (points.length) {
-    points[0].t ??= timeOf(utterance, 'begin') ?? 0;
-    points[points.length - 1].t ??= timeOf(utterance, 'end') ?? 0;
-  }
-  for (let i = 1; i < points.length - 1; i += 1) {
-    if (points[i].t != null) continue;
-    let j = i;
-    while (points[j].t == null) j += 1;
-    const from = points[i - 1].t;
-    const step = (points[j].t - from) / (j - i + 1);
-    for (let k = i; k < j; k += 1) points[k].t = toSeconds((from + step * (k - i + 1)) * 1000);
-  }
-  return at.map(([b, e]) => [b.t, e.t]);
-}
 
 // HEADER properties ELAN maintains for itself. They are not annotation and a
 // user would only ever see them as noise in the document metadata panel.
@@ -199,49 +143,6 @@ export function readMorphForm(value) {
  */
 export const markedTypeOf = (value) =>
   entryForm(null, String(value ?? '').trim()).morphType ?? null;
-
-/**
- * Place an ordered list of multi-word strings inside a slice of the body.
- *
- * NOT alignWords: that one walks whitespace-delimited runs and hands back one
- * run per form, which is right for words and wrong here, where a segment is
- * usually several words ("los perros"). Segments partition their utterance in
- * order, so a forward scan from a cursor is enough, case-folded through
- * matchesAt for the same reasons the word matcher folds.
- *
- * A segment whose text is not in the utterance as whole words gets a null
- * span: its time is real but no character range can be claimed for it
- * truthfully.
- */
-export function alignSegments(body, begin, end, texts) {
-  const spans = [];
-  let cursor = begin;
-  for (const text of texts) {
-    const form = String(text ?? '').trim();
-    if (!form) {
-      spans.push(null);
-      continue;
-    }
-    // Only on whole words of the text: a segment "a" is not the a of
-    // "svan" in a sentence whose text is an id.
-    let found = null;
-    for (let at = cursor; at < end; at += 1) {
-      const past = matchesAt(body, at, form);
-      if (
-        past &&
-        past <= end &&
-        !ENDS_IN_WORD.test(body.slice(Math.max(begin, at - 4), at)) &&
-        !STARTS_IN_WORD.test(body.slice(past, Math.min(end, past + 4)))
-      ) {
-        found = { beginU16: at, endU16: past };
-        break;
-      }
-    }
-    spans.push(found);
-    if (found) cursor = found.endU16;
-  }
-  return spans;
-}
 
 /** The last path segment of a URL as written, or '' when there is none. */
 const lastSegment = (url) =>
@@ -1030,7 +931,6 @@ function buildGroup(files, nodes, roles, options = {}) {
 
   const utteranceNodes = byRole.get(ROLES.UTTERANCE) || [];
   if (!utteranceNodes.length) throw new FormatError(message('No tier is mapped to the sentences.'));
-  const alignmentNodes = byRole.get(ROLES.ALIGNMENT) || [];
   const wordNodes = byRole.get(ROLES.WORD) || [];
   const morphNodes = byRole.get(ROLES.MORPHEME) || [];
   const sentFieldNodes = byRole.get(ROLES.SENTENCE_FIELD) || [];
@@ -1061,7 +961,6 @@ function buildGroup(files, nodes, roles, options = {}) {
         .flatMap((n) => n.tierIds),
     );
   const nodeOfTier = new Map(utteranceNodes.flatMap((n) => n.tierIds.map((id) => [id, n])));
-  const alignmentNodeOf = new Map(alignmentNodes.flatMap((n) => n.tierIds.map((id) => [id, n])));
   // A field below another field (validateRoles, anchorOf) is reached from its
   // sentence, word or morpheme through the tiers between: the path of nodes
   // from just below the anchor down to the field itself.
@@ -1117,8 +1016,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       const node = nodes.find((n) => n.tierIds?.includes(tier.id));
       const key = node ? node.key : null;
       const role = key ? (roles[key] ?? ROLES.OFF) : ROLES.OFF;
-      // A Times only tier's text, which no document keeps, is left out too.
-      if (role !== ROLES.OFF && role !== ROLES.ALIGNMENT) continue;
+      if (role !== ROLES.OFF) continue;
       // A row not chosen yet is not left out: the import waits for it.
       if (key && options.notChosen?.[key]) continue;
       const filled = tier.annotations.filter((a) => String(a.value ?? '').trim()).length;
@@ -1889,18 +1787,13 @@ function buildGroup(files, nodes, roles, options = {}) {
     const words = [];
     // Words whose text holds a space, from a tier that has them so.
     let spaced = 0;
-    // A word tier that carries its own times (Included_In or Time_Subdivision)
-    // gives the words and nothing finer: the sentence keeps one segment, and
-    // each word's own start and end are not kept. Left out for now by the
-    // owner's ruling of 2026-12-17. In the long term Plaid is to hold
-    // alignments arbitrarily finer than the phrase (per word and below), and
-    // this is where a timed word tier would give them.
+    // A sentence has one time range, its own annotation's times (the
+    // owner's ruling of 2026-12-20): no tier cuts it into pieces, and a word
+    // or morpheme tier's own times are not kept, counted below.
     const alignments = [];
-    // The utterance each segment is in, by number, for the time rule's warnings.
+    // The utterance of each time range, by number, for the time rule's
+    // warnings.
     const alignmentUtterances = [];
-    // Time segments that match no word of their sentence, by their tier's
-    // label, said once for each tier.
-    const unplacedSegments = new Map();
     // Words and morphemes imported from a tier with times of its own, whose
     // times are not kept, said once each.
     let wordTimes = 0;
@@ -1947,9 +1840,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       });
       if (piece.speaker) stats.speakers.add(piece.speaker);
 
-      // Time alignment: a dedicated tier when one is mapped, else the utterance
-      // itself. Segments carry their own times but no text position, so they
-      // are placed inside the utterance the same way words are.
+      // The sentence's one time range: its annotation's own times.
       if (
         piece.text &&
         piece.ann.slotIndex != null &&
@@ -1957,86 +1848,14 @@ function buildGroup(files, nodes, roles, options = {}) {
       ) {
         untimed += 1;
       }
-      if (!alignmentNodes.length) {
-        if (piece.ann.beginMs !== null && piece.ann.endMs !== null && piece.text) {
-          pushAlignment(si, {
-            begin: toCp(piece.beginU16),
-            end: toCp(piece.endU16),
-            timeBegin: beginOf(piece.ann),
-            timeEnd: endOf(piece.ann),
-            speaker: piece.speaker,
-          });
-        }
-      } else {
-        // Included_In / Time_Subdivision children are alignable annotations, so
-        // they hold no ANNOTATION_REF: they belong to the utterance whose time
-        // interval contains them, on the tier that declares it as parent.
-        const segments = childrenOn(piece.ann, piece.tier, alignmentNodes);
-        const spans = alignSegments(
-          body,
-          piece.beginU16,
-          piece.endU16,
-          segments.map((s) => spelledAs(piece, s.value)),
-        );
-        // A segment whose time is no stretch of the recording is left out
-        // here, before the utterance's own time is fallen back on, and said
-        // once for the utterance.
-        // A segment that matches no word of its sentence, such as a pause
-        // mark or a blank, is skipped and counted on its tier's row, and the
-        // others keep their times (the owner's ruling of 2026-12-19). The
-        // sentence then runs from its first to its last timed segment. There
-        // is no list of marks: the only test is the match.
-        let badTimes = 0;
-        const sides = segmentSides(segments, piece.ann);
-        const found = [];
-        segments.forEach((seg, i) => {
-          const span = spans[i];
-          if (!span || span.beginU16 >= span.endU16) {
-            const of = tierOfAnnotation.get(seg.id);
-            const node = alignmentNodeOf.get(of?.id) ?? alignmentNodeOf.get(of?.splitFrom);
-            const label = node ? shownLabel(node) : '';
-            unplacedSegments.set(label, (unplacedSegments.get(label) ?? 0) + 1);
-            return;
-          }
-          const times = { timeBegin: sides[i][0], timeEnd: sides[i][1] };
-          if (timeProblem(times)) {
-            badTimes += 1;
-            return;
-          }
-          found.push({
-            begin: toCp(span.beginU16),
-            end: toCp(span.endU16),
-            ...times,
-            speaker: piece.speaker,
-          });
+      if (piece.ann.beginMs !== null && piece.ann.endMs !== null && piece.text) {
+        pushAlignment(si, {
+          begin: toCp(piece.beginU16),
+          end: toCp(piece.endU16),
+          timeBegin: beginOf(piece.ann),
+          timeEnd: endOf(piece.ann),
+          speaker: piece.speaker,
         });
-        const placed = found.length;
-        found.forEach((a) => pushAlignment(si, a));
-        if (badTimes) {
-          docWarnings.push(
-            change(
-              message(
-                '{bad, plural, one {Utterance {n}: # of its time segments ends before or where it starts, or starts before 0. Its time is not imported.} other {Utterance {n}: # of its time segments end before or where they start, or start before 0. Their times are not imported.}}',
-                { n: si + 1, bad: badTimes },
-              ),
-              CHANGE.BAD_TIMES,
-              { n: badTimes },
-            ),
-          );
-        }
-        // A segment tier that shares no text with the utterance (an independent
-        // transcription rather than a subdivision of this one) leaves the
-        // utterance unaligned, so fall back to its own coarser time span rather
-        // than losing the alignment altogether.
-        if (placed === 0 && piece.ann.beginMs !== null && piece.ann.endMs !== null && piece.text) {
-          pushAlignment(si, {
-            begin: toCp(piece.beginU16),
-            end: toCp(piece.endU16),
-            timeBegin: beginOf(piece.ann),
-            timeEnd: endOf(piece.ann),
-            speaker: piece.speaker,
-          });
-        }
       }
 
       if (!piece.text) return;
@@ -2132,8 +1951,8 @@ function buildGroup(files, nodes, roles, options = {}) {
         if (!span || span.beginU16 >= span.endU16) return;
         const ann = wordAnns[wi] ?? null;
         const annTier = ann ? (tierOfAnnotation.get(ann.id) ?? piece.tier) : piece.tier;
-        // A word with times of its own: Plaid keeps no times finer than a
-        // sentence's segments, so they are counted (RP15 H1, RP16 H4).
+        // A word with times of its own: Plaid keeps one time range for each
+        // sentence, so they are counted (RP15 H1, RP16 H4).
         if (ann && ann.beginMs != null && ann.endMs != null && timedTier(annTier)) wordTimes += 1;
         const wordFields = {};
         if (ann) {
@@ -2256,7 +2075,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       docWarnings.push(
         change(
           message(
-            '{n, plural, one {# word has times of its own, which are not kept: Plaid keeps no times finer than the segments of a sentence.} other {# words have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.}}',
+            '{n, plural, one {# word has times of its own, which are not kept: Plaid keeps one time range for each sentence.} other {# words have times of their own, which are not kept: Plaid keeps one time range for each sentence.}}',
             { n: wordTimes },
           ),
           CHANGE.WORD_TIMES,
@@ -2268,23 +2087,11 @@ function buildGroup(files, nodes, roles, options = {}) {
       docWarnings.push(
         change(
           message(
-            '{n, plural, one {# morpheme has times of its own, which are not kept: Plaid keeps no times finer than the segments of a sentence.} other {# morphemes have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.}}',
+            '{n, plural, one {# morpheme has times of its own, which are not kept: Plaid keeps one time range for each sentence.} other {# morphemes have times of their own, which are not kept: Plaid keeps one time range for each sentence.}}',
             { n: morphTimes },
           ),
           CHANGE.MORPHEME_TIMES,
           { n: morphTimes },
-        ),
-      );
-    }
-    for (const [label, n] of unplacedSegments) {
-      docWarnings.push(
-        change(
-          message(
-            '{n, plural, one {# time segment of {tier} matches no word of its sentence and is not imported.} other {# time segments of {tier} match no word of their sentences and are not imported.}} The other segments keep their times.',
-            { n, tier: `"${label}"` },
-          ),
-          CHANGE.UNPLACED_SEGMENTS,
-          { n, names: [label] },
         ),
       );
     }
@@ -2463,7 +2270,7 @@ function buildGroup(files, nodes, roles, options = {}) {
     const kept = keepTimeRule(alignments, alignmentUtterances, timeWarnings);
     for (const w of timeWarnings) {
       docWarnings.push(
-        change(w, w.values?.problem ? CHANGE.BAD_TIMES : CHANGE.UNPLACED_SEGMENTS, { n: 1 }),
+        change(w, w.values?.problem ? CHANGE.BAD_TIMES : CHANGE.OVERLAPPING_TIMES, { n: 1 }),
       );
     }
     stats.alignments += kept.length;

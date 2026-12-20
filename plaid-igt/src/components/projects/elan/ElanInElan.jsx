@@ -179,7 +179,6 @@ const OUTSIDE = {
 };
 const HOLDER = {
   [BECOMES.WORDS]: BECOMES.SENTENCES,
-  [BECOMES.TIMES]: BECOMES.SENTENCES,
   [BECOMES.ON_SENTENCE]: BECOMES.SENTENCES,
   [BECOMES.MORPHEMES]: BECOMES.WORDS,
   [BECOMES.ON_WORD]: BECOMES.WORDS,
@@ -246,17 +245,6 @@ const JOINED = {
     '{n, plural, one {# morpheme has more than one value, joined with a space.} other {# morphemes have more than one value, joined with a space.}}',
   ),
 };
-// A Times only tier's segments that match no word of their sentence, such as
-// pause marks, skipped (the owner's ruling of 2026-12-19).
-const SkippedLine = ({ r, n }) =>
-  n && r.becomes === BECOMES.TIMES ? (
-    <span className="text-[11px] text-muted-foreground" data-skipped>
-      {t(
-        '{n, plural, one {# segment matches no word of its sentence, not imported.} other {# segments match no word of their sentences, not imported.}}',
-        { n },
-      )}
-    </span>
-  ) : null;
 // A tier On the document: how many of its values the one field holds, a
 // line each (the owner's rule O), where more than one.
 const DocumentLine = ({ r, at }) =>
@@ -286,7 +274,6 @@ const VALUES = new Set([
   BECOMES.ON_SENTENCE,
   BECOMES.ON_WORD,
   BECOMES.ON_MORPHEME,
-  BECOMES.TIMES,
   BECOMES.GLOSSES,
   BECOMES.ENTRY,
   BECOMES.SPELLING,
@@ -351,7 +338,6 @@ const TierRow = ({
   out = null,
   stray = null,
   joined = 0,
-  skipped = 0,
   onDocument = null,
   batchFiles = 1,
   speakers,
@@ -581,7 +567,6 @@ const TierRow = ({
         <OutsideLine r={r} out={out} files={batchFiles} />
         <StrayLine r={r} stray={stray} files={batchFiles} onShowValue={onShowValue} />
         <JoinedLine r={r} n={joined} />
-        <SkippedLine r={r} n={skipped} />
         <DocumentLine r={r} at={onDocument} />
         {r.oneWord && (
           <span className="text-[11px] text-muted-foreground" data-one-word>
@@ -672,7 +657,6 @@ export const ElanInElan = ({
   timesOut = {},
   timesStray = {},
   joined = {},
-  skipped = {},
   onDocument = {},
   batchFiles = 1,
   onFile,
@@ -735,7 +719,6 @@ export const ElanInElan = ({
       out={timesOut[r.key] ?? null}
       stray={timesStray[r.key] ?? null}
       joined={joined[r.label] ?? 0}
-      skipped={skipped[r.label] ?? 0}
       onDocument={onDocument[r.label] ?? null}
       batchFiles={batchFiles}
       rtl={rtl}

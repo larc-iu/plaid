@@ -189,15 +189,16 @@ export function readBackFiles(to, files) {
  * them (Included_In), the words dividing the sentences and the morphemes
  * the words, each field on a one-to-one tier under what it annotates,
  * values or none. In turn: each top tier not chosen is the sentences, each
- * such tier under the sentences not chosen is the segments, a dividing tier
+ * such tier under the sentences not chosen is left out (a sentence keeps its
+ * own times alone, the owner's ruling of 2026-12-20), a dividing tier
  * under the sentences the words and one under the words the morphemes, and
  * each one-to-one tier with no annotations under the sentences, words or
  * morphemes is their field.
  *
  * TextGrid: every tier is a top tier. For each speaker the export writes the
  * sentences first, then the segments, then each line on the sentences' times.
- * The segments, inside the sentences, are time alignment, offered once the
- * sentences are set (table.js inTimes).
+ * The segments are left out: a sentence keeps its own times alone (the
+ * owner's ruling of 2026-12-20).
  */
 export async function readBackChoices(from, files, choices, mint) {
   if (from === 'textgrid') {
@@ -211,8 +212,7 @@ export async function readBackChoices(from, files, choices, mint) {
       if (roles.value[i.key] != null) continue;
       // An empty tier can only be left out (or be the sentences).
       const full = !!i.about.annotations;
-      answers[i.key] =
-        n === 0 ? 'utterance' : !full ? 'off' : n === 1 ? 'alignment' : 'sentenceField';
+      answers[i.key] = n === 0 ? 'utterance' : !full || n === 1 ? 'off' : 'sentenceField';
     }
     return { ...choices, roles: { value: { ...choices.roles?.value, ...answers } } };
   }
@@ -237,9 +237,7 @@ export async function readBackChoices(from, files, choices, mint) {
       : null,
   );
   given = await answer(given, (i, role, parent) =>
-    role == null && i.about.stereotype === 'Included_In' && parent === 'utterance'
-      ? 'alignment'
-      : null,
+    role == null && i.about.stereotype === 'Included_In' && parent === 'utterance' ? 'off' : null,
   );
   // Our export's words divide the sentences and its morphemes the words:
   // nothing presets them, so the read-back answers them.

@@ -13,7 +13,6 @@ const BECOMES_LABEL = Object.freeze({
   [BECOMES.ON_MORPHEME]: msg('On every morpheme'),
   [BECOMES.ON_WORD]: msg('On every word'),
   [BECOMES.ON_SENTENCE]: msg('On every sentence'),
-  [BECOMES.TIMES]: msg('Times only'),
   [BECOMES.SPELLING]: msg('Orthography'),
   [BECOMES.MORPH_TYPE]: msg('Morpheme type'),
   [BECOMES.ON_DOCUMENT]: msg('On the document'),

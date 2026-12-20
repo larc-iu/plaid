@@ -95,9 +95,10 @@ test("no tier is chosen until a person chooses, and a tier on the sentences' tim
 // A forced aligner's TextGrid: a sentence, the pause groups inside it, the
 // words inside it, the phones inside the words. Once the sentence tier is
 // set, the others are offered by their times alone, and they import so: the
-// words inside their sentence, the phones their morphemes, the pause groups'
-// times kept as the sentence's time segments.
-test('tiers inside the sentences import as the words, their morphemes and times once the sentences are set', async ({
+// words inside their sentence, the phones their morphemes. The pause groups
+// have no setting for their times alone (the owner's ruling of 2026-12-20):
+// left out, and the sentence keeps its own time.
+test('tiers inside the sentences import as the words and their morphemes once the sentences are set, the sentence its own time', async ({
   page,
 }) => {
   test.setTimeout(150_000);
@@ -152,7 +153,8 @@ test('tiers inside the sentences import as the words, their morphemes and times 
   await becomes(page, 'words').selectOption('words');
   await expect.poll(() => options('phones')).toContain('morphemes');
   await becomes(page, 'phones').selectOption('morphemes');
-  await becomes(page, 'groups').selectOption('times');
+  expect(await options('groups')).not.toContain('times');
+  await becomes(page, 'groups').selectOption('out');
   await importAll(page, 1);
 
   const client = makeClient();
@@ -176,8 +178,5 @@ test('tiers inside the sentences import as the words, their morphemes and times 
   expect(sorted('morpheme').map(slice)).toEqual(['los', 'los', 'perros', 'perros']);
   expect(
     sorted(ROLES.TIME_ALIGNMENT).map((x) => [x.metadata.timeBegin, x.metadata.timeEnd]),
-  ).toEqual([
-    [0, 1.5],
-    [2, 3],
-  ]);
+  ).toEqual([[0, 3]]);
 });

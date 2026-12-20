@@ -88,14 +88,13 @@ Decide from the contents and where each tier sits, not from its name alone:
 - glosses: the meaning of each piece of a word, like "house" or "PL", from which the import makes a dictionary. Only when a tier is clearly that.
 - once per entry: a property of the dictionary entry rather than of each use, such as a part of speech ("n", "v", "pron"), with \`name\` the entry field it fills: one of \`entryFields\` (\`pos\` is the part of speech), or a short new one.
 - on every morpheme, on every word, on every sentence: a value on each one, such as a translation, a part of speech of each word, or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, or a short new one.
-- times only: only the times of pieces of a sentence, their text not kept.
 - spelling: another spelling of the same word, such as the word in another script.
 - morpheme type: only values such as prefix, suffix, root, stem, proclitic, enclitic. Never a part of speech.
 - on the document: one value for the whole file, such as the text's title.
 - leave out: what is not language data, such as ids and numbers, pause or timing marks, or single sounds.
 
 The data:
-- \`tiers\`: each tier of these files, with \`under\` (the tier above it), \`annotations\` (how many), \`examples\` of its contents, \`choices\` (what it may become where it sits, once the tiers above it are set) and \`becomes\` (what it becomes now). A choice also needs the tiers above it set to fit: words under sentences, morphemes under words, glosses under morphemes. A tier of a TextGrid has no tier above it: \`inside\` lists the tiers whose intervals hold its every interval, and \`sameTimes\` those on its very times. Such a tier can be the words or time alignment once a tier it is inside is the sentences, the morphemes once one is the words, a value on each word or morpheme once a tier on its times is the words or morphemes. Set the sentences and these in one answer.
+- \`tiers\`: each tier of these files, with \`under\` (the tier above it), \`annotations\` (how many), \`examples\` of its contents, \`choices\` (what it may become where it sits, once the tiers above it are set) and \`becomes\` (what it becomes now). A choice also needs the tiers above it set to fit: words under sentences, morphemes under words, glosses under morphemes. A tier of a TextGrid has no tier above it: \`inside\` lists the tiers whose intervals hold its every interval, and \`sameTimes\` those on its very times. Such a tier can be the words once a tier it is inside is the sentences, the morphemes once one is the words, a value on each word or morpheme once a tier on its times is the words or morphemes. Set the sentences and these in one answer.
   - \`fixed\`: the person set this tier. It stays as they set it, on a reply too: a setting for it is not applied.
   - \`severalPerUnit\`: more than one value under one annotation of the tier above. As a value on each unit, they are joined with a space.
   - \`speakers\`: how many speakers have this tier, all set alike.
@@ -121,7 +120,6 @@ const VALUE_OF = {
   [BECOMES.ON_MORPHEME]: 'on every morpheme',
   [BECOMES.ON_WORD]: 'on every word',
   [BECOMES.ON_SENTENCE]: 'on every sentence',
-  [BECOMES.TIMES]: 'times only',
   [BECOMES.SPELLING]: 'spelling',
   [BECOMES.MORPH_TYPE]: 'morpheme type',
   [BECOMES.ON_DOCUMENT]: 'on the document',
@@ -153,7 +151,6 @@ export function possibleChoices(r) {
       [
         B.WORDS,
         B.MORPHEMES,
-        B.TIMES,
         B.ON_WORD,
         B.ON_MORPHEME,
         B.GLOSSES,
@@ -169,7 +166,7 @@ export function possibleChoices(r) {
     if (row.stereotype && row.stereotype !== 'Symbolic_Association') {
       [B.WORDS, B.MORPHEMES].forEach((c) => out.add(c));
     }
-    if (row.alignable && row.stereotype) [B.TIMES, B.SENTENCES].forEach((c) => out.add(c));
+    if (row.alignable && row.stereotype) out.add(B.SENTENCES);
     if (SUBDIVISIONS.has(row.stereotype) && !row.alignable) out.delete(B.SENTENCES);
     out.add(B.OUT);
   }

@@ -437,7 +437,8 @@ const alignmentSteps = [
     // finite end no earlier than its beginning, its times rounded to the
     // millisecond. A sentence's time is the span of the segments written inside
     // it, and a sentence whose time overlaps an earlier timed sentence filed
-    // under the same speaker loses its time and its segments. The speaker a
+    // under the same speaker loses its time and its segments. The import reads
+    // that one time back, so a sentence's segments come back as one. The speaker a
     // sentence is filed under is read from the source, since the mixed-speaker
     // strip has taken some speakers off this side, and having no speaker is a
     // filing of its own. Segments crossing a sentence boundary are already gone
@@ -457,11 +458,18 @@ const alignmentSteps = [
           if (earlier.some(([b, e]) => begin < e && b < end)) continue;
           earlier.push([begin, end]);
           timed.set(filing, earlier);
-          for (const a of segs) {
-            drop.delete(a.key);
-            a.metadata.timeBegin = toMs(a.metadata.timeBegin) / 1000;
-            a.metadata.timeEnd = toMs(a.metadata.timeEnd) / 1000;
-          }
+          // The import keeps one time range for each sentence, its own
+          // annotation's (the owner's ruling of 2026-12-20): the segments
+          // written inside it come back as one over the sentence's text,
+          // with the speaker the sentence is filed under.
+          const [one] = segs;
+          drop.delete(one.key);
+          if (filing) one.metadata.speaker = filing;
+          else delete one.metadata.speaker;
+          one.begin = sentence.begin;
+          one.end = sentence.end;
+          one.metadata.timeBegin = begin / 1000;
+          one.metadata.timeEnd = end / 1000;
         }
         removeTokens(expected, d, (t) => drop.has(t.key));
       }

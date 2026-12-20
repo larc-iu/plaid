@@ -165,7 +165,8 @@ describe('a request', () => {
     // By midpoint: perros's middle lies in ph's perros too.
     expect(tier('wd').inside).toEqual([idOf(r, 'tx'), idOf(r, 'ph')]);
     expect(tier('ph').inside).toEqual([idOf(r, 'wd'), idOf(r, 'tx')]);
-    expect(tier('wd').choices).toEqual(expect.arrayContaining(['words', 'times only']));
+    expect(tier('wd').choices).toEqual(expect.arrayContaining(['words']));
+    expect(tier('wd').choices).not.toContain('times only');
     expect(tier('wd').becomes).toBe('not chosen');
     const got = applyTurn(
       t,
@@ -186,6 +187,22 @@ describe('a request', () => {
     ]);
     expect(got.refused ?? []).toEqual([]);
     expect(sessionProblems(tableSession(got.table))).toEqual([]);
+    // "times only", a setting no more (the owner's ruling of 2026-12-20), is
+    // dropped as any unknown setting is.
+    const old = applyTurn(
+      t,
+      {
+        say: '',
+        set: {
+          [idOf(r, 'wd')]: { becomes: 'times only' },
+          [idOf(r, 'tx')]: { becomes: 'sentences' },
+        },
+      },
+      r,
+    );
+    expect(old.set.map((x) => x.tier)).toEqual(['tx']);
+    expect(old.dropped).toEqual(['wd']);
+    expect(row(old.table, 'wd').becomes).toBe(null);
   });
 
   it('finds the rows an answer gave one field, says why, and sets them back as they were', () => {

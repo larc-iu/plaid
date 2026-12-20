@@ -131,8 +131,9 @@ describe('the changes of an import', () => {
     expect(times).toMatchObject({ n: 3, items: [{ n: 3, files: ['a.eaf', 'b.eaf', 'c.eaf'] }] });
   });
 
-  it('counts the text of a tier set to Times only among the values left out', () => {
-    // RP12 F2: a Times only tier's times are kept, its text nowhere.
+  it('counts the text of a tier in time inside the sentences, left out, among the values left out', () => {
+    // RP12 F2, and the owner's ruling of 2026-12-20: no setting keeps such a
+    // tier's times alone.
     const xml = eaf('a')
       .replace(
         '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
@@ -145,8 +146,8 @@ describe('the changes of an import', () => {
     const files = [readEaf(xml, 'a.eaf')];
     let t = picked(files);
     const voice = rowsOf(t).find((r) => r.label === 'voice');
-    expect(voice.choices).toContain(BECOMES.TIMES);
-    t = setRow(t, voice.key, { becomes: BECOMES.TIMES });
+    expect(voice.choices).not.toContain('times');
+    t = setRow(t, voice.key, { becomes: BECOMES.OUT });
     const build = sessionBuild(tableSession(t), { media: matchMediaFiles(files, []) });
     const out = buildChanges(build).find((c) => c.kind === CHANGE.LEFT_OUT);
     expect(out.items).toContainEqual({ names: ['voice'], n: 1, files: ['a.eaf'] });

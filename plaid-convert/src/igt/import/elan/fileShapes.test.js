@@ -363,30 +363,6 @@ ${Object.values(TYPES).join('')}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTR
   });
 });
 
-describe('a time segment whose text is not a word of its sentence', () => {
-  const SEGMENT = `<?xml version="1.0" encoding="UTF-8"?>
-<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
-<HEADER TIME_UNITS="milliseconds"/>
-<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="300"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="600"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="1000"/></TIME_ORDER>
-<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="top">${timed('a1', 't1', 't4', 'id_svan_0058')}</TIER>
-<TIER TIER_ID="seg" LINGUISTIC_TYPE_REF="inc" PARENT_REF="tx">${timed('s1', 't2', 't3', 'a')}</TIER>
-${Object.values(TYPES).join('')}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTRAINTS="Included_In" TIME_ALIGNABLE="true"/>
-</ANNOTATION_DOCUMENT>`;
-
-  it('is not matched inside a word, and the sentence keeps its own time', () => {
-    let s = sessionOf(readEaf(SEGMENT, 's.eaf'));
-    // Included_In says a tier has times, not what it is.
-    expect(roleOf(s, 'seg')).toBeNull();
-    s = setRole(s, keyOf(s, 'seg'), ROLES.ALIGNMENT);
-    const build = sessionBuild(s, { media });
-    const [a] = build.documents[0].alignments;
-    expect([a.begin, a.end, a.timeBegin, a.timeEnd]).toEqual([0, 12, 0, 1]);
-    expect(losses(build)).toEqual([
-      '1 time segment of "seg" matches no word of its sentence and is not imported. The other segments keep their times.',
-    ]);
-  });
-});
-
 describe('a word tier that differs from its sentence’s text', () => {
   const DIFFERS = eafOf(
     { t1: 0, t2: 1000 },
@@ -508,37 +484,6 @@ describe('no-break spaces in the text', () => {
     expect(doc.words.map((w) => [...doc.body].slice(w.begin, w.end).join(''))).toEqual([
       'quoi',
       'ab\u202Fcd',
-    ]);
-  });
-});
-
-describe('the losses of a batch', () => {
-  const INC =
-    '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" CONSTRAINTS="Included_In" TIME_ALIGNABLE="true"/>';
-  // A sentence whose time segment is not a word of its text, whatever its id.
-  const segment = (id) =>
-    eafOf(
-      { t1: 0, t2: 300, t3: 600 },
-      [
-        tier('tx', 'top', null, [timed('a1', 't1', 't3', id)]),
-        tier('seg', 'inc', 'tx', [timed('s1', 't1', 't2', 'a')]),
-      ].join('\n'),
-    ).replace('</ANNOTATION_DOCUMENT>', `${INC}</ANNOTATION_DOCUMENT>`);
-
-  it('are one line for each kind, its count summed over the documents', () => {
-    let s = adoptBatch(emptySession(), [
-      readEaf(segment('id_0001'), 'a.eaf'),
-      readEaf(segment('id_0002'), 'b.eaf'),
-    ]);
-    s = setRole(s, keyOf(s, 'tx'), ROLES.UTTERANCE);
-    s = setRole(s, keyOf(s, 'seg'), ROLES.ALIGNMENT);
-    const build = sessionBuild(s, { media });
-    expect(build.documentWarnings).toHaveLength(2);
-    expect(build.losses.map((l) => [english([l.text])[0], l.documents])).toEqual([
-      [
-        '2 time segments of "seg" match no word of their sentences and are not imported. The other segments keep their times.',
-        ['a', 'b'],
-      ],
     ]);
   });
 });

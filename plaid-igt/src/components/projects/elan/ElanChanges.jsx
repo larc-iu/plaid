@@ -68,10 +68,11 @@ const LINE = {
       '{n, plural, one {# sentence: words aligned by position} other {# sentences: words aligned by position}}',
       { n },
     ),
-  [CHANGE.UNPLACED_SEGMENTS]: (n) =>
-    t('{n, plural, one {# time segment not imported} other {# time segments not imported}}', {
-      n,
-    }),
+  [CHANGE.OVERLAPPING_TIMES]: (n) =>
+    t(
+      '{n, plural, one {# overlapping sentence time not imported} other {# overlapping sentence times not imported}}',
+      { n },
+    ),
   [CHANGE.WORD_TIMES]: (n) =>
     t('{n, plural, one {# word time not kept} other {# word times not kept}}', { n }),
   [CHANGE.MORPHEME_TIMES]: (n) =>

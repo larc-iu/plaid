@@ -28,7 +28,7 @@ export const CHANGE = Object.freeze({
   FIELD_WINS: 'fieldWins',
   RESPELLED: 'respelled',
   ALIGNED_BY_POSITION: 'alignedByPosition',
-  UNPLACED_SEGMENTS: 'unplacedSegments',
+  OVERLAPPING_TIMES: 'overlappingTimes',
   WORD_TIMES: 'wordTimes',
   MORPHEME_TIMES: 'morphemeTimes',
   BAD_TIMES: 'badTimes',

@@ -123,7 +123,7 @@ describe('the news file’s Word tier under a chain of subdivisions (RP20 H4)', 
     );
   };
 
-  for (const accent of [B.TIMES, B.OUT]) {
+  for (const accent of [B.ON_SENTENCE, B.OUT]) {
     it(`may be the words of the utterances, Accent set to ${accent}`, () => {
       let t = tableOf(news(), 'inton-news-r--v1-AD5a.eaf');
       t = set(t, 'Utterance', B.SENTENCES);

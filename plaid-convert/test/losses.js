@@ -141,6 +141,20 @@ export const DISAGREEMENTS = [
     why: 'Lost, and what comes back is the CLDF reader\u2019s own: fields take the dataset\u2019s languages.',
   },
   {
+    from: 'native-main',
+    to: 'elan|textgrid',
+    id: 'alignment.severalInSentence',
+    seenIn: 'kitchen sink',
+    why: 'Kept: the export writes every segment of a sentence, but Plaid\u2019s import keeps one time range for each sentence, its own annotation\u2019s (the owner\u2019s ruling of 2026-12-20), so they come back as one.',
+  },
+  {
+    from: 'native-main',
+    to: 'textgrid',
+    id: 'alignment.notSentenceExtent',
+    seenIn: 'kitchen sink',
+    why: 'Kept: the export writes each segment, but Plaid\u2019s import keeps one time range for each sentence, over its text (alignment.severalInSentence), so the segments short of their sentence come back as one over the whole of it.',
+  },
+  {
     from: 'native-udOnly',
     to: 'cldf',
     id: 'token.unanalyzedWord',

@@ -113,7 +113,7 @@ describe('the rows', () => {
     );
   });
 
-  it('never set a tier of signs inside the sentences to Times only, so each sentence keeps its own times', () => {
+  it('keep each sentence its own times, with a tier of signs inside the sentences', () => {
     // RP12 F5: Ref 0 to 2000, two signs in time inside it.
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
@@ -125,8 +125,8 @@ describe('the rows', () => {
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="incl" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
 </ANNOTATION_DOCUMENT>`;
     const t = tableOf([['a.eaf', xml]], { sentences: ['Ref'] });
-    expect(row(t, 'MD').choices).toContain(B.TIMES);
-    expect(row(t, 'MD').becomes).not.toBe(B.TIMES);
+    // No setting for the times alone (the owner's ruling of 2026-12-20).
+    expect(row(t, 'MD').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.SENTENCES, B.OUT]);
     const build = sessionBuild(tableSession(t), { media });
     const [doc] = build.documents;
     // The one time is the sentence's own, from Ref.
@@ -577,7 +577,7 @@ describe('a top tier on the very times of the sentences', () => {
         becomes: null,
         // In the sentences' times, as a TextGrid tier is: the words or the
         // times too, a value on each sentence on their very times.
-        choices: [B.WORDS, B.ON_SENTENCE, B.TIMES, B.SENTENCES, B.OUT],
+        choices: [B.WORDS, B.ON_SENTENCE, B.SENTENCES, B.OUT],
       });
       t = setRow(t, keyOf(t, 'tl'), { becomes: B.ON_SENTENCE });
       expect(row(t, 'tl').name).toBe('tl');
@@ -591,7 +591,7 @@ describe('a top tier on the very times of the sentences', () => {
     const t0 = tableOf([['p.eaf', pairOf({ words: false, translationFirst: false })]]);
     let t = setRow(t0, keyOf(t0, 'tl'), { becomes: B.SENTENCES });
     t = setRow(t, keyOf(t, 'tx'), { becomes: B.OUT });
-    expect(row(t, 'tx').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.TIMES, B.SENTENCES, B.OUT]);
+    expect(row(t, 'tx').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.SENTENCES, B.OUT]);
     t = setRow(t, keyOf(t, 'tx'), { becomes: B.ON_SENTENCE });
     const build = sessionBuild(tableSession(t), { media });
     expect(build.documents[0].sentences.map((x) => x.fields.tx)).toEqual(['uno dos', 'tres']);
@@ -750,7 +750,7 @@ describe('a top tier of an .eaf inside the times of the sentences', () => {
 
   it('is offered as the words or the times, and builds as the words of each sentence', () => {
     let t = tableOf([['s.eaf', signs]], { sentences: ['trans'] });
-    expect(row(t, 'gloss').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.TIMES, B.SENTENCES, B.OUT]);
+    expect(row(t, 'gloss').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.SENTENCES, B.OUT]);
     expect(row(t, 'gloss').becomes).toBeNull();
     t = setRow(t, keyOf(t, 'gloss'), { becomes: B.WORDS });
     const s = tableSession(t);

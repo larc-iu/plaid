@@ -171,7 +171,7 @@ describe('readTextGrid', () => {
     expect(row('words').choices).toEqual([B.SENTENCES, B.OUT]);
     expect(row('words').becomes).toBe(null);
     t = setRow(t, row('utterance').key, { becomes: B.SENTENCES });
-    expect(row('words').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.TIMES, B.SENTENCES, B.OUT]);
+    expect(row('words').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.SENTENCES, B.OUT]);
     expect(row('phones').choices).not.toContain(B.MORPHEMES);
     expect(row('words').becomes).toBe(null);
     t = setRow(t, row('words').key, { becomes: B.WORDS });
@@ -200,7 +200,8 @@ describe('readTextGrid', () => {
     expect(row('words').becomes).toBe(null);
     expect(row('words').lapsed).toBe(true);
   });
-  it('keeps the times of a tier set to Times only inside the sentences', () => {
+  it('keeps each sentence one time range, its own, whatever the tiers inside it are set to', () => {
+    // The owner's ruling of 2026-12-20: no tier cuts a sentence's time.
     const grid = longGrid(3, [
       ['utterance', [[0.5, 2.5, 'los perros']]],
       [
@@ -214,48 +215,17 @@ describe('readTextGrid', () => {
     let t = addFiles(startTable(), [readTextGrid(grid, 'a.TextGrid')]);
     const row = (label) => rowsOf(t).find((r) => r.label === label);
     t = setRow(t, row('utterance').key, { becomes: B.SENTENCES });
-    t = setRow(t, row('words').key, { becomes: B.TIMES });
-    let s = tableSession(t);
-    const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
-    expect(doc.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([
-      [0.5, 1],
-      [1.2, 2.5],
-    ]);
-    // Times only is not offered inside the words.
-    const withPhones = longGrid(3, [
-      ['utterance', [[0, 2, 'a casa']]],
-      [
-        'words',
-        [
-          [0, 0.3, 'a'],
-          [0.3, 2, 'casa'],
-        ],
-      ],
-      [
-        'phones',
-        [
-          [0, 0.3, 'a'],
-          [0.3, 0.8, 'k'],
-          [0.8, 2, 'asa'],
-        ],
-      ],
-    ]);
-    t = addFiles(startTable(), [readTextGrid(withPhones, 'a.TextGrid')]);
-    t = setRow(t, row('utterance').key, { becomes: B.SENTENCES });
-    t = setRow(t, row('words').key, { becomes: B.WORDS });
-    expect(row('phones').choices).not.toContain(B.TIMES);
-    // The phones set to Times only inside the sentences: "a" matches a word
-    // and keeps its time, "k" and "asa" match none and are skipped and
-    // counted (the owner's ruling of 2026-12-19). The sentence runs from its
-    // first to its last timed segment.
-    t = setRow(t, row('words').key, { becomes: B.OUT });
-    t = setRow(t, row('phones').key, { becomes: B.TIMES });
-    s = tableSession(t);
-    const [doc2] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
-    expect(doc2.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[0, 0.3]]);
-    expect(doc2.warnings.map((w) => [w.values.change?.kind, w.values.change?.n])).toEqual([
-      ['unplacedSegments', 2],
-    ]);
+    expect(row('words').choices).not.toContain('times');
+    for (const becomes of [B.OUT, B.WORDS, B.ON_SENTENCE]) {
+      t = setRow(t, row('words').key, { becomes });
+      const s = tableSession(t);
+      const built = sessionBuild(s, { media: matchMediaFiles(s.files, []) });
+      expect(
+        built.documents[0].alignments.map((a) => [a.timeBegin, a.timeEnd]),
+        becomes,
+      ).toEqual([[0.5, 2.5]]);
+      expect(built.stats.wordTimes, becomes).toBe(becomes === B.WORDS ? 2 : 0);
+    }
   });
   it('imports the text of a reversed, empty or negative interval without its time, and says so', () => {
     const { build: built } = build([
@@ -660,7 +630,7 @@ describe('a row whose setting by times fits some of its tiers', () => {
     expect(doc.words.map((w) => w.fields?.pos)).toEqual(['n', 'v']);
   });
 
-  it('offers the time alignment for groups that hold the words, and the morphemes for phones', () => {
+  it('offers the morphemes for phones, and nothing for the times alone of groups that hold the words', () => {
     const g = longGrid(3, [
       ['utt', [[0, 3, 'aa bb cc']]],
       [
@@ -693,7 +663,7 @@ describe('a row whose setting by times fits some of its tiers', () => {
     const row = (label) => rowsOf(t).find((r) => r.label === label);
     t = setRow(t, row('utt').key, { becomes: B.SENTENCES });
     t = setRow(t, row('words').key, { becomes: B.WORDS });
-    expect(row('groups').choices).toContain(B.TIMES);
+    expect(row('groups').choices).not.toContain('times');
     expect(row('phones').choices).toContain(B.MORPHEMES);
     // Half its groups hold one word: Morphemes is offered, and the group
     // over two words is in no word, counted, never a morpheme of one
@@ -713,7 +683,7 @@ describe('a row whose setting by times fits some of its tiers', () => {
 
   // The reviewer's grp-gap.TextGrid (REV R6-H1): groups of two words, the
   // last of one word and a word in no group.
-  it('offers no Morphemes for a tier most of whose annotations each hold several words, and keeps Times only', () => {
+  it('offers no Morphemes for a tier most of whose annotations each hold several words', () => {
     const g = longGrid(4, [
       [
         'sent',
@@ -737,7 +707,7 @@ describe('a row whose setting by times fits some of its tiers', () => {
     const row = (label) => rowsOf(t).find((r) => r.label === label);
     t = setRow(t, row('sent').key, { becomes: B.SENTENCES });
     t = setRow(t, row('words').key, { becomes: B.WORDS });
-    expect(row('groups').choices).toContain(B.TIMES);
+    expect(row('groups').choices).not.toContain('times');
     expect(row('groups').choices).not.toContain(B.MORPHEMES);
     expect(row('groups').choices).not.toContain(B.ON_WORD);
   });
@@ -875,8 +845,8 @@ describe('the times of words and morphemes', () => {
     expect([built.stats.wordTimes, built.stats.morphTimes]).toEqual([2, 3]);
     expect(built.documents[0].warnings.map(english)).toEqual(
       expect.arrayContaining([
-        '2 words have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.',
-        '3 morphemes have times of their own, which are not kept: Plaid keeps no times finer than the segments of a sentence.',
+        '2 words have times of their own, which are not kept: Plaid keeps one time range for each sentence.',
+        '3 morphemes have times of their own, which are not kept: Plaid keeps one time range for each sentence.',
       ]),
     );
   });

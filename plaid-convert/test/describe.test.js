@@ -158,6 +158,12 @@ group('an answer not on offer is refused in a sentence', () => {
     refuses('eaf', { roles: { value: { nope: 'word' } } }, /there is no "nope"/));
   it('a role that is not a role', () =>
     refuses('eaf', { roles: { value: { ':utterance': 'gloss' } } }, /"gloss" for ":utterance"/));
+  it('the role for times alone, a role no more, as any role that is not one', () =>
+    refuses(
+      'eaf',
+      { roles: { value: { ':utterance': 'alignment' } } },
+      /"alignment" for ":utterance"/,
+    ));
   it('a number out of range', () =>
     refuses('lexicon', { skip: { value: 99 } }, /not a whole number from 0 to/));
   it('true or false that is neither', () =>
@@ -547,10 +553,8 @@ group('options in words', () => {
         elan.roles.items[0].options.find((o) => o.value === ROLES.SENTENCE_FIELD).label,
       ),
     ).toBe('Sentence field');
-    // The screens' name for finer time alignment.
-    expect(
-      formatMessage(elan.roles.items[0].options.find((o) => o.value === ROLES.ALIGNMENT).label),
-    ).toBe('Times only');
+    // No answer for time alignment alone (the owner's ruling of 2026-12-20).
+    expect(elan.roles.items[0].options.map((o) => o.value)).not.toContain('alignment');
   });
 
   it("each loss report target's counts is the sentence its own sentence ends with", async () => {

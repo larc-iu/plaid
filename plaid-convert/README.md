@@ -234,11 +234,9 @@ what a tier may be follows from the answers given for the others, by
 times alone and per speaker. Such an answer holds where it fits at least one
 tier of the row: the row's tiers it does not fit are left out and counted
 in the losses, and a tier of no speaker may lie inside a tier of any speaker. Once a tier is answered `"utterance"`, a tier
-whose every interval lies inside its intervals may be `"word"` or
-`"alignment"`, and one on its very intervals `"sentenceField"`. Once one is
-`"word"`, a tier inside its intervals may be `"morpheme"` (not
-`"alignment"`) and one on them
-`"wordField"` or `"orthography"`, and once one is `"morpheme"`, a tier on
+whose every interval lies inside its intervals may be `"word"`, and one on
+its very intervals `"sentenceField"`. Once one is `"word"`, a tier inside
+its intervals may be `"morpheme"` and one on them `"wordField"` or `"orthography"`, and once one is `"morpheme"`, a tier on
 its intervals `"morphField"`, `"morphType"` or the glosses. The sentences
 are set first, then the words, then the morphemes, whatever the order of
 the answers. A refusal says what the tier can be given the other answers.
@@ -249,7 +247,11 @@ that starts first: there is nothing more to answer. One over the middles of
 two or more sentences, of its own speaker where it has some, else of every
 tier answered `"utterance"` together, is in none of them and counted. The same holds for the words and the morphemes. A
 tier answered `"documentField"` gives one field of the document holding
-every value of the tier in time order, one a line.
+every value of the tier in time order, one a line. A sentence has one time range,
+its own annotation's times: no tier cuts it into pieces, and the times of
+words, morphemes and other tiers are not kept, counted in the losses. There
+is no answer for time alignment alone: `"alignment"` is refused as any
+unknown answer is.
 
 One fixed rule of names holds in ELAN and TextGrid files alike: a tier
 named `base@speaker`, split at the last "@" with both parts non-empty, is

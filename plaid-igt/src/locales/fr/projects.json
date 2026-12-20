@@ -170,7 +170,6 @@
   "unnamed": "sans nom",
   "{file} is not a .flextext file. Not read.": "{file} n’est pas un fichier .flextext. Non lu.",
   "{label} ({n, number})": "{label} ({n, number})",
-  "Times only": "Temps seulement",
   "{n, plural, one {# analyzed word} other {# analyzed words}} could not be located in the primary text and will be skipped. The full list is in the import warnings.": "{n, plural, one {# mot analysé n’a pas pu être situé dans le texte principal et sera ignoré.} other {# mots analysés n’ont pas pu être situés dans le texte principal et seront ignorés.}} La liste complète figure dans les avertissements de l’import.",
   "{n, plural, one {# annotation field} other {# annotation fields}}": "{n, plural, one {# champ d’annotation} other {# champs d’annotation}}",
   "{n, plural, one {# entry} other {# entries}}. A variant refers to its canonical form, and a complex form to its components.": "{n, plural, one {# entrée} other {# entrées}}. Une variante renvoie à sa forme canonique, et une forme complexe à ses composants.",

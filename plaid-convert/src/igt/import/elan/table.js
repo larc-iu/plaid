@@ -55,7 +55,6 @@ export const BECOMES = Object.freeze({
   ON_MORPHEME: 'onMorpheme',
   ON_WORD: 'onWord',
   ON_SENTENCE: 'onSentence',
-  TIMES: 'times',
   SPELLING: 'spelling',
   MORPH_TYPE: 'morphType',
   ON_DOCUMENT: 'onDocument',
@@ -92,7 +91,6 @@ const ROLE_OF = {
   [B.ON_MORPHEME]: ROLES.MORPH_FIELD,
   [B.ON_WORD]: ROLES.WORD_FIELD,
   [B.ON_SENTENCE]: ROLES.SENTENCE_FIELD,
-  [B.TIMES]: ROLES.ALIGNMENT,
   [B.SPELLING]: ROLES.ORTHOGRAPHY,
   [B.MORPH_TYPE]: ROLES.MORPH_TYPE,
   [B.ON_DOCUMENT]: ROLES.DOCUMENT_FIELD,
@@ -302,10 +300,9 @@ function placeUnder(byKey, row, becomes, onSentences) {
   const above = byKey.get(row.parentKey);
   const anchor = anchorOf(byKey, row, becomes);
   const level = anchor ? becomes[anchor.key] : null;
-  // The rarer settings, wherever the place allows them: times inside the
-  // sentences, a morpheme's type, a word's other spelling.
+  // The rarer settings, wherever the place allows them: a morpheme's type,
+  // a word's other spelling.
   const rare = [
-    ...(parent === B.SENTENCES && row.alignable && row.stereotype ? [B.TIMES] : []),
     ...(parent === B.MORPHEMES ? [B.MORPH_TYPE] : []),
     ...(level === B.WORDS ? [B.SPELLING] : []),
   ];
@@ -564,21 +561,6 @@ export function rowsOf(t) {
         ),
       );
     });
-  // Whether some annotation of a row holds the midpoints of two or more of
-  // the words of its file, of every row set to Words together (rule A).
-  const overWords = (n) =>
-    files.some((f) => {
-      const spans = wordTops.flatMap((x) =>
-        tierIdsIn(x, f.fileName).flatMap(
-          (id) => tierOfRef.get(refOf(f.fileName, id))?.annotations ?? [],
-        ),
-      );
-      if (spans.length < 2) return false;
-      const over = holdsSeveral(spans);
-      return tierIdsIn(n, f.fileName).some((id) =>
-        (tierOfRef.get(refOf(f.fileName, id))?.annotations ?? []).some(over),
-      );
-    });
   const inTimesOf = new Map();
   for (const n of tgTops) {
     if (sentenceRows.includes(n) || !inSentences(n)) continue;
@@ -606,11 +588,6 @@ export function rowsOf(t) {
       ...(inM ? [B.GLOSSES, B.ENTRY, B.ON_MORPHEME] : []),
       ...(inW ? [B.ON_WORD] : []),
       B.ON_SENTENCE,
-      // Times only inside the sentences, not inside the words: Plaid holds
-      // no times finer than a sentence's segments.
-      // A tier over several words somewhere (groups of words) may still be
-      // times: segments of the sentence, not finer than a word.
-      ...(inW && !overWords(n) ? [] : [B.TIMES]),
       ...(inW ? [B.SPELLING] : []),
       ...(inM ? [B.MORPH_TYPE] : []),
       B.SENTENCES,
@@ -696,15 +673,12 @@ export function rowsOf(t) {
       // With no Sentences tier yet, or with none holding a point.
       if (choices.length === 1) why = sentenceRows.length ? LEFT_OUT.POINTS_ALONE : LEFT_OUT.POINTS;
     }
-    // No sentences inside a tier kept as a value on each sentence or as
-    // times only: they are inside the sentences already (REV R5-M3). An id
-    // above the sentences is no such tier.
+    // No sentences inside a tier kept as a value on each sentence: they are
+    // inside the sentences already (REV R5-M3). An id above the sentences is
+    // no such tier.
     let up = row.parentKey ? byKey.get(row.parentKey) : null;
     for (let g = 0; up && g < 50; g += 1) {
-      if (
-        !above.has(up.key) &&
-        (becomes[up.key] === B.ON_SENTENCE || becomes[up.key] === B.TIMES)
-      ) {
+      if (!above.has(up.key) && becomes[up.key] === B.ON_SENTENCE) {
         choices = choices.filter((c) => c !== B.SENTENCES);
         break;
       }
@@ -1078,7 +1052,6 @@ export const BECOMES_OF_ROLE = Object.freeze({
   [ROLES.SENTENCE_FIELD]: B.ON_SENTENCE,
   [ROLES.WORD_FIELD]: B.ON_WORD,
   [ROLES.MORPH_FIELD]: B.ON_MORPHEME,
-  [ROLES.ALIGNMENT]: B.TIMES,
   [ROLES.ORTHOGRAPHY]: B.SPELLING,
   [ROLES.MORPH_TYPE]: B.MORPH_TYPE,
   [ROLES.DOCUMENT_FIELD]: B.ON_DOCUMENT,
@@ -1262,7 +1235,7 @@ export const restLeftOut = (t) => {
   const holderOf = (r) => {
     for (let k = r.parentKey; k; k = byKey.get(k)?.parentKey) if (setRow(k)) return k;
     // A top row on or inside the times of a row set to Sentences.
-    const inTimes = [B.WORDS, B.TIMES, B.ON_SENTENCE].some((c) => r.choices.includes(c));
+    const inTimes = [B.WORDS, B.ON_SENTENCE].some((c) => r.choices.includes(c));
     return !r.parentKey && inTimes && sentences.length ? '' : null;
   };
   const items = t.rest.moved.map((m) => {
@@ -1441,7 +1414,6 @@ function swapName(row) {
 
 const HOLDER_OF = Object.freeze({
   [B.WORDS]: B.SENTENCES,
-  [B.TIMES]: B.SENTENCES,
   [B.ON_SENTENCE]: B.SENTENCES,
   [B.MORPHEMES]: B.WORDS,
   [B.ON_WORD]: B.WORDS,
@@ -1676,7 +1648,7 @@ export function timesLeftOut(t) {
 /**
  * The session with each top tier set by its times hung under the tier that
  * holds it in each file, so the build reads the words of a sentence, the
- * segments in it and so on as it does an .eaf's, and the tiers no tier of
+ * morphemes in them and so on as it does an .eaf's, and the tiers no tier of
  * the holder holds taken out of the files and counted as left out
  * (`timesOut`, timesPlan's `out`). Row keys stay: only the rows' and the
  * files' tree changes. The session itself where no tier is set so.

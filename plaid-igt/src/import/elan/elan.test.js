@@ -15,7 +15,6 @@ import {
   matchMediaFiles,
   mediaDescriptors,
   readMorphForm,
-  alignSegments,
   trackSpeaker,
 } from './buildDocuments.js';
 import { buildEafDocument } from '../../export/elan.js';
@@ -1388,21 +1387,6 @@ describe('matchMediaFiles', () => {
   });
 });
 
-describe('alignSegments', () => {
-  it('places multi-word segments in order', () => {
-    const body = 'los perros corren aqui';
-    expect(alignSegments(body, 0, body.length, ['los perros', 'corren aqui'])).toEqual([
-      { beginU16: 0, endU16: 10 },
-      { beginU16: 11, endU16: 22 },
-    ]);
-  });
-
-  it('returns null for a segment whose text is not there', () => {
-    const body = 'los perros';
-    expect(alignSegments(body, 0, body.length, ['gatos'])).toEqual([null]);
-  });
-});
-
 // ---- round trip against our own exporter -----------------------------------
 
 describe('round trip starting from a .eaf', () => {
@@ -2252,8 +2236,8 @@ describe('a top tier of ids over the words', () => {
   });
 });
 
-describe('a time segment with an unaligned side', () => {
-  it('spaces an unaligned slot between the times beside it, as ELAN shows it, not at 0 s', () => {
+describe('a sentence with a subdivision under it', () => {
+  it('keeps its own times, the times of the subdivision not kept', () => {
     // As ELAN writes a subdivision: the segments share their utterance's
     // slots, and the slot between two segments may have no time.
     const ann = (id, value, s1, s2) =>
@@ -2278,13 +2262,11 @@ describe('a time segment with an unaligned side', () => {
     const parsed = [readEaf(xml, 'seg.eaf')];
     const { nodes } = compareSchemas(parsed);
     const key = (name) => nodes.find((n) => n.baseName === name).key;
-    const roles = { [key('u')]: ROLES.UTTERANCE, [key('seg')]: ROLES.ALIGNMENT };
+    const roles = { [key('u')]: ROLES.UTTERANCE, [key('seg')]: ROLES.OFF };
     const [doc] = buildElanDocuments(parsed, nodes, roles).documents;
     expect(doc.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([
-      [0, 1],
-      [1, 2],
-      [3, 4],
-      [4, 5],
+      [0, 2],
+      [3, 5],
     ]);
     expect(doc.warnings.some((w) => /overlaps/.test(w))).toBe(false);
   });
@@ -2881,38 +2863,6 @@ describe('speakers of tiers with no participant', () => {
     ]);
   });
 
-  it('keeps the utterance time where every one of its time segments is empty', () => {
-    const parsed = [
-      readEaf(
-        eafXml({
-          types: { u: null, seg: 'Included_In' },
-          tiers: [
-            { id: 'Spch', type: 'u', anns: [['s1', 'one two', 0, 2000]] },
-            {
-              id: 'Seg',
-              type: 'seg',
-              parent: 'Spch',
-              anns: [
-                ['g1', 'one', 500, 500],
-                ['g2', 'two', 1000, 1000],
-              ],
-            },
-          ],
-        }),
-        'x.eaf',
-      ),
-    ];
-    const { nodes } = compareSchemas(parsed);
-    const roles = Object.fromEntries(
-      nodes.map((n) => [n.key, n.baseName === 'Seg' ? ROLES.ALIGNMENT : ROLES.UTTERANCE]),
-    );
-    const doc = buildElanDocuments(parsed, nodes, roles).documents[0];
-    expect(spans(doc)).toEqual([[0, 2, null]]);
-    expect(doc.warnings).toEqual([
-      'Utterance 1: 2 of its time segments end before or where they start, or start before 0. Their times are not imported.',
-    ]);
-  });
-
   it('keeps one tier with no participant unlabelled, and drops an overlap in it', () => {
     const doc = build([
       {
@@ -3460,7 +3410,7 @@ describe('the rules that place a time-aligned child', () => {
     expect(doc.warnings).toEqual([]);
   });
 
-  it('places a child whose middle is on the boundary of two parents in the later one only', () => {
+  it('keeps each sentence its own times, whatever the times of a tier inside it', () => {
     const xml = eafXml({
       types: { u: null, seg: 'Included_In' },
       tiers: [
@@ -3486,12 +3436,12 @@ describe('the rules that place a time-aligned child', () => {
     const parsed = [readEaf(xml, 'x.eaf')];
     const { nodes } = compareSchemas(parsed);
     const roles = Object.fromEntries(
-      nodes.map((n) => [n.key, n.baseName === 'Seg' ? ROLES.ALIGNMENT : ROLES.UTTERANCE]),
+      nodes.map((n) => [n.key, n.baseName === 'Seg' ? ROLES.OFF : ROLES.UTTERANCE]),
     );
     const doc = buildElanDocuments(parsed, nodes, roles).documents[0];
     expect(doc.alignments.map((a) => [a.begin, a.timeBegin, a.timeEnd])).toEqual([
-      [0, 0, 0.9],
-      [4, 0.9, 1.1],
+      [0, 0, 1],
+      [4, 1, 2],
     ]);
     expect(doc.warnings).toEqual([]);
   });
@@ -3657,47 +3607,6 @@ describe('losses the import names', () => {
     expect(doc.warnings).toEqual([
       'Skipped 1 empty annotation on the tier "T" in x.eaf.',
       'Skipped 3 annotations under empty annotations on the tier "T" in x.eaf.',
-    ]);
-  });
-
-  it('places a time-aligned child by its midpoint, so one ending past its parent is kept', () => {
-    const xml = eafXml({
-      types: { u: null, seg: 'Included_In' },
-      tiers: [
-        {
-          id: 'Spch',
-          type: 'u',
-          anns: [
-            ['s1', 'one two', 0, 2000],
-            ['s2', 'three', 3000, 4000],
-          ],
-        },
-        {
-          id: 'Seg',
-          type: 'seg',
-          parent: 'Spch',
-          anns: [
-            ['g1', 'one', 0, 1000],
-            ['g2', 'two', 1000, 2010],
-            ['g3', 'three', 2990, 4000],
-            ['g4', 'stray', 2200, 2800],
-          ],
-        },
-      ],
-    });
-    const parsed = [readEaf(xml, 'x.eaf')];
-    const { nodes } = compareSchemas(parsed);
-    const roles = Object.fromEntries(
-      nodes.map((n) => [n.key, n.baseName === 'Seg' ? ROLES.ALIGNMENT : ROLES.UTTERANCE]),
-    );
-    const doc = buildElanDocuments(parsed, nodes, roles).documents[0];
-    expect(doc.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([
-      [0, 1],
-      [1, 2.01],
-      [2.99, 4],
-    ]);
-    expect(doc.warnings).toEqual([
-      'Seg: 1 value lies in no annotation of Spch, so it is not imported.',
     ]);
   });
 

@@ -45,7 +45,6 @@ import { message, msg } from '../../../messages.js';
 export const ROLES = Object.freeze({
   OFF: 'off',
   UTTERANCE: 'utterance',
-  ALIGNMENT: 'alignment',
   WORD: 'word',
   MORPHEME: 'morpheme',
   MORPH_TYPE: 'morphType',

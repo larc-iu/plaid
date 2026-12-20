@@ -831,7 +831,7 @@ describe('a file in a batch', () => {
     t = pick(t, { ID: B.ON_SENTENCE });
     expect(row(t, 'Text').choices).toContain(B.SENTENCES);
     // RP16: by its times too, inside the sentences.
-    expect(row(t, 'Voice').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.TIMES, B.SENTENCES, B.OUT]);
+    expect(row(t, 'Voice').choices).toEqual([B.WORDS, B.ON_SENTENCE, B.SENTENCES, B.OUT]);
     t = pick(t, { Voice: B.ON_SENTENCE });
     expect(sessionProblems(tableSession(t))).toEqual([]);
     expect(documentIn(t, 'ids-incl.eaf').sentences.map((x) => x.fields)).toEqual([
