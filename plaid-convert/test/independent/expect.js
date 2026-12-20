@@ -134,14 +134,16 @@ export function expectOutcomes(file, settings, options = {}) {
     if (a.beginMs != null && a.endMs != null) return [a.beginMs, a.endMs];
     return null;
   };
-  // Its own times, or for a reference annotation its parent's, in turn.
+  // Its own times, else those of its nearest linked ancestor with times
+  // (REBUILD.md, ruling on links and inherited times). linkParent is below.
   const timesOf = (a) => {
     const seen = new Set();
     let cur = a;
     while (cur && !seen.has(cur)) {
       seen.add(cur);
-      if (cur.kind !== 'ref') return ownTimes(cur);
-      cur = byId.get(cur.ref);
+      const own = ownTimes(cur);
+      if (own) return own;
+      cur = linkParent(cur);
     }
     return null;
   };
@@ -176,17 +178,17 @@ export function expectOutcomes(file, settings, options = {}) {
     return { why: 'noUnit' };
   };
 
-  // The link parent: the annotation a reference names. For a timed
+  // The link parent, or null: the annotation a reference names. For a timed
   // annotation on a tier with a parent tier, the parent tier's annotation
-  // the same placement function gives (edge ruling 4), none when it gives
-  // none. For an untimed one, the parent annotation whose time slots hold
-  // its slots.
+  // the same placement function gives (edge ruling 4). For an untimed one,
+  // the one parent annotation whose time slots hold its slots, none when two
+  // do (edge ruling 8).
   const linkParent = (a) => {
-    if (a.kind === 'ref') return { parent: byId.get(a.ref) ?? null };
+    if (a.kind === 'ref') return byId.get(a.ref) ?? null;
     const t = tierOf.get(a);
-    if (!t.tier.parentRef) return { parent: null };
+    if (!t.tier.parentRef) return null;
     const pt = tierById.get(t.tier.parentRef);
-    if (!pt) return { parent: null };
+    if (!pt) return null;
     const own = ownTimes(a);
     if (own) {
       const units = [];
@@ -195,9 +197,9 @@ export function expectOutcomes(file, settings, options = {}) {
         if (pt2) units.push({ ann: p, speaker: pt.speaker, b: pt2[0], e: pt2[1] });
       }
       const r = placeAmong(own, t.speaker, units);
-      return { parent: r.unit ? r.unit.ann : null };
+      return r.unit ? r.unit.ann : null;
     }
-    if (a.slotIndex == null || a.endSlotIndex == null) return { parent: null };
+    if (a.slotIndex == null || a.endSlotIndex == null) return null;
     const bySlot = pt.tier.annotations.filter(
       (p) =>
         p.slotIndex != null &&
@@ -205,13 +207,8 @@ export function expectOutcomes(file, settings, options = {}) {
         p.slotIndex <= a.slotIndex &&
         a.endSlotIndex <= p.endSlotIndex,
     );
-    if (bySlot.length === 1) return { parent: bySlot[0] };
-    if (bySlot.length > 1) {
-      return {
-        undecided: 'untimed, and its time slots are inside two annotations of its parent tier',
-      };
-    }
-    return { parent: null };
+    // Slots inside two parent annotations: no usable link (edge ruling 8).
+    return bySlot.length === 1 ? bySlot[0] : null;
   };
 
   const out = new Map(); // annotation -> {to, unit, why, text, undecided}
@@ -230,18 +227,25 @@ export function expectOutcomes(file, settings, options = {}) {
     return morphemeUnits.has(p);
   };
 
-  // Edge ruling 1: climb the links until a unit of the level needed. Any
-  // other annotation, a unit of another level too, is passed.
+  // The ruling on links and inherited times: climb the links. The first
+  // annotation met on a tier set to the level needed decides: it is the unit,
+  // or, not being one (blank, or not imported), the value is in none.
+  // `met` is false when the chain never meets such a tier.
+  const LEVEL_TIER = {
+    sentence: BECOMES.SENTENCES,
+    word: BECOMES.WORDS,
+    morpheme: BECOMES.MORPHEMES,
+  };
   const climb = (a, level, step) => {
     const seen = new Set([a]);
     let cur = a;
     for (;;) {
-      const lp = linkParent(cur);
-      if (lp.undecided) return { undecided: lp.undecided };
-      const p = lp.parent;
-      if (!p || seen.has(p)) return { unit: null };
+      const p = linkParent(cur);
+      if (!p || seen.has(p)) return { met: false };
       seen.add(p);
-      if (isUnit(p, level, step)) return { unit: p };
+      if (tierOf.get(p).becomes === LEVEL_TIER[level]) {
+        return { met: true, unit: isUnit(p, level, step) ? p : null };
+      }
       cur = p;
     }
   };
@@ -264,12 +268,11 @@ export function expectOutcomes(file, settings, options = {}) {
     return list;
   };
 
-  // Links first, and only where the chain ends without a unit of the level,
-  // the times.
+  // Links first and decisive, and only where the chain never meets a tier
+  // of the level, the times, its own or inherited.
   const place = (a, level, dest, step) => {
     const c = climb(a, level, step);
-    if (c.undecided) return { undecided: c.undecided };
-    if (c.unit) return { to: dest, unit: c.unit.id };
+    if (c.met) return c.unit ? { to: dest, unit: c.unit.id } : { why: 'noUnit' };
     const t = timesOf(a);
     if (!t) return { why: 'noUnit' };
     const r = placeAmong(t, tierOf.get(a).speaker, unitsAt(level, step));
@@ -408,21 +411,12 @@ export function expectOutcomes(file, settings, options = {}) {
   // Characters as the server counts them (edge ruling 6): plaid-core
   // sql/metadata.clj max-metadata-string-length is (* 10 1024) and is tested
   // with Clojure's `count` on a Java String, which is UTF-16 units, so
-  // JavaScript's `length`. Whether the value is measured as read or trimmed
-  // is not ruled: where the two verdicts differ the outcome is undecided.
+  // JavaScript's `length`. Measured as stored: each value trimmed, joined
+  // with one space (edge ruling 8).
   for (const list of groups.values()) {
     const seps = list.length - 1;
-    const raw = list.reduce((n, a) => n + String(a.value).length, seps);
-    const trimmed = list.reduce((n, a) => n + String(a.value).trim().length, seps);
-    if (raw > limit === trimmed > limit) {
-      if (raw > limit) for (const a of list) out.set(a, { why: 'tooLong' });
-    } else {
-      for (const a of list) {
-        out.set(a, {
-          undecided: 'its field is over the limit as read and not once trimmed',
-        });
-      }
-    }
+    const stored = list.reduce((n, a) => n + String(a.value).trim().length, seps);
+    if (stored > limit) for (const a of list) out.set(a, { why: 'tooLong' });
   }
 
   // The list, in file order.

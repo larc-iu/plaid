@@ -402,6 +402,103 @@ describe('two tiers of one level', () => {
   });
 });
 
+describe('links and inherited times', () => {
+  it('a morpheme under a blank word is not imported', () => {
+    const f = eaf({
+      tiers: [
+        { id: 'tx', anns: [{ id: 's1', b: 0, e: 1000, v: 'a b' }] },
+        {
+          id: 'wd',
+          type: 'ssub',
+          parent: 'tx',
+          anns: [
+            { id: 'w1', ref: 's1', v: '' },
+            { id: 'w2', ref: 's1', v: 'b' },
+          ],
+        },
+        {
+          id: 'mb',
+          type: 'ssub',
+          parent: 'wd',
+          anns: [
+            { id: 'm1', ref: 'w1', v: 'x' },
+            { id: 'm2', ref: 'w2', v: 'y' },
+          ],
+        },
+      ],
+    });
+    const s = settings({ tx: B.SENTENCES, wd: B.WORDS, mb: B.MORPHEMES });
+    expect(brief(expectOutcomes(f, s))).toEqual({
+      s1: 'sentence s1',
+      w1: 'empty',
+      w2: 'word s1',
+      m1: 'noUnit',
+      m2: 'morpheme w2',
+    });
+  });
+
+  it('an untimed child with no tier of its level above takes its ancestor times', () => {
+    const f = eaf({
+      slots: [
+        ['t1', 0],
+        ['t2', null],
+        ['t3', 1000],
+      ],
+      tiers: [
+        { id: 'ref', anns: [{ id: 'r1', s1: 't1', s2: 't3', v: '0001' }] },
+        { id: 'tx', type: 'assoc', parent: 'ref', anns: [{ id: 'x1', ref: 'r1', v: 'a b' }] },
+        {
+          id: 'wd',
+          type: 'tsub',
+          parent: 'ref',
+          anns: [
+            { id: 'w1', s1: 't1', s2: 't2', v: 'a' },
+            { id: 'w2', s1: 't2', s2: 't3', v: 'b' },
+          ],
+        },
+      ],
+    });
+    const s = settings({ ref: B.LEAVE_OUT, tx: B.SENTENCES, wd: B.WORDS });
+    expect(brief(expectOutcomes(f, s))).toEqual({
+      r1: 'leftOut',
+      x1: 'sentence x1',
+      w1: 'word x1',
+      w2: 'word x1',
+    });
+  });
+
+  it('an untimed child whose slots lie in two parent annotations is not imported', () => {
+    const f = eaf({
+      slots: [
+        ['t1', 0],
+        ['t2', null],
+        ['t3', 1000],
+      ],
+      tiers: [
+        { id: 'tx', anns: [{ id: 's1', s1: 't1', s2: 't3', v: 'a b' }] },
+        {
+          id: 'ip',
+          anns: [
+            { id: 'p1', s1: 't1', s2: 't3', v: 'P' },
+            { id: 'p2', s1: 't1', s2: 't3', v: 'Q' },
+          ],
+        },
+        {
+          id: 'wd',
+          type: 'tsub',
+          parent: 'ip',
+          anns: [
+            { id: 'w1', s1: 't1', s2: 't2', v: 'a' },
+            { id: 'w2', s1: 't2', s2: 't3', v: 'b' },
+          ],
+        },
+      ],
+    });
+    const s = settings({ tx: B.SENTENCES, ip: B.ON_SENTENCE, wd: B.WORDS });
+    expect(brief(expectOutcomes(f, s))).toMatchObject({ w1: 'noUnit', w2: 'noUnit' });
+  });
+});
+
 describe('time subdivisions', () => {
   it('an untimed subdivision follows its time slots', () => {
     const f = eaf({
@@ -688,6 +785,18 @@ describe('fields', () => {
       v3: 'tooLong',
       v4: 'tooLong',
     });
+  });
+
+  it('measures a field as stored, each value trimmed', () => {
+    const f = eaf({
+      tiers: [
+        { id: 'tx', anns: [{ id: 's1', b: 0, e: 1000, v: 'a' }] },
+        { id: 'tr', anns: [{ id: 'v1', b: 0, e: 1000, v: `${'x'.repeat(10240)}   ` }] },
+      ],
+    });
+    expect(brief(expectOutcomes(f, settings({ tx: B.SENTENCES, tr: B.ON_SENTENCE }))).v1).toBe(
+      'sentenceField s1',
+    );
   });
 
   it('counts characters in UTF-16 units, as the server does', () => {
