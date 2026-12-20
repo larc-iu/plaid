@@ -99,6 +99,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     state: () => latest.current,
     apply: tbl.replace,
     options,
+    past: at === 'table',
   });
   const limits = useServerLimits();
   const conversion = useRecordingConversion(tbl.setMediaFiles);
@@ -373,7 +374,6 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       else next.delete('structure');
       return next;
     });
-    helper.start();
   };
 
   if (run.status === 'done' && run.results) {
@@ -467,6 +467,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <span className="flex-1" />
+          {helper.looking && !helper.assistants.length && (
+            <span className="text-sm text-muted-foreground" aria-live="polite" data-looking>
+              {t('No assistant on this project yet.')}
+            </span>
+          )}
           <AssistantChoice helper={helper} disabled={!editable} />
           <Button type="submit" disabled={!tbl.files.length || reading}>
             {t('Next')}

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { serviceCache } from '@ui/components/assistant/jobs.js';
+import { lookAgain } from '@ui/components/assistant/fill.js';
 
 // The ELAN import on made-up files: the files, then one screen with one row
 // for each tier name, the file drawn as ELAN shows it, the same stretch as
@@ -479,6 +480,75 @@ describe('the ELAN import with an assistant', () => {
       'No change.',
       'Yes, mb divides each word into its morphemes.',
     ]);
+  });
+
+  describe('an assistant found after Next (a project made a moment ago)', () => {
+    const { ms, times } = lookAgain;
+    beforeEach(() => {
+      Object.assign(lookAgain, { ms: 30, times: 1000 });
+    });
+    afterEach(() => {
+      Object.assign(lookAgain, { ms, times });
+    });
+
+    it('says so on the Files step while none is found, and drops the line once one is', async () => {
+      await open(undefined, { atFiles: true });
+      expect(view.container.querySelector('[data-looking]').textContent).toBe(
+        'No assistant on this project yet.',
+      );
+      expect(button('Next').disabled).toBe(false);
+      services.list = [ASSISTANT];
+      await wait(() => !view.container.querySelector('[data-looking]'));
+      expect(view.container.querySelector('[data-looking]')).toBeNull();
+      expect(text()).toContain('Helper');
+      expect(requests.list).toHaveLength(0);
+    });
+
+    it('reads as a turn in the chat beside the screen, never the waiting view, and keeps a tier a person set', async () => {
+      await open(undefined, { pick: {} });
+      await onSelect(becomes('wd'), 'out');
+      requests.scripted = true;
+      services.list = [ASSISTANT];
+      await wait(() => requests.held.length > 0);
+      expect(text()).not.toContain(
+        'The assistant is inspecting your files and choosing a place in Plaid for each tier.',
+      );
+      expect(becomes('utt')).not.toBeNull();
+      const held = requests.held.shift();
+      await view.step(async () => {
+        held.resolve({ kind: 'filled', answer: JSON.stringify(SPINE_ANSWER(held.data)) });
+        await settle();
+      });
+      await wait(() => requests.held.length > 0 || text().includes('kept as you set'));
+      while (requests.held.length) {
+        const again = requests.held.shift();
+        await view.step(async () => {
+          again.resolve({
+            kind: 'filled',
+            answer: JSON.stringify({ say: '', asks: false, set: {}, noticed: [] }),
+          });
+          await settle();
+        });
+      }
+      await wait(() => view.container.querySelectorAll('[data-chat-entry]').length > 0);
+      expect(becomes('utt').value).toBe('sentences');
+      expect(becomes('wd').value).toBe('out');
+      expect(view.container.querySelectorAll('[data-chat-entry]')).toHaveLength(1);
+      expect(requests.list.filter((r) => !r.data.again)).toHaveLength(1);
+    });
+
+    it('gives none to a person who chose none', async () => {
+      services.list = [ASSISTANT];
+      await open(undefined, { atFiles: true });
+      const choice = [...view.container.querySelectorAll('select')].find((x) =>
+        [...x.options].some((o) => o.textContent === 'None'),
+      );
+      await onSelect(choice, '');
+      await press('Next');
+      await wait(() => !!becomes('utt'));
+      await view.step(() => new Promise((done) => setTimeout(done, 150)));
+      expect(requests.list).toHaveLength(0);
+    });
   });
 
   it('Stop ends the first read and sets nothing', async () => {

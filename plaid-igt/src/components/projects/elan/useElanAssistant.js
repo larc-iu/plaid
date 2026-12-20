@@ -6,15 +6,18 @@
 // entry is made from what was applied, so it never redraws and Stop leaves
 // nothing unsaid (B-H3).
 //
-// On arrival at the table, the first read, while the page shows only a
-// waiting view with the turn's live state (`firstRead`, `line`). A reply
+// The first read runs once, as soon as the person is past the Files step
+// (`past`) and an assistant is there. With one there as the person goes on,
+// the page shows only a waiting view with the turn's live state
+// (`firstRead`, `line`). One found later, such as on a project made a moment
+// ago, reads as an ordinary turn in the chat beside the screen. A reply
 // runs one turn with the person's words, the table shown and frozen. A turn
 // that fails or gives nothing leaves the settings as they were, with Retry.
 // A turn may also list things in the files that look like they need
 // cleaning, which the finished import offers to the project's assistant
 // (ElanCleanup.jsx).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { askFill, NoAnswer, useFillAssistants } from '@ui/components/assistant/fill.js';
 import { language } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
@@ -39,9 +42,10 @@ export const NO_ASSISTANT = '';
  *   the import as it stands
  * @param apply  puts `{chosen, by}` in place of the settings
  * @param options  `{fields, entryFields}` of the project
+ * @param past  whether the person is past the Files step
  */
-export function useElanAssistant({ client, projectId, state, apply, options }) {
-  const assistants = useFillAssistants(client, projectId, IGT_ASSISTANT.app);
+export function useElanAssistant({ client, projectId, state, apply, options, past }) {
+  const { assistants, looking } = useFillAssistants(client, projectId, IGT_ASSISTANT.app);
   // The assistant chosen, null for the first one online, NO_ASSISTANT for none.
   // One chosen that has gone offline is none, never another in its place.
   const [chosen, setChosen] = useState(null);
@@ -61,6 +65,9 @@ export function useElanAssistant({ client, projectId, state, apply, options }) {
   const conversation = useRef([]);
   const out = useRef(null);
   const read = useRef(false);
+  // Whether an assistant was there as the person last went past the Files
+  // step: its first read is the waiting view, else a turn in the chat.
+  const there = useRef(false);
   useEffect(() => () => out.current?.abort(), []);
 
   const run = async ({ replied = false, first = false } = {}) => {
@@ -181,6 +188,7 @@ export function useElanAssistant({ client, projectId, state, apply, options }) {
     out.current?.abort();
     out.current = null;
     read.current = false;
+    there.current = false;
     conversation.current = [];
     setMessages([]);
     setNoticed([]);
@@ -189,8 +197,27 @@ export function useElanAssistant({ client, projectId, state, apply, options }) {
     setLine(null);
   };
 
+  // The first read, once for the import, as soon as both hold: the person
+  // is past the Files step and an assistant is there. None chosen is no
+  // service, so no read. Before paint, so the screen never shows a frame of
+  // the table ahead of the waiting view.
+  const serviceId = service?.serviceId ?? null;
+  useLayoutEffect(() => {
+    if (past) there.current = serviceId != null;
+    // Only the person's going on decides the view: an assistant found later
+    // reads in the chat.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [past]);
+  useLayoutEffect(() => {
+    if (!past || serviceId == null || read.current) return;
+    read.current = true;
+    run({ first: there.current });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [past, serviceId]);
+
   return {
     assistants,
+    looking,
     service,
     choose: (id) => {
       setChosen(id);
@@ -203,12 +230,6 @@ export function useElanAssistant({ client, projectId, state, apply, options }) {
     working,
     firstRead,
     line,
-    /** The first read, once for the import. */
-    start: () => {
-      if (read.current || !service) return;
-      read.current = true;
-      run({ first: true });
-    },
     /** The last turn again, as a turn answering the reply where `replied`. */
     retry: (replied = false) => {
       if (!working) run({ replied });

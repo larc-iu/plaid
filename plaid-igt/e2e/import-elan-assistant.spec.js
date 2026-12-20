@@ -18,8 +18,9 @@ import {
 
 // The assistant beside the ELAN import: the real IGT assistant on a scripted
 // model answers each turn's fill request. Its first read runs after Files
-// with no click, one request for the whole batch by tier names, and sets
-// the table's rows with a mark. One chat entry for each reply says what it
+// with no click, one request for the whole batch by tiers, and sets the
+// table's rows with a mark. One that comes online after Next, as on a
+// project made a moment ago, reads as a turn in the chat. One chat entry for each reply says what it
 // set, a reply makes one more turn, a row a person set is kept as they set
 // it, and Import imports what the turns made. The project is deleted
 // afterwards.
@@ -336,4 +337,55 @@ test('while the assistant first reads, the waiting view says how far its turn is
     await expect(waiting).toHaveCount(0, { timeout: 30_000 });
     await expect(becomes(page, 'ft')).toHaveValue('out');
   });
+});
+
+test('an assistant that comes online after Next reads in the chat, and keeps a tier a person set', async ({
+  page,
+}) => {
+  skipUnlessAgent(test);
+  test.setTimeout(180_000);
+  // A project of its own, with no assistant on it yet.
+  const late = (await assistantProject('elan late assistant')).projectId;
+  let service = null;
+  try {
+    await page.goto('about:blank');
+    await seedAuth(page);
+    await openWizard(page, late);
+    await chooseFiles(page, [{ name: 'story.eaf', mimeType: 'text/xml', buffer: eaf() }]);
+    await expect(page.getByText('No assistant on this project yet.')).toBeVisible();
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'In ELAN', exact: true })).toBeVisible();
+    await becomes(page, 'wd').selectOption('out');
+    service = await startIgtAssistant({
+      token: readToken().token,
+      projectId: late,
+      serviceId: 'igt:assist:e2e-elan-late',
+      script: [
+        answer({
+          say: '',
+          set: {
+            t1: { becomes: 'sentences' },
+            t2: { becomes: 'words' },
+            t3: { becomes: 'leave out' },
+          },
+        }),
+      ],
+    });
+    const chat = page.getByRole('region', { name: 'Assistant' });
+    await expect(chat.getByText('2 tiers set, 1 kept as you set it.')).toBeVisible({
+      timeout: 120_000,
+    });
+    await expect(
+      page.getByText(
+        'The assistant is inspecting your files and choosing a place in Plaid for each tier.',
+      ),
+    ).toHaveCount(0);
+    await expect(becomes(page, 'tx')).toHaveValue('sentences');
+    await expect(becomes(page, 'wd')).toHaveValue('out');
+    await expect(becomes(page, 'ft')).toHaveValue('out');
+    expect(service.asked()).toHaveLength(1);
+  } finally {
+    await service?.stop();
+    await deleteAssistantProject(client, userId, late);
+  }
 });

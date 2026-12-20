@@ -111,21 +111,45 @@ describe('useFillAssistants', () => {
     const seen = [];
     const client = {};
     const Probe = () => {
-      seen.push(useFillAssistants(client, 'p-new', 'igt').map((s) => s.serviceId));
+      const { assistants, looking } = useFillAssistants(client, 'p-new', 'igt');
+      seen.push({ ids: assistants.map((s) => s.serviceId), looking });
       return null;
     };
     const ms = lookAgain.ms;
     lookAgain.ms = 10;
     try {
       const view = await renderComponent(<Probe />);
-      expect(seen.at(-1)).toEqual([]);
+      expect(seen.at(-1)).toEqual({ ids: [], looking: true });
       await view.step(() => new Promise((done) => setTimeout(done, 100)));
-      expect(seen.at(-1)).toEqual(['igt:assist:a']);
+      expect(seen.at(-1)).toEqual({ ids: ['igt:assist:a'], looking: false });
       // Found: it does not ask again.
       expect(discoverServices).toHaveBeenCalledTimes(3);
       await view.unmount();
     } finally {
       lookAgain.ms = ms;
+    }
+  });
+
+  it('stops looking when the looks run out with none found', async () => {
+    discoverServices.mockReset();
+    discoverServices.mockImplementation(() => Promise.resolve([]));
+    const seen = [];
+    const client = {};
+    const Probe = () => {
+      seen.push(useFillAssistants(client, 'p-none', 'igt').looking);
+      return null;
+    };
+    const { ms, times } = lookAgain;
+    Object.assign(lookAgain, { ms: 5, times: 3 });
+    try {
+      const view = await renderComponent(<Probe />);
+      expect(seen.at(-1)).toBe(true);
+      await view.step(() => new Promise((done) => setTimeout(done, 100)));
+      expect(seen.at(-1)).toBe(false);
+      expect(discoverServices).toHaveBeenCalledTimes(3);
+      await view.unmount();
+    } finally {
+      Object.assign(lookAgain, { ms, times });
     }
   });
 });

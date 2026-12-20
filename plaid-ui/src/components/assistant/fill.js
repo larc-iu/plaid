@@ -31,31 +31,45 @@ export const fillAssistantsAmong = (services, app) =>
 // A test shortens the wait.
 export const lookAgain = { ms: 5000, times: 18 };
 
-// Those assistants for a project, [] while discovery has not answered and
-// when there are none. Read from the services the assistant panel already
-// found when it has them, then from discovery, which is asked again while it
-// finds none: a project just made has no assistant yet.
+// Those assistants for a project, `{assistants, looking}`: `assistants` []
+// while discovery has not answered and when there are none, and `looking`
+// true while none is found and discovery will still be asked. Read from the
+// services the assistant panel already found when it has them, then from
+// discovery, which is asked again while it finds none: a project just made
+// has no assistant yet.
 export const useFillAssistants = (client, projectId, app) => {
   const cached = projectId ? serviceCache.get(projectId) : null;
-  const [services, setServices] = useState(() => (cached ? fillAssistantsAmong(cached, app) : []));
+  const [found, setFound] = useState(() => {
+    const assistants = cached ? fillAssistantsAmong(cached, app) : [];
+    return { assistants, looking: !assistants.length && !!client && !!projectId };
+  });
   useEffect(() => {
-    if (!client || !projectId) return undefined;
+    if (!client || !projectId) {
+      setFound((f) => (f.looking ? { ...f, looking: false } : f));
+      return undefined;
+    }
     let alive = true;
     let timer = null;
     let looks = 0;
     const look = () => {
       looks += 1;
       discoverServices(client, projectId)
-        .then((found) => {
+        .then((services) => {
           if (!alive) return;
-          serviceCache.set(projectId, found || []);
-          const among = fillAssistantsAmong(found, app);
-          setServices(among);
-          if (!among.length && looks < lookAgain.times) timer = setTimeout(look, lookAgain.ms);
+          serviceCache.set(projectId, services || []);
+          const among = fillAssistantsAmong(services, app);
+          const again = !among.length && looks < lookAgain.times;
+          setFound({ assistants: among, looking: again });
+          if (again) timer = setTimeout(look, lookAgain.ms);
         })
         .catch(() => {
           // No list, no button: a form is whole without it.
-          if (alive && !serviceCache.has(projectId)) setServices([]);
+          if (!alive) return;
+          setFound((f) =>
+            serviceCache.has(projectId)
+              ? { ...f, looking: false }
+              : { assistants: [], looking: false },
+          );
         });
     };
     look();
@@ -64,7 +78,7 @@ export const useFillAssistants = (client, projectId, app) => {
       clearTimeout(timer);
     };
   }, [client, projectId, app]);
-  return services;
+  return found;
 };
 
 /**
