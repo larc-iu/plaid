@@ -241,6 +241,31 @@ group('tiers nothing in the files sets', () => {
     expect(textOf(out)).toMatch(/\S/);
   });
 
+  it('eaf: refuses two tiers of one file set to Glosses, naming both', async () => {
+    const files = ALL().eaf;
+    const choices = {
+      roles: {
+        value: {
+          A: BECOMES.SENTENCES,
+          [WD]: BECOMES.WORDS,
+          [MB]: BECOMES.MORPHEMES,
+          [GE]: BECOMES.GLOSSES,
+          [FT]: BECOMES.GLOSSES,
+        },
+      },
+    };
+    const described = await describe(files, { from: 'eaf', choices });
+    expect(described.problems).toHaveLength(1);
+    expect(described.problems[0]).toMatch(/At most one tier of a file may be "glosses"/);
+    expect(described.problems[0]).toContain(`${JSON.stringify(GE)}: "glosses"`);
+    expect(described.problems[0]).toContain(`${JSON.stringify(FT)}: "glosses"`);
+    await expect(convert(files, { from: 'eaf', to: 'plaintext', choices })).rejects.toThrow(
+      /At most one tier of a file may be "glosses"/,
+    );
+    choices.roles.value[FT] = BECOMES.ON_SENTENCE;
+    expect((await describe(files, { from: 'eaf', choices })).problems).toEqual([]);
+  });
+
   it('srt: the cues are the sentences, with nothing to answer', async () => {
     const described = await describe(ALL().srt, { from: 'srt' });
     expect(described.problems).toEqual([]);

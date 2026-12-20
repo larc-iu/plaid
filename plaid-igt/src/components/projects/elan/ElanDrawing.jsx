@@ -108,6 +108,7 @@ const treeOf = (file, hidden = () => false) => {
  * @param options  the project's `fields` by scope and `entryFields`
  * @param busy  whether the counts are behind the settings
  * @param labels  each tier's label, by key (tierLabels.js)
+ * @param closed  the settings closed to each tier, by key (closedChoices)
  */
 export const ElanDrawing = ({
   count = 1,
@@ -126,6 +127,7 @@ export const ElanDrawing = ({
   disabled,
   busy = false,
   labels,
+  closed,
   onSet,
   onShow,
   onFile,
@@ -312,6 +314,8 @@ export const ElanDrawing = ({
                         fields={fieldsFor(s, options)}
                         disabled={disabled}
                         onSet={onSet}
+                        closed={closed?.get(key)}
+                        labelOf={(k) => labels.get(k) ?? k}
                       />
                       <SettingLine
                         setting={s}

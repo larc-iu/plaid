@@ -283,6 +283,55 @@ export const NAMED = new Set([
 ]);
 
 /**
+ * The settings that fill one fixed field: one pattern gives each to at most
+ * one tier, since two tiers would be joined into the one field.
+ */
+export const ONCE = Object.freeze([B.GLOSSES, B.MORPH_TYPE]);
+
+/**
+ * Which settings of ONCE are closed to which tier, by one fixed rule: a
+ * setting is closed to a tier while another tier of one of its patterns has
+ * it. A tier in two patterns is closed by either. The tiers of several
+ * speakers that are one tier are one key, never in conflict with
+ * themselves. Gives `Map<key, Map<becomes, otherKey>>`, the other tier the
+ * first in its pattern's order, a key with nothing closed absent.
+ *
+ * @param groups  the keys of each pattern (keyGroups), or of each file,
+ *   which comes to the same, since a pattern's files have the same keys
+ * @param settings  the settings in effect, by key
+ */
+export function closedChoices(groups, settings) {
+  const out = new Map();
+  for (const group of groups) {
+    const keys = [...group];
+    for (const becomes of ONCE) {
+      const holders = keys.filter((k) => settings.get(k)?.becomes === becomes);
+      if (!holders.length) continue;
+      for (const key of keys) {
+        const other = holders.find((h) => h !== key);
+        if (!other) continue;
+        if (!out.has(key)) out.set(key, new Map());
+        if (!out.get(key).has(becomes)) out.get(key).set(becomes, other);
+      }
+    }
+  }
+  return out;
+}
+
+/** The keys of each pattern of `files` (structuresOf), each a Set. */
+export const keyGroups = (files) =>
+  structuresOf(files).map((st) => new Set(tierKeys(st.files[0]).values()));
+
+/**
+ * The keys whose own setting is closed to them (closedChoices): two tiers of
+ * one pattern with one setting of ONCE.
+ */
+export const twiceOnce = (groups, settings) => {
+  const closed = closedChoices(groups, settings);
+  return [...closed].filter(([key, m]) => m.has(settings.get(key)?.becomes)).map(([key]) => key);
+};
+
+/**
  * The files grouped by their tier structure, for display only: a file's
  * structure is the set of its tiers' keys (tierKeys), by that one fixed
  * rule. Gives `[{key, files}]`, the structure of the most files first, a

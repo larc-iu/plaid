@@ -55,7 +55,9 @@ import {
   BECOMES,
   KIND,
   defaultField,
+  keyGroups,
   tierSummary,
+  twiceOnce,
   withPresets,
 } from './igt/import/elan/settings.js';
 import { countsOf, filesWithoutSentences } from './igt/import/elan/counts.js';
@@ -624,6 +626,13 @@ function reviewElan(source, answers, { mint }) {
     notes.push(`No file names these recordings: ${media.unmatched.map((f) => f.name).join(', ')}`);
   }
 
+  // Glosses and Morpheme Type each fill one field: one tier of a pattern each.
+  const twice = twiceOnce(keyGroups(files), settings);
+  if (twice.length) {
+    problems.push(
+      `At most one tier of a file may be "glosses", and one "morphType", as choice "roles": each fills one field. Set all but one of these otherwise:\n${twice.map((k) => `  ${JSON.stringify(k)}: ${JSON.stringify(settings.get(k).becomes)}`).join('\n')}`,
+    );
+  }
   const without = open.length ? [] : filesWithoutSentences(files, settings);
   if (without.length)
     problems.push(
@@ -631,7 +640,7 @@ function reviewElan(source, answers, { mint }) {
     );
   // What every annotation becomes, and the documents written from that.
   const build =
-    open.length || without.length
+    open.length || without.length || twice.length
       ? null
       : buildFromOutcomes(files, settings, {
           mediaByFile: media.byFile,

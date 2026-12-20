@@ -334,6 +334,8 @@
   "{tier}: unassigned": "{tier} : non attribué",
   "No tier set to Sentences yet.": "Aucun tier n’est encore réglé sur Phrases.",
   "The assistant is inspecting your files and choosing a place in Plaid for each tier. You will review its choices next.": "L’assistant inspecte vos fichiers et choisit une place dans Plaid pour chaque tier. Vous examinerez ses choix ensuite.",
+  "{tier} is already {choice}": "{tier} est déjà {choice}",
+  "{tier}: {other} is already {choice}, not set": "{tier} : {other} est déjà {choice}, non défini",
   "Structure": "Structure",
   "Document Field": "Champ de document",
   "Sentence Field": "Champ de phrase",

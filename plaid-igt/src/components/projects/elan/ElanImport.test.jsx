@@ -315,6 +315,45 @@ describe('the ELAN import', () => {
     expect(line.querySelector('[data-row-detail]')).toBeNull();
   });
 
+  it('closes Glosses and Morpheme Type to the other tiers of the pattern of the tier that has one, saying why', async () => {
+    await open();
+    await onSelect(becomes('ge'), 'glosses');
+    const option = (tier, value) => becomes(tier).querySelector(`option[value="${value}"]`);
+    expect(option('ft', 'glosses').disabled).toBe(true);
+    expect(option('ft', 'glosses').title).toBe('ge is already Glosses');
+    expect(option('ge', 'glosses').disabled).toBe(false);
+    expect(option('ft', 'morphType').disabled).toBe(false);
+    expect(option('ft', 'onWord').disabled).toBe(false);
+    const why = view.container.querySelector(
+      `#${CSS.escape(becomes('ft').getAttribute('aria-describedby'))}`,
+    );
+    expect(why.textContent).toBe('ge is already Glosses.');
+    expect(rowOf('ge').querySelector('[data-closed-why]')).toBeNull();
+    await onSelect(becomes('ge'), 'onMorpheme');
+    expect(option('ft', 'glosses').disabled).toBe(false);
+    expect(becomes('ft').getAttribute('aria-describedby')).toBeNull();
+  });
+
+  it('closes them in every pattern of the tier that has one, and only there', async () => {
+    await open(
+      [new File([eaf()], 'a.eaf'), new File([eaf({ ft: 'tr', extra: 'note' })], 'b.eaf')],
+      { pick: { utt: 'sentences' } },
+    );
+    // ft is only in a.eaf, the first pattern.
+    await onSelect(becomes('ft'), 'morphType');
+    const option = (tier, value) => becomes(tier).querySelector(`option[value="${value}"]`);
+    expect(option('ge', 'morphType').disabled).toBe(true);
+    const tabs = () => [...view.container.querySelectorAll('[role="tab"]')];
+    await view.step(async () => {
+      tabs()[1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      await settle();
+    });
+    // In b.eaf, where ft is not, tr may be Morpheme Type, but ge, in both
+    // patterns, may not.
+    expect(option('tr', 'morphType').disabled).toBe(false);
+    expect(option('ge', 'morphType').disabled).toBe(true);
+  });
+
   it('waits for every row, and the button at the foot leaves out the rest as the person’s', async () => {
     await open(undefined, { pick: {} });
     const foot = () => view.container.querySelector('[data-leave-out]');

@@ -140,15 +140,36 @@ export const SettingLine = ({ setting, c, total, busy, onShow }) => {
  * name box where the setting has one, named by the tier's `label`
  * (tierLabels.js). `onSet(tierKey, {becomes, field})`.
  */
-export const SettingControl = ({ tierKey, label, setting, by, fields, disabled, onSet }) => {
+export const SettingControl = ({
+  tierKey,
+  label,
+  setting,
+  by,
+  fields,
+  disabled,
+  onSet,
+  closed,
+  labelOf,
+}) => {
   const listId = useId();
+  const whyId = useId();
   const open = !setting;
   const named = setting && NAMED.has(setting.becomes);
+  // The settings another tier of the pattern has (closedChoices), each with
+  // its reason. The tier's own setting is never closed to it on screen.
+  const shut = [...(closed ?? [])]
+    .filter(([b]) => b !== setting?.becomes)
+    .map(([b, other]) => [
+      b,
+      t('{tier} is already {choice}', { tier: labelOf(other), choice: becomesLabel(b) }),
+    ]);
+  const why = new Map(shut);
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-1">
+    <span className="group flex min-w-0 flex-wrap items-center gap-1">
       <select
         data-becomes
         aria-label={t('{tier} becomes', { tier: label })}
+        aria-describedby={shut.length ? whyId : undefined}
         className={cn(
           'h-7 min-w-0 max-w-[calc(100%-1.25rem)] flex-1 basis-[8.5rem] rounded-md border bg-background px-1 text-[12.5px] text-foreground',
           open && 'border-dashed border-muted-foreground/60 text-muted-foreground',
@@ -160,7 +181,7 @@ export const SettingControl = ({ tierKey, label, setting, by, fields, disabled, 
         {BECOMES_GROUPS.map((g) => (
           <optgroup key={g.label} label={t(g.label)}>
             {g.choices.map((b) => (
-              <option key={b} value={b}>
+              <option key={b} value={b} disabled={why.has(b)} title={why.get(b)}>
                 {becomesLabel(b)}
               </option>
             ))}
@@ -203,6 +224,15 @@ export const SettingControl = ({ tierKey, label, setting, by, fields, disabled, 
             ))}
           </datalist>
         </>
+      )}
+      {shut.length > 0 && (
+        <span
+          id={whyId}
+          data-closed-why
+          className="hidden basis-full text-[11px] leading-snug text-muted-foreground group-focus-within:block"
+        >
+          {shut.map(([, text]) => t('{part}.', { part: text })).join(' ')}
+        </span>
       )}
     </span>
   );

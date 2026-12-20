@@ -17,7 +17,7 @@ import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { cn } from '@ui/lib/utils';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { t } from '@ui/lib/i18n.js';
-import { BECOMES, fieldOf, tierKeys } from '@/import/elan/settings';
+import { BECOMES, closedChoices, fieldOf, keyGroups, tierKeys } from '@/import/elan/settings';
 import { namedFiles } from '@/import/elan/counts';
 import { sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { importChanges } from '@/import/elan/changes';
@@ -154,6 +154,12 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const left = useMemo(
     () => structures.map((st) => unsetKeys(st, tbl.settings).size),
     [structures, tbl.settings],
+  );
+  // The settings of ONCE closed to each tier while another tier of one of
+  // its patterns has them (closedChoices).
+  const closed = useMemo(
+    () => closedChoices(keyGroups(tbl.files), tbl.settings),
+    [tbl.files, tbl.settings],
   );
   // The structure shown, by its number, in the address (`?structure=2`).
   const numbers = useMemo(() => structures.map((_, i) => String(i + 1)), [structures]);
@@ -553,6 +559,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         onSet={onSet}
         onShow={showOutcome}
         labelsOf={labelsOf}
+        closed={closed}
       />
     );
   };

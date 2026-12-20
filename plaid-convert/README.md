@@ -252,6 +252,9 @@ tier and saying how to answer, as `{"roles": {"value": {"tx":
 name is taken for its key where the upload has one tier of that name.
 Where it has several, the bare name is refused, and the refusal lists their
 keys. Any other key is refused, and the refusal lists the keys.
+At most one tier of a file may be `"glosses"`, and one `"morphType"`,
+since each fills one field. Two of either in one file are a problem naming
+them, and `convert` refuses.
 
 `fieldNames` names the field each field setting fills, the tier's row name
 less a final "@" until given. Glosses fill the gloss field. A tier set to `"sentences"` keeps its

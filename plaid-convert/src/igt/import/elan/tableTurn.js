@@ -16,7 +16,7 @@
 // Nothing here reads what the assistant says. `say` is shown as it came, cut
 // at a word to SAY_CHARS (sayOf).
 
-import { BECOMES, NAMED, baseOf } from './settings.js';
+import { BECOMES, NAMED, ONCE, baseOf, closedChoices } from './settings.js';
 import { REASONS } from './outcomes.js';
 
 /** The most characters of the assistant's sentence, as the schema says. */
@@ -71,6 +71,7 @@ Decide from the contents and where each tier sits, not from its name alone. In b
 - on every morpheme, on every word, on every sentence (Morpheme Field, Word Field, Sentence Field): a value on each one, such as a translation, a part of speech of each word, or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, or a short new one.
 - spelling (Orthography): another spelling of the same word, such as the word in another script.
 - morpheme type: only values such as prefix, suffix, root, stem, proclitic, enclitic. Never a part of speech.
+- glosses and morpheme type each fill one field: at most one tier of a file may be glosses, and one morpheme type. A second one is not applied.
 - on the document (Document Field): one value for the whole file, such as the text's title. Every value of the tier is kept, one per line.
 - leave out: what is not language data, such as ids and numbers, pause or timing marks, or single sounds.
 
@@ -135,9 +136,10 @@ const cut = (text, n) => {
  * @param options.replied  whether the turn answers the person's reply
  * @param options.again  the keys a first answer left not chosen, asked
  *   about once more, or null
- * @returns {{task, data, schema, ids, idOf, rows, current}}  `ids` maps a
- *   short id to its key, `idOf` the reverse, `rows` each key's summary,
- *   `current` the settings it was asked with.
+ * @returns {{task, data, schema, ids, idOf, rows, current, groups}}  `ids`
+ *   maps a short id to its key, `idOf` the reverse, `rows` each key's
+ *   summary, `current` the settings it was asked with, `groups` the keys of
+ *   each file (closedChoices).
  */
 export function turnRequest(
   summary,
@@ -194,6 +196,14 @@ export function turnRequest(
       };
     });
   const asked = again ? summary.filter((n) => again.includes(n.key)) : summary;
+  // The keys of each file, for the settings one file gives one tier only.
+  const byFile = new Map();
+  for (const n of summary) {
+    for (const f of n.files) {
+      if (!byFile.has(f)) byFile.set(f, new Set());
+      byFile.get(f).add(n.key);
+    }
+  }
   const schema = {
     type: 'object',
     properties: {
@@ -256,6 +266,7 @@ export function turnRequest(
     idOf,
     rows: new Map(summary.map((n) => [n.key, n])),
     current: settings,
+    groups: [...byFile.values()],
   });
   // Over the limit, the conversation goes first down to its last exchange,
   // then the examples down to one a tier, then the rest of the conversation.
@@ -288,7 +299,8 @@ const sameSetting = (a, b) =>
  *   field, from}` (`from` the setting before, null for none). `kept` the
  *   keys a person set that the answer would change, never changed.
  *   `noChoice` the keys given a setting that is none of the twelve,
- *   `{key, gave}`. `unknown` counts the settings naming no tier. Null when
+ *   `{key, gave}`, or one closed to them (closedChoices), `{key, gave,
+ *   becomes, taken}`, `taken` the tier that has it. `unknown` counts the settings naming no tier. Null when
  *   the answer is not an object.
  */
 export function applyTurn(state, reply, request) {
@@ -308,6 +320,9 @@ export function applyTurn(state, reply, request) {
   let unknown = 0;
   const done = new Set();
   const order = [...new Set(request.ids.values())];
+  // The settings in effect as the answer is applied, for the settings of
+  // ONCE: of two tiers of one file given one, the first applied keeps it.
+  const effective = new Map(request.current);
   for (const a of list) {
     if (!a || typeof a !== 'object') continue;
     const key = request.ids.get(a.tier);
@@ -345,6 +360,16 @@ export function applyTurn(state, reply, request) {
     }
     // A setting the tier has already is no change, and leaves it unmarked.
     if (sameSetting(next, before)) continue;
+    const taken = ONCE.includes(becomes)
+      ? closedChoices(request.groups ?? [], effective)
+          .get(key)
+          ?.get(becomes)
+      : null;
+    if (taken) {
+      noChoice.push({ key, gave: String(a.becomes), becomes, taken });
+      continue;
+    }
+    effective.set(key, next);
     chosen.set(key, next);
     by.set(key, BY.ASSISTANT);
     set.push({ key, id: request.idOf?.get(key) ?? key, ...next, from: before });

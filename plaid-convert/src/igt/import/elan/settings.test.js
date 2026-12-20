@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   BECOMES as B,
+  closedChoices,
   defaultField,
+  keyGroups,
+  twiceOnce,
   structuresOf,
   tierKeys,
   tierSummary,
@@ -117,5 +120,74 @@ describe('structuresOf', () => {
       file('b.eaf', [tier('tx'), tier('ft', 'tx', '', 'inc')]),
     ];
     expect(structuresOf(typed)).toHaveLength(2);
+  });
+});
+
+describe('closedChoices', () => {
+  // Pattern 1 (a.eaf): tx, mb, ge, ps. Pattern 2 (b.eaf): tx, mb, ge, gl.
+  const a = file('a.eaf', [
+    tier('tx'),
+    tier('mb', 'tx', '', 'sub'),
+    tier('ge', 'mb'),
+    tier('ps', 'mb'),
+  ]);
+  const b = file('b.eaf', [
+    tier('tx'),
+    tier('mb', 'tx', '', 'sub'),
+    tier('ge', 'mb'),
+    tier('gl', 'mb'),
+  ]);
+  const k = (f, id) => keysOf(f)[id];
+  const groups = keyGroups([a, b]);
+  const set = (pairs) => new Map(pairs.map(([key, becomes]) => [key, { becomes }]));
+
+  it('closes Glosses to the other tiers of the pattern of the tier that has it, and nothing else', () => {
+    const closed = closedChoices(groups, set([[k(a, 'ps'), B.GLOSSES]]));
+    expect(closed.get(k(a, 'ge'))).toEqual(new Map([[B.GLOSSES, k(a, 'ps')]]));
+    expect(closed.get(k(a, 'tx'))).toEqual(new Map([[B.GLOSSES, k(a, 'ps')]]));
+    // gl is only in b.eaf, where ps is not: Glosses stays open to it.
+    expect(closed.has(k(b, 'gl'))).toBe(false);
+    expect(closed.has(k(a, 'ps'))).toBe(false);
+  });
+
+  it('closes a setting to a tier in two patterns by either of them', () => {
+    // ge is in both patterns, gl only in the second.
+    const closed = closedChoices(groups, set([[k(b, 'gl'), B.MORPH_TYPE]]));
+    expect(closed.get(k(a, 'ge'))).toEqual(new Map([[B.MORPH_TYPE, k(b, 'gl')]]));
+    expect(closed.has(k(a, 'ps'))).toBe(false);
+  });
+
+  it('never closes Words, fields or Leave out, which may repeat', () => {
+    const closed = closedChoices(
+      groups,
+      set([
+        [k(a, 'ge'), B.ON_MORPHEME],
+        [k(a, 'ps'), B.ENTRY],
+        [k(a, 'tx'), B.SENTENCES],
+      ]),
+    );
+    expect(closed.size).toBe(0);
+  });
+
+  it('gives several speakers’ tiers that are one tier one key, never in conflict', () => {
+    const f = file('s.eaf', [
+      tier('tx@A'),
+      tier('tx@B'),
+      tier('ge@A', 'tx@A', 'A'),
+      tier('ge@B', 'tx@B', 'B'),
+    ]);
+    const ge = keysOf(f)['ge@A'];
+    expect(keysOf(f)['ge@B']).toBe(ge);
+    const settings = set([[ge, B.GLOSSES]]);
+    expect(closedChoices(keyGroups([f]), settings).has(ge)).toBe(false);
+    expect(twiceOnce(keyGroups([f]), settings)).toEqual([]);
+  });
+
+  it('names both tiers of one pattern given one setting of the two', () => {
+    const settings = set([
+      [k(a, 'ge'), B.GLOSSES],
+      [k(a, 'ps'), B.GLOSSES],
+    ]);
+    expect(twiceOnce(groups, settings).sort()).toEqual([k(a, 'ge'), k(a, 'ps')].sort());
   });
 });

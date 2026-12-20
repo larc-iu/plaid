@@ -2146,6 +2146,9 @@ It opens in place the full count: how many values are imported, how many not and
 Under each drawing, **In Plaid** shows the same sentence of the same file as Plaid will show it with the settings on screen, and changes at once with every setting. Its triangle folds it to its title line.
 
 Every menu offers all twelve settings, whatever the tier's place, under two headings: **Structure** with **Sentences**, **Words** and **Morphemes**, then **Fields** with **Document Field**, **Sentence Field**, **Word Field**, **Orthography**, **Morpheme Field**, **Glosses**, **Morpheme Type** and **Vocabulary Field**, then **Leave out**.
+**Glosses** and **Morpheme Type** each fill one field, so one tier of a pattern may have each.
+While a tier of the pattern has one, it is off in the other tiers' menus of that pattern, and with the menu focused a line under it names the tier that has it, such as "ge is already Glosses". A tier in two patterns is off where either pattern has another tier with it. The tiers of several speakers that are one tier share one menu and never count twice.
+All other settings may repeat.
 The import sets only what the files' structure states, never from a tier's name or contents:
 
 * A tier with no annotations in any file is left out.
@@ -2208,6 +2211,7 @@ A project made a moment ago has no assistant at first. While none is found, **Fi
 With an assistant chosen, **Next** shows a waiting view while the assistant reads the files: the number of files, the line "The assistant is inspecting your files and choosing a place in Plaid for each tier. You will review its choices next.", how far its turn is, and **Stop**, which ends the read and sets nothing.
 The assistant is asked once for the whole batch, tier by tier, and once more for the tiers its answer left unassigned.
 It sets tiers directly. A setting it made carries the assistant's mark, named "Set by assistant", until you change it. A setting you made stays as you made it: the assistant never changes it, and such an answer is counted as kept as you set it.
+An answer giving **Glosses** or **Morpheme Type** to a second tier of a pattern is not applied for that tier, which stays unassigned, and the message counts it as not set, such as "ps: ge is already Glosses, not set".
 Each answer is one message in the box, which never changes afterwards, such as "3 tiers set, 1 kept as you set it." Its triangle opens its settings, one a line.
 A reply typed in the box goes to the assistant, which answers with the settings as they stand. Meanwhile the settings cannot be changed.
 The assistant does not change the files' contents.

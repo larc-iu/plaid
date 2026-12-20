@@ -84,7 +84,11 @@ const settingLine = (x, tier) => {
  * and the assistant's sentence whenever it gave one.
  */
 const TurnMessage = ({ m, labelsOf }) => {
-  const labels = labelsOf([...m.set.map((x) => x.key), ...m.kept, ...m.noChoice.map((y) => y.key)]);
+  const labels = labelsOf([
+    ...m.set.map((x) => x.key),
+    ...m.kept,
+    ...m.noChoice.flatMap((y) => (y.taken ? [y.key, y.taken] : [y.key])),
+  ]);
   const label = (key) => labels.get(key) ?? key;
   const total = [
     m.set.length
@@ -103,10 +107,16 @@ const TurnMessage = ({ m, labelsOf }) => {
     ...m.set.map((x) => settingLine(x, label(x.key))),
     ...m.kept.map((key) => t('{tier}: kept as you set it', { tier: label(key) })),
     ...m.noChoice.map((y) =>
-      t('{tier}: the choice “{gave}” does not exist, not set', {
-        tier: label(y.key),
-        gave: y.gave,
-      }),
+      y.taken
+        ? t('{tier}: {other} is already {choice}, not set', {
+            tier: label(y.key),
+            other: label(y.taken),
+            choice: becomesLabel(y.becomes),
+          })
+        : t('{tier}: the choice “{gave}” does not exist, not set', {
+            tier: label(y.key),
+            gave: y.gave,
+          }),
     ),
   ];
   // The assistant's sentence whenever it gave one (RP38 M5: a reply that set

@@ -139,6 +139,37 @@ describe('an answer put on the settings', () => {
     expect(out.chosen.has(K.gl)).toBe(false);
   });
 
+  it('gives Glosses or Morpheme Type to one tier of a file only, the first applied, the second left unassigned', () => {
+    const r = requestOf();
+    const out = applyTurn(
+      { chosen: new Map(), by: new Map() },
+      {
+        set: {
+          [idOf(r, 'gl')]: { becomes: 'glosses' },
+          [idOf(r, 'ps')]: { becomes: 'glosses' },
+          // ft is only in a.eaf and tr only in b.eaf: both may have it.
+          [idOf(r, 'ft')]: { becomes: 'morpheme type' },
+          [idOf(r, 'tr')]: { becomes: 'morpheme type' },
+        },
+      },
+      r,
+    );
+    expect(out.chosen.get(K.gl)).toEqual({ becomes: B.GLOSSES });
+    expect(out.noChoice).toEqual([{ key: K.ps, gave: 'glosses', becomes: B.GLOSSES, taken: K.gl }]);
+    expect(out.chosen.has(K.ps)).toBe(false);
+    expect(out.chosen.get(K.ft)).toEqual({ becomes: B.MORPH_TYPE });
+    expect(out.chosen.get(K.tr)).toEqual({ becomes: B.MORPH_TYPE });
+  });
+
+  it('gives no tier Glosses while a person’s tier of the file has it', () => {
+    const chosen = new Map([[K.gl, { becomes: B.GLOSSES }]]);
+    const by = new Map([[K.gl, BY.PERSON]]);
+    const r = requestOf(chosen, by);
+    const out = applyTurn({ chosen, by }, { set: { [idOf(r, 'ps')]: { becomes: 'glosses' } } }, r);
+    expect(out.noChoice).toEqual([{ key: K.ps, gave: 'glosses', becomes: B.GLOSSES, taken: K.gl }]);
+    expect(out.chosen.get(K.ps)).toBeUndefined();
+  });
+
   it('is null for an answer that is not an object', () => {
     expect(applyTurn({ chosen: new Map(), by: new Map() }, 'words', requestOf())).toBe(null);
   });
