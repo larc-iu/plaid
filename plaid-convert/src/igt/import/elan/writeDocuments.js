@@ -1,0 +1,554 @@
+// Documents written from the outcomes of an ELAN, TextGrid or subtitle
+// import (outcomes.js), and from nothing else: each sentence, word,
+// morpheme and field value is an outcome, and the writer only lays them out
+// on a text it makes of the sentences. Pure.
+//
+// EAF HAS NO TEXT, so the body is the sentences' texts joined by line
+// breaks, in reading order, and every offset is found on it. A word is a
+// range of its sentence's text, a morpheme carries its own form, and a
+// sentence keeps one time range, its own annotation's (or, for a reference
+// annotation, the one it refers to).
+
+import { makeCpIndexer, cutsAWord, composeOnEdges, placingSpelling } from '../align.js';
+import { exactly, foldedSurfaces, formsOf, SPACES, textFromPieces } from './sentenceText.js';
+import { inOrder, outcomesOf } from './outcomes.js';
+import { sourceOf } from './place.js';
+import { BECOMES as B, fieldOf } from './settings.js';
+import { markedTypeOf, mixesTracks, readMorphForm, trackSpeaker } from './buildDocuments.js';
+import { readAffixMarkers } from '../../domain/affixMarkers.js';
+import {
+  ELAN_FIELD_NAMES_PROPERTY,
+  ELAN_PLACEHOLDER_TIMES_PROPERTY,
+  ELAN_NO_WORDS_PROPERTY,
+} from '../../domain/elanFieldNames.js';
+import { DEFAULT_IGNORED_TOKENS, MEDIA_FILE_FIELD } from '../../domain/igtConfig.js';
+import { tokenizeText } from '../../utils/tokenizationUtils.js';
+import { byCodePoint } from '../../view/order.js';
+import { cpLength, cpSlice } from '../../../client/codepoint.js';
+import { keepTimeRule } from '../../domain/alignmentTimes.js';
+import { message } from '../../../messages.js';
+import { CHANGE, change } from './changes.js';
+
+/** EAF milliseconds → Plaid seconds. */
+const toSeconds = (ms) => Math.round(ms) / 1000;
+// A TextGrid's own times, which are finer than a millisecond, else its ms.
+const beginOf = (ann) => ann.beginSeconds ?? toSeconds(ann.beginMs);
+const endOf = (ann) => ann.endSeconds ?? toSeconds(ann.endMs);
+const isTimed = (a) => a?.beginMs != null && a?.endMs != null;
+const lineOf = (a) =>
+  String(a.value ?? '')
+    .replace(SPACES, ' ')
+    .trim();
+
+/** Where the field outcomes of a level are written. */
+const SCOPE = { sentenceField: 'Sentence', wordField: 'Word', morphemeField: 'Morpheme' };
+
+/**
+ * Outcomes and documents of `files` under `settings`: today's build shape
+ * plus `outcomes`. `options` as outcomesOf and writeDocuments take them.
+ */
+export function buildFromOutcomes(files, settings, options = {}) {
+  const outcomes = outcomesOf(files, settings, options);
+  return { ...writeDocuments(files, outcomes, settings, options), outcomes };
+}
+
+/**
+ * The documents the outcomes give, one per file, with the schema they need
+ * and their stats. `options`: mediaByFile, mediaTracks, recordMediaName
+ * (default true), keepProperties (default true), ignoredTokens (the rule
+ * that makes words of a sentence no tier gives words to), glossField.
+ */
+export function writeDocuments(files, outcomes, settings, options = {}) {
+  const byFile = new Map(files.map((f) => [f.fileName, []]));
+  for (const o of outcomes) byFile.get(o.file)?.push(o);
+  const stats = {
+    files: files.length,
+    sentences: 0,
+    words: 0,
+    wordsFromText: 0,
+    morphemes: 0,
+    alignments: 0,
+    wordTimes: 0,
+    morphTimes: 0,
+    speakers: new Set(),
+  };
+  const schema = { fields: new Map(), orthographies: new Set() };
+  const documents = files.map((f) =>
+    writeDocument(f, byFile.get(f.fileName), settings, options, stats, schema),
+  );
+  return {
+    documents,
+    schema: {
+      fields: [...schema.fields.values()],
+      orthographies: [...schema.orthographies],
+      documentMetadata: [...new Set(documents.flatMap((d) => Object.keys(d.metadata)))].map(
+        (name) => ({ name }),
+      ),
+    },
+    stats: { ...stats, speakers: [...stats.speakers].sort(byCodePoint) },
+    warnings: batchWarnings(files, options.mediaByFile || null),
+    documentWarnings: documents.flatMap((doc) =>
+      doc.warnings.map((text) => ({ text, document: doc.name })),
+    ),
+  };
+}
+
+function writeDocument(eaf, outcomes, settings, options, stats, schema) {
+  const byId = new Map();
+  for (const tier of eaf.tiers)
+    for (const a of tier.annotations) if (!byId.has(a.id)) byId.set(a.id, a);
+  const annOf = (o) => byId.get(o.ann);
+  // What lies on each unit, by kind of outcome.
+  const on = new Map();
+  for (const o of outcomes) {
+    if (!o.unit || o.to === 'sentence') continue;
+    if (!on.has(o.unit)) on.set(o.unit, { word: [], morpheme: [], fields: [] });
+    const at = on.get(o.unit);
+    (o.to === 'word' ? at.word : o.to === 'morpheme' ? at.morpheme : at.fields).push(o);
+  }
+  const onUnit = (id) => on.get(id) ?? { word: [], morpheme: [], fields: [] };
+  const settingOf = (o) => settings.get(o.name);
+  // A unit's field values joined, by field, in time order, else file order.
+  const joined = (list, sep = ' ', into = Object.create(null)) => {
+    const timed = list.every((o) => isTimed(sourceOf(byId, annOf(o))));
+    const sorted = timed
+      ? list
+          .map((o, i) => ({ o, i, at: sourceOf(byId, annOf(o)).beginMs }))
+          .sort((x, y) => x.at - y.at || x.i - y.i)
+          .map((x) => x.o)
+      : list;
+    for (const o of sorted) {
+      const name = fieldOf(settingOf(o), o.name, options);
+      const v = String(o.value).trim();
+      into[name] = into[name] == null ? v : `${into[name]}${sep}${v}`;
+      if (SCOPE[o.to] && ![B.SPELLING, B.MORPH_TYPE].includes(settingOf(o).becomes))
+        schema.fields.set(`${SCOPE[o.to]}:${name}`, { name, scope: SCOPE[o.to] });
+      if (settingOf(o).becomes === B.SPELLING)
+        schema.orthographies.add(settingOf(o).field || o.name);
+    }
+    return into;
+  };
+
+  // The sentences in reading order, each with its text and its words.
+  const pieces = orderUtterances(
+    outcomes
+      .filter((o) => o.to === 'sentence')
+      .map((o) => ({ o, ann: annOf(o), source: sourceOf(byId, annOf(o)) ?? {} })),
+  );
+  let bodyU16 = '';
+  for (const p of pieces) {
+    p.words = inOrder(onUnit(p.o.ann).word.map(annOf));
+    let text = lineOf(p.ann);
+    if (p.o.text === 'words') {
+      const built = textFromPieces(p.words.map((w) => ({ kind: 'word', text: lineOf(w), ann: w })));
+      text = built.text;
+      p.at = built.words.map((w) => w.at);
+    } else if (p.words.length) {
+      const spelled = placingSpelling(text, formsOf(p.words), exactly);
+      text = spelled.text;
+      p.forms = spelled.forms;
+    }
+    p.text = text;
+    p.beginU16 = bodyU16.length;
+    bodyU16 += text;
+    p.endU16 = bodyU16.length;
+    bodyU16 += '\n';
+  }
+  const body = bodyU16.replace(/\n$/, '');
+  const toCp = makeCpIndexer(body);
+  // The sentence layer partitions the text: each sentence takes the line
+  // break after it, the last runs to the end.
+  pieces.forEach((p, i) => {
+    p.sentEndU16 = i + 1 < pieces.length ? pieces[i + 1].beginU16 : body.length;
+  });
+
+  const ignoredTokens =
+    options.ignoredTokens === undefined ? DEFAULT_IGNORED_TOKENS : options.ignoredTokens;
+  const docWarnings = [...(eaf.warnings || [])];
+  const sentences = [];
+  const words = [];
+  const alignments = [];
+  const alignmentUtterances = [];
+  let untimed = 0;
+  pieces.forEach((p, si) => {
+    const fields = Object.create(null);
+    const kept = settingOf(p.o).field || p.o.name;
+    if (p.o.text === 'words' && lineOf(p.ann)) {
+      fields[kept] = String(p.ann.value).trim();
+      schema.fields.set(`Sentence:${kept}`, { name: kept, scope: 'Sentence' });
+    }
+    joined(onUnit(p.o.ann).fields, ' ', fields);
+    sentences.push({
+      begin: toCp(p.beginU16),
+      end: toCp(p.sentEndU16),
+      fields,
+      annotation: p.ann.id,
+    });
+    if (p.o.speaker) stats.speakers.add(p.o.speaker);
+    if (p.text && p.source.slotIndex != null && !isTimed(p.source)) untimed += 1;
+    if (p.text && isTimed(p.source)) {
+      alignments.push({
+        begin: toCp(p.beginU16),
+        end: toCp(p.endU16),
+        timeBegin: beginOf(p.source),
+        timeEnd: endOf(p.source),
+        speaker: p.o.speaker || null,
+      });
+      alignmentUtterances.push(si + 1);
+    }
+    if (!p.text) return;
+
+    // Each word's span: where the join put it, where it is found in the
+    // sentence's own text, or, with no words from a tier, the words the
+    // Tokenize rule makes of the text.
+    let spans;
+    if (p.o.text === 'words') {
+      spans = p.words.map((w, i) => ({
+        beginU16: p.beginU16 + p.at[i],
+        endU16: p.beginU16 + p.at[i] + lineOf(w).length,
+      }));
+    } else if (p.words.length) {
+      const found = foldedSurfaces(body, p.beginU16, p.endU16, p.forms);
+      if (!found || cutsAWord(body, found.spans))
+        throw new Error(`${eaf.fileName}: the words of ${p.ann.id} are not found in its text`);
+      spans = found.spans;
+    } else if (!eaf.noWords) {
+      const u16 = (cp) => p.beginU16 + cpSlice(p.text, 0, cp).length;
+      for (const t of tokenizeText(p.text, ignoredTokens, [{ start: 0, end: cpLength(p.text) }])) {
+        words.push({
+          begin: toCp(u16(t.begin)),
+          end: toCp(u16(t.end)),
+          sentenceIndex: si,
+          fields: {},
+          morphemes: [],
+        });
+        stats.wordsFromText += 1;
+      }
+      return;
+    } else spans = [];
+    p.words.forEach((w, wi) => {
+      const span = spans[wi];
+      if (!span || span.beginU16 >= span.endU16)
+        throw new Error(`${eaf.fileName}: the word ${w.id} has no place in its sentence`);
+      const wordOn = onUnit(w.id);
+      const morphemes = inOrder(wordOn.morpheme.map(annOf)).map((m, mi, all) => {
+        const { fields: mOn } = onUnit(m.id);
+        const types = mOn.filter((o) => settingOf(o).becomes === B.MORPH_TYPE);
+        const named = types.map((o) => String(o.value).trim()).join(' ');
+        const raw = String(m.value ?? '').trim();
+        const typed = named && raw ? readAffixMarkers(named, raw) : null;
+        const { form, morphType } = typed?.morphType ? typed : readMorphForm(raw);
+        const markedType = morphType ? null : markedTypeOf(raw);
+        return {
+          form: all.length === 1 && !form ? null : form,
+          morphType,
+          fields: joined(mOn.filter((o) => !types.includes(o))),
+          ...(markedType ? { markedType } : {}),
+          annotation: m.id,
+        };
+      });
+      words.push({
+        begin: toCp(span.beginU16),
+        end: toCp(span.endU16),
+        sentenceIndex: si,
+        fields: joined(wordOn.fields),
+        morphemes,
+        annotation: w.id,
+      });
+      stats.words += 1;
+      stats.morphemes += morphemes.length;
+    });
+  });
+  for (const o of outcomes) {
+    if (o.ownTimes && o.to === 'word') stats.wordTimes += 1;
+    if (o.ownTimes && o.to === 'morpheme') stats.morphTimes += 1;
+  }
+  stats.sentences += sentences.length;
+  if (untimed && untimed < sentences.length) {
+    docWarnings.push(
+      change(
+        message(
+          '{n, plural, one {# sentence has a time slot that holds no time, and is imported without a time.} other {# sentences have a time slot that holds no time, and are imported without a time.}}',
+          { n: untimed },
+        ),
+        CHANGE.BAD_TIMES,
+        { n: untimed },
+      ),
+    );
+  }
+  if (eaf.placeholderTimes) {
+    docWarnings.push(
+      change(
+        message(
+          "The file's times are all still the placeholders a Plaid export gave it, so no time alignment is imported.",
+        ),
+        CHANGE.PLACEHOLDER_TIMES,
+        { n: 1 },
+      ),
+    );
+  }
+  if (eaf.missingSlots) {
+    docWarnings.push(
+      change(
+        message(
+          '{n, plural, one {# annotation names a time slot the file does not have. Its time is not imported.} other {# annotations name a time slot the file does not have. Their times are not imported.}}',
+          { n: eaf.missingSlots },
+        ),
+        CHANGE.BAD_TIMES,
+        { n: eaf.missingSlots },
+      ),
+    );
+  }
+
+  // The HEADER properties but the name and ELAN's own, then each field of
+  // the document, its values one a line.
+  const metadata = Object.create(null);
+  if (options.keepProperties !== false) {
+    for (const [key, value] of Object.entries(eaf.properties || {})) {
+      if (key !== 'documentName' && !INTERNAL_PROPERTIES.has(key) && value) metadata[key] = value;
+    }
+  }
+  joined(
+    outcomes.filter((o) => o.to === 'document'),
+    '\n',
+    metadata,
+  );
+  if (options.recordMediaName !== false && eaf.media.length) {
+    const name = eaf.media[0].relativeUrl || eaf.media[0].url;
+    if (name) metadata[MEDIA_FILE_FIELD] = String(name).split('/').pop();
+  }
+
+  const timeWarnings = [];
+  const kept = keepTimeRule(alignments, alignmentUtterances, timeWarnings);
+  for (const w of timeWarnings) {
+    docWarnings.push(
+      change(w, w.values?.problem ? CHANGE.BAD_TIMES : CHANGE.OVERLAPPING_TIMES, { n: 1 }),
+    );
+  }
+  stats.alignments += kept.length;
+  const composed = composeOnEdges(
+    body,
+    [...sentences, ...words, ...kept].flatMap((t) => [t.begin, t.end]),
+  );
+  const moved = (t) => ({ ...t, begin: composed.at(t.begin), end: composed.at(t.end) });
+  const media = documentMedia(
+    eaf,
+    options.mediaByFile || null,
+    options.mediaTracks || null,
+    docWarnings,
+  );
+  if (metadata[MEDIA_FILE_FIELD] && media.name) metadata[MEDIA_FILE_FIELD] = media.name;
+  return {
+    id: eaf.fileName,
+    name: eaf.documentName,
+    metadata,
+    body: composed.body,
+    tokenEdges: composed.tokenEdges,
+    sentences: sentences.map(moved),
+    words: words.map(moved),
+    alignments: kept.map(moved).map((a) =>
+      media.origin
+        ? {
+            ...a,
+            timeBegin: toSeconds(a.timeBegin * 1000 + media.origin),
+            timeEnd: toSeconds(a.timeEnd * 1000 + media.origin),
+          }
+        : a,
+    ),
+    mediaFile: media.mediaFile,
+    mediaTracks: media.mediaTracks,
+    warnings: docWarnings,
+  };
+}
+
+/**
+ * Utterances in reading order, by the annotation whose times each has
+ * (`source`). The aligned ones go by start time. An unaligned one follows
+ * the aligned utterance whose start slot comes last before its own in
+ * TIME_ORDER, and one with no such utterance leads. One with no slot at all
+ * comes last. Ties keep file order. As buildDocuments.js orderUtterances,
+ * read on `source` so a sentence of reference annotations is in time too.
+ */
+function orderUtterances(utterances) {
+  const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+  const timed = utterances
+    .filter((u) => u.source.beginMs != null)
+    .sort(
+      (a, b) =>
+        cmp(a.source.beginMs, b.source.beginMs) ||
+        cmp(a.source.slotIndex ?? Infinity, b.source.slotIndex ?? Infinity),
+    );
+  const placed = utterances.filter((u) => u.source.beginMs == null && u.source.slotIndex != null);
+  const loose = utterances.filter((u) => u.source.beginMs == null && u.source.slotIndex == null);
+  const after = new Map([[null, []], ...timed.map((u) => [u, []])]);
+  for (const u of placed) {
+    let anchor = null;
+    for (const t of timed) {
+      const at = t.source.slotIndex ?? Infinity;
+      if (at < u.source.slotIndex && (anchor === null || at > anchor.source.slotIndex)) anchor = t;
+    }
+    after.get(anchor).push(u);
+  }
+  const bySlot = (list) => list.sort((a, b) => a.source.slotIndex - b.source.slotIndex);
+  return [
+    ...bySlot(after.get(null)),
+    ...timed.flatMap((t) => [t, ...bySlot(after.get(t))]),
+    ...loose,
+  ];
+}
+
+// ---- Copied from buildDocuments.js, which E7 deletes, unchanged ------------
+
+// HEADER properties ELAN maintains for itself, and the exporter's records.
+const INTERNAL_PROPERTIES = new Set([
+  'lastUsedAnnotationId',
+  'lastUsedAnnotation',
+  'URN',
+  ELAN_FIELD_NAMES_PROPERTY,
+  ELAN_PLACEHOLDER_TIMES_PROPERTY,
+  ELAN_NO_WORDS_PROPERTY,
+]);
+
+/**
+ * The recordings of one file as the import uploads them: `mediaTracks`
+ * (`[{file, offset, speaker, name}]`) when they are mixed (mixesTracks), each
+ * with a channel of one recording, else null and `mediaFile` as before.
+ * `name` is the name the file gives the recording that was chosen (the first
+ * of a mix), null with none chosen. `warnings` gets a line when some were
+ * not chosen or not used.
+ */
+function documentMedia(eaf, mediaByFile, mediaTracks, warnings) {
+  const listed = mediaTracks?.get(eaf.fileName) ?? [];
+  const chosen = listed.filter((t) => t.file);
+  const mixed = mixesTracks(chosen);
+  if (listed.length >= 2 && chosen.length < listed.length) {
+    const notChosen = listed.filter((t) => !t.file).map((t) => t.name);
+    const values = { n: notChosen.length, total: listed.length, names: notChosen.join(', ') };
+    warnings.push(
+      mixed
+        ? change(
+            message(
+              '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). The others are mixed into its recording.',
+              values,
+            ),
+            CHANGE.RECORDINGS_NOT_CHOSEN,
+            { n: notChosen.length, names: notChosen },
+          )
+        : chosen.length === 1
+          ? change(
+              message(
+                '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). Its recording is the one chosen.',
+                values,
+              ),
+              CHANGE.RECORDINGS_NOT_CHOSEN,
+              { n: notChosen.length, names: notChosen },
+            )
+          : chosen.length
+            ? change(
+                message(
+                  '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}).',
+                  values,
+                ),
+                CHANGE.RECORDINGS_NOT_CHOSEN,
+                { n: notChosen.length, names: notChosen },
+              )
+            : change(
+                message(
+                  '{n} of the {total} recordings the file names {n, plural, one {was} other {were}} not chosen ({names}). The document is imported without media.',
+                  values,
+                ),
+                CHANGE.RECORDINGS_NOT_CHOSEN,
+                { n: notChosen.length, names: notChosen },
+              ),
+    );
+  }
+  // A TIME_ORIGIN is the stretch of a file before ELAN's timeline starts:
+  // timeline time t plays the file at t + origin. Mixed, each file's start is
+  // cut by its origin. Alone, the times move onto the file (`origin`, in ms).
+  if (!mixed) {
+    const mediaFile = mediaByFile?.get(eaf.fileName) ?? null;
+    const own = mediaFile
+      ? chosen.find((t) => t.file === mediaFile)
+      : listed.length === 1
+        ? listed[0]
+        : null;
+    const unused = chosen.filter((t) => t !== own);
+    if (own && unused.length) {
+      warnings.push(
+        change(
+          message('Its recording is {name}. Not used: {unused}.', {
+            name: own.name,
+            unused: unused.map((u) => u.name).join(', '),
+          }),
+          CHANGE.RECORDING_NOT_USED,
+          { n: unused.length, names: unused.map((u) => u.name) },
+        ),
+      );
+    }
+    return {
+      mediaFile,
+      mediaTracks: null,
+      origin: own?.timeOrigin ?? 0,
+      name: (mediaFile && own?.name) || null,
+    };
+  }
+  const participants = eaf.tiers.map((t) => t.participant);
+  return {
+    mediaFile: null,
+    mediaTracks: chosen.map((t) => ({
+      file: t.file,
+      name: t.name,
+      offset: t.timeOrigin ? -t.timeOrigin / 1000 : 0,
+      speaker: trackSpeaker(t.file.name, participants),
+    })),
+    origin: 0,
+    name: chosen[0].name,
+  };
+}
+
+// What is said once for a whole batch rather than once per document.
+function batchWarnings(files, mediaByFile) {
+  const warnings = [];
+  // ANNOTATOR is per-tier in EAF and Plaid has nowhere per-tier to put it, so it
+  // is not imported. Saying so beats dropping a curation record in silence.
+  const annotators = [
+    ...new Set(files.flatMap((f) => f.tiers.map((t) => t.annotator).filter(Boolean))),
+  ].sort(byCodePoint);
+  if (annotators.length) {
+    warnings.push(
+      change(
+        message(
+          'The .eaf files name an annotator on some tiers ({names}). ELAN records that per tier, which has no equivalent here, so it is not imported.',
+          { names: annotators.join(', ') },
+        ),
+        CHANGE.ANNOTATORS,
+        { names: annotators },
+      ),
+    );
+  }
+
+  // Only the recordings nobody supplied: one that was picked rides along with
+  // its document (mediaFile) and needs no warning.
+  const unsupplied = files.filter((f) => f.media.length && !mediaByFile?.get(f.fileName));
+  if (unsupplied.length) {
+    warnings.push(
+      files.length === 1
+        ? change(
+            message(
+              'This file names a recording that was not chosen. The document is imported without media, which can be attached on the Media tab afterwards.',
+            ),
+            CHANGE.NO_RECORDING,
+            { n: 1, files: unsupplied.map((f) => f.fileName) },
+          )
+        : change(
+            message(
+              '{n} of {total} files name a recording that was not chosen. Those documents are imported without media, which can be attached on the Media tab afterwards.',
+              { n: unsupplied.length, total: files.length },
+            ),
+            CHANGE.NO_RECORDING,
+            { n: unsupplied.length, files: unsupplied.map((f) => f.fileName) },
+          ),
+    );
+  }
+  return warnings;
+}

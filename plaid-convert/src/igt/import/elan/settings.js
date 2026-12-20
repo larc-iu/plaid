@@ -1,0 +1,146 @@
+// The settings of an ELAN, TextGrid or subtitle import: one per tier name
+// for the whole upload, `Map<name, {becomes, field}>`. A name with no
+// setting is not chosen yet. Pure.
+
+import { speakerOfName, stereotypeOf } from './readEaf.js';
+import { ELAN_FIELD_NAMES_PROPERTY, readElanFieldNames } from '../../domain/elanFieldNames.js';
+import { orthographyKey } from '../../domain/igtConfig.js';
+
+/** What a tier name can become. Plain ids, never text for a person. */
+export const BECOMES = Object.freeze({
+  SENTENCES: 'sentences',
+  WORDS: 'words',
+  MORPHEMES: 'morphemes',
+  GLOSSES: 'glosses',
+  ENTRY: 'entry',
+  ON_MORPHEME: 'onMorpheme',
+  ON_WORD: 'onWord',
+  ON_SENTENCE: 'onSentence',
+  SPELLING: 'spelling',
+  MORPH_TYPE: 'morphType',
+  ON_DOCUMENT: 'onDocument',
+  OUT: 'out',
+});
+const B = BECOMES;
+
+/**
+ * For each setting but Leave out: what its values become (`to`, an outcome's
+ * destination) and the level of the unit each value must be placed in
+ * (`needs`), null where it is placed in none.
+ */
+export const KIND = Object.freeze({
+  [B.SENTENCES]: { to: 'sentence', needs: null },
+  [B.WORDS]: { to: 'word', needs: 'sentence' },
+  [B.MORPHEMES]: { to: 'morpheme', needs: 'word' },
+  [B.ON_SENTENCE]: { to: 'sentenceField', needs: 'sentence' },
+  [B.ON_WORD]: { to: 'wordField', needs: 'word' },
+  [B.SPELLING]: { to: 'wordField', needs: 'word' },
+  [B.GLOSSES]: { to: 'morphemeField', needs: 'morpheme' },
+  [B.ENTRY]: { to: 'morphemeField', needs: 'morpheme' },
+  [B.ON_MORPHEME]: { to: 'morphemeField', needs: 'morpheme' },
+  [B.MORPH_TYPE]: { to: 'morphemeField', needs: 'morpheme' },
+  [B.ON_DOCUMENT]: { to: 'document', needs: null },
+});
+
+/**
+ * A tier's name and speaker, by one fixed rule. A tier id "base@X" (split
+ * at the last "@", both parts non-empty) is the tier "base" of speaker X,
+ * unless the file declares another participant for it: then the name is
+ * the whole id and the speaker the participant. Any other id is the name as
+ * written, its speaker the declared participant. readEaf has already made
+ * the participant the declared one, else the one the name gives, and none
+ * where our own export's record names the whole id as a field.
+ */
+export function tierName(tier) {
+  const id = String(tier.id ?? '').normalize('NFC');
+  const named = speakerOfName(id);
+  const speaker = String(tier.participant ?? '').normalize('NFC');
+  if (named && named.speaker === speaker) return { name: named.base, speaker };
+  return { name: id, speaker };
+}
+
+/** The name of the field a setting fills, in the shape the documents store it. */
+export function fieldOf(setting, name, options = {}) {
+  if (setting.becomes === B.GLOSSES) return options.glossField || 'Gloss'; // i18n-ignore: a stored field name
+  const field = setting.field || name;
+  return setting.becomes === B.SPELLING ? orthographyKey(field) : field;
+}
+
+const filled = (a) => String(a.value ?? '').trim() !== '';
+
+/**
+ * The settings with the presets filled in for every name `chosen` has no
+ * setting for. Presets, and nothing more: a name with no value in any file
+ * is left out, a name all of whose tiers hang under tiers left out is left
+ * out, a subtitle cue tier is the sentences, and a name all of whose tiers
+ * are Symbolic_Association under names of one level (a unit of it or a
+ * field on it) is a field on that level, named after the tier, or after the
+ * field our own export's record says the tier is.
+ */
+export function withPresets(files, chosen = new Map()) {
+  const tiers = files.flatMap((file) => {
+    const byId = new Map(file.tiers.map((t) => [t.id, t]));
+    const record = readElanFieldNames(file.properties?.[ELAN_FIELD_NAMES_PROPERTY]);
+    return file.tiers.map((tier) => {
+      const parent = tier.parentRef ? byId.get(tier.parentRef) : null;
+      const { name } = tierName(tier);
+      return {
+        name,
+        file,
+        tier,
+        parent: parent ? tierName(parent).name : null,
+        association: !!parent && stereotypeOf(file, tier) === 'Symbolic_Association',
+        field: record.get(name),
+      };
+    });
+  });
+  const names = new Map();
+  for (const t of tiers) names.set(t.name, [...(names.get(t.name) ?? []), t]);
+  const out = new Map(chosen);
+  for (const [name, list] of names) {
+    if (out.has(name)) continue;
+    if (!list.some((t) => t.tier.annotations.some(filled))) out.set(name, { becomes: B.OUT });
+    else if (list.every((t) => t.file.subtitles)) out.set(name, { becomes: B.SENTENCES });
+  }
+  // Presets that follow a parent's setting, until nothing changes.
+  const levelOf = (name) => {
+    const s = out.get(name);
+    if (!s || !KIND[s.becomes]) return null;
+    const { to, needs } = KIND[s.becomes];
+    return ['sentence', 'word', 'morpheme'].includes(to) ? to : needs;
+  };
+  const FIELD_ON = { sentence: B.ON_SENTENCE, word: B.ON_WORD, morpheme: B.ON_MORPHEME };
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const [name, list] of names) {
+      if (out.has(name)) continue;
+      if (list.every((t) => t.parent != null && out.get(t.parent)?.becomes === B.OUT)) {
+        out.set(name, { becomes: B.OUT });
+        changed = true;
+        continue;
+      }
+      const levels = new Set(list.map((t) => (t.association ? levelOf(t.parent) : null)));
+      const [level] = levels;
+      if (levels.size === 1 && level) {
+        out.set(name, {
+          becomes: FIELD_ON[level],
+          field: list.find((t) => t.field)?.field ?? name,
+        });
+        changed = true;
+      }
+    }
+  }
+  return out;
+}
+
+/** Every name of `files` with no setting in `settings` set to Leave out. */
+export function leaveOutRest(files, settings) {
+  const out = new Map(settings);
+  for (const file of files) {
+    for (const tier of file.tiers) {
+      const { name } = tierName(tier);
+      if (!out.has(name)) out.set(name, { becomes: B.OUT });
+    }
+  }
+  return out;
+}

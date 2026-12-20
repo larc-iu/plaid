@@ -325,6 +325,16 @@ const EXEMPT_NAMES = {
     'the fidelity suite, whose catalog this is, names every feature by it (fidelity.test.js, expect/)',
   'plaid-igt/src/fidelity/catalog.js:detectFeatures':
     'the fidelity coverage run counts the kitchen sink with it (e2e/fidelity/coverage.mjs)',
+  'plaid-convert/src/igt/import/elan/counts.js:countsOf':
+    'the new ELAN import core, built unwired (REBUILD-DESIGN.md E3, E4), which the converter command line takes up in E5',
+  'plaid-convert/src/igt/import/elan/counts.js:filesWithoutSentences':
+    'the new ELAN import core, built unwired (REBUILD-DESIGN.md E3, E4), which the converter command line takes up in E5',
+  'plaid-convert/src/igt/import/elan/settings.js:withPresets':
+    'the new ELAN import core, built unwired (REBUILD-DESIGN.md E3, E4), which the converter command line takes up in E5',
+  'plaid-convert/src/igt/import/elan/settings.js:leaveOutRest':
+    'the new ELAN import core, built unwired (REBUILD-DESIGN.md E3, E4), which the converter command line takes up in E5',
+  'plaid-convert/src/igt/import/elan/writeDocuments.js:buildFromOutcomes':
+    'the new ELAN import core, built unwired (REBUILD-DESIGN.md E3, E4), which the converter command line takes up in E5',
   'plaid-ud/src/utils/feedback.jsx:notifyInfo': 'one import site for every toast form',
   'plaid-ud/src/utils/feedback.jsx:notifyPromise': 'one import site for every toast form',
   'plaid-ud/src/utils/feedback.jsx:notifyWithAction': 'one import site for every toast form',
@@ -440,6 +450,16 @@ const TEST_ONLY_EXEMPT = {
     'the fidelity suite, whose catalog this is, names every feature by it (fidelity.test.js, expect/)',
   'plaid-igt/src/fidelity/catalog.js:detectFeatures':
     'the fidelity coverage run counts the kitchen sink with it (e2e/fidelity/coverage.mjs)',
+  'plaid-convert/src/igt/import/elan/counts.js:countsOf':
+    'the new ELAN import core, built unwired (REBUILD-DESIGN.md E3, E4), which the converter command line takes up in E5',
+  'plaid-convert/src/igt/import/elan/counts.js:filesWithoutSentences':
+    'the new ELAN import core, built unwired (REBUILD-DESIGN.md E3, E4), which the converter command line takes up in E5',
+  'plaid-convert/src/igt/import/elan/settings.js:withPresets':
+    'the new ELAN import core, built unwired (REBUILD-DESIGN.md E3, E4), which the converter command line takes up in E5',
+  'plaid-convert/src/igt/import/elan/settings.js:leaveOutRest':
+    'the new ELAN import core, built unwired (REBUILD-DESIGN.md E3, E4), which the converter command line takes up in E5',
+  'plaid-convert/src/igt/import/elan/writeDocuments.js:buildFromOutcomes':
+    'the new ELAN import core, built unwired (REBUILD-DESIGN.md E3, E4), which the converter command line takes up in E5',
   'plaid-ud/src/utils/feedback.jsx:notifyInfo': 'one import site for every toast form',
   'plaid-ud/src/utils/feedback.jsx:notifyPromise': 'one import site for every toast form',
   'plaid-ud/src/utils/feedback.jsx:notifyWithAction': 'one import site for every toast form',

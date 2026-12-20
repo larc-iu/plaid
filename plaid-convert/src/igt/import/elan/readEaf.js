@@ -231,9 +231,12 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     }
   });
 
-  parser.on('text', (t) => {
+  // A value in a CDATA section is text as any other (A-H12).
+  const onText = (t) => {
     if (textBuffer !== null) textBuffer += t;
-  });
+  };
+  parser.on('text', onText);
+  parser.on('cdata', onText);
 
   parser.on('closetag', (node) => {
     switch (node.name) {
