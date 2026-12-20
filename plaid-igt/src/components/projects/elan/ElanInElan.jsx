@@ -202,9 +202,10 @@ const STRAY = {
     '{n, plural, one {# value in no morpheme, not imported} other {# values in no morpheme, not imported}}{where}.',
   ),
 };
-const StrayLine = ({ r, stray, files }) => {
+const StrayLine = ({ r, stray, files, onShowValue }) => {
   const holder = HOLDER[r.becomes];
   if (!stray?.length || !holder) return null;
+  const shown = stray.find((x) => x.first) ?? null;
   const n = stray.reduce((k, x) => k + x.values, 0);
   const inFiles = [...new Set(stray.map((x) => x.file))];
   const where =
@@ -216,6 +217,18 @@ const StrayLine = ({ r, stray, files }) => {
   return (
     <span className="text-[11px] text-muted-foreground" data-stray>
       {t(STRAY[holder], { n, where })}
+      {shown && (
+        <>
+          {' '}
+          <button
+            type="button"
+            className="underline decoration-dotted underline-offset-2 hover:text-foreground"
+            onClick={() => onShowValue(shown)}
+          >
+            {t('Show one')}
+          </button>
+        </>
+      )}
     </span>
   );
 };
@@ -242,6 +255,22 @@ const SkippedLine = ({ r, n }) =>
         '{n, plural, one {# segment matches no word of its sentence, not imported.} other {# segments match no word of their sentences, not imported.}}',
         { n },
       )}
+    </span>
+  ) : null;
+// A tier On the document: how many of its values the one field holds, a
+// line each (the owner's rule O), where more than one.
+const DocumentLine = ({ r, at }) =>
+  at?.n > 1 && r.becomes === BECOMES.ON_DOCUMENT ? (
+    <span className="text-[11px] text-muted-foreground" data-on-document>
+      {at.documents > 1
+        ? t(
+            '{n, plural, one {# value} other {# values}} in one field of each of {documents, plural, one {# document} other {# documents}}, each on a line of its own.',
+            { n: at.n, documents: at.documents },
+          )
+        : t(
+            '{n, plural, one {# value in one field.} other {# values in one field, each on a line of its own.}}',
+            { n: at.n },
+          )}
     </span>
   ) : null;
 const JoinedLine = ({ r, n }) =>
@@ -277,7 +306,12 @@ const waitsLineOf = (r, parent) => {
           })
         : t('{tier} is left out, so nothing under it can be imported.', { tier: parent.label })
       : VALUES.has(parent.becomes)
-        ? t('{tier} is a value, so this tier can only be left out.', { tier: parent.label })
+        ? sentences
+          ? // The menu still offers Sentences (RP28 M5): the line says so.
+            t('{tier} is a value. This tier may be the sentences, or be left out.', {
+              tier: parent.label,
+            })
+          : t('{tier} is a value, so this tier can only be left out.', { tier: parent.label })
         : null;
 };
 const WaitsLine = ({ r, parent }) => {
@@ -318,6 +352,7 @@ const TierRow = ({
   stray = null,
   joined = 0,
   skipped = 0,
+  onDocument = null,
   batchFiles = 1,
   speakers,
   namesCh,
@@ -334,6 +369,7 @@ const TierRow = ({
   onRow,
   onTextFrom,
   onShowSentence,
+  onShowValue,
   onPoint,
   onJump,
 }) => {
@@ -537,40 +573,21 @@ const TierRow = ({
               )}
             </span>
           )}
-        {/* A row set by its times inside two rows of the level holding it
-            names the one it hangs in, and lets the person pick. */}
-        {r.holders?.length > 1 && (
-          <select
-            aria-label={t('Tier holding {tier}', { tier: r.label })}
-            className={cn(
-              'h-6 min-w-0 self-start rounded-md border bg-background px-1 text-[11px]',
-              !r.holder && 'border-dashed border-muted-foreground/60 text-muted-foreground',
-            )}
-            disabled={disabled}
-            value={r.holder ?? ''}
-            onChange={(e) => onRow(r.key, { becomes: r.becomes, holder: e.target.value })}
-          >
-            {!r.holder && (
-              <option value="" disabled>
-                {t('Choose its holder')}
-              </option>
-            )}
-            {r.holders.map((h) => (
-              <option key={h.key} value={h.key}>
-                {t('Inside {tier}', { tier: h.label })}
-              </option>
-            ))}
-          </select>
-        )}
         {r.becomes === BECOMES.ENTRY && (
           <span className="text-[11px] text-muted-foreground">
             {t('Fills the entry field of this name.')}
           </span>
         )}
         <OutsideLine r={r} out={out} files={batchFiles} />
-        <StrayLine r={r} stray={stray} files={batchFiles} />
+        <StrayLine r={r} stray={stray} files={batchFiles} onShowValue={onShowValue} />
         <JoinedLine r={r} n={joined} />
         <SkippedLine r={r} n={skipped} />
+        <DocumentLine r={r} at={onDocument} />
+        {r.oneWord && (
+          <span className="text-[11px] text-muted-foreground" data-one-word>
+            {t('Each sentence has one word, the whole annotation of this tier.')}
+          </span>
+        )}
         {r.noMorphemes && (
           <span className="text-[11px] text-muted-foreground" data-no-morphemes>
             {t('Morphemes need a tier of words above them.')}
@@ -579,6 +596,14 @@ const TierRow = ({
         {r.swapped && r.becomes === BECOMES.SENTENCES && (
           <span className="text-[11px] text-muted-foreground" data-swapped>
             {t('{tier} is now on every sentence.', { tier: r.swapped })}
+          </span>
+        )}
+        {r.swapLost > 0 && r.swapped && r.becomes === BECOMES.SENTENCES && (
+          <span className="text-[11px] text-muted-foreground" data-swap-lost>
+            {t(
+              '{n, plural, one {# value of {tier} has} other {# values of {tier} have}} no annotation of this tier under {n, plural, one {it} other {them}}, not imported.',
+              { n: r.swapLost, tier: r.swapped },
+            )}
           </span>
         )}
         {/* A row that can only be left out says why. */}
@@ -648,12 +673,14 @@ export const ElanInElan = ({
   timesStray = {},
   joined = {},
   skipped = {},
+  onDocument = {},
   batchFiles = 1,
   onFile,
   onIndex,
   onRow,
   onTextFrom = () => {},
   onShowSentence = () => {},
+  onShowValue = () => {},
   onPoint,
   onJump,
 }) => {
@@ -709,6 +736,7 @@ export const ElanInElan = ({
       stray={timesStray[r.key] ?? null}
       joined={joined[r.label] ?? 0}
       skipped={skipped[r.label] ?? 0}
+      onDocument={onDocument[r.label] ?? null}
       batchFiles={batchFiles}
       rtl={rtl}
       speakers={speakers[r.key] ?? 1}
@@ -725,6 +753,7 @@ export const ElanInElan = ({
       onRow={onRow}
       onTextFrom={onTextFrom}
       onShowSentence={onShowSentence}
+      onShowValue={onShowValue}
       onPoint={onPoint}
       onJump={onJump}
     />
@@ -891,11 +920,17 @@ export const ElanInElan = ({
 const Sections = ({ rows, samples, problemsOf, firstToChoose, sectionsOpen, onSection, row }) => {
   const sections = overviewSections(rows, problemsOf, firstToChoose);
   const first = openAtFirst(sections, (key) => samples[key]?.files.length ?? 0);
+  // A section once shown open stays open till the person folds it, so the
+  // row just set stays in view (RP25 M8, RP28 M4).
+  const shown = useRef(new Set());
   return sections.map((s) => {
     const forced = s.rows.some((r) => problemsOf(r.key).length > 0);
     // A section with a row not chosen opens at first.
     const toChoose = s.rows.some((r) => r.becomes == null);
-    const open = forced || (sectionsOpen[s.key] ?? (toChoose || first.has(s.key)));
+    const open =
+      forced || (sectionsOpen[s.key] ?? (toChoose || first.has(s.key) || shown.current.has(s.key)));
+    if (open) shown.current.add(s.key);
+    else shown.current.delete(s.key);
     const sample = samples[s.key];
     const some = sample && sample.files.length < sample.total;
     const tiers = t('{n, plural, one {# tier} other {# tiers}}', { n: s.rows.length });

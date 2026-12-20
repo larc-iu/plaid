@@ -209,24 +209,37 @@ describe('a tier two speakers’ sentences could hold (RP19 H4)', () => {
     ],
   ];
 
-  it('is not chosen until a holder is picked, the laugh in the overlap hangs there, the other in the one turn holding it', () => {
+  // Rule M (2026-12-20): no holder to pick. A value of no speaker goes to
+  // the shortest sentence holding its midpoint, the earliest on a tie.
+  it('is chosen at once, the laugh in the overlap in the earlier of two sentences of one length, the other in the one turn holding it (rule M)', () => {
     let t = set(tableOf(tiers), 'utterance', B.SENTENCES);
     t = set(t, 'laugh', B.ON_SENTENCE);
     const laugh = row(t, 'laugh');
-    expect(laugh.holders.map((h) => h.label)).toEqual(['utterance, Ana', 'utterance, Ben']);
-    expect(laugh.holder).toBeNull();
-    expect(unchosenOf(t).flatMap((g) => g.rows)).toContain(laugh.key);
-    t = set(t, 'laugh', B.ON_SENTENCE, { holder: laugh.holders[1].key });
+    expect(laugh.holders).toBeUndefined();
+    expect(unchosenOf(t).flatMap((g) => g.rows)).not.toContain(laugh.key);
     const { s, doc } = build(t);
+    const field = (x) => Object.values(x.fields ?? {})[0] ?? null;
+    expect(doc.sentences.map((x) => [text(doc, x), field(x)])).toEqual([
+      ['pues mira', 'risa'],
+      ['ya lo sé', null],
+      ['vale', 'risa2'],
+    ]);
+    expect(s.timesStray ?? []).toEqual([]);
+  });
+
+  it('puts the laugh in the overlap in the shorter of the two sentences holding it (rule M)', () => {
+    const shorter = tiers.map((x) =>
+      x[0] === 'utterance@Ben' ? ['utterance@Ben', [[2.0, 3.5, 'ya lo sé']]] : x,
+    );
+    let t = set(tableOf(shorter), 'utterance', B.SENTENCES);
+    t = set(t, 'laugh', B.ON_SENTENCE);
+    const { doc } = build(t);
     const field = (x) => Object.values(x.fields ?? {})[0] ?? null;
     expect(doc.sentences.map((x) => [text(doc, x), field(x)])).toEqual([
       ['pues mira', null],
       ['ya lo sé', 'risa'],
       ['vale', 'risa2'],
     ]);
-    // risa2 lies only in Ana's vale: it goes there, whoever was picked for
-    // the laugh in the overlap (rule B), and nothing is dropped.
-    expect(s.timesStray ?? []).toEqual([]);
   });
 });
 
@@ -273,14 +286,16 @@ describe('rule A: an annotation over several holders belongs to none', () => {
     expect(row(t, 'dt_rec').choices).not.toContain(B.ON_SENTENCE);
     t = set(t, 'dt_rec', B.ON_DOCUMENT);
     const { doc } = build(t);
-    expect(doc.metadata.dt_rec).toBe('23/11/00');
+    // Every value of the tier, the mark too, in time order, one a line
+    // (rule O): none is lost.
+    expect(doc.metadata.dt_rec).toBe('23/11/00\n<p:>');
     expect(doc.sentences.every((x) => !x.fields?.dt_rec)).toBe(true);
-    // The trailing pause mark is counted, not imported.
+    // Said as a note, nothing counted as left out.
     expect(
-      doc.warnings.some(
-        (w) => w.values?.change?.names?.includes('dt_rec') && w.values.change.n === 1,
-      ),
-    ).toBe(true);
+      doc.warnings
+        .filter((w) => w.values?.change?.names?.includes('dt_rec'))
+        .map((w) => [w.values.change.kind, w.values.change.n]),
+    ).toEqual([['documentJoined', 2]]);
   });
 });
 

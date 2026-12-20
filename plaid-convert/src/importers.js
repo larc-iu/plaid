@@ -60,7 +60,6 @@ import {
   rolesOf,
   rowsOf,
   setRoles,
-  setRow,
   setSpeakerFromName,
   speakersFromNames,
   setTextFrom,
@@ -600,44 +599,6 @@ function reviewElan(source, answers, { mint }) {
   });
   const textFrom = answers.given('textFrom', textFromSpec({}));
   for (const [key, from] of Object.entries(textFrom)) t = setTextFrom(t, key, from);
-  // Holder of each tier set by its times, where tiers of more than
-  // one could hold it (two speakers' sentences on the same times): never
-  // the first silently, as on screen (the owner's ruling of 2026-12-19).
-  const holding = rowsOf(t).filter((r) => r.holders);
-  if (holding.length) {
-    const holder = answers.given('holder', {
-      type: 'each',
-      label: message('Holder of each tier set by its times'),
-      items: holding.map((r) => ({
-        key: r.key,
-        label: r.label,
-        options: [
-          { value: null, label: message('Not chosen') },
-          ...r.holders.map((h) => ({ value: h.key, label: h.label })),
-        ],
-      })),
-      value: Object.fromEntries(holding.map((r) => [r.key, r.holder])),
-    });
-    for (const r of holding) {
-      const h = holder[r.key];
-      if (h && r.holders.some((x) => x.key === h))
-        t = setRow(t, r.key, { becomes: r.becomes, holder: h });
-    }
-    const still = rowsOf(t).filter((r) => r.holders && !r.holder);
-    answers.settle(
-      'holder',
-      Object.fromEntries(
-        rowsOf(t)
-          .filter((r) => r.holders)
-          .map((r) => [r.key, r.holder]),
-      ),
-    );
-    if (still.length) {
-      problems.push(
-        `Choose the tier each of these tiers lies in, as choice "holder" by tier key, {"holder": {"value": {"<tier key>": "<holder>"}}}, the holder one of the choice's options:\n${still.map((r) => `  ${JSON.stringify(r.label)} (${JSON.stringify(r.key)}): ${r.holders.map((h) => `${JSON.stringify(h.key)} (${h.label})`).join(', ')}`).join('\n')}`,
-      );
-    }
-  }
   const made = tableSession(t);
   const s = { ...made, fieldNames: { ...made.fieldNames, ...sentenceNames } };
   problems.push(...sessionProblems(s));

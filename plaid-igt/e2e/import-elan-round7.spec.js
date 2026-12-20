@@ -36,6 +36,12 @@ const rf = (id, ref, v, prev) =>
 const tier = (id, type, anns, parent) =>
   `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="${type}"${parent ? ` PARENT_REF="${parent}"` : ''}>${anns.join('')}</TIER>`;
 
+// ELAN_ASSIST_SHOTS names a folder for screenshots, as in the assistant spec.
+const shots = process.env.ELAN_ASSIST_SHOTS || null;
+const shoot = async (page, name) => {
+  if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
+};
+
 const docsOf = async (projectId) => {
   const client = makeClient();
   const docs = await client.projects.listDocuments(projectId);
@@ -208,13 +214,25 @@ test('RP21 H5 and H6: a translation a few ms off the sentences keeps each value,
   await becomes(page, 'ref').selectOption('sentences');
   await becomes(page, 'Mft').selectOption('onSentence');
   await expect(page.getByText('1 value in no sentence, not imported.')).toBeVisible();
+  // RP25 M1: the value in no sentence can be found.
+  await expect(page.getByRole('button', { name: 'Show one', exact: true })).toHaveCount(1);
   await expect(becomes(page, 'title').locator('option[value="onDocument"]')).toHaveCount(1);
   await becomes(page, 'title').selectOption('onDocument');
+  // RP25 H1, rule O: every value of the title tier in one field, a field
+  // name box, and In Plaid shows it.
+  await expect(page.getByText('3 values in one field, each on a line of its own.')).toBeVisible();
+  await expect(page.getByLabel('Field name for title', { exact: true })).toHaveValue('title');
+  await expect(
+    page.getByRole('region', { name: 'In Plaid' }).getByText('pearstory01'),
+  ).toBeVisible();
+  await shoot(page, 'r9-beja-title-doc');
   await importAll(page, 1);
   const [doc] = await docsOf(id);
   expect(doc.json).toContain('Hamad Mouthful');
-  expect(doc.json).toContain('<p:> while tiptoeing');
-  expect(doc.json).toContain('pearstory01');
+  // RP25 M2: the pause mark is not joined into the translation.
+  expect(doc.json).toContain('while tiptoeing');
+  expect(doc.json).not.toContain('<p:> while tiptoeing');
+  expect(doc.json).toContain('<p:>\\npearstory01\\n<p:>');
   expect(doc.json).not.toContain('he does not look for other wood');
 });
 

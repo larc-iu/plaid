@@ -88,7 +88,12 @@ const LINE = {
   [CHANGE.ANNOTATORS]: () => t('Annotator names not imported'),
   [CHANGE.MARKS_ONLY]: (n) =>
     t(
-      '{n, plural, one {# sentence that is only a mark, such as a pause} other {# sentences that are only a mark, such as a pause}}',
+      '{n, plural, one {# sentence that is only a mark, such as a pause, imported as it is} other {# sentences that are only a mark, such as a pause, imported as they are}}',
+      { n },
+    ),
+  [CHANGE.DOCUMENT_JOINED]: (n) =>
+    t(
+      '{n, plural, one {# value in a document field} other {# values in document fields, each on a line of its own}}',
       { n },
     ),
   [CHANGE.WORDS_WITH_SPACES]: (n) =>

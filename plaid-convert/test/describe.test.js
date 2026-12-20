@@ -339,7 +339,7 @@ group('a changed answer does what the screen does with it', () => {
     expect(labels).not.toContain('translation');
   });
 
-  it('textgrid: a tier two speakers’ sentences could hold waits for choice "holder" (RP19 H5)', async () => {
+  it('textgrid: a tier two speakers’ sentences could hold needs no choice, the shortest sentence takes it (rule M)', async () => {
     const tier = (name, ivs) => {
       const all = [];
       let at = 0;
@@ -378,20 +378,9 @@ group('a changed answer does what the screen does with it', () => {
     const roles = {
       value: { [key('utterance')]: ROLES.UTTERANCE, [key('laugh')]: ROLES.SENTENCE_FIELD },
     };
-    const waiting = await describe(files, { from: 'textgrid', choices: { roles } });
-    expect(waiting.problems.join('\n')).toMatch(/choice "holder"/);
-    const holder = waiting.choices.holder;
-    expect(holder.items[0].options.map((o) => o.label)).toEqual([
-      expect.anything(),
-      'utterance, Ana',
-      'utterance, Ben',
-    ]);
-    const ben = holder.items[0].options[2].value;
-    const done = await describe(files, {
-      from: 'textgrid',
-      choices: { roles, holder: { value: { [key('laugh')]: ben } } },
-    });
+    const done = await describe(files, { from: 'textgrid', choices: { roles } });
     expect(done.problems).toEqual([]);
+    expect(done.choices.holder).toBeUndefined();
   });
 
   it('eaf: a sentence tier of ids takes its text from the words when told to', async () => {

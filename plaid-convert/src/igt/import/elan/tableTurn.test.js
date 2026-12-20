@@ -781,9 +781,13 @@ describe('a person’s row and the turns about it', () => {
       { say: 'x', set: [{ tier: idOf(request, 'sent1'), becomes: 'sentences' }] },
       request,
     );
+    // sent1 is on sent2's very times: setting it would swap the person's
+    // sent2 out (rule E on timed tiers), so it is not applied, and sent2 is
+    // said kept.
     expect(row(got.table, 'words')).toMatchObject({ becomes: B.WORDS });
+    expect(row(got.table, 'sent2').becomes).toBe(B.SENTENCES);
     expect(row(got.table, 'sent1').becomes).not.toBe(B.SENTENCES);
-    expect(got.kept).toEqual(['words']);
+    expect(got.kept).toEqual(['sent2']);
   });
 
   it('leaves the tier a person’s row lies under as it is, and counts that row kept', () => {

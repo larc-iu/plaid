@@ -412,15 +412,8 @@ function personRowsMoved(before, after) {
     .filter((r) => before.by?.[r.key] === BY.PERSON)
     .filter((r) => {
       const x = now.get(r.key);
-      // Nor where the tier it lies in changes or is to pick again (a second
-      // tier set to Sentences on the same times, REV R5b-M1).
-      return (
-        !x ||
-        x.becomes !== r.becomes ||
-        (x.lapsed && !r.lapsed) ||
-        (x.holder ?? null) !== (r.holder ?? null) ||
-        (!!x.holders && !x.holder)
-      );
+      // Nor where its setting lapses (REV R5b-M1).
+      return !x || x.becomes !== r.becomes || (x.lapsed && !r.lapsed);
     })
     .map((r) => r.key);
 }
@@ -505,7 +498,14 @@ export function applyTurn(t, reply, request) {
       next = setRow(next, key, NAMED.has(becomes) && name ? { becomes, name } : { becomes }, {
         by: BY.ASSISTANT,
       });
-    } catch {
+    } catch (e) {
+      // A swap that would change a row a person set (rule E): not applied,
+      // and counted with that row.
+      if (e?.rows?.length) {
+        for (const k of e.rows) kept.push(k);
+        held.push({ key, because: e.rows });
+        done.add(key);
+      }
       continue;
     }
     // Nor does a person's row change because the tier it lies in or under

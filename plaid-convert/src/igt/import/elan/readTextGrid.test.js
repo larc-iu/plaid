@@ -744,9 +744,10 @@ describe('a row whose setting by times fits some of its tiers', () => {
 });
 
 // RP15 H4: speakers named by a prefix, Ana's and Ben's utterances on the
-// same intervals. A words tier inside both names the one it hangs in, and
-// the person picks.
-describe('a tier set by its times inside two Sentences tiers', () => {
+// same intervals. No tier names a speaker, so the second set to Sentences
+// swaps with the first (rule E on timed tiers, 2026-12-20): one Sentences
+// tier, the other on every sentence, nothing to pick (rule M).
+describe('two tiers of no speaker on the same intervals', () => {
   const grid = longGrid(4, [
     ['Ana utterance', [[0, 2, 'la casa']]],
     ['Ben utterance', [[0, 2, 'sí claro']]],
@@ -757,46 +758,28 @@ describe('a tier set by its times inside two Sentences tiers', () => {
         [1, 2, 'casa'],
       ],
     ],
-    [
-      'Ben words',
-      [
-        [0, 1, 'sí'],
-        [1, 2, 'claro'],
-      ],
-    ],
   ]);
 
-  it('waits for its holder to be picked, never the first silently, and hangs in the one picked', () => {
+  it('swaps, one Sentences tier, and has nothing to pick', () => {
     let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), [
       readTextGrid(grid, 'e.TextGrid'),
     ]);
     const key = (label) => rowsOf(t).find((r) => r.label === label).key;
+    const row = (label) => rowsOf(t).find((r) => r.label === label);
     t = setRow(t, key('Ana utterance'), { becomes: B.SENTENCES });
     t = setRow(t, key('Ben utterance'), { becomes: B.SENTENCES });
+    expect(row('Ana utterance')).toMatchObject({
+      becomes: B.ON_SENTENCE,
+      name: 'Ana utterance',
+    });
+    expect(row('Ben utterance').swapped).toBe('Ana utterance');
     t = setRow(t, key('Ana words'), { becomes: B.WORDS });
-    t = setRow(t, key('Ben words'), { becomes: B.WORDS });
-    const ben = rowsOf(t).find((r) => r.label === 'Ben words');
-    expect(ben.holders.map((h) => h.label)).toEqual(['Ana utterance', 'Ben utterance']);
-    expect(ben.holder).toBeNull();
-    expect(sessionProblems(tableSession(t))).toEqual([]);
-    const benHolder = ben.holders[1].key;
-    t = setRow(t, key('Ben words'), { becomes: B.WORDS, holder: benHolder });
-    const ana = rowsOf(t).find((r) => r.label === 'Ana words');
-    t = setRow(t, key('Ana words'), { becomes: B.WORDS, holder: ana.holders[0].key });
-    expect(rowsOf(t).find((r) => r.label === 'Ben words').holder).toBe(benHolder);
+    expect(rowsOf(t).some((r) => r.holders)).toBe(false);
     const s = tableSession(t);
     expect(sessionProblems(s)).toEqual([]);
     const [doc] = sessionBuild(s, { media: matchMediaFiles(s.files, []) }).documents;
-    expect(
-      doc.sentences.map((x) =>
-        doc.words
-          .filter((w) => w.begin >= x.begin && w.end <= x.end)
-          .map((w) => [...doc.body].slice(w.begin, w.end).join('')),
-      ),
-    ).toEqual([
-      ['la', 'casa'],
-      ['sí', 'claro'],
-    ]);
+    expect(doc.sentences).toHaveLength(1);
+    expect(doc.sentences[0].fields['Ana utterance']).toBe('la casa');
   });
 });
 

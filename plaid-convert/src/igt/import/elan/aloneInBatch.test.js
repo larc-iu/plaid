@@ -984,20 +984,17 @@ describe('a file in a batch', () => {
     expect(row(t, 'wd').choices).toContain(B.WORDS);
   });
 
-  it('waits for the tier a value on the times of two sentences lies in, and puts it there', () => {
+  it('swaps a second top tier set to Sentences on the very times of the first, never doubling the sentences (rule E on timed tiers)', () => {
     let t = pick(tableOf(['two-on-times.eaf']), { tx: B.SENTENCES, hand: B.SENTENCES });
+    expect(row(t, 'tx')).toMatchObject({ becomes: B.ON_SENTENCE, name: 'tx' });
+    expect(row(t, 'hand').swapped).toBe('tx');
     expect(row(t, 'ft').becomes).toBeNull();
     t = pick(t, { ft: B.ON_SENTENCE });
-    // Two tiers hold it: not chosen till one is picked (the owner's ruling).
-    expect(row(t, 'ft').holders.map((h) => h.label)).toEqual(['tx', 'hand']);
-    expect(row(t, 'ft').holder).toBeNull();
-    expect(unchosenOf(t).flatMap((g) => g.rows)).toContain(row(t, 'ft').key);
-    t = setRow(t, row(t, 'ft').key, {
-      becomes: B.ON_SENTENCE,
-      holder: row(t, 'ft').holders[0].key,
-    });
+    expect(unchosenOf(t)).toEqual([]);
     const doc = sessionBuild(tableSession(t), { media }).documents[0];
-    expect(doc.sentences.map((x) => x.fields.ft ?? null)).toEqual(['the dogs', null]);
+    expect(doc.sentences.map((x) => [x.fields.tx, x.fields.ft])).toEqual([
+      ['los perros', 'the dogs'],
+    ]);
   });
 
   it('offers a top tier above the sentences as a value of each where it has their times', () => {
@@ -1015,8 +1012,14 @@ describe('a file in a batch', () => {
     let t = pick(tableOf(['parallel.eaf']), { text0: B.SENTENCES });
     expect(row(t, 'text1')).toMatchObject({ becomes: null });
     expect(row(t, 'text1').choices).toContain(B.ON_SENTENCE);
+    // On the very times of text0: the two swap (rule E on timed tiers),
+    // and text0 offers Sentences again to swap back.
     t = pick(t, { text1: B.SENTENCES });
-    expect(row(t, 'text1').choices).toContain(B.ON_SENTENCE);
+    expect(row(t, 'text0')).toMatchObject({ becomes: B.ON_SENTENCE, name: 'text0' });
+    expect(row(t, 'text0').choices).toContain(B.SENTENCES);
+    expect(row(t, 'text1').swapped).toBe('text0');
+    t = pick(t, { text0: B.SENTENCES });
+    expect(row(t, 'text1').becomes).toBe(B.ON_SENTENCE);
     expect(row(t, 'text0').becomes).toBe(B.SENTENCES);
   });
 

@@ -36,6 +36,8 @@ export const CHANGE = Object.freeze({
   ANNOTATORS: 'annotators',
   // Notes: nothing of the files is dropped or altered.
   MARKS_ONLY: 'marksOnly',
+  // A tier On the document: its values in one field, a line each.
+  DOCUMENT_JOINED: 'documentJoined',
   WORDS_WITH_SPACES: 'wordsWithSpaces',
   NO_RECORDING: 'noRecording',
   RECORDINGS_NOT_CHOSEN: 'recordingsNotChosen',
@@ -47,6 +49,7 @@ const ORDER = Object.values(CHANGE);
 /** The kinds that drop or alter nothing, said after the changes. */
 export const NOTES = new Set([
   CHANGE.MARKS_ONLY,
+  CHANGE.DOCUMENT_JOINED,
   CHANGE.WORDS_WITH_SPACES,
   CHANGE.NO_RECORDING,
   CHANGE.RECORDINGS_NOT_CHOSEN,

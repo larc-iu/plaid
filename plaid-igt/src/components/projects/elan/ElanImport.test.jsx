@@ -449,7 +449,7 @@ describe('the ELAN import', () => {
     expect(document.activeElement).toBe(becomes('ge'));
   });
 
-  it('draws the Overview in one section for each top tier, folded past 25 rows but the one in the most files', async () => {
+  it('draws the Overview in one section for each top tier, past 25 rows the one in the most files and the one set open', async () => {
     // c.eaf: a top tier ref with 25 notes under it, 26 rows, and a.eaf and
     // b.eaf the usual tree of 5 rows kept: 31 in all.
     const notes = Array.from({ length: 25 }, (_, i) => `n${i + 1}`);
@@ -477,10 +477,14 @@ describe('the ELAN import', () => {
       );
     expect(header('utt').textContent).toBe('utt5 tiers2 of 3 files');
     expect(header('ref').textContent).toBe('ref26 tiers1 of 3 files');
-    // The section in the most files is open, the other folded.
+    // The section in the most files is open, and the one the person just
+    // set a row in stays open till they fold it (RP25 M8, RP28 M4).
     expect(header('utt').getAttribute('aria-expanded')).toBe('true');
-    expect(header('ref').getAttribute('aria-expanded')).toBe('false');
+    expect(header('ref').getAttribute('aria-expanded')).toBe('true');
     expect(becomes('ft')).not.toBeNull();
+    expect(becomes('n1')).not.toBeNull();
+    await click(header('ref'));
+    expect(header('ref').getAttribute('aria-expanded')).toBe('false');
     expect(becomes('n1')).toBeNull();
     await click(header('ref'));
     expect(becomes('n1')).not.toBeNull();
@@ -1065,6 +1069,15 @@ describe('the ELAN import with an assistant', () => {
     expect(becomes('wd').value).toBe('words');
     expect(chat().textContent).toContain('Stopped. Not read: Pattern 2');
     expect(button('Retry')).not.toBeNull();
+    // Retry read, the old Stopped line keeps no Retry of its own (RP26 M3).
+    requests.scripted = false;
+    requests.answers.push(() => ({ say: '', asks: false, set: [], noticed: [] }));
+    await press('Retry');
+    await waitFor(() => chat()?.textContent.includes('Pattern 2: no change'));
+    expect(chat().textContent).toContain('Stopped. Not read: Pattern 2');
+    expect(
+      [...view.container.querySelectorAll('button')].filter((b) => b.textContent === 'Retry'),
+    ).toEqual([]);
   });
 
   it('lists each pattern while it first reads, with what the service says of its call', async () => {

@@ -352,6 +352,22 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     const at = sentencesOf(f, tiers).findIndex((x) => x.id === annotation);
     toTab(structureTab(gi), { file: name, index: at < 0 ? null : at });
   };
+  // A value no sentence, word or morpheme takes (RP25 M1): the stretch of
+  // the last sentence starting at or before it, else the first.
+  const showValue = ({ file: name, first }) => {
+    const gi = groups.findIndex((g) => g.files.includes(name));
+    const f = (tbl.files ?? []).find((x) => x.fileName === name);
+    if (gi < 0 || !f || !first) return;
+    const mineThere = new Set(groups[gi].rows);
+    const tiers = rows
+      .filter((r) => mineThere.has(r.key) && r.becomes === BECOMES.SENTENCES)
+      .flatMap((r) => tierIdsIn(r.row, name));
+    let at = 0;
+    sentencesOf(f, tiers).forEach((x, i) => {
+      if (x.begin != null && x.begin <= first.beginMs) at = i;
+    });
+    toTab(structureTab(gi), { file: name, index: at });
+  };
 
   // The tiers each row set by its times leaves out (table.js timesPlan), by
   // row key.
@@ -729,6 +745,16 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   for (const x of changes.find((c) => c.kind === CHANGE.SEVERAL_JOINED)?.items ?? []) {
     for (const name of x.names) joined[name] = (joined[name] ?? 0) + x.n;
   }
+  // How many values each tier set On the document puts in its one field, by
+  // its label, and in how many documents (rule O).
+  const onDocument = {};
+  for (const x of changes.find((c) => c.kind === CHANGE.DOCUMENT_JOINED)?.items ?? []) {
+    for (const name of x.names ?? []) {
+      const at = (onDocument[name] ??= { n: 0, documents: 0 });
+      at.n += x.n;
+      at.documents += Math.max(1, x.files?.length ?? 1);
+    }
+  }
   // How many time segments of each tier match no word of their sentence.
   const skipped = {};
   for (const x of changes.find((c) => c.kind === CHANGE.UNPLACED_SEGMENTS)?.items ?? []) {
@@ -785,7 +811,9 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const openHere = group
     ? (unchosen.find((g) => g.id === group.id) ?? null)
     : all && unchosen.length
-      ? { index: 0, rows: [...new Set(unchosen.flatMap((g) => g.rows))] }
+      ? // Counted pattern by pattern, as the Import card counts them (RP25
+        // M6): one row in two patterns is two tiers to choose.
+        { index: 0, rows: unchosen.flatMap((g) => g.rows) }
       : null;
   const lapsedAll = (all ? rows : groupRows).filter((r) => r.lapsed);
   const lapsedHere = lapsedAll.filter((r) => r.becomes == null);
@@ -807,6 +835,19 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       )
     : [];
   const anySpeakers = !all && groupRows.some((r) => (group?.speakers[r.key] ?? 1) > 1);
+  // The document fields the rows set On the document fill, as the build
+  // names them (rule O).
+  const docFields = doc
+    ? [
+        ...new Set(
+          rows
+            .filter((r) => r.becomes === BECOMES.ON_DOCUMENT && r.name?.trim())
+            .map((r) => r.name.normalize('NFC').trim()),
+        ),
+      ]
+        .filter((name) => doc.metadata?.[name] != null)
+        .map((name) => [name, doc.metadata[name]])
+    : [];
 
   return (
     // Left, the file as ELAN shows it over the same stretch in Plaid, read
@@ -887,10 +928,12 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               timesOut={timesOut}
               timesStray={timesStray}
               joined={joined}
+              onDocument={onDocument}
               skipped={skipped}
               batchFiles={tbl.files?.length ?? 1}
               onTextFrom={tbl.setTextFrom}
               onShowSentence={showSentence}
+              onShowValue={showValue}
               file={file}
               files={group?.files ?? []}
               sentences={sentences}
@@ -1105,6 +1148,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               lit={litOf((all ? rows : groupRows).find((r) => r.key === pointed))}
               problems={tbl.problems.map(tm)}
               notChosen={notChosen}
+              docFields={docFields}
             />
           )}
         </section>

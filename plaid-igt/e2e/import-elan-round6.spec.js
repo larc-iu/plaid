@@ -6,7 +6,8 @@ import { ROLES } from '@larc-iu/plaid-client';
 // The hunters' own walks of role-play round 5 (RP17 to RP20), on synthetic
 // files of their shapes: a word in a pause is not imported and is named on
 // its row while the other words are (RP19 H1), a tier two speakers'
-// sentences could hold waits for its holder (RP19 H4), each speaker read
+// sentences could hold goes to the shorter, nothing asked (RP19 H4, rule M
+// of 2026-12-20), each speaker read
 // from a tier name has a tick box on the Overview and unticked is no
 // speaker (RP18 H2, H3), a title tier is a field of the document (RP17 H3),
 // and a transcription with one annotation per id is the sentences with the
@@ -65,7 +66,7 @@ const tokensOf = async (projectId) => {
   return { raw, of };
 };
 
-test('a word in a pause is named on its row and the rest are words, and a tier two speakers could hold waits for its holder', async ({
+test('a word in a pause is named on its row and the rest are words, and a tier two speakers could hold needs nothing more (rule M)', async ({
   page,
 }) => {
   test.setTimeout(180_000);
@@ -109,14 +110,10 @@ test('a word in a pause is named on its row and the rest are words, and a tier t
   await becomes(page, 'words').selectOption('words');
   await expect(page.getByText('1 value in no sentence, not imported.')).toBeVisible();
   await becomes(page, 'laugh').selectOption('onSentence');
-  // Two speakers' sentences hold it: not chosen until one is picked.
-  const holder = page.getByLabel('Tier holding laugh', { exact: true });
-  await expect(holder).toHaveValue('');
-  await expect(page.getByRole('button', { name: 'Import 1 document', exact: true })).toBeDisabled();
-  const options = await holder
-    .locator('option')
-    .evaluateAll((os) => os.filter((o) => o.value).map((o) => o.value));
-  await holder.selectOption(options[0]);
+  // Two speakers' sentences hold it: the shorter, Ben's, takes it, with
+  // nothing to pick.
+  await expect(page.getByLabel('Tier holding laugh', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Import 1 document', exact: true })).toBeEnabled();
   await importAll(page, 1);
   const { of } = await tokensOf(id);
   expect(of('word')).toEqual(expect.arrayContaining(['uno', 'dos', 'tres', 'cuatro', 'cinco']));

@@ -27,17 +27,18 @@ import { adoptBatch, emptySession, removeFile } from './session.js';
 import {
   belongingOf,
   holdsSeveral,
+  placeAmong,
   insideTimesOf,
   onTimesOf,
   refOf,
   ROLES,
   shownLabels,
   tierIdsIn,
-  timeIn,
   timesFit,
   holderTierOf,
   holderTiersOf,
   oneEachOf,
+  sameIntervalsOf,
 } from './schema.js';
 import { defaultFieldName, placeChildren } from './buildDocuments.js';
 import { message } from '../../../messages.js';
@@ -64,7 +65,14 @@ export const BECOMES = Object.freeze({
 const B = BECOMES;
 
 /** The settings that take a name: a field's, or a spelling's. */
-export const NAMED = new Set([B.ENTRY, B.ON_MORPHEME, B.ON_WORD, B.ON_SENTENCE, B.SPELLING]);
+export const NAMED = new Set([
+  B.ENTRY,
+  B.ON_MORPHEME,
+  B.ON_WORD,
+  B.ON_SENTENCE,
+  B.SPELLING,
+  B.ON_DOCUMENT,
+]);
 
 /** The level of the field a setting fills, null for none. */
 export const SCOPE_OF = Object.freeze({
@@ -473,8 +481,10 @@ export function rowsOf(t) {
   const sentenceTops = tops.filter((n) => isSentences(n) && !above.has(n.key));
   // A choice by times is offered where it fits at least one tier of the row:
   // the row's tiers it does not fit are left out, and named (timesLeftOut).
-  const someFit = (n, holder, how = 'inside') =>
-    timesFit(files, n, holder, how, true).fit.length > 0;
+  // `level`, every row of the holder's level: rule N counts their units
+  // together.
+  const someFit = (n, holder, how = 'inside', level = null) =>
+    timesFit(files, n, holder, how, true, level).fit.length > 0;
   // The sentences' times: a top tier turned over (Myaamia's ref over orth)
   // has them, so a top tier on its times is a value on each sentence
   // whichever of the two is the sentences (RP21 H3).
@@ -515,7 +525,8 @@ export function rowsOf(t) {
   const sentenceTimeRows = sentenceRows.map((n) =>
     turnOver.has(n.key) ? (byKey.get(turnOver.get(n.key)) ?? n) : n,
   );
-  const inSentences = (n) => sentenceTimeRows.some((x) => x !== n && someFit(n, x));
+  const inSentences = (n) =>
+    sentenceTimeRows.some((x) => x !== n && someFit(n, x, 'inside', sentenceTimeRows));
   // The rows set to Words with times of their own: a top tier inside the
   // sentences, or an .eaf's time-aligned tier under them (LSE's MD_Glosa, a
   // Time_Subdivision of Ref), so a tier on their times is offered On every
@@ -525,11 +536,11 @@ export function rowsOf(t) {
   const wordTops = nodes.filter(
     (n) => setTo(n, B.WORDS) && ((tgTops.includes(n) && inSentences(n)) || timedSpine(n)),
   );
-  const inWords = (n) => wordTops.some((x) => x !== n && someFit(n, x));
+  const inWords = (n) => wordTops.some((x) => x !== n && someFit(n, x, 'inside', wordTops));
   const morphTops = nodes.filter(
     (n) => setTo(n, B.MORPHEMES) && ((tgTops.includes(n) && inWords(n)) || timedSpine(n)),
   );
-  const inMorphemes = (n) => morphTops.some((x) => x !== n && someFit(n, x));
+  const inMorphemes = (n) => morphTops.some((x) => x !== n && someFit(n, x, 'inside', morphTops));
   // Whether some annotation of a top row holds the midpoints of two or more
   // sentences of its file, of every tier set to Sentences together (rule
   // C): the recording's date, a note over a stretch. It may then be On the
@@ -581,7 +592,8 @@ export function rowsOf(t) {
     // words.
     const onWords =
       inW &&
-      sentenceTimeRows.filter((x) => x !== n && someFit(n, x)).length === 1 &&
+      sentenceTimeRows.filter((x) => x !== n && someFit(n, x, 'inside', sentenceTimeRows))
+        .length === 1 &&
       wordTops.some((x) => {
         if (x === n) return false;
         // On their very times, whatever speaker either names (rule H).
@@ -765,18 +777,58 @@ export function rowsOf(t) {
     // text1 on text0's times).
     const parent = out.find((x) => x.key === r.parentKey);
     if (parent?.becomes !== B.SENTENCES && parent?.becomes !== B.ON_SENTENCE) continue;
+    // Only a tier that divides the one above it, with nothing under it that
+    // divides it in turn: what would be the morphemes. Never a translation,
+    // one per sentence, nor the words tier with the morphemes under it
+    // (RP25 M5).
+    if (!r.row.manyPerParent || out.some((x) => x.parentKey === r.key && x.row.manyPerParent))
+      continue;
     const files = new Set(r.row.files);
     r.noMorphemes = !out.some(
       (x) => x.becomes === B.WORDS && x.row.files.some((f) => files.has(f)),
     );
   }
+  const sentencesOn = (r) =>
+    out.some(
+      (x) => x.becomes === B.SENTENCES && !x.parentKey && sameIntervalsOf(files, r.row, x.row),
+    );
+  // A tier set to Words with one annotation under each of the tier above
+  // it, or a top tier on the very intervals of the sentences (sample4's
+  // text1 beside text0): each sentence is one word, and its row says so
+  // (RP25 M9).
+  for (const r of out) {
+    if (r.becomes !== B.WORDS) continue;
+    if (r.parentKey ? !r.byTimes && !r.row.manyPerParent : sentencesOn(r)) r.oneWord = true;
+  }
   // The top row a swap turned into a value on each sentence (setRow, rule
   // E), named on the row set to Sentences, while it stays so.
   for (const r of out) {
-    if (!r.over) continue;
-    const top = out.find((x) => x.key === r.over);
-    if (top?.becomes === B.ON_SENTENCE && t.set[top.key]?.was === B.SENTENCES)
-      r.swapped = top.label;
+    const swap = r.becomes === B.SENTENCES ? (t.set[r.key]?.swap ?? []) : [];
+    if (!r.over && !swap.length) continue;
+    const top = out.find(
+      (x) =>
+        (x.key === r.over || swap.includes(x.key)) &&
+        x.becomes === B.ON_SENTENCE &&
+        t.set[x.key]?.was === B.SENTENCES,
+    );
+    if (top) r.swapped = top.label;
+    // The sentences of the top row's tiers no tier of this row is under (a
+    // speaker with ids and no transcription, DoReCo's NOBODY): not
+    // imported, counted on the row (RP26 M5).
+    if (top && r.over === top.key) {
+      let lost = 0;
+      for (const f of files) {
+        const under = new Set(
+          tierIdsIn(r.row, f.fileName).map((id) => f.tiers.find((x) => x.id === id)?.parentRef),
+        );
+        for (const id of tierIdsIn(top.row, f.fileName)) {
+          if (under.has(id)) continue;
+          const tier = f.tiers.find((x) => x.id === id);
+          lost += (tier?.annotations ?? []).filter((a) => String(a.value ?? '').trim()).length;
+        }
+      }
+      if (lost) r.swapLost = lost;
+    }
   }
   // Every row set to Glosses fills one gloss field: the project's, else the
   // one named after the first such row, so two corpora's gloss tiers make one
@@ -784,66 +836,6 @@ export function rowsOf(t) {
   const firstGloss = out.find((r) => r.becomes === B.GLOSSES);
   if (firstGloss && !t.options.glossField) {
     for (const r of out) if (r.becomes === B.GLOSSES) r.name = firstGloss.name;
-  }
-  // A row set by its times whose tiers could each hang in more than one tier
-  // of the level that holds it, as the "@speaker" rule leaves it (Ana's and
-  // Ben's utterances on the same times, their speakers named by a prefix,
-  // or a laugh tier of no speaker over two speakers' turns): its holders,
-  // `[{key, label}]`, each a row and a speaker, and the one picked
-  // (`holder`). Not chosen till one is picked (the owner's ruling of
-  // 2026-12-19): never the first silently.
-  for (const r of out) {
-    const level = HOLDER_OF[r.becomes];
-    if (!level || (r.parentKey && !r.byTimes) || !r.row.files.length) continue;
-    const holderRows = out.filter((h) => h.key !== r.key && h.becomes === level);
-    if (!holderRows.length) continue;
-    const options = new Map();
-    for (const f of files) {
-      const tiers = new Map(f.tiers.map((x) => [x.id, x]));
-      const holding = holderRows.flatMap((h) =>
-        tierIdsIn(h.row, f.fileName)
-          .map((id) => tiers.get(id))
-          .filter(Boolean)
-          .map((tier) => ({ h, tier })),
-      );
-      for (const id of tierIdsIn(r.row, f.fileName)) {
-        const tier = tiers.get(id);
-        if (!tier?.annotations.length) continue;
-        const ids = holderTiersOf(
-          tier,
-          holding.map((x) => x.tier),
-          'inside',
-        );
-        // Asked only where an annotation lies in two tiers' annotations at
-        // once (turns that overlap), of those tiers (rule B).
-        const belong = belongingOf(
-          tier,
-          holding.map((x) => x.tier),
-          ids,
-        );
-        const both = new Set(
-          tier.annotations.flatMap((a) => {
-            const in2 = belong(a);
-            return in2.length > 1 ? in2 : [];
-          }),
-        );
-        const keys = new Map();
-        for (const hid of ids.filter((x) => both.has(x))) {
-          const { h, tier: ht } = holding.find((x) => x.tier.id === hid);
-          const who = ht.participant ?? '';
-          keys.set(
-            holderKey(h.key, who),
-            // The speaker named where the row has several.
-            who && (h.row.participants ?? []).length > 1 ? `${h.label}, ${who}` : h.label,
-          );
-        }
-        if (keys.size > 1) for (const [k, label] of keys) options.set(k, label);
-      }
-    }
-    if (options.size < 2) continue;
-    const picked = t.set[r.key]?.holder;
-    r.holders = [...options].map(([key, label]) => ({ key, label }));
-    r.holder = options.has(picked) ? picked : null;
   }
   rowsCache.set(t, out);
   return out;
@@ -907,8 +899,7 @@ export function setSpeakerFromName(t, speaker, on) {
   for (const n of next.session.comparison?.nodes ?? []) {
     const was = (n.refs ?? []).map((ref) => rowOfRef.get(ref)).find((k) => t.set[k]);
     if (!was) continue;
-    const { holder: _, ...entry } = t.set[was];
-    set[n.key] = entry;
+    set[n.key] = t.set[was];
     if (t.by[was]) by[n.key] = t.by[was];
     if (t.textFrom?.[was]) textFrom[n.key] = t.textFrom[was];
   }
@@ -935,12 +926,7 @@ export function unchosenOf(t) {
     !!r.parentKey &&
     byKey.get(r.parentKey)?.becomes == null &&
     r.choices.every((c) => c === B.SENTENCES || c === B.OUT);
-  const open = new Set(
-    rows
-      // A row with a holder to pick is not chosen yet.
-      .filter((r) => (r.becomes == null && !waits(r)) || (r.holders && !r.holder))
-      .map((r) => r.key),
-  );
+  const open = new Set(rows.filter((r) => r.becomes == null && !waits(r)).map((r) => r.key));
   if (!open.size) return [];
   return groupsOf(t)
     .map((g, i) => ({ index: i + 1, id: g.id, rows: g.rows.filter((k) => open.has(k)) }))
@@ -975,12 +961,7 @@ export const rowOf = (t, key) => rowsOf(t).find((r) => r.key === key) ?? null;
  * Throws for a row the table does not have or a setting its place does not
  * offer.
  */
-export function setRow(
-  t,
-  key,
-  { becomes, name, holder },
-  { by = BY.PERSON, overPerson = false } = {},
-) {
+export function setRow(t, key, { becomes, name }, { by = BY.PERSON, overPerson = false } = {}) {
   const r = rowOf(t, key);
   if (!r) throw new Error(`No tier ${key}`);
   if (!r.choices.includes(becomes)) throw new Error(`Not a choice for ${r.label}: ${becomes}`);
@@ -995,11 +976,6 @@ export function setRow(
   const was = r.becomes !== becomes ? r.becomes : (t.set[key]?.was ?? null);
   const entry = kept != null ? { becomes, name: kept } : { becomes };
   if (was) entry.was = was;
-  // Which of the rows holding it a row set by its times hangs in (rowsOf's
-  // `holders`), kept while it is set so.
-  const held = holder ?? (r.becomes === becomes ? t.set[key]?.holder : null);
-  // rowsOf keeps it only where it is one of the row's holders.
-  if (held) entry.holder = held;
   let next = {
     ...t,
     set: { ...t.set, [key]: entry },
@@ -1029,18 +1005,41 @@ export function setRow(
             (x.key === topKey || (x.parentKey === topKey && one(x))),
         )
       : [];
-    for (const x of partners) {
+    // So for two top tiers with times of their own, a TextGrid's or an
+    // .eaf's, whose intervals are one-to-one, speaker by speaker (rule E on
+    // timed tiers, RP27 H3): never two Sentences tiers on the same times.
+    const timed = !r.parentKey
+      ? rows.filter(
+          (x) =>
+            x.key !== key &&
+            !x.parentKey &&
+            x.becomes === B.SENTENCES &&
+            !partners.includes(x) &&
+            sameIntervalsOf(files, r.row, x.row),
+        )
+      : [];
+    for (const x of [...partners, ...timed]) {
       if (by === BY.ASSISTANT && t.by[x.key] === BY.PERSON && !overPerson) {
-        throw new Error(`${x.label} was set by a person`);
+        // The row a person set that the swap would change (tableTurn.js).
+        throw Object.assign(new Error(`${x.label} was set by a person`), { rows: [x.key] });
       }
       next = {
         ...next,
         set: {
           ...next.set,
-          [x.key]: { becomes: B.ON_SENTENCE, name: x.name ?? x.label, was: B.SENTENCES },
+          // The field name it had, else its tier's own name (RP26 H2):
+          // never the row's list of tier names.
+          [x.key]: {
+            becomes: B.ON_SENTENCE,
+            name: t.set[x.key]?.name ?? swapName(x.row),
+            was: B.SENTENCES,
+          },
         },
         by: { ...next.by, [x.key]: by },
       };
+    }
+    if (timed.length) {
+      next.set[key] = { ...next.set[key], swap: timed.map((x) => x.key) };
     }
   }
   // A person's setting follows the tier's name into the other rows of that
@@ -1423,15 +1422,22 @@ export function namesFor(t, key) {
  * `problems` the rows the table itself refuses (a field with no name), each
  * with the row keys it is about as `rows`.
  */
+/**
+ * The field name of a row a swap makes a value on each sentence that had
+ * none (RP26 H2): its tiers' own name, the speaker after "@" taken off,
+ * never the row's list of tier names.
+ */
+function swapName(row) {
+  const named = defaultFieldName(row);
+  if (row.baseName || (row.tierIds ?? []).length === 1) return named;
+  const id = String((row.tierIds ?? [])[0] ?? named);
+  const at = id.lastIndexOf('@');
+  return nameKey(at > 0 ? id.slice(0, at) : id);
+}
+
 // What a TextGrid tier set by its times hangs under: the tier of the
 // level above that holds it, keeping its own times (Included_In), as an .eaf
 // states a tier in time inside another.
-// A holder of a row set by its times: a row and a speaker of it.
-const holderKey = (rowKey, who) => `${rowKey}\u0001${who}`;
-const holderParts = (key) => {
-  const at = String(key ?? '').lastIndexOf('\u0001');
-  return at < 0 ? null : { row: key.slice(0, at), who: key.slice(at + 1) };
-};
 
 const HOLDER_OF = Object.freeze({
   [B.WORDS]: B.SENTENCES,
@@ -1467,6 +1473,15 @@ const anyInside = (inner, outer) =>
 const holdsSentences = (files, top, sentences) =>
   timesFit(files, top, sentences, 'on').fit.length > 0;
 
+// The earliest of values not imported, by its times, for the page to show
+// where it lies (RP25 M1): `{beginMs, endMs}`, or null.
+const firstOf = (anns) => {
+  const timed = anns.filter((a) => a.beginMs != null);
+  if (!timed.length) return null;
+  const a = timed.reduce((x, y) => (y.beginMs < x.beginMs ? y : x));
+  return { beginMs: a.beginMs, endMs: a.endMs ?? a.beginMs };
+};
+
 /**
  * Where each top tier set by its times (rowsOf's inTimes) goes, of a
  * TextGrid or an .eaf: `hang`, by file then tier id, the tier of the holder
@@ -1497,9 +1512,7 @@ function timesPlan(files, rows) {
       (!r.parentKey || r.byTimes) &&
       HOLDER_OF[r.becomes] &&
       r.row.files.length > 0 &&
-      !aboveSentences.has(r.key) &&
-      // A holder to pick: not chosen yet.
-      !(r.holders && !r.holder),
+      !aboveSentences.has(r.key),
   );
   if (!hangs.length) return { hang, parts, out, stray };
   const rowOfTier = new Map();
@@ -1510,7 +1523,6 @@ function timesPlan(files, rows) {
     for (const r of hangs.filter((x) => HOLDER_OF[x.becomes] === level)) {
       for (const f of files) {
         const tiers = new Map(f.tiers.map((x) => [x.id, x]));
-        const picked = holderParts(r.holder);
         const holding = holders
           .filter((h) => h !== r)
           .flatMap((h) => tierIdsIn(h.row, f.fileName).map((id) => [h, id]))
@@ -1534,32 +1546,38 @@ function timesPlan(files, rows) {
               (x) => (x.tier.participant ?? '') === (tier.participant ?? ''),
             );
             if (own.some((x) => anyInside(x.tier, tier))) {
-              // As the build reads it: a value over two or more sentences,
-              // or in none and over none, is not imported (rule A), and
-              // named on the row (RP21 H5).
-              const spans = holding.flatMap((x) => x.tier.annotations);
+              // As the build reads it (placeAmong, rules A, M and N): a
+              // value over two or more sentences, or in none and over none,
+              // is not imported, and named on the row (RP21 H5).
               const timed = (y) => y.beginMs != null && y.endMs != null;
-              const inSome = (a) => spans.some((y) => timed(y) && timeIn(a, y));
-              // By Sentences tier, as the build reads it.
-              const tiersOver = holding.map((x) => [
-                x.tier.annotations.filter(timed),
-                holdsSeveral(x.tier.annotations.filter(timed)),
-              ]);
-              const placed = (a) =>
-                tiersOver.some(
-                  ([anns, several]) =>
-                    !several(a) && anns.some((y) => timeIn(a, y) || (timeIn(y, a) && !inSome(a))),
-                );
-              const n = tier.annotations.filter(
+              const place = placeAmong(
+                holding.map((x) => x.tier),
+                { orHeld: true },
+              );
+              // A value on the very times of a sentence of its speaker is
+              // that sentence's, as the build reads it, whatever other
+              // speaker's sentences it holds.
+              const span = (y) => `${y.beginMs}\u0000${y.endMs}`;
+              const exact = new Set(own.flatMap((x) => x.tier.annotations.filter(timed).map(span)));
+              const placed = (a) => exact.has(span(a)) || !!place(a, tier.participant ?? '');
+              const lost = tier.annotations.filter(
                 (a) => String(a.value ?? '').trim() && timed(a) && !placed(a),
-              ).length;
-              if (n)
-                stray.push({ key: r.key, label: r.label, file: f.fileName, id, values: n, level });
+              );
+              if (lost.length)
+                stray.push({
+                  key: r.key,
+                  label: r.label,
+                  file: f.fileName,
+                  id,
+                  values: lost.length,
+                  level,
+                  first: firstOf(lost),
+                });
               continue;
             }
           }
-          // Each annotation in the tier whose annotation holds it, the
-          // picked one where two speakers' turns overlap (rules A and B).
+          // Each annotation in the unit that takes it (placeAmong, rules A,
+          // M and N).
           const ids = holderTiersOf(
             tier,
             holding.map((x) => x.tier),
@@ -1571,24 +1589,19 @@ function timesPlan(files, rows) {
               holding.map((x) => x.tier),
               ids,
             );
-            const pickedId = picked
-              ? ids.find((hid) => {
-                  const x = holding.find((y) => y.tier.id === hid);
-                  return x.h.key === picked.row && (x.tier.participant ?? '') === picked.who;
-                })
-              : null;
             const byTier = new Map(ids.map((hid) => [hid, []]));
             const none = [];
             for (const a of tier.annotations) {
-              const in2 = belong(a);
-              const to =
-                in2.length === 1 ? in2[0] : in2.includes(pickedId) ? pickedId : (in2[0] ?? null);
-              (to ? byTier.get(to) : none).push(a);
+              const to = belong(a)[0] ?? null;
+              // One with times that no unit takes is in none, whatever one
+              // tier's units alone would say (rule N): the build counts it.
+              if (to) byTier.get(to).push(a);
+              else none.push(a.beginMs != null && a.endMs != null ? { ...a, noHolder: true } : a);
             }
             const used = ids.filter((hid) => byTier.get(hid).length);
             const first = used[0] ?? ids[0];
             hang.get(f.fileName).set(id, first);
-            if (used.length > 1) {
+            if (used.length > 1 || none.some((a) => a.noHolder)) {
               parts.get(f.fileName).set(
                 id,
                 used.map((hid, i) => ({
@@ -1607,9 +1620,17 @@ function timesPlan(files, rows) {
                 .filter((x) => ids.includes(x.tier.id))
                 .flatMap((x) => [...placeChildren({ annotations: none }, x.tier).placed]),
             );
-            const n = none.filter((a) => String(a.value ?? '').trim() && !placed.has(a)).length;
-            if (n)
-              stray.push({ key: r.key, label: r.label, file: f.fileName, id, values: n, level });
+            const lost = none.filter((a) => String(a.value ?? '').trim() && !placed.has(a));
+            if (lost.length)
+              stray.push({
+                key: r.key,
+                label: r.label,
+                file: f.fileName,
+                id,
+                values: lost.length,
+                level,
+                first: firstOf(lost),
+              });
             continue;
           }
           // Left out, with every tier under it.
@@ -1986,8 +2007,7 @@ export function tableSession(t) {
   for (const r of rows) {
     // A row not chosen yet is left out of what the rows build, for the
     // preview: Import waits for it (unchosenOf).
-    roles[r.key] =
-      allGone(r) || (r.holders && !r.holder) ? ROLES.OFF : (ROLE_OF[r.becomes] ?? ROLES.OFF);
+    roles[r.key] = allGone(r) ? ROLES.OFF : (ROLE_OF[r.becomes] ?? ROLES.OFF);
     if (r.name != null) fieldNames[r.key] = r.name.trim();
     if (r.name != null && !r.name.trim()) {
       problems.push(message('“{tier}” needs a name.', { tier: r.label, rows: [r.key] }));

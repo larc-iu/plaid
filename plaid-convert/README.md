@@ -243,6 +243,13 @@ its intervals `"morphField"`, `"morphType"` or the glosses. The sentences
 are set first, then the words, then the morphemes, whatever the order of
 the answers. A refusal says what the tier can be given the other answers.
 Nothing is set by times alone.
+An annotation inside two sentences, such as where two speakers' turns
+overlap, goes to its own speaker's, else to the shorter one, else to the one
+that starts first: there is nothing more to answer. One over the middles of
+two or more sentences, of its own speaker where it has some, else of every
+tier answered `"utterance"` together, is in none of them and counted. The same holds for the words and the morphemes. A
+tier answered `"documentField"` gives one field of the document holding
+every value of the tier in time order, one a line.
 
 One fixed rule of names holds in ELAN and TextGrid files alike: a tier
 named `base@speaker`, split at the last "@" with both parts non-empty, is

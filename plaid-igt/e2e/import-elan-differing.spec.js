@@ -281,7 +281,7 @@ test('a tier of one file alone is shown on arrival, with the count of its files'
   ).toBeVisible();
 });
 
-test('past 25 rows the Overview opens only the section of the top tier in the most files', async ({
+test('past 25 rows the Overview opens the section of the top tier in the most files, and one the person set a row in stays open till folded', async ({
   page,
 }) => {
   await seedAuth(page);
@@ -298,11 +298,15 @@ test('past 25 rows the Overview opens only the section of the top tier in the mo
   const utt = page.getByRole('button', { name: /^Utt, 20 tiers/ });
   const ref = page.getByRole('button', { name: /^ref, 11 tiers/ });
   await expect(utt).toHaveAttribute('aria-expanded', 'true');
-  await expect(ref).toHaveAttribute('aria-expanded', 'false');
+  // ref was set in its open section, which stays open (RP25 M8, RP28 M4).
+  await expect(ref).toHaveAttribute('aria-expanded', 'true');
   await expect(ref).toContainText('1 of 3 files');
-  await expect(becomes(page, 'r1')).toHaveCount(0);
+  await expect(becomes(page, 'r1')).toBeVisible();
   // The triangle is reached by the keyboard.
   await ref.focus();
+  await page.keyboard.press('Enter');
+  await expect(ref).toHaveAttribute('aria-expanded', 'false');
+  await expect(becomes(page, 'r1')).toHaveCount(0);
   await page.keyboard.press('Enter');
   await expect(ref).toHaveAttribute('aria-expanded', 'true');
   await expect(becomes(page, 'r1')).toBeVisible();
@@ -358,6 +362,8 @@ test('the Overview’s and a Pattern tab’s header labels start where their col
     file('c.eaf', treesEaf([{ top: 'ref', under: names('r', 10) }])),
   ]);
   await toTable(page, ['Utt', 'ref']);
+  // ref, set in its open section, stays open till folded (RP25 M8).
+  await page.getByRole('button', { name: /^ref, 11 tiers/ }).click();
   for (const width of [1280, 1000]) {
     await page.setViewportSize({ width, height: 900 });
     // ref folded, Utt open: the header against the first row shown.

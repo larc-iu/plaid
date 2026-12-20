@@ -494,9 +494,10 @@ const ReadingLine = ({ helper }) => {
 
 /**
  * A run stopped: what its finished turns set is kept, and the structures it
- * did not read are named, with Retry.
+ * did not read are named, with Retry while it is the last message (RP26 M3:
+ * a later run is what counts).
  */
-const StoppedLine = ({ message, helper }) => {
+const StoppedLine = ({ message, helper, last = true }) => {
   const nums = message.ids
     .map((id) => helper.numberOf(id))
     .filter((n) => n != null)
@@ -504,17 +505,19 @@ const StoppedLine = ({ message, helper }) => {
   return (
     <div className="flex flex-col gap-1.5 text-sm text-muted-foreground">
       <p>{t('Stopped. Not read: {structures}', { structures: structuresText(nums) })}</p>
-      <div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={helper.working}
-          onClick={() => helper.retry(message.ids, message.replied)}
-        >
-          {t('Retry')}
-        </Button>
-      </div>
+      {last && (
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={helper.working}
+            onClick={() => helper.retry(message.ids, message.replied)}
+          >
+            {t('Retry')}
+          </Button>
+        </div>
+      )}
     </div>
   );
 };
@@ -567,7 +570,12 @@ export const AssistantChat = ({ helper }) => {
                 {m.text}
               </p>
             ) : m.by === 'stopped' ? (
-              <StoppedLine key={i} message={m} helper={helper} />
+              <StoppedLine
+                key={i}
+                message={m}
+                helper={helper}
+                last={i === helper.messages.length - 1}
+              />
             ) : (
               <RunMessage
                 key={i}

@@ -79,8 +79,16 @@ function keptAll(parsed) {
       const r = rowsOf(t).find((x) => x.key === key);
       if (r.becomes != null) continue;
       const becomes =
-        [B.ON_MORPHEME, B.ON_WORD, B.ON_SENTENCE].find((c) => r.choices.includes(c)) ?? B.OUT;
-      t = setRow(t, key, FIELD.has(becomes) ? { becomes, name: `f:${key}` } : { becomes });
+        [B.ON_MORPHEME, B.ON_WORD, B.ON_SENTENCE, B.ON_DOCUMENT].find((c) =>
+          r.choices.includes(c),
+        ) ?? B.OUT;
+      t = setRow(
+        t,
+        key,
+        FIELD.has(becomes) || becomes === B.ON_DOCUMENT
+          ? { becomes, name: `f:${key}` }
+          : { becomes },
+      );
     }
   }
   for (let pass = 0; pass < 6; pass += 1) {
@@ -89,8 +97,17 @@ function keptAll(parsed) {
       // Each row as the settings before it leave it.
       const r = rowsOf(t).find((x) => x.key === key);
       if (r.becomes != null) continue;
-      const becomes = KEEP.find((c) => r.choices.includes(c)) ?? B.OUT;
-      t = setRow(t, r.key, FIELD.has(becomes) ? { becomes, name: `f:${r.key}` } : { becomes });
+      // A tier kept nowhere else may be On the document (rule O).
+      const becomes =
+        KEEP.find((c) => r.choices.includes(c)) ??
+        (r.choices.includes(B.ON_DOCUMENT) ? B.ON_DOCUMENT : B.OUT);
+      t = setRow(
+        t,
+        r.key,
+        FIELD.has(becomes) || becomes === B.ON_DOCUMENT
+          ? { becomes, name: `f:${r.key}` }
+          : { becomes },
+      );
       changed = true;
     }
     if (!changed) break;
@@ -99,15 +116,11 @@ function keptAll(parsed) {
   for (const r of rowsOf(t)) {
     if (FIELD.has(r.becomes)) t = setRow(t, r.key, { becomes: r.becomes, name: `f:${r.key}` });
   }
-  // Import waits for a holder to be picked where two speakers' turns
-  // overlap (rule B): the first one offered, as a person may pick.
-  for (let pass = 0; pass < 200; pass += 1) {
-    const r = rowsOf(t).find((x) => x.holders && !x.holder);
-    if (!r) break;
-    t = setRow(t, r.key, { becomes: r.becomes, holder: r.holders[0].key, name: r.name });
-  }
   return t;
 }
+
+// The tiers On the document checked, over every check.
+let docTiersChecked = 0;
 
 // The documents' values of each field, as non-empty entries.
 function entriesOf(doc) {
@@ -150,6 +163,33 @@ function check(path, parsed, t, build) {
     ),
   );
   for (const r of rowsOf(t)) {
+    // On the document (rule O): every value of its tiers in the file, one a
+    // line in the one field, none counted.
+    if (r.becomes === B.ON_DOCUMENT) {
+      const tiers = parsed.tiers.filter((x) =>
+        r.row.refs.some((ref) => ref.endsWith(`\u0000${x.id}`)),
+      );
+      const inFile = tiers.reduce((n, x) => n + filled(x), 0);
+      if (!inFile) continue;
+      tiersChecked += 1;
+      docTiersChecked += 1;
+      const value = doc.metadata?.[r.name] ?? '';
+      const lines = tiers.reduce(
+        (n, x) =>
+          n +
+          x.annotations
+            .filter((a) => String(a.value ?? '').trim())
+            .reduce((k, a) => k + String(a.value).trim().split('\n').length, 0),
+        0,
+      );
+      const got = value ? value.split('\n').length : 0;
+      const counted = countedOf(doc, ['leftOut', 'notHeld', 'strayAnnotations'], r.label);
+      if (got !== lines || counted)
+        gaps.push(
+          `${path.split('/').pop()} ${r.label} (On the document): ${inFile} in the file, ${got} lines imported, ${counted} counted`,
+        );
+      continue;
+    }
     if (!FIELD.has(r.becomes)) continue;
     const tiers = parsed.tiers.filter((x) =>
       r.row.refs.some((ref) => ref.endsWith(`\u0000${x.id}`)),
@@ -243,7 +283,7 @@ describe.skipIf(!files.length)('every value of a field tier', () => {
       tiersChecked += one.tiersChecked;
     }
     process.stderr.write(
-      `values counted: ${tiersChecked} field tiers of ${files.length} files (${files.filter((f) => /\.textgrid$/i.test(f)).length} TextGrids), ${refused} built nothing\n`,
+      `values counted: ${tiersChecked} field tiers (${docTiersChecked} On the document) of ${files.length} files (${files.filter((f) => /\.textgrid$/i.test(f)).length} TextGrids), ${refused} built nothing\n`,
     );
     expect(tiersChecked).toBeGreaterThan(0);
     expect(gaps).toEqual([]);
@@ -289,8 +329,6 @@ describe.skipIf(!BY_TIMES.length)('every value of a field tier set by its times'
         const becomes = [B.ON_WORD, B.ON_SENTENCE].find((c) => r.choices.includes(c)) ?? B.OUT;
         t = setRow(t, key, FIELD.has(becomes) ? { becomes, name: `f:${key}` } : { becomes });
       }
-      for (const r of rowsOf(t).filter((x) => x.holders && !x.holder))
-        t = setRow(t, r.key, { becomes: r.becomes, holder: r.holders[0].key, name: r.name });
       const build = sessionBuild(tableSession(t), { media });
       expect(build.documents).toHaveLength(1);
       const one = check(plan.path, parsed, t, build);
@@ -310,7 +348,7 @@ describe.skipIf(!BY_TIMES.length)('every value of a field tier set by its times'
 // Speakers from ELAN's PARTICIPANT attribute (REV R7-M1): SSLC with one
 // Sentences tier per signer and every other top tier a value on each
 // sentence. A value whose midpoint lies in a sentence, and that holds no
-// two sentences of a tier, is imported whatever its signer: only the
+// two sentences of both signers together (rule N), is imported whatever its signer: only the
 // others may be counted, so a count line never names a value a sentence
 // holds.
 const SSLC_ALL = [
@@ -356,7 +394,9 @@ describe.skipIf(!SSLC_ALL.length)('a tier whose speaker is its PARTICIPANT', () 
         const held = values.filter(
           (a) =>
             sentenceTiers.some((x) => x.annotations.some((y) => inIt(a, y))) &&
-            sentenceTiers.every((x) => x.annotations.filter((y) => inIt(y, a)).length < 2),
+            // Rule N: the sentences of both signers counted together.
+            new Set(sentenceTiers.flatMap((x) => x.annotations.filter((y) => inIt(y, a)).map(mid)))
+              .size < 2,
         ).length;
         const counted = countedOf(
           doc,

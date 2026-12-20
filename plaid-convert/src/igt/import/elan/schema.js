@@ -800,9 +800,11 @@ function allOn(tier, spans) {
  * point by where it falls), or 'on', every annotation on the very times of
  * one of theirs, one tier of the holder holding it (holderTierOf). Returns
  * `{fit, unfit}`, each `[{file, id, holder}]`, `holder` the tier id that
- * holds it, null in `unfit`.
+ * holds it, null in `unfit`. `level`, the rows of every unit of the
+ * holder's level (all the rows set to Sentences): an annotation over two or
+ * more of their units together is inside none (rule N).
  */
-export function timesFit(files, node, holder, how = 'inside', firstFit = false) {
+export function timesFit(files, node, holder, how = 'inside', firstFit = false, level = null) {
   const fit = [];
   const unfit = [];
   for (const file of files) {
@@ -812,10 +814,19 @@ export function timesFit(files, node, holder, how = 'inside', firstFit = false) 
     const holders = tierIdsIn(holder, file.fileName)
       .map((hid) => tiers.get(hid))
       .filter(Boolean);
+    // Every tier of the level's rows in the file (rule N), read once.
+    let lt = null;
+    const levelTiers = level
+      ? () =>
+          (lt ??= level
+            .flatMap((x) => tierIdsIn(x, file.fileName))
+            .map((hid) => tiers.get(hid))
+            .filter(Boolean))
+      : null;
     for (const id of ids) {
       const tier = tiers.get(id);
       if (!tier?.annotations.length) continue;
-      const by = holderTierOf(tier, holders, how);
+      const by = holderTierOf(tier, holders, how, levelTiers?.());
       (by ? fit : unfit).push({ file: file.fileName, id, holder: by });
       if (by && firstFit) return { fit, unfit };
     }
@@ -836,17 +847,86 @@ const tiersById = (file) => {
  * as timesFit's): one of its own speaker, or, for a tier of no speaker, one
  * of any speaker. Null where none does.
  */
-export function holderTierOf(tier, holders, how = 'inside') {
-  return holderTiersOf(tier, holders, how)[0] ?? null;
+export function holderTierOf(tier, holders, how = 'inside', level = null) {
+  return holderTiersOf(tier, holders, how, level)[0] ?? null;
 }
 
 // Whether an annotation holds the midpoints of two or more annotations of
-// one of `list`'s tiers and belongs to none of them (rule A, tier by tier:
-// another speaker's turn inside a sentence takes nothing from it).
-function overNone(list) {
-  const ofs = list.map((x) => holderOfAnnotation(x.annotations));
-  const insides = list.map((x) => midpointsInside(midsOf(x.annotations)));
-  return (a) => !ofs.some((of) => of(a)) && insides.some((inside) => inside(a) > 1);
+// `list`'s tiers together, whoever their speakers (the owner's rules A and
+// N): it belongs to none of them.
+/**
+ * Rule A as rule N reads it: how many units of the tiers `list` an
+ * annotation of speaker `who` holds the midpoints of, a function of `who`
+ * then the annotation. The units of its own speaker's tiers where it has a
+ * speaker and `list` holds a tier of that speaker (a word of Ana's over a
+ * pause of Ben's is in Ana's sentence), else those of every tier together
+ * (a title over Ana's and Ben's sentences is in none).
+ */
+function unitsHeld(list) {
+  const all = midpointsInside(midsOf(list.flatMap((x) => x.annotations)));
+  const byWho = new Map();
+  return (who) => {
+    if (!who) return all;
+    if (!byWho.has(who)) {
+      const own = list.filter((x) => (x.participant ?? '') === who);
+      byWho.set(who, own.length ? midpointsInside(midsOf(own.flatMap((x) => x.annotations))) : all);
+    }
+    return byWho.get(who);
+  };
+}
+
+function overNone(list, who = '') {
+  const inside = unitsHeld(list)(who);
+  return (a) => inside(a) > 1;
+}
+
+/**
+ * Where each annotation goes among the units (sentences, words or
+ * morphemes) of the tiers `list`, each `{id, participant, annotations}`
+ * (the owner's rules A, M and N of 2026-12-20). An annotation holding the
+ * midpoints of two or more units belongs to none: of its own speaker's
+ * tiers where it has some, else of all the tiers together (unitsHeld).
+ * Else it goes to the unit of its own speaker `who` holding its midpoint,
+ * if one does, else to the shortest unit of any speaker holding it, the
+ * earliest on a tie, then the first tier. With `orHeld`, one whose midpoint
+ * lies in no unit and that holds one unit's midpoint goes to that unit (an
+ * id over a story of one sentence). A function `(a, who)` to `{id, span}`,
+ * or null.
+ */
+export function placeAmong(list, { orHeld = false } = {}) {
+  const ofs = list.map((x) => ({
+    id: x.id,
+    who: x.participant ?? '',
+    of: holderOfAnnotation(x.annotations),
+    spans: x.annotations,
+  }));
+  const held = unitsHeld(list);
+  const timed = (y) => y.beginMs != null && y.endMs != null && y.endMs > y.beginMs;
+  return (a, who = '') => {
+    if (a.beginMs == null || a.endMs == null) return null;
+    if (held(who)(a) > 1) return null;
+    let best = null;
+    for (const x of ofs) {
+      const span = x.of(a);
+      if (!span) continue;
+      const c = { id: x.id, span, own: x.who === who, length: span.endMs - span.beginMs };
+      if (
+        !best ||
+        (c.own && !best.own) ||
+        (c.own === best.own &&
+          (c.length < best.length ||
+            (c.length === best.length && span.beginMs < best.span.beginMs)))
+      )
+        best = c;
+    }
+    if (best) return { id: best.id, span: best.span };
+    if (!orHeld || a.endMs <= a.beginMs) return null;
+    for (const x of ofs) {
+      const span = x.spans.find((y) => timed(y) && timeIn(y, a));
+      if (span) return { id: x.id, span };
+    }
+    return null;
+  };
 }
 
 /**
@@ -857,17 +937,18 @@ function overNone(list) {
  * its annotations by rule A, whatever the speakers (rule H), its own
  * speaker's first.
  */
-export function holderTiersOf(tier, holders, how = 'inside') {
+export function holderTiersOf(tier, holders, how = 'inside', level = null) {
   const who = tier.participant ?? '';
   const others = holders.filter((x) => x !== tier);
   const pick = (list) => {
     if (how === 'on') return list.filter((x) => allOn(tier, x.annotations)).map((x) => x.id);
     if (how === 'meet') return list.filter((x) => meets(tier, x.annotations)).map((x) => x.id);
-    // Rule A tier by tier (rule B): an annotation holding the midpoints of
-    // two or more annotations of a tier belongs to none of that tier's, and
-    // a tier most of whose annotations belong to none so (groups of words
-    // over the words, a title over the sentences) is inside none of them.
-    const over = overNone(list);
+    // Rules A and N: an annotation holding the midpoints of two or more
+    // units of the level (`level`, else `list`), its own speaker's where it
+    // has some, else every tier's together (unitsHeld), belongs to none, and a tier most of whose
+    // annotations belong to none so (groups of words over the words, a
+    // title over two speakers' sentences) is inside none of them.
+    const over = overNone(level ? level.filter((x) => x !== tier) : list, who);
     // Of its values, not its blanks or marks (DoReCo's "<p:>" on every
     // pause, each in one pause word).
     const timed = tier.annotations.filter(
@@ -898,23 +979,18 @@ export function holderTiersOf(tier, holders, how = 'inside') {
 }
 
 /**
- * The tiers of `holders` (by id, in `ids`' order, as holderTiersOf gives
- * them) each annotation of `tier` belongs to (rules A and B of 2026-12-19):
- * a function from an annotation to the ids of the tiers one of whose
- * annotations holds it, by its midpoint, where it holds the midpoints of
- * no two of that tier's annotations. Two ids where two speakers' turns
- * overlap there, none where it lies in no turn or over several.
+ * The tier of `holders` each annotation of `tier` belongs to (placeAmong,
+ * rules A, M and N): a function from an annotation to `[id]`, the tier of
+ * the unit that takes it where that tier is one of `ids` (holderTiersOf),
+ * else `[]`.
  */
 export function belongingOf(tier, holders, ids) {
-  const list = ids.map((id) => holders.find((x) => x.id === id)).filter(Boolean);
-  const ofs = list.map((x) => [x.id, holderOfAnnotation(x.annotations)]);
+  const place = placeAmong(holders.filter((x) => x !== tier));
   const who = tier.participant ?? '';
-  const own = new Set(list.filter((x) => (x.participant ?? '') === who).map((x) => x.id));
+  const keep = new Set(ids);
   return (a) => {
-    const ids2 = ofs.filter(([, of]) => of(a)).map(([id]) => id);
-    // Where two tiers hold it, the one of its own speaker, if one is.
-    const mine = ids2.filter((id) => own.has(id));
-    return ids2.length > 1 && mine.length === 1 ? mine : ids2;
+    const p = place(a, who);
+    return p && keep.has(p.id) ? [p.id] : [];
   };
 }
 
@@ -948,6 +1024,46 @@ function sameSpeaker(files, { file, id, holder }) {
 export function insideTimesOf(files, node, holder) {
   const { fit, unfit } = timesFit(files, node, holder, 'inside');
   return fit.length > 0 && !unfit.length;
+}
+
+/**
+ * Whether the rows `a` and `b` have one-to-one intervals (rule E on timed
+ * tiers, RP27 H3): every file holding either holds both with text, and
+ * each tier of either with text has a tier of the other on the very same
+ * times, of the same speaker where both name one, in at least one file.
+ */
+export function sameIntervalsOf(files, a, b) {
+  const timesOf = (tier) =>
+    tier.annotations
+      .filter((x) => x.beginMs != null && x.endMs != null)
+      .map((x) => `${x.beginMs}\u0000${x.endMs}`)
+      .sort()
+      .join('\u0001');
+  let met = false;
+  for (const f of files) {
+    const as = tierIdsIn(a, f.fileName);
+    const bs = tierIdsIn(b, f.fileName);
+    if (!as.length && !bs.length) continue;
+    const tiers = tiersById(f);
+    const of = (ids) =>
+      ids
+        .map((id) => tiers.get(id))
+        .filter((x) => x?.annotations.some((y) => String(y.value ?? '').trim()))
+        .map((x) => ({ who: x.participant ?? '', times: timesOf(x) }));
+    const xa = of(as);
+    const xb = of(bs);
+    if (!xa.length && !xb.length) continue;
+    // A file with one and not the other: no swap, or that file would be
+    // left with no sentences.
+    if (!xa.length || !xb.length) return false;
+    const pairs = (p, q) =>
+      p.every((x) =>
+        q.some((y) => y.times === x.times && (!x.who || !y.who || x.who === y.who) && x.times),
+      );
+    if (!pairs(xa, xb) || !pairs(xb, xa)) return false;
+    met = true;
+  }
+  return met;
 }
 
 const oneEachCache = new WeakMap();
