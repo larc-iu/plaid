@@ -43,26 +43,27 @@ export const KIND = Object.freeze({
 });
 
 /**
- * A tier's name and speaker, by one fixed rule. A tier id "base@X" (split
- * at the last "@", both parts non-empty) is the tier "base" of speaker X,
- * unless the file declares another participant for it: then the name is
- * the whole id and the speaker the participant. Any other id is the name as
- * written, its speaker the declared participant. readEaf has already made
- * the participant the declared one, else the one the name gives, and none
- * where our own export's record names the whole id as a field.
+ * A tier's row and speaker, by one fixed rule. A tier id holding an "@"
+ * (split at the last one, both parts non-empty) is on the row "base@", its
+ * speaker the part after the "@". Any other id is on the row of its whole
+ * id, its speaker the PARTICIPANT the file declares, if any. The PARTICIPANT
+ * never changes the row. A tier our own export's record names whole
+ * (readEaf `wholeName`) is on the row of its whole id, with no speaker.
  */
 export function tierName(tier) {
   const id = String(tier.id ?? '').normalize('NFC');
-  const named = speakerOfName(id);
-  const speaker = String(tier.participant ?? '').normalize('NFC');
-  if (named && named.speaker === speaker) return { name: named.base, speaker };
-  return { name: id, speaker };
+  const named = tier.wholeName ? null : speakerOfName(id);
+  if (named) return { name: `${named.base}@`, speaker: named.speaker };
+  return { name: id, speaker: String(tier.participant ?? '').normalize('NFC') };
 }
+
+/** A row's name as a field's: the row "base@" fills the field "base". */
+export const baseOf = (name) => (name.endsWith('@') && name.length > 1 ? name.slice(0, -1) : name);
 
 /** The name of the field a setting fills, in the shape the documents store it. */
 export function fieldOf(setting, name, options = {}) {
   if (setting.becomes === B.GLOSSES) return options.glossField || 'Gloss'; // i18n-ignore: a stored field name
-  const field = setting.field || name;
+  const field = setting.field || baseOf(name);
   return setting.becomes === B.SPELLING ? orthographyKey(field) : field;
 }
 
@@ -90,7 +91,7 @@ export function withPresets(files, chosen = new Map()) {
         tier,
         parent: parent ? tierName(parent).name : null,
         association: !!parent && stereotypeOf(file, tier) === 'Symbolic_Association',
-        field: record.get(name),
+        field: record.get(baseOf(name)),
       };
     });
   });
@@ -124,7 +125,7 @@ export function withPresets(files, chosen = new Map()) {
       if (levels.size === 1 && level) {
         out.set(name, {
           becomes: FIELD_ON[level],
-          field: list.find((t) => t.field)?.field ?? name,
+          field: list.find((t) => t.field)?.field ?? baseOf(name),
         });
         changed = true;
       }

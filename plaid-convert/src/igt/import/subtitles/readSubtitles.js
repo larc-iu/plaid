@@ -34,10 +34,9 @@
 // left to the build, which rules on them as for any .eaf.
 //
 // SPEAKERS. Cues with a speaker go on a tier "Subtitles@Speaker", the others
-// on "Subtitles", so the build reads the speaker the way it reads an .eaf
-// participant.
+// on "Subtitles", so the build reads the speaker by the one name rule
+// (settings.js tierName).
 
-import { baseTierName } from '../elan/readEaf.js';
 import { FormatError, message } from '../../../messages.js';
 
 /** A subtitle file refused as it is read. */
@@ -234,8 +233,7 @@ export function readSubtitles(text, fileName = 'file.srt') {
     if (!tiers.has(id)) {
       tiers.set(id, {
         id,
-        participant: cue.speaker,
-        baseName: baseTierName(id, cue.speaker),
+        participant: '',
         annotator: '',
         typeRef: TYPE,
         parentRef: null,
@@ -268,7 +266,7 @@ export function readSubtitles(text, fileName = 'file.srt') {
     linguisticTypes: { ...LINGUISTIC_TYPES },
     tiers: [...tiers.values()],
     warnings,
-    // A cue is a sentence (table.js structuralOf).
+    // A cue is a sentence (settings.js withPresets).
     subtitles: true,
   };
 }

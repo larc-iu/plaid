@@ -48,7 +48,9 @@ const WHY = {
 };
 
 const GRID = 'grid grid-cols-[var(--names)_minmax(var(--track),1fr)_9rem]';
-const STUCK = 'sticky z-10 bg-inherit';
+// The columns of names and settings stay in view over the scrolled track,
+// on the drawing's own ground, so nothing drawn shows through them.
+const STUCK = 'sticky z-10 bg-[#f7f7f7]';
 
 // The file's tiers in tree order, each with its depth.
 const treeOf = (file) => {

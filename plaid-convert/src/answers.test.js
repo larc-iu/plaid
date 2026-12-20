@@ -164,11 +164,20 @@ group('answers the screens cannot give', () => {
   });
 });
 
+group('two annotation files of one name', () => {
+  it('are refused before converting, so the second never replaces the first (L4)', async () => {
+    const [file] = ALL().eaf;
+    await expect(
+      describe([file, { ...file }], { from: 'eaf', choices: answered('eaf', {}) }),
+    ).rejects.toThrow(/Two annotation files are named/);
+  });
+});
+
 group('names core refuses', () => {
   for (const [what, choices] of [
     ['an invisible project name', { name: { value: '​' } }],
     ['a project name past 500 characters', { name: { value: 'x'.repeat(501) } }],
-    ['a field name past 500 characters', { fieldNames: { value: { ft: 'f'.repeat(600) } } }],
+    ['a field name past 500 characters', { fieldNames: { value: { 'ft@': 'f'.repeat(600) } } }],
   ]) {
     it(`says ${what} before converting`, async () => {
       const d = await describe(ALL().eaf, { from: 'eaf', choices: answered('eaf', choices) });

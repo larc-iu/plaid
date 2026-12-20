@@ -182,27 +182,17 @@ export function sentencesOf(file, tierIds) {
   return [...timed, ...untimed];
 }
 
-// The first index of `placed` whose middle is at or after `ms`.
-function firstFrom(placed, ms) {
-  let lo = 0;
-  let hi = placed.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (placed[mid].mid < ms) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
 /**
  * The stretch of `sentence` (one of sentencesOf's): `{begin, end, tiers}`,
  * `tiers` by tier id, each a list of `{id, value, from, to}`, `from` and `to`
- * where it starts and ends along the stretch, 0 to 1. An annotation is in
- * the stretch when the middle of its span is.
+ * where it starts and ends along the stretch, 0 to 1, cut to it. An
+ * annotation is in the stretch when any of its span is, a point when it
+ * falls in it, ends included.
  */
 export function stretchOf(file, sentence) {
   const index = indexOf(file);
-  const tiers = {};
+  // By tier id, which may be any word, `constructor` too.
+  const tiers = Object.create(null);
   const put = (tier, a, from, to) => {
     (tiers[tier] ??= []).push({
       id: a.id,
@@ -214,10 +204,10 @@ export function stretchOf(file, sentence) {
   const { begin, end } = sentence;
   if (begin != null && end != null && end > begin) {
     const w = end - begin;
-    for (let i = firstFrom(index.placed, begin); i < index.placed.length; i += 1) {
-      const p = index.placed[i];
-      if (p.mid >= end) break;
-      put(p.tier, p.a, (p.span[0] - begin) / w, (p.span[1] - begin) / w);
+    for (const p of index.placed) {
+      const [from, to] = p.span;
+      const inside = from === to ? from >= begin && from <= end : from < end && to > begin;
+      if (inside) put(p.tier, p.a, (from - begin) / w, (to - begin) / w);
     }
     return { begin, end, tiers };
   }

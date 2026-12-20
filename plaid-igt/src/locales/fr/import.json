@@ -408,5 +408,11 @@
   "{line}, in {files}": "{line}, dans {files}",
   "{part}.": "{part}.",
   "under a tier left out": "sous un tier non importé",
-  "all {n}": "les {n}"
+  "all {n}": "les {n}",
+  "Working out the import": "Calcul de l’importation",
+  "{n, plural, one {# is its word again, not imported as a morpheme} other {# are their word again, not imported as morphemes}}": "{n, plural, one {# répète son mot, non importé comme morphème} other {# répètent leur mot, non importés comme morphèmes}}",
+  "{n} joined into {m, plural, one {# field} other {# fields}}": "{n} réunies dans {m, plural, one {# champ} other {# champs}}",
+  "Another file of this name is in the upload.": "Un autre fichier de ce nom fait partie de l’envoi.",
+  "The header property {name} is longer than {max, number} characters and is not imported.": "La propriété d’en-tête {name} dépasse {max, number} caractères et n’est pas importée.",
+  "Two annotation files are named {names}. Rename one to convert both.": "Deux fichiers d’annotation sont nommés {names}. Renommez-en un pour convertir les deux."
 }

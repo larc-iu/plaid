@@ -13,14 +13,15 @@ import { makeCpIndexer, cutsAWord, composeOnEdges, placingSpelling } from '../al
 import { exactly, foldedSurfaces, formsOf, SPACES, textFromPieces } from './sentenceText.js';
 import { inOrder, outcomesOf } from './outcomes.js';
 import { sourceOf } from './place.js';
-import { BECOMES as B, KIND, fieldOf, tierName } from './settings.js';
-import { markedTypeOf, mixesTracks, readMorphForm, trackSpeaker } from './buildDocuments.js';
-import { readAffixMarkers } from '../../domain/affixMarkers.js';
+import { BECOMES as B, KIND, baseOf, fieldOf, tierName } from './settings.js';
 import {
-  ELAN_FIELD_NAMES_PROPERTY,
-  ELAN_PLACEHOLDER_TIMES_PROPERTY,
-  ELAN_NO_WORDS_PROPERTY,
-} from '../../domain/elanFieldNames.js';
+  INTERNAL_PROPERTIES,
+  markedTypeOf,
+  mixesTracks,
+  readMorphForm,
+  trackSpeaker,
+} from './buildDocuments.js';
+import { readAffixMarkers } from '../../domain/affixMarkers.js';
 import { DEFAULT_IGNORED_TOKENS, MEDIA_FILE_FIELD } from '../../domain/igtConfig.js';
 import { tokenizeText } from '../../utils/tokenizationUtils.js';
 import { byCodePoint } from '../../view/order.js';
@@ -29,6 +30,7 @@ import { keepTimeRule } from '../../domain/alignmentTimes.js';
 import { message } from '../../../messages.js';
 import { CHANGE, change } from './changes.js';
 import { namedFiles } from './counts.js';
+import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 
 /** EAF milliseconds → Plaid seconds. */
 const toSeconds = (ms) => Math.round(ms) / 1000;
@@ -83,7 +85,7 @@ export function writeDocuments(files, outcomes, settings, options = {}) {
       const setting = settings.get(name);
       const scope = setting && SCOPE[KIND[setting.becomes]?.to];
       if (!scope) continue;
-      if (setting.becomes === B.SPELLING) schema.orthographies.add(setting.field || name);
+      if (setting.becomes === B.SPELLING) schema.orthographies.add(setting.field || baseOf(name));
       else if (setting.becomes !== B.MORPH_TYPE) {
         const field = fieldOf(setting, name, options);
         if (!schema.fields.has(`${scope}:${field}`))
@@ -196,7 +198,7 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
       if (SCOPE[o.to] && ![B.SPELLING, B.MORPH_TYPE].includes(settingOf(o).becomes))
         schema.fields.set(`${SCOPE[o.to]}:${name}`, { name, scope: SCOPE[o.to] });
       if (settingOf(o).becomes === B.SPELLING)
-        schema.orthographies.add(settingOf(o).field || o.name);
+        schema.orthographies.add(settingOf(o).field || baseOf(o.name));
     }
     return into;
   };
@@ -244,7 +246,7 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
   let untimed = 0;
   pieces.forEach((p, si) => {
     const fields = Object.create(null);
-    const kept = settingOf(p.o).field || p.o.name;
+    const kept = settingOf(p.o).field || baseOf(p.o.name);
     if (p.o.text === 'words' && lineOf(p.ann)) {
       fields[kept] = String(p.ann.value).trim();
       schema.fields.set(`Sentence:${kept}`, { name: kept, scope: 'Sentence' });
@@ -377,7 +379,20 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
   const metadata = Object.create(null);
   if (options.keepProperties !== false) {
     for (const [key, value] of Object.entries(eaf.properties || {})) {
-      if (key !== 'documentName' && !INTERNAL_PROPERTIES.has(key) && value) metadata[key] = value;
+      if (key === 'documentName' || INTERNAL_PROPERTIES.has(key) || !value) continue;
+      // One longer than core keeps is counted and left out, never a stop.
+      if (String(value).length > METADATA_STRING_LENGTH) {
+        docWarnings.push(
+          change(
+            message(
+              'The header property {name} is longer than {max, number} characters and is not imported.',
+              { name: key, max: METADATA_STRING_LENGTH },
+            ),
+            CHANGE.TOO_LONG,
+            { n: 1, names: [key] },
+          ),
+        );
+      } else metadata[key] = value;
     }
   }
   joined(
@@ -438,8 +453,8 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
  * (`source`). The aligned ones go by start time. An unaligned one follows
  * the aligned utterance whose start slot comes last before its own in
  * TIME_ORDER, and one with no such utterance leads. One with no slot at all
- * comes last. Ties keep file order. As buildDocuments.js orderUtterances,
- * read on `source` so a sentence of reference annotations is in time too.
+ * comes last. Ties keep file order. Read on `source`, so a sentence of
+ * reference annotations is in time too.
  */
 function orderUtterances(utterances) {
   const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
@@ -469,17 +484,7 @@ function orderUtterances(utterances) {
   ];
 }
 
-// ---- Copied from buildDocuments.js, which E7 deletes, unchanged ------------
-
-// HEADER properties ELAN maintains for itself, and the exporter's records.
-const INTERNAL_PROPERTIES = new Set([
-  'lastUsedAnnotationId',
-  'lastUsedAnnotation',
-  'URN',
-  ELAN_FIELD_NAMES_PROPERTY,
-  ELAN_PLACEHOLDER_TIMES_PROPERTY,
-  ELAN_NO_WORDS_PROPERTY,
-]);
+// ---- The recordings of a file ----------------------------------------------
 
 /**
  * The recordings of one file as the import uploads them: `mediaTracks`
@@ -564,7 +569,7 @@ function documentMedia(eaf, mediaByFile, mediaTracks, warnings) {
       name: (mediaFile && own?.name) || null,
     };
   }
-  const participants = eaf.tiers.map((t) => t.participant);
+  const participants = eaf.tiers.map((t) => tierName(t).speaker);
   return {
     mediaFile: null,
     mediaTracks: chosen.map((t) => ({

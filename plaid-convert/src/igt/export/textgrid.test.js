@@ -255,7 +255,8 @@ describe('buildTextGrid', () => {
         mint,
       });
       const roles = review.choices.roles;
-      const item = roles.items.find((i) => i.label === 'Translation [en]');
+      // One speaker's tiers are on the row of their name with no speaker.
+      const item = roles.items.find((i) => i.label === `Translation [en]${speaker ? '@' : ''}`);
       expect(item.about.speakers).toEqual(speaker ? [speaker] : []);
       expect(roles.value[item.key]).toBe('onSentence');
       expect(JSON.stringify(reads)).toContain('Translation [en]');

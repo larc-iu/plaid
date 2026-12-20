@@ -1,5 +1,5 @@
-// A sentence's text and where its words lie in it. Shared by the build of
-// buildDocuments.js and the build from outcomes (writeDocuments.js). Pure.
+// A sentence's text and where its words lie in it, for the build from
+// outcomes (writeDocuments.js). Pure.
 
 import { alignSurfaces, cutsAWord, placingSpelling } from '../align.js';
 import { joinPhrase } from '../flex/flextextParser.js';

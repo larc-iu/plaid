@@ -10,7 +10,7 @@ import { cn } from '@ui/lib/utils';
 import { listOf, msg, t } from '@ui/lib/i18n.js';
 import { BECOMES, KIND, NAMED } from '@/import/elan/settings';
 import { BY } from '@/import/elan/tableTurn';
-import { namedFiles } from '@/import/elan/counts';
+import { namedFiles, rowLine } from '@/import/elan/counts';
 import { SetByAssistant } from './ElanAssistant.jsx';
 import { ALL_BECOMES, becomesLabel } from './becomesLabels.js';
 
@@ -32,51 +32,66 @@ const NOT_IMPORTED = {
     morpheme: msg('{n} not imported: only in another speaker’s morpheme'),
   },
 };
-const notImportedText = (why, level, n) =>
-  why === 'tooLong'
-    ? t('{n} not imported: too long for a field', { n })
-    : t(NOT_IMPORTED[why][level ?? 'sentence'], { n });
-
-// The reasons said on a row, in this order (outcomes.js REASONS).
-const SAID = ['noUnit', 'over', 'otherSpeaker', 'tooLong'];
+const notImportedText = (why, level, n) => {
+  if (why === 'tooLong') return t('{n} not imported: too long for a field', { n });
+  if (why === 'sameAsWord')
+    return t(
+      '{n, plural, one {# is its word again, not imported as a morpheme} other {# are their word again, not imported as morphemes}}',
+      { n },
+    );
+  return t(NOT_IMPORTED[why][level ?? 'sentence'], { n });
+};
 
 /**
  * What a row's setting does, from its tally (counts.js): how many imported,
  * how many not and why, each with its files where only some have it, and a
  * Show one for the first of each.
  */
-const RowLine = ({ setting, c, total, onShow }) => {
+const RowLine = ({ setting, c, total, busy, onShow }) => {
   if (!c || !c.annotations) return null;
   const level = setting ? KIND[setting.becomes]?.needs : null;
   const filesOf = (list) =>
     total > 1 && list?.length && list.length < c.files.length ? namedFiles(list) : null;
+  const line = rowLine(c, setting);
   const parts = [];
   if (!setting) {
-    parts.push({ text: t('{n, plural, one {# value} other {# values}}', { n: c.annotations }) });
+    parts.push({ text: t('{n, plural, one {# value} other {# values}}', { n: line.values }) });
   } else if (setting.becomes === BECOMES.OUT) {
     parts.push({ text: t('{n} left out', { n: c.why.leftOut ?? 0 }) });
   } else {
-    parts.push({ text: t('{n} imported', { n: c.imported }) });
+    parts.push({ text: t('{n} imported', { n: line.imported }) });
     if (c.fromWords) {
       parts.push({
         text: t('{n} made from their words, the line kept as a field', { n: c.fromWords }),
         show: c.firstFromWords,
       });
     }
-    for (const why of SAID) {
-      if (!c.why[why]) continue;
-      const files = filesOf(c.whyFiles[why]);
+    if (c.joined) {
+      parts.push({
+        text: t('{n} joined into {m, plural, one {# field} other {# fields}}', {
+          n: c.joined,
+          m: c.joinedInto.size,
+        }),
+        show: c.firstJoined,
+      });
+    }
+    for (const { why, n, files: whyFiles, first } of line.notImported) {
+      const files = filesOf(whyFiles);
       parts.push({
         text: files
-          ? t('{line}, in {files}', { line: notImportedText(why, level, c.why[why]), files })
-          : notImportedText(why, level, c.why[why]),
-        show: c.first[why],
+          ? t('{line}, in {files}', { line: notImportedText(why, level, n), files })
+          : notImportedText(why, level, n),
+        show: first,
         why,
       });
     }
   }
   return (
-    <p className="text-[11px] leading-snug text-muted-foreground" data-row-line>
+    <p
+      className={cn('text-[11px] leading-snug text-muted-foreground', busy && 'opacity-50')}
+      data-row-line
+      aria-busy={busy || undefined}
+    >
       {parts.map((p, i) => (
         <span key={i} data-why={p.why}>
           {i > 0 && ' '}
@@ -99,7 +114,7 @@ const RowLine = ({ setting, c, total, onShow }) => {
   );
 };
 
-const Row = ({ n, setting, by, c, total, fields, disabled, onSet, onShow }) => {
+const Row = ({ n, setting, by, c, total, fields, disabled, busy, onSet, onShow }) => {
   const listId = useId();
   const open = !setting;
   const named = setting && NAMED.has(setting.becomes);
@@ -122,13 +137,13 @@ const Row = ({ n, setting, by, c, total, fields, disabled, onSet, onShow }) => {
       </div>
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate font-text" dir="auto" title={n.examples.join(' · ')}>
-          {n.examples[0] ?? (
+          {(n.examples.length ? n.examples.slice(0, 2).join(' · ') : null) ?? (
             <span className="text-[11px] text-muted-foreground">
               {n.annotations ? t('Empty annotations') : t('No annotations')}
             </span>
           )}
         </span>
-        <RowLine setting={setting} c={c} total={total} onShow={onShow} />
+        <RowLine setting={setting} c={c} total={total} busy={busy} onShow={onShow} />
       </div>
       <div className="text-[11px] tabular-nums text-muted-foreground max-md:hidden">
         {total > 1 && (
@@ -218,6 +233,7 @@ const SCOPE_OF = {
  * @param counts  countsOf(outcomes).byName, or null while nothing is built
  * @param total  how many files the batch has
  * @param options  the project's `fields` by scope and `entryFields`
+ * @param busy  whether the counts are behind the settings, worked out anew
  */
 export const ElanTiers = ({
   summary,
@@ -228,6 +244,7 @@ export const ElanTiers = ({
   total,
   options,
   disabled,
+  busy = false,
   onSet,
   onShow,
 }) => {
@@ -257,6 +274,7 @@ export const ElanTiers = ({
             : (options.fields?.[SCOPE_OF[s?.becomes]] ?? [])
         }
         disabled={disabled}
+        busy={busy}
         onSet={onSet}
         onShow={onShow}
       />

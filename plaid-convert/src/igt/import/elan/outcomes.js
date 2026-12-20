@@ -14,7 +14,9 @@
 //     text: sentences only, 'line' (its own value) or 'words' (made of its
 //           words, its own value kept as a field),
 //     ownTimes: words and morphemes only, whether it had times of its own,
-//           which are not kept }
+//           which are not kept,
+//     field, joined: field values only, the field it fills and how many
+//           values of that unit fill it, joined into one }
 
 import { BECOMES as B, KIND, fieldOf, tierName } from './settings.js';
 import { linkParents, placeAmong, timesOf } from './place.js';
@@ -84,6 +86,10 @@ export const outcomesOf = (files, settings, options = {}) =>
 /** The outcomes of one file, which depend on that file and the settings alone. */
 export function outcomesOfFile(file, settings, options = {}) {
   const tiers = file.tiers.map((tier) => ({ tier, ...tierName(tier) }));
+  // Where two or more tiers set to Sentences in the file have no speaker,
+  // each one's sentences are its own: the tier's name is their speaker.
+  const bare = tiers.filter((t) => !t.speaker && settings.get(t.name)?.becomes === B.SENTENCES);
+  if (bare.length > 1) for (const t of bare) t.speaker = t.name;
   const byId = new Map();
   const tierOf = new Map();
   for (const t of tiers) {
@@ -237,12 +243,12 @@ export function outcomesOfFile(file, settings, options = {}) {
       const { name } = tierOf.get(a);
       add(fields, fieldOf(settings.get(name), name, options), a);
     }
-    for (const values of fields.values()) {
+    for (const [field, values] of fields) {
       const length = values.reduce((n, a) => n + String(a.value).trim().length + 1, -1);
       for (const a of values) {
         const { to } = KIND[settings.get(tierOf.get(a).name).becomes];
         if (length > METADATA_STRING_LENGTH) decide(a, null, { why: 'tooLong' });
-        else decide(a, to, { unit: unit === file ? null : unit.id });
+        else decide(a, to, { unit: unit === file ? null : unit.id, field, joined: values.length });
       }
     }
   }

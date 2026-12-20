@@ -187,7 +187,11 @@ const wait = async (ok) => {
 const SPINE = { utt: 'sentences', wd: 'words', mb: 'morphemes' };
 // The files chosen and read, then Next, and the tiers of `pick` set as a
 // person sets them.
-const open = async (files = [new File([eaf()], 'a.eaf')], { pick = SPINE } = {}) => {
+// With `atFiles`, it stops on the files read, before Next.
+const open = async (
+  files = [new File([eaf()], 'a.eaf')],
+  { pick = SPINE, atFiles = false } = {},
+) => {
   view = await renderComponent(
     <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
       <Routes>
@@ -202,6 +206,7 @@ const open = async (files = [new File([eaf()], 'a.eaf')], { pick = SPINE } = {})
     input.dispatchEvent(new Event('change', { bubbles: true }));
     for (let i = 0; i < 50 && !text().includes(files[0].name); i += 1) await settle();
   });
+  if (atFiles) return;
   await press('Next');
   await wait(() => !!becomes('utt'));
   for (const [tier, value] of Object.entries(pick)) {
@@ -372,5 +377,15 @@ describe('the ELAN import with an assistant', () => {
     expect(becomes('utt').value).toBe('');
     expect(marked()).toEqual([]);
     expect(text()).toContain('Stopped. Nothing set.');
+  });
+
+  it('reads the first of two files of one name in an upload and says why the other is not read (L4)', async () => {
+    await open([new File([eaf()], 'a.eaf'), new File([eaf()], 'a.eaf')], { atFiles: true });
+    expect(text()).toContain('Another file of this name is in the upload.');
+    await press('Next');
+    await wait(() => !!becomes('utt'));
+    for (const [tier, value] of Object.entries(SPINE)) await onSelect(becomes(tier), value);
+    await wait(() => !!importButton() && !importButton().disabled);
+    expect(importButton().textContent).toContain('Import 1 document');
   });
 });

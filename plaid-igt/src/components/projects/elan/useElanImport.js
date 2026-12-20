@@ -8,6 +8,7 @@ import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import {
   BECOMES,
   NAMED,
+  baseOf,
   leaveOutRest,
   tierName,
   tierSummary,
@@ -25,6 +26,7 @@ import {
 import { matchMediaFiles } from '@/import/elan/buildDocuments';
 import { readyRecordings } from '@/utils/readyRecordings';
 import { messageOf } from '../../../../../plaid-convert/src/messages.js';
+import { t } from '@ui/lib/i18n.js';
 
 // The settings of the names in `file`, as a key that changes only when one
 // of them does.
@@ -45,6 +47,20 @@ const writeOf = (files, outcomes, settings, options) => {
     return null;
   }
 };
+
+/**
+ * The build of `files` under `settings` as the screen makes it: each file's
+ * outcomes (`outcomesOf`, by default outcomesOfFile), then the documents
+ * written from them all with `options` (writeDocuments'), or null where
+ * that fails. The same code the converter's buildFromOutcomes runs.
+ */
+export function buildOf(files, settings, options, outcomesOf = null) {
+  const of =
+    outcomesOf ?? ((file, s) => outcomesOfFile(file, s, { glossField: options.glossField }));
+  const lists = files.map((f) => of(f, settings));
+  if (lists.some((l) => !l)) return null;
+  return writeOf(files, lists.flat(), settings, options);
+}
 
 /**
  * @param options  `{fields, entryFields, glossField}` of the project, read once
@@ -100,9 +116,7 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
   const settled = useDeferredValue(settings);
   const build = useMemo(() => {
     if (!files.length) return null;
-    const lists = files.map((f) => outcomesOf(f, settled));
-    if (lists.some((l) => !l)) return null;
-    return writeOf(files, lists.flat(), settled, writeOptions);
+    return buildOf(files, settled, writeOptions, outcomesOf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files, settled, media, recordMediaName, keepProperties, ignoredTokens, glossField]);
 
@@ -143,6 +157,12 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
     }
     const parsed = [];
     for (const file of eafs) {
+      // A document is known by its file's name: of two of one name in one
+      // upload, the first is read.
+      if (parsed.some((p) => p.fileName === file.name)) {
+        unread.push({ name: file.name, why: t('Another file of this name is in the upload.') });
+        continue;
+      }
       try {
         parsed.push(await readAnnotationFile(file));
       } catch (e) {
@@ -195,7 +215,7 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
     /** A person's setting of a name, `{becomes, field}`. */
     setName: (name, value) => {
       const field = NAMED.has(value.becomes)
-        ? (value.field ?? settings.get(name)?.field ?? name)
+        ? (value.field ?? settings.get(name)?.field ?? baseOf(name))
         : undefined;
       setChosen((m) =>
         new Map(m).set(name, {

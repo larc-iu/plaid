@@ -57,8 +57,7 @@ const firstAbove = (list, keyOf, at, orEqual = false) => {
 };
 
 // One set of units read for placing: sorted by start, the largest end so
-// far at each, their midpoints sorted, and the first unit on each pair of
-// times, in file order.
+// far at each, their midpoints sorted, and the units on each pair of times.
 function indexed(units) {
   const sorted = units.map((u, i) => ({ ...u, i })).sort((x, y) => x.begin - y.begin || x.i - y.i);
   const maxEnd = [];
@@ -68,34 +67,39 @@ function indexed(units) {
   const exact = new Map();
   for (const u of units) {
     const key = `${u.begin}\u0000${u.end}`;
-    if (!exact.has(key)) exact.set(key, u);
+    exact.set(key, [...(exact.get(key) ?? []), u]);
   }
   return { sorted, maxEnd, mids, exact };
 }
 
 // The unit of `ix` a value with times `a` goes to, `{unit}`, or `{why}`:
 // on its very times, else over two or more units' midpoints, else the
-// shortest unit holding its instant, then the earliest start, then the
-// first in the file's tier order (edge ruling 3). `held`: whether a unit
-// takes it on its times or holds its instant, with no test for `over`.
+// shortest unit holding its instant, then the earliest start (edge ruling
+// 3). Two or more units on the same times that would take it are a tie,
+// and it belongs to none of them: `over`, with `tie` set. `held`: whether
+// a unit takes it on its times or holds its instant, with no test for
+// `over`.
 function find(ix, a, held = false) {
-  const on = ix.exact.get(`${a.begin}\u0000${a.end}`);
-  if (on) return { unit: on.ann };
+  const on = ix.exact.get(`${a.begin}\u0000${a.end}`) ?? [];
+  if (on.length > 1) return { why: 'over', tie: true };
+  if (on.length) return { unit: on[0].ann };
   const midsIn = firstAbove(ix.mids, (m) => m, a.end) - firstAbove(ix.mids, (m) => m, a.begin);
   if (midsIn > 1 && !held) return { why: 'over' };
   const at = instantOf(a);
   let best = null;
-  const better = (u) =>
-    !best ||
-    u.end - u.begin < best.end - best.begin ||
-    (u.end - u.begin === best.end - best.begin &&
-      (u.begin < best.begin || (u.begin === best.begin && u.i < best.i)));
+  let tied = false;
   // Units starting before the instant, back while one may still reach it.
   for (let k = firstAbove(ix.sorted, (u) => u.begin, at, true) - 1; k >= 0; k -= 1) {
     if (ix.maxEnd[k] < at) break;
     const u = ix.sorted[k];
-    if (holds(u, at) && better(u)) best = u;
+    if (!holds(u, at)) continue;
+    const longer = best ? u.end - u.begin - (best.end - best.begin) : -1;
+    if (longer < 0 || (longer === 0 && u.begin < best.begin)) {
+      best = u;
+      tied = false;
+    } else if (longer === 0 && u.begin === best.begin) tied = true;
   }
+  if (tied) return { why: 'over', tie: true };
   return best ? { unit: best.ann } : { why: 'noUnit' };
 }
 
@@ -105,12 +109,13 @@ function find(ix, a, held = false) {
  * and its speaker to `{unit}` (the unit's annotation) or `{why}`:
  * - Where the value's speaker has units here, only theirs count. Otherwise
  *   every speaker's do (rule P).
- * - On the very times of a counted unit: that unit (the first in file
- *   order).
+ * - On the very times of a counted unit: that unit.
  * - Holding the midpoints of two or more counted units: `over` (rule A),
  *   the units counted one by one, two on the same times as two.
  * - Else the counted unit holding its midpoint, the shortest, the earliest
- *   on a tie, then the first in tier order (rule M).
+ *   on a tie (rule M).
+ * - Two or more counted units of the same times that would take it, on
+ *   its very times or holding its midpoint: `over`, in none of them.
  * - None: `otherSpeaker` where another speaker's unit is on its very times
  *   or holds its midpoint (over or not), else `noUnit`. A value with no
  *   times: `noUnit`.
@@ -131,7 +136,8 @@ export function placeAmong(units) {
     const ix = of(speaker);
     const found = find(ix, a);
     if (found.unit || found.why === 'over' || ix === all) return found;
-    return find(all, a, true).unit ? { why: 'otherSpeaker' } : found;
+    const other = find(all, a, true);
+    return other.unit || other.tie ? { why: 'otherSpeaker' } : found;
   };
 }
 

@@ -7,7 +7,7 @@
 // (import/elan/outcomes.js, useElanImport).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, RefreshCw, Square } from 'lucide-react';
+import { ChevronDown, ChevronRight, Loader2, RefreshCw, Square } from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider.jsx';
 import { Button } from '@ui/components/ui/button';
@@ -540,6 +540,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               total={tbl.files.length}
               options={options}
               disabled={!editable}
+              busy={tbl.building}
               onSet={onSet}
               onShow={showOutcome}
             />
@@ -622,7 +623,15 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
             <h2 id="import-card" className={TYPE.card}>
               {t('Import')}
             </h2>
-            <p className="text-sm text-muted-foreground">{elanCounts(tbl.build)}</p>
+            <p className="text-sm text-muted-foreground" aria-busy={tbl.building || undefined}>
+              {tbl.building && (
+                <span className="me-1.5 inline-flex items-center gap-1" data-building>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                  {t('Working out the import')}
+                </span>
+              )}
+              <span className={cn(tbl.building && 'opacity-50')}>{elanCounts(tbl.build)}</span>
+            </p>
             {tbl.unchosen.length > 0 && (
               <p className="mt-2 text-sm">
                 <button

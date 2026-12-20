@@ -641,7 +641,7 @@ export const lexiconTsv = (name = 'lake-lexicon.tsv') =>
  * it to. A subtitle file's cues are its sentences.
  */
 export const ANSWERS = Object.freeze({
-  eaf: { roles: { value: { A: 'sentences', wd: 'words', mb: 'morphemes' } } },
+  eaf: { roles: { value: { A: 'sentences', 'wd@': 'words', 'mb@': 'morphemes' } } },
   textgrid: { roles: { value: { utterance: 'sentences', translation: 'onSentence' } } },
 });
 

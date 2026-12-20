@@ -12,11 +12,13 @@ import {
   sentenceSpeaker,
 } from '../domain/sentenceSegments.js';
 import {
+  readElanFieldNames,
   ELAN_FIELD_NAMES_PROPERTY,
   ELAN_PLACEHOLDER_TIMES_PROPERTY,
   ELAN_NO_WORDS_PROPERTY,
 } from '../domain/elanFieldNames.js';
 import { readEaf } from '../import/elan/readEaf.js';
+import { baseOf, tierName } from '../import/elan/settings.js';
 import { readMorphForm } from '../import/elan/buildDocuments.js';
 import {
   makeFixtureDoc,
@@ -25,6 +27,20 @@ import {
   makeAlignmentToken,
 } from './testFixtures.js';
 import { english } from '../../../test/english.js';
+
+// The field each tier read back fills: its row's name less the "@", or
+// the field our own record of field names gives that, as the import's
+// presets name a field (settings.js withPresets), by tier id.
+const fieldsBack = (xml) => {
+  const file = readEaf(xml, 'x.eaf');
+  const record = readElanFieldNames(file.properties[ELAN_FIELD_NAMES_PROPERTY]);
+  return new Map(
+    file.tiers.map((t) => {
+      const base = baseOf(tierName(t).name);
+      return [t.id, record.get(base) ?? base];
+    }),
+  );
+};
 
 // What these give is read in English (test/english.js).
 const buildEafDocument = (...args) => english(buildEafDocumentSaid(...args));
@@ -746,8 +762,7 @@ describe('fields that share a name across scopes', () => {
     const dom = parse(xml);
     expect(valuesOf(tierNamed(dom, 'Gloss (morpheme)@Ana'))).toEqual(['dog', 'PL']);
     expect(fieldNamesOf(dom)).toEqual({ 'Gloss (morpheme)': 'Gloss' });
-    const tier = readEaf(xml, 'x.eaf').tiers.find((t) => t.id === 'Gloss (morpheme)@Ana');
-    expect(tier.baseName).toBe('Gloss');
+    expect(fieldsBack(xml).get('Gloss (morpheme)@Ana')).toBe('Gloss');
   });
 
   it('keeps a field name with "@" whole in a document with no speaker', () => {
@@ -767,7 +782,7 @@ describe('fields that share a name across scopes', () => {
     const xml = buildEafDocument(doc, opts, CONTEXT);
     const dom = parse(xml);
     expect(tierNamed(dom, 'Gloss@en').getAttribute('PARTICIPANT')).toBeNull();
-    const byId = new Map(readEaf(xml, 'x.eaf').tiers.map((t) => [t.id, t.baseName]));
+    const byId = fieldsBack(xml);
     expect(byId.get('Gloss@en')).toBe('Gloss@en');
     expect(byId.get('Gloss@en (morpheme)')).toBe('Gloss@en');
     expect(byId.get('Gloss')).toBe('Gloss');
@@ -781,8 +796,7 @@ describe('fields that share a name across scopes', () => {
     doc.alignmentTokens = [makeAlignmentToken('a1', 0, 14, 0.5, 2, 'Ana')];
     const opts = { ...SHARED, perSpeaker: true, wordFields: ['Gloss@en'], morphFields: [] };
     const xml = buildEafDocument(doc, opts, CONTEXT);
-    const tier = readEaf(xml, 'x.eaf').tiers.find((t) => t.id === 'Gloss@en@Ana');
-    expect(tier.baseName).toBe('Gloss@en');
+    expect(fieldsBack(xml).get('Gloss@en@Ana')).toBe('Gloss@en');
   });
 
   it('writes no field-name record when every tier is named for its field', () => {

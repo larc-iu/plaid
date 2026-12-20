@@ -7,6 +7,7 @@ import { readTextGrid } from './readTextGrid.js';
 import { buildFromOutcomes, writeDocuments } from './writeDocuments.js';
 import { outcomesOf } from './outcomes.js';
 import { BECOMES as B, withPresets } from './settings.js';
+import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { eafXml, settingsOf, sumsOf } from '../../../../test/elanOutcomes.js';
 import { buildEafDocument } from '../../export/elan.js';
 import { buildTextGrid } from '../../export/textgrid.js';
@@ -65,11 +66,11 @@ const TOOLBOX = [
   },
 ];
 const TOOLBOX_SET = settingsOf({
-  tx: B.SENTENCES,
-  ft: B.ON_SENTENCE,
-  wd: B.WORDS,
-  mb: B.MORPHEMES,
-  ge: B.GLOSSES,
+  'tx@': B.SENTENCES,
+  'ft@': B.ON_SENTENCE,
+  'wd@': B.WORDS,
+  'mb@': B.MORPHEMES,
+  'ge@': B.GLOSSES,
   title: B.ON_DOCUMENT,
 });
 
@@ -237,7 +238,11 @@ describe('our own exports read back on the build from outcomes', () => {
     );
     const files = [readEaf(xml, 'Cuento.eaf')];
     // The person sets the sentences, words and morphemes, the presets the rest.
-    const chosen = settingsOf({ Sentence: B.SENTENCES, Word: B.WORDS, Morph: B.MORPHEMES });
+    const chosen = settingsOf({
+      'Sentence@': B.SENTENCES,
+      'Word@': B.WORDS,
+      'Morph@': B.MORPHEMES,
+    });
     const settings = withPresets(files, chosen);
     const build = buildFromOutcomes(files, settings);
     const [doc] = build.documents;
@@ -282,5 +287,66 @@ describe('our own exports read back on the build from outcomes', () => {
     expect(d.sentences[0].fields.Translation).toBe('The dogs run.');
     expect(d.alignments.map((a) => [a.timeBegin, a.timeEnd])).toEqual([[1.25, 3.5]]);
     expect(sumsOf(files, build, settings)).toEqual([]);
+  });
+});
+
+describe('writeDocuments, as RP37 to RP40 found it', () => {
+  it('counts and leaves out a header property longer than core keeps, and imports the rest (L3)', () => {
+    const long = 'x'.repeat(METADATA_STRING_LENGTH + 1);
+    const xml = eafXml([{ id: 'tx', anns: [['s1', 'a', 0, 1000]] }]).replace(
+      '<HEADER TIME_UNITS="milliseconds"/>',
+      `<HEADER TIME_UNITS="milliseconds"><PROPERTY NAME="Notes">${long}</PROPERTY><PROPERTY NAME="Place">Kampala</PROPERTY></HEADER>`,
+    );
+    const files = [readEaf(xml, 'a.eaf')];
+    const build = buildFromOutcomes(files, settingsOf({ tx: B.SENTENCES }));
+    const [doc] = build.documents;
+    expect(doc.metadata.Notes).toBeUndefined();
+    expect(doc.metadata.Place).toBe('Kampala');
+    const said = doc.warnings.filter((w) => w.values?.change?.names?.includes('Notes'));
+    expect(said.map((w) => [w.values.change.kind, w.values.change.n])).toEqual([['tooLong', 1]]);
+  });
+
+  it('imports Ruuli’s tx and tx@A as two rows, each sentences of its own speaker (RP39 H3, RP40 H2)', () => {
+    const files = [
+      readEaf(
+        eafXml([
+          { id: 'tx', participant: 'GW106', anns: [['s1', 'first', 0, 1000]] },
+          { id: 'tx@A', participant: 'GW106', anns: [['s2', 'second', 1000, 2000]] },
+        ]),
+        'r.eaf',
+      ),
+    ];
+    const build = buildFromOutcomes(files, settingsOf({ tx: B.SENTENCES, 'tx@': B.SENTENCES }));
+    const [doc] = build.documents;
+    expect(doc.body).toBe('first\nsecond');
+    expect(doc.alignments.map((x) => x.speaker)).toEqual(['GW106', 'A']);
+  });
+
+  it('keeps Kamas’s mb and mb@PKZ apart, so each row has its own setting (RP38 H1)', () => {
+    const files = [
+      readEaf(
+        eafXml(
+          [
+            { id: 'tx@PKZ', anns: [['s1', 'a b', 0, 1000]] },
+            {
+              id: 'mb@PKZ',
+              type: 'incl',
+              parent: 'tx@PKZ',
+              anns: [['m1', 'a-', 0, 500]],
+            },
+            { id: 'mb', participant: 'PKZ', type: 'incl', anns: [['n1', 'other', 500, 1000]] },
+          ],
+          { incl: 'Included_In' },
+        ),
+        'k.eaf',
+      ),
+    ];
+    const build = buildFromOutcomes(
+      files,
+      settingsOf({ 'tx@': B.SENTENCES, 'mb@': B.OUT, mb: B.ON_SENTENCE }),
+    );
+    const of = (id) => build.outcomes.find((o) => o.ann === id);
+    expect([of('m1').name, of('m1').why]).toEqual(['mb@', 'leftOut']);
+    expect([of('n1').name, of('n1').to, of('n1').speaker]).toEqual(['mb', 'sentenceField', 'PKZ']);
   });
 });

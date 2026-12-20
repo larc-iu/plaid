@@ -17,11 +17,11 @@
 // An interval with no text is the gap between annotations and is not read.
 // A point tier (TextTier) comes in with each point an annotation of no
 // length, `points` on the tier: a value on the sentence, word or morpheme
-// it falls in, once that is set (table.js).
+// it falls in, once that is set.
 //
-// SPEAKERS. A tier named "base@speaker" has that speaker, by the one fixed
-// rule the .eaf reader keeps too (readEaf.js speakerOfName), which is also
-// how the TextGrid export names a speaker's tiers.
+// SPEAKERS. A tier named "base@speaker" has that speaker, by the one name
+// rule (settings.js tierName), which is also how the TextGrid export names
+// a speaker's tiers.
 
 import { EafError, speakerOfName } from './readEaf.js';
 import { decodeText } from '../../../ui/lib/textFile.js';
@@ -190,7 +190,7 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
           });
         } else {
           // A point is an interval of no length (RP15 H2): offered as a value
-          // on the sentence, word or morpheme it falls in (table.js).
+          // on the sentence, word or morpheme it falls in.
           const at = next(
             'n',
             msg('{file} is not a TextGrid Plaid can read: a point time is missing.'),
@@ -207,10 +207,7 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
       }
       tiers.push({
         id,
-        participant,
-        baseName: own,
         points: kind !== 'IntervalTier',
-        nameSpeaker: participant ? { speaker: participant, base: own } : null,
         intervals: intervals.filter((iv) => iv.value.trim() !== ''),
       });
     }
@@ -230,21 +227,16 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
         .replace(/\.textgrid$/i, '') || 'Imported text', // i18n-ignore: a document name, stored
     properties: {},
     media: [],
-    // A TextGrid's tiers are all top tiers. The times inside them are read
-    // once a tier is set (table.js insideTimesOf).
+    // A TextGrid's tiers are all top tiers, placed by their times.
     textGrid: true,
     linguisticTypes: { ...LINGUISTIC_TYPES },
     tiers: tiers.map((tier) => ({
       id: tier.id,
-      participant: tier.participant,
-      baseName: tier.baseName,
+      participant: '',
       annotator: '',
       typeRef: TYPE_TOP,
       parentRef: null,
       ...(tier.points ? { points: true } : {}),
-      // A speaker its name gave, which a person may turn off (table.js
-      // setSpeakerFromName).
-      ...(tier.nameSpeaker ? { nameSpeaker: tier.nameSpeaker } : {}),
       annotations: tier.intervals.map((iv) => ({
         id: `a${++seq}`,
         kind: 'alignable',

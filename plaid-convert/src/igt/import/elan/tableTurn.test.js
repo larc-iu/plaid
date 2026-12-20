@@ -142,7 +142,8 @@ describe('an answer put on the settings', () => {
     let seed = 7;
     const rand = (n) => {
       seed = (seed * 1103515245 + 12345) % 2 ** 31;
-      return seed % n;
+      // The high bits: the low bits of this generator repeat every few turns.
+      return Math.floor((seed / 2 ** 31) * n);
     };
     const values = [
       'sentences',

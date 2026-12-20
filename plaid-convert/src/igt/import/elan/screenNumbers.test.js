@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
 import { BECOMES as B, NAMED, tierSummary, withPresets } from './settings.js';
 import { buildFromOutcomes } from './writeDocuments.js';
-import { countsOf } from './counts.js';
+import { ROW_REASONS, countsOf, rowLine } from './counts.js';
 import { CHANGE, importChanges } from './changes.js';
 import { eafXml, sumsOf } from '../../../../test/elanOutcomes.js';
 
@@ -16,8 +16,8 @@ const ASSOC = 'Symbolic_Association';
 const INCL = 'Included_In';
 // Two speakers' sentences, words under them and morphemes under the
 // words, glosses, a translation, a timed tier of notes inside the
-// sentences and one over two of them, a title over the whole file, and
-// blanks here and there.
+// sentences and one over two of them, a title over the whole file, a
+// word whose one morpheme is the word again, and blanks here and there.
 const story = eafXml(
   [
     {
@@ -62,7 +62,7 @@ const story = eafXml(
         ['g2', 'PL', 'm2'],
         ['g3', 'dog', 'm3'],
         ['g4', '', 'm4'],
-        ['g5', 'eat', 'm5'],
+        ['g5', '', 'm5'],
       ],
     },
     {
@@ -95,12 +95,14 @@ const plain = eafXml([
 const FILES = [readEaf(story, 'story.eaf'), readEaf(plain, 'plain.eaf')];
 const ALL = Object.values(B);
 
-// A random choice of settings, the sentences most often on tx.
+// A random choice of settings, most often the sentences on tx, the words
+// on wd and the morphemes on mb, so that each reason comes up.
+const LIKELY = { 'tx@': B.SENTENCES, 'wd@': B.WORDS, 'mb@': B.MORPHEMES };
 const random = (rand, names) => {
   const chosen = new Map();
   for (const name of names) {
     if (rand(4) === 0) continue;
-    const becomes = name === 'tx' && rand(3) ? B.SENTENCES : ALL[rand(ALL.length)];
+    const becomes = LIKELY[name] && rand(3) ? LIKELY[name] : ALL[rand(ALL.length)];
     chosen.set(name, NAMED.has(becomes) ? { becomes, field: rand(2) ? name : 'F' } : { becomes });
   }
   return chosen;
@@ -119,7 +121,9 @@ describe('every number on the import screen', () => {
     let seed = 11;
     const rand = (n) => {
       seed = (seed * 1103515245 + 12345) % 2 ** 31;
-      return seed % n;
+      // The high bits: the low bits of this generator repeat every few
+      // turns, so that some choices never came together.
+      return Math.floor((seed / 2 ** 31) * n);
     };
     const summary = tierSummary(FILES);
     const names = summary.map((n) => n.name);
@@ -141,6 +145,18 @@ describe('every number on the import screen', () => {
         expect(c.imported + Object.values(c.why).reduce((a, b) => a + b, 0)).toBe(c.annotations);
         for (const [why, k] of Object.entries(c.why))
           expect(k).toBe(mine.filter((o) => o.why === why).length);
+        // What the row shows adds up: its values are those imported plus
+        // each reason it names, so no reason goes unsaid (RP37 M1, which
+        // the sums over every reason above could not see).
+        const line = rowLine(c, settings.get(n.name));
+        expect(line.values).toBe(mine.filter((o) => o.why !== 'empty').length);
+        if (line.imported != null) {
+          expect(line.imported + line.notImported.reduce((a, x) => a + x.n, 0)).toBe(line.values);
+          for (const o of mine)
+            if (!o.to && o.why !== 'empty') expect(ROW_REASONS).toContain(o.why);
+        } else if (!settings.get(n.name)) expect(line.values).toBe(n.filled);
+        // The values it says are joined: those sharing a field of a unit.
+        expect(c.joined ?? 0).toBe(mine.filter((o) => o.unit && o.joined > 1).length);
       }
       // The changes on import: each kind's count the outcomes of its reason.
       const changes = importChanges(build);

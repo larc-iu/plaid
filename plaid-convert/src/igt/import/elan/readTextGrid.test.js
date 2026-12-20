@@ -279,10 +279,10 @@ describe('readTextGrid', () => {
       ]),
       'two.TextGrid',
     );
-    expect(tg.tiers.map((t) => [t.participant, t.baseName, t.parentRef])).toEqual([
-      ['Ana', 'Sentence', null],
-      ['Bo', 'Sentence', null],
-      ['Bo', 'Translation', null],
+    expect(tg.tiers.map((t) => [tierName(t), t.parentRef])).toEqual([
+      [{ name: 'Sentence@', speaker: 'Ana' }, null],
+      [{ name: 'Sentence@', speaker: 'Bo' }, null],
+      [{ name: 'Translation@', speaker: 'Bo' }, null],
     ]);
   });
   it('reads back its own export as sentences, their times and their translation', () => {
@@ -322,7 +322,7 @@ describe('readTextGrid', () => {
       ]),
       't.TextGrid',
     );
-    expect(grid.tiers.map((t) => [t.id, t.participant, t.parentRef])).toEqual([
+    expect(grid.tiers.map((t) => [t.id, tierName(t).speaker, t.parentRef])).toEqual([
       ['words@Ana', 'Ana', null],
       ['words (2)@Ana', 'Ana', null],
       ['Tier 3', '', null],

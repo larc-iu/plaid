@@ -76,6 +76,32 @@ describe('a stretch', () => {
   });
 });
 
+describe('a stretch, as RP37 to RP40 found it', () => {
+  it('holds a tier named constructor, or any word an object has', () => {
+    const f = file(
+      { t1: 0, t2: 1000 },
+      `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', 'a')}</TIER>
+<TIER TIER_ID="constructor" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('c1', 'a1', 'C')}</TIER>
+<TIER TIER_ID="toString" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('s1', 'a1', 'S')}</TIER>`,
+    );
+    const { tiers } = stretchOf(f, sentencesOf(f, ['tx'])[0]);
+    expect(tiers.constructor).toEqual([{ id: 'c1', value: 'C', from: 0, to: 1 }]);
+    expect(tiers.toString).toEqual([{ id: 's1', value: 'S', from: 0, to: 1 }]);
+  });
+
+  it('draws every annotation that overlaps it, those that start before it too, and a point on its end', () => {
+    const f = file(
+      { t1: 0, t2: 1000, t3: 2000, t4: 500, t5: 1500, t6: 2000 },
+      `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', 'a')}${timed('a2', 't2', 't3', 'b')}</TIER>
+<TIER TIER_ID="nt" LINGUISTIC_TYPE_REF="utt">${timed('n1', 't4', 't5', 'over both')}</TIER>
+<TIER TIER_ID="pt" LINGUISTIC_TYPE_REF="utt">${timed('p1', 't6', 't6', 'point')}</TIER>`,
+    );
+    const second = stretchOf(f, sentencesOf(f, ['tx'])[1]);
+    expect(second.tiers.nt).toEqual([{ id: 'n1', value: 'over both', from: 0, to: 0.5 }]);
+    expect(second.tiers.pt).toEqual([{ id: 'p1', value: 'point', from: 1, to: 1 }]);
+  });
+});
+
 describe('words on unaligned slots', () => {
   it('share their sentence’s time evenly, as ELAN draws them, wherever TIME_ORDER lists the slots', () => {
     // FLEx's ELAN export: the inner slots listed after the sentence's end.

@@ -7,19 +7,9 @@
 // annotation (REF_ANNOTATION). Resolving both here means nothing downstream has
 // to know the wire format.
 //
-// TIER NAMES AND PARTICIPANTS. ELAN's convention is `basename@participant`, and
-// a top tier is very often named after the speaker alone ("Ana"). Neither is
-// stable across the files of one corpus, so every tier also gets a `baseName`
-// with the participant normalized out:
-//
-//   id "mb@Ana", participant "Ana"  → "mb"     (the usual dependent tier)
-//   id "Ana",    participant "Ana"  → ""       (a speaker-named top tier)
-//   id "mb@Ana", no participant     → "mb", participant "Ana" (speakerOfName)
-//   id "ref",    no participant     → "ref"
-//
-// That is what makes two files by different speakers compare as the same
-// structure (see schema.js). The tier TYPE carries the rest of the meaning:
-// LINGUISTIC_TYPE is, in the spec's own words, "a definition of a type of tier".
+// TIER NAMES AND PARTICIPANTS. Each tier keeps its id as written and the
+// PARTICIPANT the file declares, nothing else. Which row a tier is on and
+// whose it is are one rule, settings.js tierName.
 
 import { SaxesParser } from 'saxes';
 import {
@@ -68,32 +58,6 @@ export function speakerOfName(name) {
 }
 
 /**
- * A tier's name with its participant normalized out. Exported for the schema
- * comparison and for the mapping UI's labels.
- *
- * ELAN's own convention is the `name@participant` suffix, but corpora built for
- * FieldWorks put the speaker in FRONT (`A_Translation-gls-nl`, PARTICIPANT="A"),
- * which left one tier tree per speaker where there is one structure. A prefix
- * only comes off when it IS the tier's declared participant followed by a
- * separator, so this reads ELAN's own record of who is speaking rather than
- * guessing at a naming style.
- */
-export function baseTierName(id, participant) {
-  const tierId = String(id ?? '');
-  const who = String(participant ?? '').trim();
-  if (who) {
-    if (tierId === who) return '';
-    if (tierId.endsWith(`@${who}`)) return tierId.slice(0, -(who.length + 1));
-    const prefix = tierId.slice(0, who.length);
-    const separator = tierId.charAt(who.length);
-    if (prefix === who && (separator === '_' || separator === '-')) {
-      return tierId.slice(who.length + 1);
-    }
-  }
-  return tierId;
-}
-
-/**
  * Parse an .eaf document.
  *
  * @param {string} xmlText
@@ -104,14 +68,11 @@ export function baseTierName(id, participant) {
  *   properties: Record<string,string>,
  *   media: Array<{url: string, relativeUrl: string, mimeType: string, timeOrigin: number|null, extractedFrom: string}>,
  *   linguisticTypes: Record<string, {constraint: string|null, timeAlignable: boolean}>,
- *   tiers: Array<{id, baseName, participant, typeRef, parentRef, annotator, annotations}>,
+ *   tiers: Array<{id, participant, typeRef, parentRef, annotator, annotations, wholeName?}>,
  *   placeholderTimes: boolean,
  * }}
  *
- * Only what the file states is read, and one fixed rule of names: a tier's
- * name loses its stated participant, or else the speaker of a name
- * "base@speaker" (speakerOfName), which is then its participant. A top
- * tier stays a top tier.
+ * Only what the file states is read. A top tier stays a top tier.
  */
 export function readEaf(xmlText, fileName = 'file.eaf') {
   const parser = new SaxesParser({ xmlns: false });
@@ -122,7 +83,6 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   const tiers = [];
 
   let currentTier = null;
-  let named = null;
   let currentAnnotation = null;
   let textBuffer = null; // non-null while inside a value-bearing element
   let propertyName = null;
@@ -179,24 +139,14 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
         };
         break;
       case 'TIER':
-        // The speaker: the PARTICIPANT the file declares, else the one the
-        // tier's name gives ("base@speaker", speakerOfName).
-        named = speakerOfName(a.TIER_ID);
         currentTier = {
           id: a.TIER_ID ?? '',
-          participant: (a.PARTICIPANT ?? '').trim() || named?.speaker || '',
-          // Its speaker is from its name, the file declaring none.
-          speakerFromName: !(a.PARTICIPANT ?? '').trim() && !!named,
+          participant: (a.PARTICIPANT ?? '').trim(),
           annotator: (a.ANNOTATOR ?? '').trim(),
           typeRef: a.LINGUISTIC_TYPE_REF ?? '',
           parentRef: a.PARENT_REF ?? null,
           annotations: [],
         };
-        // The name less its declared participant, else less the speaker its
-        // name gives: "base@speaker" is the tier "base" whoever the file
-        // declares as its speaker.
-        currentTier.baseName = baseTierName(currentTier.id, currentTier.participant);
-        if (named && currentTier.baseName === currentTier.id) currentTier.baseName = named.base;
         tiers.push(currentTier);
         break;
       case 'ALIGNABLE_ANNOTATION':
@@ -298,27 +248,14 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     );
   }
 
-  // Our own exporter names the second tier of a field name for its scope
-  // ("Gloss (morpheme)") and says in the HEADER which field it is. Read here so
-  // every later step sees the field's own name. The record is keyed by the
-  // tier name without its speaker suffix, which is the whole TIER_ID when the
-  // tier has no participant (so "Gloss@en" is looked up as written).
+  // Our own exporter writes a field whose name holds an "@" as a tier of
+  // that whole name in a file of no speakers, and names it in its record of
+  // field names (ELAN_FIELD_NAMES_PROPERTY): such a tier is that field, its
+  // row its whole id (settings.js tierName).
   const fieldNames = readElanFieldNames(properties[ELAN_FIELD_NAMES_PROPERTY]);
-  // A tier our export named "Gloss@en" for a field of that name, in a file
-  // of no speakers, is that field and has no speaker: the record names it
-  // whole.
   for (const tier of tiers) {
-    if (tier.speakerFromName && fieldNames.has(tier.id)) {
-      tier.participant = '';
-      tier.baseName = tier.id;
-    }
-    const fromName = tier.speakerFromName && !!tier.participant;
-    delete tier.speakerFromName;
-    const field = fieldNames.get(tier.participant ? tier.baseName : tier.id);
-    if (field !== undefined) tier.baseName = field;
-    // A speaker its name gave, which a person may turn off (RP15 H7):
-    // the speaker and the name it had (table.js setSpeakerFromName).
-    if (fromName) tier.nameSpeaker = { speaker: tier.participant, base: tier.baseName };
+    if (!tier.participant && tier.id.includes('@') && fieldNames.has(tier.id))
+      tier.wholeName = true;
   }
 
   // Our own exporter gives a document with no time placeholder times, so that
@@ -352,24 +289,10 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   // It still has a PLACE: TIME_ORDER lists an unaligned slot where it falls
   // among the others, and ELAN interpolates its time from its neighbours. So
   // each alignable annotation also gets `slotIndex` and `endSlotIndex`, its
-  // start and end slots' positions in TIME_ORDER (see orderUtterances and
-  // liesIn in buildDocuments.js).
+  // start and end slots' positions in TIME_ORDER (place.js linkParents).
   const slotIndexOf = new Map([...timeSlots.keys()].map((id, i) => [id, i]));
   // Annotations naming a time slot TIME_ORDER does not have: no time.
   let missingSlots = 0;
-  // A tier of an id an earlier tier has: ELAN keeps tier ids apart, so it is
-  // read under the first, and its values are said as not imported.
-  const seenIds = new Set();
-  const duplicateTiers = [];
-  for (const tier of tiers) {
-    if (seenIds.has(tier.id)) {
-      duplicateTiers.push({
-        id: tier.id,
-        values: tier.annotations.filter((a) => String(a.value ?? '').trim()).length,
-      });
-    }
-    seenIds.add(tier.id);
-  }
   for (const tier of tiers) {
     for (const ann of tier.annotations) {
       if ([ann.slot1, ann.slot2].some((id) => id && !timeSlots.has(id))) missingSlots += 1;
@@ -383,7 +306,6 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
   }
 
   referToParentTier(tiers);
-  apartByName(tiers);
 
   const stem = String(fileName)
     .split('/')
@@ -406,8 +328,6 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     noWords: properties[ELAN_NO_WORDS_PROPERTY] === 'true',
     // How many annotations name a time slot the file does not have.
     missingSlots,
-    // The later tiers of an id an earlier one has, `{id, values}`.
-    duplicateTiers,
   };
 }
 
@@ -428,24 +348,6 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
  * Anything else is left as written, and the build counts it as not imported.
  * Changes the tiers' annotations in place.
  */
-/**
- * Two tiers of one file with one base name and one speaker under one parent
- * tier, or both top tiers, are two tiers all the same: DoReCo's `tx@GW106`
- * and `tx@A` of PARTICIPANT GW106 are the phonological and the orthographic
- * line. Each then keeps its full id as its name, so they stay two rows.
- */
-function apartByName(tiers) {
-  const byPlace = new Map();
-  for (const tier of tiers) {
-    const at = `${tier.parentRef ?? ''}\u0000${tier.participant}\u0000${tier.baseName}`;
-    byPlace.set(at, [...(byPlace.get(at) ?? []), tier]);
-  }
-  for (const list of byPlace.values()) {
-    if (new Set(list.map((x) => x.id)).size < 2) continue;
-    for (const tier of list) tier.baseName = tier.id;
-  }
-}
-
 function referToParentTier(tiers) {
   const byId = new Map();
   for (const tier of tiers) for (const ann of tier.annotations) byId.set(ann.id, { ann, tier });

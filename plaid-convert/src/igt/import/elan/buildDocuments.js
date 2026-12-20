@@ -15,7 +15,7 @@ import { nameKey } from '../../../ui/lib/nameKey.js';
 // user would only ever see them as noise in the document metadata panel.
 // So are the exporter's record of which field a tier is and its mark of
 // placeholder times.
-const INTERNAL_PROPERTIES = new Set([
+export const INTERNAL_PROPERTIES = new Set([
   // ELAN's own counter, by both names its versions write (RP16 L7).
   'lastUsedAnnotationId',
   'lastUsedAnnotation',

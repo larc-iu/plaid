@@ -197,8 +197,10 @@ export const ElanPlaidPreview = ({
                       lineLit(line) && LIT,
                     )}
                   >
+                    {/* A line with no value here keeps its height, so the
+                        values below stay beside their own labels. */}
                     {!value ? (
-                      ' '
+                      '\u00a0'
                     ) : line.kind === 'word' || line.kind === 'morpheme' ? (
                       <Gloss value={value} />
                     ) : (

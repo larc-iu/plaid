@@ -18,6 +18,9 @@ const tallyOf = () => ({
   firstFromWords: null,
   wordTimes: 0,
   morphemeTimes: 0,
+  joined: 0,
+  joinedInto: new Set(),
+  firstJoined: null,
 });
 
 const addFile = (list, file) => {
@@ -35,6 +38,11 @@ const count = (t, o) => {
     }
     if (o.ownTimes && o.to === 'word') t.wordTimes += 1;
     if (o.ownTimes && o.to === 'morpheme') t.morphemeTimes += 1;
+    if (o.unit && o.joined > 1) {
+      t.joined += 1;
+      t.joinedInto.add(`${o.file}\u0000${o.to}\u0000${o.unit}\u0000${o.field}`);
+      t.firstJoined ??= o;
+    }
   } else {
     t.why[o.why] = (t.why[o.why] ?? 0) + 1;
     if (LOST.has(o.why)) t.lost += 1;
@@ -51,7 +59,9 @@ const count = (t, o) => {
  * morphemeTimes}`: `files` the names of the files it has outcomes in, in
  * order, `whyFiles` those of each reason, `first` the first outcome of each
  * reason, `fromWords` the sentences made of their words (the first of them
- * `firstFromWords`), and the times of words and morphemes not kept.
+ * `firstFromWords`), the times of words and morphemes not kept, and
+ * `joined` the values joined with another in one field of one unit,
+ * `joinedInto` those fields (the first such value `firstJoined`).
  */
 export function countsOf(outcomes) {
   const all = tallyOf();
@@ -68,6 +78,37 @@ export function countsOf(outcomes) {
     }
   }
   return { all, byName, byFile };
+}
+
+/** The reasons a row says, in this order: every reason a set row can have. */
+export const ROW_REASONS = Object.freeze([
+  'noUnit',
+  'over',
+  'otherSpeaker',
+  'tooLong',
+  'sameAsWord',
+]);
+
+/**
+ * What a row says, from its tally and its setting: `values` its values with
+ * text, and for a row set to import something `imported` and, for each
+ * reason of ROW_REASONS it has, `{why, n, files, first}`. `values` is
+ * `imported` plus every `n`, always: blanks are no values, and a row set
+ * to Leave out or not chosen says only how many it leaves or has.
+ */
+export function rowLine(tally, setting) {
+  const values = tally.annotations - (tally.why.empty ?? 0);
+  if (!setting || setting.becomes === B.OUT) return { values, imported: null, notImported: [] };
+  return {
+    values,
+    imported: tally.imported,
+    notImported: ROW_REASONS.filter((why) => tally.why[why]).map((why) => ({
+      why,
+      n: tally.why[why],
+      files: tally.whyFiles[why],
+      first: tally.first[why],
+    })),
+  };
 }
 
 /**

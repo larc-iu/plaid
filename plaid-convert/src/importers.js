@@ -51,7 +51,7 @@ import {
   partitionPicked,
   readAnnotationFile,
 } from './igt/import/elan/session.js';
-import { BECOMES, KIND, tierName, withPresets } from './igt/import/elan/settings.js';
+import { BECOMES, KIND, baseOf, tierName, withPresets } from './igt/import/elan/settings.js';
 import { LOST } from './igt/import/elan/outcomes.js';
 import { countsOf, filesWithoutSentences } from './igt/import/elan/counts.js';
 import { buildFromOutcomes } from './igt/import/elan/writeDocuments.js';
@@ -445,6 +445,15 @@ function reviewCldf(source, answers, { mint }) {
 async function readElan(files) {
   // readSource has seen at least one annotation file among them.
   const { eafs, media } = partitionPicked(files.map(asFile));
+  // A document is known by its file's name, so two of one name are refused.
+  const names = eafs.map((f) => f.name);
+  const twice = names.filter((n, i) => names.indexOf(n) !== i);
+  if (twice.length)
+    throw new ChoiceError(
+      message('Two annotation files are named {names}. Rename one to convert both.', {
+        names: [...new Set(twice)].join(', '),
+      }),
+    );
   const parsed = [];
   for (const file of eafs) parsed.push(await readAnnotationFile(file));
   return { parsed, media };
@@ -543,7 +552,8 @@ function reviewElan(source, answers, { mint }) {
   });
   const chosen = new Map();
   for (const [key, becomes] of Object.entries(roles)) {
-    if (becomes != null) chosen.set(key, { becomes, field: fieldNames[key]?.trim() || key });
+    if (becomes != null)
+      chosen.set(key, { becomes, field: fieldNames[key]?.trim() || baseOf(key) });
   }
   const preset = withPresets(files, chosen);
   const settings = new Map(
@@ -567,7 +577,7 @@ function reviewElan(source, answers, { mint }) {
     Object.fromEntries(
       items
         .filter(({ key }) => named(settings.get(key)))
-        .map(({ key }) => [key, settings.get(key).field || key]),
+        .map(({ key }) => [key, settings.get(key).field || baseOf(key)]),
     ),
   );
   const open = items.filter(({ key }) => !settings.has(key)).map(({ key }) => key);

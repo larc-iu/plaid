@@ -55,7 +55,7 @@ describe('placing by times', () => {
     expect(at('f3')).toEqual(['sentenceField', 's2']);
   });
 
-  it('counts two units on the same times as two (A-H6)', () => {
+  it('counts two units on the same times as two, and gives a value on both of them to none (A-H6, ties)', () => {
     const { at } = run(
       [
         { id: 'tx', anns: [['s1', 'a', 0, 1000]] },
@@ -70,7 +70,8 @@ describe('placing by times', () => {
       ],
       { tx: B.SENTENCES, tl: B.SENTENCES, ft: B.ON_SENTENCE },
     );
-    expect(at('f1')).toEqual(['sentenceField', 's1']);
+    // Two sentences of the same times both take f1: a tie, in neither.
+    expect(at('f1')).toEqual([null, 'over']);
     expect(at('f2')).toEqual([null, 'over']);
   });
 
@@ -102,7 +103,7 @@ describe('placing by times', () => {
           ],
         },
       ],
-      { tx: B.SENTENCES, ft: B.ON_SENTENCE },
+      { 'tx@': B.SENTENCES, 'ft@': B.ON_SENTENCE },
     );
     // Ana's value in Ben's shorter sentence still goes on Ana's.
     expect(at('fa')).toEqual(['sentenceField', 'a1']);
@@ -127,7 +128,7 @@ describe('placing by times', () => {
           ],
         },
       ],
-      { tx: B.SENTENCES, note: B.ON_SENTENCE },
+      { 'tx@': B.SENTENCES, note: B.ON_SENTENCE, 'note@': B.ON_SENTENCE },
     );
     expect(at('n1')).toEqual(['sentenceField', 'b1']);
     expect(at('c1')).toEqual(['sentenceField', 'b1']);
@@ -488,6 +489,38 @@ describe('sentences', () => {
     expect(at('f1')).toEqual(['sentence', 'f1']);
     expect(outs.filter((o) => o.to === 'sentence')).toHaveLength(2);
   });
+
+  it('gives the sentences of two or more speakerless tiers set to Sentences each its tier’s name as speaker (RP37 H1, RP39 H4)', () => {
+    // PCSD's shape: a tier per speaker named for them, no PARTICIPANT, a
+    // translation of each, and a note of one speaker's inside the other's.
+    const { of, at } = run(
+      [
+        { id: 'Grace', anns: [['g1', 'long one', 0, 4000]] },
+        { id: 'Ana', anns: [['a1', 'short', 1000, 2000]] },
+        { id: 'Grace-en', type: 'incl', anns: [['ge1', 'in Grace', 1200, 1400]] },
+      ],
+      { Grace: B.SENTENCES, Ana: B.SENTENCES, 'Grace-en': B.ON_SENTENCE },
+      TYPES,
+    );
+    expect([of('g1').speaker, of('a1').speaker]).toEqual(['Grace', 'Ana']);
+    // A value of no speaker still goes on the shortest unit (rule M).
+    expect(at('ge1')).toEqual(['sentenceField', 'a1']);
+    // One such tier: its sentences keep no speaker.
+    const one = run([{ id: 'Grace', anns: [['g1', 'x', 0, 1000]] }], { Grace: B.SENTENCES });
+    expect(one.of('g1').speaker).toBe('');
+  });
+
+  it('keeps the speaker of a tier with one, beside speakerless tiers set to Sentences', () => {
+    const { of } = run(
+      [
+        { id: 'tx@A', anns: [['s1', 'a', 0, 1000]] },
+        { id: 'Bo', anns: [['b1', 'b', 1000, 2000]] },
+        { id: 'Cy', anns: [['c1', 'c', 2000, 3000]] },
+      ],
+      { 'tx@': B.SENTENCES, Bo: B.SENTENCES, Cy: B.SENTENCES },
+    );
+    expect([of('s1').speaker, of('b1').speaker, of('c1').speaker]).toEqual(['A', 'Bo', 'Cy']);
+  });
 });
 
 describe('morphemes', () => {
@@ -665,13 +698,26 @@ describe('outcomes of every annotation', () => {
 describe('settings', () => {
   it('names a tier by one rule', () => {
     const name = (id, participant = '') => tierName({ id, participant });
-    expect(name('mb@Ana', 'Ana')).toEqual({ name: 'mb', speaker: 'Ana' });
-    expect(name('tx@A', 'GW106')).toEqual({ name: 'tx@A', speaker: 'GW106' });
+    // An id with an "@" is on the row "base@", its speaker after the "@",
+    // whatever the participant.
+    expect(name('mb@Ana', 'Ana')).toEqual({ name: 'mb@', speaker: 'Ana' });
+    expect(name('tx@A', 'GW106')).toEqual({ name: 'tx@', speaker: 'A' });
+    expect(name('trs@NG-LBK-', 'NG-LBK')).toEqual({ name: 'trs@', speaker: 'NG-LBK-' });
+    expect(name('Gloss@en', '')).toEqual({ name: 'Gloss@', speaker: 'en' });
+    // Any other id is its own row, its speaker the participant.
+    expect(name('mb', 'PKZ')).toEqual({ name: 'mb', speaker: 'PKZ' });
     expect(name('A_Translation', 'A')).toEqual({ name: 'A_Translation', speaker: 'A' });
-    expect(name('Gloss@en', '')).toEqual({ name: 'Gloss@en', speaker: '' });
-    // As readEaf reads "mb@Ana" with no participant: the name gives it.
+    expect(name('tx', '')).toEqual({ name: 'tx', speaker: '' });
+    // An "@" with nothing on one side is no speaker.
+    expect(name('x@', '')).toEqual({ name: 'x@', speaker: '' });
+    // As readEaf reads "mb@Ana" with no participant: the same row.
     const read = readEaf(eafXml([{ id: 'mb@Ana', anns: [] }]), 'a.eaf').tiers[0];
-    expect(tierName(read)).toEqual({ name: 'mb', speaker: 'Ana' });
+    expect(tierName(read)).toEqual({ name: 'mb@', speaker: 'Ana' });
+    // A tier our own export's record names whole is that whole name.
+    expect(tierName({ id: 'Gloss@en', participant: '', wholeName: true })).toEqual({
+      name: 'Gloss@en',
+      speaker: '',
+    });
   });
 
   it('presets empty tiers, tiers under them, cues and associations, and nothing more', () => {

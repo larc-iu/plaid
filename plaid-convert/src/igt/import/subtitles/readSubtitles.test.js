@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readSubtitles, parseCueTime, SubtitleError } from './readSubtitles.js';
-import { BECOMES as B, withPresets } from '../elan/settings.js';
+import { BECOMES as B, tierName, withPresets } from '../elan/settings.js';
 import { buildFromOutcomes } from '../elan/writeDocuments.js';
 import { decodeText } from '../../../ui/lib/textFile.js';
 import { buildSubtitles, defaultSubtitleOptions } from '../../export/subtitles.js';
@@ -220,7 +220,7 @@ describe('readSubtitles, WebVTT', () => {
       '00:03.000 --> 00:04.000\n<v.speaker1>class only',
     ].join('\n\n');
     const { parsed, doc } = build(text, 'a.vtt');
-    expect(parsed[0].tiers.map((t) => [t.id, t.participant])).toEqual([
+    expect(parsed[0].tiers.map((t) => [t.id, tierName(t).speaker])).toEqual([
       ['Subtitles@Ana', 'Ana'],
       ['Subtitles@Ben', 'Ben'],
       ['Subtitles', ''],

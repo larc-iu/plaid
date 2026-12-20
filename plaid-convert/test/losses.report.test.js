@@ -106,17 +106,17 @@ group('what the source’s reader did not read', () => {
   it('counts an ELAN tier left out by its values', async () => {
     const files = ALL().eaf;
     const d = await describe(files, { from: 'eaf', choices: answered('eaf') });
-    const choices = values(d, { roles: (r) => ({ ...r, ft: 'out' }) });
+    const choices = values(d, { roles: (r) => ({ ...r, 'ft@': 'out' }) });
     const report = await losses(files, { from: 'eaf', choices: answered('eaf', choices) });
     expect(byId(report.notRead).tiersOff).toEqual({
       id: 'tiersOff',
       count: 4,
       tiers: 1,
-      names: 'ft',
-      details: [{ label: 'ft', count: 4 }],
+      names: 'ft@',
+      details: [{ label: 'ft@', count: 4 }],
       kind: 'unread',
       unit: 'value',
-      sentence: '4 values on 1 tier not read: ft.',
+      sentence: '4 values on 1 tier not read: ft@.',
     });
   });
 
