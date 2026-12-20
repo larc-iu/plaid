@@ -1,5 +1,5 @@
 // What an ELAN import changes, summed by kind. Each warning the build makes
-// (buildDocuments.js) carries a `change` among its values, unused by its
+// (writeDocuments.js) carries a `change` among its values, unused by its
 // words: its kind, a count, the names it
 // concerns (tiers, annotators or recordings) and, for a batch's own lines,
 // its files. changesOf sums those over the tiers and files, one entry for
@@ -17,19 +17,7 @@ export { METADATA_STRING_LENGTH } from '../coreLimits.js';
 export const CHANGE = Object.freeze({
   LEFT_OUT: 'leftOut',
   TEXT_FROM_WORDS: 'textFromWords',
-  TEXT_DIFFERS: 'textDiffers',
   NO_SENTENCES: 'noSentences',
-  EMPTY_ANNOTATIONS: 'emptyAnnotations',
-  UNDER_EMPTY: 'underEmpty',
-  STRAY_ANNOTATIONS: 'strayAnnotations',
-  // Values in no annotation of the tier above them, by midpoint (a point by
-  // where it falls).
-  NOT_HELD: 'notHeld',
-  // Values of a tier kept whose sentence, word or morpheme is not imported
-  // (RP32 M1).
-  UNDER_NOT_IMPORTED: 'underNotImported',
-  // Marks beside a value of a tier kept, in one sentence (RP25 M2).
-  MARKS_BESIDE: 'marksBeside',
   // Values longer than core stores, not imported (RP36 H1).
   TOO_LONG: 'tooLong',
   // Values in no sentence, word or morpheme, over two or more, or only in
@@ -37,23 +25,14 @@ export const CHANGE = Object.freeze({
   NO_UNIT: 'noUnit',
   OVER: 'over',
   OTHER_SPEAKER: 'otherSpeaker',
-  EMPTY_WORDS: 'emptyWords',
-  SEVERAL_JOINED: 'severalJoined',
-  ON_TWO_SENTENCES: 'onTwoSentences',
-  FIELD_WINS: 'fieldWins',
-  RESPELLED: 'respelled',
-  ALIGNED_BY_POSITION: 'alignedByPosition',
   OVERLAPPING_TIMES: 'overlappingTimes',
   WORD_TIMES: 'wordTimes',
   MORPHEME_TIMES: 'morphemeTimes',
   BAD_TIMES: 'badTimes',
   PLACEHOLDER_TIMES: 'placeholderTimes',
   ANNOTATORS: 'annotators',
-  // Notes: nothing of the files is dropped or altered.
-  MARKS_ONLY: 'marksOnly',
   // A tier On the document: its values in one field, a line each.
   DOCUMENT_JOINED: 'documentJoined',
-  WORDS_WITH_SPACES: 'wordsWithSpaces',
   NO_RECORDING: 'noRecording',
   RECORDINGS_NOT_CHOSEN: 'recordingsNotChosen',
   RECORDING_NOT_USED: 'recordingNotUsed',
@@ -63,9 +42,7 @@ const ORDER = Object.values(CHANGE);
 
 /** The kinds that drop or alter nothing, said after the changes. */
 export const NOTES = new Set([
-  CHANGE.MARKS_ONLY,
   CHANGE.DOCUMENT_JOINED,
-  CHANGE.WORDS_WITH_SPACES,
   CHANGE.NO_RECORDING,
   CHANGE.RECORDINGS_NOT_CHOSEN,
   CHANGE.RECORDING_NOT_USED,
@@ -121,45 +98,6 @@ export function changesOf(entries, fileOf = (name) => name) {
   }
   const rank = (k) => ORDER.indexOf(k.kind) + (k.note ? ORDER.length : 0);
   return [...[...byKind.values()].sort((a, b) => rank(a) - rank(b)), ...plain.values()];
-}
-
-/**
- * The changes an ELAN build makes: the sentences whose text it writes from
- * their words (`build.textFrom`, by row, named by `labelOf(rowKey)`), the
- * batch's lines and the documents' losses, summed (changesOf), each
- * document named by its file.
- */
-export function buildChanges(build, labelOf = (key) => key) {
-  if (!build) return [];
-  const files = new Map(build.documents.map((d) => [d.name, d.id]));
-  const fromWords = Object.entries(build.textFrom ?? {}).flatMap(([key, e]) =>
-    e.value === 'words' && e.fromWords
-      ? [
-          {
-            change: {
-              kind: CHANGE.TEXT_FROM_WORDS,
-              n: e.fromWords,
-              names: [labelOf(key)],
-              files: e.files ?? [],
-            },
-          },
-        ]
-      : [],
-  );
-  // The values of every tier set to Leave out, by tier: nothing with text is
-  // left out without a line.
-  const leftOut = (build.stats?.skipped ?? []).map((x) => ({
-    change: { kind: CHANGE.LEFT_OUT, n: x.values, names: [x.label], files: x.files ?? [] },
-  }));
-  return changesOf(
-    [
-      ...leftOut,
-      ...fromWords,
-      ...build.warnings.map((text) => ({ text, documents: null })),
-      ...build.losses.map((l) => ({ text: l.text, documents: l.documents })),
-    ],
-    (name) => files.get(name) ?? name,
-  );
 }
 
 // The change of each reason that loses a value (outcomes.js LOST).

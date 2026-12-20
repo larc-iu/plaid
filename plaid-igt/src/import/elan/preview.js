@@ -29,7 +29,7 @@ const joined = (morphemes, texts) =>
     : '';
 
 /**
- * @param doc    one of buildElanDocuments' documents
+ * @param doc    one of the build's documents (writeDocuments.js)
  * @param index  which sentence
  * @returns {{
  *   text: string,

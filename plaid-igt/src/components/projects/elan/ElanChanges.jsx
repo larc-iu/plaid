@@ -19,40 +19,8 @@ const LINE = {
         n,
       },
     ),
-  [CHANGE.TEXT_DIFFERS]: (n) =>
-    t(
-      '{n, plural, one {# sentence: text made from the words, which its text does not hold} other {# sentences: text made from the words, which their text does not hold}}',
-      { n },
-    ),
   [CHANGE.NO_SENTENCES]: (n) =>
     t('{n, plural, one {# file without sentences} other {# files without sentences}}', { n }),
-  [CHANGE.EMPTY_ANNOTATIONS]: (n) =>
-    t('{n, plural, one {# empty annotation skipped} other {# empty annotations skipped}}', { n }),
-  [CHANGE.UNDER_EMPTY]: (n) =>
-    t(
-      '{n, plural, one {# annotation under an empty one skipped} other {# annotations under empty ones skipped}}',
-      { n },
-    ),
-  [CHANGE.STRAY_ANNOTATIONS]: (n) =>
-    t(
-      '{n, plural, one {# annotation that refers to none of the tier above: not imported} other {# annotations that refer to none of the tier above: not imported}}',
-      { n },
-    ),
-  [CHANGE.NOT_HELD]: (n) =>
-    t(
-      '{n, plural, one {# value not within one sentence, word or morpheme: not imported} other {# values not within one sentence, word or morpheme: not imported}}',
-      { n },
-    ),
-  [CHANGE.UNDER_NOT_IMPORTED]: (n) =>
-    t(
-      '{n, plural, one {# value under a value not imported: not imported} other {# values under values not imported: not imported}}',
-      { n },
-    ),
-  [CHANGE.MARKS_BESIDE]: (n) =>
-    t(
-      '{n, plural, one {# mark, such as a pause, beside a value: not imported} other {# marks, such as a pause, beside a value: not imported}}',
-      { n },
-    ),
   [CHANGE.NO_UNIT]: (n) =>
     t(
       '{n, plural, one {# value in no sentence, word or morpheme: not imported} other {# values in no sentence, word or morpheme: not imported}}',
@@ -73,31 +41,6 @@ const LINE = {
       '{n, plural, one {# value longer than {max, number} characters: not imported} other {# values longer than {max, number} characters: not imported}}',
       { n, max: METADATA_STRING_LENGTH },
     ),
-  [CHANGE.EMPTY_WORDS]: (n) =>
-    t('{n, plural, one {# empty word skipped} other {# empty words skipped}}', { n }),
-  [CHANGE.SEVERAL_JOINED]: (n) =>
-    t('{n, plural, one {# place: several values joined} other {# places: several values joined}}', {
-      n,
-    }),
-  [CHANGE.ON_TWO_SENTENCES]: (n) =>
-    t(
-      '{n, plural, one {# value on the times of two sentences: kept on the first} other {# values on the times of two sentences: kept on the first}}',
-      { n },
-    ),
-  [CHANGE.FIELD_WINS]: (n) =>
-    t(
-      '{n, plural, one {# sentence: field tier value kept} other {# sentences: field tier values kept}}',
-      { n },
-    ),
-  [CHANGE.RESPELLED]: (n) =>
-    t('{n, plural, one {# word: spelling from the text} other {# words: spelling from the text}}', {
-      n,
-    }),
-  [CHANGE.ALIGNED_BY_POSITION]: (n) =>
-    t(
-      '{n, plural, one {# sentence: words aligned by position} other {# sentences: words aligned by position}}',
-      { n },
-    ),
   [CHANGE.OVERLAPPING_TIMES]: (n) =>
     t(
       '{n, plural, one {# sentence time overlaps another and is not kept} other {# sentence times overlap others and are not kept}}',
@@ -117,18 +60,11 @@ const LINE = {
       { n },
     ),
   [CHANGE.ANNOTATORS]: () => t('Annotator names not imported'),
-  [CHANGE.MARKS_ONLY]: (n) =>
-    t(
-      '{n, plural, one {# sentence that is only a mark, such as a pause, imported as it is} other {# sentences that are only a mark, such as a pause, imported as they are}}',
-      { n },
-    ),
   [CHANGE.DOCUMENT_JOINED]: (n) =>
     t(
       '{n, plural, one {# value in a document field} other {# values in document fields, each on a line of its own}}',
       { n },
     ),
-  [CHANGE.WORDS_WITH_SPACES]: (n) =>
-    t('{n, plural, one {# word with a space in it} other {# words with a space in them}}', { n }),
   [CHANGE.NO_RECORDING]: (n) =>
     t('{n, plural, one {# file: recording not chosen} other {# files: recording not chosen}}', {
       n,

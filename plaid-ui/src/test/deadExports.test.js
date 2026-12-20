@@ -444,8 +444,6 @@ const TEST_ONLY_EXEMPT = {
     'the fidelity suite, whose catalog this is, names every feature by it (fidelity.test.js, expect/)',
   'plaid-igt/src/fidelity/catalog.js:detectFeatures':
     'the fidelity coverage run counts the kitchen sink with it (e2e/fidelity/coverage.mjs)',
-  'plaid-convert/src/igt/import/elan/settings.js:leaveOutRest':
-    'Leave out the rest of the new ELAN import screen, which takes it up in E6 (REBUILD-DESIGN.md)',
   'plaid-ud/src/utils/feedback.jsx:notifyInfo': 'one import site for every toast form',
   'plaid-ud/src/utils/feedback.jsx:notifyPromise': 'one import site for every toast form',
   'plaid-ud/src/utils/feedback.jsx:notifyWithAction': 'one import site for every toast form',

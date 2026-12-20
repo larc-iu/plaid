@@ -74,10 +74,9 @@ export function writeDocuments(files, outcomes, settings, options = {}) {
     speakers: new Set(),
   };
   const schema = { fields: new Map(), orthographies: new Set() };
-  const documents = files.map((f) =>
-    writeDocument(f, byFile.get(f.fileName), settings, options, stats, schema),
-  );
-  // A field set on a tier with no value in it is a field all the same.
+  // The fields in the order of their tiers, file by file, whether or not
+  // a tier has a value: a field set on a tier with none is a field all the
+  // same.
   for (const file of files) {
     for (const tier of file.tiers) {
       const { name } = tierName(tier);
@@ -92,6 +91,9 @@ export function writeDocuments(files, outcomes, settings, options = {}) {
       }
     }
   }
+  const documents = files.map((f) =>
+    writeDocument(f, byFile.get(f.fileName), settings, options, stats, schema),
+  );
   return {
     documents,
     schema: {

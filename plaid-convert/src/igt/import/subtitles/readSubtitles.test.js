@@ -1,25 +1,21 @@
 import { describe, it, expect } from 'vitest';
 import { readSubtitles, parseCueTime, SubtitleError } from './readSubtitles.js';
-import { compareSchemas, ROLES } from '../elan/schema.js';
-import { presetRoles } from '../../../../test/elanRoles.js';
-import { buildElanDocuments as buildElanDocumentsSaid } from '../elan/buildDocuments.js';
+import { BECOMES as B, withPresets } from '../elan/settings.js';
+import { buildFromOutcomes } from '../elan/writeDocuments.js';
 import { decodeText } from '../../../ui/lib/textFile.js';
 import { buildSubtitles, defaultSubtitleOptions } from '../../export/subtitles.js';
 import { makeAlignmentToken } from '../../export/testFixtures.js';
 import { english } from '../../../../test/english.js';
 
-// What these give is read in English (test/english.js).
-const buildElanDocuments = (...args) => english(buildElanDocumentsSaid(...args));
-
 // Made-up cues, written the way subtitle tools write them.
 
+// What it gives is read in English (test/english.js).
 const build = (text, name) => {
   const parsed = [readSubtitles(text, name)];
-  const comparison = compareSchemas(parsed);
-  const { nodes } = comparison;
   // A subtitle file's cues are its sentences, which nothing needs to choose.
-  const roles = presetRoles(comparison, {}, new Set());
-  return { parsed, nodes, roles, doc: buildElanDocuments(parsed, nodes, roles).documents[0] };
+  const settings = withPresets(parsed);
+  const built = buildFromOutcomes(parsed, settings);
+  return { parsed, settings, outcomes: built.outcomes, doc: english(built).documents[0] };
 };
 
 // Each segment as [text, begin, end, speaker].
@@ -56,10 +52,10 @@ describe('parseCueTime', () => {
 
 describe('readSubtitles, SubRip', () => {
   it('makes each cue a sentence with its time, the tags and style marks taken out', () => {
-    const { parsed, roles, nodes, doc } = build(SRT, 'Story.srt');
+    const { parsed, settings, doc } = build(SRT, 'Story.srt');
     expect(parsed[0].documentName).toBe('Story');
     expect(parsed[0].tiers.map((t) => t.id)).toEqual(['Subtitles']);
-    expect(roles[nodes[0].key]).toBe(ROLES.UTTERANCE);
+    expect(settings.get('Subtitles').becomes).toBe(B.SENTENCES);
     // A cue of two lines is one line of text, as an .eaf's annotation is.
     expect(doc.body).toBe('los perros corren\nel gato duerme');
     expect(segments(doc)).toEqual([
@@ -117,9 +113,10 @@ describe('readSubtitles, SubRip', () => {
 
   it('skips an empty cue and counts it', () => {
     const text = '1\n00:00:01,000 --> 00:00:02,000\n\n2\n00:00:03,000 --> 00:00:04,000\nalgo\n';
-    const doc = build(text, 'a.srt').doc;
+    const { doc, outcomes } = build(text, 'a.srt');
     expect(segments(doc)).toEqual([['algo', 3, 4, null]]);
-    expect(doc.warnings.join(' ')).toMatch(/1 empty annotation/);
+    // Counted among the outcomes, as every value is, on the row of its tier.
+    expect(outcomes.filter((o) => o.why === 'empty')).toHaveLength(1);
   });
 
   it('keeps the time of only the first of two overlapping cues with no speaker, as for an .eaf', () => {

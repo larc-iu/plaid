@@ -30,14 +30,9 @@ import { matchMediaFiles } from '../../src/import/elan/buildDocuments.js';
 import { ELAN_OPERATION, planElanProject } from '../../src/import/elan/plan.js';
 import { ingestLimitsFor } from '../../src/import/ingest.js';
 import { readEaf } from '../../src/import/elan/readEaf.js';
-import { sessionBuild, sessionProblems } from '../../src/import/elan/session.js';
-import {
-  addFiles,
-  rolesOf,
-  setRoles,
-  startTable,
-  tableSession,
-} from '../../src/import/elan/table.js';
+import { tierName, withPresets } from '../../src/import/elan/settings.js';
+import { filesWithoutSentences } from '../../src/import/elan/counts.js';
+import { buildFromOutcomes } from '../../src/import/elan/writeDocuments.js';
 import { readBackChoices } from '../../../plaid-convert/src/convert.js';
 import { uuidv7 } from '../../../plaid-convert/src/client/ids.js';
 import { runArchiveImport } from '../../src/import/native/run.js';
@@ -133,25 +128,30 @@ async function importElan(client, bytes, name) {
 
   // Nothing in an ELAN file states which tier holds the sentences or the
   // segments, and a field tier with no annotations is left out unless chosen:
-  // those answered as the export wrote them (readBackChoices), every other
-  // tier is what the files' structure sets, on the screen's table.
+  // those answered as the export wrote them (readBackChoices), by tier name,
+  // every other tier what the files' structure presets.
   const notes = [];
   const answers = (await readBackChoices('eaf', eafs, {}, uuidv7)).roles?.value ?? {};
-  const table = setRoles(addFiles(startTable(), files), answers);
-  const roles = rolesOf(table);
-  const open = Object.keys(roles).filter((k) => roles[k] == null);
+  const chosen = new Map(
+    Object.entries(answers)
+      .filter(([, becomes]) => becomes != null)
+      .map(([tier, becomes]) => [tier, { becomes }]),
+  );
+  const settings = withPresets(files, chosen);
+  const names = new Set(files.flatMap((f) => f.tiers.map((t) => tierName(t).name)));
+  const open = [...names].filter((n) => !settings.has(n));
   if (open.length) throw new Error(`tiers the export's structure does not set: ${open}`);
-  const session = tableSession(table);
-  const problems = sessionProblems(session);
-  if (problems.length) {
-    throw new Error(`the tier roles are refused: ${JSON.stringify(problems)}`);
-  }
+  const without = filesWithoutSentences(files, settings);
+  if (without.length) throw new Error(`files with no tier set to Sentences: ${without}`);
   const matched = matchMediaFiles(files, media);
   if (matched.missing.length) notes.push(`recordings no file supplied: ${matched.missing}`);
   if (matched.unmatched.length) {
     notes.push(`recordings no .eaf names: ${matched.unmatched.map((f) => f.name)}`);
   }
-  const build = sessionBuild(session, { media: matched });
+  const build = buildFromOutcomes(files, settings, {
+    mediaByFile: matched.byFile,
+    mediaTracks: matched.tracks,
+  });
   const { projectId, result, cleared } = await runPlannedImport({
     client,
     kind: 'ELAN',

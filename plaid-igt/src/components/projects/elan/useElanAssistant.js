@@ -125,6 +125,7 @@ export function useElanAssistant({ client, projectId, state, apply, options }) {
               kept: [...new Set([...got.kept, ...s2.kept])],
               noChoice: [...got.noChoice, ...s2.noChoice].filter(
                 (x, i, all) =>
+                  // name-ok: a tier name is the file's own identifier, the key of every setting
                   !setNames.has(x.name) && all.findIndex((y) => y.name === x.name) === i,
               ),
               unknown: got.unknown + s2.unknown,

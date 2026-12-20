@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { importStamp, priorImportsIn } from './stamps.js';
+import { importStamp, stampedSource } from './stamps.js';
 
 describe('importStamp', () => {
   it('marks a document with its own id and the source id', () => {
@@ -23,32 +23,23 @@ describe('importStamp', () => {
   });
 
   it('keeps a source id with a colon in it whole', () => {
-    const prior = priorImportsIn([
-      { id: 'd1', name: 'S', metadata: importStamp({}, 'urn:x:1', 'd1') },
-    ]);
-    expect(prior.find('urn:x:1')?.id).toBe('d1');
+    const doc = { id: 'd1', name: 'S', metadata: importStamp({}, 'urn:x:1', 'd1') };
+    expect(stampedSource(doc)).toBe('urn:x:1');
   });
 });
 
-// N3-IMPORT-OVER-2: a document copy carries its source's metadata, stamp
-// included, so the copy was taken for the file's document. Kept, it took the
-// recording; replaced, it was deleted with the person's work on it.
+// A document copy carries its source's metadata, stamp included: its mark
+// names another document, so it is no document an import made.
 describe('a copy of an imported document', () => {
   const original = {
     id: 'orig',
     name: 'story',
     metadata: importStamp({}, 'story.eaf', 'orig'),
   };
-  // Core's copy carries the metadata over as it is.
   const copy = { id: 'copy', name: 'story (copy)', metadata: { ...original.metadata } };
 
-  it('is never taken for the document the file made', () => {
-    const prior = priorImportsIn([original, copy]);
-    expect(prior.find('story.eaf')?.id).toBe('orig');
-  });
-
-  it('is not found at all once the original is gone', () => {
-    const prior = priorImportsIn([copy]);
-    expect(prior.find('story.eaf')).toBeNull();
+  it('has no source of its own, the original has', () => {
+    expect(stampedSource(original)).toBe('story.eaf');
+    expect(stampedSource(copy)).toBeNull();
   });
 });

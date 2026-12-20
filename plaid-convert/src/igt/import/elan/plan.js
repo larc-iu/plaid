@@ -1,5 +1,5 @@
 // The ELAN, Praat TextGrid and subtitle import as a function: what a build
-// (buildElanBatch) makes in a project, as an import structure
+// (writeDocuments.js buildFromOutcomes) makes in a project, as an import structure
 // (import/structure.js), with nothing written. The two screens send it to
 // core in one request or a few (import/ingest.js).
 //

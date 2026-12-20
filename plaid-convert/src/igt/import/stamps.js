@@ -61,39 +61,3 @@ export const stampedSource = (doc) => {
   if (at < 0 || stamp.slice(0, at) !== doc.id) return null;
   return stamp.slice(at + 1) || null;
 };
-
-// The source id of a document that is a copy of one an import made: its
-// mark names another document (a document copy carries its source's mark,
-// and Add a copy writes the mark of the document it copies).
-const copiedSource = (doc) => {
-  const stamp = doc?.metadata?.[SOURCE_KEY];
-  if (typeof stamp !== 'string') return null;
-  const at = stamp.indexOf(':');
-  if (at < 0 || stamp.slice(0, at) === doc.id) return null;
-  return stamp.slice(at + 1) || null;
-};
-
-/**
- * What an earlier import left in the project, keyed by source id, from its
- * documents as read one by one (the listing carries no metadata). The app's
- * priorImports (plaid-igt's import/stamps.js) reads them.
- *
- * `copiesOf` gives the documents that are copies of the one made from a
- * source, which no import replaces.
- *
- * @returns {{find: (sourceId: string) => object|null, copiesOf: (sourceId: string) => object[]}}
- */
-export function priorImportsIn(docs) {
-  const bySource = new Map();
-  const copies = new Map();
-  for (const d of docs) {
-    const source = stampedSource(d);
-    if (source) bySource.set(nameKey(source), d);
-    const copied = copiedSource(d);
-    if (copied) copies.set(nameKey(copied), [...(copies.get(nameKey(copied)) ?? []), d]);
-  }
-  return {
-    find: (sourceId) => bySource.get(nameKey(sourceId)) ?? null,
-    copiesOf: (sourceId) => copies.get(nameKey(sourceId)) ?? [],
-  };
-}

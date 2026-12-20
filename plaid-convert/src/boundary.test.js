@@ -71,7 +71,6 @@ const TEST_HELPERS = new Set(
     'losses.js',
     'detectorCounts.json',
     'english.js',
-    'elanRoles.js',
     'elanOutcomes.js',
   ].map((f) => join(TEST, f)),
 );
