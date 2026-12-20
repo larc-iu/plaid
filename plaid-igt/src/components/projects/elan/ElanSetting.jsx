@@ -1,0 +1,182 @@
+// One tier name's setting as the ELAN drawings show it at the end of a
+// tier's line: the menu of every setting, the field name where the setting
+// has one, who set it, and, from the import's own outcomes, what that
+// setting imports and leaves out, with Show one. Every drawing that has the
+// name shows the same one setting.
+
+import { useId } from 'react';
+import { CircleDashed } from 'lucide-react';
+import { cn } from '@ui/lib/utils';
+import { msg, t } from '@ui/lib/i18n.js';
+import { BECOMES, KIND, NAMED } from '@/import/elan/settings';
+import { BY } from '@/import/elan/tableTurn';
+import { namedFiles, rowLine } from '@/import/elan/counts';
+import { SetByAssistant } from './ElanAssistant.jsx';
+import { ALL_BECOMES, becomesLabel } from './becomesLabels.js';
+
+// A value not imported, by its reason and the level it needed.
+const NOT_IMPORTED = {
+  noUnit: {
+    sentence: msg('{n} not imported: in no sentence'),
+    word: msg('{n} not imported: in no word'),
+    morpheme: msg('{n} not imported: in no morpheme'),
+  },
+  over: {
+    sentence: msg('{n} not imported: over two or more sentences'),
+    word: msg('{n} not imported: over two or more words'),
+    morpheme: msg('{n} not imported: over two or more morphemes'),
+  },
+  otherSpeaker: {
+    sentence: msg('{n} not imported: only in another speaker’s sentence'),
+    word: msg('{n} not imported: only in another speaker’s word'),
+    morpheme: msg('{n} not imported: only in another speaker’s morpheme'),
+  },
+};
+const notImportedText = (why, level, n) => {
+  if (why === 'tooLong') return t('{n} not imported: too long for a field', { n });
+  if (why === 'sameAsWord')
+    return t(
+      '{n, plural, one {# is its word again, not imported as a morpheme} other {# are their word again, not imported as morphemes}}',
+      { n },
+    );
+  return t(NOT_IMPORTED[why][level ?? 'sentence'], { n });
+};
+
+/**
+ * What a name's setting does over the whole upload, from its tally
+ * (counts.js): how many imported, how many not and why, each with its files
+ * where only some have it, and a Show one for the first of each.
+ */
+export const SettingLine = ({ setting, c, total, busy, onShow }) => {
+  if (!c || !c.annotations) return null;
+  const level = setting ? KIND[setting.becomes]?.needs : null;
+  const filesOf = (list) =>
+    total > 1 && list?.length && list.length < c.files.length ? namedFiles(list) : null;
+  const line = rowLine(c, setting);
+  const parts = [];
+  if (!setting) {
+    parts.push({ text: t('{n, plural, one {# value} other {# values}}', { n: line.values }) });
+  } else if (setting.becomes === BECOMES.OUT) {
+    parts.push({ text: t('{n} left out', { n: c.why.leftOut ?? 0 }) });
+  } else {
+    parts.push({ text: t('{n} imported', { n: line.imported }) });
+    if (c.fromWords) {
+      parts.push({
+        text: t('{n} made from their words, the line kept as a field', { n: c.fromWords }),
+        show: c.firstFromWords,
+      });
+    }
+    if (c.joined) {
+      parts.push({
+        text: t('{n} joined into {m, plural, one {# field} other {# fields}}', {
+          n: c.joined,
+          m: c.joinedInto.size,
+        }),
+        show: c.firstJoined,
+      });
+    }
+    for (const { why, n, files: whyFiles, first } of line.notImported) {
+      const files = filesOf(whyFiles);
+      parts.push({
+        text: files
+          ? t('{line}, in {files}', { line: notImportedText(why, level, n), files })
+          : notImportedText(why, level, n),
+        show: first,
+        why,
+      });
+    }
+  }
+  return (
+    <p
+      className={cn('text-[11px] leading-snug text-muted-foreground', busy && 'opacity-50')}
+      data-row-line
+      aria-busy={busy || undefined}
+    >
+      {parts.map((p, i) => (
+        <span key={i} data-why={p.why}>
+          {i > 0 && ' '}
+          {t('{part}.', { part: p.text })}
+          {p.show && (
+            <>
+              {' '}
+              <button
+                type="button"
+                className="underline decoration-dotted underline-offset-2 hover:text-foreground"
+                onClick={() => onShow(p.show)}
+              >
+                {t('Show one')}
+              </button>
+            </>
+          )}
+        </span>
+      ))}
+    </p>
+  );
+};
+
+/**
+ * A name's setting: its menu with every setting, who set it, and the field
+ * name box where the setting has one. `onSet(name, {becomes, field})`.
+ */
+export const SettingControl = ({ name, setting, by, fields, disabled, onSet }) => {
+  const listId = useId();
+  const open = !setting;
+  const named = setting && NAMED.has(setting.becomes);
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-1">
+      <select
+        data-becomes
+        aria-label={t('{tier} becomes', { tier: name })}
+        className={cn(
+          'h-7 min-w-0 max-w-[calc(100%-1.25rem)] flex-1 rounded-md border bg-background px-1 text-[12.5px] text-foreground',
+          open && 'border-dashed border-muted-foreground/60 text-muted-foreground',
+        )}
+        disabled={disabled}
+        value={setting?.becomes ?? ''}
+        onChange={(e) => onSet(name, { becomes: e.target.value })}
+      >
+        {open && (
+          <option value="" disabled>
+            {t('Choose')}
+          </option>
+        )}
+        {ALL_BECOMES.map((b) => (
+          <option key={b} value={b}>
+            {becomesLabel(b)}
+          </option>
+        ))}
+      </select>
+      {/* Who set it, in a slot every line keeps, so the menus line up. */}
+      <span className="flex w-3.5 shrink-0 justify-center">
+        {by === BY.ASSISTANT && <SetByAssistant />}
+        {open && (
+          <CircleDashed
+            className="h-3.5 w-3.5 text-muted-foreground"
+            role="img"
+            aria-label={t('Not chosen')}
+          >
+            <title>{t('Not chosen')}</title>
+          </CircleDashed>
+        )}
+      </span>
+      {named && (
+        <>
+          <input
+            aria-label={t('Field name for {tier}', { tier: name })}
+            className="h-7 w-full min-w-0 rounded-md border bg-background px-1.5 text-[12.5px] text-foreground"
+            title={setting.field ?? ''}
+            list={listId}
+            disabled={disabled}
+            value={setting.field ?? ''}
+            onChange={(e) => onSet(name, { becomes: setting.becomes, field: e.target.value })}
+          />
+          <datalist id={listId}>
+            {fields.map((f) => (
+              <option key={f} value={f} />
+            ))}
+          </datalist>
+        </>
+      )}
+    </span>
+  );
+};

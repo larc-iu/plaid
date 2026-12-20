@@ -237,7 +237,14 @@ test('the assistant reads two files in one request, and a reply never changes a 
     await shoot(page, 'after-read');
 
     await becomes(page, 'free').selectOption('out');
-    await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(3);
+    // The names marked, each marked in every drawing that has it.
+    const marked = () =>
+      page
+        .getByRole('img', { name: 'Set by assistant' })
+        .evaluateAll(
+          (els) => new Set(els.map((el) => el.closest('[data-row-key]').dataset.rowKey)).size,
+        );
+    await expect.poll(marked).toBe(3);
     await chat.getByLabel('Reply').fill('Keep free too');
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(chat.getByText('No change, 1 kept as you set it.')).toBeVisible({

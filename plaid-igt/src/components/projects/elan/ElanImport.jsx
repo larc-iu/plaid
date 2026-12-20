@@ -1,22 +1,22 @@
 // The ELAN, TextGrid and subtitle import: the files, then one screen. On the
-// left In ELAN, one table of every tier name of all the files (ElanTiers)
-// over one file drawn as ELAN shows it (ElanDrawing), and under it In
-// Plaid, the same stretch as Plaid will show it. On the right the chat with
+// left In ELAN, one drawing for each structure of tiers in the upload, each
+// tier's setting at the end of its line, with In Plaid under each, the same
+// stretch as Plaid will show it (ElanStructure). On the right the chat with
 // the assistant, if any, then the Import card. Every number on the screen
 // and every document Import writes come from the same outcomes
 // (import/elan/outcomes.js, useElanImport).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Loader2, RefreshCw, Square } from 'lucide-react';
+import { Loader2, RefreshCw, Square } from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider.jsx';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { t } from '@ui/lib/i18n.js';
-import { BECOMES, fieldOf, tierName } from '@/import/elan/settings';
+import { BECOMES, fieldOf } from '@/import/elan/settings';
 import { namedFiles } from '@/import/elan/counts';
-import { openingOf, sentencesOf, stretchOf } from '@/import/elan/stretch';
+import { sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { importChanges } from '@/import/elan/changes';
 import { existingFields } from '../../../domain/fieldInventory';
 import { getIgnoredTokensConfig } from '@/utils/tokenizationUtils';
@@ -24,9 +24,8 @@ import { notifyError, humanizeError } from '@/utils/feedback';
 import { useServerLimits } from '@/hooks/useServerLimits';
 import { FileDropZone } from '../ImportPanels.jsx';
 import { ElanFiles } from './ElanFiles.jsx';
-import { ElanPlaidPreview, PlaidHeading } from './ElanPlaidPreview.jsx';
-import { ElanTiers } from './ElanTiers.jsx';
-import { ElanDrawing } from './ElanDrawing.jsx';
+import { ElanStructure } from './ElanStructure.jsx';
+import { annotationOf, sentenceTiersOf } from './drawnFile.js';
 import { UnreadFiles } from './UnreadFiles.jsx';
 import { useElanImport } from './useElanImport';
 import { AssistantChat, AssistantChoice, TurnLine } from './ElanAssistant.jsx';
@@ -43,6 +42,7 @@ import { useRecordingConversion } from './useRecordingConversion';
 import { elanCounts } from '@/import/elan/preview.js';
 
 const CARD = 'rounded-lg border bg-card p-4';
+const NO_VIEW = Object.freeze({ file: null, index: null, mark: null });
 
 /** The project's fields, read once: the names a field's box offers. */
 const setupOf = (project) => {
@@ -54,15 +54,6 @@ const setupOf = (project) => {
     entryFields: entryFieldNames(project),
     glossField: glossFieldOf(project),
   };
-};
-
-// The file's annotation `id` and its times, or null.
-const annotationOf = (file, id) => {
-  for (const tier of file.tiers) {
-    const a = tier.annotations.find((x) => x.id === id);
-    if (a) return a;
-  }
-  return null;
 };
 
 /**
@@ -143,96 +134,41 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const navigate = useNavigate();
   const confirm = useConfirm();
 
-  // The file drawn, its sentence, and a value Show one points at.
-  const [view, setView] = useState({ file: null, index: null, mark: null });
-  const file = tbl.files.find((f) => f.fileName === view.file) ?? tbl.files[0] ?? null;
-  const fileName = file?.fileName ?? null;
-  const { setPreviewFile } = tbl;
-  useEffect(() => setPreviewFile(fileName), [fileName, setPreviewFile]);
-  // The file's sentences: its tiers set to Sentences, else its top tiers.
-  const sentenceTiers = file
-    ? file.tiers
-        .filter((x) => tbl.settings.get(tierName(x).name)?.becomes === BECOMES.SENTENCES)
-        .map((x) => x.id)
-    : [];
-  const shownTiers = sentenceTiers.length
-    ? sentenceTiers
-    : (file?.tiers.filter((x) => !x.parentRef).map((x) => x.id) ?? []);
-  const sentenceKey = shownTiers.join('\u0000');
-  const sentences = useMemo(
-    () => (file ? sentencesOf(file, shownTiers) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [file, sentenceKey],
+  // Each structure's view, by its key: the file drawn, its sentence, and a
+  // value Show one points at (ElanStructure).
+  const [views, setViews] = useState(() => new Map());
+  const viewOf = (key) => views.get(key) ?? NO_VIEW;
+  const setView = (key, v) => setViews((m) => new Map(m).set(key, v));
+  const { structures, setPreviewFiles } = tbl;
+  const shownFiles = structures.map(
+    (st) => (st.files.find((f) => f.fileName === viewOf(st.key).file) ?? st.files[0]).fileName,
   );
-  const opening = useMemo(() => (file ? openingOf(file, sentences) : 0), [file, sentences]);
-  const index = Math.min(view.index ?? opening, Math.max(0, sentences.length - 1));
-  const sentence = sentences[index] ?? null;
-  const mark = view.mark;
-  const stretch = useMemo(() => {
-    if (!file || !sentence) return null;
-    const a = mark ? annotationOf(file, mark) : null;
-    const wide =
-      a?.beginMs != null && sentence.begin != null && sentence.end != null
-        ? {
-            ...sentence,
-            begin: Math.min(sentence.begin, a.beginMs),
-            end: Math.max(sentence.end, a.endMs),
-          }
-        : sentence;
-    const s = stretchOf(file, wide);
-    if (!mark) return s;
-    const tiers = {};
-    for (const [id, list] of Object.entries(s.tiers))
-      tiers[id] = list.map((x) => (x.id === mark ? { ...x, marked: true } : x));
-    return { ...s, tiers };
-  }, [file, sentence, mark]);
-  const fileOutcomes = useMemo(
-    () => new Map((tbl.preview?.outcomes ?? []).map((o) => [o.ann, o])),
-    [tbl.preview],
-  );
+  const shownKey = shownFiles.join('\u0000');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setPreviewFiles(shownFiles), [shownKey, setPreviewFiles]);
 
-  // Show one: the file and stretch of an outcome, the value marked.
+  // Show one: the file and stretch of an outcome in its structure's
+  // drawing, the value marked.
   const showOutcome = (o) => {
-    const f = tbl.files.find((x) => x.fileName === o.file);
-    if (!f) return;
-    const tiers = f.tiers
-      .filter((x) => tbl.settings.get(tierName(x).name)?.becomes === BECOMES.SENTENCES)
-      .map((x) => x.id);
-    const list = sentencesOf(
-      f,
-      tiers.length ? tiers : f.tiers.filter((x) => !x.parentRef).map((x) => x.id),
-    );
-    let i = list.findIndex((s) =>
+    const i = structures.findIndex((st) => st.files.some((x) => x.fileName === o.file));
+    if (i < 0) return;
+    const f = structures[i].files.find((x) => x.fileName === o.file);
+    const list = sentencesOf(f, sentenceTiersOf(f, tbl.settings));
+    let k = list.findIndex((s) =>
       (stretchOf(f, s).tiers[o.tier] ?? []).some((x) => x.id === o.ann),
     );
-    if (i < 0) {
+    if (k < 0) {
       const a = annotationOf(f, o.ann);
-      i = 0;
-      list.forEach((s, k) => {
-        if (a?.beginMs != null && s.begin != null && s.begin <= a.beginMs) i = k;
+      k = 0;
+      list.forEach((s, j) => {
+        if (a?.beginMs != null && s.begin != null && s.begin <= a.beginMs) k = j;
       });
     }
-    setView({ file: o.file, index: i, mark: o.ann });
+    setView(structures[i].key, { file: o.file, index: k, mark: o.ann });
+    tableRef.current
+      ?.querySelector(`[data-structure="${i + 1}"]`)
+      ?.scrollIntoView?.({ block: 'nearest' });
   };
-
-  const doc = tbl.preview?.documents[0] ?? null;
-  const docIndex =
-    doc && sentence ? doc.sentences.findIndex((s) => s.annotation === sentence.id) : -1;
-  const [plaidOpen, setPlaidOpen] = useState(true);
-  const docFields = doc
-    ? [
-        ...new Set(
-          [...tbl.settings]
-            .filter(([, s]) => s.becomes === BECOMES.ON_DOCUMENT)
-            .map(([name, s]) => fieldOf(s, name)),
-        ),
-      ]
-        .filter((name) => doc.metadata?.[name] != null)
-        .map((name) => [name, doc.metadata[name]])
-    : [];
-  const notChosenHere = file
-    ? [...new Set(file.tiers.map((x) => tierName(x).name))].filter((n) => !tbl.settings.has(n))
-    : [];
 
   // While the assistant first reads, its Stop has the focus.
   useEffect(() => {
@@ -242,15 +178,17 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   // below it, so the few picks of a batch go one after another.
   const chosenFrom = useRef(null);
   const onSet = (name, value) => {
-    if (!tbl.settings.has(name)) chosenFrom.current = name;
+    if (!tbl.settings.has(name)) {
+      chosenFrom.current = document.activeElement?.closest?.('[data-row-key]') ?? null;
+    }
     tbl.setName(name, value);
   };
   useEffect(() => {
-    const name = chosenFrom.current;
-    if (!name) return;
+    const from = chosenFrom.current;
+    if (!from) return;
     chosenFrom.current = null;
     const els = [...(tableRef.current?.querySelectorAll('[data-row-key]') ?? [])];
-    const i = els.findIndex((el) => el.dataset.rowKey === name);
+    const i = els.indexOf(from);
     if (i < 0) return;
     els
       .slice(i + 1)
@@ -374,7 +312,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
 
   const goOn = () => {
     if (!tbl.files.length || reading) return;
-    setView({ file: null, index: null, mark: null });
+    setViews(new Map());
     setAt('table');
     helper.start();
   };
@@ -522,28 +460,15 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           <section
             ref={tableRef}
             tabIndex={-1}
-            className={cn(CARD, 'flex flex-col gap-3 outline-none')}
+            className="flex min-w-0 flex-col gap-4 outline-none"
             aria-label={t('In ELAN')}
           >
             <p className="text-xs text-muted-foreground">
               {t(
-                '{n, plural, one {One row for each tier name. A setting holds in the file, which is drawn below.} other {One row for each tier name. A setting holds in all # files. One file at a time is drawn below.}}',
+                '{n, plural, one {Each tier’s setting is at the end of its line.} other {One drawing for each structure of tiers. A tier name has one setting in all # files.}}',
                 { n: tbl.files.length },
               )}
             </p>
-            <ElanTiers
-              summary={tbl.summary}
-              settings={tbl.settings}
-              chosen={tbl.chosen}
-              by={tbl.by}
-              counts={tbl.counts}
-              total={tbl.files.length}
-              options={options}
-              disabled={!editable}
-              busy={tbl.building}
-              onSet={onSet}
-              onShow={showOutcome}
-            />
             {tbl.unchosen.length > 0 && (
               <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
                 <span>
@@ -566,51 +491,29 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                 )}
               </p>
             )}
-            <ElanDrawing
-              files={tbl.files}
-              file={file}
-              sentences={sentences}
-              index={index}
-              stretch={stretch}
-              outcomes={fileOutcomes}
-              settings={tbl.settings}
-              onFile={(name) => setView({ file: name, index: null, mark: null })}
-              onIndex={(i) => setView({ file: fileName, index: i, mark: null })}
-            />
+            {structures.map((st, i) => (
+              <ElanStructure
+                key={st.key}
+                structure={st}
+                number={i + 1}
+                count={structures.length}
+                view={viewOf(st.key)}
+                onView={(v) => setView(st.key, v)}
+                preview={tbl.previews.get(shownFiles[i]) ?? null}
+                settings={tbl.settings}
+                chosen={tbl.chosen}
+                by={tbl.by}
+                counts={tbl.counts}
+                total={tbl.files.length}
+                options={options}
+                disabled={!editable}
+                busy={tbl.building}
+                onSet={onSet}
+                onShow={showOutcome}
+              />
+            ))}
           </section>
         </fieldset>
-        <section className={CARD}>
-          <div className={cn('flex min-w-0 items-center gap-2', plaidOpen && 'mb-2')}>
-            <button
-              type="button"
-              aria-expanded={plaidOpen}
-              aria-label={plaidOpen ? t('Fold In Plaid') : t('Unfold In Plaid')}
-              className="shrink-0 rounded text-muted-foreground hover:text-foreground"
-              onClick={() => setPlaidOpen((o) => !o)}
-            >
-              {plaidOpen ? (
-                <ChevronDown className="h-4 w-4" aria-hidden />
-              ) : (
-                <ChevronRight className="h-4 w-4" aria-hidden />
-              )}
-            </button>
-            <PlaidHeading />
-            {fileName && (
-              <span className="min-w-0 truncate text-xs text-muted-foreground" title={fileName}>
-                {fileName}
-              </span>
-            )}
-          </div>
-          {plaidOpen && (
-            <ElanPlaidPreview
-              doc={doc}
-              index={docIndex}
-              lit={null}
-              notChosen={notChosenHere}
-              docFields={docFields}
-            />
-          )}
-        </section>
       </div>
       <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-[4.5rem] lg:self-start">
         {helper.service && (

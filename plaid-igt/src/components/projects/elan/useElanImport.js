@@ -10,6 +10,7 @@ import {
   NAMED,
   defaultField,
   leaveOutRest,
+  structuresOf,
   tierName,
   tierSummary,
   withPresets,
@@ -82,6 +83,7 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
 
   const settings = useMemo(() => withPresets(files, chosen), [files, chosen]);
   const summary = useMemo(() => tierSummary(files), [files]);
+  const structures = useMemo(() => structuresOf(files), [files]);
   const media = useMemo(() => matchMediaFiles(files, mediaFiles), [files, mediaFiles]);
   const glossField = options.glossField || undefined;
 
@@ -120,16 +122,20 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files, settled, media, recordMediaName, keepProperties, ignoredTokens, glossField]);
 
-  // The preview's file, written alone at once on every choice, from the
-  // same outcomes.
-  const [previewFile, setPreviewFile] = useState(null);
-  const preview = useMemo(() => {
-    const file = files.find((f) => f.fileName === previewFile);
-    if (!file) return null;
-    const outcomes = outcomesOf(file, settings);
-    return outcomes ? writeOf([file], outcomes, settings, writeOptions) : null;
+  // The files shown, one for each structure, each written alone at once on
+  // every choice, from the same outcomes. Map by file name.
+  const [previewFiles, setPreviewFiles] = useState([]);
+  const previews = useMemo(() => {
+    const out = new Map();
+    for (const name of previewFiles) {
+      const file = files.find((f) => f.fileName === name);
+      if (!file) continue;
+      const outcomes = outcomesOf(file, settings);
+      out.set(name, outcomes ? writeOf([file], outcomes, settings, writeOptions) : null);
+    }
+    return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [files, previewFile, settings, media, recordMediaName, keepProperties, ignoredTokens]);
+  }, [files, previewFiles, settings, media, recordMediaName, keepProperties, ignoredTokens]);
 
   /**
    * Read the chosen files: the annotation files into the batch, the
@@ -207,8 +213,10 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
       () => (unchosen.length ? [] : filesWithoutSentences(files, settings)),
       [files, settings, unchosen.length],
     ),
-    setPreviewFile,
-    preview,
+    /** The files shown, by name, whose previews are written. */
+    setPreviewFiles,
+    previews,
+    structures,
     readFiles,
     removeEaf: (fileName) => setFiles((prev) => prev.filter((f) => f.fileName !== fileName)),
     removeMedia: (file) => setMediaFiles((prev) => prev.filter((f) => f !== file)),

@@ -33,3 +33,16 @@ export const filesText = (files) =>
   files.length > 2
     ? t('{file} and {n} more', { file: files[0], n: files.length - 1 })
     : listOf(files);
+
+// The project's field names a field box offers, by the level it fills.
+const SCOPE_OF = {
+  [BECOMES.ON_SENTENCE]: 'Sentence',
+  [BECOMES.ON_WORD]: 'Word',
+  [BECOMES.ON_MORPHEME]: 'Morpheme',
+};
+
+/** The field names a setting's box offers: the project's at its level. */
+export const fieldsFor = (setting, options) =>
+  setting?.becomes === BECOMES.ENTRY
+    ? (options.entryFields ?? [])
+    : (options.fields?.[SCOPE_OF[setting?.becomes]] ?? []);

@@ -230,3 +230,26 @@ export const NAMED = new Set([
   B.SPELLING,
   B.ON_DOCUMENT,
 ]);
+
+/**
+ * The files grouped by their tier structure, for display only: a file's
+ * structure is the set of its (tier name, parent tier name) pairs, by that
+ * one fixed rule. Gives `[{key, files}]`, the structure of the most files
+ * first, a tie in the order of each one's first file.
+ */
+export function structuresOf(files) {
+  const groups = new Map();
+  for (const file of files) {
+    const byId = new Map(file.tiers.map((t) => [t.id, t]));
+    const pairs = new Set(
+      file.tiers.map((tier) => {
+        const parent = tier.parentRef ? byId.get(tier.parentRef) : null;
+        return JSON.stringify([tierName(tier).name, parent ? tierName(parent).name : null]);
+      }),
+    );
+    const key = [...pairs].sort().join('\n');
+    if (!groups.has(key)) groups.set(key, { key, files: [] });
+    groups.get(key).files.push(file);
+  }
+  return [...groups.values()].sort((a, b) => b.files.length - a.files.length);
+}

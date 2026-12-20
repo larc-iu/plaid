@@ -7,12 +7,14 @@ import {
   toTable,
   importAll,
   becomes,
+  menus,
+  structure,
 } from './elanWizard.js';
 
 // A batch of .eaf files that differ: the sentence tier is "Phrase" in two
 // files and "utterance" in a third, and `w` divides the sentences into words
-// in some files and is missing in others. One table row for each tier name,
-// whatever file it is in. Through the import, into a new project and then
+// in some files and is missing in others. One drawing for each structure of
+// tiers, one setting for each tier name, whatever file it is in. Through the import, into a new project and then
 // into the same one again, every file is imported. A file that will import
 // with no sentences is named before the import, which goes ahead. The
 // projects are deleted afterwards.
@@ -90,9 +92,10 @@ test('files whose tiers differ are each shown, and every file is imported', asyn
     file('c.eaf', eaf('utterance')),
   ]);
   await toTable(page, ['Phrase', 'utterance'], { w: 'words' });
-  // One row for each name, the name's files counted on it.
-  await expect(page.locator('[data-row-key]')).toHaveCount(3);
-  await expect(page.locator('[data-row-key="Phrase"]').getByText('2 of 3 files')).toBeVisible();
+  // One drawing for each structure, a name's one setting in each that has it.
+  await expect(page.locator('[data-structure]')).toHaveCount(3);
+  await expect(menus(page, 'Phrase')).toHaveCount(2);
+  for (const menu of await menus(page, 'Phrase').all()) await expect(menu).toHaveValue('sentences');
   await expect(page.getByText(/^3 documents · 3 sentences/)).toBeVisible();
   await importAll(page, 3);
   const docs = await client.projects.listDocuments(projectId);
@@ -230,9 +233,9 @@ test('two kinds of file that differ under the words each get their own morphemes
   await expect(becomes(page, 'gl')).toHaveValue('onMorpheme');
   await page.getByRole('button', { name: 'Leave out the rest' }).click();
   await expect(becomes(page, 'ph')).toHaveValue('out');
-  // The file drawn is picked by name.
-  await page.getByLabel('File', { exact: true }).selectOption('s.eaf');
-  await expect(page.getByLabel('File', { exact: true })).toHaveValue('s.eaf');
+  // Each file its own structure, each drawn.
+  await expect(structure(page, 1, 2).getByLabel('File', { exact: true })).toHaveValue('s.eaf');
+  await expect(structure(page, 2, 2).getByLabel('File', { exact: true })).toHaveValue('m.eaf');
   await importAll(page, 2);
   const client = makeClient();
   const docs = await client.projects.listDocuments(projectId);
@@ -249,7 +252,7 @@ test('two kinds of file that differ under the words each get their own morphemes
   expect(await morphemesOf('s')).toBe(0);
 });
 
-test('a tier of one file alone is shown on arrival, with the count of its files', async ({
+test('a tier of one file alone is drawn on arrival, in a structure of its own with its file count', async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -265,12 +268,50 @@ test('a tier of one file alone is shown on arrival, with the count of its files'
   await toTable(page, ['Phrase']);
   await expect(page.getByRole('tab')).toHaveCount(0);
   await expect(becomes(page, 'w')).toBeVisible();
-  const count = page.getByText('1 of 3 files', { exact: true });
-  await expect(count).toBeVisible();
-  await expect(count).toHaveAttribute('title', 'c.eaf');
+  await expect(structure(page, 1, 2).getByText('2 files', { exact: true })).toBeVisible();
+  const own = structure(page, 2, 2);
+  await expect(own.getByText('1 file', { exact: true })).toBeVisible();
+  await expect(own.getByLabel('File')).toHaveValue('c.eaf');
   await expect(
-    page.locator('[data-row-key="w"]').getByText('hello friends', { exact: true }),
+    own.locator('[data-row-key="w"]').getByText('hello friends', { exact: true }),
   ).toBeVisible();
+});
+
+test('a setting made in one drawing shows in every drawing, in the counts and in each In Plaid', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.goto('about:blank');
+  await seedAuth(page);
+  const projectId = await newElanProject(page, `elan two drawings ${Date.now()}`);
+  projectIds.push(projectId);
+  await chooseFiles(page, [
+    file('a.eaf', eaf('Phrase', 'words')),
+    file('b.eaf', eaf('Phrase')),
+    file('c.eaf', eaf('Phrase', 'field')),
+  ]);
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  // a and c have one structure (a tier w under Phrase), b another.
+  const one = structure(page, 1, 2);
+  const two = structure(page, 2, 2);
+  await expect(one.getByText('2 files', { exact: true })).toBeVisible();
+  await expect(two.getByLabel('File')).toHaveValue('b.eaf');
+  const phrase = (s) => s.getByLabel('Phrase becomes', { exact: true });
+  await expect(phrase(one)).toHaveValue('');
+  await phrase(two).selectOption('sentences');
+  await expect(phrase(one)).toHaveValue('sentences');
+  await expect(page.getByText('1 tier to choose.')).toBeVisible();
+  await expect(two.getByRole('region', { name: 'In Plaid' }).getByText('amigos')).toBeVisible();
+  await expect(
+    one.getByRole('region', { name: 'In Plaid' }).getByText('w: not chosen'),
+  ).toBeVisible();
+  await one.getByLabel('w becomes', { exact: true }).selectOption('onSentence');
+  await expect(one.getByLabel('Field name for w', { exact: true })).toHaveValue('w');
+  await expect(page.getByText(/^3 documents · 3 sentences/)).toBeVisible();
+  await expect(
+    one.getByRole('region', { name: 'In Plaid' }).getByText('hola amigos'),
+  ).toBeVisible();
+  await expect(page.getByText('1 tier to choose.')).toHaveCount(0);
 });
 
 test('In Plaid folds to its title line and opens again', async ({ page }) => {
@@ -281,9 +322,7 @@ test('In Plaid folds to its title line and opens again', async ({ page }) => {
   projectIds.push(projectId);
   await chooseFiles(page, [file('a.eaf', eaf('Phrase', 'words'))]);
   await toTable(page, ['Phrase'], { w: 'words' });
-  const plaid = page.locator('section', {
-    has: page.getByRole('heading', { name: 'In Plaid', exact: true }),
-  });
+  const plaid = page.locator('[data-structure="1"]');
   const open = await plaid.boundingBox();
   await page.getByRole('button', { name: 'Fold In Plaid' }).click();
   expect((await plaid.boundingBox()).height).toBeLessThan(open.height);
@@ -292,5 +331,7 @@ test('In Plaid folds to its title line and opens again', async ({ page }) => {
     'false',
   );
   await page.getByRole('button', { name: 'Unfold In Plaid' }).click();
-  await expect(plaid.getByText('amigos', { exact: true })).toBeVisible();
+  await expect(
+    plaid.getByRole('region', { name: 'In Plaid' }).getByText('amigos', { exact: true }),
+  ).toBeVisible();
 });

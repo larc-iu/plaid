@@ -1,10 +1,10 @@
 import { test, expect, seedAuth } from './fixtures.js';
 import { makeClient, roleOf } from './fixtureProject.js';
-import { becomes, chooseFiles, importAll, newPraatProject } from './elanWizard.js';
+import { becomes, chooseFiles, importAll, menus, newPraatProject } from './elanWizard.js';
 
-// Each row of the import says what its setting imports and does not, as a
-// sum over the outcomes Import writes. A word in a pause is in no sentence:
-// its row counts it, Show one draws and marks it, Changes on import says it,
+// Each tier name's setting says, at the end of its line in the drawing, what
+// it imports and does not, as a sum over the outcomes Import writes. A word
+// in a pause is in no sentence: its line counts it, Show one draws and marks it, Changes on import says it,
 // and Import leaves it out while the other words go in. A tier two
 // speakers' sentences could hold needs nothing more. The project is deleted
 // afterwards.
@@ -99,8 +99,8 @@ test('a value in no sentence is counted on its row, shown, said in Changes on im
     },
   ]);
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  // One row for the name both speakers' tiers have.
-  await expect(becomes(page, 'utterance@')).toHaveCount(1);
+  // One menu for the name both speakers' tiers have.
+  await expect(menus(page, 'utterance@')).toHaveCount(1);
   await becomes(page, 'utterance@').selectOption('sentences');
   await becomes(page, 'words@').selectOption('words');
   const row = page.locator('[data-row-key="words@"]');

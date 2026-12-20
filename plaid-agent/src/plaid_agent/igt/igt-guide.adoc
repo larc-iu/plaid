@@ -2118,19 +2118,20 @@ In a project you already have, it is **New document → Import from ELAN** on th
 Each file becomes a new document, also a file imported before.
 The files' header properties, such as an author or a font setting, become document fields unless the box that names them on the Files step is cleared.
 **Import** waits while a recording is converted.
-**Next** opens one screen: on the left **In ELAN** above **In Plaid**, and on the right the **Assistant** box, when an assistant is chosen, above the **Import** card.
+**Next** opens one screen: on the left **In ELAN**, and on the right the **Assistant** box, when an assistant is chosen, above the **Import** card.
 
-**In ELAN** has one table with one row for each tier name of all the files.
-A tier whose name has an "@", such as `tx@Ana`, is on the row `tx@`, and its speaker is what follows the last "@". A tier with no "@" is on the row of its whole name, and its speaker is the participant the file declares for it, if any. So the tiers of every speaker of one name are one row, and under its name the row gives its speaker, or the number of its speakers.
-A row gives the tier's name, an example of its values, how many of the files have it, such as "2 of 3 files" with their names in its tooltip, and its setting in **Becomes**.
-Under the name, a line says what the setting imports and what it does not, summed over all the files: how many values are imported, left out, or not imported and why, such as "3 not imported: in no sentence, in a.eaf", and how many were joined with others into one field, such as "4 joined into 2 fields".
-**Show one** beside a reason draws the file and sentence of the first such value below, with that value outlined.
-
-Under the table, one file is drawn as ELAN shows it, picked by name in the **File** menu: the tier names down the side, indented under their parent tiers, the annotations of one sentence in their order, and at the end of each tier's row its setting in Plaid.
+**In ELAN** draws the files as ELAN shows them, one drawing for each structure of tiers.
+Files have one structure when they have the same tiers under the same parent tiers. The drawings are stacked, the structure of the most files first, such as **Structure 1 of 3** with "12 files".
+A drawing shows one file of its structure, picked by name in the **File** menu: the tier names down the side, indented under their parent tiers, and the annotations of one sentence in their order. The arrows step through the sentences. Before a tier is set to **Sentences**, the file's top tiers give the sentences drawn.
 A value the import does not take is dimmed, with the reason in its tooltip, and dashed where it is lost.
-The arrows step through the sentences.
 
-**In Plaid** shows the same sentence of the same file as Plaid will show it with the settings on screen, and changes at once with every setting. Its triangle folds it to its title line.
+At the end of each tier's line is its setting.
+A tier whose name has an "@", such as `tx@Ana`, has the setting of the name `tx@`, and its speaker is what follows the last "@". A tier with no "@" has the setting of its whole name, and its speaker is the participant the file declares for it, if any.
+A tier name has one setting for all the files: a change in one drawing shows at once in every drawing with that name. Where a file has several tiers of one name, such as one for each speaker, the first carries the menu and the others show its setting.
+Under the menu, a line says what the setting imports and what it does not, summed over all the files: how many values are imported, left out, or not imported and why, such as "3 not imported: in no sentence, in a.eaf", and how many were joined with others into one field, such as "4 joined into 2 fields".
+**Show one** beside a reason draws the file and sentence of the first such value in its structure's drawing, with that value outlined.
+
+Under each drawing, **In Plaid** shows the same sentence of the same file as Plaid will show it with the settings on screen, and changes at once with every setting. Its triangle folds it to its title line.
 
 Every menu offers all twelve settings, whatever the tier's place.
 The import sets only what the files' structure states, never from a tier's name or contents:
@@ -2139,9 +2140,9 @@ The import sets only what the files' structure states, never from a tier's name 
 * A tier in Symbolic Association with another is a field at that tier's level, named after the tier.
 * A tier under a tier left out is left out.
 
-Tiers the import leaves out by the files' structure fold into one line under the others, with their number and the reasons. The line opens to show them.
+Tiers the import leaves out by the files' structure fold into one line at the foot of each drawing, with their number and the reasons. The line opens to show them in place, each with its menu.
 Every other tier starts not chosen: its menu reads **Choose**, with a grey mark, and **Import** waits until each is chosen.
-The **Import** card counts the tiers to choose, and the count takes the focus to the first of them.
+The **Import** card counts the tiers to choose, and the count takes the focus to the first of them. Choosing one moves the focus to the next one not chosen below it.
 **Leave out the rest** sets every tier not chosen to **Leave out**, once a tier is **Sentences**.
 
 [cols="1,3"]
@@ -2155,7 +2156,7 @@ The **Import** card counts the tiers to choose, and the count takes the focus to
 | Each annotation becomes a word of the sentence it is in, or a morpheme of the word it is in.
 
 | **On every sentence**, **On every word**, **On every morpheme**
-| One value per sentence, word or morpheme, in an annotation field named in the box on the row.
+| One value per sentence, word or morpheme, in an annotation field named in the box under the menu.
 
 | **On the document**
 | Every value of the tier in the file becomes one field of the document, in time order, each on a line of its own.
@@ -2164,7 +2165,7 @@ The **Import** card counts the tiers to choose, and the count takes the focus to
 | A morpheme field from which the import makes vocabulary entries.
 
 | **Once per vocabulary entry**
-| Each vocabulary entry keeps the most frequent value of its morphemes in the entry field named on the row. The box suggests the vocabulary's entry fields, among them `pos`, its part of speech.
+| Each vocabulary entry keeps the most frequent value of its morphemes in the entry field named under the menu. The box suggests the vocabulary's entry fields, among them `pos`, its part of speech.
 
 | **Orthography**, **Morpheme type**
 | An alternate spelling of each word, or each morpheme's type in FLEx's terms.
@@ -2176,8 +2177,8 @@ The **Import** card counts the tiers to choose, and the count takes the focus to
 Which sentence, word or morpheme a value belongs to is decided by one rule.
 The import follows the value's parent annotations in ELAN up the tree: where they reach a tier set to the level needed, that annotation decides, and a value whose parent there is not imported is in none.
 Only where they never reach such a tier, the value is placed by its times, its own or those of its nearest parent with times.
-A value in no sentence, word or morpheme, over two of them, only on another speaker's, or longer than a field holds is not imported, and its row and **Changes on import** say how many.
-A field row has a box for the field's name. It starts as the tier's name, without its speaker, and suggests the project's fields. Tiers with the same field name are one field.
+A value in no sentence, word or morpheme, over two of them, only on another speaker's, or longer than a field holds is not imported, and the line under its menu and **Changes on import** say how many.
+A field setting has a box for the field's name. It starts as the tier's name, without its speaker, and suggests the project's fields. Tiers with the same field name are one field.
 A sentence whose annotation is blank and whose words are set takes its text from its words, and the line is kept as a field.
 
 With a tier set to **Glosses**, **Create vocabulary** is ticked, with the number of entries it makes, and the import links each morpheme with a form and a gloss to an entry. Without one, the box is off and says so.
@@ -2194,9 +2195,9 @@ A file whose sentence tier holds only empty annotations becomes a document with 
 When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
 With an assistant chosen, **Next** shows a waiting view while the assistant reads the files: the number of files, the line "The assistant is inspecting your files and choosing a place in Plaid for each tier. You will review its choices next.", how far its turn is, and **Stop**, which ends the read and sets nothing.
 The assistant is asked once for the whole batch by tier names, and once more for the names its answer left not chosen.
-It sets rows directly. A row it set carries the assistant's mark, named "Set by assistant", until you change the row. A row you set stays as you set it: the assistant never changes it, and such an answer is counted as kept as you set it.
+It sets tiers directly. A setting it made carries the assistant's mark, named "Set by assistant", until you change it. A setting you made stays as you made it: the assistant never changes it, and such an answer is counted as kept as you set it.
 Each answer is one message in the box, which never changes afterwards, such as "3 tiers set, 1 kept as you set it." Its triangle opens its settings, one a line.
-A reply typed in the box goes to the assistant, which answers with the table as it stands. Meanwhile the table cannot be changed.
+A reply typed in the box goes to the assistant, which answers with the settings as they stand. Meanwhile the settings cannot be changed.
 The assistant does not change the files' contents.
 Anything in need of cleaning in its view, such as pause marks standing as words, is listed under **To clean up** when the import is complete, and **Clean up** opens the project's **Assistant** tab with a first message naming it.
 The assistant is sent each tier name, its number of annotations and files, a few of its values, its parent tiers and types, its current setting or "not chosen", what the import does with it now, and the project's field names.
@@ -2206,7 +2207,7 @@ An annotation that ends before or where it starts, or starts before 0, is read w
 Each import is one request, or a few past the server's request size, and a request that fails writes nothing.
 If a request fails, the card names the documents written before it, and **Retry import** makes the rest.
 Leaving before **Import** keeps the project the import created, empty.
-The browser's Back goes from the table to the Files step with the files still chosen, and Forward comes back. A reload or a new tab starts the import over with no files, and the browser asks before a reload loses files chosen and not imported. A link that leaves the import, such as the breadcrumb, asks first too.
+The browser's Back goes from the drawings to the Files step with the files still chosen, and Forward comes back. A reload or a new tab starts the import over with no files, and the browser asks before a reload loses files chosen and not imported. A link that leaves the import, such as the breadcrumb, asks first too.
 
 [[_importing_from_praat]]
 === Importing from Praat
@@ -2217,10 +2218,10 @@ A recording is matched to the TextGrid of the same name, such as `Story.wav` to 
 A TextGrid states no tree: every tier stands on its own, with its own times.
 Nothing is guessed. Every tier with intervals starts as not chosen, a tier with none as **Leave out**, and **Import** waits until every tier is chosen.
 A tier whose intervals have the very times of the sentences, such as a translation, can be **On every sentence**.
-Each tier is placed by its times, whatever speaker each names. Once a tier is **Sentences**, a tier set to **Words**, such as a forced aligner's word tier, puts each interval in a sentence by these rules, in order. An interval on the very times of a sentence belongs to it, its own speaker's sentence first, else any speaker's, and to none where two such sentences have those times. An interval that holds the middles of two or more sentences belongs to none: the sentences counted are those of its own speaker where it has a tier set to **Sentences**, else those of every such tier together. Otherwise, an interval of a speaker who has sentences in the file belongs only to that speaker's sentence that holds its middle, and to none if no such sentence holds it, such as Ben's "mhm" inside Ana's sentence. An interval of no speaker, or of a speaker with no sentences in the file, belongs to the shortest sentence of any speaker that holds its middle, and of two of one length to the one that starts first, but to none where the two have the very same times. A point belongs to the interval that holds it, and a point on a boundary to the interval that ends there. The intervals and points in no sentence are not imported, and the row counts them, with **Show one**. The words of a sentence are in the order of their times, whichever tier and speaker each comes from, and of two at one time in the order of their tiers in the file. A tier inside the words, such as a phone tier, set to **Morphemes**, puts each interval in a word by the same rules, and so a value on each word or morpheme. Plaid keeps one time range for each sentence, its own: the times of words and morphemes from a tier with times of its own are not kept, and **Changes on import** counts them.
+Each tier is placed by its times, whatever speaker each names. Once a tier is **Sentences**, a tier set to **Words**, such as a forced aligner's word tier, puts each interval in a sentence by these rules, in order. An interval on the very times of a sentence belongs to it, its own speaker's sentence first, else any speaker's, and to none where two such sentences have those times. An interval that holds the middles of two or more sentences belongs to none: the sentences counted are those of its own speaker where it has a tier set to **Sentences**, else those of every such tier together. Otherwise, an interval of a speaker who has sentences in the file belongs only to that speaker's sentence that holds its middle, and to none if no such sentence holds it, such as Ben's "mhm" inside Ana's sentence. An interval of no speaker, or of a speaker with no sentences in the file, belongs to the shortest sentence of any speaker that holds its middle, and of two of one length to the one that starts first, but to none where the two have the very same times. A point belongs to the interval that holds it, and a point on a boundary to the interval that ends there. The intervals and points in no sentence are not imported, and the line under the menu counts them, with **Show one**. The words of a sentence are in the order of their times, whichever tier and speaker each comes from, and of two at one time in the order of their tiers in the file. A tier inside the words, such as a phone tier, set to **Morphemes**, puts each interval in a word by the same rules, and so a value on each word or morpheme. Plaid keeps one time range for each sentence, its own: the times of words and morphemes from a tier with times of its own are not kept, and **Changes on import** counts them.
 
 Only intervals and points with text are read. A point tier, such as a tone tier, can be **On every sentence** once a tier is **Sentences**, and **On every word** or **On every morpheme** once the words or morphemes are set, the points that fall in one sentence, word or morpheme joined. It is never a unit of its own.
-A tier named `name@Speaker` is on the row `name@` with that speaker, as in an ELAN file.
+A tier named `name@Speaker` has the setting of the name `name@`, with that speaker, as in an ELAN file.
 A binary TextGrid is refused: save it from Praat as a text file.
 Two tiers of one name come in as `words` and `words (2)`, and two of one speaker as `words@Ana` and `words (2)@Ana`.
 

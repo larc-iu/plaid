@@ -46,7 +46,7 @@ export const chooseFiles = async (page, files) => {
 };
 
 /**
- * Go on from the files to the one screen of tiers, and set the tiers of
+ * Go on from the files to the drawings of tiers, and set the tiers of
  * `sentences` to Sentences, then those of `spine` as it says (the words and
  * the morphemes), where they are not chosen, as a person does: the import
  * sets only what ELAN states, never which tier holds the sentences, the
@@ -65,8 +65,8 @@ export const toTable = async (
 /** Each tier of `settings`, `[tier, becomes]`, not chosen yet set so. */
 const choose = async (page, settings) => {
   for (const [tier, value] of settings) {
-    // Every row of that name drawn, where its place offers the setting.
-    for (const menu of await becomes(page, tier).all()) {
+    // The name's menus, one in each drawing that has it, all one setting.
+    for (const menu of await menus(page, tier).all()) {
       if ((await menu.inputValue()) !== '') continue;
       if (!(await menu.locator(`option[value="${value}"]`).count())) continue;
       await menu.selectOption(value);
@@ -83,11 +83,22 @@ export const importAll = async (page, count) => {
   });
 };
 
-/** The menu of what a tier becomes. */
-export const becomes = (page, tier) => page.getByLabel(`${tier} becomes`, { exact: true });
+/**
+ * Every menu of what a tier name becomes: one at the end of its first line
+ * in each drawing of a structure that has it, all showing one setting.
+ */
+export const menus = (page, tier) => page.getByLabel(`${tier} becomes`, { exact: true });
 
-/** The field-name box of a tier kept as a field. */
-export const fieldName = (page, tier) => page.getByLabel(`Field name for ${tier}`, { exact: true });
+/** The menu of what a tier name becomes, in the first drawing that has it. */
+export const becomes = (page, tier) => menus(page, tier).first();
+
+/** The field-name box of a tier name kept as a field, in the first drawing. */
+export const fieldName = (page, tier) =>
+  page.getByLabel(`Field name for ${tier}`, { exact: true }).first();
+
+/** The drawing of structure `i` of `n`. */
+export const structure = (page, i, n) =>
+  page.getByRole('region', { name: `Structure ${i} of ${n}`, exact: true });
 
 /**
  * An .eaf of one sentence with several top tiers, each with the tiers under

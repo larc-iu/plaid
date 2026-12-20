@@ -276,6 +276,51 @@ describe('the ELAN import', () => {
     expect(importButton().disabled).toBe(false);
   });
 
+  it('draws one structure a drawing, and a setting made in one shows in every drawing that has the name', async () => {
+    await open([new File([eaf()], 'a.eaf'), new File([eaf({ ft: 'tr' })], 'b.eaf')]);
+    const drawings = [...view.container.querySelectorAll('[data-structure]')];
+    expect(drawings.map((d) => d.getAttribute('aria-label'))).toEqual([
+      'Structure 1 of 2',
+      'Structure 2 of 2',
+    ]);
+    const menu = (d, tier) => d.querySelector(`select[aria-label="${tier} becomes"]`);
+    expect(menu(drawings[1], 'utt').value).toBe('sentences');
+    expect(menu(drawings[1], 'ft')).toBeNull();
+    await onSelect(menu(drawings[1], 'wd'), 'out');
+    expect(menu(drawings[0], 'wd').value).toBe('out');
+    for (const d of drawings) {
+      expect(d.querySelector('[data-row-key="wd"] [data-row-line]').textContent).toContain(
+        '6 left out',
+      );
+      expect(d.querySelector('section[aria-label="In Plaid"]')).not.toBeNull();
+    }
+    // The tiers drawn in each file's tree, a child after its parent, deeper.
+    const lines = [...drawings[0].querySelectorAll('[data-drawn-tier]')].map(
+      (l) => l.dataset.drawnTier,
+    );
+    expect(lines.indexOf('mb')).toBeGreaterThan(lines.indexOf('wd'));
+    const indent = (id) =>
+      parseFloat(
+        drawings[0]
+          .querySelector(`[data-drawn-tier="${id}"] > div`)
+          .style.paddingInlineStart.match(/([\d.]+)ch/)[1],
+      );
+    expect(indent('mb')).toBeGreaterThan(indent('wd'));
+  });
+
+  it('folds the tiers the presets left out into one line that opens them, each with its menu', async () => {
+    await open();
+    const drawn = () => view.container.querySelector('[data-drawn-tier="nt"]');
+    expect(drawn()).toBeNull();
+    const fold = [...view.container.querySelectorAll('button[aria-expanded]')].find((b) =>
+      b.textContent.includes('1 tier left out'),
+    );
+    expect(fold.textContent).toContain('empty');
+    await click(fold);
+    expect(drawn()).not.toBeNull();
+    expect(becomes('nt').value).toBe('out');
+  });
+
   it('keeps a field name a person types, and offers the project’s fields', async () => {
     await open();
     await onSelect(becomes('ft'), 'onSentence');
