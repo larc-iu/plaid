@@ -4,8 +4,8 @@
 // setting imports and leaves out, with Show one. Every drawing that has the
 // tier (the same key, settings.js tierKeys) shows the same one setting.
 
-import { useId } from 'react';
-import { CircleDashed } from 'lucide-react';
+import { useId, useState } from 'react';
+import { ChevronDown, ChevronRight, CircleDashed } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { msg, t } from '@ui/lib/i18n.js';
 import { BECOMES, KIND, NAMED } from '@/import/elan/settings';
@@ -44,73 +44,94 @@ const notImportedText = (why, level, n) => {
 
 /**
  * What a tier's setting does over the whole upload, from its tally
- * (counts.js): how many imported, how many not and why, each with its files
- * where only some have it, and a Show one for the first of each.
+ * (counts.js), only where some values are not imported as they are: not
+ * imported, joined, or sentences made from their words. Then one quiet
+ * button, such as "45 not imported", opens in place how many are imported,
+ * how many not and why, each with its files where only some have it, and a
+ * Show one for the first of each. Nothing for a tier wholly imported, left
+ * out or unassigned.
  */
 export const SettingLine = ({ setting, c, total, busy, onShow }) => {
-  if (!c || !c.annotations) return null;
-  const level = setting ? KIND[setting.becomes]?.needs : null;
+  const [open, setOpen] = useState(false);
+  const detailId = useId();
+  if (!c || !c.annotations || !setting || setting.becomes === BECOMES.OUT) return null;
+  const level = KIND[setting.becomes]?.needs;
   const filesOf = (list) =>
     total > 1 && list?.length && list.length < c.files.length ? namedFiles(list) : null;
   const line = rowLine(c, setting);
-  const parts = [];
-  if (!setting) {
-    parts.push({ text: t('{n, plural, one {# value} other {# values}}', { n: line.values }) });
-  } else if (setting.becomes === BECOMES.OUT) {
-    parts.push({ text: t('{n} left out', { n: c.why.leftOut ?? 0 }) });
-  } else {
-    parts.push({ text: t('{n} imported', { n: line.imported }) });
-    if (c.fromWords) {
-      parts.push({
-        text: t('{n} made from their words, the line kept as a field', { n: c.fromWords }),
-        show: c.firstFromWords,
-      });
-    }
-    if (c.joined) {
-      parts.push({
-        text: t('{n} joined into {m, plural, one {# field} other {# fields}}', {
-          n: c.joined,
-          m: c.joinedInto.size,
-        }),
-        show: c.firstJoined,
-      });
-    }
-    for (const { why, n, files: whyFiles, first } of line.notImported) {
-      const files = filesOf(whyFiles);
-      parts.push({
-        text: files
-          ? t('{line}, in {files}', { line: notImportedText(why, level, n), files })
-          : notImportedText(why, level, n),
-        show: first,
-        why,
-      });
-    }
+  const parts = [{ text: t('{n} imported', { n: line.imported }) }];
+  const marker = [];
+  const lost = line.notImported.reduce((sum, x) => sum + x.n, 0);
+  if (lost) marker.push(t('{n} not imported', { n: lost }));
+  if (c.fromWords) {
+    marker.push(t('{n} made from words', { n: c.fromWords }));
+    parts.push({
+      text: t('{n} made from their words, the line kept as a field', { n: c.fromWords }),
+      show: c.firstFromWords,
+    });
   }
+  if (c.joined) {
+    marker.push(t('{n} joined', { n: c.joined }));
+    parts.push({
+      text: t('{n} joined into {m, plural, one {# field} other {# fields}}', {
+        n: c.joined,
+        m: c.joinedInto.size,
+      }),
+      show: c.firstJoined,
+    });
+  }
+  for (const { why, n, files: whyFiles, first } of line.notImported) {
+    const files = filesOf(whyFiles);
+    parts.push({
+      text: files
+        ? t('{line}, in {files}', { line: notImportedText(why, level, n), files })
+        : notImportedText(why, level, n),
+      show: first,
+      why,
+    });
+  }
+  if (!marker.length) return null;
+  const Chevron = open ? ChevronDown : ChevronRight;
   return (
-    <p
+    <div
       className={cn('text-[11px] leading-snug text-muted-foreground', busy && 'opacity-50')}
       data-row-line
       aria-busy={busy || undefined}
     >
-      {parts.map((p, i) => (
-        <span key={i} data-why={p.why}>
-          {i > 0 && ' '}
-          {t('{part}.', { part: p.text })}
-          {p.show && (
-            <>
-              {' '}
-              <button
-                type="button"
-                className="underline decoration-dotted underline-offset-2 hover:text-foreground"
-                onClick={() => onShow(p.show)}
-              >
-                {t('Show one')}
-              </button>
-            </>
-          )}
-        </span>
-      ))}
-    </p>
+      <button
+        type="button"
+        data-row-marker
+        aria-expanded={open}
+        aria-controls={detailId}
+        className="inline-flex items-center gap-0.5 rounded-sm hover:text-foreground"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Chevron className="h-3 w-3 shrink-0" aria-hidden />
+        <span className="underline decoration-dotted underline-offset-2">{marker.join(', ')}</span>
+      </button>
+      {open && (
+        <p id={detailId} data-row-detail className="mt-0.5">
+          {parts.map((p, i) => (
+            <span key={i} data-why={p.why}>
+              {i > 0 && ' '}
+              {t('{part}.', { part: p.text })}
+              {p.show && (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className="underline decoration-dotted underline-offset-2 hover:text-foreground"
+                    onClick={() => onShow(p.show)}
+                  >
+                    {t('Show one')}
+                  </button>
+                </>
+              )}
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
   );
 };
 
@@ -129,7 +150,7 @@ export const SettingControl = ({ tierKey, label, setting, by, fields, disabled, 
         data-becomes
         aria-label={t('{tier} becomes', { tier: label })}
         className={cn(
-          'h-7 min-w-0 max-w-[calc(100%-1.25rem)] flex-1 rounded-md border bg-background px-1 text-[12.5px] text-foreground',
+          'h-7 min-w-0 max-w-[calc(100%-1.25rem)] flex-1 basis-[8.5rem] rounded-md border bg-background px-1 text-[12.5px] text-foreground',
           open && 'border-dashed border-muted-foreground/60 text-muted-foreground',
         )}
         disabled={disabled}
@@ -164,7 +185,7 @@ export const SettingControl = ({ tierKey, label, setting, by, fields, disabled, 
         <>
           <input
             aria-label={t('Field name for {tier}', { tier: label })}
-            className="h-7 w-full min-w-0 rounded-md border bg-background px-1.5 text-[12.5px] text-foreground"
+            className="h-7 min-w-0 flex-1 basis-[5rem] rounded-md border bg-background px-1.5 text-[12.5px] text-foreground"
             title={setting.field ?? ''}
             list={listId}
             disabled={disabled}

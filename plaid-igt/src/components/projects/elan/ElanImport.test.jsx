@@ -253,24 +253,42 @@ describe('the ELAN import', () => {
     expect(preview().textContent).toContain('amigos');
   });
 
-  it('says on each row what its setting imports and does not import', async () => {
-    await open();
+  it('says nothing on a row wholly imported, left out or unassigned', async () => {
+    await open(undefined, { pick: { utt: 'sentences' } });
+    const line = (tier) => rowOf(tier).querySelector('[data-row-line]');
+    expect(becomes('wd').value).toBe('');
+    expect(line('wd')).toBeNull();
+    expect(line('utt')).toBeNull();
     await onSelect(becomes('ft'), 'onSentence');
-    expect(rowOf('ft').querySelector('[data-row-line]').textContent).toContain('1 imported');
+    expect(line('ft')).toBeNull();
     await onSelect(becomes('ft'), 'out');
-    expect(rowOf('ft').querySelector('[data-row-line]').textContent).toContain('1 left out');
+    expect(line('ft')).toBeNull();
+    expect(rowOf('ft').textContent).not.toMatch(/imported|left out|values?\b/);
   });
 
-  it('says values not imported with Show one, which draws and marks the value', async () => {
+  it('marks values not imported with one button that opens the reasons and Show one', async () => {
     // The morphemes under a tier left out are in no word.
     await open(undefined, { pick: { utt: 'sentences', mb: 'morphemes', wd: 'out' } });
     const line = rowOf('mb').querySelector('[data-row-line]');
-    expect(line.textContent).toContain('not imported');
-    const show = [...line.querySelectorAll('button')].find((b) => b.textContent === 'Show one');
+    const marker = line.querySelector('[data-row-marker]');
+    expect(marker.textContent).toBe('5 not imported');
+    expect(marker.getAttribute('aria-expanded')).toBe('false');
+    expect(line.querySelector('[data-row-detail]')).toBeNull();
+    expect(line.textContent).not.toContain('Show one');
+    await click(marker);
+    expect(marker.getAttribute('aria-expanded')).toBe('true');
+    const detail = line.querySelector('[data-row-detail]');
+    expect(marker.getAttribute('aria-controls')).toBe(detail.id);
+    expect(detail.textContent).toContain('0 imported.');
+    expect(detail.textContent).toContain('5 not imported: in no word.');
+    const show = [...detail.querySelectorAll('button')].find((b) => b.textContent === 'Show one');
     await click(show);
     const box = view.container.querySelector('[data-annotation][data-marked]');
     expect(box).not.toBeNull();
     expect(box.dataset.why).toBe('noUnit');
+    await click(marker);
+    expect(marker.getAttribute('aria-expanded')).toBe('false');
+    expect(line.querySelector('[data-row-detail]')).toBeNull();
   });
 
   it('waits for every row, and the button at the foot leaves out the rest as the person’s', async () => {
@@ -381,7 +399,7 @@ describe('the ELAN import', () => {
     await onSelect(becomes('note'), 'out');
     expect(tabs()[1].textContent).toContain('Done');
     expect(next()).toBeNull();
-    expect(rowOf('wd').querySelector('[data-row-line]').textContent).toContain('6 imported');
+    expect(rowOf('wd').querySelector('[data-row-line]')).toBeNull();
     // The tiers drawn in the file's tree, a child after its parent, deeper.
     const lines = [...view.container.querySelectorAll('[data-drawn-tier]')].map(
       (l) => l.dataset.drawnTier,

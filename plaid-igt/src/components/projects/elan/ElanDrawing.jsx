@@ -60,7 +60,7 @@ const WHY = {
   sameAsWord: msg('the same as its word'),
 };
 
-const GRID = 'grid grid-cols-[var(--names)_minmax(var(--track),1fr)_15rem]';
+const GRID = 'grid grid-cols-[var(--names)_minmax(var(--track),1fr)_17rem]';
 // The columns of names and settings stay in view over the scrolled track,
 // on the drawing's own ground, so nothing drawn shows through them.
 const STUCK = 'sticky z-10 bg-[#f7f7f7]';
