@@ -1134,4 +1134,173 @@ ${
       [['words'], 1],
     ]);
   });
+
+  // R13-H1: a row offered On every word or On every morpheme for the batch,
+  // in a file where no word or morpheme holds its tier (BL-FRE's Transl_EN,
+  // one value over each whole sentence), counts every value of that file as
+  // not imported, on the row with the file: imported + counted = in the file.
+  const timedEaf = (tiers) => {
+    const slots = [];
+    const slot = (ms) => {
+      slots.push(ms);
+      return `ts${slots.length - 1}`;
+    };
+    let n = 0;
+    const body = tiers
+      .map(
+        ([id, type, parent, anns]) =>
+          `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="${type}"${parent ? ` PARENT_REF="${parent}"` : ''}>${anns
+            .map(
+              ([b, e, v]) =>
+                `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a${(n += 1)}" TIME_SLOT_REF1="${slot(b)}" TIME_SLOT_REF2="${slot(e)}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`,
+            )
+            .join('')}</TIER>`,
+      )
+      .join('\n');
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="" DATE="2020-01-01T00:00:00Z" FORMAT="3.0" VERSION="3.0"><HEADER MEDIA_FILE="" TIME_UNITS="milliseconds"/><TIME_ORDER>${slots.map((v, i) => `<TIME_SLOT TIME_SLOT_ID="ts${i}" TIME_VALUE="${v}"/>`).join('')}</TIME_ORDER>
+${body}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="default-lt" TIME_ALIGNABLE="true"/><LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="Sub" TIME_ALIGNABLE="true" CONSTRAINTS="Time_Subdivision"/><CONSTRAINT STEREOTYPE="Time_Subdivision" DESCRIPTION=""/></ANNOTATION_DOCUMENT>`;
+  };
+  const words = [
+    [0, 1000, 'PASADO'],
+    [1000, 2000, 'HOMBRE'],
+    [2000, 3000, 'IR'],
+    [3000, 4000, 'CASA'],
+  ];
+  const morphs = words.flatMap(([b, e, v]) => [
+    [b, b + 500, `${v}-a`],
+    [b + 500, e, `${v}-b`],
+  ]);
+  const sentences = [
+    [0, 2000, 'R#1'],
+    [2000, 4000, 'R#2'],
+  ];
+  const countedIn = (doc, kind, label) =>
+    doc.warnings
+      .map((w) => w.values?.change)
+      .filter((c) => c?.kind === kind && c.names?.includes(label))
+      .reduce((k, c) => k + c.n, 0);
+
+  it('R13-H1: LSE, Transl_EN On every word in BL-FRE where no word holds it: every value is counted as not imported, on the row with the file', () => {
+    const lse = (transl) =>
+      timedEaf([
+        ['Ref', 'default-lt', null, sentences],
+        ['MD_Glosa', 'Sub', 'Ref', words],
+        ['Transl_EN', 'Sub', 'Ref', transl],
+      ]);
+    let t = start([
+      // HR-FRE: on the signs' times, but for one over two of them.
+      readEaf(
+        lse([
+          [0, 1000, 'past'],
+          [1000, 2000, 'man'],
+          [2000, 4000, 'goes home'],
+        ]),
+        'HR-FRE.eaf',
+      ),
+      // BL-FRE: one value over each whole sentence.
+      readEaf(
+        lse([
+          [0, 2000, 'in the past a man'],
+          [2000, 4000, 'went home'],
+        ]),
+        'BL-FRE.eaf',
+      ),
+    ]);
+    t = set(t, 'Ref', B.SENTENCES);
+    t = set(t, 'MD_Glosa', B.WORDS);
+    expect(row(t, 'Transl_EN').choices).toContain(B.ON_WORD);
+    t = set(t, 'Transl_EN', B.ON_WORD, { name: 'Transl_EN' });
+    // Named on the row, with the file.
+    const stray = tableSession(t).timesStray ?? [];
+    expect(stray.map((x) => [x.file, x.values])).toEqual([
+      ['HR-FRE.eaf', 1],
+      ['BL-FRE.eaf', 2],
+    ]);
+    const [hr, bl] = buildAll(t);
+    for (const [doc, inFile] of [
+      [hr, 3],
+      [bl, 2],
+    ]) {
+      const got = doc.words.filter((w) => w.fields?.Transl_EN).length;
+      expect(got + countedIn(doc, 'notHeld', 'Transl_EN')).toBe(inFile);
+    }
+    expect(bl.words.filter((w) => w.fields?.Transl_EN)).toEqual([]);
+    expect(countedIn(bl, 'notHeld', 'Transl_EN')).toBe(2);
+  });
+
+  it('R13-H1: the same at On every morpheme, a tier under the sentences on the morphemes’ times in one file and over whole sentences in the other', () => {
+    const eaf = (gl) =>
+      timedEaf([
+        ['Ref', 'default-lt', null, sentences],
+        ['MD_Glosa', 'Sub', 'Ref', words],
+        ['Morph', 'Sub', 'MD_Glosa', morphs],
+        ['Gl', 'Sub', 'Ref', gl],
+      ]);
+    let t = start([
+      readEaf(eaf(morphs.map(([b, e], i) => [b, e, `g${i}`])), 'fits.eaf'),
+      readEaf(
+        eaf([
+          [0, 2000, 'whole one'],
+          [2000, 4000, 'whole two'],
+        ]),
+        'over.eaf',
+      ),
+    ]);
+    t = set(t, 'Ref', B.SENTENCES);
+    t = set(t, 'MD_Glosa', B.WORDS);
+    t = set(t, 'Morph', B.MORPHEMES);
+    expect(row(t, 'Gl').choices).toContain(B.ON_MORPHEME);
+    t = set(t, 'Gl', B.ON_MORPHEME, { name: 'Gl' });
+    const stray = tableSession(t).timesStray ?? [];
+    expect(stray.map((x) => [x.file, x.values])).toEqual([['over.eaf', 2]]);
+    const [fits, over] = buildAll(t);
+    const on = (doc) =>
+      doc.words.flatMap((w) => w.morphemes ?? []).filter((m) => m.fields?.Gl).length;
+    expect(on(fits)).toBe(8);
+    expect(on(over) + countedIn(over, 'notHeld', 'Gl')).toBe(2);
+    expect(countedIn(over, 'notHeld', 'Gl')).toBe(2);
+  });
+
+  it('R13-H1: the same at On every sentence, a tier under an id on the sentences’ times in one file and over two of them in the other', () => {
+    const four = [
+      [0, 1000, 'one'],
+      [1000, 2000, 'two'],
+      [2000, 3000, 'three'],
+      [3000, 4000, 'four'],
+    ];
+    const eaf = (note) =>
+      timedEaf([
+        ['id', 'default-lt', null, [[0, 4000, 'ID']]],
+        ['note', 'Sub', 'id', note],
+        ['tx', 'default-lt', null, four],
+      ]);
+    let t = start([
+      readEaf(
+        eaf([
+          [0, 1000, 'n1'],
+          [1000, 2000, 'n2'],
+        ]),
+        'a.eaf',
+      ),
+      readEaf(
+        eaf([
+          [0, 2000, 'over1'],
+          [2000, 4000, 'over2'],
+        ]),
+        'b.eaf',
+      ),
+    ]);
+    t = set(t, 'tx', B.SENTENCES);
+    t = set(t, 'id', B.OUT);
+    expect(row(t, 'note').choices).toContain(B.ON_SENTENCE);
+    t = set(t, 'note', B.ON_SENTENCE, { name: 'note' });
+    const stray = tableSession(t).timesStray ?? [];
+    expect(stray.map((x) => [x.file, x.values])).toEqual([['b.eaf', 2]]);
+    const [a, b] = buildAll(t);
+    expect(a.sentences.map((x) => x.fields?.note ?? null)).toEqual(['n1', 'n2', null, null]);
+    expect(b.sentences.filter((x) => x.fields?.note)).toEqual([]);
+    expect(countedIn(b, 'notHeld', 'note')).toBe(2);
+  });
 });

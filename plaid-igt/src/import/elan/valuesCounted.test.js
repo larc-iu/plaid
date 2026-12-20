@@ -631,3 +631,45 @@ describe.skipIf(!haveFixture(fixture(AD5A)))('a row set by its times', () => {
     expect(built).toBe(7);
   });
 });
+
+// R13-H1: LSE, a row set On every word for a pair of files, in one of which
+// (BL-FRE) no sign holds its tier: per document, the values imported and
+// those counted add up to the file's, the uncounted rest was 204 (Transl_EN)
+// and 154 (Rol). Counted in the document, not only among the tiers left out.
+const LSE = 'realdata/raw/zenodo/10670864-lse-radis';
+const LSE_PAIRS = [
+  ['BL-FRE_z.eaf', 'HR-FRE_z.eaf', 'Transl_EN'],
+  ['BL-FRE_z.eaf', 'HR-MJC_z.eaf', 'Rol'],
+].filter(([a, b]) => haveFixture(fixture(`${LSE}/${a}`)) && haveFixture(fixture(`${LSE}/${b}`)));
+
+describe.skipIf(!LSE_PAIRS.length)('a row On every word for two files', () => {
+  it('counts in each document the values no sign of that file holds', () => {
+    const gaps = [];
+    for (const [a, b, label] of LSE_PAIRS) {
+      const parsed = [a, b].map((n) => readEaf(readFileSync(fixture(`${LSE}/${n}`), 'utf8'), n));
+      let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), parsed);
+      const rows = (l) => rowsOf(t).filter((r) => r.label === l);
+      for (const r of rows('Ref')) t = setRow(t, r.key, { becomes: B.SENTENCES });
+      for (const r of rows('MD_Glosa')) t = setRow(t, r.key, { becomes: B.WORDS });
+      for (const r of rows(label)) {
+        expect(r.choices).toContain(B.ON_WORD);
+        t = setRow(t, r.key, { becomes: B.ON_WORD, name: label });
+      }
+      t = leaveOutRest(t, 0);
+      const s = tableSession(t);
+      expect(sessionProblems(s)).toEqual([]);
+      const build = sessionBuild(s, { media });
+      for (const doc of build.documents) {
+        const file = parsed.find((p) => p.fileName === doc.id);
+        const inFile = file.tiers.filter((x) => x.id === label).reduce((n, x) => n + filled(x), 0);
+        const got = entriesOf(doc).get(label) ?? 0;
+        const own = countedOf(doc, ['notHeld', 'leftOut', 'underNotImported', 'tooLong'], label);
+        const joined = countedOf(doc, ['severalJoined'], label);
+        const ok = joined ? got + own + joined <= inFile : got + own === inFile;
+        if (!ok || !inFile)
+          gaps.push(`${doc.id} ${label}: ${inFile} in the file, ${got} imported, ${own} counted`);
+      }
+    }
+    expect(gaps).toEqual([]);
+  }, 60_000);
+});

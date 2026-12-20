@@ -1659,7 +1659,12 @@ function timesPlan(files, rows, textFrom = {}) {
             holding.map((x) => x.tier),
             'inside',
           );
-          if (ids.length) {
+          // A value of a unit (a field, a spelling, a gloss) in a file where
+          // no unit holds the tier: the row's setting is for the batch, so
+          // each of its values is in no unit, not imported and counted as
+          // any other is (R13-H1). Not a tier of a level: one left out.
+          const valueOf = r.becomes !== B.WORDS && r.becomes !== B.MORPHEMES;
+          if (ids.length || (valueOf && holding.length)) {
             const belong = belongingOf(
               tier,
               holding.map((x) => x.tier),
@@ -1675,15 +1680,15 @@ function timesPlan(files, rows, textFrom = {}) {
               else none.push(a.beginMs != null && a.endMs != null ? { ...a, noHolder: true } : a);
             }
             const used = ids.filter((hid) => byTier.get(hid).length);
-            const first = used[0] ?? ids[0];
+            const first = used[0] ?? ids[0] ?? holding[0].tier.id;
             hang.get(f.fileName).set(id, first);
             if (used.length > 1 || none.some((a) => a.noHolder)) {
               parts.get(f.fileName).set(
                 id,
-                used.map((hid, i) => ({
+                (used.length ? used : [first]).map((hid, i) => ({
                   id: i === 0 ? id : `${id}\u0002${hid}`,
                   hid,
-                  annotations: i === 0 ? [...byTier.get(hid), ...none] : byTier.get(hid),
+                  annotations: i === 0 ? [...(byTier.get(hid) ?? []), ...none] : byTier.get(hid),
                 })),
               );
             }
@@ -1693,7 +1698,7 @@ function timesPlan(files, rows, textFrom = {}) {
             // inner slots) is placed through its slots (RP24 M1).
             const placed = new Set(
               holding
-                .filter((x) => ids.includes(x.tier.id))
+                .filter((x) => (ids.length ? ids : [first]).includes(x.tier.id))
                 .flatMap((x) => [...placeChildren({ annotations: none }, x.tier).placed]),
             );
             const lost = none.filter((a) => String(a.value ?? '').trim() && !placed.has(a));
