@@ -106,10 +106,10 @@ export const ElanPlaidPreview = ({
   const open = notChosen.length > 0 && (
     <ul
       className="flex flex-col gap-0.5 text-xs text-muted-foreground"
-      aria-label={t('Not chosen')}
+      aria-label={t('Unassigned')}
     >
       {notChosen.map((name) => (
-        <li key={name}>{t('{tier}: not chosen', { tier: name })}</li>
+        <li key={name}>{t('{tier}: unassigned', { tier: name })}</li>
       ))}
     </ul>
   );

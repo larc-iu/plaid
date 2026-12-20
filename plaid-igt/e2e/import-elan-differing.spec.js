@@ -313,21 +313,21 @@ test('a setting made in one tab shows in every tab, in the counts and in each In
   // The tab shown is the one selected, on arrival, after a click and after
   // the button to the next structure.
   await expect(structureTab(page, 1)).toHaveAttribute('aria-selected', 'true');
-  await expect(structureTab(page, 1)).toContainText('2 to choose');
-  await expect(structureTab(page, 2)).toContainText('1 to choose');
+  await expect(structureTab(page, 1)).toContainText('2 unassigned');
+  await expect(structureTab(page, 2)).toContainText('1 unassigned');
   await toStructure(page, 2);
   await expect(two.getByLabel('File')).toHaveValue('b.eaf');
   const phrase = (s) => s.locator('[data-row-name="Phrase"] select[data-becomes]');
   await phrase(two).selectOption('sentences');
   // Phrase set in one structure is set in the others, their counts with it.
   await expect(structureTab(page, 2)).toContainText('Done');
-  await expect(structureTab(page, 1)).toContainText('1 to choose');
+  await expect(structureTab(page, 1)).toContainText('1 unassigned');
   await expect(structureTab(page, 3)).toContainText('Done');
   await expect(two.getByRole('region', { name: 'In Plaid' }).getByText('amigos')).toBeVisible();
   // The one-to-one w is a field of the sentences by the presets, the w
-  // that divides them is to choose.
-  await expect(page.getByText('1 tier to choose.')).toBeVisible();
-  // Done here, the tab offers the next structure with tiers to choose.
+  // that divides them is unassigned.
+  await expect(page.getByText('1 tier unassigned.')).toBeVisible();
+  // Done here, the tab offers the next structure with tiers unassigned.
   await page.locator('[data-next-structure]').click();
   await expect(structureTab(page, 1)).toHaveAttribute('aria-selected', 'true');
   await expect(structureTab(page, 2)).toHaveAttribute('aria-selected', 'false');
@@ -353,7 +353,7 @@ test('a setting made in one tab shows in every tab, in the counts and in each In
   await expect(
     three.getByRole('region', { name: 'In Plaid' }).getByText('hello friends'),
   ).toBeVisible();
-  await expect(page.getByText(/ to choose\./)).toHaveCount(0);
+  await expect(page.getByText(/ unassigned\./)).toHaveCount(0);
 });
 
 test('In Plaid folds to its title line and opens again', async ({ page }) => {

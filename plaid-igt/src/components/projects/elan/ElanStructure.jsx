@@ -93,7 +93,7 @@ export const ElanStructure = ({
       data-structure={number}
       aria-label={
         count > 1
-          ? t('Structure {i} of {n}', { i: number, n: count })
+          ? t('Pattern {i} of {n}', { i: number, n: count })
           : t('{n, plural, one {# file} other {# files}}', { n: structure.files.length })
       }
       className={cn(CARD, 'flex min-w-0 scroll-mt-20 flex-col gap-3')}

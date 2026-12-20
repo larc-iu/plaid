@@ -81,9 +81,9 @@ const choose = async (page, settings) => {
   if (tabs) await toStructure(page, 1);
 };
 
-/** The tab of structure `i`, by its label, which starts "Structure i". */
+/** The tab of structure `i`, by its label, which starts "Pattern i". */
 export const structureTab = (page, i) =>
-  page.getByRole('tab', { name: new RegExp(`^Structure ${i}(?!\\d)`) });
+  page.getByRole('tab', { name: new RegExp(`^Pattern ${i}(?!\\d)`) });
 
 /** Show structure `i`, its tab pressed, and wait for its drawing. */
 export const toStructure = async (page, i) => {
@@ -120,7 +120,7 @@ export const fieldName = (page, tier) =>
 
 /** The drawing of structure `i` of `n`, there while its tab is shown. */
 export const structure = (page, i, n) =>
-  page.getByRole('region', { name: `Structure ${i} of ${n}`, exact: true });
+  page.getByRole('region', { name: `Pattern ${i} of ${n}`, exact: true });
 
 /**
  * An .eaf of one sentence with several top tiers, each with the tiers under

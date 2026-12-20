@@ -71,18 +71,18 @@ test("no tier is chosen until a person chooses, and a tier on the sentences' tim
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(becomes(page, 'transcription')).toHaveValue('');
   await expect(becomes(page, 'translation')).toHaveValue('');
-  await expect(page.getByText('2 tiers to choose.')).toBeVisible();
+  await expect(page.getByText('2 tiers unassigned.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Import 1 document', exact: true })).toBeDisabled();
-  // The Import card's count takes the focus to the first row to choose,
+  // The Import card's count takes the focus to the first row unassigned,
   // the translation, listed first.
-  await page.getByRole('button', { name: '2 tiers to choose', exact: true }).click();
+  await page.getByRole('button', { name: '2 tiers unassigned', exact: true }).click();
   await expect(becomes(page, 'translation')).toBeFocused();
   await becomes(page, 'transcription').selectOption('sentences');
   // Nothing is read off the times: the translation still waits.
   await expect(becomes(page, 'translation')).toHaveValue('');
-  await expect(page.getByText('1 tier to choose.')).toBeVisible();
+  await expect(page.getByText('1 tier unassigned.')).toBeVisible();
   await becomes(page, 'translation').selectOption('onSentence');
-  await expect(page.getByText(/tiers? to choose\./)).toHaveCount(0);
+  await expect(page.getByText(/tiers? unassigned\./)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Import 1 document', exact: true })).toBeEnabled();
 });
 

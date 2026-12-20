@@ -109,7 +109,7 @@ plaid-convert losses eaf story.eaf story.wav --choices choices.json
 Before the conversion, change in `choices.json` the `null` of the tier
 that holds the sentences, under `roles`, to `"sentences"`, and those of the
 words and the morphemes to `"words"` and `"morphemes"`. Without them the
-conversion stops and names each tier still to choose.
+conversion stops and names each tier still unassigned.
 
 `describe` prints the choices the import offers, each with the value it
 would use, as JSON. Change a `"value"` in that file and give it back with
@@ -242,11 +242,11 @@ A `roles` value is one of 12 settings: `"sentences"`, `"words"`,
 `"morphemes"`, `"glosses"`, `"entry"`, `"onMorpheme"`, `"onWord"`,
 `"onSentence"`, `"spelling"`, `"morphType"`, `"onDocument"` and `"out"`.
 Every item offers all 12. Nothing in the files is guessed. A value is null,
-not chosen, unless a preset sets it: a tier with no annotation in any file,
+unassigned, unless a preset sets it: a tier with no annotation in any file,
 or under tiers left out, is `"out"`, a subtitle file's
 cues are `"sentences"`, and a tier that is one-to-one
 (Symbolic_Association) under tiers of one level is a field on that level.
-While any item is not chosen, `problems` holds one line naming each such
+While any item is unassigned, `problems` holds one line naming each such
 tier and saying how to answer, as `{"roles": {"value": {"tx":
 "sentences"}}}`, and `convert` refuses with that line. A tier's bare row
 name is taken for its key where the upload has one tier of that name.

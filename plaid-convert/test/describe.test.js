@@ -523,7 +523,7 @@ group('options in words', () => {
     for (const id of ['roles', 'glossScope', 'enrich', 'conflict', 'ambiguous']) {
       expect(sameAsValue(coded[id]), id).toEqual([]);
     }
-    // Not chosen first, then every role.
+    // Unassigned first, then every role.
     expect(elan.roles.items[0].options.map((o) => o.value)).toEqual([
       null,
       ...Object.values(BECOMES),

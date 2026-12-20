@@ -515,7 +515,7 @@ function reviewElan(source, answers, { mint }) {
     items: items.map((r) => ({
       ...r,
       options: [
-        { value: null, label: message('Not chosen') },
+        { value: null, label: message('Unassigned') },
         ...Object.values(BECOMES).map((v) => ({ value: v, label: BECOMES_LABELS[v] })),
       ],
     })),
@@ -563,7 +563,7 @@ function reviewElan(source, answers, { mint }) {
         BECOMES,
       )
         .map((v) => JSON.stringify(v))
-        .join(', ')}. Not chosen:\n${open.map((k) => `  ${JSON.stringify(k)}`).join('\n')}`,
+        .join(', ')}. Unassigned:\n${open.map((k) => `  ${JSON.stringify(k)}`).join('\n')}`,
     );
   }
 

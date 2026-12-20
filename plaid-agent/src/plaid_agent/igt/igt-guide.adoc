@@ -2120,22 +2120,22 @@ The files' header properties, such as an author or a font setting, become docume
 **Import** waits while a recording is converted.
 **Next** opens one screen: on the left **In ELAN**, and on the right the **Assistant** box, when an assistant is chosen, above the **Import** card.
 
-**In ELAN** draws the files as ELAN shows them, one drawing for each structure of tiers.
-Files have one structure when they have the same tiers, of the same types, under the same parent tiers. Each structure has a tab, the structure of the most files first, such as **Structure 1** with "12 files" and "3 to choose", or **Done** once each of its tiers is set. The screen opens on the first structure with tiers to choose. The tab is in the page's address, so a link opens the same structure. Files of one structure alone show its drawing with no tabs.
-When the last tier of a structure is set, a button at its foot, such as **Go to structure 2**, goes to the next structure with tiers to choose. With none left, the **Import** card is what remains.
-A drawing shows one file of its structure, picked by name in the **File** menu: the tier names down the side, indented under their parent tiers, and the annotations of one sentence in their order. The arrows step through the sentences. Before a tier is set to **Sentences**, the file's top tiers give the sentences drawn.
+**In ELAN** draws the files as ELAN shows them, grouped by tier pattern, with the line "Files have been grouped by tier pattern. Review each tier pattern and assign every tier to a destination in Plaid." Files of one pattern alone show "Assign every tier to a destination in Plaid." instead.
+Files have one tier pattern when they have the same tiers, of the same types, under the same parent tiers. Each pattern has a tab, the pattern of the most files first, such as **Pattern 1** with "12 files" and "3 unassigned", or **Done** once each of its tiers is assigned. The screen opens on the first pattern with tiers unassigned. The tab is in the page's address, so a link opens the same pattern. Files of one pattern alone show its drawing with no tabs.
+When the last tier of a pattern is assigned, a button at its foot, such as **Go to pattern 2**, goes to the next pattern with tiers unassigned. With none left, the **Import** card is what remains.
+A drawing shows one file of its pattern, picked by name in the **File** menu: the tier names down the side, indented under their parent tiers, and the annotations of one sentence in their order. The arrows step through the sentences. Before a tier is set to **Sentences**, the file's top tiers give the sentences drawn.
 A value the import does not take is dimmed, with the reason in its tooltip, and dashed where it is lost.
 
 At the end of each tier's line is its setting.
 A tier whose name has an "@", such as `tx@Ana`, has the setting of the name `tx@`, and its speaker is what follows the last "@". A tier with no "@" has the setting of its whole name, and its speaker is the participant the file declares for it, if any.
-Tiers of one name and one type under tiers of the same names are one tier, with one setting for all the files: a change in one structure shows at once in every structure with that tier, and in its tab's count.
+Tiers of one name and one type under tiers of the same names are one tier, with one setting for all the files: a change in one pattern shows at once in every pattern with that tier, and in its tab's count.
 A tier's type is its ELAN type, such as Symbolic Association, and a top tier has none.
 So `ft` under `tx` and `ft` under `wd` are two tiers with a setting each, and so are an `ft` in Symbolic Association with `tx` and an `ft` Included In `tx`.
 The tiers of each speaker under the tiers of each speaker, such as `ft@Ana` under `tx@Ana` and `ft@Ben` under `tx@Ben`, are one tier.
 Where a file has several tiers that are one tier, such as one for each speaker, the first carries the menu and the others show its setting.
 Elsewhere on the screen, such as in **In Plaid**, the chat and **Changes on import**, a tier is named by its name, and where two tiers of one name are in the same list, by its name and the tier above it, such as "ft under tx".
 Under the menu, a line says what the setting imports and what it does not, summed over all the files: how many values are imported, left out, or not imported and why, such as "3 not imported: in no sentence, in a.eaf", and how many were joined with others into one field, such as "4 joined into 2 fields".
-**Show one** beside a reason opens the structure of the first such value and draws its file and sentence, with that value outlined.
+**Show one** beside a reason opens the pattern of the first such value and draws its file and sentence, with that value outlined.
 
 Under each drawing, **In Plaid** shows the same sentence of the same file as Plaid will show it with the settings on screen, and changes at once with every setting. Its triangle folds it to its title line.
 
@@ -2147,9 +2147,9 @@ The import sets only what the files' structure states, never from a tier's name 
 * A tier under a tier left out is left out.
 
 Tiers the import leaves out by the files' structure fold into one line at the foot of each drawing, with their number and the reasons. The line opens to show them in place, each with its menu.
-Every other tier starts not chosen: its menu reads **Choose**, with a grey mark, and **Import** waits until each is chosen.
-The **Import** card counts the tiers to choose in all the structures, and the count opens the first structure with one and takes the focus to its first tier not chosen. Choosing one moves the focus to the next one not chosen below it.
-**Leave out the rest** sets every tier not chosen to **Leave out**, once a tier is **Sentences**.
+Every other tier starts unassigned: its menu reads **Assign**, with a grey mark, and **Import** waits until each is assigned.
+The **Import** card counts the tiers unassigned in all the patterns, such as "2 tiers unassigned", and the count opens the first pattern with one and takes the focus to its first tier unassigned. Assigning one moves the focus to the next one unassigned below it.
+**Leave out the rest** sets every tier unassigned to **Leave out**, once a tier is **Sentences**.
 
 [cols="1,3"]
 |===
@@ -2201,13 +2201,13 @@ A file whose sentence tier holds only empty annotations becomes a document with 
 When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
 A project made a moment ago has no assistant at first. While none is found, **Files** says "No assistant on this project yet." beside **Next**, which is never held back. One found after **Next** reads the files in the **Assistant** box beside the screen, as a reply does, with no waiting view.
 With an assistant chosen, **Next** shows a waiting view while the assistant reads the files: the number of files, the line "The assistant is inspecting your files and choosing a place in Plaid for each tier. You will review its choices next.", how far its turn is, and **Stop**, which ends the read and sets nothing.
-The assistant is asked once for the whole batch, tier by tier, and once more for the tiers its answer left not chosen.
+The assistant is asked once for the whole batch, tier by tier, and once more for the tiers its answer left unassigned.
 It sets tiers directly. A setting it made carries the assistant's mark, named "Set by assistant", until you change it. A setting you made stays as you made it: the assistant never changes it, and such an answer is counted as kept as you set it.
 Each answer is one message in the box, which never changes afterwards, such as "3 tiers set, 1 kept as you set it." Its triangle opens its settings, one a line.
 A reply typed in the box goes to the assistant, which answers with the settings as they stand. Meanwhile the settings cannot be changed.
 The assistant does not change the files' contents.
 Anything in need of cleaning in its view, such as pause marks standing as words, is listed under **To clean up** when the import is complete, and **Clean up** opens the project's **Assistant** tab with a first message naming it.
-The assistant is sent each tier's name, the names of the tiers above it, its type, its number of annotations and files, a few of its values, its current setting or "not chosen", what the import does with it now, and the project's field names.
+The assistant is sent each tier's name, the names of the tiers above it, its type, its number of annotations and files, a few of its values, its current setting or none, what the import does with it now, and the project's field names.
 
 An annotation that ends before or where it starts, or starts before 0, is read without its time, and the import says so.
 
@@ -2223,7 +2223,7 @@ The browser's Back goes from the drawings to the Files step with the files still
 A recording is matched to the TextGrid of the same name, such as `Story.wav` to `Story.TextGrid`.
 
 A TextGrid states no tree: every tier stands on its own, with its own times.
-Nothing is guessed. Every tier with intervals starts as not chosen, a tier with none as **Leave out**, and **Import** waits until every tier is chosen.
+Nothing is guessed. Every tier with intervals starts unassigned, a tier with none as **Leave out**, and **Import** waits until every tier is assigned.
 A tier whose intervals have the very times of the sentences, such as a translation, can be **On every sentence**.
 Each tier is placed by its times, whatever speaker each names. Once a tier is **Sentences**, a tier set to **Words**, such as a forced aligner's word tier, puts each interval in a sentence by these rules, in order. An interval on the very times of a sentence belongs to it, its own speaker's sentence first, else any speaker's, and to none where two such sentences have those times. An interval that holds the middles of two or more sentences belongs to none: the sentences counted are those of its own speaker where it has a tier set to **Sentences**, else those of every such tier together. Otherwise, an interval of a speaker who has sentences in the file belongs only to that speaker's sentence that holds its middle, and to none if no such sentence holds it, such as Ben's "mhm" inside Ana's sentence. An interval of no speaker, or of a speaker with no sentences in the file, belongs to the shortest sentence of any speaker that holds its middle, and of two of one length to the one that starts first, but to none where the two have the very same times. A point belongs to the interval that holds it, and a point on a boundary to the interval that ends there. The intervals and points in no sentence are not imported, and the line under the menu counts them, with **Show one**. The words of a sentence are in the order of their times, whichever tier and speaker each comes from, and of two at one time in the order of their tiers in the file. A tier inside the words, such as a phone tier, set to **Morphemes**, puts each interval in a word by the same rules, and so a value on each word or morpheme. Plaid keeps one time range for each sentence, its own: the times of words and morphemes from a tier with times of its own are not kept, and **Changes on import** counts them.
 
@@ -2235,7 +2235,7 @@ Two tiers of one name come in as `words` and `words (2)`, and two of one speaker
 [[_importing_subtitles]]
 === Importing subtitles
 
-A SubRip (`.srt`) or WebVTT (`.vtt`) file goes through the same import, as one tier named **Subtitles**, set to **Sentences** with nothing to choose.
+A SubRip (`.srt`) or WebVTT (`.vtt`) file goes through the same import, as one tier named **Subtitles**, set to **Sentences** with nothing unassigned.
 A recording is matched to the file of the same name, such as `Story.mp4` to `Story.vtt`.
 Each cue becomes a sentence and a time-aligned segment, in time order.
 A cue of several lines becomes one line of text.

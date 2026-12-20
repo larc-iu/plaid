@@ -571,15 +571,16 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
             aria-label={t('In ELAN')}
           >
             <p className="text-xs text-muted-foreground">
-              {t(
-                '{n, plural, one {Each tier’s setting is at the end of its line.} other {One tab for each structure of tiers. Tiers of the same name and type under the same tiers share one setting in all # files.}}',
-                { n: tbl.files.length },
-              )}
+              {structures.length > 1
+                ? t(
+                    'Files have been grouped by tier pattern. Review each tier pattern and assign every tier to a destination in Plaid.',
+                  )
+                : t('Assign every tier to a destination in Plaid.')}
             </p>
             {tbl.unchosen.length > 0 && (
               <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
                 <span>
-                  {t('{n, plural, one {# tier to choose.} other {# tiers to choose.}}', {
+                  {t('{n, plural, one {# tier unassigned.} other {# tiers unassigned.}}', {
                     n: tbl.unchosen.length,
                   })}
                 </span>
@@ -600,7 +601,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
             )}
             {structures.length > 1 ? (
               <Tabs value={tab} onValueChange={setTab}>
-                <TabsList aria-label={t('Structures')}>
+                <TabsList aria-label={t('Patterns')}>
                   {structures.map((st, i) => (
                     <TabsTrigger
                       key={st.key}
@@ -608,13 +609,13 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                       to={tabHref(location.pathname, numbers[i])}
                       data-left={left[i]}
                     >
-                      {t('Structure {i}', { i: i + 1 })}
+                      {t('Pattern {i}', { i: i + 1 })}
                       <span className="text-xs tabular-nums text-muted-foreground">
                         {t('{n, plural, one {# file} other {# files}}', { n: st.files.length })}
                       </span>
                       {left[i] ? (
                         <span className="text-xs tabular-nums text-muted-foreground">
-                          {t('{n} to choose', { n: left[i] })}
+                          {t('{n} unassigned', { n: left[i] })}
                         </span>
                       ) : (
                         <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
@@ -631,7 +632,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                     <div className="flex justify-end">
                       <Button asChild data-next-structure>
                         <Link to={tabHref(location.pathname, numbers[nextOpen])}>
-                          {t('Go to structure {i}', { i: nextOpen + 1 })}
+                          {t('Go to pattern {i}', { i: nextOpen + 1 })}
                           <ArrowRight className="h-4 w-4" aria-hidden />
                         </Link>
                       </Button>
@@ -672,7 +673,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                   className="underline underline-offset-2 hover:text-foreground"
                   onClick={toFirstUnchosen}
                 >
-                  {t('{n, plural, one {# tier to choose} other {# tiers to choose}}', {
+                  {t('{n, plural, one {# tier unassigned} other {# tiers unassigned}}', {
                     n: tbl.unchosen.length,
                   })}
                 </button>

@@ -280,7 +280,7 @@ describe('the ELAN import', () => {
     );
     expect(left.length).toBeGreaterThan(0);
     expect(importButton().disabled).toBe(true);
-    expect(text()).toMatch(/\d+ tiers? to choose/);
+    expect(text()).toMatch(/\d+ tiers? unassigned/);
     await press('Leave out the rest');
     await wait(() => !importButton().disabled);
     expect(
@@ -307,10 +307,10 @@ describe('the ELAN import', () => {
     expect(selected()).toEqual(['true', 'false']);
     // The tab names the structure: the drawing does not say it again.
     expect(view.container.querySelector('[data-structure]').textContent).not.toMatch(
-      /Structure|file/,
+      /Pattern|file/,
     );
-    expect(tabs()[0].textContent).toBe('Structure 11 file5 to choose');
-    expect(drawn()).toEqual(['Structure 1 of 2']);
+    expect(tabs()[0].textContent).toBe('Pattern 11 file5 unassigned');
+    expect(drawn()).toEqual(['Pattern 1 of 2']);
     // The count on the Import card goes to the first structure and tier
     // not chosen, from another tab.
     // A tab acts on the press of the mouse, as the shared tabs do.
@@ -318,20 +318,20 @@ describe('the ELAN import', () => {
       tabs()[1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
       await settle();
     });
-    expect(drawn()).toEqual(['Structure 2 of 2']);
+    expect(drawn()).toEqual(['Pattern 2 of 2']);
     expect(selected()).toEqual(['false', 'true']);
-    await press('7 tiers to choose');
+    await press('7 tiers unassigned');
     expect(selected()).toEqual(['true', 'false']);
-    expect(drawn()).toEqual(['Structure 1 of 2']);
+    expect(drawn()).toEqual(['Pattern 1 of 2']);
     expect(document.activeElement).toBe(becomes('utt'));
     // A tier set in one structure is set in the other, its count with it.
     for (const [tier, value] of Object.entries(SPINE)) await onSelect(becomes(tier), value);
     expect(tabs().map((x) => x.dataset.left)).toEqual(['0', '1']);
     expect(tabs()[0].textContent).toContain('Done');
-    // Its last tier set, the structure offers the next one with tiers to choose.
-    expect(next().textContent).toBe('Go to structure 2');
+    // Its last tier set, the structure offers the next one with tiers unassigned.
+    expect(next().textContent).toBe('Go to pattern 2');
     await click(next());
-    expect(drawn()).toEqual(['Structure 2 of 2']);
+    expect(drawn()).toEqual(['Pattern 2 of 2']);
     expect(selected()).toEqual(['false', 'true']);
     expect(becomes('wd').value).toBe('words');
     expect(next()).toBeNull();

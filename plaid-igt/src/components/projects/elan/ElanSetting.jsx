@@ -138,7 +138,7 @@ export const SettingControl = ({ tierKey, label, setting, by, fields, disabled, 
       >
         {open && (
           <option value="" disabled>
-            {t('Choose')}
+            {t('Assign')}
           </option>
         )}
         {ALL_BECOMES.map((b) => (
@@ -154,9 +154,9 @@ export const SettingControl = ({ tierKey, label, setting, by, fields, disabled, 
           <CircleDashed
             className="h-3.5 w-3.5 text-muted-foreground"
             role="img"
-            aria-label={t('Not chosen')}
+            aria-label={t('Unassigned')}
           >
-            <title>{t('Not chosen')}</title>
+            <title>{t('Unassigned')}</title>
           </CircleDashed>
         )}
       </span>

@@ -50,7 +50,7 @@ const measurer = (font) => {
 
 // Why a value is not imported, in its tooltip (outcomes.js REASONS).
 const WHY = {
-  notChosen: msg('not chosen yet'),
+  notChosen: msg('unassigned'),
   leftOut: msg('left out'),
   empty: msg('empty'),
   noUnit: msg('in no sentence, word or morpheme'),
@@ -325,7 +325,7 @@ export const ElanDrawing = ({
                     // A second tier of the key, another speaker's: its
                     // setting is the line above's.
                     <span className="truncate py-1 text-[11px] text-muted-foreground">
-                      {s ? becomesLabel(s.becomes) : t('Not chosen')}
+                      {s ? becomesLabel(s.becomes) : t('Unassigned')}
                     </span>
                   )}
                 </div>
