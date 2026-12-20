@@ -723,7 +723,7 @@ class BaseService(ABC):
     #: How often (seconds) to re-run the reconciliation pass: in serve-all mode
     #: this re-lists projects so ones created after launch get registered on and
     #: deleted ones get dropped. Override on a subclass or instance to tune.
-    PROJECT_SYNC_INTERVAL_S = 30.0
+    PROJECT_SYNC_INTERVAL_S = 5.0
 
     #: How soon to re-run that pass when it could not reach the server. Short,
     #: so a service that outlived a server restart (or was started before the
