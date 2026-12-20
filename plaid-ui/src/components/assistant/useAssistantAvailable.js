@@ -74,7 +74,7 @@ export const useAssistantAvailable = (client, projectId, app) => {
     // project and back, which happens to remount this hook.
     //
     // The window is the service's, not a guess: a `--all` service registers on
-    // new projects once per PROJECT_SYNC_INTERVAL_S, 30s
+    // new projects once per PROJECT_SYNC_INTERVAL_S, 5s
     // (plaid-client-py/src/plaid_client/service.py:250). These steps total 49s,
     // so a whole sync fits inside them. Then it stops. This is a cold start,
     // not a heartbeat.

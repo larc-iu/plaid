@@ -27,7 +27,7 @@ export const fillAssistantsAmong = (services, app) =>
 
 // How often, and how many times, a project with no assistant is looked at
 // again. An assistant takes up a project made a moment ago at its next look
-// at the project list, half a minute at most.
+// at the project list, five seconds at most.
 // A test shortens the wait.
 export const lookAgain = { ms: 5000, times: 18 };
 
