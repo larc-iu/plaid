@@ -416,5 +416,6 @@
   "Structure {i}": "Structure {i}",
   "{n} to choose": "{n} à choisir",
   "Go to structure {i}": "Aller à la structure {i}",
-  "No assistant on this project yet.": "Aucun assistant sur ce projet pour l’instant."
+  "No assistant on this project yet.": "Aucun assistant sur ce projet pour l’instant.",
+  "{tier} under {parent}": "{tier} sous {parent}"
 }

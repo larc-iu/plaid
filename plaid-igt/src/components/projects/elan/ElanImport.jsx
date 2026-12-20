@@ -31,6 +31,7 @@ import { ElanStructure } from './ElanStructure.jsx';
 import { annotationOf, sentenceTiersOf } from './drawnFile.js';
 import { UnreadFiles } from './UnreadFiles.jsx';
 import { useElanImport } from './useElanImport';
+import { tierLabels } from './tierLabels.js';
 import { AssistantChat, AssistantChoice, TurnLine } from './ElanAssistant.jsx';
 import { ChangesOnImport } from './ElanChanges.jsx';
 import { useElanAssistant } from './useElanAssistant.js';
@@ -337,7 +338,23 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     !tbl.withoutSentences.length &&
     !converting &&
     !vocab.reading;
-  const changes = useMemo(() => importChanges(tbl.build), [tbl.build]);
+  // Each tier on screen by its label, never its key (tierLabels.js). With no
+  // list, the whole upload's.
+  const allLabels = useMemo(() => tierLabels(tbl.summary), [tbl.summary]);
+  const labelsOf = (keys) => (keys ? tierLabels(tbl.summary, keys) : allLabels);
+  const changes = useMemo(() => {
+    const all = importChanges(tbl.build);
+    return all.map((c) => {
+      const labels = tierLabels(
+        tbl.summary,
+        c.items.flatMap((x) => x.names),
+      );
+      return {
+        ...c,
+        items: c.items.map((x) => ({ ...x, names: x.names.map((k) => labels.get(k) ?? k) })),
+      };
+    });
+  }, [tbl.build, tbl.summary]);
 
   // The changes on import as the Import card says them, said again when the
   // import is done.
@@ -536,6 +553,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         busy={tbl.building}
         onSet={onSet}
         onShow={showOutcome}
+        labelsOf={labelsOf}
       />
     );
   };
@@ -630,7 +648,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-[4.5rem] lg:self-start">
         {helper.service && (
           <section className={CARD}>
-            <AssistantChat helper={helper} disabled={run.status !== 'idle'} />
+            <AssistantChat helper={helper} labelsOf={labelsOf} disabled={run.status !== 'idle'} />
           </section>
         )}
         <fieldset disabled={frozen} className="contents">

@@ -55,12 +55,13 @@ export const SetByAssistant = () => (
 );
 
 // One setting, "ft → On every sentence (Translation)", and what the row
-// was where it was chosen: "WORD: Words → On every sentence".
-const settingLine = (x) => {
+// was where it was chosen: "WORD: Words → On every sentence". `tier` is the
+// tier's label (tierLabels.js).
+const settingLine = (x, tier) => {
   const named = NAMED.has(x.becomes) && x.field;
   if (x.from != null && x.from.becomes !== x.becomes) {
     const values = {
-      tier: x.key,
+      tier,
       from: becomesLabel(x.from.becomes),
       becomes: becomesLabel(x.becomes),
     };
@@ -70,11 +71,11 @@ const settingLine = (x) => {
   }
   return named
     ? t('{tier} → {becomes} ({name})', {
-        tier: x.key,
+        tier,
         becomes: becomesLabel(x.becomes),
         name: x.field,
       })
-    : t('{tier} → {becomes}', { tier: x.key, becomes: becomesLabel(x.becomes) });
+    : t('{tier} → {becomes}', { tier, becomes: becomesLabel(x.becomes) });
 };
 
 /**
@@ -82,7 +83,9 @@ const settingLine = (x) => {
  * set, 1 kept as you set it", its settings under a triangle, one a line,
  * and the assistant's sentence whenever it gave one.
  */
-const TurnMessage = ({ m }) => {
+const TurnMessage = ({ m, labelsOf }) => {
+  const labels = labelsOf([...m.set.map((x) => x.key), ...m.kept, ...m.noChoice.map((y) => y.key)]);
+  const label = (key) => labels.get(key) ?? key;
   const total = [
     m.set.length
       ? t('{n, plural, one {# tier set} other {# tiers set}}', { n: m.set.length })
@@ -97,10 +100,13 @@ const TurnMessage = ({ m }) => {
     .filter(Boolean)
     .join(', ');
   const detail = [
-    ...m.set.map(settingLine),
-    ...m.kept.map((tier) => t('{tier}: kept as you set it', { tier })),
+    ...m.set.map((x) => settingLine(x, label(x.key))),
+    ...m.kept.map((key) => t('{tier}: kept as you set it', { tier: label(key) })),
     ...m.noChoice.map((y) =>
-      t('{tier}: the choice “{gave}” does not exist, not set', { tier: y.key, gave: y.gave }),
+      t('{tier}: the choice “{gave}” does not exist, not set', {
+        tier: label(y.key),
+        gave: y.gave,
+      }),
     ),
   ];
   // The assistant's sentence whenever it gave one (RP38 M5: a reply that set
@@ -198,7 +204,7 @@ const NoAnswerLine = ({ m, helper, last }) => (
  * sentence, the person's replies, a line while a turn is out, and the reply
  * field, off while a turn is out or the import runs.
  */
-export const AssistantChat = ({ helper, disabled = false }) => {
+export const AssistantChat = ({ helper, labelsOf, disabled = false }) => {
   const [text, setText] = useState('');
   const end = useRef(null);
   const field = useRef(null);
@@ -232,7 +238,7 @@ export const AssistantChat = ({ helper, disabled = false }) => {
                 {m.text}
               </p>
             ) : m.by === 'assistant' ? (
-              <TurnMessage key={i} m={m} />
+              <TurnMessage key={i} m={m} labelsOf={labelsOf} />
             ) : (
               <NoAnswerLine key={i} m={m} helper={helper} last={i === count - 1} />
             ),

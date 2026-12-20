@@ -2133,6 +2133,7 @@ A tier's type is its ELAN type, such as Symbolic Association, and a top tier has
 So `ft` under `tx` and `ft` under `wd` are two tiers with a setting each, and so are an `ft` in Symbolic Association with `tx` and an `ft` Included In `tx`.
 The tiers of each speaker under the tiers of each speaker, such as `ft@Ana` under `tx@Ana` and `ft@Ben` under `tx@Ben`, are one tier.
 Where a file has several tiers that are one tier, such as one for each speaker, the first carries the menu and the others show its setting.
+Elsewhere on the screen, such as in **In Plaid**, the chat and **Changes on import**, a tier is named by its name, and where two tiers of one name are in the same list, by its name and the tier above it, such as "ft under tx".
 Under the menu, a line says what the setting imports and what it does not, summed over all the files: how many values are imported, left out, or not imported and why, such as "3 not imported: in no sentence, in a.eaf", and how many were joined with others into one field, such as "4 joined into 2 fields".
 **Show one** beside a reason opens the structure of the first such value and draws its file and sentence, with that value outlined.
 

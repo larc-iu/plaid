@@ -1,5 +1,5 @@
-// One structure of tiers as ELAN draws it: its number and files, a picker
-// over its files, the sentence stepper, and the stretch of one sentence of
+// One structure of tiers as ELAN draws it: its file count where there is
+// one structure (a tab says it where there are more), a picker over its files, the sentence stepper, and the stretch of one sentence of
 // the file shown, a tier a line in the file's tree, each annotation marked
 // from its own outcome (import/elan/outcomes.js). A value not imported is
 // dimmed, its reason in its tooltip. At the end of each tier's line, the
@@ -92,7 +92,7 @@ const treeOf = (file, hidden = () => false) => {
 };
 
 /**
- * @param number  the structure's number, from 1, of `count`
+ * @param count  the number of structures in the upload
  * @param files  the structure's files, as read
  * @param file  the file shown
  * @param sentences  its sentences (stretch.js sentencesOf), `index` the one shown
@@ -107,9 +107,9 @@ const treeOf = (file, hidden = () => false) => {
  * @param total  how many files the upload has
  * @param options  the project's `fields` by scope and `entryFields`
  * @param busy  whether the counts are behind the settings
+ * @param labels  each tier's label, by key (tierLabels.js)
  */
 export const ElanDrawing = ({
-  number = 1,
   count = 1,
   files,
   file,
@@ -125,6 +125,7 @@ export const ElanDrawing = ({
   options,
   disabled,
   busy = false,
+  labels,
   onSet,
   onShow,
   onFile,
@@ -168,14 +169,12 @@ export const ElanDrawing = ({
   return (
     <div className="overflow-hidden rounded-md border border-[#c9c9c9] bg-[#f7f7f7] text-[12.5px] leading-snug">
       <div className="flex flex-wrap items-center gap-2 border-b border-[#c9c9c9] bg-[#e9e9e9] px-2 py-1 text-[#555]">
-        {count > 1 && (
-          <h3 className="font-semibold text-foreground">
-            {t('Structure {i} of {n}', { i: number, n: count })}
-          </h3>
+        {/* With tabs, the tab names the structure and its files. */}
+        {count === 1 && (
+          <span className="tabular-nums">
+            {t('{n, plural, one {# file} other {# files}}', { n: files.length })}
+          </span>
         )}
-        <span className="tabular-nums">
-          {t('{n, plural, one {# file} other {# files}}', { n: files.length })}
-        </span>
         <select
           aria-label={t('File')}
           className="h-7 min-w-0 max-w-full rounded-md border bg-background px-1 text-[12.5px] text-foreground"
@@ -307,6 +306,7 @@ export const ElanDrawing = ({
                     <>
                       <SettingControl
                         tierKey={key}
+                        label={labels.get(key) ?? key}
                         setting={s}
                         by={by.get(key)}
                         fields={fieldsFor(s, options)}

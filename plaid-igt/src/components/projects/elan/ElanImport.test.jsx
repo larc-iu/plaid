@@ -235,10 +235,8 @@ describe('the ELAN import', () => {
         'utt > wd > mb (Symbolic_Subdivision)',
       ]),
     );
-    // Each menu named by its tier's key.
-    expect(becomes('wd').getAttribute('aria-label')).toBe(
-      'utt > wd (Symbolic_Subdivision) becomes',
-    );
+    // Each menu named by its tier's name, never the key.
+    expect(becomes('wd').getAttribute('aria-label')).toBe('wd becomes');
     for (const tier of ['utt', 'ge', 'ft']) {
       const options = [...becomes(tier).options].filter((o) => o.value !== '');
       expect(options).toHaveLength(12);
@@ -304,7 +302,13 @@ describe('the ELAN import', () => {
         d.getAttribute('aria-label'),
       );
     const next = () => view.container.querySelector('[data-next-structure]');
+    const selected = () => tabs().map((x) => x.getAttribute('aria-selected'));
     expect(tabs().map((x) => x.dataset.left)).toEqual(['5', '6']);
+    expect(selected()).toEqual(['true', 'false']);
+    // The tab names the structure: the drawing does not say it again.
+    expect(view.container.querySelector('[data-structure]').textContent).not.toMatch(
+      /Structure|file/,
+    );
     expect(tabs()[0].textContent).toBe('Structure 11 file5 to choose');
     expect(drawn()).toEqual(['Structure 1 of 2']);
     // The count on the Import card goes to the first structure and tier
@@ -315,7 +319,9 @@ describe('the ELAN import', () => {
       await settle();
     });
     expect(drawn()).toEqual(['Structure 2 of 2']);
+    expect(selected()).toEqual(['false', 'true']);
     await press('7 tiers to choose');
+    expect(selected()).toEqual(['true', 'false']);
     expect(drawn()).toEqual(['Structure 1 of 2']);
     expect(document.activeElement).toBe(becomes('utt'));
     // A tier set in one structure is set in the other, its count with it.
@@ -326,6 +332,7 @@ describe('the ELAN import', () => {
     expect(next().textContent).toBe('Go to structure 2');
     await click(next());
     expect(drawn()).toEqual(['Structure 2 of 2']);
+    expect(selected()).toEqual(['false', 'true']);
     expect(becomes('wd').value).toBe('words');
     expect(next()).toBeNull();
     await onSelect(becomes('note'), 'out');

@@ -177,13 +177,9 @@ test('the assistant sets the rows not chosen, one chat entry a reply, and a repl
     await expect(chat.locator('[data-chat-entry]')).toHaveCount(1);
     await chat.getByText('3 tiers set.').click();
     await expect(chat.getByText('tx → Sentences', { exact: true })).toBeVisible();
-    // A tier under another is named by its path.
-    await expect(
-      chat.getByText('tx > wd (Symbolic_Subdivision) → Words', { exact: true }),
-    ).toBeVisible();
-    await expect(
-      chat.getByText('tx > ft (Symbolic_Association) → Leave out', { exact: true }),
-    ).toBeVisible();
+    // A tier is its name on screen, never its path or ELAN type.
+    await expect(chat.getByText('wd → Words', { exact: true })).toBeVisible();
+    await expect(chat.getByText('ft → Leave out', { exact: true })).toBeVisible();
     await expect(becomes(page, 'ft')).toHaveValue('out');
     await expect(becomes(page, 'ft')).toBeEnabled();
     await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(3);

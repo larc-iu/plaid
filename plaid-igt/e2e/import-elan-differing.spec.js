@@ -282,10 +282,10 @@ test('a tier of one file alone is in a structure of its own, a tab with its file
   await expect(page.getByRole('tab')).toHaveCount(2);
   await expect(structureTab(page, 1)).toContainText('2 files');
   await expect(structureTab(page, 2)).toContainText('1 file');
-  await expect(structure(page, 1, 2).getByText('2 files', { exact: true })).toBeVisible();
+  // The tab says the file count, the drawing does not say it again.
+  await expect(structure(page, 1, 2).getByText('2 files', { exact: true })).toHaveCount(0);
   await toStructure(page, 2);
   const own = structure(page, 2, 2);
-  await expect(own.getByText('1 file', { exact: true })).toBeVisible();
   await expect(own.getByLabel('File')).toHaveValue('c.eaf');
   await expect(
     own.locator('[data-row-name="w"]').getByText('hello friends', { exact: true }),
@@ -310,6 +310,9 @@ test('a setting made in one tab shows in every tab, in the counts and in each In
   // c, so they are two tiers, each with a setting of its own.
   const [one, two, three] = [1, 2, 3].map((i) => structure(page, i, 3));
   await expect(one).toBeVisible();
+  // The tab shown is the one selected, on arrival, after a click and after
+  // the button to the next structure.
+  await expect(structureTab(page, 1)).toHaveAttribute('aria-selected', 'true');
   await expect(structureTab(page, 1)).toContainText('2 to choose');
   await expect(structureTab(page, 2)).toContainText('1 to choose');
   await toStructure(page, 2);
@@ -326,9 +329,12 @@ test('a setting made in one tab shows in every tab, in the counts and in each In
   await expect(page.getByText('1 tier to choose.')).toBeVisible();
   // Done here, the tab offers the next structure with tiers to choose.
   await page.locator('[data-next-structure]').click();
+  await expect(structureTab(page, 1)).toHaveAttribute('aria-selected', 'true');
+  await expect(structureTab(page, 2)).toHaveAttribute('aria-selected', 'false');
   await expect(phrase(one)).toHaveValue('sentences');
-  const words = page.getByLabel('Phrase > w (Symbolic_Subdivision) becomes', { exact: true });
-  const free = page.getByLabel('Phrase > w (Symbolic_Association) becomes', { exact: true });
+  // Both are "w under Phrase" on screen: a tab shows one of them.
+  const words = one.getByLabel('w under Phrase becomes', { exact: true });
+  const free = three.getByLabel('w under Phrase becomes', { exact: true });
   await expect(words).toHaveValue('');
   await words.selectOption('words');
   await expect(structureTab(page, 1)).toContainText('Done');
@@ -342,9 +348,7 @@ test('a setting made in one tab shows in every tab, in the counts and in each In
   await expect(words).toHaveValue('words');
   await toStructure(page, 3);
   await free.selectOption('onSentence');
-  await expect(
-    three.getByLabel('Field name for Phrase > w (Symbolic_Association)', { exact: true }),
-  ).toHaveValue('w');
+  await expect(three.getByLabel('Field name for w under Phrase', { exact: true })).toHaveValue('w');
   await expect(page.getByText(/^3 documents · 3 sentences/)).toBeVisible();
   await expect(
     three.getByRole('region', { name: 'In Plaid' }).getByText('hello friends'),

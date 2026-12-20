@@ -19,6 +19,7 @@ const CARD = 'rounded-lg border bg-card p-4';
  * @param view  `{file, index, mark}` of this structure: the file drawn, its
  *   sentence and a value Show one points at, each null for the default
  * @param preview  the shown file written alone, or null
+ * @param labelsOf  the labels of a list of tier keys (tierLabels.js)
  * @param rest  ElanDrawing's settings, counts and handlers
  */
 export const ElanStructure = ({
@@ -29,6 +30,7 @@ export const ElanStructure = ({
   onView,
   preview,
   settings,
+  labelsOf,
   ...rest
 }) => {
   const file = structure.files.find((f) => f.fileName === view.file) ?? structure.files[0];
@@ -82,7 +84,9 @@ export const ElanStructure = ({
         .filter((name) => doc.metadata?.[name] != null)
         .map((name) => [name, doc.metadata[name]])
     : [];
-  const notChosen = [...new Set(tierKeys(file).values())].filter((k) => !settings.has(k));
+  const notChosenKeys = [...new Set(tierKeys(file).values())].filter((k) => !settings.has(k));
+  const notChosenLabels = labelsOf(notChosenKeys);
+  const notChosen = notChosenKeys.map((k) => notChosenLabels.get(k) ?? k);
 
   return (
     <section
@@ -95,7 +99,6 @@ export const ElanStructure = ({
       className={cn(CARD, 'flex min-w-0 scroll-mt-20 flex-col gap-3')}
     >
       <ElanDrawing
-        number={number}
         count={count}
         files={structure.files}
         file={file}
@@ -104,6 +107,7 @@ export const ElanStructure = ({
         stretch={stretch}
         outcomes={outcomes}
         settings={settings}
+        labels={labelsOf()}
         onFile={(name) => onView({ file: name, index: null, mark: null })}
         onIndex={(i) => onView({ file: fileName, index: i, mark: null })}
         {...rest}

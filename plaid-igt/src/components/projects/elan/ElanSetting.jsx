@@ -116,9 +116,10 @@ export const SettingLine = ({ setting, c, total, busy, onShow }) => {
 
 /**
  * A tier's setting: its menu with every setting, who set it, and the field
- * name box where the setting has one. `onSet(tierKey, {becomes, field})`.
+ * name box where the setting has one, named by the tier's `label`
+ * (tierLabels.js). `onSet(tierKey, {becomes, field})`.
  */
-export const SettingControl = ({ tierKey, setting, by, fields, disabled, onSet }) => {
+export const SettingControl = ({ tierKey, label, setting, by, fields, disabled, onSet }) => {
   const listId = useId();
   const open = !setting;
   const named = setting && NAMED.has(setting.becomes);
@@ -126,7 +127,7 @@ export const SettingControl = ({ tierKey, setting, by, fields, disabled, onSet }
     <span className="flex min-w-0 flex-wrap items-center gap-1">
       <select
         data-becomes
-        aria-label={t('{tier} becomes', { tier: tierKey })}
+        aria-label={t('{tier} becomes', { tier: label })}
         className={cn(
           'h-7 min-w-0 max-w-[calc(100%-1.25rem)] flex-1 rounded-md border bg-background px-1 text-[12.5px] text-foreground',
           open && 'border-dashed border-muted-foreground/60 text-muted-foreground',
@@ -162,7 +163,7 @@ export const SettingControl = ({ tierKey, setting, by, fields, disabled, onSet }
       {named && (
         <>
           <input
-            aria-label={t('Field name for {tier}', { tier: tierKey })}
+            aria-label={t('Field name for {tier}', { tier: label })}
             className="h-7 w-full min-w-0 rounded-md border bg-background px-1.5 text-[12.5px] text-foreground"
             title={setting.field ?? ''}
             list={listId}
