@@ -128,6 +128,17 @@ describe('the grouping', () => {
     expect(groups[0].uses).toEqual([{ document: 0, morpheme: 3 }]);
   });
 
+  it('makes no entry of a mark in angle brackets, such as a pause (RP27 M3)', () => {
+    const d = doc([
+      ['<p:>', [['<p:>', '<p:>']]],
+      ['kai', [['kai', 'go']]],
+      ['<p:>', [['<p:>', '<p:>']]],
+    ]);
+    const groups = groupAnalysis([d], opts);
+    expect(shape(groups)).toEqual([['kai', null, 'go', 1]]);
+    expect(groups[0].uses).toEqual([{ document: 0, morpheme: 1 }]);
+  });
+
   it('takes the first gloss field with a value, and each entry field’s most frequent value', () => {
     const d = doc([
       ['kai', [['kai', 'go', null, 'v']]],

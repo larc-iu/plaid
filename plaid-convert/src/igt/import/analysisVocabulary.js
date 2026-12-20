@@ -158,6 +158,8 @@ export function vocabularyFields(project, vocab, { glossFields, entryFields = []
 
 // The entry key that holds a morpheme type, never an entry field's.
 const MORPH_TYPE_KEY = 'morphType';
+// One mark in angle brackets and nothing else, such as "<p:>".
+const MARK = /^<[^<>]*>$/u;
 
 const counted = (map, v) => map.set(v, (map.get(v) ?? 0) + 1);
 // The most frequent, the first seen of those as frequent.
@@ -180,7 +182,8 @@ const mostFrequent = (map) => {
  * each entry field's most frequent value by its key, `uses` each
  * morpheme as `{document, morpheme}`: the document's index and the
  * morpheme's in the document, words in order. A morpheme with no form (its
- * word's text when it has none of its own) or no gloss is in none. The
+ * word's text when it has none of its own), no gloss, or a form that is one
+ * mark in angle brackets ("<p:>") is in none. The
  * first gloss field holding a value gives the gloss.
  */
 export function groupAnalysis(
@@ -215,7 +218,9 @@ export function groupAnalysis(
         morpheme += 1;
         const gloss = glossFields.map((f) => value(m.fields?.[f])).find(Boolean);
         const form = value(m.form ?? chars.slice(w.begin, w.end).join(''));
-        if (!form || !gloss) continue;
+        // A mark in angle brackets, DoReCo's "<p:>" on every pause, is no
+        // entry of the vocabulary (RP27 M3).
+        if (!form || !gloss || MARK.test(form)) continue;
         const morphType = m.morphType ?? m.markedType ?? null;
         const key = entryKey(form, morphType, gloss);
         let g = groups.get(key);
