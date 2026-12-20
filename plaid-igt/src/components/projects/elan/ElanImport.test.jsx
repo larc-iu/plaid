@@ -367,6 +367,32 @@ describe('the ELAN import with an assistant', () => {
     expect(text()).toContain('kept as you set');
   });
 
+  it('shows the answer to a reply that sets nothing, and no stray number (RP38 M5)', async () => {
+    services.list = [ASSISTANT];
+    await open(undefined, { pick: {} });
+    await wait(() => !!becomes('utt'));
+    requests.answers.push(() => ({
+      say: 'Yes, mb divides each word into its morphemes.',
+      asks: false,
+      set: {},
+      noticed: [],
+    }));
+    const box = view.container.querySelector('input[aria-label="Reply"]');
+    await view.step(async () => {
+      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value').set;
+      setter.call(box, 'Should mb really be the morphemes?');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+    });
+    await press('Send');
+    await wait(() => text().includes('mb divides'));
+    const entry = [...view.container.querySelectorAll('[data-chat-entry]')].at(-1);
+    expect([...entry.children].map((c) => c.textContent)).toEqual([
+      'No change.',
+      'Yes, mb divides each word into its morphemes.',
+    ]);
+  });
+
   it('Stop ends the first read and sets nothing', async () => {
     services.list = [ASSISTANT];
     requests.hold = true;

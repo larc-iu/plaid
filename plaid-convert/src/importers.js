@@ -52,7 +52,6 @@ import {
   readAnnotationFile,
 } from './igt/import/elan/session.js';
 import { BECOMES, KIND, baseOf, tierName, withPresets } from './igt/import/elan/settings.js';
-import { LOST } from './igt/import/elan/outcomes.js';
 import { countsOf, filesWithoutSentences } from './igt/import/elan/counts.js';
 import { buildFromOutcomes } from './igt/import/elan/writeDocuments.js';
 import { stereotypeOf } from './igt/import/elan/readEaf.js';
@@ -663,35 +662,27 @@ function reviewElan(source, answers, { mint }) {
           recordMediaName,
           keepProperties,
         });
-  // The values not read, by tier name: those left out, and those in no
-  // sentence, word or morpheme with their reasons.
+  // The values not read, by tier name: those left out, then those not
+  // imported, one line for each reason as the screen's rows say them, so
+  // no value is counted twice (RP39 M1).
   const { byName } = build ? countsOf(build.outcomes) : { byName: new Map() };
-  const off = [...byName].filter(([, c]) => c.why.leftOut || c.why.notChosen);
-  const lost = [...byName].filter(([, c]) => [...LOST].some((why) => c.why[why]));
+  const line = (id, whys) => {
+    const of = (c) => whys.reduce((n, why) => n + (c.why[why] ?? 0), 0);
+    const rows = [...byName].filter(([, c]) => of(c));
+    return {
+      id,
+      count: rows.reduce((n, [, c]) => n + of(c), 0),
+      tiers: rows.length,
+      names: rows.map(([key]) => key).join(', '),
+      details: rows.map(([key, c]) => ({ label: key, count: of(c) })),
+    };
+  };
   const notRead = counted([
-    {
-      id: 'tiersOff',
-      count: off.reduce((n, [, c]) => n + (c.why.leftOut ?? 0) + (c.why.notChosen ?? 0), 0),
-      tiers: off.length,
-      names: off.map(([key]) => key).join(', '),
-      details: off.map(([key, c]) => ({
-        label: key,
-        count: (c.why.leftOut ?? 0) + (c.why.notChosen ?? 0),
-      })),
-    },
-    {
-      id: 'notPlaced',
-      count: lost.reduce(
-        (n, [, c]) => n + [...LOST].reduce((m, why) => m + (c.why[why] ?? 0), 0),
-        0,
-      ),
-      tiers: lost.length,
-      names: lost.map(([key]) => key).join(', '),
-      details: lost.map(([key, c]) => ({
-        label: key,
-        count: [...LOST].reduce((m, why) => m + (c.why[why] ?? 0), 0),
-      })),
-    },
+    line('tiersOff', ['leftOut', 'notChosen']),
+    line('notPlaced', ['noUnit']),
+    line('overUnits', ['over']),
+    line('otherSpeaker', ['otherSpeaker']),
+    line('tooLongValues', ['tooLong']),
   ]);
   // What the import makes, with nothing written: the converter exports it as
   // it stands, and `send` is what sends it to a server.

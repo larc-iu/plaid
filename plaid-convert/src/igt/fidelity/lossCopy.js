@@ -2498,6 +2498,24 @@ export const NOT_READ_COPY = {
       '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not imported, in no sentence, word or morpheme: {names}.',
     ),
   },
+  overUnits: {
+    unit: 'value',
+    sentence: msg(
+      '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not imported, over two or more sentences, words or morphemes: {names}.',
+    ),
+  },
+  otherSpeaker: {
+    unit: 'value',
+    sentence: msg(
+      '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not imported, only in another speaker’s sentences: {names}.',
+    ),
+  },
+  tooLongValues: {
+    unit: 'value',
+    sentence: msg(
+      '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not imported, longer than a field holds: {names}.',
+    ),
+  },
   textsOff: { unit: 'text', sentence: msg('{n, plural, one {# text} other {# texts}} not read.') },
   writingSystemsOff: {
     unit: 'writingSystem',

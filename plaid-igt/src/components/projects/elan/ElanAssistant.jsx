@@ -80,8 +80,7 @@ const settingLine = (x) => {
 /**
  * One turn's message, made once from what it applied: a total, "5 tiers
  * set, 1 kept as you set it", its settings under a triangle, one a line,
- * and the assistant's sentence where it asks something, answers a reply or
- * is all it gave.
+ * and the assistant's sentence whenever it gave one.
  */
 const TurnMessage = ({ m }) => {
   const total = [
@@ -104,7 +103,9 @@ const TurnMessage = ({ m }) => {
       t('{tier}: the choice “{gave}” does not exist, not set', { tier: y.name, gave: y.gave }),
     ),
   ];
-  const showSay = m.say && (m.said || m.asks || m.set.length || m.kept.length);
+  // The assistant's sentence whenever it gave one (RP38 M5: a reply that set
+  // nothing lost its answer, and the guard rendered a stray 0).
+  const showSay = Boolean(m.say);
   return (
     <div
       data-chat-entry

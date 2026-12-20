@@ -100,10 +100,10 @@ test('a value in no sentence is counted on its row, shown, said in Changes on im
   ]);
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   // One row for the name both speakers' tiers have.
-  await expect(becomes(page, 'utterance')).toHaveCount(1);
-  await becomes(page, 'utterance').selectOption('sentences');
-  await becomes(page, 'words').selectOption('words');
-  const row = page.locator('[data-row-key="words"]');
+  await expect(becomes(page, 'utterance@')).toHaveCount(1);
+  await becomes(page, 'utterance@').selectOption('sentences');
+  await becomes(page, 'words@').selectOption('words');
+  const row = page.locator('[data-row-key="words@"]');
   await expect(row.getByText('1 not imported: in no sentence')).toBeVisible();
   await expect(row.getByText('5 imported')).toBeVisible();
   await row.getByRole('button', { name: 'Show one' }).click();

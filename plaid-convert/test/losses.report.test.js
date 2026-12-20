@@ -8,6 +8,7 @@
 import { describe as group, expect, it } from 'vitest';
 import { convert, describe, losses } from '../tool/index.js';
 import { answered, ALL, cldf, eaf, fwbackup, lexiconTsv } from './fixtures.js';
+import { eafXml } from './elanOutcomes.js';
 
 const values = (described, changes) =>
   Object.fromEntries(
@@ -118,6 +119,43 @@ group('what the source’s reader did not read', () => {
       unit: 'value',
       sentence: '4 values on 1 tier not read: ft@.',
     });
+    // Counted once: a value left out is not also in no sentence (RP39 M1).
+    expect(byId(report.notRead).notPlaced).toBeUndefined();
+  });
+
+  it('says each value not imported once, by its own reason, as the screen does (RP39 M1)', async () => {
+    const xml = eafXml([
+      {
+        id: 'tx@Ana',
+        anns: [
+          ['a1', 'uno', 0, 1000],
+          ['a2', 'dos', 1000, 2000],
+        ],
+      },
+      { id: 'tx@Ben', anns: [['b1', 'mhm', 3000, 3500]] },
+      {
+        id: 'nt@Ana',
+        anns: [
+          ['n1', 'over both', 400, 1600],
+          ['n2', 'in Ben', 3100, 3200],
+          ['n3', 'in none', 5000, 5100],
+        ],
+      },
+      { id: 'gone', anns: [['g1', 'x', 0, 100]] },
+    ]);
+    const files = [{ name: 'p.eaf', bytes: new TextEncoder().encode(xml) }];
+    const roles = { 'tx@': 'sentences', 'nt@': 'onSentence', gone: 'out' };
+    const report = await losses(files, {
+      from: 'eaf',
+      choices: { name: { value: 'P' }, roles: { value: roles } },
+    });
+    const rows = byId(report.notRead);
+    expect(
+      ['tiersOff', 'notPlaced', 'overUnits', 'otherSpeaker'].map((id) => rows[id]?.count),
+    ).toEqual([1, 1, 1, 1]);
+    expect(rows.otherSpeaker.sentence).toBe(
+      '1 value on 1 tier not imported, only in another speaker’s sentences: nt@.',
+    );
   });
 
   it('gives the import’s own warnings one shape, with their count', async () => {

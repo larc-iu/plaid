@@ -102,6 +102,39 @@ describe('a stretch, as RP37 to RP40 found it', () => {
   });
 });
 
+describe('a sentence associated with a timed parent', () => {
+  it('is drawn on its parent’s times, with the tiers under the parent beside it (RP38 M6)', () => {
+    const f = file(
+      { t1: 1000, t2: 2000 },
+      `<TIER TIER_ID="ref" LINGUISTIC_TYPE_REF="utt">${timed('r1', 't1', 't2', '0001')}</TIER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="ref">${ref('s1', 'r1', 'x y')}</TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="ref">${ref('w1', 'r1', 'x')}${ref('w2', 'r1', 'y', 'w1')}</TIER>`,
+    );
+    const [s] = sentencesOf(f, ['tx']);
+    expect([s.begin, s.end]).toEqual([1000, 2000]);
+    const { tiers } = stretchOf(f, s);
+    expect(tiers.wd.map((a) => [a.value, a.from, a.to])).toEqual([
+      ['x', 0, 0.5],
+      ['y', 0.5, 1],
+    ]);
+  });
+});
+
+describe('a stretch with no times, under an untimed parent', () => {
+  it('draws the parent the sentence refers to as well as what refers to it (RP37 M2)', () => {
+    const f = file(
+      { t1: null, t2: null },
+      `<TIER TIER_ID="id" LINGUISTIC_TYPE_REF="utt">${timed('i1', 't1', 't2', '0001')}</TIER>
+<TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="id">${ref('u1', 'i1', 'x y')}</TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="utt">${ref('w1', 'u1', 'x')}${ref('w2', 'u1', 'y', 'w1')}</TIER>`,
+    );
+    const [s] = sentencesOf(f, ['utt']);
+    const { tiers } = stretchOf(f, s);
+    expect(tiers.id).toEqual([{ id: 'i1', value: '0001', from: 0, to: 1 }]);
+    expect(tiers.wd.map((a) => a.value)).toEqual(['x', 'y']);
+  });
+});
+
 describe('words on unaligned slots', () => {
   it('share their sentence’s time evenly, as ELAN draws them, wherever TIME_ORDER lists the slots', () => {
     // FLEx's ELAN export: the inner slots listed after the sentence's end.

@@ -134,7 +134,7 @@ function indexOf(file) {
     }
   }
   placed.sort((x, y) => x.mid - y.mid);
-  index = { byId, tierOf, children, placed, timeAt };
+  index = { byId, tierOf, children, placed, timeAt, spanOf };
   fileCache.set(file, index);
   return index;
 }
@@ -147,7 +147,7 @@ function indexOf(file) {
  */
 export function sentencesOf(file, tierIds) {
   const ids = new Set(tierIds);
-  const { timeAt, children, placed } = indexOf(file);
+  const { timeAt, children, placed, spanOf } = indexOf(file);
   const childTiers = new Map();
   for (const t of file.tiers) {
     if (t.parentRef) childTiers.set(t.parentRef, [...(childTiers.get(t.parentRef) ?? []), t.id]);
@@ -165,7 +165,10 @@ export function sentencesOf(file, tierIds) {
   file.tiers.forEach((tier) => {
     if (!ids.has(tier.id)) return;
     for (const a of tier.annotations) {
-      const [begin, end] = timesOf(a, timeAt);
+      // A sentence with no times of its own, such as one associated with an
+      // id, is drawn on the times it has from its parent (RP38 M6).
+      const own = timesOf(a, timeAt);
+      const [begin, end] = own[0] != null && own[1] != null ? own : (spanOf(a) ?? []);
       if (!String(a.value ?? '').trim() && !holds(a, tier, begin, end)) continue;
       out.push({
         id: a.id,
@@ -211,10 +214,16 @@ export function stretchOf(file, sentence) {
     }
     return { begin, end, tiers };
   }
-  // No times: what refers to the sentence, in turn, over the whole width.
+  // No times: what the sentence refers to and what refers to it, in turn,
+  // over the whole width (RP37 M2: a sentence under an id drew the id empty).
   const root = index.byId.get(sentence.id);
   if (!root) return { begin: null, end: null, tiers };
   put(sentence.tier, root, 0, 1);
+  for (let a = root, depth = 0; a.kind === 'ref' && depth < 50; depth += 1) {
+    a = index.byId.get(a.ref);
+    if (!a) break;
+    put(index.tierOf.get(a.id).id, a, 0, 1);
+  }
   const walk = (a, from, to, depth) => {
     if (depth > 50) return;
     for (const tier of file.tiers) {

@@ -129,9 +129,16 @@ const Row = ({ n, setting, by, c, total, fields, disabled, busy, onSet, onShow }
         <span className="truncate font-semibold text-[#b0271f]" title={n.name}>
           {n.name}
         </span>
-        {n.speakers.length > 1 && (
-          <span className="text-[11px] text-muted-foreground" title={listOf(n.speakers)}>
-            {t('{n, plural, one {# speaker} other {# speakers}}', { n: n.speakers.length })}
+        {/* Its speakers: the one by name, more by how many, all on hover. */}
+        {n.speakers.length > 0 && (
+          <span
+            className="truncate text-[11px] text-muted-foreground"
+            dir="auto"
+            title={listOf(n.speakers)}
+          >
+            {n.speakers.length === 1
+              ? n.speakers[0]
+              : t('{n, plural, one {# speaker} other {# speakers}}', { n: n.speakers.length })}
           </span>
         )}
       </div>
