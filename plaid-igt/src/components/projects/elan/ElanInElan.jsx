@@ -15,6 +15,7 @@ import { cn } from '@ui/lib/utils';
 import { listOf, msg, t } from '@ui/lib/i18n.js';
 import { BECOMES, BY, NAMED } from '@/import/elan/table';
 import { TEXT_FROM } from '@/import/elan/session';
+import { CHANGE } from '@/import/elan/changes';
 import { tierIdsIn } from '@/import/elan/schema';
 import { foldedOut, openAtFirst, overviewSections } from '@/import/elan/samples';
 import { SetByAssistant } from './ElanTableAssistant.jsx';
@@ -192,13 +193,13 @@ const HOLDER = {
 // (the owner's ruling of 2026-12-19: by midpoint, per annotation).
 const STRAY = {
   [BECOMES.SENTENCES]: msg(
-    '{n, plural, one {# value in no sentence, not imported} other {# values in no sentence, not imported}}{where}.',
+    '{n, plural, one {# value not within one sentence, not imported} other {# values not within one sentence, not imported}}{where}.',
   ),
   [BECOMES.WORDS]: msg(
-    '{n, plural, one {# value in no word, not imported} other {# values in no word, not imported}}{where}.',
+    '{n, plural, one {# value not within one word, not imported} other {# values not within one word, not imported}}{where}.',
   ),
   [BECOMES.MORPHEMES]: msg(
-    '{n, plural, one {# value in no morpheme, not imported} other {# values in no morpheme, not imported}}{where}.',
+    '{n, plural, one {# value not within one morpheme, not imported} other {# values not within one morpheme, not imported}}{where}.',
   ),
 };
 const StrayLine = ({ r, stray, files, onShowValue }) => {
@@ -260,6 +261,29 @@ const DocumentLine = ({ r, at }) =>
             { n: at.n },
           )}
     </span>
+  ) : null;
+// A kept tier's values the build does not import, with Changes on import's
+// counts (RP32 M1).
+const LostLine = ({ at }) =>
+  at ? (
+    <>
+      {at[CHANGE.UNDER_NOT_IMPORTED] > 0 && (
+        <span className="text-[11px] text-muted-foreground" data-lost>
+          {t(
+            '{n, plural, one {# value under a value not imported, not imported.} other {# values under values not imported, not imported.}}',
+            { n: at[CHANGE.UNDER_NOT_IMPORTED] },
+          )}
+        </span>
+      )}
+      {at[CHANGE.MARKS_BESIDE] > 0 && (
+        <span className="text-[11px] text-muted-foreground" data-lost>
+          {t(
+            '{n, plural, one {# mark, such as a pause, beside a value, not imported.} other {# marks, such as a pause, beside a value, not imported.}}',
+            { n: at[CHANGE.MARKS_BESIDE] },
+          )}
+        </span>
+      )}
+    </>
   ) : null;
 const JoinedLine = ({ r, n }) =>
   n && JOINED[r.becomes] ? (
@@ -338,6 +362,7 @@ const TierRow = ({
   out = null,
   stray = null,
   joined = 0,
+  lost = null,
   onDocument = null,
   batchFiles = 1,
   speakers,
@@ -437,12 +462,16 @@ const TierRow = ({
             return (
               <span
                 key={a.id}
-                title={a.value}
+                title={a.marked ? t('{value}: not imported', { value: a.value }) : a.value}
                 data-annotation
+                data-marked={a.marked || undefined}
                 data-clipped={layout?.clipped.has(a.id) || undefined}
                 className={cn(
                   'absolute top-1 h-4 truncate border-x border-b px-0.5 font-text text-[12.5px] leading-[14px]',
                   a.value ? 'border-[#333]' : 'border-[#bbb]',
+                  // The value Show one points at, not imported (RP29 M1).
+                  a.marked &&
+                    'bg-muted outline-dashed outline-2 outline-offset-1 outline-foreground',
                 )}
                 // Placed by the line's direction, never the annotation's
                 // own: a logical inset follows the box's own dir="auto", and
@@ -534,7 +563,7 @@ const TierRow = ({
             value={textFrom.value}
             onChange={(e) => onTextFrom(r.key, e.target.value)}
           >
-            <option value={TEXT_FROM.TIER}>{t('Text from this tier')}</option>
+            <option value={TEXT_FROM.TIER}>{t('Text from this tier if it holds the words')}</option>
             <option value={TEXT_FROM.WORDS}>{t('Text from the words')}</option>
           </select>
         )}
@@ -567,6 +596,7 @@ const TierRow = ({
         <OutsideLine r={r} out={out} files={batchFiles} />
         <StrayLine r={r} stray={stray} files={batchFiles} onShowValue={onShowValue} />
         <JoinedLine r={r} n={joined} />
+        {r.becomes !== BECOMES.OUT && <LostLine at={lost} />}
         <DocumentLine r={r} at={onDocument} />
         {r.oneWord && (
           <span className="text-[11px] text-muted-foreground" data-one-word>
@@ -657,6 +687,7 @@ export const ElanInElan = ({
   timesOut = {},
   timesStray = {},
   joined = {},
+  lost = {},
   onDocument = {},
   batchFiles = 1,
   onFile,
@@ -719,6 +750,7 @@ export const ElanInElan = ({
       out={timesOut[r.key] ?? null}
       stray={timesStray[r.key] ?? null}
       joined={joined[r.label] ?? 0}
+      lost={lost[r.label] ?? null}
       onDocument={onDocument[r.label] ?? null}
       batchFiles={batchFiles}
       rtl={rtl}

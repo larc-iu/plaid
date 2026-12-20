@@ -416,3 +416,64 @@ describe('rules B and H for a tier whose speaker is ELAN’s PARTICIPANT (REV R7
     expect(on['como estas Ana']).toBeUndefined();
   });
 });
+
+// RP32 H1, the SSLC shape: each signer's translation and signs as top tiers
+// of their own, speakers by PARTICIPANT. S1's sign a2 lies in S2's sentence,
+// outside S1's own, between two of S2's signs.
+const signersEaf = () => {
+  const tiers = {
+    'tr-S1': ['S1', [[10000, 12000, 'annan']]],
+    'tr-S2': ['S2', [[0, 6000, 'och']]],
+    'gl-S1': [
+      'S1',
+      [
+        [1500, 2500, 'a2'],
+        [10500, 11500, 'b1'],
+      ],
+    ],
+    'gl-S2': [
+      'S2',
+      [
+        [0, 1000, 'x1'],
+        [3000, 4000, 'x3'],
+      ],
+    ],
+  };
+  const slots = [];
+  const slot = (ms) => {
+    slots.push(ms);
+    return `ts${slots.length - 1}`;
+  };
+  let n = 0;
+  const body = Object.entries(tiers)
+    .map(
+      ([id, [who, anns]]) =>
+        `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="top" PARTICIPANT="${who}">${anns
+          .map(
+            ([b, e, v]) =>
+              `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a${(n += 1)}" TIME_SLOT_REF1="${slot(b)}" TIME_SLOT_REF2="${slot(e)}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`,
+          )
+          .join('')}</TIER>`,
+    )
+    .join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="" DATE="2020-01-01T00:00:00Z" FORMAT="3.0" VERSION="3.0"><HEADER MEDIA_FILE="" TIME_UNITS="milliseconds"/><TIME_ORDER>${slots.map((v, i) => `<TIME_SLOT TIME_SLOT_ID="ts${i}" TIME_VALUE="${v}"/>`).join('')}</TIME_ORDER>
+${body}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/></ANNOTATION_DOCUMENT>`;
+};
+
+describe('the words of a sentence from two signers’ tiers (RP32 H1)', () => {
+  it('are in the order of their times, whichever tier, and so is the text made from them', () => {
+    let t = eafTable(signersEaf());
+    for (const l of ['tr-S1', 'tr-S2']) t = set(t, l, B.SENTENCES);
+    for (const l of ['gl-S1', 'gl-S2']) t = set(t, l, B.WORDS);
+    const { doc } = build(t);
+    const words = (i) =>
+      doc.words
+        .filter((w) => w.sentenceIndex === i)
+        .map((w) => [...doc.body].slice(w.begin, w.end).join(''));
+    const och = doc.sentences.findIndex((x) => x.annotation === 'a2');
+    expect(words(och)).toEqual(['x1', 'a2', 'x3']);
+    expect(text(doc, doc.sentences[och])).toBe('x1 a2 x3');
+  });
+});

@@ -1,7 +1,7 @@
 // Which unit a value belongs to, decided in one place (schema.js
 // placeAmong): the owner's rules A, M and N of 2026-12-20, in order.
 import { describe, expect, it } from 'vitest';
-import { OUTSIDE, OVER, placeAmong } from './schema.js';
+import { OUTSIDE, OVER, placeAmong, unitsOf } from './schema.js';
 
 const tier = (id, participant, spans) => ({
   id,
@@ -56,16 +56,22 @@ describe('placeAmong', () => {
     expect(where(place(at(2000, 2000), 'A'))).toEqual(['ref@A', 0, 4000]);
   });
 
-  it('counts an empty annotation as no unit, unless its tier has no text at all', () => {
-    const place = placeAmong([
-      tier('ref@A', 'A', [[0, 4000]]),
-      tier('ref@B', 'B', [
-        [1500, 1600, ' '],
-        [5000, 6000],
-      ]),
-      tier('blank', '', [[7000, 8000, '']]),
+  it('takes its units as given, and unitsOf drops the empty ones but of a tier with no text or text from the words', () => {
+    const A = tier('ref@A', 'A', [[0, 4000]]);
+    const B = tier('ref@B', 'B', [
+      [1500, 1600, ' '],
+      [5000, 6000],
     ]);
+    const blank = tier('blank', '', [[7000, 8000, '']]);
+    expect(where(placeAmong([A, B])(at(1500, 1600), 'A'))).toEqual(['ref@B', 1500, 1600]);
+    const place = placeAmong([A, B, blank].map((x) => unitsOf(x)));
     expect(where(place(at(1500, 1600), 'A'))).toEqual(['ref@A', 0, 4000]);
     expect(where(place(at(7100, 7200), 'A'))).toEqual(['blank', 7000, 8000]);
+    // Text from the words: the empty one is a sentence too.
+    expect(where(placeAmong([A, unitsOf(B, true)])(at(1500, 1600), 'A'))).toEqual([
+      'ref@B',
+      1500,
+      1600,
+    ]);
   });
 });

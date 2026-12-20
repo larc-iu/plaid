@@ -678,7 +678,7 @@ describe('a row whose setting by times fits some of its tiers', () => {
     // word's one morpheme (virtual), the other counted.
     expect(doc.words.flatMap((w) => w.morphemes.map((m) => m.form))).not.toContain('aa bb');
     expect(s.timesStray).toEqual([expect.objectContaining({ id: 'groups', values: 1 })]);
-    expect(english(doc.warnings).join('\n')).toMatch(/groups: 1 value lies in no annotation/);
+    expect(english(doc.warnings).join('\n')).toMatch(/groups: 1 value is not within one word/);
   });
 
   // The reviewer's grp-gap.TextGrid (REV R6-H1): groups of two words, the

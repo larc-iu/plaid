@@ -16,6 +16,7 @@ import {
   keepToRow,
   groupsOf,
   leaveOutRest,
+  restLeavesOut,
   restLeftOut,
   unchosenOf,
   LEFT_OUT,
@@ -204,7 +205,7 @@ describe('the rows', () => {
 });
 
 describe('the counts', () => {
-  it('count no word the ignored-tokens rule skips, as the documents list does', () => {
+  it('count every word imported, punctuation alone too, as the documents hold them (RP30 M1)', () => {
     const marked = eaf()
       .replace('los perros', 'los perros ****')
       .replace(
@@ -214,7 +215,7 @@ describe('the counts', () => {
     const t = tableOf([['a.eaf', marked]]);
     const build = sessionBuild(tableSession(t), { media });
     expect(build.documents[0].words).toHaveLength(3);
-    expect(build.stats.words).toBe(2);
+    expect(build.stats.words).toBe(3);
   });
 });
 
@@ -348,6 +349,19 @@ describe('rows not chosen', () => {
     expect(restLeftOut(back)).toBeNull();
     // The next setting ends what can be put back.
     expect(restLeftOut(setRow(out, keyOf(out, 'ft'), { becomes: B.OUT }))).toBeNull();
+  });
+
+  it('say before any sentences that the button would leave out nothing (RP29 M3)', () => {
+    // Every tier of eaf() may be the sentences: nothing to leave out yet.
+    const none = tableOf([['a.eaf', eaf()]], { sentences: [] });
+    expect(leaveOutRest(none, 0)).toBe(none);
+    expect(restLeavesOut(none, 0)).toBe(false);
+    expect(restLeavesOut(none, 1)).toBe(false);
+    // With the sentences set, it leaves out the rest, as said.
+    const t = both(['tx']);
+    expect(restLeavesOut(t, 0)).toBe(true);
+    expect(leaveOutRest(t, 0)).not.toBe(t);
+    expect(restLeavesOut(leaveOutRest(t, 0), 0)).toBe(false);
   });
 
   it('are left out in one step for every pattern at once (index 0), and put back', () => {

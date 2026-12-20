@@ -108,7 +108,7 @@ test('a word in a pause is named on its row and the rest are words, and a tier t
     if ((await menu.inputValue()) === '') await menu.selectOption('sentences');
   }
   await becomes(page, 'words').selectOption('words');
-  await expect(page.getByText('1 value in no sentence, not imported.')).toBeVisible();
+  await expect(page.getByText('1 value not within one sentence, not imported.')).toBeVisible();
   await becomes(page, 'laugh').selectOption('onSentence');
   // Two speakers' sentences hold it: the shorter, Ben's, takes it, with
   // nothing to pick.

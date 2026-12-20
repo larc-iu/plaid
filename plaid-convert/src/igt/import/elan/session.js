@@ -281,7 +281,7 @@ export function sessionBuild(
   // What the build did, whatever the choice: how many of the tier's
   // sentences take their text from the words (all, with "Text from the
   // words", those of the documents where the words are not in the text, with
-  // "Text from this tier").
+  // "Text from this tier if it holds the words").
   for (const [key, entry] of Object.entries(textFrom)) {
     const source = build.stats.textSource[key] ?? { sentences: 0, fromWords: 0, files: [] };
     entry.sentences = source.sentences;

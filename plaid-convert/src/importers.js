@@ -590,7 +590,7 @@ function reviewElan(source, answers, { mint }) {
         key: r.key,
         label: r.label,
         options: [
-          { value: TEXT_FROM.TIER, label: message('Text from this tier') },
+          { value: TEXT_FROM.TIER, label: message('Text from this tier if it holds the words') },
           { value: TEXT_FROM.WORDS, label: message('Text from the words') },
         ],
       })),

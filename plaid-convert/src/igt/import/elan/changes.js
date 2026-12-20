@@ -22,6 +22,11 @@ export const CHANGE = Object.freeze({
   // Values in no annotation of the tier above them, by midpoint (a point by
   // where it falls).
   NOT_HELD: 'notHeld',
+  // Values of a tier kept whose sentence, word or morpheme is not imported
+  // (RP32 M1).
+  UNDER_NOT_IMPORTED: 'underNotImported',
+  // Marks beside a value of a tier kept, in one sentence (RP25 M2).
+  MARKS_BESIDE: 'marksBeside',
   EMPTY_WORDS: 'emptyWords',
   SEVERAL_JOINED: 'severalJoined',
   ON_TWO_SENTENCES: 'onTwoSentences',

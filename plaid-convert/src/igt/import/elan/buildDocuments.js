@@ -60,7 +60,6 @@ import {
   orthographyKey,
 } from '../../domain/igtConfig.js';
 import { tokenizeText } from '../../utils/tokenizationUtils.js';
-import { isTokenIgnored } from '../../../ui/domain/igtWordBreaks.js';
 import { byCodePoint } from '../../view/order.js';
 import { cpLength, cpSlice } from '../../../client/codepoint.js';
 import { keepTimeRule } from '../../domain/alignmentTimes.js';
@@ -517,13 +516,15 @@ export function placeChildren(childTier, parentTier) {
   for (const child of childTier.annotations) {
     // No unit of its level takes it (table.js timesPlan, rule N).
     if (child.noHolder) continue;
+    // A child with times goes where placeAmong puts it, or nowhere. Only one
+    // with no times of its own is placed by its slots.
     let parent = null;
     if (isTimed(child)) parent = timedHolder(child).span ?? null;
-    if (!parent && isSlotted(child)) {
+    else if (isSlotted(child)) {
       const p = lastAtOrBefore(bySlot, (a) => a.slotIndex, child.slotIndex);
       if (p && liesIn(child, p)) parent = p;
     }
-    if (!parent && isSlotted(child) && child.slotIndex !== child.endSlotIndex) {
+    if (!parent && !isTimed(child) && isSlotted(child) && child.slotIndex !== child.endSlotIndex) {
       const p = chain.get(child.slotIndex) ?? null;
       if (p && (child.endMs == null || child.endSlotIndex === p.endSlotIndex)) parent = p;
     }
@@ -1146,8 +1147,16 @@ function buildGroup(files, nodes, roles, options = {}) {
         }
         if (a) for (const w of childrenOn(a, at, [node])) out.push(w);
       }
-      return out;
+      // In the order of their times, whichever tier each comes from (two
+      // signers' signs in one sentence), the file's tier order on a tie
+      // (RP32 H1). Words with no times keep their order.
+      if (out.length < 2 || !out.every((w) => w.beginMs != null)) return out;
+      return out
+        .map((w, i) => ({ w, i, at: tierIndex.get(tierOfAnnotation.get(w.id)?.id) ?? 0 }))
+        .sort((x, y) => x.w.beginMs - y.w.beginMs || x.at - y.at || x.i - y.i)
+        .map((x) => x.w);
     };
+    const tierIndex = new Map(eaf.tiers.map((x, i) => [x.id, i]));
     // A Symbolic_Association holds at most one child per parent. A tier with
     // more, chosen as a field, gives each parent its values joined with a
     // space, in their order, none dropped, and is said once per tier with
@@ -1423,6 +1432,19 @@ function buildGroup(files, nodes, roles, options = {}) {
     // parent tier, a reference to an annotation the file does not have, and a
     // time-aligned annotation on a dependent tier whose type the file does not
     // declare, which is read by reference and so never found.
+    // What an annotation of `tier` is to a person: a sentence, a word, a
+    // morpheme, or none of these (an annotation of a field tier).
+    const unitOf = (tier) => {
+      const id = String(tier.id).split('\u0002')[0];
+      const of = (nodes) => nodes.some((n) => n.tierIds.includes(id));
+      return of(utteranceNodes)
+        ? 'sentence'
+        : of(wordNodes)
+          ? 'word'
+          : of(morphNodes)
+            ? 'morpheme'
+            : 'other';
+    };
     const unreadAnnotations = () => {
       const out = [];
       for (const tier of eaf.tiers) {
@@ -1437,8 +1459,8 @@ function buildGroup(files, nodes, roles, options = {}) {
             out.push(
               change(
                 message(
-                  '{tier}: {n, plural, one {# value lies} other {# values lie}} in no annotation of {parent}, so {n, plural, one {it is} other {they are}} not imported.',
-                  { tier: labelOf(tier), n, parent: labelOf(parent) },
+                  '{tier}: {n, plural, one {# value is} other {# values are}} not within one {unit, select, sentence {sentence} word {word} morpheme {morpheme} other {annotation of {parent}}}, so {n, plural, one {it is} other {they are}} not imported.',
+                  { tier: labelOf(tier), n, parent: labelOf(parent), unit: unitOf(parent) },
                 ),
                 CHANGE.NOT_HELD,
                 { n, names: [labelOf(tier)] },
@@ -1744,7 +1766,7 @@ function buildGroup(files, nodes, roles, options = {}) {
         if (!text.files.includes(eaf.fileName)) text.files.push(eaf.fileName);
       }
       // A sentence whose own text does not hold its words takes its text
-      // from them though "Text from this tier" is chosen: counted on the
+      // from them though "Text from this tier if it holds the words" is chosen: counted on the
       // row, and the first shown on asking (the owner's ruling of
       // 2026-12-19).
       if (piece.differs) {
@@ -1999,11 +2021,9 @@ function buildGroup(files, nodes, roles, options = {}) {
         }));
         if (bare) morphemes = [];
         else if (kept.length === 1 && !only.form) morphemes = [{ ...morphemes[0], form: null }];
-        // Counted as the project's documents list counts words: never one
-        // the ignored-tokens rule skips, such as punctuation alone.
-        if (!isTokenIgnored(body.slice(span.beginU16, span.endU16).trim(), ignoredTokens)) {
-          stats.words += 1;
-        }
+        // Every word imported, punctuation alone too (RP30 M1): the card,
+        // Changes on import and the documents give one number.
+        stats.words += 1;
         if (/\s/u.test(body.slice(span.beginU16, span.endU16))) spaced += 1;
         words.push({
           begin: toCp(span.beginU16),
@@ -2128,7 +2148,7 @@ function buildGroup(files, nodes, roles, options = {}) {
       docWarnings.push(
         change(
           message(
-            '{n, plural, one {# value of {tier} is} other {# values of {tier} are}} in no sentence, and not imported.',
+            '{n, plural, one {# value of {tier} is} other {# values of {tier} are}} not within one sentence, and not imported.',
             { tier: shownLabel(node), n },
           ),
           CHANGE.NOT_HELD,
@@ -2163,7 +2183,7 @@ function buildGroup(files, nodes, roles, options = {}) {
             '{n, plural, one {# value} other {# values}} of {tier} {n, plural, one {is} other {are}} under no annotation imported, and not imported.',
             { tier: shownLabel(node), n },
           ),
-          CHANGE.LEFT_OUT,
+          CHANGE.UNDER_NOT_IMPORTED,
           { n, names: [shownLabel(node)] },
         ),
       );
@@ -2175,7 +2195,7 @@ function buildGroup(files, nodes, roles, options = {}) {
             '{n, plural, one {# mark of {tier}, such as a pause, beside a value in one sentence is not imported.} other {# marks of {tier}, such as a pause, beside a value in one sentence are not imported.}}',
             { tier: shownLabel(node), n },
           ),
-          CHANGE.LEFT_OUT,
+          CHANGE.MARKS_BESIDE,
           { n, names: [shownLabel(node)] },
         ),
       );

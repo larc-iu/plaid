@@ -3370,7 +3370,7 @@ describe('the rules that place a time-aligned child', () => {
     const doc = buildFrom([[xml, 'x.eaf']]).build.documents[0];
     expect(wordsOf(doc)).toEqual(['aa', 'cc']);
     expect(doc.words.map((w) => w.fields.G)).toEqual(['g-aa', 'g-cc']);
-    expect(doc.warnings).toContain('W: 1 value lies in no annotation of T, so it is not imported.');
+    expect(doc.warnings).toContain('W: 1 value is not within one sentence, so it is not imported.');
   });
 
   it('places the words of a subdivision whose inner slots are listed last by their shared slots', () => {
@@ -3486,7 +3486,7 @@ describe('finding the parent of a time-aligned child', () => {
       ),
     );
     expect(doc.words.map((w) => doc.body.slice(w.begin, w.end))).toEqual(['bee']);
-    expect(doc.warnings.some((w) => /lies in no annotation/.test(w))).toBe(false);
+    expect(doc.warnings.some((w) => /not within one/.test(w))).toBe(false);
   });
 
   it('places a child that starts a little before its parent by its midpoint', () => {

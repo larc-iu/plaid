@@ -40,7 +40,17 @@ const LINE = {
     ),
   [CHANGE.NOT_HELD]: (n) =>
     t(
-      '{n, plural, one {# value outside every annotation of the tier above: not imported} other {# values outside every annotation of the tier above: not imported}}',
+      '{n, plural, one {# value not within one sentence, word or morpheme: not imported} other {# values not within one sentence, word or morpheme: not imported}}',
+      { n },
+    ),
+  [CHANGE.UNDER_NOT_IMPORTED]: (n) =>
+    t(
+      '{n, plural, one {# value under a value not imported: not imported} other {# values under values not imported: not imported}}',
+      { n },
+    ),
+  [CHANGE.MARKS_BESIDE]: (n) =>
+    t(
+      '{n, plural, one {# mark, such as a pause, beside a value: not imported} other {# marks, such as a pause, beside a value: not imported}}',
       { n },
     ),
   [CHANGE.EMPTY_WORDS]: (n) =>
@@ -70,7 +80,7 @@ const LINE = {
     ),
   [CHANGE.OVERLAPPING_TIMES]: (n) =>
     t(
-      '{n, plural, one {# overlapping sentence time not imported} other {# overlapping sentence times not imported}}',
+      '{n, plural, one {# sentence time overlaps another and is not kept} other {# sentence times overlap others and are not kept}}',
       { n },
     ),
   [CHANGE.WORD_TIMES]: (n) =>

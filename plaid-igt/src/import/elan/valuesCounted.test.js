@@ -268,7 +268,11 @@ function check(path, parsed, t, build) {
         0,
       );
       const got = value ? value.split('\n').length : 0;
-      const counted = countedOf(doc, ['leftOut', 'notHeld', 'strayAnnotations'], r.label);
+      const counted = countedOf(
+        doc,
+        ['leftOut', 'notHeld', 'strayAnnotations', 'underNotImported', 'marksBeside'],
+        r.label,
+      );
       if (got !== lines || counted)
         gaps.push(
           `${path.split('/').pop()} ${r.label} (On the document): ${inFile} in the file, ${got} lines imported, ${counted} counted`,
@@ -302,8 +306,18 @@ function check(path, parsed, t, build) {
       .filter((x) => x.tiers.length === 1 && ids.has(x.tiers[0]) && x.label === x.tiers[0])
       .reduce((n, x) => n + x.values, 0);
     const own =
-      countedOf(doc, ['leftOut', 'onTwoSentences', 'strayAnnotations', 'notHeld'], r.label) +
-      byTimes;
+      countedOf(
+        doc,
+        [
+          'leftOut',
+          'onTwoSentences',
+          'strayAnnotations',
+          'notHeld',
+          'underNotImported',
+          'marksBeside',
+        ],
+        r.label,
+      ) + byTimes;
     const counted = own + under;
     const joined = countedOf(doc, ['severalJoined'], r.label);
     // A place of values joined holds two or more of them and is one
@@ -499,7 +513,14 @@ describe.skipIf(!SSLC_ALL.length)('a tier whose speaker is its PARTICIPANT', () 
         ).length;
         const counted = countedOf(
           doc,
-          ['leftOut', 'onTwoSentences', 'strayAnnotations', 'notHeld'],
+          [
+            'leftOut',
+            'onTwoSentences',
+            'strayAnnotations',
+            'notHeld',
+            'underNotImported',
+            'marksBeside',
+          ],
           r.label,
         );
         if (counted > values.length - held)

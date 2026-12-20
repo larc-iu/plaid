@@ -54,7 +54,7 @@ const hasText = (stretch, tiers) =>
  * the row, in the batch's order, `total` how many files the batch has.
  *
  * The example comes from the first set of files, largest first, that has
- * the row. Each set is shown at one stretch, the opening of its first file
+ * the row with a value, else the first that has it. Each set is shown at one stretch, the opening of its first file
  * (batchOpening's rule), so a row and the rows under it line up. Where the
  * row's tiers have no annotation with text in that stretch, the example is
  * the row's first annotation in that set in a sentence a file could open on
@@ -81,8 +81,18 @@ export function rowSamples(t) {
     const files = having
       .flatMap((s) => s.files)
       .sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
-    const set = having[0];
-    out[r.key] = { files, total, ...(set ? sampleIn(set, r, openingOfSet(set)) : none(null, [])) };
+    // From the first set whose files give the row a value, so a tier empty
+    // in one file and filled in another is never shown as empty (RP32 M2).
+    let sample = having.length ? null : none(null, []);
+    for (const set of having) {
+      const x = sampleIn(set, r, openingOfSet(set));
+      sample ??= x;
+      if (x.stretch) {
+        sample = x;
+        break;
+      }
+    }
+    out[r.key] = { files, total, ...sample };
   }
   // A row whose example is from another file than its top tier's says so
   // (`elsewhere`), as its section then mixes two files' sentences.

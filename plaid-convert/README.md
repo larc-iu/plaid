@@ -248,10 +248,13 @@ or more sentences, of its own speaker where it has a tier answered
 `"utterance"`, else of every such tier together, it is in none and counted.
 Otherwise it goes to its own speaker's sentence holding its middle, else to
 the shortest sentence holding it, else to the one that starts first. An
-empty annotation counts only on a tier with no text at all, whose
-sentences take their text from their words, and a sentence field's value
-goes only to a sentence imported. The same holds for the words and the
-morphemes, tier by tier. A
+empty annotation counts only on a tier with no text at all, or on one
+whose `textFrom` is `"words"`, and a sentence field's value goes only to a
+sentence imported. The same holds for the words and the morphemes, tier by
+tier. The words of a sentence are in the order of their times, whichever
+tier they come from, and at one time in the order of their tiers in the
+file. Two tiers on the very times of each other cannot both be answered
+`"utterance"`: the answer is refused, naming both. A
 tier answered `"documentField"` gives one field of the document holding
 every value of the tier in time order, one a line. A sentence has one time range,
 its own annotation's times: no tier cuts it into pieces, and the times of

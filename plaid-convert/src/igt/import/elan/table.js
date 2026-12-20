@@ -23,11 +23,12 @@
 // file of the batch. Nothing is guessed: no count, value or name of a tier
 // sets it.
 
-import { adoptBatch, emptySession, removeFile } from './session.js';
+import { adoptBatch, emptySession, removeFile, TEXT_FROM } from './session.js';
 import {
   belongingOf,
   OVER,
   placeAmong,
+  unitsOf,
   insideTimesOf,
   onTimesOf,
   refOf,
@@ -494,8 +495,8 @@ export function rowsOf(t) {
   // Times, in every format: a TextGrid states no tree, and an .eaf's top
   // tiers none between them. Once a tier of a speaker is set to the
   // sentences, another top tier of that speaker whose every annotation lies
-  // inside a sentence may be the words or time alignment (a sign gloss
-  // inside its translation), and once one is the words, one inside them the
+  // inside a sentence may be the words (a sign gloss inside its
+  // translation), and once one is the words, one inside them the
   // morphemes, one on their very times a value on each word, and so for the
   // morphemes (inTimes, the offer). Nothing is set by this: a person, the
   // assistant or an answer sets it.
@@ -917,9 +918,34 @@ export function rowProblemsOf(t, problems) {
   const groups = groupsOf(t);
   return named.flatMap((problem) =>
     groups.flatMap((g, i) => {
+      // Only a pattern of the files the problem is in (RP31 M3).
+      const files = problem.values.inFiles;
+      if (files && !g.files.some((f) => files.includes(f))) return [];
       const rows = g.rows.filter((k) => problem.values.rows.includes(k));
       return rows.length ? [{ index: i + 1, id: g.id, rows, problem }] : [];
     }),
+  );
+}
+
+/**
+ * Whether Leave out the rest of pattern `index` (0 the whole batch, as
+ * leaveOutRest) would leave out a tier now: false where every tier not
+ * chosen may still be the sentences of a pattern with none (RP29 M3).
+ */
+export function restLeavesOut(t, index) {
+  const groups = groupsOf(t);
+  const g = index === 0 ? null : groups[index - 1];
+  const rows = rowsOf(t);
+  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const withSentences = groups.filter((x) =>
+    x.rows.some((k) => byKey.get(k)?.becomes === B.SENTENCES),
+  );
+  return rows.some(
+    (r) =>
+      (!g || g.rows.includes(r.key)) &&
+      r.becomes == null &&
+      r.choices.includes(B.OUT) &&
+      (!r.choices.includes(B.SENTENCES) || withSentences.some((x) => x.rows.includes(r.key))),
   );
 }
 
@@ -1080,6 +1106,7 @@ export function setRoles(t, roles, names = {}) {
   const ordered = first
     .map((r, i) => [r, i])
     .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]);
+  const sentences = [];
   for (const { key, label } of ordered.map(([r]) => r)) {
     const r = rowOf(t, key);
     const role = roles[key] ?? null;
@@ -1095,6 +1122,18 @@ export function setRoles(t, roles, names = {}) {
     // structure set.
     if (role == null && (names[key] == null || !NAMED.has(becomes))) continue;
     t = setRow(t, key, { becomes, name: names[key] ?? undefined }, { by: BY.ASSISTANT });
+    // Two tiers one-to-one with each other both answered the sentences
+    // (RP31 H3): the screen swaps them in the order a person clicks, an
+    // answer has no order, so it is refused, never settled by file order.
+    if (role === ROLES.UTTERANCE) {
+      const swapped = sentences.filter((x) => rowOf(t, x.key).becomes !== B.SENTENCES);
+      if (swapped.length) {
+        throw new Error(
+          `${[...swapped, { key, label }].map((x) => `"${x.key}" (${x.label})`).join(' and ')} are one to one, so only one can be ${ROLES.UTTERANCE}. Answer the other ${ROLES.SENTENCE_FIELD}.`,
+        );
+      }
+      sentences.push({ key, label });
+    }
   }
   return t;
 }
@@ -1442,7 +1481,7 @@ const firstOf = (anns) => {
   const timed = anns.filter((a) => a.beginMs != null);
   if (!timed.length) return null;
   const a = timed.reduce((x, y) => (y.beginMs < x.beginMs ? y : x));
-  return { beginMs: a.beginMs, endMs: a.endMs ?? a.beginMs };
+  return { beginMs: a.beginMs, endMs: a.endMs ?? a.beginMs, id: a.id };
 };
 
 /**
@@ -1454,7 +1493,7 @@ const firstOf = (anns) => {
  * file, id, values}]`, `key` and `label` the row's. Holders first, so a tier
  * inside a word tier left out is left out too.
  */
-function timesPlan(files, rows) {
+function timesPlan(files, rows, textFrom = {}) {
   const hang = new Map(files.map((f) => [f.fileName, new Map()]));
   // A tier of no speaker across two speakers' turns: its annotations by the
   // tier each hangs in, by file then tier id, the first part the tier's own.
@@ -1491,12 +1530,19 @@ function timesPlan(files, rows) {
           .flatMap((h) => tierIdsIn(h.row, f.fileName).map((id) => [h, id]))
           .filter(([, id]) => !gone.has(refOf(f.fileName, id)))
           .flatMap(([h, id]) => {
-            const tier = tiers.get(id);
-            if (!tier) return [];
+            const whole = tiers.get(id);
+            if (!whole) return [];
+            // Its units (unitsOf): all of a sentence tier whose text is
+            // taken from the words.
+            const fromWords = textFrom[h.key] === TEXT_FROM.WORDS;
+            const tier = unitsOf(whole, fromWords);
             // A holder itself across two speakers' turns: each of its parts.
             const split = parts.get(f.fileName).get(id);
             return split
-              ? split.map((p) => ({ tier: { ...tier, id: p.id, annotations: p.annotations }, h }))
+              ? split.map((p) => ({
+                  tier: unitsOf({ ...whole, id: p.id, annotations: p.annotations }, fromWords),
+                  h,
+                }))
               : [{ tier, h }];
           });
         for (const id of tierIdsIn(r.row, f.fileName)) {
@@ -1614,7 +1660,7 @@ export function timesLeftOut(t) {
   const s = t.session;
   if (!s.comparison) return {};
   const byRow = {};
-  for (const x of timesPlan(s.files ?? [], rowsOf(t)).out) {
+  for (const x of timesPlan(s.files ?? [], rowsOf(t), t.textFrom).out) {
     (byRow[x.key] ??= []).push({ file: x.file, id: x.id, values: x.values });
   }
   return byRow;
@@ -1628,9 +1674,9 @@ export function timesLeftOut(t) {
  * (`timesOut`, timesPlan's `out`). Row keys stay: only the rows' and the
  * files' tree changes. The session itself where no tier is set so.
  */
-function withTimesTree(s0, rows) {
+function withTimesTree(s0, rows, textFrom) {
   const s = besideMoved(turnedOver(s0, rows), rows);
-  const { hang, parts, out, stray } = timesPlan(s.files, rows);
+  const { hang, parts, out, stray } = timesPlan(s.files, rows, textFrom);
   const hung = [...hang.values()].some((m) => m.size);
   // The tiers made of a tier's annotations in a second speaker's turns, by
   // the ref of the tier they come from.
@@ -1934,7 +1980,7 @@ export function tableSession(t) {
   const s0 = t.session;
   if (!s0.comparison) return s0;
   const rows = rowsOf(t);
-  const s = withTimesTree(s0, rows);
+  const s = withTimesTree(s0, rows, t.textFrom);
   const roles = {};
   const fieldNames = { ...s.fieldNames };
   const problems = [];

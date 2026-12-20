@@ -55,6 +55,11 @@ export const SetByAssistant = () => (
   </span>
 );
 
+// A tier given a setting that is no choice at all, such as the removed
+// "times only" (RP30 M3).
+const noChoiceLine = (y) =>
+  t('{tier}: the choice “{gave}” does not exist, not set', { tier: y.tier, gave: y.gave });
+
 // One setting, for the detail under a pattern's line: "ft → On every
 // sentence (Translation)", and what the row was where it was chosen:
 // "WORD: Words → On every sentence".
@@ -115,13 +120,24 @@ const RunMessage = ({ turns, replied, open = [], at, helper, last }) => {
       }
     }
   }
+  // Of a pattern, only rows it has (RP30 M2): a row that moved with a
+  // setting in another pattern's files is not its news.
+  const here = (x) => (y) => {
+    const nums = then.structuresOf(y.key);
+    return !nums.length || nums.includes(x.n);
+  };
   const lines = [];
   for (const x of answered) {
     const set = setIn.get(x.n) ?? [];
+    // A tier set is never also said not set (RP30 M2).
+    const isSet = new Set(set.map((y) => y.tier));
+    const dropped = x.dropped.filter((tier) => !isSet.has(tier));
+    const noChoice = (x.noChoice ?? []).filter((y) => !isSet.has(y.tier));
+    const notSet = dropped.length + noChoice.length;
     const parts = [
       set.length ? t('{n, plural, one {# tier set} other {# tiers set}}', { n: set.length }) : null,
       choose.get(x.n) ? t('{n} to choose', { n: choose.get(x.n) }) : null,
-      x.dropped.length ? t('{n} could not be set', { n: x.dropped.length }) : null,
+      notSet ? t('{n} could not be set', { n: notSet }) : null,
       x.kept?.length
         ? t('{n, plural, one {# kept as you set it} other {# kept as you set them}}', {
             n: x.kept.length,
@@ -131,8 +147,9 @@ const RunMessage = ({ turns, replied, open = [], at, helper, last }) => {
     const text = parts.length ? parts.join(', ') : t('no change');
     const detail = [
       ...set.map(settingLine),
-      ...(x.followed ?? []).map(settingLine),
-      ...x.dropped.map((tier) => t('{tier}: could not be set', { tier })),
+      ...(x.followed ?? []).filter(here(x)).map(settingLine),
+      ...dropped.map((tier) => t('{tier}: could not be set', { tier })),
+      ...noChoice.map(noChoiceLine),
       ...(x.kept ?? []).map((tier) => t('{tier}: kept as you set it', { tier })),
       ...(x.held ?? []).map((y) =>
         t('{tier}: not changed, as you set {rows}', { tier: y.tier, rows: listOf(y.because) }),
@@ -302,7 +319,14 @@ const ReplyMessage = ({ turns, open, then, helper, last }) => {
   }
   const once = (lists) => [...new Set(lists.flat())];
   const kept = once(answered.map((x) => x.kept ?? []));
-  const dropped = once(answered.map((x) => x.dropped)).filter((tier) => !kept.includes(tier));
+  const changed = new Set([...changes.values()].map((y) => y.tier));
+  const dropped = once(answered.map((x) => x.dropped)).filter(
+    (tier) => !kept.includes(tier) && !changed.has(tier),
+  );
+  const noChoice = answered
+    .flatMap((x) => x.noChoice ?? [])
+    .filter((y) => !kept.includes(y.tier) && !changed.has(y.tier))
+    .filter((y, i, all) => all.findIndex((z) => z.tier === y.tier) === i);
   const held = once(
     answered.map((x) =>
       (x.held ?? []).map((y) =>
@@ -330,7 +354,9 @@ const ReplyMessage = ({ turns, open, then, helper, last }) => {
           n: kept.length,
         })
       : null,
-    dropped.length ? t('{n} could not be set', { n: dropped.length }) : null,
+    dropped.length + noChoice.length
+      ? t('{n} could not be set', { n: dropped.length + noChoice.length })
+      : null,
     toChoose ? t('{n} to choose', { n: toChoose }) : null,
   ]
     .filter(Boolean)
@@ -348,6 +374,7 @@ const ReplyMessage = ({ turns, open, then, helper, last }) => {
     ...kept.map((tier) => t('{tier}: kept as you set it', { tier })),
     ...held,
     ...dropped.map((tier) => t('{tier}: could not be set', { tier })),
+    ...noChoice.map(noChoiceLine),
     ...(unknown
       ? [
           t('{n, plural, one {# setting named no tier} other {# settings named no tier}}', {

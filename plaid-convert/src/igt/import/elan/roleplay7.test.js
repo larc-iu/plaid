@@ -10,13 +10,18 @@ import { describe, expect, it } from 'vitest';
 import { readTextGrid } from './readTextGrid.js';
 import { readEaf } from './readEaf.js';
 import { matchMediaFiles } from './buildDocuments.js';
-import { sessionBuild, sessionProblems } from './session.js';
+import { sessionBuild, sessionProblems, TEXT_FROM } from './session.js';
+import { buildChanges } from './changes.js';
 import { formatMessage } from '../../../messages.js';
 import {
   addFiles,
   BECOMES as B,
+  groupsOf,
   rowsOf,
   setRow,
+  rowProblemsOf,
+  setRoles,
+  setTextFrom,
   setSpeakerFromName,
   startTable,
   tableSession,
@@ -170,6 +175,12 @@ describe('RP27 H3: a tier on the very intervals of the Sentences tier swaps with
     expect(sessionProblems(tableSession(t)).map((p) => formatMessage(p))).toEqual([
       '1 of 2 files has no tier set to Sentences: b.TextGrid.',
       '"ref" is a sentence field, so it must sit under the sentences. In 1 of 2 files: b.TextGrid.',
+    ]);
+    // Said under b's pattern alone, never under a's, where ref is right
+    // (RP31 M3, RP29 M5).
+    const bPattern = groupsOf(t).findIndex((g) => g.files.includes('b.TextGrid')) + 1;
+    expect(rowProblemsOf(t, sessionProblems(tableSession(t))).map((x) => x.index)).toEqual([
+      bPattern,
     ]);
     // A tier of blanks on the very times swaps with nothing.
     let u = start([
@@ -602,9 +613,73 @@ describe('role-play round 7 MEDIUMs', () => {
     const doc = build(t);
     expect(doc.sentences[0].fields.ft).toBe('one two');
     const left = doc.warnings.find(
-      (w) => w.values?.change?.kind === 'leftOut' && w.values.change.names[0] === 'ft',
+      (w) => w.values?.change?.kind === 'marksBeside' && w.values.change.names[0] === 'ft',
     );
     expect(left.values.change.n).toBe(1);
+  });
+
+  it('RP32 M1: a kept tier’s values under a word not imported are said as such, never as left out', () => {
+    let t = tableOf([
+      ['utterance', [[0.5, 2.0, 'uno dos']]],
+      [
+        'wd',
+        [
+          [0.5, 1.0, 'uno'],
+          [1.0, 2.0, 'dos'],
+          [2.2, 2.4, 'eh'],
+        ],
+      ],
+      [
+        'gl',
+        [
+          [0.5, 1.0, 'one'],
+          [1.0, 2.0, 'two'],
+          [2.2, 2.4, 'INTJ'],
+        ],
+      ],
+    ]);
+    t = set(t, 'utterance', B.SENTENCES);
+    t = set(t, 'wd', B.WORDS);
+    t = set(t, 'gl', B.ON_WORD, { name: 'gl' });
+    const doc = build(t);
+    const kinds = doc.warnings
+      .filter((w) => w.values?.change?.names?.includes('gl'))
+      .map((w) => [w.values.change.kind, w.values.change.n]);
+    // The word eh is in no sentence, counted on wd; its gloss is counted on
+    // gl as under a value not imported, once, and never among values left
+    // out.
+    expect(kinds).toEqual([['underNotImported', 1]]);
+    const all = buildChanges(
+      sessionBuild(tableSession(t), { media: matchMediaFiles(tableSession(t).files, []) }),
+    );
+    expect(all.find((c) => c.kind === 'leftOut')).toBeUndefined();
+    expect(all.find((c) => c.kind === 'underNotImported').items).toMatchObject([
+      { names: ['gl'], n: 1 },
+    ]);
+  });
+
+  it('R11-M1: with the text from the words, a value on the very times of an empty sentence is on it, on the screen and in the import alike', () => {
+    // The reviewer's tfw2.eaf: the second tx annotation is empty, ft lies on
+    // its very times.
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="" DATE="2020-01-01T00:00:00Z" FORMAT="3.0" VERSION="3.0"><HEADER MEDIA_FILE="" TIME_UNITS="milliseconds"/><TIME_ORDER><TIME_SLOT TIME_SLOT_ID="ts0" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="ts1" TIME_VALUE="500"/><TIME_SLOT TIME_SLOT_ID="ts2" TIME_VALUE="1000"/><TIME_SLOT TIME_SLOT_ID="ts3" TIME_VALUE="1500"/><TIME_SLOT TIME_SLOT_ID="ts4" TIME_VALUE="2000"/><TIME_SLOT TIME_SLOT_ID="ts5" TIME_VALUE="2100"/><TIME_SLOT TIME_SLOT_ID="ts6" TIME_VALUE="2900"/><TIME_SLOT TIME_SLOT_ID="ts7" TIME_VALUE="3100"/><TIME_SLOT TIME_SLOT_ID="ts8" TIME_VALUE="3500"/><TIME_SLOT TIME_SLOT_ID="ts9" TIME_VALUE="3900"/><TIME_SLOT TIME_SLOT_ID="ts10" TIME_VALUE="4000"/><TIME_SLOT TIME_SLOT_ID="ts11" TIME_VALUE="4500"/><TIME_SLOT TIME_SLOT_ID="ts12" TIME_VALUE="5500"/><TIME_SLOT TIME_SLOT_ID="ts13" TIME_VALUE="6000"/></TIME_ORDER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="top"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="ts0" TIME_SLOT_REF2="ts4"><ANNOTATION_VALUE>hola mundo</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a2" TIME_SLOT_REF1="ts4" TIME_SLOT_REF2="ts10"><ANNOTATION_VALUE></ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a3" TIME_SLOT_REF1="ts10" TIME_SLOT_REF2="ts13"><ANNOTATION_VALUE>adios amigo</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="inc" PARENT_REF="tx"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a4" TIME_SLOT_REF1="ts0" TIME_SLOT_REF2="ts2"><ANNOTATION_VALUE>hola</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a5" TIME_SLOT_REF1="ts3" TIME_SLOT_REF2="ts4"><ANNOTATION_VALUE>mundo</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a6" TIME_SLOT_REF1="ts5" TIME_SLOT_REF2="ts6"><ANNOTATION_VALUE>uno</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a7" TIME_SLOT_REF1="ts7" TIME_SLOT_REF2="ts9"><ANNOTATION_VALUE>dos</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a8" TIME_SLOT_REF1="ts10" TIME_SLOT_REF2="ts11"><ANNOTATION_VALUE>adios</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a9" TIME_SLOT_REF1="ts12" TIME_SLOT_REF2="ts13"><ANNOTATION_VALUE>amigo</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="top"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a10" TIME_SLOT_REF1="ts4" TIME_SLOT_REF2="ts10"><ANNOTATION_VALUE>EXACT ON BLANK</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="nt" LINGUISTIC_TYPE_REF="top"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a11" TIME_SLOT_REF1="ts1" TIME_SLOT_REF2="ts8"><ANNOTATION_VALUE>NOTE OVER A AND BLANK</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/><LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+<CONSTRAINT STEREOTYPE="Included_In" DESCRIPTION="x"/></ANNOTATION_DOCUMENT>`;
+    let t = start([readEaf(xml, 'tfw2.eaf')]);
+    t = set(t, 'tx', B.SENTENCES);
+    t = set(t, 'wd', B.WORDS);
+    t = setTextFrom(t, row(t, 'tx').key, TEXT_FROM.WORDS);
+    t = set(t, 'ft', B.ON_SENTENCE, { name: 'ft' });
+    const s = tableSession(t);
+    // Nothing counted as in no sentence on the row, nor in the import.
+    expect(s.timesStray ?? []).toEqual([]);
+    const doc = build(t);
+    expect(doc.sentences.map((x) => x.fields.ft ?? null)).toEqual([null, 'EXACT ON BLANK', null]);
+    expect(doc.warnings.filter((w) => w.values?.change?.kind === 'notHeld')).toEqual([]);
   });
 
   it('RP25 M1: a value in no sentence carries the times of the first such, for Show one', () => {
@@ -621,7 +696,8 @@ describe('role-play round 7 MEDIUMs', () => {
     t = set(t, 'utterance', B.SENTENCES);
     t = set(t, 'ft', B.ON_SENTENCE, { name: 'ft' });
     const [stray] = tableSession(t).timesStray;
-    expect(stray.first).toEqual({ beginMs: 2200, endMs: 2400 });
+    // With its id, so Show one marks it as not imported (RP29 M1).
+    expect(stray.first).toEqual({ beginMs: 2200, endMs: 2400, id: 'a3' });
   });
 
   it('RP25 M9: a tier set to Words with one annotation on each sentence says each sentence is one word', () => {
@@ -706,5 +782,28 @@ describe('a row mixing tiers on the sentences’ times and one that is not (R9-H
     expect(
       doc.warnings.filter((w) => ['leftOut', 'notHeld'].includes(w.values?.change?.kind)),
     ).toEqual([]);
+  });
+});
+
+// RP31 H3: the converter given both one-to-one tiers as the sentences
+// refuses and names them, in either file order, never picking one.
+describe('two one-to-one tiers both answered the sentences (RP31 H3)', () => {
+  it('is refused, naming both, whatever their order in the file', () => {
+    for (const tiers of [S9, [S9[1], S9[0]]]) {
+      const t = tableOf(tiers);
+      const [ref, utt] = [row(t, 'ref').key, row(t, 'utterance').key];
+      expect(() => setRoles(t, { [ref]: 'utterance', [utt]: 'utterance' })).toThrow(
+        /^"[^"]+" \((ref|utterance)\) and "[^"]+" \((ref|utterance)\) are one to one, so only one can be utterance\. Answer the other sentenceField\.$/,
+      );
+    }
+  });
+  it('is not refused when one is the sentences and the other a field', () => {
+    const t0 = tableOf(S9);
+    const t = setRoles(t0, {
+      [row(t0, 'ref').key]: 'utterance',
+      [row(t0, 'utterance').key]: 'sentenceField',
+    });
+    expect(row(t, 'ref').becomes).toBe(B.SENTENCES);
+    expect(row(t, 'utterance').becomes).toBe(B.ON_SENTENCE);
   });
 });

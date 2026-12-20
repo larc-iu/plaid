@@ -213,7 +213,7 @@ test('RP21 H5 and H6: a translation a few ms off the sentences keeps each value,
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await becomes(page, 'ref').selectOption('sentences');
   await becomes(page, 'Mft').selectOption('onSentence');
-  await expect(page.getByText('1 value in no sentence, not imported.')).toBeVisible();
+  await expect(page.getByText('1 value not within one sentence, not imported.')).toBeVisible();
   // RP25 M1: the value in no sentence can be found.
   await expect(page.getByRole('button', { name: 'Show one', exact: true })).toHaveCount(1);
   await expect(becomes(page, 'title').locator('option[value="onDocument"]')).toHaveCount(1);
@@ -226,6 +226,12 @@ test('RP21 H5 and H6: a translation a few ms off the sentences keeps each value,
     page.getByRole('region', { name: 'In Plaid' }).getByText('pearstory01'),
   ).toBeVisible();
   await shoot(page, 'r9-beja-title-doc');
+  // RP29 M1: Show one shows the value itself, marked as not imported.
+  await page.getByRole('button', { name: 'Show one', exact: true }).click();
+  const marked = page.locator('[data-marked]');
+  await expect(marked).toHaveCount(1);
+  await expect(marked).toBeVisible();
+  await expect(marked).toHaveAttribute('title', /: not imported$/);
   await importAll(page, 1);
   const [doc] = await docsOf(id);
   expect(doc.json).toContain('Hamad Mouthful');

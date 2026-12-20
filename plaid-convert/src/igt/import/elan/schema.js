@@ -630,7 +630,11 @@ export function validateBatch(comparison, roles, { notChosen = null } = {}) {
   }
   for (const { problem, files, rows } of problems.values()) {
     const p = files.size === total ? problem : problemIn(problem, inOrder(files), total);
-    out.push(rows.size ? message(p.message, { ...p.values, rows: [...rows] }) : p);
+    // With the rows, the files it is in, so it is said only under the
+    // patterns of those files (RP31 M3).
+    out.push(
+      rows.size ? message(p.message, { ...p.values, rows: [...rows], inFiles: inOrder(files) }) : p,
+    );
   }
   return out;
 }
@@ -784,9 +788,12 @@ export function timesFit(files, node, holder, how = 'inside', firstFit = false, 
     const ids = tierIdsIn(node, file.fileName);
     if (!ids.length) continue;
     const tiers = tiersById(file);
+    // As units (unitsOf) where a value goes inside them, else as they are.
+    const asUnits = (x) => (how === 'inside' ? unitsOf(x) : x);
     const holders = tierIdsIn(holder, file.fileName)
       .map((hid) => tiers.get(hid))
-      .filter(Boolean);
+      .filter(Boolean)
+      .map(asUnits);
     // Every tier of the level's rows in the file (rule N), read once.
     let lt = null;
     const levelTiers = level
@@ -794,7 +801,8 @@ export function timesFit(files, node, holder, how = 'inside', firstFit = false, 
           (lt ??= level
             .flatMap((x) => tierIdsIn(x, file.fileName))
             .map((hid) => tiers.get(hid))
-            .filter(Boolean))
+            .filter(Boolean)
+            .map(asUnits))
       : null;
     for (const id of ids) {
       const tier = tiers.get(id);
@@ -824,6 +832,18 @@ export function holderTierOf(tier, holders, how = 'inside', level = null) {
   return holderTiersOf(tier, holders, how, level)[0] ?? null;
 }
 
+/**
+ * The units of `tier` a value can go to, as the table reads them: its
+ * annotations with text, or all of them where the tier has no text at all or
+ * its text is taken from the words (`textFromWords`, session.js blankIn),
+ * since those sentences are made from what lies in them.
+ */
+export function unitsOf(tier, textFromWords = false) {
+  const filled = (y) => String(y.value ?? '').trim();
+  if (textFromWords || !tier.annotations.some(filled)) return tier;
+  return { ...tier, annotations: tier.annotations.filter(filled) };
+}
+
 /** A value no unit takes: over two or more units (rule A), or in none. */
 export const OVER = Object.freeze({ none: 'over' });
 export const OUTSIDE = Object.freeze({ none: 'outside' });
@@ -841,20 +861,17 @@ export const OUTSIDE = Object.freeze({ none: 'outside' });
  * 3. Rule M: to its own speaker's unit holding its midpoint, else the
  *    shortest unit of any speaker holding it, the earliest on a tie. No unit
  *    holds it: none.
- * A function `(a, who)` to `{id, span}`, or OVER or OUTSIDE.
+ * A function `(a, who)` to `{id, span}`, or OVER or OUTSIDE. It takes the
+ * units as given: the table passes unitsOf's, the build the sentences it
+ * imports.
  */
 export function placeAmong(list) {
   const key = (y) => `${y.beginMs}\u0000${y.endMs}`;
-  // A unit is a timed annotation that is imported: one with text, or any of
-  // a tier with no text at all, whose units take their text from what lies
-  // in them (session.js blankIn).
-  const filled = (y) => String(y.value ?? '').trim();
+  // The units as given (unitsOf, or the build's sentences), each timed.
   const tiers = list.map((x) => ({
     id: x.id,
     who: x.participant ?? '',
-    units: x.annotations.filter(
-      (y) => y.beginMs != null && y.endMs > y.beginMs && (filled(y) || !x.annotations.some(filled)),
-    ),
+    units: x.annotations.filter((y) => y.beginMs != null && y.endMs > y.beginMs),
   }));
   const exact = new Map();
   for (const t of tiers) {
@@ -907,7 +924,7 @@ export function placeAmong(list) {
  */
 export function holderTiersOf(tier, holders, how = 'inside', level = null) {
   const who = tier.participant ?? '';
-  const others = holders.filter((x) => x !== tier);
+  const others = holders.filter((x) => x.id !== tier.id);
   const pick = (list) => {
     if (how === 'on') return list.filter((x) => allOn(tier, x.annotations)).map((x) => x.id);
     // Each value where placeAmong puts it among the units of the level
@@ -916,7 +933,7 @@ export function holderTiersOf(tier, holders, how = 'inside', level = null) {
     // speakers' sentences) is inside none of them. Of its values, not its
     // blanks or marks (DoReCo's "<p:>" on every pause, each in one pause
     // word).
-    const place = placeAmong(level ? level.filter((x) => x !== tier) : list);
+    const place = placeAmong(level ? level.filter((x) => x.id !== tier.id) : list);
     const values = tier.annotations.filter(
       (a) => a.beginMs != null && a.endMs > a.beginMs && !isMark(a.value),
     );
@@ -950,7 +967,7 @@ export function holderTiersOf(tier, holders, how = 'inside', level = null) {
  * else `[]`.
  */
 export function belongingOf(tier, holders, ids) {
-  const place = placeAmong(holders.filter((x) => x !== tier));
+  const place = placeAmong(holders.filter((x) => x.id !== tier.id));
   const who = tier.participant ?? '';
   const keep = new Set(ids);
   return (a) => {

@@ -309,8 +309,18 @@ describe('the ELAN import', () => {
     await click(links[1]);
     expect(tabNamed('Pattern 2').getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(becomes('utt'));
+    // Before any sentences, every tier left may be them: the button is off,
+    // and says why (RP29 M3).
+    const rest = () =>
+      [...view.container.querySelectorAll('button')].find(
+        (b) => b.textContent === 'Leave out the rest',
+      );
+    expect(rest().disabled).toBe(true);
+    expect(text()).toContain('Each tier left may be the sentences: set one to Sentences first.');
     // Leave out the rest of this pattern: one step, said, and undone.
     await onSelect(becomes('utt'), 'sentences');
+    expect(rest().disabled).toBe(false);
+    expect(text()).not.toContain('Each tier left may be the sentences');
     // Nothing under the sentences is set for the person: wd waits too, and
     // has the focus, the next row to choose.
     expect(text()).toContain('2 tiers to choose.');
@@ -1220,6 +1230,37 @@ describe('the ELAN import with an assistant', () => {
     expect(run.textContent).not.toContain('The glosses are in English.');
     // The read over, the open tab has the focus.
     expect(document.activeElement).toBe(tabNamed('Overview'));
+  });
+
+  it('says a setting that is no choice at all as such, and never a tier both set and not set (RP30 M2, M3)', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push((data) => ({
+      say: '',
+      asks: false,
+      set: [
+        { tier: tierId(data, 'utt'), becomes: 'sentences' },
+        { tier: tierId(data, 'wd'), becomes: 'words' },
+      ],
+      noticed: [],
+    }));
+    // The second pattern's answer gives wd a setting removed from Plaid.
+    requests.answers.push((data) => ({
+      say: '',
+      asks: false,
+      set: [
+        { tier: tierId(data, 'free'), becomes: 'times only' },
+        { tier: tierId(data, 'wd'), becomes: 'times only' },
+      ],
+      noticed: [],
+    }));
+    await open([new File([eaf()], 'a.eaf'), new File([eaf({ ft: 'free' })], 'c.eaf')]);
+    await waitFor(() => document.activeElement === tabNamed('Overview'));
+    const said = details();
+    expect(said).toContain('free: the choice “times only” does not exist, not set');
+    // wd is set (the first answer, a row of both patterns): never also said
+    // not set.
+    expect(said).toContain('wd → Words');
+    expect(said.filter((x) => x.startsWith('wd:'))).toEqual([]);
   });
 
   it('says one entry for a reply over two patterns, each change once and the assistant’s words once (rule I)', async () => {

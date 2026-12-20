@@ -47,6 +47,25 @@ describe('every tier of a batch', () => {
       ['c.eaf', eaf(ft + nt)],
     ]);
 
+  it('takes a row’s example from a set where it holds a value, never “empty” for one empty in the largest set only (RP32 M2)', () => {
+    const empty = `<TIER TIER_ID="mr" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('m1', 'a1', '')}${ref('m2', 'a2', '')}</TIER>`;
+    const filled = `<TIER TIER_ID="mr" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('m2', 'a2', 'mouth')}</TIER>`;
+    const t = tableOf([
+      ['a.eaf', eaf(empty + ft)],
+      ['b.eaf', eaf(empty + ft)],
+      ['c.eaf', eaf(filled + nt)],
+    ]);
+    const mr = rowSamples(t)[keyOf(t, 'mr')];
+    expect(mr.files).toEqual(['a.eaf', 'b.eaf', 'c.eaf']);
+    expect(mr.file).toBe('c.eaf');
+    expect(mr.stretch).not.toBeNull();
+    expect(
+      Object.values(mr.stretch.tiers)
+        .flat()
+        .map((x) => x.value),
+    ).toContain('mouth');
+  });
+
   it('shows every row of a set of files at the set’s one opening stretch, so rows line up', () => {
     const t = batch();
     const samples = rowSamples(t);

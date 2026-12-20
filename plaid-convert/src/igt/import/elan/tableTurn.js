@@ -383,7 +383,7 @@ const fromOf = (r) => (r && r.choices.some((c) => c !== B.OUT) ? (r.becomes ?? n
  * @param t  the table the request was made from
  * @param reply  the assistant's answer, an object
  * @param request  turnRequest's result for `t`
- * @returns {{table, say, asks, set, dropped, kept, held, refused, textFromWords, unknown, noticed, group}|null}
+ * @returns {{table, say, asks, set, dropped, noChoice, kept, held, refused, textFromWords, unknown, noticed, group}|null}
  *   `refused` is each tier asked about whose setting did not land, with what
  *   it was given, `{key, gave}`, for a second request (turnRequest's
  *   `again`). `textFromWords` the sentence tiers whose text the answer took
@@ -392,7 +392,8 @@ const fromOf = (r) => (r && r.choices.some((c) => c !== B.OUT) ? (r.becomes ?? n
  *   lists each setting in effect once all are put on, in table order, as
  *   `{key, tier, becomes, name}`, `tier` the tier's name. `dropped` lists
  *   the tiers asked about whose setting did not land (a choice the row does
- *   not offer), by name, each once. `kept` names the rows a person set that
+ *   not offer), by name, each once, and `noChoice` those given a setting that
+ *   is no choice at all, `{key, tier, gave}`. `kept` names the rows a person set that
  *   the answer would change, directly or by changing the tier they lie in or
  *   under: never changed, on a reply neither, and not asked about again.
  *   `held` lists those tiers not changed, `{tier, because}`, `because` the
@@ -553,12 +554,19 @@ export function applyTurn(t, reply, request) {
     ...set.map((x) => x.key),
     ...[...done].filter((k) => !tried.includes(k)),
   ]);
-  // An id not asked about names no tier, and is not listed.
+  // An id not asked about names no tier, and is not listed. A setting that
+  // is no choice at all (a removed one, such as "times only") is said so,
+  // with what was given (RP30 M3), apart from one the row does not offer.
+  const asked = given.filter((x) => x.key && order.has(x.key) && !landed.has(x.key));
+  const noChoice = [];
+  for (const x of asked) {
+    if (BECOMES_OF[x.a.becomes] || noChoice.some((y) => y.key === x.key)) continue;
+    if (kept.includes(x.key)) continue;
+    noChoice.push({ key: x.key, tier: rowOf(t, x.key).label, gave: String(x.a.becomes ?? '') });
+  }
   const dropped = [
     ...new Set(
-      given
-        .filter((x) => x.key && order.has(x.key) && !landed.has(x.key))
-        .map((x) => rowOf(t, x.key).label),
+      asked.filter((x) => !noChoice.some((y) => y.key === x.key)).map((x) => rowOf(t, x.key).label),
     ),
   ];
   // Settings naming no tier asked about, counted.
@@ -600,6 +608,7 @@ export function applyTurn(t, reply, request) {
     set,
     followed,
     dropped: [...new Set(dropped)],
+    noChoice,
     kept: [...new Set(kept.map((key) => rowOf(t, key).label))],
     // The tiers not changed for a person's row in or under them, each with
     // those rows.
@@ -654,7 +663,7 @@ export function undoClashes(t, before, set) {
   return { table: { ...t, set: s, by }, undone };
 }
 
-export const turnEntry = ({ say, set, dropped = [] }) => ({
+export const turnEntry = ({ say, set, dropped = [], noChoice = [] }) => ({
   by: 'assistant',
   say,
   set: set.map(({ tier, becomes, name }) => ({
@@ -662,7 +671,9 @@ export const turnEntry = ({ say, set, dropped = [] }) => ({
     becomes: VALUE_OF[becomes],
     ...(name != null ? { name } : {}),
   })),
-  ...(dropped.length ? { notSet: dropped } : {}),
+  ...(dropped.length || noChoice.length
+    ? { notSet: [...dropped, ...noChoice.map((x) => x.tier)] }
+    : {}),
 });
 
 /** The conversation's entry for the person: `{reply}` is what they wrote. */

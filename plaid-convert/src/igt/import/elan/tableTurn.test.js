@@ -188,7 +188,7 @@ describe('a request', () => {
     expect(got.refused ?? []).toEqual([]);
     expect(sessionProblems(tableSession(got.table))).toEqual([]);
     // "times only", a setting no more (the owner's ruling of 2026-12-20), is
-    // dropped as any unknown setting is.
+    // not set, and said to be no choice at all, with what was given (RP30 M3).
     const old = applyTurn(
       t,
       {
@@ -201,7 +201,8 @@ describe('a request', () => {
       r,
     );
     expect(old.set.map((x) => x.tier)).toEqual(['tx']);
-    expect(old.dropped).toEqual(['wd']);
+    expect(old.dropped).toEqual([]);
+    expect(old.noChoice).toEqual([{ key: row(t, 'wd').key, tier: 'wd', gave: 'times only' }]);
     expect(row(old.table, 'wd').becomes).toBe(null);
   });
 

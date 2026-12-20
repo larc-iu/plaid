@@ -28,6 +28,7 @@ import {
   restLeftOut,
   rowOf,
   rowProblemsOf,
+  restLeavesOut,
   rowsOf,
   sharedNames,
   speakersFromNames,
@@ -295,10 +296,26 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   // A file opens on its first sentence, as the counter says.
   const index = Math.min(view.index ?? 0, Math.max(0, sentences.length - 1));
   const sentence = sentences[index] ?? null;
-  const stretch = useMemo(
-    () => (file && sentence ? stretchOf(file, sentence) : null),
-    [file, sentence],
-  );
+  // A value Show one points at (RP29 M1): the stretch widened to hold it,
+  // and the value marked there as not imported.
+  const mark = view.mark ?? null;
+  const stretch = useMemo(() => {
+    if (!file || !sentence) return null;
+    const wide =
+      mark && sentence.begin != null && sentence.end != null
+        ? {
+            ...sentence,
+            begin: Math.min(sentence.begin, mark.beginMs),
+            end: Math.max(sentence.end, mark.endMs),
+          }
+        : sentence;
+    const s = stretchOf(file, wide);
+    if (!mark?.id) return s;
+    const tiers = {};
+    for (const [id, list] of Object.entries(s.tiers))
+      tiers[id] = list.map((a) => (a.id === mark.id ? { ...a, marked: true } : a));
+    return { ...s, tiers };
+  }, [file, sentence, mark]);
   // Every tier of the batch: each row's example, and In Plaid on the row
   // last pointed at, else on the batch's opening stretch.
   const samples = useMemo(() => (all ? rowSamples(tbl.table) : null), [all, tbl.table]);
@@ -366,7 +383,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     sentencesOf(f, tiers).forEach((x, i) => {
       if (x.begin != null && x.begin <= first.beginMs) at = i;
     });
-    toTab(structureTab(gi), { file: name, index: at });
+    toTab(structureTab(gi), { file: name, index: at, mark: first });
   };
 
   // The tiers each row set by its times leaves out (table.js timesPlan), by
@@ -745,6 +762,17 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   for (const x of changes.find((c) => c.kind === CHANGE.SEVERAL_JOINED)?.items ?? []) {
     for (const name of x.names) joined[name] = (joined[name] ?? 0) + x.n;
   }
+  // A kept tier's values not imported for a reason of the build, by its
+  // label, said on its row with Changes on import's count (RP32 M1).
+  const lost = {};
+  for (const kind of [CHANGE.UNDER_NOT_IMPORTED, CHANGE.MARKS_BESIDE]) {
+    for (const x of changes.find((c) => c.kind === kind)?.items ?? []) {
+      for (const name of x.names) {
+        const at = (lost[name] ??= {});
+        at[kind] = (at[kind] ?? 0) + x.n;
+      }
+    }
+  }
   // How many values each tier set On the document puts in its one field, by
   // its label, and in how many documents (rule O).
   const onDocument = {};
@@ -923,6 +951,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               timesOut={timesOut}
               timesStray={timesStray}
               joined={joined}
+              lost={lost}
               onDocument={onDocument}
               batchFiles={tbl.files?.length ?? 1}
               onTextFrom={tbl.setTextFrom}
@@ -977,12 +1006,19 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                   </span>
                   <button
                     type="button"
-                    className="underline underline-offset-2 hover:text-foreground"
-                    disabled={!editable}
+                    className="underline underline-offset-2 hover:text-foreground disabled:no-underline disabled:opacity-60"
+                    disabled={!editable || !restLeavesOut(tbl.table, openHere.index)}
                     onClick={() => tbl.leaveOutRest(openHere.index)}
                   >
                     {t('Leave out the rest')}
                   </button>
+                  {/* Nothing to leave out yet: each tier may be the sentences
+                      (RP29 M3). */}
+                  {editable && !restLeavesOut(tbl.table, openHere.index) && (
+                    <span>
+                      {t('Each tier left may be the sentences: set one to Sentences first.')}
+                    </span>
+                  )}
                 </p>
               )}
               {/* Rows set inside another tier's times whose tier changed. */}
@@ -1201,6 +1237,15 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                 ))}
               </ul>
             )}
+            {/* A problem of no row first: a file with no sentences is the cause
+                of the row lines that follow it (RP30 M5). */}
+            {otherProblems.length > 0 && (
+              <ul className="mt-2 flex flex-col gap-1 text-sm text-destructive">
+                {otherProblems.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            )}
             {/* Why Import is off, where the reason is beside rows: each a link
                 to its pattern with the row in view. */}
             {toChange.length > 0 && (
@@ -1222,13 +1267,6 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               </ul>
             )}
             <ChangesOnImport changes={changes} className="mt-3" />
-            {otherProblems.length > 0 && (
-              <ul className="mt-3 flex flex-col gap-1 text-sm text-destructive">
-                {otherProblems.map((p) => (
-                  <li key={p}>{p}</li>
-                ))}
-              </ul>
-            )}
             <label className="mt-4 flex flex-wrap items-baseline gap-x-2 text-sm">
               <input
                 type="checkbox"
