@@ -75,7 +75,7 @@ export const PlaidHeading = () => (
  *   place of a document the settings do not build
  * @param notChosen  the names of the tiers of the file not chosen yet, each
  *   a grey line after the sentence
- * @param docFields  the document's fields its tiers set On the document
+ * @param docFields  the document's fields its tiers set to Document Field
  *   fill, `[[name, value]]`, under the sentence
  */
 const isLitField = (lit, name) => !!lit && lit.kind === 'field' && lit.name === name;
@@ -92,7 +92,7 @@ export const ElanPlaidPreview = ({
   // Fields of the document, the same for every sentence (rule O): each value
   // on a line of its own, as imported.
   const onDocument = doc && docFields.length > 0 && (
-    <dl className="flex flex-col gap-1 border-t pt-2" aria-label={t('On the document')}>
+    <dl className="flex flex-col gap-1 border-t pt-2" aria-label={t('Document fields')}>
       {docFields.map(([name, value]) => (
         <div key={name} className={cn('flex items-baseline gap-2', isLitField(lit, name) && LIT)}>
           <dt className="shrink-0 text-xs text-muted-foreground">{name}</dt>

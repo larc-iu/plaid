@@ -818,7 +818,7 @@ describe('sentences', () => {
 });
 
 describe('fields', () => {
-  it('On the document takes every value of the tier', () => {
+  it('Document Field takes every value of the tier', () => {
     const f = eaf({
       tiers: [
         { id: 'tx', anns: [{ id: 's1', b: 0, e: 1000, v: 'a' }] },

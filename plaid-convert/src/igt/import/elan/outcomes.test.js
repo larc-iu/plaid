@@ -585,7 +585,7 @@ describe('fields', () => {
     expect(at('e1')).toEqual(['document', null]);
   });
 
-  it('takes every value of a tier On the document', () => {
+  it('takes every value of a tier set to Document Field', () => {
     const { at } = run(
       [
         { id: 'tx', anns: [['s1', 'a', 0, 1000]] },

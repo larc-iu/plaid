@@ -31,7 +31,7 @@ export const CHANGE = Object.freeze({
   BAD_TIMES: 'badTimes',
   PLACEHOLDER_TIMES: 'placeholderTimes',
   ANNOTATORS: 'annotators',
-  // A tier On the document: its values in one field, a line each.
+  // A tier set to Document Field: its values in one field, a line each.
   DOCUMENT_JOINED: 'documentJoined',
   NO_RECORDING: 'noRecording',
   RECORDINGS_NOT_CHOSEN: 'recordingsNotChosen',

@@ -6,7 +6,7 @@ import { becomes, chooseFiles, importAll, newPraatProject } from './elanWizard.j
 // A TextGrid whose translation, of the first sentence only, is listed before
 // the transcription. Nothing is guessed: both tiers are top tiers and wait as
 // not chosen, and Import waits with them. The translation, on the very times
-// of a sentence, can then be On every sentence. Nothing is imported, and the
+// of a sentence, can then be Sentence Field. Nothing is imported, and the
 // project is deleted afterwards.
 
 const grid = (tiers) =>

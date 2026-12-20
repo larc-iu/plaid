@@ -2145,7 +2145,7 @@ It opens in place the full count: how many values are imported, how many not and
 
 Under each drawing, **In Plaid** shows the same sentence of the same file as Plaid will show it with the settings on screen, and changes at once with every setting. Its triangle folds it to its title line.
 
-Every menu offers all twelve settings, whatever the tier's place.
+Every menu offers all twelve settings, whatever the tier's place, under two headings: **Structure** with **Sentences**, **Words** and **Morphemes**, then **Fields** with **Document Field**, **Sentence Field**, **Word Field**, **Orthography**, **Morpheme Field**, **Glosses**, **Morpheme Type** and **Vocabulary Field**, then **Leave out**.
 The import sets only what the files' structure states, never from a tier's name or contents:
 
 * A tier with no annotations in any file is left out.
@@ -2166,19 +2166,19 @@ The **Import** card counts the tiers unassigned in all the patterns, such as "2 
 | **Words**, **Morphemes**
 | Each annotation becomes a word of the sentence it is in, or a morpheme of the word it is in.
 
-| **On every sentence**, **On every word**, **On every morpheme**
+| **Sentence Field**, **Word Field**, **Morpheme Field**
 | One value per sentence, word or morpheme, in an annotation field named in the box beside the menu.
 
-| **On the document**
+| **Document Field**
 | Every value of the tier in the file becomes one field of the document, in time order, each on a line of its own.
 
 | **Glosses**
 | A morpheme field from which the import makes vocabulary entries.
 
-| **Once per vocabulary entry**
-| Each vocabulary entry keeps the most frequent value of its morphemes in the entry field named under the menu. The box suggests the vocabulary's entry fields, among them `pos`, its part of speech.
+| **Vocabulary Field**
+| A label that belongs to the word's vocabulary entry, stored once there and shown on every morpheme linked to it. Each vocabulary entry keeps the most frequent value of its morphemes in the entry field named under the menu. The box suggests the vocabulary's entry fields, among them `pos`, its part of speech.
 
-| **Orthography**, **Morpheme type**
+| **Orthography**, **Morpheme Type**
 | An alternate spelling of each word, or each morpheme's type in FLEx's terms.
 
 | **Leave out**
@@ -2194,7 +2194,7 @@ A sentence whose annotation is blank and whose words are set takes its text from
 
 With a tier set to **Glosses**, **Create vocabulary** is ticked, with the number of entries it makes, and the import links each morpheme with a form and a gloss to an entry. Without one, the box is off and says so.
 A morpheme whose form is one mark in angle brackets, such as `<p:>`, makes no entry.
-Morphemes with the same form (capitals aside), morpheme type and gloss share one entry, which takes their most frequent spelling and the most frequent value of each tier set to **Once per vocabulary entry**.
+Morphemes with the same form (capitals aside), morpheme type and gloss share one entry, which takes their most frequent spelling and the most frequent value of each tier set to **Vocabulary Field**.
 A morpheme written with a hyphen or an equals sign takes the type it gives, as everywhere in Plaid: `-s` is a suffix and `s-` a prefix, two entries. A morpheme with no type matches an entry of the same form and gloss whatever its type.
 In a project with a vocabulary of its own, the box reads **Add to** with its name, morphemes that match an entry there are linked to it, and only the rest make new entries.
 **Import** waits while that vocabulary is read, and when it cannot be read, the card says so and the import makes no entries.
@@ -2229,10 +2229,10 @@ A recording is matched to the TextGrid of the same name, such as `Story.wav` to 
 
 A TextGrid states no tree: every tier stands on its own, with its own times.
 Nothing is guessed. Every tier with intervals starts unassigned, a tier with none as **Leave out**, and **Import** waits until every tier is assigned.
-A tier whose intervals have the very times of the sentences, such as a translation, can be **On every sentence**.
+A tier whose intervals have the very times of the sentences, such as a translation, can be **Sentence Field**.
 Each tier is placed by its times, whatever speaker each names. Once a tier is **Sentences**, a tier set to **Words**, such as a forced aligner's word tier, puts each interval in a sentence by these rules, in order. An interval on the very times of a sentence belongs to it, its own speaker's sentence first, else any speaker's, and to none where two such sentences have those times. An interval that holds the middles of two or more sentences belongs to none: the sentences counted are those of its own speaker where it has a tier set to **Sentences**, else those of every such tier together. Otherwise, an interval of a speaker who has sentences in the file belongs only to that speaker's sentence that holds its middle, and to none if no such sentence holds it, such as Ben's "mhm" inside Ana's sentence. An interval of no speaker, or of a speaker with no sentences in the file, belongs to the shortest sentence of any speaker that holds its middle, and of two of one length to the one that starts first, but to none where the two have the very same times. A point belongs to the interval that holds it, and a point on a boundary to the interval that ends there. The intervals and points in no sentence are not imported, and the button under the menu counts them, with **Show one**. The words of a sentence are in the order of their times, whichever tier and speaker each comes from, and of two at one time in the order of their tiers in the file. A tier inside the words, such as a phone tier, set to **Morphemes**, puts each interval in a word by the same rules, and so a value on each word or morpheme. Plaid keeps one time range for each sentence, its own: the times of words and morphemes from a tier with times of its own are not kept, and **Changes on import** counts them.
 
-Only intervals and points with text are read. A point tier, such as a tone tier, can be **On every sentence** once a tier is **Sentences**, and **On every word** or **On every morpheme** once the words or morphemes are set, the points that fall in one sentence, word or morpheme joined. It is never a unit of its own.
+Only intervals and points with text are read. A point tier, such as a tone tier, can be **Sentence Field** once a tier is **Sentences**, and **Word Field** or **Morpheme Field** once the words or morphemes are set, the points that fall in one sentence, word or morpheme joined. It is never a unit of its own.
 A tier named `name@Speaker` has the setting of the name `name@`, with that speaker, as in an ELAN file.
 A binary TextGrid is refused: save it from Praat as a text file.
 Two tiers of one name come in as `words` and `words (2)`, and two of one speaker as `words@Ana` and `words (2)@Ana`.

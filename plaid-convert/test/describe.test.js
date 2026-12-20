@@ -530,7 +530,7 @@ group('options in words', () => {
     ]);
     expect(
       formatMessage(elan.roles.items[0].options.find((o) => o.value === BECOMES.ON_SENTENCE).label),
-    ).toBe('On every sentence');
+    ).toBe('Sentence Field');
     // No answer for time alignment alone (the owner's ruling of 2026-12-20).
     expect(elan.roles.items[0].options.map((o) => o.value)).not.toContain('alignment');
   });

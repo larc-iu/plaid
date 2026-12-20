@@ -4,19 +4,23 @@
 import { listOf, msg, t, tc } from '@ui/lib/i18n.js';
 import { BECOMES } from '@/import/elan/settings';
 
-const BECOMES_LABEL = Object.freeze({
-  [BECOMES.SENTENCES]: msg('Sentences'),
-  [BECOMES.WORDS]: msg('Words'),
-  [BECOMES.MORPHEMES]: msg('Morphemes'),
-  [BECOMES.GLOSSES]: msg('Glosses'),
-  [BECOMES.ENTRY]: msg('Once per vocabulary entry'),
-  [BECOMES.ON_MORPHEME]: msg('On every morpheme'),
-  [BECOMES.ON_WORD]: msg('On every word'),
-  [BECOMES.ON_SENTENCE]: msg('On every sentence'),
-  [BECOMES.SPELLING]: msg('Orthography'),
-  [BECOMES.MORPH_TYPE]: msg('Morpheme type'),
-  [BECOMES.ON_DOCUMENT]: msg('On the document'),
-});
+// The menu's choices under its two headings, in the owner's order and words.
+const STRUCTURE = [
+  [BECOMES.SENTENCES, msg('Sentences')],
+  [BECOMES.WORDS, msg('Words')],
+  [BECOMES.MORPHEMES, msg('Morphemes')],
+];
+const FIELDS = [
+  [BECOMES.ON_DOCUMENT, msg('Document Field')],
+  [BECOMES.ON_SENTENCE, msg('Sentence Field')],
+  [BECOMES.ON_WORD, msg('Word Field')],
+  [BECOMES.SPELLING, msg('Orthography')],
+  [BECOMES.ON_MORPHEME, msg('Morpheme Field')],
+  [BECOMES.GLOSSES, msg('Glosses')],
+  [BECOMES.MORPH_TYPE, msg('Morpheme Type')],
+  [BECOMES.ENTRY, msg('Vocabulary Field')],
+];
+const BECOMES_LABEL = Object.freeze(Object.fromEntries([...STRUCTURE, ...FIELDS]));
 
 /**
  * A setting's label in the interface's language. "Leave out" is said of a
@@ -25,8 +29,11 @@ const BECOMES_LABEL = Object.freeze({
 export const becomesLabel = (becomes) =>
   becomes === BECOMES.OUT ? tc('tier', 'Leave out') : t(BECOMES_LABEL[becomes]);
 
-/** Every setting, in the order a row's menu lists them. */
-export const ALL_BECOMES = Object.freeze([...Object.keys(BECOMES_LABEL), BECOMES.OUT]);
+/** The menu's headings, each a message and its settings in order. Leave out follows them. */
+export const BECOMES_GROUPS = Object.freeze([
+  { label: msg('Structure'), choices: STRUCTURE.map(([b]) => b) },
+  { label: msg('Fields'), choices: FIELDS.map(([b]) => b) },
+]);
 
 /** Some files named: one or two in full, of three or more the first and how many more. */
 export const filesText = (files) =>

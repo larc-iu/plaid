@@ -63,15 +63,15 @@ export const REQUEST_CHARS = 95_000;
 // i18n-ignore: sent to the model, which answers in `language`.
 export const TURN_TASK = `A person is importing ELAN, Praat or subtitle files into a collection of interlinear text. They may not be a linguist and may not know ELAN's words. Beside you is a list of the tiers (named rows of annotations) of all their files, and what each becomes in the import. Tiers of one name with the same type under tiers of the same names are one tier, and mean the same in every file. Every tier whose \`becomes\` is "not chosen" is yours to set: the import waits until each one is set, and anything you leave is left for the person. Set those, and change another tier only where its contents plainly say otherwise. They see your settings in the table, where they may change any. Your \`say\` goes in a chat beside the table, where they may reply.
 
-Decide from the contents and where each tier sits, not from its name alone:
+Decide from the contents and where each tier sits, not from its name alone. In brackets, a setting's name on the person's screen, where it differs, the name to use in \`say\`:
 - sentences: the transcription, one annotation a sentence. Where each speaker has a tier of their own, these are one name. Where a tier of words lies under it, the sentence keeps its own text where its words are found in it, else its text is made from its words.
 - words: divides the sentences into words. morphemes: divides the words into pieces of words.
 - glosses: the meaning of each piece of a word, like "house" or "PL", from which the import makes a dictionary. Only when a tier is clearly that.
-- once per entry: a property of the dictionary entry rather than of each use, such as a part of speech ("n", "v", "pron"), with \`name\` the entry field it fills: one of \`entryFields\` (\`pos\` is the part of speech), or a short new one.
-- on every morpheme, on every word, on every sentence: a value on each one, such as a translation, a part of speech of each word, or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, or a short new one.
-- spelling: another spelling of the same word, such as the word in another script.
+- once per entry (Vocabulary Field): a property of the dictionary entry rather than of each use, such as a part of speech ("n", "v", "pron"), with \`name\` the entry field it fills: one of \`entryFields\` (\`pos\` is the part of speech), or a short new one.
+- on every morpheme, on every word, on every sentence (Morpheme Field, Word Field, Sentence Field): a value on each one, such as a translation, a part of speech of each word, or a note, with \`name\` the field's name: one of the project's \`fields\` at that level, or a short new one.
+- spelling (Orthography): another spelling of the same word, such as the word in another script.
 - morpheme type: only values such as prefix, suffix, root, stem, proclitic, enclitic. Never a part of speech.
-- on the document: one value for the whole file, such as the text's title. Every value of the tier is kept, one per line.
+- on the document (Document Field): one value for the whole file, such as the text's title. Every value of the tier is kept, one per line.
 - leave out: what is not language data, such as ids and numbers, pause or timing marks, or single sounds.
 
 A value goes to the sentence, word or morpheme it is linked to in ELAN, else to the one whose times hold it.

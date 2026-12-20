@@ -12,7 +12,7 @@ import { BECOMES, KIND, NAMED } from '@/import/elan/settings';
 import { BY } from '@/import/elan/tableTurn';
 import { namedFiles, rowLine } from '@/import/elan/counts';
 import { SetByAssistant } from './ElanAssistant.jsx';
-import { ALL_BECOMES, becomesLabel } from './becomesLabels.js';
+import { BECOMES_GROUPS, becomesLabel } from './becomesLabels.js';
 
 // A value not imported, by its reason and the level it needed.
 const NOT_IMPORTED = {
@@ -157,16 +157,21 @@ export const SettingControl = ({ tierKey, label, setting, by, fields, disabled, 
         value={setting?.becomes ?? ''}
         onChange={(e) => onSet(tierKey, { becomes: e.target.value })}
       >
+        {BECOMES_GROUPS.map((g) => (
+          <optgroup key={g.label} label={t(g.label)}>
+            {g.choices.map((b) => (
+              <option key={b} value={b}>
+                {becomesLabel(b)}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+        <option value={BECOMES.OUT}>{becomesLabel(BECOMES.OUT)}</option>
         {open && (
           <option value="" disabled>
             {t('Assign')}
           </option>
         )}
-        {ALL_BECOMES.map((b) => (
-          <option key={b} value={b}>
-            {becomesLabel(b)}
-          </option>
-        ))}
       </select>
       {/* Who set it, in a slot every line keeps, so the menus line up. */}
       <span className="flex w-3.5 shrink-0 justify-center">

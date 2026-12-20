@@ -54,8 +54,8 @@ export const SetByAssistant = () => (
   </span>
 );
 
-// One setting, "ft → On every sentence (Translation)", and what the row
-// was where it was chosen: "WORD: Words → On every sentence". `tier` is the
+// One setting, "ft → Sentence Field (Translation)", and what the row
+// was where it was chosen: "WORD: Words → Sentence Field". `tier` is the
 // tier's label (tierLabels.js).
 const settingLine = (x, tier) => {
   const named = NAMED.has(x.becomes) && x.field;

@@ -242,6 +242,30 @@ describe('the ELAN import', () => {
       expect(options).toHaveLength(12);
     }
     expect([...becomes('ge').options].map((o) => o.textContent)).toContain('Glosses');
+    // Two headings in the owner's order and words, then Leave out.
+    const groups = [...becomes('ft').querySelectorAll('optgroup')].map((g) => [
+      g.label,
+      [...g.querySelectorAll('option')].map((o) => o.textContent),
+    ]);
+    expect(groups).toEqual([
+      ['Structure', ['Sentences', 'Words', 'Morphemes']],
+      [
+        'Fields',
+        [
+          'Document Field',
+          'Sentence Field',
+          'Word Field',
+          'Orthography',
+          'Morpheme Field',
+          'Glosses',
+          'Morpheme Type',
+          'Vocabulary Field',
+        ],
+      ],
+    ]);
+    expect(
+      [...becomes('ft').options].filter((o) => !o.closest('optgroup')).map((o) => o.value),
+    ).toEqual(['out']);
     // Left, In ELAN over In Plaid. Right, the Import card.
     const inElan = view.container.querySelector('section[aria-label="In ELAN"]');
     const card = view.container.querySelector('#import-card');
