@@ -25,14 +25,15 @@
 // TIME goes back to seconds: EAF stores milliseconds, Plaid's alignment layer
 // stores seconds in metadata.timeBegin/timeEnd.
 
+import { makeCpIndexer, alignWords, cutsAWord, composeOnEdges, placingSpelling } from '../align.js';
 import {
-  makeCpIndexer,
-  alignWords,
-  alignSurfaces,
-  cutsAWord,
-  composeOnEdges,
-  placingSpelling,
-} from '../align.js';
+  SPACES,
+  exactly,
+  foldedSurfaces,
+  formsOf,
+  placesExactly,
+  textFromPieces,
+} from './sentenceText.js';
 import {
   ROLES,
   nodeLabel,
@@ -48,7 +49,6 @@ import {
 } from './schema.js';
 import { readAffixMarkers } from '../../domain/affixMarkers.js';
 import { entryForm } from '../../../client/entryForms.js';
-import { joinPhrase } from '../flex/flextextParser.js';
 import { chainOrder, isAlignableStereotype, stereotypeOf } from './readEaf.js';
 import {
   ELAN_FIELD_NAMES_PROPERTY,
@@ -72,10 +72,6 @@ import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 
 // A value that is only punctuation (or symbols), as FLEx's punctuation is.
 const PUNCTUATION = /^[\p{P}\p{S}]+$/u;
-// Ordinary whitespace, collapsed to one space in a text: a no-break space
-// (French punctuation) and a narrow one (which joins a Mongolian stem and
-// its suffix) are part of the text and stay.
-const SPACES = /[^\S\u00A0\u202F]+/g;
 
 /** EAF milliseconds → Plaid seconds. */
 const toSeconds = (ms) => Math.round(ms) / 1000;
@@ -450,27 +446,6 @@ function liesIn(child, parent) {
     child.slotIndex < child.endSlotIndex &&
     child.slotIndex >= parent.slotIndex &&
     child.endSlotIndex <= parent.endSlotIndex
-  );
-}
-
-// The word forms found in the text in order, up to the text's capitals
-// where the exact spelling is not (a sentence's first letter, RP24 M4): the
-// text is kept, and a word spelled otherwise is said (the text wins). Only
-// where folding keeps every length, so the spans stay the text's.
-function foldedSurfaces(body, begin, end, forms) {
-  const exact = alignSurfaces(body, begin, end, forms);
-  if (exact) return exact;
-  const piece = body.slice(begin, end);
-  const fold = (x) => x.toLowerCase();
-  // Words written in lower case only, as RINCO's: capitals in the words
-  // (a sign gloss, FRIEND) are never matched to a text in lower case.
-  if (fold(piece).length !== piece.length || forms.some((f) => fold(f) !== f)) return null;
-  const found = alignSurfaces(fold(piece), 0, piece.length, forms.map(fold));
-  return (
-    found && {
-      ...found,
-      spans: found.spans.map((x) => ({ beginU16: x.beginU16 + begin, endU16: x.endU16 + begin })),
-    }
   );
 }
 
@@ -1387,15 +1362,13 @@ function buildGroup(files, nodes, roles, options = {}) {
     // matched.
     const rebuildFromWords = (uttAnn, uttTier) => {
       const pieces = [];
-      const words = [];
       let unplaced = 0;
       for (const w of wordsOn(uttAnn, uttTier)) {
         const form = String(w.value ?? '')
           .replace(SPACES, ' ')
           .trim();
         if (form) {
-          pieces.push({ kind: 'word', text: form });
-          words.push({ ann: w, form });
+          pieces.push({ kind: 'word', text: form, ann: w });
           continue;
         }
         const punct = (childrenByParent.get(w.id) || [])
@@ -1404,19 +1377,7 @@ function buildGroup(files, nodes, roles, options = {}) {
         if (punct) pieces.push({ kind: 'punct', text: punct });
         else unplaced += 1;
       }
-      const text = joinPhrase(pieces).trimEnd();
-      const at = [];
-      let cursor = 0;
-      for (const piece of pieces) {
-        const found = text.indexOf(piece.text, cursor);
-        if (piece.kind === 'word') at.push(found);
-        cursor = found + piece.text.length;
-      }
-      return {
-        text,
-        words: words.map(({ ann, form }, i) => ({ ann, at: at[i], length: form.length })),
-        unplaced,
-      };
+      return { ...textFromPieces(pieces), unplaced };
     };
 
     // --- what the file holds that no parent reaches ----------------------
@@ -1554,24 +1515,6 @@ function buildGroup(files, nodes, roles, options = {}) {
       return out;
     };
 
-    // Word forms: the mapped tier, whitespace collapsed as the utterance's
-    // is, so a word holding a tab or a line break is still found in the text.
-    const formsOf = (anns) =>
-      anns.map((a) =>
-        String(a.value ?? '')
-          .replace(SPACES, ' ')
-          .trim(),
-      );
-    // Whether the word forms that hold text are all found in `text`, in
-    // order, none cutting a word of it (as the words are then placed).
-    const exactly = (t, forms) => {
-      const exact = foldedSurfaces(t, 0, t.length, forms);
-      return exact && !cutsAWord(t, exact.spans) ? exact.spans : null;
-    };
-    const placesExactly = (text, forms) => {
-      const spelled = placingSpelling(text, forms, exactly);
-      return exactly(spelled.text, spelled.forms) !== null;
-    };
     // --- collect the utterances, in the order TIME_ORDER places them -------
     // A sentence tier whose text is written from its words (fromWordsTiers)
     // takes each sentence's text from the word tier, as FLEx writes a phrase
