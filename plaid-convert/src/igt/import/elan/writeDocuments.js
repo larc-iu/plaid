@@ -13,7 +13,7 @@ import { makeCpIndexer, cutsAWord, composeOnEdges, placingSpelling } from '../al
 import { exactly, foldedSurfaces, formsOf, SPACES, textFromPieces } from './sentenceText.js';
 import { inOrder, outcomesOf } from './outcomes.js';
 import { sourceOf } from './place.js';
-import { BECOMES as B, fieldOf } from './settings.js';
+import { BECOMES as B, KIND, fieldOf, tierName } from './settings.js';
 import { markedTypeOf, mixesTracks, readMorphForm, trackSpeaker } from './buildDocuments.js';
 import { readAffixMarkers } from '../../domain/affixMarkers.js';
 import {
@@ -28,6 +28,7 @@ import { cpLength, cpSlice } from '../../../client/codepoint.js';
 import { keepTimeRule } from '../../domain/alignmentTimes.js';
 import { message } from '../../../messages.js';
 import { CHANGE, change } from './changes.js';
+import { namedFiles } from './counts.js';
 
 /** EAF milliseconds → Plaid seconds. */
 const toSeconds = (ms) => Math.round(ms) / 1000;
@@ -76,6 +77,21 @@ export function writeDocuments(files, outcomes, settings, options = {}) {
   const documents = files.map((f) =>
     writeDocument(f, byFile.get(f.fileName), settings, options, stats, schema),
   );
+  // A field set on a tier with no value in it is a field all the same.
+  for (const file of files) {
+    for (const tier of file.tiers) {
+      const { name } = tierName(tier);
+      const setting = settings.get(name);
+      const scope = setting && SCOPE[KIND[setting.becomes]?.to];
+      if (!scope) continue;
+      if (setting.becomes === B.SPELLING) schema.orthographies.add(setting.field || name);
+      else if (setting.becomes !== B.MORPH_TYPE) {
+        const field = fieldOf(setting, name, options);
+        if (!schema.fields.has(`${scope}:${field}`))
+          schema.fields.set(`${scope}:${field}`, { name: field, scope });
+      }
+    }
+  }
   return {
     documents,
     schema: {
@@ -86,11 +102,65 @@ export function writeDocuments(files, outcomes, settings, options = {}) {
       ),
     },
     stats: { ...stats, speakers: [...stats.speakers].sort(byCodePoint) },
-    warnings: batchWarnings(files, options.mediaByFile || null),
+    warnings: [...batchWarnings(files, options.mediaByFile || null), ...noSentences(documents)],
     documentWarnings: documents.flatMap((doc) =>
       doc.warnings.map((text) => ({ text, document: doc.name })),
     ),
+    losses: lossLines(documents),
   };
+}
+
+// The documents written with no sentence, in one line.
+function noSentences(documents) {
+  const names = documents.filter((d) => !d.sentences.length).map((d) => d.id);
+  if (!names.length) return [];
+  return [
+    change(
+      message(
+        '{n, plural, one {# of {total} files has} other {# of {total} files have}} no sentences: {files}.',
+        { n: names.length, total: documents.length, files: namedFiles(names) },
+      ),
+      CHANGE.NO_SENTENCES,
+      { n: names.length, files: names },
+    ),
+  ];
+}
+
+/**
+ * The documents' warnings, one line for each kind: a message said in several
+ * documents with the same values but its count `n` (a plural argument) is
+ * one line whose count is their sum. Anything else is one line for each
+ * distinct text. Each `{text, documents}`, the documents by name, in order.
+ */
+function lossLines(documents) {
+  const lines = new Map();
+  for (const doc of documents) {
+    for (const text of doc.warnings) {
+      const plain = typeof text === 'string';
+      const { n, ...rest } = plain ? {} : text.values;
+      const counted = !plain && typeof n === 'number' && text.message.includes('{n, plural');
+      // A kind counted once for each file, its message with no count of its
+      // own (placeholder times): the line's count is the files'.
+      const own = plain ? null : text.values.change;
+      const perFile = !counted && typeof own?.n === 'number';
+      const values = perFile ? { ...text.values, change: { ...own, n: null } } : text.values;
+      const key = JSON.stringify(plain ? text : [text.message, counted ? rest : values]);
+      const line = lines.get(key);
+      if (!line) lines.set(key, { text, documents: [doc.name] });
+      else {
+        if (counted) {
+          const merged = message(text.message, { ...rest, n: line.text.values.n + n });
+          const c = merged.values.change;
+          line.text = c ? change(merged, c.kind, { ...c, n: merged.values.n }) : merged;
+        } else if (perFile) {
+          const c = line.text.values.change;
+          line.text = change(line.text, c.kind, { ...c, n: c.n + own.n });
+        }
+        if (!line.documents.includes(doc.name)) line.documents.push(doc.name);
+      }
+    }
+  }
+  return [...lines.values()];
 }
 
 function writeDocument(eaf, outcomes, settings, options, stats, schema) {

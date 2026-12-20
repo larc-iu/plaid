@@ -132,9 +132,9 @@ describe('what a conversion carries', () => {
   const SENTENCES = {
     roles: {
       value: {
-        'Sentence:Sentence': 'utterance',
-        'Sentence:Sentence/Word:Word': 'word',
-        'Sentence:Sentence/Word:Word/Morph:Morph': 'morpheme',
+        Sentence: 'sentences',
+        Word: 'words',
+        Morph: 'morphemes',
       },
     },
   };

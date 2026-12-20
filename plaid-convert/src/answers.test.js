@@ -4,7 +4,7 @@ import { convert as convertWith, describe as describeWith } from './convert.js';
 import { uuidv7 } from './client/ids.js';
 import { ChoiceError } from './choices.js';
 import { answered, ALL } from '../test/fixtures.js';
-import { ROLES } from './igt/import/elan/schema.js';
+import { BECOMES } from './igt/import/elan/settings.js';
 
 // The package takes the ids and the time from its caller: these give
 // fresh ids and one fixed time, as the converter's tool gives fresh ids
@@ -90,19 +90,19 @@ group('TextGrid sentences', () => {
     expect(first.choices.roles.value[t1]).toBeNull();
     const pick = await describe(files, {
       from: 'textgrid',
-      choices: { roles: { value: { [t3]: ROLES.UTTERANCE } } },
+      choices: { roles: { value: { [t3]: BECOMES.SENTENCES } } },
     });
     expect(Object.values(pick.choices.roles.value)).not.toContain(undefined);
     const kept = await describe(files, {
       from: 'textgrid',
-      choices: { roles: { value: { [t3]: ROLES.UTTERANCE, [t1]: ROLES.OFF } } },
+      choices: { roles: { value: { [t3]: BECOMES.SENTENCES, [t1]: BECOMES.OUT } } },
     });
-    expect(kept.choices.roles.value[t1]).toBe(ROLES.OFF);
-    expect(kept.choices.roles.value[t3]).toBe(ROLES.UTTERANCE);
+    expect(kept.choices.roles.value[t1]).toBe(BECOMES.OUT);
+    expect(kept.choices.roles.value[t3]).toBe(BECOMES.SENTENCES);
     // The same answers in the other key order give the same.
     const reversed = await describe(files, {
       from: 'textgrid',
-      choices: { roles: { value: { [t1]: ROLES.OFF, [t3]: ROLES.UTTERANCE } } },
+      choices: { roles: { value: { [t1]: BECOMES.OUT, [t3]: BECOMES.SENTENCES } } },
     });
     expect(reversed.choices).toEqual(kept.choices);
   });
@@ -168,10 +168,7 @@ group('names core refuses', () => {
   for (const [what, choices] of [
     ['an invisible project name', { name: { value: '​' } }],
     ['a project name past 500 characters', { name: { value: 'x'.repeat(501) } }],
-    [
-      'a field name past 500 characters',
-      { fieldNames: { value: { ':utterance/ft:ft': 'f'.repeat(600) } } },
-    ],
+    ['a field name past 500 characters', { fieldNames: { value: { ft: 'f'.repeat(600) } } }],
   ]) {
     it(`says ${what} before converting`, async () => {
       const d = await describe(ALL().eaf, { from: 'eaf', choices: answered('eaf', choices) });

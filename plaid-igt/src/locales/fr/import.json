@@ -280,8 +280,6 @@
   "Grouping of examples into texts": "Répartition des exemples en textes",
   "Columns CLDF has no term for: place for each": "Colonnes sans terme CLDF : place de chacune",
   "Columns CLDF has no term for: the field each becomes": "Colonnes sans terme CLDF : le champ que devient chacune",
-  "What each tier becomes": "Ce que devient chaque tier",
-  "The field or orthography each tier becomes, and the field a sentence tier keeps its values in when its text is from its words": "Le champ ou l’orthographe que devient chaque tier, et le champ où un tier de phrases garde ses valeurs quand son texte vient de ses mots",
   "Record each recording’s file name in its document": "Noter le nom de fichier de chaque enregistrement dans son document",
   "The recording kept for a file that names several (a browser mixes them, a converter cannot)": "L’enregistrement gardé pour un fichier qui en nomme plusieurs (un navigateur les mixe, un convertisseur ne le peut pas)",
   "Rows above the table, left out": "Lignes au-dessus du tableau, laissées de côté",
@@ -463,7 +461,6 @@
   "{n, plural, one {# setting named no tier} other {# settings named no tier}}": "{n, plural, one {# réglage ne nomme aucun tier} other {# réglages ne nomment aucun tier}}",
   "{structures}: {outcome}.": "{structures} : {outcome}.",
   "{n, plural, one {# tier left out in all patterns.} other {# tiers left out in all patterns.}}": "{n, plural, one {# tier non importé dans tous les modèles.} other {# tiers non importés dans tous les modèles.}}",
-  "Where the text of each sentence tier comes from": "D’où vient le texte de chaque tier de phrases",
   "{n, plural, one {Not an annotation file or a recording.} other {Not annotation files or recordings.}}": "{n, plural, one {Ni un fichier d’annotation ni un enregistrement.} other {Ni des fichiers d’annotation ni des enregistrements.}}",
   "Left out: {why}.": "Non importé : {why}.",
   "Replace {n, plural, one {# document} other {# documents}}": "Remplacer {n, plural, one {# document} other {# documents}}",
@@ -493,9 +490,6 @@
   "{n, plural, one {# tier left out.} other {# tiers left out.}}": "{n, plural, one {# tier non importé.} other {# tiers non importés.}}",
   "{n, plural, one {# word time not kept} other {# word times not kept}}": "{n, plural, one {# temps de mot non gardé} other {# temps de mots non gardés}}",
   "{n, plural, one {# morpheme time not kept} other {# morpheme times not kept}}": "{n, plural, one {# temps de morphème non gardé} other {# temps de morphèmes non gardés}}",
-  "Speaker from the text after \"@\" in tier names": "Locuteur tiré du texte après « @ » dans les noms de tiers",
-  "A speaker": "Un locuteur",
-  "Part of the name": "Une partie du nom",
   "{tier} ({n, plural, one {# value} other {# values}})": "{tier} ({n, plural, one {# valeur} other {# valeurs}})",
   "Inside the times of {tier}, set to Sentences: {tiers}.": "Dans les temps de {tier}, réglé sur Phrases : {tiers}.",
   "Under {tier}, which the assistant set to {becomes}: {tiers}.": "Sous {tier}, que l’assistant a réglé sur {becomes} : {tiers}.",
@@ -540,5 +534,7 @@
   "{n, plural, one {Not replaced, kept as it was: {names}.} other {Not replaced, kept as they were: {names}.}}": "{n, plural, one {Non remplacé, gardé tel quel : {names}.} other {Non remplacés, gardés tels quels : {names}.}}",
   "{n, plural, one {# value longer than {max, number} characters: not imported} other {# values longer than {max, number} characters: not imported}}": "{n, plural, one {# valeur de plus de {max, number} caractères : non importée} other {# valeurs de plus de {max, number} caractères : non importées}}",
   "{n, plural, one {# value longer than {max, number} characters, too long to keep, not imported ({files}).} other {# values longer than {max, number} characters, too long to keep, not imported ({files}).}}": "{n, plural, one {# valeur de plus de {max, number} caractères, trop longue pour être gardée, non importée ({files}).} other {# valeurs de plus de {max, number} caractères, trop longues pour être gardées, non importées ({files}).}}",
-  "{tiers}: {n, plural, one {# value is} other {# values are}} longer than {max, number} characters, too long to keep, so {n, plural, one {it is} other {they are}} not imported.": "{tiers} : {n, plural, one {# valeur a plus de {max, number} caractères, trop pour être gardée, donc elle n’est pas importée.} other {# valeurs ont plus de {max, number} caractères, trop pour être gardées, donc elles ne sont pas importées.}}"
+  "{tiers}: {n, plural, one {# value is} other {# values are}} longer than {max, number} characters, too long to keep, so {n, plural, one {it is} other {they are}} not imported.": "{tiers} : {n, plural, one {# valeur a plus de {max, number} caractères, trop pour être gardée, donc elle n’est pas importée.} other {# valeurs ont plus de {max, number} caractères, trop pour être gardées, donc elles ne sont pas importées.}}",
+  "What each tier becomes, by tier name": "Ce que devient chaque tier, par nom de tier",
+  "The field or orthography each tier fills, by tier name": "Le champ ou l’orthographe que remplit chaque tier, par nom de tier"
 }

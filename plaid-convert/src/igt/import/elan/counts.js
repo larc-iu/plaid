@@ -2,6 +2,8 @@
 // Nothing here decides where a value goes. Pure.
 
 import { LOST } from './outcomes.js';
+import { BECOMES as B, tierName } from './settings.js';
+import { message } from '../../../messages.js';
 
 const tallyOf = () => ({ annotations: 0, imported: 0, lost: 0, to: {}, why: {}, files: [] });
 
@@ -39,8 +41,23 @@ export function countsOf(outcomes) {
   return { all, byName, byFile };
 }
 
-/** The names of the files of `files` none of whose annotations is a sentence. */
-export const filesWithoutSentences = (files, outcomes) => {
-  const hasSentences = new Set(outcomes.filter((o) => o.to === 'sentence').map((o) => o.file));
-  return files.map((f) => f.fileName).filter((name) => !hasSentences.has(name));
-};
+/**
+ * The names of the files of `files` none of whose tiers is set to Sentences,
+ * the one thing that refuses an import.
+ */
+export const filesWithoutSentences = (files, settings) =>
+  files
+    .filter((f) => !f.tiers.some((t) => settings.get(tierName(t).name)?.becomes === B.SENTENCES))
+    .map((f) => f.fileName);
+
+// At most this many file names in a line, then how many more.
+const FILES_NAMED = 5;
+
+/** Files by name, the first FILES_NAMED of them and how many more. */
+export const namedFiles = (names) =>
+  names.length > FILES_NAMED
+    ? message('{files} and {n} more', {
+        files: names.slice(0, FILES_NAMED).join(', '),
+        n: names.length - FILES_NAMED,
+      })
+    : names.join(', ');

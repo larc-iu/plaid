@@ -13,7 +13,7 @@ import { answered, ALL, cldf, eaf, lexiconTsv, srt, wav } from './fixtures.js';
 import { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
 import { FORM, IGNORE } from '../src/igt/import/vocabBulk.js';
-import { ROLES } from '../src/igt/import/elan/schema.js';
+import { BECOMES } from '../src/igt/import/elan/settings.js';
 
 // The package takes the ids and the time from its caller: these give
 // fresh ids and one fixed time, as the converter's tool gives fresh ids
@@ -156,20 +156,16 @@ group('an answer not on offer is refused in a sentence', () => {
   it('no texts at all', () => refuses('fwbackup', { texts: { value: [] } }, /at least 1/));
   it('a key an item list does not have', () =>
     refuses('eaf', { roles: { value: { nope: 'word' } } }, /there is no "nope"/));
-  it('a role that is not a role', () =>
-    refuses('eaf', { roles: { value: { ':utterance': 'gloss' } } }, /"gloss" for ":utterance"/));
-  it('the role for times alone, a role no more, as any role that is not one', () =>
-    refuses(
-      'eaf',
-      { roles: { value: { ':utterance': 'alignment' } } },
-      /"alignment" for ":utterance"/,
-    ));
+  it('a setting that is not a setting', () =>
+    refuses('eaf', { roles: { value: { A: 'gloss' } } }, /"gloss" for "A"/));
+  it('a tier by an old row key, naming the tier names', () =>
+    refuses('eaf', { roles: { value: { ':utterance': 'sentences' } } }, /there are "A", "wd"/));
   it('a number out of range', () =>
     refuses('lexicon', { skip: { value: 99 } }, /not a whole number from 0 to/));
   it('true or false that is neither', () =>
     refuses('lexicon', { header: { value: 'yes' } }, /"yes" is not true or false/));
   it('a mapping the import refuses', async () => {
-    const choices = { roles: { value: { ':utterance': ROLES.OFF } } };
+    const choices = { roles: { value: { A: BECOMES.OUT } } };
     const described = await describe(ALL().eaf, { from: 'eaf', choices });
     expect(described.problems.length).toBeGreaterThan(0);
     await expect(convert(ALL().eaf, { from: 'eaf', to: 'elan', choices })).rejects.toThrow(
@@ -179,67 +175,51 @@ group('an answer not on offer is refused in a sentence', () => {
 });
 
 group('tiers nothing in the files sets', () => {
-  it('eaf: describes each tier not chosen, offering every role, and converts none until answered', async () => {
+  it('eaf: describes each tier name not chosen, offering every setting, and converts none until answered', async () => {
     const files = ALL().eaf;
     const described = await describe(files, { from: 'eaf' });
-    const keys = [
-      ':utterance',
-      ':utterance/wd:wd',
-      ':utterance/wd:wd/mb:mb',
-      ':utterance/wd:wd/mb:mb/ge:ge',
-      ':utterance/ft:ft',
-    ];
-    // No suggestion: every tier not chosen, every role offered.
-    expect(described.choices.roles.value).toEqual(Object.fromEntries(keys.map((k) => [k, null])));
+    const names = ['A', 'wd', 'mb', 'ge', 'ft'];
+    // No suggestion: every tier not chosen, every setting offered.
+    expect(described.choices.roles.value).toEqual(Object.fromEntries(names.map((k) => [k, null])));
     for (const item of described.choices.roles.items) {
-      expect(item.options.map((o) => o.value)).toEqual([null, ...Object.values(ROLES)]);
+      expect(item.options.map((o) => o.value)).toEqual([null, ...Object.values(BECOMES)]);
     }
     // One plain problem naming every tier still to choose, and how to answer.
     expect(described.problems).toHaveLength(1);
-    for (const k of keys) expect(described.problems[0]).toContain(JSON.stringify(k));
-    expect(described.problems[0]).toContain('{"roles": {"value": {"<tier key>": "<role>"}}}');
+    for (const k of names) expect(described.problems[0]).toContain(JSON.stringify(k));
+    expect(described.problems[0]).toContain('{"roles": {"value": {"<tier name>": "<setting>"}}}');
     await expect(convert(files, { from: 'eaf', to: 'plaintext' })).rejects.toThrow(
-      /Choose what each of these tiers becomes.*\n {2}"A" \(":utterance"\)\n.*\n {2}"ft" \(":utterance\/ft:ft"\)$/s,
+      /Choose what each of these tiers becomes.*\n {2}"A"\n.*\n {2}"ft"$/s,
     );
-    // The sentences, words and morphemes answered, what ELAN's types state
-    // sets the rest.
+    // The sentences, words and morphemes answered, the presets set the rest.
     const after = await describe(files, { from: 'eaf', choices: answered('eaf') });
     expect(after.problems).toEqual([]);
     expect(after.choices.roles.value).toEqual({
-      ':utterance': ROLES.UTTERANCE,
-      ':utterance/wd:wd': ROLES.WORD,
-      ':utterance/wd:wd/mb:mb': ROLES.MORPHEME,
-      ':utterance/wd:wd/mb:mb/ge:ge': ROLES.MORPH_FIELD,
-      ':utterance/ft:ft': ROLES.SENTENCE_FIELD,
+      A: BECOMES.SENTENCES,
+      wd: BECOMES.WORDS,
+      mb: BECOMES.MORPHEMES,
+      ge: BECOMES.ON_MORPHEME,
+      ft: BECOMES.ON_SENTENCE,
     });
   });
 
   it('eaf: takes the file describe printed back with one value changed, the rest still null', async () => {
     const files = ALL().eaf;
     const described = await describe(files, { from: 'eaf' });
-    // A null given back is no answer: a tier under one not chosen stays
-    // null through the loop, never "off", and the refusal names it.
-    const back = changed(described, { roles: { ':utterance': ROLES.UTTERANCE } });
+    // A null given back is no answer: it stays null through the loop.
+    const back = changed(described, { roles: { A: BECOMES.SENTENCES } });
     const after = await describe(files, { from: 'eaf', choices: back });
-    const waiting = {
-      ':utterance': ROLES.UTTERANCE,
-      ':utterance/wd:wd': null,
-      ':utterance/wd:wd/mb:mb': null,
-      ':utterance/wd:wd/mb:mb/ge:ge': null,
-      ':utterance/ft:ft': ROLES.SENTENCE_FIELD,
-    };
+    const waiting = { A: BECOMES.SENTENCES, wd: null, mb: null, ge: null, ft: BECOMES.ON_SENTENCE };
     expect(after.choices.roles.value).toEqual(waiting);
-    expect(after.problems[0]).toContain('":utterance/wd:wd"');
+    expect(after.problems[0]).toContain('"wd"');
     const again = await describe(files, { from: 'eaf', choices: after.choices });
     expect(again.choices.roles.value).toEqual(waiting);
-    // The words and morphemes answered in that file: the gloss tier is the
-    // morphemes' field, as the files' structure sets it.
-    const done = changed(again, {
-      roles: { ':utterance/wd:wd': ROLES.WORD, ':utterance/wd:wd/mb:mb': ROLES.MORPHEME },
-    });
+    // The words and morphemes answered: the gloss tier is on every
+    // morpheme, as the presets set it.
+    const done = changed(again, { roles: { wd: BECOMES.WORDS, mb: BECOMES.MORPHEMES } });
     const last = await describe(files, { from: 'eaf', choices: done });
     expect(last.problems).toEqual([]);
-    expect(last.choices.roles.value[':utterance/wd:wd/mb:mb/ge:ge']).toBe(ROLES.MORPH_FIELD);
+    expect(last.choices.roles.value.ge).toBe(BECOMES.ON_MORPHEME);
     const out = await convert(files, { from: 'eaf', to: 'plaintext', choices: done });
     expect(textOf(out)).toMatch(/\S/);
   });
@@ -247,7 +227,7 @@ group('tiers nothing in the files sets', () => {
   it('srt: the cues are the sentences, with nothing to answer', async () => {
     const described = await describe(ALL().srt, { from: 'srt' });
     expect(described.problems).toEqual([]);
-    expect(Object.values(described.choices.roles.value)).toEqual([ROLES.UTTERANCE]);
+    expect(Object.values(described.choices.roles.value)).toEqual([BECOMES.SENTENCES]);
   });
 });
 
@@ -300,8 +280,8 @@ group('a changed answer does what the screen does with it', () => {
       from: 'eaf',
       to: 'elan',
       choices: answered('eaf', {
-        roles: { value: { ':utterance/ft:ft': ROLES.OFF } },
-        fieldNames: { value: { ':utterance/wd:wd/mb:mb/ge:ge': 'Gloss' } },
+        roles: { value: { ft: BECOMES.OUT } },
+        fieldNames: { value: { ge: 'Gloss' } },
       }),
     });
     const xml = textOf(out);
@@ -315,12 +295,12 @@ group('a changed answer does what the screen does with it', () => {
     const [first, second] = Object.keys(described.choices.roles.value);
     // Nothing is guessed: both tiers are top tiers and start not chosen.
     expect(described.choices.roles.value).toEqual({ [first]: null, [second]: null });
-    const picked = { roles: { value: { [second]: ROLES.UTTERANCE } } };
+    const picked = { roles: { value: { [second]: BECOMES.SENTENCES } } };
     const after = await describe(files, { from: 'textgrid', choices: picked });
     // The other tier is not set by the times: it waits.
-    expect(after.choices.roles.value).toEqual({ [first]: null, [second]: ROLES.UTTERANCE });
+    expect(after.choices.roles.value).toEqual({ [first]: null, [second]: BECOMES.SENTENCES });
     const both = {
-      roles: { value: { [first]: ROLES.SENTENCE_FIELD, [second]: ROLES.UTTERANCE } },
+      roles: { value: { [first]: BECOMES.ON_SENTENCE, [second]: BECOMES.SENTENCES } },
     };
     const done = await describe(files, { from: 'textgrid', choices: both });
     expect(done.problems).toEqual([]);
@@ -330,19 +310,14 @@ group('a changed answer does what the screen does with it', () => {
     expect(textOf(out)).toMatch(/The\s+fish\s+swim/);
   });
 
-  it('textgrid: each speaker read from a tier name is a choice by its name, answered false the names are read whole', async () => {
+  it('textgrid: a tier "name@X" is the tier "name" of speaker X, by the name rule alone', async () => {
     const [lake] = ALL().textgrid;
     const text = strFromU8(lake.bytes).replace('name = "translation"', 'name = "translation@en"');
     const files = [{ ...lake, bytes: strToU8(text) }];
     const described = await describe(files, { from: 'textgrid' });
-    expect(described.choices.speakerFromName.value).toEqual({ en: true });
-    const off = await describe(files, {
-      from: 'textgrid',
-      choices: { speakerFromName: { value: { en: false } } },
-    });
-    const labels = off.choices.roles.items.map((i) => i.label);
-    expect(labels).toContain('translation@en');
-    expect(labels).not.toContain('translation');
+    expect(described.choices.speakerFromName).toBeUndefined();
+    const item = described.choices.roles.items.find((i) => i.label === 'translation');
+    expect(item.about.speakers).toEqual(['en']);
   });
 
   it('textgrid: a tier two speakers’ sentences could hold needs no choice, the shortest sentence takes it (rule M)', async () => {
@@ -382,14 +357,14 @@ group('a changed answer does what the screen does with it', () => {
     const first = await describe(files, { from: 'textgrid' });
     const key = (label) => first.choices.roles.items.find((i) => i.label === label).key;
     const roles = {
-      value: { [key('utterance')]: ROLES.UTTERANCE, [key('laugh')]: ROLES.SENTENCE_FIELD },
+      value: { [key('utterance')]: BECOMES.SENTENCES, [key('laugh')]: BECOMES.ON_SENTENCE },
     };
     const done = await describe(files, { from: 'textgrid', choices: { roles } });
     expect(done.problems).toEqual([]);
     expect(done.choices.holder).toBeUndefined();
   });
 
-  it('eaf: a sentence tier of ids takes its text from the words when told to', async () => {
+  it('eaf: a sentence tier of ids is made of its words, its line kept as a field', async () => {
     const slot = (i, ms) => `<TIME_SLOT TIME_SLOT_ID="t${i}" TIME_VALUE="${ms}"/>`;
     const aligned = (id, a, b, v) =>
       `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="t${a}" TIME_SLOT_REF2="t${b}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
@@ -409,26 +384,14 @@ group('a changed answer does what the screen does with it', () => {
     ];
     const first = await describe(files, { from: 'eaf' });
     const [ref, wd] = Object.keys(first.choices.roles.value);
-    const roles = { roles: { value: { [ref]: ROLES.UTTERANCE, [wd]: ROLES.WORD } } };
-    const tiered = await describe(files, { from: 'eaf', choices: roles });
-    // Nothing guesses that the tier holds ids: its text is the tier's own
-    // until the answer says the words.
-    expect(tiered.choices.textFrom.value).toEqual({ [ref]: 'tier' });
-    expect(textOf(await convert(files, { from: 'eaf', to: 'plaintext', choices: roles }))).toMatch(
-      /k01/,
-    );
-    const given = { ...roles, textFrom: { value: { [ref]: 'words' } } };
-    const described = await describe(files, { from: 'eaf', choices: given });
-    expect(described.choices.textFrom.value).toEqual({ [ref]: 'words' });
+    const roles = { roles: { value: { [ref]: BECOMES.SENTENCES, [wd]: BECOMES.WORDS } } };
+    const described = await describe(files, { from: 'eaf', choices: roles });
+    expect(described.choices.textFrom).toBeUndefined();
     expect((await describe(files, { from: 'eaf', choices: described.choices })).choices).toEqual(
       described.choices,
     );
-    const words = await importWithoutServer(files, { from: 'eaf', choices: given });
-    // The words' own times, which Plaid does not keep, are all it says.
-    expect(words.notRead.flatMap((x) => x.details.map((d) => d.values.change.kind))).toEqual([
-      'wordTimes',
-    ]);
-    const out = await convert(files, { from: 'eaf', to: 'plaintext', choices: given });
+    // The words are not found in the line, so the sentence is made of them.
+    const out = await convert(files, { from: 'eaf', to: 'plaintext', choices: roles });
     expect(textOf(out)).toMatch(/ko\s+lotupa\s+seri/);
     // The ids are kept as a sentence field, named after their tier unless
     // fieldNames names it otherwise.
@@ -546,13 +509,11 @@ group('options in words', () => {
     // Not chosen first, then every role.
     expect(elan.roles.items[0].options.map((o) => o.value)).toEqual([
       null,
-      ...Object.values(ROLES),
+      ...Object.values(BECOMES),
     ]);
     expect(
-      formatMessage(
-        elan.roles.items[0].options.find((o) => o.value === ROLES.SENTENCE_FIELD).label,
-      ),
-    ).toBe('Sentence field');
+      formatMessage(elan.roles.items[0].options.find((o) => o.value === BECOMES.ON_SENTENCE).label),
+    ).toBe('On every sentence');
     // No answer for time alignment alone (the owner's ruling of 2026-12-20).
     expect(elan.roles.items[0].options.map((o) => o.value)).not.toContain('alignment');
   });

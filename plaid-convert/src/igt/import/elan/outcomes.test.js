@@ -590,7 +590,7 @@ describe('outcomes of every annotation', () => {
     expect(inOrder([w('b', 5), w('a', null)]).map((x) => x.id)).toEqual(['b', 'a']);
   });
 
-  it('sums the outcomes by name and file, and names the files with no sentence', () => {
+  it('sums the outcomes by name and file, and names the files with no tier set to Sentences', () => {
     const one = readEaf(eafXml([{ id: 'tx', anns: [['s1', 'a', 0, 1]] }]), 'one.eaf');
     const two = readEaf(eafXml([{ id: 'ft', anns: [['f1', 'b', 0, 1]] }]), 'two.eaf');
     const outs = outcomesOf([one, two], settingsOf({ tx: B.SENTENCES, ft: B.OUT }));
@@ -598,7 +598,7 @@ describe('outcomes of every annotation', () => {
     expect([all.annotations, all.imported, all.lost]).toEqual([2, 1, 1]);
     expect(byName.get('ft').why).toEqual({ leftOut: 1 });
     expect(byFile.get('one.eaf').to).toEqual({ sentence: 1 });
-    expect(filesWithoutSentences([one, two], outs)).toEqual(['two.eaf']);
+    expect(filesWithoutSentences([one, two], settingsOf({ tx: B.SENTENCES }))).toEqual(['two.eaf']);
   });
 });
 

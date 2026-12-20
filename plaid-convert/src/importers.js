@@ -50,23 +50,12 @@ import {
   RECORD_MEDIA_NAME_BY_DEFAULT,
   partitionPicked,
   readAnnotationFile,
-  sessionBuild,
-  sessionProblems,
-  TEXT_FROM,
 } from './igt/import/elan/session.js';
-import {
-  addFiles,
-  BECOMES,
-  rolesOf,
-  rowsOf,
-  setRoles,
-  setSpeakerFromName,
-  speakersFromNames,
-  setTextFrom,
-  startTable,
-  tableSession,
-} from './igt/import/elan/table.js';
-import { ROLES } from './igt/import/elan/schema.js';
+import { BECOMES, KIND, tierName, withPresets } from './igt/import/elan/settings.js';
+import { LOST } from './igt/import/elan/outcomes.js';
+import { countsOf, filesWithoutSentences } from './igt/import/elan/counts.js';
+import { buildFromOutcomes } from './igt/import/elan/writeDocuments.js';
+import { stereotypeOf } from './igt/import/elan/readEaf.js';
 import {
   headerPropertiesOf,
   matchMediaFiles,
@@ -324,19 +313,6 @@ const COLUMN_SCOPE_LABELS = {
   Orthography: message('Orthography'),
 };
 
-const ROLE_LABELS = {
-  [ROLES.OFF]: message('Don’t import'),
-  [ROLES.UTTERANCE]: message('Sentences'),
-  [ROLES.WORD]: message('Words'),
-  [ROLES.MORPHEME]: message('Morphemes'),
-  [ROLES.MORPH_TYPE]: message('Morpheme type'),
-  [ROLES.SENTENCE_FIELD]: message('Sentence field'),
-  [ROLES.WORD_FIELD]: message('Word field'),
-  [ROLES.MORPH_FIELD]: message('Morpheme field'),
-  [ROLES.ORTHOGRAPHY]: message('Orthography'),
-  [ROLES.DOCUMENT_FIELD]: message('Document field'),
-};
-
 // A lexicon table's three policies share their values ('skip' is each's).
 // "Expand" is the dialog's word for filling an entry's blanks.
 const STRATEGY_LABELS = {
@@ -464,7 +440,7 @@ function reviewCldf(source, answers, { mint }) {
 }
 
 // ---------------------------------------------------------------------------
-// ELAN, TextGrid and subtitles (elan/ElanImport.jsx, import/elan/table.js)
+// ELAN, TextGrid and subtitles (elan/ElanImport.jsx, import/elan/outcomes.js)
 
 async function readElan(files) {
   // readSource has seen at least one annotation file among them.
@@ -474,140 +450,143 @@ async function readElan(files) {
   return { parsed, media };
 }
 
+// The labels of the twelve settings, as the screen names them.
+const BECOMES_LABELS = {
+  [BECOMES.SENTENCES]: message('Sentences'),
+  [BECOMES.WORDS]: message('Words'),
+  [BECOMES.MORPHEMES]: message('Morphemes'),
+  [BECOMES.GLOSSES]: message('Glosses'),
+  [BECOMES.ENTRY]: message('Once per vocabulary entry'),
+  [BECOMES.ON_MORPHEME]: message('On every morpheme'),
+  [BECOMES.ON_WORD]: message('On every word'),
+  [BECOMES.ON_SENTENCE]: message('On every sentence'),
+  [BECOMES.SPELLING]: message('Orthography'),
+  [BECOMES.MORPH_TYPE]: message('Morpheme type'),
+  [BECOMES.ON_DOCUMENT]: message('On the document'),
+  [BECOMES.OUT]: message('Leave out'),
+};
+
+// What each tier name holds across the files: how many files, values and
+// speakers, and each kind of tier it is (its stereotype and parent's name).
+function tierNamesOf(files) {
+  const names = new Map();
+  for (const file of files) {
+    const byId = new Map(file.tiers.map((t) => [t.id, t]));
+    for (const tier of file.tiers) {
+      const { name, speaker } = tierName(tier);
+      if (!names.has(name))
+        names.set(name, {
+          files: new Set(),
+          annotations: 0,
+          filled: 0,
+          speakers: new Set(),
+          kinds: [],
+        });
+      const n = names.get(name);
+      n.files.add(file.fileName);
+      n.annotations += tier.annotations.length;
+      n.filled += tier.annotations.filter((a) => String(a.value ?? '').trim()).length;
+      if (speaker) n.speakers.add(speaker);
+      const parentTier = tier.parentRef ? byId.get(tier.parentRef) : null;
+      const kind = {
+        stereotype: parentTier ? stereotypeOf(file, tier) : null,
+        parent: parentTier ? tierName(parentTier).name : null,
+      };
+      const same = n.kinds.find(
+        (k) => k.stereotype === kind.stereotype && k.parent === kind.parent,
+      );
+      if (same) same.files += 1;
+      else n.kinds.push({ ...kind, files: 1 });
+    }
+  }
+  return names;
+}
+
 function reviewElan(source, answers, { mint }) {
-  let t = addFiles(startTable(), source.parsed);
+  const files = source.parsed;
   const problems = [];
   const notes = [];
   const name = answers.take('name', nameChoice(ELAN_PROJECT_NAME));
-  // Each speaker read from the text after "@" in a tier name ("f0@100Hz",
-  // "text@en"), as the line on screen lists them: answered false, every
-  // tier with that ending is read by its whole name, of no speaker.
-  const fromNames = speakersFromNames(t);
-  if (fromNames.length) {
-    const fromName = answers.take('speakerFromName', {
-      type: 'each',
-      label: message('Speaker from the text after "@" in tier names'),
-      items: fromNames.map(({ speaker }) => ({
-        key: speaker,
-        label: speaker,
-        options: [
-          { value: true, label: message('A speaker') },
-          { value: false, label: message('Part of the name') },
-        ],
-      })),
-      value: Object.fromEntries(fromNames.map((x) => [x.speaker, true])),
-    });
-    for (const { speaker } of fromNames) {
-      if (fromName[speaker] === false) t = setSpeakerFromName(t, speaker, false);
-    }
-  }
-
-  // The rows as first read: the roles and names are given by their keys.
-  const first = rowsOf(t);
-  const total = t.session.files.length;
-  // A row in some files only names them, and a row that holds its tier in
-  // some files while other rows hold it in others names those rows.
-  const items = first.map(({ key, label, row: n }) => ({
+  const names = tierNamesOf(files);
+  const items = [...names].map(([key, n]) => ({
     key,
-    label,
+    label: key,
     about: {
-      parent: n.parentKey ?? null,
-      stereotype: n.stereotype ?? null,
-      annotations: n.annotationCount,
-      filled: n.filledCount,
-      participants: n.participants,
-      fileCount: n.fileCount ?? null,
-      ...(n.files.length < total ? { files: n.files } : {}),
-      ...(n.otherCount ? { others: n.others, otherCount: n.otherCount } : {}),
+      // The kind of tier it is in most files, then every kind.
+      parent: n.kinds[0].parent,
+      stereotype: n.kinds[0].stereotype,
+      kinds: n.kinds,
+      annotations: n.annotations,
+      filled: n.filled,
+      speakers: [...n.speakers],
+      fileCount: n.files.size,
     },
   }));
-  // The field a sentence tier keeps its values in when its text is from its
-  // words: its tier's name, unless answered.
-  const sentenceNames = {};
-  const fieldNames = () => ({ ...t.session.fieldNames, ...sentenceNames });
-  const namesNow = () =>
-    Object.fromEntries(rowsOf(t).map((r) => [r.key, r.name ?? fieldNames()[r.key] ?? null]));
-  // Each tier's value is what the files' structure sets it to, null where
-  // it says nothing (table.js structuralOf): nothing is suggested, and the
-  // import waits for every tier not chosen.
+  // Every tier name has one setting for all the files. A name given none is
+  // preset where the files say what it is, else not chosen.
   const roles = answers.given('roles', {
     type: 'each',
-    label: message('What each tier becomes'),
+    label: message('What each tier becomes, by tier name'),
     items: items.map((r) => ({
       ...r,
       options: [
         { value: null, label: message('Not chosen') },
-        ...Object.values(ROLES).map((v) => ({ value: v, label: ROLE_LABELS[v] })),
+        ...Object.values(BECOMES).map((v) => ({ value: v, label: BECOMES_LABELS[v] })),
       ],
     })),
-    value: rolesOf(t),
   });
-  const names = answers.given('fieldNames', {
+  const fieldNames = answers.given('fieldNames', {
     type: 'each',
-    label: message(
-      'The field or orthography each tier becomes, and the field a sentence tier keeps its values in when its text is from its words',
-    ),
+    label: message('The field or orthography each tier fills, by tier name'),
     items: items.map(({ key, label }) => ({ key, label })),
-    value: namesNow(),
     name: true,
   });
-  // Not chosen is no answer.
-  try {
-    t = setRoles(t, roles, names);
-  } catch (e) {
-    throw new ChoiceError(`Choice "roles": ${e.message}`);
+  const chosen = new Map();
+  for (const [key, becomes] of Object.entries(roles)) {
+    if (becomes != null) chosen.set(key, { becomes, field: fieldNames[key]?.trim() || key });
   }
-  for (const r of rowsOf(t)) {
-    if (r.becomes === BECOMES.SENTENCES && names[r.key] != null)
-      sentenceNames[r.key] = names[r.key];
-  }
-  const settled = rolesOf(t);
-  answers.settle('roles', settled);
-  answers.settle('fieldNames', namesNow());
-  // Every tier still not chosen, named, and how to choose it.
-  const open = Object.keys(settled).filter((k) => settled[k] == null);
+  const preset = withPresets(files, chosen);
+  const settings = new Map(
+    [...preset].map(([key, s]) => [
+      key,
+      fieldNames[key]?.trim() ? { ...s, field: fieldNames[key].trim() } : s,
+    ]),
+  );
+  // A setting with a field of its own name: every field but Glosses, which
+  // fill the gloss field, and Sentences, whose line is kept in it where the
+  // sentence is made of its words.
+  const named = (s) =>
+    s?.becomes === BECOMES.SENTENCES ||
+    (s && s.becomes !== BECOMES.GLOSSES && /Field$|^document$/.test(KIND[s.becomes]?.to ?? ''));
+  answers.settle(
+    'roles',
+    Object.fromEntries(items.map(({ key }) => [key, settings.get(key)?.becomes ?? null])),
+  );
+  answers.settle(
+    'fieldNames',
+    Object.fromEntries(
+      items
+        .filter(({ key }) => named(settings.get(key)))
+        .map(({ key }) => [key, settings.get(key).field || key]),
+    ),
+  );
+  const open = items.filter(({ key }) => !settings.has(key)).map(({ key }) => key);
   if (open.length) {
-    const named = rowsOf(t).filter((r) => open.includes(r.key));
     problems.push(
-      `Choose what each of these tiers becomes, as choice "roles" by tier key, {"roles": {"value": {"<tier key>": "<role>"}}}, the role one of ${Object.values(
-        ROLES,
+      `Choose what each of these tiers becomes, as choice "roles" by tier name, {"roles": {"value": {"<tier name>": "<setting>"}}}, the setting one of ${Object.values(
+        BECOMES,
       )
         .map((v) => JSON.stringify(v))
-        .join(
-          ', ',
-        )}. A tier under one given the sentences may then be set by the files' structure. Not chosen:\n${named.map((r) => `  ${JSON.stringify(r.label)} (${JSON.stringify(r.key)})`).join('\n')}`,
+        .join(', ')}. Not chosen:\n${open.map((k) => `  ${JSON.stringify(k)}`).join('\n')}`,
     );
   }
-  // Where the text of each tier set to the sentences comes from: its own
-  // annotations, or its words joined. The fixed rule takes the words only in
-  // a file whose annotations of the tier are all blank.
-  const textFromSpec = (values) => ({
-    type: 'each',
-    label: message('Where the text of each sentence tier comes from'),
-    items: rowsOf(t)
-      .filter((r) => r.becomes === BECOMES.SENTENCES)
-      .map((r) => ({
-        key: r.key,
-        label: r.label,
-        options: [
-          { value: TEXT_FROM.TIER, label: message('Text from this tier if it holds the words') },
-          { value: TEXT_FROM.WORDS, label: message('Text from the words') },
-        ],
-      })),
-    value: values,
-  });
-  const textFrom = answers.given('textFrom', textFromSpec({}));
-  for (const [key, from] of Object.entries(textFrom)) t = setTextFrom(t, key, from);
-  const made = tableSession(t);
-  const s = { ...made, fieldNames: { ...made.fieldNames, ...sentenceNames } };
-  problems.push(...sessionProblems(s));
 
   const recordMediaName = answers.take('recordMediaName', {
     type: 'bool',
     label: message('Record each recording’s file name in its document'),
     value: RECORD_MEDIA_NAME_BY_DEFAULT,
   });
-  const properties = headerPropertiesOf(source.parsed);
+  const properties = headerPropertiesOf(files);
   const keepProperties = properties.length
     ? answers.take('keepProperties', {
         type: 'bool',
@@ -621,7 +600,7 @@ function reviewElan(source, answers, { mint }) {
   // Several recordings of one file are mixed into one in the browser
   // (OfflineAudioContext), which a converter has not: one of them is kept, or
   // none.
-  const media = matchMediaFiles(s.files ?? [], source.media);
+  const media = matchMediaFiles(files, source.media);
   const several = [...media.tracks].filter(([, tracks]) =>
     mixesTracks(tracks.filter((t) => t.file)),
   );
@@ -659,33 +638,50 @@ function reviewElan(source, answers, { mint }) {
     notes.push(`No file names these recordings: ${media.unmatched.map((f) => f.name).join(', ')}`);
   }
 
-  const build = problems.length
-    ? null
-    : sessionBuild(s, { media, recordMediaName, keepProperties });
-  answers.settle(
-    'textFrom',
-    Object.fromEntries(
-      textFromSpec({}).items.map(({ key }) => [
-        key,
-        build?.textFrom[key]?.value ?? s.textFrom[key] ?? TEXT_FROM.TIER,
-      ]),
-    ),
-  );
-  // The tiers given no role, by their values, as the review screen counts them.
-  const skipped = build?.stats.skipped ?? [];
-  const replaced = build?.stats.keptReplaced ?? { values: 0, fields: [] };
+  const without = open.length ? [] : filesWithoutSentences(files, settings);
+  if (without.length)
+    problems.push(
+      `No sentences in these files, since none of their tiers is set to Sentences: ${without.join(', ')}`,
+    );
+  // What every annotation becomes, and the documents written from that.
+  const build =
+    open.length || without.length
+      ? null
+      : buildFromOutcomes(files, settings, {
+          mediaByFile: media.byFile,
+          mediaTracks: media.tracks,
+          recordMediaName,
+          keepProperties,
+        });
+  // The values not read, by tier name: those left out, and those in no
+  // sentence, word or morpheme with their reasons.
+  const { byName } = build ? countsOf(build.outcomes) : { byName: new Map() };
+  const off = [...byName].filter(([, c]) => c.why.leftOut || c.why.notChosen);
+  const lost = [...byName].filter(([, c]) => [...LOST].some((why) => c.why[why]));
   const notRead = counted([
     {
       id: 'tiersOff',
-      count: skipped.reduce((n, t) => n + t.values, 0),
-      tiers: skipped.length,
-      // Each tier by name, as Changes on import names them.
-      names: skipped.map((t) => t.label).join(', '),
-      details: skipped.map((t) => ({ label: t.label, count: t.values })),
+      count: off.reduce((n, [, c]) => n + (c.why.leftOut ?? 0) + (c.why.notChosen ?? 0), 0),
+      tiers: off.length,
+      names: off.map(([key]) => key).join(', '),
+      details: off.map(([key, c]) => ({
+        label: key,
+        count: (c.why.leftOut ?? 0) + (c.why.notChosen ?? 0),
+      })),
     },
-    // A sentence tier's value kept as a field that a field tier of the same
-    // name has a value for too: the field tier's is imported.
-    { id: 'keptReplaced', count: replaced.values, fields: replaced.fields.length },
+    {
+      id: 'notPlaced',
+      count: lost.reduce(
+        (n, [, c]) => n + [...LOST].reduce((m, why) => m + (c.why[why] ?? 0), 0),
+        0,
+      ),
+      tiers: lost.length,
+      names: lost.map(([key]) => key).join(', '),
+      details: lost.map(([key, c]) => ({
+        label: key,
+        count: [...LOST].reduce((m, why) => m + (c.why[why] ?? 0), 0),
+      })),
+    },
   ]);
   // What the import makes, with nothing written: the converter exports it as
   // it stands, and `send` is what sends it to a server.

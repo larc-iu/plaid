@@ -256,8 +256,8 @@ describe('buildTextGrid', () => {
       });
       const roles = review.choices.roles;
       const item = roles.items.find((i) => i.label === 'Translation [en]');
-      expect(item.about.participants ?? []).toEqual(speaker ? [speaker] : []);
-      expect(roles.value[item.key]).toBe('sentenceField');
+      expect(item.about.speakers).toEqual(speaker ? [speaker] : []);
+      expect(roles.value[item.key]).toBe('onSentence');
       expect(JSON.stringify(reads)).toContain('Translation [en]');
       expect(JSON.stringify(reads)).toContain('dogs run');
     });

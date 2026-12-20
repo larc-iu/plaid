@@ -203,16 +203,12 @@ export function readBackFiles(to, files) {
 export async function readBackChoices(from, files, choices, mint) {
   if (from === 'textgrid') {
     const { roles } = (await describe(files, { from, choices, mint })).choices;
-    const seen = new Map();
     const answers = {};
-    for (const i of roles.items) {
-      const speaker = (i.about.participants ?? []).join('\u0000');
-      const n = seen.get(speaker) ?? 0;
-      seen.set(speaker, n + 1);
+    for (const [n, i] of roles.items.entries()) {
       if (roles.value[i.key] != null) continue;
       // An empty tier can only be left out (or be the sentences).
-      const full = !!i.about.annotations;
-      answers[i.key] = n === 0 ? 'utterance' : !full || n === 1 ? 'off' : 'sentenceField';
+      answers[i.key] =
+        n === 0 ? 'sentences' : !i.about.annotations || n === 1 ? 'out' : 'onSentence';
     }
     return { ...choices, roles: { value: { ...choices.roles?.value, ...answers } } };
   }
@@ -228,28 +224,28 @@ export async function readBackChoices(from, files, choices, mint) {
       roles: { value: { ...given.roles?.value, ...Object.fromEntries(answers) } },
     };
   };
-  const FIELD_OF = { utterance: 'sentenceField', word: 'wordField', morpheme: 'morphField' };
+  const FIELD_OF = { sentences: 'onSentence', words: 'onWord', morphemes: 'onMorpheme' };
   // A top tier with no annotations starts left out (a document with no
   // sentences): it is the sentences too.
   let given = await answer(choices, (i, role) =>
-    i.about.parent == null && (role == null || (role === 'off' && !i.about.annotations))
-      ? 'utterance'
+    i.about.parent == null && (role == null || (role === 'out' && !i.about.annotations))
+      ? 'sentences'
       : null,
   );
   given = await answer(given, (i, role, parent) =>
-    role == null && i.about.stereotype === 'Included_In' && parent === 'utterance' ? 'off' : null,
+    role == null && i.about.stereotype === 'Included_In' && parent === 'sentences' ? 'out' : null,
   );
   // Our export's words divide the sentences and its morphemes the words:
   // nothing presets them, so the read-back answers them.
   const divides = (i) => /Subdivision$/.test(i.about.stereotype ?? '');
   given = await answer(given, (i, role, parent) =>
-    role == null && divides(i) && parent === 'utterance' ? 'word' : null,
+    role == null && divides(i) && parent === 'sentences' ? 'words' : null,
   );
   given = await answer(given, (i, role, parent) =>
-    role == null && divides(i) && parent === 'word' ? 'morpheme' : null,
+    role == null && divides(i) && parent === 'words' ? 'morphemes' : null,
   );
   return answer(given, (i, role, parent) =>
-    role === 'off' && i.about.stereotype === 'Symbolic_Association' && !i.about.annotations
+    role === 'out' && i.about.stereotype === 'Symbolic_Association' && !i.about.annotations
       ? (FIELD_OF[parent] ?? null)
       : null,
   );

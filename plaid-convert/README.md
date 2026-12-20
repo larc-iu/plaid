@@ -79,7 +79,11 @@ choices.name.value = 'Story';
 // Nothing in an ELAN file says which tiers hold the sentences, the words and
 // the morphemes: here, the first three.
 const [s, w, m] = choices.roles.items;
-Object.assign(choices.roles.value, { [s.key]: 'utterance', [w.key]: 'word', [m.key]: 'morpheme' });
+Object.assign(choices.roles.value, {
+  [s.key]: 'sentences',
+  [w.key]: 'words',
+  [m.key]: 'morphemes',
+});
 const { files, warnings, losses } = await convert(inputs, { from: 'eaf', to: 'flextext', choices });
 for (const f of files) await writeFile(f.name, f.bytes);
 console.log(warnings, losses.targets[0].sentence);
@@ -103,8 +107,8 @@ plaid-convert losses eaf story.eaf story.wav --choices choices.json
 ```
 
 Before the conversion, change in `choices.json` the `null` of the tier
-that holds the sentences, under `roles`, to `"utterance"`, and those of the
-words and the morphemes to `"word"` and `"morpheme"`. Without them the
+that holds the sentences, under `roles`, to `"sentences"`, and those of the
+words and the morphemes to `"words"` and `"morphemes"`. Without them the
 conversion stops and names each tier still to choose.
 
 `describe` prints the choices the import offers, each with the value it
@@ -152,9 +156,9 @@ document.getElementById('files').addEventListener('change', async (e) => {
   // and the morphemes: here, the first three.
   const [s, w, m] = choices.roles.items;
   Object.assign(choices.roles.value, {
-    [s.key]: 'utterance',
-    [w.key]: 'word',
-    [m.key]: 'morpheme',
+    [s.key]: 'sentences',
+    [w.key]: 'words',
+    [m.key]: 'morphemes',
   });
   const { files } = await convertInWorker(e.target.files, {
     from: 'eaf',
@@ -216,93 +220,53 @@ import uses as it stands. `problems` are what refuses the import as it
 stands, and `targets` the output formats that can take it.
 
 The ELAN, TextGrid and subtitle imports ask `roles` and `fieldNames` once
-for all the files, one item a tier. Nothing in the files is guessed. A
-tier's `roles` value is null, not chosen, unless what the files state sets
-it: a tier with no annotations, or under a tier left out, is left out
-(`"off"`), a subtitle file's cues are the sentences, and a one-to-one tier
-(Symbolic_Association) under a tier given the sentences, the words or the
-morphemes is a field of it. Every other tier, the words and morphemes
-included and every top tier of an ELAN file or a TextGrid among them, waits
-for an answer: its options are null and every role. While any
-tier is not chosen, `problems` holds one line naming each such tier with its
-key and saying how to answer, as `{"roles": {"value": {":utterance":
-"utterance"}}}`, and `convert` refuses with that line. There is no default.
-A tier answered for the sentences, words or morphemes then sets the
-one-to-one tiers under it as fields. A TextGrid states no tree, so each of its tiers is a top tier, and an
-.eaf's top tiers state none between them: for both,
-what a tier may be follows from the answers given for the others, by
-times alone and per speaker. Such an answer holds where it fits at least one
-tier of the row: the row's tiers it does not fit are left out and counted
-in the losses, and a tier of no speaker may lie inside a tier of any speaker. Once a tier is answered `"utterance"`, a tier
-whose every interval lies inside its intervals may be `"word"`, and one on
-its very intervals `"sentenceField"`. Once one is `"word"`, a tier inside
-its intervals may be `"morpheme"` and one on them `"wordField"` or `"orthography"`, and once one is `"morpheme"`, a tier on
-its intervals `"morphField"`, `"morphType"` or the glosses. The sentences
-are set first, then the words, then the morphemes, whatever the order of
-the answers. A refusal says what the tier can be given the other answers.
-Nothing is set by times alone.
-An annotation goes to a sentence by these rules, in order, and there is
-nothing more to answer. On the very times of a sentence, it goes to that
-one, its own speaker's first, else any speaker's. Over the middles of two
-or more sentences, of its own speaker where it has a tier answered
-`"utterance"`, else of every such tier together, it is in none and counted.
-Otherwise, of a speaker with sentences in the file, it goes only to that
-speaker's sentence holding its middle, else to none. Of no speaker, or of a
-speaker with none, it goes to the shortest sentence holding it, else to the
-one that starts first. An
-empty annotation counts only on a tier with no text at all, or on one
-whose `textFrom` is `"words"`, and a sentence field's value goes only to a
-sentence imported. The same holds for the words and the morphemes, tier by
-tier. The words of a sentence are in the order of their times, whichever
-tier they come from, and at one time in the order of their tiers in the
-file. Two tiers on the very times of each other cannot both be answered
-`"utterance"`: the answer is refused, naming both. A
-tier answered `"documentField"` gives one field of the document holding
-every value of the tier in time order, one a line. A sentence has one time range,
-its own annotation's times: no tier cuts it into pieces, and the times of
-words, morphemes and other tiers are not kept, counted in the losses. There
-is no answer for time alignment alone: `"alignment"` is refused as any
-unknown answer is.
+for all the files, one item a tier name, keyed by the name. One fixed rule
+gives the name: a tier named `base@speaker`, split at the last "@" with
+both parts non-empty, is the tier `base` of speaker `speaker`, unless an
+ELAN file declares another `PARTICIPANT` for it. Then the name is the whole
+id. Any other tier's name is its id as written. So the tiers of two
+speakers are one item, and a tier of one name is one item in every file,
+whatever its parent or type there. An item's `about` says in how many files
+it is (`fileCount`), how many annotations it has, its speakers, and each
+kind of tier it is (`kinds`: its type and its parent's name, with a count
+of files).
 
-One fixed rule of names holds in ELAN and TextGrid files alike: a tier
-named `base@speaker`, split at the last "@" with both parts non-empty, is
-the tier `base` of speaker `speaker`. Its rows, field names and joining go
-by `base`, so the tiers of two speakers are one item. In an ELAN file a
-`PARTICIPANT` the file declares is the speaker when it differs. No other
-separator is read. A field is named after its tier's name less its
-speaker, and a tier our own export named keeps its field's name. A
-TextGrid has no place to say a tier is a field, so our TextGrid export
+A `roles` value is one of 12 settings: `"sentences"`, `"words"`,
+`"morphemes"`, `"glosses"`, `"entry"`, `"onMorpheme"`, `"onWord"`,
+`"onSentence"`, `"spelling"`, `"morphType"`, `"onDocument"` and `"out"`.
+Every item offers all 12. Nothing in the files is guessed. A value is null,
+not chosen, unless a preset sets it: a name with no annotation in any file,
+or whose tiers all hang under names left out, is `"out"`, a subtitle file's
+cues are `"sentences"`, and a name whose tiers are all one-to-one
+(Symbolic_Association) under names of one level is a field on that level.
+While any item is not chosen, `problems` holds one line naming each such
+tier and saying how to answer, as `{"roles": {"value": {"tx":
+"sentences"}}}`, and `convert` refuses with that line. A key that is not a
+tier name is refused, and the refusal lists the names.
+
+`fieldNames` names the field each field setting fills, the tier's name until
+given. Glosses fill the gloss field. A tier set to `"sentences"` keeps its
+line in the field it names where the sentence is made of its words.
+
+Every annotation then has exactly one outcome. A value set to a field or to
+words or morphemes climbs its ELAN links to the first sentence, word or
+morpheme of the level it needs. Where its links reach none, it goes by its
+own times: on the very times of a unit, to that unit, else over the middles
+of two units, to none, else to the shortest unit holding its middle. A unit
+holds the instants after its start up to and including its end. A
+speaker's value goes only to that speaker's units where the speaker has
+some. A value with no times of its own whose links reach no unit is not
+imported. A sentence keeps its typed line where its words are found in it,
+else it is made of its words, the line kept as a field. A sentence with no
+words from a word tier gets its words from its text. A value too long for
+a field is not imported. Each value not imported is counted with its
+reason in the loss report (`notRead`, `notPlaced`), as are the tiers left
+out (`tiersOff`). The one refusal: a file none of whose tiers is set to
+`"sentences"`.
+
+A TextGrid has no place to say a tier is a field, so our TextGrid export
 writes a field's "@" as brackets: the field `Gloss@en` is the tier
 `Gloss [en]`, and comes back as the field `Gloss [en]`.
-
-Where files differ there are more items. Tiers of one name and type under
-the same parent row are one item, and any other tier is an item of its own,
-so a tier at two places, or of two types, is an item for each, and a tier
-under such an item is an item under it. An item says in `about.fileCount`
-how many files have it, and one in only some files names them in
-`about.files`. `about.others` lists up to twenty items of the same name
-elsewhere, and `about.otherCount` counts them all. An item is keyed by its
-tier's place in the tree. Where two or more items share a place, every one
-of them is keyed by the place and its number there, as `Paragraph:default
-(1)` and `Paragraph:default (2)`, and none by the place alone. Tree shapes
-with equally many files are read in the order of their first file name, so
-the keys do not depend on the order the files are given in. An answer given
-to an item holds as files are added or removed while its key is there. A key
-that is gone is refused, so an answer saved with a bare key is refused once
-its place has several items.
-
-Where a sentence item has words below it, `textFrom` asks, for each such
-item, whether its text is the tier's own values (`"tier"`) or its words
-joined as FLEx joins a phrase (`"words"`). Left out, a sentence takes the
-words only in a file whose values of the tier are all blank, and where the
-words of a sentence are not all found in its own value, that sentence takes
-its words. With the words, the tier's own values are kept as a sentence
-field, which `fieldNames` names for the sentence item as it names a field
-item's. A sentence with no words takes its own value as its text, with no
-words and no field. The kept field is the same field as a sentence field
-item of that name. Where both have a value in one sentence, the field item's
-is imported, and the sentence item's values so lost are counted in
-`notRead` (`keptReplaced`).
 
 `convert(files, {from, to, choices})` takes the choices back, any `value`
 changed, as `{id: {value}}` or as the whole `choices` that `describe` gave.
