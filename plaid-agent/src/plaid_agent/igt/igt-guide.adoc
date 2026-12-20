@@ -2122,7 +2122,11 @@ The files' header properties, such as an author or a font setting, become docume
 
 **In ELAN** draws the files as ELAN shows them, grouped by tier pattern, with the line "Files have been grouped by tier pattern. Review each tier pattern and assign every tier to a destination in Plaid." Files of one pattern alone show "Assign every tier to a destination in Plaid." instead.
 Files have one tier pattern when they have the same tiers, of the same types, under the same parent tiers. Each pattern has a tab, the pattern of the most files first, such as **Pattern 1** with "12 files" and "3 unassigned", or **Done** once each of its tiers is assigned. The screen opens on the first pattern with tiers unassigned. The tab is in the page's address, so a link opens the same pattern. Files of one pattern alone show its drawing with no tabs.
-When the last tier of a pattern is assigned, a button at its foot, such as **Go to pattern 2**, goes to the next pattern with tiers unassigned. With none left, the **Import** card is what remains.
+A button at the foot of each pattern leads on.
+While the pattern has tiers unassigned, it sets exactly those tiers to **Leave out** and goes to the next pattern with tiers unassigned, such as **Leave out 3 unassigned, go to pattern 2**, or with no other pattern left, only leaves them out, such as **Leave out 3 unassigned**.
+A tier of the same name and type under the same tiers in another pattern is the same tier, so it is left out there too. No other tier changes.
+The button is off until some tier is **Sentences**, and a line beside it says so.
+When each tier of the pattern is assigned, the button, such as **Go to pattern 2**, goes to the next pattern with tiers unassigned. With none left, there is no button and the **Import** card is what remains.
 A drawing shows one file of its pattern, picked by name in the **File** menu: the tier names down the side, indented under their parent tiers, and the annotations of one sentence in their order. The arrows step through the sentences. Before a tier is set to **Sentences**, the file's top tiers give the sentences drawn.
 A value the import does not take is dimmed, with the reason in its tooltip, and dashed where it is lost.
 
@@ -2149,7 +2153,6 @@ The import sets only what the files' structure states, never from a tier's name 
 Tiers the import leaves out by the files' structure fold into one line at the foot of each drawing, with their number and the reasons. The line opens to show them in place, each with its menu.
 Every other tier starts unassigned: its menu reads **Assign**, with a grey mark, and **Import** waits until each is assigned.
 The **Import** card counts the tiers unassigned in all the patterns, such as "2 tiers unassigned", and the count opens the first pattern with one and takes the focus to its first tier unassigned. Assigning one moves the focus to the next one unassigned below it.
-**Leave out the rest** sets every tier unassigned to **Leave out**, once a tier is **Sentences**.
 
 [cols="1,3"]
 |===

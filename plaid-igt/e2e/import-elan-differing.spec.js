@@ -244,10 +244,15 @@ test('two kinds of file that differ under the words each get their own morphemes
   await becomes(page, 'mb').selectOption('morphemes');
   await expect(becomes(page, 'gl')).toHaveValue('onMorpheme');
   // ph is under the words in one and under the morphemes in the other: two
-  // tiers, both left out in one step.
-  await page.getByRole('button', { name: 'Leave out the rest' }).click();
+  // tiers, each left out at the foot of its own pattern. The button leaves
+  // out this pattern's tiers and goes to the next pattern open.
+  await page.getByRole('button', { name: /^Leave out \d+ unassigned, go to pattern 1$/ }).click();
+  await expect(structureTab(page, 1)).toHaveAttribute('aria-selected', 'true');
+  await expect(becomes(page, 'ph')).toHaveValue('');
+  await page.getByRole('button', { name: /^Leave out \d+ unassigned$/ }).click();
   await expect(becomes(page, 'ph')).toHaveValue('out');
-  await toStructure(page, 1);
+  await expect(page.locator('[data-leave-out]')).toHaveCount(0);
+  await toStructure(page, 2);
   await expect(becomes(page, 'ph')).toHaveValue('out');
   await importAll(page, 2);
   const client = makeClient();
@@ -326,7 +331,8 @@ test('a setting made in one tab shows in every tab, in the counts and in each In
   await expect(two.getByRole('region', { name: 'In Plaid' }).getByText('amigos')).toBeVisible();
   // The one-to-one w is a field of the sentences by the presets, the w
   // that divides them is unassigned.
-  await expect(page.getByText('1 tier unassigned.')).toBeVisible();
+  await expect(page.getByRole('button', { name: '1 tier unassigned', exact: true })).toBeVisible();
+  await expect(page.locator('[data-leave-out]')).toHaveCount(0);
   // Done here, the tab offers the next structure with tiers unassigned.
   await page.locator('[data-next-structure]').click();
   await expect(structureTab(page, 1)).toHaveAttribute('aria-selected', 'true');
@@ -353,7 +359,7 @@ test('a setting made in one tab shows in every tab, in the counts and in each In
   await expect(
     three.getByRole('region', { name: 'In Plaid' }).getByText('hello friends'),
   ).toBeVisible();
-  await expect(page.getByText(/ unassigned\./)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /tiers? unassigned$/ })).toHaveCount(0);
 });
 
 test('In Plaid folds to its title line and opens again', async ({ page }) => {

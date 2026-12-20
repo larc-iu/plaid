@@ -46,6 +46,10 @@ import { useRecordingConversion } from './useRecordingConversion';
 import { elanCounts } from '@/import/elan/preview.js';
 
 const CARD = 'rounded-lg border bg-card p-4';
+/** The keys of structure `st` with no setting in `settings`. */
+const unsetKeys = (st, settings) =>
+  new Set(st.files.flatMap((f) => [...tierKeys(f).values()].filter((k) => !settings.has(k))));
+
 const NO_VIEW = Object.freeze({ file: null, index: null, mark: null });
 
 /** The project's fields, read once: the names a field's box offers. */
@@ -148,13 +152,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   // How many tiers of each structure are not chosen yet: a tier set in one
   // structure is set in every structure that has it.
   const left = useMemo(
-    () =>
-      structures.map(
-        (st) =>
-          new Set(
-            st.files.flatMap((f) => [...tierKeys(f).values()].filter((k) => !tbl.settings.has(k))),
-          ).size,
-      ),
+    () => structures.map((st) => unsetKeys(st, tbl.settings).size),
     [structures, tbl.settings],
   );
   // The structure shown, by its number, in the address (`?structure=2`).
@@ -166,13 +164,14 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const shown = Math.max(0, numbers.indexOf(tab));
   // The next structure after the one shown with tiers to choose, in order
   // and round to the first, or -1.
-  const nextOpen = (() => {
+  const nextAfter = (i, open) => {
     for (let k = 1; k < structures.length; k += 1) {
-      const j = (shown + k) % structures.length;
-      if (left[j]) return j;
+      const j = (i + k) % structures.length;
+      if (open(j)) return j;
     }
     return -1;
-  })();
+  };
+  const nextOpen = nextAfter(shown, (j) => left[j] > 0);
   const shownFile = structures.length
     ? (
         structures[shown].files.find((f) => f.fileName === viewOf(structures[shown].key).file) ??
@@ -557,6 +556,54 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       />
     );
   };
+  // The foot of structure i, one button: while it has tiers unassigned, it
+  // leaves out exactly those (a tier of the same key elsewhere is the same
+  // setting) and goes to the next structure still open, if any. Otherwise it
+  // goes to the next structure open. Nothing open anywhere, no button.
+  const foot = (i) => {
+    if (left[i]) {
+      const gone = unsetKeys(structures[i], tbl.settings);
+      const after = nextAfter(i, (j) =>
+        [...unsetKeys(structures[j], tbl.settings)].some((k) => !gone.has(k)),
+      );
+      const off = !editable || !tbl.hasSentences;
+      return (
+        <div className="flex flex-wrap items-baseline justify-end gap-x-3 gap-y-2">
+          {editable && !tbl.hasSentences && (
+            <span className="text-xs text-muted-foreground" data-leave-out-hint>
+              {t('Each tier left may be the sentences: set one to Sentences first.')}
+            </span>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            data-leave-out
+            disabled={off}
+            onClick={() => {
+              tbl.leaveOut(structures[i].files);
+              if (after >= 0) setTab(numbers[after]);
+            }}
+          >
+            {after >= 0
+              ? t('Leave out {n} unassigned, go to pattern {i}', { n: left[i], i: after + 1 })
+              : t('Leave out {n} unassigned', { n: left[i] })}
+            {after >= 0 && <ArrowRight className="h-4 w-4" aria-hidden />}
+          </Button>
+        </div>
+      );
+    }
+    if (nextOpen < 0) return null;
+    return (
+      <div className="flex justify-end">
+        <Button asChild data-next-structure>
+          <Link to={tabHref(location.pathname, numbers[nextOpen])}>
+            {t('Go to pattern {i}', { i: nextOpen + 1 })}
+            <ArrowRight className="h-4 w-4" aria-hidden />
+          </Link>
+        </Button>
+      </div>
+    );
+  };
   return (
     // Left, In ELAN over In Plaid. Right, the chat and the Import card. One
     // column below lg.
@@ -577,28 +624,6 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                   )
                 : t('Assign every tier to a destination in Plaid.')}
             </p>
-            {tbl.unchosen.length > 0 && (
-              <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-                <span>
-                  {t('{n, plural, one {# tier unassigned.} other {# tiers unassigned.}}', {
-                    n: tbl.unchosen.length,
-                  })}
-                </span>
-                <button
-                  type="button"
-                  className="underline underline-offset-2 hover:text-foreground disabled:no-underline disabled:opacity-60"
-                  disabled={!editable || !tbl.hasSentences}
-                  onClick={tbl.leaveOutRest}
-                >
-                  {t('Leave out the rest')}
-                </button>
-                {editable && !tbl.hasSentences && (
-                  <span>
-                    {t('Each tier left may be the sentences: set one to Sentences first.')}
-                  </span>
-                )}
-              </p>
-            )}
             {structures.length > 1 ? (
               <Tabs value={tab} onValueChange={setTab}>
                 <TabsList aria-label={t('Patterns')}>
@@ -628,20 +653,16 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                 </TabsList>
                 <TabsContent value={tab} className="mt-3 flex flex-col gap-3">
                   {structureView(shown)}
-                  {!left[shown] && nextOpen >= 0 && (
-                    <div className="flex justify-end">
-                      <Button asChild data-next-structure>
-                        <Link to={tabHref(location.pathname, numbers[nextOpen])}>
-                          {t('Go to pattern {i}', { i: nextOpen + 1 })}
-                          <ArrowRight className="h-4 w-4" aria-hidden />
-                        </Link>
-                      </Button>
-                    </div>
-                  )}
+                  {foot(shown)}
                 </TabsContent>
               </Tabs>
             ) : (
-              structures.length > 0 && structureView(0)
+              structures.length > 0 && (
+                <>
+                  {structureView(0)}
+                  {foot(0)}
+                </>
+              )
             )}
           </section>
         </fieldset>

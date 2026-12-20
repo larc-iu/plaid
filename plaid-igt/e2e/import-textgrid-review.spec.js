@@ -71,7 +71,13 @@ test("no tier is chosen until a person chooses, and a tier on the sentences' tim
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(becomes(page, 'transcription')).toHaveValue('');
   await expect(becomes(page, 'translation')).toHaveValue('');
-  await expect(page.getByText('2 tiers unassigned.')).toBeVisible();
+  // The foot's button is off until a tier is Sentences, and says why.
+  await expect(
+    page.getByRole('button', { name: 'Leave out 2 unassigned', exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText('Each tier left may be the sentences: set one to Sentences first.'),
+  ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Import 1 document', exact: true })).toBeDisabled();
   // The Import card's count takes the focus to the first row unassigned,
   // the translation, listed first.
@@ -80,9 +86,13 @@ test("no tier is chosen until a person chooses, and a tier on the sentences' tim
   await becomes(page, 'transcription').selectOption('sentences');
   // Nothing is read off the times: the translation still waits.
   await expect(becomes(page, 'translation')).toHaveValue('');
-  await expect(page.getByText('1 tier unassigned.')).toBeVisible();
+  await expect(page.getByRole('button', { name: '1 tier unassigned', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Leave out 1 unassigned', exact: true }),
+  ).toBeEnabled();
   await becomes(page, 'translation').selectOption('onSentence');
-  await expect(page.getByText(/tiers? unassigned\./)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /tiers? unassigned$/ })).toHaveCount(0);
+  await expect(page.locator('[data-leave-out]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Import 1 document', exact: true })).toBeEnabled();
 });
 

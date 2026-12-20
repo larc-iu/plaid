@@ -231,9 +231,9 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
       );
       setBy((m) => new Map(m).set(key, BY.PERSON));
     },
-    /** Every tier not chosen left out, as the person's. */
-    leaveOutRest: () => {
-      const all = leaveOutRest(files, settings);
+    /** Every tier of `some` (files of one structure) not chosen left out, as the person's. */
+    leaveOut: (some) => {
+      const all = leaveOutRest(some, settings);
       setChosen((m) => {
         const next = new Map(m);
         for (const [key, s] of all) if (!settings.has(key)) next.set(key, s);

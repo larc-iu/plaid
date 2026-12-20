@@ -273,20 +273,63 @@ describe('the ELAN import', () => {
     expect(box.dataset.why).toBe('noUnit');
   });
 
-  it('waits for every row, and Leave out the rest sets them as the person’s', async () => {
-    await open(undefined, { pick: { utt: 'sentences' } });
-    const left = [...view.container.querySelectorAll('select[data-becomes]')].filter(
-      (s) => s.value === '',
+  it('waits for every row, and the button at the foot leaves out the rest as the person’s', async () => {
+    await open(undefined, { pick: {} });
+    const foot = () => view.container.querySelector('[data-leave-out]');
+    const hint = () => view.container.querySelector('[data-leave-out-hint]');
+    const unset = () =>
+      [...view.container.querySelectorAll('select[data-becomes]')].filter((s) => s.value === '');
+    // No tier is Sentences yet: the button is off, and the line beside it says why.
+    expect(foot().disabled).toBe(true);
+    expect(hint().textContent).toBe(
+      'Each tier left may be the sentences: set one to Sentences first.',
     );
-    expect(left.length).toBeGreaterThan(0);
+    await onSelect(becomes('utt'), 'sentences');
+    expect(hint()).toBeNull();
+    expect(unset().length).toBeGreaterThan(0);
     expect(importButton().disabled).toBe(true);
     expect(text()).toMatch(/\d+ tiers? unassigned/);
-    await press('Leave out the rest');
+    // One pattern: the button only leaves them out.
+    expect(foot().textContent).toBe(`Leave out ${unset().length} unassigned`);
+    await click(foot());
     await wait(() => !importButton().disabled);
-    expect(
-      [...view.container.querySelectorAll('select[data-becomes]')].filter((s) => s.value === ''),
-    ).toHaveLength(0);
+    expect(unset()).toHaveLength(0);
     expect(importButton().disabled).toBe(false);
+    expect(foot()).toBeNull();
+    expect(view.container.querySelector('[data-next-structure]')).toBeNull();
+    expect(becomes('wd').value).toBe('out');
+  });
+
+  it('leaves out only the tiers of the pattern shown, then goes to the next pattern open', async () => {
+    await open(
+      [new File([eaf()], 'a.eaf'), new File([eaf({ ft: 'tr', extra: 'note' })], 'b.eaf')],
+      { pick: { utt: 'sentences' } },
+    );
+    const tabs = () => [...view.container.querySelectorAll('[role="tab"]')];
+    const foot = () => view.container.querySelector('[data-leave-out]');
+    const drawn = () =>
+      [...view.container.querySelectorAll('[data-structure]')].map((d) =>
+        d.getAttribute('aria-label'),
+      );
+    const left = tabs()[0].dataset.left;
+    expect(foot().textContent).toBe(`Leave out ${left} unassigned, go to pattern 2`);
+    await click(foot());
+    expect(drawn()).toEqual(['Pattern 2 of 2']);
+    expect(tabs()[0].textContent).toContain('Done');
+    // Tiers of pattern 1 only: note, of pattern 2 alone, stays unassigned,
+    // and tr keeps the setting the files' structure gave it.
+    expect(becomes('tr').value).toBe('onSentence');
+    expect(becomes('note').value).toBe('');
+    expect(becomes('wd').value).toBe('out');
+    expect(tabs()[1].dataset.left).toBe('1');
+    // No other pattern open: the button only leaves them out.
+    expect(foot().textContent).toBe('Leave out 1 unassigned');
+    await click(foot());
+    expect(foot()).toBeNull();
+    expect(view.container.querySelector('[data-next-structure]')).toBeNull();
+    expect(becomes('note').value).toBe('out');
+    expect(becomes('tr').value).toBe('onSentence');
+    expect(drawn()).toEqual(['Pattern 2 of 2']);
   });
 
   it('shows a tab for each structure, gone through in order, a setting made in one counted in every tab', async () => {
