@@ -78,10 +78,25 @@ const filled = (a) => String(a.value ?? '').trim() !== '';
  * field on it) is a field on that level, named after the tier, or after the
  * field our own export's record says the tier is.
  */
+/**
+ * The field a row fills unless a person names one: the name our own export
+ * recorded for its tiers (ELAN_FIELD_NAMES_PROPERTY) in a file that has
+ * them, else the row's name less a final "@".
+ */
+export function defaultField(files, name) {
+  for (const file of files) {
+    if (!file.tiers.some((t) => tierName(t).name === name)) continue;
+    const field = readElanFieldNames(file.properties?.[ELAN_FIELD_NAMES_PROPERTY]).get(
+      baseOf(name),
+    );
+    if (field) return field;
+  }
+  return baseOf(name);
+}
+
 export function withPresets(files, chosen = new Map()) {
   const tiers = files.flatMap((file) => {
     const byId = new Map(file.tiers.map((t) => [t.id, t]));
-    const record = readElanFieldNames(file.properties?.[ELAN_FIELD_NAMES_PROPERTY]);
     return file.tiers.map((tier) => {
       const parent = tier.parentRef ? byId.get(tier.parentRef) : null;
       const { name } = tierName(tier);
@@ -91,13 +106,18 @@ export function withPresets(files, chosen = new Map()) {
         tier,
         parent: parent ? tierName(parent).name : null,
         association: !!parent && stereotypeOf(file, tier) === 'Symbolic_Association',
-        field: record.get(baseOf(name)),
       };
     });
   });
   const names = new Map();
   for (const t of tiers) names.set(t.name, [...(names.get(t.name) ?? []), t]);
-  const out = new Map(chosen);
+  // A chosen field with no name of its own fills the row's default field.
+  const out = new Map(
+    [...chosen].map(([name, s]) => [
+      name,
+      NAMED.has(s.becomes) && !s.field ? { ...s, field: defaultField(files, name) } : s,
+    ]),
+  );
   for (const [name, list] of names) {
     if (out.has(name)) continue;
     if (!list.some((t) => t.tier.annotations.some(filled))) out.set(name, { becomes: B.OUT });
@@ -125,7 +145,7 @@ export function withPresets(files, chosen = new Map()) {
       if (levels.size === 1 && level) {
         out.set(name, {
           becomes: FIELD_ON[level],
-          field: list.find((t) => t.field)?.field ?? baseOf(name),
+          field: defaultField(files, name),
         });
         changed = true;
       }

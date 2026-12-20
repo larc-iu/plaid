@@ -8,7 +8,7 @@ import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import {
   BECOMES,
   NAMED,
-  baseOf,
+  defaultField,
   leaveOutRest,
   tierName,
   tierSummary,
@@ -215,7 +215,7 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
     /** A person's setting of a name, `{becomes, field}`. */
     setName: (name, value) => {
       const field = NAMED.has(value.becomes)
-        ? (value.field ?? settings.get(name)?.field ?? baseOf(name))
+        ? (value.field ?? settings.get(name)?.field ?? defaultField(files, name))
         : undefined;
       setChosen((m) =>
         new Map(m).set(name, {

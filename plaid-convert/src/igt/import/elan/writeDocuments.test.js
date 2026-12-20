@@ -7,6 +7,7 @@ import { readTextGrid } from './readTextGrid.js';
 import { buildFromOutcomes, writeDocuments } from './writeDocuments.js';
 import { outcomesOf } from './outcomes.js';
 import { BECOMES as B, withPresets } from './settings.js';
+import { ELAN_FIELD_NAMES_PROPERTY } from '../../domain/elanFieldNames.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { eafXml, settingsOf, sumsOf } from '../../../../test/elanOutcomes.js';
 import { buildEafDocument } from '../../export/elan.js';
@@ -348,5 +349,25 @@ describe('writeDocuments, as RP37 to RP40 found it', () => {
     const of = (id) => build.outcomes.find((o) => o.ann === id);
     expect([of('m1').name, of('m1').why]).toEqual(['mb@', 'leftOut']);
     expect([of('n1').name, of('n1').to, of('n1').speaker]).toEqual(['mb', 'sentenceField', 'PKZ']);
+  });
+
+  it('fills the field our export recorded, for a row chosen with no field name, its tiers of a speaker or not', () => {
+    const record = `<HEADER TIME_UNITS="milliseconds"><PROPERTY NAME="${ELAN_FIELD_NAMES_PROPERTY}">{&quot;Gloss (morpheme)&quot;:&quot;Gloss&quot;}</PROPERTY></HEADER>`;
+    const xml = (at) =>
+      eafXml(
+        [
+          { id: `tx${at}`, anns: [['s1', 'a', 0, 1000]] },
+          { id: `G${at}`, type: 'assoc', parent: `tx${at}`, anns: [['g1', 'x', 's1']] },
+          { id: `Gloss (morpheme)${at}`, type: 'assoc', parent: `tx${at}`, anns: [] },
+        ],
+        { assoc: 'Symbolic_Association' },
+      ).replace('<HEADER TIME_UNITS="milliseconds"/>', record);
+    const files = [readEaf(xml(''), 'a.eaf'), readEaf(xml('@Ada'), 'b.eaf')];
+    const settings = withPresets(
+      files,
+      settingsOf({ 'Gloss (morpheme)': B.ON_SENTENCE, 'Gloss (morpheme)@': B.ON_SENTENCE }),
+    );
+    expect(settings.get('Gloss (morpheme)').field).toBe('Gloss');
+    expect(settings.get('Gloss (morpheme)@').field).toBe('Gloss');
   });
 });

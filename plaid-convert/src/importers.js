@@ -51,7 +51,7 @@ import {
   partitionPicked,
   readAnnotationFile,
 } from './igt/import/elan/session.js';
-import { BECOMES, KIND, baseOf, tierName, withPresets } from './igt/import/elan/settings.js';
+import { BECOMES, KIND, defaultField, tierName, withPresets } from './igt/import/elan/settings.js';
 import { countsOf, filesWithoutSentences } from './igt/import/elan/counts.js';
 import { buildFromOutcomes } from './igt/import/elan/writeDocuments.js';
 import { stereotypeOf } from './igt/import/elan/readEaf.js';
@@ -552,7 +552,7 @@ function reviewElan(source, answers, { mint }) {
   const chosen = new Map();
   for (const [key, becomes] of Object.entries(roles)) {
     if (becomes != null)
-      chosen.set(key, { becomes, field: fieldNames[key]?.trim() || baseOf(key) });
+      chosen.set(key, { becomes, field: fieldNames[key]?.trim() || defaultField(files, key) });
   }
   const preset = withPresets(files, chosen);
   const settings = new Map(
@@ -576,7 +576,7 @@ function reviewElan(source, answers, { mint }) {
     Object.fromEntries(
       items
         .filter(({ key }) => named(settings.get(key)))
-        .map(({ key }) => [key, settings.get(key).field || baseOf(key)]),
+        .map(({ key }) => [key, settings.get(key).field || defaultField(files, key)]),
     ),
   );
   const open = items.filter(({ key }) => !settings.has(key)).map(({ key }) => key);

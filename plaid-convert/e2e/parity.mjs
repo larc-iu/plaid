@@ -195,8 +195,8 @@ const CHOSEN = {
   flextext: { analysisWss: ['fr'] },
   cldf: { glossScope: 'Word', groupBy: '__single__' },
   eaf: {
-    roles: { ft: 'out' },
-    fieldNames: { ge: 'Gloss' },
+    roles: { 'ft@': 'out' },
+    fieldNames: { 'ge@': 'Gloss' },
     recordMediaName: false,
   },
   // The translation picked for the sentences, the transcription its field.

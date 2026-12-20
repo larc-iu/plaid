@@ -38,6 +38,7 @@ import { unzipSync } from 'fflate';
 import { IMPORTS, messagesOf, readSource, reviewSource } from './importers.js';
 import { ChoiceError } from './choices.js';
 import { joined } from './messages.js';
+import { baseOf } from './igt/import/elan/settings.js';
 
 /** The export formats, by the id `convert` takes as `to` (src/export/presets.js). */
 export const EXPORTS = {
@@ -203,9 +204,16 @@ export function readBackFiles(to, files) {
 export async function readBackChoices(from, files, choices, mint) {
   if (from === 'textgrid') {
     const { roles } = (await describe(files, { from, choices, mint })).choices;
+    // Our export writes the sentences first and the segments second, in
+    // every file: a tier's place is its name's less any "@", so a file of
+    // speakers (`Sentence@Ana`) reads as one with none (`Sentence`).
+    const bases = [...new Set(roles.items.map((i) => baseOf(i.key)))];
     const answers = {};
-    for (const [n, i] of roles.items.entries()) {
-      if (roles.value[i.key] != null) continue;
+    for (const i of roles.items) {
+      const n = bases.indexOf(baseOf(i.key));
+      // An empty sentence tier starts left out: it is the sentences too, as
+      // in a file of the same export with some.
+      if (roles.value[i.key] != null && !(n === 0 && !i.about.annotations)) continue;
       // An empty tier can only be left out (or be the sentences).
       answers[i.key] =
         n === 0 ? 'sentences' : !i.about.annotations || n === 1 ? 'out' : 'onSentence';

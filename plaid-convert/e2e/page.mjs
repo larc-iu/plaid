@@ -372,7 +372,7 @@ async function main() {
       await choose('eaf');
       await answer('eaf', 'eaf');
       const { choices } = await node.describe(fixtures.eaf, { from: 'eaf' });
-      const ft = choices.roles.items.findIndex((i) => i.key === 'ft');
+      const ft = choices.roles.items.findIndex((i) => i.key === 'ft@');
       await tab.fill('#choice-name', 'Lake stories');
       await tab.press('#choice-name', 'Tab');
       await idle();
