@@ -144,7 +144,8 @@ export function placeAmong(units) {
  * slots between the parent's own, or, as ELAN writes the inner boundaries
  * of a subdivision as slots with no time, the chain of shared slots from
  * the parent's start slot, ending on a slot with no time or on the
- * parent's end slot.
+ * parent's end slot. One whose slots lie in two parent annotations has
+ * none (edge ruling 8).
  */
 export function linkParents(file, byId) {
   const parentOf = new Map();
@@ -166,12 +167,24 @@ export function linkParents(file, byId) {
       .filter(isSlotted)
       .sort((x, y) => x.slotIndex - y.slotIndex || x.endSlotIndex - y.endSlotIndex);
     const chain = new Map(bySlot.map((p) => [p.slotIndex, p]));
+    const reach = [];
+    for (const [k, p] of bySlot.entries())
+      reach.push(Math.max(p.endSlotIndex, k ? reach[k - 1] : -Infinity));
+    // Whether two parent annotations hold the child's slots (edge ruling 8).
+    const inTwo = (child, at) => {
+      let n = 0;
+      for (let k = at - 1; k >= 0 && reach[k] >= child.endSlotIndex; k -= 1)
+        if (bySlot[k].endSlotIndex >= child.endSlotIndex && (n += 1) > 1) return true;
+      return false;
+    };
     for (const child of tier.annotations) {
       if (child.kind !== 'alignable') continue;
       let parent = null;
       if (isTimed(child)) parent = timed({ begin: child.beginMs, end: child.endMs }).unit ?? null;
       else if (isSlotted(child)) {
-        const p = bySlot[firstAbove(bySlot, (x) => x.slotIndex, child.slotIndex) - 1];
+        const at = firstAbove(bySlot, (x) => x.slotIndex, child.slotIndex);
+        if (inTwo(child, at)) continue;
+        const p = bySlot[at - 1];
         if (
           p &&
           child.slotIndex < child.endSlotIndex &&

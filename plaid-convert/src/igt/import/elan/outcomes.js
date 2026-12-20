@@ -18,6 +18,7 @@
 
 import { BECOMES as B, KIND, fieldOf, tierName } from './settings.js';
 import { linkParents, placeAmong, timesOf } from './place.js';
+import { stereotypeOf } from './readEaf.js';
 import { SPACES, formsOf, placesExactly } from './sentenceText.js';
 import { readMorphForm } from './buildDocuments.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
@@ -129,7 +130,11 @@ export function outcomesOfFile(file, settings, options = {}) {
 
   // The units so far, by level, and placing among them: up the links in
   // ELAN to the first unit of the level needed, past anything else (edge
-  // ruling 1). Where the links reach none, by its times (place.js).
+  // ruling 1). Where the links reach none, by its own times (place.js), and
+  // with none of its own it is in no unit (ruling after E4). Its own times:
+  // an aligned annotation's, or for one of a Symbolic_Association tier
+  // those of the annotation it stands for, as ELAN gives it. A part of a
+  // Symbolic_Subdivision has none.
   const levelOf = new Map();
   const placer = (level) => {
     const units = [];
@@ -141,13 +146,25 @@ export function outcomesOfFile(file, settings, options = {}) {
     }
     return placeAmong(units);
   };
+  const own = (a) => a.kind === 'alignable' && a.beginMs != null && a.endMs != null;
+  const ownTimesOf = (a) => {
+    const seen = new Set();
+    for (let x = a; x && !seen.has(x); x = byId.get(x.ref)) {
+      seen.add(x);
+      if (own(x)) return timesOf(byId, x);
+      if (x.kind !== 'ref' || stereotypeOf(file, tierOf.get(x).tier) !== 'Symbolic_Association')
+        return null;
+    }
+    return null;
+  };
   const place = (a, level, among) => {
     const seen = new Set([a]);
     for (let p = parentOf.get(a); p && !seen.has(p); p = parentOf.get(p)) {
       seen.add(p);
       if (levelOf.get(p) === level) return { unit: p };
     }
-    return among(timesOf(byId, a), tierOf.get(a).speaker);
+    const times = ownTimesOf(a);
+    return times ? among(times, tierOf.get(a).speaker) : { why: 'noUnit' };
   };
   // A value placed on its unit in `into`, or its outcome said.
   const add = (into, key, a) => into.set(key, [...(into.get(key) ?? []), a]);
@@ -157,7 +174,6 @@ export function outcomesOfFile(file, settings, options = {}) {
     else decide(a, null, { why: ifNot ?? r.why });
     return r;
   };
-  const own = (a) => a.kind === 'alignable' && a.beginMs != null && a.endMs != null;
 
   // Sentences, then the words placed among them. A blank sentence with
   // words is made of them, one with none is empty. A sentence's own value

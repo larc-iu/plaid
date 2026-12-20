@@ -247,12 +247,7 @@ describe('placing by links', () => {
     expect(at2('n1')).toEqual(['sentenceField', 's1']);
   });
 
-  // OPEN QUESTION (REBUILD-R.md Q1): by edge ruling 1 a morpheme under a
-  // blank word climbs past it and the sentence, then goes by the times it
-  // has through its links, the sentence's, which are the very times of
-  // every word of that sentence, so the first word takes it. The design
-  // (F4, A-H2) expected no unit. This asserts what the rulings give.
-  it('places a morpheme under a blank word by its links’ times, on the first word (A-H2, Q1)', () => {
+  it('gives no unit to a morpheme under a blank word, which has no times of its own (A-H2)', () => {
     const tiers = toolbox.map((t) =>
       t.id === 'wd'
         ? {
@@ -270,8 +265,8 @@ describe('placing by links', () => {
       TYPES,
     );
     expect(at('w2')).toEqual([null, 'empty']);
-    expect(at('m2')).toEqual(['morpheme', 'w1']);
-    expect(at('g2')).toEqual(['morphemeField', 'm2']);
+    expect(at('m2')).toEqual([null, 'noUnit']);
+    expect(at('g2')).toEqual([null, 'noUnit']);
   });
 
   it('places words in time under their sentence, and untimed subdivisions by their slots', () => {
@@ -293,6 +288,21 @@ describe('placing by links', () => {
       ['w4', 's2', false],
       ['w5', 's2', false],
     ]);
+  });
+
+  it('imports no untimed subdivision whose slots lie in two parent annotations (edge ruling 8)', () => {
+    const ann = (id, value, s1, s2) =>
+      `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${s1}" TIME_SLOT_REF2="${s2}"><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT><HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2"/><TIME_SLOT TIME_SLOT_ID="t3"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="2000"/><TIME_SLOT TIME_SLOT_ID="t5" TIME_VALUE="5000"/></TIME_ORDER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="top">${ann('s1', 'ko', 't1', 't4')}${ann('s2', 'lo', 't2', 't5')}</TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="timesub" PARENT_REF="tx">${ann('w1', 'ko', 't2', 't3')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="timesub" TIME_ALIGNABLE="true" CONSTRAINTS="Time_Subdivision"/>
+</ANNOTATION_DOCUMENT>`;
+    const outs = outcomesOf([readEaf(xml, 'u.eaf')], settingsOf({ tx: B.SENTENCES, wd: B.WORDS }));
+    expect(outs.find((o) => o.ann === 'w1')).toMatchObject({ to: null, why: 'noUnit' });
   });
 
   it('places by its times a tier linked under a tier that is not a unit (ruling 2)', () => {
