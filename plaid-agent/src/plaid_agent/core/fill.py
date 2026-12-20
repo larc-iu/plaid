@@ -264,7 +264,13 @@ def fill_call(cfg: ModelConfig, kwargs: Dict[str, Any], cancelled: Callable[[], 
     thinking beside a forced tool, and some do not know the setting. A
     provider at capacity is asked again after a wait."""
     try:
-        return _fill_patient(cfg, {**kwargs, 'reasoning_effort': FILL_EFFORT}, cancelled, progress)
+        # `allowed_openai_params` has the model library send the setting to an
+        # endpoint it does not know takes it. Without it an older library
+        # drops the setting unsaid, and the model thinks through the whole
+        # output cap (seen 2026-12-20 on a 54-tier import: 56,000 characters
+        # of reasoning, no answer).
+        return _fill_patient(cfg, {**kwargs, 'reasoning_effort': FILL_EFFORT,
+                                   'allowed_openai_params': ['reasoning_effort']}, cancelled, progress)
     except litellm.BadRequestError:
         return _fill_patient(cfg, kwargs, cancelled, progress)
 
