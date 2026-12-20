@@ -246,8 +246,10 @@ nothing more to answer. On the very times of a sentence, it goes to that
 one, its own speaker's first, else any speaker's. Over the middles of two
 or more sentences, of its own speaker where it has a tier answered
 `"utterance"`, else of every such tier together, it is in none and counted.
-Otherwise it goes to its own speaker's sentence holding its middle, else to
-the shortest sentence holding it, else to the one that starts first. An
+Otherwise, of a speaker with sentences in the file, it goes only to that
+speaker's sentence holding its middle, else to none. Of no speaker, or of a
+speaker with none, it goes to the shortest sentence holding it, else to the
+one that starts first. An
 empty annotation counts only on a tier with no text at all, or on one
 whose `textFrom` is `"words"`, and a sentence field's value goes only to a
 sentence imported. The same holds for the words and the morphemes, tier by

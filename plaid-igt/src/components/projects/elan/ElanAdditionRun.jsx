@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { Button } from '@ui/components/ui/button';
 import { Panel, WarningLog } from '../ImportPanels.jsx';
 import { elanTally } from '../../../import/elan/tally';
-import { t } from '@ui/lib/i18n.js';
+import { listOf, t } from '@ui/lib/i18n.js';
 import { changesOf } from '@/import/elan/changes';
 import { ChangesOnImport } from './ElanChanges.jsx';
 
@@ -48,6 +48,24 @@ export const AdditionStatus = ({ run }) => (
             {t(
               '{n, plural, one {# document was imported before this.} other {# documents were imported before this.}}',
               { n: run.runError.landed },
+            )}
+          </p>
+        )}
+        {/* Replace deletes each document only with its replacement: those
+            not reached are as they were (RP36 H2). */}
+        {run.runError.replaced?.length > 0 && (
+          <p className="mt-1 text-xs">
+            {t('{n, plural, one {Replaced: {names}.} other {Replaced: {names}.}}', {
+              n: run.runError.replaced.length,
+              names: listOf(run.runError.replaced),
+            })}
+          </p>
+        )}
+        {run.runError.notReplaced?.length > 0 && (
+          <p className="mt-1 text-xs">
+            {t(
+              '{n, plural, one {Not replaced, kept as it was: {names}.} other {Not replaced, kept as they were: {names}.}}',
+              { n: run.runError.notReplaced.length, names: listOf(run.runError.notReplaced) },
             )}
           </p>
         )}

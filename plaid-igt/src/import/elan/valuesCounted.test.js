@@ -178,7 +178,9 @@ function onUnits(parsed, t, doc) {
         const exact = units.filter((u) => u.a.beginMs === a.beginMs && u.a.endMs === a.endMs);
         let to = exact.find((u) => u.who === who) ?? exact[0] ?? null;
         if (!to) {
-          const holders = units.filter((u) => holds(u, a));
+          // Rule P: a speaker with sentences here, only theirs.
+          const ownHas = who && units.some((u) => u.who === who);
+          const holders = units.filter((u) => holds(u, a) && (!ownHas || u.who === who));
           if (!holders.length || over(a, counted)) none += 1;
           if (holders.length === 1) {
             if (over(a, counted)) overA += isMarkValue(v) ? 0 : 1;
@@ -270,10 +272,13 @@ function check(path, parsed, t, build) {
       const got = value ? value.split('\n').length : 0;
       const counted = countedOf(
         doc,
-        ['leftOut', 'notHeld', 'strayAnnotations', 'underNotImported', 'marksBeside'],
+        ['leftOut', 'notHeld', 'strayAnnotations', 'underNotImported', 'marksBeside', 'tooLong'],
         r.label,
       );
-      if (got !== lines || counted)
+      // Too long to keep (RP36 H1): the whole field not imported, each of
+      // its lines counted.
+      const long = countedOf(doc, ['tooLong'], r.label);
+      if (long ? got !== 0 || long !== lines || counted !== long : got !== lines || counted)
         gaps.push(
           `${path.split('/').pop()} ${r.label} (On the document): ${inFile} in the file, ${got} lines imported, ${counted} counted`,
         );
@@ -396,6 +401,7 @@ describe.skipIf(!files.length)('every value of a field tier', () => {
     );
     process.stderr.write(`values on a sentence checked: ${onUnitsChecked}\n`);
     expect(tiersChecked).toBeGreaterThan(0);
+    if (gaps.length) process.stderr.write(`GAPS ${JSON.stringify(gaps)}\n`);
     expect(gaps).toEqual([]);
     expect(onUnitsChecked).toBeGreaterThan(0);
     expect(lost).toEqual([]);
@@ -458,12 +464,12 @@ describe.skipIf(!BY_TIMES.length)('every value of a field tier set by its times'
   }, 120_000);
 });
 
-// Speakers from ELAN's PARTICIPANT attribute (REV R7-M1): SSLC with one
-// Sentences tier per signer and every other top tier a value on each
-// sentence. A value whose midpoint lies in a sentence, and that holds no
-// two sentences of both signers together (rule N), is imported whatever its signer: only the
-// others may be counted, so a count line never names a value a sentence
-// holds.
+// Speakers from ELAN's PARTICIPANT attribute: SSLC with one Sentences tier
+// per signer and every other top tier a value on each sentence. A value
+// whose midpoint lies in a sentence of its own signer (rule P: a signer with
+// sentences, only theirs; else any signer's), and that holds no two
+// sentences of both signers together (rule N), is imported: only the others
+// may be counted, so a count line never names a value a sentence holds.
 const SSLC_ALL = [
   'SSLC01_003_UD.eaf',
   'SSLC01_104_UD.eaf',
@@ -474,7 +480,7 @@ const SSLC_ALL = [
   .filter((p) => haveFixture(fixture(p)));
 
 describe.skipIf(!SSLC_ALL.length)('a tier whose speaker is its PARTICIPANT', () => {
-  it('keeps every value a sentence holds, the other signer’s sentences too', () => {
+  it('keeps every value a sentence of its own signer holds (rule P)', () => {
     const gaps = [];
     let checked = 0;
     for (const path of SSLC_ALL) {
@@ -500,13 +506,19 @@ describe.skipIf(!SSLC_ALL.length)('a tier whose speaker is its PARTICIPANT', () 
           r.row.refs.some((ref) => ref.endsWith(`\u0000${x.id}`)),
         );
         const values = tiers.flatMap((x) =>
-          x.annotations.filter((a) => String(a.value ?? '').trim() && a.beginMs != null),
+          x.annotations
+            .filter((a) => String(a.value ?? '').trim() && a.beginMs != null)
+            .map((a) => ({ ...a, who: x.participant ?? '' })),
         );
         if (!values.length) continue;
         checked += 1;
+        const poolOf = (who) => {
+          const own = sentenceTiers.filter((x) => x.participant === who && x.annotations.length);
+          return who && own.length ? own : sentenceTiers;
+        };
         const held = values.filter(
           (a) =>
-            sentenceTiers.some((x) => x.annotations.some((y) => inIt(a, y))) &&
+            poolOf(a.who).some((x) => x.annotations.some((y) => inIt(a, y))) &&
             // Rule N: the sentences of both signers counted together.
             new Set(sentenceTiers.flatMap((x) => x.annotations.filter((y) => inIt(y, a)).map(mid)))
               .size < 2,

@@ -33,9 +33,10 @@ const eaf = (utterances) => {
 
 let projectId = null;
 let replaceProjectId = null;
+let failProjectId = null;
 
 test.afterAll(async () => {
-  for (const id of [projectId, replaceProjectId]) {
+  for (const id of [projectId, replaceProjectId, failProjectId]) {
     if (!id) continue;
     await makeClient()
       .projects.delete(id)
@@ -154,4 +155,48 @@ test('Replace names the documents it deletes and those edited since their import
   });
   const after = await client.projects.listDocuments(id);
   expect(after.map((d) => d.name).sort()).toEqual(['one', 'two']);
+});
+
+test('Replace that fails on one file keeps that file’s document and names what was replaced (RP36 H2)', async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  await page.goto('about:blank');
+  await seedAuth(page);
+  const client = makeClient();
+  const id = await newElanProject(page, `elan replace fails ${Date.now()}`);
+  failProjectId = id;
+  const files = ['one', 'two', 'three'].map((n, i) => ({
+    name: `${n}.eaf`,
+    mimeType: 'text/xml',
+    buffer: eaf([['ama sipa', 'tuni wari', 'kilu nina'][i]]),
+  }));
+  await chooseFiles(page, files);
+  await toTable(page, ['Transcription']);
+  await importAll(page, 3);
+  const before = await client.projects.listDocuments(id);
+  const three = before.find((d) => d.name === 'three');
+
+  await openWizard(page, id);
+  await page.locator('input[type="file"]').setInputFiles(files);
+  await page.getByRole('radio', { name: /^Replace them/ }).check();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  // The request that brings three's new document fails, as a lost
+  // connection would.
+  await page.route('**/imports**', (route) => {
+    const req = route.request();
+    if (req.method() === 'POST' && (req.postData() ?? '').includes('kilu nina'))
+      return route.abort('failed');
+    return route.continue();
+  });
+  await page.getByRole('button', { name: 'Replace 3 documents', exact: true }).click();
+  await expect(page.getByText(/^Replaced: one and two\.$/)).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText('Not replaced, kept as it was: three.')).toBeVisible();
+  const after = await client.projects.listDocuments(id);
+  expect(after.map((d) => d.name).sort()).toEqual(['one', 'three', 'two']);
+  // three is the document it was, untouched.
+  expect(after.find((d) => d.name === 'three').id).toBe(three.id);
+  expect(
+    after.filter((d) => d.name !== 'three').every((d) => !before.some((b) => b.id === d.id)),
+  ).toBe(true);
 });

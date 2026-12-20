@@ -289,6 +289,8 @@ describe('planElanAddition', () => {
     );
     expect(plan.deletedDocuments).toEqual(['d-old']);
     expect(plan.results).toMatchObject({ redone: 1, imported: 1 });
+    // Deleted with its own replacement, never before it (RP36 H2).
+    expect(plan.replaces).toEqual({ [plan.documents[0].id]: ['d-old'] });
   });
 
   it('keeps what each tier was set to on the document, in the app’s namespace', () => {

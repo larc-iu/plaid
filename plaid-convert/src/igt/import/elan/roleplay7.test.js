@@ -17,6 +17,8 @@ import {
   addFiles,
   BECOMES as B,
   groupsOf,
+  keepToRow,
+  pickPatterns,
   rowsOf,
   setRow,
   rowProblemsOf,
@@ -658,6 +660,52 @@ describe('role-play round 7 MEDIUMs', () => {
     ]);
   });
 
+  it('RP36 H1: a value longer than core stores is not imported and counted on its row, whatever the field, and the rest imports', () => {
+    const long = 'x'.repeat(10241);
+    let t = tableOf(
+      [
+        [
+          'utterance',
+          [
+            [0.5, 2.0, 'uno dos'],
+            [2.5, 4.0, 'tres'],
+          ],
+        ],
+        ['title', [[0, 6, long]]],
+        [
+          'ft',
+          [
+            [0.5, 2.0, long],
+            [2.5, 4.0, 'three'],
+          ],
+        ],
+      ],
+      'g.TextGrid',
+      6,
+    );
+    t = set(t, 'utterance', B.SENTENCES);
+    t = set(t, 'title', B.ON_DOCUMENT, { name: 'title' });
+    t = set(t, 'ft', B.ON_SENTENCE, { name: 'ft' });
+    const doc = build(t);
+    expect(doc.metadata.title).toBeUndefined();
+    expect(doc.sentences.map((x) => x.fields.ft ?? null)).toEqual([null, 'three']);
+    const said = doc.warnings
+      .filter((w) => w.values?.change?.kind === 'tooLong')
+      .map((w) => [w.values.change.names, w.values.change.n]);
+    expect(said).toEqual([
+      [['title'], 1],
+      [['ft'], 1],
+    ]);
+    // Exactly the limit is kept.
+    let u = tableOf([
+      ['utterance', [[0.5, 2.0, 'uno dos']]],
+      ['ft', [[0.5, 2.0, 'y'.repeat(10240)]]],
+    ]);
+    u = set(u, 'utterance', B.SENTENCES);
+    u = set(u, 'ft', B.ON_SENTENCE, { name: 'ft' });
+    expect(build(u).sentences[0].fields.ft).toHaveLength(10240);
+  });
+
   it('R11-M1: with the text from the words, a value on the very times of an empty sentence is on it, on the screen and in the import alike', () => {
     // The reviewer's tfw2.eaf: the second tx annotation is empty, ft lies on
     // its very times.
@@ -680,6 +728,36 @@ describe('role-play round 7 MEDIUMs', () => {
     const doc = build(t);
     expect(doc.sentences.map((x) => x.fields.ft ?? null)).toEqual([null, 'EXACT ON BLANK', null]);
     expect(doc.warnings.filter((w) => w.values?.change?.kind === 'notHeld')).toEqual([]);
+  });
+
+  it('R12-M1: with the text from the words, a value inside an empty sentence is offered On every sentence, and lands there', () => {
+    // The reviewer's tfw3.eaf: tfw2 with ft inside the empty one, not on it.
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="" DATE="2020-01-01T00:00:00Z" FORMAT="3.0" VERSION="3.0"><HEADER MEDIA_FILE="" TIME_UNITS="milliseconds"/><TIME_ORDER><TIME_SLOT TIME_SLOT_ID="ts0" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="ts1" TIME_VALUE="500"/><TIME_SLOT TIME_SLOT_ID="ts2" TIME_VALUE="1000"/><TIME_SLOT TIME_SLOT_ID="ts3" TIME_VALUE="1500"/><TIME_SLOT TIME_SLOT_ID="ts4" TIME_VALUE="2000"/><TIME_SLOT TIME_SLOT_ID="ts5" TIME_VALUE="2100"/><TIME_SLOT TIME_SLOT_ID="ts6" TIME_VALUE="2900"/><TIME_SLOT TIME_SLOT_ID="ts7" TIME_VALUE="3100"/><TIME_SLOT TIME_SLOT_ID="ts8" TIME_VALUE="3500"/><TIME_SLOT TIME_SLOT_ID="ts9" TIME_VALUE="3900"/><TIME_SLOT TIME_SLOT_ID="ts10" TIME_VALUE="4000"/><TIME_SLOT TIME_SLOT_ID="ts11" TIME_VALUE="4500"/><TIME_SLOT TIME_SLOT_ID="ts12" TIME_VALUE="5500"/><TIME_SLOT TIME_SLOT_ID="ts13" TIME_VALUE="6000"/></TIME_ORDER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="top"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="ts0" TIME_SLOT_REF2="ts4"><ANNOTATION_VALUE>hola mundo</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a2" TIME_SLOT_REF1="ts4" TIME_SLOT_REF2="ts10"><ANNOTATION_VALUE></ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a3" TIME_SLOT_REF1="ts10" TIME_SLOT_REF2="ts13"><ANNOTATION_VALUE>adios amigo</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="inc" PARENT_REF="tx"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a4" TIME_SLOT_REF1="ts0" TIME_SLOT_REF2="ts2"><ANNOTATION_VALUE>hola</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a5" TIME_SLOT_REF1="ts3" TIME_SLOT_REF2="ts4"><ANNOTATION_VALUE>mundo</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a6" TIME_SLOT_REF1="ts5" TIME_SLOT_REF2="ts6"><ANNOTATION_VALUE>uno</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a7" TIME_SLOT_REF1="ts7" TIME_SLOT_REF2="ts9"><ANNOTATION_VALUE>dos</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a8" TIME_SLOT_REF1="ts10" TIME_SLOT_REF2="ts11"><ANNOTATION_VALUE>adios</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a9" TIME_SLOT_REF1="ts12" TIME_SLOT_REF2="ts13"><ANNOTATION_VALUE>amigo</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="top"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a10" TIME_SLOT_REF1="ts4" TIME_SLOT_REF2="ts10"><ANNOTATION_VALUE>EXACT ON BLANK</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="nt" LINGUISTIC_TYPE_REF="top"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a11" TIME_SLOT_REF1="ts1" TIME_SLOT_REF2="ts8"><ANNOTATION_VALUE>NOTE OVER A AND BLANK</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/><LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="inc" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/>
+<CONSTRAINT STEREOTYPE="Included_In" DESCRIPTION="x"/></ANNOTATION_DOCUMENT>`;
+    const tfw3 = xml
+      .replace(
+        '<TIME_SLOT TIME_SLOT_ID="ts13" TIME_VALUE="6000"/>',
+        '<TIME_SLOT TIME_SLOT_ID="ts13" TIME_VALUE="6000"/><TIME_SLOT TIME_SLOT_ID="ts14" TIME_VALUE="2150"/><TIME_SLOT TIME_SLOT_ID="ts15" TIME_VALUE="3850"/>',
+      )
+      .replace(
+        'TIME_SLOT_REF1="ts4" TIME_SLOT_REF2="ts10"><ANNOTATION_VALUE>EXACT ON BLANK',
+        'TIME_SLOT_REF1="ts14" TIME_SLOT_REF2="ts15"><ANNOTATION_VALUE>INSIDE BLANK',
+      );
+    expect(tfw3).toContain('INSIDE BLANK');
+    let t = start([readEaf(tfw3, 'tfw3.eaf')]);
+    t = set(t, 'tx', B.SENTENCES);
+    t = set(t, 'wd', B.WORDS);
+    t = setTextFrom(t, row(t, 'tx').key, TEXT_FROM.WORDS);
+    expect(row(t, 'ft').choices).toContain(B.ON_SENTENCE);
+    t = set(t, 'ft', B.ON_SENTENCE, { name: 'ft' });
+    const doc = build(t);
+    expect(doc.sentences.map((x) => x.fields.ft ?? null)).toEqual([null, 'INSIDE BLANK', null]);
   });
 
   it('RP25 M1: a value in no sentence carries the times of the first such, for Show one', () => {
@@ -805,5 +883,255 @@ describe('two one-to-one tiers both answered the sentences (RP31 H3)', () => {
     });
     expect(row(t, 'ref').becomes).toBe(B.SENTENCES);
     expect(row(t, 'utterance').becomes).toBe(B.ON_SENTENCE);
+  });
+
+  it('RP36 H4: LSE, MD_Glosa Words: MI_Glosa beside it and the top hand tiers on its times are offered On every word, in a file whose MD_Glosa is of another type too', () => {
+    // [id, type, parent, [[b, e, v]]]: Ref the sentences, MD_Glosa and
+    // MI_Glosa time subdivisions of it, RH_Gloss a top tier on MD's times.
+    const lse = (mdType) => {
+      const tiers = [
+        ['Ref', 'default-lt', null, [[0, 3000, 'R#1']]],
+        [
+          'MD_Glosa',
+          mdType,
+          'Ref',
+          [
+            [0, 1000, 'PASADO'],
+            [1000, 2000, 'HOMBRE'],
+            [2000, 3000, 'IR'],
+          ],
+        ],
+        [
+          'MI_Glosa',
+          'Glosa',
+          'Ref',
+          [
+            [0, 1000, 'X'],
+            [1000, 2000, ''],
+            [2000, 3000, 'Y'],
+          ],
+        ],
+        [
+          'RH_Gloss',
+          'imported-sep',
+          null,
+          [
+            [0, 1000, 'PAST'],
+            [1000, 2000, 'MAN'],
+            [2000, 3000, 'GO'],
+            [4000, 4500, 'LATE'],
+          ],
+        ],
+      ];
+      const slots = [];
+      const slot = (ms) => {
+        slots.push(ms);
+        return `ts${slots.length - 1}`;
+      };
+      let n = 0;
+      const body = tiers
+        .map(
+          ([id, type, parent, anns]) =>
+            `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="${type}"${parent ? ` PARENT_REF="${parent}"` : ''}>${anns
+              .map(
+                ([b, e, v]) =>
+                  `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a${(n += 1)}" TIME_SLOT_REF1="${slot(b)}" TIME_SLOT_REF2="${slot(e)}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`,
+              )
+              .join('')}</TIER>`,
+        )
+        .join('\n');
+      const types = [
+        ['default-lt', ''],
+        ['imported-sep', ''],
+        ['Glosa', 'Time_Subdivision'],
+        ['Time Subdivision', 'Time_Subdivision'],
+      ]
+        .map(
+          ([id, c]) =>
+            `<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="${id}" TIME_ALIGNABLE="true"${c ? ` CONSTRAINTS="${c}"` : ''}/>`,
+        )
+        .join('');
+      return `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="" DATE="2020-01-01T00:00:00Z" FORMAT="3.0" VERSION="3.0"><HEADER MEDIA_FILE="" TIME_UNITS="milliseconds"/><TIME_ORDER>${slots.map((v, i) => `<TIME_SLOT TIME_SLOT_ID="ts${i}" TIME_VALUE="${v}"/>`).join('')}</TIME_ORDER>
+${body}
+${types}<CONSTRAINT STEREOTYPE="Time_Subdivision" DESCRIPTION=""/></ANNOTATION_DOCUMENT>`;
+    };
+    let t = start([
+      readEaf(lse('Time Subdivision'), 'CV-01.eaf'),
+      readEaf(lse('Glosa'), 'HR-ARS.eaf'),
+    ]);
+    const rows = (label) => rowsOf(t).filter((r) => r.label === label);
+    for (const r of rows('Ref')) t = setRow(t, r.key, { becomes: B.SENTENCES });
+    for (const r of rows('MD_Glosa')) t = setRow(t, r.key, { becomes: B.WORDS });
+    for (const label of ['MI_Glosa', 'RH_Gloss']) {
+      for (const r of rows(label)) {
+        expect(r.choices).toContain(B.ON_WORD);
+        t = setRow(t, r.key, { becomes: B.ON_WORD });
+      }
+    }
+    const docs = buildAll(t);
+    for (const doc of docs) {
+      expect(doc.words.map((w) => w.fields.RH_Gloss)).toEqual(['PAST', 'MAN', 'GO']);
+      expect(doc.words.map((w) => w.fields.MI_Glosa ?? null)).toEqual(['X', null, 'Y']);
+      // LATE lies on no sign: counted on its row.
+      const notHeld = doc.warnings.filter((w) => w.values?.change?.kind === 'notHeld');
+      expect(notHeld.map((w) => [w.values.change.names, w.values.change.n])).toEqual([
+        [['RH_Gloss'], 1],
+      ]);
+    }
+  });
+
+  it('RP36 H5: jeju, a title and the tiers under it, one value per file and a pause mark, are offered On the document before and after the title is set', () => {
+    const jeju = (under) => `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="" DATE="2020-01-01T00:00:00Z" FORMAT="3.0" VERSION="3.0"><HEADER MEDIA_FILE="" TIME_UNITS="milliseconds"/><TIME_ORDER><TIME_SLOT TIME_SLOT_ID="ts0" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="ts1" TIME_VALUE="4000"/><TIME_SLOT TIME_SLOT_ID="ts2" TIME_VALUE="4500"/><TIME_SLOT TIME_SLOT_ID="ts3" TIME_VALUE="1000"/><TIME_SLOT TIME_SLOT_ID="ts4" TIME_VALUE="2000"/></TIME_ORDER>
+<TIER TIER_ID="ref" LINGUISTIC_TYPE_REF="txt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="r1" TIME_SLOT_REF1="ts0" TIME_SLOT_REF2="ts3"><ANNOTATION_VALUE>one</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="r2" TIME_SLOT_REF1="ts3" TIME_SLOT_REF2="ts4"><ANNOTATION_VALUE>two</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="title-en" LINGUISTIC_TYPE_REF="txt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="t1" TIME_SLOT_REF1="ts0" TIME_SLOT_REF2="ts1"><ANNOTATION_VALUE>A story</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="t2" TIME_SLOT_REF1="ts1" TIME_SLOT_REF2="ts2"><ANNOTATION_VALUE>&lt;p:&gt;</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+${
+  under
+    ? `<TIER TIER_ID="${under}" PARENT_REF="title-en" LINGUISTIC_TYPE_REF="item"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="u1" ANNOTATION_REF="t1"><ANNOTATION_VALUE>abbr</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="u2" ANNOTATION_REF="t2"><ANNOTATION_VALUE>&lt;p:&gt;</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>`
+    : ''
+}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="txt" TIME_ALIGNABLE="true"/><LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="item" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/><CONSTRAINT STEREOTYPE="Symbolic_Association" DESCRIPTION=""/></ANNOTATION_DOCUMENT>`;
+    let t = start([
+      readEaf(jeju('title-abbreviation-en'), 'jeju0052-03.eaf'),
+      readEaf(jeju('title-qaa'), 'jeju0157-01.eaf'),
+      readEaf(jeju(null), 'jeju0045.eaf'),
+    ]);
+    t = set(t, 'ref', B.SENTENCES);
+    for (const label of ['title-abbreviation-en', 'title-qaa']) {
+      expect(row(t, label).choices).toContain(B.ON_DOCUMENT);
+    }
+    t = set(t, 'title-en', B.ON_DOCUMENT, { name: 'title' });
+    for (const label of ['title-abbreviation-en', 'title-qaa']) {
+      expect(row(t, label).choices).toContain(B.ON_DOCUMENT);
+      t = set(t, label, B.ON_DOCUMENT, { name: label });
+    }
+    const docs = buildAll(t);
+    expect(docs.map((d) => d.metadata['title-abbreviation-en'] ?? null)).toEqual([
+      'abbr\n<p:>',
+      null,
+      null,
+    ]);
+    expect(docs.map((d) => d.metadata['title-qaa'] ?? null)).toEqual([null, 'abbr\n<p:>', null]);
+    expect(docs.map((d) => d.metadata.title)).toEqual(Array(3).fill('A story\n<p:>'));
+  });
+
+  it('RP33 M1: splitword2, the morphemes under a word over two sentences are counted on their row, as its glosses are', () => {
+    const al = (id, b, e, v) =>
+      `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${b}" TIME_SLOT_REF2="${e}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+    const rf = (id, ref, v, prev) =>
+      `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${ref}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="" DATE="2020-01-01T00:00:00Z" FORMAT="3.0" VERSION="3.0"><HEADER MEDIA_FILE="" TIME_UNITS="milliseconds"/><TIME_ORDER>${[0, 400, 1000, 1600, 2000, 3000].map((v, i) => `<TIME_SLOT TIME_SLOT_ID="t${i}" TIME_VALUE="${v}"/>`).join('')}</TIME_ORDER>
+<TIER TIER_ID="ref" LINGUISTIC_TYPE_REF="top">${al('r1', 't0', 't5', '0001')}</TIER>
+<TIER TIER_ID="ip" LINGUISTIC_TYPE_REF="top">${al('i1', 't0', 't2', 'a toki')}${al('i2', 't2', 't4', 'sumi')}${al('i3', 't4', 't5', 'b')}</TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="ref">${al('w1', 't0', 't1', 'a')}${al('w2', 't1', 't3', 'tokisumi')}${al('w3', 't3', 't5', 'b')}</TIER>
+<TIER TIER_ID="mb" LINGUISTIC_TYPE_REF="seg" PARENT_REF="wd">${rf('m1', 'w1', 'a')}${rf('m2', 'w2', 'toki')}${rf('m3', 'w2', '-sumi', 'm2')}${rf('m4', 'w3', 'b')}</TIER>
+<TIER TIER_ID="gl" LINGUISTIC_TYPE_REF="as" PARENT_REF="mb">${rf('g1', 'm1', 'A')}${rf('g2', 'm2', 'TOKI')}${rf('g3', 'm3', 'SUMI')}${rf('g4', 'm4', 'B')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/><LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="sub" TIME_ALIGNABLE="true" CONSTRAINTS="Time_Subdivision"/><LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="seg" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/><LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="as" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/><CONSTRAINT STEREOTYPE="Time_Subdivision" DESCRIPTION=""/><CONSTRAINT STEREOTYPE="Symbolic_Subdivision" DESCRIPTION=""/><CONSTRAINT STEREOTYPE="Symbolic_Association" DESCRIPTION=""/></ANNOTATION_DOCUMENT>`;
+    let t = start([readEaf(xml, 'splitword2.eaf')]);
+    t = set(t, 'ip', B.SENTENCES);
+    t = set(t, 'wd', B.WORDS);
+    t = set(t, 'mb', B.MORPHEMES);
+    t = set(t, 'gl', B.GLOSSES);
+    t = set(t, 'ref', B.OUT);
+    const doc = build(t);
+    expect(doc.words.flatMap((w) => w.morphemes.map((m) => m.form))).toEqual(['a', 'b']);
+    const lost = doc.warnings
+      .map((w) => w.values?.change)
+      .filter((c) => c && ['notHeld', 'underNotImported'].includes(c.kind))
+      .map((c) => [c.kind, c.names, c.n]);
+    expect(lost).toEqual([
+      ['notHeld', ['wd'], 1],
+      ['underNotImported', ['mb'], 2],
+      ['underNotImported', ['gl'], 2],
+    ]);
+  });
+
+  it('RP36 H3 and RP34 H2: Set in this pattern only keeps a pick on a shared row to its pattern, the line naming every pattern it reached', () => {
+    const tiers = [
+      ['ref', [[0, 2, 'one two']]],
+      [
+        'wd',
+        [
+          [0, 1, 'one'],
+          [1, 2, 'two'],
+        ],
+      ],
+      [
+        'gl',
+        [
+          [0, 1, 'ONE'],
+          [1, 2, 'TWO'],
+        ],
+      ],
+    ];
+    const files = [
+      readTextGrid(grid(tiers, 2), 'a.TextGrid'),
+      readTextGrid(grid(tiers, 2), 'b.TextGrid'),
+      readTextGrid(grid([...tiers, ['nt', [[0, 2, 'a note']]]], 2), 'c.TextGrid'),
+    ];
+    let t = start(files);
+    t = set(t, 'ref', B.SENTENCES);
+    t = set(t, 'wd', B.WORDS);
+    t = set(t, 'gl', B.ON_WORD, { name: 'gl' });
+    t = set(t, 'nt', B.OUT);
+    const groups = groupsOf(t);
+    expect(groups.map((g) => g.files)).toEqual([['a.TextGrid', 'b.TextGrid'], ['c.TextGrid']]);
+    // In Pattern 2, gl to Leave out: the one row of gl reaches Pattern 1.
+    t = set(t, 'gl', B.OUT);
+    expect(pickPatterns(t, groups[1].files)).toEqual([1]);
+    t = keepToRow(t, groups[1].files);
+    expect(pickPatterns(t, groups[1].files)).toEqual([]);
+    const gl = rowsOf(t).filter((r) => r.label === 'gl');
+    expect(gl.map((r) => [r.row.files, r.becomes])).toEqual([
+      [['a.TextGrid', 'b.TextGrid'], B.ON_WORD],
+      [['c.TextGrid'], B.OUT],
+    ]);
+    const docs = buildAll(t);
+    expect(docs.map((d) => d.words.map((w) => w.fields.gl ?? null))).toEqual([
+      ['ONE', 'TWO'],
+      ['ONE', 'TWO'],
+      [null, null],
+    ]);
+  });
+
+  it('RP35 H1, rule P: Ben’s "mhm" inside Ana’s sentence is left out and counted, as the owner ruled ("Leave it out")', () => {
+    let t = tableOf(
+      [
+        ['utt@Ana', [[0.5, 4, 'yo creo que sí']]],
+        [
+          'words@Ana',
+          [
+            [0.5, 1, 'yo'],
+            [1, 2, 'creo'],
+            [2.5, 3, 'que'],
+            [3, 4, 'sí'],
+          ],
+        ],
+        ['utt@Ben', [[5, 6, 'vale']]],
+        [
+          'words@Ben',
+          [
+            [2, 2.3, 'mhm'],
+            [5, 6, 'vale'],
+          ],
+        ],
+      ],
+      'r2.TextGrid',
+      6,
+    );
+    t = set(t, 'utt', B.SENTENCES);
+    t = set(t, 'words', B.WORDS);
+    const doc = build(t);
+    const words = (i) =>
+      doc.words
+        .filter((w) => w.sentenceIndex === i)
+        .map((w) => [...doc.body].slice(w.begin, w.end).join(''));
+    expect(doc.sentences.map((x, i) => words(i))).toEqual([['yo', 'creo', 'que', 'sí'], ['vale']]);
+    const notHeld = doc.warnings.filter((w) => w.values?.change?.kind === 'notHeld');
+    expect(notHeld.map((w) => [w.values.change.names, w.values.change.n])).toEqual([
+      [['words'], 1],
+    ]);
   });
 });

@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { language, listOf, t, tm } from '@ui/lib/i18n.js';
-import { CHANGE } from '@/import/elan/changes';
+import { CHANGE, METADATA_STRING_LENGTH } from '@/import/elan/changes';
 
 // One line for each kind, its count first.
 const LINE = {
@@ -52,6 +52,11 @@ const LINE = {
     t(
       '{n, plural, one {# mark, such as a pause, beside a value: not imported} other {# marks, such as a pause, beside a value: not imported}}',
       { n },
+    ),
+  [CHANGE.TOO_LONG]: (n) =>
+    t(
+      '{n, plural, one {# value longer than {max, number} characters: not imported} other {# values longer than {max, number} characters: not imported}}',
+      { n, max: METADATA_STRING_LENGTH },
     ),
   [CHANGE.EMPTY_WORDS]: (n) =>
     t('{n, plural, one {# empty word skipped} other {# empty words skipped}}', { n }),

@@ -38,6 +38,7 @@ import {
   timesFit,
   holderTierOf,
   holderTiersOf,
+  isMark,
   oneEachOf,
   sameIntervalsOf,
 } from './schema.js';
@@ -439,20 +440,29 @@ export function rowsOf(t) {
   // every file: a Symbolic_Association, or a subdivision that divides none
   // (Myaamia's orth under ref).
   const oneEach = (n) => n.stereotype === 'Symbolic_Association' || oneEachOf(files, n);
-  // Whether a row has at most one value in each file.
+  // Whether a row has at most one value in each file, its marks not counted
+  // (DoReCo's "<p:>" after a title, RP36 H5).
   const tierOfRef = new Map(files.flatMap((f) => f.tiers.map((x) => [refOf(f.fileName, x.id), x])));
   const onePerFile = (n) => {
     const per = new Map();
     for (const ref of n.refs ?? []) {
       const file = ref.slice(0, ref.indexOf('\u0000'));
-      const k = (tierOfRef.get(ref)?.annotations ?? []).filter((a) =>
-        String(a.value ?? '').trim(),
-      ).length;
+      const k = (tierOfRef.get(ref)?.annotations ?? []).filter((a) => !isMark(a.value)).length;
       per.set(file, (per.get(file) ?? 0) + k);
     }
     return (
       per.size > 0 && [...per.values()].every((k) => k <= 1) && [...per.values()].some((k) => k)
     );
+  };
+  // A row of one value per file under a top row of one per file, each row
+  // between them of one per file too (or none), and each not chosen yet or
+  // a field of the document: what is under a tier left out is not read.
+  const onePerBranch = (n) => {
+    for (let x = n, g = 0; x && g < 50; x = byKey.get(x.parentKey), g += 1) {
+      if (x.annotationCount > 0 && !onePerFile(x)) return false;
+      if (x !== n && becomes[x.key] != null && becomes[x.key] !== B.ON_DOCUMENT) return false;
+    }
+    return true;
   };
   const above = new Map();
   // A row set as the sentences, one-to-one with its top row (the owner's
@@ -481,8 +491,11 @@ export function rowsOf(t) {
   // the row's tiers it does not fit are left out, and named (timesLeftOut).
   // `level`, every row of the holder's level: rule N counts their units
   // together.
+  // A row with the text from the words has its empty annotations as units
+  // too, as timesPlan reads them (R12-M1).
+  const fromWords = (key) => t.textFrom?.[key] === TEXT_FROM.WORDS;
   const someFit = (n, holder, how = 'inside', level = null) =>
-    timesFit(files, n, holder, how, true, level).fit.length > 0;
+    timesFit(files, n, holder, how, true, level, fromWords).fit.length > 0;
   // The sentences' times: a top tier turned over (Myaamia's ref over orth)
   // has them, so a top tier on its times is a value on each sentence
   // whichever of the two is the sentences (RP21 H3).
@@ -501,8 +514,9 @@ export function rowsOf(t) {
   // morphemes (inTimes, the offer). Nothing is set by this: a person, the
   // assistant or an answer sets it.
   // So for a tier under another with times of its own (Included_In,
-  // Time_Subdivision) whose parent is not the sentences, words or morphemes,
-  // such as a tier under an id: its times say where it lies.
+  // Time_Subdivision) whose parent is not the words or morphemes, such as a
+  // tier under an id, or under the sentences beside the words (LSE's
+  // MI_Glosa beside MD_Glosa, RP36 H4): its times say where it lies.
   const isTg = (n) => !n.parentKey && n.files.length > 0;
   const setTo = (n, b) => t.set[n.key]?.becomes === b || (!t.set[n.key] && priorOf(n)?.[0] === b);
   const spine = (n) => !!n && (isSentences(n) || setTo(n, B.WORDS) || setTo(n, B.MORPHEMES));
@@ -512,7 +526,7 @@ export function rowsOf(t) {
     n.files.length > 0 &&
     n.alignable &&
     TIMED.has(n.stereotype) &&
-    !spine(byKey.get(n.parentKey));
+    (!spine(byKey.get(n.parentKey)) || (isSentences(byKey.get(n.parentKey)) && !spine(n)));
   const tgTops = [...tops.filter(isTg), ...nodes.filter(timedUnder)];
   const sentenceRows = nodes.filter(
     (n) => n.annotationCount > 0 && isSentences(n) && !above.has(n.key),
@@ -660,8 +674,13 @@ export function rowsOf(t) {
     let { why } = placed;
     const { byTimes = [] } = placed;
     // A top tier of at most one value per file (a text's title) may be a
-    // field of the document (the owner's ruling of 2026-12-19).
-    if (!row.parentKey && row.annotationCount > 0 && (onePerFile(row) || overSentences(row))) {
+    // field of the document (the owner's ruling of 2026-12-19). So may a
+    // tier of one value per file under such a tier, whatever its parent is
+    // set to (jeju's title abbreviation under the English title, RP36 H5).
+    if (
+      row.annotationCount > 0 &&
+      (row.parentKey ? onePerBranch(row) : onePerFile(row) || overSentences(row))
+    ) {
       choices = [...choices.filter((c) => c !== B.OUT), B.ON_DOCUMENT, B.OUT];
       if (why) why = null;
     }
@@ -899,7 +918,7 @@ export function unchosenOf(t) {
     r.becomes == null &&
     !!r.parentKey &&
     byKey.get(r.parentKey)?.becomes == null &&
-    r.choices.every((c) => c === B.SENTENCES || c === B.OUT);
+    r.choices.every((c) => c === B.SENTENCES || c === B.ON_DOCUMENT || c === B.OUT);
   const open = new Set(rows.filter((r) => r.becomes == null && !waits(r)).map((r) => r.key));
   if (!open.size) return [];
   return groupsOf(t)
@@ -982,8 +1001,9 @@ export function setRow(t, key, { becomes, name }, { by = BY.PERSON, overPerson =
     followed: null,
     rest: null,
     // The row of the last setting, whose tier other patterns' files may have
-    // too (pickReach).
+    // too (pickReach), and how it stood before (keepToRow).
     picked: by === BY.PERSON ? key : null,
+    pickedWas: by === BY.PERSON ? { set: t.set[key], by: t.by[key] } : null,
   };
   // A tier one-to-one with a top tier, set to Sentences where the other is
   // (the owner's rule E): the other becomes a value on each sentence under
@@ -1192,18 +1212,81 @@ export function pickReach(t, files) {
   return out.size ? { key: r.key, files: [...out], values } : null;
 }
 
-/** The last setting kept to its own row: the rows it moved put back. */
-export function keepToRow(t) {
-  if (!t.followed) return t;
+/**
+ * The patterns, by number from 1 (groupsOf), other than the one of `files`
+ * that the last setting reached: through the tier's name (followedRows) and
+ * through its own row's tiers in their files (pickReach).
+ */
+export function pickPatterns(t, files) {
+  const mine = new Set(files);
+  const followed = new Set(followedRows(t)?.rows ?? []);
+  const reach = new Set(pickReach(t, files)?.files ?? []);
+  return groupsOf(t)
+    .map((g, i) =>
+      !g.files.some((f) => mine.has(f)) &&
+      (g.rows.some((k) => followed.has(k)) || g.files.some((f) => reach.has(f)))
+        ? i + 1
+        : 0,
+    )
+    .filter(Boolean);
+}
+
+/**
+ * The last setting kept to the pattern of `files`: the rows it moved by the
+ * tier's name put back, and where its own row holds the tier in other
+ * patterns' files too, the tier of this pattern's files made a row of its
+ * own (kept apart, schema.js identityOf) with the setting, the row of the
+ * other files back as it stood. Every other row keeps its setting, by its
+ * tiers (as setSpeakerFromName).
+ */
+export function keepToRow(t, files = []) {
+  if (!t.followed && !t.picked) return t;
   const set = { ...t.set };
   const by = { ...t.by };
-  for (const m of t.followed.moved) {
+  for (const m of t.followed?.moved ?? []) {
     if (m.set) set[m.key] = m.set;
     else delete set[m.key];
     if (m.by) by[m.key] = m.by;
     else delete by[m.key];
   }
-  return { ...t, set, by, followed: null };
+  const back = { ...t, set, by, followed: null, picked: null, pickedWas: null };
+  const reach = t.picked ? pickReach(t, files) : null;
+  const r = reach ? rowOf(t, t.picked) : null;
+  if (!r) return back;
+  const mine = new Set(files);
+  const ours = new Set(
+    (r.row.refs ?? []).filter((ref) => mine.has(ref.slice(0, ref.indexOf('\u0000')))),
+  );
+  if (!ours.size) return back;
+  const tag = `apart${(t.apartCount ?? 0) + 1}`;
+  const tagged = t.session.files.map((f) =>
+    mine.has(f.fileName)
+      ? {
+          ...f,
+          tiers: f.tiers.map((x) => (ours.has(refOf(f.fileName, x.id)) ? { ...x, apart: tag } : x)),
+        }
+      : f,
+  );
+  const rowOfRef = new Map();
+  for (const x of rowsOf(back)) for (const ref of x.row.refs ?? []) rowOfRef.set(ref, x.key);
+  const session = adoptBatch(back.session, tagged);
+  const next = { set: {}, by: {}, textFrom: {} };
+  for (const n of session.comparison?.nodes ?? []) {
+    const refs = n.refs ?? [];
+    // The picked row's tiers outside the pattern: back as they stood.
+    if (refs.some((ref) => rowOfRef.get(ref) === r.key && !ours.has(ref))) {
+      if (t.pickedWas?.set) next.set[n.key] = t.pickedWas.set;
+      if (t.pickedWas?.by) next.by[n.key] = t.pickedWas.by;
+      if (back.textFrom?.[r.key]) next.textFrom[n.key] = back.textFrom[r.key];
+      continue;
+    }
+    const was = refs.map((ref) => rowOfRef.get(ref)).find((k) => back.set[k]);
+    if (!was) continue;
+    next.set[n.key] = back.set[was];
+    if (back.by[was]) next.by[n.key] = back.by[was];
+    if (back.textFrom?.[was]) next.textFrom[n.key] = back.textFrom[was];
+  }
+  return { ...back, session, apartCount: (t.apartCount ?? 0) + 1, ...next };
 }
 
 /**
@@ -1687,7 +1770,11 @@ function withTimesTree(s0, rows, textFrom) {
   // Each hung row's holder row, where it hangs in some file.
   const rowOfTier = new Map();
   for (const r of rows) for (const ref of r.row.refs ?? []) rowOfTier.set(ref, r.key);
+  // The holder row each hung row hangs under, the first file's, and by file:
+  // one row may hang under two rows of one level, each in its own files
+  // (LSE's MD_Glosa of two linguistic types, RP36 H4).
   const patch = new Map();
+  const patchIn = new Map();
   const files = s.files.map((f) => {
     const at = hang.get(f.fileName);
     const kept = f.tiers.filter((x) => !gone.has(refOf(f.fileName, x.id)));
@@ -1698,7 +1785,10 @@ function withTimesTree(s0, rows, textFrom) {
       if (!hid) return [tier];
       // A part of a holder is of the holder's row.
       const rowOf = (x) => rowOfTier.get(refOf(f.fileName, x.split('\u0002')[0]));
-      patch.set(rowOfTier.get(refOf(f.fileName, tier.id)), rowOf(hid));
+      const rk = rowOfTier.get(refOf(f.fileName, tier.id));
+      if (!patch.has(rk)) patch.set(rk, rowOf(hid));
+      if (!patchIn.has(f.fileName)) patchIn.set(f.fileName, new Map());
+      patchIn.get(f.fileName).set(rk, rowOf(hid));
       const own = split?.get(tier.id);
       if (!own) return [{ ...tier, typeRef: TYPE_INSIDE, parentRef: hid, hungByTimes: true }];
       // Each part in the tier that holds it, one tier each, of the same row.
@@ -1769,7 +1859,14 @@ function withTimesTree(s0, rows, textFrom) {
       files: g.files.map((f) => byName.get(f.fileName) ?? f),
       nodes: g.nodes.map((n0) => {
         const rowKey = g.rowOf.get(n0.key);
-        const parentKey = patch.has(rowKey) ? nodeOfRow.get(patch.get(rowKey)) : null;
+        // Its holder in the group's own files, else the first file's where
+        // the group has that row (a file whose tier no unit holds).
+        const up =
+          g.files
+            .map((f) => patchIn.get(f.fileName)?.get(rowKey))
+            .find((k) => k && nodeOfRow.has(k)) ??
+          (nodeOfRow.has(patch.get(rowKey)) ? patch.get(rowKey) : null);
+        const parentKey = up ? nodeOfRow.get(up) : null;
         const more = copies.size
           ? g.files.flatMap((f) =>
               n0.tierIds.flatMap((tid) =>

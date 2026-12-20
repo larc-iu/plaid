@@ -56,6 +56,19 @@ describe('splitForIngest', () => {
     expect(splitForIngest(structure(docs), { maxBytes: 3000 })).toHaveLength(1);
   });
 
+  it('deletes each replaced document in the request of its own replacement, so a stop leaves the rest as they were (RP36 H2)', () => {
+    const parts = splitForIngest({
+      project: { id: 'p' },
+      deletedDocuments: ['old-a', 'old-c', 'gone'],
+      replaces: { a: ['old-a'], c: ['old-c'] },
+      documents: [document('a'), document('b'), document('c')],
+    });
+    expect(parts.map((p) => p.deletedDocuments ?? [])).toEqual([['gone', 'old-a'], [], ['old-c']]);
+    expect(parts.map((p) => p.documents.map((d) => d.id))).toEqual([['a'], ['b'], ['c']]);
+    // The plan's own key stays on the client.
+    expect(parts.some((p) => 'replaces' in p)).toBe(false);
+  });
+
   it('sends nothing for an addition that writes nothing', () => {
     expect(splitForIngest({ project: { id: 'p' }, documents: [], deletedDocuments: [] })).toEqual(
       [],

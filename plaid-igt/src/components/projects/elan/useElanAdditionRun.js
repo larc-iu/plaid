@@ -144,6 +144,9 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
     stopRef.current = false;
     // The documents of the requests that landed, by source id, for a retry.
     const landed = [];
+    // The documents that replace earlier ones, `{source, name}`, so a run
+    // that stops says which were replaced and which were not (RP36 H2).
+    let replacing = [];
     try {
       // What the run is planned against: the project and what earlier
       // imports left in it, as read. A change made since refuses the run.
@@ -165,6 +168,9 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
         setLog((l) => [...l, { text, document, failed }]);
       for (const w of structure.warnings) onWarning(w.text, w);
       const sourceOf = new Map(structure.documents.map((d, i) => [d.id, structure.sources[i]]));
+      replacing = structure.documents
+        .filter((d) => structure.replaces?.[d.id]?.length)
+        .map((d) => ({ source: sourceOf.get(d.id), name: d.name }));
       const ingested = await ingestStructure(client, structure, {
         operation: ELAN_OPERATION,
         parts: splitForIngest(structure, ingestLimitsFor(limits)),
@@ -236,7 +242,13 @@ export function useElanAdditionRun({ client, projectId, project, onProject, file
       }
     } catch (e) {
       console.error('ELAN import failed:', e);
-      setRunError({ message: humanizeError(e), landed: landed.length });
+      const done = new Set(landed);
+      setRunError({
+        message: humanizeError(e),
+        landed: landed.length,
+        replaced: replacing.filter((x) => done.has(x.source)).map((x) => x.name),
+        notReplaced: replacing.filter((x) => !done.has(x.source)).map((x) => x.name),
+      });
       if (landed.length) {
         const before = doneForRetry(finished, withMode);
         setFinished({ mapping: withMode, sources: [...before, ...landed] });

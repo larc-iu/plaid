@@ -105,11 +105,20 @@ function projectParts(head, maxBytes) {
   return parts;
 }
 
+/** A request of one document of `structure`, deleting `deleted` first. */
+const alone = (structure, document, deleted) => ({
+  project: { id: structure.project.id },
+  ...(deleted.length ? { deletedDocuments: deleted } : {}),
+  documents: [document],
+});
+
 /**
  * The requests that carry `structure`, in order, one per document: the
  * first with the project (its layers, vocabularies, guidelines), the
- * documents it replaces and the first document, each later one naming the
- * project by id and carrying the next document. When the project part and
+ * documents deleted with no replacement and the first document, each later
+ * one naming the project by id and carrying the next document. Each
+ * document's request deletes the documents it replaces
+ * (`structure.replaces`). When the project part and
  * the first document together are past `maxBytes`, the project part goes
  * alone first, cut by `projectParts` if it is itself too large. Throws
  * DocumentTooLarge, before anything is sent, naming each document whose
@@ -118,8 +127,19 @@ function projectParts(head, maxBytes) {
  */
 export function splitForIngest(structure, { maxBytes = DEFAULT_INGEST_BYTES } = {}) {
   const [first, ...rest] = structure.documents || [];
-  const head = wire({ ...structure, documents: [] });
-  const together = wire({ ...structure, documents: first ? [first] : [] });
+  // A document replaced by one of `documents` is deleted in the request
+  // that writes its replacement, one transaction: a run that stops leaves
+  // every document not reached as it was (RP36 H2). The others go first.
+  const replaces = structure.replaces ?? {};
+  const withOwn = new Set(Object.values(replaces).flat());
+  const own = (document) => replaces[document.id] ?? [];
+  const headDeleted = (structure.deletedDocuments ?? []).filter((id) => !withOwn.has(id));
+  const head = wire({ ...structure, deletedDocuments: headDeleted, documents: [] });
+  const together = wire({
+    ...structure,
+    deletedDocuments: [...headDeleted, ...(first ? own(first) : [])],
+    documents: first ? [first] : [],
+  });
   let parts;
   if (!first) {
     if (!writesAny(head)) return [];
@@ -127,13 +147,9 @@ export function splitForIngest(structure, { maxBytes = DEFAULT_INGEST_BYTES } = 
   } else if (bytesOf(together) <= maxBytes || !writesAny(head)) {
     parts = [together];
   } else {
-    parts = [
-      ...projectParts(head, maxBytes),
-      { project: { id: structure.project.id }, documents: [first] },
-    ];
+    parts = [...projectParts(head, maxBytes), alone(structure, first, own(first))];
   }
-  for (const document of rest)
-    parts.push({ project: { id: structure.project.id }, documents: [document] });
+  for (const document of rest) parts.push(alone(structure, document, own(document)));
   const tooLarge = parts.filter((p) => p.documents?.length && bytesOf(p) > maxBytes);
   if (tooLarge.length) throw new DocumentTooLarge(tooLarge.map((p) => p.documents[0].name));
   return parts;

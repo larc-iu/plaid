@@ -38,6 +38,7 @@ import {
   nodeLabel,
   shownLabels,
   topFieldOnSentences,
+  tierIdsIn,
   timeIn,
   placeAmong,
   isMark,
@@ -67,6 +68,7 @@ import { nameKey, sameName } from '../../../ui/lib/nameKey.js';
 import { isolate } from '../../../ui/lib/bidi.js';
 import { FormatError, message } from '../../../messages.js';
 import { CHANGE, change } from './changes.js';
+import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 
 // A value that is only punctuation (or symbols), as FLEx's punctuation is.
 const PUNCTUATION = /^[\p{P}\p{S}]+$/u;
@@ -1011,6 +1013,19 @@ function buildGroup(files, nodes, roles, options = {}) {
   // A row's name as the table shows it (vcm@FA1 beside vcm@FA2), so a
   // warning names one row.
   const shownLabel = (node) => labels.get(node.key) ?? nodeLabel(node);
+  // The rows of each field, by the field's name, which a count names.
+  const fieldTiersByName = new Map();
+  for (const node of [
+    ...documentFieldNodes,
+    ...sentFieldNodes,
+    ...wordFieldNodes,
+    ...morphFieldNodes,
+    ...utteranceNodes,
+  ]) {
+    const list = fieldTiersByName.get(nameOf(node)) ?? [];
+    if (!list.includes(shownLabel(node))) list.push(shownLabel(node));
+    fieldTiersByName.set(nameOf(node), list);
+  }
   for (const eaf of files) {
     for (const tier of eaf.tiers) {
       const node = nodes.find((n) => n.tierIds?.includes(tier.id));
@@ -1164,9 +1179,9 @@ function buildGroup(files, nodes, roles, options = {}) {
     const severalJoined = new Map();
     // Joined means two or more values: a blank beside one value is none.
     const filledOf = (anns) => anns.filter((a) => String(a.value ?? '').trim()).length;
-    // Every annotation a field took its value from: what a field tier holds
-    // beyond them is said as not imported (notReached), so every value is
-    // imported or counted.
+    // Every annotation a field took its value from, and every morpheme read
+    // under a word: what a field or morpheme tier holds beyond them is said
+    // as not imported (notReached), so every value is imported or counted.
     const fieldRead = new Set();
     // Every annotation another line already counts as not imported.
     const countedAnns = new Set();
@@ -1233,9 +1248,22 @@ function buildGroup(files, nodes, roles, options = {}) {
     const aroundAll = (node, sentence) => placedOf(node).get(timedOf(sentence)) ?? [];
     for (const node of sentFieldNodes) {
       if (node.parentKey) continue;
+      // Empty in every file here: nothing to place (validateRoles too).
+      if (
+        !files.some((f) =>
+          tierIdsIn(node, f.fileName).some((id) =>
+            f.tiers.some((x) => x.id === id && x.annotations.length),
+          ),
+        )
+      )
+        continue;
       // Only with a value in some sentence (validateRoles refuses the rest):
       // never a field whose values would all be dropped.
-      if (!topFieldOnSentences(files, nodes, roles, node)) {
+      if (
+        !topFieldOnSentences(files, nodes, roles, node, (k) =>
+          fromWordsNodes.some((n) => n.key === k),
+        )
+      ) {
         throw new FormatError(
           message('"{tier}" is a sentence field, so it must sit under the sentences.', {
             tier: nodeLabel(node),
@@ -1973,6 +2001,7 @@ function buildGroup(files, nodes, roles, options = {}) {
           }
         }
         const morphAnns = ann ? childrenOn(ann, annTier, morphNodes) : [];
+        for (const mAnn of morphAnns) fieldRead.add(mAnn);
         const read = morphAnns.map((mAnn) => {
           const mTier = tierOfAnnotation.get(mAnn.id) ?? annTier;
           if (mAnn.beginMs != null && mAnn.endMs != null && timedTier(mTier)) morphTimes += 1;
@@ -2159,10 +2188,12 @@ function buildGroup(files, nodes, roles, options = {}) {
     // The values of a field tier no field took, as under an annotation not
     // imported or none at all, by tier. A top tier's taken twice are
     // counted as such (onTwice).
+    // So are the morphemes under a word not imported (RP33 M1).
     for (const node of [
       ...documentFieldNodes,
       ...sentFieldNodes,
       ...wordFieldNodes,
+      ...morphNodes,
       ...morphFieldNodes,
       ...morphTypeNodes,
       ...orthographyNodes,
@@ -2307,6 +2338,42 @@ function buildGroup(files, nodes, roles, options = {}) {
     // The Media file field names the recording the document got, which is
     // not the file's first when that one was not chosen.
     if (metadata[MEDIA_FILE_FIELD] && media.name) metadata[MEDIA_FILE_FIELD] = media.name;
+    // A field's value longer than core stores is not imported, and counted
+    // by its tier, so the import never stops on it halfway (RP36 H1). Every
+    // field kind alike: the document's, a sentence's, a word's, a
+    // morpheme's. Never cut or split.
+    const tooLong = new Map();
+    // `many`: a document's field holds each value of its tiers a line
+    // (rule O), so each line is a value lost.
+    const dropLong = (fields, names, many = false) => {
+      for (const [name, value] of Object.entries(fields ?? {})) {
+        if (!names.has(name) || typeof value !== 'string') continue;
+        if (value.length <= METADATA_STRING_LENGTH) continue;
+        delete fields[name];
+        const n = many ? value.split('\n').length : 1;
+        tooLong.set(name, (tooLong.get(name) ?? 0) + n);
+      }
+    };
+    dropLong(metadata, new Set([...docValues.keys()].map(nameOf)), true);
+    const anyField = { has: () => true };
+    for (const s of sentences) dropLong(s.fields, anyField);
+    for (const w of words) {
+      dropLong(w.fields, anyField);
+      for (const m of w.morphemes ?? []) dropLong(m.fields, anyField);
+    }
+    for (const [name, n] of tooLong) {
+      const tiers = fieldTiersByName.get(name) ?? [name];
+      docWarnings.push(
+        change(
+          message(
+            '{tiers}: {n, plural, one {# value is} other {# values are}} longer than {max, number} characters, too long to keep, so {n, plural, one {it is} other {they are}} not imported.',
+            { tiers: tiers.join(', '), n, max: METADATA_STRING_LENGTH },
+          ),
+          CHANGE.TOO_LONG,
+          { n, names: tiers },
+        ),
+      );
+    }
     documents.push({
       id: eaf.fileName,
       name: eaf.documentName,

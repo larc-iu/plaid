@@ -10,6 +10,9 @@
 import { TEXT_FROM } from './session.js';
 import { message } from '../../../messages.js';
 
+// The screen says the limit a value too long went past (CHANGE.TOO_LONG).
+export { METADATA_STRING_LENGTH } from '../coreLimits.js';
+
 /** The kinds of change, in the order they are said. */
 export const CHANGE = Object.freeze({
   LEFT_OUT: 'leftOut',
@@ -27,6 +30,8 @@ export const CHANGE = Object.freeze({
   UNDER_NOT_IMPORTED: 'underNotImported',
   // Marks beside a value of a tier kept, in one sentence (RP25 M2).
   MARKS_BESIDE: 'marksBeside',
+  // Values longer than core stores, not imported (RP36 H1).
+  TOO_LONG: 'tooLong',
   EMPTY_WORDS: 'emptyWords',
   SEVERAL_JOINED: 'severalJoined',
   ON_TWO_SENTENCES: 'onTwoSentences',

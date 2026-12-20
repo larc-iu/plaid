@@ -110,7 +110,10 @@ export function removeFile(s, fileName) {
 export const sessionProblems = (s) =>
   s.comparison
     ? [
-        ...validateBatch(s.comparison, s.roles, { notChosen: notChosenOf(s) }),
+        ...validateBatch(s.comparison, s.roles, {
+          notChosen: notChosenOf(s),
+          fromWords: (key) => s.textFrom?.[key] === TEXT_FROM.WORDS,
+        }),
         ...sharedFields(s),
         ...(s.problems ?? []),
       ]

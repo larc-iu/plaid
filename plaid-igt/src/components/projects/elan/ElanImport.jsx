@@ -21,6 +21,7 @@ import {
   BY,
   entryFields,
   followedRows,
+  pickPatterns,
   glossFields,
   groupsOf,
   namesFor,
@@ -765,11 +766,14 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   // A kept tier's values not imported for a reason of the build, by its
   // label, said on its row with Changes on import's count (RP32 M1).
   const lost = {};
-  for (const kind of [CHANGE.UNDER_NOT_IMPORTED, CHANGE.MARKS_BESIDE]) {
+  for (const kind of [CHANGE.UNDER_NOT_IMPORTED, CHANGE.MARKS_BESIDE, CHANGE.TOO_LONG]) {
     for (const x of changes.find((c) => c.kind === kind)?.items ?? []) {
       for (const name of x.names) {
         const at = (lost[name] ??= {});
         at[kind] = (at[kind] ?? 0) + x.n;
+        // The files of a value too long, named on the row (RP36 H1).
+        if (kind === CHANGE.TOO_LONG)
+          at.longIn = [...new Set([...(at.longIn ?? []), ...(x.files ?? [])])];
       }
     }
   }
@@ -817,12 +821,13 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
 
   // The other structures a person's last setting reached by the tier's
   // name, said under this structure's table where the setting was made.
+  // Every pattern it reached, by the tier's name or by its own row's tiers
+  // in their files (RP36 H3).
   const followed = followedRows(tbl.table);
+  const picked = tbl.table.picked ?? followed?.key ?? null;
   const followedIn =
-    !all && followed && group?.rows.includes(followed.key)
-      ? groups
-          .map((g, i) => (g !== group && g.rows.some((k) => followed.rows.includes(k)) ? i + 1 : 0))
-          .filter(Boolean)
+    !all && group && picked && group.rows.includes(picked)
+      ? pickPatterns(tbl.table, group.files)
       : [];
   // The files of other patterns the last setting reached through its own
   // row, said with their values.
@@ -1131,7 +1136,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                     type="button"
                     className="underline underline-offset-2 hover:text-foreground"
                     disabled={!editable}
-                    onClick={tbl.keepToRow}
+                    onClick={() => tbl.keepToRow(group.files)}
                   >
                     {t('Set in this pattern only')}
                   </button>

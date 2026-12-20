@@ -4,6 +4,7 @@
 // a recording under, and the shape of its refusals.
 
 import CASEFOLD_TABLE from './casefold.txt?raw';
+import { METADATA_STRING_LENGTH } from '../igt/import/coreLimits.js';
 
 /** The limits `/api/v1/info` serves, as a server with the default settings serves them. */
 export const LIMITS = {
@@ -19,7 +20,7 @@ export const LIMITS = {
   mediaFileBytes: 209715200,
   metadataDepth: 10,
   metadataKeyCount: 500,
-  metadataStringLength: 10240,
+  metadataStringLength: METADATA_STRING_LENGTH,
   metadataTotalBytes: 1048576,
   passwordMinLength: 8,
   queryBranches: 128,

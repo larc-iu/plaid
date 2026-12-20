@@ -88,7 +88,8 @@ const emptyResults = () => ({
  * left settled by `priorMode` ('skip', 'replace' or 'copy'). `done` are the
  * source ids a failed run of the screen already finished, kept whatever
  * `priorMode` says. Fills `out` (`documents`, `deletedDocuments`, `media`,
- * `warnings`, `results`).
+ * `warnings`, `results`, and `replaces`: for each document that replaces
+ * an earlier one, by its id, the ids it replaces).
  */
 function planDocuments(build, targets, out, { prior, priorMode, done, mint, planned = [] }) {
   const warn = (text, document = null) => out.warnings.push({ text, document });
@@ -124,6 +125,10 @@ function planDocuments(build, targets, out, { prior, priorMode, done, mint, plan
       out.deletedDocuments.push(existing.id);
       out.results.redone += 1;
     }
+    // The document this one replaces, deleted only in the request that
+    // writes this one (splitForIngest), so a run that stops leaves every
+    // document not reached as it was (RP36 H2).
+    const replacing = existing && !copy ? existing.id : null;
     const { document, alignmentsSkipped } = planBuiltDocument(doc, targets, {
       name: doc.name,
       // A copy carries the mark of the document it copies, as a document
@@ -136,6 +141,7 @@ function planDocuments(build, targets, out, { prior, priorMode, done, mint, plan
     });
     out.documents.push(document);
     out.sources.push(doc.id);
+    if (replacing) (out.replaces ??= {})[document.id] = [replacing];
     planned.push({ doc, document });
     if (alignmentsSkipped) {
       warn(

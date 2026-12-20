@@ -5,6 +5,7 @@
 // where core counts with `count`.
 
 import { refused } from './server.js';
+import { METADATA_STRING_LENGTH } from '../igt/import/coreLimits.js';
 
 const bad = (error) => refused(400, { error });
 
@@ -12,7 +13,7 @@ const MAX_NAME = 500;
 const MAX_KEY = 200;
 const MAX_DEPTH = 10;
 const MAX_KEYS = 500;
-const MAX_STRING = 10 * 1024;
+const MAX_STRING = METADATA_STRING_LENGTH;
 const MAX_BYTES = 1024 * 1024;
 
 /** What a plain-text column cannot hold in `s` (NUL, an unpaired surrogate), or null. */

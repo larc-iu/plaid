@@ -420,12 +420,13 @@ describe('rules B and H for a tier whose speaker is ELAN’s PARTICIPANT (REV R7
 // RP32 H1, the SSLC shape: each signer's translation and signs as top tiers
 // of their own, speakers by PARTICIPANT. S1's sign a2 lies in S2's sentence,
 // outside S1's own, between two of S2's signs.
-const signersEaf = () => {
+// `glWho` is gl-S1's PARTICIPANT, none with ''.
+const signersEaf = (glWho = 'S1') => {
   const tiers = {
     'tr-S1': ['S1', [[10000, 12000, 'annan']]],
     'tr-S2': ['S2', [[0, 6000, 'och']]],
     'gl-S1': [
-      'S1',
+      glWho,
       [
         [1500, 2500, 'a2'],
         [10500, 11500, 'b1'],
@@ -448,7 +449,7 @@ const signersEaf = () => {
   const body = Object.entries(tiers)
     .map(
       ([id, [who, anns]]) =>
-        `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="top" PARTICIPANT="${who}">${anns
+        `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="top"${who ? ` PARTICIPANT="${who}"` : ''}>${anns
           .map(
             ([b, e, v]) =>
               `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a${(n += 1)}" TIME_SLOT_REF1="${slot(b)}" TIME_SLOT_REF2="${slot(e)}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`,
@@ -463,8 +464,22 @@ ${body}
 };
 
 describe('the words of a sentence from two signers’ tiers (RP32 H1)', () => {
-  it('are in the order of their times, whichever tier, and so is the text made from them', () => {
+  it('leave out a signer’s sign inside the other signer’s turn, counted (rule P)', () => {
     let t = eafTable(signersEaf());
+    for (const l of ['tr-S1', 'tr-S2']) t = set(t, l, B.SENTENCES);
+    for (const l of ['gl-S1', 'gl-S2']) t = set(t, l, B.WORDS);
+    const { doc } = build(t);
+    const och = doc.sentences.findIndex((x) => x.annotation === 'a2');
+    expect(text(doc, doc.sentences[och])).toBe('x1 x3');
+    const notHeld = doc.warnings.filter((w) => w.values?.change?.kind === 'notHeld');
+    expect(notHeld.map((w) => [w.values.change.names, w.values.change.n])).toEqual([
+      [['gl-S1'], 1],
+    ]);
+  });
+
+  it('are in the order of their times, whichever tier, and so is the text made from them', () => {
+    // gl-S1 names no speaker here, so its sign goes to the sentence holding it.
+    let t = eafTable(signersEaf(''));
     for (const l of ['tr-S1', 'tr-S2']) t = set(t, l, B.SENTENCES);
     for (const l of ['gl-S1', 'gl-S2']) t = set(t, l, B.WORDS);
     const { doc } = build(t);

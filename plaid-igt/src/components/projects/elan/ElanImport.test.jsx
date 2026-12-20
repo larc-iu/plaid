@@ -894,6 +894,29 @@ describe('the ELAN import', () => {
     expect(becomes('ge').value).toBe(was);
   });
 
+  it('keeps a setting of a row two patterns share to the pattern it was made in, on request (RP36 H3, RP34 H2)', async () => {
+    await open([new File([eaf()], 'a.eaf'), new File([eaf({ ft: 'free' })], 'c.eaf')]);
+    for (const tab of ['Pattern 1', 'Pattern 2']) {
+      await toTab(tab);
+      for (const [tier, value] of Object.entries({
+        utt: 'sentences',
+        wd: 'words',
+        mb: 'morphemes',
+      })) {
+        if (becomes(tier)?.value === '') await onSelect(becomes(tier), value);
+      }
+    }
+    await toTab('Pattern 2');
+    const was = becomes('ge').value;
+    await onSelect(becomes('ge'), 'out');
+    expect(text()).toContain('Also set in Pattern 1.');
+    await click(button('Set in this pattern only'));
+    expect(text()).not.toContain('Also set in');
+    expect(becomes('ge').value).toBe('out');
+    await toTab('Pattern 1');
+    expect(becomes('ge').value).toBe(was);
+  });
+
   it('names the files that share their tiers, and shows each set', async () => {
     await open([
       new File([eaf()], 'a.eaf'),
@@ -1322,6 +1345,36 @@ describe('the ELAN import with an assistant', () => {
       'utt becomes',
       'wd becomes',
     ]);
+  });
+
+  it('lists a row a reply changed that its answer did not name, such as a swap (RP34 H1)', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push(UTT);
+    requests.answers.push((data) => ({
+      say: 'Done.',
+      asks: false,
+      set: [{ tier: tierId(data, 'ft'), becomes: 'sentences' }],
+      noticed: [],
+    }));
+    await open();
+    await waitFor(() => chat()?.textContent.includes('Pattern 1: 3 tiers set.'));
+    await reply('The translation is the sentences.');
+    await waitFor(() => chat().textContent.includes('Done.'));
+    expect(becomes('utt').value).toBe('onSentence');
+    expect(lineTexts()).toEqual(['Changed 2 tiers in 1 pattern.', 'Done.']);
+    expect(details()).toEqual(['Pattern 1: ft → Sentences and utt → On every sentence (utt)']);
+  });
+
+  it('says a first-read setting not set, though the second request leaves the tier out (RP34 M1)', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push((data) => ({
+      ...UTT(data),
+      set: [...UTT(data).set, { tier: tierId(data, 'ft'), becomes: 'glosses' }],
+    }));
+    requests.answers.push(() => ({ say: '', asks: false, set: [], noticed: [] }));
+    await open();
+    await waitFor(() => chat()?.textContent.includes('could not be set'));
+    expect(details()).toContain('ft: could not be set');
   });
 
   it('keeps what a reply did after the person sets its row otherwise (R7-L1)', async () => {

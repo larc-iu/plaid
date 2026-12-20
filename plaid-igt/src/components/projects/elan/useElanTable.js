@@ -170,8 +170,8 @@ export function useElanTable({ options, ignoredTokens = undefined, prepareOption
       })),
     /** Where a Sentences row's text comes from (setTextFrom, TEXT_FROM). */
     setTextFrom: (key, from) => setTable((t) => setTextFrom(t, key, from)),
-    /** The last setting kept to its own row (keepToRow). */
-    keepToRow: () => setTable((t) => keepToRow(t)),
+    /** The last setting kept to the pattern of `files` (keepToRow). */
+    keepToRow: (files) => setTable((t) => keepToRow(t, files)),
     /** Every row of pattern `index` not chosen left out (leaveOutRest). */
     leaveOutRest: (index) => setTable((t) => leaveOutRest(t, index)),
     /** The last leaveOutRest undone (keepRest). */

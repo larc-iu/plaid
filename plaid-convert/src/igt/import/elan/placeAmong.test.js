@@ -1,5 +1,5 @@
 // Which unit a value belongs to, decided in one place (schema.js
-// placeAmong): the owner's rules A, M and N of 2026-12-20, in order.
+// placeAmong): the owner's rules A, M, N and P of 2026-12-20, in order.
 import { describe, expect, it } from 'vitest';
 import { OUTSIDE, OVER, placeAmong, unitsOf } from './schema.js';
 
@@ -56,6 +56,19 @@ describe('placeAmong', () => {
     expect(where(place(at(2000, 2000), 'A'))).toEqual(['ref@A', 0, 4000]);
   });
 
+  it('puts a value of a speaker with units only in that speaker’s, else in none, and one of no speaker or of a speaker with none in the shortest (rule P)', () => {
+    // RP35 H1: Ben's "mhm" inside Ana's sentence, Ben's own sentence later.
+    const place = placeAmong([
+      tier('utt@Ana', 'Ana', [[500, 4000]]),
+      tier('utt@Ben', 'Ben', [[5000, 6000]]),
+    ]);
+    expect(place(at(2000, 2300), 'Ben')).toBe(OUTSIDE);
+    expect(where(place(at(5200, 5400), 'Ben'))).toEqual(['utt@Ben', 5000, 6000]);
+    // No speaker, or a speaker with no units here (svan's com@LO-LS-).
+    expect(where(place(at(2000, 2300), ''))).toEqual(['utt@Ana', 500, 4000]);
+    expect(where(place(at(2000, 2300), 'LO-LS-'))).toEqual(['utt@Ana', 500, 4000]);
+  });
+
   it('takes its units as given, and unitsOf drops the empty ones but of a tier with no text or text from the words', () => {
     const A = tier('ref@A', 'A', [[0, 4000]]);
     const B = tier('ref@B', 'B', [
@@ -66,7 +79,9 @@ describe('placeAmong', () => {
     expect(where(placeAmong([A, B])(at(1500, 1600), 'A'))).toEqual(['ref@B', 1500, 1600]);
     const place = placeAmong([A, B, blank].map((x) => unitsOf(x)));
     expect(where(place(at(1500, 1600), 'A'))).toEqual(['ref@A', 0, 4000]);
-    expect(where(place(at(7100, 7200), 'A'))).toEqual(['blank', 7000, 8000]);
+    expect(where(place(at(7100, 7200), ''))).toEqual(['blank', 7000, 8000]);
+    // A's own value there: A has units, and none of them holds it (rule P).
+    expect(place(at(7100, 7200), 'A')).toBe(OUTSIDE);
     // Text from the words: the empty one is a sentence too.
     expect(where(placeAmong([A, unitsOf(B, true)])(at(1500, 1600), 'A'))).toEqual([
       'ref@B',

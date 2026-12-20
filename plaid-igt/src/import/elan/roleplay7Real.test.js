@@ -6,10 +6,12 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { fixture, haveFixture } from '../../test/fixturesDir.js';
 import { readTextGrid } from '../../../../plaid-convert/src/igt/import/elan/readTextGrid.js';
+import { readEaf } from '../../../../plaid-convert/src/igt/import/elan/readEaf.js';
 import { sessionBuild } from '../../../../plaid-convert/src/igt/import/elan/session.js';
 import {
   addFiles,
   BECOMES as B,
+  leaveOutRest,
   rowsOf,
   setRow,
   startTable,
@@ -130,5 +132,47 @@ describe.skipIf(!haveFixture(KAMAS))('Kamas (RP27 H2 and H3)', () => {
     expect(doc.metadata.notes.split('\n')).toHaveLength(n);
     const joined = doc.warnings.find((x) => x.values?.change?.kind === 'documentJoined');
     expect(joined.values.change.n).toBe(n);
+  });
+});
+
+// Rule P (RP35 H1) on the four SSLC files together, Glosa_DH S1 and S2 the
+// sentences and every other top tier On every sentence. A signer's sign
+// inside the other signer's sentence is left out and counted. The batch
+// builds: a sentence field empty in some files (Munrörelse S2 in two) is
+// nothing to place there. Counts only.
+const SSLC = 'realdata/github-eaf/robertostling__ud-swl';
+const SSLC_FILES = [
+  'SSLC01_003_UD.eaf',
+  'SSLC01_104_UD.eaf',
+  'SSLC01_162_UD.eaf',
+  'SSLC01_320_UD_MG_161108.eaf',
+].map((n) => fixture(SSLC, n));
+
+describe.skipIf(!SSLC_FILES.every((p) => haveFixture(p)))('SSLC, four files, rule P', () => {
+  it('builds, each sign inside the other signer’s sentence counted on its row', () => {
+    const files = SSLC_FILES.map((p) => readEaf(readFileSync(p, 'utf8'), p.split('/').pop()));
+    let t = addFiles(startTable({ schema: { skipEmptyTiers: true } }), files);
+    for (const r of rowsOf(t).filter((x) => /^Glosa_DH S\d$/.test(x.label)))
+      t = setRow(t, r.key, { becomes: B.SENTENCES });
+    for (const r of rowsOf(t).filter((x) => !x.parentKey && x.becomes == null))
+      if (r.choices.includes(B.ON_SENTENCE))
+        t = setRow(t, r.key, { becomes: B.ON_SENTENCE, name: `f:${r.key}` });
+    t = leaveOutRest(t);
+    const docs = sessionBuild(tableSession(t), { media }).documents;
+    expect(docs).toHaveLength(4);
+    const notHeld = {};
+    for (const d of docs)
+      for (const w of d.warnings) {
+        const c = w.values?.change;
+        if (c?.kind === 'notHeld') for (const l of c.names) notHeld[l] = (notHeld[l] ?? 0) + c.n;
+      }
+    // 45, 43, 15 and 13 at b7225d6c5, file by file: 10 more, all in SSLC01_162.
+    expect(notHeld).toEqual({
+      'Glosa_NonDH S1': 47,
+      'Glosa_NonDH S2': 46,
+      'Glosa_DH_extra S1': 17,
+      'Glosa_DH_extra S2': 16,
+      'Moas kommentarer': 5,
+    });
   });
 });

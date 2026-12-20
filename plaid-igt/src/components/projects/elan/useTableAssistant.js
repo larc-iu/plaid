@@ -35,7 +35,7 @@ import { useEffect, useRef, useState } from 'react';
 import { askFill, NoAnswer, useFillAssistants } from '@ui/components/assistant/fill.js';
 import { language } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
-import { BY, groupsOf, rowsOf, unchosenOf } from '@/import/elan/table';
+import { BECOMES, BY, groupsOf, NAMED, rowsOf, unchosenOf } from '@/import/elan/table';
 import {
   applyTurn,
   clashesOf,
@@ -137,6 +137,8 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
     // The structures not yet read, which a Stop names.
     unread.current = { ids: [...ids], replied, first };
     const startGroups = groupsOf(latest.current);
+    // The table the run starts from: every row it changes is said (RP34 H1).
+    const startTable = latest.current;
     const numberOf = (id) => startGroups.findIndex((g) => g.id === id) + 1;
     phases.current = {};
     setChange(null);
@@ -157,20 +159,52 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
       // table holds it now: a later answer of another pattern, or the
       // person, may have changed the row since, and the chat says what is.
       const rowsNow = new Map(rowsOf(latest.current).map((r) => [r.key, r]));
+      // A setting no longer on the table (a later answer took it away, or
+      // its place no longer offers it) is said as not set (RP34 M1), unless
+      // the person has set the row since.
       const ordered = [...turns]
         .sort((a, b) => numberOf(a.id) - numberOf(b.id))
-        .map((x) =>
-          x.set
-            ? {
-                ...x,
-                set: x.set.flatMap((y) => {
-                  const r = rowsNow.get(y.key);
-                  if (!r || r.by !== BY.ASSISTANT || r.becomes == null) return [];
-                  return [{ ...y, becomes: r.becomes, name: r.name }];
-                }),
-              }
-            : x,
-        );
+        .map((x) => {
+          if (!x.set) return x;
+          const gone = [];
+          const set = x.set.flatMap((y) => {
+            const r = rowsNow.get(y.key);
+            if (!r || r.by !== BY.ASSISTANT || r.becomes == null || r.lapsed) {
+              if (r?.by !== BY.PERSON) gone.push(y.tier);
+              return [];
+            }
+            return [{ ...y, becomes: r.becomes, name: r.name }];
+          });
+          const dropped = [...new Set([...(x.dropped ?? []), ...gone])];
+          return { ...x, set, dropped };
+        });
+      // Every other row the run changed, in any pattern, said with the turn
+      // of a pattern that has it (RP34 H1): one the assistant set, and one
+      // moved with a setting into or out of Leave out. A person's are theirs.
+      const listed = new Set(
+        ordered.flatMap((x) => [...(x.set ?? []), ...(x.followed ?? [])].map((y) => y.key)),
+      );
+      const was = new Map(rowsOf(startTable).map((r) => [r.key, r]));
+      const nowGroups = groupsOf(latest.current);
+      for (const r of rowsOf(latest.current)) {
+        const b = was.get(r.key);
+        if (!b || listed.has(r.key) || r.becomes == null || r.by === BY.PERSON) continue;
+        // name-ok: the field name the run gave, against the same row's before the run
+        const renamed = NAMED.has(r.becomes) && r.name !== b.name;
+        if (b.becomes === r.becomes && !renamed) continue;
+        const moved = r.by == null;
+        if (moved && r.becomes !== BECOMES.OUT && b.becomes !== BECOMES.OUT) continue;
+        const y = { key: r.key, tier: r.label, becomes: r.becomes, name: r.name, from: b.becomes };
+        const ids = new Set(nowGroups.filter((g) => g.rows.includes(r.key)).map((g) => g.id));
+        const i = ordered.findIndex((x) => x.set && ids.has(x.id));
+        const at = i >= 0 ? i : ordered.findIndex((x) => x.set);
+        if (at < 0) continue;
+        const x = ordered[at];
+        ordered[at] =
+          moved && i >= 0
+            ? { ...x, followed: [...(x.followed ?? []), y] }
+            : { ...x, set: [...x.set, y] };
+      }
       // The table as this run left it, for the entry to read from for good.
       const at = tableView(latest.current);
       const message = { by: 'assistant', run: runId, replied, turns: ordered, open, at };
@@ -300,6 +334,11 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
         second = await ask({ keys: left, refused: [...got.refused, ...clashes] });
         if (second?.aborted || controller.signal.aborted) return;
       }
+      // The tiers either request set, or kept as the person set them.
+      const setTiers = new Set([
+        ...(second?.got ? [...got.set, ...second.got.set] : []).map((x) => x.tier),
+        ...(second?.got ? [...got.kept, ...second.got.kept] : []),
+      ]);
       const merged = second?.got
         ? {
             ...second.got,
@@ -309,9 +348,15 @@ export function useTableAssistant({ client, projectId, table, setTable }) {
               ...got.set.filter((x) => !second.got.set.some((y) => y.key === x.key)),
               ...second.got.set,
             ],
-            // Still not set after the second request.
-            dropped: second.got.dropped,
-            noChoice: second.got.noChoice ?? [],
+            // Not set by either request, each with its line (RP34 M1): a
+            // tier the second answer leaves out is still one the first could
+            // not set.
+            dropped: [...new Set([...got.dropped, ...second.got.dropped])].filter(
+              (tier) => !setTiers.has(tier),
+            ),
+            noChoice: [...(got.noChoice ?? []), ...(second.got.noChoice ?? [])].filter(
+              (y, i, all) => !setTiers.has(y.tier) && all.findIndex((z) => z.key === y.key) === i,
+            ),
             kept: [...new Set([...got.kept, ...second.got.kept])],
             held: [...(got.held ?? []), ...(second.got.held ?? [])],
             unknown: got.unknown + second.got.unknown,

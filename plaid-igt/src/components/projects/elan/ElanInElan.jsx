@@ -15,7 +15,7 @@ import { cn } from '@ui/lib/utils';
 import { listOf, msg, t } from '@ui/lib/i18n.js';
 import { BECOMES, BY, NAMED } from '@/import/elan/table';
 import { TEXT_FROM } from '@/import/elan/session';
-import { CHANGE } from '@/import/elan/changes';
+import { CHANGE, METADATA_STRING_LENGTH } from '@/import/elan/changes';
 import { tierIdsIn } from '@/import/elan/schema';
 import { foldedOut, openAtFirst, overviewSections } from '@/import/elan/samples';
 import { SetByAssistant } from './ElanTableAssistant.jsx';
@@ -272,6 +272,18 @@ const LostLine = ({ at }) =>
           {t(
             '{n, plural, one {# value under a value not imported, not imported.} other {# values under values not imported, not imported.}}',
             { n: at[CHANGE.UNDER_NOT_IMPORTED] },
+          )}
+        </span>
+      )}
+      {at[CHANGE.TOO_LONG] > 0 && (
+        <span className="text-[11px] text-muted-foreground" data-lost>
+          {t(
+            '{n, plural, one {# value longer than {max, number} characters, too long to keep, not imported ({files}).} other {# values longer than {max, number} characters, too long to keep, not imported ({files}).}}',
+            {
+              n: at[CHANGE.TOO_LONG],
+              max: METADATA_STRING_LENGTH,
+              files: listOf(at.longIn ?? []),
+            },
           )}
         </span>
       )}

@@ -179,6 +179,9 @@ export function tierSchema(eaf) {
         manyPerParent: false,
         // It names a parent tier the file does not have.
         orphan: Boolean(tier.parentRef && !parent),
+        // Kept apart from the same tier of other patterns (table.js
+        // keepToRow): it joins only a row kept apart with it.
+        ...(tier.apart ? { apart: tier.apart } : {}),
       };
       nodes.set(key, node);
     }
@@ -322,7 +325,7 @@ const SPINE = [ROLES.UTTERANCE, ROLES.WORD, ROLES.MORPHEME];
 
 // What a node is across groups: its name and type, joined only under the
 // same parent (joinGroups), since nothing else about it says what it is.
-const identityOf = (node) => `${node.baseName}\u0000${node.typeRef}`;
+const identityOf = (node) => `${node.baseName}\u0000${node.typeRef}\u0000${node.apart ?? ''}`;
 
 /**
  * Join the groups' nodes into one list of ROWS, the mapping table's. The
@@ -581,7 +584,11 @@ const problemIn = (problem, names, total) =>
  * problem that holds in some files only names them. A mapping that gives
  * some files no sentences says how many and which.
  */
-export function validateBatch(comparison, roles, { notChosen = null } = {}) {
+export function validateBatch(
+  comparison,
+  roles,
+  { notChosen = null, fromWords = () => false } = {},
+) {
   const order = new Map(comparison.files.map((f, i) => [f.fileName, i]));
   const inOrder = (names) => [...names].sort((a, b) => order.get(a) - order.get(b));
   // Each message by what it says, since each is made anew, with its files.
@@ -607,6 +614,8 @@ export function validateBatch(comparison, roles, { notChosen = null } = {}) {
       sentences: false,
       files: group.files,
       blankIsEmpty: true,
+      // By the row's key: whether its text is from the words (unitsOf).
+      fromWords: (key) => fromWords(group.rowOf.get(key) ?? key),
     })) {
       // The rows it names, so the line links to them (RP20 H2).
       const tier = p.values?.tier;
@@ -779,9 +788,19 @@ function allOn(tier, spans) {
  * `{fit, unfit}`, each `[{file, id, holder}]`, `holder` the tier id that
  * holds it, null in `unfit`. `level`, the rows of every unit of the
  * holder's level (all the rows set to Sentences): an annotation over two or
- * more of their units together is inside none (rule N).
+ * more of their units together is inside none (rule N). `fromWords(key)`,
+ * whether the row `key` takes its text from the words, so its empty
+ * annotations are units too (unitsOf), as table.js timesPlan reads them.
  */
-export function timesFit(files, node, holder, how = 'inside', firstFit = false, level = null) {
+export function timesFit(
+  files,
+  node,
+  holder,
+  how = 'inside',
+  firstFit = false,
+  level = null,
+  fromWords = () => false,
+) {
   const fit = [];
   const unfit = [];
   for (const file of files) {
@@ -789,20 +808,21 @@ export function timesFit(files, node, holder, how = 'inside', firstFit = false, 
     if (!ids.length) continue;
     const tiers = tiersById(file);
     // As units (unitsOf) where a value goes inside them, else as they are.
-    const asUnits = (x) => (how === 'inside' ? unitsOf(x) : x);
+    const asUnits = (row) => (x) => (how === 'inside' ? unitsOf(x, fromWords(row.key)) : x);
     const holders = tierIdsIn(holder, file.fileName)
       .map((hid) => tiers.get(hid))
       .filter(Boolean)
-      .map(asUnits);
+      .map(asUnits(holder));
     // Every tier of the level's rows in the file (rule N), read once.
     let lt = null;
     const levelTiers = level
       ? () =>
-          (lt ??= level
-            .flatMap((x) => tierIdsIn(x, file.fileName))
-            .map((hid) => tiers.get(hid))
-            .filter(Boolean)
-            .map(asUnits))
+          (lt ??= level.flatMap((x) =>
+            tierIdsIn(x, file.fileName)
+              .map((hid) => tiers.get(hid))
+              .filter(Boolean)
+              .map(asUnits(x)),
+          ))
       : null;
     for (const id of ids) {
       const tier = tiers.get(id);
@@ -858,9 +878,11 @@ export const OUTSIDE = Object.freeze({ none: 'outside' });
  * 2. Rule A: holding the midpoints of two or more units, to none. The units
  *    counted are its own speaker's where `list` has a tier of that speaker,
  *    else all of them.
- * 3. Rule M: to its own speaker's unit holding its midpoint, else the
- *    shortest unit of any speaker holding it, the earliest on a tie. No unit
- *    holds it: none.
+ * 3. Rule P (the owner's ruling of 2026-12-20, over rule M): a value of a
+ *    speaker who has units in `list` goes only to that speaker's unit
+ *    holding its midpoint, else to none. A value of no speaker, or of a
+ *    speaker with no units in `list`, goes to the shortest unit of any
+ *    speaker holding it, the earliest on a tie. No unit holds it: none.
  * A function `(a, who)` to `{id, span}`, or OVER or OUTSIDE. It takes the
  * units as given: the table passes unitsOf's, the build the sentences it
  * imports.
@@ -889,6 +911,7 @@ export function placeAmong(list) {
     }
     return byWho.get(who);
   };
+  const ownUnits = (who) => !!who && tiers.some((t) => t.who === who && t.units.length);
   return (a, who = '') => {
     if (a.beginMs == null || a.endMs == null) return OUTSIDE;
     const on = exact.get(key(a));
@@ -897,8 +920,10 @@ export function placeAmong(list) {
       return { id: u.id, span: u.span };
     }
     if (held(who)(a) > 1) return OVER;
+    const onlyOwn = ownUnits(who);
     let best = null;
     for (const t of tiers) {
+      if (onlyOwn && t.who !== who) continue;
       const span = t.of(a);
       if (!span) continue;
       const c = { id: t.id, span, own: t.who === who, length: span.endMs - span.beginMs };
@@ -1095,7 +1120,7 @@ export function oneEachOf(files, node) {
  * placeAmong puts it in (buildDocuments.js), and those no sentence takes
  * are counted.
  */
-export const topFieldOnSentences = (files, nodes, roles, node) =>
+export const topFieldOnSentences = (files, nodes, roles, node, fromWords = () => false) =>
   !node.parentKey &&
   nodes.some(
     (n) =>
@@ -1104,7 +1129,7 @@ export const topFieldOnSentences = (files, nodes, roles, node) =>
       // under a tier of ids).
       ((n.parentKey === node.key &&
         (n.stereotype === 'Symbolic_Association' || oneEachOf(files, n))) ||
-        timesFit(files, node, n, 'inside').fit.length > 0 ||
+        timesFit(files, node, n, 'inside', false, null, fromWords).fit.length > 0 ||
         timesFit(files, node, n, 'on').fit.length > 0),
   );
 
@@ -1113,13 +1138,13 @@ export const topFieldOnSentences = (files, nodes, roles, node) =>
  * field on the sentences' very times: read through it, its value is on the
  * same sentence.
  */
-export const underTopField = (files, nodes, roles, node) => {
+export const underTopField = (files, nodes, roles, node, fromWords = () => false) => {
   if (!node.parentKey) return false;
   const parent = nodes.find((n) => n.key === node.parentKey);
   return (
     !!parent &&
     roles[parent.key] === ROLES.SENTENCE_FIELD &&
-    topFieldOnSentences(files, nodes, roles, parent)
+    topFieldOnSentences(files, nodes, roles, parent, fromWords)
   );
 };
 
@@ -1132,7 +1157,7 @@ export const underTopField = (files, nodes, roles, node) => {
 export function validateRoles(
   nodes,
   roles,
-  { sentences = true, files = [], blankIsEmpty = false } = {},
+  { sentences = true, files = [], blankIsEmpty = false, fromWords = () => false } = {},
 ) {
   const problems = [];
   const of = (role) => nodes.filter((n) => roles[n.key] === role);
@@ -1223,14 +1248,30 @@ export function validateRoles(
       msg('"{tier}" is a morpheme field, so it must sit under the morphemes.'),
     ],
   ];
+  // A row whose tiers are empty in every file of the tree, or left out of
+  // them by a setting by times (table.js timesPlan, counted there), has
+  // nothing to place here.
+  const present = (node) =>
+    !files.length ||
+    files.some((f) =>
+      tierIdsIn(node, f.fileName).some((id) =>
+        f.tiers.some((x) => x.id === id && x.annotations.length),
+      ),
+    );
   for (const [role, anchorRole, problem] of needs) {
     for (const node of of(role)) {
+      if (!present(node)) continue;
       // A top tier as a sentence field is read by the sentences' times
       // (buildDocuments.js), so it is one only on their very times.
-      if (role === ROLES.SENTENCE_FIELD && topFieldOnSentences(files, nodes, roles, node)) continue;
+      if (
+        role === ROLES.SENTENCE_FIELD &&
+        topFieldOnSentences(files, nodes, roles, node, fromWords)
+      )
+        continue;
       // So is a one-to-one tier of such a top tier (a comment on an id),
       // read through it.
-      if (role === ROLES.SENTENCE_FIELD && underTopField(files, nodes, roles, node)) continue;
+      if (role === ROLES.SENTENCE_FIELD && underTopField(files, nodes, roles, node, fromWords))
+        continue;
       // So is one value for each value of a sentence field (a gloss line
       // under a morph line kept on each sentence), read through it.
       if (role === ROLES.SENTENCE_FIELD) {
