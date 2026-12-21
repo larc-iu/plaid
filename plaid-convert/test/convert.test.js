@@ -550,6 +550,41 @@ describe('the command line', () => {
     expect(await refusal(['describe', 'srt', input, '--choices'])).toMatch(
       /^plaid-convert: --choices wants a file/,
     );
+    // A choices file saved with a byte order mark, UTF-8 or UTF-16 as
+    // Windows PowerShell 5.1 writes `>` (H-CLI-2).
+    const text = JSON.stringify(described);
+    const utf16 = new Uint8Array(2 + text.length * 2);
+    utf16.set([0xff, 0xfe]);
+    for (let i = 0; i < text.length; i += 1) {
+      utf16[2 + 2 * i] = text.charCodeAt(i) & 0xff;
+      utf16[3 + 2 * i] = text.charCodeAt(i) >> 8;
+    }
+    for (const bytes of [utf16, new Uint8Array([0xef, 0xbb, 0xbf, ...strToU8(text)])]) {
+      await writeFile(choicesFile, bytes);
+      const read = JSON.parse(
+        (await run(['describe', 'srt', input, '--choices', choicesFile])).stdout,
+      );
+      expect(read.choices.name.value).toBe('Shore');
+    }
+    // A Plaid IGT archive keeps its project's name, whatever its file is
+    // called (H-CLI-4).
+    const archived = JSON.parse(
+      (await run(['srt', 'plaid-igt-json', input, '--out', join(scratch, 'arch'), '--json']))
+        .stdout,
+    ).files[0];
+    const renamed = join(scratch, 'session.zip');
+    await writeFile(renamed, await readFile(archived));
+    const fromArchive = JSON.parse((await run(['describe', 'native', renamed])).stdout);
+    expect(fromArchive.choices.name.value).toBe('lake');
+    // --name and --out with no value, and --out naming a file, are one line
+    // each (H-CLI-6).
+    expect(await refusal(['srt', 'vtt', input, '--name'])).toBe(
+      'plaid-convert: --name wants a project name',
+    );
+    expect(await refusal(['srt', 'vtt', input, '--out'])).toBe('plaid-convert: --out wants a folder');
+    expect(await refusal(['srt', 'vtt', input, '--out', input])).toBe(
+      `plaid-convert: --out ${input}: not a folder`,
+    );
     // In plain node a File has a bytes() method, which is not its bytes.
     const probe = join(scratch, 'file.mjs');
     await writeFile(
