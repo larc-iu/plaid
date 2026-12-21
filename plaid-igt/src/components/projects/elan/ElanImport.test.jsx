@@ -1614,6 +1614,30 @@ describe('a tier’s boxes', () => {
     expect(speakerOf('words')).toBe('');
   });
 
+  it('puts back the value from before the edit on Escape, in the speaker box and the field name box (H-ACCESS-3)', async () => {
+    const escape = (box) =>
+      view.step(async () => {
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await settle();
+      });
+    await open([new File([turns()], 't.eaf')], { pick: TURNS });
+    await wait(() => !!speakerButton('words'));
+    await click(speakerButton('words'));
+    await type(speakerBox('words'), 'Zeno');
+    await escape(speakerBox('words'));
+    expect(speakerBox('words')).toBeNull();
+    expect(speakerOf('words')).toBe('');
+    await onSelect(becomes('meta'), 'onSentence');
+    await wait(() => !!nameBox('meta'));
+    const before = nameBox('meta').value;
+    await focus(nameBox('meta'));
+    await type(nameBox('meta'), 'Note X');
+    await escape(nameBox('meta'));
+    expect(nameBox('meta').value).toBe(before);
+    await blur(nameBox('meta'));
+    expect(nameBox('meta').value).toBe(before);
+  });
+
   it('gives the focus back to the speaker’s button on Enter (M48)', async () => {
     await open([new File([turns()], 't.eaf')], { pick: TURNS });
     await wait(() => !!speakerButton('words'));

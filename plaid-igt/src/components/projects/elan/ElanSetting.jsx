@@ -148,6 +148,11 @@ const useDraft = (value, set) => {
       setDraft(null);
       commit?.();
     },
+    // Escape: the text typed dropped, the value from before the edit back.
+    cancel: () => {
+      pending.current = null;
+      setDraft(null);
+    },
   };
 };
 
@@ -254,6 +259,7 @@ export const SettingControl = ({
             onBlur={box.done}
             onKeyDown={(e) => {
               if (isEnter(e)) box.done();
+              else if (e.key === 'Escape') box.cancel();
             }}
           />
           <datalist id={listId}>
@@ -285,8 +291,8 @@ export const SettingControl = ({
  * tier, whom a name typed renames on every tier (useElanImport setSpeaker),
  * else the tier's own name by the rule for Sentences tiers of no speaker,
  * '' for none. The box shows it while empty. What is typed is set when the box
- * closes, as it loses the focus, or on Enter or Escape, which give the
- * focus back to the button.
+ * closes, as it loses the focus, or on Enter, which gives the focus back
+ * to the button. Escape gives the focus back with the name from before.
  */
 export const SpeakerBox = ({ tier, speaker, own = '', disabled, onSpeaker }) => {
   const [open, setOpen] = useState(false);
@@ -339,6 +345,7 @@ export const SpeakerBox = ({ tier, speaker, own = '', disabled, onSpeaker }) => 
           if (isEnter(e) || e.key === 'Escape') {
             // No press of the key reaches the button the focus goes back to.
             e.preventDefault();
+            if (e.key === 'Escape') box.cancel();
             back.current = true;
             e.currentTarget.blur();
           }
