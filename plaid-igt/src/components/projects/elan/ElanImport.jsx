@@ -5,7 +5,7 @@
 // the screen and every document Import writes come from the same outcomes
 // (import/elan/outcomes.js, useElanImport).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Square } from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider.jsx';
@@ -21,7 +21,7 @@ import { useServerLimits } from '@/hooks/useServerLimits';
 import { FileDropZone } from '../ImportPanels.jsx';
 import { ElanFiles } from './ElanFiles.jsx';
 import { ElanScreen } from './ElanScreen.jsx';
-import { CARD, screenReady, useImportChanges } from './screenState.js';
+import { CARD, screenSet, useImportChanges, useOnceBuilt } from './screenState.js';
 import { UnreadFiles } from './UnreadFiles.jsx';
 import { personsKept, readingsOf, useElanImport } from './useElanImport';
 import { readyRecordings } from '@/utils/readyRecordings';
@@ -95,16 +95,6 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   latest.current = tbl;
   const limits = useServerLimits();
   const run = useElanAdditionRun({ client, projectId, project, onProject, limits });
-  const helper = useElanAssistant({
-    client,
-    projectId,
-    state: () => latest.current,
-    apply: tbl.replace,
-    options,
-    past: at === 'table',
-    afresh: tbl.afresh,
-    idle: run.status === 'idle',
-  });
   const conversion = useRecordingConversion(tbl.setMediaFiles);
   const durations = useMediaDurations(tbl.mediaFiles);
   const sampleRates = useMediaSampleRates(tbl.mediaFiles);
@@ -128,6 +118,22 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     // A failed run may have changed it, or found it changed: read again, so
     // the card and a retry go by the vocabulary as it is.
     again: run.runError,
+  });
+  // The names a Vocabulary Field's box offers: the chosen vocabulary's.
+  const target = vocab.target;
+  const shownOptions = useMemo(
+    () => ({ ...options, entryFields: entryFieldNames(project, target) }),
+    [options, project, target],
+  );
+  const helper = useElanAssistant({
+    client,
+    projectId,
+    state: () => latest.current,
+    apply: tbl.replace,
+    options: shownOptions,
+    past: at === 'table',
+    afresh: tbl.afresh,
+    idle: run.status === 'idle',
   });
   // Create vocabulary, ticked until the person says otherwise.
   const [makeVocab, setMakeVocab] = useState(true);
@@ -260,7 +266,10 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
 
   // Import waits for the recordings to convert (B-H6).
   const converting = !!conversion.converting || !!tbl.decoding;
-  const canRun = editable && screenReady(tbl) && !converting && !(makeVocab && vocab.reading);
+  // Ready but for the build of the last setting, which a press waits for
+  // (useOnceBuilt): a box's blur on the press assigns what it held first.
+  const canPress = editable && screenSet(tbl) && !converting && !(makeVocab && vocab.reading);
+  const canRun = canPress && !tbl.building;
   const changes = useImportChanges(tbl);
 
   // The changes on import as the Import card says them, said again when the
@@ -291,6 +300,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       },
     });
   };
+
+  const [pressImport, pressed] = useOnceBuilt(tbl, () => canRun, startImport);
 
   // On to the screen, which starts afresh where an assistant is asked
   // (useElanAssistant): on the first structure with tiers to choose once the
@@ -454,7 +465,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       {fileInput}
       <ElanScreen
         tbl={tbl}
-        options={options}
+        options={shownOptions}
         editable={editable}
         frozen={frozen}
         title={t('Import')}
@@ -567,7 +578,12 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                   <Square className="h-4 w-4" /> {t('Stop')}
                 </Button>
               )}
-              <Button type="button" data-screen-action onClick={startImport} disabled={!canRun}>
+              <Button
+                type="button"
+                data-screen-action
+                onClick={pressImport}
+                disabled={!canPress || pressed}
+              >
                 {run.runError ? (
                   <>
                     <RefreshCw className="h-4 w-4" /> {t('Retry import')}

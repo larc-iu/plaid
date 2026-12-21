@@ -58,6 +58,8 @@ import {
   defaultField,
   keyGroups,
   speakerChoices,
+  speakerNamed,
+  speakerNames,
   speakerItemKey,
   tierSummary,
   twiceOnce,
@@ -589,8 +591,14 @@ function reviewElan(source, answers, { mint }) {
     new Map(),
   );
   if (renamed.has(RENAMES)) settings.set(RENAMES, renamed.get(RENAMES));
-  for (const key of Object.keys(voices.bare))
-    settings.set(key, withSpeaker(settings.get(key), speakers[bareItem(key)]));
+  // A tier's speaker by the name it is imported under, after the renames
+  // (speakerNamed), as on the screen.
+  const all = speakerNames(files, settings);
+  for (const key of Object.keys(voices.bare)) {
+    const typed = speakers[bareItem(key)];
+    if (typed === voices.bare[key]) continue;
+    settings.set(key, withSpeaker(settings.get(key), speakerNamed(all, typed)));
+  }
   // As applied: an emptied name is the files' own again.
   answers.settle('speakers', valueOf(speakerChoices(files, settings)));
   const open = items.filter(({ key }) => !settings.has(key)).map(({ key }) => key);

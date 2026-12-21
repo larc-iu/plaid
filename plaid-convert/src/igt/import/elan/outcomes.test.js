@@ -14,6 +14,9 @@ import {
   tierKeys,
   tierName,
   withPresets,
+  speakerNamed,
+  speakerNames,
+  withNameOf,
   withRename,
   withSpeaker,
   RENAMES,
@@ -884,6 +887,80 @@ describe('a speaker renamed, or given to a tier of none', () => {
       'B',
       'B',
     ]);
+  });
+
+  // The screen's two edits: a rename typed on a tier of the files'
+  // speaker `from` (withNameOf), and a name typed for a tier of none,
+  // stored as the speaker it names now (speakerNamed).
+  const rename = (file, s, from, to) => withNameOf([file], s, from, to).settings;
+  const give = (file, s, id, typed) => {
+    const key = keyOf(file, id);
+    return new Map(s).set(
+      key,
+      withSpeaker(s.get(key), speakerNamed(speakerNames([file], s), typed)),
+    );
+  };
+
+  it('keeps a tier given a renamed speaker’s name on that speaker through the next rename (round 19 MEDIUM-1)', () => {
+    const file = readEaf(
+      eafXml([
+        { id: 'tx@Ana', anns: [['a1', 'uno dos tres cuatro', 0, 4000]] },
+        { id: 'tx@Ben', anns: [['b1', 'tres', 1000, 2000]] },
+        { id: 'note', anns: [['n1', 'NOTE', 1300, 1700]] },
+      ]),
+      'a.eaf',
+    );
+    let s = settingsOf({ 'tx@': B.SENTENCES, note: B.ON_SENTENCE }, [file]);
+    s = rename(file, s, 'Ana', 'Ana López');
+    // The name the screen shows for Ana.
+    s = give(file, s, 'note', 'Ana López');
+    expect(s.get(keyOf(file, 'note')).speaker).toBe('Ana');
+    const at = (x) => {
+      const o = outcomesOfFile(file, x).find((y) => y.ann === 'n1');
+      return [o.speaker, o.to, o.unit];
+    };
+    expect(at(s)).toEqual(['Ana López', 'sentenceField', 'a1']);
+    s = rename(file, s, 'Ana', 'Ana L.');
+    expect(at(s)).toEqual(['Ana L.', 'sentenceField', 'a1']);
+    expect(writeDocuments([file], outcomesOfFile(file, s), s).stats.speakers).toEqual([
+      'Ana L.',
+      'Ben',
+    ]);
+  });
+
+  it('renames a merged speaker whole from the other’s tier (round 19 LOW-3)', () => {
+    const file = readEaf(
+      eafXml([
+        { id: 'tx@Ana', anns: [['a1', 'uno', 0, 1000]] },
+        { id: 'tx@Ben', anns: [['b1', 'dos', 2000, 3000]] },
+      ]),
+      'a.eaf',
+    );
+    let s = settingsOf({ 'tx@': B.SENTENCES }, [file]);
+    s = rename(file, s, 'Ben', 'Ana');
+    s = rename(file, s, 'Ben', 'Anabel');
+    const sp = (x) =>
+      ['a1', 'b1'].map((id) => outcomesOfFile(file, x).find((o) => o.ann === id).speaker);
+    expect(sp(s)).toEqual(['Anabel', 'Anabel']);
+    // An emptied box parts them, each its files' name again.
+    expect(sp(rename(file, s, 'Ana', ''))).toEqual(['Ana', 'Ben']);
+  });
+
+  it('keeps a name given to a Sentences tier of no speaker when the other is set otherwise (round 19 LOW-4)', () => {
+    const file = readEaf(
+      eafXml([
+        { id: 'A', anns: [['a1', 'a', 0, 1000]] },
+        { id: 'B', anns: [['b1', 'b', 2000, 3000]] },
+      ]),
+      'a.eaf',
+    );
+    let s = settingsOf({ A: B.SENTENCES, B: B.SENTENCES }, [file]);
+    const sp = (x) => outcomesOfFile(file, x).find((o) => o.ann === 'a1').speaker;
+    expect(sp(s)).toBe('A');
+    s = give(file, s, 'A', 'Ana');
+    expect(sp(s)).toBe('Ana');
+    s = new Map(s).set('B', { becomes: B.OUT });
+    expect(sp(s)).toBe('Ana');
   });
 
   it('renames a speaker in every file, and only that speaker where files give one tier different speakers (M14)', () => {

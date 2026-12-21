@@ -15,7 +15,9 @@ import {
   renamesOf,
   RENAMES,
   speakerChoices,
+  speakerNamed,
   speakersOf,
+  withNameOf,
   withRename,
   withSpeaker,
 } from './settings.js';
@@ -304,15 +306,61 @@ describe('speakersOf', () => {
     });
   });
 
-  it('gives a tier its own speaker only where the files give it none', () => {
+  it('gives a speaker given to a Sentences tier of no speaker over its own name, which then holds alone (LOW-4)', () => {
     const x = f();
-    const s = new Map([
-      ['A', { becomes: B.SENTENCES, speaker: 'Zoe' }],
-      ['B', { becomes: B.SENTENCES, speaker: 'Zoe' }],
+    let s = new Map([
+      ['A', { becomes: B.SENTENCES }],
+      ['B', { becomes: B.SENTENCES }],
     ]);
-    // Two Sentences tiers of no speaker are each their own name's.
+    // Two Sentences tiers of no speaker are each their own name's, but no
+    // speaker of the files': only a tier's name gives one.
     expect(of(x, s)).toMatchObject({ A: 'A', B: 'B' });
-    expect(fileSpeakersOf(x, s).get(x.tiers[2])).toBe('A');
+    expect(fileSpeakersOf(x).get(x.tiers[2])).toBe('');
+    // A given "Ana" on the screen: stored on its key.
+    s = new Map(s).set('A', withSpeaker(s.get('A'), 'Ana'));
+    expect(of(x, s)).toMatchObject({ A: 'Ana', B: 'B' });
+    // B set otherwise: A keeps Ana, where the rule of two no longer holds.
+    s = new Map(s).set('B', { becomes: B.OUT });
+    expect(of(x, s)).toMatchObject({ A: 'Ana', B: '' });
+  });
+
+  it('stores a name typed for a tier of no speaker as the speaker it names now (MEDIUM-1)', () => {
+    const names = { Ana: 'Ana López', Ben: 'Ben', Cy: 'Ana López' };
+    // The name a speaker is imported under: that speaker, the one of that
+    // files' name first, else the first.
+    expect(speakerNamed(names, ' Ana López ')).toBe('Ana');
+    expect(speakerNamed({ Cy: 'Ana', Ana: 'Ana' }, 'Ana')).toBe('Ana');
+    expect(speakerNamed(names, 'Ben')).toBe('Ben');
+    // A files' name, or a new name, as typed.
+    expect(speakerNamed(names, 'Ana')).toBe('Ana');
+    expect(speakerNamed(names, 'Zoe')).toBe('Zoe');
+    expect(speakerNamed(names, '  ')).toBe('');
+  });
+
+  it('renames a merged speaker whole from any of its tiers, and an emptied box parts it (LOW-3)', () => {
+    const x = f();
+    let s = new Map([
+      ['tx@', { becomes: B.SENTENCES }],
+      ['tx@ > ft (Symbolic_Association)', { becomes: B.ON_SENTENCE, field: 'ft' }],
+      ['A', { becomes: B.ON_SENTENCE, speaker: 'Zoe' }],
+    ]);
+    // PKZ renamed Ana: one speaker.
+    s = withNameOf([x], s, 'PKZ', 'Ana').settings;
+    expect(of(x, s)).toMatchObject({ 'tx@Ana': 'Ana', ft: 'Ana' });
+    // Anabel typed on PKZ's tier renames both.
+    const r = withNameOf([x], s, 'PKZ', 'Anabel');
+    expect(r.speakers.sort()).toEqual(['Ana', 'PKZ']);
+    expect(of(x, r.settings)).toMatchObject({ 'tx@Ana': 'Anabel', ft: 'Anabel' });
+    // Emptied: each its own name again.
+    s = withNameOf([x], r.settings, 'Ana', '').settings;
+    expect(s.has(RENAMES)).toBe(false);
+    expect(of(x, s)).toMatchObject({ 'tx@Ana': 'Ana', ft: 'PKZ' });
+    // A tier given a new speaker's name, merged by a rename onto it, is
+    // renamed with it.
+    s = withNameOf([x], s, 'Ana', 'Zoe').settings;
+    const z = withNameOf([x], s, 'Ana', 'Zed');
+    expect(z.keys).toEqual(['A']);
+    expect(of(x, z.settings)).toMatchObject({ 'tx@Ana': 'Zed', A: 'Zed' });
   });
 
   it('lists the speakers for the command line and the assistant', () => {
@@ -329,7 +377,7 @@ describe('speakersOf', () => {
     );
     expect(speakerChoices([x], s)).toEqual({
       names: { Ana: 'Ana López' },
-      bare: { A: 'Ana', B: '' },
+      bare: { A: 'Ana López', B: '' },
     });
   });
 

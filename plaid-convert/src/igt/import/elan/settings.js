@@ -72,9 +72,8 @@ export const carriesSpeaker = (setting) => {
 
 /**
  * The key of the speakers' renames in the settings, beside the tiers' keys:
- * `{[speaker]: name}`, a speaker as the files' own rule gives it
- * (fileSpeakersOf) to the name it is imported under. A Symbol, so no tier's
- * key is ever it.
+ * `{[speaker]: name}`, a speaker as the files name it (fileSpeakersOf) to
+ * the name it is imported under. A Symbol, so no tier's key is ever it.
  */
 export const RENAMES = Symbol('renames');
 
@@ -84,41 +83,83 @@ export const renamesOf = (settings) => settings.get(RENAMES) ?? {};
 const clean = (name) => (typeof name === 'string' ? name.normalize('NFC').trim() : '');
 
 /**
- * The speaker of each tier of `file` by the files' own rule, Map from the
- * tier as read to its speaker ('' for none): tierName, then, where two or
- * more tiers set to Sentences have no speaker, each one's name.
+ * The speaker the files give each tier of `file` (tierName), Map from the
+ * tier as read to its speaker ('' for none). Only these are renamed
+ * (RENAMES). A tier of none may be given one (`speaker` of its setting).
  */
-export function fileSpeakersOf(file, settings) {
-  const tiers = file.tiers.map((tier) => ({ tier, key: tierKey(file, tier), ...tierName(tier) }));
-  const bare = tiers.filter((t) => !t.speaker && settings.get(t.key)?.becomes === B.SENTENCES);
-  if (bare.length > 1) for (const t of bare) t.speaker = t.name;
-  return new Map(tiers.map((t) => [t.tier, t.speaker]));
+export const fileSpeakersOf = (file) =>
+  new Map(file.tiers.map((tier) => [tier, tierName(tier).speaker]));
+
+/**
+ * The speaker of each tier of `file` that has one only by the rule for
+ * Sentences tiers of no speaker, Map from the tier as read to its row name:
+ * where two or more tiers of the file set to Sentences have no speaker of
+ * the files', each one is its own name's, unless it is given a speaker.
+ */
+export function bareSpeakersOf(file, settings) {
+  const tiers = file.tiers.filter(
+    (tier) => !tierName(tier).speaker && settings.get(tierKey(file, tier))?.becomes === B.SENTENCES,
+  );
+  return new Map(tiers.length > 1 ? tiers.map((tier) => [tier, tierName(tier).name]) : []);
 }
 
 /**
  * The speaker of each tier of `file` under `settings`, Map from the tier as
- * read to its speaker ('' for none), by one fixed rule: the files' own
- * speaker (fileSpeakersOf), else the speaker given to the tier's key
- * (`speaker` of its setting), then renamed where RENAMES renames it. So a
- * rename holds on every tier of that speaker in every file, two speakers
- * renamed to one name are one speaker, and a tier with no speaker of its
- * own given a speaker's name is that speaker, renamed with it.
+ * read to its speaker ('' for none), by one fixed rule: the files' speaker
+ * (fileSpeakersOf), else the speaker given to the tier's key (`speaker` of
+ * its setting), else its name by the rule for Sentences tiers of no speaker
+ * (bareSpeakersOf), then renamed where RENAMES renames it. So a rename holds
+ * on every tier of that speaker in every file, two speakers renamed to one
+ * name are one speaker, and a tier given a speaker of the files (by its
+ * files' name, speakerNamed) is that speaker, renamed with it.
  */
 export function speakersOf(file, settings) {
   const renames = renamesOf(settings);
-  const own = fileSpeakersOf(file, settings);
+  const bare = bareSpeakersOf(file, settings);
   const out = new Map();
   for (const tier of file.tiers) {
-    const given = own.get(tier) || clean(settings.get(tierKey(file, tier))?.speaker);
+    const given =
+      tierName(tier).speaker ||
+      clean(settings.get(tierKey(file, tier))?.speaker) ||
+      bare.get(tier) ||
+      '';
     out.set(tier, given && Object.hasOwn(renames, given) ? renames[given] : given);
   }
   return out;
 }
 
 /**
- * `settings` with the speaker `from` (a speaker of the files' own rule)
- * renamed `to`. A blank `to`, or `from` itself, takes the rename away, so
- * the files' own name holds again.
+ * Every speaker the files of `files` name (fileSpeakersOf), to the name it
+ * is imported under: `{[speaker]: name}`.
+ */
+export function speakerNames(files, settings) {
+  const renames = renamesOf(settings);
+  const out = {};
+  for (const file of files)
+    for (const speaker of fileSpeakersOf(file).values())
+      if (speaker) out[speaker] = Object.hasOwn(renames, speaker) ? renames[speaker] : speaker;
+  return out;
+}
+
+/**
+ * What a name typed for a tier with no speaker of the files' stores, by one
+ * fixed rule: the speaker of the files that is imported under that name at
+ * that moment, by its files' name (the one of that files' name where two
+ * are, else the first), so the tier follows that speaker's later renames.
+ * Any other name is stored as typed: the files' name of a speaker, which is
+ * that speaker, or a new speaker of that name. Blank for none. `names` is
+ * speakerNames' (or speakerChoices').
+ */
+export function speakerNamed(names, typed) {
+  const name = clean(typed);
+  const under = Object.keys(names).filter((from) => names[from] === name);
+  return under.includes(name) ? name : (under[0] ?? name);
+}
+
+/**
+ * `settings` with the speaker `from` (a speaker the files name) renamed
+ * `to`. A blank `to`, or `from` itself, takes the rename away, so the files'
+ * own name holds again.
  */
 export function withRename(settings, from, to) {
   const renames = { ...renamesOf(settings) };
@@ -132,8 +173,35 @@ export function withRename(settings, from, to) {
 }
 
 /**
- * A setting with `speaker` given to its tiers that have no speaker by the
- * files' own rule, blank for none.
+ * A rename typed on a tier of the files' speaker `from`, as the screen makes
+ * it: every speaker imported under the same name as `from` (two or more
+ * where a rename merged them) renamed `to` (withRename), so a merged
+ * speaker is renamed whole, and a blank `to` puts each back to its own
+ * name, which undoes the merge. A tier given that name as a new speaker
+ * (not the files' name of a speaker) is given `to` with them, where `to` is
+ * not blank. Gives `{settings, speakers, keys}`, the speakers renamed and
+ * the keys whose speaker changed.
+ */
+export function withNameOf(files, settings, from, to) {
+  const names = speakerNames(files, settings);
+  const shown = Object.hasOwn(names, from) ? names[from] : from;
+  const speakers = [...new Set([from, ...Object.keys(names).filter((s) => names[s] === shown)])];
+  const out = speakers.reduce((m, s) => withRename(m, s, to), settings);
+  const name = clean(to);
+  const keys = [];
+  if (name && !Object.hasOwn(names, shown)) {
+    for (const [key, s] of out) {
+      if (typeof key !== 'string' || clean(s?.speaker) !== shown) continue;
+      out.set(key, { ...s, speaker: name });
+      keys.push(key);
+    }
+  }
+  return { settings: out, speakers, keys };
+}
+
+/**
+ * A setting with `speaker` given to its tiers that have no speaker of the
+ * files', blank for none. The name stored is speakerNamed's.
  */
 export const withSpeaker = (setting, speaker) => {
   const { speaker: _, ...rest } = setting ?? {};
@@ -149,23 +217,25 @@ export const speakerItemKey = (key, name) => `${name} in ${key}`;
 /**
  * The speakers of `files` under `settings` for the command line and the
  * assistant, on the tiers not assigned yet or whose setting gives a speaker
- * a meaning (carriesSpeaker): `names`, each speaker of the files' own rule
- * to the name it is imported under, and `bare`, each key with a tier of no
- * speaker of its own to the speaker given to it ('' for none).
+ * a meaning (carriesSpeaker): `names`, each speaker the files name to the
+ * name it is imported under, and `bare`, each key with a tier of no speaker
+ * of the files' to the name of the speaker given to it ('' for none).
  */
 export function speakerChoices(files, settings) {
-  const renames = renamesOf(settings);
+  const all = speakerNames(files, settings);
   const names = {};
   const bare = {};
   for (const file of files) {
-    const own = fileSpeakersOf(file, settings);
     for (const tier of file.tiers) {
       const key = tierKey(file, tier);
       const s = settings.get(key);
       if (s && !carriesSpeaker(s)) continue;
-      const from = own.get(tier);
-      if (!from) bare[key] = clean(s?.speaker);
-      else names[from] = Object.hasOwn(renames, from) ? renames[from] : from;
+      const from = tierName(tier).speaker;
+      if (from) names[from] = all[from];
+      else {
+        const given = clean(s?.speaker);
+        bare[key] = Object.hasOwn(all, given) ? all[given] : given;
+      }
     }
   }
   return { names, bare };

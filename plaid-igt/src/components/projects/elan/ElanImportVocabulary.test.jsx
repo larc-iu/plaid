@@ -211,6 +211,27 @@ describe('the vocabulary line of the Import card', () => {
     expect(vocabularies.reads.at(-1)).toBe('v2');
   });
 
+  it('offers the chosen vocabulary’s field names in a Vocabulary Field’s box (round 19 LOW-5)', async () => {
+    const withField = (v, field) => ({
+      ...v,
+      config: { igt: { fields: { gloss: { inline: true, role: 'gloss' }, [field]: {} } } },
+    });
+    const lexicon = withField(LEXICON, 'register');
+    const other = withField(OTHER, 'pos');
+    vocabularies.byId = { v1: lexicon, v2: other };
+    project.vocabs = [listed(lexicon), listed(other)];
+    await open();
+    await onSelect(menu(), 'v2');
+    await onSelect(becomes('ge'), 'entry');
+    const box = view.container.querySelector(
+      '[data-row-name="ge"] input[aria-label^="Field name for"]',
+    );
+    const offered = () =>
+      [...document.getElementById(box.getAttribute('list')).options].map((o) => o.value);
+    expect(offered()).toContain('pos');
+    expect(offered()).not.toContain('register');
+  });
+
   it('shows no menu with one vocabulary of the project’s own, or none', async () => {
     project.vocabs = [listed(LEXICON), { ...listed(OTHER), project: 'elsewhere' }];
     await open();

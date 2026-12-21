@@ -444,6 +444,23 @@ describe('speakers in a turn', () => {
     expect(set[id(r, 'tx@')].properties.speaker).toBeUndefined();
   });
 
+  it('stores a speaker named by the name it is imported under as that speaker of the files (round 19 MEDIUM-1)', () => {
+    const renamed = withRename(SET, 'Ana', 'Ana López');
+    const r = ask(renamed);
+    const out = applyTurn(
+      { chosen: renamed, by: new Map() },
+      reply({ [id(r, 'words')]: { becomes: 'words', speaker: 'Ana López' } }),
+      r,
+    );
+    expect(out.chosen.get('words')).toEqual({ becomes: B.WORDS, speaker: 'Ana' });
+    // Said as it named it, and shown so in the next request.
+    expect(out.set.map((x) => [x.key, x.speaker])).toEqual([['words', 'Ana López']]);
+    expect(ask(out.chosen).data.tiers.find((t) => t.tier === 'words').speaker).toBe('Ana López');
+    // Renamed again, the words follow.
+    const again = withPresets(two, withRename(out.chosen, 'Ana', 'Ana L.'));
+    expect(speakerChoices(two, again).bare.words).toBe('Ana L.');
+  });
+
   it('renames a speaker on every tier and gives a tier of none a speaker, and says so', () => {
     const r = ask(SET);
     const out = applyTurn(

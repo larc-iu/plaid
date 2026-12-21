@@ -2,7 +2,7 @@
 // shells that mount it: the card's look, whether the action may run, and
 // the changes on import as the card says them.
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CHANGE, importChanges } from '@/import/elan/changes';
 import { KIND } from '@/import/elan/settings';
 import { tierLabels } from './tierLabels.js';
@@ -10,13 +10,36 @@ import { tierLabels } from './tierLabels.js';
 /** A card of the screen. */
 export const CARD = 'rounded-lg border bg-card p-4';
 
+/**
+ * Whether every tier of `tbl` is set so that it builds documents, the build
+ * caught up with the last setting or not.
+ */
+export const screenSet = (tbl) =>
+  !!tbl.build && !tbl.unchosen.length && !tbl.withoutSentences.length && !tbl.twice.length;
+
 /** Whether `tbl` builds documents with every tier set, which the action waits for. */
-export const screenReady = (tbl) =>
-  !!tbl.build &&
-  !tbl.building &&
-  !tbl.unchosen.length &&
-  !tbl.withoutSentences.length &&
-  !tbl.twice.length;
+export const screenReady = (tbl) => screenSet(tbl) && !tbl.building;
+
+/**
+ * The press of an action that needs the build of the last setting: the
+ * action at once where the build has caught up, else once it has, if
+ * `ready()` still holds then. So a press that first assigns what a box held
+ * (its blur) runs on that press. Gives `[press, waiting]`.
+ */
+export const useOnceBuilt = (tbl, ready, action) => {
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (!waiting || tbl.building) return;
+    setWaiting(false);
+    if (ready()) action();
+  }, [waiting, tbl.building, ready, action]);
+  const press = () => {
+    if (waiting) return;
+    if (tbl.building) setWaiting(true);
+    else action();
+  };
+  return [press, waiting];
+};
 
 // The kinds of a value not inside its unit, said by the unit's level.
 const BY_LEVEL = new Set([CHANGE.NO_UNIT, CHANGE.OVER, CHANGE.OTHER_SPEAKER]);

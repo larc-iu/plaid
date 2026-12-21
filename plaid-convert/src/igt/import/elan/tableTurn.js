@@ -24,6 +24,7 @@ import {
   baseOf,
   carriesSpeaker,
   closedChoices,
+  speakerNamed,
   withRename,
 } from './settings.js';
 import { REASONS } from './outcomes.js';
@@ -423,7 +424,9 @@ export function applyTurn(state, reply, request) {
     const spoke = typed != null && typed !== bare[key];
     const long = [...given].length > NAME_CHARS || (spoke && [...typed].length > NAME_CHARS);
     const speaking = carriesSpeaker({ becomes }) && spoke;
-    const speaker = speaking ? typed : before?.speaker;
+    // Stored as the speaker of the files it names now (speakerNamed), so
+    // the tier follows that speaker's later renames.
+    const speaker = speaking ? speakerNamed(request.speakers?.names ?? {}, typed) : before?.speaker;
     const next = becomes
       ? {
           becomes,
@@ -464,7 +467,15 @@ export function applyTurn(state, reply, request) {
     effective.set(key, next);
     chosen.set(key, next);
     by.set(key, BY.ASSISTANT);
-    set.push({ key, id: request.idOf?.get(key) ?? key, ...next, from: before, spoke: speaking });
+    // The speaker as named in the answer, the name it is imported under.
+    set.push({
+      key,
+      id: request.idOf?.get(key) ?? key,
+      ...next,
+      ...(speaking ? { speaker: typed } : {}),
+      from: before,
+      spoke: speaking,
+    });
   }
   set.sort((x, y) => order.get(x.key) - order.get(y.key));
   // The speakers it renames, by the files' name: on every tier at once, a

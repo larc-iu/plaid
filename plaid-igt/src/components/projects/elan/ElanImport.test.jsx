@@ -73,7 +73,7 @@ const plans = vi.hoisted(() => []);
 vi.mock('../../../import/elan/plan', async (real) => ({
   ...(await real()),
   planElanAddition: (build, snapshot, options) => {
-    plans.push(options);
+    plans.push({ ...options, speakers: build.stats.speakers });
     throw new Error('planned');
   },
 }));
@@ -1430,6 +1430,70 @@ describe('a tier’s speaker on the screen', () => {
     await click(view.container.querySelector('button[aria-label="Show next sentence"]'));
     await wait(() => preview().textContent.includes('tres'));
     expect(preview().textContent).not.toContain('two');
+  });
+});
+
+describe('speaker edits after a rename (round 19)', () => {
+  const card = () => view.container.querySelector('#import-card').parentElement.textContent;
+
+  it('keeps a tier given the name a renamed speaker shows on that speaker through the next rename (MEDIUM-1)', async () => {
+    await open([new File([turns()], 't.eaf')], {
+      pick: { 'tx@': 'sentences', words: 'onSentence', meta: 'out' },
+    });
+    await wait(() => !!speakerButton('words'));
+    await setSpeaker('tx@Ana', 'Ana López');
+    await wait(() => speakerOf('tx@Ana') === 'Ana López');
+    // The name the screen shows for Ana, typed for the words.
+    await setSpeaker('words', 'Ana López');
+    await setSpeaker('tx@Ana', 'Ana L.');
+    await wait(() => card().includes('speakers: Ana L., Ben'));
+    expect([speakerOf('tx@Ana'), speakerOf('words')]).toEqual(['Ana L.', 'Ana L.']);
+  });
+
+  it('renames a merged speaker whole from either tier, and an emptied box parts it (LOW-3)', async () => {
+    await open([new File([turns()], 't.eaf')], { pick: { ...TURNS, meta: 'out' } });
+    await wait(() => !!speakerButton('tx@Ben'));
+    await setSpeaker('tx@Ben', 'Ana');
+    await wait(() => card().includes('speakers: Ana'));
+    await setSpeaker('tx@Ben', 'Anabel');
+    await wait(() => speakerOf('tx@Ana') === 'Anabel');
+    expect([speakerOf('tx@Ana'), speakerOf('tx@Ben')]).toEqual(['Anabel', 'Anabel']);
+    await setSpeaker('tx@Ana', '');
+    await wait(() => card().includes('speakers: Ana, Ben'));
+    expect([speakerOf('tx@Ana'), speakerOf('tx@Ben')]).toEqual(['Ana', 'Ben']);
+  });
+
+  it('imports on the first press with a box still open, what was typed assigned first (LOW-2)', async () => {
+    await open([new File([turns()], 't.eaf')], { pick: { ...TURNS, meta: 'out' } });
+    await wait(() => !!speakerButton('tx@Ben'));
+    await click(speakerButton('tx@Ben'));
+    await type(speakerBox('tx@Ben'), 'Benito');
+    // The press: the box loses the focus, then the click lands. The wait
+    // for the build between them is useOnceBuilt's (screenState.test.jsx),
+    // and the e2e's import-elan-speaker-edits.spec.js.
+    await view.step(async () => speakerBox('tx@Ben').blur());
+    expect(importButton().disabled).toBe(false);
+    await click(importButton());
+    await wait(() => plans.length > 0);
+    expect(plans).toHaveLength(1);
+    // Planned from the build with what was typed.
+    expect(plans[0].speakers).toEqual(['Ana', 'Benito']);
+    expect(speakerOf('tx@Ben')).toBe('Benito');
+  });
+
+  it('keeps what a box held when the browser’s Back takes the screen away (LOW-1)', async () => {
+    await open([new File([turns()], 't.eaf')], { pick: { ...TURNS, meta: 'out' } });
+    await wait(() => !!speakerButton('tx@Ben'));
+    await click(speakerButton('tx@Ben'));
+    await type(speakerBox('tx@Ben'), 'Benny');
+    await view.step(async () => {
+      router.navigate(-1);
+      await settle();
+    });
+    await wait(() => !speakerBox('tx@Ben'));
+    await press('Next');
+    await wait(() => !!speakerButton('tx@Ben'));
+    expect(speakerOf('tx@Ben')).toBe('Benny');
   });
 });
 
