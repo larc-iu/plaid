@@ -99,7 +99,10 @@ export const SettingLine = ({ setting, c, total, busy, onShow, allBlank = false 
         onClick={() => setOpen((o) => !o)}
       >
         <Chevron className="h-3 w-3 shrink-0" aria-hidden />
-        <span className="underline decoration-dotted underline-offset-2">{marker.join(', ')}</span>
+        <span className="underline decoration-dotted underline-offset-2">
+          {/* The counts are the whole upload's, in every tab that has the tier. */}
+          {total > 1 ? t('All files: {counts}', { counts: marker.join(', ') }) : marker.join(', ')}
+        </span>
       </button>
       {open && (
         <div id={detailId} data-row-detail className="mt-0.5 flex flex-col gap-1 ps-3.5">

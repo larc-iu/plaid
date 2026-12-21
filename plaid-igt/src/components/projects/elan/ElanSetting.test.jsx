@@ -40,3 +40,14 @@ describe('a tier’s marker in French', () => {
     expect(await marker(2)).toBe('2 refaites à partir des mots, 2 réunies');
   });
 });
+
+describe('a tier’s marker in an upload of several files', () => {
+  it('says its counts are those of all the files, not the tab shown (RP41 M2)', async () => {
+    view = await renderComponent(
+      <SettingLine setting={{ becomes: 'sentences' }} c={tally(16)} total={4} onShow={() => {}} />,
+    );
+    expect(view.container.querySelector('[data-row-marker]').textContent).toBe(
+      'All files: 16 rebuilt from words, 16 joined',
+    );
+  });
+});
