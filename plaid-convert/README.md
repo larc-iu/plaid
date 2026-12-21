@@ -251,16 +251,21 @@ Every item offers all 12. Nothing in the files is guessed. A value is null,
 unassigned, unless a preset sets it: a tier with no annotation in any file,
 or under tiers left out, is `"out"`, a subtitle file's
 cues are `"sentences"`, and a tier that is one-to-one
-(Symbolic_Association) under tiers of one level is a field on that level.
+(Symbolic_Association) under tiers of one level is a field on that level,
+except a tier under a tier set to `"morphemes"`, which stays unassigned.
 While any item is unassigned, `problems` holds one line naming each such
 tier and saying how to answer, as `{"roles": {"value": {"tx":
 "sentences"}}}`, and `convert` refuses with that line. A tier's bare base
 name is taken for its key where the upload has one tier of that name.
 Where it has several, the bare name is refused, and the refusal lists their
 keys. Any other key is refused, and the refusal lists the keys.
-At most one tier of a file may be `"glosses"`, and one `"morphType"`,
-since each fills one field. Two of either in one file are a problem naming
-them, and `convert` refuses.
+At most one tier under each tier set to `"morphemes"` may be `"glosses"`,
+and one `"morphType"`, since each fills one field of those morphemes. A
+tier under no tier set to `"morphemes"` allows no other in its file. Two of
+either that break this are a problem naming them and the tier on
+`"morphemes"` they are under, and `convert` refuses.
+A tier set to `"sentences"` under another set to `"sentences"` is a note
+naming both, since each sentence is converted twice.
 
 `fieldNames` names the field each field setting fills, the tier's base name
 less a final "@" until given. Glosses fill the gloss field. A tier set to `"sentences"` keeps its

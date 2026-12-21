@@ -126,7 +126,8 @@ const ASSISTANT = {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 const idOf = (data, tier) => data.tiers.find((x) => x.tier === tier).id;
-// An answer that sets the sentences, the words and the morphemes.
+// An answer that sets the sentences, the words and the morphemes, and ge
+// under them, which no preset assigns.
 const SPINE_ANSWER = (data) => ({
   say: 'Fine.',
   asks: false,
@@ -134,6 +135,7 @@ const SPINE_ANSWER = (data) => ({
     [idOf(data, 'utt')]: { becomes: 'sentences' },
     [idOf(data, 'wd')]: { becomes: 'words' },
     [idOf(data, 'mb')]: { becomes: 'morphemes' },
+    [idOf(data, 'ge')]: { becomes: 'on every morpheme' },
   },
   noticed: [{ what: 'A gloss in capitals', example: 'PL' }],
 });
@@ -191,7 +193,9 @@ const wait = async (ok) => {
   for (let i = 0; i < 60 && !ok(); i += 1) await view.step(settle);
 };
 
-const SPINE = { utt: 'sentences', wd: 'words', mb: 'morphemes' };
+// ge, under the morphemes, is assigned by no preset (the owner, 2026-12-21):
+// a Morpheme Field here, as the preset made it before.
+const SPINE = { utt: 'sentences', wd: 'words', mb: 'morphemes', ge: 'onMorpheme' };
 // The router's navigate, for the browser's Back.
 const router = { navigate: null };
 const Grab = () => {
@@ -749,14 +753,19 @@ describe('the ELAN import', () => {
     await onSelect(becomes('ge'), 'glosses');
     const option = (tier, value) => becomes(tier).querySelector(`option[value="${value}"]`);
     expect(option('ft', 'glosses').disabled).toBe(true);
-    expect(option('ft', 'glosses').title).toBe('ge is already assigned to Glosses');
+    // ft lies under no tier on Morphemes: its values may reach any morpheme.
+    expect(option('ft', 'glosses').title).toBe(
+      'ge is already assigned to Glosses, and ft is under no tier on Morphemes',
+    );
     expect(option('ge', 'glosses').disabled).toBe(false);
     expect(option('ft', 'morphType').disabled).toBe(false);
     expect(option('ft', 'onWord').disabled).toBe(false);
     const why = view.container.querySelector(
       `#${CSS.escape(becomes('ft').getAttribute('aria-describedby'))}`,
     );
-    expect(why.textContent).toBe('ge is already assigned to Glosses.');
+    expect(why.textContent).toBe(
+      'ge is already assigned to Glosses, and ft is under no tier on Morphemes.',
+    );
     // Shown while the menu has the focus, never the tier's other boxes (RP42 F9).
     expect(why.className.split(' ')).toContain('peer-focus:block');
     expect(becomes('ft').className.split(' ')).toContain('peer');
@@ -852,6 +861,38 @@ describe('the ELAN import', () => {
     expect(drawn()).toEqual(['Pattern 2 of 2']);
   });
 
+  it('names a tier on Sentences under another on Sentences on the card, Import still on, and More information says the Glosses rule', async () => {
+    await open(undefined, { pick: { ...SPINE, nt: 'out' } });
+    expect(view.container.querySelector('[data-doubled]')).toBeNull();
+    await onSelect(becomes('ft'), 'sentences');
+    await wait(() => !!view.container.querySelector('[data-doubled]'));
+    expect(
+      [...view.container.querySelectorAll('[data-doubled]')].map((p) => p.textContent),
+    ).toEqual([
+      'ft is under utt, and both are assigned to Sentences. Each sentence will be imported twice.',
+    ]);
+    await wait(() => !importButton().disabled);
+    expect(importButton().disabled).toBe(false);
+    expect(view.container.querySelector('[data-choice-help="glosses"]').textContent).toContain(
+      'The gloss of each morpheme. At most one tier under each tier on Morphemes.',
+    );
+    // Side by side, not one under the other: nothing said.
+    await onSelect(becomes('ft'), 'onSentence');
+    await wait(() => !view.container.querySelector('[data-doubled]'));
+    expect(view.container.querySelector('[data-doubled]')).toBeNull();
+  });
+
+  it('leaves a tier under the morphemes unassigned until a person assigns it, and Import waits', async () => {
+    await open(undefined, { pick: { utt: 'sentences', wd: 'words', mb: 'morphemes', nt: 'out' } });
+    expect(becomes('ge').value).toBe('');
+    expect(becomes('ft').value).toBe('onSentence');
+    expect(importButton().disabled).toBe(true);
+    expect(text()).toContain('1 tier unassigned');
+    await onSelect(becomes('ge'), 'glosses');
+    await wait(() => !importButton().disabled);
+    expect(importButton().disabled).toBe(false);
+  });
+
   it('refuses Import while a pattern has two tiers of Morpheme Type, from files added after the settings', async () => {
     // ty only in a.eaf, mt only in b.eaf: each may be Morpheme Type.
     await open(
@@ -885,7 +926,7 @@ describe('the ELAN import', () => {
     await press('Next');
     await wait(() => !!view.container.querySelector('[data-twice]'));
     expect(view.container.querySelector('[data-twice]').textContent).toBe(
-      'Pattern 3: 2 tiers assigned to Morpheme Type (ty, mt). Assign one elsewhere.',
+      'Pattern 3: 2 tiers assigned to Morpheme Type (ty, mt), ty and mt under no tier on Morphemes. Assign one elsewhere.',
     );
     expect(importButton().disabled).toBe(true);
     expect(tabs()[2].textContent).not.toContain('Done');
@@ -1063,10 +1104,10 @@ describe('the ELAN import with an assistant', () => {
     }
     await wait(() => !!becomes('utt'));
     expect(becomes('utt').value).toBe('sentences');
-    expect(marked()).toEqual(expect.arrayContaining(['utt', 'wd', 'mb']));
+    expect(marked()).toEqual(expect.arrayContaining(['utt', 'wd', 'mb', 'ge']));
     const entries = view.container.querySelectorAll('[data-chat-entry]');
     expect(entries).toHaveLength(1);
-    expect(entries[0].textContent).toContain('3 tiers assigned');
+    expect(entries[0].textContent).toContain('4 tiers assigned');
     // A person's change takes the mark away.
     await onSelect(becomes('wd'), 'out');
     expect(marked()).not.toContain('wd');
@@ -1317,7 +1358,7 @@ describe('the ELAN import with an assistant', () => {
     expect(becomes('wd').value).toBe('words');
     expect(becomes('mb').value).toBe('morphemes');
     expect(becomes('ft').value).toBe('out');
-    expect(marked()).toEqual(expect.arrayContaining(['utt', 'wd', 'mb']));
+    expect(marked()).toEqual(expect.arrayContaining(['utt', 'wd', 'mb', 'ge']));
   });
 
   it('the browser’s Back during the first read stops it, as Stop does (LOW-4)', async () => {

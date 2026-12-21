@@ -2165,14 +2165,16 @@ It opens in place the full count, one line each: the totals, such as "40 importe
 Under each drawing, **In Plaid** shows the same sentence of the same file as Plaid will show it with the settings on screen, and changes at once with every setting. Its triangle, **Hide preview**, folds it to its title line.
 
 Every menu offers all twelve settings, whatever the tier's place, under two headings: **Structure** with **Sentences**, **Words** and **Morphemes**, then **Fields** with **Document Field**, **Sentence Field**, **Word Field**, **Orthography**, **Morpheme Field**, **Glosses**, **Morpheme Type** and **Vocabulary Field**, then **Leave out**.
-**Glosses** and **Morpheme Type** each fill one field, so one tier of a pattern may have each.
-While a tier of the pattern has one, it is off in the other tiers' menus of that pattern, and with the menu focused a line under it names the tier that has it, such as "ge is already assigned to Glosses". A tier in two patterns is off where either pattern has another tier with it. The tiers of several speakers that are one tier share one menu and never count twice.
-Files added after the settings can bring two such tiers into one pattern. Import is then off, and the Import card names the pattern and its tiers, such as "Pattern 3: 2 tiers assigned to Glosses (ge, gl). Assign one elsewhere.", and its tab reads "Glosses on 2 tiers" in place of **Done**.
+**Glosses** and **Morpheme Type** each fill one field of the morphemes, so at most one tier under each tier on **Morphemes** may have each.
+So each speaker's gloss tier under that speaker's own morphemes, such as `A_morph-gls-en` under `A_morph-txt` and `B_morph-gls-en` under `B_morph-txt`, may be **Glosses**.
+A tier under no tier on **Morphemes** is placed by its times and may reach any morpheme, so while it has one of the two, no other tier of its pattern may.
+While a tier has one, it is off in the menus of the other tiers under the same tier on **Morphemes**, and with the menu focused a line under it says why, such as "ge under mb is already assigned to Glosses" or "ge is already assigned to Glosses, and ft is under no tier on Morphemes". A tier in two patterns is off where either pattern has such a tier. The tiers of several speakers that are one tier share one menu and never count twice.
+Files added after the settings, or a change to the tier on **Morphemes**, can bring two such tiers together. Import is then off, and the Import card names the pattern, the tier on **Morphemes** and the two tiers, such as "Pattern 3: 2 tiers under mb assigned to Glosses (ge, gl). Assign one elsewhere.", and its tab reads "Glosses on 2 tiers" in place of **Done**.
 All other settings may repeat.
 The import sets only what the files' structure states, never from a tier's name or contents:
 
 * A tier with no annotations in any file is left out.
-* A tier in Symbolic Association with another is a field at that tier's level, named after the tier.
+* A tier in Symbolic Association with another is a field at that tier's level, named after the tier, except a tier under a tier on **Morphemes**, such as a gloss tier, which stays unassigned until you or the assistant assign it.
 * A tier under a tier left out is left out.
 
 Tiers the import leaves out by the files' structure fold into one line at the foot of each drawing, with their number and the reasons. The line opens to show them in place, each with its menu.
@@ -2232,6 +2234,7 @@ The import writes what the card showed: when the vocabulary was changed since th
 The **Import** card gives the totals of the documents it writes, and **Changes on import**, folded, lists what the import changes or leaves out, one line for each kind, with the tiers and files of each.
 A file with no tier assigned to **Sentences** is named on the card, and **Import** waits.
 Where a tier assigned to **Words** in such a file lies under another tier, the card names that tier, such as "The words are under ref. Assign it to Sentences."
+Where a tier assigned to **Sentences** lies under another tier assigned to **Sentences**, the card names both, one line for each such pair, such as "tx2 is under tx, and both are assigned to Sentences. Each sentence will be imported twice.", and **Import** stays on.
 A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the card names it.
 
 When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
@@ -2244,7 +2247,7 @@ An answer that is not in the form asked for sets nothing and says "No answer (un
 Where the files have too many tiers for one request, the assistant is not asked, and the box says "Too many tiers for the assistant. Assign them here."
 No turn starts while the import runs or after it.
 It sets tiers directly. A setting it made carries the assistant's mark, named "Assigned by assistant", until you change it. A setting you made stays as you made it: the assistant never changes it, and such an answer is counted, such as "1 kept as you assigned it".
-An answer giving **Glosses** or **Morpheme Type** to a second tier of a pattern is not applied for that tier, which stays unassigned, and the message counts it as not assigned, such as "ps: not assigned, ge is already assigned to Glosses". An answer moving **Glosses** from one tier to another is applied whole, whatever order it lists them in. A tier the answer names that is not in the files is counted, such as "1 tier not found", and a field name or speaker over 60 characters leaves that tier as it was, such as "ft: not assigned, a name is longer than 60 characters".
+An answer giving **Glosses** or **Morpheme Type** to a second tier under the same tier on **Morphemes** is not applied for that tier, which stays unassigned, and the message counts it as not assigned, such as "ps: not assigned, ge under mb is already assigned to Glosses". An answer moving **Glosses** from one tier to another is applied whole, whatever order it lists them in. A tier the answer names that is not in the files is counted, such as "1 tier not found", and a field name or speaker over 60 characters leaves that tier as it was, such as "ft: not assigned, a name is longer than 60 characters".
 Each answer is one message in the box, which never changes afterwards, such as "3 tiers assigned, 1 kept as you assigned it." Its triangle opens its settings, one a line.
 A reply typed in the box goes to the assistant, which answers with the settings as they stand. Meanwhile the settings cannot be changed.
 The assistant does not change the files' contents.

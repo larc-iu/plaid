@@ -192,9 +192,9 @@ export function readBackFiles(to, files) {
  * values or none. In turn: each top tier not chosen is the sentences, each
  * such tier under the sentences not chosen is left out (a sentence keeps its
  * own times alone, the owner's ruling of 2026-12-20), a dividing tier
- * under the sentences the words and one under the words the morphemes, and
- * each one-to-one tier with no annotations under the sentences, words or
- * morphemes is their field.
+ * under the sentences the words and one under the words the morphemes, each
+ * one-to-one tier under the morphemes their field, and each one-to-one tier
+ * with no annotations under the sentences, words or morphemes their field.
  *
  * TextGrid: every tier is a top tier. For each speaker the export writes the
  * sentences first, then the segments, then each line on the sentences' times.
@@ -251,6 +251,13 @@ export async function readBackChoices(from, files, choices, mint) {
   );
   given = await answer(given, (i, role, parent) =>
     role == null && divides(i) && parent === 'words' ? 'morphemes' : null,
+  );
+  // Its morpheme fields are one-to-one under the morphemes, which nothing
+  // presets (the owner, 2026-12-21): the read-back answers them.
+  given = await answer(given, (i, role, parent) =>
+    role == null && i.about.stereotype === 'Symbolic_Association' && parent === 'morphemes'
+      ? 'onMorpheme'
+      : null,
   );
   return answer(given, (i, role, parent) =>
     role === 'out' && i.about.stereotype === 'Symbolic_Association' && !i.about.annotations

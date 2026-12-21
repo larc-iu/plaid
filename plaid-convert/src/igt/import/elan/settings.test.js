@@ -162,10 +162,14 @@ describe('closedChoices', () => {
   const groups = keyGroups([a, b]);
   const set = (pairs) => new Map(pairs.map(([key, becomes]) => [key, { becomes }]));
 
+  // No tier is on Morphemes here, so each tier is under none and may reach
+  // any morpheme (loose): one tier of a pattern each, as before 2026-12-21.
+  const loose = (other, tier) => ({ other, under: null, loose: tier });
+
   it('closes Glosses to the other tiers of the pattern of the tier that has it, and nothing else', () => {
     const closed = closedChoices(groups, set([[k(a, 'ps'), B.GLOSSES]]));
-    expect(closed.get(k(a, 'ge'))).toEqual(new Map([[B.GLOSSES, k(a, 'ps')]]));
-    expect(closed.get(k(a, 'tx'))).toEqual(new Map([[B.GLOSSES, k(a, 'ps')]]));
+    expect(closed.get(k(a, 'ge'))).toEqual(new Map([[B.GLOSSES, loose(k(a, 'ps'), k(a, 'ge'))]]));
+    expect(closed.get(k(a, 'tx'))).toEqual(new Map([[B.GLOSSES, loose(k(a, 'ps'), k(a, 'tx'))]]));
     // gl is only in b.eaf, where ps is not: Glosses stays open to it.
     expect(closed.has(k(b, 'gl'))).toBe(false);
     expect(closed.has(k(a, 'ps'))).toBe(false);
@@ -174,7 +178,9 @@ describe('closedChoices', () => {
   it('closes a setting to a tier in two patterns by either of them', () => {
     // ge is in both patterns, gl only in the second.
     const closed = closedChoices(groups, set([[k(b, 'gl'), B.MORPH_TYPE]]));
-    expect(closed.get(k(a, 'ge'))).toEqual(new Map([[B.MORPH_TYPE, k(b, 'gl')]]));
+    expect(closed.get(k(a, 'ge'))).toEqual(
+      new Map([[B.MORPH_TYPE, loose(k(b, 'gl'), k(a, 'ge'))]]),
+    );
     expect(closed.has(k(a, 'ps'))).toBe(false);
   });
 
@@ -210,7 +216,13 @@ describe('closedChoices', () => {
       [k(a, 'ps'), B.GLOSSES],
     ]);
     expect(twiceOnce(groups, settings)).toEqual([
-      { group: 0, becomes: B.GLOSSES, keys: [k(a, 'ge'), k(a, 'ps')] },
+      {
+        group: 0,
+        becomes: B.GLOSSES,
+        keys: [k(a, 'ge'), k(a, 'ps')],
+        under: null,
+        loose: [k(a, 'ge'), k(a, 'ps')],
+      },
     ]);
   });
 
@@ -233,7 +245,13 @@ describe('closedChoices', () => {
     const all = keyGroups([a, b, c]);
     const i = all.findIndex((g) => g.has(k(c, 'ps')) && g.has(k(c, 'gl')));
     expect(twiceOnce(all, settings)).toEqual([
-      { group: i, becomes: B.GLOSSES, keys: [k(c, 'gl'), k(c, 'ps')] },
+      {
+        group: i,
+        becomes: B.GLOSSES,
+        keys: [k(c, 'gl'), k(c, 'ps')],
+        under: null,
+        loose: [k(c, 'gl'), k(c, 'ps')],
+      },
     ]);
     // One of them assigned elsewhere: nothing refused.
     settings.set(k(c, 'gl'), { becomes: B.ON_MORPHEME, field: 'gl' });

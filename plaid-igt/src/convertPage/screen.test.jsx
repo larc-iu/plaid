@@ -58,6 +58,8 @@ const KEYS = {
   A: 'A',
   wd: 'A > wd@ (Symbolic_Subdivision)',
   mb: 'A > wd@ > mb@ (Symbolic_Subdivision)',
+  ge: 'A > wd@ > mb@ > ge@ (Symbolic_Association)',
+  ft: 'A > ft@ (Symbolic_Association)',
   nt: 'nt@',
 };
 
@@ -105,6 +107,10 @@ describe('the ELAN screen on the converter page', () => {
     await choose(KEYS.A, 'sentences');
     await choose(KEYS.wd, 'words');
     await choose(KEYS.mb, 'morphemes');
+    // Under the morphemes, no preset: ge waits for a person (2026-12-21).
+    expect(menu(KEYS.ge).value).toBe('');
+    expect(host.querySelector('[data-next-structure]')).toBeNull();
+    await choose(KEYS.ge, 'onMorpheme');
     const next = host.querySelector('[data-next-structure]');
     expect(next.tagName).toBe('BUTTON');
     expect(next.textContent).toContain('Go to pattern 2');
@@ -199,6 +205,21 @@ describe('the ELAN screen on the converter page', () => {
     await step(() => box.dispatchEvent(new MouseEvent('pointermove', { bubbles: true })));
     const tip = document.querySelector('[data-value-tip]:not([data-state="closed"])');
     expect(tip.textContent).toMatch(/Not converted: wd@A is left out\.$/);
+  });
+
+  it('names a tier on Sentences under another on Sentences in the page’s words, and Convert stays on', async () => {
+    await mount([eaf()].map(asFile));
+    await choose(KEYS.A, 'sentences');
+    await choose(KEYS.wd, 'words');
+    await choose(KEYS.mb, 'morphemes');
+    await choose(KEYS.ge, 'glosses');
+    expect(host.querySelector('[data-doubled]')).toBeNull();
+    await choose(KEYS.ft, 'sentences');
+    expect([...host.querySelectorAll('[data-doubled]')].map((p) => p.textContent)).toEqual([
+      'ft@ is under A, and both are assigned to Sentences. Each sentence will be converted twice.',
+    ]);
+    for (let i = 0; i < 30 && !states.at(-1).ready; i += 1) await step();
+    expect(states.at(-1).ready).toBe(true);
   });
 
   it('reads no recording', async () => {

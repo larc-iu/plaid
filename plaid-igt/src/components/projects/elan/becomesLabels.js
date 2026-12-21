@@ -43,9 +43,11 @@ const BECOMES_HELP = Object.freeze({
   [BECOMES.ON_WORD]: msg('A value on each word, such as a part of speech.'),
   [BECOMES.SPELLING]: msg('Another spelling of each word.'),
   [BECOMES.ON_MORPHEME]: msg('A value on each morpheme.'),
-  [BECOMES.GLOSSES]: msg('The gloss of each morpheme. At most one tier per pattern.'),
+  [BECOMES.GLOSSES]: msg(
+    'The gloss of each morpheme. At most one tier under each tier on Morphemes.',
+  ),
   [BECOMES.MORPH_TYPE]: msg(
-    'The type of each morpheme, such as prefix, stem or suffix. At most one tier per pattern.',
+    'The type of each morpheme, such as prefix, stem or suffix. At most one tier under each tier on Morphemes.',
   ),
   [BECOMES.ENTRY]: msg(
     'A value on each morpheme, such as a part of speech, also on its vocabulary entry when a vocabulary is made.',

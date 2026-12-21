@@ -11,7 +11,8 @@ import {
   toStructure,
 } from './elanWizard.js';
 
-// Glosses and Morpheme Type are one tier each in a pattern. Set while ge
+// Glosses and Morpheme Type are one tier each under a tier on Morphemes, here
+// mb. Set while ge
 // and gl, ty and mt were in separate files, a file added afterwards with all
 // four puts two of each in one pattern: Import is off and the card names
 // the pattern and the tiers. With one of each assigned elsewhere it imports,
@@ -90,8 +91,8 @@ test('two tiers of Glosses or of Morpheme Type in one pattern refuse Import unti
   const card = page.locator('section[aria-labelledby="import-card"]');
   const importButton = page.getByRole('button', { name: 'Import 3 documents', exact: true });
   await expect(card.locator('[data-twice]')).toHaveText([
-    'Pattern 3: 2 tiers assigned to Glosses (ge, gl). Assign one elsewhere.',
-    'Pattern 3: 2 tiers assigned to Morpheme Type (ty, mt). Assign one elsewhere.',
+    'Pattern 3: 2 tiers under mb assigned to Glosses (ge, gl). Assign one elsewhere.',
+    'Pattern 3: 2 tiers under mb assigned to Morpheme Type (ty, mt). Assign one elsewhere.',
   ]);
   await expect(importButton).toBeDisabled();
   await expect(structureTab(page, 3)).not.toContainText('Done');
@@ -104,7 +105,7 @@ test('two tiers of Glosses or of Morpheme Type in one pattern refuse Import unti
   // One of each assigned elsewhere.
   await becomes(page, 'mt').selectOption('onMorpheme');
   await expect(card.locator('[data-twice]')).toHaveText([
-    'Pattern 3: 2 tiers assigned to Glosses (ge, gl). Assign one elsewhere.',
+    'Pattern 3: 2 tiers under mb assigned to Glosses (ge, gl). Assign one elsewhere.',
   ]);
   await expect(structureTab(page, 3)).toContainText('Glosses on 2 tiers');
   await expect(structureTab(page, 3)).not.toContainText('Morpheme Type');

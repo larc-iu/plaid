@@ -80,7 +80,11 @@ const TurnMessage = ({ m, labelsOf, helper, last }) => {
   const labels = labelsOf([
     ...m.set.map((x) => x.key),
     ...m.kept,
-    ...m.noChoice.flatMap((y) => (y.taken ? [y.key, y.taken] : [y.key])),
+    ...m.noChoice.flatMap((y) =>
+      y.taken
+        ? [y.key, y.taken, ...(y.under ? [y.under] : []), ...(y.loose ? [y.loose] : [])]
+        : [y.key],
+    ),
   ]);
   const label = (key) => labels.get(key) ?? key;
   const renamed = m.renamed ?? [];
@@ -128,23 +132,34 @@ const TurnMessage = ({ m, labelsOf, helper, last }) => {
     ...renamed.map(([from, to]) => t('Speaker {from} renamed to {to}', { from, to })),
     ...m.kept.map((key) => t('{tier}: kept as you assigned it', { tier: label(key) })),
     ...m.noChoice.map((y) =>
-      y.taken
-        ? t('{tier}: not assigned, {other} is already assigned to {choice}', {
+      y.taken && y.under
+        ? t('{tier}: not assigned, {other} under {under} is already assigned to {choice}', {
             tier: label(y.key),
             other: label(y.taken),
+            under: label(y.under),
             choice: becomesLabel(y.becomes),
           })
-        : y.long
-          ? t('{tier}: not assigned, a name is longer than {n} characters', {
-              tier: label(y.key),
-              n: NAME_CHARS,
-            })
-          : y.gave
-            ? t('{tier}: not assigned, “{gave}” is not in the menu', {
+        : y.taken
+          ? t(
+              '{tier}: not assigned, {other} is already assigned to {choice}, and {loose} is under no tier on Morphemes',
+              {
                 tier: label(y.key),
-                gave: y.gave,
+                other: label(y.taken),
+                loose: label(y.loose),
+                choice: becomesLabel(y.becomes),
+              },
+            )
+          : y.long
+            ? t('{tier}: not assigned, a name is longer than {n} characters', {
+                tier: label(y.key),
+                n: NAME_CHARS,
               })
-            : t('{tier}: not assigned', { tier: label(y.key) }),
+            : y.gave
+              ? t('{tier}: not assigned, “{gave}” is not in the menu', {
+                  tier: label(y.key),
+                  gave: y.gave,
+                })
+              : t('{tier}: not assigned', { tier: label(y.key) }),
     ),
   ];
   // The assistant's sentence whenever it gave one (RP38 M5: a reply that set

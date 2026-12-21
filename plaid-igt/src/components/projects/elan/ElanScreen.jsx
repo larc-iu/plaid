@@ -22,7 +22,7 @@ import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { cn } from '@ui/lib/utils';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { listOf, t } from '@ui/lib/i18n.js';
-import { BECOMES, closedChoices, keyGroups, tierKeys } from '@/import/elan/settings';
+import { BECOMES, ONCE, closedChoices, keyGroups, tierKeys } from '@/import/elan/settings';
 import { namedFiles } from '@/import/elan/counts';
 import { elanCounts } from '@/import/elan/preview.js';
 import { ElanStructure } from './ElanStructure.jsx';
@@ -125,7 +125,7 @@ export const ElanScreen = ({
     [structures, tbl.settings],
   );
   // The settings of ONCE closed to each tier while another tier of one of
-  // its patterns has them (closedChoices).
+  // its patterns has them and the two clash (closedChoices).
   const closed = useMemo(
     () => closedChoices(keyGroups(tbl.files), tbl.settings),
     [tbl.files, tbl.settings],
@@ -144,8 +144,8 @@ export const ElanScreen = ({
     return -1;
   };
   const nextOpen = nextAfter(shown, (j) => left[j] > 0);
-  // The patterns with two tiers of Glosses or of Morpheme Type, which refuse
-  // the action (twiceOnce): never Done.
+  // The patterns with two tiers of Glosses or of Morpheme Type that clash,
+  // which refuse the action (twiceOnce): never Done.
   const twiceIn = new Set(tbl.twice.map((x) => x.group));
   // The patterns with no tier on Sentences, which refuse the action too.
   const noSentencesIn = (i) =>
@@ -384,13 +384,17 @@ export const ElanScreen = ({
                           </span>
                         ) : twiceIn.has(i) ? (
                           <span className="text-xs text-muted-foreground" data-twice-tab>
-                            {tbl.twice
-                              .filter((x) => x.group === i)
-                              .map((x) =>
-                                t('{choice} on {n} tiers', {
-                                  choice: becomesLabel(x.becomes),
-                                  n: x.keys.length,
-                                }),
+                            {ONCE.map((b) => [
+                              b,
+                              new Set(
+                                tbl.twice
+                                  .filter((x) => x.group === i && x.becomes === b)
+                                  .flatMap((x) => x.keys),
+                              ).size,
+                            ])
+                              .filter(([, n]) => n)
+                              .map(([b, n]) =>
+                                t('{choice} on {n} tiers', { choice: becomesLabel(b), n }),
                               )
                               .join(', ')}
                           </span>
@@ -480,21 +484,42 @@ export const ElanScreen = ({
                   i: x.group + 1,
                   choice: becomesLabel(x.becomes),
                   tiers: [...labelsOf(x.keys).values()].join(', '),
+                  under: x.under ? (allLabels.get(x.under) ?? x.under) : '',
+                  loose: listOf(x.loose.map((k) => allLabels.get(k) ?? k)),
                 };
+                const many = structures.length > 1;
                 return (
-                  <p key={`${x.group} ${x.becomes}`} className="mt-2 text-sm" data-twice>
-                    {structures.length > 1
-                      ? t(
-                          '{n, plural, =2 {Pattern {i}: 2 tiers assigned to {choice} ({tiers}). Assign one elsewhere.} other {Pattern {i}: # tiers assigned to {choice} ({tiers}). Assign all but one elsewhere.}}',
-                          v,
-                        )
-                      : t(
-                          '{n, plural, =2 {2 tiers assigned to {choice} ({tiers}). Assign one elsewhere.} other {# tiers assigned to {choice} ({tiers}). Assign all but one elsewhere.}}',
-                          v,
-                        )}
+                  <p key={`${x.group} ${x.becomes} ${x.under}`} className="mt-2 text-sm" data-twice>
+                    {x.under
+                      ? many
+                        ? t(
+                            '{n, plural, =2 {Pattern {i}: 2 tiers under {under} assigned to {choice} ({tiers}). Assign one elsewhere.} other {Pattern {i}: # tiers under {under} assigned to {choice} ({tiers}). Assign all but one elsewhere.}}',
+                            v,
+                          )
+                        : t(
+                            '{n, plural, =2 {2 tiers under {under} assigned to {choice} ({tiers}). Assign one elsewhere.} other {# tiers under {under} assigned to {choice} ({tiers}). Assign all but one elsewhere.}}',
+                            v,
+                          )
+                      : many
+                        ? t(
+                            '{n, plural, =2 {Pattern {i}: 2 tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign one elsewhere.} other {Pattern {i}: # tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign all but one elsewhere.}}',
+                            v,
+                          )
+                        : t(
+                            '{n, plural, =2 {2 tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign one elsewhere.} other {# tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign all but one elsewhere.}}',
+                            v,
+                          )}
                   </p>
                 );
               })}
+              {tbl.doubled?.map((x) => (
+                <p key={`${x.key} ${x.over}`} className="mt-2 text-sm" data-doubled>
+                  {t(words.doubled, {
+                    tier: allLabels.get(x.key) ?? x.key,
+                    over: allLabels.get(x.over) ?? x.over,
+                  })}
+                </p>
+              ))}
               {broken && (
                 <p className="mt-2 text-sm text-destructive">
                   {t('Plaid could not prepare these files.')}
