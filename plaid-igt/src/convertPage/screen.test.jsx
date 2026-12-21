@@ -61,6 +61,26 @@ const KEYS = {
 };
 
 describe('the ELAN screen on the converter page', () => {
+  it('says a file with no tiers is not read and keeps Convert off, and says nothing of recordings (H15, L8)', async () => {
+    const empty = new File(
+      [
+        '<?xml version="1.0" encoding="UTF-8"?><ANNOTATION_DOCUMENT><HEADER/><TIME_ORDER/></ANNOTATION_DOCUMENT>',
+      ],
+      'empty.eaf',
+    );
+    await mount([asFile(eaf()), empty]);
+    expect(host.textContent).toContain('empty.eaf not read');
+    expect(host.textContent).toContain('This file has no tiers.');
+    for (const [key, value] of [
+      [KEYS.A, 'sentences'],
+      [KEYS.wd, 'words'],
+      [KEYS.mb, 'morphemes'],
+    ])
+      if (menu(key)?.value === '') await choose(key, value);
+    expect(states.at(-1).ready).toBe(false);
+    expect(host.textContent).not.toMatch(/recording/);
+  });
+
   it('goes through two patterns, keeps the page’s card in place, and gives the converter’s choices', async () => {
     const files = [eaf(), eaf('river.eaf', { media: null, note: true }), wav()].map(asFile);
     await mount(files);

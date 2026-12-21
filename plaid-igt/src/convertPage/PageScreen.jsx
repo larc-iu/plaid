@@ -10,6 +10,8 @@ import { ElanScreen } from '@/components/projects/elan/ElanScreen.jsx';
 import { screenReady, useImportChanges } from '@/components/projects/elan/screenState.js';
 import { useElanImport } from '@/components/projects/elan/useElanImport';
 import { CONVERT_WORDS } from '@/components/projects/elan/hostWords.js';
+import { UnreadFiles } from '@/components/projects/elan/UnreadFiles.jsx';
+import { CHANGE } from '@/import/elan/changes';
 import { choicesOf, NO_PROJECT } from './choices.js';
 
 /** The page's own element `node`, kept inside the card while the screen is up. */
@@ -22,33 +24,52 @@ const Slot = ({ node, home }) => {
   return <div ref={ref} className="mt-4" />;
 };
 
+// The changes of recordings: the screen reads none on the page, so it would
+// say every file is without its recording.
+const RECORDINGS = new Set([
+  CHANGE.NO_RECORDING,
+  CHANGE.RECORDINGS_NOT_CHOSEN,
+  CHANGE.RECORDING_NOT_USED,
+]);
+
 /**
- * The screen of `files`, see mountScreen (screen.jsx) for the rest.
+ * The screen of `files`, see mountScreen (screen.jsx) for the rest. A file
+ * the screen cannot read, such as one with no tiers, is said above it, and
+ * Convert stays off.
  */
 export const PageScreen = ({ files, title, slot, home, onState }) => {
   const tbl = useElanImport({ options: NO_PROJECT });
   const [read, setRead] = useState(false);
+  const [unread, setUnread] = useState([]);
   const readFiles = useRef(tbl.readFiles);
   useEffect(() => {
-    readFiles.current(partitionPicked(files).eafs).finally(() => setRead(true));
+    readFiles
+      .current(partitionPicked(files).eafs)
+      .then(setUnread)
+      .finally(() => setRead(true));
   }, [files]);
-  const changes = useImportChanges(tbl);
-  const ready = screenReady(tbl);
+  const all = useImportChanges(tbl);
+  const changes = all.filter((c) => !RECORDINGS.has(c.kind));
+  const ready = screenReady(tbl) && !unread.length;
   const choices = JSON.stringify(choicesOf(tbl.settings));
   useEffect(() => {
     onState({ ready, choices: JSON.parse(choices) });
   }, [ready, choices, onState]);
-  if (!read || !tbl.files.length) return null;
+  if (!read) return null;
+  if (!tbl.files.length) return <UnreadFiles files={unread} />;
   return (
-    <ElanScreen
-      tbl={tbl}
-      options={NO_PROJECT}
-      editable
-      links={false}
-      title={title}
-      changes={changes}
-      words={CONVERT_WORDS}
-      action={<Slot node={slot} home={home} />}
-    />
+    <>
+      <UnreadFiles files={unread} />
+      <ElanScreen
+        tbl={tbl}
+        options={NO_PROJECT}
+        editable
+        links={false}
+        title={title}
+        changes={changes}
+        words={CONVERT_WORDS}
+        action={<Slot node={slot} home={home} />}
+      />
+    </>
   );
 };
