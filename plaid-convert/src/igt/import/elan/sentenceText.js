@@ -52,17 +52,20 @@ export const placesExactly = (text, forms) => {
 };
 
 /**
- * One phrase's text from its pieces, `{kind: 'word' | 'punct', text, ann}`
- * in order, and its words: where the join put each word, found in order, so
- * nothing is matched. Returns `{text, words: [{ann, at, length}]}`.
+ * One phrase's text from its words, `{text, ann}` in order, and where the
+ * join put each word, found in order, so nothing is matched. A word of
+ * punctuation alone is spaced as FLEx spaces punctuation (joinPhrase), so
+ * "manoe" and "." make "manoe." (RP41 M4). Returns `{text, words: [{ann,
+ * at, length}]}`.
  */
 export function textFromPieces(pieces) {
-  const text = joinPhrase(pieces).trimEnd();
+  const kinds = pieces.map((p) => ({ ...p, kind: /^\p{P}+$/u.test(p.text) ? 'punct' : 'word' }));
+  const text = joinPhrase(kinds).trimEnd();
   const words = [];
   let cursor = 0;
   for (const piece of pieces) {
     const found = text.indexOf(piece.text, cursor);
-    if (piece.kind === 'word') words.push({ ann: piece.ann, at: found, length: piece.text.length });
+    words.push({ ann: piece.ann, at: found, length: piece.text.length });
     cursor = found + piece.text.length;
   }
   return { text, words };
