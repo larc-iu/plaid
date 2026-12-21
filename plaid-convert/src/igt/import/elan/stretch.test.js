@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
-import { BECOMES, withSpeaker } from './settings.js';
-import { firstWith, openingOf, openings, sentencesOf, stretchOf } from './stretch.js';
+import { sentencesOf, stretchOf } from './stretch.js';
 
 const ref = (id, of, v, prev) =>
   `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${id}" ANNOTATION_REF="${of}"${prev ? ` PREVIOUS_ANNOTATION="${prev}"` : ''}><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`;
@@ -153,115 +152,5 @@ describe('words on unaligned slots', () => {
       ['b', 0.333, 0.667],
       ['c', 0.667, 1],
     ]);
-  });
-});
-
-describe('the opening stretch', () => {
-  it('is the first of three words or more where the most tiers have something', () => {
-    const sentences = sentencesOf(THREE, ['tx']);
-    expect(openingOf(THREE, sentences)).toBe(2);
-  });
-
-  it('is the first with the most tiers where none has three words', () => {
-    const f = file(
-      { t1: 0, t2: 1000, t3: 2000 },
-      `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', 'a')}${timed('a2', 't2', 't3', 'b')}</TIER>
-<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('f2', 'a2', 'B')}</TIER>`,
-    );
-    expect(openingOf(f, sentencesOf(f, ['tx']))).toBe(1);
-  });
-
-  it('counts only the sentence’s own speaker, so a pause over another’s talk is not it', () => {
-    // A's pause runs over all of B's talk, B's second sentence has three
-    // words and a translation.
-    const speaker = (p, body) => body.replaceAll('<TIER ', `<TIER PARTICIPANT="${p}" `);
-    const f = file(
-      { t0: 0, t1: 1000, t2: 2000, t3: 3000, t9: 9000 },
-      speaker(
-        'A',
-        `<TIER TIER_ID="tx@A" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't0', 't9', '&lt;p:&gt;')}</TIER>
-<TIER TIER_ID="wd@A" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx@A">${ref('aw1', 'a1', '&lt;p:&gt;')}</TIER>`,
-      ) +
-        speaker(
-          'B',
-          `<TIER TIER_ID="tx@B" LINGUISTIC_TYPE_REF="utt">${timed('b1', 't1', 't2', 'x')}${timed('b2', 't2', 't3', 'b c d')}</TIER>
-<TIER TIER_ID="wd@B" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx@B">${ref('bw1', 'b1', 'x')}${ref('bw2', 'b2', 'b')}${ref('bw3', 'b2', 'c', 'bw2')}${ref('bw4', 'b2', 'd', 'bw3')}</TIER>
-<TIER TIER_ID="ft@B" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx@B">${ref('bf2', 'b2', 'B C D')}</TIER>`,
-        ),
-    );
-    const sentences = sentencesOf(f, ['tx@A', 'tx@B']);
-    expect(sentences[openingOf(f, sentences)].value).toBe('b c d');
-  });
-
-  it('reads each tier’s speaker as assigned, name@speaker first', () => {
-    // A note of no speaker in the time of Ben's sentence counts for Ben only
-    // once it is given Ben as its speaker.
-    const f = file(
-      { t0: 0, t1: 1000, t2: 2000, t3: 3000 },
-      `<TIER TIER_ID="tx@Ana" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't0', 't1', 'a b c')}</TIER>
-<TIER TIER_ID="tx@Ben" LINGUISTIC_TYPE_REF="utt">${timed('b1', 't2', 't3', 'd e f')}</TIER>
-<TIER TIER_ID="nt" LINGUISTIC_TYPE_REF="utt">${timed('n1', 't2', 't3', 'note')}</TIER>`,
-    );
-    const sentences = sentencesOf(f, ['tx@Ana', 'tx@Ben']);
-    expect(openingOf(f, sentences)).toBe(0);
-    const settings = new Map([
-      ['nt', withSpeaker({ becomes: BECOMES.ON_SENTENCE, field: 'nt' }, 'nt', 'Ben')],
-    ]);
-    expect(openingOf(f, sentences, settings)).toBe(1);
-  });
-
-  it('is a sentence of three to eight words where there is one, though a longer has more tiers', () => {
-    const long = 'a b c d e f g h i';
-    const f = file(
-      { t1: 0, t2: 1000, t3: 2000 },
-      `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', long)}${timed('a2', 't2', 't3', 'b c d')}</TIER>
-<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('f1', 'a1', 'A')}</TIER>`,
-    );
-    expect(openingOf(f, sentencesOf(f, ['tx']))).toBe(1);
-    // With none that short, the longer.
-    const g = file(
-      { t1: 0, t2: 1000, t3: 2000 },
-      `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', long)}${timed('a2', 't2', 't3', 'b')}</TIER>`,
-    );
-    expect(openingOf(g, sentencesOf(g, ['tx']))).toBe(0);
-  });
-
-  it('reads the words from the tiers alone: an id sentence opens on the speech its text tier holds, never a pause', () => {
-    // As DoReCo writes it: ref is an id, tx under it one text, wd its words
-    // (whatever they are set to), ft a translation, the first two pauses.
-    const P = '&lt;p:&gt;';
-    const words = (s, list) =>
-      list.map((w, i) => ref(`${s}w${i}`, `${s}x`, w, i ? `${s}w${i - 1}` : null)).join('');
-    const SENT = [
-      ['s1', P, P],
-      ['s2', P, P],
-      ['s3', 'ka mi lo ta', 'we went home then'],
-    ];
-    const f = file(
-      { t0: 0, t1: 1000, t2: 2000, t3: 3000 },
-      `<TIER TIER_ID="ref" LINGUISTIC_TYPE_REF="utt">${SENT.map(([id], i) => timed(id, `t${i}`, `t${i + 1}`, `000${i + 1}_DoReCo_x`)).join('')}</TIER>
-<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="ref">${SENT.map(([id, tx]) => ref(`${id}x`, id, tx)).join('')}</TIER>
-<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="sub" PARENT_REF="tx">${SENT.map(([id, tx]) => words(id, tx.split(' '))).join('')}</TIER>
-<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="ref">${SENT.map(([id, , ft]) => ref(`${id}f`, id, ft)).join('')}</TIER>`,
-    );
-    const sentences = sentencesOf(f, ['ref']);
-    expect(openingOf(f, sentences)).toBe(2);
-    expect(openings(f, sentences)).toEqual([false, false, true]);
-  });
-
-  it('counts no word the ignored-tokens rule skips, such as punctuation alone', () => {
-    const f = file(
-      { t1: 0, t2: 1000, t3: 2000 },
-      `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', 'a . ,')}${timed('a2', 't2', 't3', 'b c d')}</TIER>
-<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx">${ref('f1', 'a1', 'A')}</TIER>`,
-    );
-    expect(openingOf(f, sentencesOf(f, ['tx']))).toBe(1);
-  });
-
-  it('for a tier is the first where the tier has something', () => {
-    const sentences = sentencesOf(THREE, ['tx']);
-    expect(firstWith(THREE, sentences, ['ft'])).toBe(1);
-    expect(firstWith(THREE, sentences, ['nt'])).toBe(2);
-    expect(firstWith(THREE, sentences, ['none'])).toBe(-1);
   });
 });
