@@ -1856,6 +1856,19 @@ describe('the ELAN import of a file whose top tier holds sentence numbers', () =
       expect(parts()).toEqual(['No change.', 'I left it out.', 'It is the sentences.']);
     });
 
+    it('counts a tier once where the second answer’s change of it is refused (H-ASSISTANT-4)', async () => {
+      services.list = [ASSISTANT];
+      requests.answers.push(
+        (data) => answerOf(data, FIRST),
+        (data) => answerOf(data, { [N.number]: 'sentences', [N.translation]: 'glosses' }),
+      );
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      expect(entry().querySelector('summary').textContent).toBe('6 tiers assigned.');
+      expect(entry().textContent).not.toContain('not assigned');
+      expect(becomes(N.translation).value).toBe('onSentence');
+    });
+
     it('never changes a person’s Leave out on the number tier', async () => {
       services.list = [ASSISTANT];
       await open([file()], { first: N.words, pick: {} });

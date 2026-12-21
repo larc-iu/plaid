@@ -552,8 +552,9 @@ export function applyTurn(state, reply, request) {
 /**
  * A turn's answer and its second request's answer, applied on it, as one:
  * the settings of the second, each tier said once with the setting it had
- * before the turn (LOW-1), a tier the second set back as it was no change,
- * and the second's sentence as `sayAgain` (H-ASSISTANT-2).
+ * before the turn (LOW-1), a tier the second set back as it was no change, a
+ * tier either answer set never also said not assigned (H-ASSISTANT-4), and
+ * the second's sentence as `sayAgain` (H-ASSISTANT-2).
  */
 export function mergeTurns(first, second) {
   const firstOf = new Map(first.set.map((x) => [x.key, x]));
@@ -567,6 +568,7 @@ export function mergeTurns(first, second) {
       return sameSetting(x, one.from) && !spoke ? [] : [{ ...x, from: one.from, spoke }];
     }),
   ];
+  const applied = new Set([...firstOf.keys(), ...again]);
   return {
     ...second,
     say: first.say,
@@ -576,7 +578,7 @@ export function mergeTurns(first, second) {
     renamed: [...first.renamed, ...second.renamed],
     kept: [...new Set([...first.kept, ...second.kept])],
     noChoice: [...first.noChoice, ...second.noChoice].filter(
-      (x, i, all) => !again.has(x.key) && all.findIndex((y) => y.key === x.key) === i,
+      (x, i, all) => !applied.has(x.key) && all.findIndex((y) => y.key === x.key) === i,
     ),
     unknown: first.unknown + second.unknown,
     noticed: keepNoticed(first.noticed, second.noticed),
