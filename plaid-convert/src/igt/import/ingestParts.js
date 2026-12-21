@@ -26,7 +26,7 @@ export class DocumentTooLarge extends FormatError {
   constructor(names) {
     super(
       message(
-        '{n, plural, one {“{names}” is too long to import. Split it into smaller documents.} other {These documents are too long to import: {names}. Split each into smaller documents.}}',
+        '{n, plural, one {“{names}” is too long. Split it into smaller documents.} other {These documents are too long: {names}. Split each into smaller documents.}}',
         { n: names.length, names: names.join(', ') },
       ),
     );
