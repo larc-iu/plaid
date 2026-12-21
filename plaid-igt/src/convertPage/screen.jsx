@@ -19,15 +19,24 @@ import './screen.css';
  * The screen in `host` for `files` (Files, or `{name, bytes}` with a
  * `text()`), its action card titled `title`, holding the page's element
  * `slot` and giving it back to `home` when it goes. `onState` is given
- * `{ready, choices}` on each change: whether every tier is set, and the
- * choices the converter takes for the settings. Returns the unmount.
+ * `{ready, choices, settings}` on each change: whether every tier is set,
+ * the choices the converter takes for the settings, and the settings
+ * themselves, `{chosen, by}`, which `start` takes for a new screen of other
+ * files: those of tiers still in the files stay. Returns the unmount.
  */
-export function mountScreen(host, { files, title, slot, home, onState }) {
+export function mountScreen(host, { files, title, slot, home, onState, start = null }) {
   const root = createRoot(host);
   host.classList.add('plaid-screen');
   root.render(
     <MemoryRouter>
-      <PageScreen files={files} title={title} slot={slot} home={home} onState={onState} />
+      <PageScreen
+        files={files}
+        title={title}
+        slot={slot}
+        home={home}
+        onState={onState}
+        start={start}
+      />
     </MemoryRouter>,
   );
   return () => {

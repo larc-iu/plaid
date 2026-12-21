@@ -140,6 +140,8 @@ async function main() {
   ];
   // Two files of two patterns of tiers: river.eaf has a top tier more.
   fixtures.patterns = [eaf(), eaf('river.eaf', { media: null, note: true }), wav()];
+  // Two files of one pattern, the second with a recording of its own.
+  fixtures.two = [eaf(), eaf('pond.eaf', { media: 'pond.wav' }), wav()];
   fixtures.broken = [{ name: 'broken.eaf', bytes: strToU8('not an ELAN file') }];
   fixtures.unknown = [{ name: 'notes.pdf', bytes: strToU8('%PDF-1.4') }];
   // Running prose in a .txt, which only the word list reads, and refuses.
@@ -618,6 +620,37 @@ async function main() {
       console.log(
         `${label}: ${failures.some((f) => f.startsWith(label)) ? 'STUCK' : 'the rest convert'}`,
       );
+    }
+
+    // A file taken out by its button leaves the tiers set and the project
+    // name typed for the files that stay (RV-UI MEDIUM-1).
+    {
+      const label = 'a file taken out keeps what was set';
+      await choose('two');
+      await shows(label, 'eaf');
+      const A = 'A';
+      const wd = 'A > wd@ (Symbolic_Subdivision)';
+      await tab.selectOption(await tierMenu(A), 'sentences');
+      await tab.selectOption(await tierMenu(wd), 'words');
+      await tab.waitForSelector('#screen [data-building]', { state: 'detached' });
+      await idle();
+      await tab.fill('#choice-name', 'Kept name');
+      await tab.press('#choice-name', 'Tab');
+      await idle();
+      await tab.click('#names button[aria-label="Remove pond.eaf"]');
+      await idle();
+      await tab.waitForSelector('#screen select[data-becomes]');
+      const kept = {
+        names: (await tab.textContent('#names')).includes('pond.eaf'),
+        A: await tab.inputValue(await tierMenu(A)),
+        wd: await tab.inputValue(await tierMenu(wd)),
+        name: await tab.inputValue('#choice-name'),
+      };
+      const want = { names: false, A: 'sentences', wd: 'words', name: 'Kept name' };
+      if (JSON.stringify(kept) !== JSON.stringify(want)) {
+        fail(label, `after the button the page holds ${JSON.stringify(kept)}`);
+      }
+      console.log(`${label}: ${failures.some((f) => f.startsWith(label)) ? 'RESET' : 'kept'}`);
     }
 
     // Two patterns of tiers on the screen: its tabs gone through in order,
