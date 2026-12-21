@@ -1,7 +1,11 @@
 // The assistant beside the ELAN import's patterns. Each turn is one fill
 // request (plaid-ui components/assistant/fill.js) for the whole batch
-// (import/elan/tableTurn.js). Where its answer leaves tiers not chosen, it
-// is asked once more about exactly those. The answers go on the settings
+// (import/elan/tableTurn.js). Where its answer leaves tiers not chosen, or
+// a pattern with no tier on Sentences, it is asked once more, once, about
+// exactly those tiers and the tiers of that pattern a person did not set,
+// the request's data saying which patterns have none and the tiers their
+// words lie under (settings.js patternsWithoutSentences). Nothing reads
+// its words to decide this. The answers go on the settings
 // once, when the turn ends, never on a tier a person set, and the chat
 // entry is made from what was applied, so it never redraws and Stop leaves
 // nothing unsaid (B-H3).
@@ -28,8 +32,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { askFill, NoAnswer, useFillAssistants } from '@ui/components/assistant/fill.js';
 import { language } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
-import { speakerChoices, withPresets } from '@/import/elan/settings';
+import { patternsWithoutSentences, speakerChoices, withPresets } from '@/import/elan/settings';
 import {
+  BY,
   applyTurn,
   keepNoticed,
   personEntry,
@@ -79,9 +84,10 @@ export function useElanAssistant({
       : (assistants.find((s) => s.serviceId === chosen) ?? null);
   // The chat, oldest first, each entry plain data made once: {by: 'person',
   // text}, {by: 'assistant', say, asks, said, set, kept, noChoice, unknown,
-  // left}, {by: 'failed', why, replied}, {by: 'stopped', replied}. `left`
-  // counts the tiers still unassigned where the request asking about them
-  // again failed.
+  // left, noSentences}, {by: 'failed', why, replied}, {by: 'stopped',
+  // replied}. `left` counts the tiers still unassigned where the request
+  // asking about them again failed. `noSentences` counts the files still
+  // with no tier on Sentences after a turn that found some.
   const [messages, setMessages] = useState([]);
   const [working, setWorking] = useState(false);
   const [firstRead, setFirstRead] = useState(false);
@@ -105,7 +111,7 @@ export function useElanAssistant({
     setFirstRead(first);
     setLine({ phase: 'waiting', chars: 0, began: Date.now(), again: false });
     const start = state();
-    const ask = async (s, again) => {
+    const ask = async (s, again, noSentences = []) => {
       const settings = withPresets(start.files, s.chosen);
       // The counts only where they are of these settings, not of a build behind them.
       const counts = again || start.building ? null : start.counts;
@@ -115,6 +121,7 @@ export function useElanAssistant({
         language: language(),
         replied,
         again,
+        noSentences,
         speakers: speakerChoices(start.files, settings),
       });
       if (request.tooBig) throw new NoAnswer(TOO_MANY);
@@ -148,11 +155,19 @@ export function useElanAssistant({
         return start.summary.map((n) => n.key).filter((key) => !settings.has(key));
       };
       const left = unset(got.chosen);
+      // The patterns with no tier on Sentences, each with the tiers of it a
+      // person did not set, which the assistant may still set.
+      const missing = (chosen, by) =>
+        patternsWithoutSentences(start.files, withPresets(start.files, chosen))
+          .map((p) => ({ ...p, open: p.keys.filter((k) => by.get(k) !== BY.PERSON) }))
+          .filter((p) => p.open.length);
+      const without = missing(got.chosen, got.by);
+      const asked = [...new Set([...left, ...without.flatMap((p) => p.open)])];
       let lost = false;
-      if (left.length) {
+      if (asked.length) {
         setLine((l) => ({ ...l, phase: 'again', chars: 0, again: true }));
         try {
-          const second = await ask(got, left);
+          const second = await ask(got, asked, without);
           if (controller.signal.aborted) return;
           if (second.got) {
             const s2 = second.got;
@@ -194,6 +209,12 @@ export function useElanAssistant({
           noChoice: got.noChoice,
           unknown: got.unknown,
           left: lost ? unset(got.chosen).length : 0,
+          noSentences: without.length
+            ? patternsWithoutSentences(start.files, withPresets(start.files, got.chosen)).reduce(
+                (n, p) => n + p.files.length,
+                0,
+              )
+            : 0,
           replied,
         },
       ]);

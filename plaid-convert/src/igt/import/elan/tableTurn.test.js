@@ -3,12 +3,14 @@ import { readEaf } from './readEaf.js';
 import {
   BECOMES,
   RENAMES,
+  patternsWithoutSentences,
   speakerChoices,
   tierSummary,
   withPresets,
   withRename,
 } from './settings.js';
 import { eafXml } from '../../../../test/elanOutcomes.js';
+import { NUMBERED as T, numberedEaf } from '../../../../test/numberedEaf.js';
 import { outcomesOf } from './outcomes.js';
 import { countsOf } from './counts.js';
 import {
@@ -529,5 +531,74 @@ describe('speakers in a turn', () => {
     expect(out.kept).toEqual(['words', 'Ana']);
     expect(out.set).toEqual([]);
     expect(out.renamed).toEqual([]);
+  });
+});
+
+// A file whose top tier holds only each sentence's number, the words under
+// it: the first request shows what lies under what, a first answer that
+// leaves the number tier out is asked about once more with the fact in the
+// data, and an answer assigning it leaves everything imported.
+describe('the number tier the words lie under', () => {
+  const file = readEaf(numberedEaf(), 'n.eaf');
+  const one = [file];
+  const summary = tierSummary(one);
+  const key = (name) => summary.find((n) => n.name === name).key;
+  const FIRST = {
+    [T.number]: 'leave out',
+    [T.translation]: 'on every sentence',
+    [T.words]: 'words',
+    [T.pos]: 'on every word',
+    [T.morphemes]: 'morphemes',
+    [T.glosses]: 'glosses',
+  };
+  const answerOf = (request, given) => ({
+    say: '',
+    asks: false,
+    set: Object.fromEntries(
+      Object.entries(given).map(([name, becomes]) => [
+        request.idOf.get(key(name)),
+        { becomes, ...(becomes.startsWith('on every') ? { name: 'x' } : {}) },
+      ]),
+    ),
+    noticed: [],
+  });
+  const requestFor = (state, more = {}) => {
+    const settings = withPresets(one, state.chosen);
+    return turnRequest(summary, settings, state.by, null, { ...FIELDS, ...more });
+  };
+
+  it('shows the words and the translation under the number tier on the first request', () => {
+    const r = requestFor({ chosen: new Map(), by: new Map() });
+    const tier = (name) => r.data.tiers.find((t) => t.tier === name);
+    expect(tier(T.number).under).toBeUndefined();
+    expect(tier(T.number).examples).toEqual(['1', '2']);
+    expect(tier(T.words)).toMatchObject({ under: [T.number], type: 'Time_Subdivision' });
+    expect(tier(T.translation)).toMatchObject({ under: [T.number] });
+    expect(tier(T.glosses).under).toEqual([T.number, T.words, T.morphemes]);
+    expect(r.data.noSentences).toBeUndefined();
+  });
+
+  it('asks once more about the pattern left with no tier on Sentences, naming the tier the words lie under', () => {
+    const r = requestFor({ chosen: new Map(), by: new Map() });
+    const got = applyTurn({ chosen: new Map(), by: new Map() }, answerOf(r, FIRST), r);
+    const settings = withPresets(one, got.chosen);
+    const missing = patternsWithoutSentences(one, settings);
+    expect(missing.map((p) => p.under)).toEqual([[key(T.number)]]);
+    const again = requestFor(got, {
+      again: missing[0].keys,
+      noSentences: missing.map(({ keys, under }) => ({ keys, under })),
+    });
+    const id = again.idOf.get(key(T.number));
+    expect(again.data.noSentences).toEqual([
+      { pattern: summary.map((n) => again.idOf.get(n.key)), wordsUnder: [id] },
+    ]);
+    expect(again.data.tiers.find((t) => t.id === id).becomes).toBe('leave out');
+    expect(Object.keys(again.schema.properties.set.properties)).toContain(id);
+    // The second answer assigns it: every value is imported.
+    const second = applyTurn(got, answerOf(again, { [T.number]: 'sentences' }), again);
+    const final = withPresets(one, second.chosen);
+    expect(patternsWithoutSentences(one, final)).toEqual([]);
+    const counts = countsOf(outcomesOf(one, final)).byKey;
+    for (const n of summary) expect(counts.get(n.key).why).toEqual({});
   });
 });

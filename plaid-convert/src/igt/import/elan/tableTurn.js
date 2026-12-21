@@ -75,7 +75,7 @@ export const REQUEST_CHARS = 95_000;
 export const TURN_TASK = `A person is importing ELAN, Praat TextGrid or subtitle files into a collection of interlinear text. They may not be a linguist and may not know ELAN's terms. You get the tiers of all their files. On their screen, files with the same tiers are grouped into patterns, each drawn as ELAN draws it, with a menu at the end of every tier's line. Tiers with the same name, the same link type and the same parent tiers are one tier in every file, with one setting, and are listed once. Set every tier whose \`becomes\` is "not chosen": Import stays off until each one is set. Change a tier that already has a setting only where the person asks or its contents plainly say it is wrong. The person may change any setting in its menu, and sees the result under it, in Plaid. Your \`say\` goes in a chat beside the patterns, where they may reply.
 
 Decide from the examples, the parent tiers and the link types, never from a name alone. Each setting below is the value to give in \`becomes\`, then in brackets its name in the person's menu, the name to use in \`say\`:
-- \`sentences\` (Sentences): the transcription, one annotation a sentence. Where each speaker has a tier of their own, set each of them. Where a tier of words lies under it, the sentence keeps its own text where its words are found in it, else its text is made from its words.
+- \`sentences\` (Sentences): the tier whose annotations are the sentences, usually the transcription. Where each speaker has a tier of their own, set each of them. Where a tier of words lies under it, the sentence keeps its own text where its words are found in it, else its text is made from its words and its own value, if any, is kept as a sentence field. So a tier the words lie under that holds only numbers, or is blank, is still the sentences.
 - \`words\` (Words): divides the sentences into words. \`morphemes\` (Morphemes): divides the words into morphemes.
 - \`glosses\` (Glosses): the gloss of each morpheme, such as "house" (a meaning) or "PL" (a grammatical tag), from which the person may make a vocabulary. Only when the examples line up with the morphemes as glosses.
 - \`once per entry\` (Vocabulary Field): a property of the morpheme's vocabulary entry rather than of each use, such as a part of speech ("n", "v", "pron"), with \`name\` the entry field it fills: one of \`entryFields\` (\`pos\` is the part of speech), else a short new one.
@@ -84,7 +84,7 @@ Decide from the examples, the parent tiers and the link types, never from a name
 - \`morpheme type\` (Morpheme Type): only values such as prefix, suffix, root, stem, proclitic, enclitic. Never a part of speech.
 - Glosses and Morpheme Type each fill one fixed field: of the tiers of one of \`patterns\`, at most one may be glosses and one morpheme type. A second one is not applied.
 - \`on the document\` (Document Field): a value for the whole file, such as the text's title. Every value of the tier is kept, one per line.
-- \`leave out\` (Leave out): not imported. For what is not language data, such as ids, timing marks or numbering. Pause marks and single sounds may be language data: decide from the examples.
+- \`leave out\` (Leave out): not imported. For what is not language data, such as ids or timing marks. Never for a tier that tiers you assign lie under: a value linked to a tier left out goes in only by its time, and not at all where no other tier's sentence, word or morpheme holds that time. Pause marks and single sounds may be language data: decide from the examples.
 
 A value goes to the sentence, word or morpheme it is linked to in ELAN, else to the one its time falls in. A tier with a speaker goes on that speaker's where the file has them. A tier's speaker comes from its name ("tx@Ana" is Ana's), else from the file. A speaker's name is changed on every tier at once, and two speakers given one name are one speaker.
 
@@ -96,11 +96,12 @@ The data:
 - \`patterns\`: the tiers found together in a file, each such set once, by id.
 - \`replied\`: true when this turn answers the person's reply.
 - \`conversation\`: this exchange so far, oldest first. An entry of yours has \`set\`, the settings your answer made, each tier by its id, and \`rename\`, the speakers it renamed.
+- \`noSentences\`, only with \`again\`: each of \`patterns\` your last answer left with no tier on sentences, \`pattern\` its tiers by id and \`wordsUnder\` the tiers its words lie under, where there are any. Every file needs a tier on sentences.
 
 Each turn:
 - \`set\` has a key for each tier whose setting should change, its id (\`t3\`), with \`becomes\` and \`name\` where the setting takes one. Every "not chosen" tier that is not fixed is among them. Give a tier \`speaker\` only where it has \`speaker\` and the examples or the person show it is one speaker's: that speaker's name.
 - \`rename\`, when given: a new name for a speaker of \`speakers\` that is not fixed, by the files' name, only where the person asks or the examples show two names are one speaker.
-- \`again\`, when given: your last answer left these tiers not chosen. Set exactly those.
+- \`again\`, when given: the only tiers you may set this time, those your last answer left not chosen, each of which you set, and those of \`noSentences\`.
 - \`say\` is ONE short sentence of at most 20 words and 140 characters, in plain everyday words, in the language whose code is \`language\`. No dashes and no semicolons. Name a tier by its name, quoting at most one short example value of a word or two. Never advise on cleaning anything after the import. The page lists every setting your \`set\` makes: never list them again, and never say you changed a tier your \`set\` does not change. The page always shows \`say\`. When the person wrote to you, answer them in \`say\`.
 - \`asks\`: true when \`say\` asks the person a question, else false.
 - \`noticed\`: only when something in the examples truly looks like it will need cleaning after the import, such as pause marks standing as words ("<p:>"), markers wrapped around words ("<<pr>O>"), two languages mixed in one tier, or glosses that do not line up with their morphemes. Each is \`what\`, a few plain words in the language whose code is \`language\`, and \`example\`, one example value as it is written. Give what these examples show, or an empty list. You cannot change the data yourself: never offer to, and never mention this list in \`say\`.
@@ -150,8 +151,11 @@ const cut = (text, n) => {
  *   personEntry)
  * @param options.language  the interface's language code ('en', 'fr')
  * @param options.replied  whether the turn answers the person's reply
- * @param options.again  the keys a first answer left not chosen, asked
- *   about once more, or null
+ * @param options.again  the keys asked about once more, those a first
+ *   answer left not chosen and those of `noSentences`, or null
+ * @param options.noSentences  on that request, the patterns the first
+ *   answer left with no tier on Sentences, `{keys, under}` of
+ *   settings.js patternsWithoutSentences
  * @param options.speakers  the speakers of the files (settings.js
  *   speakerChoices)
  * @returns {{task, data, schema, ids, idOf, rows, current, speakers, groups, tooBig}}
@@ -172,6 +176,7 @@ export function turnRequest(
     language = 'en',
     replied = false,
     again = null,
+    noSentences = [],
     speakers = { names: {}, bare: {} },
   } = {},
 ) {
@@ -319,6 +324,14 @@ export function turnRequest(
       patterns,
       conversation: sent(entries),
       ...(again ? { again: asked.map((n) => idOf.get(n.key)) } : {}),
+      ...(again && noSentences.length
+        ? {
+            noSentences: noSentences.map(({ keys, under }) => ({
+              pattern: keys.map((k) => idOf.get(k)).filter(Boolean),
+              ...(under.length ? { wordsUnder: under.map((k) => idOf.get(k)) } : {}),
+            })),
+          }
+        : {}),
     },
     schema,
     ids,

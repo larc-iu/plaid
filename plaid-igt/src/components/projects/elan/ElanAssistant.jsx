@@ -71,7 +71,8 @@ const settingLine = (x, tier) => {
  * assigned, 1 kept as you assigned it", its settings under a triangle, one a
  * line, and the assistant's sentence whenever it gave one. Where its request
  * for the tiers left failed, how many are unassigned, with Retry while it is
- * the last entry.
+ * the last entry. Where files are still left with no tier on Sentences after
+ * a turn that asked about them, how many.
  */
 const TurnMessage = ({ m, labelsOf, helper, last }) => {
   const labels = labelsOf([
@@ -103,6 +104,12 @@ const TurnMessage = ({ m, labelsOf, helper, last }) => {
       : null,
     m.left
       ? t('{n, plural, one {# tier unassigned} other {# tiers unassigned}}', { n: m.left })
+      : null,
+    m.noSentences
+      ? t(
+          '{n, plural, one {no tier assigned to Sentences in # file} other {no tier assigned to Sentences in # files}}',
+          { n: m.noSentences },
+        )
       : null,
   ]
     .filter(Boolean)
