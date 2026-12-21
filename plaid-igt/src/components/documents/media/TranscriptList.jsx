@@ -98,7 +98,7 @@ const EMPTY = [];
 // height, its second line under the next row (REV R2-S1). A long transcript
 // draws only the rows near the view (rowWindow.js), so no row is drawn far
 // off screen.
-const ROW_OFFSCREEN = 'min-h-11 shrink-0';
+const ROW_SIZE = 'min-h-11 shrink-0';
 // The list's gap between rows (its gap-1), a one-line row's slot (the row and
 // the gap after it) until the row is drawn and measured, how far past the view
 // rows are drawn, and the view's height assumed before the box is laid out.
@@ -733,7 +733,7 @@ const SegmentRow = memo(function SegmentRow({
       className={cn(
         ROW_GRID,
         'rounded-md border px-2 py-1',
-        ROW_OFFSCREEN,
+        ROW_SIZE,
         active && 'border-primary/60 bg-primary/5',
         selected && ROW_SELECTED,
       )}
@@ -1105,7 +1105,7 @@ const ProposalRow = memo(function ProposalRow({
       className={cn(
         ROW_GRID,
         'rounded-md border border-dashed px-2 py-1',
-        ROW_OFFSCREEN,
+        ROW_SIZE,
         active && 'bg-muted/60',
         selected && ROW_SELECTED,
       )}
