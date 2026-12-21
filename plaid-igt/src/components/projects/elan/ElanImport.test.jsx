@@ -1905,6 +1905,14 @@ describe('the ELAN import of a file whose top tier holds sentence numbers', () =
       expect(requests.list[2].data.conversation[0].say).toBe(`Set. ${said}`);
     });
 
+    it('says a first read that wrote words and assigned nothing assigned nothing, with Retry (RP42 F2)', async () => {
+      services.list = [ASSISTANT];
+      requests.answers.push({ unfilled: 'empty', said: 'OK.' });
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      expect(parts()).toEqual(['No change, 6 tiers unassigned.', 'OK.', 'Retry']);
+    });
+
     it('never changes a person’s Leave out on the number tier', async () => {
       services.list = [ASSISTANT];
       await open([file()], { first: N.words, pick: {} });

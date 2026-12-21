@@ -89,7 +89,7 @@ export function useElanAssistant({
       ? (assistants[0] ?? null)
       : (assistants.find((s) => s.serviceId === chosen) ?? null);
   // The chat, oldest first, each entry plain data made once: {by: 'person',
-  // text}, {by: 'assistant', say, sayAgain, asks, said, set, kept, noChoice,
+  // text}, {by: 'assistant', say, sayAgain, asks, set, kept, noChoice,
   // unknown, left, lost, why, noSentences}, `sayAgain` the words of its
   // second request, `lost` where that request got no answer, `why` its reason, {by: 'failed', why, replied}, {by: 'stopped',
   // replied}. `left` counts the tiers still unassigned where the request
@@ -156,6 +156,11 @@ export function useElanAssistant({
       settled = true;
       return { got: applyTurn(s, answer, request), settings };
     };
+    // The tiers not chosen with the settings `chosen`.
+    const unset = (chosen) => {
+      const settings = withPresets(start.files, chosen);
+      return start.summary.map((n) => n.key).filter((key) => !settings.has(key));
+    };
     try {
       const first = await ask({ chosen: start.chosen, by: start.by }, null);
       if (controller.signal.aborted) return;
@@ -165,10 +170,6 @@ export function useElanAssistant({
       }
       let got = first.got;
       // Once more for the tiers still not chosen, each of them alone.
-      const unset = (chosen) => {
-        const settings = withPresets(start.files, chosen);
-        return start.summary.map((n) => n.key).filter((key) => !settings.has(key));
-      };
       const left = unset(got.chosen);
       // The patterns with no tier on Sentences, each with the tiers of it a
       // person did not set, which the assistant may still set.
@@ -232,12 +233,23 @@ export function useElanAssistant({
       ]);
     } catch (e) {
       if (controller.signal.aborted) return;
-      // The model wrote to the person and set nothing: its words, whole.
+      // The model wrote to the person and set nothing: its words, whole,
+      // under "No change" and the tiers still unassigned, with Retry where
+      // there are any (RP42 F2: a plain "OK." read as all done).
       if (e instanceof NoAnswer && e.said) {
         conversation.current = [...conversation.current, turnEntry({ say: e.said, set: [] })];
         setMessages((m) => [
           ...m,
-          { by: 'assistant', say: e.said, said: true, asks: true, set: [], kept: [], noChoice: [] },
+          {
+            by: 'assistant',
+            say: e.said,
+            asks: true,
+            set: [],
+            kept: [],
+            noChoice: [],
+            left: unset(start.chosen).length,
+            replied,
+          },
         ]);
         return;
       }
