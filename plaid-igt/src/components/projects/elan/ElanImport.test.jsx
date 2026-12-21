@@ -207,10 +207,10 @@ const OPEN_TIP = '[data-value-tip]:not([data-state="closed"])';
 // as a route to leave to.
 const open = async (
   files = [new File([eaf()], 'a.eaf')],
-  { pick = SPINE, atFiles = false, confirms = false, first = 'utt' } = {},
+  { pick = SPINE, atFiles = false, confirms = false, first = 'utt', state = undefined } = {},
 ) => {
   const routes = (
-    <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
+    <MemoryRouter initialEntries={[{ pathname: '/projects/p1/import-elan', state }]}>
       <Routes>
         <Route
           path="/projects/:projectId/import-elan"
@@ -965,6 +965,12 @@ describe('the ELAN import', () => {
     expect(plans[0].done).toEqual([]);
     expect(text()).toContain('Import failed');
     expect(text()).toContain('No document imported.');
+  });
+
+  it('proposes the service defaults in a project made for this import, after Next too (H-SHELL-3)', async () => {
+    await open(undefined, { state: { newProject: true } });
+    await click(importButton());
+    expect(plans[0].proposeServiceDefaults).toBe(true);
   });
 
   it('folds the changes on import', async () => {

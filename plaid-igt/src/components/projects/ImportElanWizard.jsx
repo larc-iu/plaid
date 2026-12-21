@@ -32,8 +32,10 @@ export const ImportElanWizard = ({ praat = false }) => {
   // neither stamped with its document version nor filed under its operation.
   const client = useClientApart(session);
   const { projectId } = useParams();
-  // Opened by New project from ELAN on the project it just made.
-  const newProject = !!useLocation().state?.newProject;
+  // Opened by New project from ELAN on the project it just made: read once,
+  // as Next's change of the address drops the history's state.
+  const location = useLocation();
+  const [newProject] = useState(() => !!location.state?.newProject);
   const [project, setProject] = useState(null);
   const [loadError, setLoadError] = useState('');
   const allowed = useMaintainersOnly(projectId, project);
