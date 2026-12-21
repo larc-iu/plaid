@@ -757,6 +757,10 @@ describe('the ELAN import', () => {
       `#${CSS.escape(becomes('ft').getAttribute('aria-describedby'))}`,
     );
     expect(why.textContent).toBe('ge is already assigned to Glosses.');
+    // Shown while the menu has the focus, never the tier's other boxes (RP42 F9).
+    expect(why.className.split(' ')).toContain('peer-focus:block');
+    expect(becomes('ft').className.split(' ')).toContain('peer');
+    expect(why.className).not.toContain('group-focus-within');
     expect(rowOf('ge').querySelector('[data-closed-why]')).toBeNull();
     await onSelect(becomes('ge'), 'onMorpheme');
     expect(option('ft', 'glosses').disabled).toBe(false);

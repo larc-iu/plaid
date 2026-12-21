@@ -209,13 +209,13 @@ export const SettingControl = ({
     ]);
   const why = new Map(shut);
   return (
-    <span className="group flex min-w-0 flex-wrap items-center gap-1">
+    <span className="flex min-w-0 flex-wrap items-center gap-1">
       <select
         data-becomes
         aria-label={t('Destination for {tier}', { tier: label })}
         aria-describedby={shut.length ? whyId : undefined}
         className={cn(
-          'h-7 min-w-0 max-w-[calc(100%-1.25rem)] flex-1 basis-[8.5rem] rounded-md border bg-background px-1 text-[12.5px] text-foreground',
+          'peer h-7 min-w-0 max-w-[calc(100%-1.25rem)] flex-1 basis-[8.5rem] rounded-md border bg-background px-1 text-[12.5px] text-foreground',
           open && 'border-dashed border-muted-foreground/60 text-muted-foreground',
         )}
         disabled={disabled}
@@ -280,7 +280,7 @@ export const SettingControl = ({
         <span
           id={whyId}
           data-closed-why
-          className="hidden basis-full text-[11px] leading-snug text-muted-foreground group-focus-within:block"
+          className="hidden basis-full text-[11px] leading-snug text-muted-foreground peer-focus:block"
         >
           {shut.map(([, text]) => t('{part}.', { part: text })).join(' ')}
         </span>
