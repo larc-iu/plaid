@@ -364,9 +364,10 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
  *   - down: exactly one annotation of the parent tier refers, in turn, to the
  *     named one. The reference is pointed at that one.
  *
- * Any other reference, one into another branch, to no annotation or on a
- * tier with no parent tier, is cut: its annotation has no link and no
- * times, and the build counts it as in no unit (H11).
+ * Any other reference of a tier with a parent tier, one into another branch
+ * or to no annotation, is cut: its annotation has no link and no times, and
+ * the build counts it as in no unit (H11). A tier with no parent tier keeps
+ * its references as written: some exporters time a top tier that way.
  * Changes the tiers' annotations in place.
  */
 function referToParentTier(tiers) {
@@ -391,8 +392,8 @@ function referToParentTier(tiers) {
     for (const ann of tier.annotations) {
       if (ann.kind !== 'ref') continue;
       const named = ann.ref ? byId.get(ann.ref) : null;
-      if (named && named.tier === parent) continue;
-      if (!named || !parent) {
+      if (!parent || (named && named.tier === parent)) continue;
+      if (!named) {
         ann.ref = null;
         continue;
       }
