@@ -538,6 +538,37 @@ export const twiceOnce = (groups, settings) =>
   );
 
 /**
+ * The patterns (structuresOf) none of whose tiers is assigned to Sentences,
+ * and the tiers their words lie under, by one fixed rule: `under` holds,
+ * each once in the file's order, the parent tier of each tier of the
+ * pattern assigned to Words, as linked in ELAN. A Words tier that is a top
+ * tier adds none, so `under` is empty where nothing is on Words or each
+ * Words tier is a top tier. A speaker's tiers are one key, so tx@Ana and
+ * tx@Ben give one tier. Gives `[{group, files, keys, under}]`, `group` the
+ * pattern's index, `files` its files' names, `keys` its tiers' keys, in the
+ * file's order. A pattern's files have the same keys, so its first file
+ * says it for all.
+ */
+export function patternsWithoutSentences(files, settings) {
+  return structuresOf(files).flatMap((st, group) => {
+    const file = st.files[0];
+    const keys = tierKeys(file);
+    const all = [...new Set(keys.values())];
+    if (all.some((key) => settings.get(key)?.becomes === B.SENTENCES)) return [];
+    const byId = new Map();
+    for (const t of file.tiers) if (!byId.has(t.id)) byId.set(t.id, t);
+    const under = [];
+    for (const tier of file.tiers) {
+      if (settings.get(keys.get(tier))?.becomes !== B.WORDS) continue;
+      const parent = tier.parentRef ? byId.get(tier.parentRef) : null;
+      const key = parent && parent !== tier ? keys.get(parent) : null;
+      if (key && !under.includes(key)) under.push(key);
+    }
+    return [{ group, files: st.files.map((f) => f.fileName), keys: all, under }];
+  });
+}
+
+/**
  * The files grouped by their tier structure, for display only: a file's
  * structure is the set of its tiers' keys (tierKeys), by that one fixed
  * rule. Gives `[{key, files}]`, the structure of the most files first, a

@@ -14,6 +14,9 @@
 //     blank: `noUnit` only, where the unit it is linked under in ELAN is
 //           blank, `{level, tier}` of that unit (or of the blank unit that
 //           one is linked under), for the screen to name,
+//     parentOff: `noUnit` only, with no `blank`, where it is linked under
+//           a tier left out or unassigned (or its unit is), `{tier, why}`,
+//           the nearest such tier's id and `leftOut` or `notChosen`,
 //     text: sentences only, 'line' (its own value) or 'words' (made of its
 //           words),
 //     kept: sentences only, the field its own value is kept in where it is
@@ -180,23 +183,38 @@ export function outcomesOfFile(file, settings, options = {}) {
   };
   const place = (a, level, among) => {
     const seen = new Set([a]);
+    // The nearest tier it is linked under that is left out or unassigned.
+    let off = null;
     for (let p = parentOf.get(a); p && !seen.has(p); p = parentOf.get(p)) {
       if (p === AMBIGUOUS) return { why: 'over' };
       seen.add(p);
-      if (settings.get(tierOf.get(p).key)?.becomes === UNIT_SETTING[level]) {
+      const s = settings.get(tierOf.get(p).key);
+      if (s?.becomes === UNIT_SETTING[level]) {
         if (levelOf.get(p) === level) return { unit: p };
         // The blank unit it is linked under, for the screen to name: that
-        // one, or the one that one is linked under.
+        // one, or the one that one is linked under. Else the tier left out
+        // or unassigned that one is linked under.
         const o = decided.get(p);
         const blank = o?.why === 'empty' ? { level, tier: o.tier } : o?.blank;
-        return { why: 'noUnit', ...(blank ? { blank } : {}) };
+        if (blank) return { why: 'noUnit', blank };
+        return { why: 'noUnit', ...(o?.parentOff ? { parentOff: o.parentOff } : {}) };
       }
+      if (!off && (!s || (s.becomes !== B.OUT && !KIND[s.becomes])))
+        off = { tier: tierOf.get(p).tier.id, why: 'notChosen' };
+      else if (!off && s.becomes === B.OUT) off = { tier: tierOf.get(p).tier.id, why: 'leftOut' };
     }
     const times = linkedTimesOf(a);
-    return times ? among(times, tierOf.get(a).speaker) : { why: 'noUnit' };
+    const r = times ? among(times, tierOf.get(a).speaker) : { why: 'noUnit' };
+    return r.why === 'noUnit' && off ? { ...r, parentOff: off } : r;
   };
-  // A value not placed: why, and the blank unit it is linked under if any.
-  const notPlaced = (r) => (r.blank ? { why: r.why, blank: r.blank } : { why: r.why });
+  // A value not placed: why, and the blank unit or the tier left out or
+  // unassigned it is linked under, if any.
+  const notPlaced = (r) =>
+    r.blank
+      ? { why: r.why, blank: r.blank }
+      : r.parentOff
+        ? { why: r.why, parentOff: r.parentOff }
+        : { why: r.why };
   // A value placed on its unit in `into`, or its outcome said.
   const add = (into, key, a) => {
     if (into.has(key)) into.get(key).push(a);
