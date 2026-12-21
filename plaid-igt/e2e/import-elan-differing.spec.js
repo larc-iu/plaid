@@ -242,7 +242,9 @@ test('two kinds of file that differ under the words each get their own morphemes
   await expect(structure(page, 2, 2).getByLabel('File', { exact: true })).toHaveValue('m.eaf');
   await expect(becomes(page, 'wd')).toHaveValue('words');
   await becomes(page, 'mb').selectOption('morphemes');
-  await expect(becomes(page, 'gl')).toHaveValue('onMorpheme');
+  // gl, under the morphemes, is assigned by no preset (2026-12-21).
+  await expect(becomes(page, 'gl')).toHaveValue('');
+  await becomes(page, 'gl').selectOption('onMorpheme');
   // ph is under the words in one and under the morphemes in the other: two
   // tiers, each left out at the foot of its own pattern. The button leaves
   // out this pattern's tiers and goes to the next pattern open.
