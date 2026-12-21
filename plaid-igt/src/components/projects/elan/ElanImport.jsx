@@ -168,9 +168,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           ? document.querySelector('[data-import-stop]')
           : at === 'files'
             ? document.getElementById('elan-files-heading')
-            : null;
+            : // The screen: its first tier unassigned, else the tab shown.
+              (document.querySelector('[data-unchosen] select[data-becomes]') ??
+              document.querySelector('[role="tab"][data-state="active"]'));
     target?.focus({ preventScroll: true });
-  }, [at, tbl.files.length, run.running, run.status]);
+  }, [at, tbl.files.length, run.running, run.status, helper.firstRead]);
 
   const handleFiles = async (picked) => {
     if (!picked || picked.length === 0) return;

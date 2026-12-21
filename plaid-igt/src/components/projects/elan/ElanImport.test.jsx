@@ -1653,6 +1653,12 @@ describe('a tier’s menu and the keyboard', () => {
     expect(becomes('ft').value).toBe(ft);
   });
 
+  it('gives the focus to the first unassigned tier after Next with no assistant (H-ACCESS-2)', async () => {
+    await open(undefined, { pick: {} });
+    await wait(() => document.activeElement === becomes('utt'));
+    expect(document.activeElement).toBe(becomes('utt'));
+  });
+
   it('lists Assign first in an unassigned tier’s menu, so ArrowUp from it changes nothing (H-ACCESS-1)', async () => {
     await open(undefined, { pick: {} });
     const options = [...becomes('wd').querySelectorAll('option')];
