@@ -10,6 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Pause, Play, Trash2, X } from 'lucide-react';
 import { cpLength, cpSlice, cpSlicer } from '@larc-iu/plaid-client';
 import { Button } from '@ui/components/ui/button';
@@ -444,6 +445,7 @@ const SegmentRow = memo(function SegmentRow({
   onAdvance,
   onStep,
   onDelete,
+  onAsking,
   onSplit,
   onMerge,
   lossFor,
@@ -466,6 +468,13 @@ const SegmentRow = memo(function SegmentRow({
   // its text, since a segment is its utterance. An annotated one asks whether
   // the text goes too, the same gate a word gets on the Tokenize tab.
   const [askText, setAskText] = useState(null);
+  // A long transcript keeps the row drawn while it asks.
+  const asking = !!askText;
+  useEffect(() => {
+    if (!asking || !onAsking) return undefined;
+    onAsking(segmentId, true);
+    return () => onAsking(segmentId, false);
+  }, [asking, segmentId, onAsking]);
   // The question asked by the delete key rather than the trash: 'open', then
   // 'chosen' once answered. Focus goes on to the next row after an answer,
   // and back to the text when the question is closed unanswered.
@@ -1638,9 +1647,10 @@ export const TranscriptList = memo(function TranscriptList({
 
   // A long transcript draws only the rows near the view of its scroll box,
   // with a block of the right height for the rest (rowWindow.js). The row
-  // last entered, the one selected, the one whose times are open, and one
-  // being scrolled to or moved into are drawn wherever they are, so what is
-  // typed, a question asked, or the timeline's buttons keep their row.
+  // last entered, the one selected, the one whose times are open, the one
+  // asking before a delete, and one being scrolled to or moved into are
+  // drawn wherever they are, so what is typed, a question asked, or the
+  // timeline's buttons keep their row.
   const windowed = rows.length > WINDOW_FROM;
   const indexOfId = useMemo(() => {
     const at = new Map();
@@ -1652,14 +1662,14 @@ export const TranscriptList = memo(function TranscriptList({
   // Each row's measured slot, by its segment's or proposal's id.
   const heights = useRef(new Map());
   const [measured, setMeasured] = useState(0);
+  // Kept under 100 rows too, with the window, so the row that makes the
+  // transcript long draws the rows in view, not the first ones.
   const offsets = useMemo(
     () =>
-      windowed
-        ? offsetsOf(rows.map((row) => heights.current.get(settledId(idOfRow(row))) ?? ROW_ESTIMATE))
-        : null,
+      offsetsOf(rows.map((row) => heights.current.get(settledId(idOfRow(row))) ?? ROW_ESTIMATE)),
     // `measured` counts the measures that changed a height.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rows, windowed, measured],
+    [rows, measured],
   );
   const offsetsRef = useRef(offsets);
   offsetsRef.current = offsets;
@@ -1667,10 +1677,11 @@ export const TranscriptList = memo(function TranscriptList({
   // before anything is painted. Drawn in the tab's first render, they made
   // opening the tab take seconds longer.
   const [range, setRange] = useState({ start: 0, end: 0 });
+  const rangeRef = useRef(range);
+  rangeRef.current = range;
   const updateWindow = useCallback(() => {
     const box = listRef.current;
     const at = offsetsRef.current;
-    if (!at) return;
     const next = windowOf(at, box?.scrollTop ?? 0, box?.clientHeight || FIRST_VIEW, OVERSCAN);
     setRange((was) => (was.start === next.start && was.end === next.end ? was : next));
   }, []);
@@ -1684,8 +1695,7 @@ export const TranscriptList = memo(function TranscriptList({
     if (!windowed || !box || typeof ResizeObserver === 'undefined') return undefined;
     const watched = new WeakSet();
     const observer = new ResizeObserver((entries) => {
-      const at = offsetsRef.current;
-      const anchor = at ? indexAt(at, box.scrollTop) : -1;
+      const anchor = indexAt(offsetsRef.current, box.scrollTop);
       let changed = false;
       let shift = 0;
       let resized = false;
@@ -1733,6 +1743,12 @@ export const TranscriptList = memo(function TranscriptList({
   });
   const [held, setHeld] = useState(null);
   const [forced, setForced] = useState(null);
+  // The row whose delete question is open.
+  const [asking, setAsking] = useState(null);
+  const handleAsking = useCallback(
+    (id, open) => setAsking((was) => (open ? id : was === id ? null : was)),
+    [],
+  );
 
   // The row playback is in. Read from the clock, and drawn again only when
   // playback moves into another row, not on every tick while it plays.
@@ -1860,7 +1876,7 @@ export const TranscriptList = memo(function TranscriptList({
         for (const fn of fns) fn();
       };
       if (then) revealThen.current.push(then);
-      const at = !row && offsetsRef.current ? (indexOfIdRef.current.get(settledId(id)) ?? -1) : -1;
+      const at = !row ? (indexOfIdRef.current.get(settledId(id)) ?? -1) : -1;
       if (!box || (!row && at < 0)) return done();
       const offsetOf = (r) => r.getBoundingClientRect().top - box.getBoundingClientRect().top;
       if (row) {
@@ -2354,8 +2370,18 @@ export const TranscriptList = memo(function TranscriptList({
   const listScroll = useRef(0);
   const handleListScroll = useCallback(
     (e) => {
-      listScroll.current = e.currentTarget.scrollTop;
-      updateWindow();
+      const box = e.currentTarget;
+      listScroll.current = box.scrollTop;
+      // A view that reaches past the rows drawn is drawn in the scroll event
+      // itself: a drag of the scroll bar moves that far in one frame, and rows
+      // drawn after the frame left the box blank. Otherwise after the frame,
+      // which keeps the wheel's frames short.
+      const at = offsetsRef.current;
+      const seen = windowOf(at, box.scrollTop, box.clientHeight, 0);
+      const { start, end } = rangeRef.current;
+      const long = at.length - 1 > WINDOW_FROM;
+      if (long && (seen.start < start || seen.end > end)) flushSync(updateWindow);
+      else updateWindow();
     },
     [updateWindow],
   );
@@ -2511,7 +2537,7 @@ export const TranscriptList = memo(function TranscriptList({
   // what a frame of playback cost.
   // A long transcript's rows are those of the window and the pinned ones, in
   // order, with a block standing in for each run of rows left out.
-  const pinKey = [held, forced, selectedId, timeEdit?.id].map((id) => id ?? '').join('\n');
+  const pinKey = [held, forced, selectedId, timeEdit?.id, asking].map((id) => id ?? '').join('\n');
   const plan = useMemo(() => {
     if (!windowed) return null;
     const pins = pinKey.split('\n').map((id) => (id ? (indexOfId.get(settledId(id)) ?? -1) : -1));
@@ -2543,6 +2569,7 @@ export const TranscriptList = memo(function TranscriptList({
           onAdvance={handleAdvance}
           onStep={handleStep}
           onDelete={handleDelete}
+          onAsking={handleAsking}
           registerRemove={registerRemove}
           registerReshape={registerReshape}
           onSplit={handleSplit}
@@ -2610,6 +2637,7 @@ export const TranscriptList = memo(function TranscriptList({
     handleStep,
     rowsNow,
     handleDelete,
+    handleAsking,
     handleSplit,
     handleMerge,
     lossFor,

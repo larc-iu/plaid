@@ -2,7 +2,7 @@
 // row does is unchanged: the keys move between rows across the edge of what
 // is drawn, the row typed in stays while the rows scroll, playback and the
 // timeline bring their row into view, and what is typed is saved, not lost.
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { DocumentProvider } from '../contexts/DocumentContext.jsx';
 import { TranscriptList } from './TranscriptList.jsx';
@@ -17,11 +17,11 @@ vi.mock('@/utils/feedback', () => ({
 
 const N = 5000;
 // Segment i (from 0) is the word `w<i>`, from i s to i + 0.8 s.
-function makeDoc() {
-  const words = Array.from({ length: N }, (_, i) => `w${i}`);
+function makeDoc(count = N) {
+  const words = Array.from({ length: count }, (_, i) => `w${i}`);
   const tokens = [];
   let at = 0;
-  for (let i = 0; i < N; i++) {
+  for (let i = 0; i < count; i++) {
     tokens.push({
       id: `s${i}`,
       begin: at,
@@ -295,6 +295,170 @@ describe('a long transcript row whose edit lost to another change', () => {
     await r.step(() => scrollTo(0));
     expect(row(r.container, 2).value).toBe('deux');
     expect(noteOf(r.container, 2)).toBe('Yours: dos · Enter to keep yours');
+    await r.unmount();
+  });
+});
+
+describe('the rows drawn as the box scrolls', () => {
+  it('draws the rows of a new place in the scroll event itself, not a frame later', async () => {
+    // A drag of the scroll bar moves past the rows drawn beyond the view in
+    // one frame. Drawn after the frame was painted, the box showed blank.
+    const r = await renderComponent(element(makeDoc(), makeOps()));
+    const scrollTo = scrollable(listOf(r.container));
+    scrollTo(48 * 2500);
+    expect(drawn(r.container)).toContain(2501);
+    await r.step(() => {});
+    await r.unmount();
+  });
+
+  it('keeps the rows in place when one more row makes the transcript long', async () => {
+    // 100 rows all drawn, scrolled to row 46, the caret in row 50. A 101st
+    // row starts the window there, so the rows around the caret stay drawn
+    // and the view does not move.
+    const doc = makeDoc(100);
+    const r = await renderComponent(element(doc, makeOps({ duration: 101 })));
+    const scrollTo = scrollable(listOf(r.container));
+    await r.step(() => scrollTo(48 * 45));
+    await r.step(() => text(r.container, 50).focus());
+    const before = r.container.querySelector('[data-segment-id="s47"]');
+    expect(rows(r.container).length).toBe(100);
+    const last = doc.alignmentTokens.at(-1);
+    doc.body += ' w100';
+    doc.alignmentTokens = [
+      ...doc.alignmentTokens,
+      {
+        id: 's100',
+        begin: last.end + 1,
+        end: last.end + 5,
+        metadata: { timeBegin: 100, timeEnd: 100.8 },
+      },
+    ];
+    await r.rerender(element(doc, makeOps({ duration: 101 })));
+    expect(rows(r.container).length).toBeLessThan(60);
+    expect(r.container.querySelector('[data-segment-id="s47"]')).toBe(before);
+    expect(document.activeElement).toBe(text(r.container, 50));
+    await r.unmount();
+  });
+});
+
+describe('a row whose delete question is open', () => {
+  it('stays drawn, with its question, while the rows scroll', async () => {
+    const doc = makeDoc();
+    doc.segmentDeleteLoss = vi.fn(() => ({
+      annotations: 2,
+      links: 0,
+      shortened: { annotations: 0, links: 0 },
+    }));
+    const r = await renderComponent(element(doc, makeOps()));
+    const scrollTo = scrollable(listOf(r.container));
+    const row = r.container.querySelector('[data-segment-id="s4"]');
+    await r.step(() => row.querySelector('button[aria-label="Delete segment"]').click());
+    const asking = () =>
+      [...document.querySelectorAll('button')].some((b) => b.textContent === 'Keep text');
+    expect(asking()).toBe(true);
+    await r.step(() => scrollTo(48 * 3000));
+    expect(r.container.querySelector('[data-segment-id="s4"]')).toBe(row);
+    expect(asking()).toBe(true);
+    await r.step(() => scrollTo(0));
+    expect(asking()).toBe(true);
+    // Answered, the row is no longer kept.
+    await r.step(() =>
+      [...document.querySelectorAll('button')].find((b) => b.textContent === 'Keep text').click(),
+    );
+    expect(doc.editAlignment).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+});
+
+// jsdom lays nothing out: the rows' heights are reported by a stand-in
+// ResizeObserver, as the browser's would.
+describe('the rows of different heights', () => {
+  let observers = [];
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    observers = [];
+  });
+  const stubObserver = () => {
+    class Observer {
+      constructor(fn) {
+        this.fn = fn;
+        this.els = new Set();
+        observers.push(this);
+      }
+      observe(el) {
+        this.els.add(el);
+      }
+      unobserve(el) {
+        this.els.delete(el);
+      }
+      disconnect() {
+        this.els.clear();
+      }
+    }
+    vi.stubGlobal('ResizeObserver', Observer);
+  };
+  // Report rows (by segment id) as `px` tall.
+  const report = (root, sizes) => {
+    for (const o of observers) {
+      const entries = Object.entries(sizes)
+        .map(([id, px]) => [root.querySelector(`[data-segment-id="${id}"]`), px])
+        .filter(([el]) => el && o.els.has(el))
+        .map(([el, px]) => ({ target: el, borderBoxSize: [{ blockSize: px }] }));
+      if (entries.length) o.fn(entries);
+    }
+  };
+  // Where the list puts a drawn row: the blocks and rows before it, each with
+  // the 4 px gap after it, rows at their reported height or 48 px a slot.
+  const topOf = (root, id, sizes) => {
+    let y = 0;
+    for (const el of listOf(root).children) {
+      if (el.dataset.segmentId === id) return y;
+      if (el.dataset.segmentId) y += sizes[el.dataset.segmentId] + 4 || 48;
+      else if (el.style.height) y += parseFloat(el.style.height) + 4;
+    }
+    return null;
+  };
+
+  it('places every row after the heights of the rows before it', async () => {
+    stubObserver();
+    const r = await renderComponent(element(makeDoc(), makeOps()));
+    const scrollTo = scrollable(listOf(r.container));
+    const sizes = { s0: 100, s1: 60, s2: 44, s3: 80, s4: 44 };
+    await r.step(() => report(r.container, sizes));
+    await r.step(() => scrollTo(48 * 2500));
+    expect(topOf(r.container, 's2500', sizes)).toBe(48 * 2500 + 56 + 16 + 36);
+    await r.unmount();
+  });
+
+  it('keeps the rows in view still when a row above them changes height', async () => {
+    stubObserver();
+    const r = await renderComponent(element(makeDoc(), makeOps()));
+    const box = listOf(r.container);
+    const scrollTo = scrollable(box);
+    await r.step(() => scrollTo(48 * 2500));
+    await r.step(() => report(r.container, { s2495: 92 }));
+    expect(box.scrollTop).toBe(48 * 2500 + 48);
+    expect(topOf(r.container, 's2500', { s2495: 92 })).toBe(48 * 2500 + 48);
+    // One below the top of the view moves nothing above it.
+    await r.step(() => report(r.container, { s2505: 92 }));
+    expect(box.scrollTop).toBe(48 * 2500 + 48);
+    // Back to one line, the scroll comes back by as much.
+    await r.step(() => report(r.container, { s2495: 44 }));
+    expect(box.scrollTop).toBe(48 * 2500);
+    await r.unmount();
+  });
+
+  it('counts a deleted row no more', async () => {
+    stubObserver();
+    const doc = makeDoc();
+    const r = await renderComponent(element(doc, makeOps()));
+    const scrollTo = scrollable(listOf(r.container));
+    await r.step(() => report(r.container, { s3: 200 }));
+    await r.step(() => scrollTo(48 * 2500));
+    expect(topOf(r.container, 's2500', { s3: 200 })).toBe(48 * 2500 + 156);
+    doc.alignmentTokens = doc.alignmentTokens.filter((tok) => tok.id !== 's3');
+    await r.rerender(element(doc, makeOps()));
+    expect(topOf(r.container, 's2500', {})).toBe(48 * 2499);
     await r.unmount();
   });
 });
