@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
-import { BECOMES, fieldOf, tierKeys } from '@/import/elan/settings';
+import { BECOMES, fieldOf, speakersOf, tierKeys } from '@/import/elan/settings';
 import { openingOf, sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { ElanDrawing } from './ElanDrawing.jsx';
 import { ElanPlaidPreview, PlaidHeading } from './ElanPlaidPreview.jsx';
@@ -42,7 +42,13 @@ export const ElanStructure = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [file, sentenceKey],
   );
-  const opening = useMemo(() => openingOf(file, sentences), [file, sentences]);
+  // The sentence opened on reads each tier's speaker as assigned.
+  const speakerKey = JSON.stringify([...speakersOf(file, settings).values()]);
+  const opening = useMemo(
+    () => openingOf(file, sentences, settings),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [file, sentences, speakerKey],
+  );
   const index = Math.min(view.index ?? opening, Math.max(0, sentences.length - 1));
   const sentence = sentences[index] ?? null;
   const mark = view.mark;

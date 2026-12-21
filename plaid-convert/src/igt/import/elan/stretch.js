@@ -16,6 +16,7 @@
 // Pure, on readEaf's files.
 
 import { DEFAULT_IGNORED_TOKENS } from '../../domain/igtConfig.js';
+import { speakersOf as assignedSpeakers } from './settings.js';
 import { isTokenIgnored } from '../../../ui/domain/igtWordBreaks.js';
 
 // What is worked out once for each file read.
@@ -273,14 +274,15 @@ const OPENING_MOST = 8;
  * words (wordCount), the first where the most tiers have an annotation, else
  * the same of those with OPENING_WORDS words or more, else the first where
  * the most do of all. 0 for a file with no sentences. It depends on the
- * tiers and their times alone, never on what a row is set to.
+ * tiers, their times and their speakers, never on what a tier is assigned to.
  *
  * Only the sentence's own speaker's tiers count, words included: in a file
  * of several speakers a long sentence of one speaker, such as a pause, holds
- * the others' annotations in its time, and would win on them.
+ * the others' annotations in its time, and would win on them. Each tier's
+ * speaker is as assigned under `settings` (settings.js speakersOf).
  */
-export function openingOf(file, sentences) {
-  const speakerOf = speakersOf(file);
+export function openingOf(file, sentences, settings = new Map()) {
+  const speakerOf = speakersOf(file, settings);
   // The best of each kind: 2 of a short sentence, 1 of a longer one, 0 of
   // any.
   const best = [0, -1, -1];
@@ -297,7 +299,11 @@ export function openingOf(file, sentences) {
   return best[2] >= 0 ? best[2] : best[1] >= 0 ? best[1] : best[0];
 }
 
-const speakersOf = (file) => new Map(file.tiers.map((x) => [x.id, x.participant ?? '']));
+// Each tier's speaker as assigned (settings.js speakersOf), by tier id.
+const speakersOf = (file, settings) => {
+  const speakers = assignedSpeakers(file, settings);
+  return new Map(file.tiers.map((x) => [x.id, speakers.get(x) ?? '']));
+};
 
 // A sentence's stretch with only its own speaker's tiers.
 function ownStretch(file, sentence, speakerOf) {
@@ -316,8 +322,8 @@ function ownStretch(file, sentence, speakerOf) {
  * OPENING_MOST words of its own speaker (openingOf's short sentence). A
  * pause or a stretch of ids is not.
  */
-export function openings(file, sentences) {
-  const speakerOf = speakersOf(file);
+export function openings(file, sentences, settings = new Map()) {
+  const speakerOf = speakersOf(file, settings);
   return sentences.map((sentence) => {
     const words = wordCount(ownStretch(file, sentence, speakerOf), sentence);
     return words >= OPENING_WORDS && words <= OPENING_MOST;

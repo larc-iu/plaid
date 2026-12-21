@@ -2127,10 +2127,10 @@ A button at the foot of each pattern leads on.
 While the pattern has tiers unassigned, it sets exactly those tiers to **Leave out** and goes to the next pattern with tiers unassigned, such as **Leave out 3 unassigned, go to pattern 2**, or with no other pattern left, only leaves them out, such as **Leave out 3 unassigned**.
 A tier of the same name and type under the same tiers in another pattern is the same tier, so it is left out there too. No other tier changes.
 The button is off until some tier is assigned to **Sentences**, and a line beside it says so.
-When each tier of the pattern is assigned, the button, such as **Go to pattern 2**, goes to the next pattern with tiers unassigned. With none left, there is no button and the **Import** card is what remains.
+When each tier of the pattern is assigned, the button, such as **Go to pattern 2**, goes to the next pattern with tiers unassigned. With none left, there is no button and the **Import** card is what remains. After the last button the focus goes to **Import** where it is on, else to the pattern's tab.
 A drawing shows one file of its pattern, picked by name in the **File** menu: the tier names down the side, indented under their parent tiers, and the annotations of one sentence in their order. The arrows step through the sentences. Before a tier is assigned to **Sentences**, the file's top tiers give the sentences drawn.
-A value the import does not take is gray, and dashed where it is lost. Pointing at it shows at once why, such as "Not imported: not inside any word."
-A blank value is gray too, and says "Blank. Not imported." A value not inside any word because the word drawn over it is blank names that word's tier, such as "Not imported: the word here is blank (WORD).", and likewise for a blank sentence or morpheme.
+A value the import does not take is gray, and dashed where it is lost. Pointing at it shows at once its first 80 characters and why, such as "Not imported: not inside any word."
+A blank value is gray too, and says "Blank. Not imported." A value not inside any word because the word drawn over it is blank names that word's tier, such as "Not imported: the word here is blank (WORD).", and likewise for a blank sentence or morpheme. Where the value's tier has a speaker who has words, only that speaker's words count.
 A value of a tier unassigned says "Tier unassigned.", and of a tier left out "Tier left out."
 **More information** ends with the line "Gray values are not imported."
 
@@ -2148,6 +2148,7 @@ The speaker starts as the file says: the part of the tier's name after its last 
 A speaker typed holds for the tier of that name in every file that has it. A box left empty means no speaker, and two tiers given the same speaker are that one speaker.
 The speaker of a tier assigned to **Sentences** is stored on its sentences and listed on the **Import** card, such as "speakers: Ana, Ben". A tier placed by its times goes on its speaker's sentences, words or morphemes, by the rules below, so a word tier with no speaker, such as `words` beside `tx@Ana` and `tx@Ben`, can be given the speaker Ana to put its words on Ana's sentences. A value linked to its sentence in ELAN follows the link, whatever its speaker.
 Renaming the speaker of a tier does not rename it on the tiers placed beside it by their times: a word tier `words@Ana` stays Ana's until its box says the same new name.
+The speakers as assigned also choose the sentence a drawing opens on, and the speaker of each recording mixed from several, who is the speaker whose name is the recording's file name.
 **More information** has one line on the speaker.
 Elsewhere on the screen, such as in **In Plaid**, the chat and **Changes on import**, a tier is named by its name, and where two tiers of one name are in the same list, by its name and the tier above it, such as "ft under tx".
 A tier wholly imported, left out or unassigned shows its menu alone.

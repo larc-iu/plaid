@@ -6,7 +6,8 @@ import { readEaf } from './readEaf.js';
 import { readTextGrid } from './readTextGrid.js';
 import { buildFromOutcomes, writeDocuments } from './writeDocuments.js';
 import { outcomesOf } from './outcomes.js';
-import { BECOMES as B, withPresets } from './settings.js';
+import { BECOMES as B, withPresets, withSpeaker } from './settings.js';
+import { matchMediaFiles } from './buildDocuments.js';
 import { ELAN_FIELD_NAMES_PROPERTY } from '../../domain/elanFieldNames.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { eafXml, settingsOf, sumsOf } from '../../../../test/elanOutcomes.js';
@@ -385,5 +386,40 @@ describe('writeDocuments, as RP37 to RP40 found it', () => {
     );
     expect(settings.get('tx > Gloss (morpheme) (Symbolic_Association)').field).toBe('Gloss');
     expect(settings.get('tx@ > Gloss (morpheme)@ (Symbolic_Association)').field).toBe('Gloss');
+  });
+});
+
+describe('the recordings of a file', () => {
+  it('gives each mixed recording the speaker of its name among the speakers as assigned', () => {
+    const xml = eafXml([
+      { id: 'tx@Ana', anns: [['a1', 'uno', 0, 1000]] },
+      { id: 'tx@Ben', anns: [['b1', 'dos', 1000, 2000]] },
+    ]).replace(
+      '<HEADER TIME_UNITS="milliseconds"/>',
+      '<HEADER TIME_UNITS="milliseconds"><MEDIA_DESCRIPTOR MEDIA_URL="file:///ana.wav" MIME_TYPE="audio/x-wav"/><MEDIA_DESCRIPTOR MEDIA_URL="file:///lopez.wav" MIME_TYPE="audio/x-wav"/></HEADER>',
+    );
+    const files = [readEaf(xml, 'f.eaf')];
+    const recordings = ['ana.wav', 'lopez.wav'].map((name) => ({
+      name,
+      size: 10,
+      type: 'audio/wav',
+    }));
+    const m = matchMediaFiles(files, recordings);
+    const speakersOfTracks = (settings) =>
+      buildFromOutcomes(files, withPresets(files, settings), {
+        mediaByFile: m.byFile,
+        mediaTracks: m.tracks,
+      }).documents[0].mediaTracks.map((t) => [t.name, t.speaker]);
+    const plain = new Map([['tx@', { becomes: B.SENTENCES }]]);
+    expect(speakersOfTracks(plain)).toEqual([
+      ['ana.wav', 'Ana'],
+      ['lopez.wav', ''],
+    ]);
+    // Ana given the name López: her recording is no longer hers by name.
+    const renamed = new Map([['tx@', withSpeaker({ becomes: B.SENTENCES }, 'tx@Ana', 'Lopez')]]);
+    expect(speakersOfTracks(renamed)).toEqual([
+      ['ana.wav', ''],
+      ['lopez.wav', 'Lopez'],
+    ]);
   });
 });

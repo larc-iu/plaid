@@ -13,7 +13,7 @@ import { makeCpIndexer, cutsAWord, composeOnEdges, placingSpelling } from '../al
 import { exactly, foldedSurfaces, formsOf, SPACES, textFromPieces } from './sentenceText.js';
 import { inOrder, outcomesOf } from './outcomes.js';
 import { sourceOf } from './place.js';
-import { BECOMES as B, KIND, baseOf, fieldOf, tierKey, tierName } from './settings.js';
+import { BECOMES as B, KIND, baseOf, fieldOf, speakersOf, tierKey, tierName } from './settings.js';
 import {
   INTERNAL_PROPERTIES,
   markedTypeOf,
@@ -420,6 +420,7 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
   const moved = (t) => ({ ...t, begin: composed.at(t.begin), end: composed.at(t.end) });
   const media = documentMedia(
     eaf,
+    settings,
     options.mediaByFile || null,
     options.mediaTracks || null,
     docWarnings,
@@ -489,12 +490,13 @@ function orderUtterances(utterances) {
 /**
  * The recordings of one file as the import uploads them: `mediaTracks`
  * (`[{file, offset, speaker, name}]`) when they are mixed (mixesTracks), each
- * with a channel of one recording, else null and `mediaFile` as before.
+ * with a channel of one recording, its speaker among the tiers' speakers as
+ * assigned under `settings`, else null and `mediaFile` as before.
  * `name` is the name the file gives the recording that was chosen (the first
  * of a mix), null with none chosen. `warnings` gets a line when some were
  * not chosen or not used.
  */
-function documentMedia(eaf, mediaByFile, mediaTracks, warnings) {
+function documentMedia(eaf, settings, mediaByFile, mediaTracks, warnings) {
   const listed = mediaTracks?.get(eaf.fileName) ?? [];
   const chosen = listed.filter((t) => t.file);
   const mixed = mixesTracks(chosen);
@@ -569,7 +571,8 @@ function documentMedia(eaf, mediaByFile, mediaTracks, warnings) {
       name: (mediaFile && own?.name) || null,
     };
   }
-  const participants = eaf.tiers.map((t) => tierName(t).speaker);
+  // The speakers as assigned (speakersOf), as the sentences have them.
+  const participants = [...speakersOf(eaf, settings).values()];
   return {
     mediaFile: null,
     mediaTracks: chosen.map((t) => ({

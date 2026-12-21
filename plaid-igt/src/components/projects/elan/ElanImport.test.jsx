@@ -439,6 +439,47 @@ describe('the ELAN import', () => {
     expect(await hover(boxOf('ft'))).toBe('hello my friendsTier left out.');
   });
 
+  it('names a blank word over a gray value only where it is of the value’s speaker as assigned (LOW-6)', async () => {
+    // Ana and Ben speak at once. Ana's word there is blank, Ben's only word
+    // is later, and gl@Ben, a word field, has a value over Ana's blank word.
+    const al = (id, a, b, v) =>
+      `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${a}" TIME_SLOT_REF2="${b}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+    const two = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="1000"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="2000"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="3000"/></TIME_ORDER>
+<TIER TIER_ID="tx@Ana" LINGUISTIC_TYPE_REF="utt">${al('a1', 't1', 't2', 'a')}</TIER>
+<TIER TIER_ID="tx@Ben" LINGUISTIC_TYPE_REF="utt">${al('b1', 't1', 't2', 'b')}${al('b2', 't3', 't4', 'c')}</TIER>
+<TIER TIER_ID="wd@Ana" LINGUISTIC_TYPE_REF="utt">${al('aw', 't1', 't2', '')}</TIER>
+<TIER TIER_ID="wd@Ben" LINGUISTIC_TYPE_REF="utt">${al('bw', 't3', 't4', 'c')}</TIER>
+<TIER TIER_ID="gl@Ben" LINGUISTIC_TYPE_REF="utt">${al('g1', 't1', 't2', 'gx')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`;
+    await open([new File([two], 'two.eaf')], {
+      pick: { 'tx@': 'sentences', 'wd@': 'words', 'gl@': 'onWord' },
+    });
+    const tip = async () => {
+      const el = view.container.querySelector('[data-drawn-tier="gl@Ben"] [data-annotation]');
+      await view.step(async () => {
+        el.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+        await settle();
+      });
+      const said = document.querySelector(OPEN_TIP)?.textContent ?? null;
+      await view.step(async () => {
+        el.dispatchEvent(
+          new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body }),
+        );
+        await settle();
+      });
+      return said;
+    };
+    expect(await tip()).toBe('gxNot imported: not inside any word.');
+    // gl@Ben given Ana as its speaker: Ana's blank word is named.
+    await setSpeaker('gl@Ben', 'Ana');
+    await wait(() => !!speakerBox('gl@Ben'));
+    expect(await tip()).toBe('gxNot imported: the word here is blank (wd@Ana).');
+  });
+
   it('shows at most the first 80 characters of a value in its tooltip and title (LOW-5)', async () => {
     const long = 'x'.repeat(200);
     await open([new File([eaf({ extra: 'note' }).replace('a note', long)], 'a.eaf')], {

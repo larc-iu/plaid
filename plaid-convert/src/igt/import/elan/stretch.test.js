@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
+import { BECOMES, withSpeaker } from './settings.js';
 import { firstWith, openingOf, openings, sentencesOf, stretchOf } from './stretch.js';
 
 const ref = (id, of, v, prev) =>
@@ -190,6 +191,23 @@ describe('the opening stretch', () => {
     );
     const sentences = sentencesOf(f, ['tx@A', 'tx@B']);
     expect(sentences[openingOf(f, sentences)].value).toBe('b c d');
+  });
+
+  it('reads each tier’s speaker as assigned, name@speaker first', () => {
+    // A note of no speaker in the time of Ben's sentence counts for Ben only
+    // once it is given Ben as its speaker.
+    const f = file(
+      { t0: 0, t1: 1000, t2: 2000, t3: 3000 },
+      `<TIER TIER_ID="tx@Ana" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't0', 't1', 'a b c')}</TIER>
+<TIER TIER_ID="tx@Ben" LINGUISTIC_TYPE_REF="utt">${timed('b1', 't2', 't3', 'd e f')}</TIER>
+<TIER TIER_ID="nt" LINGUISTIC_TYPE_REF="utt">${timed('n1', 't2', 't3', 'note')}</TIER>`,
+    );
+    const sentences = sentencesOf(f, ['tx@Ana', 'tx@Ben']);
+    expect(openingOf(f, sentences)).toBe(0);
+    const settings = new Map([
+      ['nt', withSpeaker({ becomes: BECOMES.ON_SENTENCE, field: 'nt' }, 'nt', 'Ben')],
+    ]);
+    expect(openingOf(f, sentences, settings)).toBe(1);
   });
 
   it('is a sentence of three to eight words where there is one, though a longer has more tiers', () => {

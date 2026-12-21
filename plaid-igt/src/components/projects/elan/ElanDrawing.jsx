@@ -55,24 +55,41 @@ const UNIT_SETTING = Object.freeze({
 });
 
 /**
- * The blank unit drawn over `box` (a box of `stretch`, not inside any unit
- * of `level`), `{level, tier}`: a box of a tier set to that level whose
- * span holds the middle of `box` and whose outcome is blank. Where that box
- * is itself not inside any unit, the same one level up. Null where the
- * drawing shows none. A lookup among the boxes drawn, nothing decided.
+ * The blank unit drawn over `box` (a box of `stretch` on the tier `of`, not
+ * inside any unit of `level`), `{level, tier}`: a box of a tier set to that
+ * level whose span holds the middle of `box` and whose outcome is blank.
+ * Where `of` has a speaker as assigned (`speakers`, settings.js
+ * speakersOf) who has tiers of that level, only that speaker's count, as
+ * placement reads it (rule P).
+ * Where that box is itself not inside any unit, the same one level up.
+ * Null where the drawing shows none. A lookup among the boxes drawn,
+ * nothing decided.
  */
-const blankOver = (file, stretch, settings, outcomes, box, level, depth = 0) => {
+const blankOver = (file, stretch, settings, outcomes, speakers, box, of, level, depth = 0) => {
   const setting = UNIT_SETTING[level];
   if (!setting || depth > 2) return null;
   const mid = (box.from + box.to) / 2;
-  for (const tier of file.tiers) {
-    if (settings.get(tierKey(file, tier))?.becomes !== setting) continue;
+  const units = file.tiers.filter((x) => settings.get(tierKey(file, x))?.becomes === setting);
+  const own = speakers.get(of) ?? '';
+  const mine = own && units.some((x) => speakers.get(x) === own);
+  for (const tier of units) {
+    if (mine && speakers.get(tier) !== own) continue;
     for (const b of stretch.tiers[tier.id] ?? []) {
       if (b.id === box.id || b.from > mid || b.to < mid) continue;
       const o = outcomes.get(b.id);
       if (o?.why === 'empty') return { level, tier: tier.id };
       if (o?.why === 'noUnit')
-        return blankOver(file, stretch, settings, outcomes, b, KIND[setting].needs, depth + 1);
+        return blankOver(
+          file,
+          stretch,
+          settings,
+          outcomes,
+          speakers,
+          b,
+          tier,
+          KIND[setting].needs,
+          depth + 1,
+        );
     }
   }
   return null;
@@ -364,7 +381,7 @@ export const ElanDrawing = ({
                       // Why, by the level the tier's setting needs.
                       const blank =
                         o.why === 'noUnit'
-                          ? blankOver(file, stretch, settings, outcomes, a, level)
+                          ? blankOver(file, stretch, settings, outcomes, speakers, a, tier, level)
                           : null;
                       return (
                         <Tooltip key={a.id}>
