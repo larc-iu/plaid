@@ -464,6 +464,70 @@ ${tiers.map((t) => `<TIER TIER_ID="${t.id}" LINGUISTIC_TYPE_REF="${t.parent ? 't
     ).toMatchObject({ a: 's1', b: 's1', x: null });
   });
 
+  it('links a timed child to the one parent its shared slots chain it to, even where its times tie (MEDIUM-1)', () => {
+    // Three zero-length parents at 1000 on slots of their own, each with a
+    // timed child on its very slots: the times tie, the slots do not.
+    expect(
+      slotted(
+        [0, 1000, 1000, 1000],
+        [
+          {
+            id: 'P',
+            anns: [
+              ['p1', '1', 1, 2],
+              ['p2', '2', 2, 3],
+              ['p3', '3', 3, 4],
+            ],
+          },
+          {
+            id: 'S',
+            parent: 'P',
+            anns: [
+              ['s2', 'b', 2, 3],
+              ['s3', 'c', 3, 4],
+            ],
+          },
+        ],
+      ),
+    ).toMatchObject({ s2: 'p2', s3: 'p3' });
+    // A parent of 0 to 1000 whose chain goes on through a child of zero
+    // length at 1000 to its end slot, then a zero-length parent at 1000.
+    // The untimed words under the zero-length children follow them.
+    expect(
+      slotted(
+        [0, 1000, 1000, 1000, null, null],
+        [
+          {
+            id: 'A',
+            anns: [
+              ['a1', '1', 1, 3],
+              ['a2', '2', 3, 4],
+            ],
+          },
+          {
+            id: 'I',
+            parent: 'A',
+            anns: [
+              ['i1', 'x', 1, 2],
+              ['i2', 'y', 2, 3],
+              ['i3', 'z', 3, 4],
+            ],
+          },
+          {
+            id: 'W',
+            parent: 'I',
+            anns: [
+              ['w1', 'u', 2, 5],
+              ['w2', 'v', 5, 3],
+              ['w3', 'w', 3, 6],
+              ['w4', 'q', 6, 4],
+            ],
+          },
+        ],
+      ),
+    ).toMatchObject({ i1: 'a1', i2: 'a1', i3: 'a2', w1: 'i2', w2: 'i2', w3: 'i3', w4: 'i3' });
+  });
+
   it('places by its times a tier linked under a tier that is not a unit (ruling 2)', () => {
     // DoReCo: the numbers "ref" on top, the transcription "tx" and the
     // words "wd" both under it, "tx" the sentences.
