@@ -344,6 +344,27 @@ group('a changed answer does what the screen does with it', () => {
     expect(xml).toMatch(/TIER_ID="[^"]*Gloss/);
   });
 
+  it('eaf: a field name for a tier whose setting takes none is refused (H-CLI-8)', async () => {
+    const run = (fieldNames) =>
+      convert([eaf(), wav()], {
+        from: 'eaf',
+        to: 'elan',
+        choices: answered('eaf', {
+          roles: { value: { 'ge@': BECOMES.GLOSSES, 'ft@': BECOMES.OUT } },
+          fieldNames: { value: fieldNames },
+        }),
+      });
+    await expect(run({ 'ge@': 'Meaning' })).rejects.toThrow(
+      /^Choice "fieldNames": "[^"]*ge@[^"]*" is "glosses", which takes no field name\.$/,
+    );
+    await expect(run({ 'ft@': 'Free' })).rejects.toThrow(
+      /^Choice "fieldNames": "[^"]*ft@[^"]*" is "out", which takes no field name\.$/,
+    );
+    // The name the tier has anyway, as describe printed it before the
+    // setting changed, says nothing.
+    expect(textOf(await run({ 'ft@': 'ft' }))).not.toContain('The fish swim.');
+  });
+
   it('textgrid: the other tier picked for the sentences, the first its field, then given back', async () => {
     const files = ALL().textgrid;
     const described = await describe(files, { from: 'textgrid' });
@@ -506,6 +527,59 @@ group('a changed answer does what the screen does with it', () => {
     await expect(
       describe(files, { from: 'textgrid', choices: { roles, speakers: { value: { nope: 'A' } } } }),
     ).rejects.toThrow(/there is no "nope"/);
+  });
+
+  it('textgrid: the file describe printed converts once a tier of no speaker is left out (H-CLI-1)', async () => {
+    const tier = (name, x) => ['"IntervalTier"', `"${name}"`, '0', '2', '1', '0', '2', `"${x}"`];
+    const grid = [
+      'File type = "ooTextFile"',
+      'Object class = "TextGrid"',
+      '0',
+      '2',
+      '<exists>',
+      '3',
+      ...tier('utt', 'ko'),
+      ...tier('word', 'ko'),
+      ...tier('gloss', 'go'),
+    ].join('\n');
+    const files = [{ name: 'g.TextGrid', bytes: strToU8(grid) }];
+    const first = await describe(files, { from: 'textgrid' });
+    expect(first.choices.speakers.value['gloss in gloss']).toBe('');
+    for (const out of [BECOMES.OUT, BECOMES.ON_DOCUMENT]) {
+      const choices = changed(first, {
+        roles: { utt: BECOMES.SENTENCES, word: BECOMES.WORDS, gloss: out },
+      });
+      const done = await convert(files, { from: 'textgrid', to: 'flextext', choices });
+      expect(textOf(done)).toContain('ko');
+    }
+    // A name typed for it still holds or is refused.
+    const typed = changed(first, {
+      roles: { utt: BECOMES.SENTENCES, word: BECOMES.WORDS, gloss: BECOMES.OUT },
+      speakers: { 'gloss in gloss': 'Ana' },
+    });
+    await expect(
+      convert(files, { from: 'textgrid', to: 'flextext', choices: typed }),
+    ).rejects.toThrow(/there is no "gloss in gloss"/);
+  });
+
+  it('eaf: a bare tier name two tiers share is refused naming both (H-CLI-7)', async () => {
+    const file = (name, ftParent) => ({
+      name,
+      bytes: strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="1000"/></TIME_ORDER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>ko</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="w1" ANNOTATION_REF="a1"><ANNOTATION_VALUE>ko</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="${ftParent}"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="f1" ANNOTATION_REF="${ftParent === 'tx' ? 'a1' : 'w1'}"><ANNOTATION_VALUE>go</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`),
+    });
+    const files = [file('h1.eaf', 'tx'), file('h2.eaf', 'wd')];
+    await expect(
+      describe(files, { from: 'eaf', choices: { roles: { value: { ft: BECOMES.ON_SENTENCE } } } }),
+    ).rejects.toThrow(/"ft" could be any of "tx > ft \(Symbolic_Association\)", "tx > wd > ft/);
   });
 
   it('eaf: a sentence tier of ids is made of its words, its line kept as a field', async () => {

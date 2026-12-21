@@ -49,10 +49,14 @@ export const KIND = Object.freeze({
  * speaker the part after the "@". Any other id is on the row of its whole
  * id, its speaker the PARTICIPANT the file declares, if any. The PARTICIPANT
  * never changes the row. A tier our own export's record names whole
- * (readEaf `wholeName`) is on the row of its whole id, with no speaker.
+ * (readEaf `wholeName`) is on the row of its whole id, with no speaker. A
+ * tier of a subtitle voice (readSubtitles `voice`) is on the row "Subtitles@",
+ * its speaker the voice exactly as written.
  */
 export function tierName(tier) {
   const id = String(tier.id ?? '').normalize('NFC');
+  if (tier.voice)
+    return { name: `${id.slice(0, id.indexOf('@'))}@`, speaker: tier.voice.normalize('NFC') };
   const named = tier.wholeName ? null : speakerOfName(id);
   if (named) return { name: `${named.base}@`, speaker: named.speaker };
   return { name: id, speaker: String(tier.participant ?? '').normalize('NFC') };
@@ -253,8 +257,9 @@ const KEYS = new WeakMap();
  * those row names, root first, joined by " > ", then the link type as the
  * file writes it in brackets: `tx@ > ft@ (Symbolic_Association)`. A top
  * tier's key is its row name. In a row name a "\" is written "\\" and a
- * " > " is written " \> ", so a top tier's name never reads as a path
- * (H12). A PARENT_REF that names no tier of the file makes a top tier.
+ * ">" with a space or the name's start or end on each side is written
+ * "\>", so a name never reads as a path (H12, H-SETTINGS-6). A
+ * PARENT_REF that names no tier of the file makes a top tier.
  * Parsed files never change, so each file's keys are worked out once.
  */
 export function tierKeys(file) {
@@ -263,7 +268,7 @@ export function tierKeys(file) {
   const keys = new Map();
   for (const [tier, { path, type }] of tierPaths(file)) {
     const names = path
-      .map((name) => name.replace(/\\/g, '\\\\').replace(/ >(?= )/g, ' \\>'))
+      .map((name) => name.replace(/\\/g, '\\\\').replace(/(^| )>(?= |$)/g, '$1\\>'))
       .join(' > ');
     keys.set(tier, type ? `${names} (${type})` : names);
   }

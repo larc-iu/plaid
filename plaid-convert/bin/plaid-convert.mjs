@@ -58,15 +58,18 @@ if (!existsSync(BUILD)) {
 const { convert, describe, listFormats, losses } = await import(pathToFileURL(BUILD).href);
 
 const args = process.argv.slice(2);
-const opt = (flag) => {
-  const i = args.indexOf(flag);
-  if (i === -1) return null;
-  const [, value] = args.splice(i, 2);
-  return value;
-};
 const fail = (message) => {
   console.error(`plaid-convert: ${message}`);
   process.exit(1);
+};
+// An option's value, null where the option is not given. One given with no
+// value is refused with `wants`.
+const opt = (flag, wants) => {
+  const i = args.indexOf(flag);
+  if (i === -1) return null;
+  const [, value] = args.splice(i, 2);
+  if (value === undefined || value.startsWith('--')) fail(`${flag} wants ${wants}`);
+  return value;
 };
 const flag = (name) => {
   const on = args.includes(name);
@@ -75,12 +78,12 @@ const flag = (name) => {
 };
 const force = flag('--force');
 const json = flag('--json');
-const out = opt('--out') ?? '.';
-const name = opt('--name');
-const choicesFile = opt('--choices');
-if (choicesFile === undefined || choicesFile?.startsWith('--')) {
-  fail('--choices wants a file: a JSON file that `describe` printed, or its choices alone');
-}
+const out = opt('--out', 'a folder') ?? '.';
+const name = opt('--name', 'a project name');
+const choicesFile = opt(
+  '--choices',
+  'a file: a JSON file that `describe` printed, or its choices alone',
+);
 const command = ['describe', 'losses'].includes(args[0]) ? args.shift() : 'convert';
 const describing = command !== 'convert';
 const [from, ...rest] = args;
@@ -109,7 +112,16 @@ let choices = {};
 if (choicesFile) {
   let read;
   try {
-    read = JSON.parse(await readFile(choicesFile, 'utf8'));
+    // As saved anywhere: UTF-16 with its byte order mark, as Windows
+    // PowerShell 5.1 writes `>`, or UTF-8 with or without one.
+    const bytes = await readFile(choicesFile);
+    const encoding =
+      bytes[0] === 0xff && bytes[1] === 0xfe
+        ? 'utf-16le'
+        : bytes[0] === 0xfe && bytes[1] === 0xff
+          ? 'utf-16be'
+          : 'utf-8';
+    read = JSON.parse(new TextDecoder(encoding).decode(bytes));
   } catch (e) {
     fail(`${choicesFile} is not JSON: ${e.message}`);
   }
@@ -124,8 +136,9 @@ if (name !== null) choices = { ...choices, name: { value: name } };
 // Named after the first file unless the choices or --name name it: the
 // command line's own default, where a screen suggests its own. It is laid
 // over the choices before `describe` as before a conversion, so what
-// `describe` prints given back changes nothing.
-if (!Object.hasOwn(choices, 'name')) {
+// `describe` prints given back changes nothing. A Plaid IGT archive keeps
+// the name of the project it holds.
+if (!Object.hasOwn(choices, 'name') && from !== 'native') {
   choices = { ...choices, name: { value: basename(paths[0]).replace(/\.[^.]+$/, '') } };
 }
 
@@ -205,7 +218,11 @@ try {
 } catch (e) {
   fail(e.message);
 }
-await mkdir(out, { recursive: true });
+try {
+  await mkdir(out, { recursive: true });
+} catch (e) {
+  fail(`--out ${out}: ${['EEXIST', 'ENOTDIR'].includes(e.code) ? 'not a folder' : e.message}`);
+}
 for (const f of result.files) {
   if (existsSync(join(out, f.name)) && !force) {
     fail(`${join(out, f.name)} exists. Give --force to replace it.`);

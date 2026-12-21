@@ -69,6 +69,16 @@ describe('tierKeys', () => {
     expect(tierSummary([a, b, c]).filter((n) => n.name === 'ft')).toHaveLength(3);
   });
 
+  it('gives two tiers whose names end and start with ">" two keys (H-SETTINGS-6)', () => {
+    const f = file('a.eaf', [tier('p >'), tier('c', 'p >'), tier('p'), tier('> c', 'p')]);
+    expect(keysOf(f)).toEqual({
+      'p >': 'p \\>',
+      c: 'p \\> > c (Symbolic_Association)',
+      p: 'p',
+      '> c': 'p > \\> c (Symbolic_Association)',
+    });
+  });
+
   it('takes a tier whose PARENT_REF names no tier as a top tier, and stops at a loop', () => {
     const f = file('a.eaf', [tier('ft', 'gone'), tier('x', 'y'), tier('y', 'x')]);
     expect(keysOf(f)).toEqual({

@@ -233,6 +233,9 @@ export function readSubtitles(text, fileName = 'file.srt') {
     if (!tiers.has(id)) {
       tiers.set(id, {
         id,
+        // The voice is the speaker exactly as written, an "@" in it too
+        // (settings.js tierName).
+        ...(cue.speaker ? { voice: cue.speaker } : {}),
         participant: '',
         annotator: '',
         typeRef: TYPE,

@@ -495,15 +495,14 @@ function reviewElan(source, answers, { mint }) {
   const name = answers.take('name', nameChoice(ELAN_PROJECT_NAME));
   // Each tier by its key (settings.js tierKeys): its row names from the
   // root, then its link type. A tier's bare name is taken for it where the
-  // upload has one tier of that name.
+  // upload has one tier of that name, and refused, naming their keys, where
+  // it has several.
   const summary = tierSummary(files);
   const items = summary.map((n) => ({
     key: n.key,
     label: n.key,
     // name-ok: a tier's name is the file's own identifier, read for the tier it names
-    ...(n.name !== n.key && summary.filter((m) => m.name === n.name).length === 1
-      ? { also: [n.name] }
-      : {}),
+    ...(n.name !== n.key ? { also: [n.name] } : {}),
     about: {
       name: n.name,
       above: n.above,
@@ -553,6 +552,16 @@ function reviewElan(source, answers, { mint }) {
   const named = (s) =>
     s?.becomes === BECOMES.SENTENCES ||
     (s && s.becomes !== BECOMES.GLOSSES && /Field$|^document$/.test(KIND[s.becomes]?.to ?? ''));
+  // A field name given for a tier whose setting takes none is refused,
+  // unless it is the name the tier has anyway, as describe printed it
+  // before the setting changed.
+  for (const [key, given] of Object.entries(fieldNames)) {
+    const s = settings.get(key);
+    if (!given?.trim() || named(s) || given.trim() === defaultField(files, key)) continue;
+    throw new ChoiceError(
+      `Choice "fieldNames": ${JSON.stringify(key)} is ${s ? JSON.stringify(s.becomes) : 'unassigned'}, which takes no field name.`,
+    );
+  }
   answers.settle(
     'roles',
     Object.fromEntries(items.map(({ key }) => [key, settings.get(key)?.becomes ?? null])),
@@ -577,13 +586,24 @@ function reviewElan(source, answers, { mint }) {
     ...names,
     ...Object.fromEntries(Object.entries(bare).map(([k, v]) => [bareItem(k), v])),
   });
+  const speakerItems = [
+    ...Object.keys(voices.names).map((from) => ({ key: from, label: from })),
+    ...Object.keys(voices.bare).map((key) => ({ key: bareItem(key), label: key, also: [key] })),
+  ];
+  // A blank answer for an item no longer offered, such as the tier of no
+  // speaker that describe printed before it was left out, says nothing.
+  const givenSpeakers = answers.raw('speakers');
+  if (givenSpeakers && typeof givenSpeakers === 'object' && !Array.isArray(givenSpeakers)) {
+    const offered = new Set(speakerItems.flatMap((i) => [i.key, ...(i.also ?? [])]));
+    const kept = Object.entries(givenSpeakers).filter(
+      ([k, v]) => offered.has(k) || !(typeof v === 'string' && !v.trim()),
+    );
+    answers.input = { ...answers.input, speakers: { value: Object.fromEntries(kept) } };
+  }
   const speakers = answers.take('speakers', {
     type: 'each',
     label: message('Each speaker’s name, and the speaker of each tier with none'),
-    items: [
-      ...Object.keys(voices.names).map((from) => ({ key: from, label: from })),
-      ...Object.keys(voices.bare).map((key) => ({ key: bareItem(key), label: key, also: [key] })),
-    ],
+    items: speakerItems,
     value: valueOf(voices),
   });
   const renamed = Object.keys(voices.names).reduce(

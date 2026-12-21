@@ -138,6 +138,40 @@ describe('writeDocuments', () => {
     expect(sumsOf(files, build, settings)).toEqual([]);
   });
 
+  it('says how many words take their line’s capitals (H-WRITE-3)', () => {
+    const files = [
+      readEaf(
+        eafXml(
+          [
+            { id: 'tx', anns: [['s1', 'Kala MUTIN pero.', 0, 1000]] },
+            {
+              id: 'wd',
+              type: 'subdiv',
+              parent: 'tx',
+              anns: [
+                ['w1', 'kala', 's1'],
+                ['w2', 'mutin', 's1', 'w1'],
+                ['w3', 'pero', 's1', 'w2'],
+              ],
+            },
+          ],
+          TYPES,
+        ),
+        'k.eaf',
+      ),
+    ];
+    const build = buildFromOutcomes(files, settingsOf({ tx: B.SENTENCES, wd: B.WORDS }, files));
+    const [doc] = build.documents;
+    expect(doc.body).toBe('Kala MUTIN pero.');
+    expect(doc.warnings).toEqual([
+      {
+        message:
+          '{n, plural, one {# word is stored as its sentence spells it, which differs in capitals.} other {# words are stored as their sentences spell them, which differ in capitals.}}',
+        values: { n: 2 },
+      },
+    ]);
+  });
+
   it('makes words of a sentence no tier gives words to, by the Tokenize rule', () => {
     const files = [readEaf(eafXml([{ id: 'tx', anns: [['s1', 'ko lo', 0, 1000]] }]), 't.eaf')];
     const settings = settingsOf({ tx: B.SENTENCES }, files);
