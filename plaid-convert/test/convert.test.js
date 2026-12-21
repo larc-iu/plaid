@@ -581,7 +581,9 @@ describe('the command line', () => {
     expect(await refusal(['srt', 'vtt', input, '--name'])).toBe(
       'plaid-convert: --name wants a project name',
     );
-    expect(await refusal(['srt', 'vtt', input, '--out'])).toBe('plaid-convert: --out wants a folder');
+    expect(await refusal(['srt', 'vtt', input, '--out'])).toBe(
+      'plaid-convert: --out wants a folder',
+    );
     expect(await refusal(['srt', 'vtt', input, '--out', input])).toBe(
       `plaid-convert: --out ${input}: not a folder`,
     );

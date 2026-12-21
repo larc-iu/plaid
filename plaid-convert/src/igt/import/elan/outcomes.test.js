@@ -340,16 +340,47 @@ ${tiers.map((t) => `<TIER TIER_ID="${t.id}" LINGUISTIC_TYPE_REF="${t.parent ? 't
     const got = slotted(
       [0, 3000, null, null, null, 3000, 5000, null],
       [
-        { id: 'S', anns: [['s1', '1', 1, 2], ['s2', '2', 6, 7]] },
-        { id: 'W', parent: 'S', anns: [['w1', 'tavi', 1, 3], ['w2', 'suli', 3, 2], ['w3', 'moku', 6, 7]] },
+        {
+          id: 'S',
+          anns: [
+            ['s1', '1', 1, 2],
+            ['s2', '2', 6, 7],
+          ],
+        },
+        {
+          id: 'W',
+          parent: 'S',
+          anns: [
+            ['w1', 'tavi', 1, 3],
+            ['w2', 'suli', 3, 2],
+            ['w3', 'moku', 6, 7],
+          ],
+        },
         {
           id: 'M',
           parent: 'W',
-          anns: [['m1', 'tav', 1, 4], ['m2', '-i', 4, 3], ['m3', 'su', 3, 5], ['m4', '-li', 5, 2], ['m5', 'mo', 6, 8], ['m6', '-ku', 8, 7]],
+          anns: [
+            ['m1', 'tav', 1, 4],
+            ['m2', '-i', 4, 3],
+            ['m3', 'su', 3, 5],
+            ['m4', '-li', 5, 2],
+            ['m5', 'mo', 6, 8],
+            ['m6', '-ku', 8, 7],
+          ],
         },
       ],
     );
-    expect(got).toMatchObject({ w1: 's1', w2: 's1', w3: 's2', m1: 'w1', m2: 'w1', m3: 'w2', m4: 'w2', m5: 'w3', m6: 'w3' });
+    expect(got).toMatchObject({
+      w1: 's1',
+      w2: 's1',
+      w3: 's2',
+      m1: 'w1',
+      m2: 'w1',
+      m3: 'w2',
+      m4: 'w2',
+      m5: 'w3',
+      m6: 'w3',
+    });
   });
 
   it('links untimed words by their chains however TIME_ORDER lists their slots (MEDIUM-1)', () => {
@@ -358,8 +389,24 @@ ${tiers.map((t) => `<TIER TIER_ID="${t.id}" LINGUISTIC_TYPE_REF="${t.parent ? 't
       slotted(
         [0, 1000, 1000, 2000, null, null, null],
         [
-          { id: 'S', anns: [['s1', '1', 1, 2], ['s2', '2', 3, 4]] },
-          { id: 'W', parent: 'S', anns: [['a', 'a', 1, 5], ['b', 'b', 5, 6], ['c', 'c', 6, 2], ['d', 'd', 3, 7], ['e', 'e', 7, 4]] },
+          {
+            id: 'S',
+            anns: [
+              ['s1', '1', 1, 2],
+              ['s2', '2', 3, 4],
+            ],
+          },
+          {
+            id: 'W',
+            parent: 'S',
+            anns: [
+              ['a', 'a', 1, 5],
+              ['b', 'b', 5, 6],
+              ['c', 'c', 6, 2],
+              ['d', 'd', 3, 7],
+              ['e', 'e', 7, 4],
+            ],
+          },
         ],
       ),
     ).toMatchObject({ a: 's1', b: 's1', c: 's1', d: 's2', e: 's2' });
@@ -368,11 +415,25 @@ ${tiers.map((t) => `<TIER TIER_ID="${t.id}" LINGUISTIC_TYPE_REF="${t.parent ? 't
       slotted(
         [0, 1000, null, null, null, 1000, 2000, null, null],
         [
-          { id: 'S', anns: [['s1', '1', 1, 2], ['s2', '2', 6, 7]] },
+          {
+            id: 'S',
+            anns: [
+              ['s1', '1', 1, 2],
+              ['s2', '2', 6, 7],
+            ],
+          },
           {
             id: 'W',
             parent: 'S',
-            anns: [['a', 'a', 1, 3], ['b1', 'b1', 3, 9], ['b2', 'b2', 9, 4], ['c', 'c', 4, 5], ['d', 'd', 5, 2], ['e', 'e', 6, 8], ['f', 'f', 8, 7]],
+            anns: [
+              ['a', 'a', 1, 3],
+              ['b1', 'b1', 3, 9],
+              ['b2', 'b2', 9, 4],
+              ['c', 'c', 4, 5],
+              ['d', 'd', 5, 2],
+              ['e', 'e', 6, 8],
+              ['f', 'f', 8, 7],
+            ],
           },
         ],
       ),
@@ -382,8 +443,22 @@ ${tiers.map((t) => `<TIER TIER_ID="${t.id}" LINGUISTIC_TYPE_REF="${t.parent ? 't
       slotted(
         [0, 1000, null, null, null, 1000, 2000],
         [
-          { id: 'S', anns: [['s1', '1', 1, 2], ['s2', '2', 6, 7]] },
-          { id: 'W', parent: 'S', anns: [['a', 'a', 1, 3], ['b', 'b', 3, 4], ['x', 'x', 5, 4]] },
+          {
+            id: 'S',
+            anns: [
+              ['s1', '1', 1, 2],
+              ['s2', '2', 6, 7],
+            ],
+          },
+          {
+            id: 'W',
+            parent: 'S',
+            anns: [
+              ['a', 'a', 1, 3],
+              ['b', 'b', 3, 4],
+              ['x', 'x', 5, 4],
+            ],
+          },
         ],
       ),
     ).toMatchObject({ a: 's1', b: 's1', x: null });
