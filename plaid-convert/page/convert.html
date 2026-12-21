@@ -77,7 +77,8 @@
             <div id="said"></div>
             <!--
               ELAN, TextGrid and subtitles: the app's screen, which takes
-              #action into its card while it is up.
+              #action into its card while it is up, so what the page says
+              while it works or when it fails sits beside Convert.
             -->
             <div id="screen" hidden></div>
             <div id="action" class="page-slot">
@@ -85,13 +86,14 @@
                 <label for="to">Convert to</label>
                 <select id="to"></select>
               </div>
-              <p id="go" hidden><button type="button" id="run" data-screen-action>Convert</button></p>
+              <p id="go" hidden>
+                <button type="button" id="run" data-screen-action>Convert</button>
+              </p>
               <section id="result" class="result" hidden></section>
+              <p id="status" class="status" role="status"></p>
+              <div id="error" class="error" role="alert" hidden><p id="error-text"></p></div>
             </div>
           </section>
-
-          <p id="status" class="status" role="status"></p>
-          <div id="error" class="error" role="alert" hidden><p id="error-text"></p></div>
         </div>
       </div>
 

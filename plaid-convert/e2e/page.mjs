@@ -555,6 +555,34 @@ async function main() {
       );
     }
 
+    // A conversion that fails on the screen says so in the card, beside
+    // Convert, in view (H-PAGE-3). The file changed on disk since it was
+    // chosen, so the conversion cannot read it.
+    {
+      const label = 'a failure at Convert on the screen';
+      const [path] = paths.eaf;
+      await writeFile(path, await readFile(path));
+      await tab.dispatchEvent('#to', 'change');
+      await tab.click('#run');
+      await idle();
+      const where = await tab.evaluate(() => {
+        const error = document.getElementById('error');
+        const box = error.getBoundingClientRect();
+        return {
+          shown: !error.hidden,
+          inCard: !!error.closest('section[aria-labelledby="import-card"]'),
+          inView: box.top >= 0 && box.bottom <= innerHeight,
+        };
+      });
+      if (!where.shown || !where.inCard || !where.inView) {
+        fail(label, `the message is ${JSON.stringify(where)}`);
+      }
+      await choose('eaf');
+      console.log(
+        `${label}: ${failures.some((f) => f.startsWith(label)) ? 'OUT OF SIGHT' : 'in the card'}`,
+      );
+    }
+
     // Two patterns of tiers on the screen: its tabs gone through in order,
     // the tiers set on the drawing, the foot's button to the next pattern,
     // then the conversion against the command line's for the same choices.

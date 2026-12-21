@@ -119,6 +119,7 @@ const errorText = (e) =>
 const showError = (e) => {
   $('error-text').textContent = e ? errorText(e) : '';
   $('error').hidden = !e;
+  if (e) $('error').scrollIntoView({ block: 'nearest' });
 };
 
 const clearResult = () => {
