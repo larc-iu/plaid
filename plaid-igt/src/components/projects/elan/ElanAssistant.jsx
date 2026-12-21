@@ -1,6 +1,5 @@
 // The assistant's part of the ELAN import on screen: the choice of assistant
-// on the Files step, the quiet mark of a row it set, the live line of its
-// first read, and the chat (useElanAssistant.js). The chat is a chat box and
+// on the Files step, the live line of its first read, and the chat (useElanAssistant.js). The chat is a chat box and
 // nothing else: its settings are in the table.
 
 import { useEffect, useRef, useState } from 'react';
@@ -41,18 +40,6 @@ export const AssistantChoice = ({ helper, disabled }) =>
       <DisclosureButton text={helper.service?.extras?.disclosure?.trim() || null} />
     </span>
   );
-
-/** The quiet mark of a row the assistant set, there until a person changes it. */
-export const SetByAssistant = () => (
-  <span
-    role="img"
-    aria-label={t('Set by assistant')}
-    title={t('Set by assistant')}
-    className="inline-flex shrink-0 self-center opacity-60"
-  >
-    <AssistantMark className="h-3.5 w-3.5" />
-  </span>
-);
 
 // One setting, "ft → Sentence Field (Translation)", and what the row
 // was where it was chosen: "WORD: Words → Sentence Field". `tier` is the
