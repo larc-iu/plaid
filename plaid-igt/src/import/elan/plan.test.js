@@ -482,9 +482,56 @@ describe('planElanAddition, a vocabulary from the analysis', () => {
       { project: withVocab(read), vocabularies: [read] },
       { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
     );
-    expect(plan.project.vocabs).toBeUndefined();
+    // Nothing written to it, but its state as read compared, so the links
+    // are made against the entries the screen showed.
+    expect(plan.project.vocabs).toEqual([
+      { id: VOCAB, expected: { timeModified: '2026-12-17T00:00:00Z' } },
+    ]);
     expect(linksOf(plan).map(([item]) => item)).toEqual(['e-dog', 'e-pl']);
     expect(plan.results).toMatchObject({ entries: 0, links: 2 });
+  });
+
+  // Two of the project's own: Lexicon (the rule's pick, the first) and Other.
+  const other = { ...own([]), id: 'v2', name: 'Other', timeModified: '2026-12-18T00:00:00Z' };
+  const twoOwn = (read) => ({
+    ...named,
+    vocabs: [
+      { ...read, items: undefined },
+      { ...other, items: undefined },
+    ],
+  });
+
+  it('puts the entries into the vocabulary chosen, and into no other', () => {
+    const read = own([{ id: 'e-dog', form: 'perro', metadata: { gloss: 'dog' } }]);
+    const plan = planElanAddition(
+      BUILD,
+      { project: twoOwn(read), vocabularies: [other] },
+      { mint: counter(), vocabulary: { glossFields: ['Gloss'], target: 'v2' } },
+    );
+    expect(plan.project.vocabs.map((v) => v.id)).toEqual(['v2']);
+    expect(plan.project.vocabs[0].expected).toEqual({ timeModified: '2026-12-18T00:00:00Z' });
+    expect(plan.project.vocabs[0].items.map((it) => it.form)).toEqual(['perro', 's']);
+    expect(plan.knownItems).toBeUndefined();
+    // No target given: the rule's, the first.
+    const ruled = planElanAddition(
+      BUILD,
+      { project: twoOwn(read), vocabularies: [read] },
+      { mint: counter(), vocabulary: { glossFields: ['Gloss'] } },
+    );
+    expect(ruled.project.vocabs.map((v) => v.id)).toEqual([VOCAB]);
+  });
+
+  it('refuses a chosen vocabulary that is not one of the project’s own, or was not read', () => {
+    const read = own([]);
+    const plan = (target, vocabularies) => () =>
+      planElanAddition(
+        BUILD,
+        { project: twoOwn(read), vocabularies },
+        { mint: counter(), vocabulary: { glossFields: ['Gloss'], target } },
+      );
+    expect(plan('gone', [read])).toThrow('not one of the project’s own');
+    expect(plan(null, [read])).toThrow('not one of the project’s own');
+    expect(plan('v2', [read])).toThrow('was not read');
   });
 
   // The build with a morpheme field `ps` (or `name`) beside the gloss, `n`

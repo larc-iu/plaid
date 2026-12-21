@@ -29,6 +29,7 @@ import { AssistantChat, AssistantChoice, TurnLine } from './ElanAssistant.jsx';
 import { useElanAssistant } from './useElanAssistant.js';
 import { useElanAdditionRun } from './useElanAdditionRun';
 import { useImportVocabulary } from './useImportVocabulary';
+import { VocabularyPreview } from './VocabularyPreview.jsx';
 import { entryFieldNames, glossFieldOf } from '@/import/analysisVocabulary';
 import { AdditionStatus } from './ElanAdditionRun.jsx';
 import { ElanDone } from './ElanCleanup.jsx';
@@ -124,12 +125,17 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     build: tbl.build,
     glossFields: glosses,
     entryFields: entries,
+    // A failed run may have changed it, or found it changed: read again, so
+    // the card and a retry go by the vocabulary as it is.
+    again: run.runError,
   });
   // Create vocabulary, ticked until the person says otherwise.
   const [makeVocab, setMakeVocab] = useState(true);
+  // The vocabulary as the counts and the list read it, which the run plans
+  // from too (M33): one read, one target.
   const vocabulary =
     makeVocab && glosses.length && vocab.counts && vocab.counts.entries + vocab.counts.links > 0
-      ? { glossFields: glosses, entryFields: entries }
+      ? { glossFields: glosses, entryFields: entries, target: vocab.target?.id ?? null }
       : null;
   // One state for the table and the chat: off while a turn is out or the
   // import runs (B-H2).
@@ -254,7 +260,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
 
   // Import waits for the recordings to convert (B-H6).
   const converting = !!conversion.converting || !!tbl.decoding;
-  const canRun = editable && screenReady(tbl) && !converting && !vocab.reading;
+  const canRun = editable && screenReady(tbl) && !converting && !(makeVocab && vocab.reading);
   const changes = useImportChanges(tbl);
 
   // The changes on import as the Import card says them, said again when the
@@ -271,6 +277,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       mixQuality,
       proposeServiceDefaults: newProject,
       vocabulary,
+      vocabularyRead: vocab.read,
       // The whole input of the build, which a retry compares (B-H1): each
       // file by its reading, so a file read again is never skipped.
       mapping: {
@@ -465,19 +472,53 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         }
         action={
           <>
-            <label className="mt-4 flex flex-wrap items-baseline gap-x-2 text-sm">
-              <input
-                type="checkbox"
-                className="relative top-0.5 accent-primary"
-                checked={hasGloss && makeVocab}
-                disabled={!editable || !hasGloss}
-                onChange={(e) => setMakeVocab(e.target.checked)}
-              />
-              <span className="font-medium">
-                {vocab.target
-                  ? t('Add to “{name}”', { name: vocab.target.name })
-                  : t('Create vocabulary')}
-              </span>
+            <div className="mt-4 flex flex-wrap items-baseline gap-x-2 text-sm">
+              {vocab.choices.length >= 2 ? (
+                // Two or more of the project's own: a menu of them, on the
+                // one the fixed rule picks until a person chooses another.
+                <>
+                  <label className="flex items-baseline gap-x-2">
+                    <input
+                      type="checkbox"
+                      className="relative top-0.5 accent-primary"
+                      aria-label={t('Add to “{name}”', { name: vocab.target.name })}
+                      checked={hasGloss && makeVocab}
+                      disabled={!editable || !hasGloss}
+                      onChange={(e) => setMakeVocab(e.target.checked)}
+                    />
+                    <span className="font-medium">{t('Add to')}</span>
+                  </label>
+                  <select
+                    data-vocabulary-target
+                    aria-label={t('Vocabulary')}
+                    className="h-7 min-w-0 max-w-full rounded-md border bg-background px-1 text-[12.5px] font-medium text-foreground"
+                    value={vocab.target.id}
+                    disabled={!editable || !hasGloss || !makeVocab}
+                    onChange={(e) => vocab.choose(e.target.value)}
+                  >
+                    {vocab.choices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              ) : (
+                <label className="flex items-baseline gap-x-2">
+                  <input
+                    type="checkbox"
+                    className="relative top-0.5 accent-primary"
+                    checked={hasGloss && makeVocab}
+                    disabled={!editable || !hasGloss}
+                    onChange={(e) => setMakeVocab(e.target.checked)}
+                  />
+                  <span className="font-medium">
+                    {vocab.target
+                      ? t('Add to “{name}”', { name: vocab.target.name })
+                      : t('Create vocabulary')}
+                  </span>
+                </label>
+              )}
               <span className="text-xs text-muted-foreground">
                 {!hasGloss
                   ? t('Needs a tier assigned to Glosses')
@@ -492,7 +533,10 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                         })
                     : null}
               </span>
-            </label>
+            </div>
+            {hasGloss && makeVocab && (
+              <VocabularyPreview preview={vocab.preview} className="mt-2" />
+            )}
             {vocab.failed && (
               <p className="mt-1 text-sm text-destructive">
                 {t('Could not read “{name}”. No entries will be made.', {

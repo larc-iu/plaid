@@ -39,6 +39,7 @@ import { seededVocabConfig } from '../flex/lexiconPlan.js';
 import {
   groupAnalysis,
   morphemeLexiconFields,
+  ownVocabularies,
   planEntries,
   vocabularyFields,
   vocabularyTarget,
@@ -175,7 +176,10 @@ export const planEmptyElanProject = (projectName, options) =>
  * fields and orthographies the build names that the project lacks, the
  * document metadata it does not list, with `proposeServiceDefaults` (a project made empty for this
  * import) the service defaults its new fields propose, and each document as
- * a new one. `done` as in `planDocuments`.
+ * a new one. `done` as in `planDocuments`. `vocabulary`, `{glossFields,
+ * entryFields, target}`, makes the vocabulary from the analysis into
+ * `target`, the id of one of the project's own vocabularies (by default
+ * vocabularyTarget's), read in `snapshot.vocabularies`.
  */
 export function planElanAddition(
   build,
@@ -187,7 +191,7 @@ export function planElanAddition(
   // The vocabulary from the analysis: the gloss fields, the vocabulary the
   // entries go into and the keys they fill, decided before the fields are.
   const glossFields = vocabulary?.glossFields?.length ? vocabulary.glossFields : null;
-  const target = glossFields ? vocabularyTarget(read) : null;
+  const target = glossFields ? chosenTarget(read, vocabulary.target) : null;
   const targetRead = target ? (snapshot.vocabularies || []).find((v) => v.id === target.id) : null;
   if (target && !targetRead) throw new Error(`The vocabulary ${target.id} was not read.`);
   const vocabFields = glossFields
@@ -351,7 +355,9 @@ function planVocabulary(out, planned, targets, { read, targetRead, vocabFields, 
           ],
         }),
   };
-  if (items.length || vocab.setConfig) out.project.vocabs = [vocab];
+  // Written also when it only links, so the links are made against the
+  // entries as read: a vocabulary changed since refuses the import.
+  if (items.length || vocab.setConfig || vocab.expected) out.project.vocabs = [vocab];
   // The entries already there that the links name, for a reader of the plan
   // with no server.
   const named = new Set(groups.filter((g) => g.item).map((g) => g.item));
@@ -364,6 +370,20 @@ function planVocabulary(out, planned, targets, { read, targetRead, vocabFields, 
       ...(it.metadata ? { metadata: it.metadata } : {}),
     }));
   }
+}
+
+/**
+ * The vocabulary of `project` the entries go into: the one of its own named
+ * `id`, or vocabularyTarget's where no id is given. An id that is not one of
+ * its own refuses the plan.
+ */
+function chosenTarget(project, id) {
+  if (id === undefined) return vocabularyTarget(project);
+  const own = ownVocabularies(project);
+  if (id === null && !own.length) return null;
+  const found = own.find((v) => v.id === id);
+  if (!found) throw new Error(`The vocabulary ${id} is not one of the project’s own.`);
+  return found;
 }
 
 /** `project` with each of `added` (`planNewFields`) under its parent. */

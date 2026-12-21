@@ -14,6 +14,7 @@
 // and the links into each document, as the FLEx and CLDF imports do.
 //
 //   const target = vocabularyTarget(project)          own vocabulary, or null for a new one
+//   (or another of ownVocabularies(project), as a person chose)
 //   const fields = vocabularyFields(project, vocab, { glossFields, entryFields })
 //   const groups = groupAnalysis(documents, { ...fields, existing: vocab?.items })
 //   const { entries, links } = analysisCounts(groups)
@@ -84,16 +85,21 @@ export const glossFieldOf = (project) => fieldOfRole(project, ENTRY_ROLES.GLOSS)
 export const posFieldOf = (project) => fieldOfRole(project, ENTRY_ROLES.POS);
 
 /**
- * The vocabulary the entries go into: one of the project's own (a borrowed
- * one is another project's), not one an unfinished import is filling. Of
- * several, the first that declares, with the gloss role, a key a morpheme
+ * The vocabularies entries may go into, in the project's order: its own (a
+ * borrowed one is another project's), not one an unfinished import is
+ * filling.
+ */
+export const ownVocabularies = (project) =>
+  (project?.vocabs || []).filter((v) => !isBorrowed(v, project) && !vocabImporting(v.config));
+
+/**
+ * The vocabulary the entries go into unless a person chooses another of
+ * ownVocabularies. Of several, the first that declares, with the gloss role, a key a morpheme
  * field of the project is tied to, else the first. Null when
  * the project has none of its own: the import makes one.
  */
 export function vocabularyTarget(project) {
-  const own = (project?.vocabs || []).filter(
-    (v) => !isBorrowed(v, project) && !vocabImporting(v.config),
-  );
+  const own = ownVocabularies(project);
   if (!own.length) return null;
   const tied = new Set(Object.values(morphemeLexiconFields(project)).filter(Boolean));
   const declares = (v) =>
