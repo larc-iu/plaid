@@ -482,7 +482,8 @@ group('a changed answer does what the screen does with it', () => {
     expect(lopez).toContain(word);
     expect(lopez).toContain('Ana López');
     expect(lopez).not.toMatch(/>Ana</);
-    // Emptied, a speaker's name is the files' again.
+    // Emptied, a speaker's name is the files' again. A tier of none says the
+    // name its speaker is imported under.
     const described = await describe(files, {
       from: 'textgrid',
       choices: { roles, speakers: { value: { words: 'Ana', Ben: '', Ana: 'Ana López' } } },
@@ -490,8 +491,18 @@ group('a changed answer does what the screen does with it', () => {
     expect(described.choices.speakers.value).toEqual({
       Ana: 'Ana López',
       Ben: 'Ben',
-      'words in words': 'Ana',
+      'words in words': 'Ana López',
     });
+    // Given the name Ana is imported under: Ana, and said so.
+    expect(await text({ Ana: 'Ana López', words: 'Ana López' })).toContain(word);
+    const twice = await describe(files, {
+      from: 'textgrid',
+      choices: {
+        roles,
+        speakers: { value: { Ana: 'Ana López', words: 'Ana López' } },
+      },
+    });
+    expect(twice.choices.speakers.value['words in words']).toBe('Ana López');
     await expect(
       describe(files, { from: 'textgrid', choices: { roles, speakers: { value: { nope: 'A' } } } }),
     ).rejects.toThrow(/there is no "nope"/);

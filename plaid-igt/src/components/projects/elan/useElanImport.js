@@ -20,7 +20,9 @@ import {
   tierKey,
   twiceOnce,
   withPresets,
-  withRename,
+  speakerNamed,
+  speakerNames,
+  withNameOf,
   withSpeaker,
 } from '@/import/elan/settings';
 import { outcomesOfFile } from '@/import/elan/outcomes';
@@ -303,22 +305,37 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
       setBy((m) => new Map(m).set(key, BY.PERSON));
     },
     /**
-     * A person's speaker for `tier` of `file`. Where the file gives the tier
-     * a speaker, a rename of that speaker on every tier of every file, a
-     * blank one putting the file's name back (withRename). Else the speaker
-     * of the tier's key, blank for none, and the setting becomes the
-     * person's, as any change to it does.
+     * A person's speaker for `tier` of `file`. Where the files give the tier
+     * a speaker, a rename of the speaker shown there on every tier of every
+     * file, a merged speaker whole, a blank one putting each files' name
+     * back (withNameOf). Else the speaker of the tier's key, stored as the
+     * speaker it names now (speakerNamed), blank for none, and the setting
+     * becomes the person's, as any change to it does.
      */
     setSpeaker: (file, tier, speaker) => {
-      const own = fileSpeakersOf(file, settings).get(tier);
+      const own = fileSpeakersOf(file).get(tier);
       if (own) {
-        setChosen((m) => withRename(m, own, speaker));
-        setBy((m) => new Map(m).set(RENAMES, { ...m.get(RENAMES), [own]: BY.PERSON }));
+        const { speakers, keys } = withNameOf(files, chosen, own, speaker);
+        setChosen((m) => withNameOf(files, m, own, speaker).settings);
+        setBy((m) => {
+          const next = new Map(m);
+          next.set(RENAMES, {
+            ...m.get(RENAMES),
+            ...Object.fromEntries(speakers.map((s) => [s, BY.PERSON])),
+          });
+          for (const key of keys) next.set(key, BY.PERSON);
+          return next;
+        });
         return;
       }
       const key = tierKey(file, tier);
       const { rest: _rest, ...setting } = settings.get(key) ?? {};
-      setChosen((m) => new Map(m).set(key, withSpeaker(m.get(key) ?? setting, speaker)));
+      setChosen((m) =>
+        new Map(m).set(
+          key,
+          withSpeaker(m.get(key) ?? setting, speakerNamed(speakerNames(files, m), speaker)),
+        ),
+      );
       setBy((m) => new Map(m).set(key, BY.PERSON));
     },
     /** Every tier of `some` (files of one structure) not chosen left out, as the person's. */

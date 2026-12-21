@@ -27,6 +27,7 @@ import {
   KIND,
   baseOf,
   carriesSpeaker,
+  bareSpeakersOf,
   fileSpeakersOf,
   speakersOf,
   tierKey,
@@ -204,11 +205,16 @@ export const ElanDrawing = ({
   const first = new Set();
   const names = useMemo(() => [...files.map((f) => f.fileName)].sort(byCodePoint), [files]);
   const rtl = startsRightToLeft(sentences?.[index]?.value);
-  // Each tier's speaker in the file shown (speakersOf) and the files' own
-  // (fileSpeakersOf), and the box for it where its setting gives a speaker
-  // a meaning.
+  // Each tier's speaker in the file shown (speakersOf) and the one an
+  // emptied box gives: the files' own (fileSpeakersOf), else the name of a
+  // Sentences tier of no speaker beside another (bareSpeakersOf). The box
+  // for it where its setting gives a speaker a meaning.
   const speakers = useMemo(() => (file ? speakersOf(file, settings) : new Map()), [file, settings]);
-  const own = useMemo(() => (file ? fileSpeakersOf(file, settings) : new Map()), [file, settings]);
+  const own = useMemo(() => {
+    if (!file) return new Map();
+    const bare = bareSpeakersOf(file, settings);
+    return new Map([...fileSpeakersOf(file)].map(([tier, s]) => [tier, s || bare.get(tier)]));
+  }, [file, settings]);
   const speakerBox = (tier, s) => {
     if (!carriesSpeaker(s) || !onSpeaker) return null;
     return (
