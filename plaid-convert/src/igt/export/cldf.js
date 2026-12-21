@@ -481,7 +481,7 @@ export function buildCldfDataset({
   if (!languages?.object?.glottocode && !languages?.object?.iso639P3) {
     warnings.push(
       message(
-        'The object language has no Glottocode or ISO 639-3 code, so this dataset cannot be linked to other CLDF datasets. Set it under Settings → General → Languages.',
+        'The object language has no Glottocode or ISO 639-3 code, so this dataset cannot be linked to other CLDF datasets.',
       ),
     );
   }
@@ -489,7 +489,7 @@ export function buildCldfDataset({
   if (o.translationField && !hasMeta) {
     warnings.push(
       message(
-        'The meta language has no name, Glottocode or ISO 639-3 code, so translations carry no Meta_Language_ID. Set it under Settings → General → Languages.',
+        'The meta language has no name, Glottocode or ISO 639-3 code, so translations carry no Meta_Language_ID.',
       ),
     );
   }

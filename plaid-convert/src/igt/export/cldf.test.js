@@ -466,6 +466,15 @@ describe('buildCldfDataset — languages', () => {
     expect(table(files, 'examples.csv')[0].Language_ID).toBe('Unknown');
   });
 
+  // The converter's page and command line have no Settings (H-PAGE-4).
+  it('points to no screen of the app in its language warnings', () => {
+    const { warnings } = build({ languages: { object: { name: 'Unknown' }, meta: {} } });
+    expect(warnings.filter((w) => /language has no/.test(w))).toEqual([
+      'The object language has no Glottocode or ISO 639-3 code, so this dataset cannot be linked to other CLDF datasets.',
+      'The meta language has no name, Glottocode or ISO 639-3 code, so translations carry no Meta_Language_ID.',
+    ]);
+  });
+
   it('warns when a translation has no meta language to attribute it to', () => {
     const { files, warnings } = build({ languages: { object: LANGUAGES.object, meta: {} } });
     expect(warnings.join(' ')).toMatch(
