@@ -78,13 +78,14 @@ const read = async (name) => ({ name, bytes: new Uint8Array(await readFile(name)
 const inputs = [await read('story.eaf'), await read('story.wav')];
 const { choices } = await describe(inputs, { from: 'eaf' });
 choices.name.value = 'Story';
-// Nothing in an ELAN file says which tiers hold the sentences, the words and
-// the morphemes: here, the first three.
-const [s, w, m] = choices.roles.items;
+// Nothing in an ELAN file says which tiers hold the sentences, the words,
+// the morphemes and the glosses: here, the first four.
+const [s, w, m, g] = choices.roles.items;
 Object.assign(choices.roles.value, {
   [s.key]: 'sentences',
   [w.key]: 'words',
   [m.key]: 'morphemes',
+  [g.key]: 'glosses',
 });
 const { files, warnings, losses } = await convert(inputs, { from: 'eaf', to: 'flextext', choices });
 for (const f of files) await writeFile(f.name, f.bytes);
@@ -110,8 +111,9 @@ plaid-convert losses eaf story.eaf story.wav --choices choices.json
 
 Before the conversion, change in `choices.json` the `null` of the tier
 that holds the sentences, under `roles`, to `"sentences"`, and those of the
-words and the morphemes to `"words"` and `"morphemes"`. Without them the
-conversion stops and names each tier still unassigned.
+words and the morphemes to `"words"` and `"morphemes"`, and that of each
+tier under the morphemes to `"glosses"`, a field or `"out"`. Without them
+the conversion stops and names each tier still unassigned.
 
 `describe` prints the choices the import offers, each with the value it
 would use, as JSON. Change a `"value"` in that file and give it back with
@@ -157,13 +159,14 @@ import { convertInWorker, describeInWorker } from './plaid-convert/plaid-convert
 
 document.getElementById('files').addEventListener('change', async (e) => {
   const { choices } = await describeInWorker(e.target.files, { from: 'eaf' });
-  // Nothing in an ELAN file says which tiers hold the sentences, the words
-  // and the morphemes: here, the first three.
-  const [s, w, m] = choices.roles.items;
+  // Nothing in an ELAN file says which tiers hold the sentences, the words,
+  // the morphemes and the glosses: here, the first four.
+  const [s, w, m, g] = choices.roles.items;
   Object.assign(choices.roles.value, {
     [s.key]: 'sentences',
     [w.key]: 'words',
     [m.key]: 'morphemes',
+    [g.key]: 'glosses',
   });
   const { files } = await convertInWorker(e.target.files, {
     from: 'eaf',

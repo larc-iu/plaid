@@ -655,9 +655,14 @@ async function main() {
       fail('README example', `no download: ${readmeDownload.message}`);
       done(['the README example', 'FAILED']);
     } else {
-      // The example gives the sentences to the first tier, as ANSWERS does.
+      // The example gives the first four tiers the sentences, the words, the
+      // morphemes and the glosses.
       const [want] = (
-        await node.convert(fixtures.eaf, { from: 'eaf', to: 'flextext', choices: answered('eaf') })
+        await node.convert(fixtures.eaf, {
+          from: 'eaf',
+          to: 'flextext',
+          choices: answered('eaf', { roles: { value: { 'ge@': 'glosses' } } }),
+        })
       ).files;
       const bytes = new Uint8Array(await readFile(await readmeDownload.path()));
       const diff = differences(entries(want.name, want.bytes), entries(want.name, bytes));
