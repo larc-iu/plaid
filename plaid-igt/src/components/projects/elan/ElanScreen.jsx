@@ -168,11 +168,15 @@ export const ElanScreen = ({
         ?.scrollIntoView?.({ block: 'nearest' });
   };
 
-  // A row not chosen once chosen hands the focus to the next row not chosen
-  // below it, so the few picks of a batch go one after another.
+  // A row not chosen once chosen with the pointer hands the focus to the
+  // next row not chosen below it, so the few picks of a batch go one after
+  // another. A choice by a key keeps the focus where it is: a closed menu
+  // changes on every arrow and letter, and the next key must not land on
+  // another tier's menu.
   const chosenFrom = useRef(null);
+  const byPointer = useRef(false);
   const onSet = (key, value) => {
-    if (!tbl.settings.has(key)) {
+    if (!tbl.settings.has(key) && byPointer.current) {
       chosenFrom.current = document.activeElement?.closest?.('[data-row-key]') ?? null;
     }
     tbl.setTier(key, value);
@@ -346,6 +350,8 @@ export const ElanScreen = ({
             <section
               ref={tableRef}
               tabIndex={-1}
+              onPointerDownCapture={() => (byPointer.current = true)}
+              onKeyDownCapture={() => (byPointer.current = false)}
               className="flex min-w-0 flex-col gap-4 outline-none"
               aria-label={t('Tiers')}
             >

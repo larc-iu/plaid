@@ -211,6 +211,12 @@ export const SettingControl = ({
         value={setting?.becomes ?? ''}
         onChange={(e) => onSet(tierKey, { becomes: e.target.value })}
       >
+        {/* First, so ArrowUp on a closed menu never moves off it to a setting. */}
+        {open && (
+          <option value="" disabled>
+            {t('Assign')}
+          </option>
+        )}
         {BECOMES_GROUPS.map((g) => (
           <optgroup key={g.label} label={t(g.label)}>
             {g.choices.map((b) => (
@@ -221,11 +227,6 @@ export const SettingControl = ({
           </optgroup>
         ))}
         <option value={BECOMES.OUT}>{becomesLabel(BECOMES.OUT)}</option>
-        {open && (
-          <option value="" disabled>
-            {t('Assign')}
-          </option>
-        )}
       </select>
       {/* Who set it, in a slot every line keeps, so the menus line up. */}
       <span className="flex w-3.5 shrink-0 justify-center">

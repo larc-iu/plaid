@@ -1623,6 +1623,38 @@ describe('a tier’s boxes', () => {
   });
 });
 
+describe('a tier’s menu and the keyboard', () => {
+  // A choice as the browser makes it: the event before it, then the change.
+  const pick = (el, value, before) =>
+    view.step(async () => {
+      el.focus();
+      el.dispatchEvent(before);
+      el.value = value;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+    });
+
+  it('keeps the focus on a menu changed by a key, so the next key changes only that tier (H-SCREEN-1)', async () => {
+    await open(undefined, { pick: { utt: 'sentences' } });
+    // A pick with the pointer hands the focus on to the next tier unassigned.
+    await pick(becomes('wd'), 'words', new Event('pointerdown', { bubbles: true }));
+    expect(document.activeElement).toBe(becomes('mb'));
+    // A key keeps it there.
+    const ft = becomes('ft').value;
+    await pick(becomes('mb'), 'morphemes', new KeyboardEvent('keydown', { key: 'm', bubbles: true }));
+    expect(becomes('mb').value).toBe('morphemes');
+    expect(document.activeElement).toBe(becomes('mb'));
+    expect(becomes('ft').value).toBe(ft);
+  });
+
+  it('lists Assign first in an unassigned tier’s menu, so ArrowUp from it changes nothing (H-ACCESS-1)', async () => {
+    await open(undefined, { pick: {} });
+    const options = [...becomes('wd').querySelectorAll('option')];
+    expect(options[0].value).toBe('');
+    expect(options[0].disabled).toBe(true);
+  });
+});
+
 describe('leaving the import', () => {
   afterEach(() => {
     delete window.navigation;
