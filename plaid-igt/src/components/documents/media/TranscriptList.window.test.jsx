@@ -340,3 +340,32 @@ describe('the rows drawn as the box scrolls', () => {
     await r.unmount();
   });
 });
+
+describe('a row whose delete question is open', () => {
+  it('stays drawn, with its question, while the rows scroll', async () => {
+    const doc = makeDoc();
+    doc.segmentDeleteLoss = vi.fn(() => ({
+      annotations: 2,
+      links: 0,
+      shortened: { annotations: 0, links: 0 },
+    }));
+    const r = await renderComponent(element(doc, makeOps()));
+    const scrollTo = scrollable(listOf(r.container));
+    const row = r.container.querySelector('[data-segment-id="s4"]');
+    await r.step(() => row.querySelector('button[aria-label="Delete segment"]').click());
+    const asking = () =>
+      [...document.querySelectorAll('button')].some((b) => b.textContent === 'Keep text');
+    expect(asking()).toBe(true);
+    await r.step(() => scrollTo(48 * 3000));
+    expect(r.container.querySelector('[data-segment-id="s4"]')).toBe(row);
+    expect(asking()).toBe(true);
+    await r.step(() => scrollTo(0));
+    expect(asking()).toBe(true);
+    // Answered, the row is no longer kept.
+    await r.step(() =>
+      [...document.querySelectorAll('button')].find((b) => b.textContent === 'Keep text').click(),
+    );
+    expect(doc.editAlignment).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+});
