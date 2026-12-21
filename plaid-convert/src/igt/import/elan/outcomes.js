@@ -18,6 +18,8 @@
 //           value is longer than a field holds and is not kept,
 //     ownTimes: words and morphemes only, whether it had times of its own,
 //           which are not kept,
+//     order: words and morphemes only, its place among those of its unit,
+//           from 0,
 //     field, joined: field values only, the field it fills and how many
 //           values of that unit fill it, joined into one }
 // `key` is the tier's key (settings.js tierKeys), which its setting is
@@ -69,18 +71,17 @@ const lineOf = (a) =>
     .replace(SPACES, ' ')
     .trim();
 
-/**
- * Words or morphemes of one unit in reading order: by their own start
- * times where all have one, the file's order on a tie, else the file's
- * order.
- */
-export const inOrder = (anns) =>
-  anns.every((a) => a.beginMs != null)
-    ? anns
-        .map((a, i) => ({ a, i }))
-        .sort((x, y) => x.a.beginMs - y.a.beginMs || x.i - y.i)
-        .map((x) => x.a)
-    : anns;
+// Words or morphemes of one unit in reading order: by the start of the
+// times placement reads (`timesOfAnn`), the file's order on a tie, else,
+// where any has none, the file's order (H8).
+const inOrder = (anns, timesOfAnn) => {
+  const at = anns.map(timesOfAnn);
+  if (!at.every(Boolean)) return anns;
+  return anns
+    .map((a, i) => ({ a, i }))
+    .sort((x, y) => at[x.i].begin - at[y.i].begin || x.i - y.i)
+    .map((x) => x.a);
+};
 
 /**
  * Every outcome of `files` under `settings` (Map of tier key to
@@ -157,7 +158,7 @@ export function outcomesOfFile(file, settings, options = {}) {
     for (const t of tiers) {
       for (const a of t.tier.annotations) {
         if (levelOf.get(a) === level)
-          units.push({ ann: a, speaker: t.speaker, ...timesOf(byId, a) });
+          units.push({ ann: a, speaker: t.speaker, ...linkedTimesOf(a) });
       }
     }
     return placeAmong(units);
@@ -199,7 +200,7 @@ export function outcomesOfFile(file, settings, options = {}) {
   const sentences = placer('sentence');
   for (const w of pending.get(B.WORDS)) put(wordsOf, w, 'sentence', sentences);
   for (const s of pending.get(B.SENTENCES)) {
-    const words = inOrder(wordsOf.get(s) ?? []);
+    const words = inOrder(wordsOf.get(s) ?? [], linkedTimesOf);
     if (!words.length && isBlank(s)) {
       levelOf.delete(s);
       decide(s, null, { why: 'empty' });
@@ -217,10 +218,10 @@ export function outcomesOfFile(file, settings, options = {}) {
       kept: long ? null : keep,
       ...(long ? { lineTooLong: true } : {}),
     });
-    for (const w of words) {
-      decide(w, 'word', { unit: s.id, ownTimes: own(w) });
+    words.forEach((w, order) => {
+      decide(w, 'word', { unit: s.id, ownTimes: own(w), order });
       levelOf.set(w, 'word');
-    }
+    });
   }
 
   // Morphemes among the words, then every field value among the units.
@@ -291,17 +292,20 @@ export function outcomesOfFile(file, settings, options = {}) {
   // kept and the word's own spelling is the word again (our own export
   // writes one for every word nobody segmented).
   for (const [w, list] of morphemesOf) {
-    const kept = list.filter((m) => !isBlank(m) || keeps(m));
+    const kept = inOrder(
+      list.filter((m) => !isBlank(m) || keeps(m)),
+      linkedTimesOf,
+    );
     for (const m of list) if (!kept.includes(m)) decide(m, null, { why: 'empty' });
     const raw = kept.length === 1 && !keeps(kept[0]) ? String(kept[0].value).trim() : null;
     const form = raw == null ? null : readMorphForm(raw);
     const bare =
       raw != null &&
       (sameName(raw, lineOf(w)) || (!form.morphType && sameName(form.form, lineOf(w))));
-    for (const m of kept) {
+    kept.forEach((m, order) => {
       if (bare) decide(m, null, { why: 'sameAsWord' });
-      else decide(m, 'morpheme', { unit: w.id, ownTimes: own(m) });
-    }
+      else decide(m, 'morpheme', { unit: w.id, ownTimes: own(m), order });
+    });
   }
 
   // The field values as decided above: a value kept is on a unit kept, as a

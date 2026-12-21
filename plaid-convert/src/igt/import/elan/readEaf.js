@@ -326,6 +326,21 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
 
   referToParentTier(tiers);
 
+  // The children of each annotation on a Symbolic_Subdivision tier in the
+  // order of their PREVIOUS_ANNOTATION chain (chainOrder), in the places
+  // the file gives them (H7).
+  for (const tier of tiers) {
+    if (linguisticTypes[tier.typeRef]?.constraint !== STEREOTYPES.SYMBOLIC_SUBDIVISION) continue;
+    const siblings = new Map();
+    for (const a of tier.annotations) {
+      if (!siblings.has(a.ref)) siblings.set(a.ref, []);
+      siblings.get(a.ref).push(a);
+    }
+    const moved = new Map();
+    for (const list of siblings.values()) chainOrder(list).forEach((a, i) => moved.set(list[i], a));
+    tier.annotations = tier.annotations.map((a) => moved.get(a));
+  }
+
   const stem = String(fileName)
     .split('/')
     .pop()

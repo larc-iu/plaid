@@ -176,29 +176,30 @@ export function linkParents(file, byId) {
     const reach = [];
     for (const [k, p] of bySlot.entries())
       reach.push(Math.max(p.endSlotIndex, k ? reach[k - 1] : -Infinity));
-    // Whether two parent annotations hold the child's slots (edge ruling 8).
-    const inTwo = (child, at) => {
-      let n = 0;
-      for (let k = at - 1; k >= 0 && reach[k] >= child.endSlotIndex; k -= 1)
-        if (bySlot[k].endSlotIndex >= child.endSlotIndex && (n += 1) > 1) return true;
-      return false;
+    // The one parent annotation that holds the child's slots, null for
+    // none, or `false` where two do (edge ruling 8).
+    const holding = (child, at) => {
+      let found = null;
+      for (let k = at - 1; k >= 0 && reach[k] >= child.endSlotIndex; k -= 1) {
+        if (bySlot[k].endSlotIndex < child.endSlotIndex) continue;
+        if (found) return false;
+        found = bySlot[k];
+      }
+      return found;
     };
     for (const child of tier.annotations) {
       if (child.kind !== 'alignable') continue;
       let parent = null;
       if (isTimed(child)) parent = timed({ begin: child.beginMs, end: child.endMs }).unit ?? null;
       else if (isSlotted(child)) {
-        const at = firstAbove(bySlot, (x) => x.slotIndex, child.slotIndex);
-        if (inTwo(child, at)) continue;
-        const p = bySlot[at - 1];
-        if (
-          p &&
-          child.slotIndex < child.endSlotIndex &&
-          child.slotIndex >= p.slotIndex &&
-          child.endSlotIndex <= p.endSlotIndex
-        )
-          parent = p;
-        if (!parent && child.slotIndex !== child.endSlotIndex) {
+        if (child.slotIndex >= child.endSlotIndex) continue;
+        const found = holding(
+          child,
+          firstAbove(bySlot, (x) => x.slotIndex, child.slotIndex),
+        );
+        if (found === false) continue;
+        parent = found;
+        if (!parent) {
           const q = chain.get(child.slotIndex) ?? null;
           if (q && (child.endMs == null || child.endSlotIndex === q.endSlotIndex)) parent = q;
         }

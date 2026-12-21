@@ -192,3 +192,82 @@ it('M8 counts no kept line for a blank sentence made of its words', () => {
   expect(r.of('s1')).toMatchObject({ text: 'words', kept: null });
   expect(countsOf(r.outcomes).all.fromWords).toBe(0);
 });
+
+it('H7 orders Symbolic_Subdivision siblings by their PREVIOUS_ANNOTATION chain', () => {
+  const r = build(
+    [
+      { id: 'S', anns: [['s1', 'red bird', 0, 1000]] },
+      {
+        id: 'W',
+        type: 'subdiv',
+        parent: 'S',
+        anns: [
+          ['w2', 'bird', 's1', 'w1'],
+          ['w1', 'red', 's1'],
+        ],
+      },
+    ],
+    { S: B.SENTENCES, W: B.WORDS },
+  );
+  expect(r.of('s1')).toMatchObject({ text: 'line', kept: null });
+  expect(r.doc.body).toBe('red bird');
+});
+
+it('H8 orders a timed word and a symbolic word by the times placement reads', () => {
+  const r = build(
+    [
+      { id: 'S', anns: [['s1', 'red bird', 0, 2000]] },
+      { id: 'W1', anns: [['w1', 'bird', 1000, 2000]] },
+      { id: 'R', anns: [['r1', 'r1', 0, 1000]] },
+      { id: 'W2', type: 'assoc', parent: 'R', anns: [['w2', 'red', 'r1']] },
+    ],
+    { S: B.SENTENCES, W1: B.WORDS, R: B.OUT, W2: B.WORDS },
+  );
+  expect([r.of('w2').order, r.of('w1').order]).toEqual([0, 1]);
+  expect(r.doc.body).toBe('red bird');
+  expect(r.of('s1').text).toBe('line');
+});
+
+const SLOTS = (values) =>
+  values
+    .map((v, i) => `<TIME_SLOT TIME_SLOT_ID="ts${i}"${v == null ? '' : ` TIME_VALUE="${v}"`}/>`)
+    .join('');
+const ANN = (id, a, b, v) =>
+  `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="ts${a}" TIME_SLOT_REF2="ts${b}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+const XML = (slots, tiers) => `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT><HEADER TIME_UNITS="milliseconds"/><TIME_ORDER>${SLOTS(slots)}</TIME_ORDER>
+${tiers}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/><LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="incl" TIME_ALIGNABLE="true" CONSTRAINTS="Included_In"/><LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="timesub" TIME_ALIGNABLE="true" CONSTRAINTS="Time_Subdivision"/>
+</ANNOTATION_DOCUMENT>`;
+const fromXml = (xml, settings) => {
+  const file = readEaf(xml, 'a.eaf');
+  const { outcomes } = buildFromOutcomes([file], withPresets([file], settingsOf(settings, [file])));
+  return (id) => outcomes.find((o) => o.ann === id);
+};
+
+it('H9 places a value among half-timed words by the times they inherit', () => {
+  const of = fromXml(
+    XML(
+      [0, null, 1000, 100, 300],
+      `<TIER TIER_ID="S" LINGUISTIC_TYPE_REF="top">${ANN('s1', 0, 2, 'ca t')}</TIER>
+<TIER TIER_ID="W" LINGUISTIC_TYPE_REF="timesub" PARENT_REF="S">${ANN('w1', 0, 1, 'ca')}${ANN('w2', 1, 2, 't')}</TIER>
+<TIER TIER_ID="P" LINGUISTIC_TYPE_REF="top">${ANN('p1', 3, 4, 'N')}</TIER>`,
+    ),
+    { S: B.SENTENCES, W: B.WORDS, P: B.ON_WORD },
+  );
+  expect(of('w1')).toMatchObject({ to: 'word', unit: 's1' });
+  // Both words inherit the sentence's times: a tie, in neither (the ruling).
+  expect(of('p1')).toMatchObject({ to: null, why: 'over' });
+});
+
+it('H10 links an unaligned child to the one parent holding its slots', () => {
+  const of = fromXml(
+    XML(
+      [0, null, null, null, null, 1000],
+      `<TIER TIER_ID="P" LINGUISTIC_TYPE_REF="top">${ANN('p1', 0, 5, 'big one')}${ANN('p2', 1, 3, 'small')}</TIER>
+<TIER TIER_ID="C" LINGUISTIC_TYPE_REF="incl" PARENT_REF="P">${ANN('c1', 2, 4, 'big')}</TIER>`,
+    ),
+    { P: B.SENTENCES, C: B.WORDS },
+  );
+  expect(of('c1')).toMatchObject({ to: 'word', unit: 'p1' });
+});
