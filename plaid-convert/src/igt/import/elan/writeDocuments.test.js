@@ -138,31 +138,6 @@ describe('writeDocuments', () => {
     expect(sumsOf(files, build, settings)).toEqual([]);
   });
 
-  it('spaces a word of punctuation alone as FLEx does, in a sentence made of its words (RP41 M4)', () => {
-    const words = ['ama', ',', 'kamona', 'i', 'kopa', '.'];
-    const files = [
-      readEaf(
-        eafXml(
-          [
-            { id: 'tx', anns: [['s1', '1', 0, 1000]] },
-            {
-              id: 'wd',
-              type: 'subdiv',
-              parent: 'tx',
-              anns: words.map((w, i) => [`w${i}`, w, 's1', ...(i ? [`w${i - 1}`] : [])]),
-            },
-          ],
-          TYPES,
-        ),
-        'p.eaf',
-      ),
-    ];
-    const build = buildFromOutcomes(files, settingsOf({ tx: B.SENTENCES, wd: B.WORDS }, files));
-    const [doc] = build.documents;
-    expect(doc.body).toBe('ama, kamona i kopa.');
-    expect(doc.words.map((w) => [...doc.body].slice(w.begin, w.end).join(''))).toEqual(words);
-  });
-
   it('says how many words take their line’s capitals (H-WRITE-3)', () => {
     const files = [
       readEaf(

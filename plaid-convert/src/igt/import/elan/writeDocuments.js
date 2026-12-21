@@ -216,7 +216,7 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     p.words = ordered(onUnit(p.o.ann).word);
     let text = lineOf(p.ann);
     if (p.o.text === 'words') {
-      const built = textFromPieces(p.words.map((w) => ({ text: lineOf(w), ann: w })));
+      const built = textFromPieces(p.words.map((w) => ({ kind: 'word', text: lineOf(w), ann: w })));
       text = built.text;
       p.at = built.words.map((w) => w.at);
     } else if (p.words.length) {
