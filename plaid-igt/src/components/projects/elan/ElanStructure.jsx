@@ -1,18 +1,79 @@
 // One structure of tiers of the upload: its ELAN drawing, with the settings
 // at the end of each tier's line, over In Plaid, the same stretch as Plaid
-// will show it, for the file and sentence shown.
+// will show it, for the file and sentence shown. A file opens on its first
+// sentence. Once the file shown is built, its sentences are those the build
+// imports, as the stepper steps through them.
 
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
-import { BECOMES, fieldOf, speakersOf, tierKeys } from '@/import/elan/settings';
-import { openingOf, sentencesOf, stretchOf } from '@/import/elan/stretch';
+import { BECOMES, fieldOf, tierKey, tierKeys } from '@/import/elan/settings';
+import { sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { ElanDrawing } from './ElanDrawing.jsx';
 import { ElanPlaidPreview, PlaidHeading } from './ElanPlaidPreview.jsx';
 import { annotationOf, sentenceTiersOf } from './drawnFile.js';
+import { shortValue } from './importSentences.js';
 
 const CARD = 'rounded-lg border bg-card p-4';
+
+/**
+ * The sentence of `sentences` whose stretch shows the annotation `id` of the
+ * tier `tierId`, or -1: the sentence itself, else the first whose times its
+ * own times meet (or those of the nearest annotation it refers to that has
+ * times), as stretchOf draws it. Else the first whose stretch has it, which
+ * draws each sentence, so only for an annotation with no times anywhere.
+ */
+const sentenceOf = (file, byId, sentences, id, tierId) => {
+  const at = new Map(sentences.map((s, i) => [s.id, i]));
+  let a = byId.get(id);
+  for (let depth = 0; a && depth < 50; depth += 1) {
+    if (at.has(a.id)) return at.get(a.id);
+    if (a.beginMs != null && a.endMs != null) {
+      const [b, e] = [a.beginMs, a.endMs];
+      return sentences.findIndex(
+        (s) =>
+          s.begin != null &&
+          s.end != null &&
+          (b === e ? b >= s.begin && b <= s.end : b < s.end && e > s.begin),
+      );
+    }
+    a = a.ref ? byId.get(a.ref) : null;
+  }
+  return sentences.findIndex((s) =>
+    (stretchOf(file, s).tiers[tierId] ?? []).some((x) => x.id === id),
+  );
+};
+
+/**
+ * The sentences a file's stepper steps through: where the file is built
+ * (`doc`, its document), the annotations it imports as sentences, in the
+ * drawing's order (stretch.js sentencesOf), those of `drawn` first, each it
+ * adds by its own times. Before, `drawn` as it is. The build decides which
+ * sentences there are, never the drawing.
+ */
+const importedOf = (file, drawn, doc) => {
+  if (!doc) return drawn;
+  const ids = new Set(doc.sentences.map((s) => s.annotation));
+  const out = drawn.filter((s) => ids.has(s.id));
+  const have = new Set(out.map((s) => s.id));
+  for (const s of doc.sentences) {
+    if (have.has(s.annotation)) continue;
+    const a = annotationOf(file, s.annotation);
+    if (!a) continue;
+    const tier = file.tiers.find((x) => x.annotations.includes(a));
+    out.push({
+      id: a.id,
+      tier: tier?.id ?? null,
+      value: String(a.value ?? ''),
+      begin: a.beginMs ?? null,
+      end: a.endMs ?? null,
+    });
+  }
+  const timed = out.filter((x) => x.begin != null && x.end != null);
+  timed.sort((a, b) => a.begin - b.begin || a.end - b.end);
+  return [...timed, ...out.filter((x) => !(x.begin != null && x.end != null))];
+};
 
 /**
  * @param structure  `{key, files}` (structuresOf)
@@ -37,21 +98,36 @@ export const ElanStructure = ({
   const fileName = file.fileName;
   const shownTiers = sentenceTiersOf(file, settings);
   const sentenceKey = shownTiers.join('\u0000');
-  const sentences = useMemo(
+  const drawn = useMemo(
     () => sentencesOf(file, shownTiers),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [file, sentenceKey],
   );
-  // The sentence opened on reads each tier's speaker as assigned.
-  const speakerKey = JSON.stringify([...speakersOf(file, settings).values()]);
-  const opening = useMemo(
-    () => openingOf(file, sentences, settings),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [file, sentences, speakerKey],
+  // The build's sentences once a tier of the file is set to Sentences: before,
+  // the drawing shows the file's top tiers as sentences.
+  const assigned = file.tiers.some(
+    (x) => settings.get(tierKey(file, x))?.becomes === BECOMES.SENTENCES,
   );
-  const index = Math.min(view.index ?? opening, Math.max(0, sentences.length - 1));
+  const built = (assigned && preview?.documents?.[0]) || null;
+  const sentences = useMemo(() => importedOf(file, drawn, built), [file, drawn, built]);
+  const byId = useMemo(() => {
+    const m = new Map();
+    for (const x of file.tiers) for (const a of x.annotations) m.set(a.id, a);
+    return m;
+  }, [file]);
+  // Show one's value, `view.mark`, opens the sentence that shows it, or says
+  // it is in none.
+  const sought = useMemo(
+    () =>
+      view.index == null && view.mark
+        ? sentenceOf(file, byId, sentences, view.mark, view.tier)
+        : -1,
+    [file, byId, sentences, view.index, view.mark, view.tier],
+  );
+  const index = Math.min(view.index ?? Math.max(0, sought), Math.max(0, sentences.length - 1));
   const sentence = sentences[index] ?? null;
-  const mark = view.mark;
+  const missing = view.index == null && view.mark && sought < 0 ? byId.get(view.mark) : null;
+  const mark = missing ? null : view.mark;
   const stretch = useMemo(() => {
     if (!sentence) return null;
     const a = mark ? annotationOf(file, mark) : null;
@@ -115,6 +191,15 @@ export const ElanStructure = ({
         settings={settings}
         labels={labelsOf()}
         onFile={(name) => onView({ file: name, index: null, mark: null })}
+        missing={
+          missing
+            ? t('“{value}” ({tier}, {file}) is in no sentence shown here.', {
+                value: shortValue(missing.value),
+                tier: view.tier,
+                file: fileName,
+              })
+            : null
+        }
         onIndex={(i) => onView({ file: fileName, index: i, mark: null })}
         {...rest}
       />
@@ -142,7 +227,6 @@ export const ElanStructure = ({
           <ElanPlaidPreview
             doc={doc}
             index={docIndex}
-            lit={null}
             notChosen={notChosen}
             docFields={docFields}
           />

@@ -2117,6 +2117,7 @@ In a project you already have, it is **New document → Import from ELAN** on th
 **Files** takes the `.eaf` files, TextGrids and subtitle files, and their recordings. Choose all of them at once: one setting holds for a tier in every file, and one vocabulary is made from all of them.
 Each file becomes a new document, also a file imported before.
 The files' header properties, such as an author or a font setting, become document fields unless the box that names them on the Files step is cleared.
+A file with no tiers is not read, and the Files step says "This file has no tiers.". A file chosen again under the name of one already chosen takes its place, and where it cannot be read, the earlier one is taken out too.
 **Import** waits while a recording is converted.
 **Next** opens one screen: on the left the tiers, and on the right the **Assistant** box, when an assistant is chosen, above the **Import** card.
 
@@ -2128,9 +2129,9 @@ While the pattern has tiers unassigned, it sets exactly those tiers to **Leave o
 A tier of the same name and type under the same tiers in another pattern is the same tier, so it is left out there too. No other tier changes.
 The button is off until some tier is assigned to **Sentences**, and a line beside it says so.
 When each tier of the pattern is assigned, the button, such as **Go to pattern 2**, goes to the next pattern with tiers unassigned. With none left, there is no button and the **Import** card is what remains. After the last button the focus goes to **Import** where it is on, else to the pattern's tab.
-A drawing shows one file of its pattern, picked by name in the **File** menu: the tier names down the side, indented under their parent tiers, and the annotations of one sentence in their order. The arrows step through the sentences. Before a tier is assigned to **Sentences**, the file's top tiers give the sentences drawn.
+A drawing shows one file of its pattern, picked by name in the **File** menu: the tier names down the side, indented under their parent tiers, and the annotations of one sentence in their order. It opens on the file's first sentence, and the arrows step through the sentences the import makes, a blank one made of its words among them. Before a tier is assigned to **Sentences**, the file's top tiers give the sentences drawn.
 A value the import does not take is gray, and dashed where it is lost. Pointing at it shows at once its first 80 characters and why, such as "Not imported: not inside any word."
-A blank value is gray too, and says "Blank. Not imported." A value not inside any word because the word drawn over it is blank names that word's tier, such as "Not imported: the word here is blank (WORD).", and likewise for a blank sentence or morpheme. Where the value's tier has a speaker who has words, only that speaker's words count.
+A blank value is gray too, and says "Blank. Not imported." A value not inside any word because the word it is linked under in ELAN is blank names that word's tier, such as "Not imported: the word here is blank (WORD).", and likewise for a blank sentence or morpheme. A value placed by its times names no word.
 A value of a tier unassigned says "Tier unassigned.", and of a tier left out "Tier left out."
 **More information** ends with the line "Gray values are not imported."
 
@@ -2140,7 +2141,7 @@ Tiers of one name and one type under tiers of the same names are one tier, with 
 A tier's type is its ELAN type, such as Symbolic Association, and a top tier has none.
 So `ft` under `tx` and `ft` under `wd` are two tiers with a setting each, and so are an `ft` in Symbolic Association with `tx` and an `ft` Included In `tx`.
 The tiers of each speaker under the tiers of each speaker, such as `ft@Ana` under `tx@Ana` and `ft@Ben` under `tx@Ben`, are one tier.
-Where a file has several tiers that are one tier, such as one for each speaker, the first carries the menu and the others show its setting.
+Where a file has several tiers that are one tier, such as one for each speaker, each line carries the same one menu.
 
 Each tier's line also shows its speaker, small and quiet beside the menu, such as "Ana", or "Speaker" for none, wherever a speaker counts: on a tier set to **Sentences**, **Words** or **Morphemes**, or to a field of a sentence, word or morpheme. A tier set to **Document Field**, left out or unassigned shows none.
 Pressing it opens a box, named "Speaker of tx@Ana", that changes it. **Enter** or **Esc** closes it.
@@ -2148,14 +2149,14 @@ The speaker starts as the file says: the part of the tier's name after its last 
 A speaker typed holds for the tier of that name in every file that has it. A box left empty means no speaker, and two tiers given the same speaker are that one speaker.
 The speaker of a tier assigned to **Sentences** is stored on its sentences and listed on the **Import** card, such as "speakers: Ana, Ben". A tier placed by its times goes on its speaker's sentences, words or morphemes, by the rules below, so a word tier with no speaker, such as `words` beside `tx@Ana` and `tx@Ben`, can be given the speaker Ana to put its words on Ana's sentences. A value linked to its sentence in ELAN follows the link, whatever its speaker.
 Renaming the speaker of a tier does not rename it on the tiers placed beside it by their times: a word tier `words@Ana` stays Ana's until its box says the same new name.
-The speakers as assigned also choose the sentence a drawing opens on, and the speaker of each recording mixed from several, who is the speaker whose name is the recording's file name.
+The speakers as assigned also choose the speaker of each recording mixed from several, who is the speaker whose name is the recording's file name.
 **More information** has one line on the speaker.
 Elsewhere on the screen, such as in **In Plaid**, the chat and **Changes on import**, a tier is named by its name, and where two tiers of one name are in the same list, by its name and the tier above it, such as "ft under tx".
 A tier wholly imported, left out or unassigned shows its menu alone.
 Where some values of a tier are not imported, are joined with others into one field, or are sentences rebuilt from their words, a small button under the menu says how many, summed over all the files, such as "3 not imported", "4 joined" or "2 rebuilt from words".
 A tier assigned to import whose values in the file shown are all blank has the button too, such as "12 blank".
 It opens in place the full count, one line each: the totals, such as "40 imported, 3 not imported", then one sentence for each reason, such as "3 values are not inside any sentence.", with **Show one** beside it and, where several files are imported together, the files that have it, such as "In 2 files: a.eaf, b.eaf" (five names at most, then how many more), then how many values are blank, such as "7 values are blank.", then the values joined, such as "4 values are joined into 2 fields, two or more to a word.", and the sentences rebuilt from their words, such as "2 sentences are rebuilt from their words, with the typed lines kept in a sentence field." It closes again the same way.
-**Show one** beside a reason opens the pattern of the first such value and draws its file and sentence, with that value outlined.
+**Show one** beside a reason opens the pattern of the first such value and draws its file and sentence, with that value outlined. A value in no sentence drawn is named in a line under the drawing's header, such as "“zz” (note, a.eaf) is in no sentence shown here."
 
 Under each drawing, **In Plaid** shows the same sentence of the same file as Plaid will show it with the settings on screen, and changes at once with every setting. Its triangle, **Hide preview**, folds it to its title line.
 
@@ -2227,22 +2228,25 @@ A project made a moment ago has no assistant at first. While none is found, **Fi
 With an assistant chosen, **Next** shows a waiting view while the assistant reads the files: the number of files, the line "The assistant is inspecting your files and assigning each tier to a destination in Plaid. You will review its assignments next.", how far its turn is, and **Stop**, which ends the read and sets nothing.
 Each **Next** with an assistant chosen and there starts afresh, after **Back** too, with the same files or others: the box is emptied, each setting the assistant made is dropped, and the assistant reads the files again. A setting you made stays while its tier is in the files.
 With **None** chosen, or the assistant chosen no longer there, **Next** keeps every setting, the assistant's too, while its tier is in the files.
-The assistant is asked once for the whole batch, tier by tier, and once more for the tiers its answer left unassigned.
+The assistant is asked once for the whole batch, tier by tier, and once more for the tiers its answer left unassigned. Where that second request fails, the message says how many tiers are left, such as "1 tier assigned, 3 tiers unassigned.", with **Retry**.
+An answer that is not in the form asked for sets nothing and says "No answer (unreadable answer)." with **Retry**.
+Where the files have too many tiers for one request, the assistant is not asked, and the box says "Too many tiers for the assistant. Assign them here."
+No turn starts while the import runs or after it.
 It sets tiers directly. A setting it made carries the assistant's mark, named "Assigned by assistant", until you change it. A setting you made stays as you made it: the assistant never changes it, and such an answer is counted, such as "1 kept as you assigned it".
-An answer giving **Glosses** or **Morpheme Type** to a second tier of a pattern is not applied for that tier, which stays unassigned, and the message counts it as not assigned, such as "ps: not assigned, ge is already assigned to Glosses".
+An answer giving **Glosses** or **Morpheme Type** to a second tier of a pattern is not applied for that tier, which stays unassigned, and the message counts it as not assigned, such as "ps: not assigned, ge is already assigned to Glosses". An answer moving **Glosses** from one tier to another is applied whole, whatever order it lists them in. A tier the answer names that is not in the files is counted, such as "1 tier not found", and a field name or speaker over 60 characters leaves that tier as it was, such as "ft: not assigned, a name is longer than 60 characters".
 Each answer is one message in the box, which never changes afterwards, such as "3 tiers assigned, 1 kept as you assigned it." Its triangle opens its settings, one a line.
 A reply typed in the box goes to the assistant, which answers with the settings as they stand. Meanwhile the settings cannot be changed.
 The assistant does not change the files' contents.
 Anything in need of cleaning in its view, such as pause marks standing as words, is listed under **To clean up** when the import is complete, and **Clean up** opens the project's **Assistant** tab with a first message naming it.
-The assistant is sent each tier's name, the names of the tiers above it, its type, its number of annotations and files, a few of its values, its current setting or none, the speaker of each of its tiers, what the import does with it now, and the project's field names.
-It may set the speaker of a tier as well, by the same rule: never of a tier you set, a speaker you typed making the tier's setting yours. Its message lists each speaker it set, such as "words: speaker Ana".
+The assistant is sent each tier's name, the names of the tiers above it, its type, its number of annotations and files, a few of its values, its current setting or none, the speaker of each of its tiers, what the import does with it now, which tiers are found together in a file, and the project's field names.
+It may set the speaker of a tier as well, by the same rule: never of a tier you set, a speaker you typed making the tier's setting yours, and never of a tier set to **Document Field** or **Leave out**. Its message lists each speaker it set, such as "words: speaker Ana".
 
 An annotation that ends before or where it starts, or starts before 0, is read without its time, and the import says so.
 
 Each import is one request, or a few past the server's request size, and a request that fails writes nothing.
 If a request fails, the card names the documents written before it, and **Retry import** makes the rest.
 Leaving before **Import** keeps the project the import created, empty.
-The browser's Back goes from the drawings to the Files step with the files still chosen, and Forward comes back as **Next** does. The browser's Back while the assistant reads stops its turn, as **Stop** does. A reload or a new tab starts the import over with no files, and the browser asks before a reload loses files chosen and not imported. A link that leaves the import, such as the breadcrumb, asks first too.
+The browser's Back goes from the drawings to the Files step with the files still chosen, and Forward comes back as **Next** does. The browser's Back while the assistant reads stops its turn, as **Stop** does. A reload or a new tab starts the import over with no files, and the browser asks before a reload loses files chosen and not imported. A link that leaves the import, such as the breadcrumb, asks first too, and so does the browser's Back or Forward to another page.
 
 [[_importing_from_praat]]
 === Importing from Praat
@@ -3518,7 +3522,8 @@ Which members' work is reviewed is not carried, since it names people.
 
 **ELAN, Praat and subtitles into an existing project.**
 The documents a failed run finished stay.
-**Retry import** with the same choices leaves them as they are, counted as already imported, and makes the rest.
+**Retry import** with the same choices leaves them as they are, counted as already imported, and makes the rest. A file chosen again, also under the same name, is made again.
+When the import is complete, the changes on import are said again, with any the run found itself, such as segments the project could not keep.
 
 **Unfinished imports.**
 

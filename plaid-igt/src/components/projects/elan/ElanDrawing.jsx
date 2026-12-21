@@ -3,12 +3,13 @@
 // the file shown, a tier a line in the file's tree, each annotation marked
 // from its own outcome (import/elan/outcomes.js). A value not imported is
 // gray, why in a tooltip shown at once on hover, under the value's first 80
-// characters (shortValue): a blank one says so, and
-// one not inside any unit because the unit drawn over it is blank names
-// that blank unit (blankOver, a lookup among the boxes drawn). At the end of each tier's line, the
-// setting of the tier (ElanSetting.jsx), by its key (settings.js tierKeys),
-// the one setting every drawing that has the tier shows. Tiers the presets left out and nobody set fold into
-// one line at the bottom, which opens them in place.
+// characters (shortValue): a blank one says so, and one not inside any unit
+// because the unit it is linked under in ELAN is blank names that blank unit
+// (blankOver, the links outcomes.js follows). At the end of each tier's
+// line, the setting of the tier (ElanSetting.jsx), by its key (settings.js
+// tierKeys), the one setting every drawing that has the tier shows, on each
+// line of the key. Tiers the presets left out and nobody set fold into one
+// line at the bottom, which opens them in place.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -33,7 +34,7 @@ import {
 } from '@/import/elan/settings';
 import { LOST } from '@/import/elan/outcomes';
 import { byCodePoint } from '@/view/order';
-import { becomesLabel, fieldsFor } from './becomesLabels.js';
+import { fieldsFor } from './becomesLabels.js';
 import { SettingControl, SettingLine, SpeakerBox } from './ElanSetting.jsx';
 import { shortValue, valueTip } from './importSentences.js';
 import { useHostWords } from './hostWords.js';
@@ -47,50 +48,36 @@ const hasText = (files, key) =>
     ),
   );
 
-// The setting whose values are the units of each level.
-const UNIT_SETTING = Object.freeze({
-  sentence: BECOMES.SENTENCES,
-  word: BECOMES.WORDS,
-  morpheme: BECOMES.MORPHEMES,
+// The level of the units each setting makes.
+const UNIT_LEVEL = Object.freeze({
+  [BECOMES.SENTENCES]: 'sentence',
+  [BECOMES.WORDS]: 'word',
+  [BECOMES.MORPHEMES]: 'morpheme',
 });
 
 /**
- * The blank unit drawn over `box` (a box of `stretch` on the tier `of`, not
- * inside any unit of `level`), `{level, tier}`: a box of a tier set to that
- * level whose span holds the middle of `box` and whose outcome is blank.
- * Where `of` has a speaker as assigned (`speakers`, settings.js
- * speakersOf) who has tiers of that level, only that speaker's count, as
- * placement reads it (rule P).
- * Where that box is itself not inside any unit, the same one level up.
- * Null where the drawing shows none. A lookup among the boxes drawn,
- * nothing decided.
+ * The blank unit the annotation `id`, not inside any unit of `level`, is
+ * linked under in ELAN, `{level, tier}`: climbing its links, the first
+ * annotation of a tier set to a unit, where it is of `level` and blank.
+ * Where that one is itself not inside any unit, the same from it, one level
+ * up. Null where the links meet no unit of `level` (a value placed by its
+ * times) or one imported. The rule outcomes.js decides by, read again for the
+ * tip: nothing decided here.
  */
-const blankOver = (file, stretch, settings, outcomes, speakers, box, of, level, depth = 0) => {
-  const setting = UNIT_SETTING[level];
-  if (!setting || depth > 2) return null;
-  const mid = (box.from + box.to) / 2;
-  const units = file.tiers.filter((x) => settings.get(tierKey(file, x))?.becomes === setting);
-  const own = speakers.get(of) ?? '';
-  const mine = own && units.some((x) => speakers.get(x) === own);
-  for (const tier of units) {
-    if (mine && speakers.get(tier) !== own) continue;
-    for (const b of stretch.tiers[tier.id] ?? []) {
-      if (b.id === box.id || b.from > mid || b.to < mid) continue;
-      const o = outcomes.get(b.id);
-      if (o?.why === 'empty') return { level, tier: tier.id };
-      if (o?.why === 'noUnit')
-        return blankOver(
-          file,
-          stretch,
-          settings,
-          outcomes,
-          speakers,
-          b,
-          tier,
-          KIND[setting].needs,
-          depth + 1,
-        );
-    }
+const blankOver = (file, annotations, settings, outcomes, id, level) => {
+  let a = annotations.byId.get(id);
+  for (let depth = 0; a?.ref && depth < 50; depth += 1) {
+    a = annotations.byId.get(a.ref);
+    const tier = a && annotations.tierOf.get(a.id);
+    if (!tier) return null;
+    const setting = settings.get(tierKey(file, tier));
+    const unit = UNIT_LEVEL[setting?.becomes];
+    if (!unit) continue;
+    if (unit !== level) return null;
+    const why = outcomes.get(a.id)?.why;
+    if (why === 'empty') return { level, tier: tier.id };
+    if (why !== 'noUnit') return null;
+    level = KIND[setting.becomes].needs;
   }
   return null;
 };
@@ -131,9 +118,11 @@ const treeOf = (file, hidden = () => false) => {
     kids.set(p, [...(kids.get(p) ?? []), x]);
   }
   const out = [];
+  const seen = new Set();
   const walk = (p, depth) => {
     for (const x of kids.get(p) ?? []) {
-      if (out.some((y) => y.tier === x)) continue;
+      if (seen.has(x)) continue;
+      seen.add(x);
       if (hidden(x)) {
         out.push({ tier: x, hidden: true });
         walk(x.id, depth);
@@ -167,6 +156,8 @@ const treeOf = (file, hidden = () => false) => {
  * @param closed  the settings closed to each tier, by key (closedChoices)
  * @param onSpeaker  `(key, id, speaker)`, a person's speaker for the tier
  *   `id` of the tier `key` (useElanImport setSpeaker)
+ * @param missing  a line under the header saying the value Show one points
+ *   at is in no sentence drawn, or null
  */
 export const ElanDrawing = ({
   count = 1,
@@ -191,6 +182,7 @@ export const ElanDrawing = ({
   onShow,
   onFile,
   onIndex,
+  missing = null,
 }) => {
   const [unfolded, setUnfolded] = useState(false);
   const words = useHostWords();
@@ -215,11 +207,24 @@ export const ElanDrawing = ({
     folded.some((key) => !hasText(files, key)) ? t('empty') : null,
     folded.some((key) => hasText(files, key)) ? t('parent tier left out') : null,
   ].filter(Boolean);
-  // Whether every value of a tier, by its key, in the file shown is blank.
-  const allBlank = (key) => {
-    const own = [...outcomes.values()].filter((o) => o.key === key);
-    return own.length > 0 && own.every((o) => o.why === 'empty');
-  };
+  // The tier keys every value of which, in the file shown, is blank.
+  const allBlank = useMemo(() => {
+    const blank = new Map();
+    for (const o of outcomes.values())
+      blank.set(o.key, (blank.get(o.key) ?? true) && o.why === 'empty');
+    return new Set([...blank].filter(([, all]) => all).map(([key]) => key));
+  }, [outcomes]);
+  // Each annotation of the file shown by its id, and its tier.
+  const annotations = useMemo(() => {
+    const byId = new Map();
+    const tierOf = new Map();
+    for (const x of file?.tiers ?? [])
+      for (const a of x.annotations) {
+        byId.set(a.id, a);
+        tierOf.set(a.id, x);
+      }
+    return { byId, tierOf };
+  }, [file]);
   // The first line of each tier key holds its setting.
   const first = new Set();
   const names = useMemo(() => [...files.map((f) => f.fileName)].sort(byCodePoint), [files]);
@@ -307,6 +312,11 @@ export const ElanDrawing = ({
             </Button>
           </span>
         </div>
+        {missing && (
+          <p className="border-b border-[#c9c9c9] px-2 py-1 text-[#555]" data-missing>
+            {missing}
+          </p>
+        )}
         <div
           ref={scroller}
           className="overflow-x-auto"
@@ -381,7 +391,7 @@ export const ElanDrawing = ({
                       // Why, by the level the tier's setting needs.
                       const blank =
                         o.why === 'noUnit'
-                          ? blankOver(file, stretch, settings, outcomes, speakers, a, tier, level)
+                          ? blankOver(file, annotations, settings, outcomes, a.id, level)
                           : null;
                       return (
                         <Tooltip key={a.id}>
@@ -423,22 +433,29 @@ export const ElanDrawing = ({
                         <SettingLine
                           setting={s}
                           c={counts?.get(key) ?? null}
-                          allBlank={allBlank(key)}
+                          allBlank={allBlank.has(key)}
                           total={total}
                           busy={busy}
                           onShow={onShow}
                         />
                       </>
                     ) : (
-                      // A second tier of the key, another speaker's: its
-                      // setting is the line above's, its speaker its own.
-                      <span className="flex min-w-0 flex-wrap items-center gap-1">
-                        <span className="min-w-0 max-w-[calc(100%-1.25rem)] flex-1 basis-[8.5rem] truncate px-1 py-1 text-[11px] text-muted-foreground">
-                          {s ? becomesLabel(s.becomes) : t('Unassigned')}
-                        </span>
-                        <span className="w-3.5 shrink-0" />
-                        {speakerBox(tier, s)}
-                      </span>
+                      // A second tier of the key, another speaker's: the same
+                      // one setting as the line above's, its speaker its own.
+                      <SettingControl
+                        tierKey={key}
+                        label={labels.get(key) ?? key}
+                        setting={s}
+                        by={by.get(key)}
+                        fields={fieldsFor(s, options)}
+                        disabled={disabled}
+                        onSet={onSet}
+                        closed={closed?.get(key)}
+                        labelOf={(k) => labels.get(k) ?? k}
+                        speaker={speakerBox(tier, s)}
+                        keepsLine={!!counts?.get(key)?.fromWords}
+                        lineField={baseOf(tierName(tier).name)}
+                      />
                     )}
                   </div>
                 </div>

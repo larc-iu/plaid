@@ -24,12 +24,10 @@ import { TYPE } from '@ui/lib/typeScale.js';
 import { t } from '@ui/lib/i18n.js';
 import { BECOMES, closedChoices, keyGroups, tierKeys } from '@/import/elan/settings';
 import { namedFiles } from '@/import/elan/counts';
-import { sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { elanCounts } from '@/import/elan/preview.js';
 import { ElanStructure } from './ElanStructure.jsx';
 import { screenReady } from './screenState.js';
 import { BECOMES_GROUPS, becomesHelp, becomesLabel } from './becomesLabels.js';
-import { annotationOf, sentenceTiersOf } from './drawnFile.js';
 import { tierLabels } from './tierLabels.js';
 import { ChangesOnImport } from './ElanChanges.jsx';
 import { CARD } from './screenState.js';
@@ -157,24 +155,12 @@ export const ElanScreen = ({
     : null;
   useEffect(() => setPreviewFiles(shownFile ? [shownFile] : []), [shownFile, setPreviewFiles]);
 
-  // Show one: the file and stretch of an outcome in its structure's
-  // drawing, the value marked.
+  // Show one: the file of an outcome in its structure's drawing, which opens
+  // the sentence that shows the value, marked (ElanStructure).
   const showOutcome = (o) => {
     const i = structures.findIndex((st) => st.files.some((x) => x.fileName === o.file));
     if (i < 0) return;
-    const f = structures[i].files.find((x) => x.fileName === o.file);
-    const list = sentencesOf(f, sentenceTiersOf(f, tbl.settings));
-    let k = list.findIndex((s) =>
-      (stretchOf(f, s).tiers[o.tier] ?? []).some((x) => x.id === o.ann),
-    );
-    if (k < 0) {
-      const a = annotationOf(f, o.ann);
-      k = 0;
-      list.forEach((s, j) => {
-        if (a?.beginMs != null && s.begin != null && s.begin <= a.beginMs) k = j;
-      });
-    }
-    setView(structures[i].key, { file: o.file, index: k, mark: o.ann });
+    setView(structures[i].key, { file: o.file, index: null, mark: o.ann, tier: o.tier });
     if (i !== shown) setTab(String(i + 1));
     else
       tableRef.current

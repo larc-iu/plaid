@@ -249,6 +249,135 @@ const EMPTY_EAF = `<?xml version="1.0" encoding="UTF-8"?>
 <ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
 <HEADER TIME_UNITS="milliseconds"/><TIME_ORDER/></ANNOTATION_DOCUMENT>`;
 
+// A file of timed tiers, each `[id, [[annotation id, begin, end, value]], parent]`,
+// with `assoc` tiers of `[id, [[annotation id, of, value]], parent]`.
+const timedEaf = (tiers) => {
+  const times = [
+    ...new Set(
+      tiers.flatMap(([, anns, , kind]) => (kind ? [] : anns.flatMap(([, a, b]) => [a, b]))),
+    ),
+  ];
+  const slot = (ms) => `s${times.indexOf(ms)}`;
+  const body = tiers
+    .map(([id, anns, parent, kind]) =>
+      kind
+        ? `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="${parent}">${anns
+            .map(
+              ([aid, of, v]) =>
+                `<ANNOTATION><REF_ANNOTATION ANNOTATION_ID="${aid}" ANNOTATION_REF="${of}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION>`,
+            )
+            .join('')}</TIER>`
+        : `<TIER TIER_ID="${id}" LINGUISTIC_TYPE_REF="utt">${anns
+            .map(
+              ([aid, a, b, v]) =>
+                `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${aid}" TIME_SLOT_REF1="${slot(a)}" TIME_SLOT_REF2="${slot(b)}"><ANNOTATION_VALUE>${v}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`,
+            )
+            .join('')}</TIER>`,
+    )
+    .join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${times.map((ms, i) => `<TIME_SLOT TIME_SLOT_ID="s${i}" TIME_VALUE="${ms}"/>`).join('')}</TIME_ORDER>
+${body}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`;
+};
+const stepper = () =>
+  [...view.container.querySelectorAll('span')].find((x) =>
+    /^Sentence \d+ of \d+$/.test(x.textContent),
+  )?.textContent ?? null;
+
+describe('the drawing', () => {
+  it('opens on the first sentence, never one it picks (H20)', async () => {
+    const file = timedEaf([
+      [
+        'tx',
+        [
+          ['a1', 0, 1000, 'uno'],
+          ['a2', 1000, 2000, 'dos tres cuatro'],
+        ],
+      ],
+    ]);
+    await open([new File([file], 'a.eaf')], { pick: { tx: 'sentences' } });
+    expect(stepper()).toBe('Sentence 1 of 2');
+    expect(preview().textContent).toContain('uno');
+  });
+
+  it('steps through the sentences the build imports, a blank one made of words too (M5)', async () => {
+    // The verifier's repro A: a blank sentence with a word of a top tier
+    // under it is imported. Repro B: a blank one with a translation only is
+    // not.
+    const file = timedEaf([
+      [
+        'S',
+        [
+          ['s1', 0, 1000, ''],
+          ['s2', 1000, 2000, ''],
+          ['s3', 2000, 3000, 'tres'],
+        ],
+      ],
+      [
+        'W',
+        [
+          ['w1', 0, 1000, 'hello'],
+          ['w3', 2000, 3000, 'tres'],
+        ],
+      ],
+      ['ft', [['f2', 's2', 'a translation']], 'S', 'assoc'],
+    ]);
+    await open([new File([file], 'a.eaf')], { pick: { S: 'sentences', W: 'words' } });
+    await wait(() => stepper() === 'Sentence 1 of 2');
+    expect(stepper()).toBe('Sentence 1 of 2');
+    expect(preview().textContent).toContain('hello');
+  });
+
+  it('says a value Show one points at that no sentence shows, never opening another (M7)', async () => {
+    const file = timedEaf([
+      [
+        'tx',
+        [
+          ['a1', 0, 1000, 'uno'],
+          ['a2', 1000, 2000, 'dos'],
+        ],
+      ],
+      ['note', [['n1', 5000, 6000, 'zz']]],
+    ]);
+    await open([new File([file], 'a.eaf')], { pick: { tx: 'sentences', note: 'onSentence' } });
+    await click(rowOf('note').querySelector('[data-row-marker]'));
+    const show = [...rowOf('note').querySelectorAll('button')].find(
+      (b) => b.textContent === 'Show one',
+    );
+    await click(show);
+    expect(view.container.querySelector('[data-missing]').textContent).toBe(
+      '“zz” (note, a.eaf) is in no sentence shown here.',
+    );
+    expect(view.container.querySelector('[data-annotation][data-marked]')).toBeNull();
+  });
+
+  it('has the menu on each line of a tier of several speakers (L1)', async () => {
+    const file = timedEaf([
+      ['tx@Ana', [['a1', 0, 1000, 'uno']]],
+      ['tx@Ben', [['b1', 1000, 2000, 'dos']]],
+    ]);
+    await open([new File([file], 'a.eaf')], { pick: {} });
+    const menus = () =>
+      ['tx@Ana', 'tx@Ben'].map((id) =>
+        view.container.querySelector(`[data-drawn-tier="${id}"] select[data-becomes]`),
+      );
+    expect(menus().every(Boolean)).toBe(true);
+    await onSelect(menus()[1], 'sentences');
+    expect(menus().map((m) => m.value)).toEqual(['sentences', 'sentences']);
+  });
+
+  it('shows a sentence’s text where it has no words (M38)', async () => {
+    const file = timedEaf([['tx', [['a1', 0, 1000, '... ¿?']]]]);
+    await open([new File([file], 'a.eaf')], { pick: { tx: 'sentences' } });
+    expect(preview().textContent).toContain('... ¿?');
+  });
+});
+
 describe('the files read', () => {
   it('does not read a file with no tiers, which would leave nothing to assign (H15)', async () => {
     await open([new File([eaf()], 'a.eaf'), new File([EMPTY_EAF], 'empty.eaf')]);
@@ -471,7 +600,7 @@ describe('the ELAN import', () => {
     expect(await hover(boxOf('ft'))).toBe('hello my friendsTier left out.');
   });
 
-  it('names a blank word over a gray value only where it is of the value’s speaker as assigned (LOW-6)', async () => {
+  it('names no blank word over a value placed by its times, which the links do not reach (M6)', async () => {
     // Ana and Ben speak at once. Ana's word there is blank, Ben's only word
     // is later, and gl@Ben, a word field, has a value over Ana's blank word.
     const al = (id, a, b, v) =>
@@ -506,10 +635,11 @@ describe('the ELAN import', () => {
       return said;
     };
     expect(await tip()).toBe('gxNot imported: not inside any word.');
-    // gl@Ben given Ana as its speaker: Ana's blank word is named.
+    // gl@Ben given Ana as its speaker: Ana's blank word is drawn over it, but
+    // the value is placed by its times, so the tip names no word.
     await setSpeaker('gl@Ben', 'Ana');
     await wait(() => !!speakerBox('gl@Ben'));
-    expect(await tip()).toBe('gxNot imported: the word here is blank (wd@Ana).');
+    expect(await tip()).toBe('gxNot imported: not inside any word.');
   });
 
   it('shows at most the first 80 characters of a value in its tooltip and title (LOW-5)', async () => {
