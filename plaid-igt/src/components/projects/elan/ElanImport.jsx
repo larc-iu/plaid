@@ -350,7 +350,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               {t('No files chosen. Files are not kept after a reload.')}
             </p>
           )}
-          {tbl.files.length ? (
+          {/* Recordings chosen alone are listed too (L12). */}
+          {tbl.files.length || tbl.mediaFiles.length ? (
             <ElanFiles
               plain
               files={tbl.files}

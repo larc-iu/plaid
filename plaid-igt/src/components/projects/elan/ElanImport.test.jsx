@@ -1546,6 +1546,14 @@ describe('leaving the import', () => {
 });
 
 describe('the Files step', () => {
+  it('lists recordings chosen with no annotation file, Next off (L12)', async () => {
+    await open([new File(['RIFF'], 'session.wav', { type: 'audio/wav' })], { atFiles: true });
+    expect(text()).toContain('session.wav');
+    expect(text()).toContain('no annotation file names this recording');
+    expect(text()).not.toContain('Drop all your annotation files');
+    expect(button('Next').disabled).toBe(true);
+  });
+
   it('offers the Media file box where a file names a recording not chosen (M31)', async () => {
     const named = eaf().replace(
       '<HEADER TIME_UNITS="milliseconds"/>',
