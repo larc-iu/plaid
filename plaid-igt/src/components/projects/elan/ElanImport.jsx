@@ -28,6 +28,7 @@ import { useServerLimits } from '@/hooks/useServerLimits';
 import { FileDropZone } from '../ImportPanels.jsx';
 import { ElanFiles } from './ElanFiles.jsx';
 import { ElanStructure } from './ElanStructure.jsx';
+import { BECOMES_GROUPS, becomesHelp, becomesLabel } from './becomesLabels.js';
 import { annotationOf, sentenceTiersOf } from './drawnFile.js';
 import { UnreadFiles } from './UnreadFiles.jsx';
 import { useElanImport } from './useElanImport';
@@ -49,6 +50,32 @@ const CARD = 'rounded-lg border bg-card p-4';
 /** The keys of structure `st` with no setting in `settings`. */
 const unsetKeys = (st, settings) =>
   new Set(st.files.flatMap((f) => [...tierKeys(f).values()].filter((k) => !settings.has(k))));
+
+/** More information: each setting of the menu, by its heading, with one line. */
+const ChoicesHelp = () => (
+  <details className="-mt-2 text-xs" data-choices-help>
+    <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">
+      {t('More information')}
+    </summary>
+    <div className="mt-2 flex flex-col gap-2 rounded-md border bg-muted/30 px-3 py-2">
+      {[...BECOMES_GROUPS.map((g) => [t(g.label), g.choices]), [null, [BECOMES.OUT]]].map(
+        ([heading, choices]) => (
+          <section key={heading ?? 'out'} aria-label={heading ?? undefined}>
+            {heading && <h3 className="mb-0.5 font-semibold">{heading}</h3>}
+            <dl className="grid grid-cols-[minmax(8rem,max-content)_1fr] gap-x-3 gap-y-0.5">
+              {choices.map((b) => (
+                <div key={b} className="contents" data-choice-help={b}>
+                  <dt className="font-medium">{becomesLabel(b)}</dt>
+                  <dd className="text-muted-foreground">{becomesHelp(b)}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ),
+      )}
+    </div>
+  </details>
+);
 
 const NO_VIEW = Object.freeze({ file: null, index: null, mark: null });
 
@@ -631,6 +658,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                   )
                 : t('Assign every tier to a destination in Plaid.')}
             </p>
+            <ChoicesHelp />
             {structures.length > 1 ? (
               <Tabs value={tab} onValueChange={setTab}>
                 <TabsList aria-label={t('Patterns')}>

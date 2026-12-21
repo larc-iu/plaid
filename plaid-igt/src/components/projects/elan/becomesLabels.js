@@ -29,6 +29,27 @@ const BECOMES_LABEL = Object.freeze(Object.fromEntries([...STRUCTURE, ...FIELDS]
 export const becomesLabel = (becomes) =>
   becomes === BECOMES.OUT ? tc('tier', 'Leave out') : t(BECOMES_LABEL[becomes]);
 
+// One line on each setting, for More information.
+const BECOMES_HELP = Object.freeze({
+  [BECOMES.SENTENCES]: msg('Each value is a sentence.'),
+  [BECOMES.WORDS]: msg('Each value is a word of a sentence.'),
+  [BECOMES.MORPHEMES]: msg('Each value is a part of a word.'),
+  [BECOMES.ON_DOCUMENT]: msg('One value for the whole file, such as its language.'),
+  [BECOMES.ON_SENTENCE]: msg('A label on each sentence, such as a translation.'),
+  [BECOMES.ON_WORD]: msg('A label on each word, such as a part of speech.'),
+  [BECOMES.SPELLING]: msg('Another spelling of each word.'),
+  [BECOMES.ON_MORPHEME]: msg('A label on each morpheme.'),
+  [BECOMES.GLOSSES]: msg('The gloss of each morpheme. One tier per pattern.'),
+  [BECOMES.MORPH_TYPE]: msg('Prefix, stem, suffix and so on. One tier per pattern.'),
+  [BECOMES.ENTRY]: msg(
+    'A label kept once on the word’s vocabulary entry and shown on every morpheme linked to it.',
+  ),
+  [BECOMES.OUT]: msg('Not imported.'),
+});
+
+/** A setting's line for More information, in the interface's language. */
+export const becomesHelp = (becomes) => t(BECOMES_HELP[becomes]);
+
 /** The menu's headings, each a message and its settings in order. Leave out follows them. */
 export const BECOMES_GROUPS = Object.freeze([
   { label: msg('Structure'), choices: STRUCTURE.map(([b]) => b) },

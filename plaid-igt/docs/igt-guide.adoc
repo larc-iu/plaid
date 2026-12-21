@@ -2121,6 +2121,7 @@ The files' header properties, such as an author or a font setting, become docume
 **Next** opens one screen: on the left **In ELAN**, and on the right the **Assistant** box, when an assistant is chosen, above the **Import** card.
 
 **In ELAN** draws the files as ELAN shows them, grouped by tier pattern, with the line "Files have been grouped by tier pattern. Review each tier pattern and assign every tier to a destination in Plaid." Files of one pattern alone show "Assign every tier to a destination in Plaid." instead.
+Under it, **More information** opens a list of the settings under their two headings, one line each, such as "Sentence Field: A label on each sentence, such as a translation."
 Files have one tier pattern when they have the same tiers, of the same types, under the same parent tiers. Each pattern has a tab, the pattern of the most files first, such as **Pattern 1** with "12 files" and "3 unassigned", or **Done** once each of its tiers is assigned. The screen opens on the first pattern with tiers unassigned. The tab is in the page's address, so a link opens the same pattern. Files of one pattern alone show its drawing with no tabs.
 A button at the foot of each pattern leads on.
 While the pattern has tiers unassigned, it sets exactly those tiers to **Leave out** and goes to the next pattern with tiers unassigned, such as **Leave out 3 unassigned, go to pattern 2**, or with no other pattern left, only leaves them out, such as **Leave out 3 unassigned**.

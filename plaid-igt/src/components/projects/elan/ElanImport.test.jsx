@@ -315,6 +315,29 @@ describe('the ELAN import', () => {
     expect(line.querySelector('[data-row-detail]')).toBeNull();
   });
 
+  it('explains every menu choice under More information, folded at first', async () => {
+    await open();
+    const help = view.container.querySelector('[data-choices-help]');
+    expect(help.tagName).toBe('DETAILS');
+    expect(help.open).toBe(false);
+    expect(help.querySelector('summary').textContent).toBe('More information');
+    const explained = [...help.querySelectorAll('[data-choice-help]')].map((d) => [
+      d.dataset.choiceHelp,
+      d.querySelector('dt').textContent,
+      d.querySelector('dd').textContent,
+    ]);
+    const menu = [...becomes('ft').options].filter((o) => o.value !== '');
+    // Every choice of the menu, in its order and with its words, has a line.
+    expect(explained.map(([b, label]) => [b, label])).toEqual(
+      menu.map((o) => [o.value, o.textContent]),
+    );
+    for (const [, , line] of explained) expect(line).toMatch(/\S/);
+    expect([...help.querySelectorAll('h3')].map((h) => h.textContent)).toEqual([
+      'Structure',
+      'Fields',
+    ]);
+  });
+
   it('closes Glosses and Morpheme Type to the other tiers of the pattern of the tier that has one, saying why', async () => {
     await open();
     await onSelect(becomes('ge'), 'glosses');
