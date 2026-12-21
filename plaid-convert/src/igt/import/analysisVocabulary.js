@@ -110,15 +110,14 @@ export function vocabularyTarget(project) {
 }
 
 /**
- * The entry fields of the vocabulary an import fills (vocabularyTarget's,
- * else a new one's as it is seeded), by key: the names a field kept once per
+ * The entry fields of the vocabulary an import fills (`target`, by default
+ * vocabularyTarget's, else a new one's as it is seeded), by key: the names a field kept once per
  * vocabulary entry may take to fill that field, such as the standard `pos`.
  * The gloss and the morpheme type are filled otherwise, and a field of a
  * closed list (the status) takes no tier's values: none of them are among
  * them.
  */
-export function entryFieldNames(project) {
-  const target = vocabularyTarget(project);
+export function entryFieldNames(project, target = vocabularyTarget(project)) {
   const seeded = target ? null : seededVocabConfig();
   const fields = target ? readVocabFields(target.config) : seeded.fields;
   const tagsets = readTagsets(

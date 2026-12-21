@@ -5,7 +5,7 @@
 // the screen and every document Import writes come from the same outcomes
 // (import/elan/outcomes.js, useElanImport).
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Square } from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider.jsx';
@@ -119,12 +119,18 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     // the card and a retry go by the vocabulary as it is.
     again: run.runError,
   });
+  // The names a Vocabulary Field's box offers: the chosen vocabulary's.
+  const target = vocab.target;
+  const shownOptions = useMemo(
+    () => ({ ...options, entryFields: entryFieldNames(project, target) }),
+    [options, project, target],
+  );
   const helper = useElanAssistant({
     client,
     projectId,
     state: () => latest.current,
     apply: tbl.replace,
-    options,
+    options: shownOptions,
     past: at === 'table',
     afresh: tbl.afresh,
     idle: run.status === 'idle',
@@ -459,7 +465,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       {fileInput}
       <ElanScreen
         tbl={tbl}
-        options={options}
+        options={shownOptions}
         editable={editable}
         frozen={frozen}
         title={t('Import')}
