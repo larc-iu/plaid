@@ -190,12 +190,21 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   }, [unsaved]);
   const importPath = useRef(location.pathname);
   importPath.current = location.pathname;
+  // The question closes when the import is gone, such as after a second
+  // Back the browser does not let the page hold (Chrome).
+  const gone = useRef(null);
+  useEffect(() => {
+    const ctl = new AbortController();
+    gone.current = ctl.signal;
+    return () => ctl.abort();
+  }, []);
   const leave = () =>
     confirm({
       title: t('Leave import?'),
       description: t('The files and tier assignments here will be lost.'),
       confirmLabel: t('Leave'),
       destructive: true,
+      signal: gone.current,
     });
   useEffect(() => {
     if (!unsaved) return undefined;

@@ -30,6 +30,9 @@ import { t } from '../../lib/i18n.js';
 //
 // `returnFocus: false` leaves focus where the caller puts it once the dialog
 // closes, rather than sending it back to what had it before.
+//
+// `signal`, an AbortSignal, closes the dialog as a cancel when it aborts, such
+// as when the screen that asked is gone.
 
 const ConfirmContext = createContext(null);
 
@@ -57,17 +60,24 @@ export function ConfirmProvider({ children }) {
     if (resolve) resolve(result);
   }, []);
 
-  const confirm = useCallback((options = {}) => {
-    // A second confirm() while one is open cancels the first (last wins),
-    // so we never strand a promise.
-    if (resolverRef.current) resolverRef.current(false);
-    setOpts({ ...empty(), ...options });
-    setChecked(!!options.checkbox?.defaultChecked);
-    setOpen(true);
-    return new Promise((resolve) => {
-      resolverRef.current = resolve;
-    });
-  }, []);
+  const confirm = useCallback(
+    (options = {}) => {
+      // A second confirm() while one is open cancels the first (last wins),
+      // so we never strand a promise.
+      if (resolverRef.current) resolverRef.current(false);
+      setOpts({ ...empty(), ...options });
+      setChecked(!!options.checkbox?.defaultChecked);
+      setOpen(true);
+      return new Promise((resolve) => {
+        resolverRef.current = resolve;
+        const { signal } = options;
+        const gone = () => resolverRef.current === resolve && settle(false);
+        if (signal?.aborted) gone();
+        else signal?.addEventListener('abort', gone, { once: true });
+      });
+    },
+    [settle],
+  );
 
   return (
     <ConfirmContext.Provider value={confirm}>

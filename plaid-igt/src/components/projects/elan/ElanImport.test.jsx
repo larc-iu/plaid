@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
+import { ConfirmProvider } from '@ui/components/shared/ConfirmProvider.jsx';
 import { serviceCache } from '@ui/components/assistant/jobs.js';
 import { lookAgain } from '@ui/components/assistant/fill.js';
 
@@ -201,11 +202,13 @@ const OPEN_TIP = '[data-value-tip]:not([data-state="closed"])';
 // The files chosen and read, then Next, and the tiers of `pick` set as a
 // person sets them.
 // With `atFiles`, it stops on the files read, before Next.
+// With `confirms`, under the app's ConfirmProvider, with the project's page
+// as a route to leave to.
 const open = async (
   files = [new File([eaf()], 'a.eaf')],
-  { pick = SPINE, atFiles = false } = {},
+  { pick = SPINE, atFiles = false, confirms = false } = {},
 ) => {
-  view = await renderComponent(
+  const routes = (
     <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
       <Routes>
         <Route
@@ -217,9 +220,11 @@ const open = async (
             </>
           }
         />
+        <Route path="/projects/:projectId" element={<p data-project-page />} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  view = await renderComponent(confirms ? <ConfirmProvider>{routes}</ConfirmProvider> : routes);
   await view.step(settle);
   const input = view.container.querySelector('input[type="file"]');
   Object.defineProperty(input, 'files', { value: files, configurable: true });
@@ -1508,6 +1513,35 @@ describe('a tier’s boxes', () => {
     });
     expect(speakerBox('words')).toBeNull();
     expect(document.activeElement).toBe(speakerButton('words'));
+  });
+});
+
+describe('leaving the import', () => {
+  afterEach(() => {
+    delete window.navigation;
+  });
+
+  it('closes the question when the import is left without it, as by a second Back (LOW-1)', async () => {
+    window.navigation = new EventTarget();
+    await open(undefined, { atFiles: true, confirms: true });
+    const back = Object.assign(new Event('navigate', { cancelable: true }), {
+      navigationType: 'traverse',
+      destination: { url: 'http://localhost/projects/p1', key: 'k' },
+    });
+    await view.step(async () => {
+      window.navigation.dispatchEvent(back);
+      await settle();
+    });
+    expect(back.defaultPrevented).toBe(true);
+    expect(document.body.textContent).toContain('Leave import?');
+    // The second Back, which the browser lets through.
+    await view.step(async () => {
+      router.navigate('/projects/p1');
+      await settle();
+    });
+    expect(view.container.querySelector('[data-project-page]')).not.toBeNull();
+    await wait(() => !document.body.textContent.includes('Leave import?'));
+    expect(document.body.textContent).not.toContain('Leave import?');
   });
 });
 
