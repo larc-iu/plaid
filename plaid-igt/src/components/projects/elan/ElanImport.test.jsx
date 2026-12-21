@@ -683,7 +683,7 @@ describe('the ELAN import', () => {
     // gl@Ben given Ana as its speaker: Ana's blank word is drawn over it, but
     // the value is placed by its times, so the tip names no word.
     await setSpeaker('gl@Ben', 'Ana');
-    await wait(() => !!speakerBox('gl@Ben'));
+    expect(speakerOf('gl@Ben')).toBe('Ana');
     expect(await tip()).toBe('gxNot imported: not inside any word.');
   });
 

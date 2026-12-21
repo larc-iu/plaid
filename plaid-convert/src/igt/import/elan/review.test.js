@@ -259,6 +259,24 @@ it('H10 links an unaligned child to the one parent holding its slots', () => {
   expect(of('c1')).toMatchObject({ to: 'word', unit: 'p1' });
 });
 
+it('LOW-6 names the blank word a morpheme is linked under by its slots, as by a reference', () => {
+  const of = fromXml(
+    XML(
+      [0, 500, 750, 1000],
+      `<TIER TIER_ID="S" LINGUISTIC_TYPE_REF="top">${ANN('s1', 0, 3, 'a')}</TIER>
+<TIER TIER_ID="W" LINGUISTIC_TYPE_REF="timesub" PARENT_REF="S">${ANN('w1', 0, 1, 'a')}${ANN('w2', 1, 3, '')}</TIER>
+<TIER TIER_ID="M" LINGUISTIC_TYPE_REF="timesub" PARENT_REF="W">${ANN('m1', 1, 2, 'x')}${ANN('m2', 2, 3, 'y')}</TIER>
+<TIER TIER_ID="G" LINGUISTIC_TYPE_REF="top">${ANN('g1', 1, 2, 'X')}</TIER>`,
+    ),
+    { S: B.SENTENCES, W: B.WORDS, M: B.MORPHEMES, G: B.GLOSSES },
+  );
+  expect(of('w2')).toMatchObject({ why: 'empty' });
+  expect(of('m1')).toMatchObject({ why: 'noUnit', blank: { level: 'word', tier: 'W' } });
+  // Placed by its times, not by a link: no blank unit named.
+  expect(of('g1').why).toBe('noUnit');
+  expect(of('g1').blank).toBeUndefined();
+});
+
 it('M1 places no value with a reversed range', () => {
   const r = build(
     [

@@ -11,6 +11,9 @@
 //           the id of the sentence, word or morpheme it is placed in, for
 //           a document field or a value not imported null,
 //     why:  a reason (REASONS) where `to` is null, else null,
+//     blank: `noUnit` only, where the unit it is linked under in ELAN is
+//           blank, `{level, tier}` of that unit (or of the blank unit that
+//           one is linked under), for the screen to name,
 //     text: sentences only, 'line' (its own value) or 'words' (made of its
 //           words),
 //     kept: sentences only, the field its own value is kept in where it is
@@ -180,12 +183,20 @@ export function outcomesOfFile(file, settings, options = {}) {
     for (let p = parentOf.get(a); p && !seen.has(p); p = parentOf.get(p)) {
       if (p === AMBIGUOUS) return { why: 'over' };
       seen.add(p);
-      if (settings.get(tierOf.get(p).key)?.becomes === UNIT_SETTING[level])
-        return levelOf.get(p) === level ? { unit: p } : { why: 'noUnit' };
+      if (settings.get(tierOf.get(p).key)?.becomes === UNIT_SETTING[level]) {
+        if (levelOf.get(p) === level) return { unit: p };
+        // The blank unit it is linked under, for the screen to name: that
+        // one, or the one that one is linked under.
+        const o = decided.get(p);
+        const blank = o?.why === 'empty' ? { level, tier: o.tier } : o?.blank;
+        return { why: 'noUnit', ...(blank ? { blank } : {}) };
+      }
     }
     const times = linkedTimesOf(a);
     return times ? among(times, tierOf.get(a).speaker) : { why: 'noUnit' };
   };
+  // A value not placed: why, and the blank unit it is linked under if any.
+  const notPlaced = (r) => (r.blank ? { why: r.why, blank: r.blank } : { why: r.why });
   // A value placed on its unit in `into`, or its outcome said.
   const add = (into, key, a) => {
     if (into.has(key)) into.get(key).push(a);
@@ -194,7 +205,7 @@ export function outcomesOfFile(file, settings, options = {}) {
   const put = (into, a, level, among, ifNot = null) => {
     const r = place(a, level, among);
     if (r.unit) add(into, r.unit, a);
-    else decide(a, null, { why: ifNot ?? r.why });
+    else decide(a, null, ifNot ? { why: ifNot } : notPlaced(r));
     return r;
   };
 
@@ -211,7 +222,7 @@ export function outcomesOfFile(file, settings, options = {}) {
     for (const w of pending.get(B.WORDS)) {
       const r = place(w, 'sentence', sentences);
       if (r.unit) add(into, r.unit, w);
-      else not.set(w, r.why);
+      else not.set(w, r);
     }
     return { into, not };
   };
@@ -222,7 +233,7 @@ export function outcomesOfFile(file, settings, options = {}) {
     decide(s, null, { why: 'empty' });
   }
   if (empty.length) placed = placeWords();
-  for (const [w, why] of placed.not) decide(w, null, { why });
+  for (const [w, r] of placed.not) decide(w, null, notPlaced(r));
   const wordsOf = placed.into;
   const keptOn = new Map();
   for (const s of pending.get(B.SENTENCES)) {

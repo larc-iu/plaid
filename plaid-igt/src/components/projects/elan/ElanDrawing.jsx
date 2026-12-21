@@ -5,7 +5,7 @@
 // gray, why in a tooltip shown at once on hover, under the value's first 80
 // characters (shortValue): a blank one says so, and one not inside any unit
 // because the unit it is linked under in ELAN is blank names that blank unit
-// (blankOver, the links outcomes.js follows). At the end of each tier's
+// (the outcome's `blank`, outcomes.js). At the end of each tier's
 // line, the setting of the tier (ElanSetting.jsx), by its key (settings.js
 // tierKeys), the one setting every drawing that has the tier shows, on each
 // line of the key. Tiers the presets left out and nobody set fold into one
@@ -47,40 +47,6 @@ const hasText = (files, key) =>
       (x) => tierKey(f, x) === key && x.annotations.some((a) => String(a.value ?? '').trim()),
     ),
   );
-
-// The level of the units each setting makes.
-const UNIT_LEVEL = Object.freeze({
-  [BECOMES.SENTENCES]: 'sentence',
-  [BECOMES.WORDS]: 'word',
-  [BECOMES.MORPHEMES]: 'morpheme',
-});
-
-/**
- * The blank unit the annotation `id`, not inside any unit of `level`, is
- * linked under in ELAN, `{level, tier}`: climbing its links, the first
- * annotation of a tier set to a unit, where it is of `level` and blank.
- * Where that one is itself not inside any unit, the same from it, one level
- * up. Null where the links meet no unit of `level` (a value placed by its
- * times) or one imported. The rule outcomes.js decides by, read again for the
- * tip: nothing decided here.
- */
-const blankOver = (file, annotations, settings, outcomes, id, level) => {
-  let a = annotations.byId.get(id);
-  for (let depth = 0; a?.ref && depth < 50; depth += 1) {
-    a = annotations.byId.get(a.ref);
-    const tier = a && annotations.tierOf.get(a.id);
-    if (!tier) return null;
-    const setting = settings.get(tierKey(file, tier));
-    const unit = UNIT_LEVEL[setting?.becomes];
-    if (!unit) continue;
-    if (unit !== level) return null;
-    const why = outcomes.get(a.id)?.why;
-    if (why === 'empty') return { level, tier: tier.id };
-    if (why !== 'noUnit') return null;
-    level = KIND[setting.becomes].needs;
-  }
-  return null;
-};
 
 /**
  * The line of each box of one tier, `Map<id, line>`, and how many lines: a
@@ -233,17 +199,6 @@ export const ElanDrawing = ({
       blank.set(o.key, (blank.get(o.key) ?? true) && o.why === 'empty');
     return new Set([...blank].filter(([, all]) => all).map(([key]) => key));
   }, [outcomes]);
-  // Each annotation of the file shown by its id, and its tier.
-  const annotations = useMemo(() => {
-    const byId = new Map();
-    const tierOf = new Map();
-    for (const x of file?.tiers ?? [])
-      for (const a of x.annotations) {
-        byId.set(a.id, a);
-        tierOf.set(a.id, x);
-      }
-    return { byId, tierOf };
-  }, [file]);
   // The first line of each tier key holds its setting.
   const first = new Set();
   const names = useMemo(() => [...files.map((f) => f.fileName)].sort(byCodePoint), [files]);
@@ -418,11 +373,6 @@ export const ElanDrawing = ({
                         </span>
                       );
                       if (!gray) return box;
-                      // Why, by the level the tier's setting needs.
-                      const blank =
-                        o.why === 'noUnit'
-                          ? blankOver(file, annotations, settings, outcomes, a.id, level)
-                          : null;
                       return (
                         <Tooltip key={a.id}>
                           <TooltipTrigger asChild>{box}</TooltipTrigger>
@@ -432,7 +382,7 @@ export const ElanDrawing = ({
                                 {shortValue(a.value)}
                               </span>
                             )}
-                            <span className="block">{valueTip(o.why, level, blank, words)}</span>
+                            <span className="block">{valueTip(o.why, level, o.blank, words)}</span>
                           </TooltipContent>
                         </Tooltip>
                       );
