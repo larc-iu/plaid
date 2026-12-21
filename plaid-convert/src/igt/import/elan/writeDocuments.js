@@ -246,10 +246,9 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
   let untimed = 0;
   pieces.forEach((p, si) => {
     const fields = Object.create(null);
-    const kept = settingOf(p.o).field || baseOf(p.o.name);
-    if (p.o.text === 'words' && lineOf(p.ann)) {
-      fields[kept] = String(p.ann.value).trim();
-      schema.fields.set(`Sentence:${kept}`, { name: kept, scope: 'Sentence' });
+    if (p.o.kept) {
+      fields[p.o.kept] = String(p.ann.value).trim();
+      schema.fields.set(`Sentence:${p.o.kept}`, { name: p.o.kept, scope: 'Sentence' });
     }
     joined(onUnit(p.o.ann).fields, ' ', fields);
     sentences.push({
@@ -400,9 +399,12 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     '\n',
     metadata,
   );
-  if (options.recordMediaName !== false && eaf.media.length) {
+  // The recording's name, where neither the file nor a person's field
+  // fills that field already (H2).
+  let recorded = null;
+  if (options.recordMediaName !== false && eaf.media.length && !(MEDIA_FILE_FIELD in metadata)) {
     const name = eaf.media[0].relativeUrl || eaf.media[0].url;
-    if (name) metadata[MEDIA_FILE_FIELD] = String(name).split('/').pop();
+    if (name) recorded = metadata[MEDIA_FILE_FIELD] = String(name).split('/').pop();
   }
 
   const timeWarnings = [];
@@ -425,7 +427,7 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     options.mediaTracks || null,
     docWarnings,
   );
-  if (metadata[MEDIA_FILE_FIELD] && media.name) metadata[MEDIA_FILE_FIELD] = media.name;
+  if (recorded && media.name) metadata[MEDIA_FILE_FIELD] = media.name;
   return {
     id: eaf.fileName,
     name: eaf.documentName,

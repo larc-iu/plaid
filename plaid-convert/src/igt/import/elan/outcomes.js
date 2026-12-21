@@ -12,7 +12,10 @@
 //           a document field or a value not imported null,
 //     why:  a reason (REASONS) where `to` is null, else null,
 //     text: sentences only, 'line' (its own value) or 'words' (made of its
-//           words, its own value kept as a field),
+//           words),
+//     kept: sentences only, the field its own value is kept in where it is
+//           made of its words, else null, and `lineTooLong` set where that
+//           value is longer than a field holds and is not kept,
 //     ownTimes: words and morphemes only, whether it had times of its own,
 //           which are not kept,
 //     field, joined: field values only, the field it fills and how many
@@ -24,7 +27,7 @@ import { BECOMES as B, KIND, fieldOf, speakersOf, tierKey, tierName } from './se
 import { linkParents, placeAmong, timesOf } from './place.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { SPACES, formsOf, placesExactly } from './sentenceText.js';
-import { readMorphForm } from './buildDocuments.js';
+import { INTERNAL_PROPERTIES, readMorphForm } from './buildDocuments.js';
 import { FLEX_MORPH_TYPES } from '../../domain/affixMarkers.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
 
@@ -192,6 +195,7 @@ export function outcomesOfFile(file, settings, options = {}) {
   // is its text where its words are found in it, else it is made of them.
   for (const s of pending.get(B.SENTENCES)) levelOf.set(s, 'sentence');
   const wordsOf = new Map();
+  const keptOn = new Map();
   const sentences = placer('sentence');
   for (const w of pending.get(B.WORDS)) put(wordsOf, w, 'sentence', sentences);
   for (const s of pending.get(B.SENTENCES)) {
@@ -202,7 +206,17 @@ export function outcomesOfFile(file, settings, options = {}) {
       continue;
     }
     const line = !isBlank(s) && (!words.length || placesExactly(lineOf(s), formsOf(words)));
-    decide(s, 'sentence', { unit: s.id, text: line ? 'line' : 'words' });
+    const { key, name } = tierOf.get(s);
+    const keep = !line && !isBlank(s) ? fieldOf(settings.get(key), name, options) : null;
+    const length = String(s.value).trim().length;
+    const long = !!keep && length > METADATA_STRING_LENGTH;
+    if (keep && !long) keptOn.set(s, { field: keep, length });
+    decide(s, 'sentence', {
+      unit: s.id,
+      text: line ? 'line' : 'words',
+      kept: long ? null : keep,
+      ...(long ? { lineTooLong: true } : {}),
+    });
     for (const w of words) {
       decide(w, 'word', { unit: s.id, ownTimes: own(w) });
       levelOf.set(w, 'word');
@@ -229,9 +243,21 @@ export function outcomesOfFile(file, settings, options = {}) {
   // Type values fill the morpheme's type, apart from its fields: kept where
   // they name one of the types (FLEX_MORPH_TYPES, any case), the values of
   // one morpheme joined, else not a type. A field is too long where its
-  // joined value, trimmed as it is stored, is longer than core keeps
-  // (coreLimits.js, UTF-16 units). Decided before the morphemes, since only
-  // a value kept keeps a blank morpheme.
+  // value as stored is longer than core keeps (coreLimits.js, UTF-16
+  // units): its values trimmed and joined, after a sentence's own line kept
+  // in it, or a header property of the same name the document keeps (H3).
+  // Decided before the morphemes, since only a value kept keeps a blank
+  // morpheme.
+  const property = (field) => {
+    const value = Object.hasOwn(file.properties ?? {}, field) ? file.properties[field] : '';
+    const kept =
+      options.keepProperties !== false &&
+      field !== 'documentName' &&
+      !INTERNAL_PROPERTIES.has(field) &&
+      value &&
+      value.length <= METADATA_STRING_LENGTH;
+    return kept ? value.length + 1 : 0;
+  };
   const verdict = new Map();
   for (const [unit, list] of valuesOn) {
     const fields = new Map();
@@ -246,9 +272,15 @@ export function outcomesOfFile(file, settings, options = {}) {
     }
     for (const { type, field, values } of fields.values()) {
       const stored = values.map((a) => String(a.value).trim()).join(' ');
+      const before =
+        unit === file
+          ? property(field)
+          : keptOn.get(unit)?.field === field
+            ? keptOn.get(unit).length + 1
+            : 0;
       const why = type
         ? !FLEX_MORPH_TYPES.includes(stored.toLowerCase()) && 'notAType'
-        : stored.length > METADATA_STRING_LENGTH && 'tooLong';
+        : before + stored.length > METADATA_STRING_LENGTH && 'tooLong';
       for (const a of values) verdict.set(a, why ? { why } : { field, joined: values.length });
     }
   }

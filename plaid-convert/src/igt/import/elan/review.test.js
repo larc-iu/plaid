@@ -6,6 +6,8 @@ import { buildFromOutcomes } from './writeDocuments.js';
 import { BECOMES as B, withPresets } from './settings.js';
 import { eafXml, settingsOf } from '../../../../test/elanOutcomes.js';
 import { METADATA_STRING_LENGTH as L } from '../coreLimits.js';
+import { countsOf } from './counts.js';
+import { CHANGE, importChanges } from './changes.js';
 
 const TYPES = {
   assoc: 'Symbolic_Association',
@@ -108,4 +110,85 @@ it('M13 measures a Morpheme Type value apart from a field of the same name', () 
   );
   expect(r.of('n2').to).toBe('morphemeField');
   expect(r.of('t2').to).toBe('morphemeField');
+});
+
+it('H2 lets a field named Media file keep its values over the recording’s name', () => {
+  const r = build(
+    [
+      { id: 'S', anns: [['s1', 'hello', 0, 1000]] },
+      { id: 'recording', anns: [['r1', 'original archive reference', 0, 1000]] },
+    ],
+    { S: B.SENTENCES, recording: { becomes: B.ON_DOCUMENT, field: 'Media file' } },
+    {
+      edit: (x) =>
+        x.replace(
+          '<HEADER TIME_UNITS="milliseconds"/>',
+          '<HEADER TIME_UNITS="milliseconds"><MEDIA_DESCRIPTOR MEDIA_URL="file:///x/session.wav" MIME_TYPE="audio/x-wav"/></HEADER>',
+        ),
+    },
+  );
+  expect(r.of('r1').to).toBe('document');
+  expect(r.doc.metadata['Media file']).toBe('original archive reference');
+});
+
+it('H3 counts a typed line too long to keep, and keeps nothing over the limit', () => {
+  const words = { id: 'W', anns: [['w1', 'cat', 0, 1000]] };
+  const a = build([{ id: 'S', anns: [['s1', 'x'.repeat(L + 1), 0, 1000]] }, words], {
+    S: B.SENTENCES,
+    W: B.WORDS,
+  });
+  expect(a.of('s1')).toMatchObject({
+    to: 'sentence',
+    text: 'words',
+    kept: null,
+    lineTooLong: true,
+  });
+  expect(a.doc.sentences[0].fields).toEqual({});
+  expect(countsOf(a.outcomes).all).toMatchObject({ fromWords: 0, linesTooLong: 1 });
+  expect(importChanges(a).find((c) => c.kind === CHANGE.TOO_LONG).n).toBe(1);
+
+  const b = build(
+    [
+      { id: 'S', anns: [['s1', 'x'.repeat(L - 1), 0, 1000]] },
+      words,
+      { id: 'F', anns: [['f1', 'abc', 0, 1000]] },
+    ],
+    {
+      S: { becomes: B.SENTENCES, field: 'Notes' },
+      W: B.WORDS,
+      F: { becomes: B.ON_SENTENCE, field: 'Notes' },
+    },
+  );
+  expect(b.of('s1').kept).toBe('Notes');
+  expect(b.of('f1').why).toBe('tooLong');
+  expect(b.doc.sentences[0].fields.Notes).toHaveLength(L - 1);
+
+  const c = build(
+    [
+      { id: 'S', anns: [['s1', 'cat', 0, 1000]] },
+      { id: 'N', anns: [['n1', 'abc', 0, 1000]] },
+    ],
+    { S: B.SENTENCES, N: { becomes: B.ON_DOCUMENT, field: 'Notes' } },
+    {
+      edit: (x) =>
+        x.replace(
+          '<HEADER TIME_UNITS="milliseconds"/>',
+          `<HEADER TIME_UNITS="milliseconds"><PROPERTY NAME="Notes">${'y'.repeat(L - 1)}</PROPERTY></HEADER>`,
+        ),
+    },
+  );
+  expect(c.of('n1').why).toBe('tooLong');
+  expect(c.doc.metadata.Notes).toHaveLength(L - 1);
+});
+
+it('M8 counts no kept line for a blank sentence made of its words', () => {
+  const r = build(
+    [
+      { id: 'S', anns: [['s1', '', 0, 1000]] },
+      { id: 'W', type: 'incl', parent: 'S', anns: [['w1', 'hello', 0, 1000]] },
+    ],
+    { S: B.SENTENCES, W: B.WORDS },
+  );
+  expect(r.of('s1')).toMatchObject({ text: 'words', kept: null });
+  expect(countsOf(r.outcomes).all.fromWords).toBe(0);
 });
