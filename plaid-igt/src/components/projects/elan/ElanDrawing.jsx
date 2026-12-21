@@ -82,6 +82,25 @@ const blankOver = (file, annotations, settings, outcomes, id, level) => {
   return null;
 };
 
+/**
+ * The line of each box of one tier, `Map<id, line>`, and how many lines: a
+ * box goes on the first line where it overlaps no box, so two boxes of one
+ * tier that overlap, such as two subtitle cues, are both seen. `place` gives
+ * a box's `[from, to]`.
+ */
+const linesOf = (list, place) => {
+  const ends = [];
+  const line = new Map();
+  for (const a of [...list].sort((x, y) => place(x)[0] - place(y)[0])) {
+    const [from, to] = place(a);
+    let k = ends.findIndex((end) => end <= from);
+    if (k < 0) k = ends.push(to) - 1;
+    else ends[k] = to;
+    line.set(a.id, k);
+  }
+  return { line, count: Math.max(1, ends.length) };
+};
+
 const pad = (n, w = 2) => String(Math.floor(n)).padStart(w, '0');
 
 /** A time as ELAN writes it: 00:00:02.140. */
@@ -333,6 +352,8 @@ export const ElanDrawing = ({
             />
             {rows.map(({ tier, depth }) => {
               const list = stretch?.tiers[tier.id] ?? [];
+              const place = (a) => layout?.at.get(a.id) ?? [a.from, a.to];
+              const lines = linesOf(list, place);
               const key = tierKey(file, tier);
               const s = settings.get(key) ?? null;
               const holds = !first.has(key);
@@ -357,9 +378,15 @@ export const ElanDrawing = ({
                       {tier.id}
                     </span>
                   </div>
-                  <div className="relative min-w-0 overflow-hidden" dir={rtl ? 'rtl' : undefined}>
+                  <div
+                    className="relative min-w-0 overflow-hidden"
+                    dir={rtl ? 'rtl' : undefined}
+                    style={
+                      lines.count > 1 ? { height: `${lines.count * 1.25 + 0.35}rem` } : undefined
+                    }
+                  >
                     {list.map((a) => {
-                      const [from, to] = layout?.at.get(a.id) ?? [a.from, a.to];
+                      const [from, to] = place(a);
                       const o = outcomes.get(a.id);
                       const gray = !!o && !o.to && o.why !== 'sameAsWord';
                       const level = KIND[s?.becomes]?.needs;
@@ -381,6 +408,9 @@ export const ElanDrawing = ({
                           style={{
                             [rtl ? 'right' : 'left']: `calc(${from * 100}% + 1px)`,
                             width: `calc(${(to - from) * 100}% - 2px)`,
+                            ...(lines.line.get(a.id)
+                              ? { top: `${lines.line.get(a.id) * 1.25 + 0.25}rem` }
+                              : {}),
                           }}
                           dir="auto"
                         >

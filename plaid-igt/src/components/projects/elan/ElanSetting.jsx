@@ -4,7 +4,7 @@
 // setting imports and leaves out, with Show one. Every drawing that has the
 // tier (the same key, settings.js tierKeys) shows the same one setting.
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, CircleDashed, User } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
@@ -109,6 +109,7 @@ export const SettingLine = ({ setting, c, total, busy, onShow, allBlank = false 
                     {' '}
                     <button
                       type="button"
+                      aria-label={t('Show one: {what}', { what: p.text })}
                       className="underline decoration-dotted underline-offset-2 hover:text-foreground"
                       onClick={() => onShow(p.show)}
                     >
@@ -133,7 +134,9 @@ export const SettingLine = ({ setting, c, total, busy, onShow, allBlank = false 
  * tier line's SpeakerBox, sits after them. A tier set to Sentences some of
  * whose sentences are rebuilt from their words (`keepsLine`) has the box
  * too, for the sentence field the typed lines are kept in, `lineField` its
- * name until one is typed.
+ * name until one is typed. A name typed is set trimmed as it is typed, and
+ * a box emptied keeps what it had until it loses the focus, when the name
+ * goes back to the one it has with none typed.
  */
 export const SettingControl = ({
   speaker = null,
@@ -154,7 +157,9 @@ export const SettingControl = ({
   const open = !setting;
   const lineBox = setting?.becomes === BECOMES.SENTENCES && keepsLine;
   const named = setting && (NAMED.has(setting.becomes) || lineBox);
-  const field = setting?.field ?? (lineBox ? lineField : '');
+  const field = setting?.field || (lineBox ? lineField : '');
+  // What the box holds while it has the focus, null else.
+  const [draft, setDraft] = useState(null);
   // The settings another tier of the pattern has (closedChoices), each with
   // its reason. The tier's own setting is never closed to it on screen.
   const shut = [...(closed ?? [])]
@@ -218,8 +223,17 @@ export const SettingControl = ({
             title={field}
             list={listId}
             disabled={disabled}
-            value={field}
-            onChange={(e) => onSet(tierKey, { becomes: setting.becomes, field: e.target.value })}
+            value={draft ?? field}
+            onFocus={() => setDraft(field)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              const name = e.target.value.normalize('NFC').trim();
+              if (name) onSet(tierKey, { becomes: setting.becomes, field: name });
+            }}
+            onBlur={() => {
+              if (!draft?.trim()) onSet(tierKey, { becomes: setting.becomes, field: '' });
+              setDraft(null);
+            }}
           />
           <datalist id={listId}>
             {fields.map((f) => (
@@ -247,14 +261,23 @@ export const SettingControl = ({
  * text, the speaker's name or "Speaker" for none, that opens a small box a
  * person can change (`onSpeaker(id, speaker)`), blank for none
  * (settings.js speakersOf). The box closes when it loses the focus, or on
- * Enter or Escape.
+ * Enter or Escape, which give the focus back to the button.
  */
 export const SpeakerBox = ({ tier, speaker, disabled, onSpeaker }) => {
   const [open, setOpen] = useState(false);
+  const back = useRef(false);
+  const button = useRef(null);
+  useEffect(() => {
+    if (!open && back.current) {
+      back.current = false;
+      button.current?.focus();
+    }
+  }, [open]);
   const label = t('Speaker of {tier}', { tier });
   if (!open)
     return (
       <button
+        ref={button}
         type="button"
         data-speaker-open
         disabled={disabled}
@@ -284,7 +307,10 @@ export const SpeakerBox = ({ tier, speaker, disabled, onSpeaker }) => {
         value={speaker}
         onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
-          if (isEnter(e) || e.key === 'Escape') e.currentTarget.blur();
+          if (isEnter(e) || e.key === 'Escape') {
+            back.current = true;
+            e.currentTarget.blur();
+          }
         }}
         onChange={(e) => onSpeaker(tier, e.target.value)}
       />

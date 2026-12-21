@@ -45,7 +45,9 @@ const BECOMES_HELP = Object.freeze({
   [BECOMES.MORPH_TYPE]: msg(
     'The type of each morpheme, such as prefix, stem or suffix. At most one tier per pattern.',
   ),
-  [BECOMES.ENTRY]: msg('A value on each morpheme’s vocabulary entry, such as a part of speech.'),
+  [BECOMES.ENTRY]: msg(
+    'A value on each morpheme, such as a part of speech, also on its vocabulary entry when a vocabulary is made.',
+  ),
 });
 
 /**

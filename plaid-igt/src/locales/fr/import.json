@@ -345,7 +345,6 @@
   "A value on each morpheme.": "Une valeur sur chaque morphème.",
   "The gloss of each morpheme. At most one tier per pattern.": "La glose de chaque morphème. Au plus un tier par modèle.",
   "The type of each morpheme, such as prefix, stem or suffix. At most one tier per pattern.": "Le type de chaque morphème, comme préfixe, radical ou suffixe. Au plus un tier par modèle.",
-  "A value on each morpheme’s vocabulary entry, such as a part of speech.": "Une valeur sur l’entrée de vocabulaire de chaque morphème, comme une partie du discours.",
   "Structure": "Structure",
   "Document Field": "Champ de document",
   "Sentence Field": "Champ de phrase",
@@ -478,5 +477,7 @@
   "{tier}: not assigned, a name is longer than {n} characters": "{tier} : non attribué, un nom dépasse {n} caractères",
   "Too many tiers for the assistant. Assign them here.": "Trop de tiers pour l’assistant. Attribuez-les ici.",
   "This file has no tiers.": "Ce fichier n’a aucun tier.",
-  "“{value}” ({tier}, {file}) is in no sentence shown here.": "« {value} » ({tier}, {file}) n’est dans aucune phrase affichée ici."
+  "“{value}” ({tier}, {file}) is in no sentence shown here.": "« {value} » ({tier}, {file}) n’est dans aucune phrase affichée ici.",
+  "A value on each morpheme, such as a part of speech, also on its vocabulary entry when a vocabulary is made.": "Une valeur sur chaque morphème, comme une partie du discours, aussi sur son entrée de vocabulaire quand un vocabulaire est créé.",
+  "Show one: {what}": "En montrer une : {what}"
 }

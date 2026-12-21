@@ -8,6 +8,7 @@ import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import {
   BECOMES,
   NAMED,
+  carriesSpeaker,
   defaultField,
   keyGroups,
   leaveOutRest,
@@ -272,8 +273,9 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
         : value.becomes === BECOMES.SENTENCES
           ? (value.field ?? (before?.becomes === BECOMES.SENTENCES ? before.field : undefined))
           : undefined;
-      // The speakers set for the tier's tiers stay with it.
-      const speakers = before?.speakers;
+      // The speakers set for the tier's tiers stay with it, where its new
+      // setting has a speaker: Document Field and Leave out have none.
+      const speakers = carriesSpeaker(value) ? before?.speakers : undefined;
       setChosen((m) =>
         new Map(m).set(key, {
           becomes: value.becomes,

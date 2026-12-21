@@ -161,8 +161,9 @@ export const ElanFiles = ({
   const listed = showAll ? eafs : eafs.slice(0, LIST_LIMIT);
   // The header properties the files give values, each a document field.
   const properties = headerPropertiesOf(eafs);
-  // The Media file field is a choice only once a recording goes with a file.
-  const namesRecording = matched.size > 0 && eafs.some((f) => f.media?.length);
+  // The Media file field is a choice wherever a file names a recording, as
+  // the field is written then, chosen with it or not.
+  const namesRecording = eafs.some((f) => f.media?.length);
 
   // `at` tells apart two recordings of one name (from two folders).
   const recordingRow = (eaf, file, track = null, at = 0) => {

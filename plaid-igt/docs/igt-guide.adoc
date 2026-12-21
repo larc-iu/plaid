@@ -2117,6 +2117,7 @@ In a project you already have, it is **New document → Import from ELAN** on th
 **Files** takes the `.eaf` files, TextGrids and subtitle files, and their recordings. Choose all of them at once: one setting holds for a tier in every file, and one vocabulary is made from all of them.
 Each file becomes a new document, also a file imported before.
 The files' header properties, such as an author or a font setting, become document fields unless the box that names them on the Files step is cleared.
+Where a file names a recording, the box "Keep each recording’s file name in a Media file field" keeps the name it gives in a document field, chosen with the files or not.
 A file with no tiers is not read, and the Files step says "This file has no tiers.". A file chosen again under the name of one already chosen takes its place, and where it cannot be read, the earlier one is taken out too.
 **Import** waits while a recording is converted.
 **Next** opens one screen: on the left the tiers, and on the right the **Assistant** box, when an assistant is chosen, above the **Import** card.
@@ -2208,7 +2209,7 @@ Which sentence, word or morpheme a value belongs to is decided by one rule.
 The import follows the value's parent annotations in ELAN up the tree: where they reach a tier set to the level needed, that annotation decides, and a value whose parent there is not imported is in none.
 Only where they never reach such a tier, the value is placed by its times, its own or those of its nearest parent with times.
 A value not inside any sentence, word or morpheme of the level its setting needs, spanning more than one, inside another speaker's only, or longer than a field holds is not imported, and the button under its menu and **Changes on import** say how many, one line for each level, such as "3 values are not inside any word".
-A field setting has a box for the field's name. It starts as the tier's name, without its speaker, and suggests the project's fields. Tiers with the same field name are one field.
+A field setting has a box for the field's name. It starts as the tier's name, without its speaker, and suggests the project's fields. Tiers with the same field name are one field. A name is taken without the spaces around it, and a box left empty goes back to the tier's name.
 A tier assigned to **Sentences** some of whose sentences are rebuilt from their words has the box too, for the sentence field their typed lines are kept in, the tier's name until another is typed.
 A sentence whose annotation is blank and whose words are set takes its text from its words, and the line is kept as a field.
 

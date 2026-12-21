@@ -371,6 +371,15 @@ describe('the drawing', () => {
     expect(menus().map((m) => m.value)).toEqual(['sentences', 'sentences']);
   });
 
+  it('draws two overlapping cues of one tier on two lines (M39)', async () => {
+    const srt =
+      '1\n00:00:00,000 --> 00:00:02,000\nHello\n\n2\n00:00:00,500 --> 00:00:01,500\nWait\n';
+    await open([new File([srt], 'a.srt')], { pick: {} });
+    const boxes = [...view.container.querySelectorAll('[data-drawn-tier] [data-annotation]')];
+    const tops = Object.fromEntries(boxes.map((b) => [b.textContent, b.style.top]));
+    expect(tops).toEqual({ Hello: '', Wait: '1.5rem' });
+  });
+
   it('shows a sentence’s text where it has no words (M38)', async () => {
     const file = timedEaf([['tx', [['a1', 0, 1000, '... ¿?']]]]);
     await open([new File([file], 'a.eaf')], { pick: { tx: 'sentences' } });
@@ -1385,5 +1394,72 @@ describe('a tier’s speaker and the assistant', () => {
       fixed: true,
       speakers: { words: 'Ana' },
     });
+  });
+});
+
+describe('a tier’s boxes', () => {
+  const focus = (el) =>
+    view.step(async () => {
+      el.focus();
+      el.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      await settle();
+    });
+  const blur = (el) =>
+    view.step(async () => {
+      el.blur();
+      await settle();
+    });
+
+  it('keeps an emptied field name until the box loses the focus, and sets a name trimmed (M17)', async () => {
+    await open();
+    await wait(() => !!nameBox('ft'));
+    const before = nameBox('ft').value;
+    await focus(nameBox('ft'));
+    await type(nameBox('ft'), '');
+    expect(nameBox('ft').value).toBe('');
+    await type(nameBox('ft'), '  Free  ');
+    await blur(nameBox('ft'));
+    expect(nameBox('ft').value).toBe('Free');
+    await focus(nameBox('ft'));
+    await type(nameBox('ft'), '   ');
+    expect(nameBox('ft').value).toBe('   ');
+    await blur(nameBox('ft'));
+    expect(nameBox('ft').value).toBe(before);
+  });
+
+  it('drops a tier’s speakers when it is left out, so none comes back with a setting (M15)', async () => {
+    await open([new File([turns()], 't.eaf')], { pick: TURNS });
+    await wait(() => !!speakerButton('words'));
+    await setSpeaker('words', 'Ana');
+    await blur(speakerBox('words'));
+    expect(speakerOf('words')).toBe('Ana');
+    await onSelect(becomes('words'), 'out');
+    await onSelect(becomes('words'), 'words');
+    expect(speakerOf('words')).toBe('');
+  });
+
+  it('gives the focus back to the speaker’s button on Enter (M48)', async () => {
+    await open([new File([turns()], 't.eaf')], { pick: TURNS });
+    await wait(() => !!speakerButton('words'));
+    await click(speakerButton('words'));
+    await view.step(async () => {
+      speakerBox('words').dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+      await settle();
+    });
+    expect(speakerBox('words')).toBeNull();
+    expect(document.activeElement).toBe(speakerButton('words'));
+  });
+});
+
+describe('the Files step', () => {
+  it('offers the Media file box where a file names a recording not chosen (M31)', async () => {
+    const named = eaf().replace(
+      '<HEADER TIME_UNITS="milliseconds"/>',
+      '<HEADER TIME_UNITS="milliseconds"><MEDIA_DESCRIPTOR MEDIA_URL="file:///a.wav" MIME_TYPE="audio/x-wav"/></HEADER>',
+    );
+    await open([new File([named], 'a.eaf')], { atFiles: true });
+    expect(text()).toContain('Keep each recording’s file name in a Media file field');
   });
 });
