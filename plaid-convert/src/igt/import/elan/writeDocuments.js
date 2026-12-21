@@ -246,6 +246,9 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
   const alignments = [];
   const alignmentUtterances = [];
   let untimed = 0;
+  // Words found in their line only up to capitals, stored as the line
+  // spells them (foldedSurfaces).
+  let respelled = 0;
   pieces.forEach((p, si) => {
     const fields = Object.create(null);
     if (p.o.kept) {
@@ -289,6 +292,7 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
       if (!found || cutsAWord(body, found.spans))
         throw new Error(`${eaf.fileName}: the words of ${p.ann.id} are not found in its text`);
       spans = found.spans;
+      respelled += spans.filter((x, i) => body.slice(x.beginU16, x.endU16) !== p.forms[i]).length;
     } else if (!eaf.noWords) {
       const u16 = (cp) => p.beginU16 + cpSlice(p.text, 0, cp).length;
       for (const t of tokenizeText(p.text, ignoredTokens, [{ start: 0, end: cpLength(p.text) }])) {
@@ -357,6 +361,14 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
         ),
         CHANGE.BAD_TIMES,
         { n: untimed },
+      ),
+    );
+  }
+  if (respelled) {
+    docWarnings.push(
+      message(
+        '{n, plural, one {# word is stored as its sentence spells it, which differs in capitals.} other {# words are stored as their sentences spell them, which differ in capitals.}}',
+        { n: respelled },
       ),
     );
   }

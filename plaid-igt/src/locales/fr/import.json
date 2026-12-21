@@ -328,6 +328,7 @@
   "waiting": "en attente",
   "asking again, {n, plural, one {# character} other {# characters}}": "nouvelle demande, {n, plural, one {# caractère} other {# caractères}}",
   "{n, plural, one {# sentence has a time slot that holds no time, and is imported without a time.} other {# sentences have a time slot that holds no time, and are imported without a time.}}": "{n, plural, one {# phrase a un repère temporel sans temps et est importée sans temps.} other {# phrases ont un repère temporel sans temps et sont importées sans temps.}}",
+  "{n, plural, one {# word is stored as its sentence spells it, which differs in capitals.} other {# words are stored as their sentences spell them, which differ in capitals.}}": "{n, plural, one {# mot est enregistré comme sa phrase l’écrit, avec d’autres majuscules.} other {# mots sont enregistrés comme leurs phrases les écrivent, avec d’autres majuscules.}}",
   "This document will be imported without sentences.": "Ce document sera importé sans phrases.",
   "Assign": "Attribuer",
   "Unassigned": "Non attribué",
