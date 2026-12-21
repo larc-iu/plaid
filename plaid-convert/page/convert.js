@@ -109,8 +109,15 @@ let urls = [];
 let unmountScreen = null;
 let onScreen = { ready: false, choices: {} };
 
+// A file changed on disk after it was chosen can no longer be read: the
+// browser says so in its own words, which name no file and no way out.
+const errorText = (e) =>
+  e.name === 'NotReadableError'
+    ? 'A file changed after it was chosen. Choose the files again.'
+    : (e.message ?? String(e));
+
 const showError = (e) => {
-  $('error-text').textContent = e ? (e.message ?? String(e)) : '';
+  $('error-text').textContent = e ? errorText(e) : '';
   $('error').hidden = !e;
 };
 
@@ -478,7 +485,12 @@ function showResult({ files: made, warnings, notes, losses }) {
 
 if (lib) {
   $('convert').hidden = false;
-  $('files').addEventListener('change', (e) => takeFiles(e.target.files));
+  // The input emptied once its files are taken, so a file chosen again,
+  // edited since, is read again.
+  $('files').addEventListener('change', (e) => {
+    takeFiles(e.target.files);
+    e.target.value = '';
+  });
   $('from').addEventListener('change', () => {
     from = $('from').value || null;
     reset();

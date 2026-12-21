@@ -39,7 +39,7 @@ import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { strToU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { chromium } from 'playwright';
 import { ALL, ANSWERS, answered, eaf, wav } from '../test/fixtures.js';
 
@@ -410,6 +410,45 @@ async function main() {
         fail(label, `the files read ${JSON.stringify(names)}`);
       }
       console.log(`${label}: ${names.includes('lake.eaf') ? 'the files stay' : 'CLEARED'}`);
+    }
+
+    // A file edited after it was converted and chosen again is read again,
+    // and one edited and not chosen again is said in the page's words
+    // (H-PAGE-1).
+    {
+      const label = 'a file chosen again after it was edited';
+      const [path] = paths.lexicon;
+      const first = await readFile(path);
+      await choose('lexicon');
+      await tab.click('#run');
+      await idle();
+      const edited = [
+        {
+          name: fixtures.lexicon[0].name,
+          bytes: strToU8(`${strFromU8(first)}kelo\tstone\tn\tRoot\n`),
+        },
+      ];
+      await writeFile(path, edited[0].bytes);
+      await choose('lexicon');
+      const expected = await node.convert(edited, {
+        from: 'lexicon',
+        to: 'plaid-igt-json',
+        choices: answered('lexicon'),
+        ...fixed(),
+      });
+      await convertOnPage(label, 'plaid-igt-json', expected);
+      await writeFile(path, first);
+      // The same output format again, which clears the result for Convert.
+      await tab.dispatchEvent('#to', 'change');
+      await tab.click('#run');
+      await idle();
+      const shown = await errorShown();
+      const want = 'A file changed after it was chosen. Choose the files again.';
+      if (shown !== want) fail(`${label}, not chosen again`, `the page says ${shown}`);
+      await choose('lexicon');
+      console.log(
+        `${label}: ${failures.some((f) => f.startsWith(label)) ? 'DIFFERS' : 'read again'}`,
+      );
     }
 
     // Two choices changed on the page: the project's name, and the free
