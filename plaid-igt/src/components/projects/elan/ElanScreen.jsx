@@ -21,7 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@ui/components/ui/tabs
 import { useTabParam } from '@ui/hooks/useTabParam.js';
 import { cn } from '@ui/lib/utils';
 import { TYPE } from '@ui/lib/typeScale.js';
-import { t } from '@ui/lib/i18n.js';
+import { listOf, t } from '@ui/lib/i18n.js';
 import { BECOMES, closedChoices, keyGroups, tierKeys } from '@/import/elan/settings';
 import { namedFiles } from '@/import/elan/counts';
 import { elanCounts } from '@/import/elan/preview.js';
@@ -442,6 +442,20 @@ export const ElanScreen = ({
                   {t(
                     '{n, plural, one {No tier is assigned to Sentences in {files}.} other {No tier is assigned to Sentences in # files: {files}.}}',
                     { n: tbl.withoutSentences.length, files: namedFiles(tbl.withoutSentences) },
+                  )}
+                  {tbl.wordsUnder?.length > 0 && (
+                    <>
+                      {' '}
+                      <span data-words-under>
+                        {t(
+                          '{n, plural, one {The words are under {tiers}. Assign it to Sentences.} other {The words are under {tiers}. Assign them to Sentences.}}',
+                          {
+                            n: tbl.wordsUnder.length,
+                            tiers: listOf(tbl.wordsUnder.map((k) => allLabels.get(k) ?? k)),
+                          },
+                        )}
+                      </span>
+                    </>
                   )}
                 </p>
               )}

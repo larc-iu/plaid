@@ -14,6 +14,7 @@ import {
   fileSpeakersOf,
   keyGroups,
   leaveOutRest,
+  patternsWithoutSentences,
   structuresOf,
   tierKeys,
   tierSummary,
@@ -267,6 +268,17 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
     /** The files with no tier set to Sentences, which refuse Import. */
     withoutSentences: useMemo(
       () => (unchosen.length ? [] : filesWithoutSentences(files, settings)),
+      [files, settings, unchosen.length],
+    ),
+    /**
+     * Where files have no tier set to Sentences, the tiers their words lie
+     * under (patternsWithoutSentences), each once, for the card to name.
+     */
+    wordsUnder: useMemo(
+      () =>
+        unchosen.length
+          ? []
+          : [...new Set(patternsWithoutSentences(files, settings).flatMap((p) => p.under))],
       [files, settings, unchosen.length],
     ),
     /**

@@ -15,6 +15,11 @@ import {
   fieldName,
   toStructure,
 } from './elanWizard.js';
+import {
+  NUMBERED as N,
+  NUMBERED_SENTENCES,
+  numberedEaf,
+} from '../../plaid-convert/test/numberedEaf.js';
 
 // The assistant beside the ELAN import: the real IGT assistant on a scripted
 // model answers each turn's fill request. Its first read runs after Files
@@ -482,5 +487,56 @@ test('every Next asks the assistant afresh: the chat emptied, its assignments dr
     await expect(becomes(page, 'note')).toHaveValue('onSentence');
     expect(service.asked()).toHaveLength(3);
     expect(JSON.stringify(service.asked()[2].messages)).toContain('fixed');
+  });
+});
+
+// A file whose top tier holds only each sentence's number, the words under
+// it (t1 the number tier, t2 the translation, t3 the words, t4 their parts
+// of speech, t5 the morphemes, t6 their glosses). The first answer leaves
+// the number tier out, which leaves no tier on Sentences: the second request
+// says so in its data, naming t1 as the tier the words lie under, and the
+// second answer assigns it.
+const NUMBERED_SCRIPT = [
+  answer({
+    say: '',
+    set: {
+      t1: { becomes: 'leave out' },
+      t2: { becomes: 'on every sentence', name: 'Translation' },
+      t3: { becomes: 'words' },
+      t4: { becomes: 'on every word', name: 'pos' },
+      t5: { becomes: 'morphemes' },
+      t6: { becomes: 'glosses' },
+    },
+  }),
+  answer({ say: '', set: { t1: { becomes: 'sentences' } } }),
+];
+
+test('a first answer that leaves the number tier out is asked once more, and the second assigns it to Sentences', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await withAssistant(page, 'igt:assist:e2e-elan-numbered', NUMBERED_SCRIPT, async (service) => {
+    await chooseFiles(page, [
+      { name: 'numbered.eaf', mimeType: 'text/xml', buffer: Buffer.from(numberedEaf()) },
+    ]);
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    const chat = page.getByRole('region', { name: 'Assistant' });
+    await expect(chat.getByText('6 tiers assigned.')).toBeVisible({ timeout: 60_000 });
+    await expect(becomes(page, N.number)).toHaveValue('sentences');
+    await expect(page.locator('[data-without-sentences]')).toHaveCount(0);
+    const asked = service.asked().map((b) => JSON.stringify(b.messages));
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).not.toContain('noSentences');
+    expect(asked[1]).toContain('noSentences');
+    expect(asked[1]).toContain('wordsUnder');
+    await expect(page.locator('[data-annotation][data-why]')).toHaveCount(0);
+    await importAll(page, 1);
+    const docs = await client.projects.listDocuments(projectId);
+    const doc = docs.find((d) => d.name === 'numbered');
+    const raw = await client.documents.get(doc.id, true);
+    const [textLayer] = raw.textLayers;
+    const words = textLayer.tokenLayers.find((l) => roleOf(l) === 'word').tokens;
+    expect(words).toHaveLength(NUMBERED_SENTENCES.flatMap((x) => x.words).length);
   });
 });

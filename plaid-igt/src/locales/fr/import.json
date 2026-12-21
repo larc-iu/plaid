@@ -337,7 +337,6 @@
   "{tier} is already assigned to {choice}": "{tier} est déjà attribué à {choice}",
   "{tier}: not assigned, {other} is already assigned to {choice}": "{tier} : non attribué, {other} est déjà attribué à {choice}",
   "More information": "Plus d’informations",
-  "Each value is a sentence.": "Chaque valeur est une phrase.",
   "Each value is a word of a sentence.": "Chaque valeur est un mot d’une phrase.",
   "Each value is a part of a word.": "Chaque valeur est une partie d’un mot.",
   "A value for the whole file, such as its language. Several go on separate lines.": "Une valeur pour tout le fichier, comme sa langue. Plusieurs vont sur des lignes séparées.",
@@ -486,5 +485,12 @@
   "This file has no tiers.": "Ce fichier n’a aucun tier.",
   "“{value}” ({tier}, {file}) is in no sentence shown here.": "« {value} » ({tier}, {file}) n’est dans aucune phrase affichée ici.",
   "A value on each morpheme, such as a part of speech, also on its vocabulary entry when a vocabulary is made.": "Une valeur sur chaque morphème, comme une partie du discours, aussi sur son entrée de vocabulaire quand un vocabulaire est créé.",
-  "Show one: {what}": "En montrer une : {what}"
+  "Show one: {what}": "En montrer une : {what}",
+  "Each value is a sentence, or a sentence’s number where the words are under it.": "Chaque valeur est une phrase, ou le numéro d’une phrase quand les mots sont en dessous.",
+  "{n, plural, one {The words are under {tiers}. Assign it to Sentences.} other {The words are under {tiers}. Assign them to Sentences.}}": "{n, plural, one {Les mots sont sous {tiers}. Attribuez-le à Phrases.} other {Les mots sont sous {tiers}. Attribuez-les à Phrases.}}",
+  "{n, plural, one {no tier assigned to Sentences in # file} other {no tier assigned to Sentences in # files}}": "{n, plural, one {aucun tier attribué à Phrases dans # fichier} other {aucun tier attribué à Phrases dans # fichiers}}",
+  "Not imported: {tier} is left out.": "Non importée : le tier {tier} n’est pas importé.",
+  "Not imported: {tier} is unassigned.": "Non importée : le tier {tier} n’est pas attribué.",
+  "Not converted: {tier} is left out.": "Non convertie : le tier {tier} n’est pas converti.",
+  "Not converted: {tier} is unassigned.": "Non convertie : le tier {tier} n’est pas attribué."
 }

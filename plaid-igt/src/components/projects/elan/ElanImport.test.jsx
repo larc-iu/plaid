@@ -92,6 +92,7 @@ vi.mock('@/utils/tokenizationUtils', async (real) => ({
 }));
 
 const { ImportElanWizard } = await import('../ImportElanWizard.jsx');
+const { NUMBERED, numberedEaf } = await import('../../../../../plaid-convert/test/numberedEaf.js');
 
 // Sentences `utt` of three words `wd`, morphemes `mb` with glosses `ge`
 // under them, a translation `ft` and an empty tier `nt`. `ft` renames ft,
@@ -206,7 +207,7 @@ const OPEN_TIP = '[data-value-tip]:not([data-state="closed"])';
 // as a route to leave to.
 const open = async (
   files = [new File([eaf()], 'a.eaf')],
-  { pick = SPINE, atFiles = false, confirms = false } = {},
+  { pick = SPINE, atFiles = false, confirms = false, first = 'utt' } = {},
 ) => {
   const routes = (
     <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
@@ -234,7 +235,7 @@ const open = async (
   });
   if (atFiles) return;
   await press('Next');
-  await wait(() => !!becomes('utt'));
+  await wait(() => !!becomes(first));
   for (const [tier, value] of Object.entries(pick)) {
     if (becomes(tier)?.value === '') await onSelect(becomes(tier), value);
   }
@@ -1064,8 +1065,9 @@ describe('the ELAN import with an assistant', () => {
     await press('Send');
     await wait(() => text().includes('mb divides'));
     const entry = [...view.container.querySelectorAll('[data-chat-entry]')].at(-1);
+    // Nothing is on Sentences after the second request either: it says so.
     expect([...entry.children].map((c) => c.textContent)).toEqual([
-      'No change.',
+      'No change, no tier assigned to Sentences in 1 file.',
       'Yes, mb divides each word into its morphemes.',
     ]);
   });
@@ -1666,5 +1668,180 @@ describe('the Files step', () => {
     );
     await open([new File([named], 'a.eaf')], { atFiles: true });
     expect(text()).toContain('Keep each recording’s file name in a Media file field');
+  });
+});
+
+// A file whose top tier holds only each sentence's number, the words under
+// it, as ELAN makes it from a FLEx text (test/numberedEaf.js).
+describe('the ELAN import of a file whose top tier holds sentence numbers', () => {
+  const N = NUMBERED;
+  const file = () => new File([numberedEaf()], 'n.eaf');
+  const FIELDS = {
+    [N.translation]: 'onSentence',
+    [N.words]: 'words',
+    [N.pos]: 'onWord',
+    [N.morphemes]: 'morphemes',
+    [N.glosses]: 'glosses',
+  };
+  const card = () => view.container.querySelector('[data-without-sentences]');
+  const tipOf = async (el) => {
+    await view.step(async () => {
+      el.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+      await settle();
+    });
+    const said = document.querySelector(OPEN_TIP)?.textContent ?? null;
+    await view.step(async () => {
+      el.dispatchEvent(
+        new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body }),
+      );
+      await settle();
+    });
+    return said;
+  };
+  const box = (tier, value) =>
+    [...view.container.querySelectorAll(`[data-drawn-tier="${tier}"] [data-annotation]`)].find(
+      (b) => b.textContent === value,
+    );
+
+  it('names on the card the tier the words lie under, and imports once it is assigned to Sentences', async () => {
+    await open([file()], { first: N.words, pick: { ...FIELDS, [N.number]: 'out' } });
+    expect(card().textContent).toBe(
+      `No tier is assigned to Sentences in n.eaf. The words are under ${N.number}. Assign it to Sentences.`,
+    );
+    expect(importButton().disabled).toBe(true);
+    // Each gray value says why: the number tier is left out.
+    expect(await tipOf(box(N.number, '1'))).toBe('1Tier left out.');
+    expect(await tipOf(box(N.words, 'ren'))).toBe(`renNot imported: ${N.number} is left out.`);
+    expect(await tipOf(box(N.translation, 'the houses are near'))).toBe(
+      `the houses are nearNot imported: ${N.number} is left out.`,
+    );
+    expect(await tipOf(box(N.glosses, 'house'))).toBe(
+      `houseNot imported: ${N.number} is left out.`,
+    );
+    await onSelect(becomes(N.number), 'sentences');
+    await wait(() => !card() && !importButton().disabled);
+    expect(card()).toBeNull();
+    expect(importButton().disabled).toBe(false);
+    expect(preview().textContent).toContain('tavi');
+    expect(view.container.querySelectorAll('[data-annotation][data-why]')).toHaveLength(0);
+  });
+
+  it('names no tier while nothing is on Words, and says a value under the number tier left out is so', async () => {
+    await open([file()], { first: N.words, pick: { [N.number]: 'out' } });
+    // Every tier under it is left out with it: no tier on Words to name.
+    expect(card().textContent).toBe('No tier is assigned to Sentences in n.eaf.');
+    expect(view.container.querySelector('[data-words-under]')).toBeNull();
+    // The fold of the tiers left out with it opens them to assign.
+    const fold = [...view.container.querySelectorAll('button[aria-expanded]')].find((b) =>
+      b.textContent.includes('5 tiers left out'),
+    );
+    expect(fold.textContent).toContain('parent tier left out');
+    await click(fold);
+    await onSelect(becomes(N.words), 'words');
+    // The tiers under the words are unassigned now: the card waits for them.
+    expect(card()).toBeNull();
+    expect(await tipOf(box(N.words, 'ren'))).toBe(`renNot imported: ${N.number} is left out.`);
+  });
+
+  it('says a value under the number tier unassigned is so', async () => {
+    await open([file()], { first: N.words, pick: { [N.words]: 'words' } });
+    expect(await tipOf(box(N.words, 'ren'))).toBe(`renNot imported: ${N.number} is unassigned.`);
+  });
+
+  describe('with an assistant', () => {
+    const idOf = (data, tier) => data.tiers.find((x) => x.tier === tier).id;
+    const answerOf = (data, given) => ({
+      say: '',
+      asks: false,
+      set: Object.fromEntries(
+        Object.entries(given).map(([tier, becomes]) => [
+          idOf(data, tier),
+          { becomes, ...(becomes.startsWith('on every') ? { name: tier } : {}) },
+        ]),
+      ),
+      noticed: [],
+    });
+    const FIRST = {
+      [N.number]: 'leave out',
+      [N.translation]: 'on every sentence',
+      [N.words]: 'words',
+      [N.pos]: 'on every word',
+      [N.morphemes]: 'morphemes',
+      [N.glosses]: 'glosses',
+    };
+    const entry = () => [...view.container.querySelectorAll('[data-chat-entry]')].at(-1);
+
+    it('asks once more where its answer leaves no tier on Sentences, the data naming the tier the words lie under', async () => {
+      services.list = [ASSISTANT];
+      requests.answers.push(
+        (data) => answerOf(data, FIRST),
+        (data) => answerOf(data, { [N.number]: 'sentences' }),
+      );
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      expect(requests.list).toHaveLength(2);
+      const [first, second] = requests.list.map((r) => r.data);
+      expect(first.noSentences).toBeUndefined();
+      expect(first.tiers.find((x) => x.tier === N.words).under).toEqual([N.number]);
+      const number = idOf(second, N.number);
+      expect(second.noSentences).toEqual([
+        { pattern: second.tiers.map((x) => x.id), wordsUnder: [number] },
+      ]);
+      expect(second.again).toContain(number);
+      expect(becomes(N.number).value).toBe('sentences');
+      expect(card()).toBeNull();
+      await wait(() => !importButton().disabled);
+      expect(importButton().disabled).toBe(false);
+      expect(view.container.querySelectorAll('[data-annotation][data-why]')).toHaveLength(0);
+      expect(entry().querySelector('summary').textContent).toBe('6 tiers assigned.');
+    });
+
+    it('never asks a third time, and says the files left with no tier on Sentences', async () => {
+      services.list = [ASSISTANT];
+      requests.answers.push(
+        (data) => answerOf(data, FIRST),
+        () => ({ say: '', asks: false, set: {}, noticed: [] }),
+        () => ({ say: '', asks: false, set: {}, noticed: [] }),
+      );
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      await view.step(settle);
+      expect(requests.list).toHaveLength(2);
+      expect(entry().querySelector('summary').textContent).toBe(
+        '6 tiers assigned, no tier assigned to Sentences in 1 file.',
+      );
+      expect(becomes(N.number).value).toBe('out');
+      expect(card().textContent).toContain(
+        `The words are under ${N.number}. Assign it to Sentences.`,
+      );
+    });
+
+    it('never changes a person’s Leave out on the number tier', async () => {
+      services.list = [ASSISTANT];
+      await open([file()], { first: N.words, pick: {} });
+      // No answer queued: the first read failed and left every tier.
+      await wait(() => !!view.container.querySelector('input[aria-label="Reply"]'));
+      await onSelect(becomes(N.number), 'out');
+      requests.answers.push(
+        (data) => answerOf(data, { ...FIRST, [N.number]: 'sentences' }),
+        (data) => answerOf(data, { [N.number]: 'sentences' }),
+      );
+      const before = requests.list.length;
+      const reply = view.container.querySelector('input[aria-label="Reply"]');
+      await view.step(async () => {
+        const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(reply), 'value').set;
+        setter.call(reply, 'go on');
+        reply.dispatchEvent(new Event('input', { bubbles: true }));
+        await settle();
+      });
+      await press('Send');
+      await wait(() => text().includes('kept as you assigned'));
+      expect(becomes(N.number).value).toBe('out');
+      const asked = requests.list.slice(before).map((r) => r.data);
+      expect(asked).toHaveLength(2);
+      // The second request may not set the number tier, which the person set.
+      expect(asked[1].again).not.toContain(idOf(asked[1], N.number));
+      expect(asked[1].noSentences[0].wordsUnder).toEqual([idOf(asked[1], N.number)]);
+    });
   });
 });

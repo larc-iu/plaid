@@ -389,7 +389,9 @@ export const ElanDrawing = ({
                                 {shortValue(a.value)}
                               </span>
                             )}
-                            <span className="block">{valueTip(o.why, level, o.blank, words)}</span>
+                            <span className="block">
+                              {valueTip(o.why, level, o.blank, words, o.parentOff)}
+                            </span>
                           </TooltipContent>
                         </Tooltip>
                       );

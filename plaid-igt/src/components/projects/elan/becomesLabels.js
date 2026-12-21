@@ -31,7 +31,9 @@ export const becomesLabel = (becomes) =>
 
 // One line on each setting, for More information.
 const BECOMES_HELP = Object.freeze({
-  [BECOMES.SENTENCES]: msg('Each value is a sentence.'),
+  [BECOMES.SENTENCES]: msg(
+    'Each value is a sentence, or a sentence’s number where the words are under it.',
+  ),
   [BECOMES.WORDS]: msg('Each value is a word of a sentence.'),
   [BECOMES.MORPHEMES]: msg('Each value is a part of a word.'),
   [BECOMES.ON_DOCUMENT]: msg(

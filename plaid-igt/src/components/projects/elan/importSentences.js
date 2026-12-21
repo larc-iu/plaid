@@ -103,12 +103,16 @@ export const notImportedReason = (why, level) =>
  * its outcome's reason `why` and the `level` its tier's setting needs.
  * `blank` is the blank unit over it, `{level, tier}`, where the drawing
  * shows one (ElanDrawing's lookup), `words` the host's (hostWords.js).
+ * `parentOff` is the tier left out or unassigned it is linked under,
+ * `{tier, why}` (outcomes.js), where it is in no unit for that.
  */
-export const valueTip = (why, level, blank, words) => {
+export const valueTip = (why, level, blank, words, parentOff = null) => {
   if (why === 'empty') return t(words.blank);
   if (why === 'notChosen') return t('Tier unassigned.');
   if (why === 'leftOut') return t('Tier left out.');
   if (why === 'noUnit' && blank) return t(words.blankUnit[blank.level], { tier: blank.tier });
+  if (why === 'noUnit' && parentOff)
+    return t(words.parentOff[parentOff.why], { tier: parentOff.tier });
   return t(words.why, { why: notImportedReason(why, level) });
 };
 

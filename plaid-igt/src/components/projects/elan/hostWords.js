@@ -21,6 +21,10 @@ export const IMPORT_WORDS = Object.freeze({
     word: msg('Not imported: the word here is blank ({tier}).'),
     morpheme: msg('Not imported: the morpheme here is blank ({tier}).'),
   },
+  parentOff: {
+    leftOut: msg('Not imported: {tier} is left out.'),
+    notChosen: msg('Not imported: {tier} is unassigned.'),
+  },
   grayHelp: msg('Gray values are not imported.'),
   changes: msg('Changes on import ({n})'),
   sentenceOut: msg('This sentence will not be imported.'),
@@ -49,6 +53,10 @@ export const CONVERT_WORDS = Object.freeze({
     sentence: msg('Not converted: the sentence here is blank ({tier}).'),
     word: msg('Not converted: the word here is blank ({tier}).'),
     morpheme: msg('Not converted: the morpheme here is blank ({tier}).'),
+  },
+  parentOff: {
+    leftOut: msg('Not converted: {tier} is left out.'),
+    notChosen: msg('Not converted: {tier} is unassigned.'),
   },
   grayHelp: msg('Gray values are not converted.'),
   changes: msg('Changes on conversion ({n})'),

@@ -198,7 +198,7 @@ describe('the ELAN screen on the converter page', () => {
     expect(box.dataset.why).toBe('noUnit');
     await step(() => box.dispatchEvent(new MouseEvent('pointermove', { bubbles: true })));
     const tip = document.querySelector('[data-value-tip]:not([data-state="closed"])');
-    expect(tip.textContent).toMatch(/Not converted: not inside any word\.$/);
+    expect(tip.textContent).toMatch(/Not converted: wd@A is left out\.$/);
   });
 
   it('reads no recording', async () => {
