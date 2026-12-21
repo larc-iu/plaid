@@ -303,8 +303,9 @@ describe('the ELAN import', () => {
     expect(marker.getAttribute('aria-expanded')).toBe('true');
     const detail = line.querySelector('[data-row-detail]');
     expect(marker.getAttribute('aria-controls')).toBe(detail.id);
-    expect(detail.textContent).toContain('0 imported.');
-    expect(detail.textContent).toContain('5 not imported: in no word.');
+    const lines = [...detail.querySelectorAll('p')].map((p) => p.textContent);
+    expect(lines[0]).toBe('0 imported, 5 not imported');
+    expect(lines[1]).toBe('5 values are not inside any word. Show one');
     const show = [...detail.querySelectorAll('button')].find((b) => b.textContent === 'Show one');
     await click(show);
     const box = view.container.querySelector('[data-annotation][data-marked]');

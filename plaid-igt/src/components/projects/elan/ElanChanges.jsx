@@ -6,41 +6,20 @@ import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { language, listOf, t, tm } from '@ui/lib/i18n.js';
-import { CHANGE, METADATA_STRING_LENGTH } from '@/import/elan/changes';
+import { CHANGE } from '@/import/elan/changes';
+import { fromWordsSentence, notImportedSentence } from './importSentences.js';
 
 // One line for each kind, its count first.
 const LINE = {
   [CHANGE.LEFT_OUT]: (n) =>
     t('{n, plural, one {# value left out} other {# values left out}}', { n }),
-  [CHANGE.TEXT_FROM_WORDS]: (n) =>
-    t(
-      '{n, plural, one {# sentence: text made by joining its words} other {# sentences: text made by joining their words}}',
-      {
-        n,
-      },
-    ),
+  [CHANGE.TEXT_FROM_WORDS]: (n) => fromWordsSentence(n),
   [CHANGE.NO_SENTENCES]: (n) =>
     t('{n, plural, one {# file without sentences} other {# files without sentences}}', { n }),
-  [CHANGE.NO_UNIT]: (n) =>
-    t(
-      '{n, plural, one {# value in no sentence, word or morpheme: not imported} other {# values in no sentence, word or morpheme: not imported}}',
-      { n },
-    ),
-  [CHANGE.OVER]: (n) =>
-    t(
-      '{n, plural, one {# value over two sentences, words or morphemes: not imported} other {# values over two sentences, words or morphemes: not imported}}',
-      { n },
-    ),
-  [CHANGE.OTHER_SPEAKER]: (n) =>
-    t(
-      '{n, plural, one {# value only on another speaker’s sentences: not imported} other {# values only on another speaker’s sentences: not imported}}',
-      { n },
-    ),
-  [CHANGE.TOO_LONG]: (n) =>
-    t(
-      '{n, plural, one {# value longer than {max, number} characters: not imported} other {# values longer than {max, number} characters: not imported}}',
-      { n, max: METADATA_STRING_LENGTH },
-    ),
+  [CHANGE.NO_UNIT]: (n) => notImportedSentence('noUnit', n),
+  [CHANGE.OVER]: (n) => notImportedSentence('over', n),
+  [CHANGE.OTHER_SPEAKER]: (n) => notImportedSentence('otherSpeaker', n),
+  [CHANGE.TOO_LONG]: (n) => notImportedSentence('tooLong', n),
   [CHANGE.OVERLAPPING_TIMES]: (n) =>
     t(
       '{n, plural, one {# sentence time overlaps another and is not kept} other {# sentence times overlap others and are not kept}}',

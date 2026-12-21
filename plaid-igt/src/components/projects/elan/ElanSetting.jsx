@@ -7,90 +7,69 @@
 import { useId, useState } from 'react';
 import { ChevronDown, ChevronRight, CircleDashed } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { msg, t } from '@ui/lib/i18n.js';
+import { t } from '@ui/lib/i18n.js';
 import { BECOMES, KIND, NAMED } from '@/import/elan/settings';
 import { BY } from '@/import/elan/tableTurn';
 import { namedFiles, rowLine } from '@/import/elan/counts';
 import { SetByAssistant } from './ElanAssistant.jsx';
 import { BECOMES_GROUPS, becomesLabel } from './becomesLabels.js';
-
-// A value not imported, by its reason and the level it needed.
-const NOT_IMPORTED = {
-  noUnit: {
-    sentence: msg('{n} not imported: in no sentence'),
-    word: msg('{n} not imported: in no word'),
-    morpheme: msg('{n} not imported: in no morpheme'),
-  },
-  over: {
-    sentence: msg('{n} not imported: over two or more sentences'),
-    word: msg('{n} not imported: over two or more words'),
-    morpheme: msg('{n} not imported: over two or more morphemes'),
-  },
-  otherSpeaker: {
-    sentence: msg('{n} not imported: only in another speaker’s sentence'),
-    word: msg('{n} not imported: only in another speaker’s word'),
-    morpheme: msg('{n} not imported: only in another speaker’s morpheme'),
-  },
-};
-const notImportedText = (why, level, n) => {
-  if (why === 'tooLong') return t('{n} not imported: too long for a field', { n });
-  if (why === 'sameAsWord')
-    return t(
-      '{n, plural, one {# is its word again, not imported as a morpheme} other {# are their word again, not imported as morphemes}}',
-      { n },
-    );
-  return t(NOT_IMPORTED[why][level ?? 'sentence'], { n });
-};
+import { fromWordsSentence, joinedSentence, notImportedSentence } from './importSentences.js';
 
 /**
  * What a tier's setting does over the whole upload, from its tally
  * (counts.js), only where some values are not imported as they are: not
  * imported, joined, or sentences made from their words. Then one quiet
- * button, such as "45 not imported", opens in place how many are imported,
- * how many not and why, each with its files where only some have it, and a
- * Show one for the first of each. Nothing for a tier wholly imported, left
- * out or unassigned.
+ * button, such as "45 not imported", opens in place a line of totals, then
+ * one sentence for each reason with its own Show one and, in an upload of
+ * several files, a line of the files that have it, then the values joined
+ * and the sentences made from their words. Nothing for a tier wholly
+ * imported, left out or unassigned.
  */
 export const SettingLine = ({ setting, c, total, busy, onShow }) => {
   const [open, setOpen] = useState(false);
   const detailId = useId();
   if (!c || !c.annotations || !setting || setting.becomes === BECOMES.OUT) return null;
   const level = KIND[setting.becomes]?.needs;
-  const filesOf = (list) =>
-    total > 1 && list?.length && list.length < c.files.length ? namedFiles(list) : null;
   const line = rowLine(c, setting);
-  const parts = [{ text: t('{n} imported', { n: line.imported }) }];
   const marker = [];
   const lost = line.notImported.reduce((sum, x) => sum + x.n, 0);
   if (lost) marker.push(t('{n} not imported', { n: lost }));
-  if (c.fromWords) {
-    marker.push(t('{n} made from words', { n: c.fromWords }));
-    parts.push({
-      text: t('{n} made from their words, the line kept as a field', { n: c.fromWords }),
-      show: c.firstFromWords,
-    });
-  }
-  if (c.joined) {
-    marker.push(t('{n} joined', { n: c.joined }));
-    parts.push({
-      text: t('{n} joined into {m, plural, one {# field} other {# fields}}', {
-        n: c.joined,
-        m: c.joinedInto.size,
-      }),
-      show: c.firstJoined,
-    });
-  }
-  for (const { why, n, files: whyFiles, first } of line.notImported) {
-    const files = filesOf(whyFiles);
-    parts.push({
-      text: files
-        ? t('{line}, in {files}', { line: notImportedText(why, level, n), files })
-        : notImportedText(why, level, n),
+  if (c.fromWords) marker.push(t('{n} made from words', { n: c.fromWords }));
+  if (c.joined) marker.push(t('{n} joined', { n: c.joined }));
+  if (!marker.length) return null;
+  const lines = [
+    {
+      text: lost
+        ? t(
+            '{n, plural, one {# imported} other {# imported}}, {m, plural, one {# not imported} other {# not imported}}',
+            { n: line.imported, m: lost },
+          )
+        : t('{n, plural, one {# imported} other {# imported}}', { n: line.imported }),
+    },
+  ];
+  for (const { why, n, files, first } of line.notImported)
+    lines.push({
+      text: t('{part}.', { part: notImportedSentence(why, n, level) }),
       show: first,
       why,
+      files:
+        total > 1 && files?.length
+          ? t('{n, plural, one {In # file:} other {In # files:}} {files}', {
+              n: files.length,
+              files: namedFiles(files),
+            })
+          : null,
     });
-  }
-  if (!marker.length) return null;
+  if (c.joined)
+    lines.push({
+      text: t('{part}.', { part: joinedSentence(c.joined, c.joinedInto.size, level) }),
+      show: c.firstJoined,
+    });
+  if (c.fromWords)
+    lines.push({
+      text: t('{part}.', { part: fromWordsSentence(c.fromWords) }),
+      show: c.firstFromWords,
+    });
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <div
@@ -110,26 +89,28 @@ export const SettingLine = ({ setting, c, total, busy, onShow }) => {
         <span className="underline decoration-dotted underline-offset-2">{marker.join(', ')}</span>
       </button>
       {open && (
-        <p id={detailId} data-row-detail className="mt-0.5">
-          {parts.map((p, i) => (
-            <span key={i} data-why={p.why}>
-              {i > 0 && ' '}
-              {t('{part}.', { part: p.text })}
-              {p.show && (
-                <>
-                  {' '}
-                  <button
-                    type="button"
-                    className="underline decoration-dotted underline-offset-2 hover:text-foreground"
-                    onClick={() => onShow(p.show)}
-                  >
-                    {t('Show one')}
-                  </button>
-                </>
-              )}
-            </span>
+        <div id={detailId} data-row-detail className="mt-0.5 flex flex-col gap-1 ps-3.5">
+          {lines.map((p, i) => (
+            <div key={i} data-why={p.why}>
+              <p>
+                {p.text}
+                {p.show && (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      className="underline decoration-dotted underline-offset-2 hover:text-foreground"
+                      onClick={() => onShow(p.show)}
+                    >
+                      {t('Show one')}
+                    </button>
+                  </>
+                )}
+              </p>
+              {p.files && <p className="[overflow-wrap:anywhere]">{p.files}</p>}
+            </div>
           ))}
-        </p>
+        </div>
       )}
     </div>
   );

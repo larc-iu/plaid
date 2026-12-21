@@ -2141,7 +2141,7 @@ Where a file has several tiers that are one tier, such as one for each speaker, 
 Elsewhere on the screen, such as in **In Plaid**, the chat and **Changes on import**, a tier is named by its name, and where two tiers of one name are in the same list, by its name and the tier above it, such as "ft under tx".
 A tier wholly imported, left out or unassigned shows its menu alone.
 Where some values of a tier are not imported, were joined with others into one field, or are sentences made from their words, a small button under the menu says how many, summed over all the files, such as "3 not imported" or "4 joined".
-It opens in place the full count: how many values are imported, how many not and why, such as "3 not imported: in no sentence, in a.eaf", and how many were joined, such as "4 joined into 2 fields". It closes again the same way.
+It opens in place the full count, one line each: the totals, such as "40 imported, 3 not imported", then one sentence for each reason, such as "3 values are not inside any sentence.", with **Show one** beside it and, where several files are imported together, the files that have it, such as "In 2 files: a.eaf, b.eaf" (five names at most, then how many more), then the values joined, such as "4 values are joined into 2 fields, two or more to a word.", and the sentences made from their words. It closes again the same way.
 **Show one** beside a reason opens the pattern of the first such value and draws its file and sentence, with that value outlined.
 
 Under each drawing, **In Plaid** shows the same sentence of the same file as Plaid will show it with the settings on screen, and changes at once with every setting. Its triangle folds it to its title line.

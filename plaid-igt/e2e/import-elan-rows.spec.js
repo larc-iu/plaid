@@ -110,8 +110,8 @@ test('a value in no sentence is counted on its row, shown, said in Changes on im
   await expect(row.getByText('5 imported')).toHaveCount(0);
   await marker.click();
   await expect(marker).toHaveAttribute('aria-expanded', 'true');
-  await expect(row.getByText('1 not imported: in no sentence')).toBeVisible();
-  await expect(row.getByText('5 imported')).toBeVisible();
+  await expect(row.getByText('5 imported, 1 not imported', { exact: true })).toBeVisible();
+  await expect(row.getByText('1 value is not inside any sentence.')).toBeVisible();
   await row.getByRole('button', { name: 'Show one' }).click();
   const shown = page.locator('[data-annotation][data-marked]');
   await expect(shown).toHaveText('eh');
@@ -119,7 +119,7 @@ test('a value in no sentence is counted on its row, shown, said in Changes on im
   await becomes(page, 'laugh').selectOption('onSentence');
   await page.getByRole('button', { name: /^Changes on import/ }).click();
   await expect(
-    page.getByText('1 value in no sentence, word or morpheme: not imported'),
+    page.getByText('1 value is not inside any sentence, word or morpheme', { exact: true }),
   ).toBeVisible();
   await importAll(page, 1);
   const { of } = await tokensOf(id);
