@@ -197,7 +197,13 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
         textBuffer = null;
         break;
       case 'PROPERTY':
-        if (propertyName) properties[propertyName] = (textBuffer ?? '').trim();
+        // A name given twice keeps both values, one per line (M34).
+        if (propertyName) {
+          const value = (textBuffer ?? '').trim();
+          properties[propertyName] = Object.hasOwn(properties, propertyName)
+            ? `${properties[propertyName]}\n${value}`
+            : value;
+        }
         propertyName = null;
         textBuffer = null;
         break;

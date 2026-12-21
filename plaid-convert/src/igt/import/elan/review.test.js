@@ -405,3 +405,18 @@ it('H12 gives two different tiers two keys, the readable keys unchanged', () => 
   const [a, b] = [file('a\nb'), file('a', 'b')];
   expect(structuresOf([a, b])).toHaveLength(2);
 });
+
+it('M34 keeps both values of a header property named twice, one per line', () => {
+  const r = build(
+    [{ id: 'tx', anns: [['a1', 'x', 0, 100]] }],
+    { tx: B.SENTENCES },
+    {
+      edit: (x) =>
+        x.replace(
+          '<HEADER TIME_UNITS="milliseconds"/>',
+          '<HEADER TIME_UNITS="milliseconds"><PROPERTY NAME="Notes">First note</PROPERTY><PROPERTY NAME="Notes">Second note</PROPERTY></HEADER>',
+        ),
+    },
+  );
+  expect(r.doc.metadata.Notes).toBe('First note\nSecond note');
+});
