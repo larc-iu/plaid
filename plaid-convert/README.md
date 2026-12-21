@@ -222,7 +222,8 @@ import uses as it stands. `problems` are what refuses the import as it
 stands, and `targets` the output formats that can take it.
 
 The ELAN, TextGrid and subtitle imports ask `roles` and `fieldNames` once
-for all the files, one item a tier, keyed by the tier's path. A tier's base
+for all the files, one item a tier, keyed by the tier's path, and
+`speakers` (below). A tier's base
 name comes first, by one fixed rule: a tier named `base@speaker`, split at
 the last "@" with both parts non-empty, has the base name `base@`, its speaker
 `speaker`. Any other tier has its whole id as base name, its speaker the
@@ -261,6 +262,20 @@ them, and `convert` refuses.
 `fieldNames` names the field each field setting fills, the tier's base name
 less a final "@" until given. Glosses fill the gloss field. A tier set to `"sentences"` keeps its
 line in the field it names where the sentence is made of its words.
+
+`speakers` gives each tier its speaker, one item a tier as the files name
+it, for every tier whose setting gives a speaker a meaning: a tier set to
+sentences, words or morphemes, or to a field of one of them, not
+`"onDocument"` or `"out"`. An item's key is the tier's name, then " in ",
+then its key, as `"tx@Ana in tx@"`, and the tier's name alone is taken where
+one item has it. Its value starts as the files say: the part of the name
+after its last "@", else the tier's `PARTICIPANT`, else, where two or more
+tiers set to `"sentences"` in a file have no speaker, the tier's own name.
+A speaker given holds for that tier in every file that has it, a blank one
+is none, and two tiers given the same speaker are one speaker. So
+`{"speakers": {"value": {"words": "Ana"}}}` puts the words of a tier
+`words` with no speaker on Ana's sentences. The items change with `roles`:
+`describe` again once the tiers are assigned.
 
 Every annotation then has exactly one outcome. A value set to a field or to
 words or morphemes climbs its ELAN links to the first sentence, word or
