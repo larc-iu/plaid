@@ -90,16 +90,12 @@ export function sumsOf(files, build, settings, options = {}) {
     }
     // Every entry of a unit's field is one the outcomes give, or the line
     // a sentence made of its words keeps.
-    const kept = outs.filter(
-      (o) => o.to === 'sentence' && o.text === 'words' && String(o.value).trim(),
-    );
+    const kept = outs.filter((o) => o.to === 'sentence' && o.kept);
     const entries = [...units.values()].reduce(
       (k, fields) => k + Object.values(fields).filter((v) => String(v ?? '').trim()).length,
       0,
     );
-    const keptOwn = kept.filter(
-      (o) => !named.has(`${o.ann}\u0000${settings.get(o.key).field || o.name}`),
-    );
+    const keptOwn = kept.filter((o) => !named.has(`${o.ann}\u0000${o.kept}`));
     say(file, 'field entries', entries, named.size + keptOwn.length);
     const lines = outs.filter((o) => o.to === 'document');
     for (const o of lines) {

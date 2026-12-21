@@ -2516,6 +2516,12 @@ export const NOT_READ_COPY = {
       '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not imported, longer than a field holds: {names}.',
     ),
   },
+  notTypes: {
+    unit: 'value',
+    sentence: msg(
+      '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not imported, not a morpheme type: {names}.',
+    ),
+  },
   textsOff: { unit: 'text', sentence: msg('{n, plural, one {# text} other {# texts}} not read.') },
   writingSystemsOff: {
     unit: 'writingSystem',

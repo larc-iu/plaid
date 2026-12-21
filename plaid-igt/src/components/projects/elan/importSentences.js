@@ -58,6 +58,11 @@ export const notImportedSentence = (why, n, level) => {
       '{n, plural, one {# value is longer than a field can hold ({max, number} characters)} other {# values are longer than a field can hold ({max, number} characters)}}',
       { n, max: METADATA_STRING_LENGTH },
     );
+  if (why === 'notAType')
+    return t(
+      '{n, plural, one {# value is not a morpheme type} other {# values are not a morpheme type}}',
+      { n },
+    );
   if (why === 'sameAsWord')
     return t(
       '{n, plural, one {# value is the same as its word} other {# values are the same as their words}}',
@@ -86,6 +91,7 @@ const ONE = {
 };
 const ONE_PLAIN = {
   tooLong: msg('longer than a field can hold'),
+  notAType: msg('not a morpheme type'),
 };
 
 /** Why one value is not imported, a reason of outcomes.js LOST. */

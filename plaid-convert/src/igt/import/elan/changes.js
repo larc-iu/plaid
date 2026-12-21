@@ -20,6 +20,8 @@ export const CHANGE = Object.freeze({
   NO_SENTENCES: 'noSentences',
   // Values longer than core stores, not imported (RP36 H1).
   TOO_LONG: 'tooLong',
+  // Morpheme Type values that are not a type (outcomes.js).
+  NOT_A_TYPE: 'notAType',
   // Values in no sentence, word or morpheme, over two or more, or only in
   // another speaker's (outcomes.js).
   NO_UNIT: 'noUnit',
@@ -107,6 +109,7 @@ const OF_REASON = {
   over: CHANGE.OVER,
   otherSpeaker: CHANGE.OTHER_SPEAKER,
   tooLong: CHANGE.TOO_LONG,
+  notAType: CHANGE.NOT_A_TYPE,
 };
 
 /**
@@ -127,6 +130,7 @@ export function importChanges(build) {
     for (const [why, kind] of Object.entries(OF_REASON))
       add(kind, c.why[why], key, c.whyFiles[why]);
     add(CHANGE.TEXT_FROM_WORDS, c.fromWords, key, c.files);
+    add(CHANGE.TOO_LONG, c.linesTooLong, key, c.files);
     add(CHANGE.WORD_TIMES, c.wordTimes, key, c.files);
     add(CHANGE.MORPHEME_TIMES, c.morphemeTimes, key, c.files);
     add(CHANGE.DOCUMENT_JOINED, c.to.document, key, c.files);

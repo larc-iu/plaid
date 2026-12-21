@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
 import { readSubtitles } from '../subtitles/readSubtitles.js';
-import { LOST, REASONS, UNIT_OF, inOrder, outcomesOf, outcomesOfFile } from './outcomes.js';
+import { LOST, REASONS, UNIT_OF, outcomesOf, outcomesOfFile } from './outcomes.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { linkParents, placeAmong, sourceOf, timesOf } from './place.js';
 import {
@@ -690,10 +690,21 @@ describe('outcomes of every annotation', () => {
     expect(o.value).toBe('a <b> & c d');
   });
 
-  it('orders words by their own times where all have them', () => {
-    const w = (id, beginMs) => ({ id, beginMs });
-    expect(inOrder([w('b', 5), w('a', 1)]).map((x) => x.id)).toEqual(['a', 'b']);
-    expect(inOrder([w('b', 5), w('a', null)]).map((x) => x.id)).toEqual(['b', 'a']);
+  it('orders words by their times where all have them', () => {
+    const { of } = run(
+      [
+        { id: 'tx', anns: [['s1', 'a b', 0, 10]] },
+        {
+          id: 'wd',
+          anns: [
+            ['wb', 'b', 5, 6],
+            ['wa', 'a', 1, 2],
+          ],
+        },
+      ],
+      { tx: B.SENTENCES, wd: B.WORDS },
+    );
+    expect([of('wa').order, of('wb').order]).toEqual([0, 1]);
   });
 
   it('sums the outcomes by name and file, and names the files with no tier set to Sentences', () => {

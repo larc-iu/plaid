@@ -118,11 +118,12 @@ function find(ix, a, held = false) {
  *   its very times or holding its midpoint: `over`, in none of them.
  * - None: `otherSpeaker` where another speaker's unit is on its very times
  *   or holds its midpoint (over or not), else `noUnit`. A value with no
- *   times: `noUnit`.
+ *   times, or ending before it starts, `noUnit`. A unit ending before it
+ *   starts holds nothing (M1).
  * Every "holds" is (start, end].
  */
 export function placeAmong(units) {
-  const timed = units.filter((u) => u.begin != null && u.end != null);
+  const timed = units.filter((u) => u.begin != null && u.end != null && u.begin <= u.end);
   const all = indexed(timed);
   const speakers = new Set(units.map((u) => u.speaker).filter(Boolean));
   const own = new Map();
@@ -132,7 +133,7 @@ export function placeAmong(units) {
     return own.get(speaker);
   };
   return (a, speaker = '') => {
-    if (!a || a.begin == null || a.end == null) return { why: 'noUnit' };
+    if (!a || a.begin == null || a.end == null || a.begin > a.end) return { why: 'noUnit' };
     const ix = of(speaker);
     const found = find(ix, a);
     if (found.unit || found.why === 'over' || ix === all) return found;
@@ -140,6 +141,9 @@ export function placeAmong(units) {
     return other.unit || other.tie ? { why: 'otherSpeaker' } : found;
   };
 }
+
+/** The parent of a timed child that ties between parent annotations (M3). */
+export const AMBIGUOUS = Object.freeze({ id: null, kind: 'ambiguous' });
 
 /**
  * The annotation each annotation of `file` is linked to in ELAN, as a Map:
@@ -151,7 +155,8 @@ export function placeAmong(units) {
  * of a subdivision as slots with no time, the chain of shared slots from
  * the parent's start slot, ending on a slot with no time or on the
  * parent's end slot. One whose slots lie in two parent annotations has
- * none (edge ruling 8).
+ * none (edge ruling 8). A timed child that ties between two parent
+ * annotations of the same times has AMBIGUOUS (M3).
  */
 export function linkParents(file, byId) {
   const parentOf = new Map();
@@ -176,29 +181,36 @@ export function linkParents(file, byId) {
     const reach = [];
     for (const [k, p] of bySlot.entries())
       reach.push(Math.max(p.endSlotIndex, k ? reach[k - 1] : -Infinity));
-    // Whether two parent annotations hold the child's slots (edge ruling 8).
-    const inTwo = (child, at) => {
-      let n = 0;
-      for (let k = at - 1; k >= 0 && reach[k] >= child.endSlotIndex; k -= 1)
-        if (bySlot[k].endSlotIndex >= child.endSlotIndex && (n += 1) > 1) return true;
-      return false;
+    // The one parent annotation that holds the child's slots, null for
+    // none, or `false` where two do (edge ruling 8).
+    const holding = (child, at) => {
+      let found = null;
+      for (let k = at - 1; k >= 0 && reach[k] >= child.endSlotIndex; k -= 1) {
+        if (bySlot[k].endSlotIndex < child.endSlotIndex) continue;
+        if (found) return false;
+        found = bySlot[k];
+      }
+      return found;
     };
     for (const child of tier.annotations) {
       if (child.kind !== 'alignable') continue;
       let parent = null;
-      if (isTimed(child)) parent = timed({ begin: child.beginMs, end: child.endMs }).unit ?? null;
-      else if (isSlotted(child)) {
-        const at = firstAbove(bySlot, (x) => x.slotIndex, child.slotIndex);
-        if (inTwo(child, at)) continue;
-        const p = bySlot[at - 1];
-        if (
-          p &&
-          child.slotIndex < child.endSlotIndex &&
-          child.slotIndex >= p.slotIndex &&
-          child.endSlotIndex <= p.endSlotIndex
-        )
-          parent = p;
-        if (!parent && child.slotIndex !== child.endSlotIndex) {
+      if (isTimed(child)) {
+        const r = timed({ begin: child.beginMs, end: child.endMs });
+        if (r.tie) {
+          parentOf.set(child, AMBIGUOUS);
+          continue;
+        }
+        parent = r.unit ?? null;
+      } else if (isSlotted(child)) {
+        if (child.slotIndex >= child.endSlotIndex) continue;
+        const found = holding(
+          child,
+          firstAbove(bySlot, (x) => x.slotIndex, child.slotIndex),
+        );
+        if (found === false) continue;
+        parent = found;
+        if (!parent) {
           const q = chain.get(child.slotIndex) ?? null;
           if (q && (child.endMs == null || child.endSlotIndex === q.endSlotIndex)) parent = q;
         }

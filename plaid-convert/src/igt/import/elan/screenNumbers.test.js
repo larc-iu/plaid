@@ -114,6 +114,7 @@ const LOST_KIND = {
   over: CHANGE.OVER,
   otherSpeaker: CHANGE.OTHER_SPEAKER,
   tooLong: CHANGE.TOO_LONG,
+  notAType: CHANGE.NOT_A_TYPE,
 };
 
 describe('every number on the import screen', () => {
@@ -161,10 +162,10 @@ describe('every number on the import screen', () => {
       const changes = importChanges(build);
       const nOf = (kind) => changes.find((c) => c.kind === kind)?.n ?? 0;
       for (const [why, kind] of Object.entries(LOST_KIND))
-        expect(nOf(kind)).toBe(outcomes.filter((o) => o.why === why).length);
-      expect(nOf(CHANGE.TEXT_FROM_WORDS)).toBe(
-        outcomes.filter((o) => o.to && o.text === 'words').length,
-      );
+        expect(nOf(kind)).toBe(
+          outcomes.filter((o) => o.why === why || (why === 'tooLong' && o.lineTooLong)).length,
+        );
+      expect(nOf(CHANGE.TEXT_FROM_WORDS)).toBe(outcomes.filter((o) => o.to && o.kept).length);
       expect(nOf(CHANGE.DOCUMENT_JOINED)).toBe(outcomes.filter((o) => o.to === 'document').length);
       // The Import card's counts and each document's units and fields.
       expect(build.documents).toHaveLength(FILES.length);

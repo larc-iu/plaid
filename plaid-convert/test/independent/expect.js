@@ -53,6 +53,30 @@ const FIELD_GROUP = {
 
 export const FIELD_LIMIT = 10240;
 
+// FieldWorks' morph type names (MoMorphType), which a Morpheme Type value
+// must be one of.
+const MORPH_TYPE_NAMES = [
+  'stem',
+  'bound stem',
+  'root',
+  'bound root',
+  'prefix',
+  'suffix',
+  'infix',
+  'circumfix',
+  'simulfix',
+  'suprafix',
+  'infixing interfix',
+  'prefixing interfix',
+  'suffixing interfix',
+  'clitic',
+  'enclitic',
+  'proclitic',
+  'particle',
+  'phrase',
+  'discontiguous phrase',
+];
+
 const blank = (a) => String(a.value ?? '').trim() === '';
 
 /**
@@ -82,9 +106,10 @@ export function tierNameOf(tier) {
  * their parent (the ELAN constraint of the tier's linguistic type, none for
  * a top tier, a TextGrid or subtitle tier) and the same chain of row names
  * of their ancestors up to the root. Written as the import writes it: the
- * row names from the root down to the tier joined by " > ", then the link
- * type in brackets where there is one. A parent reference naming no tier
- * of the file makes a top tier.
+ * row names from the root down to the tier joined by " > ", in each a
+ * backslash doubled and a backslash put before a ">" between two spaces,
+ * then the link type in brackets where there is one. A parent
+ * reference naming no tier of the file makes a top tier.
  */
 export function tierKeyOf(file, tier) {
   const parentOf = (t) => {
@@ -97,7 +122,13 @@ export function tierKeyOf(file, tier) {
   let cur = tier;
   while (cur && !seen.includes(cur)) {
     seen.push(cur);
-    names.unshift(tierNameOf(cur).name);
+    const name = tierNameOf(cur).name.split('\\').join('\\\\');
+    let escaped = '';
+    for (let i = 0; i < name.length; i += 1) {
+      const gt = name[i] === '>' && name[i - 1] === ' ' && name[i + 1] === ' ';
+      escaped += gt ? '\\>' : name[i];
+    }
+    names.unshift(escaped);
     cur = parentOf(cur);
   }
   const parent = parentOf(tier);
@@ -403,36 +434,11 @@ export function expectOutcomes(file, settings, options = {}) {
     }
   }
 
-  // Step 7: a blank morpheme with a field value on it is a morpheme, else
-  // empty. A word's only morpheme with no field values and the word's own
-  // spelling is the same as its word.
-  const fieldsOn = new Map(); // unit id -> count of field outcomes on it
-  for (const [, o] of out) {
-    if (o.to === 'morphemeField') fieldsOn.set(o.unit, (fieldsOn.get(o.unit) ?? 0) + 1);
-  }
-  for (const a of provisional) {
-    if (!fieldsOn.get(a.id)) {
-      out.set(a, { why: 'empty' });
-      morphemeUnits.delete(a);
-    }
-  }
-  const morphemesOn = new Map(); // word id -> its morphemes
-  for (const m of morphemeAnns) {
-    const o = out.get(m);
-    if (o.to !== 'morpheme') continue;
-    if (!morphemesOn.has(o.unit)) morphemesOn.set(o.unit, []);
-    morphemesOn.get(o.unit).push(m);
-  }
-  for (const w of wordUnits) {
-    const ms = morphemesOn.get(w.id) ?? [];
-    if (ms.length !== 1) continue;
-    const m = ms[0];
-    if (blank(m) || fieldsOn.get(m.id)) continue;
-    if (String(m.value).trim() === String(w.value).trim()) out.set(m, { why: 'sameAsWord' });
-  }
-
-  // Step 8: a field whose joined value on one unit is over the limit makes
+  // Step 7: a field whose joined value on one unit is over the limit makes
   // each of its values too long. The document field joins with line breaks.
+  // Morpheme Type values are the morpheme's type: where those of one
+  // morpheme, joined by spaces, are not one of FieldWorks' morph type names
+  // (any case), each is not a type (H4).
   const groups = new Map();
   for (const t of tiers) {
     for (const a of t.tier.annotations) {
@@ -456,7 +462,39 @@ export function expectOutcomes(file, settings, options = {}) {
   for (const list of groups.values()) {
     const seps = list.length - 1;
     const stored = list.reduce((n, a) => n + String(a.value).trim().length, seps);
-    if (stored > limit) for (const a of list) out.set(a, { why: 'tooLong' });
+    const type = tierOf.get(list[0]).becomes === BECOMES.MORPHEME_TYPE;
+    const joined = list.map((a) => String(a.value).trim().toLowerCase()).join(' ');
+    if (type && !MORPH_TYPE_NAMES.includes(joined)) {
+      for (const a of list) out.set(a, { why: 'notAType' });
+    } else if (stored > limit) for (const a of list) out.set(a, { why: 'tooLong' });
+  }
+
+  // Step 8: a blank morpheme with a field value kept on it (step 7) is a
+  // morpheme, else empty. A word's only morpheme with no field values kept
+  // and the word's own spelling is the same as its word.
+  const fieldsOn = new Map(); // unit id -> count of field outcomes on it
+  for (const [, o] of out) {
+    if (o.to === 'morphemeField') fieldsOn.set(o.unit, (fieldsOn.get(o.unit) ?? 0) + 1);
+  }
+  for (const a of provisional) {
+    if (!fieldsOn.get(a.id)) {
+      out.set(a, { why: 'empty' });
+      morphemeUnits.delete(a);
+    }
+  }
+  const morphemesOn = new Map(); // word id -> its morphemes
+  for (const m of morphemeAnns) {
+    const o = out.get(m);
+    if (o.to !== 'morpheme') continue;
+    if (!morphemesOn.has(o.unit)) morphemesOn.set(o.unit, []);
+    morphemesOn.get(o.unit).push(m);
+  }
+  for (const w of wordUnits) {
+    const ms = morphemesOn.get(w.id) ?? [];
+    if (ms.length !== 1) continue;
+    const m = ms[0];
+    if (blank(m) || fieldsOn.get(m.id)) continue;
+    if (String(m.value).trim() === String(w.value).trim()) out.set(m, { why: 'sameAsWord' });
   }
 
   // The list, in file order.

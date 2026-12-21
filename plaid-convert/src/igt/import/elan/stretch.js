@@ -210,7 +210,8 @@ export function stretchOf(file, sentence) {
     const w = end - begin;
     for (const p of index.placed) {
       const [from, to] = p.span;
-      const inside = from === to ? from >= begin && from <= end : from < end && to > begin;
+      // A point is inside where placement puts it, in (begin, end] (M2).
+      const inside = from === to ? from > begin && from <= end : from < end && to > begin;
       if (inside) put(p.tier, p.a, (from - begin) / w, (to - begin) / w);
     }
     return { begin, end, tiers };

@@ -139,16 +139,21 @@ const KEYS = new WeakMap();
  * same row names of their ancestors up to the root. The key is written as
  * those row names, root first, joined by " > ", then the link type as the
  * file writes it in brackets: `tx@ > ft@ (Symbolic_Association)`. A top
- * tier's key is its row name. A PARENT_REF that names no tier of the file
- * makes a top tier. Parsed files never change, so each file's keys are
- * worked out once.
+ * tier's key is its row name. In a row name a "\" is written "\\" and a
+ * " > " is written " \> ", so a top tier's name never reads as a path
+ * (H12). A PARENT_REF that names no tier of the file makes a top tier.
+ * Parsed files never change, so each file's keys are worked out once.
  */
 export function tierKeys(file) {
   const had = KEYS.get(file);
   if (had) return had;
   const keys = new Map();
-  for (const [tier, { path, type }] of tierPaths(file))
-    keys.set(tier, type ? `${path.join(' > ')} (${type})` : path.join(' > '));
+  for (const [tier, { path, type }] of tierPaths(file)) {
+    const names = path
+      .map((name) => name.replace(/\\/g, '\\\\').replace(/ >(?= )/g, ' \\>'))
+      .join(' > ');
+    keys.set(tier, type ? `${names} (${type})` : names);
+  }
   KEYS.set(file, keys);
   return keys;
 }
@@ -432,7 +437,7 @@ export const twiceOnce = (groups, settings) =>
 export function structuresOf(files) {
   const groups = new Map();
   for (const file of files) {
-    const key = [...new Set(tierKeys(file).values())].sort().join('\n');
+    const key = JSON.stringify([...new Set(tierKeys(file).values())].sort());
     if (!groups.has(key)) groups.set(key, { key, files: [] });
     groups.get(key).files.push(file);
   }

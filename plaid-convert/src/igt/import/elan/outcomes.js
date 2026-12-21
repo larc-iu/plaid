@@ -12,19 +12,25 @@
 //           a document field or a value not imported null,
 //     why:  a reason (REASONS) where `to` is null, else null,
 //     text: sentences only, 'line' (its own value) or 'words' (made of its
-//           words, its own value kept as a field),
+//           words),
+//     kept: sentences only, the field its own value is kept in where it is
+//           made of its words, else null, and `lineTooLong` set where that
+//           value is longer than a field holds and is not kept,
 //     ownTimes: words and morphemes only, whether it had times of its own,
 //           which are not kept,
+//     order: words and morphemes only, its place among those of its unit,
+//           from 0,
 //     field, joined: field values only, the field it fills and how many
 //           values of that unit fill it, joined into one }
 // `key` is the tier's key (settings.js tierKeys), which its setting is
 // found by, `name` its row name.
 
 import { BECOMES as B, KIND, fieldOf, speakersOf, tierKey, tierName } from './settings.js';
-import { linkParents, placeAmong, timesOf } from './place.js';
+import { AMBIGUOUS, linkParents, placeAmong, timesOf } from './place.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { SPACES, formsOf, placesExactly } from './sentenceText.js';
-import { readMorphForm } from './buildDocuments.js';
+import { INTERNAL_PROPERTIES } from './buildDocuments.js';
+import { FLEX_MORPH_TYPES } from '../../domain/affixMarkers.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
 
 /** Why a value is not imported, a closed list. */
@@ -37,10 +43,11 @@ export const REASONS = Object.freeze([
   'otherSpeaker',
   'tooLong',
   'sameAsWord',
+  'notAType',
 ]);
 
 /** The reasons that lose a value. `notChosen` waits, the rest lose nothing. */
-export const LOST = new Set(['leftOut', 'noUnit', 'over', 'otherSpeaker', 'tooLong']);
+export const LOST = new Set(['leftOut', 'noUnit', 'over', 'otherSpeaker', 'tooLong', 'notAType']);
 
 /** The level of the unit each destination is placed in. */
 export const UNIT_OF = Object.freeze({
@@ -64,18 +71,19 @@ const lineOf = (a) =>
     .replace(SPACES, ' ')
     .trim();
 
-/**
- * Words or morphemes of one unit in reading order: by their own start
- * times where all have one, the file's order on a tie, else the file's
- * order.
- */
-export const inOrder = (anns) =>
-  anns.every((a) => a.beginMs != null)
-    ? anns
-        .map((a, i) => ({ a, i }))
-        .sort((x, y) => x.a.beginMs - y.a.beginMs || x.i - y.i)
-        .map((x) => x.a)
-    : anns;
+// Words or morphemes of one unit in reading order: by the start of their
+// own times (`timesOfAnn`, exact as placement reads them), the file's order
+// on a tie, else, where any has none, the file's order. Inherited times
+// are not read here: a word that inherits its sentence's start would come
+// before every timed word of the sentence.
+const inOrder = (anns, timesOfAnn) => {
+  const at = anns.map(timesOfAnn);
+  if (!at.every(Boolean)) return anns;
+  return anns
+    .map((a, i) => ({ a, i }))
+    .sort((x, y) => at[x.i].begin - at[y.i].begin || x.i - y.i)
+    .map((x) => x.a);
+};
 
 /**
  * Every outcome of `files` under `settings` (Map of tier key to
@@ -152,12 +160,13 @@ export function outcomesOfFile(file, settings, options = {}) {
     for (const t of tiers) {
       for (const a of t.tier.annotations) {
         if (levelOf.get(a) === level)
-          units.push({ ann: a, speaker: t.speaker, ...timesOf(byId, a) });
+          units.push({ ann: a, speaker: t.speaker, ...linkedTimesOf(a) });
       }
     }
     return placeAmong(units);
   };
   const own = (a) => a.kind === 'alignable' && a.beginMs != null && a.endMs != null;
+  const ownTimesOf = (a) => (own(a) ? timesOf(byId, a) : null);
   const linkedTimesOf = (a) => {
     const seen = new Set();
     for (let x = a; x && !seen.has(x); x = parentOf.get(x)) {
@@ -169,6 +178,7 @@ export function outcomesOfFile(file, settings, options = {}) {
   const place = (a, level, among) => {
     const seen = new Set([a]);
     for (let p = parentOf.get(a); p && !seen.has(p); p = parentOf.get(p)) {
+      if (p === AMBIGUOUS) return { why: 'over' };
       seen.add(p);
       if (settings.get(tierOf.get(p).key)?.becomes === UNIT_SETTING[level])
         return levelOf.get(p) === level ? { unit: p } : { why: 'noUnit' };
@@ -177,7 +187,10 @@ export function outcomesOfFile(file, settings, options = {}) {
     return times ? among(times, tierOf.get(a).speaker) : { why: 'noUnit' };
   };
   // A value placed on its unit in `into`, or its outcome said.
-  const add = (into, key, a) => into.set(key, [...(into.get(key) ?? []), a]);
+  const add = (into, key, a) => {
+    if (into.has(key)) into.get(key).push(a);
+    else into.set(key, [a]);
+  };
   const put = (into, a, level, among, ifNot = null) => {
     const r = place(a, level, among);
     if (r.unit) add(into, r.unit, a);
@@ -186,25 +199,56 @@ export function outcomesOfFile(file, settings, options = {}) {
   };
 
   // Sentences, then the words placed among them. A blank sentence with
-  // words is made of them, one with none is empty. A sentence's own value
-  // is its text where its words are found in it, else it is made of them.
+  // words is made of them, one with none is empty, and the words are placed
+  // again without those, so a speaker whose only sentences are empty has
+  // none here (rule P, M4). A sentence's own value is its text where its
+  // words are found in it, else it is made of them.
   for (const s of pending.get(B.SENTENCES)) levelOf.set(s, 'sentence');
-  const wordsOf = new Map();
-  const sentences = placer('sentence');
-  for (const w of pending.get(B.WORDS)) put(wordsOf, w, 'sentence', sentences);
+  const placeWords = () => {
+    const sentences = placer('sentence');
+    const into = new Map();
+    const not = new Map();
+    for (const w of pending.get(B.WORDS)) {
+      const r = place(w, 'sentence', sentences);
+      if (r.unit) add(into, r.unit, w);
+      else not.set(w, r.why);
+    }
+    return { into, not };
+  };
+  let placed = placeWords();
+  const empty = pending.get(B.SENTENCES).filter((s) => isBlank(s) && !placed.into.has(s));
+  for (const s of empty) {
+    levelOf.delete(s);
+    decide(s, null, { why: 'empty' });
+  }
+  if (empty.length) placed = placeWords();
+  for (const [w, why] of placed.not) decide(w, null, { why });
+  const wordsOf = placed.into;
+  const keptOn = new Map();
   for (const s of pending.get(B.SENTENCES)) {
-    const words = inOrder(wordsOf.get(s) ?? []);
+    if (!levelOf.has(s)) continue;
+    const words = inOrder(wordsOf.get(s) ?? [], ownTimesOf);
     if (!words.length && isBlank(s)) {
       levelOf.delete(s);
       decide(s, null, { why: 'empty' });
       continue;
     }
     const line = !isBlank(s) && (!words.length || placesExactly(lineOf(s), formsOf(words)));
-    decide(s, 'sentence', { unit: s.id, text: line ? 'line' : 'words' });
-    for (const w of words) {
-      decide(w, 'word', { unit: s.id, ownTimes: own(w) });
+    const { key, name } = tierOf.get(s);
+    const keep = !line && !isBlank(s) ? fieldOf(settings.get(key), name, options) : null;
+    const length = String(s.value).trim().length;
+    const long = !!keep && length > METADATA_STRING_LENGTH;
+    if (keep && !long) keptOn.set(s, { field: keep, length });
+    decide(s, 'sentence', {
+      unit: s.id,
+      text: line ? 'line' : 'words',
+      kept: long ? null : keep,
+      ...(long ? { lineTooLong: true } : {}),
+    });
+    words.forEach((w, order) => {
+      decide(w, 'word', { unit: s.id, ownTimes: own(w), order });
       levelOf.set(w, 'word');
-    }
+    });
   }
 
   // Morphemes among the words, then every field value among the units.
@@ -223,39 +267,79 @@ export function outcomesOfFile(file, settings, options = {}) {
     else if (to.endsWith('Field')) for (const a of list) put(valuesOn, a, needs, among[needs]);
   }
 
-  // Morphemes final: a blank one with a field value on it has no form, one
-  // with none is empty, and a word's only morpheme with no field value
-  // and the word's own spelling is the word again (our own export writes
-  // one for every word nobody segmented).
-  for (const [w, list] of morphemesOf) {
-    const kept = list.filter((m) => !isBlank(m) || valuesOn.has(m));
-    for (const m of list) if (!kept.includes(m)) decide(m, null, { why: 'empty' });
-    const raw = kept.length === 1 && !valuesOn.has(kept[0]) ? String(kept[0].value).trim() : null;
-    const form = raw == null ? null : readMorphForm(raw);
-    const bare =
-      raw != null &&
-      (sameName(raw, lineOf(w)) || (!form.morphType && sameName(form.form, lineOf(w))));
-    for (const m of kept) {
-      if (bare) decide(m, null, { why: 'sameAsWord' });
-      else decide(m, 'morpheme', { unit: w.id, ownTimes: own(m) });
-    }
-  }
-
-  // Field values, all too long where their joined value, trimmed as it is
-  // stored, is longer than core keeps (coreLimits.js, UTF-16 units).
+  // Field values, each kept or not by what is stored on its unit. Morpheme
+  // Type values fill the morpheme's type, apart from its fields: kept where
+  // they name one of the types (FLEX_MORPH_TYPES, any case), the values of
+  // one morpheme joined, else not a type. A field is too long where its
+  // value as stored is longer than core keeps (coreLimits.js, UTF-16
+  // units): its values trimmed and joined, after a sentence's own line kept
+  // in it, or a header property of the same name the document keeps (H3).
+  // Decided before the morphemes, since only a value kept keeps a blank
+  // morpheme.
+  const property = (field) => {
+    const value = Object.hasOwn(file.properties ?? {}, field) ? file.properties[field] : '';
+    const kept =
+      options.keepProperties !== false &&
+      field !== 'documentName' &&
+      !INTERNAL_PROPERTIES.has(field) &&
+      value &&
+      value.length <= METADATA_STRING_LENGTH;
+    return kept ? value.length + 1 : 0;
+  };
+  const verdict = new Map();
   for (const [unit, list] of valuesOn) {
     const fields = new Map();
     for (const a of list) {
       const { key, name } = tierOf.get(a);
-      add(fields, fieldOf(settings.get(key), name, options), a);
+      const s = settings.get(key);
+      const type = s.becomes === B.MORPH_TYPE;
+      const field = fieldOf(s, name, options);
+      const group = type ? 'type' : `field\u0000${field}`;
+      if (!fields.has(group)) fields.set(group, { type, field, values: [] });
+      fields.get(group).values.push(a);
     }
-    for (const [field, values] of fields) {
-      const length = values.reduce((n, a) => n + String(a.value).trim().length + 1, -1);
-      for (const a of values) {
-        const { to } = KIND[settings.get(tierOf.get(a).key).becomes];
-        if (length > METADATA_STRING_LENGTH) decide(a, null, { why: 'tooLong' });
-        else decide(a, to, { unit: unit === file ? null : unit.id, field, joined: values.length });
-      }
+    for (const { type, field, values } of fields.values()) {
+      const stored = values.map((a) => String(a.value).trim()).join(' ');
+      const before =
+        unit === file
+          ? property(field)
+          : keptOn.get(unit)?.field === field
+            ? keptOn.get(unit).length + 1
+            : 0;
+      const why = type
+        ? !FLEX_MORPH_TYPES.includes(stored.toLowerCase()) && 'notAType'
+        : before + stored.length > METADATA_STRING_LENGTH && 'tooLong';
+      for (const a of values) verdict.set(a, why ? { why } : { field, joined: values.length });
+    }
+  }
+  const keeps = (m) => (valuesOn.get(m) ?? []).some((a) => !verdict.get(a).why);
+
+  // Morphemes final: a blank one with a field value kept on it has no form,
+  // one with none is empty, and a word's only morpheme with no field value
+  // kept and the word's own spelling is the word again (our own export
+  // writes one for every word nobody segmented).
+  for (const [w, list] of morphemesOf) {
+    const kept = inOrder(
+      list.filter((m) => !isBlank(m) || keeps(m)),
+      ownTimesOf,
+    );
+    for (const m of list) if (!kept.includes(m)) decide(m, null, { why: 'empty' });
+    const raw = kept.length === 1 && !keeps(kept[0]) ? String(kept[0].value).trim() : null;
+    const bare = raw != null && sameName(raw, lineOf(w));
+    kept.forEach((m, order) => {
+      if (bare) decide(m, null, { why: 'sameAsWord' });
+      else decide(m, 'morpheme', { unit: w.id, ownTimes: own(m), order });
+    });
+  }
+
+  // The field values as decided above: a value kept is on a unit kept, as a
+  // morpheme with one is kept.
+  for (const [unit, list] of valuesOn) {
+    for (const a of list) {
+      const { why, field, joined } = verdict.get(a);
+      const { to } = KIND[settings.get(tierOf.get(a).key).becomes];
+      if (why) decide(a, null, { why });
+      else decide(a, to, { unit: unit === file ? null : unit.id, field, joined });
     }
   }
 

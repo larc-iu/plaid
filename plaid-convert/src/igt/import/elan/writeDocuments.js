@@ -11,7 +11,7 @@
 
 import { makeCpIndexer, cutsAWord, composeOnEdges, placingSpelling } from '../align.js';
 import { exactly, foldedSurfaces, formsOf, SPACES, textFromPieces } from './sentenceText.js';
-import { inOrder, outcomesOf } from './outcomes.js';
+import { outcomesOf } from './outcomes.js';
 import { sourceOf } from './place.js';
 import { BECOMES as B, KIND, baseOf, fieldOf, speakersOf, tierKey, tierName } from './settings.js';
 import {
@@ -181,6 +181,8 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     (o.to === 'word' ? at.word : o.to === 'morpheme' ? at.morpheme : at.fields).push(o);
   }
   const onUnit = (id) => on.get(id) ?? { word: [], morpheme: [], fields: [] };
+  // Words and morphemes of a unit in the order the outcomes give them.
+  const ordered = (list) => [...list].sort((x, y) => x.order - y.order).map(annOf);
   const settingOf = (o) => settings.get(o.key);
   // A unit's field values joined, by field, in time order, else file order.
   const joined = (list, sep = ' ', into = Object.create(null)) => {
@@ -211,7 +213,7 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
   );
   let bodyU16 = '';
   for (const p of pieces) {
-    p.words = inOrder(onUnit(p.o.ann).word.map(annOf));
+    p.words = ordered(onUnit(p.o.ann).word);
     let text = lineOf(p.ann);
     if (p.o.text === 'words') {
       const built = textFromPieces(p.words.map((w) => ({ kind: 'word', text: lineOf(w), ann: w })));
@@ -246,10 +248,9 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
   let untimed = 0;
   pieces.forEach((p, si) => {
     const fields = Object.create(null);
-    const kept = settingOf(p.o).field || baseOf(p.o.name);
-    if (p.o.text === 'words' && lineOf(p.ann)) {
-      fields[kept] = String(p.ann.value).trim();
-      schema.fields.set(`Sentence:${kept}`, { name: kept, scope: 'Sentence' });
+    if (p.o.kept) {
+      fields[p.o.kept] = String(p.ann.value).trim();
+      schema.fields.set(`Sentence:${p.o.kept}`, { name: p.o.kept, scope: 'Sentence' });
     }
     joined(onUnit(p.o.ann).fields, ' ', fields);
     sentences.push({
@@ -258,7 +259,6 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
       fields,
       annotation: p.ann.id,
     });
-    if (p.o.speaker) stats.speakers.add(p.o.speaker);
     if (p.text && p.source.slotIndex != null && !isTimed(p.source)) untimed += 1;
     if (p.text && isTimed(p.source)) {
       alignments.push({
@@ -305,12 +305,12 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
       if (!span || span.beginU16 >= span.endU16)
         throw new Error(`${eaf.fileName}: the word ${w.id} has no place in its sentence`);
       const wordOn = onUnit(w.id);
-      const morphemes = inOrder(wordOn.morpheme.map(annOf)).map((m, mi, all) => {
+      const morphemes = ordered(wordOn.morpheme).map((m, mi, all) => {
         const { fields: mOn } = onUnit(m.id);
         const types = mOn.filter((o) => settingOf(o).becomes === B.MORPH_TYPE);
         const named = types.map((o) => String(o.value).trim()).join(' ');
         const raw = String(m.value ?? '').trim();
-        const typed = named && raw ? readAffixMarkers(named, raw) : null;
+        const typed = named ? readAffixMarkers(named, raw) : null;
         const { form, morphType } = typed?.morphType ? typed : readMorphForm(raw);
         const markedType = morphType ? null : markedTypeOf(raw);
         return {
@@ -400,9 +400,12 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     '\n',
     metadata,
   );
-  if (options.recordMediaName !== false && eaf.media.length) {
+  // The recording's name, where neither the file nor a person's field
+  // fills that field already (H2).
+  let recorded = null;
+  if (options.recordMediaName !== false && eaf.media.length && !(MEDIA_FILE_FIELD in metadata)) {
     const name = eaf.media[0].relativeUrl || eaf.media[0].url;
-    if (name) metadata[MEDIA_FILE_FIELD] = String(name).split('/').pop();
+    if (name) recorded = metadata[MEDIA_FILE_FIELD] = String(name).split('/').pop();
   }
 
   const timeWarnings = [];
@@ -413,6 +416,8 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     );
   }
   stats.alignments += kept.length;
+  // A speaker is stored on an alignment only (M12).
+  for (const a of kept) if (a.speaker) stats.speakers.add(a.speaker);
   const composed = composeOnEdges(
     body,
     [...sentences, ...words, ...kept].flatMap((t) => [t.begin, t.end]),
@@ -425,7 +430,7 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     options.mediaTracks || null,
     docWarnings,
   );
-  if (metadata[MEDIA_FILE_FIELD] && media.name) metadata[MEDIA_FILE_FIELD] = media.name;
+  if (recorded && media.name) metadata[MEDIA_FILE_FIELD] = media.name;
   return {
     id: eaf.fileName,
     name: eaf.documentName,

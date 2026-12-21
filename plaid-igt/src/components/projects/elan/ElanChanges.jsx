@@ -22,6 +22,7 @@ const LINE = {
   [CHANGE.OVER]: (n, level) => notImportedSentence('over', n, level),
   [CHANGE.OTHER_SPEAKER]: (n, level) => notImportedSentence('otherSpeaker', n, level),
   [CHANGE.TOO_LONG]: (n) => notImportedSentence('tooLong', n),
+  [CHANGE.NOT_A_TYPE]: (n) => notImportedSentence('notAType', n),
   [CHANGE.OVERLAPPING_TIMES]: (n) =>
     t(
       '{n, plural, one {# overlapping sentence time not kept} other {# overlapping sentence times not kept}}',
