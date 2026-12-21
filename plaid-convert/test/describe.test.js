@@ -541,6 +541,26 @@ group('a changed answer does what the screen does with it', () => {
     ).rejects.toThrow(/there is no "gloss in gloss"/);
   });
 
+  it('eaf: a bare tier name two tiers share is refused naming both (H-CLI-7)', async () => {
+    const file = (name, ftParent) => ({
+      name,
+      bytes: strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="1000"/></TIME_ORDER>
+<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>ko</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="tx"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="w1" ANNOTATION_REF="a1"><ANNOTATION_VALUE>ko</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="ft" LINGUISTIC_TYPE_REF="assoc" PARENT_REF="${ftParent}"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="f1" ANNOTATION_REF="${ftParent === 'tx' ? 'a1' : 'w1'}"><ANNOTATION_VALUE>go</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="assoc" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`),
+    });
+    const files = [file('h1.eaf', 'tx'), file('h2.eaf', 'wd')];
+    await expect(
+      describe(files, { from: 'eaf', choices: { roles: { value: { ft: BECOMES.ON_SENTENCE } } } }),
+    ).rejects.toThrow(/"ft" could be any of "tx > ft \(Symbolic_Association\)", "tx > wd > ft/);
+  });
+
   it('eaf: a sentence tier of ids is made of its words, its line kept as a field', async () => {
     const slot = (i, ms) => `<TIME_SLOT TIME_SLOT_ID="t${i}" TIME_VALUE="${ms}"/>`;
     const aligned = (id, a, b, v) =>

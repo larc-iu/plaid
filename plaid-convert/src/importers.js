@@ -495,15 +495,14 @@ function reviewElan(source, answers, { mint }) {
   const name = answers.take('name', nameChoice(ELAN_PROJECT_NAME));
   // Each tier by its key (settings.js tierKeys): its row names from the
   // root, then its link type. A tier's bare name is taken for it where the
-  // upload has one tier of that name.
+  // upload has one tier of that name, and refused, naming their keys, where
+  // it has several.
   const summary = tierSummary(files);
   const items = summary.map((n) => ({
     key: n.key,
     label: n.key,
     // name-ok: a tier's name is the file's own identifier, read for the tier it names
-    ...(n.name !== n.key && summary.filter((m) => m.name === n.name).length === 1
-      ? { also: [n.name] }
-      : {}),
+    ...(n.name !== n.key ? { also: [n.name] } : {}),
     about: {
       name: n.name,
       above: n.above,
