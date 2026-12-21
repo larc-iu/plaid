@@ -376,6 +376,8 @@ it('H12 gives two different tiers two keys, the readable keys unchanged', () => 
   expect(child).toEqual(['tx', 'tx > ft (Symbolic_Association)']);
   const top = keysOf([{ id: 'tx > ft (Symbolic_Association)', anns: [['a1', 'x', 0, 1]] }]);
   expect(top).toEqual(['tx \\> ft (Symbolic_Association)']);
+  const plain = keysOf([{ id: 'a>b', anns: [['c1', 'x', 0, 1]] }]);
+  expect(plain).toEqual(['a>b']);
   expect(child).not.toContain(top[0]);
   // A TextGrid tier's name may hold a line break.
   const file = (...ids) => ({

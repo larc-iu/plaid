@@ -106,8 +106,9 @@ export function tierNameOf(tier) {
  * their parent (the ELAN constraint of the tier's linguistic type, none for
  * a top tier, a TextGrid or subtitle tier) and the same chain of row names
  * of their ancestors up to the root. Written as the import writes it: the
- * row names from the root down to the tier joined by " > ", each with
- * every backslash and ">" escaped by a backslash, then for a tier with a
+ * row names from the root down to the tier joined by " > ", in each a
+ * backslash doubled and a backslash put before a ">" between two spaces,
+ * then for a tier with a
  * parent its link type in brackets, empty where it has none. A parent
  * reference naming no tier of the file makes a top tier.
  */
@@ -122,7 +123,13 @@ export function tierKeyOf(file, tier) {
   let cur = tier;
   while (cur && !seen.includes(cur)) {
     seen.push(cur);
-    names.unshift(tierNameOf(cur).name.split('\\').join('\\\\').split('>').join('\\>'));
+    const name = tierNameOf(cur).name.split('\\').join('\\\\');
+    let escaped = '';
+    for (let i = 0; i < name.length; i += 1) {
+      const gt = name[i] === '>' && name[i - 1] === ' ' && name[i + 1] === ' ';
+      escaped += gt ? '\\>' : name[i];
+    }
+    names.unshift(escaped);
     cur = parentOf(cur);
   }
   const parent = parentOf(tier);
