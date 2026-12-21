@@ -7,7 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { partitionPicked } from '@/import/elan/session';
 import { ElanScreen } from '@/components/projects/elan/ElanScreen.jsx';
-import { screenReady, useImportChanges } from '@/components/projects/elan/screenState.js';
+import { screenSet, useImportChanges } from '@/components/projects/elan/screenState.js';
 import { useElanImport } from '@/components/projects/elan/useElanImport';
 import { CONVERT_WORDS } from '@/components/projects/elan/hostWords.js';
 import { CHANGE } from '@/import/elan/changes';
@@ -63,7 +63,10 @@ export const PageScreen = ({ files, title, slot, home, onState }) => {
   }, [files]);
   const all = useImportChanges(tbl);
   const changes = all.filter((c) => !RECORDINGS.has(c.kind));
-  const ready = screenReady(tbl) && !unread.length;
+  // Convert takes the choices, never the screen's build, so it waits for
+  // no build to catch up: a box's blur on the press assigns what it held
+  // first, and Convert works on that press.
+  const ready = screenSet(tbl) && !unread.length;
   const choices = JSON.stringify(choicesOf(tbl.settings, tbl.files, tbl.summary));
   useEffect(() => {
     onState({ ready, choices: JSON.parse(choices) });

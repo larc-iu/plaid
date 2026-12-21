@@ -131,15 +131,22 @@ export const SettingLine = ({ setting, c, total, busy, onShow, allBlank = false 
  * A box's text while it is edited, set (`set(typed)`) only when it loses the
  * focus or on Enter (`done`), and only where it changed: each setting made
  * works the whole import out again, too slow for every key on a large file.
+ * A box taken off the screen with text typed, as by the browser's Back,
+ * sets it too, so nothing typed is lost.
  */
 const useDraft = (value, set) => {
   const [draft, setDraft] = useState(null);
+  const pending = useRef(null);
+  pending.current = draft != null && draft !== value ? () => set(draft) : null;
+  useEffect(() => () => pending.current?.(), []);
   return {
     value: draft ?? value,
     onChange: (e) => setDraft(e.target.value),
     done: () => {
-      if (draft != null && draft !== value) set(draft);
+      const commit = pending.current;
+      pending.current = null;
       setDraft(null);
+      commit?.();
     },
   };
 };
@@ -273,9 +280,10 @@ export const SettingControl = ({
  * The speaker of one tier as the file names it (`tier`, its id): quiet
  * text, the speaker's name or "Speaker" for none, that opens a small box a
  * person can change (`onSpeaker(id, speaker)`, settings.js speakersOf).
- * `own` is the speaker the file gives the tier, '' for none: a name typed
- * for it renames that speaker on every tier, and the box emptied puts it
- * back, so the box shows it while empty. What is typed is set when the box
+ * `own` is the speaker the box emptied gives: the file's speaker of the
+ * tier, whom a name typed renames on every tier (useElanImport setSpeaker),
+ * else the tier's own name by the rule for Sentences tiers of no speaker,
+ * '' for none. The box shows it while empty. What is typed is set when the box
  * closes, as it loses the focus, or on Enter or Escape, which give the
  * focus back to the button.
  */
