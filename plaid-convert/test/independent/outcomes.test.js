@@ -42,6 +42,9 @@ describe.skipIf(!existsSync(REALDATA))('the independent checker over the real co
   it('finds every annotation where the rules put it', () => {
     const kinds = new Map();
     let compared = 0;
+    // Annotations the checker leaves undecided (the file's slots place them
+    // in no parent) are counted apart and never compared.
+    let undecided = 0;
     for (const corpus of corpora()) {
       const files = corpus.files.map(read).filter(Boolean);
       if (!files.length) continue;
@@ -56,6 +59,7 @@ describe.skipIf(!existsSync(REALDATA))('the independent checker over the real co
         });
         const r = checkFile(file, outcomesOf([file], ours, { glossField: 'Gloss' }), expected);
         compared += r.compared;
+        undecided += r.undecided;
         const say = (what, list) => {
           for (const d of list) {
             const k = `${corpus.id} | ${d.name ?? d.tier} | ${what}`;
@@ -69,6 +73,7 @@ describe.skipIf(!existsSync(REALDATA))('the independent checker over the real co
         say('malformed', r.malformed);
       }
     }
+    console.log(`independent checker: ${compared} compared, ${undecided} undecided`);
     expect(compared).toBeGreaterThan(0);
     expect(Object.fromEntries(kinds)).toEqual({});
   }, 3_600_000);
