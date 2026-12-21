@@ -96,7 +96,7 @@ The data:
 - \`patterns\`: the tiers found together in a file, each such set once, by id.
 - \`replied\`: true when this turn answers the person's reply.
 - \`conversation\`: this exchange so far, oldest first. An entry of yours has \`set\`, the settings your answer made, each tier by its id, and \`rename\`, the speakers it renamed.
-- \`noSentences\`, only with \`again\`: each of \`patterns\` your last answer left with no tier on sentences though its words lie under a tier, \`pattern\` its tiers by id and \`wordsUnder\` the tiers its words lie under. Every file needs a tier on sentences.
+- \`noSentences\`, only with \`again\`: each of \`patterns\` your last answer left with no tier on sentences, with a tier the person did not set, though its words lie under a tier that no pattern with a tier on sentences has, \`pattern\` its tiers by id and \`wordsUnder\` those tiers. Every file needs a tier on sentences.
 
 Each turn:
 - \`set\` has a key for each tier whose setting should change, its id (\`t3\`), with \`becomes\` and \`name\` where the setting takes one. Every "not chosen" tier that is not fixed is among them. Give a tier \`speaker\` only where it has \`speaker\` and the examples or the person show it is one speaker's: that speaker's name.

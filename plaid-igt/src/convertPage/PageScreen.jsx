@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { partitionPicked } from '@/import/elan/session';
 import { ElanScreen } from '@/components/projects/elan/ElanScreen.jsx';
 import { screenSet, useImportChanges } from '@/components/projects/elan/screenState.js';
-import { useElanImport } from '@/components/projects/elan/useElanImport';
+import { personsKept, useElanImport } from '@/components/projects/elan/useElanImport';
 import { CONVERT_WORDS } from '@/components/projects/elan/hostWords.js';
 import { CHANGE } from '@/import/elan/changes';
 import { choicesOf, NO_PROJECT } from './choices.js';
@@ -50,9 +50,12 @@ const UnreadFiles = ({ files }) =>
  * the screen cannot read, such as one with no tiers, is said above it, and
  * Convert stays off.
  */
-export const PageScreen = ({ files, title, slot, home, onState }) => {
+export const PageScreen = ({ files, title, slot, home, onState, start }) => {
   const tbl = useElanImport({ options: NO_PROJECT });
   const [read, setRead] = useState(false);
+  // The settings of an earlier screen, those of tiers in these files, set
+  // once the files are read and before anything is shown.
+  const [started, setStarted] = useState(!start);
   const [unread, setUnread] = useState([]);
   const readFiles = useRef(tbl.readFiles);
   useEffect(() => {
@@ -61,6 +64,12 @@ export const PageScreen = ({ files, title, slot, home, onState }) => {
       .then(setUnread)
       .finally(() => setRead(true));
   }, [files]);
+  const replace = useRef(tbl.replace);
+  useEffect(() => {
+    if (!read || started) return;
+    replace.current(personsKept(tbl.files, start.chosen, start.by, false));
+    setStarted(true);
+  }, [read, started, start, tbl.files]);
   const all = useImportChanges(tbl);
   const changes = all.filter((c) => !RECORDINGS.has(c.kind));
   // Convert takes the choices, never the screen's build, so it waits for
@@ -68,10 +77,11 @@ export const PageScreen = ({ files, title, slot, home, onState }) => {
   // first, and Convert works on that press.
   const ready = screenSet(tbl) && !unread.length;
   const choices = JSON.stringify(choicesOf(tbl.settings, tbl.files, tbl.summary));
+  const { chosen, by } = tbl;
   useEffect(() => {
-    onState({ ready, choices: JSON.parse(choices) });
-  }, [ready, choices, onState]);
-  if (!read) return null;
+    if (started) onState({ ready, choices: JSON.parse(choices), settings: { chosen, by } });
+  }, [started, ready, choices, chosen, by, onState]);
+  if (!read || !started) return null;
   if (!tbl.files.length) return <UnreadFiles files={unread} />;
   return (
     <>

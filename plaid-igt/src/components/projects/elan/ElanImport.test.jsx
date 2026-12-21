@@ -454,6 +454,17 @@ describe('the drawing', () => {
     expect(preview().textContent).toContain('pausa');
   });
 
+  it('says a file with its Sentences tier empty has no sentences, though other tiers are unassigned (RV-UI LOW-1)', async () => {
+    const blank = eaf().replace(/<TIER ([^>]*)>.*?<\/TIER>/gs, '<TIER $1></TIER>');
+    await open([new File([eaf()], 'a.eaf'), new File([blank], 'blank.eaf')], {
+      pick: { utt: 'sentences' },
+    });
+    await onSelect(view.container.querySelector('select[aria-label="File"]'), 'blank.eaf');
+    expect(preview()?.textContent ?? text()).toContain('blank.eaf');
+    expect(text()).not.toContain('Assign a tier to Sentences.');
+    expect(text()).toContain('will be imported without sentences');
+  });
+
   it('shows a sentence’s text where it has no words (M38)', async () => {
     const file = timedEaf([['tx', [['a1', 0, 1000, '... ¿?']]]]);
     await open([new File([file], 'a.eaf')], { pick: { tx: 'sentences' } });
@@ -1768,19 +1779,16 @@ describe('a tier’s menu and the keyboard', () => {
     });
 
   it('keeps the focus on a menu changed by a key, so the next key changes only that tier (H-SCREEN-1)', async () => {
-    await open(undefined, { pick: { utt: 'sentences' } });
+    await open(undefined, { pick: {} });
     // A pick with the pointer hands the focus on to the next tier unassigned.
-    await pick(becomes('wd'), 'words', new Event('pointerdown', { bubbles: true }));
-    expect(document.activeElement).toBe(becomes('mb'));
-    // A key keeps it there.
+    await pick(becomes('utt'), 'sentences', new Event('pointerdown', { bubbles: true }));
+    expect(document.activeElement).toBe(becomes('wd'));
+    // A key keeps the focus on wd, though mb below it is still unassigned.
     const ft = becomes('ft').value;
-    await pick(
-      becomes('mb'),
-      'morphemes',
-      new KeyboardEvent('keydown', { key: 'm', bubbles: true }),
-    );
-    expect(becomes('mb').value).toBe('morphemes');
-    expect(document.activeElement).toBe(becomes('mb'));
+    await pick(becomes('wd'), 'words', new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+    expect(becomes('wd').value).toBe('words');
+    expect(document.activeElement).toBe(becomes('wd'));
+    expect(becomes('mb').value).toBe('');
     expect(becomes('ft').value).toBe(ft);
   });
 

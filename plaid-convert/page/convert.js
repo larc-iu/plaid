@@ -105,9 +105,12 @@ let described = null;
 let run = 0;
 let urls = [];
 // The screen while it is up: its unmount, and what it last said, whether
-// every tier is set and the choices that give its settings.
+// every tier is set, the choices that give its settings and the settings.
 let unmountScreen = null;
 let onScreen = { ready: false, choices: {} };
+// What a file taken out leaves for the files that stay, until they are
+// described: the answers, and the screen's settings for its next screen.
+let kept = null;
 
 // A file changed on disk after it was chosen can no longer be read: the
 // browser says so in its own words, which name no file and no way out.
@@ -174,7 +177,9 @@ const openScreen = () => {
     slot: $('action'),
     home: $('setup'),
     onState: screenSaid,
+    start: kept?.settings ?? null,
   });
+  kept = null;
   runnable();
 };
 
@@ -182,6 +187,7 @@ const openScreen = () => {
 function reset() {
   closeScreen();
   answers = {};
+  kept = null;
   described = null;
   run += 1;
   settled(run);
@@ -221,7 +227,12 @@ const removeButton = (file) => {
     title: `Remove ${file.name}`,
   });
   button.setAttribute('aria-label', `Remove ${file.name}`);
-  button.addEventListener('click', () => takeFiles(files.filter((f) => f !== file)));
+  // What was set stays for the files that stay.
+  button.addEventListener('click', () => {
+    const was = { from, answers, settings: onScreen.settings ?? null };
+    takeFiles(files.filter((f) => f !== file));
+    if (from === was.from) kept = was;
+  });
   return button;
 };
 
@@ -256,6 +267,16 @@ async function describeFiles() {
   try {
     const d = await call('describe', files, { from, choices: choicesGiven() });
     if (mine !== run) return;
+    if (kept?.answers) {
+      // The answers kept that the files still offer, and the files described
+      // again with them.
+      answers = stillOffered(kept.answers, d.choices);
+      kept = { settings: kept.settings };
+      if (Object.keys(answers).length) {
+        describeFiles();
+        return;
+      }
+    }
     described = d;
     showError(null);
     render();
@@ -268,6 +289,30 @@ async function describeFiles() {
 }
 
 // ---- the choices, as describe gives them --------------------------------------
+
+const isOption = (list, value) => list.some((o) => o.value === value);
+
+/**
+ * Of the answers `given`, those `choices` still offer with the value given,
+ * of an answer by key the keys still offered.
+ */
+const stillOffered = (given, choices) =>
+  Object.fromEntries(
+    Object.entries(given).flatMap(([id, { value }]) => {
+      const c = choices[id];
+      if (!c) return [];
+      if (c.type === 'one') return isOption(c.options, value) ? [[id, { value }]] : [];
+      if (c.type === 'some') {
+        return value.every((v) => isOption(c.options, v)) ? [[id, { value }]] : [];
+      }
+      if (c.type !== 'each') return [[id, { value }]];
+      const items = Object.entries(value).filter(([key, v]) => {
+        const item = c.items.find((i) => i.key === key);
+        return item && (!item.options || isOption(item.options, v));
+      });
+      return items.length ? [[id, { value: Object.fromEntries(items) }]] : [];
+    }),
+  );
 
 /** Record a changed answer and describe again, since one answer can change the suggestions after it. */
 const answer = (id, value) => {
