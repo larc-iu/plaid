@@ -153,4 +153,27 @@ describe('words on unaligned slots', () => {
       ['c', 0.667, 1],
     ]);
   });
+
+  it('of a subdivision share their parent’s time, not the sentence’s (H-PLACE-2)', () => {
+    const f = file(
+      { t1: 0, t2: 3000, t3: null, t4: null },
+      [
+        `<TIER TIER_ID="tx" LINGUISTIC_TYPE_REF="utt">${timed('a1', 't1', 't2', 'tavi moku')}</TIER>`,
+        `<TIER TIER_ID="wd" LINGUISTIC_TYPE_REF="timesub" PARENT_REF="tx">${timed('w1', 't1', 't3', 'tavi')}${timed('w2', 't3', 't2', 'moku')}</TIER>`,
+        `<TIER TIER_ID="mb" LINGUISTIC_TYPE_REF="timesub" PARENT_REF="wd">${timed('m1', 't1', 't4', 'tav')}${timed('m2', 't4', 't3', '-i')}${timed('m3', 't3', 't2', 'moku')}</TIER>`,
+      ].join('\n'),
+    );
+    const [sentence] = sentencesOf(f, ['tx']);
+    const { tiers } = stretchOf(f, sentence);
+    const at = (tier) => tiers[tier].map((a) => [a.value, +a.from.toFixed(3), +a.to.toFixed(3)]);
+    expect(at('wd')).toEqual([
+      ['tavi', 0, 0.5],
+      ['moku', 0.5, 1],
+    ]);
+    expect(at('mb')).toEqual([
+      ['tav', 0, 0.25],
+      ['-i', 0.25, 0.5],
+      ['moku', 0.5, 1],
+    ]);
+  });
 });

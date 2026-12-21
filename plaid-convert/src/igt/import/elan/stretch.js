@@ -5,9 +5,11 @@
 //
 // An annotation with times is placed by them. One on time slots with no
 // time (unaligned, as FLEx writes the words between a phrase's ends) takes
-// the times ELAN gives it: each such slot between the nearest slots with
-// times before and after it in TIME_ORDER, shared out evenly by place
-// (slotTimes). One that refers to another
+// the times ELAN gives it: a chain of such annotations shares out evenly
+// the time between the slots with times it runs between, a subdivision
+// inside its parent's share. Any other such slot lies between the nearest
+// slots with times before and after it in TIME_ORDER, shared out evenly by
+// place (slotTimes). One that refers to another
 // takes the span of the one it refers to, shared out in order among the
 // annotations of its tier that refer to that same one, as ELAN shows a
 // subdivision. A sentence with no times shows what refers to it, in turn,
@@ -81,34 +83,66 @@ function indexOf(file) {
   // Annotations of a tier chained by unaligned slots (each ends where the
   // next starts), between a slot with a time and the next: ELAN divides
   // that stretch evenly among them, whatever TIME_ORDER lists between.
-  const even = new Map();
+  // Parent tiers first, and a slot a parent tier's chain has placed counts
+  // as one with a time below it, so a subdivision is divided inside its
+  // parent, as ELAN draws it (H-PLACE-2).
+  const at = new Map();
   for (const tier of file.tiers) {
+    for (const a of tier.annotations) {
+      if (a.slotIndex != null && a.beginMs != null) at.set(a.slotIndex, a.beginMs);
+      if (a.endSlotIndex != null && a.endMs != null) at.set(a.endSlotIndex, a.endMs);
+    }
+  }
+  const tierById = new Map();
+  for (const tier of file.tiers) if (!tierById.has(tier.id)) tierById.set(tier.id, tier);
+  const depthOf = (tier) => {
+    let d = 0;
+    const seen = new Set([tier]);
+    for (let t = tierById.get(tier.parentRef); t && !seen.has(t); t = tierById.get(t.parentRef)) {
+      seen.add(t);
+      d += 1;
+    }
+    return d;
+  };
+  const even = new Map();
+  const downward = file.tiers
+    .map((tier, i) => ({ tier, i, d: depthOf(tier) }))
+    .sort((x, y) => x.d - y.d || x.i - y.i);
+  for (const { tier } of downward) {
     const startingAt = new Map();
     for (const a of tier.annotations) {
       if (a.kind !== 'ref' && a.slotIndex != null) startingAt.set(a.slotIndex, a);
     }
     for (const a of tier.annotations) {
-      if (a.kind === 'ref' || a.beginMs == null || a.endMs != null) continue;
+      if (a.kind === 'ref' || !at.has(a.slotIndex) || at.has(a.endSlotIndex)) continue;
       const chain = [a];
       let last = a;
-      while (last.endMs == null && chain.length < 1000) {
+      while (!at.has(last.endSlotIndex) && chain.length < 1000) {
         const next = startingAt.get(last.endSlotIndex);
-        if (!next || next.beginMs != null) break;
+        if (!next || next.endSlotIndex == null) break;
         chain.push(next);
         last = next;
       }
-      if (last.endMs == null || last.endMs < a.beginMs) continue;
-      const w = (last.endMs - a.beginMs) / chain.length;
-      chain.forEach((x, i) => even.set(x.id, [a.beginMs + w * i, a.beginMs + w * (i + 1)]));
+      const begin = at.get(a.slotIndex);
+      const end = at.get(last.endSlotIndex);
+      if (end == null || end < begin) continue;
+      const w = (end - begin) / chain.length;
+      chain.forEach((x, i) => {
+        even.set(x.id, [begin + w * i, begin + w * (i + 1)]);
+        if (x !== last) at.set(x.endSlotIndex, begin + w * (i + 1));
+      });
     }
   }
+  // A slot's time: its own, the one a chain above gave it, else by its
+  // place in TIME_ORDER.
+  const slotAt = (place) => (at.has(place) ? at.get(place) : timeAt(place));
   const spans = new Map();
   const spanOf = (a, depth = 0) => {
     if (spans.has(a.id)) return spans.get(a.id);
     let span = null;
     if (even.has(a.id)) span = even.get(a.id);
     else if (a.kind !== 'ref') {
-      const [begin, end] = timesOf(a, timeAt);
+      const [begin, end] = timesOf(a, slotAt);
       span = begin != null && end != null && end >= begin ? [begin, end] : null;
     } else if (depth < 50 && byId.has(a.ref)) {
       const parent = spanOf(byId.get(a.ref), depth + 1);
@@ -131,7 +165,7 @@ function indexOf(file) {
     }
   }
   placed.sort((x, y) => x.mid - y.mid);
-  index = { byId, tierOf, children, placed, timeAt, spanOf };
+  index = { byId, tierOf, children, placed, timeAt: slotAt, spanOf };
   fileCache.set(file, index);
   return index;
 }
