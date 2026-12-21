@@ -119,6 +119,35 @@ describe('patternsWithoutSentences', () => {
     expect(found[0].files).toEqual(['two.eaf']);
     expect(found[0].under).toEqual(['A', 'B']);
   });
+
+  it('names no tier that a pattern with a tier on Sentences also has (H-SETTINGS-1)', () => {
+    // p.eaf: num > txt > w, txt on Sentences. q.eaf: num > w.
+    const p = readEaf(
+      eafXml(
+        [
+          { id: 'num', anns: [['n1', '7', 0, 900]] },
+          { id: 'txt', type: 'assoc', parent: 'num', anns: [['t1', 'bo ri', 'n1']] },
+          { id: 'w', type: 'subdiv', parent: 'txt', anns: [['w1', 'bo', 't1']] },
+        ],
+        TYPES,
+      ),
+      'p.eaf',
+    );
+    const q = readEaf(
+      eafXml(
+        [
+          { id: 'num', anns: [['n1', '1', 0, 900]] },
+          { id: 'w', type: 'subdiv', parent: 'num', anns: [['w1', 'sa', 'n1']] },
+        ],
+        TYPES,
+      ),
+      'q.eaf',
+    );
+    const s = settings([p, q], { num: B.OUT, txt: B.SENTENCES, w: B.WORDS });
+    const found = patternsWithoutSentences([p, q], s);
+    expect(found.map((x) => x.files)).toEqual([['q.eaf']]);
+    expect(found[0].under).toEqual([]);
+  });
 });
 
 describe('the number tier as Sentences', () => {
