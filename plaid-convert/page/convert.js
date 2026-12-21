@@ -109,9 +109,17 @@ let urls = [];
 let unmountScreen = null;
 let onScreen = { ready: false, choices: {} };
 
+// A file changed on disk after it was chosen can no longer be read: the
+// browser says so in its own words, which name no file and no way out.
+const errorText = (e) =>
+  e.name === 'NotReadableError'
+    ? 'A file changed after it was chosen. Choose the files again.'
+    : (e.message ?? String(e));
+
 const showError = (e) => {
-  $('error-text').textContent = e ? (e.message ?? String(e)) : '';
+  $('error-text').textContent = e ? errorText(e) : '';
   $('error').hidden = !e;
+  if (e) $('error').scrollIntoView({ block: 'nearest' });
 };
 
 const clearResult = () => {
@@ -192,11 +200,36 @@ const showAbout = () => {
   $('format-about').hidden = !about;
 };
 
+/**
+ * The files' names, each with a button that takes it out where there are
+ * several, so one file the converter cannot read does not hold up the rest.
+ */
+const showNames = () => {
+  const several = files.length > 1;
+  $('names').replaceChildren(
+    ...files.map((file) =>
+      el('span', { className: 'file' }, file.name, ...(several ? [removeButton(file)] : [])),
+    ),
+  );
+};
+
+const removeButton = (file) => {
+  const button = el('button', {
+    type: 'button',
+    className: 'remove',
+    textContent: '×',
+    title: `Remove ${file.name}`,
+  });
+  button.setAttribute('aria-label', `Remove ${file.name}`);
+  button.addEventListener('click', () => takeFiles(files.filter((f) => f !== file)));
+  return button;
+};
+
 function takeFiles(list) {
   files = [...list];
   reset();
   $('setup').hidden = !files.length;
-  $('names').textContent = files.map((f) => f.name).join(', ');
+  showNames();
   const fits = formatsFor(files);
   $('format-text').hidden = fits.length !== 1;
   $('format-pick').hidden = !files.length || fits.length === 1;
@@ -341,8 +374,14 @@ const options = (list, value) =>
 const list = (items) => el('ul', {}, ...items.map((t) => el('li', { textContent: t })));
 
 function render() {
-  // The control that had the focus has it again once the form is rebuilt.
-  const focused = document.activeElement?.id;
+  // The control that had the focus has it again once the form is rebuilt,
+  // and a box being typed in keeps what was typed and where.
+  const active = document.activeElement;
+  const focused = active?.id;
+  const typing =
+    active?.tagName === 'INPUT' && $('choices').contains(active)
+      ? { value: active.value, from: active.selectionStart, to: active.selectionEnd }
+      : null;
   const screened = ON_SCREEN.has(from);
   $('choices').replaceChildren(
     ...Object.entries(described.choices)
@@ -365,7 +404,13 @@ function render() {
   $('target').hidden = !described.targets.length;
   $('go').hidden = !described.targets.length;
   if (screened && !unmountScreen) openScreen();
-  if (focused && $(focused)) $(focused).focus();
+  const again = focused && $(focused);
+  if (!again) return;
+  if (typing && again.tagName === 'INPUT') {
+    again.value = typing.value;
+    if (typing.from != null) again.setSelectionRange(typing.from, typing.to);
+  }
+  again.focus();
 }
 
 // ---- converting -----------------------------------------------------------------
@@ -478,12 +523,22 @@ function showResult({ files: made, warnings, notes, losses }) {
 
 if (lib) {
   $('convert').hidden = false;
-  $('files').addEventListener('change', (e) => takeFiles(e.target.files));
+  // The input emptied once its files are taken, so a file chosen again,
+  // edited since, is read again.
+  $('files').addEventListener('change', (e) => {
+    takeFiles(e.target.files);
+    e.target.value = '';
+  });
   $('from').addEventListener('change', () => {
     from = $('from').value || null;
     reset();
     showAbout();
     if (from) describeFiles();
+  });
+  // What was set on the files is kept nowhere, so a reload or leaving the
+  // page with files chosen asks first.
+  addEventListener('beforeunload', (e) => {
+    if (files.length) e.preventDefault();
   });
   // Another output format: the result shown was for the last one.
   $('to').addEventListener('change', clearResult);

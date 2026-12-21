@@ -16,6 +16,10 @@
 // (running prose in a .txt among them), the line a format says of itself
 // under its name, and a file large enough that the zip is made in a blob:
 // worker, under the page's own Content Security Policy with no violation.
+// Also: a file edited and chosen again read again, a name typed while the
+// page describes the files again kept whole, a failure at Convert said in
+// the card, one unreadable file taken out by its button, and leaving the
+// page with files chosen asking first.
 //
 // And what the page says of itself: no request to another host ever, during
 // the load too, no request with a body, none at all once it has loaded (the
@@ -39,7 +43,7 @@ import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { strToU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync } from 'fflate';
 import { chromium } from 'playwright';
 import { ALL, ANSWERS, answered, eaf, wav } from '../test/fixtures.js';
 
@@ -412,6 +416,45 @@ async function main() {
       console.log(`${label}: ${names.includes('lake.eaf') ? 'the files stay' : 'CLEARED'}`);
     }
 
+    // A file edited after it was converted and chosen again is read again,
+    // and one edited and not chosen again is said in the page's words
+    // (H-PAGE-1).
+    {
+      const label = 'a file chosen again after it was edited';
+      const [path] = paths.lexicon;
+      const first = await readFile(path);
+      await choose('lexicon');
+      await tab.click('#run');
+      await idle();
+      const edited = [
+        {
+          name: fixtures.lexicon[0].name,
+          bytes: strToU8(`${strFromU8(first)}kelo\tstone\tn\tRoot\n`),
+        },
+      ];
+      await writeFile(path, edited[0].bytes);
+      await choose('lexicon');
+      const expected = await node.convert(edited, {
+        from: 'lexicon',
+        to: 'plaid-igt-json',
+        choices: answered('lexicon'),
+        ...fixed(),
+      });
+      await convertOnPage(label, 'plaid-igt-json', expected);
+      await writeFile(path, first);
+      // The same output format again, which clears the result for Convert.
+      await tab.dispatchEvent('#to', 'change');
+      await tab.click('#run');
+      await idle();
+      const shown = await errorShown();
+      const want = 'A file changed after it was chosen. Choose the files again.';
+      if (shown !== want) fail(`${label}, not chosen again`, `the page says ${shown}`);
+      await choose('lexicon');
+      console.log(
+        `${label}: ${failures.some((f) => f.startsWith(label)) ? 'DIFFERS' : 'read again'}`,
+      );
+    }
+
     // Two choices changed on the page: the project's name, and the free
     // translation tier left out.
     {
@@ -459,6 +502,121 @@ async function main() {
       await convertOnPage(label, 'flextext', expected);
       console.log(
         `${label}: ${failures.some((f) => f.startsWith(label)) ? 'DIFFERS' : 'same bytes'}`,
+      );
+    }
+
+    // The project's name typed while the page describes the files again,
+    // after a tier changed on the screen, which draws the name's box anew:
+    // what was typed stays whole (H-PAGE-2).
+    {
+      const label = 'a name typed while the page describes again';
+      await choose('eaf');
+      await answer('eaf', 'eaf');
+      await tab.waitForSelector('#screen [data-building]', { state: 'detached' });
+      await idle();
+      await tab.click('#choice-name', { clickCount: 3 });
+      await tab.keyboard.type('Lake');
+      // Each name box the page draws, as it reads once the form is drawn.
+      await tab.evaluate(() => {
+        window.nameBoxes = [];
+        new MutationObserver(() => {
+          const box = document.getElementById('choice-name');
+          if (box && !box.dataset.seen) {
+            box.dataset.seen = 'true';
+            window.nameBoxes.push(box.value);
+          }
+        }).observe(document.getElementById('choices'), { childList: true });
+      });
+      // A tier changed with the focus left in the name's box.
+      const sel = await tierMenu('A > ft@ (Symbolic_Association)');
+      await tab.$eval(sel, (s) => {
+        s.value = 'out';
+        s.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await tab.waitForSelector('#screen [data-building]', { state: 'detached' });
+      await idle();
+      const drawn = await tab.evaluate(() => window.nameBoxes);
+      if (!drawn.length || drawn.some((v) => v !== 'Lake')) {
+        fail(label, `the name's box was drawn reading ${JSON.stringify(drawn)}`);
+      }
+      await tab.keyboard.type(' stories');
+      const typed = await tab.inputValue('#choice-name');
+      if (typed !== 'Lake stories') fail(label, `the box reads ${JSON.stringify(typed)}`);
+      await tab.keyboard.press('Tab');
+      await idle();
+      const expected = await node.convert(fixtures.eaf, {
+        from: 'eaf',
+        to: 'flextext',
+        choices: answered('eaf', {
+          name: { value: 'Lake stories' },
+          roles: { value: { 'ft@': 'out' } },
+        }),
+        ...fixed(),
+      });
+      await convertOnPage(label, 'flextext', expected);
+      console.log(
+        `${label}: ${failures.some((f) => f.startsWith(label)) ? 'DIFFERS' : 'kept whole'}`,
+      );
+    }
+
+    // A conversion that fails on the screen says so in the card, beside
+    // Convert, in view (H-PAGE-3). The file changed on disk since it was
+    // chosen, so the conversion cannot read it.
+    {
+      const label = 'a failure at Convert on the screen';
+      const [path] = paths.eaf;
+      await writeFile(path, await readFile(path));
+      await tab.dispatchEvent('#to', 'change');
+      await tab.click('#run');
+      await idle();
+      const where = await tab.evaluate(() => {
+        const error = document.getElementById('error');
+        const box = error.getBoundingClientRect();
+        return {
+          shown: !error.hidden,
+          inCard: !!error.closest('section[aria-labelledby="import-card"]'),
+          inView: box.top >= 0 && box.bottom <= innerHeight,
+        };
+      });
+      if (!where.shown || !where.inCard || !where.inView) {
+        fail(label, `the message is ${JSON.stringify(where)}`);
+      }
+      await choose('eaf');
+      console.log(
+        `${label}: ${failures.some((f) => f.startsWith(label)) ? 'OUT OF SIGHT' : 'in the card'}`,
+      );
+    }
+
+    // One file the converter cannot read among good ones is taken out by
+    // its button, and the rest convert (RP44 H5).
+    {
+      const label = 'one unreadable file taken out';
+      await tab.setInputFiles('#files', [...paths.eaf, ...paths.broken]);
+      await idle();
+      const refused = await errorShown();
+      if (!refused?.includes('broken.eaf')) fail(label, `the page says ${refused}`);
+      const remove = '#names button[aria-label="Remove broken.eaf"]';
+      if (!(await tab.isVisible(remove))) {
+        fail(label, 'no button takes the file out');
+      } else {
+        await tab.click(remove);
+        await idle();
+        const names = await tab.textContent('#names');
+        if (names.includes('broken.eaf') || !names.includes('lake.eaf')) {
+          fail(label, `the files read ${JSON.stringify(names)}`);
+        }
+        if (await errorShown()) fail(label, `the page still says ${await errorShown()}`);
+        await answer('eaf', 'eaf');
+        const expected = await node.convert(fixtures.eaf, {
+          from: 'eaf',
+          to: 'flextext',
+          choices: answered('eaf'),
+          ...fixed(),
+        });
+        await convertOnPage(label, 'flextext', expected);
+      }
+      console.log(
+        `${label}: ${failures.some((f) => f.startsWith(label)) ? 'STUCK' : 'the rest convert'}`,
       );
     }
 
@@ -536,6 +694,25 @@ async function main() {
     }
     await refusal('a file no format reads, read as ELAN', 'unknown', 'eaf', 'eaf');
     await refusal('running prose in a .txt', 'prose', 'lexicon', null);
+
+    // With files chosen, leaving or reloading the page asks first, since
+    // what was set on them is kept nowhere (RP44 M1).
+    {
+      const label = 'leaving with files chosen';
+      const asks = () =>
+        tab.evaluate(() => {
+          const e = new Event('beforeunload', { cancelable: true });
+          dispatchEvent(e);
+          return e.defaultPrevented;
+        });
+      await choose('eaf');
+      if (!(await asks())) fail(label, 'the page does not ask');
+      await tab.setInputFiles('#files', []);
+      if (await asks()) fail(label, 'the page asks with no files chosen');
+      console.log(
+        `${label}: ${failures.some((f) => f.startsWith(label)) ? 'WRONG' : 'asks first'}`,
+      );
+    }
 
     // The downloads are blob: URLs the page made, which leave nothing.
     const after = requests.slice(loaded).filter((u) => !u.startsWith('blob:'));
