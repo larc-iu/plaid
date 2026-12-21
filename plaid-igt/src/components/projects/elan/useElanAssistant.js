@@ -101,6 +101,8 @@ export function useElanAssistant({
   const [noticed, setNoticed] = useState([]);
   const conversation = useRef([]);
   const out = useRef(null);
+  // Whether the turn out answers the person's reply, for Stop to keep.
+  const replying = useRef(false);
   const read = useRef(false);
   // Whether an assistant was there as the person last went past the Files
   // step: its first read is the waiting view, else a turn in the chat.
@@ -112,6 +114,7 @@ export function useElanAssistant({
     out.current?.abort();
     const controller = new AbortController();
     out.current = controller;
+    replying.current = replied;
     setWorking(true);
     setFirstRead(first);
     setLine({ phase: 'waiting', chars: 0, began: Date.now(), again: false });
@@ -259,7 +262,7 @@ export function useElanAssistant({
     if (!out.current) return;
     out.current.abort();
     out.current = null;
-    setMessages((m) => [...m, { by: 'stopped', replied: !firstRead }]);
+    setMessages((m) => [...m, { by: 'stopped', replied: replying.current }]);
     setWorking(false);
     setFirstRead(false);
     setLine(null);
