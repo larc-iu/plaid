@@ -17,11 +17,11 @@ vi.mock('@/utils/feedback', () => ({
 
 const N = 5000;
 // Segment i (from 0) is the word `w<i>`, from i s to i + 0.8 s.
-function makeDoc() {
-  const words = Array.from({ length: N }, (_, i) => `w${i}`);
+function makeDoc(count = N) {
+  const words = Array.from({ length: count }, (_, i) => `w${i}`);
   const tokens = [];
   let at = 0;
-  for (let i = 0; i < N; i++) {
+  for (let i = 0; i < count; i++) {
     tokens.push({
       id: `s${i}`,
       begin: at,
@@ -295,6 +295,48 @@ describe('a long transcript row whose edit lost to another change', () => {
     await r.step(() => scrollTo(0));
     expect(row(r.container, 2).value).toBe('deux');
     expect(noteOf(r.container, 2)).toBe('Yours: dos · Enter to keep yours');
+    await r.unmount();
+  });
+});
+
+describe('the rows drawn as the box scrolls', () => {
+  it('draws the rows of a new place in the scroll event itself, not a frame later', async () => {
+    // A drag of the scroll bar moves past the rows drawn beyond the view in
+    // one frame. Drawn after the frame was painted, the box showed blank.
+    const r = await renderComponent(element(makeDoc(), makeOps()));
+    const scrollTo = scrollable(listOf(r.container));
+    scrollTo(48 * 2500);
+    expect(drawn(r.container)).toContain(2501);
+    await r.step(() => {});
+    await r.unmount();
+  });
+
+  it('keeps the rows in place when one more row makes the transcript long', async () => {
+    // 100 rows all drawn, scrolled to row 46, the caret in row 50. A 101st
+    // row starts the window there, so the rows around the caret stay drawn
+    // and the view does not move.
+    const doc = makeDoc(100);
+    const r = await renderComponent(element(doc, makeOps({ duration: 101 })));
+    const scrollTo = scrollable(listOf(r.container));
+    await r.step(() => scrollTo(48 * 45));
+    await r.step(() => text(r.container, 50).focus());
+    const before = r.container.querySelector('[data-segment-id="s47"]');
+    expect(rows(r.container).length).toBe(100);
+    const last = doc.alignmentTokens.at(-1);
+    doc.body += ' w100';
+    doc.alignmentTokens = [
+      ...doc.alignmentTokens,
+      {
+        id: 's100',
+        begin: last.end + 1,
+        end: last.end + 5,
+        metadata: { timeBegin: 100, timeEnd: 100.8 },
+      },
+    ];
+    await r.rerender(element(doc, makeOps({ duration: 101 })));
+    expect(rows(r.container).length).toBeLessThan(60);
+    expect(r.container.querySelector('[data-segment-id="s47"]')).toBe(before);
+    expect(document.activeElement).toBe(text(r.container, 50));
     await r.unmount();
   });
 });
