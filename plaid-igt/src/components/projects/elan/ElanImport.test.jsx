@@ -999,6 +999,28 @@ describe('a tier’s speaker on the screen', () => {
   });
 });
 
+describe('the field of the lines kept from rebuilt sentences', () => {
+  it('shows a field box on a Sentences tier only while some of its sentences are rebuilt, and keeps the name typed', async () => {
+    await open([new File([turns()], 't.eaf')], { pick: { ...TURNS, meta: 'out' } });
+    // Ben's turn is made of the word "dos", his line "tres" kept as a field.
+    await wait(() => !!nameBox('tx@'));
+    expect(nameBox('tx@').value).toBe('tx');
+    await type(nameBox('tx@'), 'Typed line');
+    expect(nameBox('tx@').value).toBe('Typed line');
+    // Ben's turn shown: its kept line under the name typed.
+    await click(view.container.querySelector('button[aria-label="Show next sentence"]'));
+    await wait(() => preview().textContent.includes('Typed line'));
+    expect(preview().textContent).toContain('Typed linetres');
+    await onSelect(becomes('words'), 'onSentence');
+    await onSelect(becomes('words'), 'words');
+    expect(nameBox('tx@').value).toBe('Typed line');
+    // The word Ana's: nothing rebuilt, no box.
+    await setSpeaker('words', 'Ana');
+    await wait(() => !nameBox('tx@'));
+    expect(nameBox('tx@')).toBeNull();
+  });
+});
+
 describe('a tier’s speaker and the assistant', () => {
   it('shows the assistant each tier’s speaker, applies one it sets, and never one a person set', async () => {
     services.list = [ASSISTANT];

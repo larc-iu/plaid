@@ -130,10 +130,15 @@ export const SettingLine = ({ setting, c, total, busy, onShow, allBlank = false 
  * A tier's setting: its menu with every setting, who set it, and the field
  * name box where the setting has one, named by the tier's `label`
  * (tierLabels.js). `onSet(tierKey, {becomes, field})`. `speaker`, the
- * tier line's SpeakerBox, sits after them.
+ * tier line's SpeakerBox, sits after them. A tier set to Sentences some of
+ * whose sentences are rebuilt from their words (`keepsLine`) has the box
+ * too, for the sentence field the typed lines are kept in, `lineField` its
+ * name until one is typed.
  */
 export const SettingControl = ({
   speaker = null,
+  keepsLine = false,
+  lineField = '',
   tierKey,
   label,
   setting,
@@ -147,7 +152,9 @@ export const SettingControl = ({
   const listId = useId();
   const whyId = useId();
   const open = !setting;
-  const named = setting && NAMED.has(setting.becomes);
+  const lineBox = setting?.becomes === BECOMES.SENTENCES && keepsLine;
+  const named = setting && (NAMED.has(setting.becomes) || lineBox);
+  const field = setting?.field ?? (lineBox ? lineField : '');
   // The settings another tier of the pattern has (closedChoices), each with
   // its reason. The tier's own setting is never closed to it on screen.
   const shut = [...(closed ?? [])]
@@ -208,10 +215,10 @@ export const SettingControl = ({
           <input
             aria-label={t('Field name for {tier}', { tier: label })}
             className="h-7 min-w-0 flex-1 basis-[5rem] rounded-md border bg-background px-1.5 text-[12.5px] text-foreground"
-            title={setting.field ?? ''}
+            title={field}
             list={listId}
             disabled={disabled}
-            value={setting.field ?? ''}
+            value={field}
             onChange={(e) => onSet(tierKey, { becomes: setting.becomes, field: e.target.value })}
           />
           <datalist id={listId}>

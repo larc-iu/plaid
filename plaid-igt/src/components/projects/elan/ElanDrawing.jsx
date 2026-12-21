@@ -23,6 +23,7 @@ import { t } from '@ui/lib/i18n.js';
 import {
   BECOMES,
   KIND,
+  baseOf,
   carriesSpeaker,
   speakersOf,
   tierKey,
@@ -398,6 +399,8 @@ export const ElanDrawing = ({
                           closed={closed?.get(key)}
                           labelOf={(k) => labels.get(k) ?? k}
                           speaker={speakerBox(tier, s)}
+                          keepsLine={!!counts?.get(key)?.fromWords}
+                          lineField={baseOf(tierName(tier).name)}
                         />
                         <SettingLine
                           setting={s}

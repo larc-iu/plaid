@@ -245,11 +245,16 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
     removeMedia: (file) => setMediaFiles((prev) => prev.filter((f) => f !== file)),
     /** A person's setting of a tier, by its key, `{becomes, field}`. */
     setTier: (key, value) => {
+      const before = settings.get(key);
+      // Sentences keep a field name only for the line kept where a sentence
+      // is rebuilt from its words, typed or kept from Sentences before.
       const field = NAMED.has(value.becomes)
-        ? (value.field ?? settings.get(key)?.field ?? defaultField(files, key))
-        : undefined;
+        ? (value.field ?? before?.field ?? defaultField(files, key))
+        : value.becomes === BECOMES.SENTENCES
+          ? (value.field ?? (before?.becomes === BECOMES.SENTENCES ? before.field : undefined))
+          : undefined;
       // The speakers set for the tier's tiers stay with it.
-      const speakers = settings.get(key)?.speakers;
+      const speakers = before?.speakers;
       setChosen((m) =>
         new Map(m).set(key, {
           becomes: value.becomes,

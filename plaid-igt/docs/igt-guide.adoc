@@ -2207,6 +2207,7 @@ The import follows the value's parent annotations in ELAN up the tree: where the
 Only where they never reach such a tier, the value is placed by its times, its own or those of its nearest parent with times.
 A value not inside any sentence, word or morpheme of the level its setting needs, spanning more than one, inside another speaker's only, or longer than a field holds is not imported, and the button under its menu and **Changes on import** say how many, one line for each level, such as "3 values are not inside any word".
 A field setting has a box for the field's name. It starts as the tier's name, without its speaker, and suggests the project's fields. Tiers with the same field name are one field.
+A tier assigned to **Sentences** some of whose sentences are rebuilt from their words has the box too, for the sentence field their typed lines are kept in, the tier's name until another is typed.
 A sentence whose annotation is blank and whose words are set takes its text from its words, and the line is kept as a field.
 
 With a tier set to **Glosses**, **Create vocabulary** is ticked, with the number of entries it makes, and the import links each morpheme with a form and a gloss to an entry. Without one, the box is off and says so.
