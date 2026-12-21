@@ -921,3 +921,122 @@ describe('the ELAN import with an assistant', () => {
     expect(importButton().textContent).toContain('Import 1 document');
   });
 });
+
+// Two speakers' turns overlapping and a word tier of no speaker, no link
+// (the reviewer's M1), and a translation of Ana's.
+const turns = () => `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="4000"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="1000"/><TIME_SLOT TIME_SLOT_ID="t4" TIME_VALUE="2000"/><TIME_SLOT TIME_SLOT_ID="t5" TIME_VALUE="1200"/><TIME_SLOT TIME_SLOT_ID="t6" TIME_VALUE="1800"/></TIME_ORDER>
+<TIER TIER_ID="tx@Ana" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>uno dos</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="tx@Ben" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="b1" TIME_SLOT_REF1="t3" TIME_SLOT_REF2="t4"><ANNOTATION_VALUE>tres</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="words" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="w1" TIME_SLOT_REF1="t5" TIME_SLOT_REF2="t6"><ANNOTATION_VALUE>dos</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="meta" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="d1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>a title</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`;
+// A tier's speaker: quiet text that opens a box, or the box while open.
+const speakerButton = (tier) =>
+  view.container.querySelector(`button[data-speaker-open][title="Speaker of ${tier}"]`);
+const speakerBox = (tier) => view.container.querySelector(`input[aria-label="Speaker of ${tier}"]`);
+const speakerOf = (tier) => {
+  if (speakerBox(tier)) return speakerBox(tier).value;
+  const b = speakerButton(tier);
+  return b ? (b.getAttribute('aria-label').split(': ')[1] ?? '') : null;
+};
+const type = (box, value) =>
+  view.step(async () => {
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value').set;
+    setter.call(box, value);
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+  });
+const setSpeaker = async (tier, value) => {
+  if (!speakerBox(tier)) await click(speakerButton(tier));
+  await type(speakerBox(tier), value);
+};
+const TURNS = { 'tx@': 'sentences', words: 'words' };
+
+describe('a tier’s speaker on the screen', () => {
+  it('shows each tier’s speaker in a box where a speaker means something, and none elsewhere', async () => {
+    await open([new File([turns()], 't.eaf')], { pick: TURNS });
+    await wait(() => !!speakerButton('words'));
+    expect(speakerOf('tx@Ana')).toBe('Ana');
+    expect(speakerOf('tx@Ben')).toBe('Ben');
+    expect(speakerOf('words')).toBe('');
+    expect(speakerButton('tx@Ana').getAttribute('aria-label')).toBe('Speaker of tx@Ana: Ana');
+    // None: the quiet word Speaker, which opens the box.
+    expect(speakerButton('words').textContent).toBe('Speaker');
+    await click(speakerButton('words'));
+    expect(speakerBox('words').placeholder).toBe('Speaker');
+    expect(document.activeElement).toBe(speakerBox('words'));
+    // Unassigned, then a document field, then left out: no box.
+    expect(speakerButton('meta')).toBeNull();
+    await onSelect(becomes('meta'), 'onDocument');
+    expect(speakerButton('meta')).toBeNull();
+    await onSelect(becomes('meta'), 'out');
+    expect(speakerButton('meta')).toBeNull();
+    expect(
+      view.container.querySelector('[data-choices-help] [data-speaker-help]').textContent,
+    ).toMatch(/^Speaker: /);
+  });
+
+  it('places the words of a tier given a speaker on that speaker’s sentence, and lists the speakers at once', async () => {
+    await open([new File([turns()], 't.eaf')], { pick: { ...TURNS, meta: 'out' } });
+    await wait(() => !!speakerButton('words'));
+    const card = () => view.container.querySelector('#import-card').parentElement.textContent;
+    await wait(() => card().includes('speakers: Ana, Ben'));
+    // No speaker: the word is in Ben's shorter turn, his line kept as a field.
+    await wait(() => preview().textContent.includes('dos'));
+    await setSpeaker('words', 'Ana');
+    expect(speakerOf('words')).toBe('Ana');
+    await setSpeaker('tx@Ana', 'Ana López');
+    await wait(() => card().includes('speakers: Ana López, Ben'));
+    expect(speakerOf('tx@Ana')).toBe('Ana López');
+    // The setting is now the person's, and its speakers stay when it changes.
+    await onSelect(becomes('words'), 'onSentence');
+    await onSelect(becomes('words'), 'words');
+    expect(speakerOf('words')).toBe('Ana');
+  });
+});
+
+describe('a tier’s speaker and the assistant', () => {
+  it('shows the assistant each tier’s speaker, applies one it sets, and never one a person set', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push((data) => ({
+      say: 'Fine.',
+      asks: false,
+      set: {
+        [idOf(data, 'tx@')]: { becomes: 'sentences' },
+        [idOf(data, 'words')]: { becomes: 'words', speakers: { words: 'Ben' } },
+        [idOf(data, 'meta')]: { becomes: 'leave out' },
+      },
+      noticed: [],
+    }));
+    await open([new File([turns()], 't.eaf')], { pick: {} });
+    await wait(() => !!speakerButton('words'));
+    const first = requests.list[0];
+    expect(first.data.tiers.find((x) => x.tier === 'tx@').speakers).toEqual({
+      'tx@Ana': 'Ana',
+      'tx@Ben': 'Ben',
+    });
+    expect(speakerOf('words')).toBe('Ben');
+    expect(text()).toContain('words: speaker Ben');
+    // A person's speaker, then the assistant asked to change it: kept.
+    await setSpeaker('words', 'Ana');
+    requests.answers.push((data) => ({
+      say: 'Ben.',
+      asks: false,
+      set: { [idOf(data, 'words')]: { becomes: 'words', speakers: { words: 'Ben' } } },
+      noticed: [],
+    }));
+    const box = view.container.querySelector('input[aria-label="Reply"]');
+    await type(box, 'words are Ben’s');
+    await press('Send');
+    await wait(() => text().includes('kept as you assigned'));
+    expect(speakerOf('words')).toBe('Ana');
+    expect(requests.list.at(-1).data.tiers.find((x) => x.tier === 'words')).toMatchObject({
+      fixed: true,
+      speakers: { words: 'Ana' },
+    });
+  });
+});

@@ -5,9 +5,10 @@
 // tier (the same key, settings.js tierKeys) shows the same one setting.
 
 import { useId, useState } from 'react';
-import { ChevronDown, ChevronRight, CircleDashed } from 'lucide-react';
+import { ChevronDown, ChevronRight, CircleDashed, User } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
+import { isEnter } from '@ui/lib/chords.js';
 import { BECOMES, KIND, NAMED } from '@/import/elan/settings';
 import { BY } from '@/import/elan/tableTurn';
 import { namedFiles, rowLine } from '@/import/elan/counts';
@@ -128,9 +129,11 @@ export const SettingLine = ({ setting, c, total, busy, onShow, allBlank = false 
 /**
  * A tier's setting: its menu with every setting, who set it, and the field
  * name box where the setting has one, named by the tier's `label`
- * (tierLabels.js). `onSet(tierKey, {becomes, field})`.
+ * (tierLabels.js). `onSet(tierKey, {becomes, field})`. `speaker`, the
+ * tier line's SpeakerBox, sits after them.
  */
 export const SettingControl = ({
+  speaker = null,
   tierKey,
   label,
   setting,
@@ -218,6 +221,7 @@ export const SettingControl = ({
           </datalist>
         </>
       )}
+      {speaker}
       {shut.length > 0 && (
         <span
           id={whyId}
@@ -227,6 +231,56 @@ export const SettingControl = ({
           {shut.map(([, text]) => t('{part}.', { part: text })).join(' ')}
         </span>
       )}
+    </span>
+  );
+};
+
+/**
+ * The speaker of one tier as the file names it (`tier`, its id): quiet
+ * text, the speaker's name or "Speaker" for none, that opens a small box a
+ * person can change (`onSpeaker(id, speaker)`), blank for none
+ * (settings.js speakersOf). The box closes when it loses the focus, or on
+ * Enter or Escape.
+ */
+export const SpeakerBox = ({ tier, speaker, disabled, onSpeaker }) => {
+  const [open, setOpen] = useState(false);
+  const label = t('Speaker of {tier}', { tier });
+  if (!open)
+    return (
+      <button
+        type="button"
+        data-speaker-open
+        disabled={disabled}
+        aria-label={speaker ? t('Speaker of {tier}: {speaker}', { tier, speaker }) : label}
+        title={label}
+        className="inline-flex h-6 min-w-0 max-w-[8rem] items-center gap-0.5 rounded-sm px-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+        onClick={() => setOpen(true)}
+      >
+        <User className="h-3 w-3 shrink-0" aria-hidden />
+        <span className={cn('truncate', !speaker && 'opacity-70')}>{speaker || t('Speaker')}</span>
+      </button>
+    );
+  return (
+    <span className="relative flex min-w-0 flex-1 basis-[5.5rem] items-center">
+      <User
+        className="pointer-events-none absolute start-1.5 h-3 w-3 text-muted-foreground"
+        aria-hidden
+      />
+      <input
+        data-speaker
+        aria-label={label}
+        placeholder={t('Speaker')}
+        title={label}
+        autoFocus
+        className="h-7 w-full min-w-0 rounded-md border bg-background ps-5 pe-1.5 text-[12.5px] text-foreground placeholder:text-muted-foreground/70"
+        disabled={disabled}
+        value={speaker}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => {
+          if (isEnter(e) || e.key === 'Escape') e.currentTarget.blur();
+        }}
+        onChange={(e) => onSpeaker(tier, e.target.value)}
+      />
     </span>
   );
 };

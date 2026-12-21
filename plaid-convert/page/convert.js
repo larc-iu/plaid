@@ -4,8 +4,8 @@
 // TextGrid and subtitles the tiers are set on Plaid IGT's own screen
 // (screen/convert-screen.js, built from plaid-igt/src/convertPage/), which
 // holds the output format, Convert and the download in its card, and the
-// conversion takes the screen's settings as its choices "roles" and
-// "fieldNames", as the command line takes them. The browser
+// conversion takes the screen's settings as its choices "roles",
+// "fieldNames" and "speakers", as the command line takes them. The browser
 // build of the package sits in lib/ beside this file, copied there by
 // `bb docs`, and is all loaded with the page: after that the page fetches
 // and sends nothing, and works with the network cut. It keeps nothing
@@ -62,7 +62,7 @@ try {
 // The formats whose tiers are set on the screen, and the choices it makes,
 // which the page's own form does not show for them.
 const ON_SCREEN = new Set(['eaf', 'textgrid', 'srt', 'vtt']);
-const SCREEN_CHOICES = new Set(['roles', 'fieldNames']);
+const SCREEN_CHOICES = new Set(['roles', 'fieldNames', 'speakers']);
 
 const fixed = ['localhost', '127.0.0.1'].includes(location.hostname)
   ? new URLSearchParams(location.search).get('now')

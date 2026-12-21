@@ -22,7 +22,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { askFill, NoAnswer, useFillAssistants } from '@ui/components/assistant/fill.js';
 import { language } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
-import { withPresets } from '@/import/elan/settings';
+import { tierSpeakers, withPresets } from '@/import/elan/settings';
 import {
   applyTurn,
   keepNoticed,
@@ -90,6 +90,7 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
         language: language(),
         replied,
         again,
+        speakers: tierSpeakers(start.files, settings),
       });
       let settled = false;
       const answer = await askFill(

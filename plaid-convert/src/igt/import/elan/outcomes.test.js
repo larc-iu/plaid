@@ -6,7 +6,18 @@ import { readSubtitles } from '../subtitles/readSubtitles.js';
 import { LOST, REASONS, UNIT_OF, inOrder, outcomesOf, outcomesOfFile } from './outcomes.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { linkParents, placeAmong, sourceOf, timesOf } from './place.js';
-import { BECOMES as B, KIND, fieldOf, leaveOutRest, tierName, withPresets } from './settings.js';
+import {
+  BECOMES as B,
+  KIND,
+  fieldOf,
+  leaveOutRest,
+  tierKeys,
+  tierName,
+  tierSpeakers,
+  withPresets,
+  withSpeaker,
+} from './settings.js';
+import { writeDocuments } from './writeDocuments.js';
 import { countsOf, filesWithoutSentences } from './counts.js';
 import { eafXml, settingsOf } from '../../../../test/elanOutcomes.js';
 
@@ -750,5 +761,107 @@ describe('settings', () => {
     expect(leaveOutRest([file], set).get('other')).toEqual({ becomes: B.OUT, rest: true });
     const cues = readSubtitles('1\n00:00:01,000 --> 00:00:02,000\nhola\n', 'c.srt');
     expect(withPresets([cues]).get('Subtitles')).toEqual({ becomes: B.SENTENCES });
+  });
+});
+
+// The owner, 2026-12-21: what the code sets for an import, a person can set
+// on the screen. A tier's speaker is the file's rule until a speaker is set
+// for it by its id, in the one settings object.
+describe('a speaker set for a tier', () => {
+  // Two speakers' turns overlapping, and a word tier with no "@", no
+  // PARTICIPANT and no link (the reviewer's M1).
+  const turns = [
+    { id: 'tx@Ana', anns: [['a1', 'uno dos', 0, 4000]] },
+    { id: 'tx@Ben', anns: [['b1', 'tres', 1000, 2000]] },
+    { id: 'words', anns: [['w1', 'dos', 1200, 1800]] },
+  ];
+  const keyOf = (file, id) => tierKeys(file).get(file.tiers.find((x) => x.id === id));
+  const voiced = (tiers, settings, speakers, types) => {
+    const file = readEaf(eafXml(tiers, types), 'a.eaf');
+    const s = settingsOf(settings, [file]);
+    for (const [id, speaker] of Object.entries(speakers)) {
+      const key = keyOf(file, id);
+      s.set(key, withSpeaker(s.get(key), id, speaker));
+    }
+    const outs = outcomesOfFile(file, s);
+    const of = (id) => outs.find((o) => o.ann === id);
+    return { file, s, outs, of };
+  };
+
+  it('places a word tier of no speaker by time, and on the speaker’s sentences once given one (M1)', () => {
+    const plain = voiced(turns, { 'tx@': B.SENTENCES, words: B.WORDS }, {});
+    expect(plain.of('w1').speaker).toBe('');
+    // In both turns by its middle: the shorter, Ben's (rule M).
+    expect(plain.of('w1').unit).toBe('b1');
+    const ana = voiced(turns, { 'tx@': B.SENTENCES, words: B.WORDS }, { words: 'Ana' });
+    expect(ana.of('w1').speaker).toBe('Ana');
+    expect([ana.of('w1').to, ana.of('w1').unit]).toEqual(['word', 'a1']);
+    // The word is no longer Ben's: his sentence's text is its own line.
+    expect(ana.of('b1').text).toBe('line');
+  });
+
+  it('renames a sentence tier’s speaker, and the tiers linked under it follow it as before', () => {
+    const tiers = [
+      { id: 'tx@Ana', anns: [['a1', 'uno dos', 0, 4000]] },
+      {
+        id: 'wd@Ana',
+        type: 'subdiv',
+        parent: 'tx@Ana',
+        anns: [
+          ['wa1', 'uno', 'a1'],
+          ['wa2', 'dos', 'a1', 'wa1'],
+        ],
+      },
+      { id: 'tx@Ben', anns: [['b1', 'tres', 1000, 2000]] },
+    ];
+    const { of, file, s } = voiced(
+      tiers,
+      { 'tx@': B.SENTENCES, 'tx@ > wd@ (Symbolic_Subdivision)': B.WORDS },
+      { 'tx@Ana': 'Ana López' },
+      TYPES,
+    );
+    expect(of('a1').speaker).toBe('Ana López');
+    expect(of('b1').speaker).toBe('Ben');
+    expect([of('wa1').unit, of('wa2').unit]).toEqual(['a1', 'a1']);
+    const build = writeDocuments([file], outcomesOfFile(file, s), s);
+    expect(build.stats.speakers).toEqual(['Ana López', 'Ben']);
+    expect(build.documents[0].alignments.map((a) => a.speaker)).toEqual(['Ana López', 'Ben']);
+  });
+
+  it('makes two tiers given the same speaker one speaker, and a blank speaker none', () => {
+    const tiers = [
+      { id: 'tx@A', anns: [['a1', 'uno', 0, 4000]] },
+      { id: 'tx@B', anns: [['b1', 'dos', 1000, 2000]] },
+      { id: 'ft@A', anns: [['f1', 'one', 1200, 1800]] },
+    ];
+    const settings = { 'tx@': B.SENTENCES, 'ft@': B.ON_SENTENCE };
+    // As the file says: A's value inside B's shorter sentence goes on A's.
+    expect(voiced(tiers, settings, {}).of('f1').unit).toBe('a1');
+    // A renamed, its translations not: "A" has no sentences now, rule M.
+    expect(voiced(tiers, settings, { 'tx@A': 'Ana' }).of('f1').unit).toBe('b1');
+    // Both renamed alike: one speaker again.
+    const both = voiced(tiers, settings, { 'tx@A': 'Ana', 'ft@A': 'Ana' });
+    expect([both.of('f1').speaker, both.of('f1').unit]).toEqual(['Ana', 'a1']);
+    // Blank: no speaker, on the shortest.
+    const none = voiced(tiers, settings, { 'tx@A': '  ', 'ft@A': '' });
+    expect([none.of('a1').speaker, none.of('f1').speaker, none.of('f1').unit]).toEqual([
+      '',
+      '',
+      'b1',
+    ]);
+  });
+
+  it('sets the speaker of one tier of a key by its id, in every file that has it', () => {
+    const one = readEaf(eafXml(turns), 'a.eaf');
+    const two = readEaf(eafXml([{ id: 'tx@Ana', anns: [['c1', 'cuatro', 0, 1000]] }]), 'b.eaf');
+    const s = settingsOf({ 'tx@': B.SENTENCES, words: B.WORDS }, [one, two]);
+    s.set('tx@', withSpeaker(s.get('tx@'), 'tx@Ana', 'Ana López'));
+    const outs = outcomesOf([one, two], s);
+    const sp = (id) => outs.find((o) => o.ann === id).speaker;
+    expect([sp('a1'), sp('b1'), sp('c1')]).toEqual(['Ana López', 'Ben', 'Ana López']);
+    expect(tierSpeakers([one, two], s).get('tx@')).toEqual({
+      'tx@Ana': 'Ana López',
+      'tx@Ben': 'Ben',
+    });
   });
 });

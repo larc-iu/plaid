@@ -103,10 +103,24 @@ describe('the ELAN screen on the converter page', () => {
       [KEYS.nt]: 'onDocument',
     });
     expect(choices.fieldNames.value[KEYS.nt]).toBe('nt');
+    expect(choices.speakers.value).toEqual({});
+    // A speaker typed for the sentences goes to the converter as its own.
+    const tab1 = [...host.querySelectorAll('[role="tab"]')][0];
+    await step(() => tab1.click());
+    await step(() => host.querySelector('button[data-speaker-open][title="Speaker of A"]').click());
+    const box = host.querySelector('input[aria-label="Speaker of A"]');
+    await step(() => {
+      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value').set;
+      setter.call(box, 'Ana');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    for (let i = 0; i < 30 && !states.at(-1).choices.speakers.value['A in A']; i += 1) await step();
+    expect(states.at(-1).choices.speakers.value).toEqual({ 'A in A': 'Ana' });
     // The converter settles on them with nothing left to choose.
     const plain = [eaf(), eaf('river.eaf', { media: null, note: true }), wav()];
-    const said = await describeFiles(plain, { from: 'eaf', choices });
+    const said = await describeFiles(plain, { from: 'eaf', choices: states.at(-1).choices });
     expect(said.problems).toEqual([]);
+    expect(said.choices.speakers.value['A in A']).toBe('Ana');
 
     // Gone, the page's element is back where it was.
     await act(async () => unmount());
@@ -147,6 +161,17 @@ describe('choicesOf', () => {
     expect(choicesOf(settings)).toEqual({
       roles: { value: { A: 'sentences', w: 'words', ft: 'onSentence' } },
       fieldNames: { value: { A: 'A', ft: 'Translation' } },
+      speakers: { value: {} },
+    });
+  });
+
+  it('gives each speaker set where the setting gives a speaker a meaning', () => {
+    const settings = new Map([
+      ['tx@', { becomes: 'sentences', speakers: { 'tx@A': 'Ana', 'tx@B': '' } }],
+      ['dc', { becomes: 'onDocument', speakers: { dc: 'X' } }],
+    ]);
+    expect(choicesOf(settings).speakers).toEqual({
+      value: { 'tx@A in tx@': 'Ana', 'tx@B in tx@': '' },
     });
   });
 });

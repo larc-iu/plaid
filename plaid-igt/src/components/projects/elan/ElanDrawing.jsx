@@ -20,11 +20,19 @@ import {
 } from '@ui/components/ui/tooltip';
 import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
-import { BECOMES, KIND, tierKey, tierKeys, tierName } from '@/import/elan/settings';
+import {
+  BECOMES,
+  KIND,
+  carriesSpeaker,
+  speakersOf,
+  tierKey,
+  tierKeys,
+  tierName,
+} from '@/import/elan/settings';
 import { LOST } from '@/import/elan/outcomes';
 import { byCodePoint } from '@/view/order';
 import { becomesLabel, fieldsFor } from './becomesLabels.js';
-import { SettingControl, SettingLine } from './ElanSetting.jsx';
+import { SettingControl, SettingLine, SpeakerBox } from './ElanSetting.jsx';
 import { valueTip } from './importSentences.js';
 import { useHostWords } from './hostWords.js';
 import { startsRightToLeft, timeLayout } from './timeLayout.js';
@@ -138,6 +146,8 @@ const treeOf = (file, hidden = () => false) => {
  * @param busy  whether the counts are behind the settings
  * @param labels  each tier's label, by key (tierLabels.js)
  * @param closed  the settings closed to each tier, by key (closedChoices)
+ * @param onSpeaker  `(key, id, speaker)`, a person's speaker for the tier
+ *   `id` of the tier `key` (useElanImport setSpeaker)
  */
 export const ElanDrawing = ({
   count = 1,
@@ -158,6 +168,7 @@ export const ElanDrawing = ({
   labels,
   closed,
   onSet,
+  onSpeaker,
   onShow,
   onFile,
   onIndex,
@@ -194,6 +205,23 @@ export const ElanDrawing = ({
   const first = new Set();
   const names = useMemo(() => [...files.map((f) => f.fileName)].sort(byCodePoint), [files]);
   const rtl = startsRightToLeft(sentences?.[index]?.value);
+  // Each tier's speaker in the file shown (speakersOf), and the box for it
+  // where its setting gives a speaker a meaning: as typed where a person
+  // set one, so a space typed stays.
+  const speakers = useMemo(() => (file ? speakersOf(file, settings) : new Map()), [file, settings]);
+  const speakerBox = (tier, s) => {
+    if (!carriesSpeaker(s) || !onSpeaker) return null;
+    const id = String(tier.id ?? '').normalize('NFC');
+    const typed = s.speakers && Object.hasOwn(s.speakers, id) ? s.speakers[id] : null;
+    return (
+      <SpeakerBox
+        tier={tier.id}
+        speaker={typed ?? speakers.get(tier) ?? ''}
+        disabled={disabled}
+        onSpeaker={(_, v) => onSpeaker(tierKey(file, tier), tier.id, v)}
+      />
+    );
+  };
   const scroller = useRef(null);
   useEffect(() => {
     const el = scroller.current;
@@ -369,6 +397,7 @@ export const ElanDrawing = ({
                           onSet={onSet}
                           closed={closed?.get(key)}
                           labelOf={(k) => labels.get(k) ?? k}
+                          speaker={speakerBox(tier, s)}
                         />
                         <SettingLine
                           setting={s}
@@ -381,9 +410,13 @@ export const ElanDrawing = ({
                       </>
                     ) : (
                       // A second tier of the key, another speaker's: its
-                      // setting is the line above's.
-                      <span className="truncate py-1 text-[11px] text-muted-foreground">
-                        {s ? becomesLabel(s.becomes) : t('Unassigned')}
+                      // setting is the line above's, its speaker its own.
+                      <span className="flex min-w-0 flex-wrap items-center gap-1">
+                        <span className="min-w-0 max-w-[calc(100%-1.25rem)] flex-1 basis-[8.5rem] truncate px-1 py-1 text-[11px] text-muted-foreground">
+                          {s ? becomesLabel(s.becomes) : t('Unassigned')}
+                        </span>
+                        <span className="w-3.5 shrink-0" />
+                        {speakerBox(tier, s)}
                       </span>
                     )}
                   </div>

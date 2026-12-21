@@ -20,7 +20,7 @@
 // `key` is the tier's key (settings.js tierKeys), which its setting is
 // found by, `name` its row name.
 
-import { BECOMES as B, KIND, fieldOf, tierKey, tierName } from './settings.js';
+import { BECOMES as B, KIND, fieldOf, speakersOf, tierKey, tierName } from './settings.js';
 import { linkParents, placeAmong, timesOf } from './place.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { SPACES, formsOf, placesExactly } from './sentenceText.js';
@@ -87,11 +87,14 @@ export const outcomesOf = (files, settings, options = {}) =>
 
 /** The outcomes of one file, which depend on that file and the settings alone. */
 export function outcomesOfFile(file, settings, options = {}) {
-  const tiers = file.tiers.map((tier) => ({ tier, key: tierKey(file, tier), ...tierName(tier) }));
-  // Where two or more tiers set to Sentences in the file have no speaker,
-  // each one's sentences are its own: the tier's name is their speaker.
-  const bare = tiers.filter((t) => !t.speaker && settings.get(t.key)?.becomes === B.SENTENCES);
-  if (bare.length > 1) for (const t of bare) t.speaker = t.name;
+  // Each tier's speaker: the file's rule, or the one set for it (speakersOf).
+  const speakers = speakersOf(file, settings);
+  const tiers = file.tiers.map((tier) => ({
+    tier,
+    key: tierKey(file, tier),
+    name: tierName(tier).name,
+    speaker: speakers.get(tier),
+  }));
   const byId = new Map();
   const tierOf = new Map();
   for (const t of tiers) {

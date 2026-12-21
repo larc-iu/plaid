@@ -16,6 +16,7 @@ import {
   tierSummary,
   twiceOnce,
   withPresets,
+  withSpeaker,
 } from '@/import/elan/settings';
 import { outcomesOfFile } from '@/import/elan/outcomes';
 import { writeDocuments } from '@/import/elan/writeDocuments';
@@ -247,12 +248,25 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
       const field = NAMED.has(value.becomes)
         ? (value.field ?? settings.get(key)?.field ?? defaultField(files, key))
         : undefined;
+      // The speakers set for the tier's tiers stay with it.
+      const speakers = settings.get(key)?.speakers;
       setChosen((m) =>
         new Map(m).set(key, {
           becomes: value.becomes,
           ...(field != null ? { field } : {}),
+          ...(speakers ? { speakers } : {}),
         }),
       );
+      setBy((m) => new Map(m).set(key, BY.PERSON));
+    },
+    /**
+     * A person's speaker for the tier `id` (as the file writes it) of the
+     * tier `key`, in every file that has it, '' for none (speakersOf). The
+     * setting becomes the person's, as any change to it does.
+     */
+    setSpeaker: (key, id, speaker) => {
+      const { rest: _rest, ...setting } = settings.get(key) ?? {};
+      setChosen((m) => new Map(m).set(key, withSpeaker(m.get(key) ?? setting, id, speaker)));
       setBy((m) => new Map(m).set(key, BY.PERSON));
     },
     /** Every tier of `some` (files of one structure) not chosen left out, as the person's. */

@@ -10,6 +10,9 @@ import {
   tierKeys,
   tierSummary,
   withPresets,
+  carriesSpeaker,
+  speakersOf,
+  withSpeaker,
 } from './settings.js';
 
 // The key of a tier (the owner, 2026-12-20: what the same tier means), and
@@ -247,5 +250,56 @@ describe('leaveOutRest', () => {
       ['B', { becomes: B.OUT }],
     ]);
     expect(withPresets([p1, p2], chosen).get(Q)).toEqual({ becomes: B.OUT });
+  });
+});
+
+describe('speakersOf', () => {
+  const f = () =>
+    file('a.eaf', [
+      tier('tx@Ana', null, '', 'top'),
+      tier('ft', 'tx@Ana', 'PKZ'),
+      tier('A', null, '', 'top'),
+      tier('B', null, '', 'top'),
+    ]);
+  const of = (x, settings) =>
+    Object.fromEntries([...speakersOf(x, settings)].map(([t, sp]) => [t.id, sp]));
+
+  it('gives each tier the file’s speaker, and speakerless Sentences tiers their names', () => {
+    const x = f();
+    expect(of(x, new Map())).toEqual({ 'tx@Ana': 'Ana', ft: 'PKZ', A: '', B: '' });
+    const two = new Map([
+      ['A', { becomes: B.SENTENCES }],
+      ['B', { becomes: B.SENTENCES }],
+    ]);
+    expect(of(x, two)).toEqual({ 'tx@Ana': 'Ana', ft: 'PKZ', A: 'A', B: 'B' });
+  });
+
+  it('takes a speaker set for a tier by its id, trimmed, blank for none', () => {
+    const x = f();
+    const s = new Map([
+      ['tx@', withSpeaker({ becomes: B.SENTENCES }, 'tx@Ana', ' Ana López ')],
+      ['A', withSpeaker({ becomes: B.SENTENCES }, 'A', '')],
+      ['B', { becomes: B.SENTENCES }],
+    ]);
+    expect(of(x, s)).toEqual({ 'tx@Ana': 'Ana López', ft: 'PKZ', A: '', B: 'B' });
+    // The rest of the setting is kept.
+    expect(withSpeaker({ becomes: B.ON_WORD, field: 'pos' }, 'ft', 'Bo')).toEqual({
+      becomes: B.ON_WORD,
+      field: 'pos',
+      speakers: { ft: 'Bo' },
+    });
+  });
+
+  it('gives a speaker a meaning on sentences and on anything placed in a unit, never on a document field', () => {
+    expect(carriesSpeaker({ becomes: B.SENTENCES })).toBe(true);
+    expect(carriesSpeaker({ becomes: B.GLOSSES })).toBe(true);
+    expect(carriesSpeaker({ becomes: B.ON_DOCUMENT })).toBe(false);
+    expect(carriesSpeaker({ becomes: B.OUT })).toBe(false);
+    expect(carriesSpeaker(undefined)).toBe(false);
+  });
+
+  it('lists each key’s tiers by id in tierSummary', () => {
+    const x = file('a.eaf', [tier('tx@A', null, '', 'top'), tier('tx@B', null, '', 'top')]);
+    expect(tierSummary([x])[0]).toMatchObject({ key: 'tx@', ids: ['tx@A', 'tx@B'] });
   });
 });

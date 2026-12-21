@@ -58,6 +58,76 @@ export function tierName(tier) {
   return { name: id, speaker: String(tier.participant ?? '').normalize('NFC') };
 }
 
+/**
+ * Whether a tier of `setting` has a speaker that means something: its
+ * values are sentences, or are placed in a sentence, word or morpheme,
+ * where a speaker's value goes to that speaker's units (place.js) and a
+ * sentence stores its speaker. A document field, a tier left out and a
+ * tier unassigned have none.
+ */
+export const carriesSpeaker = (setting) => {
+  const kind = KIND[setting?.becomes];
+  return !!kind && kind.to !== 'document';
+};
+
+/**
+ * The speaker of each tier of `file` under `settings`, Map from the tier as
+ * read to its speaker ('' for none). The file's own rule first (tierName),
+ * then, where two or more tiers set to Sentences have no speaker, each
+ * one's name. Then a speaker set for the tier: a setting's `speakers`, by
+ * the tier's id as the file writes it, so one speaker set for the tier
+ * "tx@Ana" of a key holds in every file that has it. A speaker set blank
+ * is no speaker. Two tiers given the same speaker are that one speaker.
+ */
+export function speakersOf(file, settings) {
+  const tiers = file.tiers.map((tier) => ({ tier, key: tierKey(file, tier), ...tierName(tier) }));
+  const bare = tiers.filter((t) => !t.speaker && settings.get(t.key)?.becomes === B.SENTENCES);
+  if (bare.length > 1) for (const t of bare) t.speaker = t.name;
+  const out = new Map();
+  for (const t of tiers) {
+    const set = settings.get(t.key)?.speakers;
+    const id = String(t.tier.id ?? '').normalize('NFC');
+    out.set(
+      t.tier,
+      set && Object.hasOwn(set, id) && typeof set[id] === 'string'
+        ? set[id].normalize('NFC').trim()
+        : t.speaker,
+    );
+  }
+  return out;
+}
+
+/**
+ * The speaker of each tier of each key in `files` under `settings`
+ * (speakersOf), `Map<key, {[id]: speaker}>`, a tier's id as the file
+ * writes it, its speaker in the first file that has it.
+ */
+export function tierSpeakers(files, settings) {
+  const out = new Map();
+  for (const file of files) {
+    const speakers = speakersOf(file, settings);
+    for (const tier of file.tiers) {
+      const key = tierKey(file, tier);
+      const id = String(tier.id ?? '').normalize('NFC');
+      if (!out.has(key)) out.set(key, {});
+      if (!Object.hasOwn(out.get(key), id)) out.get(key)[id] = speakers.get(tier);
+    }
+  }
+  return out;
+}
+
+/**
+ * The command line's name for the speaker of the tier `id` (as the file
+ * writes it) of the tier `key`: `words@Ana in tx@ > words@ (Symbolic_Subdivision)`.
+ */
+export const speakerItemKey = (key, id) => `${id} in ${key}`;
+
+/** A setting with the speaker of its tier `id` (as the file writes it) set to `speaker`. */
+export const withSpeaker = (setting, id, speaker) => ({
+  ...setting,
+  speakers: { ...setting?.speakers, [String(id).normalize('NFC')]: speaker },
+});
+
 const KEYS = new WeakMap();
 
 /**
@@ -238,8 +308,9 @@ const EXAMPLES = 4;
  * `parentKey` that tier's key in the first file and `stereotype` its link
  * type (null for a top tier),
  * `files` the names of the files that have it, `filled` its values with
- * text, `speakers` its speakers, `examples` its first distinct values with
- * text.
+ * text, `speakers` its speakers by the file's own rule, `ids` its tiers'
+ * ids as the files write them, each once, `examples` its first distinct
+ * values with text.
  */
 export function tierSummary(files) {
   const keys = new Map();
@@ -263,6 +334,7 @@ export function tierSummary(files) {
           annotations: 0,
           filled: 0,
           speakers: [],
+          ids: [],
           examples: [],
         });
       }
@@ -276,6 +348,8 @@ export function tierSummary(files) {
         if (n.examples.length < EXAMPLES && !n.examples.includes(value)) n.examples.push(value);
       }
       if (speaker && !n.speakers.includes(speaker)) n.speakers.push(speaker);
+      const id = String(tier.id ?? '').normalize('NFC');
+      if (!n.ids.includes(id)) n.ids.push(id);
     }
   }
   return [...keys.values()];

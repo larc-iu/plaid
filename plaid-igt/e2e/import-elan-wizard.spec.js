@@ -111,8 +111,11 @@ test('at 1000 pixels each tier’s Becomes control is on screen, the preview wra
   const preview = page.getByRole('region', { name: 'In Plaid' });
   await expect(preview.getByText('doce', { exact: true })).toBeVisible();
   expect(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  // The keyboard reaches each row's Becomes control.
+  // The keyboard reaches each row's Becomes control, past the speaker of
+  // the row above.
   await becomes(page, 'wd').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('button[data-speaker-open][title="Speaker of wd"]')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(becomes(page, 'ft')).toBeFocused();
 });

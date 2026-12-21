@@ -93,7 +93,14 @@ const TurnMessage = ({ m, labelsOf }) => {
     .filter(Boolean)
     .join(', ');
   const detail = [
-    ...m.set.map((x) => settingLine(x, label(x.key))),
+    ...m.set.flatMap((x) => [
+      settingLine(x, label(x.key)),
+      ...(x.spoke ?? []).map(([tier, speaker]) =>
+        speaker
+          ? t('{tier}: speaker {speaker}', { tier, speaker })
+          : t('{tier}: no speaker', { tier }),
+      ),
+    ]),
     ...m.kept.map((key) => t('{tier}: kept as you assigned it', { tier: label(key) })),
     ...m.noChoice.map((y) =>
       y.taken

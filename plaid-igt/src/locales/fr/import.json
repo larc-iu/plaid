@@ -467,5 +467,11 @@
   "Tier unassigned.": "Tier non attribué.",
   "Tier left out.": "Tier non importé.",
   "{n, plural, one {# value is blank} other {# values are blank}}": "{n, plural, one {# valeur est vide} other {# valeurs sont vides}}",
-  "{n} blank": "{n, plural, one {# vide} other {# vides}}"
+  "{n} blank": "{n, plural, one {# vide} other {# vides}}",
+  "Speaker of {tier}": "Locuteur de {tier}",
+  "{tier}: speaker {speaker}": "{tier} : locuteur {speaker}",
+  "{tier}: no speaker": "{tier} : aucun locuteur",
+  "Each tier’s speaker, by tier": "Locuteur de chaque tier, tier par tier",
+  "Speaker: from the tier’s name, as in tx@Ana, else from the file. Blank for none. A tier’s values go on its own speaker’s sentences, words and morphemes.": "Locuteur : d’après le nom du tier, comme dans tx@Ana, sinon d’après le fichier. Vide pour aucun. Les valeurs d’un tier vont sur les phrases, mots et morphèmes de son propre locuteur.",
+  "Speaker of {tier}: {speaker}": "Locuteur de {tier} : {speaker}"
 }

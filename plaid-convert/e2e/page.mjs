@@ -254,7 +254,9 @@ async function main() {
         cardHolds: !!document
           .querySelector('#import-card')
           ?.parentElement.contains(document.getElementById('run')),
-        roles: !!document.querySelector('[id^="choice-roles"], [id^="choice-fieldNames"]'),
+        roles: !!document.querySelector(
+          '[id^="choice-roles"], [id^="choice-fieldNames"], [id^="choice-speakers"]',
+        ),
       }));
       const want = { screen: screened, wide: screened, cardHolds: screened, roles: false };
       if (JSON.stringify(seen) !== JSON.stringify(want)) {

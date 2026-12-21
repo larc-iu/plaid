@@ -406,6 +406,73 @@ group('a changed answer does what the screen does with it', () => {
     expect(done.choices.holder).toBeUndefined();
   });
 
+  it('textgrid: a speaker given to a tier of none puts its words on that speaker’s sentences (choice "speakers")', async () => {
+    const tier = (name, ivs) => {
+      const all = [];
+      let at = 0;
+      for (const [b, e, x] of ivs) {
+        if (b > at) all.push([at, b, '']);
+        all.push([b, e, x]);
+        at = e;
+      }
+      if (at < 6) all.push([at, 6, '']);
+      return [
+        '"IntervalTier"',
+        `"${name}"`,
+        '0',
+        '6',
+        String(all.length),
+        ...all.flatMap(([b, e, x]) => [String(b), String(e), `"${x}"`]),
+      ];
+    };
+    const grid = [
+      'File type = "ooTextFile"',
+      'Object class = "TextGrid"',
+      '0',
+      '6',
+      '<exists>',
+      '3',
+      ...tier('tx@Ana', [[0, 4, 'uno dos']]),
+      ...tier('tx@Ben', [[1, 2, 'tres']]),
+      ...tier('words', [[1.2, 1.8, 'dos']]),
+    ].join('\n');
+    const files = [{ name: 'm1.TextGrid', bytes: strToU8(grid) }];
+    const roles = { value: { 'tx@': BECOMES.SENTENCES, words: BECOMES.WORDS } };
+    const first = await describe(files, { from: 'textgrid', choices: { roles } });
+    // One item a tier with a speaker's meaning, the files' own speaker until given.
+    expect(first.choices.speakers.value).toEqual({
+      'tx@Ana in tx@': 'Ana',
+      'tx@Ben in tx@': 'Ben',
+      'words in words': '',
+    });
+    expect(first.choices.speakers.items.find((i) => i.key === 'tx@Ana in tx@').also).toEqual([
+      'tx@Ana',
+    ]);
+    const text = async (speakers) =>
+      textOf(
+        await convert(files, {
+          from: 'textgrid',
+          to: 'flextext',
+          choices: { roles, ...(speakers ? { speakers: { value: speakers } } : {}) },
+        }),
+      );
+    // No speaker: in both turns by its middle, the shorter, Ben's (rule M).
+    const plain = await text(null);
+    const word = '<item type="txt" lang="und">tres</item>';
+    expect(plain).not.toContain(word);
+    // Ana's, by the tier's bare name: on her sentence, and Ben's keeps its line.
+    const ana = await text({ words: 'Ana' });
+    expect(ana).toContain(word);
+    const described = await describe(files, {
+      from: 'textgrid',
+      choices: { roles, speakers: { value: { words: 'Ana', 'tx@Ben': '' } } },
+    });
+    expect(described.choices.speakers.value).toMatchObject({ 'words in words': 'Ana' });
+    await expect(
+      describe(files, { from: 'textgrid', choices: { roles, speakers: { value: { nope: 'A' } } } }),
+    ).rejects.toThrow(/there is no "nope"/);
+  });
+
   it('eaf: a sentence tier of ids is made of its words, its line kept as a field', async () => {
     const slot = (i, ms) => `<TIME_SLOT TIME_SLOT_ID="t${i}" TIME_VALUE="${ms}"/>`;
     const aligned = (id, a, b, v) =>

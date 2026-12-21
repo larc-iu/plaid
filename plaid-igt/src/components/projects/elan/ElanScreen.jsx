@@ -40,7 +40,7 @@ const unsetKeys = (st, settings) =>
 
 /**
  * More information: each setting of the menu, by its heading, with one
- * line, then what gray values in the drawing mean.
+ * line, then the speaker box, then what gray values in the drawing mean.
  */
 const ChoicesHelp = () => {
   const words = useHostWords();
@@ -67,6 +67,11 @@ const ChoicesHelp = () => {
             </section>
           ),
         )}
+        <p className="text-muted-foreground" data-speaker-help>
+          {t(
+            'Speaker: from the tier’s name, as in tx@Ana, else from the file. Blank for none. A tier’s values go on its own speaker’s sentences, words and morphemes.',
+          )}
+        </p>
         <p className="text-muted-foreground" data-gray-help>
           {t(words.grayHelp)}
         </p>
@@ -256,6 +261,7 @@ export const ElanScreen = ({
         disabled={!editable}
         busy={tbl.building}
         onSet={onSet}
+        onSpeaker={tbl.setSpeaker}
         onShow={showOutcome}
         labelsOf={labelsOf}
         closed={closed}

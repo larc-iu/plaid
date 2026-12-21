@@ -10,17 +10,29 @@
  */
 export const NO_PROJECT = Object.freeze({ fields: {}, entryFields: [], glossField: null });
 
+import { carriesSpeaker, speakerItemKey } from '@/import/elan/settings';
+
 /**
- * The choices `roles` and `fieldNames` (reviewElan in the converter's
- * importers.js) that give `settings`, a Map of tier key to `{becomes, field}`.
- * Every setting is given, presets too, so the converter settles on exactly
- * these.
+ * The choices `roles`, `fieldNames` and `speakers` (reviewElan in the
+ * converter's importers.js) that give `settings`, a Map of tier key to
+ * `{becomes, field, speakers}`. Every setting is given, presets too, so the
+ * converter settles on exactly these, and every speaker set where the
+ * setting gives a speaker a meaning.
  */
 export const choicesOf = (settings) => ({
   roles: { value: Object.fromEntries([...settings].map(([key, s]) => [key, s.becomes])) },
   fieldNames: {
     value: Object.fromEntries(
       [...settings].filter(([, s]) => s.field != null).map(([key, s]) => [key, s.field]),
+    ),
+  },
+  speakers: {
+    value: Object.fromEntries(
+      [...settings]
+        .filter(([, s]) => carriesSpeaker(s) && s.speakers)
+        .flatMap(([key, s]) =>
+          Object.entries(s.speakers).map(([id, speaker]) => [speakerItemKey(key, id), speaker]),
+        ),
     ),
   },
 });

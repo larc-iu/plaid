@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
-import { BECOMES, tierSummary, withPresets } from './settings.js';
+import { BECOMES, tierSpeakers, tierSummary, withPresets } from './settings.js';
+import { eafXml } from '../../../../test/elanOutcomes.js';
 import { outcomesOf } from './outcomes.js';
 import { countsOf } from './counts.js';
 import {
@@ -260,5 +261,87 @@ describe('the chat entries and the noticed list', () => {
   it('keeps each thing noticed once', () => {
     const a = { what: 'odd', example: 'x' };
     expect(keepNoticed([a], [a, { what: 'odd', example: 'y' }])).toHaveLength(2);
+  });
+});
+
+describe('speakers in a turn', () => {
+  // Two speakers' turns and a word tier of no speaker.
+  const two = [
+    readEaf(
+      eafXml([
+        { id: 'tx@Ana', anns: [['a1', 'uno dos', 0, 4000]] },
+        { id: 'tx@Ben', anns: [['b1', 'tres', 1000, 2000]] },
+        { id: 'words', anns: [['w1', 'dos', 1200, 1800]] },
+      ]),
+      'a.eaf',
+    ),
+  ];
+  const ask = (chosen, by = new Map()) => {
+    const settings = withPresets(two, chosen);
+    return turnRequest(tierSummary(two), settings, by, null, {
+      speakers: tierSpeakers(two, settings),
+    });
+  };
+  const SET = new Map([
+    ['tx@', { becomes: B.SENTENCES }],
+    ['words', { becomes: B.WORDS }],
+  ]);
+  const id = (r, key) => r.idOf.get(key);
+
+  it('shows the assistant each tier’s speaker by its full name, and takes a speaker of each', () => {
+    const r = ask(SET);
+    expect(r.data.tiers.map((t) => t.speakers)).toEqual([
+      { 'tx@Ana': 'Ana', 'tx@Ben': 'Ben' },
+      { words: '' },
+    ]);
+    const words = r.schema.properties.set.properties[id(r, 'words')];
+    expect(Object.keys(words.properties.speakers.properties)).toEqual(['words']);
+    expect(words.properties.speakers.additionalProperties).toBe(false);
+  });
+
+  it('sets a speaker of a tier no person set, keeping its setting, and says so', () => {
+    const r = ask(SET);
+    const out = applyTurn(
+      { chosen: SET, by: new Map() },
+      {
+        say: '',
+        asks: false,
+        set: {
+          [id(r, 'words')]: { becomes: 'words', speakers: { words: ' Ana ' } },
+          // The speaker a tier has already, and a tier of another key: no change.
+          [id(r, 'tx@')]: { becomes: 'sentences', speakers: { 'tx@Ana': 'Ana', words: 'X' } },
+        },
+      },
+      r,
+    );
+    expect(out.chosen.get('words')).toEqual({ becomes: B.WORDS, speakers: { words: 'Ana' } });
+    expect(out.by.get('words')).toBe(BY.ASSISTANT);
+    expect(out.chosen.get('tx@')).toEqual({ becomes: B.SENTENCES });
+    expect(out.set.map((x) => [x.key, x.spoke])).toEqual([['words', [['words', 'Ana']]]]);
+    expect(turnEntry(out).set).toEqual([
+      { tier: id(r, 'words'), becomes: 'words', speakers: { words: 'Ana' } },
+    ]);
+    // Its placing follows: the word is now Ana's.
+    const o = outcomesOf(two, withPresets(two, out.chosen)).find((x) => x.ann === 'w1');
+    expect(o.unit).toBe('a1');
+  });
+
+  it('never changes the speaker of a tier a person set, and counts it kept', () => {
+    const chosen = new Map(SET).set('words', { becomes: B.WORDS, speakers: { words: 'Ben' } });
+    const by = new Map([['words', BY.PERSON]]);
+    const r = ask(chosen, by);
+    expect(r.data.tiers[1]).toMatchObject({ fixed: true, speakers: { words: 'Ben' } });
+    const out = applyTurn(
+      { chosen, by },
+      {
+        say: '',
+        asks: false,
+        set: { [id(r, 'words')]: { becomes: 'words', speakers: { words: 'Ana' } } },
+      },
+      r,
+    );
+    expect(out.chosen.get('words')).toEqual({ becomes: B.WORDS, speakers: { words: 'Ben' } });
+    expect(out.kept).toEqual(['words']);
+    expect(out.set).toEqual([]);
   });
 });
