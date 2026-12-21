@@ -501,6 +501,60 @@ async function main() {
       );
     }
 
+    // The project's name typed while the page describes the files again,
+    // after a tier changed on the screen, which draws the name's box anew:
+    // what was typed stays whole (H-PAGE-2).
+    {
+      const label = 'a name typed while the page describes again';
+      await choose('eaf');
+      await answer('eaf', 'eaf');
+      await tab.waitForSelector('#screen [data-building]', { state: 'detached' });
+      await idle();
+      await tab.click('#choice-name', { clickCount: 3 });
+      await tab.keyboard.type('Lake');
+      // Each name box the page draws, as it reads once the form is drawn.
+      await tab.evaluate(() => {
+        window.nameBoxes = [];
+        new MutationObserver(() => {
+          const box = document.getElementById('choice-name');
+          if (box && !box.dataset.seen) {
+            box.dataset.seen = 'true';
+            window.nameBoxes.push(box.value);
+          }
+        }).observe(document.getElementById('choices'), { childList: true });
+      });
+      // A tier changed with the focus left in the name's box.
+      const sel = await tierMenu('A > ft@ (Symbolic_Association)');
+      await tab.$eval(sel, (s) => {
+        s.value = 'out';
+        s.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await tab.waitForSelector('#screen [data-building]', { state: 'detached' });
+      await idle();
+      const drawn = await tab.evaluate(() => window.nameBoxes);
+      if (!drawn.length || drawn.some((v) => v !== 'Lake')) {
+        fail(label, `the name's box was drawn reading ${JSON.stringify(drawn)}`);
+      }
+      await tab.keyboard.type(' stories');
+      const typed = await tab.inputValue('#choice-name');
+      if (typed !== 'Lake stories') fail(label, `the box reads ${JSON.stringify(typed)}`);
+      await tab.keyboard.press('Tab');
+      await idle();
+      const expected = await node.convert(fixtures.eaf, {
+        from: 'eaf',
+        to: 'flextext',
+        choices: answered('eaf', {
+          name: { value: 'Lake stories' },
+          roles: { value: { 'ft@': 'out' } },
+        }),
+        ...fixed(),
+      });
+      await convertOnPage(label, 'flextext', expected);
+      console.log(
+        `${label}: ${failures.some((f) => f.startsWith(label)) ? 'DIFFERS' : 'kept whole'}`,
+      );
+    }
+
     // Two patterns of tiers on the screen: its tabs gone through in order,
     // the tiers set on the drawing, the foot's button to the next pattern,
     // then the conversion against the command line's for the same choices.

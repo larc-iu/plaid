@@ -348,8 +348,14 @@ const options = (list, value) =>
 const list = (items) => el('ul', {}, ...items.map((t) => el('li', { textContent: t })));
 
 function render() {
-  // The control that had the focus has it again once the form is rebuilt.
-  const focused = document.activeElement?.id;
+  // The control that had the focus has it again once the form is rebuilt,
+  // and a box being typed in keeps what was typed and where.
+  const active = document.activeElement;
+  const focused = active?.id;
+  const typing =
+    active?.tagName === 'INPUT' && $('choices').contains(active)
+      ? { value: active.value, from: active.selectionStart, to: active.selectionEnd }
+      : null;
   const screened = ON_SCREEN.has(from);
   $('choices').replaceChildren(
     ...Object.entries(described.choices)
@@ -372,7 +378,13 @@ function render() {
   $('target').hidden = !described.targets.length;
   $('go').hidden = !described.targets.length;
   if (screened && !unmountScreen) openScreen();
-  if (focused && $(focused)) $(focused).focus();
+  const again = focused && $(focused);
+  if (!again) return;
+  if (typing && again.tagName === 'INPUT') {
+    again.value = typing.value;
+    if (typing.from != null) again.setSelectionRange(typing.from, typing.to);
+  }
+  again.focus();
 }
 
 // ---- converting -----------------------------------------------------------------
