@@ -619,6 +619,141 @@ describe('time subdivisions', () => {
     expect(o.find((x) => x.ann === 'w1').ownTimes).toBe(false);
   });
 
+  it('untimed words go where the order of the slots puts them, however TIME_ORDER lists them', () => {
+    // Every untimed slot listed first, in reverse.
+    const f = eaf({
+      slots: [
+        ['u3', null],
+        ['u2', null],
+        ['u1', null],
+        ['t1', 0],
+        ['t2', 1000],
+        ['t3', 2000],
+      ],
+      tiers: [
+        {
+          id: 'tx',
+          anns: [
+            { id: 's1', s1: 't1', s2: 't2', v: 'a b c' },
+            { id: 's2', s1: 't2', s2: 't3', v: 'd e' },
+          ],
+        },
+        {
+          id: 'wd',
+          type: 'tsub',
+          parent: 'tx',
+          anns: [
+            { id: 'w1', s1: 't1', s2: 'u1', v: 'a' },
+            { id: 'w2', s1: 'u1', s2: 'u2', v: 'b' },
+            { id: 'w3', s1: 'u2', s2: 't2', v: 'c' },
+            { id: 'w4', s1: 't2', s2: 'u3', v: 'd' },
+            { id: 'w5', s1: 'u3', s2: 't3', v: 'e' },
+          ],
+        },
+      ],
+    });
+    expect(brief(expectOutcomes(f, settings({ tx: B.SENTENCES, wd: B.WORDS })))).toMatchObject({
+      w1: 'word s1',
+      w2: 'word s1',
+      w3: 'word s1',
+      w4: 'word s2',
+      w5: 'word s2',
+    });
+  });
+
+  it('a value tied between parents of the same times goes to the one whose slots hold it', () => {
+    // Three phrases of no length at 1000, on slots of their own. Each word
+    // shares its slots with exactly one of them.
+    const f = eaf({
+      slots: [
+        ['t1', 0],
+        ['t2', 1000],
+        ['t3', 1000],
+        ['t4', 1000],
+        ['u1', null],
+      ],
+      tiers: [
+        {
+          id: 'tx',
+          anns: [
+            { id: 's1', s1: 't1', s2: 't2', v: 'a' },
+            { id: 's2', s1: 't2', s2: 't3', v: 'b c' },
+            { id: 's3', s1: 't3', s2: 't4', v: 'd' },
+          ],
+        },
+        {
+          id: 'ip',
+          type: 'tsub',
+          parent: 'tx',
+          anns: [
+            { id: 'p2', s1: 't2', s2: 't3', v: 'P' },
+            { id: 'p3', s1: 't3', s2: 't4', v: 'Q' },
+          ],
+        },
+        {
+          id: 'wd',
+          type: 'tsub',
+          parent: 'ip',
+          anns: [
+            { id: 'w1', s1: 't2', s2: 'u1', v: 'b' },
+            { id: 'w2', s1: 'u1', s2: 't3', v: 'c' },
+            { id: 'w3', s1: 't3', s2: 't4', v: 'd' },
+          ],
+        },
+      ],
+    });
+    const s = settings({ tx: B.SENTENCES, ip: B.ON_SENTENCE, wd: B.WORDS });
+    expect(brief(expectOutcomes(f, s))).toMatchObject({
+      p2: 'sentenceField s2',
+      p3: 'sentenceField s3',
+      w1: 'word s2',
+      w2: 'word s2',
+      w3: 'word s3',
+    });
+  });
+
+  it('leaves undecided a word the slots place in no parent, and what hangs on it', () => {
+    // b's chain starts in s1 but never comes back to a slot of s1, and
+    // TIME_ORDER lists its slots outside both sentences.
+    const f = eaf({
+      slots: [
+        ['t1', 0],
+        ['t2', 1000],
+        ['u1', null],
+        ['u2', null],
+        ['t3', 1000],
+        ['t4', 2000],
+      ],
+      tiers: [
+        {
+          id: 'tx',
+          anns: [
+            { id: 's1', s1: 't1', s2: 't2', v: 'a b' },
+            { id: 's2', s1: 't3', s2: 't4', v: 'd' },
+          ],
+        },
+        {
+          id: 'wd',
+          type: 'tsub',
+          parent: 'tx',
+          anns: [
+            { id: 'a', s1: 't1', s2: 'u1', v: 'a' },
+            { id: 'b', s1: 'u1', s2: 'u2', v: 'b' },
+            { id: 'd', s1: 't3', s2: 't4', v: 'd' },
+          ],
+        },
+        { id: 'gl', type: 'assoc', parent: 'wd', anns: [{ id: 'g', ref: 'b', v: 'B' }] },
+      ],
+    });
+    const o = expectOutcomes(f, settings({ tx: B.SENTENCES, wd: B.WORDS, gl: B.ON_WORD }));
+    expect(brief(o)).toMatchObject({
+      a: 'undecided',
+      b: 'undecided',
+      d: 'word s2',
+      g: 'undecided',
+    });
+  });
+
   it('a timed subdivision goes by its midpoint in the parent tier', () => {
     const f = eaf({
       tiers: [

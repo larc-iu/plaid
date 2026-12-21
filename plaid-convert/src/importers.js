@@ -591,13 +591,14 @@ function reviewElan(source, answers, { mint }) {
     ...Object.keys(voices.names).map((from) => ({ key: from, label: from })),
     ...Object.keys(voices.bare).map((key) => ({ key: bareItem(key), label: key, also: [key] })),
   ];
-  // A blank answer for an item no longer offered, such as the tier of no
-  // speaker that describe printed before it was left out, says nothing.
+  // An answer for an item no longer offered that changes nothing, as
+  // describe printed it before its tiers were left out, says nothing: a
+  // blank one, or a speaker's own name for that speaker.
   const givenSpeakers = answers.raw('speakers');
   if (givenSpeakers && typeof givenSpeakers === 'object' && !Array.isArray(givenSpeakers)) {
     const offered = new Set(speakerItems.flatMap((i) => [i.key, ...(i.also ?? [])]));
     const kept = Object.entries(givenSpeakers).filter(
-      ([k, v]) => offered.has(k) || !(typeof v === 'string' && !v.trim()),
+      ([k, v]) => offered.has(k) || !(typeof v === 'string' && (!v.trim() || v.trim() === k)),
     );
     answers.input = { ...answers.input, speakers: { value: Object.fromEntries(kept) } };
   }

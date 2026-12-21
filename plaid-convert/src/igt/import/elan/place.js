@@ -149,19 +149,19 @@ export const AMBIGUOUS = Object.freeze({ id: null, kind: 'ambiguous' });
  * The annotation each annotation of `file` is linked to in ELAN, as a Map:
  * a reference annotation's is the one it names, an annotation of a tier in
  * time under another (Included_In, Time_Subdivision) the one of the parent
- * tier it lies in. With times, where placeAmong puts it among the parent
- * tier's annotations. With no times of its own, as ELAN links it: by the
- * chain of shared slots from the parent's start slot, each child starting
- * where the one before it ends, up to the parent's end slot or a child
- * ending on another slot with a time. A chain starts only from a parent
- * whose start slot has a time or that is itself linked, so a chain always
- * goes back to a slot with a time. The slots' order in TIME_ORDER does not
- * matter to a chain. A child that two chains reach has none. A child that
- * no chain reaches has the one parent whose slots hold its slots in
- * TIME_ORDER, and none where two do or its slots are listed in reverse
- * (edge ruling 8). A timed
- * child that ties between two parent annotations of the same times has
- * AMBIGUOUS (M3).
+ * tier it lies in. First as ELAN links it: by the chain of shared slots
+ * from the parent's start slot, each child starting where the one before
+ * it ends, up to the parent's end slot or a child ending on another slot
+ * with a time after the parent's end. A child one chain reaches has that
+ * parent, whatever its times. A chain starts only from a parent whose
+ * start slot has a time or that is itself linked, so a chain always goes
+ * back to a slot with a time. The slots' order in TIME_ORDER does not
+ * matter to a chain. Reached by no chain, or by two: with times, where
+ * placeAmong puts it among the parent tier's annotations, and AMBIGUOUS
+ * where it ties between two of the same times (M3). With no times, none
+ * where two chains reach it, else the one parent whose slots hold its
+ * slots in TIME_ORDER, and none where two do or its slots are listed in
+ * reverse (edge ruling 8).
  */
 export function linkParents(file, byId) {
   const parentOf = new Map();
@@ -208,8 +208,8 @@ export function linkParents(file, byId) {
       for (let c = starting.get(p.slotIndex); c && !seen.has(c); c = starting.get(c.endSlotIndex)) {
         seen.add(c);
         const atEnd = c.endSlotIndex === p.endSlotIndex;
-        if (!atEnd && c.endMs != null && !(p.endMs != null && c.endMs < p.endMs)) break;
-        if (!isTimed(c)) chained.set(c, chained.has(c) ? false : p);
+        if (!atEnd && c.endMs != null && (p.endMs == null || c.endMs > p.endMs)) break;
+        chained.set(c, chained.has(c) ? false : p);
         if (atEnd) break;
       }
     }
@@ -234,15 +234,15 @@ export function linkParents(file, byId) {
     for (const child of tier.annotations) {
       if (child.kind !== 'alignable') continue;
       let parent = null;
-      if (isTimed(child)) {
+      if (chained.get(child)) parent = chained.get(child);
+      else if (isTimed(child)) {
         const r = timed({ begin: child.beginMs, end: child.endMs });
         if (r.tie) {
           parentOf.set(child, AMBIGUOUS);
           continue;
         }
         parent = r.unit ?? null;
-      } else if (chained.get(child)) parent = chained.get(child);
-      else if (isSlotted(child) && !chained.has(child) && child.slotIndex < child.endSlotIndex)
+      } else if (isSlotted(child) && !chained.has(child) && child.slotIndex < child.endSlotIndex)
         parent = holding(child);
       if (parent) parentOf.set(child, parent);
     }

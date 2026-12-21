@@ -79,6 +79,11 @@ const MORPH_TYPE_NAMES = [
 
 const blank = (a) => String(a.value ?? '').trim() === '';
 
+// A link the file's slots do not settle (linkParent), and the outcome of a
+// value that hangs on one.
+const UNDECIDED = Object.freeze({ undecided: true });
+const UNPLACED = 'the file’s slots place no parent of it or of a unit it may go to';
+
 /**
  * The tier name and speaker, by the owner's tier name rule (REBUILD.md,
  * rulings after role-play round 10): an id holding an "@", split at the
@@ -216,6 +221,7 @@ export function expectOutcomes(file, settings, options = {}) {
   };
   // Its own times, else those of its nearest linked ancestor with times
   // (REBUILD.md, ruling on links and inherited times). linkParent is below.
+  // UNDECIDED where a link on the way is.
   const timesOf = (a) => {
     const seen = new Set();
     let cur = a;
@@ -224,6 +230,7 @@ export function expectOutcomes(file, settings, options = {}) {
       const own = ownTimes(cur);
       if (own) return own;
       cur = linkParent(cur);
+      if (cur === UNDECIDED) return UNDECIDED;
     }
     return null;
   };
@@ -242,7 +249,7 @@ export function expectOutcomes(file, settings, options = {}) {
     const own = speaker !== '' && units.some((u) => u.speaker === speaker);
     const counted = own ? units.filter((u) => u.speaker === speaker) : units;
     const exact = counted.filter((u) => u.b === t[0] && u.e === t[1]);
-    if (exact.length >= 2) return { why: 'over' };
+    if (exact.length >= 2) return { why: 'over', tie: true };
     if (exact.length === 1) return { unit: exact[0] };
     const mids = counted.filter((u) => {
       const um2 = u.b + u.e;
@@ -256,58 +263,82 @@ export function expectOutcomes(file, settings, options = {}) {
       const sorted = [...h].sort((x, y) => x.e - x.b - (y.e - y.b) || x.b - y.b);
       const [best] = sorted;
       const same = sorted.filter((u) => u.b === best.b && u.e === best.e);
-      if (same.length >= 2) return { why: 'over' };
+      if (same.length >= 2) return { why: 'over', tie: true };
       return { unit: best };
     }
     if (own && units.some((u) => u.speaker !== speaker && holds(u))) return { why: 'otherSpeaker' };
     return { why: 'noUnit' };
   };
 
-  // The chains of a tier under its parent tier, as ELAN links an untimed
-  // annotation (edge ruling 8): a Map from annotation to the parent
-  // annotation whose chain reaches it, or false where two do. A chain
-  // starts on a parent annotation's start slot, where that slot has a time
-  // or the parent has a link itself, and goes from annotation to annotation
-  // of the tier, each starting on the slot the one before it ends on. It
-  // stops after the one ending on the parent's end slot, on a slot two
-  // annotations start on, and before one ending on another slot with a
-  // time, unless that time is before the parent's end. The order of the
-  // slots in TIME_ORDER plays no part.
-  const chainsOf = new Map();
-  const chains = (t, pt) => {
-    if (chainsOf.has(t)) return chainsOf.get(t);
-    const got = new Map();
-    chainsOf.set(t, got);
-    const slotted = (x) => x.slotIndex != null && x.endSlotIndex != null;
-    const starts = new Map();
-    for (const c of t.tier.annotations) {
-      if (c.kind === 'ref' || !slotted(c) || c.slotIndex === c.endSlotIndex) continue;
-      starts.set(c.slotIndex, [...(starts.get(c.slotIndex) ?? []), c]);
-    }
-    for (const p of pt.tier.annotations) {
-      if (p.kind === 'ref' || !slotted(p) || p.slotIndex === p.endSlotIndex) continue;
-      if (p.beginMs == null && !linkParent(p)) continue;
-      let slot = p.slotIndex;
-      const passed = new Set();
-      while (!passed.has(slot) && starts.get(slot)?.length === 1) {
-        passed.add(slot);
-        const [c] = starts.get(slot);
-        const last = c.endSlotIndex === p.endSlotIndex;
-        if (!last && c.endMs != null && (p.endMs == null || c.endMs >= p.endMs)) break;
-        if (!ownTimes(c)) got.set(c, got.has(c) ? false : p);
-        if (last) break;
-        slot = c.endSlotIndex;
-      }
-    }
-    return got;
+  // Where a slot lies, from the EAF format alone (written apart from the
+  // import, which follows chains of shared slots). A slot is a point. An
+  // annotation with two different slots says its start slot is at or before
+  // its end slot. A slot with a time is before every slot of a later time.
+  // Two different slots of the same time, or a slot with no time, are
+  // ordered only by what the annotations say. The order of TIME_ORDER says
+  // nothing here. `before(u, v)`: the file says slot u is at or before v.
+  const slotTime = new Map();
+  const after = new Map(); // node -> nodes known at or after it
+  const edge = (u, v) => {
+    if (!after.has(u)) after.set(u, new Set());
+    after.get(u).add(v);
   };
+  const slotted = (x) => x.kind !== 'ref' && x.slotIndex != null && x.endSlotIndex != null;
+  for (const t of tiers) {
+    for (const a of t.tier.annotations) {
+      if (!slotted(a)) continue;
+      if (a.beginMs != null) slotTime.set(a.slotIndex, a.beginMs);
+      if (a.endMs != null) slotTime.set(a.endSlotIndex, a.endMs);
+      if (a.slotIndex !== a.endSlotIndex) edge(a.slotIndex, a.endSlotIndex);
+    }
+  }
+  // A timed slot leads to the next time, which leads to every slot of it.
+  const times = [...new Set(slotTime.values())].sort((x, y) => x - y);
+  const rank = new Map(times.map((ms, i) => [ms, i]));
+  for (const [slot, ms] of slotTime) {
+    edge(slot, `next ${rank.get(ms)}`);
+    edge(`at ${rank.get(ms)}`, slot);
+  }
+  for (let i = 0; i + 1 < times.length; i += 1) edge(`next ${i}`, `at ${i + 1}`);
+  const reached = new Map();
+  const before = (u, v) => {
+    if (u === v) return true;
+    const tu = slotTime.get(u);
+    const tv = slotTime.get(v);
+    if (tu != null && tv != null && tu !== tv) return tu < tv;
+    if (!reached.has(u)) {
+      const seen = new Set([u]);
+      const todo = [u];
+      while (todo.length) {
+        for (const y of after.get(todo.pop()) ?? []) {
+          if (!seen.has(y)) {
+            seen.add(y);
+            todo.push(y);
+          }
+        }
+      }
+      reached.set(u, seen);
+    }
+    return reached.get(u).has(v);
+  };
+  // The parent annotations the file says hold a child: those starting at or
+  // before its start and ending at or after its end.
+  const holders = (a, pt) =>
+    pt.tier.annotations.filter(
+      (p) =>
+        slotted(p) && before(p.slotIndex, a.slotIndex) && before(a.endSlotIndex, p.endSlotIndex),
+    );
 
-  // The link parent, or null: the annotation a reference names. For a timed
-  // annotation on a tier with a parent tier, the parent tier's annotation
-  // the same placement function gives (edge ruling 4). For an untimed one,
-  // the parent annotation whose chain reaches it (chains above), none when
-  // two do. Reached by no chain, the one parent annotation whose time slots
-  // hold its slots listed in order, none when two do (edge ruling 8).
+  // The link parent: the annotation a reference names, null for none, or
+  // UNDECIDED. For a timed annotation on a tier with a parent tier, the
+  // parent tier's annotation the same placement function gives (edge ruling
+  // 4). Where that ties between parents of the same times (M3), the one parent
+  // the file’s slots say holds it, else none. For an untimed one, the
+  // one parent the file's slots say holds it, none where two do (edge ruling
+  // 8). Where no parent is said to, the one whose slots hold its slots
+  // listed in TIME_ORDER (edge ruling 8), none where two do or its slots are
+  // listed in reverse, and undecided where none does: the file does not
+  // place it.
   const linkParent = (a) => {
     if (a.kind === 'ref') return byId.get(a.ref) ?? null;
     const t = tierOf.get(a);
@@ -322,24 +353,25 @@ export function expectOutcomes(file, settings, options = {}) {
         if (pt2) units.push({ ann: p, speaker: pt.speaker, b: pt2[0], e: pt2[1] });
       }
       const r = placeAmong(own, t.speaker, units);
-      return r.unit ? r.unit.ann : null;
+      if (r.unit) return r.unit.ann;
+      if (!r.tie || !slotted(a)) return null;
+      const held = holders(a, pt);
+      return held.length === 1 ? held[0] : null;
     }
-    if (a.slotIndex == null || a.endSlotIndex == null) return null;
-    const chained = chains(t, pt);
-    if (chained.has(a)) return chained.get(a) || null;
-    if (a.slotIndex >= a.endSlotIndex) return null;
-    const bySlot = pt.tier.annotations.filter(
-      (p) =>
-        p.slotIndex != null &&
-        p.endSlotIndex != null &&
-        p.slotIndex <= a.slotIndex &&
-        a.endSlotIndex <= p.endSlotIndex,
+    if (!slotted(a) || a.slotIndex === a.endSlotIndex) return null;
+    const held = holders(a, pt);
+    if (held.length) return held.length === 1 ? held[0] : null;
+    if (a.slotIndex > a.endSlotIndex) return null;
+    const listed = pt.tier.annotations.filter(
+      (p) => slotted(p) && p.slotIndex <= a.slotIndex && a.endSlotIndex <= p.endSlotIndex,
     );
-    // Slots inside two parent annotations: no usable link (edge ruling 8).
-    return bySlot.length === 1 ? bySlot[0] : null;
+    if (listed.length) return listed.length === 1 ? listed[0] : null;
+    return UNDECIDED;
   };
 
   const out = new Map(); // annotation -> {to, unit, why, text, undecided}
+  // Words and morphemes whose outcome is undecided: whatever hangs on them is.
+  const undecidedUnits = new Set();
   const sentenceUnits = new Set();
   const wordUnits = new Set();
   const morphemeUnits = new Set();
@@ -369,9 +401,11 @@ export function expectOutcomes(file, settings, options = {}) {
     let cur = a;
     for (;;) {
       const p = linkParent(cur);
+      if (p === UNDECIDED) return { undecided: true };
       if (!p || seen.has(p)) return { met: false };
       seen.add(p);
       if (tierOf.get(p).becomes === LEVEL_TIER[level]) {
+        if (undecidedUnits.has(p)) return { undecided: true };
         return { met: true, unit: isUnit(p, level, step) ? p : null };
       }
       cur = p;
@@ -388,9 +422,12 @@ export function expectOutcomes(file, settings, options = {}) {
     unitsCache.set(key, list);
     for (const t of tiers) {
       for (const a of t.tier.annotations) {
+        if (undecidedUnits.has(a) && tierOf.get(a).becomes === LEVEL_TIER[level])
+          list.unsure = true;
         if (!isUnit(a, level, step)) continue;
         const tt = timesOf(a);
-        if (tt) list.push({ ann: a, speaker: t.speaker, b: tt[0], e: tt[1] });
+        if (tt === UNDECIDED) list.unsure = true;
+        else if (tt) list.push({ ann: a, speaker: t.speaker, b: tt[0], e: tt[1] });
       }
     }
     return list;
@@ -400,10 +437,14 @@ export function expectOutcomes(file, settings, options = {}) {
   // of the level, the times, its own or inherited.
   const place = (a, level, dest, step) => {
     const c = climb(a, level, step);
+    if (c.undecided) return { undecided: UNPLACED };
     if (c.met) return c.unit ? { to: dest, unit: c.unit.id } : { why: 'noUnit' };
     const t = timesOf(a);
+    if (t === UNDECIDED) return { undecided: UNPLACED };
     if (!t) return { why: 'noUnit' };
-    const r = placeAmong(t, tierOf.get(a).speaker, unitsAt(level, step));
+    const units = unitsAt(level, step);
+    if (units.unsure) return { undecided: UNPLACED };
+    const r = placeAmong(t, tierOf.get(a).speaker, units);
     return r.unit ? { to: dest, unit: r.unit.ann.id } : { why: r.why };
   };
 
@@ -423,6 +464,7 @@ export function expectOutcomes(file, settings, options = {}) {
   for (const a of wordAnns) {
     if (blank(a)) out.set(a, { why: 'empty' });
     else out.set(a, place(a, 'sentence', 'word', 'words'));
+    if (out.get(a).undecided) undecidedUnits.add(a);
   }
 
   // Step 4: sentences final, and their text.
@@ -432,7 +474,7 @@ export function expectOutcomes(file, settings, options = {}) {
       return o.to === 'word' && o.unit === s.id && byId.get(s.id) === s;
     });
     const timed = list.map((w) => timesOf(w));
-    if (timed.every(Boolean)) {
+    if (timed.every((x) => x && x !== UNDECIDED)) {
       const order = list.map((w, i) => i);
       order.sort((i, j) => timed[i][0] - timed[j][0] || i - j);
       return order.map((i) => list[i]);
@@ -442,6 +484,10 @@ export function expectOutcomes(file, settings, options = {}) {
   for (const s of annsOf([BECOMES.SENTENCES])) {
     const words = wordsOf(s);
     if (blank(s)) {
+      if (!words.length && undecidedUnits.size) {
+        out.set(s, { undecided: UNPLACED });
+        continue;
+      }
       if (words.length) {
         out.set(s, { to: 'sentence', unit: s.id, text: 'words' });
         sentenceUnits.add(s);
@@ -466,6 +512,11 @@ export function expectOutcomes(file, settings, options = {}) {
   const provisional = new Set();
   for (const a of morphemeAnns) {
     const r = place(a, 'word', 'morpheme', 'morphemes');
+    if (r.undecided) {
+      out.set(a, r);
+      undecidedUnits.add(a);
+      continue;
+    }
     if (blank(a)) {
       if (r.to === 'morpheme') {
         provisional.add(a);
