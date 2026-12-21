@@ -577,13 +577,24 @@ function reviewElan(source, answers, { mint }) {
     ...names,
     ...Object.fromEntries(Object.entries(bare).map(([k, v]) => [bareItem(k), v])),
   });
+  const speakerItems = [
+    ...Object.keys(voices.names).map((from) => ({ key: from, label: from })),
+    ...Object.keys(voices.bare).map((key) => ({ key: bareItem(key), label: key, also: [key] })),
+  ];
+  // A blank answer for an item no longer offered, such as the tier of no
+  // speaker that describe printed before it was left out, says nothing.
+  const givenSpeakers = answers.raw('speakers');
+  if (givenSpeakers && typeof givenSpeakers === 'object' && !Array.isArray(givenSpeakers)) {
+    const offered = new Set(speakerItems.flatMap((i) => [i.key, ...(i.also ?? [])]));
+    const kept = Object.entries(givenSpeakers).filter(
+      ([k, v]) => offered.has(k) || !(typeof v === 'string' && !v.trim()),
+    );
+    answers.input = { ...answers.input, speakers: { value: Object.fromEntries(kept) } };
+  }
   const speakers = answers.take('speakers', {
     type: 'each',
     label: message('Each speaker’s name, and the speaker of each tier with none'),
-    items: [
-      ...Object.keys(voices.names).map((from) => ({ key: from, label: from })),
-      ...Object.keys(voices.bare).map((key) => ({ key: bareItem(key), label: key, also: [key] })),
-    ],
+    items: speakerItems,
     value: valueOf(voices),
   });
   const renamed = Object.keys(voices.names).reduce(

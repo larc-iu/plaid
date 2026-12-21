@@ -508,6 +508,39 @@ group('a changed answer does what the screen does with it', () => {
     ).rejects.toThrow(/there is no "nope"/);
   });
 
+  it('textgrid: the file describe printed converts once a tier of no speaker is left out (H-CLI-1)', async () => {
+    const tier = (name, x) => ['"IntervalTier"', `"${name}"`, '0', '2', '1', '0', '2', `"${x}"`];
+    const grid = [
+      'File type = "ooTextFile"',
+      'Object class = "TextGrid"',
+      '0',
+      '2',
+      '<exists>',
+      '3',
+      ...tier('utt', 'ko'),
+      ...tier('word', 'ko'),
+      ...tier('gloss', 'go'),
+    ].join('\n');
+    const files = [{ name: 'g.TextGrid', bytes: strToU8(grid) }];
+    const first = await describe(files, { from: 'textgrid' });
+    expect(first.choices.speakers.value['gloss in gloss']).toBe('');
+    for (const out of [BECOMES.OUT, BECOMES.ON_DOCUMENT]) {
+      const choices = changed(first, {
+        roles: { utt: BECOMES.SENTENCES, word: BECOMES.WORDS, gloss: out },
+      });
+      const done = await convert(files, { from: 'textgrid', to: 'flextext', choices });
+      expect(textOf(done)).toContain('ko');
+    }
+    // A name typed for it still holds or is refused.
+    const typed = changed(first, {
+      roles: { utt: BECOMES.SENTENCES, word: BECOMES.WORDS, gloss: BECOMES.OUT },
+      speakers: { 'gloss in gloss': 'Ana' },
+    });
+    await expect(
+      convert(files, { from: 'textgrid', to: 'flextext', choices: typed }),
+    ).rejects.toThrow(/there is no "gloss in gloss"/);
+  });
+
   it('eaf: a sentence tier of ids is made of its words, its line kept as a field', async () => {
     const slot = (i, ms) => `<TIME_SLOT TIME_SLOT_ID="t${i}" TIME_VALUE="${ms}"/>`;
     const aligned = (id, a, b, v) =>
