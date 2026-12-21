@@ -1816,7 +1816,9 @@ describe('the ELAN import of a file whose top tier holds sentence numbers', () =
       );
     });
 
-    const parts = () => [...entry().children].map((c) => c.textContent);
+    // The entry's lines, a list under a triangle by its total.
+    const parts = () =>
+      [...entry().children].map((c) => (c.querySelector('summary') ?? c).textContent);
     const reply = async (words) => {
       const box = view.container.querySelector('input[aria-label="Reply"]');
       await view.step(async () => {
@@ -1867,6 +1869,18 @@ describe('the ELAN import of a file whose top tier holds sentence numbers', () =
       expect(entry().querySelector('summary').textContent).toBe('6 tiers assigned.');
       expect(entry().textContent).not.toContain('not assigned');
       expect(becomes(N.translation).value).toBe('onSentence');
+    });
+
+    it('says the second request got no answer, with Retry, where only Sentences was missing (H-ASSISTANT-1)', async () => {
+      services.list = [ASSISTANT];
+      requests.answers.push((data) => answerOf(data, FIRST), { unfilled: 'busy' });
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      expect(parts()).toEqual([
+        '6 tiers assigned, no tier assigned to Sentences in 1 file.',
+        'No answer when asked again (assistant busy).',
+        'Retry',
+      ]);
     });
 
     it('never changes a person’s Leave out on the number tier', async () => {

@@ -90,7 +90,8 @@ export function useElanAssistant({
       : (assistants.find((s) => s.serviceId === chosen) ?? null);
   // The chat, oldest first, each entry plain data made once: {by: 'person',
   // text}, {by: 'assistant', say, sayAgain, asks, said, set, kept, noChoice,
-  // unknown, left, noSentences}, `sayAgain` the words of its second request, {by: 'failed', why, replied}, {by: 'stopped',
+  // unknown, left, lost, why, noSentences}, `sayAgain` the words of its
+  // second request, `lost` where that request got no answer, `why` its reason, {by: 'failed', why, replied}, {by: 'stopped',
   // replied}. `left` counts the tiers still unassigned where the request
   // asking about them again failed. `noSentences` counts the files still
   // with no tier on Sentences after a turn that found some.
@@ -177,19 +178,25 @@ export function useElanAssistant({
           .filter((p) => p.open.length);
       const without = missing(got.chosen, got.by);
       const asked = [...new Set([...left, ...without.flatMap((p) => p.open)])];
+      // Whether the second request got no answer it could apply, and why.
       let lost = false;
+      let why = null;
       if (asked.length) {
         setLine((l) => ({ ...l, phase: 'again', chars: 0, again: true }));
         try {
           const second = await ask(got, asked, without);
           if (controller.signal.aborted) return;
           if (second.got) got = mergeTurns(got, second.got);
-          else lost = true;
+          else {
+            lost = true;
+            why = 'unreadable';
+          }
         } catch (e) {
           if (controller.signal.aborted) return;
           // The first answer stands, its second request lost: said in the chat.
           lost = true;
-          if (!(e instanceof NoAnswer)) console.error('The assistant’s second request failed:', e);
+          if (e instanceof NoAnswer) why = e.why;
+          else console.error('The assistant’s second request failed:', e);
         }
       }
       // Applied once, as the turn ends, and said from what was applied.
@@ -209,6 +216,8 @@ export function useElanAssistant({
           noChoice: got.noChoice,
           unknown: got.unknown,
           left: lost ? unset(got.chosen).length : 0,
+          lost,
+          why,
           noSentences: without.length
             ? patternsWithoutSentences(start.files, withPresets(start.files, got.chosen)).reduce(
                 (n, p) => n + p.files.length,
