@@ -44,7 +44,7 @@ export const PlaidHeading = () => {
   return (
     <span className="flex items-center gap-1">
       <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        {t('In Plaid')}
+        {t(words.preview)}
       </h2>
       <Popover>
         <PopoverTrigger asChild>
@@ -156,7 +156,7 @@ export const ElanPlaidPreview = ({
   const ownText = shown.words.length > 0 && shown.text !== shown.words.join(' ');
 
   return (
-    <section aria-label={t('In Plaid')} className="flex flex-col gap-3">
+    <section aria-label={t(words.preview)} className="flex flex-col gap-3">
       {/* The sentence's own text, where it is not just its words. */}
       {ownText && (
         <p className={cn('font-text', isLit('sentence') && LIT)} dir={dir}>

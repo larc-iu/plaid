@@ -372,7 +372,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         </h2>
         <p className="text-sm text-muted-foreground">
           {t(
-            'The assistant is inspecting your files and choosing a place in Plaid for each tier. You will review its choices next.',
+            'The assistant is inspecting your files and assigning each tier to a destination in Plaid. You will review its assignments next.',
           )}
         </p>
         <TurnLine helper={helper} />

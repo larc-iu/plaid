@@ -332,11 +332,7 @@ export const ElanScreen = ({
               aria-label={t('Tiers')}
             >
               <p className="text-xs text-muted-foreground">
-                {structures.length > 1
-                  ? t(
-                      'Files have been grouped by tier pattern. Review each tier pattern and assign every tier to a destination in Plaid.',
-                    )
-                  : t('Assign every tier to a destination in Plaid.')}
+                {t(structures.length > 1 ? words.intro : words.introOne)}
               </p>
               <ChoicesHelp />
               {structures.length > 1 ? (

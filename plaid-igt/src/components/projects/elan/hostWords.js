@@ -22,6 +22,11 @@ export const IMPORT_WORDS = Object.freeze({
     'This sentence in Plaid, with the tiers as assigned. Nothing is imported before Import.',
   ),
   leaveOutHelp: msg('Not imported.'),
+  intro: msg(
+    'Files have been grouped by tier pattern. Review each tier pattern and assign every tier to a destination in Plaid.',
+  ),
+  introOne: msg('Assign every tier to a destination in Plaid.'),
+  preview: msg('In Plaid'),
 });
 
 /** The converter page's words: the files are converted to another format. */
@@ -36,9 +41,14 @@ export const CONVERT_WORDS = Object.freeze({
   sentenceOut: msg('This sentence will not be converted.'),
   noSentences: msg('This file will be converted without sentences.'),
   previewHelp: msg(
-    'This sentence in Plaid, with the tiers as assigned. Nothing is converted before Convert.',
+    'This sentence with the tiers as assigned. Nothing is converted before Convert.',
   ),
   leaveOutHelp: msg('Not converted.'),
+  intro: msg(
+    'Files have been grouped by tier pattern. Review each tier pattern and assign every tier to a destination.',
+  ),
+  introOne: msg('Assign every tier to a destination.'),
+  preview: msg('Preview'),
 });
 
 export const HostWords = createContext(IMPORT_WORDS);

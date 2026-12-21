@@ -607,7 +607,7 @@ describe('the ELAN import with an assistant', () => {
     await open(undefined, { pick: {} });
     await wait(() => requests.held.length > 0);
     expect(text()).toContain(
-      'The assistant is inspecting your files and choosing a place in Plaid for each tier.',
+      'The assistant is inspecting your files and assigning each tier to a destination in Plaid.',
     );
     expect(becomes('utt')).toBeNull();
     const held = requests.held.shift();
@@ -718,7 +718,7 @@ describe('the ELAN import with an assistant', () => {
       services.list = [ASSISTANT];
       await wait(() => requests.held.length > 0);
       expect(text()).not.toContain(
-        'The assistant is inspecting your files and choosing a place in Plaid for each tier.',
+        'The assistant is inspecting your files and assigning each tier to a destination in Plaid.',
       );
       expect(becomes('utt')).not.toBeNull();
       const held = requests.held.shift();

@@ -323,7 +323,7 @@ test('while the assistant first reads, the waiting view says how far its turn is
     const waiting = page.locator('section[aria-label="Assistant"][aria-busy]');
     await expect(
       waiting.getByText(
-        'The assistant is inspecting your files and choosing a place in Plaid for each tier. You will review its choices next.',
+        'The assistant is inspecting your files and assigning each tier to a destination in Plaid. You will review its assignments next.',
       ),
     ).toBeVisible({ timeout: 30_000 });
     const line = waiting.locator('[data-turn-line]');
@@ -373,7 +373,7 @@ test('an assistant that comes online after Next reads in the chat, and keeps a t
     });
     await expect(
       page.getByText(
-        'The assistant is inspecting your files and choosing a place in Plaid for each tier.',
+        'The assistant is inspecting your files and assigning each tier to a destination in Plaid.',
       ),
     ).toHaveCount(0);
     await expect(becomes(page, 'tx')).toHaveValue('sentences');
