@@ -1913,6 +1913,28 @@ describe('the ELAN import of a file whose top tier holds sentence numbers', () =
       expect(parts()).toEqual(['No change, 6 tiers unassigned.', 'OK.', 'Retry']);
     });
 
+    it('asks no second time for a file with no tier the words lie under (LOW-2)', async () => {
+      const blank = new File(
+        [
+          `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="other" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE></ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`,
+        ],
+        'o.eaf',
+      );
+      services.list = [ASSISTANT];
+      requests.answers.push((data) => answerOf(data, { ...FIRST, [N.number]: 'sentences' }));
+      await open([file(), blank], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      await view.step(settle);
+      expect(requests.list).toHaveLength(1);
+      expect(parts()).toEqual(['6 tiers assigned.']);
+    });
+
     it('never changes a person’s Leave out on the number tier', async () => {
       services.list = [ASSISTANT];
       await open([file()], { first: N.words, pick: {} });

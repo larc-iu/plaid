@@ -1,7 +1,7 @@
 // The assistant beside the ELAN import's patterns. Each turn is one fill
 // request (plaid-ui components/assistant/fill.js) for the whole batch
 // (import/elan/tableTurn.js). Where its answer leaves tiers not chosen, or
-// a pattern with no tier on Sentences, it is asked once more, once, about
+// a pattern with no tier on Sentences whose words lie under a tier, it is asked once more, once, about
 // exactly those tiers and the tiers of that pattern a person did not set,
 // the request's data saying which patterns have none and the tiers their
 // words lie under (settings.js patternsWithoutSentences). Nothing reads
@@ -171,12 +171,14 @@ export function useElanAssistant({
       let got = first.got;
       // Once more for the tiers still not chosen, each of them alone.
       const left = unset(got.chosen);
-      // The patterns with no tier on Sentences, each with the tiers of it a
-      // person did not set, which the assistant may still set.
+      // The patterns with no tier on Sentences though their words lie under
+      // a tier, never one with none to name, such as a file of one blank tier
+      // (LOW-2), each with the tiers of it a person did not set, which the
+      // assistant may still set.
       const missing = (chosen, by) =>
         patternsWithoutSentences(start.files, withPresets(start.files, chosen))
           .map((p) => ({ ...p, open: p.keys.filter((k) => by.get(k) !== BY.PERSON) }))
-          .filter((p) => p.open.length);
+          .filter((p) => p.under.length && p.open.length);
       const without = missing(got.chosen, got.by);
       const asked = [...new Set([...left, ...without.flatMap((p) => p.open)])];
       // Whether the second request got no answer it could apply, and why.
