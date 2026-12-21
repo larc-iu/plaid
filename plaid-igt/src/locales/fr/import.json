@@ -400,6 +400,7 @@
   "Import is off until the recordings are converted.": "L’import est désactivé jusqu’à la conversion des enregistrements.",
   "{n, plural, one {# not imported} other {# not imported}}": "{n, plural, one {# non importée} other {# non importées}}",
   "All files: {counts}": "Tous les fichiers : {counts}",
+  "No tier on Sentences": "Aucun tier sur Phrases",
   "{n, plural, one {# joined} other {# joined}}": "{n, plural, one {# réunie} other {# réunies}}",
   "{n, plural, one {# rebuilt from words} other {# rebuilt from words}}": "{n, plural, one {# refaite à partir des mots} other {# refaites à partir des mots}}",
   "{part}.": "{part}.",

@@ -147,6 +147,11 @@ export const ElanScreen = ({
   // The patterns with two tiers of Glosses or of Morpheme Type, which refuse
   // the action (twiceOnce): never Done.
   const twiceIn = new Set(tbl.twice.map((x) => x.group));
+  // The patterns with no tier on Sentences, which refuse the action too.
+  const noSentencesIn = (i) =>
+    !structures[i].files.some((f) =>
+      [...tierKeys(f).values()].some((k) => tbl.settings.get(k)?.becomes === BECOMES.SENTENCES),
+    );
   const shownFile = structures.length
     ? (
         structures[shown].files.find((f) => f.fileName === viewOf(structures[shown].key).file) ??
@@ -388,6 +393,10 @@ export const ElanScreen = ({
                                 }),
                               )
                               .join(', ')}
+                          </span>
+                        ) : noSentencesIn(i) ? (
+                          <span className="text-xs text-muted-foreground" data-no-sentences-tab>
+                            {t('No tier on Sentences')}
                           </span>
                         ) : (
                           <span className="flex items-center gap-0.5 text-xs text-muted-foreground">

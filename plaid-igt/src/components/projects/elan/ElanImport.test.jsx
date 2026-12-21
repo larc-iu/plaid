@@ -964,6 +964,19 @@ describe('the ELAN import', () => {
     expect(indent('mb')).toBeGreaterThan(indent('wd'));
   });
 
+  it('never says Done on a tab whose pattern has no tier on Sentences (RP41 L3, RP42 F5)', async () => {
+    await open(
+      [new File([eaf()], 'a.eaf'), new File([eaf({ ft: 'tr', extra: 'note' })], 'b.eaf')],
+      { pick: {} },
+    );
+    const tabs = () => [...view.container.querySelectorAll('[role="tab"]')];
+    // The sentence tier left out folds the tiers under it away with it.
+    await onSelect(becomes('utt'), 'out');
+    expect(tabs()[0].dataset.left).toBe('0');
+    expect(tabs()[0].textContent).not.toContain('Done');
+    expect(tabs()[0].textContent).toContain('No tier on Sentences');
+  });
+
   it('shows no tabs for one structure', async () => {
     await open();
     expect(view.container.querySelectorAll('[role="tab"]')).toHaveLength(0);
