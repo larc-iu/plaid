@@ -78,6 +78,21 @@ export function personsKept(files, chosen, by, asking) {
   };
 }
 
+// A number for each file as read, a new one each time a file is read again.
+const ids = new WeakMap();
+let lastId = 0;
+
+/**
+ * Each file of `files` by its name and its reading, `[[name, n]]`: a file
+ * read again, also under the same name, is another one. A retry compares
+ * them (plan.js doneForRetry), so it never skips a file read again.
+ */
+export const readingsOf = (files) =>
+  files.map((f) => {
+    if (!ids.has(f)) ids.set(f, (lastId += 1));
+    return [f.fileName, ids.get(f)];
+  });
+
 /**
  * @param options  `{fields, entryFields, glossField}` of the project, read once
  * @param ignoredTokens  the stored ignored-tokens rule of the project
@@ -158,8 +173,10 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
    * Read the chosen files: the annotation files into the batch, the
    * recordings staged. Gives back those not read, `[{name, why}]`: a file
    * the browser types as neither audio nor video is no recording (nor is
-   * any file where recordings are not taken), and an
-   * annotation file that cannot be read says why by its own error.
+   * any file where recordings are not taken), an annotation file that
+   * cannot be read says why by its own error, and one with no tiers has
+   * nothing to assign. A file not read takes an earlier one of its name out
+   * of the batch, so the batch never holds a copy the person replaced.
    */
   const readFiles = async (fileList) => {
     const { eafs, media: rest } = partitionPicked(fileList);
@@ -188,17 +205,18 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
         continue;
       }
       try {
-        parsed.push(await readAnnotationFile(file));
+        const read = await readAnnotationFile(file);
+        if (read.tiers.length) parsed.push(read);
+        else unread.push({ name: file.name, why: t('This file has no tiers.') });
       } catch (e) {
         unread.push({ name: file.name, why: messageOf(e) });
       }
     }
-    if (parsed.length) {
-      // A file of the same name as one read is read again in its place.
-      setFiles((prev) => [
-        ...prev.filter((f) => !parsed.some((p) => p.fileName === f.fileName)),
-        ...parsed,
-      ]);
+    // A file of the same name as one given is read again in its place, or
+    // taken out where it could not be read.
+    const given = new Set([...parsed, ...unread].map((f) => f.fileName ?? f.name));
+    if (parsed.length || unread.length) {
+      setFiles((prev) => [...prev.filter((f) => !given.has(f.fileName)), ...parsed]);
     }
     return unread;
   };

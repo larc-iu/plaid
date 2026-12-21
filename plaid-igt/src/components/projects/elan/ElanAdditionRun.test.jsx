@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
-import { AdditionStatus } from './ElanAdditionRun.jsx';
+import { AdditionDone, AdditionStatus } from './ElanAdditionRun.jsx';
 
 // The run under the Import card: its changes on import are the card's, said
 // once, and only what failed is listed here.
@@ -32,5 +32,37 @@ describe('the run while it goes', () => {
   it('lists a document that failed', async () => {
     const text = await show([{ text: 'b could not be imported.', failed: true }]);
     expect(text).toContain('b could not be imported.');
+  });
+});
+
+describe('the run when it is done', () => {
+  const SKIPPED =
+    '"A": 3 aligned segments were skipped. This project is not set up for time alignment.';
+  const SAID = 'Annotator names not kept';
+  const done = async (changes, said) => {
+    const run = {
+      results: { imported: 1, done: 0, warnings: [SAID, SKIPPED] },
+      log: [
+        { text: SAID, document: null, failed: false },
+        { text: SKIPPED, document: 'A', failed: false },
+      ],
+    };
+    view = await renderComponent(
+      <MemoryRouter>
+        <AdditionDone run={run} projectHref="/p" changes={changes} said={said} />
+      </MemoryRouter>,
+    );
+    // Every fold opened.
+    for (let i = 0; i < 3; i += 1) {
+      for (const b of view.container.querySelectorAll('button[aria-expanded="false"]'))
+        await view.step(async () => b.click());
+    }
+    return document.body.textContent;
+  };
+
+  it('says the run’s own lines after the changes the screen said, never those twice (H17)', async () => {
+    const text = await done([], [SAID]);
+    expect(text).toContain('aligned segments were skipped');
+    expect(text).not.toContain(SAID);
   });
 });

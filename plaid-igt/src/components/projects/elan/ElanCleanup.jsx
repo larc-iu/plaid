@@ -63,22 +63,31 @@ function firstMessage(noticed, documents) {
 /**
  * The finished ELAN import: AdditionDone, and under its result what
  * the assistant noticed, with Clean up as the page's first action when the
- * project's assistant is online. With nothing noticed, or no document made
- * (every file kept as an earlier import left it), AdditionDone alone.
+ * project's assistant is online. With nothing noticed, or no document made,
+ * AdditionDone alone.
  *
  * @param noticed  what was noticed by set of files (tableTurn.js
  *   noticedNow), `[{files, noticed: [{what, example}]}]`, `files` the set's
  *   names where the import had more than one set, said after its lines
- * @param changes  the changes on import the screen said (AdditionDone)
+ * @param changes  the changes on import the screen said, and `said` the
+ *   build's lines they came from (AdditionDone)
  */
-export const ElanDone = ({ run, projectHref, client, projectId, noticed, changes = null }) => {
+export const ElanDone = ({
+  run,
+  projectHref,
+  client,
+  projectId,
+  noticed,
+  changes = null,
+  said = [],
+}) => {
   const available = useAssistantAvailable(client, projectId, IGT_ASSISTANT.app);
   if (!noticed.length || !run.results.documents?.length) {
-    return <AdditionDone run={run} projectHref={projectHref} changes={changes} />;
+    return <AdditionDone run={run} projectHref={projectHref} changes={changes} said={said} />;
   }
   const offered = assistantOffered(projectId, available);
   return (
-    <AdditionDone run={run} projectHref={projectHref} quiet={offered} changes={changes}>
+    <AdditionDone run={run} projectHref={projectHref} quiet={offered} changes={changes} said={said}>
       <section className="flex flex-col gap-3 rounded-lg border bg-card p-4">
         <h2 className="flex items-center gap-2 text-sm font-semibold">
           <AssistantMark className="h-4 w-4" />

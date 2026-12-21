@@ -23,7 +23,7 @@ import { ElanFiles } from './ElanFiles.jsx';
 import { ElanScreen } from './ElanScreen.jsx';
 import { CARD, screenReady, useImportChanges } from './screenState.js';
 import { UnreadFiles } from './UnreadFiles.jsx';
-import { personsKept, useElanImport } from './useElanImport';
+import { personsKept, readingsOf, useElanImport } from './useElanImport';
 import { readyRecordings } from '@/utils/readyRecordings';
 import { AssistantChat, AssistantChoice, TurnLine } from './ElanAssistant.jsx';
 import { useElanAssistant } from './useElanAssistant.js';
@@ -35,6 +35,9 @@ import { ElanDone } from './ElanCleanup.jsx';
 import { useMediaDurations } from './useMediaDurations';
 import { useMediaSampleRates } from './useMediaSampleRates';
 import { useRecordingConversion } from './useRecordingConversion';
+
+/** The route of a URL of the app, which routes by its hash. */
+const route = (u) => (u.hash ? u.hash.slice(1) : u.pathname).replace(/\?.*$/, '');
 
 /** Whether structure `st` has a tier with no setting in `settings`. */
 const unsetIn = (st, settings) =>
@@ -173,8 +176,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     }
   };
 
-  // Files chosen and not imported: a reload, a closed tab or a link that
-  // leaves the import asks first.
+  // Files chosen and not imported: a reload, a closed tab, a link or the
+  // browser's Back or Forward that leaves the import asks first.
   const unsaved = !!tbl.files.length && !run.running && run.status !== 'done';
   useEffect(() => {
     if (!unsaved) return undefined;
@@ -187,9 +190,15 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   }, [unsaved]);
   const importPath = useRef(location.pathname);
   importPath.current = location.pathname;
+  const leave = () =>
+    confirm({
+      title: t('Leave import?'),
+      description: t('The files and tier assignments here will be lost.'),
+      confirmLabel: t('Leave'),
+      destructive: true,
+    });
   useEffect(() => {
     if (!unsaved) return undefined;
-    const route = (u) => (u.hash ? u.hash.slice(1) : u.pathname).replace(/\?.*$/, '');
     const onClick = (e) => {
       if (e.defaultPrevented || e.button !== 0) return;
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -204,16 +213,36 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       if (url.origin !== here.origin || route(url) === importPath.current) return;
       e.preventDefault();
       e.stopPropagation();
-      confirm({
-        title: t('Leave import?'),
-        description: t('The files and tier assignments here will be lost.'),
-        confirmLabel: t('Leave'),
-        destructive: true,
-      }).then((ok) => ok && navigate(url.hash.slice(1) || '/'));
+      leave().then((ok) => ok && navigate(url.hash.slice(1) || '/'));
     };
     document.addEventListener('click', onClick, true);
     return () => document.removeEventListener('click', onClick, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unsaved, confirm, navigate]);
+  // The browser's Back or Forward to another page is held before the router
+  // hears of it (a listener of the capture phase runs first): Leave lets the
+  // router have it, Cancel goes back to the import's entry of the history.
+  const importIndex = useRef(null);
+  importIndex.current = window.history.state?.idx ?? null;
+  useEffect(() => {
+    if (!unsaved) return undefined;
+    let letGo = false;
+    const onPop = (e) => {
+      if (letGo || route(new URL(window.location.href)) === importPath.current) return;
+      e.stopImmediatePropagation();
+      const back = importIndex.current;
+      const now = window.history.state?.idx;
+      leave().then((ok) => {
+        if (ok) {
+          letGo = true;
+          window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+        } else window.history.go(back != null && now != null ? back - now : 1);
+      });
+    };
+    window.addEventListener('popstate', onPop, true);
+    return () => window.removeEventListener('popstate', onPop, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unsaved, confirm]);
 
   // Import waits for the recordings to convert (B-H6).
   const converting = !!conversion.converting || !!tbl.decoding;
@@ -221,18 +250,23 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const changes = useImportChanges(tbl);
 
   // The changes on import as the Import card says them, said again when the
-  // import is done.
+  // import is done, with the lines of the build they were made from: a line
+  // of the run not among those is the run's own, said too.
   const [importedChanges, setImportedChanges] = useState(null);
   const startImport = () => {
-    setImportedChanges(changes);
+    setImportedChanges({
+      changes,
+      said: [...tbl.build.warnings, ...tbl.build.losses.map((l) => l.text)],
+    });
     run.start({
       build: tbl.build,
       mixQuality,
       proposeServiceDefaults: newProject,
       vocabulary,
-      // The whole input of the build, which a retry compares (B-H1).
+      // The whole input of the build, which a retry compares (B-H1): each
+      // file by its reading, so a file read again is never skipped.
       mapping: {
-        files: tbl.files.map((f) => f.fileName),
+        files: readingsOf(tbl.files),
         settings: [...tbl.settings],
         recordMediaName: tbl.recordMediaName,
         keepProperties: tbl.keepProperties,
@@ -268,7 +302,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         client={client}
         projectId={projectId}
         noticed={helper.noticed.length ? [{ files: null, noticed: helper.noticed }] : []}
-        changes={importedChanges}
+        changes={importedChanges?.changes ?? null}
+        said={importedChanges?.said ?? []}
       />
     );
   }

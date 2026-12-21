@@ -476,5 +476,6 @@
   "Speaker of {tier}: {speaker}": "Locuteur de {tier} : {speaker}",
   "{n, plural, one {# tier not found} other {# tiers not found}}": "{n, plural, one {# tier introuvable} other {# tiers introuvables}}",
   "{tier}: not assigned, a name is longer than {n} characters": "{tier} : non attribué, un nom dépasse {n} caractères",
-  "Too many tiers for the assistant. Assign them here.": "Trop de tiers pour l’assistant. Attribuez-les ici."
+  "Too many tiers for the assistant. Assign them here.": "Trop de tiers pour l’assistant. Attribuez-les ici.",
+  "This file has no tiers.": "Ce fichier n’a aucun tier."
 }

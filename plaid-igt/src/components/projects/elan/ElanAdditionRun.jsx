@@ -11,21 +11,23 @@ import { ChangesOnImport } from './ElanChanges.jsx';
 
 /**
  * A run's log: its failures as the other imports show them, and what it
- * changed folded, one line for each kind (ElanChanges). `changes` are those,
- * where the screen gives them, else they are summed from the log.
+ * changed folded, one line for each kind (ElanChanges). `changes` are those
+ * the screen said before the run, where it gives them, `said` the build's
+ * lines they came from: the log's other lines, such as segments the project
+ * could not keep, are the run's own and are said after them.
  */
-const RunLog = ({ log, changes: given = null }) => {
+const RunLog = ({ log, changes: given = null, said = [] }) => {
   const failed = log.filter((e) => e.failed);
-  const changes =
-    given ??
-    changesOf(
-      log
-        .filter((e) => !e.failed)
-        .map((e) => ({
-          text: e.text,
-          documents: e.documents ?? (e.document ? [e.document] : null),
-        })),
-    );
+  const before = new Set(said.map((text) => JSON.stringify(text)));
+  const own = changesOf(
+    log
+      .filter((e) => !e.failed && !(given && before.has(JSON.stringify(e.text))))
+      .map((e) => ({
+        text: e.text,
+        documents: e.documents ?? (e.document ? [e.document] : null),
+      })),
+  );
+  const changes = given ? [...given, ...own] : own;
   return (
     <>
       {failed.length > 0 && <WarningLog log={failed} />}
@@ -76,7 +78,8 @@ export const AdditionStatus = ({ run }) => (
  * What a whole run made, and the way to the project. `children` go under the
  * result, and with `quiet` the way to the project is not the page's first
  * action (one among them is). `changes` are the changes on import as the
- * screen said them before the import (changes.js importChanges), where it did.
+ * screen said them before the import (changes.js importChanges), where it did,
+ * and `said` the build's lines they came from.
  */
 export const AdditionDone = ({
   run,
@@ -84,6 +87,7 @@ export const AdditionDone = ({
   children = null,
   quiet = false,
   changes = null,
+  said = [],
 }) => (
   <div className="flex flex-col gap-4">
     <Panel tone="success" title={t('Import complete')}>
@@ -95,7 +99,7 @@ export const AdditionDone = ({
       )}
     </Panel>
     {run.log.length > 0 ? (
-      <RunLog log={run.log} changes={changes} />
+      <RunLog log={run.log} changes={changes} said={said} />
     ) : (
       <ChangesOnImport
         changes={changes ?? changesOf(run.results.warnings.map((text) => ({ text })))}

@@ -236,6 +236,38 @@ const open = async (
   await wait(() => !!importButton() && !importButton().disabled);
 };
 
+// Choose `files` again on the Files step.
+const chooseAgain = async (files) => {
+  const input = view.container.querySelector('input[type="file"]');
+  Object.defineProperty(input, 'files', { value: files, configurable: true });
+  await view.step(async () => {
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    for (let i = 0; i < 20; i += 1) await settle();
+  });
+};
+const EMPTY_EAF = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/><TIME_ORDER/></ANNOTATION_DOCUMENT>`;
+
+describe('the files read', () => {
+  it('does not read a file with no tiers, which would leave nothing to assign (H15)', async () => {
+    await open([new File([eaf()], 'a.eaf'), new File([EMPTY_EAF], 'empty.eaf')]);
+    expect(text()).not.toContain('empty.eaf');
+    expect(importButton().disabled).toBe(false);
+    await press('Back');
+    expect(text()).toContain('This file has no tiers.');
+  });
+
+  it('takes an earlier file out of the batch where a file of its name cannot be read (M29)', async () => {
+    await open([new File([eaf()], 'a.eaf'), new File([eaf()], 'b.eaf')], { atFiles: true });
+    await chooseAgain([new File(['<ANNOTATION_DOCUMENT'], 'a.eaf')]);
+    const listed = [...view.container.querySelectorAll('li, tr')].map((x) => x.textContent);
+    expect(listed.some((x) => x.includes('b.eaf'))).toBe(true);
+    expect(listed.some((x) => x.includes('a.eaf'))).toBe(false);
+    expect(text()).toContain('a.eaf not read');
+  });
+});
+
 describe('the ELAN import', () => {
   it('shows one row for each tier name, each menu with all twelve choices, and no tabs', async () => {
     await open();

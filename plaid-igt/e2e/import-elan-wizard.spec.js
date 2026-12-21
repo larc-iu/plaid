@@ -163,6 +163,29 @@ test('a link that leaves the import asks first, and No keeps the files and setti
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`));
 });
 
+test('the browser’s Back out of the Files step asks first, and Cancel keeps the files', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('about:blank');
+  await seedAuth(page);
+  await page.goto(`/#/projects/${projectId}`);
+  await page.evaluate((id) => {
+    window.location.hash = `#/projects/${id}/import-elan`;
+  }, projectId);
+  await expect(page.getByRole('heading', { name: 'Add documents from ELAN' })).toBeVisible();
+  await chooseFiles(page, [file('sixth.eaf', eaf('uno dos', ['uno', 'dos'], 'one two'))]);
+  await page.goBack();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog.getByText('Leave import?')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('sixth.eaf')).toBeVisible();
+  await expect(page).toHaveURL(/import-elan/);
+  await page.goBack();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Leave' }).click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`));
+});
+
 test('scrolled, the Import card stays below the app’s header', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 900 });
