@@ -49,10 +49,13 @@ export const KIND = Object.freeze({
  * speaker the part after the "@". Any other id is on the row of its whole
  * id, its speaker the PARTICIPANT the file declares, if any. The PARTICIPANT
  * never changes the row. A tier our own export's record names whole
- * (readEaf `wholeName`) is on the row of its whole id, with no speaker.
+ * (readEaf `wholeName`) is on the row of its whole id, with no speaker. A
+ * tier of a subtitle voice (readSubtitles `voice`) is on the row "Subtitles@",
+ * its speaker the voice exactly as written.
  */
 export function tierName(tier) {
   const id = String(tier.id ?? '').normalize('NFC');
+  if (tier.voice) return { name: `${id.slice(0, id.indexOf('@'))}@`, speaker: tier.voice.normalize('NFC') };
   const named = tier.wholeName ? null : speakerOfName(id);
   if (named) return { name: `${named.base}@`, speaker: named.speaker };
   return { name: id, speaker: String(tier.participant ?? '').normalize('NFC') };

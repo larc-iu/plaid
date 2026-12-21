@@ -269,6 +269,25 @@ describe('readSubtitles, WebVTT', () => {
   });
 });
 
+describe('a voice holding an "@"', () => {
+  it('is its speaker exactly as written, two such voices two speakers (H-OTHERFORMATS-1)', () => {
+    const text = [
+      'WEBVTT',
+      '00:01.000 --> 00:03.000\n<v ana@radio>uno',
+      '00:02.000 --> 00:04.000\n<v ben@radio>dos',
+    ].join('\n\n');
+    const { parsed, doc } = build(text, 'a.vtt');
+    expect(parsed[0].tiers.map((t) => tierName(t))).toEqual([
+      { name: 'Subtitles@', speaker: 'ana@radio' },
+      { name: 'Subtitles@', speaker: 'ben@radio' },
+    ]);
+    expect(segments(doc)).toEqual([
+      ['uno', 1, 3, 'ana@radio'],
+      ['dos', 2, 4, 'ben@radio'],
+    ]);
+  });
+});
+
 describe('subtitles round trip', () => {
   it('vtt: a text holding --> comes back whole, also with no blank line before the next cue', () => {
     const body = 'a --> b\nc';
