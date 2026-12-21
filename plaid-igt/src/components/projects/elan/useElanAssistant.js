@@ -1,8 +1,9 @@
 // The assistant beside the ELAN import's patterns. Each turn is one fill
 // request (plaid-ui components/assistant/fill.js) for the whole batch
 // (import/elan/tableTurn.js). Where its answer leaves tiers not chosen, or
-// a pattern with no tier on Sentences whose words lie under a tier, it is asked once more, once, about
-// exactly those tiers and the tiers of that pattern a person did not set,
+// a pattern with no tier on Sentences whose words lie under a tier, it is
+// asked once more, once, about exactly those tiers and the tiers of that
+// pattern a person did not set,
 // the request's data saying which patterns have none and the tiers their
 // words lie under (settings.js patternsWithoutSentences). Nothing reads
 // its words to decide this. The answers go on the settings
