@@ -124,6 +124,9 @@ export const ElanScreen = ({
     return -1;
   };
   const nextOpen = nextAfter(shown, (j) => left[j] > 0);
+  // The patterns with two tiers of Glosses or of Morpheme Type, which refuse
+  // the action (twiceOnce): never Done.
+  const twiceIn = new Set(tbl.twice.map((x) => x.group));
   const shownFile = structures.length
     ? (
         structures[shown].files.find((f) => f.fileName === viewOf(structures[shown].key).file) ??
@@ -193,7 +196,17 @@ export const ElanScreen = ({
       setTab(String(i + 1));
     }
   };
+  // The foot's move to another structure hands the focus to its tab.
+  const focusTab = useRef(false);
+  const toStructure = (j) => {
+    focusTab.current = true;
+    setTab(numbers[j]);
+  };
   useEffect(() => {
+    if (focusTab.current) {
+      focusTab.current = false;
+      tableRef.current?.querySelector('[role="tab"][data-state="active"]')?.focus();
+    }
     if (!focusUnchosen.current) return;
     focusUnchosen.current = false;
     focusFirstUnchosen();
@@ -258,7 +271,7 @@ export const ElanScreen = ({
             disabled={off}
             onClick={() => {
               tbl.leaveOut(structures[i].files);
-              if (after >= 0) setTab(numbers[after]);
+              if (after >= 0) toStructure(after);
             }}
           >
             {after >= 0
@@ -280,10 +293,15 @@ export const ElanScreen = ({
       <div className="flex justify-end">
         {links ? (
           <Button asChild data-next-structure>
-            <Link to={tabHref(location.pathname, numbers[nextOpen])}>{words}</Link>
+            <Link
+              to={tabHref(location.pathname, numbers[nextOpen])}
+              onClick={() => (focusTab.current = true)}
+            >
+              {words}
+            </Link>
           </Button>
         ) : (
-          <Button type="button" data-next-structure onClick={() => setTab(numbers[nextOpen])}>
+          <Button type="button" data-next-structure onClick={() => toStructure(nextOpen)}>
             {words}
           </Button>
         )}
@@ -327,6 +345,12 @@ export const ElanScreen = ({
                       {left[i] ? (
                         <span className="text-xs tabular-nums text-muted-foreground">
                           {t('{n} unassigned', { n: left[i] })}
+                        </span>
+                      ) : twiceIn.has(i) ? (
+                        <span className="text-xs text-muted-foreground" data-twice-tab>
+                          {t('{choice} twice', {
+                            choice: becomesLabel(tbl.twice.find((x) => x.group === i).becomes),
+                          })}
                         </span>
                       ) : (
                         <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
@@ -390,6 +414,27 @@ export const ElanScreen = ({
                 )}
               </p>
             )}
+            {tbl.twice.map((x) => {
+              const v = {
+                n: x.keys.length,
+                i: x.group + 1,
+                choice: becomesLabel(x.becomes),
+                tiers: [...labelsOf(x.keys).values()].join(', '),
+              };
+              return (
+                <p key={`${x.group} ${x.becomes}`} className="mt-2 text-sm" data-twice>
+                  {structures.length > 1
+                    ? t(
+                        '{n, plural, =2 {Pattern {i} has two tiers assigned to {choice}: {tiers}. Assign one of them elsewhere.} other {Pattern {i} has # tiers assigned to {choice}: {tiers}. Assign all but one elsewhere.}}',
+                        v,
+                      )
+                    : t(
+                        '{n, plural, =2 {Two tiers are assigned to {choice}: {tiers}. Assign one of them elsewhere.} other {# tiers are assigned to {choice}: {tiers}. Assign all but one elsewhere.}}',
+                        v,
+                      )}
+                </p>
+              );
+            })}
             {broken && (
               <p className="mt-2 text-sm text-destructive">
                 {t('The import cannot be worked out for these files. Nothing can be imported.')}

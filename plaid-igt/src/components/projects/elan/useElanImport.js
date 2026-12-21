@@ -9,10 +9,12 @@ import {
   BECOMES,
   NAMED,
   defaultField,
+  keyGroups,
   leaveOutRest,
   structuresOf,
   tierKeys,
   tierSummary,
+  twiceOnce,
   withPresets,
 } from '@/import/elan/settings';
 import { outcomesOfFile } from '@/import/elan/outcomes';
@@ -213,6 +215,12 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
       () => (unchosen.length ? [] : filesWithoutSentences(files, settings)),
       [files, settings, unchosen.length],
     ),
+    /**
+     * The patterns with two tiers of one setting that fills one field,
+     * `[{group, becomes, keys}]` (twiceOnce, the converter's own check),
+     * which refuse Import.
+     */
+    twice: useMemo(() => twiceOnce(keyGroups(files), settings), [files, settings]),
     /** The files shown, by name, whose previews are written. */
     setPreviewFiles,
     previews,

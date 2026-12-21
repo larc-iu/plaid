@@ -4,6 +4,7 @@ import {
   closedChoices,
   defaultField,
   keyGroups,
+  leaveOutRest,
   twiceOnce,
   structuresOf,
   tierKeys,
@@ -188,6 +189,63 @@ describe('closedChoices', () => {
       [k(a, 'ge'), B.GLOSSES],
       [k(a, 'ps'), B.GLOSSES],
     ]);
-    expect(twiceOnce(groups, settings).sort()).toEqual([k(a, 'ge'), k(a, 'ps')].sort());
+    expect(twiceOnce(groups, settings)).toEqual([
+      { group: 0, becomes: B.GLOSSES, keys: [k(a, 'ge'), k(a, 'ps')] },
+    ]);
+  });
+
+  it('refuses two such tiers that came to share a pattern, by pattern and setting', () => {
+    // Set while ge and gl, ps and ty were in separate files, then c.eaf
+    // came with all four.
+    const c = file('c.eaf', [
+      tier('tx'),
+      tier('mb', 'tx', '', 'sub'),
+      tier('ge', 'mb'),
+      tier('gl', 'mb'),
+      tier('ps', 'mb'),
+    ]);
+    const settings = set([
+      [k(a, 'ge'), B.MORPH_TYPE],
+      [k(a, 'ps'), B.GLOSSES],
+      [k(b, 'gl'), B.GLOSSES],
+    ]);
+    expect(twiceOnce(groups, settings)).toEqual([]);
+    const all = keyGroups([a, b, c]);
+    const i = all.findIndex((g) => g.has(k(c, 'ps')) && g.has(k(c, 'gl')));
+    expect(twiceOnce(all, settings)).toEqual([
+      { group: i, becomes: B.GLOSSES, keys: [k(c, 'gl'), k(c, 'ps')] },
+    ]);
+    // One of them assigned elsewhere: nothing refused.
+    settings.set(k(c, 'gl'), { becomes: B.ON_MORPHEME, field: 'gl' });
+    expect(twiceOnce(all, settings)).toEqual([]);
+  });
+});
+
+describe('leaveOutRest', () => {
+  // The reviewer's L1: p1 {tx, B}, p2 {tx, B > Q}. Leaving out the rest of
+  // p1 sets B, and Q, a tier of p2 alone, stays unassigned.
+  const filledTier = (id, parentRef = null) => ({
+    ...tier(id, parentRef),
+    annotations: [{ value: id.toLowerCase() }],
+  });
+  const p1 = file('p1.eaf', [filledTier('tx', null), filledTier('B', null)]);
+  const p2 = file('p2.eaf', [filledTier('tx', null), filledTier('B', null), filledTier('Q', 'B')]);
+  const Q = keysOf(p2).Q;
+
+  it('leaves out the tiers of the files given, and a tier under one elsewhere stays unassigned', () => {
+    const chosen = new Map([['tx', { becomes: B.SENTENCES }]]);
+    const rest = leaveOutRest([p1], withPresets([p1, p2], chosen));
+    expect(rest.get('B')).toEqual({ becomes: B.OUT, rest: true });
+    const after = withPresets([p1, p2], new Map([...chosen, ['B', rest.get('B')]]));
+    expect(after.get('B').becomes).toBe(B.OUT);
+    expect(after.has(Q)).toBe(false);
+  });
+
+  it('still leaves out a tier under a tier a person left out', () => {
+    const chosen = new Map([
+      ['tx', { becomes: B.SENTENCES }],
+      ['B', { becomes: B.OUT }],
+    ]);
+    expect(withPresets([p1, p2], chosen).get(Q)).toEqual({ becomes: B.OUT });
   });
 });

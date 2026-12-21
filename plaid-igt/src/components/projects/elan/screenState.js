@@ -11,7 +11,11 @@ export const CARD = 'rounded-lg border bg-card p-4';
 
 /** Whether `tbl` builds documents with every tier set, which the action waits for. */
 export const screenReady = (tbl) =>
-  !!tbl.build && !tbl.building && !tbl.unchosen.length && !tbl.withoutSentences.length;
+  !!tbl.build &&
+  !tbl.building &&
+  !tbl.unchosen.length &&
+  !tbl.withoutSentences.length &&
+  !tbl.twice.length;
 
 /**
  * The changes on import of `tbl`'s build, each tier by its label: the

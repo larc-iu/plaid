@@ -435,6 +435,9 @@
   "Patterns": "Modèles",
   "Pattern {i}": "Modèle {i}",
   "{n} unassigned": "{n, plural, one {# non attribué} other {# non attribués}}",
+  "{choice} twice": "{choice} deux fois",
+  "{n, plural, =2 {Pattern {i} has two tiers assigned to {choice}: {tiers}. Assign one of them elsewhere.} other {Pattern {i} has # tiers assigned to {choice}: {tiers}. Assign all but one elsewhere.}}": "{n, plural, =2 {Le modèle {i} a deux tiers attribués à {choice} : {tiers}. Attribuez l’un d’eux ailleurs.} other {Le modèle {i} a # tiers attribués à {choice} : {tiers}. Attribuez-les tous ailleurs sauf un.}}",
+  "{n, plural, =2 {Two tiers are assigned to {choice}: {tiers}. Assign one of them elsewhere.} other {# tiers are assigned to {choice}: {tiers}. Assign all but one elsewhere.}}": "{n, plural, =2 {Deux tiers sont attribués à {choice} : {tiers}. Attribuez l’un d’eux ailleurs.} other {# tiers sont attribués à {choice} : {tiers}. Attribuez-les tous ailleurs sauf un.}}",
   "Go to pattern {i}": "Aller au modèle {i}",
   "No assistant on this project yet.": "Aucun assistant sur ce projet pour l’instant.",
   "{tier} under {parent}": "{tier} sous {parent}"

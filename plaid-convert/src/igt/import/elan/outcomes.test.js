@@ -747,7 +747,7 @@ describe('settings', () => {
       field: 'ft',
     });
     expect(set.has('other')).toBe(false);
-    expect(leaveOutRest([file], set).get('other')).toEqual({ becomes: B.OUT });
+    expect(leaveOutRest([file], set).get('other')).toEqual({ becomes: B.OUT, rest: true });
     const cues = readSubtitles('1\n00:00:01,000 --> 00:00:02,000\nhola\n', 'c.srt');
     expect(withPresets([cues]).get('Subtitles')).toEqual({ becomes: B.SENTENCES });
   });
