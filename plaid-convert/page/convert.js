@@ -200,11 +200,36 @@ const showAbout = () => {
   $('format-about').hidden = !about;
 };
 
+/**
+ * The files' names, each with a button that takes it out where there are
+ * several, so one file the converter cannot read does not hold up the rest.
+ */
+const showNames = () => {
+  const several = files.length > 1;
+  $('names').replaceChildren(
+    ...files.map((file) =>
+      el('span', { className: 'file' }, file.name, ...(several ? [removeButton(file)] : [])),
+    ),
+  );
+};
+
+const removeButton = (file) => {
+  const button = el('button', {
+    type: 'button',
+    className: 'remove',
+    textContent: '×',
+    title: `Remove ${file.name}`,
+  });
+  button.setAttribute('aria-label', `Remove ${file.name}`);
+  button.addEventListener('click', () => takeFiles(files.filter((f) => f !== file)));
+  return button;
+};
+
 function takeFiles(list) {
   files = [...list];
   reset();
   $('setup').hidden = !files.length;
-  $('names').textContent = files.map((f) => f.name).join(', ');
+  showNames();
   const fits = formatsFor(files);
   $('format-text').hidden = fits.length !== 1;
   $('format-pick').hidden = !files.length || fits.length === 1;

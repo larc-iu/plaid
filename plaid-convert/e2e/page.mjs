@@ -583,6 +583,39 @@ async function main() {
       );
     }
 
+    // One file the converter cannot read among good ones is taken out by
+    // its button, and the rest convert (RP44 H5).
+    {
+      const label = 'one unreadable file taken out';
+      await tab.setInputFiles('#files', [...paths.eaf, ...paths.broken]);
+      await idle();
+      const refused = await errorShown();
+      if (!refused?.includes('broken.eaf')) fail(label, `the page says ${refused}`);
+      const remove = '#names button[aria-label="Remove broken.eaf"]';
+      if (!(await tab.isVisible(remove))) {
+        fail(label, 'no button takes the file out');
+      } else {
+        await tab.click(remove);
+        await idle();
+        const names = await tab.textContent('#names');
+        if (names.includes('broken.eaf') || !names.includes('lake.eaf')) {
+          fail(label, `the files read ${JSON.stringify(names)}`);
+        }
+        if (await errorShown()) fail(label, `the page still says ${await errorShown()}`);
+        await answer('eaf', 'eaf');
+        const expected = await node.convert(fixtures.eaf, {
+          from: 'eaf',
+          to: 'flextext',
+          choices: answered('eaf'),
+          ...fixed(),
+        });
+        await convertOnPage(label, 'flextext', expected);
+      }
+      console.log(
+        `${label}: ${failures.some((f) => f.startsWith(label)) ? 'STUCK' : 'the rest convert'}`,
+      );
+    }
+
     // Two patterns of tiers on the screen: its tabs gone through in order,
     // the tiers set on the drawing, the foot's button to the next pattern,
     // then the conversion against the command line's for the same choices.
