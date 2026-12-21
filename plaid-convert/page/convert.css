@@ -649,7 +649,3 @@ button.working::before {
 .plaid-screen .page-slot #go {
   margin: 0;
 }
-
-.plaid-screen .page-slot select {
-  max-width: none;
-}
