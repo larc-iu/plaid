@@ -138,6 +138,9 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
   // Whether the files' HEADER properties become document fields.
   const [keepProperties, setKeepProperties] = useState(true);
 
+  // The last field name each tier had, by key: a tier set to a setting
+  // with a field again gets it back after another setting in between.
+  const lastField = useRef(new Map());
   const settings = useMemo(() => withPresets(files, chosen), [files, chosen]);
   const summary = useMemo(() => tierSummary(files), [files]);
   const structures = useMemo(() => structuresOf(files), [files]);
@@ -301,10 +304,11 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
     /** A person's setting of a tier, by its key, `{becomes, field}`. */
     setTier: (key, value) => {
       const before = settings.get(key);
+      if (NAMED.has(before?.becomes) && before.field) lastField.current.set(key, before.field);
       // Sentences keep a field name only for the line kept where a sentence
       // is rebuilt from its words, typed or kept from Sentences before.
       const field = NAMED.has(value.becomes)
-        ? (value.field ?? before?.field ?? defaultField(files, key))
+        ? (value.field ?? before?.field ?? lastField.current.get(key) ?? defaultField(files, key))
         : value.becomes === BECOMES.SENTENCES
           ? (value.field ?? (before?.becomes === BECOMES.SENTENCES ? before.field : undefined))
           : undefined;

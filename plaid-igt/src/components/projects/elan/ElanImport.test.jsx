@@ -1638,6 +1638,18 @@ describe('a tier’s boxes', () => {
     expect(nameBox('meta').value).toBe(before);
   });
 
+  it('gives a tier its field name back after another setting (H-SETTINGS-4)', async () => {
+    await open();
+    await wait(() => !!nameBox('ft'));
+    await focus(nameBox('ft'));
+    await type(nameBox('ft'), 'Comment');
+    await blur(nameBox('ft'));
+    await onSelect(becomes('ft'), 'out');
+    await onSelect(becomes('ft'), 'onSentence');
+    await wait(() => !!nameBox('ft'));
+    expect(nameBox('ft').value).toBe('Comment');
+  });
+
   it('gives the focus back to the speaker’s button on Enter (M48)', async () => {
     await open([new File([turns()], 't.eaf')], { pick: TURNS });
     await wait(() => !!speakerButton('words'));
