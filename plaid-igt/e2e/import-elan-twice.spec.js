@@ -85,7 +85,7 @@ test('two tiers of Glosses or of Morpheme Type in one pattern refuse Import unti
   await (await chooser).setFiles([file('g-b.eaf', [GE, GL, TY, MT])]);
   await expect(page.getByText('g-b.eaf').first()).toBeVisible();
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'In ELAN', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Tiers', exact: true })).toBeVisible();
 
   const card = page.locator('section[aria-labelledby="import-card"]');
   const importButton = page.getByRole('button', { name: 'Import 3 documents', exact: true });
