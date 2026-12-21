@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -481,6 +481,31 @@ describe('the command line', () => {
     // The command line's own default name, which describe reports.
     expect(described.choices.name.value).toBe('lake');
     expect(described.targets).toContain('vtt');
+    // Through a pipe read late, describe's text of far over 64 KiB comes
+    // whole (LOW-2).
+    const many = join(scratch, 'many.eaf');
+    const tier = (i) =>
+      `<TIER TIER_ID="tier number ${i} with a long name" LINGUISTIC_TYPE_REF="top"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a${i}" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>v</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>`;
+    await writeFile(
+      many,
+      `<?xml version="1.0" encoding="UTF-8"?><ANNOTATION_DOCUMENT><HEADER TIME_UNITS="milliseconds"/><TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="1000"/></TIME_ORDER>${Array.from({ length: 200 }, (_, i) => tier(i)).join('')}<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/></ANNOTATION_DOCUMENT>`,
+    );
+    const late = spawn(
+      process.execPath,
+      [join(root, 'bin/plaid-convert.mjs'), 'describe', 'eaf', many],
+      {
+        env: { ...process.env, PLAID_CONVERT_BUILD: join(outDir, 'plaid-convert.mjs') },
+      },
+    );
+    late.stdout.pause();
+    await new Promise((done) => setTimeout(done, 1000));
+    const chunks = [];
+    late.stdout.on('data', (c) => chunks.push(c));
+    late.stdout.resume();
+    await new Promise((done) => late.on('close', done));
+    const piped = Buffer.concat(chunks).toString('utf8');
+    expect(piped.length).toBeGreaterThan(65536);
+    expect(JSON.parse(piped).choices.roles.items).toHaveLength(200);
     // `losses` prints the loss report for every target, as a table or as JSON,
     // and a conversion prints its own after the files it wrote.
     const table = (await run(['losses', 'srt', input])).stdout;

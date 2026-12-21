@@ -142,12 +142,17 @@ if (!Object.hasOwn(choices, 'name') && from !== 'native') {
   choices = { ...choices, name: { value: basename(paths[0]).replace(/\.[^.]+$/, '') } };
 }
 
+// Text on stdout, waited for: through a pipe a long text is still being
+// written when the next line exits.
+const print = (text) => new Promise((done) => process.stdout.write(`${text}\n`, done));
+
 const files = await Promise.all(
   paths.map(async (p) => ({ name: basename(p), bytes: new Uint8Array(await readFile(p)) })),
 );
 if (command === 'describe') {
   try {
-    console.log(JSON.stringify(await describe(files, { from, choices }), null, 2));
+    const described = await describe(files, { from, choices });
+    await print(JSON.stringify(described, null, 2));
   } catch (e) {
     fail(e.message);
   }
@@ -203,9 +208,9 @@ if (command === 'losses') {
   } catch (e) {
     fail(e.message);
   }
-  if (json) console.log(JSON.stringify(report, null, 2));
+  if (json) await print(JSON.stringify(report, null, 2));
   else {
-    for (const line of reportLines(report)) console.log(line);
+    await print(reportLines(report).join('\n'));
     for (const w of report.warnings) console.error(`warning: ${w}`);
     for (const n of report.notes) console.error(`note: ${n}`);
   }
