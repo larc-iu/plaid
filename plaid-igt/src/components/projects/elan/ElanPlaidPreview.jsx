@@ -104,13 +104,13 @@ export const ElanPlaidPreview = ({ doc, index, notChosen = [], docFields = [] })
     return (
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">
-          {!doc
-            ? notChosen.length
+          {doc?.sentences?.length
+            ? t(words.sentenceOut)
+            : notChosen.length
               ? t('Assign a tier to Sentences.')
-              : t('No sentence to show.')
-            : doc.sentences?.length
-              ? t(words.sentenceOut)
-              : t(words.noSentences)}
+              : doc
+                ? t(words.noSentences)
+                : t('No sentence to show.')}
         </p>
         {onDocument}
         {open}

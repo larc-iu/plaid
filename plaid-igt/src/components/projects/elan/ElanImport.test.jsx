@@ -431,6 +431,12 @@ describe('the drawing', () => {
     expect(box.getAttribute('style')).not.toContain('left: calc(100% + 1px)');
   });
 
+  it('asks for a tier on Sentences in the preview while tiers are unassigned and none is (H-SCREEN-3)', async () => {
+    await open(undefined, { pick: {} });
+    expect(text()).toContain('Assign a tier to Sentences.');
+    expect(text()).not.toContain('will be imported without sentences');
+  });
+
   it('shows a sentence’s text where it has no words (M38)', async () => {
     const file = timedEaf([['tx', [['a1', 0, 1000, '... ¿?']]]]);
     await open([new File([file], 'a.eaf')], { pick: { tx: 'sentences' } });
