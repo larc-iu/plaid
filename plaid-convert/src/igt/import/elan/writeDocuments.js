@@ -259,7 +259,10 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
       fields,
       annotation: p.ann.id,
     });
-    if (p.text && p.source.slotIndex != null && !isTimed(p.source)) untimed += 1;
+    // Both its slots there and one with no time: a slot the file does not
+    // have is said once, as such (M36).
+    const slotted = p.source.slotIndex != null && p.source.endSlotIndex != null;
+    if (p.text && slotted && !isTimed(p.source)) untimed += 1;
     if (p.text && isTimed(p.source)) {
       alignments.push({
         begin: toCp(p.beginU16),

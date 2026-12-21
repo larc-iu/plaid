@@ -461,3 +461,38 @@ it('M30 gives a recording to the file that names it before one only named after 
   expect(alone.byFile.get('session.eaf')).toBe(wav);
   expect(alone.byOwnName.has('session.eaf')).toBe(true);
 });
+
+it('M36 names only the files a change is in, and counts a slot the file lacks once', () => {
+  const words = (line) => [
+    { id: 'tx', anns: [['s1', line, 0, 1000]] },
+    {
+      id: 'wd',
+      type: 'subdiv',
+      parent: 'tx',
+      anns: [
+        ['w1', 'hola', 's1'],
+        ['w2', 'amigos', 's1', 'w1'],
+      ],
+    },
+  ];
+  const a = readEaf(eafXml(words('hola amigo'), TYPES), 'A.eaf');
+  const b = readEaf(eafXml(words('hola amigos'), TYPES), 'B.eaf');
+  const both = buildFromOutcomes([a, b], settingsOf({ tx: B.SENTENCES, wd: B.WORDS }, [a, b]));
+  const rebuilt = importChanges(both).find((c) => c.kind === CHANGE.TEXT_FROM_WORDS);
+  expect(rebuilt.items[0].files).toEqual(['A.eaf']);
+  // One sentence whose end slot the file does not have: one bad time.
+  const r = build(
+    [
+      {
+        id: 'tx',
+        anns: [
+          ['s1', 'x', 0, 1000],
+          ['s2', 'y', 2000, 3000],
+        ],
+      },
+    ],
+    { tx: B.SENTENCES },
+    { edit: (x) => x.replace('TIME_SLOT_REF2="ts2"', 'TIME_SLOT_REF2="tsNONE"') },
+  );
+  expect(importChanges(r).find((c) => c.kind === CHANGE.BAD_TIMES).n).toBe(1);
+});

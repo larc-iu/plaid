@@ -129,11 +129,11 @@ export function importChanges(build) {
   for (const [key, c] of countsOf(build.outcomes).byKey) {
     for (const [why, kind] of Object.entries(OF_REASON))
       add(kind, c.why[why], key, c.whyFiles[why]);
-    add(CHANGE.TEXT_FROM_WORDS, c.fromWords, key, c.files);
-    add(CHANGE.TOO_LONG, c.linesTooLong, key, c.files);
-    add(CHANGE.WORD_TIMES, c.wordTimes, key, c.files);
-    add(CHANGE.MORPHEME_TIMES, c.morphemeTimes, key, c.files);
-    add(CHANGE.DOCUMENT_JOINED, c.to.document, key, c.files);
+    add(CHANGE.TEXT_FROM_WORDS, c.fromWords, key, c.kindFiles.fromWords);
+    add(CHANGE.TOO_LONG, c.linesTooLong, key, c.kindFiles.linesTooLong);
+    add(CHANGE.WORD_TIMES, c.wordTimes, key, c.kindFiles.wordTimes);
+    add(CHANGE.MORPHEME_TIMES, c.morphemeTimes, key, c.kindFiles.morphemeTimes);
+    add(CHANGE.DOCUMENT_JOINED, c.to.document, key, c.kindFiles.document);
   }
   return changesOf(
     [
