@@ -1,0 +1,300 @@
+// A long transcript draws only the rows near its view (rowWindow.js). What a
+// row does is unchanged: the keys move between rows across the edge of what
+// is drawn, the row typed in stays while the rows scroll, playback and the
+// timeline bring their row into view, and what is typed is saved, not lost.
+import { describe, it, expect, vi } from 'vitest';
+import { renderComponent } from '@ui/test/renderComponent.jsx';
+import { DocumentProvider } from '../contexts/DocumentContext.jsx';
+import { TranscriptList } from './TranscriptList.jsx';
+import { createPlaybackClock } from './playbackClock.js';
+import { buildRawDoc, resetIds, makeIgtDoc, settle } from '@/domain/test-helpers.js';
+import { segmentServer } from '@/test/segmentServer.js';
+
+vi.mock('@/utils/feedback', () => ({
+  notifyWarning: () => {},
+  notifyError: () => {},
+}));
+
+const N = 5000;
+// Segment i (from 0) is the word `w<i>`, from i s to i + 0.8 s.
+function makeDoc() {
+  const words = Array.from({ length: N }, (_, i) => `w${i}`);
+  const tokens = [];
+  let at = 0;
+  for (let i = 0; i < N; i++) {
+    tokens.push({
+      id: `s${i}`,
+      begin: at,
+      end: at + words[i].length,
+      metadata: { timeBegin: i, timeEnd: i + 0.8, ...(i % 3 === 0 ? { speaker: 'Ana' } : {}) },
+    });
+    at += words[i].length + 1;
+  }
+  return {
+    body: words.join(' '),
+    isSaving: false,
+    dataVersion: 0,
+    alignmentTokens: tokens,
+    knownSpeakers: ['Ana'],
+    subscribe: () => () => {},
+    getSnapshot: () => 0,
+    cellWrite: (fn) => Promise.resolve(fn()).then((value) => ({ landed: true, value })),
+    editAlignment: vi.fn(async () => true),
+    segmentEditLoss: vi.fn(() => ({
+      stretches: [],
+      loss: { annotations: 0, links: 0, shortened: { annotations: 0, links: 0 } },
+    })),
+    updateAlignmentSpeaker: vi.fn(async () => true),
+    updateAlignmentBounds: vi.fn(async () => true),
+    createAlignment: vi.fn(async () => true),
+    segmentDeleteLoss: vi.fn(() => ({
+      annotations: 0,
+      links: 0,
+      shortened: { annotations: 0, links: 0 },
+    })),
+  };
+}
+
+const makeOps = (over = {}) => {
+  const clock = over.clock ?? createPlaybackClock();
+  return {
+    mediaReady: true,
+    duration: N,
+    getCurrentTime: () => null,
+    segmentFocusRequest: null,
+    isPlaying: false,
+    playingNow: () => false,
+    playingSelection: null,
+    selection: null,
+    setSelection: vi.fn(),
+    playRange: vi.fn(),
+    playRangeFromHere: vi.fn(),
+    pausePlayback: vi.fn(),
+    togglePlayback: vi.fn(),
+    autoPlayOnFocus: false,
+    setAutoPlayOnFocus: vi.fn(),
+    handleDeleteAlignment: vi.fn(),
+    playbackRate: 1,
+    handlePlaybackRateChange: vi.fn(),
+    vad: { proposals: [], dismiss: vi.fn() },
+    ...over,
+    clock,
+  };
+};
+
+const element = (doc, ops) => (
+  <DocumentProvider value={{ doc, readOnly: false }}>
+    <TranscriptList mediaOps={ops} />
+  </DocumentProvider>
+);
+
+const rows = (root) => root.querySelectorAll('[data-segment-id]');
+const text = (root, n) => root.querySelector(`textarea[aria-label="Segment ${n} text"]`);
+const listOf = (root) => rows(root)[0].parentElement;
+const press = (el, key, init = {}) =>
+  el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
+const setValue = (el, value) => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+};
+const frames = async (n = 8) => {
+  for (let i = 0; i < n; i++) await new Promise((done) => requestAnimationFrame(done));
+};
+// jsdom lays nothing out: the box is given a scroll position to report.
+const scrollable = (box) => {
+  let top = 0;
+  Object.defineProperty(box, 'scrollTop', {
+    configurable: true,
+    get: () => top,
+    set: (v) => {
+      top = v;
+    },
+  });
+  return (to) => {
+    top = to;
+    box.dispatchEvent(new Event('scroll'));
+  };
+};
+// The rows drawn, as segment numbers from 1.
+const drawn = (root) => [...rows(root)].map((r) => Number(r.dataset.segmentId.slice(1)) + 1);
+
+describe('a transcript of 5,000 segments', () => {
+  it('draws a bounded number of rows, standing in for the rest', async () => {
+    const r = await renderComponent(element(makeDoc(), makeOps()));
+    const n = rows(r.container).length;
+    expect(n).toBeGreaterThan(5);
+    expect(n).toBeLessThan(60);
+    expect(drawn(r.container)[0]).toBe(1);
+    // One block stands in for every row after the window, as tall as they are.
+    const gap = listOf(r.container).lastElementChild;
+    expect(gap.getAttribute('aria-hidden')).toBe('true');
+    expect(parseFloat(gap.style.height)).toBeGreaterThan(40 * (N - n));
+    await r.unmount();
+  });
+
+  it('draws the rows of wherever the box is scrolled to, in order', async () => {
+    const r = await renderComponent(element(makeDoc(), makeOps()));
+    const scrollTo = scrollable(listOf(r.container));
+    await r.step(() => scrollTo(48 * 2500));
+    const shown = drawn(r.container);
+    expect(shown.length).toBeLessThan(60);
+    expect(shown).toContain(2501);
+    // The first row may stay drawn, as the row playback was in when the list
+    // opened. The rows after it are not.
+    expect(shown).not.toContain(2);
+    expect([...shown].sort((a, b) => a - b)).toEqual(shown);
+    await r.unmount();
+  });
+
+  it('moves down and up across the edge of the rows drawn', async () => {
+    const r = await renderComponent(element(makeDoc(), makeOps()));
+    const last = Math.max(...drawn(r.container));
+    expect(text(r.container, last + 1)).toBeNull();
+    await r.step(() => text(r.container, last).focus());
+    // Down from the end of the text, then Alt+Down.
+    const el = text(r.container, last);
+    el.setSelectionRange(el.value.length, el.value.length);
+    await r.step(() => press(el, 'ArrowDown'));
+    await frames(2);
+    expect(document.activeElement).toBe(text(r.container, last + 1));
+    await r.step(() => press(document.activeElement, 'ArrowDown', { altKey: true }));
+    await frames(2);
+    expect(document.activeElement).toBe(text(r.container, last + 2));
+    // From far down the list back to the first row, drawn again for it.
+    const scrollTo = scrollable(listOf(r.container));
+    await r.step(() => scrollTo(48 * 4000));
+    expect(text(r.container, 1)).toBeNull();
+    // The row typed in stays drawn, out of view.
+    expect(document.activeElement).toBe(text(r.container, last + 2));
+    await r.unmount();
+  });
+
+  it('keeps the row typed in, and what is typed, while the rows scroll, and saves it on leaving', async () => {
+    const doc = makeDoc();
+    const r = await renderComponent(element(doc, makeOps()));
+    const scrollTo = scrollable(listOf(r.container));
+    await r.step(() => text(r.container, 3).focus());
+    await r.step(() => setValue(text(r.container, 3), 'w2 typed'));
+    await r.step(() => scrollTo(48 * 3000));
+    expect(drawn(r.container)).toContain(3001);
+    expect(document.activeElement).toBe(text(r.container, 3));
+    expect(text(r.container, 3).value).toBe('w2 typed');
+    await r.step(() => scrollTo(0));
+    expect(text(r.container, 3).value).toBe('w2 typed');
+    expect(doc.editAlignment).not.toHaveBeenCalled();
+    // Into a row far away: the blur saves the row left.
+    await r.step(() => scrollTo(48 * 3000));
+    await r.step(() => text(r.container, 3001).focus());
+    expect(doc.editAlignment).toHaveBeenCalledWith(
+      's2',
+      expect.objectContaining({ text: 'w2 typed' }),
+    );
+    await r.unmount();
+  });
+
+  it('follows playback into a row not drawn while nothing is typed in', async () => {
+    const clock = createPlaybackClock();
+    const r = await renderComponent(element(makeDoc(), makeOps({ clock })));
+    const box = listOf(r.container);
+    scrollable(box);
+    expect(r.container.querySelector('[data-segment-id="s3000"]')).toBeNull();
+    await r.step(() => clock.set(3000.2));
+    await frames();
+    const row = r.container.querySelector('[data-segment-id="s3000"]');
+    expect(row).not.toBeNull();
+    expect(row.className).toMatch(/border-primary/);
+    expect(box.scrollTop).toBeGreaterThan(48 * 2900);
+    await r.unmount();
+  });
+
+  it('brings the row of a segment picked on the timeline into view, and Enter there gives it the caret', async () => {
+    const doc = makeDoc();
+    const ops = makeOps();
+    const r = await renderComponent(element(doc, ops));
+    scrollable(listOf(r.container));
+    await r.rerender(
+      element(doc, { ...ops, selection: { id: 's4321', start: 4321, end: 4321.8 } }),
+    );
+    await frames();
+    const row = r.container.querySelector('[data-segment-id="s4321"]');
+    expect(row).not.toBeNull();
+    expect(row.hasAttribute('data-selected')).toBe(true);
+    await r.rerender(
+      element(doc, {
+        ...ops,
+        selection: { id: 's4321', start: 4321, end: 4321.8 },
+        segmentFocusRequest: { id: 's4400' },
+      }),
+    );
+    await frames(2);
+    const el = text(r.container, 4401);
+    expect(document.activeElement).toBe(el);
+    expect(el.selectionStart).toBe(el.value.length);
+    await r.unmount();
+  });
+});
+
+describe('a long transcript row whose edit lost to another change', () => {
+  // 300 segments over "x0 x1 … x299", a second each, on the real document.
+  const RAW = () => {
+    const words = Array.from({ length: 300 }, (_, i) => `x${i}`);
+    const spans = [];
+    let at = 0;
+    for (const w of words) {
+      spans.push([at, at + w.length]);
+      at += w.length + 1;
+    }
+    return buildRawDoc({
+      body: words.join(' '),
+      words: spans.map(([b, e], i) => ({ id: `w-${i}`, begin: b, end: e })),
+      morphemes: [],
+      alignmentTokens: spans.map(([b, e], i) => ({
+        id: `a-${i}`,
+        text: 'text-1',
+        begin: b,
+        end: e,
+        metadata: { timeBegin: i, timeEnd: i + 1 },
+      })),
+    });
+  };
+  const row = (root, n) => root.querySelector(`textarea[aria-label="Segment ${n} text"]`);
+  const noteOf = (root, n) => {
+    const id = row(root, n).getAttribute('aria-describedby');
+    return id ? root.querySelector(`#${id}`)?.textContent : null;
+  };
+
+  it('shows the note again when its row is drawn again', async () => {
+    resetIds();
+    const server = segmentServer(RAW());
+    const doc = makeIgtDoc({
+      raw: structuredClone(server.stored),
+      client: server.client,
+      user: { id: 'a' },
+    });
+    const r = await renderComponent(
+      <DocumentProvider value={{ doc, readOnly: false }}>
+        <TranscriptList mediaOps={makeOps({ duration: 300 })} />
+      </DocumentProvider>,
+    );
+    const drain = () =>
+      r.step(async () => {
+        for (let i = 0; i < 5 || doc.isSaving; i += 1) await settle();
+      });
+    server.otherRetypes('a-1', 'deux');
+    await r.step(() => row(r.container, 2).focus());
+    await r.step(() => setValue(row(r.container, 2), 'dos'));
+    await r.step(async () => {
+      press(row(r.container, 2), 'Enter');
+      await settle();
+    });
+    await drain();
+    expect(noteOf(r.container, 2)).toBe('Yours: dos · Enter to keep yours');
+    const scrollTo = scrollable(listOf(r.container));
+    await r.step(() => scrollTo(48 * 250));
+    expect(row(r.container, 2)).toBeNull();
+    await r.step(() => scrollTo(0));
+    expect(row(r.container, 2).value).toBe('deux');
+    expect(noteOf(r.container, 2)).toBe('Yours: dos · Enter to keep yours');
+    await r.unmount();
+  });
+});
