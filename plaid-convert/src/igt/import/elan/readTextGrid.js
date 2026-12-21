@@ -121,38 +121,22 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
   };
   // Old short files name their type "ooTextFile short". The values that
   // follow are the same, so they are read the same way.
-  const fileType = next(
-    's',
-    msg('{file} is not a TextGrid Plaid can read: the file type is missing.'),
-  );
+  const fileType = next('s', msg('{file} is missing the TextGrid file type.'));
   if (
     (fileType !== 'ooTextFile' && fileType !== 'ooTextFile short') ||
-    next('s', msg('{file} is not a TextGrid Plaid can read: the object class is missing.')) !==
-      'TextGrid'
+    next('s', msg('{file} is missing the TextGrid object class.')) !== 'TextGrid'
   ) {
     throw new EafError(message('{file} is not a Praat TextGrid.', { file: fileName }));
   }
-  next('n', msg('{file} is not a TextGrid Plaid can read: the start time is missing.'));
-  next('n', msg('{file} is not a TextGrid Plaid can read: the end time is missing.'));
+  next('n', msg('{file} is missing its start time.'));
+  next('n', msg('{file} is missing its end time.'));
   const tiers = [];
   const names = new Set();
-  if (
-    next('f', msg('{file} is not a TextGrid Plaid can read: whether it has tiers is missing.')) ===
-    'exists'
-  ) {
-    const size = next(
-      'n',
-      msg('{file} is not a TextGrid Plaid can read: the number of tiers is missing.'),
-    );
+  if (next('f', msg('{file} does not say whether it has tiers.')) === 'exists') {
+    const size = next('n', msg('{file} is missing the number of tiers.'));
     for (let t = 0; t < size; t += 1) {
-      const kind = next(
-        's',
-        msg('{file} is not a TextGrid Plaid can read: a tier class is missing.'),
-      );
-      const name = next(
-        's',
-        msg('{file} is not a TextGrid Plaid can read: a tier name is missing.'),
-      );
+      const kind = next('s', msg('{file} is missing the class of a tier.'));
+      const name = next('s', msg('{file} is missing a tier name.'));
       const named = speakerOfName(name);
       const participant = named?.speaker ?? '';
       // Praat allows two tiers of one name and a tier with none. A tier is
@@ -163,45 +147,30 @@ export function readTextGrid(text, fileName = 'file.TextGrid') {
       for (let k = 2; names.has(full(own)); k += 1) own = `${base} (${k})`;
       const id = full(own);
       names.add(id);
-      next('n', msg('{file} is not a TextGrid Plaid can read: a tier start is missing.'));
-      next('n', msg('{file} is not a TextGrid Plaid can read: a tier end is missing.'));
+      next('n', msg('{file} is missing the start time of a tier.'));
+      next('n', msg('{file} is missing the end time of a tier.'));
       const count = next(
         'n',
-        msg('{file} is not a TextGrid Plaid can read: a tier size is missing.'),
+        msg('{file} is missing the number of intervals or points of a tier.'),
       );
       const intervals = [];
       for (let k = 0; k < count; k += 1) {
         if (kind === 'IntervalTier') {
-          const begin = next(
-            'n',
-            msg('{file} is not a TextGrid Plaid can read: an interval start is missing.'),
-          );
-          const end = next(
-            'n',
-            msg('{file} is not a TextGrid Plaid can read: an interval end is missing.'),
-          );
+          const begin = next('n', msg('{file} is missing the start time of an interval.'));
+          const end = next('n', msg('{file} is missing the end time of an interval.'));
           intervals.push({
             begin,
             end,
-            value: next(
-              's',
-              msg('{file} is not a TextGrid Plaid can read: an interval text is missing.'),
-            ),
+            value: next('s', msg('{file} is missing the text of an interval.')),
           });
         } else {
           // A point is an interval of no length (RP15 H2): offered as a value
           // on the sentence, word or morpheme it falls in.
-          const at = next(
-            'n',
-            msg('{file} is not a TextGrid Plaid can read: a point time is missing.'),
-          );
+          const at = next('n', msg('{file} is missing the time of a point.'));
           intervals.push({
             begin: at,
             end: at,
-            value: next(
-              's',
-              msg('{file} is not a TextGrid Plaid can read: a point text is missing.'),
-            ),
+            value: next('s', msg('{file} is missing the text of a point.')),
           });
         }
       }

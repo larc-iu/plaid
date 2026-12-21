@@ -513,7 +513,7 @@ function reviewElan(source, answers, { mint }) {
   // preset where the files say what it is, else not chosen.
   const roles = answers.given('roles', {
     type: 'each',
-    label: message('What each tier becomes, by tier'),
+    label: message('Each tier’s destination, by tier'),
     items: items.map((r) => ({
       ...r,
       options: [
@@ -561,7 +561,7 @@ function reviewElan(source, answers, { mint }) {
   const open = items.filter(({ key }) => !settings.has(key)).map(({ key }) => key);
   if (open.length) {
     problems.push(
-      `Choose what each of these tiers becomes, as choice "roles" by tier, {"roles": {"value": {"<tier>": "<setting>"}}}, a tier by its path as below (its bare name where the upload has one tier of that name), the setting one of ${Object.values(
+      `Assign each of these tiers, as choice "roles" by tier, {"roles": {"value": {"<tier>": "<setting>"}}}, a tier by its path as below (its bare name where the upload has one tier of that name), the setting one of ${Object.values(
         BECOMES,
       )
         .map((v) => JSON.stringify(v))
@@ -630,14 +630,12 @@ function reviewElan(source, answers, { mint }) {
   const twice = twiceOnce(keyGroups(files), settings);
   if (twice.length) {
     problems.push(
-      `At most one tier of a file may be "glosses", and one "morphType", as choice "roles": each fills one field. Set all but one of these otherwise:\n${twice.map((k) => `  ${JSON.stringify(k)}: ${JSON.stringify(settings.get(k).becomes)}`).join('\n')}`,
+      `At most one tier of a file may be "glosses", and one "morphType", as choice "roles": each fills one field. Assign all but one of these otherwise:\n${twice.map((k) => `  ${JSON.stringify(k)}: ${JSON.stringify(settings.get(k).becomes)}`).join('\n')}`,
     );
   }
   const without = open.length ? [] : filesWithoutSentences(files, settings);
   if (without.length)
-    problems.push(
-      `No sentences in these files, since none of their tiers is set to Sentences: ${without.join(', ')}`,
-    );
+    problems.push(`No tier is assigned to Sentences in these files: ${without.join(', ')}`);
   // What every annotation becomes, and the documents written from that.
   const build =
     open.length || without.length || twice.length

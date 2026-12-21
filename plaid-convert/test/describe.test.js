@@ -173,7 +173,7 @@ group('an answer not on offer is refused in a sentence', () => {
     const described = await describe(ALL().eaf, { from: 'eaf', choices });
     expect(described.problems.length).toBeGreaterThan(0);
     await expect(convert(ALL().eaf, { from: 'eaf', to: 'elan', choices })).rejects.toThrow(
-      /sentences/,
+      /Sentences/,
     );
   });
 });
@@ -199,7 +199,7 @@ group('tiers nothing in the files sets', () => {
     for (const k of names) expect(described.problems[0]).toContain(JSON.stringify(k));
     expect(described.problems[0]).toContain('{"roles": {"value": {"<tier>": "<setting>"}}}');
     await expect(convert(files, { from: 'eaf', to: 'plaintext' })).rejects.toThrow(
-      /Choose what each of these tiers becomes.*\n {2}"A"\n.*\n {2}"A > ft@ \(Symbolic_Association\)"$/s,
+      /Assign each of these tiers, as choice.*\n {2}"A"\n.*\n {2}"A > ft@ \(Symbolic_Association\)"$/s,
     );
     // The sentences, words and morphemes answered, the presets set the rest.
     const after = await describe(files, { from: 'eaf', choices: answered('eaf') });

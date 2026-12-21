@@ -2118,18 +2118,18 @@ In a project you already have, it is **New document → Import from ELAN** on th
 Each file becomes a new document, also a file imported before.
 The files' header properties, such as an author or a font setting, become document fields unless the box that names them on the Files step is cleared.
 **Import** waits while a recording is converted.
-**Next** opens one screen: on the left **In ELAN**, and on the right the **Assistant** box, when an assistant is chosen, above the **Import** card.
+**Next** opens one screen: on the left the tiers, and on the right the **Assistant** box, when an assistant is chosen, above the **Import** card.
 
-**In ELAN** draws the files as ELAN shows them, grouped by tier pattern, with the line "Files have been grouped by tier pattern. Review each tier pattern and assign every tier to a destination in Plaid." Files of one pattern alone show "Assign every tier to a destination in Plaid." instead.
-Under it, **More information** opens a list of the settings under their two headings, one line each, such as "Sentence Field: A label on each sentence, such as a translation."
+The left side draws the files as ELAN shows them, grouped by tier pattern, with the line "Files have been grouped by tier pattern. Review each tier pattern and assign every tier to a destination in Plaid." Files of one pattern alone show "Assign every tier to a destination in Plaid." instead.
+Under it, **More information** opens a list of the settings under their two headings, one line each, such as "Sentence Field: A value on each sentence, such as a translation."
 Files have one tier pattern when they have the same tiers, of the same types, under the same parent tiers. Each pattern has a tab, the pattern of the most files first, such as **Pattern 1** with "12 files" and "3 unassigned", or **Done** once each of its tiers is assigned. The screen opens on the first pattern with tiers unassigned. The tab is in the page's address, so a link opens the same pattern. Files of one pattern alone show its drawing with no tabs.
 A button at the foot of each pattern leads on.
 While the pattern has tiers unassigned, it sets exactly those tiers to **Leave out** and goes to the next pattern with tiers unassigned, such as **Leave out 3 unassigned, go to pattern 2**, or with no other pattern left, only leaves them out, such as **Leave out 3 unassigned**.
 A tier of the same name and type under the same tiers in another pattern is the same tier, so it is left out there too. No other tier changes.
-The button is off until some tier is **Sentences**, and a line beside it says so.
+The button is off until some tier is assigned to **Sentences**, and a line beside it says so.
 When each tier of the pattern is assigned, the button, such as **Go to pattern 2**, goes to the next pattern with tiers unassigned. With none left, there is no button and the **Import** card is what remains.
-A drawing shows one file of its pattern, picked by name in the **File** menu: the tier names down the side, indented under their parent tiers, and the annotations of one sentence in their order. The arrows step through the sentences. Before a tier is set to **Sentences**, the file's top tiers give the sentences drawn.
-A value the import does not take is dimmed, with the reason in its tooltip, and dashed where it is lost.
+A drawing shows one file of its pattern, picked by name in the **File** menu: the tier names down the side, indented under their parent tiers, and the annotations of one sentence in their order. The arrows step through the sentences. Before a tier is assigned to **Sentences**, the file's top tiers give the sentences drawn.
+A value the import does not take is dimmed, with the reason in its tooltip, such as "eh: not imported, not inside any word", and dashed where it is lost.
 
 At the end of each tier's line is its setting.
 A tier whose name has an "@", such as `tx@Ana`, has the setting of the name `tx@`, and its speaker is what follows the last "@". A tier with no "@" has the setting of its whole name, and its speaker is the participant the file declares for it, if any.
@@ -2140,15 +2140,15 @@ The tiers of each speaker under the tiers of each speaker, such as `ft@Ana` unde
 Where a file has several tiers that are one tier, such as one for each speaker, the first carries the menu and the others show its setting.
 Elsewhere on the screen, such as in **In Plaid**, the chat and **Changes on import**, a tier is named by its name, and where two tiers of one name are in the same list, by its name and the tier above it, such as "ft under tx".
 A tier wholly imported, left out or unassigned shows its menu alone.
-Where some values of a tier are not imported, were joined with others into one field, or are sentences made from their words, a small button under the menu says how many, summed over all the files, such as "3 not imported" or "4 joined".
-It opens in place the full count, one line each: the totals, such as "40 imported, 3 not imported", then one sentence for each reason, such as "3 values are not inside any sentence.", with **Show one** beside it and, where several files are imported together, the files that have it, such as "In 2 files: a.eaf, b.eaf" (five names at most, then how many more), then the values joined, such as "4 values are joined into 2 fields, two or more to a word.", and the sentences made from their words. It closes again the same way.
+Where some values of a tier are not imported, are joined with others into one field, or are sentences rebuilt from their words, a small button under the menu says how many, summed over all the files, such as "3 not imported", "4 joined" or "2 rebuilt from words".
+It opens in place the full count, one line each: the totals, such as "40 imported, 3 not imported", then one sentence for each reason, such as "3 values are not inside any sentence.", with **Show one** beside it and, where several files are imported together, the files that have it, such as "In 2 files: a.eaf, b.eaf" (five names at most, then how many more), then the values joined, such as "4 values are joined into 2 fields, two or more to a word.", and the sentences rebuilt from their words, such as "2 sentences are rebuilt from their words, with the typed lines kept in a sentence field." It closes again the same way.
 **Show one** beside a reason opens the pattern of the first such value and draws its file and sentence, with that value outlined.
 
-Under each drawing, **In Plaid** shows the same sentence of the same file as Plaid will show it with the settings on screen, and changes at once with every setting. Its triangle folds it to its title line.
+Under each drawing, **In Plaid** shows the same sentence of the same file as Plaid will show it with the settings on screen, and changes at once with every setting. Its triangle, **Hide preview**, folds it to its title line.
 
 Every menu offers all twelve settings, whatever the tier's place, under two headings: **Structure** with **Sentences**, **Words** and **Morphemes**, then **Fields** with **Document Field**, **Sentence Field**, **Word Field**, **Orthography**, **Morpheme Field**, **Glosses**, **Morpheme Type** and **Vocabulary Field**, then **Leave out**.
 **Glosses** and **Morpheme Type** each fill one field, so one tier of a pattern may have each.
-While a tier of the pattern has one, it is off in the other tiers' menus of that pattern, and with the menu focused a line under it names the tier that has it, such as "ge is already Glosses". A tier in two patterns is off where either pattern has another tier with it. The tiers of several speakers that are one tier share one menu and never count twice.
+While a tier of the pattern has one, it is off in the other tiers' menus of that pattern, and with the menu focused a line under it names the tier that has it, such as "ge is already assigned to Glosses". A tier in two patterns is off where either pattern has another tier with it. The tiers of several speakers that are one tier share one menu and never count twice.
 All other settings may repeat.
 The import sets only what the files' structure states, never from a tier's name or contents:
 
@@ -2180,7 +2180,7 @@ The **Import** card counts the tiers unassigned in all the patterns, such as "2 
 | A morpheme field from which the import makes vocabulary entries.
 
 | **Vocabulary Field**
-| A label that belongs to the word's vocabulary entry, stored once there and shown on every morpheme linked to it. Each vocabulary entry keeps the most frequent value of its morphemes in the entry field named under the menu. The box suggests the vocabulary's entry fields, among them `pos`, its part of speech.
+| A value on each morpheme's vocabulary entry. Each vocabulary entry keeps the most frequent value of its morphemes in the entry field named under the menu. The box suggests the vocabulary's entry fields, among them `pos`, its part of speech.
 
 | **Orthography**, **Morpheme Type**
 | An alternate spelling of each word, or each morpheme's type in FLEx's terms.
@@ -2192,7 +2192,7 @@ The **Import** card counts the tiers unassigned in all the patterns, such as "2 
 Which sentence, word or morpheme a value belongs to is decided by one rule.
 The import follows the value's parent annotations in ELAN up the tree: where they reach a tier set to the level needed, that annotation decides, and a value whose parent there is not imported is in none.
 Only where they never reach such a tier, the value is placed by its times, its own or those of its nearest parent with times.
-A value in no sentence, word or morpheme, over two of them, only on another speaker's, or longer than a field holds is not imported, and the button under its menu and **Changes on import** say how many.
+A value not inside any sentence, word or morpheme of the level its setting needs, spanning more than one, inside another speaker's only, or longer than a field holds is not imported, and the button under its menu and **Changes on import** say how many, one line for each level, such as "3 values are not inside any word".
 A field setting has a box for the field's name. It starts as the tier's name, without its speaker, and suggests the project's fields. Tiers with the same field name are one field.
 A sentence whose annotation is blank and whose words are set takes its text from its words, and the line is kept as a field.
 
@@ -2204,16 +2204,16 @@ In a project with a vocabulary of its own, the box reads **Add to** with its nam
 **Import** waits while that vocabulary is read, and when it cannot be read, the card says so and the import makes no entries.
 
 The **Import** card gives the totals of the documents it writes, and **Changes on import**, folded, lists what the import changes or leaves out, one line for each kind, with the tiers and files of each.
-A file with no tier set to **Sentences** is named on the card, and **Import** waits.
+A file with no tier assigned to **Sentences** is named on the card, and **Import** waits.
 A file whose sentence tier holds only empty annotations becomes a document with no sentences, and the card names it.
 
 When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
 A project made a moment ago has no assistant at first. While none is found, **Files** says "No assistant on this project yet." beside **Next**, which is never held back. One found after **Next** reads the files in the **Assistant** box beside the screen, as a reply does, with no waiting view.
 With an assistant chosen, **Next** shows a waiting view while the assistant reads the files: the number of files, the line "The assistant is inspecting your files and choosing a place in Plaid for each tier. You will review its choices next.", how far its turn is, and **Stop**, which ends the read and sets nothing.
 The assistant is asked once for the whole batch, tier by tier, and once more for the tiers its answer left unassigned.
-It sets tiers directly. A setting it made carries the assistant's mark, named "Set by assistant", until you change it. A setting you made stays as you made it: the assistant never changes it, and such an answer is counted as kept as you set it.
-An answer giving **Glosses** or **Morpheme Type** to a second tier of a pattern is not applied for that tier, which stays unassigned, and the message counts it as not set, such as "ps: ge is already Glosses, not set".
-Each answer is one message in the box, which never changes afterwards, such as "3 tiers set, 1 kept as you set it." Its triangle opens its settings, one a line.
+It sets tiers directly. A setting it made carries the assistant's mark, named "Assigned by assistant", until you change it. A setting you made stays as you made it: the assistant never changes it, and such an answer is counted, such as "1 kept as you assigned it".
+An answer giving **Glosses** or **Morpheme Type** to a second tier of a pattern is not applied for that tier, which stays unassigned, and the message counts it as not assigned, such as "ps: not assigned, ge is already assigned to Glosses".
+Each answer is one message in the box, which never changes afterwards, such as "3 tiers assigned, 1 kept as you assigned it." Its triangle opens its settings, one a line.
 A reply typed in the box goes to the assistant, which answers with the settings as they stand. Meanwhile the settings cannot be changed.
 The assistant does not change the files' contents.
 Anything in need of cleaning in its view, such as pause marks standing as words, is listed under **To clean up** when the import is complete, and **Clean up** opens the project's **Assistant** tab with a first message naming it.
