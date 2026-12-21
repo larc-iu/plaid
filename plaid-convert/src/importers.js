@@ -659,12 +659,21 @@ function reviewElan(source, answers, { mint }) {
       `At most one tier of a file may be "glosses", and one "morphType", as choice "roles": each fills one field. Assign all but one of these otherwise:\n${twice.map((k) => `  ${JSON.stringify(k)}: ${JSON.stringify(settings.get(k).becomes)}`).join('\n')}`,
     );
   }
-  const without = open.length ? [] : filesWithoutSentences(files, settings);
+  // A file with no tiers is said as the screen says it, never as one with
+  // no tier assigned to Sentences.
+  const empty = files.filter((f) => !f.tiers.length);
+  for (const f of empty) problems.push(`${f.fileName}: This file has no tiers.`);
+  const without = open.length
+    ? []
+    : filesWithoutSentences(
+        files.filter((f) => f.tiers.length),
+        settings,
+      );
   if (without.length)
     problems.push(`No tier is assigned to Sentences in these files: ${without.join(', ')}`);
   // What every annotation becomes, and the documents written from that.
   const build =
-    open.length || without.length || twice.length
+    open.length || without.length || twice.length || empty.length
       ? null
       : buildFromOutcomes(files, settings, {
           mediaByFile: media.byFile,

@@ -266,6 +266,19 @@ group('tiers nothing in the files sets', () => {
     expect((await describe(files, { from: 'eaf', choices })).problems).toEqual([]);
   });
 
+  it('eaf: says a file with no tiers as the screen says it (LOW-3)', async () => {
+    const empty = eaf('bare.eaf').bytes;
+    const bare = {
+      name: 'bare.eaf',
+      bytes: strToU8(strFromU8(empty).replace(/<TIER[\s\S]*<\/TIER>/, '')),
+    };
+    const described = await describe([...ALL().eaf, bare], {
+      from: 'eaf',
+      choices: answered('eaf'),
+    });
+    expect(described.problems).toEqual(['bare.eaf: This file has no tiers.']);
+  });
+
   it('srt: the cues are the sentences, with nothing to answer', async () => {
     const described = await describe(ALL().srt, { from: 'srt' });
     expect(described.problems).toEqual([]);
