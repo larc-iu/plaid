@@ -2287,7 +2287,7 @@ A cue of several lines becomes one line of text.
 * A WebVTT voice, `<v Ana>`, is the segment's speaker. A voice with no name, `<v.speaker1>`, names nobody.
 * A name before the text in SubRip, `Ana: hola`, stays in the text.
 * NOTE, STYLE and REGION blocks are not imported, and the import says how many.
-* An empty cue is not imported, and the import says how many.
+* An empty cue is not imported.
 * A cue that ends before it starts comes in with no time, as in ELAN. So does the later of two overlapping cues, unless both have a speaker and the speakers differ.
 * Captions that repeat the line before, as YouTube writes them, come in as written, repeats and all.
 
