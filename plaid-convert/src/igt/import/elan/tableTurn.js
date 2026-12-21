@@ -84,24 +84,24 @@ Decide from the examples, the parent tiers and the link types, never from a name
 - \`morpheme type\` (Morpheme Type): only values such as prefix, suffix, root, stem, proclitic, enclitic. Never a part of speech.
 - Glosses and Morpheme Type each fill one fixed field: of the tiers of one of \`patterns\`, at most one may be glosses and one morpheme type. A second one is not applied.
 - \`on the document\` (Document Field): a value for the whole file, such as the text's title. Every value of the tier is kept, one per line.
-- \`leave out\` (Leave out): not imported. For what is not language data, such as ids or timing marks. Never for a tier that tiers you assign lie under: a value linked to a tier left out goes in only by its time, and not at all where no other tier's sentence, word or morpheme holds that time. Pause marks and single sounds may be language data: decide from the examples.
+- \`leave out\` (Leave out): not imported. For what is not language data, such as ids or timing marks. Never for the tier the words lie under where no tier between them is on sentences. A value linked to a tier left out is placed by its time only, so some of its values may not be imported. Pause marks and single sounds may be language data: decide from the examples.
 
 A value goes to the sentence, word or morpheme it is linked to in ELAN, else to the one its time falls in. A tier with a speaker goes on that speaker's where the file has them. A tier's speaker comes from its name ("tx@Ana" is Ana's), else from the file. A speaker's name is changed on every tier at once, and two speakers given one name are one speaker.
 
 The data:
 - \`tiers\`: each tier once, with \`id\`, \`tier\` its name (a speaker's tiers "tx@Ana" and "tx@Ben" are one, "tx@"), \`under\` the names of the tiers above it (the nearest last, none for a top tier), \`type\` its link type to its parent, \`annotations\` (how many in all), \`files\` (how many files have it), \`examples\` of its contents, \`speaker\` (only for a tier with no speaker in some file: the speaker given to it there, "" for none), \`becomes\` (its setting now), \`name\` (the field it fills, where it fills one) and \`now\` (what the import does with its values as set: \`imported\`, and \`notImported\` by reason).
-  - The reasons: notChosen (not set yet), leftOut (set to leave out), empty, noUnit (not inside any sentence, word or morpheme of the level its setting needs), over (in more than one of them: across two or more, or inside two of the same times), otherSpeaker (inside another speaker's only), tooLong (does not fit in its field, alone or joined with the other values of its unit), sameAsWord (a morpheme the same as its whole word).
+  - The reasons: notChosen (not set yet), leftOut (set to leave out), empty, noUnit (not inside any sentence, word or morpheme of the level its setting needs), over (in more than one of them: across two or more, or inside two of the same times), otherSpeaker (inside another speaker's only), tooLong (does not fit in its field, alone or joined with the other values of its unit), sameAsWord (a morpheme the same as its whole word), notAType (not one of the morpheme types).
   - \`fixed\`: the person set this tier. Never put it in \`set\`, on a reply too: it is not applied.
 - \`speakers\`: each speaker as the files name them, with \`name\`, the name it is imported under, and \`fixed\` where the person named it.
 - \`patterns\`: the tiers found together in a file, each such set once, by id.
 - \`replied\`: true when this turn answers the person's reply.
 - \`conversation\`: this exchange so far, oldest first. An entry of yours has \`set\`, the settings your answer made, each tier by its id, and \`rename\`, the speakers it renamed.
-- \`noSentences\`, only with \`again\`: each of \`patterns\` your last answer left with no tier on sentences, \`pattern\` its tiers by id and \`wordsUnder\` the tiers its words lie under, where there are any. Every file needs a tier on sentences.
+- \`noSentences\`, only with \`again\`: each of \`patterns\` your last answer left with no tier on sentences though its words lie under a tier, \`pattern\` its tiers by id and \`wordsUnder\` the tiers its words lie under. Every file needs a tier on sentences.
 
 Each turn:
 - \`set\` has a key for each tier whose setting should change, its id (\`t3\`), with \`becomes\` and \`name\` where the setting takes one. Every "not chosen" tier that is not fixed is among them. Give a tier \`speaker\` only where it has \`speaker\` and the examples or the person show it is one speaker's: that speaker's name.
 - \`rename\`, when given: a new name for a speaker of \`speakers\` that is not fixed, by the files' name, only where the person asks or the examples show two names are one speaker.
-- \`again\`, when given: the only tiers you may set this time, those your last answer left not chosen, each of which you set, and those of \`noSentences\`.
+- \`again\`, when given: the only tiers you may set this time: those your last answer left not chosen, each of which you set, and the tiers of \`noSentences\` the person did not set.
 - \`say\` is ONE short sentence of at most 20 words and 140 characters, in plain everyday words, in the language whose code is \`language\`. No dashes and no semicolons. Name a tier by its name, quoting at most one short example value of a word or two. Never advise on cleaning anything after the import. The page lists every setting your \`set\` makes: never list them again, and never say you changed a tier your \`set\` does not change. The page always shows \`say\`. When the person wrote to you, answer them in \`say\`.
 - \`asks\`: true when \`say\` asks the person a question, else false.
 - \`noticed\`: only when something in the examples truly looks like it will need cleaning after the import, such as pause marks standing as words ("<p:>"), markers wrapped around words ("<<pr>O>"), two languages mixed in one tier, or glosses that do not line up with their morphemes. Each is \`what\`, a few plain words in the language whose code is \`language\`, and \`example\`, one example value as it is written. Give what these examples show, or an empty list. You cannot change the data yourself: never offer to, and never mention this list in \`say\`.
@@ -122,7 +122,26 @@ const VALUE_OF = {
   [BECOMES.ON_DOCUMENT]: 'on the document',
   [BECOMES.OUT]: 'leave out',
 };
-const BECOMES_OF = Object.fromEntries(Object.entries(VALUE_OF).map(([b, v]) => [v, b]));
+// Each setting's name in the person's menu, as TURN_TASK gives it in
+// brackets. A model that answers with it is taken at its word, the wire's
+// value being the one the schema asks for (H-ASSISTANT-5).
+const MENU_OF = {
+  [BECOMES.SENTENCES]: 'Sentences',
+  [BECOMES.WORDS]: 'Words',
+  [BECOMES.MORPHEMES]: 'Morphemes',
+  [BECOMES.GLOSSES]: 'Glosses',
+  [BECOMES.ENTRY]: 'Vocabulary Field',
+  [BECOMES.ON_MORPHEME]: 'Morpheme Field',
+  [BECOMES.ON_WORD]: 'Word Field',
+  [BECOMES.ON_SENTENCE]: 'Sentence Field',
+  [BECOMES.SPELLING]: 'Orthography',
+  [BECOMES.MORPH_TYPE]: 'Morpheme Type',
+  [BECOMES.ON_DOCUMENT]: 'Document Field',
+  [BECOMES.OUT]: 'Leave out',
+};
+const BECOMES_OF = Object.fromEntries(
+  [...Object.entries(VALUE_OF), ...Object.entries(MENU_OF)].map(([b, v]) => [v, b]),
+);
 // A name not chosen yet, as the assistant reads it. Never a setting.
 const NOT_CHOSEN = 'not chosen';
 
@@ -158,7 +177,10 @@ const cut = (text, n) => {
  *   settings.js patternsWithoutSentences
  * @param options.speakers  the speakers of the files (settings.js
  *   speakerChoices)
- * @returns {{task, data, schema, ids, idOf, rows, current, speakers, groups, tooBig}}
+ * @param options.defaultFields  each key's field where no name is given
+ *   (settings.js defaultField), Map by key: a key not in it fills its row
+ *   name's
+ * @returns {{task, data, schema, ids, idOf, rows, current, speakers, defaultFields, groups, tooBig}}
  *   `ids` maps a short id to its key, `idOf` the reverse, `rows` each key's
  *   summary, `current` the settings it was asked with, `groups` the keys of
  *   each file (closedChoices), `tooBig` where it is over REQUEST_CHARS at
@@ -178,6 +200,7 @@ export function turnRequest(
     again = null,
     noSentences = [],
     speakers = { names: {}, bare: {} },
+    defaultFields = new Map(),
   } = {},
 ) {
   const ids = new Map();
@@ -339,6 +362,7 @@ export function turnRequest(
     rows: new Map(summary.map((n) => [n.key, n])),
     current: settings,
     speakers,
+    defaultFields,
     groups: [...byFile.values()],
   });
   // Over the limit, the conversation goes first down to its last exchange,
@@ -448,6 +472,7 @@ export function applyTurn(state, reply, request) {
                 field:
                   given ||
                   (before && NAMED.has(before.becomes) ? before.field : '') ||
+                  request.defaultFields?.get(key) ||
                   baseOf(row?.name ?? key),
               }
             : {}),
@@ -525,12 +550,49 @@ export function applyTurn(state, reply, request) {
 }
 
 /**
+ * A turn's answer and its second request's answer, applied on it, as one:
+ * the settings of the second, each tier said once with the setting it had
+ * before the turn (LOW-1), a tier the second set back as it was no change, a
+ * tier either answer set never also said not assigned (H-ASSISTANT-4), and
+ * the second's sentence as `sayAgain` (H-ASSISTANT-2).
+ */
+export function mergeTurns(first, second) {
+  const firstOf = new Map(first.set.map((x) => [x.key, x]));
+  const again = new Set(second.set.map((x) => x.key));
+  const set = [
+    ...first.set.filter((x) => !again.has(x.key)),
+    ...second.set.flatMap((x) => {
+      const one = firstOf.get(x.key);
+      if (!one) return [x];
+      const spoke = one.spoke || x.spoke;
+      return sameSetting(x, one.from) && !spoke ? [] : [{ ...x, from: one.from, spoke }];
+    }),
+  ];
+  const applied = new Set([...firstOf.keys(), ...again]);
+  return {
+    ...second,
+    say: first.say,
+    sayAgain: second.say,
+    asks: first.asks || second.asks,
+    set,
+    renamed: [...first.renamed, ...second.renamed],
+    kept: [...new Set([...first.kept, ...second.kept])],
+    noChoice: [...first.noChoice, ...second.noChoice].filter(
+      (x, i, all) => !applied.has(x.key) && all.findIndex((y) => y.key === x.key) === i,
+    ),
+    unknown: first.unknown + second.unknown,
+    noticed: keepNoticed(first.noticed, second.noticed),
+  };
+}
+
+/**
  * The conversation's entry for a turn of the assistant, each tier by its
  * key: turnRequest gives it the tier's id of the request it is sent in.
+ * `sayAgain`, the words of its second request, follows `say`.
  */
-export const turnEntry = ({ say, set, renamed = [] }) => ({
+export const turnEntry = ({ say, sayAgain = '', set, renamed = [] }) => ({
   by: 'assistant',
-  say,
+  say: [say, sayAgain].filter(Boolean).join(' '),
   set: set.map(({ key, becomes, field, speaker, spoke }) => ({
     key,
     becomes: VALUE_OF[becomes],

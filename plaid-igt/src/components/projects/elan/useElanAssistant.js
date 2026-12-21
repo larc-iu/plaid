@@ -1,8 +1,9 @@
 // The assistant beside the ELAN import's patterns. Each turn is one fill
 // request (plaid-ui components/assistant/fill.js) for the whole batch
 // (import/elan/tableTurn.js). Where its answer leaves tiers not chosen, or
-// a pattern with no tier on Sentences, it is asked once more, once, about
-// exactly those tiers and the tiers of that pattern a person did not set,
+// a pattern with no tier on Sentences whose words lie under a tier, it is
+// asked once more, once, about exactly those tiers and the tiers of that
+// pattern a person did not set,
 // the request's data saying which patterns have none and the tiers their
 // words lie under (settings.js patternsWithoutSentences). Nothing reads
 // its words to decide this. The answers go on the settings
@@ -32,11 +33,17 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { askFill, NoAnswer, useFillAssistants } from '@ui/components/assistant/fill.js';
 import { language } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
-import { patternsWithoutSentences, speakerChoices, withPresets } from '@/import/elan/settings';
+import {
+  defaultField,
+  patternsWithoutSentences,
+  speakerChoices,
+  withPresets,
+} from '@/import/elan/settings';
 import {
   BY,
   applyTurn,
   keepNoticed,
+  mergeTurns,
   personEntry,
   turnEntry,
   turnRequest,
@@ -83,8 +90,9 @@ export function useElanAssistant({
       ? (assistants[0] ?? null)
       : (assistants.find((s) => s.serviceId === chosen) ?? null);
   // The chat, oldest first, each entry plain data made once: {by: 'person',
-  // text}, {by: 'assistant', say, asks, said, set, kept, noChoice, unknown,
-  // left, noSentences}, {by: 'failed', why, replied}, {by: 'stopped',
+  // text}, {by: 'assistant', say, sayAgain, asks, set, kept, noChoice,
+  // unknown, left, lost, why, noSentences}, `sayAgain` the words of its
+  // second request, `lost` where that request got no answer, `why` its reason, {by: 'failed', why, replied}, {by: 'stopped',
   // replied}. `left` counts the tiers still unassigned where the request
   // asking about them again failed. `noSentences` counts the files still
   // with no tier on Sentences after a turn that found some.
@@ -96,6 +104,8 @@ export function useElanAssistant({
   const [noticed, setNoticed] = useState([]);
   const conversation = useRef([]);
   const out = useRef(null);
+  // Whether the turn out answers the person's reply, for Stop to keep.
+  const replying = useRef(false);
   const read = useRef(false);
   // Whether an assistant was there as the person last went past the Files
   // step: its first read is the waiting view, else a turn in the chat.
@@ -107,10 +117,15 @@ export function useElanAssistant({
     out.current?.abort();
     const controller = new AbortController();
     out.current = controller;
+    replying.current = replied;
     setWorking(true);
     setFirstRead(first);
     setLine({ phase: 'waiting', chars: 0, began: Date.now(), again: false });
     const start = state();
+    // The field of a tier given no name, the one a person gets (H-SETTINGS-3).
+    const defaultFields = new Map(
+      start.summary.map((n) => [n.key, defaultField(start.files, n.key)]),
+    );
     const ask = async (s, again, noSentences = []) => {
       const settings = withPresets(start.files, s.chosen);
       // The counts only where they are of these settings, not of a build behind them.
@@ -123,6 +138,7 @@ export function useElanAssistant({
         again,
         noSentences,
         speakers: speakerChoices(start.files, settings),
+        defaultFields,
       });
       if (request.tooBig) throw new NoAnswer(TOO_MANY);
       let settled = false;
@@ -141,6 +157,11 @@ export function useElanAssistant({
       settled = true;
       return { got: applyTurn(s, answer, request), settings };
     };
+    // The tiers not chosen with the settings `chosen`.
+    const unset = (chosen) => {
+      const settings = withPresets(start.files, chosen);
+      return start.summary.map((n) => n.key).filter((key) => !settings.has(key));
+    };
     try {
       const first = await ask({ chosen: start.chosen, by: start.by }, null);
       if (controller.signal.aborted) return;
@@ -150,47 +171,39 @@ export function useElanAssistant({
       }
       let got = first.got;
       // Once more for the tiers still not chosen, each of them alone.
-      const unset = (chosen) => {
-        const settings = withPresets(start.files, chosen);
-        return start.summary.map((n) => n.key).filter((key) => !settings.has(key));
-      };
       const left = unset(got.chosen);
-      // The patterns with no tier on Sentences, each with the tiers of it a
-      // person did not set, which the assistant may still set.
+      // The patterns with no tier on Sentences though their words lie under
+      // a tier, never one with none to name, such as a file of one blank tier
+      // (LOW-2), each with the tiers of it a person did not set, which the
+      // assistant may still set.
       const missing = (chosen, by) =>
         patternsWithoutSentences(start.files, withPresets(start.files, chosen))
           .map((p) => ({ ...p, open: p.keys.filter((k) => by.get(k) !== BY.PERSON) }))
-          .filter((p) => p.open.length);
+          .filter((p) => p.under.length && p.open.length);
       const without = missing(got.chosen, got.by);
       const asked = [...new Set([...left, ...without.flatMap((p) => p.open)])];
+      // Whether the second request got no answer it could apply, and why.
       let lost = false;
+      let why = null;
       if (asked.length) {
         setLine((l) => ({ ...l, phase: 'again', chars: 0, again: true }));
         try {
           const second = await ask(got, asked, without);
           if (controller.signal.aborted) return;
-          if (second.got) {
-            const s2 = second.got;
-            const setKeys = new Set(s2.set.map((x) => x.key));
-            got = {
-              ...s2,
-              say: got.say,
-              asks: got.asks || s2.asks,
-              set: [...got.set.filter((x) => !setKeys.has(x.key)), ...s2.set],
-              renamed: [...got.renamed, ...s2.renamed],
-              kept: [...new Set([...got.kept, ...s2.kept])],
-              noChoice: [...got.noChoice, ...s2.noChoice].filter(
-                (x, i, all) => !setKeys.has(x.key) && all.findIndex((y) => y.key === x.key) === i,
-              ),
-              unknown: got.unknown + s2.unknown,
-              noticed: keepNoticed(got.noticed, s2.noticed),
-            };
-          } else lost = true;
+          if (second.got) got = mergeTurns(got, second.got);
+          else {
+            lost = true;
+            why = 'unreadable';
+          }
         } catch (e) {
           if (controller.signal.aborted) return;
           // The first answer stands, its second request lost: said in the chat.
           lost = true;
-          if (!(e instanceof NoAnswer)) console.error('The assistant’s second request failed:', e);
+          // The model wrote to the person and set nothing: its words, whole
+          // (H-ASSISTANT-3).
+          if (e instanceof NoAnswer && e.said) got = { ...got, sayAgain: e.said };
+          else if (e instanceof NoAnswer) why = e.why;
+          else console.error('The assistant’s second request failed:', e);
         }
       }
       // Applied once, as the turn ends, and said from what was applied.
@@ -202,6 +215,7 @@ export function useElanAssistant({
         {
           by: 'assistant',
           say: got.say,
+          sayAgain: got.sayAgain ?? '',
           asks: got.asks,
           set: got.set,
           renamed: got.renamed,
@@ -209,6 +223,8 @@ export function useElanAssistant({
           noChoice: got.noChoice,
           unknown: got.unknown,
           left: lost ? unset(got.chosen).length : 0,
+          lost,
+          why,
           noSentences: without.length
             ? patternsWithoutSentences(start.files, withPresets(start.files, got.chosen)).reduce(
                 (n, p) => n + p.files.length,
@@ -220,12 +236,23 @@ export function useElanAssistant({
       ]);
     } catch (e) {
       if (controller.signal.aborted) return;
-      // The model wrote to the person and set nothing: its words, whole.
+      // The model wrote to the person and set nothing: its words, whole,
+      // under "No change" and the tiers still unassigned, with Retry where
+      // there are any (RP42 F2: a plain "OK." read as all done).
       if (e instanceof NoAnswer && e.said) {
         conversation.current = [...conversation.current, turnEntry({ say: e.said, set: [] })];
         setMessages((m) => [
           ...m,
-          { by: 'assistant', say: e.said, said: true, asks: true, set: [], kept: [], noChoice: [] },
+          {
+            by: 'assistant',
+            say: e.said,
+            asks: true,
+            set: [],
+            kept: [],
+            noChoice: [],
+            left: unset(start.chosen).length,
+            replied,
+          },
         ]);
         return;
       }
@@ -249,7 +276,7 @@ export function useElanAssistant({
     if (!out.current) return;
     out.current.abort();
     out.current = null;
-    setMessages((m) => [...m, { by: 'stopped', replied: !firstRead }]);
+    setMessages((m) => [...m, { by: 'stopped', replied: replying.current }]);
     setWorking(false);
     setFirstRead(false);
     setLine(null);

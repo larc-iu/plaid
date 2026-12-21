@@ -74,6 +74,22 @@ describe('patternsWithoutSentences', () => {
     ).toEqual(['ref']);
   });
 
+  it('names the tier above a Words tier that lies under another Words tier, never a Words tier (LOW-4)', () => {
+    const file = readEaf(
+      eafXml(
+        [
+          { id: 'ref', anns: [['r1', '1', 0, 900]] },
+          { id: 'W1', type: 'subdiv', parent: 'ref', anns: [['w1', 'b', 'r1']] },
+          { id: 'W2', type: 'subdiv', parent: 'W1', anns: [['v1', 'c', 'w1']] },
+        ],
+        TYPES,
+      ),
+      'a.eaf',
+    );
+    const s = settings([file], { ref: B.OUT, W1: B.WORDS, W2: B.WORDS });
+    expect(patternsWithoutSentences([file], s)[0].under).toEqual(['ref']);
+  });
+
   it('gives one tier for the tiers of several speakers, which are one tier', () => {
     const file = readEaf(
       eafXml(

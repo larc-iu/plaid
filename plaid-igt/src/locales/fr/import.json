@@ -389,6 +389,8 @@
   "Stopped. Nothing assigned.": "Arrêté. Rien n’a été attribué.",
   "No answer ({why}).": "Pas de réponse ({why}).",
   "No answer.": "Pas de réponse.",
+  "No answer when asked again ({why}).": "Pas de réponse à la nouvelle demande ({why}).",
+  "No answer when asked again.": "Pas de réponse à la nouvelle demande.",
   "not inside any sentence": "dans aucune phrase",
   "in more than one sentence": "dans plus d’une phrase",
   "inside another speaker’s sentence only": "seulement dans la phrase d’un autre locuteur",

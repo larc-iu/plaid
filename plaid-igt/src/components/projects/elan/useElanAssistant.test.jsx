@@ -65,4 +65,31 @@ describe('the assistant and the import run', () => {
     expect(sent).toHaveLength(1);
     await view.unmount();
   });
+
+  it('says a stopped first read found after Next answers no reply, so Retry sends none (H-ASSISTANT-6)', async () => {
+    const seen = {};
+    const Held = () => {
+      Object.assign(
+        seen,
+        useElanAssistant({
+          client,
+          projectId: 'p1',
+          state,
+          apply: () => {},
+          options: {},
+          past: true,
+          afresh: () => {},
+        }),
+      );
+      return null;
+    };
+    const view = await renderComponent(<Held />);
+    await view.step(settle);
+    // Found after Next: its first read is a turn in the chat, not the waiting view.
+    expect(seen.working).toBe(true);
+    expect(seen.firstRead).toBe(false);
+    await view.step(async () => seen.stop());
+    expect(seen.messages).toEqual([{ by: 'stopped', replied: false }]);
+    await view.unmount();
+  });
 });

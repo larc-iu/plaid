@@ -1121,9 +1121,9 @@ describe('the ELAN import with an assistant', () => {
     await press('Send');
     await wait(() => text().includes('mb divides'));
     const entry = [...view.container.querySelectorAll('[data-chat-entry]')].at(-1);
-    // Nothing is on Sentences after the second request either: it says so.
+    // Nothing is on Words, so the file without Sentences is the card's to say (LOW-2).
     expect([...entry.children].map((c) => c.textContent)).toEqual([
-      'No change, no tier assigned to Sentences in 1 file.',
+      'No change.',
       'Yes, mb divides each word into its morphemes.',
     ]);
   });
@@ -1733,7 +1733,11 @@ describe('a tier’s menu and the keyboard', () => {
     expect(document.activeElement).toBe(becomes('mb'));
     // A key keeps it there.
     const ft = becomes('ft').value;
-    await pick(becomes('mb'), 'morphemes', new KeyboardEvent('keydown', { key: 'm', bubbles: true }));
+    await pick(
+      becomes('mb'),
+      'morphemes',
+      new KeyboardEvent('keydown', { key: 'm', bubbles: true }),
+    );
     expect(becomes('mb').value).toBe('morphemes');
     expect(document.activeElement).toBe(becomes('mb'));
     expect(becomes('ft').value).toBe(ft);
@@ -1951,6 +1955,125 @@ describe('the ELAN import of a file whose top tier holds sentence numbers', () =
       expect(card().textContent).toContain(
         `The words are under ${N.number}. Assign it to Sentences.`,
       );
+    });
+
+    // The entry's lines, a list under a triangle by its total.
+    const parts = () =>
+      [...entry().children].map((c) => (c.querySelector('summary') ?? c).textContent);
+    const reply = async (words) => {
+      const box = view.container.querySelector('input[aria-label="Reply"]');
+      await view.step(async () => {
+        const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value').set;
+        setter.call(box, words);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        await settle();
+      });
+      await press('Send');
+    };
+
+    it('says the tier the second answer assigned as it was before the turn, never as the first answer left it (LOW-1)', async () => {
+      services.list = [ASSISTANT];
+      requests.answers.push(
+        (data) => answerOf(data, FIRST),
+        (data) => answerOf(data, { [N.number]: 'sentences' }),
+      );
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      const lines = [...entry().querySelectorAll('li')].map((li) => li.textContent);
+      expect(lines).toContain(`${N.number} → Sentences`);
+      expect(lines.filter((l) => l.startsWith(N.number))).toHaveLength(1);
+    });
+
+    it('shows the second answer’s sentence, and no change where it set a tier back as it was (H-ASSISTANT-2)', async () => {
+      services.list = [ASSISTANT];
+      requests.answers.push((data) => answerOf(data, { ...FIRST, [N.number]: 'sentences' }));
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      requests.answers.push(
+        (data) => ({ ...answerOf(data, { [N.number]: 'leave out' }), say: 'I left it out.' }),
+        (data) => ({ ...answerOf(data, { [N.number]: 'sentences' }), say: 'It is the sentences.' }),
+      );
+      await reply('Leave out the numbers tier please');
+      await wait(() => text().includes('It is the sentences.'));
+      expect(becomes(N.number).value).toBe('sentences');
+      expect(parts()).toEqual(['No change.', 'I left it out.', 'It is the sentences.']);
+    });
+
+    it('counts a tier once where the second answer’s change of it is refused (H-ASSISTANT-4)', async () => {
+      services.list = [ASSISTANT];
+      requests.answers.push(
+        (data) => answerOf(data, FIRST),
+        (data) => answerOf(data, { [N.number]: 'sentences', [N.translation]: 'glosses' }),
+      );
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      expect(entry().querySelector('summary').textContent).toBe('6 tiers assigned.');
+      expect(entry().textContent).not.toContain('not assigned');
+      expect(becomes(N.translation).value).toBe('onSentence');
+    });
+
+    it('says the second request got no answer, with Retry, where only Sentences was missing (H-ASSISTANT-1)', async () => {
+      services.list = [ASSISTANT];
+      requests.answers.push((data) => answerOf(data, FIRST), { unfilled: 'busy' });
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      expect(parts()).toEqual([
+        '6 tiers assigned, no tier assigned to Sentences in 1 file.',
+        'No answer when asked again (assistant busy).',
+        'Retry',
+      ]);
+    });
+
+    it('shows the words a model wrote on the second request, with Retry (H-ASSISTANT-3)', async () => {
+      services.list = [ASSISTANT];
+      const said = 'Is the numbered tier really the sentences? Its values are only numbers.';
+      requests.answers.push((data) => ({ ...answerOf(data, FIRST), say: 'Set.' }), {
+        unfilled: 'empty',
+        said,
+      });
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      expect(parts()).toEqual([
+        '6 tiers assigned, no tier assigned to Sentences in 1 file.',
+        'Set.',
+        said,
+        'Retry',
+      ]);
+      // The model sees what it wrote.
+      requests.answers.push(() => ({ say: '', asks: false, set: {}, noticed: [] }));
+      await reply('yes');
+      await wait(() => requests.list.length > 2);
+      expect(requests.list[2].data.conversation[0].say).toBe(`Set. ${said}`);
+    });
+
+    it('says a first read that wrote words and assigned nothing assigned nothing, with Retry (RP42 F2)', async () => {
+      services.list = [ASSISTANT];
+      requests.answers.push({ unfilled: 'empty', said: 'OK.' });
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      expect(parts()).toEqual(['No change, 6 tiers unassigned.', 'OK.', 'Retry']);
+    });
+
+    it('asks no second time for a file with no tier the words lie under (LOW-2)', async () => {
+      const blank = new File(
+        [
+          `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="other" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE></ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`,
+        ],
+        'o.eaf',
+      );
+      services.list = [ASSISTANT];
+      requests.answers.push((data) => answerOf(data, { ...FIRST, [N.number]: 'sentences' }));
+      await open([file(), blank], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      await view.step(settle);
+      expect(requests.list).toHaveLength(1);
+      expect(parts()).toEqual(['6 tiers assigned.']);
     });
 
     it('never changes a person’s Leave out on the number tier', async () => {

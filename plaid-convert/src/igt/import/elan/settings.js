@@ -541,10 +541,11 @@ export const twiceOnce = (groups, settings) =>
  * The patterns (structuresOf) none of whose tiers is assigned to Sentences,
  * and the tiers their words lie under, by one fixed rule: `under` holds,
  * each once in the file's order, the parent tier of each tier of the
- * pattern assigned to Words, as linked in ELAN. A Words tier that is a top
- * tier adds none, so `under` is empty where nothing is on Words or each
- * Words tier is a top tier, and a tier that a pattern with a tier on
- * Sentences also has is not named. A speaker's tiers are one key, so tx@Ana and
+ * pattern assigned to Words, as linked in ELAN, a parent on Words passed
+ * for its own. A Words tier that is a top tier adds none, so `under` is
+ * empty where nothing is on Words or each Words tier is a top tier, and a
+ * tier that a pattern with a tier on Sentences also has is not named. A
+ * speaker's tiers are one key, so tx@Ana and
  * tx@Ben give one tier. Gives `[{group, files, keys, under}]`, `group` the
  * pattern's index, `files` its files' names, `keys` its tiers' keys, in the
  * file's order. A pattern's files have the same keys, so its first file
@@ -567,8 +568,14 @@ export function patternsWithoutSentences(files, settings) {
     const under = [];
     for (const tier of file.tiers) {
       if (settings.get(keys.get(tier))?.becomes !== B.WORDS) continue;
-      const parent = tier.parentRef ? byId.get(tier.parentRef) : null;
-      const key = parent && parent !== tier ? keys.get(parent) : null;
+      // A parent on Words is passed for its own parent (LOW-4).
+      let parent = tier.parentRef ? byId.get(tier.parentRef) : null;
+      const seen = new Set([tier]);
+      while (parent && !seen.has(parent) && settings.get(keys.get(parent))?.becomes === B.WORDS) {
+        seen.add(parent);
+        parent = parent.parentRef ? byId.get(parent.parentRef) : null;
+      }
+      const key = parent && !seen.has(parent) ? keys.get(parent) : null;
       if (key && !under.includes(key)) under.push(key);
     }
     return [{ group, files: st.files.map((f) => f.fileName), keys: all, under }];

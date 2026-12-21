@@ -3,6 +3,7 @@ import { readEaf } from './readEaf.js';
 import {
   BECOMES,
   RENAMES,
+  defaultField,
   patternsWithoutSentences,
   speakerChoices,
   tierSummary,
@@ -11,7 +12,7 @@ import {
 } from './settings.js';
 import { eafXml } from '../../../../test/elanOutcomes.js';
 import { NUMBERED as T, numberedEaf } from '../../../../test/numberedEaf.js';
-import { outcomesOf } from './outcomes.js';
+import { outcomesOf, REASONS } from './outcomes.js';
 import { countsOf } from './counts.js';
 import {
   applyTurn,
@@ -22,6 +23,7 @@ import {
   requestChars,
   SAY_CHARS,
   sayOf,
+  TURN_TASK,
   turnEntry,
   turnRequest,
 } from './tableTurn.js';
@@ -72,6 +74,10 @@ describe('the request of a turn', () => {
     expect(tx.under).toBeUndefined();
     expect(r.data.fileCount).toBe(2);
     expect(r.data.fields.sentence).toEqual(['Translation']);
+  });
+
+  it('tells the assistant every reason a value is not imported that the request may give', () => {
+    for (const reason of REASONS) expect(TURN_TASK).toMatch(new RegExp(`\\b${reason}\\b`));
   });
 
   it('offers every one of the twelve settings for every tier', () => {
@@ -250,6 +256,53 @@ describe('an answer put on the settings', () => {
     );
     expect(out.noChoice).toEqual([{ key: 'tx', gave: 'constructor' }]);
     expect(out.chosen.has('tx')).toBe(false);
+  });
+
+  it('takes a setting by its name in the menu, as the task names it in brackets (H-ASSISTANT-5)', () => {
+    const r = requestOf();
+    const out = applyTurn(
+      { chosen: new Map(), by: new Map() },
+      {
+        say: '',
+        set: {
+          [idOf(r, 'ft')]: { becomes: 'Sentence Field', name: 'Translation' },
+          [idOf(r, 'wd')]: { becomes: 'Words' },
+          [idOf(r, 'tr')]: { becomes: 'Leave out' },
+        },
+      },
+      r,
+    );
+    expect(out.noChoice).toEqual([]);
+    expect(out.chosen.get(K.ft)).toEqual({ becomes: B.ON_SENTENCE, field: 'Translation' });
+    expect(out.chosen.get(K.wd)).toEqual({ becomes: B.WORDS });
+    expect(out.chosen.get(K.tr)).toEqual({ becomes: B.OUT });
+  });
+
+  it('names a field it gives no name the field a person gets, as our own export recorded it (H-SETTINGS-3)', () => {
+    const xml = eafXml(
+      [
+        { id: 'tx', anns: [['s1', 'kala muna', 0, 1000]] },
+        { id: 'wd', type: 'sub', parent: 'tx', anns: [['w1', 'kala', 's1']] },
+        { id: 'POS (word)', type: 'assoc', parent: 'wd', anns: [['p1', 'n', 'w1']] },
+      ],
+      { assoc: 'Symbolic_Association', sub: 'Symbolic_Subdivision' },
+    ).replace(
+      '<HEADER TIME_UNITS="milliseconds"/>',
+      '<HEADER TIME_UNITS="milliseconds"><PROPERTY NAME="plaid-igt:fieldNames">{"POS (word)":"POS"}</PROPERTY></HEADER>',
+    );
+    const own = [readEaf(xml, 'story.eaf')];
+    const summary = tierSummary(own);
+    const pos = summary.find((n) => n.name === 'POS (word)').key;
+    expect(defaultField(own, pos)).toBe('POS');
+    const r = turnRequest(summary, withPresets(own, new Map()), new Map(), null, {
+      defaultFields: new Map(summary.map((n) => [n.key, defaultField(own, n.key)])),
+    });
+    const out = applyTurn(
+      { chosen: new Map(), by: new Map() },
+      { say: '', set: { [r.idOf.get(pos)]: { becomes: 'on every word' } } },
+      r,
+    );
+    expect(out.chosen.get(pos)).toEqual({ becomes: B.ON_WORD, field: 'POS' });
   });
 
   it('moves Glosses from one tier to another whatever the order of the answer’s keys (M22)', () => {
