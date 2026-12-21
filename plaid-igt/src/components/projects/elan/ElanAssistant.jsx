@@ -69,7 +69,8 @@ const settingLine = (x, tier) => {
 /**
  * One turn's message, made once from what it applied: a total, "5 tiers
  * assigned, 1 kept as you assigned it", its settings under a triangle, one a
- * line, and the assistant's sentence whenever it gave one. Where its request
+ * line, and the assistant's sentence whenever it gave one, that of its
+ * second request after it (H-ASSISTANT-2). Where its request
  * for the tiers left failed, how many are unassigned, with Retry while it is
  * the last entry. Where files are still left with no tier on Sentences after
  * a turn that asked about them, how many.
@@ -176,6 +177,12 @@ const TurnMessage = ({ m, labelsOf, helper, last }) => {
       {showSay && (
         <p className="whitespace-pre-line text-muted-foreground" dir="auto">
           {m.say}
+        </p>
+      )}
+      {/* i18n-ignore: the model's words on the second request, whole */}
+      {m.sayAgain && (
+        <p className="whitespace-pre-line text-muted-foreground" dir="auto">
+          {m.sayAgain}
         </p>
       )}
       {m.left > 0 && last && <RetryButton m={m} helper={helper} />}

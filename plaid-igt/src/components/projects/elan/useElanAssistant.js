@@ -42,6 +42,7 @@ import {
   BY,
   applyTurn,
   keepNoticed,
+  mergeTurns,
   personEntry,
   turnEntry,
   turnRequest,
@@ -88,8 +89,8 @@ export function useElanAssistant({
       ? (assistants[0] ?? null)
       : (assistants.find((s) => s.serviceId === chosen) ?? null);
   // The chat, oldest first, each entry plain data made once: {by: 'person',
-  // text}, {by: 'assistant', say, asks, said, set, kept, noChoice, unknown,
-  // left, noSentences}, {by: 'failed', why, replied}, {by: 'stopped',
+  // text}, {by: 'assistant', say, sayAgain, asks, said, set, kept, noChoice,
+  // unknown, left, noSentences}, `sayAgain` the words of its second request, {by: 'failed', why, replied}, {by: 'stopped',
   // replied}. `left` counts the tiers still unassigned where the request
   // asking about them again failed. `noSentences` counts the files still
   // with no tier on Sentences after a turn that found some.
@@ -182,23 +183,8 @@ export function useElanAssistant({
         try {
           const second = await ask(got, asked, without);
           if (controller.signal.aborted) return;
-          if (second.got) {
-            const s2 = second.got;
-            const setKeys = new Set(s2.set.map((x) => x.key));
-            got = {
-              ...s2,
-              say: got.say,
-              asks: got.asks || s2.asks,
-              set: [...got.set.filter((x) => !setKeys.has(x.key)), ...s2.set],
-              renamed: [...got.renamed, ...s2.renamed],
-              kept: [...new Set([...got.kept, ...s2.kept])],
-              noChoice: [...got.noChoice, ...s2.noChoice].filter(
-                (x, i, all) => !setKeys.has(x.key) && all.findIndex((y) => y.key === x.key) === i,
-              ),
-              unknown: got.unknown + s2.unknown,
-              noticed: keepNoticed(got.noticed, s2.noticed),
-            };
-          } else lost = true;
+          if (second.got) got = mergeTurns(got, second.got);
+          else lost = true;
         } catch (e) {
           if (controller.signal.aborted) return;
           // The first answer stands, its second request lost: said in the chat.
@@ -215,6 +201,7 @@ export function useElanAssistant({
         {
           by: 'assistant',
           say: got.say,
+          sayAgain: got.sayAgain ?? '',
           asks: got.asks,
           set: got.set,
           renamed: got.renamed,

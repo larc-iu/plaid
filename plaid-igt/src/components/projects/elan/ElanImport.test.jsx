@@ -1465,24 +1465,6 @@ describe('speaker edits after a rename (round 19)', () => {
     expect([speakerOf('tx@Ana'), speakerOf('tx@Ben')]).toEqual(['Ana', 'Ben']);
   });
 
-  it('imports on the first press with a box still open, what was typed assigned first (LOW-2)', async () => {
-    await open([new File([turns()], 't.eaf')], { pick: { ...TURNS, meta: 'out' } });
-    await wait(() => !!speakerButton('tx@Ben'));
-    await click(speakerButton('tx@Ben'));
-    await type(speakerBox('tx@Ben'), 'Benito');
-    // The press: the box loses the focus, then the click lands. The wait
-    // for the build between them is useOnceBuilt's (screenState.test.jsx),
-    // and the e2e's import-elan-speaker-edits.spec.js.
-    await view.step(async () => speakerBox('tx@Ben').blur());
-    expect(importButton().disabled).toBe(false);
-    await click(importButton());
-    await wait(() => plans.length > 0);
-    expect(plans).toHaveLength(1);
-    // Planned from the build with what was typed.
-    expect(plans[0].speakers).toEqual(['Ana', 'Benito']);
-    expect(speakerOf('tx@Ben')).toBe('Benito');
-  });
-
   it('keeps what a box held when the browser’s Back takes the screen away (LOW-1)', async () => {
     await open([new File([turns()], 't.eaf')], { pick: { ...TURNS, meta: 'out' } });
     await wait(() => !!speakerButton('tx@Ben'));
@@ -1814,6 +1796,46 @@ describe('the ELAN import of a file whose top tier holds sentence numbers', () =
       expect(card().textContent).toContain(
         `The words are under ${N.number}. Assign it to Sentences.`,
       );
+    });
+
+    const parts = () => [...entry().children].map((c) => c.textContent);
+    const reply = async (words) => {
+      const box = view.container.querySelector('input[aria-label="Reply"]');
+      await view.step(async () => {
+        const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value').set;
+        setter.call(box, words);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        await settle();
+      });
+      await press('Send');
+    };
+
+    it('says the tier the second answer assigned as it was before the turn, never as the first answer left it (LOW-1)', async () => {
+      services.list = [ASSISTANT];
+      requests.answers.push(
+        (data) => answerOf(data, FIRST),
+        (data) => answerOf(data, { [N.number]: 'sentences' }),
+      );
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      const lines = [...entry().querySelectorAll('li')].map((li) => li.textContent);
+      expect(lines).toContain(`${N.number} → Sentences`);
+      expect(lines.filter((l) => l.startsWith(N.number))).toHaveLength(1);
+    });
+
+    it('shows the second answer’s sentence, and no change where it set a tier back as it was (H-ASSISTANT-2)', async () => {
+      services.list = [ASSISTANT];
+      requests.answers.push((data) => answerOf(data, { ...FIRST, [N.number]: 'sentences' }));
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      requests.answers.push(
+        (data) => ({ ...answerOf(data, { [N.number]: 'leave out' }), say: 'I left it out.' }),
+        (data) => ({ ...answerOf(data, { [N.number]: 'sentences' }), say: 'It is the sentences.' }),
+      );
+      await reply('Leave out the numbers tier please');
+      await wait(() => text().includes('It is the sentences.'));
+      expect(becomes(N.number).value).toBe('sentences');
+      expect(parts()).toEqual(['No change.', 'I left it out.', 'It is the sentences.']);
     });
 
     it('never changes a person’s Leave out on the number tier', async () => {

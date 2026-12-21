@@ -550,12 +550,47 @@ export function applyTurn(state, reply, request) {
 }
 
 /**
+ * A turn's answer and its second request's answer, applied on it, as one:
+ * the settings of the second, each tier said once with the setting it had
+ * before the turn (LOW-1), a tier the second set back as it was no change,
+ * and the second's sentence as `sayAgain` (H-ASSISTANT-2).
+ */
+export function mergeTurns(first, second) {
+  const firstOf = new Map(first.set.map((x) => [x.key, x]));
+  const again = new Set(second.set.map((x) => x.key));
+  const set = [
+    ...first.set.filter((x) => !again.has(x.key)),
+    ...second.set.flatMap((x) => {
+      const one = firstOf.get(x.key);
+      if (!one) return [x];
+      const spoke = one.spoke || x.spoke;
+      return sameSetting(x, one.from) && !spoke ? [] : [{ ...x, from: one.from, spoke }];
+    }),
+  ];
+  return {
+    ...second,
+    say: first.say,
+    sayAgain: second.say,
+    asks: first.asks || second.asks,
+    set,
+    renamed: [...first.renamed, ...second.renamed],
+    kept: [...new Set([...first.kept, ...second.kept])],
+    noChoice: [...first.noChoice, ...second.noChoice].filter(
+      (x, i, all) => !again.has(x.key) && all.findIndex((y) => y.key === x.key) === i,
+    ),
+    unknown: first.unknown + second.unknown,
+    noticed: keepNoticed(first.noticed, second.noticed),
+  };
+}
+
+/**
  * The conversation's entry for a turn of the assistant, each tier by its
  * key: turnRequest gives it the tier's id of the request it is sent in.
+ * `sayAgain`, the words of its second request, follows `say`.
  */
-export const turnEntry = ({ say, set, renamed = [] }) => ({
+export const turnEntry = ({ say, sayAgain = '', set, renamed = [] }) => ({
   by: 'assistant',
-  say,
+  say: [say, sayAgain].filter(Boolean).join(' '),
   set: set.map(({ key, becomes, field, speaker, spoke }) => ({
     key,
     becomes: VALUE_OF[becomes],
