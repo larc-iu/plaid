@@ -16,6 +16,10 @@
 // (running prose in a .txt among them), the line a format says of itself
 // under its name, and a file large enough that the zip is made in a blob:
 // worker, under the page's own Content Security Policy with no violation.
+// Also: a file edited and chosen again read again, a name typed while the
+// page describes the files again kept whole, a failure at Convert said in
+// the card, one unreadable file taken out by its button, and leaving the
+// page with files chosen asking first.
 //
 // And what the page says of itself: no request to another host ever, during
 // the load too, no request with a body, none at all once it has loaded (the
