@@ -1663,10 +1663,10 @@ export const TranscriptList = memo(function TranscriptList({
   );
   const offsetsRef = useRef(offsets);
   offsetsRef.current = offsets;
-  // The first rows are drawn on the first render, before the box is laid out.
-  const [range, setRange] = useState(() =>
-    offsets ? windowOf(offsets, 0, FIRST_VIEW, OVERSCAN) : { start: 0, end: 0 },
-  );
+  // Empty on the first render: the rows come in the layout effect below,
+  // before anything is painted. Drawn in the tab's first render, they made
+  // opening the tab take seconds longer.
+  const [range, setRange] = useState({ start: 0, end: 0 });
   const updateWindow = useCallback(() => {
     const box = listRef.current;
     const at = offsetsRef.current;

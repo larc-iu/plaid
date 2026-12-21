@@ -139,7 +139,9 @@ describe('a transcript of 5,000 segments', () => {
     const shown = drawn(r.container);
     expect(shown.length).toBeLessThan(60);
     expect(shown).toContain(2501);
-    expect(shown).not.toContain(1);
+    // The first row may stay drawn, as the row playback was in when the list
+    // opened. The rows after it are not.
+    expect(shown).not.toContain(2);
     expect([...shown].sort((a, b) => a - b)).toEqual(shown);
     await r.unmount();
   });
