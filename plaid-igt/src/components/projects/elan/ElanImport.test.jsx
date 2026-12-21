@@ -417,6 +417,20 @@ describe('the drawing', () => {
     expect(tops).toEqual({ Hello: '', Wait: '1.5rem' });
   });
 
+  it('draws a point as a box wide enough to read, inside the track, also at the sentence’s end (H-SCREEN-2)', async () => {
+    const file = timedEaf([
+      ['S', [['s1', 0, 2000, 'uno dos']]],
+      ['P', [['p1', 2000, 2000, 'H']]],
+    ]);
+    await open([new File([file], 'a.eaf')], { pick: { S: 'sentences', P: 'onSentence' } });
+    const box = view.container.querySelector('[data-drawn-tier="P"] [data-annotation]');
+    expect(box.getAttribute('style')).not.toContain('calc(0% - 2px)');
+    expect(box.getAttribute('style')).toContain('width: 5em');
+    // Its start is a min() of two places, which this test's page does not
+    // keep: never the bare place past the track's end.
+    expect(box.getAttribute('style')).not.toContain('left: calc(100% + 1px)');
+  });
+
   it('shows a sentence’s text where it has no words (M38)', async () => {
     const file = timedEaf([['tx', [['a1', 0, 1000, '... ¿?']]]]);
     await open([new File([file], 'a.eaf')], { pick: { tx: 'sentences' } });

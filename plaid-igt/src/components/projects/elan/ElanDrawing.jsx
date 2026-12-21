@@ -94,6 +94,8 @@ const GRID = 'grid grid-cols-[var(--names)_minmax(var(--track),1fr)_17rem]';
 // The columns of names and settings stay in view over the scrolled track,
 // on the drawing's own ground, so nothing drawn shows through them.
 const STUCK = 'sticky z-10 bg-[#f7f7f7]';
+// The width of a point's box (an annotation of no length), in em.
+const POINT_EM = 5;
 // The settings stay in view only where the window leaves the track room:
 // in a phone's width they scroll away, so the values can be seen.
 const STUCK_END = 'z-10 bg-[#f7f7f7] sm:sticky';
@@ -371,8 +373,14 @@ export const ElanDrawing = ({
                               'bg-muted opacity-100 outline-dashed outline-2 outline-offset-1 outline-foreground',
                           )}
                           style={{
-                            [rtl ? 'right' : 'left']: `calc(${from * 100}% + 1px)`,
-                            width: `calc(${(to - from) * 100}% - 2px)`,
+                            // A point gets a box of POINT_EM, its end
+                            // inside the track, also at the sentence's end.
+                            [rtl ? 'right' : 'left']:
+                              to > from
+                                ? `calc(${from * 100}% + 1px)`
+                                : `min(calc(${from * 100}% + 1px), calc(100% - ${POINT_EM}em - 1px))`,
+                            width:
+                              to > from ? `calc(${(to - from) * 100}% - 2px)` : `${POINT_EM}em`,
                             ...(lines.line.get(a.id)
                               ? { top: `${lines.line.get(a.id) * 1.25 + 0.25}rem` }
                               : {}),
