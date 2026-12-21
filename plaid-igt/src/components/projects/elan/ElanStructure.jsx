@@ -175,6 +175,9 @@ export const ElanStructure = ({
   const notChosenKeys = [...new Set(tierKeys(file).values())].filter((k) => !settings.has(k));
   const notChosenLabels = labelsOf(notChosenKeys);
   const notChosen = notChosenKeys.map((k) => notChosenLabels.get(k) ?? k);
+  const onSentences = [...tierKeys(file).values()].some(
+    (k) => settings.get(k)?.becomes === BECOMES.SENTENCES,
+  );
 
   return (
     <section
@@ -234,6 +237,7 @@ export const ElanStructure = ({
             doc={doc}
             index={docIndex}
             notChosen={notChosen}
+            onSentences={onSentences}
             docFields={docFields}
           />
         )}

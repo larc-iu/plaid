@@ -70,10 +70,17 @@ export const PlaidHeading = () => {
  *   import
  * @param notChosen  the names of the tiers of the file not chosen yet, each
  *   a grey line after the sentence
+ * @param onSentences  whether a tier of the file is assigned to Sentences
  * @param docFields  the document's fields its tiers set to Document Field
  *   fill, `[[name, value]]`, under the sentence
  */
-export const ElanPlaidPreview = ({ doc, index, notChosen = [], docFields = [] }) => {
+export const ElanPlaidPreview = ({
+  doc,
+  index,
+  notChosen = [],
+  onSentences = false,
+  docFields = [],
+}) => {
   const words = useHostWords();
   const shown = doc && index >= 0 ? previewSentence(doc, index) : null;
   // Fields of the document, the same for every sentence (rule O): each value
@@ -106,7 +113,7 @@ export const ElanPlaidPreview = ({ doc, index, notChosen = [], docFields = [] })
         <p className="text-sm text-muted-foreground">
           {doc?.sentences?.length
             ? t(words.sentenceOut)
-            : notChosen.length
+            : notChosen.length && !onSentences
               ? t('Assign a tier to Sentences.')
               : doc
                 ? t(words.noSentences)

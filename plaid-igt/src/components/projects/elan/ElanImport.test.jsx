@@ -450,6 +450,17 @@ describe('the drawing', () => {
     expect(preview().textContent).toContain('pausa');
   });
 
+  it('says a file with its Sentences tier empty has no sentences, though other tiers are unassigned (RV-UI LOW-1)', async () => {
+    const blank = eaf().replace(/<TIER ([^>]*)>.*?<\/TIER>/gs, '<TIER $1></TIER>');
+    await open([new File([eaf()], 'a.eaf'), new File([blank], 'blank.eaf')], {
+      pick: { utt: 'sentences' },
+    });
+    await onSelect(view.container.querySelector('select[aria-label="File"]'), 'blank.eaf');
+    expect(preview()?.textContent ?? text()).toContain('blank.eaf');
+    expect(text()).not.toContain('Assign a tier to Sentences.');
+    expect(text()).toContain('will be imported without sentences');
+  });
+
   it('shows a sentence’s text where it has no words (M38)', async () => {
     const file = timedEaf([['tx', [['a1', 0, 1000, '... ¿?']]]]);
     await open([new File([file], 'a.eaf')], { pick: { tx: 'sentences' } });
