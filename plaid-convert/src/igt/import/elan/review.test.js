@@ -420,3 +420,19 @@ it('M34 keeps both values of a header property named twice, one per line', () =>
   );
   expect(r.doc.metadata.Notes).toBe('First note\nSecond note');
 });
+
+it('M31 moves no time by a TIME_ORIGIN where no recording is attached', () => {
+  const r = build(
+    [{ id: 'tx', anns: [['a1', 'hola', 1000, 2000]] }],
+    { tx: B.SENTENCES },
+    {
+      edit: (x) =>
+        x.replace(
+          '<HEADER TIME_UNITS="milliseconds"/>',
+          '<HEADER TIME_UNITS="milliseconds"><MEDIA_DESCRIPTOR MEDIA_URL="file:///x/a.wav" MIME_TYPE="audio/x-wav" TIME_ORIGIN="5000"/></HEADER>',
+        ),
+    },
+  );
+  expect(r.doc.mediaFile).toBeNull();
+  expect(r.doc.alignments[0].timeBegin).toBe(1);
+});

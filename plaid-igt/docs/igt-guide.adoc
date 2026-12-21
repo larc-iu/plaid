@@ -3508,7 +3508,7 @@ Which members' work is reviewed is not carried, since it names people.
 
 * A file that names several audio recordings, one per speaker, has those chosen mixed into one recording with a channel each, as under **Per speaker** on the Media tab, at the quality chosen under **Files**.
 * When one of those chosen is a video, nothing is mixed: the first one chosen, in the file's order, is the recording, and the others are not used.
-* A time origin set on a recording in ELAN is applied, so the segments stay on the speech they were aligned to.
+* A time origin set on a recording in ELAN is applied when that recording is added, so the segments stay on the speech they were aligned to. With no recording added, the times are kept as ELAN shows them.
 * A recording the file names is found by that name. Where none chosen has it, a recording named as the annotation file is taken, and the Files step says "matched by file name" under it.
 
 **ELAN tiers.**

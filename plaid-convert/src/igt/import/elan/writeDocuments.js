@@ -548,7 +548,9 @@ function documentMedia(eaf, settings, mediaByFile, mediaTracks, warnings) {
   }
   // A TIME_ORIGIN is the stretch of a file before ELAN's timeline starts:
   // timeline time t plays the file at t + origin. Mixed, each file's start is
-  // cut by its origin. Alone, the times move onto the file (`origin`, in ms).
+  // cut by its origin. Alone, the times move onto the file (`origin`, in ms),
+  // only where that file is attached (M31): with none, they stay as ELAN
+  // shows them.
   if (!mixed) {
     const mediaFile = mediaByFile?.get(eaf.fileName) ?? null;
     const own = mediaFile
@@ -572,7 +574,7 @@ function documentMedia(eaf, settings, mediaByFile, mediaTracks, warnings) {
     return {
       mediaFile,
       mediaTracks: null,
-      origin: own?.timeOrigin ?? 0,
+      origin: mediaFile ? (own?.timeOrigin ?? 0) : 0,
       name: (mediaFile && own?.name) || null,
     };
   }
