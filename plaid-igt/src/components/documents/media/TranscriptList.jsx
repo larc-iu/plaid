@@ -56,6 +56,7 @@ import { segmentMark } from './segmentMark.js';
 import { isEnter, isImeKey } from '@ui/lib/chords.js';
 import { useConfirm } from '@ui/components/shared/ConfirmProvider';
 import { baselineLossSentence } from '../baseline/useBaselineOperations.js';
+import { WINDOW_FROM, gapHeight, indexAt, offsetsOf, planOf, windowOf } from './rowWindow.js';
 
 // The transcript: every time-aligned segment as a row you can type into, in
 // time order, with the recording following your focus. This is the pass a
@@ -92,23 +93,27 @@ const SPEAKER_LIST_ID = 'transcript-speaker-options';
 // One frozen array, so "no proposals" is a stable dependency.
 const EMPTY = [];
 
-// A row scrolled out of the list's box is laid out and painted by nobody. The
-// browser's every frame walks the whole page, and a recording with speech
-// detection run has a thousand rows: drawing them all every frame of playback
-// was most of what a frame cost. The rows stay in the page, so focus, find
-// and screen readers reach them as before. A skipped row keeps the height of
-// a one-line row by its min-height: Chrome ignores contain-intrinsic-size on
-// a grid, and skipped rows were 10 px tall, so a scroll to a row far down a
-// long transcript landed hundreds of rows off (REV M4). It does not shrink:
-// the rows overflow their column, and a row whose text wraps was squeezed to
-// that height, its second line under the next row (REV R2-S1).
-const ROW_OFFSCREEN = '[content-visibility:auto] min-h-11 shrink-0';
+// A row is at least as tall as a one-line row, and does not shrink: the rows
+// overflow their column, and a row whose text wraps was squeezed to that
+// height, its second line under the next row (REV R2-S1). A long transcript
+// draws only the rows near the view (rowWindow.js), so no row is drawn far
+// off screen.
+const ROW_OFFSCREEN = 'min-h-11 shrink-0';
+// The list's gap between rows (its gap-1), a one-line row's slot (the row and
+// the gap after it) until the row is drawn and measured, how far past the view
+// rows are drawn, and the view's height assumed before the box is laid out.
+const ROW_GAP = 4;
+const ROW_ESTIMATE = 48;
+const OVERSCAN = 480;
+const FIRST_VIEW = 1000;
 // The row of the segment or proposal selected (on the timeline, or by moving
 // into the row): a ring, apart from the playback mark, which is its colour.
 const ROW_SELECTED = 'ring-2 ring-ring/70';
 const timeBeginOf = (tok) => tok.metadata?.timeBegin ?? 0;
 const timeEndOf = (tok) => tok.metadata?.timeEnd ?? timeBeginOf(tok);
 const byTime = (a, b) => timeBeginOf(a) - timeBeginOf(b);
+// The id of a row's segment or proposal.
+const idOfRow = (row) => (row.kind === 'segment' ? row.token.id : row.proposal.id);
 // The cell engine's key for a segment's text (see above).
 const segmentKey = (tok) => `segment:${settledId(tok.id)}`;
 // Whether segment `tok` hides proposal `p`: the two could not stand together
@@ -1631,6 +1636,101 @@ export const TranscriptList = memo(function TranscriptList({
     return items.sort((a, b) => a.time - b.time);
   }, [segments, proposals]);
 
+  // A long transcript draws only the rows near the view of its scroll box,
+  // with a block of the right height for the rest (rowWindow.js). The row
+  // last entered, the one selected, the one whose times are open, and one
+  // being scrolled to or moved into are drawn wherever they are, so what is
+  // typed, a question asked, or the timeline's buttons keep their row.
+  const windowed = rows.length > WINDOW_FROM;
+  const indexOfId = useMemo(() => {
+    const at = new Map();
+    rows.forEach((row, i) => at.set(settledId(idOfRow(row)), i));
+    return at;
+  }, [rows]);
+  const indexOfIdRef = useRef(indexOfId);
+  indexOfIdRef.current = indexOfId;
+  // Each row's measured slot, by its segment's or proposal's id.
+  const heights = useRef(new Map());
+  const [measured, setMeasured] = useState(0);
+  const offsets = useMemo(
+    () =>
+      windowed
+        ? offsetsOf(rows.map((row) => heights.current.get(settledId(idOfRow(row))) ?? ROW_ESTIMATE))
+        : null,
+    // `measured` counts the measures that changed a height.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [rows, windowed, measured],
+  );
+  const offsetsRef = useRef(offsets);
+  offsetsRef.current = offsets;
+  const [range, setRange] = useState({ start: 0, end: 0 });
+  const updateWindow = useCallback(() => {
+    const box = listRef.current;
+    const at = offsetsRef.current;
+    if (!at) return;
+    const next = windowOf(at, box?.scrollTop ?? 0, box?.clientHeight || FIRST_VIEW, OVERSCAN);
+    setRange((was) => (was.start === next.start && was.end === next.end ? was : next));
+  }, []);
+  useLayoutEffect(() => updateWindow(), [offsets, updateWindow]);
+  // The rows drawn are measured as they change size. A row above the view
+  // that grows or shrinks moves the box's scroll by as much, so the rows in
+  // view stay where they are.
+  const resizes = useRef(null);
+  useLayoutEffect(() => {
+    const box = listRef.current;
+    if (!windowed || !box || typeof ResizeObserver === 'undefined') return undefined;
+    const watched = new WeakSet();
+    const observer = new ResizeObserver((entries) => {
+      const at = offsetsRef.current;
+      const anchor = at ? indexAt(at, box.scrollTop) : -1;
+      let changed = false;
+      let shift = 0;
+      let resized = false;
+      for (const entry of entries) {
+        const el = entry.target;
+        if (el === box) {
+          resized = true;
+          continue;
+        }
+        if (!el.isConnected) {
+          observer.unobserve(el);
+          continue;
+        }
+        const id = settledId(el.dataset.segmentId);
+        const size = entry.borderBoxSize?.[0]?.blockSize ?? el.offsetHeight;
+        const slot = size + ROW_GAP;
+        const was = heights.current.get(id) ?? ROW_ESTIMATE;
+        if (Math.abs(slot - was) < 0.5) continue;
+        heights.current.set(id, slot);
+        changed = true;
+        const i = indexOfIdRef.current.get(id);
+        if (i != null && i < anchor) shift += slot - was;
+      }
+      if (shift) box.scrollTop += shift;
+      if (changed) setMeasured((n) => n + 1);
+      else if (resized) updateWindow();
+    });
+    observer.observe(box);
+    resizes.current = { observer, watched };
+    return () => {
+      observer.disconnect();
+      resizes.current = null;
+    };
+  }, [windowed, updateWindow]);
+  useLayoutEffect(() => {
+    const box = listRef.current;
+    const watch = resizes.current;
+    if (!box || !watch) return;
+    for (const el of box.children) {
+      if (el.dataset.segmentId && !watch.watched.has(el)) {
+        watch.watched.add(el);
+        watch.observer.observe(el);
+      }
+    }
+  });
+  const [held, setHeld] = useState(null);
+  const [forced, setForced] = useState(null);
+
   // The row playback is in. Read from the clock, and drawn again only when
   // playback moves into another row, not on every tick while it plays.
   const activeAt = useCallback(
@@ -1662,6 +1762,32 @@ export const TranscriptList = memo(function TranscriptList({
     if (el) textRefs.current.set(id, el);
     else textRefs.current.delete(id);
   }, []);
+
+  // The caret put in a row's text, the caret at its end with `toEnd`. A row a
+  // long transcript does not draw is drawn first, and given the caret once it
+  // is: entering it then scrolls it into view as any entry does.
+  const pendingFocus = useRef(null);
+  const focusText = useCallback((id, toEnd = false) => {
+    const go = (el) => {
+      el.focus({ preventScroll: true });
+      if (toEnd) el.setSelectionRange(el.value.length, el.value.length);
+    };
+    const el = textRefs.current.get(id);
+    if (el) {
+      pendingFocus.current = null;
+      go(el);
+      return;
+    }
+    pendingFocus.current = { id, go };
+    setForced(id);
+  }, []);
+  useLayoutEffect(() => {
+    const wanted = pendingFocus.current;
+    const el = wanted && textRefs.current.get(wanted.id);
+    if (!el) return;
+    pendingFocus.current = null;
+    wanted.go(el);
+  });
 
   // Focus put back in a row it never left (after its times were edited, or a
   // delete's question closed) is no entry, and plays nothing.
@@ -1718,37 +1844,50 @@ export const TranscriptList = memo(function TranscriptList({
   // own end, so it is never lost.
   const revealFrame = useRef(0);
   const revealThen = useRef([]);
-  const revealRow = useCallback((id, { onlyIfHidden = false, then = null } = {}) => {
-    const box = listRef.current;
-    const find = () => box?.querySelector(`[data-segment-id="${id}"]`);
-    const row = find();
-    const done = () => {
-      const fns = revealThen.current;
-      revealThen.current = [];
-      for (const fn of fns) fn();
-    };
-    if (then) revealThen.current.push(then);
-    if (!box || !row) return done();
-    const offsetOf = (r) => r.getBoundingClientRect().top - box.getBoundingClientRect().top;
-    const offset = offsetOf(row);
-    if (onlyIfHidden && offset >= 0 && offset + row.offsetHeight <= box.clientHeight) {
-      return done();
-    }
-    const place = (r) => {
-      box.scrollTop = Math.max(0, offsetOf(r) + box.scrollTop - box.clientHeight * 0.25);
-    };
-    place(row);
-    cancelAnimationFrame(revealFrame.current);
-    let left = 4;
-    const settle = () => {
-      const r = find();
-      if (!r || !listRef.current) return done();
-      place(r);
-      if (--left > 0) revealFrame.current = requestAnimationFrame(settle);
-      else done();
-    };
-    revealFrame.current = requestAnimationFrame(settle);
-  }, []);
+  // A row a long transcript does not draw is scrolled to where it would be,
+  // and drawn there, then placed as a drawn row is.
+  const revealRow = useCallback(
+    (id, { onlyIfHidden = false, then = null } = {}) => {
+      const box = listRef.current;
+      const find = () => box?.querySelector(`[data-segment-id="${id}"]`);
+      const row = find();
+      const done = () => {
+        const fns = revealThen.current;
+        revealThen.current = [];
+        for (const fn of fns) fn();
+      };
+      if (then) revealThen.current.push(then);
+      const at = !row && offsetsRef.current ? (indexOfIdRef.current.get(settledId(id)) ?? -1) : -1;
+      if (!box || (!row && at < 0)) return done();
+      const offsetOf = (r) => r.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      if (row) {
+        const offset = offsetOf(row);
+        if (onlyIfHidden && offset >= 0 && offset + row.offsetHeight <= box.clientHeight) {
+          return done();
+        }
+      }
+      const place = (r) => {
+        box.scrollTop = Math.max(0, offsetOf(r) + box.scrollTop - box.clientHeight * 0.25);
+      };
+      if (row) place(row);
+      else {
+        box.scrollTop = Math.max(0, offsetsRef.current[at] - box.clientHeight * 0.25);
+        setForced(id);
+        updateWindow();
+      }
+      cancelAnimationFrame(revealFrame.current);
+      let left = row ? 4 : 6;
+      const settle = () => {
+        const r = find();
+        if (!listRef.current || (!r && at < 0)) return done();
+        if (r) place(r);
+        if (--left > 0) revealFrame.current = requestAnimationFrame(settle);
+        else done();
+      };
+      revealFrame.current = requestAnimationFrame(settle);
+    },
+    [updateWindow],
+  );
   useEffect(() => () => cancelAnimationFrame(revealFrame.current), []);
   // A row entered stays where it is when it is wholly in view, and wherever
   // it is when a press of the pointer on it is what entered it: moved to its
@@ -1837,6 +1976,7 @@ export const TranscriptList = memo(function TranscriptList({
   const handleFocusRow = useCallback(
     (id) => {
       const entered = enters(id);
+      setHeld(id);
       const ops = opsRef.current;
       const live = doc.alignmentTokens.find((tok) => tok.id === id);
       if (!live) return;
@@ -2090,6 +2230,7 @@ export const TranscriptList = memo(function TranscriptList({
   const handleFocusProposal = useCallback(
     (proposal) => {
       const entered = enters(proposal.id);
+      setHeld(proposal.id);
       const ops = opsRef.current;
       const range = { start: proposal.timeBegin, end: proposal.timeEnd, id: proposal.id };
       ops.setSelection(proposalSelection(proposal));
@@ -2208,9 +2349,13 @@ export const TranscriptList = memo(function TranscriptList({
   // under the pointer: the box is padded at its end by what that takes, until
   // the row shows again.
   const listScroll = useRef(0);
-  const handleListScroll = useCallback((e) => {
-    listScroll.current = e.currentTarget.scrollTop;
-  }, []);
+  const handleListScroll = useCallback(
+    (e) => {
+      listScroll.current = e.currentTarget.scrollTop;
+      updateWindow();
+    },
+    [updateWindow],
+  );
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list) return;
@@ -2238,7 +2383,7 @@ export const TranscriptList = memo(function TranscriptList({
       const tokens = doc.alignmentTokens || [];
       const liveIds = new Set(tokens.map((tok) => settledId(tok.id)));
       const segments = segmentTimeIndex(tokens);
-      const idOf = (row) => (row.kind === 'segment' ? row.token.id : row.proposal.id);
+      const idOf = idOfRow;
       const live = (row) =>
         row.kind === 'segment'
           ? liveIds.has(settledId(row.token.id))
@@ -2256,7 +2401,7 @@ export const TranscriptList = memo(function TranscriptList({
           for (let i = last; i >= 0; i--) {
             const row = shown[i];
             if (settledId(idOf(row)) !== settledId(fromId) && live(row)) {
-              textRefs.current.get(idOf(row))?.focus({ preventScroll: true });
+              focusText(idOf(row));
               return;
             }
           }
@@ -2274,7 +2419,7 @@ export const TranscriptList = memo(function TranscriptList({
             const id = settledId(idOf(before[i]));
             const now = shown.find((row) => settledId(idOf(row)) === id);
             if (now && live(now)) {
-              textRefs.current.get(idOf(now))?.focus({ preventScroll: true });
+              focusText(idOf(now));
               return;
             }
           }
@@ -2302,9 +2447,9 @@ export const TranscriptList = memo(function TranscriptList({
         return;
       }
       // The row's own scroll box follows; the page does not.
-      textRefs.current.get(idOf(target))?.focus({ preventScroll: true });
+      focusText(idOf(target));
     },
-    [doc, goToNew],
+    [doc, goToNew, focusText],
   );
 
   const handleAdvance = useCallback(
@@ -2345,11 +2490,8 @@ export const TranscriptList = memo(function TranscriptList({
     // does, so the id may name either kind.
     const proposal = token ? null : proposals.find((p) => p.id === segmentFocusRequest.id);
     if (!token && !proposal) return;
-    const el = textRefs.current.get(segmentFocusRequest.id);
-    if (el) {
-      el.focus({ preventScroll: true });
-      const n = el.value.length;
-      el.setSelectionRange(n, n);
+    if (!readOnly) {
+      focusText(segmentFocusRequest.id, true);
     } else if (token) {
       handleFocusRow(token.id);
     } else {
@@ -2364,104 +2506,124 @@ export const TranscriptList = memo(function TranscriptList({
   // list re-renders with the tab's running clock, and walking a thousand rows
   // of speech detection's proposals to find each one unchanged was most of
   // what a frame of playback cost.
-  const rowElements = useMemo(
-    () =>
-      rows.map((row) =>
-        row.kind === 'segment' ? (
-          <SegmentRow
-            key={row.key}
-            segmentId={row.token.id}
-            metadata={row.token.metadata}
-            index={row.index}
-            text={sliceBody(row.token.begin, row.token.end)}
-            active={row.token.id === activeId}
-            selected={row.token.id === selectedId}
-            playing={row.token.id === playingId}
-            playback={playback}
-            readOnly={readOnly}
-            editingTimes={
-              timeEdit && settledId(timeEdit.id) === settledId(row.token.id) ? timeEdit : null
-            }
-            getDuration={getDuration}
-            onCloseTimes={handleCloseTimes}
-            onRefocus={handleRefocus}
-            onFocusRow={handleFocusRow}
-            onCommit={handleCommit}
-            onCommitTime={handleCommitTime}
-            onAdvance={handleAdvance}
-            onStep={handleStep}
-            onDelete={handleDelete}
-            registerRemove={registerRemove}
-            registerReshape={registerReshape}
-            onSplit={handleSplit}
-            onMerge={handleMerge}
-            lossFor={lossFor}
-            onPlayToggle={handlePlayToggle}
-            registerText={registerText}
-            cells={cells}
-            cellKey={segmentKey(row.token)}
-            threshold={doc.confidenceThreshold}
-            contributor={doc.isContributor}
-          />
-        ) : (
-          <ProposalRow
-            key={row.key}
-            proposal={row.proposal}
-            active={row.proposal.id === activeId}
-            selected={row.proposal.id === selectedId}
-            playing={row.proposal.id === playingId}
-            onFocusRow={handleFocusProposal}
-            onAccept={handleAccept}
-            onAdvance={handleAdvance}
-            onStep={handleStep}
-            onDiscard={handleDiscardProposal}
-            registerRemove={registerRemove}
-            registerReshape={registerReshape}
-            onPlayToggle={handlePlayToggleProposal}
-            onReshape={handleReshapeProposal}
-            registerText={registerText}
-            documentId={doc.id}
-            rowsNow={rowsNow}
-          />
-        ),
+  // A long transcript's rows are those of the window and the pinned ones, in
+  // order, with a block standing in for each run of rows left out.
+  const pinKey = [held, forced, selectedId, timeEdit?.id].map((id) => id ?? '').join('\n');
+  const plan = useMemo(() => {
+    if (!windowed) return null;
+    const pins = pinKey.split('\n').map((id) => (id ? (indexOfId.get(settledId(id)) ?? -1) : -1));
+    return planOf(rows.length, range.start, range.end, pins);
+  }, [windowed, rows.length, range, indexOfId, pinKey]);
+  const rowElements = useMemo(() => {
+    const elementOf = (row) =>
+      row.kind === 'segment' ? (
+        <SegmentRow
+          key={row.key}
+          segmentId={row.token.id}
+          metadata={row.token.metadata}
+          index={row.index}
+          text={sliceBody(row.token.begin, row.token.end)}
+          active={row.token.id === activeId}
+          selected={row.token.id === selectedId}
+          playing={row.token.id === playingId}
+          playback={playback}
+          readOnly={readOnly}
+          editingTimes={
+            timeEdit && settledId(timeEdit.id) === settledId(row.token.id) ? timeEdit : null
+          }
+          getDuration={getDuration}
+          onCloseTimes={handleCloseTimes}
+          onRefocus={handleRefocus}
+          onFocusRow={handleFocusRow}
+          onCommit={handleCommit}
+          onCommitTime={handleCommitTime}
+          onAdvance={handleAdvance}
+          onStep={handleStep}
+          onDelete={handleDelete}
+          registerRemove={registerRemove}
+          registerReshape={registerReshape}
+          onSplit={handleSplit}
+          onMerge={handleMerge}
+          lossFor={lossFor}
+          onPlayToggle={handlePlayToggle}
+          registerText={registerText}
+          cells={cells}
+          cellKey={segmentKey(row.token)}
+          threshold={doc.confidenceThreshold}
+          contributor={doc.isContributor}
+        />
+      ) : (
+        <ProposalRow
+          key={row.key}
+          proposal={row.proposal}
+          active={row.proposal.id === activeId}
+          selected={row.proposal.id === selectedId}
+          playing={row.proposal.id === playingId}
+          onFocusRow={handleFocusProposal}
+          onAccept={handleAccept}
+          onAdvance={handleAdvance}
+          onStep={handleStep}
+          onDiscard={handleDiscardProposal}
+          registerRemove={registerRemove}
+          registerReshape={registerReshape}
+          onPlayToggle={handlePlayToggleProposal}
+          onReshape={handleReshapeProposal}
+          registerText={registerText}
+          documentId={doc.id}
+          rowsNow={rowsNow}
+        />
+      );
+    if (!plan) return rows.map(elementOf);
+    return plan.map((item, k) =>
+      item.gap ? (
+        <div
+          key={`gap-${k}`}
+          aria-hidden="true"
+          className="shrink-0"
+          style={{ height: gapHeight(offsets, item.gap[0], item.gap[1], ROW_GAP) }}
+        />
+      ) : (
+        elementOf(rows[item.index])
       ),
-    [
-      rows,
-      sliceBody,
-      activeId,
-      selectedId,
-      playingId,
-      playback,
-      readOnly,
-      timeEdit,
-      getDuration,
-      handleCloseTimes,
-      handleRefocus,
-      handleFocusRow,
-      handleCommit,
-      handleCommitTime,
-      handleAdvance,
-      handleStep,
-      rowsNow,
-      handleDelete,
-      handleSplit,
-      handleMerge,
-      lossFor,
-      handlePlayToggle,
-      registerText,
-      cells,
-      handleFocusProposal,
-      handleAccept,
-      handleDiscardProposal,
-      registerRemove,
-      registerReshape,
-      handlePlayToggleProposal,
-      handleReshapeProposal,
-      doc.id,
-      doc.confidenceThreshold,
-      doc.isContributor,
-    ],
-  );
+    );
+  }, [
+    plan,
+    offsets,
+    rows,
+    sliceBody,
+    activeId,
+    selectedId,
+    playingId,
+    playback,
+    readOnly,
+    timeEdit,
+    getDuration,
+    handleCloseTimes,
+    handleRefocus,
+    handleFocusRow,
+    handleCommit,
+    handleCommitTime,
+    handleAdvance,
+    handleStep,
+    rowsNow,
+    handleDelete,
+    handleSplit,
+    handleMerge,
+    lossFor,
+    handlePlayToggle,
+    registerText,
+    cells,
+    handleFocusProposal,
+    handleAccept,
+    handleDiscardProposal,
+    registerRemove,
+    registerReshape,
+    handlePlayToggleProposal,
+    handleReshapeProposal,
+    doc.id,
+    doc.confidenceThreshold,
+    doc.isContributor,
+  ]);
 
   return (
     // A column the height it is given: the rows' box takes what the header
