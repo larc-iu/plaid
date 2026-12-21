@@ -161,6 +161,15 @@ export function useElanAdditionRun({ client, projectId, project, onProject, limi
       }
       setStatus('idle');
       if (!(e instanceof ImportCancelled)) notifyError(humanizeError(e), t('Import failed'));
+      // The project as the requests that landed left it, such as with the
+      // vocabulary they made, which a retry adds to.
+      if (landed.length) {
+        try {
+          onProject(await client.projects.get(projectId));
+        } catch (err) {
+          console.error('Could not read the project after the failed import:', err);
+        }
+      }
       return;
     }
     setResults(res);

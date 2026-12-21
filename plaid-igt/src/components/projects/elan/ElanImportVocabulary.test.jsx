@@ -35,13 +35,31 @@ vi.mock('@/utils/feedback', () => ({
   humanizeError: (e) => String(e?.message ?? e),
 }));
 vi.mock('../useMaintainersOnly.js', () => ({ useMaintainersOnly: () => true }));
-// What each import was planned with. The plan stops the run there.
+// What each import was planned with. The plan stops the run there, unless
+// `partial.on`: then the run writes its first document, makes the
+// vocabulary `partial.made` and fails.
 const plans = vi.hoisted(() => []);
+const partial = vi.hoisted(() => ({ on: false, made: null }));
 vi.mock('../../../import/elan/plan', async (real) => ({
   ...(await real()),
   planElanAddition: (build, snapshot, options) => {
     plans.push({ snapshot, options, reads: vocabularies.reads.length });
-    throw new Error('planned');
+    if (!partial.on) throw new Error('planned');
+    return {
+      documents: [{ id: 'd1' }, { id: 'd2' }],
+      sources: ['s1', 's2'],
+      warnings: [],
+      results: { imported: 0, done: 0 },
+    };
+  },
+}));
+vi.mock('../../../import/ingest', async (real) => ({
+  ...(await real()),
+  splitForIngest: () => null,
+  ingestStructure: async (client, structure, { onPart }) => {
+    onPart(0, { documents: [{ id: 'd1', name: 'a' }] });
+    project.vocabs = [partial.made];
+    throw new Error('second request failed');
   },
 }));
 vi.mock('../../../domain/fieldInventory', () => ({
@@ -106,6 +124,7 @@ let view;
 beforeEach(() => {
   serviceCache.clear();
   plans.length = 0;
+  partial.on = false;
   vocabularies.reads = [];
   vocabularies.byId = { v1: LEXICON, v2: OTHER };
   project.vocabs = [listed(LEXICON), listed(OTHER)];
@@ -263,5 +282,26 @@ describe('the vocabulary line of the Import card', () => {
     );
     await click(box);
     expect(button('Entries')).toBeFalsy();
+  });
+});
+
+describe('a retry after a run that made the vocabulary', () => {
+  it('adds to the vocabulary the failed run made, and skips the document it wrote (H-WRITE-1, H-SHELL-1)', async () => {
+    project.vocabs = [];
+    const made = vocab('v9', 'Vocabulary', [{ id: 'e-dog', form: 'perro', metadata: { gloss: 'dog' } }]);
+    vocabularies.byId = { v9: made };
+    partial.on = true;
+    partial.made = listed(made);
+    await open();
+    expect(text()).toContain('Create vocabulary');
+    await click(importButton());
+    await wait(() => !!button('Retry import') && !button('Retry import').disabled);
+    expect(plans[0].options.vocabulary.target).toBeNull();
+    // The card names the vocabulary the run made.
+    await wait(() => text().includes('Add to “Vocabulary”'));
+    await click(button('Retry import'));
+    await wait(() => plans.length > 1);
+    expect(plans[1].options.vocabulary.target).toBe('v9');
+    expect(plans[1].options.done).toEqual(['s1']);
   });
 });

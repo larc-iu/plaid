@@ -296,7 +296,12 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
         keepProperties: tbl.keepProperties,
         media: tbl.mediaFiles.map((f) => [f.name, f.size]),
         mixQuality,
-        vocabulary,
+        // Not the vocabulary's target, which a failed run that made the
+        // vocabulary changes from none to the one it made.
+        vocabulary: vocabulary && {
+          glossFields: vocabulary.glossFields,
+          entryFields: vocabulary.entryFields,
+        },
       },
     });
   };
