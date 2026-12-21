@@ -17,7 +17,7 @@ export function elanTally(results) {
     );
   if (results.entries) {
     parts.push(
-      t('{n, plural, one {# vocabulary entry made} other {# vocabulary entries made}}', {
+      t('{n, plural, one {# vocabulary entry created} other {# vocabulary entries created}}', {
         n: results.entries,
       }),
     );

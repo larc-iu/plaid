@@ -3,7 +3,8 @@
 // the changes on import as the card says them.
 
 import { useMemo } from 'react';
-import { importChanges } from '@/import/elan/changes';
+import { CHANGE, importChanges } from '@/import/elan/changes';
+import { KIND } from '@/import/elan/settings';
 import { tierLabels } from './tierLabels.js';
 
 /** A card of the screen. */
@@ -13,13 +14,37 @@ export const CARD = 'rounded-lg border bg-card p-4';
 export const screenReady = (tbl) =>
   !!tbl.build && !tbl.building && !tbl.unchosen.length && !tbl.withoutSentences.length;
 
+// The kinds of a value not inside its unit, said by the unit's level.
+const BY_LEVEL = new Set([CHANGE.NO_UNIT, CHANGE.OVER, CHANGE.OTHER_SPEAKER]);
+
+/**
+ * A change of BY_LEVEL as one change for each level its tiers' settings
+ * need, `level` on each ('sentence', 'word', 'morpheme'). Each of its items
+ * names one tier key (importChanges). Any other change as it is.
+ */
+const byLevel = (c, settings) => {
+  if (!BY_LEVEL.has(c.kind)) return [c];
+  const levels = new Map();
+  for (const item of c.items) {
+    const level = KIND[settings.get(item.names[0])?.becomes]?.needs ?? 'sentence';
+    if (!levels.has(level)) levels.set(level, []);
+    levels.get(level).push(item);
+  }
+  return ['sentence', 'word', 'morpheme']
+    .filter((level) => levels.has(level))
+    .map((level) => {
+      const items = levels.get(level);
+      return { ...c, level, n: items.reduce((sum, x) => sum + (x.n ?? 0), 0), items };
+    });
+};
+
 /**
  * The changes on import of `tbl`'s build, each tier by its label: the
  * action card says them, and a shell may say them again when it is done.
  */
 export const useImportChanges = (tbl) =>
   useMemo(() => {
-    const all = importChanges(tbl.build);
+    const all = importChanges(tbl.build).flatMap((c) => byLevel(c, tbl.settings));
     return all.map((c) => {
       const labels = tierLabels(
         tbl.summary,
@@ -30,4 +55,4 @@ export const useImportChanges = (tbl) =>
         items: c.items.map((x) => ({ ...x, names: x.names.map((k) => labels.get(k) ?? k) })),
       };
     });
-  }, [tbl.build, tbl.summary]);
+  }, [tbl.build, tbl.summary, tbl.settings]);

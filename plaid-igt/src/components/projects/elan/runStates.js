@@ -6,8 +6,8 @@ import { t } from '@ui/lib/i18n.js';
 // Why a structure had no answer, from the service's code (plaid-agent
 // core/fill.py WHY), or null where the page has no words for it.
 export const WHY = {
-  busy: () => t('busy'),
-  'too-long': () => t('too long'),
+  busy: () => t('assistant busy'),
+  'too-long': () => t('request too long'),
   timeout: () => t('no reply in time'),
   empty: () => t('empty answer'),
   cut: () => t('answer cut off'),
@@ -42,7 +42,7 @@ export const stateText = (line, { counts = true } = {}) => {
         : t('asking again');
     case 'done':
       return line.set
-        ? t('done, {n, plural, one {# tier set} other {# tiers set}}', { n: line.set })
+        ? t('done, {n, plural, one {# tier assigned} other {# tiers assigned}}', { n: line.set })
         : t('done, no change');
     case 'failed':
       return WHY[line.why] ? t('no answer ({why})', { why: WHY[line.why]() }) : t('no answer');

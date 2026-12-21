@@ -54,7 +54,10 @@ describe('stopping a conversion', () => {
     expect(hook.converting).toBeNull();
     expect(media.map((f) => f.name)).toEqual(['a.mp3', 'b', 'c']);
     expect(pending).toHaveLength(1); // b's, never let go, and no c
-    expect(notifyWarning).toHaveBeenCalledWith('Converted 1 of 3.', 'Conversion stopped');
+    expect(notifyWarning).toHaveBeenCalledWith(
+      'Converted 1 of 3 recordings.',
+      'Conversion stopped',
+    );
     await view.unmount();
   });
 });

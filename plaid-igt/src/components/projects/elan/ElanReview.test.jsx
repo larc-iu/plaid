@@ -41,8 +41,8 @@ describe('ElanFiles', () => {
     );
     // The file's count, which does not change with what becomes of it.
     expect(rowOf('story.eaf')).toBe('story.eaf2 tiers');
-    expect(rowOf('song.eaf')).toBe('song.eaf2 tiersrecording not chosen');
-    expect(rowOf('other.wav')).toContain('no annotation file names this file');
+    expect(rowOf('song.eaf')).toBe('song.eaf2 tiersrecording not added');
+    expect(rowOf('other.wav')).toContain('no annotation file names this recording');
     // With no project to compare against, nothing claims to be new.
     expect(view.container.textContent).not.toContain('new');
     expect(view.container.querySelector('[role="radiogroup"]')).toBeNull();
@@ -114,8 +114,8 @@ describe('ElanFiles with several recordings on one file', () => {
     expect(rowOf('talk.eaf')).toContain('2 recordings, mixed into one');
     expect(rowOf('ana.wav')).toContain('Ana');
     expect(rowOf('ben.wav')).toContain('first 1.5 s skipped');
-    expect(rowOf('cam.mp4')).toContain('recording not chosen');
-    expect(view.container.textContent).not.toContain('no annotation file names this file');
+    expect(rowOf('cam.mp4')).toContain('recording not added');
+    expect(view.container.textContent).not.toContain('no annotation file names this recording');
     const radios = [...view.container.querySelectorAll('input[name="mix-quality"]')];
     expect(radios.map((r) => r.value)).toEqual(['full', 'small']);
     expect(radios[0].checked).toBe(true);
@@ -194,7 +194,7 @@ describe('ElanFiles with several recordings on one file', () => {
       </MemoryRouter>,
     );
     expect(view.container.textContent).toContain(
-      'This server accepts 1.0 MB. The mix for Talk is 1.9 MB.',
+      'Largest file this server accepts: 1.0 MB. The mix for Talk is 1.9 MB.',
     );
   });
 });
@@ -209,7 +209,7 @@ describe('UnreadFiles', () => {
         <UnreadFiles files={many.map((name) => ({ name }))} />
       </MemoryRouter>,
     );
-    expect(view.container.textContent).toContain('Not read: 6 files (PitchTier, xml, pfsx)');
+    expect(view.container.textContent).toContain('6 files not read (PitchTier, xml, pfsx)');
     expect(view.container.querySelector('details').textContent).toContain(
       'a.PitchTier, b.PitchTier',
     );
@@ -219,7 +219,7 @@ describe('UnreadFiles', () => {
         <UnreadFiles files={[{ name: 'README.md' }, { name: 's.pfsx' }]} />
       </MemoryRouter>,
     );
-    expect(view.container.textContent).toContain('Not read: README.md, s.pfsx');
+    expect(view.container.textContent).toContain('README.md, s.pfsx not read');
     expect(view.container.querySelector('details')).toBeNull();
   });
 });

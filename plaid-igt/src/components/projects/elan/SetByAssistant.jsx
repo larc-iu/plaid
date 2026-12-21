@@ -10,8 +10,8 @@ import { t } from '@ui/lib/i18n.js';
 export const SetByAssistant = () => (
   <span
     role="img"
-    aria-label={t('Set by assistant')}
-    title={t('Set by assistant')}
+    aria-label={t('Assigned by assistant')}
+    title={t('Assigned by assistant')}
     className="inline-flex shrink-0 self-center opacity-60"
   >
     <AssistantMark className="h-3.5 w-3.5" />

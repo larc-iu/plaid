@@ -76,7 +76,7 @@ test("no tier is chosen until a person chooses, and a tier on the sentences' tim
     page.getByRole('button', { name: 'Leave out 2 unassigned', exact: true }),
   ).toBeDisabled();
   await expect(
-    page.getByText('Each tier left may be the sentences: set one to Sentences first.'),
+    page.getByText('Assign a tier to Sentences first.'),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Import 1 document', exact: true })).toBeDisabled();
   // The Import card's count takes the focus to the first row unassigned,

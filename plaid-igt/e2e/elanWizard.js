@@ -58,7 +58,7 @@ export const toTable = async (
   spine = { wd: 'words', mb: 'morphemes' },
 ) => {
   await page.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'In ELAN', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Tiers', exact: true })).toBeVisible();
   await choose(page, [...sentences.map((tier) => [tier, 'sentences']), ...Object.entries(spine)]);
 };
 

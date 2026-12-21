@@ -204,7 +204,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
       e.stopPropagation();
       confirm({
         title: t('Leave import?'),
-        description: t('The files chosen and the settings made here are lost.'),
+        description: t('The files and tier assignments here will be lost.'),
         confirmLabel: t('Leave'),
         destructive: true,
       }).then((ok) => ok && navigate(url.hash.slice(1) || '/'));
@@ -298,7 +298,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           <UnreadFiles files={unread} />
           {startedOver && (
             <p className="text-sm text-muted-foreground">
-              {t('No files chosen. A reload or a new tab starts the import over.')}
+              {t('No files chosen. Files are not kept after a reload.')}
             </p>
           )}
           {tbl.files.length ? (
@@ -338,7 +338,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
           {(reading || tbl.decoding) && (
             <p className="text-sm text-muted-foreground" aria-live="polite">
               {tbl.decoding
-                ? t('Converting {name} to PCM WAV.', { name: tbl.decoding })
+                ? t('Converting {name} to WAV.', { name: tbl.decoding })
                 : t('Reading files…')}
             </p>
           )}
@@ -430,11 +430,11 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
               </span>
               <span className="text-xs text-muted-foreground">
                 {!hasGloss
-                  ? t('Needs a tier set to Glosses')
+                  ? t('Needs a tier assigned to Glosses')
                   : vocab.counts
                     ? vocab.target
                       ? t(
-                          '{n, plural, one {# new entry} other {# new entries}}, {m, plural, one {# morpheme linked to an entry already there} other {# morphemes linked to entries already there}}',
+                          '{n, plural, one {# new entry} other {# new entries}}, {m, plural, one {# morpheme linked to an existing entry} other {# morphemes linked to existing entries}}',
                           { n: vocab.counts.entries, m: vocab.counts.links },
                         )
                       : t('{n, plural, one {# entry} other {# entries}}', {
@@ -445,14 +445,14 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
             </label>
             {vocab.failed && (
               <p className="mt-1 text-sm text-destructive">
-                {t('Could not read “{name}”. The import makes no entries.', {
+                {t('Could not read “{name}”. No entries will be made.', {
                   name: vocab.target.name,
                 })}
               </p>
             )}
             {converting && (
               <p className="mt-2 text-sm text-muted-foreground" data-waits-conversion>
-                {t('Import waits for the recordings to convert.')}
+                {t('Import is off until the recordings are converted.')}
               </p>
             )}
             <div className="mt-3">

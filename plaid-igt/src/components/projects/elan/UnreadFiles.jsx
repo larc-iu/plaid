@@ -33,11 +33,11 @@ export const UnreadFiles = ({ files }) => {
         <Panel
           title={
             other.length > NAMED
-              ? t('Not read: {n, plural, one {# file} other {# files}} ({kinds})', {
+              ? t('{n, plural, one {# file not read} other {# files not read}} ({kinds})', {
                   n: other.length,
                   kinds: kindsOf(other),
                 })
-              : t('Not read: {files}', { files: other.join(', ') })
+              : t('{files} not read', { files: other.join(', ') })
           }
         >
           {/* A whole folder's other files are counted, their names folded. */}
@@ -64,7 +64,7 @@ export const UnreadFiles = ({ files }) => {
         </Panel>
       )}
       {broken.map((f) => (
-        <Panel key={f.name} title={t('Not read: {files}', { files: f.name })}>
+        <Panel key={f.name} title={t('{files} not read', { files: f.name })}>
           <p className="mt-1 text-xs">{tm(f.why)}</p>
         </Panel>
       ))}

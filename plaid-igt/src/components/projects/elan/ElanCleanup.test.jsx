@@ -52,9 +52,9 @@ const link = (name) =>
 const text = () => view.container.textContent;
 
 describe('the finished ELAN import', () => {
-  it('says the entries made with the documents added', async () => {
+  it('says the entries created with the documents added', async () => {
     await show([ASSISTANT], []);
-    expect(text()).toContain('2 documents added, 3 vocabulary entries made.');
+    expect(text()).toContain('2 documents added, 3 vocabulary entries created.');
   });
 
   it('shows what was noticed without Clean up when no assistant is online', async () => {

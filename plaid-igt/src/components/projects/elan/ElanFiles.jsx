@@ -196,7 +196,7 @@ export const ElanFiles = ({
         {need && (
           <span className={need === 'required' ? TONES.error : TONES.muted}>
             {smaller
-              ? t('becomes a {size} MP3', { size: formatBytes(smaller) })
+              ? t('becomes an MP3 of {size}', { size: formatBytes(smaller) })
               : t('becomes an MP3')}
           </span>
         )}
@@ -208,7 +208,7 @@ export const ElanFiles = ({
   // or not other recordings were chosen, so that it never looks attached.
   const missingRow = (eaf, name, at = 0) => (
     <Row key={`missing:${at}:${name}`} nested icon={Film} name={name}>
-      <span className={TONES.muted}>{t('recording not chosen')}</span>
+      <span className={TONES.muted}>{t('recording not added')}</span>
     </Row>
   );
 
@@ -220,11 +220,11 @@ export const ElanFiles = ({
       note={
         mediaFiles?.length
           ? t(
-              '{n, plural, one {# annotation file} other {# annotation files}}, {recordings, plural, one {# recording} other {# recordings}}. Every annotation file becomes one document.',
+              '{n, plural, one {# annotation file} other {# annotation files}}, {recordings, plural, one {# recording} other {# recordings}}. One document per annotation file.',
               { n: eafs.length, recordings: mediaFiles.length },
             )
           : t(
-              '{n, plural, one {# annotation file} other {# annotation files}}. Every annotation file becomes one document.',
+              '{n, plural, one {# annotation file} other {# annotation files}}. One document per annotation file.',
               { n: eafs.length },
             )
       }
@@ -260,11 +260,11 @@ export const ElanFiles = ({
                     {t('{n, plural, one {# tier} other {# tiers}}', { n: eaf.tiers.length })}
                   </span>
                   {!recording && named && !several && (
-                    <span className={TONES.muted}>{t('recording not chosen')}</span>
+                    <span className={TONES.muted}>{t('recording not added')}</span>
                   )}
                   {mixed && (
                     <span className={TONES.muted}>
-                      {t('{n, plural, one {# recording} other {# recordings}}, mixed into one', {
+                      {t('{n, plural, one {# recording} other {# recordings, mixed into one}}', {
                         n: mixed.length,
                       })}
                     </span>
@@ -297,7 +297,7 @@ export const ElanFiles = ({
                 onRemove={editable && onRemoveMedia ? () => onRemoveMedia(file) : null}
               >
                 <span className={TONES.muted}>{formatBytes(file.size)}</span>
-                <span className={TONES.warn}>{t('no annotation file names this file')}</span>
+                <span className={TONES.warn}>{t('no annotation file names this recording')}</span>
               </Row>
             </ul>
           </li>
@@ -352,7 +352,7 @@ export const ElanFiles = ({
           </div>
           {overLimit.length > 0 && (
             <p className="font-medium text-destructive">
-              {t('This server accepts {size}.', { size: formatBytes(maxBytes) })}{' '}
+              {t('Largest file this server accepts: {size}.', { size: formatBytes(maxBytes) })}{' '}
               {overLimit.length === 1
                 ? t('The mix for {name} is {size}.', {
                     name: overLimit[0].doc.name,
@@ -427,7 +427,7 @@ export const ElanFiles = ({
               {required.length > 0 ? (
                 <span className="font-medium text-destructive">
                   {t(
-                    'This server accepts {size}, so {n, plural, one {that recording cannot be uploaded as it is} other {those recordings cannot be uploaded as they are}}.',
+                    '{n, plural, one {# recording is over the upload limit of {size}.} other {# recordings are over the upload limit of {size}.}}',
                     {
                       size: formatBytes(maxBytes, {
                         against: Math.min(...required.map((f) => f.size)),
@@ -452,10 +452,10 @@ export const ElanFiles = ({
                   <AudioLines className="h-4 w-4" />{' '}
                   {toConvert.length === 1
                     ? totalConverted
-                      ? t('Convert to a {size} MP3', { size: formatBytes(totalConverted) })
+                      ? t('Convert to MP3 ({size})', { size: formatBytes(totalConverted) })
                       : t('Convert to MP3')
                     : totalConverted
-                      ? t('Convert {n} to MP3, about {size}', {
+                      ? t('Convert {n} to MP3 (about {size})', {
                           n: toConvert.length,
                           size: formatBytes(totalConverted),
                         })

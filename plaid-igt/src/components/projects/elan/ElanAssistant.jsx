@@ -67,7 +67,7 @@ const settingLine = (x, tier) => {
 
 /**
  * One turn's message, made once from what it applied: a total, "5 tiers
- * set, 1 kept as you set it", its settings under a triangle, one a line,
+ * assigned, 1 kept as you assigned it", its settings under a triangle, one a line,
  * and the assistant's sentence whenever it gave one.
  */
 const TurnMessage = ({ m, labelsOf }) => {
@@ -79,28 +79,30 @@ const TurnMessage = ({ m, labelsOf }) => {
   const label = (key) => labels.get(key) ?? key;
   const total = [
     m.set.length
-      ? t('{n, plural, one {# tier set} other {# tiers set}}', { n: m.set.length })
+      ? t('{n, plural, one {# tier assigned} other {# tiers assigned}}', { n: m.set.length })
       : t('No change'),
     m.kept.length
-      ? t('{n, plural, one {# kept as you set it} other {# kept as you set them}}', {
+      ? t('{n, plural, one {# kept as you assigned it} other {# kept as you assigned them}}', {
           n: m.kept.length,
         })
       : null,
-    m.noChoice.length ? t('{n} could not be set', { n: m.noChoice.length }) : null,
+    m.noChoice.length
+      ? t('{n, plural, one {# not assigned} other {# not assigned}}', { n: m.noChoice.length })
+      : null,
   ]
     .filter(Boolean)
     .join(', ');
   const detail = [
     ...m.set.map((x) => settingLine(x, label(x.key))),
-    ...m.kept.map((key) => t('{tier}: kept as you set it', { tier: label(key) })),
+    ...m.kept.map((key) => t('{tier}: kept as you assigned it', { tier: label(key) })),
     ...m.noChoice.map((y) =>
       y.taken
-        ? t('{tier}: {other} is already {choice}, not set', {
+        ? t('{tier}: not assigned, {other} is already assigned to {choice}', {
             tier: label(y.key),
             other: label(y.taken),
             choice: becomesLabel(y.becomes),
           })
-        : t('{tier}: the choice “{gave}” does not exist, not set', {
+        : t('{tier}: not assigned, “{gave}” is not in the menu', {
             tier: label(y.key),
             gave: y.gave,
           }),
@@ -175,7 +177,7 @@ const NoAnswerLine = ({ m, helper, last }) => (
   <div className="flex flex-col gap-1.5 text-sm text-muted-foreground" data-chat-entry>
     <p>
       {m.by === 'stopped'
-        ? t('Stopped. Nothing set.')
+        ? t('Stopped. Nothing assigned.')
         : WHY[m.why]
           ? t('No answer ({why}).', { why: WHY[m.why]() })
           : t('No answer.')}

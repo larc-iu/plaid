@@ -130,7 +130,7 @@ test('browser Back from the table goes to the Files step with the files kept, an
   await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
   await expect(page.getByText('fourth.eaf')).toBeVisible();
   await page.goForward();
-  await expect(page.getByRole('region', { name: 'In ELAN', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Tiers', exact: true })).toBeVisible();
   await expect(becomes(page, 'ft')).toBeVisible();
   // The name box shows a whole name: it is as wide as what it holds.
   const box = fieldName(page, 'ft');

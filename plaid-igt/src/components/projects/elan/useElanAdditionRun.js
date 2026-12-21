@@ -150,7 +150,7 @@ export function useElanAdditionRun({ client, projectId, project, onProject, limi
         setFinished({ mapping, sources: [...before, ...landed.map((x) => x.source)] });
       }
       setStatus('idle');
-      if (!(e instanceof ImportCancelled)) notifyError(humanizeError(e), t('Failed to import'));
+      if (!(e instanceof ImportCancelled)) notifyError(humanizeError(e), t('Import failed'));
       return;
     }
     setResults(res);
@@ -158,7 +158,7 @@ export function useElanAdditionRun({ client, projectId, project, onProject, limi
     if (res.failures.length) {
       // A recording not added: the documents went in, not all of it.
       notifyError(
-        t('Imported with {n, plural, one {# failure} other {# failures}}.', {
+        t('{n, plural, one {# recording not added.} other {# recordings not added.}}', {
           n: res.failures.length,
         }),
         t('Import finished'),

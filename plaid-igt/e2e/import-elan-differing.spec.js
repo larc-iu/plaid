@@ -339,8 +339,8 @@ test('a setting made in one tab shows in every tab, in the counts and in each In
   await expect(structureTab(page, 2)).toHaveAttribute('aria-selected', 'false');
   await expect(phrase(one)).toHaveValue('sentences');
   // Both are "w under Phrase" on screen: a tab shows one of them.
-  const words = one.getByLabel('w under Phrase becomes', { exact: true });
-  const free = three.getByLabel('w under Phrase becomes', { exact: true });
+  const words = one.getByLabel('Destination for w under Phrase', { exact: true });
+  const free = three.getByLabel('Destination for w under Phrase', { exact: true });
   await expect(words).toHaveValue('');
   await words.selectOption('words');
   await expect(structureTab(page, 1)).toContainText('Done');
@@ -372,13 +372,13 @@ test('In Plaid folds to its title line and opens again', async ({ page }) => {
   await toTable(page, ['Phrase'], { w: 'words' });
   const plaid = page.locator('[data-structure="1"]');
   const open = await plaid.boundingBox();
-  await page.getByRole('button', { name: 'Fold In Plaid' }).click();
+  await page.getByRole('button', { name: 'Hide preview' }).click();
   expect((await plaid.boundingBox()).height).toBeLessThan(open.height);
-  await expect(page.getByRole('button', { name: 'Unfold In Plaid' })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: 'Show preview' })).toHaveAttribute(
     'aria-expanded',
     'false',
   );
-  await page.getByRole('button', { name: 'Unfold In Plaid' }).click();
+  await page.getByRole('button', { name: 'Show preview' }).click();
   await expect(
     plaid.getByRole('region', { name: 'In Plaid' }).getByText('amigos', { exact: true }),
   ).toBeVisible();

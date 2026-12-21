@@ -176,7 +176,7 @@ const importButton = () =>
     b.textContent.trim().startsWith('Import '),
   );
 const marked = () =>
-  [...view.container.querySelectorAll('[aria-label="Set by assistant"]')].map(
+  [...view.container.querySelectorAll('[aria-label="Assigned by assistant"]')].map(
     (m) => m.closest('[data-row-key]').dataset.rowName,
   );
 const onSelect = (el, value) =>
@@ -236,7 +236,7 @@ describe('the ELAN import', () => {
       ]),
     );
     // Each menu named by its tier's name, never the key.
-    expect(becomes('wd').getAttribute('aria-label')).toBe('wd becomes');
+    expect(becomes('wd').getAttribute('aria-label')).toBe('Destination for wd');
     for (const tier of ['utt', 'ge', 'ft']) {
       const options = [...becomes(tier).options].filter((o) => o.value !== '');
       expect(options).toHaveLength(12);
@@ -266,8 +266,8 @@ describe('the ELAN import', () => {
     expect(
       [...becomes('ft').options].filter((o) => !o.closest('optgroup')).map((o) => o.value),
     ).toEqual(['out']);
-    // Left, In ELAN over In Plaid. Right, the Import card.
-    const inElan = view.container.querySelector('section[aria-label="In ELAN"]');
+    // Left, the tiers over In Plaid. Right, the Import card.
+    const inElan = view.container.querySelector('section[aria-label="Tiers"]');
     const card = view.container.querySelector('#import-card');
     expect(!!(inElan.compareDocumentPosition(preview()) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(
       true,
@@ -344,14 +344,14 @@ describe('the ELAN import', () => {
     await onSelect(becomes('ge'), 'glosses');
     const option = (tier, value) => becomes(tier).querySelector(`option[value="${value}"]`);
     expect(option('ft', 'glosses').disabled).toBe(true);
-    expect(option('ft', 'glosses').title).toBe('ge is already Glosses');
+    expect(option('ft', 'glosses').title).toBe('ge is already assigned to Glosses');
     expect(option('ge', 'glosses').disabled).toBe(false);
     expect(option('ft', 'morphType').disabled).toBe(false);
     expect(option('ft', 'onWord').disabled).toBe(false);
     const why = view.container.querySelector(
       `#${CSS.escape(becomes('ft').getAttribute('aria-describedby'))}`,
     );
-    expect(why.textContent).toBe('ge is already Glosses.');
+    expect(why.textContent).toBe('ge is already assigned to Glosses.');
     expect(rowOf('ge').querySelector('[data-closed-why]')).toBeNull();
     await onSelect(becomes('ge'), 'onMorpheme');
     expect(option('ft', 'glosses').disabled).toBe(false);
@@ -386,9 +386,7 @@ describe('the ELAN import', () => {
       [...view.container.querySelectorAll('select[data-becomes]')].filter((s) => s.value === '');
     // No tier is Sentences yet: the button is off, and the line beside it says why.
     expect(foot().disabled).toBe(true);
-    expect(hint().textContent).toBe(
-      'Each tier left may be the sentences: set one to Sentences first.',
-    );
+    expect(hint().textContent).toBe('Assign a tier to Sentences first.');
     await onSelect(becomes('utt'), 'sentences');
     expect(hint()).toBeNull();
     expect(unset().length).toBeGreaterThan(0);
@@ -533,8 +531,8 @@ describe('the ELAN import', () => {
     await click(importButton());
     expect(plans).toHaveLength(1);
     expect(plans[0].done).toEqual([]);
-    expect(text()).toContain('Failed to import');
-    expect(text()).toContain('No document written.');
+    expect(text()).toContain('Import failed');
+    expect(text()).toContain('No document imported.');
   });
 
   it('folds the changes on import', async () => {
@@ -580,13 +578,13 @@ describe('the ELAN import with an assistant', () => {
     expect(marked()).toEqual(expect.arrayContaining(['utt', 'wd', 'mb']));
     const entries = view.container.querySelectorAll('[data-chat-entry]');
     expect(entries).toHaveLength(1);
-    expect(entries[0].textContent).toContain('3 tiers set');
+    expect(entries[0].textContent).toContain('3 tiers assigned');
     // A person's change takes the mark away.
     await onSelect(becomes('wd'), 'out');
     expect(marked()).not.toContain('wd');
   });
 
-  it('never changes a row a person set, and counts it kept as you set it', async () => {
+  it('never changes a row a person set, and counts it kept as you assigned it', async () => {
     services.list = [ASSISTANT];
     await open(undefined, { pick: {} });
     await wait(() => !!becomes('utt'));
@@ -606,9 +604,9 @@ describe('the ELAN import with an assistant', () => {
       await settle();
     });
     await press('Send');
-    await wait(() => text().includes('kept as you set'));
+    await wait(() => text().includes('kept as you assigned'));
     expect(becomes('ft').value).toBe('out');
-    expect(text()).toContain('kept as you set');
+    expect(text()).toContain('kept as you assigned');
   });
 
   it('shows the answer to a reply that sets nothing, and no stray number (RP38 M5)', async () => {
@@ -674,7 +672,7 @@ describe('the ELAN import with an assistant', () => {
         held.resolve({ kind: 'filled', answer: JSON.stringify(SPINE_ANSWER(held.data)) });
         await settle();
       });
-      await wait(() => requests.held.length > 0 || text().includes('kept as you set'));
+      await wait(() => requests.held.length > 0 || text().includes('kept as you assigned'));
       while (requests.held.length) {
         const again = requests.held.shift();
         await view.step(async () => {
@@ -715,12 +713,12 @@ describe('the ELAN import with an assistant', () => {
     await wait(() => !!becomes('utt'));
     expect(becomes('utt').value).toBe('');
     expect(marked()).toEqual([]);
-    expect(text()).toContain('Stopped. Nothing set.');
+    expect(text()).toContain('Stopped. Nothing assigned.');
   });
 
   it('reads the first of two files of one name in an upload and says why the other is not read (L4)', async () => {
     await open([new File([eaf()], 'a.eaf'), new File([eaf()], 'a.eaf')], { atFiles: true });
-    expect(text()).toContain('Another file of this name is in the upload.');
+    expect(text()).toContain('Another file has this name.');
     await press('Next');
     await wait(() => !!becomes('utt'));
     for (const [tier, value] of Object.entries(SPINE)) await onSelect(becomes(tier), value);

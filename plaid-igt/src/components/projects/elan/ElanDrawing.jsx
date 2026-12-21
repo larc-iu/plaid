@@ -11,12 +11,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
-import { msg, t } from '@ui/lib/i18n.js';
-import { BECOMES, tierKey, tierKeys, tierName } from '@/import/elan/settings';
+import { t } from '@ui/lib/i18n.js';
+import { BECOMES, KIND, tierKey, tierKeys, tierName } from '@/import/elan/settings';
 import { LOST } from '@/import/elan/outcomes';
 import { byCodePoint } from '@/view/order';
 import { becomesLabel, fieldsFor } from './becomesLabels.js';
 import { SettingControl, SettingLine } from './ElanSetting.jsx';
+import { notImportedReason } from './importSentences.js';
+import { useHostWords } from './hostWords.js';
 import { startsRightToLeft, timeLayout } from './timeLayout.js';
 
 // Whether a tier, by its key, has a value with text in `files`.
@@ -46,18 +48,6 @@ const measurer = (font) => {
   if (!ctx) return (text) => [...text].length * 0.6 * BOX_EM_PX;
   ctx.font = font;
   return (text) => ctx.measureText(text).width;
-};
-
-// Why a value is not imported, in its tooltip (outcomes.js REASONS).
-const WHY = {
-  notChosen: msg('unassigned'),
-  leftOut: msg('left out'),
-  empty: msg('empty'),
-  noUnit: msg('in no sentence, word or morpheme'),
-  over: msg('over two sentences, words or morphemes'),
-  otherSpeaker: msg('only on another speaker’s sentences'),
-  tooLong: msg('too long for a field'),
-  sameAsWord: msg('the same as its word'),
 };
 
 const GRID = 'grid grid-cols-[var(--names)_minmax(var(--track),1fr)_17rem]';
@@ -134,6 +124,7 @@ export const ElanDrawing = ({
   onIndex,
 }) => {
   const [unfolded, setUnfolded] = useState(false);
+  const words = useHostWords();
   const foldedKey = (key) => !chosen.has(key) && settings.get(key)?.becomes === BECOMES.OUT;
   const [font, setFont] = useState(null);
   const probe = useRef(null);
@@ -153,7 +144,7 @@ export const ElanDrawing = ({
   );
   const reasons = [
     folded.some((key) => !hasText(files, key)) ? t('empty') : null,
-    folded.some((key) => hasText(files, key)) ? t('under a tier left out') : null,
+    folded.some((key) => hasText(files, key)) ? t('parent tier left out') : null,
   ].filter(Boolean);
   // The first line of each tier key holds its setting.
   const first = new Set();
@@ -205,7 +196,7 @@ export const ElanDrawing = ({
             variant="outline"
             size="icon"
             className="h-6 w-6"
-            aria-label={t('Previous sentence')}
+            aria-label={t('Show previous sentence')}
             disabled={index <= 0}
             onClick={() => onIndex(index - 1)}
           >
@@ -216,7 +207,7 @@ export const ElanDrawing = ({
             variant="outline"
             size="icon"
             className="h-6 w-6"
-            aria-label={t('Next sentence')}
+            aria-label={t('Show next sentence')}
             disabled={index >= sentences.length - 1}
             onClick={() => onIndex(index + 1)}
           >
@@ -269,8 +260,12 @@ export const ElanDrawing = ({
                     const [from, to] = layout?.at.get(a.id) ?? [a.from, a.to];
                     const o = outcomes.get(a.id);
                     const out = o && !o.to && o.why !== 'empty' && o.why !== 'sameAsWord';
+                    // The reason by the level the tier's setting needs.
                     const title = out
-                      ? t('{value}: not imported, {why}', { value: a.value, why: t(WHY[o.why]) })
+                      ? t(words.value, {
+                          value: a.value,
+                          why: notImportedReason(o.why, KIND[s?.becomes]?.needs),
+                        })
                       : a.value;
                     return (
                       <span

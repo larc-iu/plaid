@@ -117,7 +117,7 @@ export const ElanStructure = ({
           <button
             type="button"
             aria-expanded={plaidOpen}
-            aria-label={plaidOpen ? t('Fold In Plaid') : t('Unfold In Plaid')}
+            aria-label={plaidOpen ? t('Hide preview') : t('Show preview')}
             className="shrink-0 rounded text-muted-foreground hover:text-foreground"
             onClick={() => setPlaidOpen((o) => !o)}
           >

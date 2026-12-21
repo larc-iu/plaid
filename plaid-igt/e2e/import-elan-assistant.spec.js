@@ -175,14 +175,14 @@ test('the assistant sets the rows not chosen, one chat entry a reply, and a repl
       timeout: 60_000,
     });
     await expect(chat.locator('[data-chat-entry]')).toHaveCount(1);
-    await chat.getByText('3 tiers set.').click();
+    await chat.getByText('3 tiers assigned.').click();
     await expect(chat.getByText('tx → Sentences', { exact: true })).toBeVisible();
     // A tier is its name on screen, never its path or ELAN type.
     await expect(chat.getByText('wd → Words', { exact: true })).toBeVisible();
     await expect(chat.getByText('ft → Leave out', { exact: true })).toBeVisible();
     await expect(becomes(page, 'ft')).toHaveValue('out');
     await expect(becomes(page, 'ft')).toBeEnabled();
-    await expect(page.getByRole('img', { name: 'Set by assistant' })).toHaveCount(3);
+    await expect(page.getByRole('img', { name: 'Assigned by assistant' })).toHaveCount(3);
     const preview = page.getByRole('region', { name: 'In Plaid' });
     await expect(preview.getByText('amigos', { exact: true })).toBeVisible();
     await expect(preview.getByText('hi friends')).toHaveCount(0);
@@ -199,7 +199,7 @@ test('the assistant sets the rows not chosen, one chat entry a reply, and a repl
     // The entry never redraws: changed by the person afterwards, it still
     // says what the reply set.
     await becomes(page, 'ft').selectOption('out');
-    await expect(chat.locator('[data-chat-entry]').last()).toContainText('1 tier set.');
+    await expect(chat.locator('[data-chat-entry]').last()).toContainText('1 tier assigned.');
     await becomes(page, 'ft').selectOption('onSentence');
     await fieldName(page, 'ft').fill('Translation');
 
@@ -240,7 +240,7 @@ test('the assistant reads two files in one request, and a reply never changes a 
     ]);
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     const chat = page.getByRole('region', { name: 'Assistant' });
-    await expect(chat.getByText('4 tiers set.')).toBeVisible({ timeout: 60_000 });
+    await expect(chat.getByText('4 tiers assigned.')).toBeVisible({ timeout: 60_000 });
     expect(service.asked()).toHaveLength(1);
     await expect(page.getByRole('button', { name: 'Import 2 documents' })).toBeEnabled();
     await shoot(page, 'after-read');
@@ -251,7 +251,7 @@ test('the assistant reads two files in one request, and a reply never changes a 
     // The tiers marked in the structure shown, and in the other.
     const marked = () =>
       page
-        .getByRole('img', { name: 'Set by assistant' })
+        .getByRole('img', { name: 'Assigned by assistant' })
         .evaluateAll(
           (els) => new Set(els.map((el) => el.closest('[data-row-key]').dataset.rowKey)).size,
         );
@@ -261,7 +261,7 @@ test('the assistant reads two files in one request, and a reply never changes a 
     await toStructure(page, 2);
     await chat.getByLabel('Reply').fill('Keep free too');
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(chat.getByText('No change, 1 kept as you set it.')).toBeVisible({
+    await expect(chat.getByText('No change, 1 kept as you assigned it.')).toBeVisible({
       timeout: 60_000,
     });
     await expect(chat.getByLabel('Reply')).toBeEnabled();
@@ -305,7 +305,7 @@ test('what the assistant noticed is offered for cleanup, the Assistant tab openi
     await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?tab=assistant`));
     const box = page.getByRole('textbox').last();
     await expect(box).toHaveValue(
-      'Help me clean up “pauses”, a document just imported from ELAN.\nWhat looks odd:\n- Pause marks stand as words: “<p:>”',
+      'Help me clean up “pauses”, a document I just imported.\nPossible problems:\n- Pause marks stand as words: “<p:>”',
       { timeout: 30_000 },
     );
     expect(service.asked()).toHaveLength(1);
@@ -350,7 +350,7 @@ test('an assistant that comes online after Next reads in the chat, and keeps a t
     await chooseFiles(page, [{ name: 'story.eaf', mimeType: 'text/xml', buffer: eaf() }]);
     await expect(page.getByText('No assistant on this project yet.')).toBeVisible();
     await page.getByRole('button', { name: 'Next', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'In ELAN', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Tiers', exact: true })).toBeVisible();
     await becomes(page, 'wd').selectOption('out');
     service = await startIgtAssistant({
       token: readToken().token,
@@ -368,7 +368,7 @@ test('an assistant that comes online after Next reads in the chat, and keeps a t
       ],
     });
     const chat = page.getByRole('region', { name: 'Assistant' });
-    await expect(chat.getByText('2 tiers set, 1 kept as you set it.')).toBeVisible({
+    await expect(chat.getByText('2 tiers assigned, 1 kept as you assigned it.')).toBeVisible({
       timeout: 120_000,
     });
     await expect(

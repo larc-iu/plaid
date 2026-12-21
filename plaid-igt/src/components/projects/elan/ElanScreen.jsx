@@ -1,5 +1,5 @@
 // The screen of the ELAN, TextGrid and subtitle import once the files are
-// read, with no server behind it: on the left In ELAN, one tab for each
+// read, with no server behind it: on the left the tiers, one tab for each
 // structure of tiers in the upload, gone through one by one, each holding
 // the structure's drawing with each tier's setting at the end of its line,
 // In Plaid under it (ElanStructure), and the foot button. On the right a
@@ -9,7 +9,8 @@
 // Two shells mount it. The app's (ElanImport.jsx) adds the project, the
 // assistant, the recordings, the vocabulary and the import run. The
 // converter's page (src/convertPage/) adds the output format, Convert and
-// the download. Nothing here reads a project, a client or a server: every
+// the download. Each host passes its words for what it does with the files
+// (hostWords.js). Nothing here reads a project, a client or a server: every
 // number comes from the outcomes of `tbl` (useElanImport).
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -31,36 +32,42 @@ import { annotationOf, sentenceTiersOf } from './drawnFile.js';
 import { tierLabels } from './tierLabels.js';
 import { ChangesOnImport } from './ElanChanges.jsx';
 import { CARD } from './screenState.js';
+import { HostWords, IMPORT_WORDS, useHostWords } from './hostWords.js';
 
 /** The keys of structure `st` with no setting in `settings`. */
 const unsetKeys = (st, settings) =>
   new Set(st.files.flatMap((f) => [...tierKeys(f).values()].filter((k) => !settings.has(k))));
 
 /** More information: each setting of the menu, by its heading, with one line. */
-const ChoicesHelp = () => (
-  <details className="-mt-2 text-xs" data-choices-help>
-    <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">
-      {t('More information')}
-    </summary>
-    <div className="mt-2 flex flex-col gap-2 rounded-md border bg-muted/30 px-3 py-2">
-      {[...BECOMES_GROUPS.map((g) => [t(g.label), g.choices]), [null, [BECOMES.OUT]]].map(
-        ([heading, choices]) => (
-          <section key={heading ?? 'out'} aria-label={heading ?? undefined}>
-            {heading && <h3 className="mb-0.5 font-semibold">{heading}</h3>}
-            <dl className="grid grid-cols-[minmax(8rem,max-content)_1fr] gap-x-3 gap-y-0.5">
-              {choices.map((b) => (
-                <div key={b} className="contents" data-choice-help={b}>
-                  <dt className="font-medium">{becomesLabel(b)}</dt>
-                  <dd className="text-muted-foreground">{becomesHelp(b)}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        ),
-      )}
-    </div>
-  </details>
-);
+const ChoicesHelp = () => {
+  const words = useHostWords();
+  return (
+    <details className="-mt-2 text-xs" data-choices-help>
+      <summary className="w-fit cursor-pointer text-muted-foreground hover:text-foreground">
+        {t('More information')}
+      </summary>
+      <div className="mt-2 flex flex-col gap-2 rounded-md border bg-muted/30 px-3 py-2">
+        {[...BECOMES_GROUPS.map((g) => [t(g.label), g.choices]), [null, [BECOMES.OUT]]].map(
+          ([heading, choices]) => (
+            <section key={heading ?? 'out'} aria-label={heading ?? undefined}>
+              {heading && <h3 className="mb-0.5 font-semibold">{heading}</h3>}
+              <dl className="grid grid-cols-[minmax(8rem,max-content)_1fr] gap-x-3 gap-y-0.5">
+                {choices.map((b) => (
+                  <div key={b} className="contents" data-choice-help={b}>
+                    <dt className="font-medium">{becomesLabel(b)}</dt>
+                    <dd className="text-muted-foreground">
+                      {b === BECOMES.OUT ? t(words.leaveOutHelp) : becomesHelp(b)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ),
+        )}
+      </div>
+    </details>
+  );
+};
 
 const NO_VIEW = Object.freeze({ file: null, index: null, mark: null });
 
@@ -77,6 +84,8 @@ const NO_VIEW = Object.freeze({ file: null, index: null, mark: null });
  * @param chat  a function of the labels of a list of tier keys giving the
  *   chat's card content, or null for no chat
  * @param action  what the action card holds under its counts
+ * @param words  the host's words (hostWords.js): IMPORT_WORDS in the app,
+ *   CONVERT_WORDS on the converter's page
  */
 export const ElanScreen = ({
   tbl,
@@ -88,6 +97,7 @@ export const ElanScreen = ({
   changes,
   chat = null,
   action = null,
+  words = IMPORT_WORDS,
 }) => {
   const tableRef = useRef(null);
   const location = useLocation();
@@ -248,7 +258,7 @@ export const ElanScreen = ({
         <div className="flex flex-wrap items-baseline justify-end gap-x-3 gap-y-2">
           {editable && !tbl.hasSentences && (
             <span className="text-xs text-muted-foreground" data-leave-out-hint>
-              {t('Each tier left may be the sentences: set one to Sentences first.')}
+              {t('Assign a tier to Sentences first.')}
             </span>
           )}
           <Button
@@ -291,115 +301,117 @@ export const ElanScreen = ({
     );
   };
   return (
-    // Left, In ELAN over In Plaid. Right, the chat and the action card. One
+    // Left, the tiers over In Plaid. Right, the chat and the action card. One
     // column below lg.
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
-      <div className="flex min-w-0 flex-col gap-4">
-        <fieldset disabled={!editable} className="contents">
-          <section
-            ref={tableRef}
-            tabIndex={-1}
-            className="flex min-w-0 flex-col gap-4 outline-none"
-            aria-label={t('In ELAN')}
-          >
-            <p className="text-xs text-muted-foreground">
-              {structures.length > 1
-                ? t(
-                    'Files have been grouped by tier pattern. Review each tier pattern and assign every tier to a destination in Plaid.',
-                  )
-                : t('Assign every tier to a destination in Plaid.')}
-            </p>
-            <ChoicesHelp />
-            {structures.length > 1 ? (
-              <Tabs value={tab} onValueChange={setTab}>
-                <TabsList aria-label={t('Patterns')}>
-                  {structures.map((st, i) => (
-                    <TabsTrigger
-                      key={st.key}
-                      value={numbers[i]}
-                      to={links ? tabHref(location.pathname, numbers[i]) : undefined}
-                      data-left={left[i]}
-                    >
-                      {t('Pattern {i}', { i: i + 1 })}
-                      <span className="text-xs tabular-nums text-muted-foreground">
-                        {t('{n, plural, one {# file} other {# files}}', { n: st.files.length })}
-                      </span>
-                      {left[i] ? (
+    <HostWords.Provider value={words}>
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <fieldset disabled={!editable} className="contents">
+            <section
+              ref={tableRef}
+              tabIndex={-1}
+              className="flex min-w-0 flex-col gap-4 outline-none"
+              aria-label={t('Tiers')}
+            >
+              <p className="text-xs text-muted-foreground">
+                {structures.length > 1
+                  ? t(
+                      'Files have been grouped by tier pattern. Review each tier pattern and assign every tier to a destination in Plaid.',
+                    )
+                  : t('Assign every tier to a destination in Plaid.')}
+              </p>
+              <ChoicesHelp />
+              {structures.length > 1 ? (
+                <Tabs value={tab} onValueChange={setTab}>
+                  <TabsList aria-label={t('Patterns')}>
+                    {structures.map((st, i) => (
+                      <TabsTrigger
+                        key={st.key}
+                        value={numbers[i]}
+                        to={links ? tabHref(location.pathname, numbers[i]) : undefined}
+                        data-left={left[i]}
+                      >
+                        {t('Pattern {i}', { i: i + 1 })}
                         <span className="text-xs tabular-nums text-muted-foreground">
-                          {t('{n} unassigned', { n: left[i] })}
+                          {t('{n, plural, one {# file} other {# files}}', { n: st.files.length })}
                         </span>
-                      ) : (
-                        <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
-                          <Check className="h-3.5 w-3.5" aria-hidden />
-                          {t('Done')}
-                        </span>
-                      )}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-                <TabsContent value={tab} className="mt-3 flex flex-col gap-3">
-                  {structureView(shown)}
-                  {foot(shown)}
-                </TabsContent>
-              </Tabs>
-            ) : (
-              structures.length > 0 && (
-                <>
-                  {structureView(0)}
-                  {foot(0)}
-                </>
-              )
-            )}
-          </section>
-        </fieldset>
-      </div>
-      <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-[4.5rem] lg:self-start">
-        {chat && <section className={CARD}>{chat(labelsOf)}</section>}
-        <fieldset disabled={frozen} className="contents">
-          <section className={CARD} aria-labelledby="import-card">
-            <h2 id="import-card" className={TYPE.card}>
-              {title}
-            </h2>
-            <p className="text-sm text-muted-foreground" aria-busy={tbl.building || undefined}>
-              {tbl.building && (
-                <span className="me-1.5 inline-flex items-center gap-1" data-building>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                  {t('Working out the import')}
-                </span>
+                        {left[i] ? (
+                          <span className="text-xs tabular-nums text-muted-foreground">
+                            {t('{n} unassigned', { n: left[i] })}
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
+                            <Check className="h-3.5 w-3.5" aria-hidden />
+                            {t('Done')}
+                          </span>
+                        )}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                  <TabsContent value={tab} className="mt-3 flex flex-col gap-3">
+                    {structureView(shown)}
+                    {foot(shown)}
+                  </TabsContent>
+                </Tabs>
+              ) : (
+                structures.length > 0 && (
+                  <>
+                    {structureView(0)}
+                    {foot(0)}
+                  </>
+                )
               )}
-              <span className={cn(tbl.building && 'opacity-50')}>{elanCounts(tbl.build)}</span>
-            </p>
-            {tbl.unchosen.length > 0 && (
-              <p className="mt-2 text-sm">
-                <button
-                  type="button"
-                  className="underline underline-offset-2 hover:text-foreground"
-                  onClick={toFirstUnchosen}
-                >
-                  {t('{n, plural, one {# tier unassigned} other {# tiers unassigned}}', {
-                    n: tbl.unchosen.length,
-                  })}
-                </button>
-              </p>
-            )}
-            {tbl.withoutSentences.length > 0 && (
-              <p className="mt-2 text-sm" data-without-sentences>
-                {t(
-                  '{n, plural, one {No tier set to Sentences in {files}.} other {No tier set to Sentences in # files: {files}.}}',
-                  { n: tbl.withoutSentences.length, files: namedFiles(tbl.withoutSentences) },
+            </section>
+          </fieldset>
+        </div>
+        <aside className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-[4.5rem] lg:self-start">
+          {chat && <section className={CARD}>{chat(labelsOf)}</section>}
+          <fieldset disabled={frozen} className="contents">
+            <section className={CARD} aria-labelledby="import-card">
+              <h2 id="import-card" className={TYPE.card}>
+                {title}
+              </h2>
+              <p className="text-sm text-muted-foreground" aria-busy={tbl.building || undefined}>
+                {tbl.building && (
+                  <span className="me-1.5 inline-flex items-center gap-1" data-building>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                    {t('Updating')}
+                  </span>
                 )}
+                <span className={cn(tbl.building && 'opacity-50')}>{elanCounts(tbl.build)}</span>
               </p>
-            )}
-            {broken && (
-              <p className="mt-2 text-sm text-destructive">
-                {t('The import cannot be worked out for these files. Nothing can be imported.')}
-              </p>
-            )}
-            <ChangesOnImport changes={changes} className="mt-3" />
-            {action}
-          </section>
-        </fieldset>
-      </aside>
-    </div>
+              {tbl.unchosen.length > 0 && (
+                <p className="mt-2 text-sm">
+                  <button
+                    type="button"
+                    className="underline underline-offset-2 hover:text-foreground"
+                    onClick={toFirstUnchosen}
+                  >
+                    {t('{n, plural, one {# tier unassigned} other {# tiers unassigned}}', {
+                      n: tbl.unchosen.length,
+                    })}
+                  </button>
+                </p>
+              )}
+              {tbl.withoutSentences.length > 0 && (
+                <p className="mt-2 text-sm" data-without-sentences>
+                  {t(
+                    '{n, plural, one {No tier is assigned to Sentences in {files}.} other {No tier is assigned to Sentences in # files: {files}.}}',
+                    { n: tbl.withoutSentences.length, files: namedFiles(tbl.withoutSentences) },
+                  )}
+                </p>
+              )}
+              {broken && (
+                <p className="mt-2 text-sm text-destructive">
+                  {t('Plaid could not prepare these files.')}
+                </p>
+              )}
+              <ChangesOnImport changes={changes} className="mt-3" />
+              {action}
+            </section>
+          </fieldset>
+        </aside>
+      </div>
+    </HostWords.Provider>
   );
 };

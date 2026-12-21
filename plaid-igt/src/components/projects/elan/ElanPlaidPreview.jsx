@@ -13,6 +13,7 @@ import { t } from '@ui/lib/i18n.js';
 import { glossSmallCaps } from '@ui/domain/glossCase.js';
 import { previewSentence } from '@/import/elan/preview.js';
 import { startsRightToLeft } from './timeLayout.js';
+import { useHostWords } from './hostWords.js';
 
 // The lines under a word, top to bottom, by what each line is of.
 const LINE_ORDER = ['orthography', 'morphemes', 'morpheme', 'word'];
@@ -38,32 +39,33 @@ const Gloss = ({ value }) =>
   );
 
 /** The card's caption, with what the preview is behind an info icon. */
-export const PlaidHeading = () => (
-  <span className="flex items-center gap-1">
-    <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-      {t('In Plaid')}
-    </h2>
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-7 w-7 p-0"
-          aria-label={t('About the preview')}
-          title={t('About the preview')}
-        >
-          <Info className="h-4 w-4" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 text-sm">
-        {t(
-          'The same stretch of the file as Plaid will show it with these settings. Nothing is imported before Import.',
-        )}
-      </PopoverContent>
-    </Popover>
-  </span>
-);
+export const PlaidHeading = () => {
+  const words = useHostWords();
+  return (
+    <span className="flex items-center gap-1">
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        {t('In Plaid')}
+      </h2>
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 w-7 p-0"
+            aria-label={t('About the preview')}
+            title={t('About the preview')}
+          >
+            <Info className="h-4 w-4" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-72 text-sm">
+          {t(words.previewHelp)}
+        </PopoverContent>
+      </Popover>
+    </span>
+  );
+};
 
 /**
  * @param doc  the built document of the file shown, or null
@@ -88,6 +90,7 @@ export const ElanPlaidPreview = ({
   notChosen = [],
   docFields = [],
 }) => {
+  const words = useHostWords();
   const shown = doc && index >= 0 ? previewSentence(doc, index) : null;
   // Fields of the document, the same for every sentence (rule O): each value
   // on a line of its own, as imported.
@@ -131,11 +134,11 @@ export const ElanPlaidPreview = ({
         <p className="text-sm text-muted-foreground">
           {!doc
             ? notChosen.length
-              ? t('No tier set to Sentences yet.')
-              : t('Nothing to show.')
+              ? t('Assign a tier to Sentences.')
+              : t('No sentence to show.')
             : doc.sentences?.length
-              ? t('Not imported.')
-              : t('No sentences: the document is imported empty.')}
+              ? t(words.sentenceOut)
+              : t(words.noSentences)}
         </p>
         {onDocument}
         {open}

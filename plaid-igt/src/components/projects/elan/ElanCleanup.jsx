@@ -50,14 +50,14 @@ function firstMessage(noticed, documents) {
         })
       : quoted.join(', ');
   const head = t(
-    '{n, plural, one {Help me clean up {documents}, a document just imported from ELAN.} other {Help me clean up {documents}, documents just imported from ELAN.}}',
+    '{n, plural, one {Help me clean up {documents}, a document I just imported.} other {Help me clean up {documents}, documents I just imported.}}',
     { n: documents.length, documents: names },
   );
   const lines = noticed.flatMap((x) => [
     ...(x.files ? [filesText(x.files)] : []),
     ...x.noticed.map((y) => `- ${line(y)}`),
   ]);
-  return [head, t('What looks odd:'), ...lines].join('\n');
+  return [head, t('Possible problems:'), ...lines].join('\n');
 }
 
 /**

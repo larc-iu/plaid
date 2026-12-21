@@ -1,5 +1,5 @@
 // The sentences that say what an import does with a tier's values: why
-// some are not imported, which were joined, which sentences were made from
+// some are not imported, which are joined, which sentences are rebuilt from
 // their words. One place for them, so a tier's line (ElanSetting.jsx) and
 // Changes on import (ElanChanges.jsx) say the same facts in the same words.
 // Each is a full sentence with no final stop, its count first.
@@ -8,8 +8,8 @@ import { msg, t } from '@ui/lib/i18n.js';
 import { METADATA_STRING_LENGTH } from '@/import/elan/changes';
 
 // By the reason (outcomes.js REASONS) and the level of the unit the value
-// needed, `any` where the level is not one (Changes on import sums tiers
-// of every level).
+// needed. Changes on import says each level on a line of its own
+// (screenState.js useImportChanges), so the level is always known.
 const REASON = {
   noUnit: {
     sentence: msg(
@@ -20,9 +20,6 @@ const REASON = {
     ),
     morpheme: msg(
       '{n, plural, one {# value is not inside any morpheme} other {# values are not inside any morpheme}}',
-    ),
-    any: msg(
-      '{n, plural, one {# value is not inside any sentence, word or morpheme} other {# values are not inside any sentence, word or morpheme}}',
     ),
   },
   over: {
@@ -35,9 +32,6 @@ const REASON = {
     morpheme: msg(
       '{n, plural, one {# value spans more than one morpheme} other {# values span more than one morpheme}}',
     ),
-    any: msg(
-      '{n, plural, one {# value spans more than one sentence, word or morpheme} other {# values span more than one sentence, word or morpheme}}',
-    ),
   },
   otherSpeaker: {
     sentence: msg(
@@ -49,17 +43,14 @@ const REASON = {
     morpheme: msg(
       '{n, plural, one {# value is inside another speaker’s morpheme only} other {# values are inside another speaker’s morphemes only}}',
     ),
-    any: msg(
-      '{n, plural, one {# value is inside another speaker’s sentence, word or morpheme only} other {# values are inside another speaker’s sentences, words or morphemes only}}',
-    ),
   },
 };
 
 /**
  * Why `n` values are not imported, `why` a reason of counts.js ROW_REASONS,
- * `level` the unit they needed ('sentence', 'word', 'morpheme') or null.
+ * `level` the unit they needed ('sentence', 'word', 'morpheme').
  */
-export const notImportedSentence = (why, n, level = null) => {
+export const notImportedSentence = (why, n, level) => {
   if (why === 'tooLong')
     return t(
       '{n, plural, one {# value is longer than a field can hold ({max, number} characters)} other {# values are longer than a field can hold ({max, number} characters)}}',
@@ -67,16 +58,44 @@ export const notImportedSentence = (why, n, level = null) => {
     );
   if (why === 'sameAsWord')
     return t(
-      '{n, plural, one {# value is the same as its word, not imported as a morpheme} other {# values are the same as their words, not imported as morphemes}}',
+      '{n, plural, one {# value is the same as its word} other {# values are the same as their words}}',
       { n },
     );
-  return t(REASON[why][level ?? 'any'], { n });
+  return t(REASON[why][level ?? 'sentence'], { n });
 };
 
-/** `n` sentences made from their words, the typed line kept as a field. */
+// The same reasons for one value, after "not imported," in its tooltip.
+const ONE = {
+  noUnit: {
+    sentence: msg('not inside any sentence'),
+    word: msg('not inside any word'),
+    morpheme: msg('not inside any morpheme'),
+  },
+  over: {
+    sentence: msg('spans more than one sentence'),
+    word: msg('spans more than one word'),
+    morpheme: msg('spans more than one morpheme'),
+  },
+  otherSpeaker: {
+    sentence: msg('inside another speaker’s sentence only'),
+    word: msg('inside another speaker’s word only'),
+    morpheme: msg('inside another speaker’s morpheme only'),
+  },
+};
+const ONE_PLAIN = {
+  notChosen: msg('unassigned'),
+  leftOut: msg('left out'),
+  tooLong: msg('longer than a field can hold'),
+};
+
+/** Why one value is not imported, a reason of outcomes.js LOST or notChosen. */
+export const notImportedReason = (why, level) =>
+  t(ONE_PLAIN[why] ?? ONE[why]?.[level ?? 'sentence'] ?? why);
+
+/** `n` sentences rebuilt from their words, each typed line kept as a field. */
 export const fromWordsSentence = (n) =>
   t(
-    '{n, plural, one {# sentence does not match its words: its text is made from the words, the typed line kept as a sentence field} other {# sentences do not match their words: their text is made from the words, the typed lines kept as a sentence field}}',
+    '{n, plural, one {# sentence is rebuilt from its words, with its typed line kept in a sentence field} other {# sentences are rebuilt from their words, with the typed lines kept in a sentence field}}',
     { n },
   );
 

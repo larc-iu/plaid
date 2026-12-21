@@ -51,19 +51,24 @@ export function useRecordingConversion(setMediaFiles) {
     setConverting(null);
     if (failed.length) {
       notifyError(
-        t('{n, plural, one {{names} is unchanged.} other {{names} are unchanged.}}', {
+        t('{n, plural, one {{names} was not converted.} other {{names} were not converted.}}', {
           n: failed.length,
           names: failed.join(', '),
         }),
-        t('Failed to convert'),
+        t('Conversion failed'),
       );
     } else if (controller.signal.aborted) {
       notifyWarning(
-        t('Converted {done} of {total}.', { done, total: files.length }),
+        t('Converted {done} of {total} recordings.', { done, total: files.length }),
         t('Conversion stopped'),
       );
     } else if (files.length > 1) {
-      notifyWarning(t('Converted {n} recordings.', { n: files.length }), t('Recordings'));
+      notifyWarning(
+        t('{n, plural, one {Converted # recording.} other {Converted # recordings.}}', {
+          n: files.length,
+        }),
+        t('Recordings'),
+      );
     }
   };
 

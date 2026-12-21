@@ -76,6 +76,9 @@ describe('the ELAN screen on the converter page', () => {
     expect(host.classList.contains('plaid-screen')).toBe(true);
     // No assistant, no vocabulary, no Import on the page.
     expect(host.textContent).not.toMatch(/Assistant|Create vocabulary|Import \d/);
+    // The screen says what the page does: convert, never import.
+    expect(host.querySelector('[data-choice-help="out"]').textContent).toContain('Not converted.');
+    expect(host.textContent).not.toMatch(/\bimport/i);
     expect(states.at(-1).ready).toBe(false);
 
     await choose(KEYS.A, 'sentences');

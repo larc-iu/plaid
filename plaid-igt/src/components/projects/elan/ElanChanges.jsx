@@ -8,21 +8,23 @@ import { cn } from '@ui/lib/utils';
 import { language, listOf, t, tm } from '@ui/lib/i18n.js';
 import { CHANGE } from '@/import/elan/changes';
 import { fromWordsSentence, notImportedSentence } from './importSentences.js';
+import { useHostWords } from './hostWords.js';
 
-// One line for each kind, its count first.
+// One line for each kind, its count first. The kinds of a value not inside
+// a unit come with the unit's level (screenState.js useImportChanges).
 const LINE = {
   [CHANGE.LEFT_OUT]: (n) =>
     t('{n, plural, one {# value left out} other {# values left out}}', { n }),
   [CHANGE.TEXT_FROM_WORDS]: (n) => fromWordsSentence(n),
   [CHANGE.NO_SENTENCES]: (n) =>
     t('{n, plural, one {# file without sentences} other {# files without sentences}}', { n }),
-  [CHANGE.NO_UNIT]: (n) => notImportedSentence('noUnit', n),
-  [CHANGE.OVER]: (n) => notImportedSentence('over', n),
-  [CHANGE.OTHER_SPEAKER]: (n) => notImportedSentence('otherSpeaker', n),
+  [CHANGE.NO_UNIT]: (n, level) => notImportedSentence('noUnit', n, level),
+  [CHANGE.OVER]: (n, level) => notImportedSentence('over', n, level),
+  [CHANGE.OTHER_SPEAKER]: (n, level) => notImportedSentence('otherSpeaker', n, level),
   [CHANGE.TOO_LONG]: (n) => notImportedSentence('tooLong', n),
   [CHANGE.OVERLAPPING_TIMES]: (n) =>
     t(
-      '{n, plural, one {# sentence time overlaps another and is not kept} other {# sentence times overlap others and are not kept}}',
+      '{n, plural, one {# overlapping sentence time not kept} other {# overlapping sentence times not kept}}',
       { n },
     ),
   [CHANGE.WORD_TIMES]: (n) =>
@@ -30,32 +32,30 @@ const LINE = {
   [CHANGE.MORPHEME_TIMES]: (n) =>
     t('{n, plural, one {# morpheme time not kept} other {# morpheme times not kept}}', { n }),
   [CHANGE.BAD_TIMES]: (n) =>
-    t('{n, plural, one {# invalid time not imported} other {# invalid times not imported}}', {
-      n,
-    }),
+    t('{n, plural, one {# invalid time not kept} other {# invalid times not kept}}', { n }),
   [CHANGE.PLACEHOLDER_TIMES]: (n) =>
     t(
-      '{n, plural, one {# file: placeholder times not imported} other {# files: placeholder times not imported}}',
+      '{n, plural, one {Placeholder times not kept in # file} other {Placeholder times not kept in # files}}',
       { n },
     ),
-  [CHANGE.ANNOTATORS]: () => t('Annotator names not imported'),
+  [CHANGE.ANNOTATORS]: () => t('Annotator names not kept'),
   [CHANGE.DOCUMENT_JOINED]: (n) =>
     t(
-      '{n, plural, one {# value in a document field} other {# values in document fields, each on a line of its own}}',
+      '{n, plural, one {# value in a document field} other {# values in document fields, one per line}}',
       { n },
     ),
   [CHANGE.NO_RECORDING]: (n) =>
-    t('{n, plural, one {# file: recording not chosen} other {# files: recording not chosen}}', {
+    t('{n, plural, one {# file without its recording} other {# files without their recordings}}', {
       n,
     }),
   [CHANGE.RECORDINGS_NOT_CHOSEN]: (n) =>
-    t('{n, plural, one {# recording not chosen} other {# recordings not chosen}}', { n }),
+    t('{n, plural, one {# recording not added} other {# recordings not added}}', { n }),
   [CHANGE.RECORDING_NOT_USED]: (n) =>
     t('{n, plural, one {# recording not used} other {# recordings not used}}', { n }),
 };
 
 /** A kind's line: its words, or a warning with no kind as it is. */
-const changeLine = (c) => (c.kind ? LINE[c.kind](c.n ?? 0) : tm(c.text));
+const changeLine = (c) => (c.kind ? LINE[c.kind](c.n ?? 0, c.level) : tm(c.text));
 
 const Triangle = ({ open }) =>
   open ? (
@@ -116,26 +116,29 @@ const Kind = ({ c }) => {
 };
 
 // The other kinds, under one line that opens to them.
-const Folded = ({ changes, open, setOpen }) => (
-  <div>
-    <button
-      type="button"
-      aria-expanded={open}
-      className="flex items-center gap-1.5 text-start font-medium hover:underline"
-      onClick={() => setOpen((o) => !o)}
-    >
-      <Triangle open={open} />
-      {t('Changes on import ({n})', { n: changes.length })}
-    </button>
-    {open && (
-      <ul className="mt-1 flex flex-col gap-1">
-        {changes.map((c) => (
-          <Kind key={c.kind ?? JSON.stringify(c.text)} c={c} />
-        ))}
-      </ul>
-    )}
-  </div>
-);
+const Folded = ({ changes, open, setOpen }) => {
+  const words = useHostWords();
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={open}
+        className="flex items-center gap-1.5 text-start font-medium hover:underline"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Triangle open={open} />
+        {t(words.changes, { n: changes.length })}
+      </button>
+      {open && (
+        <ul className="mt-1 flex flex-col gap-1">
+          {changes.map((c) => (
+            <Kind key={c.kind ? `${c.kind}:${c.level ?? ''}` : JSON.stringify(c.text)} c={c} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+};
 
 // Said outside the fold: a file without sentences imports as an empty
 // document, nothing a person expects.

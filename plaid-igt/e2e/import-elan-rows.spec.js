@@ -119,7 +119,7 @@ test('a value in no sentence is counted on its row, shown, said in Changes on im
   await becomes(page, 'laugh').selectOption('onSentence');
   await page.getByRole('button', { name: /^Changes on import/ }).click();
   await expect(
-    page.getByText('1 value is not inside any sentence, word or morpheme', { exact: true }),
+    page.getByText('1 value is not inside any sentence', { exact: true }),
   ).toBeVisible();
   await importAll(page, 1);
   const { of } = await tokensOf(id);

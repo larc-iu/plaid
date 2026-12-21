@@ -133,7 +133,7 @@ const linked = async (client, documentId, vocab) => {
 const setGloss = async (page) => {
   await toTable(page);
   await expect(becomes(page, 'ge')).not.toHaveValue('glosses');
-  await expect(page.getByText('Needs a tier set to Glosses')).toBeVisible();
+  await expect(page.getByText('Needs a tier assigned to Glosses')).toBeVisible();
   await becomes(page, 'ge').selectOption('glosses');
   await shoot(page, '1-gloss-set');
 };
@@ -205,7 +205,7 @@ test('glossed morphemes make a vocabulary in the same import, and a second impor
   await setGloss(page);
   await expect(page.getByRole('checkbox', { name: `Add to “${name}”` })).toBeChecked();
   await expect(
-    page.getByText('1 new entry, 3 morphemes linked to entries already there', { exact: true }),
+    page.getByText('1 new entry, 3 morphemes linked to existing entries', { exact: true }),
   ).toBeVisible();
   await shoot(page, '5-import-existing');
   await importAll(page, 1);

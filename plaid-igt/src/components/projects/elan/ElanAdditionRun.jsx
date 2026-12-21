@@ -41,17 +41,17 @@ const RunLog = ({ log, changes: given = null }) => {
 export const AdditionStatus = ({ run }) => (
   <>
     {run.runError && (
-      <Panel tone="error" title={t('Failed to import')}>
+      <Panel tone="error" title={t('Import failed')}>
         <p className="mt-1 text-xs">{run.runError.message}</p>
         {/* Every document the run wrote before it failed, by name: the
             others are not in the project. */}
         <p className="mt-1 text-xs">
           {run.runError.written?.length
             ? t(
-                '{n, plural, one {# document written before this: {names}.} other {# documents written before this: {names}.}}',
+                '{n, plural, one {# document imported before the error: {names}.} other {# documents imported before the error: {names}.}}',
                 { n: run.runError.written.length, names: listOf(run.runError.written) },
               )
-            : t('No document written.')}
+            : t('No document imported.')}
         </p>
       </Panel>
     )}
@@ -90,7 +90,7 @@ export const AdditionDone = ({
       <p className="mt-1 text-xs">{elanTally(run.results)}</p>
       {run.stale && (
         <p className="mt-1 text-xs text-muted-foreground">
-          {t('The project could not be read again. Reload the page to see its new fields.')}
+          {t('Reload the page to see the project’s new fields.')}
         </p>
       )}
     </Panel>

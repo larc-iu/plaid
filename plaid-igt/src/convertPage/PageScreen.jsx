@@ -1,13 +1,15 @@
 // The page's small shell around the app's ELAN screen (ElanScreen.jsx),
 // mounted by screen.jsx: the files read with no project, no recordings and
 // no assistant, the screen with its tabs as buttons, and the page's own
-// output format, Convert and download in the screen's action card.
+// output format, Convert and download in the screen's action card, the
+// screen saying "converted" where the app says "imported" (hostWords.js).
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { partitionPicked } from '@/import/elan/session';
 import { ElanScreen } from '@/components/projects/elan/ElanScreen.jsx';
 import { screenReady, useImportChanges } from '@/components/projects/elan/screenState.js';
 import { useElanImport } from '@/components/projects/elan/useElanImport';
+import { CONVERT_WORDS } from '@/components/projects/elan/hostWords.js';
 import { choicesOf, NO_PROJECT } from './choices.js';
 
 /** The page's own element `node`, kept inside the card while the screen is up. */
@@ -45,6 +47,7 @@ export const PageScreen = ({ files, title, slot, home, onState }) => {
       links={false}
       title={title}
       changes={changes}
+      words={CONVERT_WORDS}
       action={<Slot node={slot} home={home} />}
     />
   );

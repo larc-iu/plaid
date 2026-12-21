@@ -1,0 +1,47 @@
+// The few lines of the ELAN screen (ElanScreen.jsx) that name what its
+// host does with the files: the app imports them into a project, the
+// converter's page converts them to a file. Each host passes its set, and
+// every other line of the screen is the same in both. Each is a message:
+// the place that shows it calls t().
+
+import { createContext, useContext } from 'react';
+import { msg } from '@ui/lib/i18n.js';
+
+/** The app's words: the files are imported into the project. */
+export const IMPORT_WORDS = Object.freeze({
+  marker: msg('{n, plural, one {# not imported} other {# not imported}}'),
+  totals: msg(
+    '{n, plural, one {# imported} other {# imported}}, {m, plural, one {# not imported} other {# not imported}}',
+  ),
+  allIn: msg('{n, plural, one {# imported} other {# imported}}'),
+  value: msg('{value}: not imported, {why}'),
+  changes: msg('Changes on import ({n})'),
+  sentenceOut: msg('This sentence will not be imported.'),
+  noSentences: msg('This document will be imported without sentences.'),
+  previewHelp: msg(
+    'This sentence in Plaid, with the tiers as assigned. Nothing is imported before Import.',
+  ),
+  leaveOutHelp: msg('Not imported.'),
+});
+
+/** The converter page's words: the files are converted to another format. */
+export const CONVERT_WORDS = Object.freeze({
+  marker: msg('{n, plural, one {# not converted} other {# not converted}}'),
+  totals: msg(
+    '{n, plural, one {# converted} other {# converted}}, {m, plural, one {# not converted} other {# not converted}}',
+  ),
+  allIn: msg('{n, plural, one {# converted} other {# converted}}'),
+  value: msg('{value}: not converted, {why}'),
+  changes: msg('Changes on conversion ({n})'),
+  sentenceOut: msg('This sentence will not be converted.'),
+  noSentences: msg('This file will be converted without sentences.'),
+  previewHelp: msg(
+    'This sentence in Plaid, with the tiers as assigned. Nothing is converted before Convert.',
+  ),
+  leaveOutHelp: msg('Not converted.'),
+});
+
+export const HostWords = createContext(IMPORT_WORDS);
+
+/** The host's words, IMPORT_WORDS outside a screen. */
+export const useHostWords = () => useContext(HostWords);

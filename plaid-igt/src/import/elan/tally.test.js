@@ -14,9 +14,9 @@ describe('elanTally', () => {
     );
   });
 
-  it('counts the vocabulary entries made', () => {
+  it('counts the vocabulary entries created', () => {
     expect(elanTally({ imported: 3, done: 0, entries: 40 })).toBe(
-      '3 documents added, 40 vocabulary entries made.',
+      '3 documents added, 40 vocabulary entries created.',
     );
   });
 });

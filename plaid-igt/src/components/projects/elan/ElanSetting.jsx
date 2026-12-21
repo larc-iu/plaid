@@ -14,37 +14,36 @@ import { namedFiles, rowLine } from '@/import/elan/counts';
 import { SetByAssistant } from './SetByAssistant.jsx';
 import { BECOMES_GROUPS, becomesLabel } from './becomesLabels.js';
 import { fromWordsSentence, joinedSentence, notImportedSentence } from './importSentences.js';
+import { useHostWords } from './hostWords.js';
 
 /**
  * What a tier's setting does over the whole upload, from its tally
  * (counts.js), only where some values are not imported as they are: not
- * imported, joined, or sentences made from their words. Then one quiet
+ * imported, joined, or sentences rebuilt from their words. Then one quiet
  * button, such as "45 not imported", opens in place a line of totals, then
  * one sentence for each reason with its own Show one and, in an upload of
  * several files, a line of the files that have it, then the values joined
- * and the sentences made from their words. Nothing for a tier wholly
+ * and the sentences rebuilt from their words. Nothing for a tier wholly
  * imported, left out or unassigned.
  */
 export const SettingLine = ({ setting, c, total, busy, onShow }) => {
   const [open, setOpen] = useState(false);
   const detailId = useId();
+  const words = useHostWords();
   if (!c || !c.annotations || !setting || setting.becomes === BECOMES.OUT) return null;
   const level = KIND[setting.becomes]?.needs;
   const line = rowLine(c, setting);
   const marker = [];
   const lost = line.notImported.reduce((sum, x) => sum + x.n, 0);
-  if (lost) marker.push(t('{n} not imported', { n: lost }));
-  if (c.fromWords) marker.push(t('{n} made from words', { n: c.fromWords }));
+  if (lost) marker.push(t(words.marker, { n: lost }));
+  if (c.fromWords) marker.push(t('{n} rebuilt from words', { n: c.fromWords }));
   if (c.joined) marker.push(t('{n} joined', { n: c.joined }));
   if (!marker.length) return null;
   const lines = [
     {
       text: lost
-        ? t(
-            '{n, plural, one {# imported} other {# imported}}, {m, plural, one {# not imported} other {# not imported}}',
-            { n: line.imported, m: lost },
-          )
-        : t('{n, plural, one {# imported} other {# imported}}', { n: line.imported }),
+        ? t(words.totals, { n: line.imported, m: lost })
+        : t(words.allIn, { n: line.imported }),
     },
   ];
   for (const { why, n, files, first } of line.notImported)
@@ -142,14 +141,17 @@ export const SettingControl = ({
     .filter(([b]) => b !== setting?.becomes)
     .map(([b, other]) => [
       b,
-      t('{tier} is already {choice}', { tier: labelOf(other), choice: becomesLabel(b) }),
+      t('{tier} is already assigned to {choice}', {
+        tier: labelOf(other),
+        choice: becomesLabel(b),
+      }),
     ]);
   const why = new Map(shut);
   return (
     <span className="group flex min-w-0 flex-wrap items-center gap-1">
       <select
         data-becomes
-        aria-label={t('{tier} becomes', { tier: label })}
+        aria-label={t('Destination for {tier}', { tier: label })}
         aria-describedby={shut.length ? whyId : undefined}
         className={cn(
           'h-7 min-w-0 max-w-[calc(100%-1.25rem)] flex-1 basis-[8.5rem] rounded-md border bg-background px-1 text-[12.5px] text-foreground',

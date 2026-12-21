@@ -166,7 +166,7 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
       // A document is known by its file's name: of two of one name in one
       // upload, the first is read.
       if (parsed.some((p) => p.fileName === file.name)) {
-        unread.push({ name: file.name, why: t('Another file of this name is in the upload.') });
+        unread.push({ name: file.name, why: t('Another file has this name.') });
         continue;
       }
       try {
