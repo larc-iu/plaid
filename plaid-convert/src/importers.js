@@ -552,6 +552,16 @@ function reviewElan(source, answers, { mint }) {
   const named = (s) =>
     s?.becomes === BECOMES.SENTENCES ||
     (s && s.becomes !== BECOMES.GLOSSES && /Field$|^document$/.test(KIND[s.becomes]?.to ?? ''));
+  // A field name given for a tier whose setting takes none is refused,
+  // unless it is the name the tier has anyway, as describe printed it
+  // before the setting changed.
+  for (const [key, given] of Object.entries(fieldNames)) {
+    const s = settings.get(key);
+    if (!given?.trim() || named(s) || given.trim() === defaultField(files, key)) continue;
+    throw new ChoiceError(
+      `Choice "fieldNames": ${JSON.stringify(key)} is ${s ? JSON.stringify(s.becomes) : 'unassigned'}, which takes no field name.`,
+    );
+  }
   answers.settle(
     'roles',
     Object.fromEntries(items.map(({ key }) => [key, settings.get(key)?.becomes ?? null])),

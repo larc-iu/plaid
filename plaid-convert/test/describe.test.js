@@ -344,6 +344,27 @@ group('a changed answer does what the screen does with it', () => {
     expect(xml).toMatch(/TIER_ID="[^"]*Gloss/);
   });
 
+  it('eaf: a field name for a tier whose setting takes none is refused (H-CLI-8)', async () => {
+    const run = (fieldNames) =>
+      convert([eaf(), wav()], {
+        from: 'eaf',
+        to: 'elan',
+        choices: answered('eaf', {
+          roles: { value: { 'ge@': BECOMES.GLOSSES, 'ft@': BECOMES.OUT } },
+          fieldNames: { value: fieldNames },
+        }),
+      });
+    await expect(run({ 'ge@': 'Meaning' })).rejects.toThrow(
+      /^Choice "fieldNames": "[^"]*ge@[^"]*" is "glosses", which takes no field name\.$/,
+    );
+    await expect(run({ 'ft@': 'Free' })).rejects.toThrow(
+      /^Choice "fieldNames": "[^"]*ft@[^"]*" is "out", which takes no field name\.$/,
+    );
+    // The name the tier has anyway, as describe printed it before the
+    // setting changed, says nothing.
+    expect(textOf(await run({ 'ft@': 'ft' }))).not.toContain('The fish swim.');
+  });
+
   it('textgrid: the other tier picked for the sentences, the first its field, then given back', async () => {
     const files = ALL().textgrid;
     const described = await describe(files, { from: 'textgrid' });
