@@ -80,7 +80,7 @@ A value goes to the sentence, word or morpheme it is linked to in ELAN, else to 
 
 The data:
 - \`tiers\`: each tier once, with \`id\`, \`tier\` its name (a speaker's tiers "tx@Ana" and "tx@Ben" are one, "tx@"), \`under\` the names of the tiers above it (the nearest last, none for a top tier), \`type\` its link type to its parent, \`annotations\` (how many in all), \`files\` (how many files have it), \`examples\` of its contents, \`speakers\` (the speaker of each of its tiers by the tier's full name, "" for none), \`becomes\` (its setting now), \`name\` (the field it fills, where it fills one) and \`now\` (what the import does with its values as set: \`imported\`, and \`notImported\` by reason).
-  - The reasons: notChosen (not set yet), leftOut (set to leave out), empty, noUnit (not inside any sentence, word or morpheme of the level its setting needs), over (spans more than one of them), otherSpeaker (inside another speaker's only), tooLong (longer than a field can hold), sameAsWord (a morpheme the same as its whole word).
+  - The reasons: notChosen (not set yet), leftOut (set to leave out), empty, noUnit (not inside any sentence, word or morpheme of the level its setting needs), over (in more than one of them: across two or more, or inside two of the same times), otherSpeaker (inside another speaker's only), tooLong (does not fit in its field, alone or joined with the other values of its unit), sameAsWord (a morpheme the same as its whole word).
   - \`fixed\`: the person set this tier. Never put it in \`set\`, on a reply too: it is not applied.
 - \`patterns\`: the tiers found together in a file, each such set once, by id.
 - \`replied\`: true when this turn answers the person's reply.

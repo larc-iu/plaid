@@ -24,13 +24,13 @@ const REASON = {
   },
   over: {
     sentence: msg(
-      '{n, plural, one {# value spans more than one sentence} other {# values span more than one sentence}}',
+      '{n, plural, one {# value is in more than one sentence} other {# values are in more than one sentence}}',
     ),
     word: msg(
-      '{n, plural, one {# value spans more than one word} other {# values span more than one word}}',
+      '{n, plural, one {# value is in more than one word} other {# values are in more than one word}}',
     ),
     morpheme: msg(
-      '{n, plural, one {# value spans more than one morpheme} other {# values span more than one morpheme}}',
+      '{n, plural, one {# value is in more than one morpheme} other {# values are in more than one morpheme}}',
     ),
   },
   otherSpeaker: {
@@ -55,7 +55,7 @@ export const notImportedSentence = (why, n, level) => {
     return t('{n, plural, one {# value is blank} other {# values are blank}}', { n });
   if (why === 'tooLong')
     return t(
-      '{n, plural, one {# value is longer than a field can hold ({max, number} characters)} other {# values are longer than a field can hold ({max, number} characters)}}',
+      '{n, plural, one {# value does not fit in its field ({max, number} characters)} other {# values do not fit in their fields ({max, number} characters)}}',
       { n, max: METADATA_STRING_LENGTH },
     );
   if (why === 'notAType')
@@ -79,9 +79,9 @@ const ONE = {
     morpheme: msg('not inside any morpheme'),
   },
   over: {
-    sentence: msg('spans more than one sentence'),
-    word: msg('spans more than one word'),
-    morpheme: msg('spans more than one morpheme'),
+    sentence: msg('in more than one sentence'),
+    word: msg('in more than one word'),
+    morpheme: msg('in more than one morpheme'),
   },
   otherSpeaker: {
     sentence: msg('inside another speaker’s sentence only'),
@@ -90,7 +90,7 @@ const ONE = {
   },
 };
 const ONE_PLAIN = {
-  tooLong: msg('longer than a field can hold'),
+  tooLong: msg('does not fit in its field'),
   notAType: msg('not a morpheme type'),
 };
 

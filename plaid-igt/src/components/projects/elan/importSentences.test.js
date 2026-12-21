@@ -13,12 +13,14 @@ describe('importSentences', () => {
   it('says each reason in a full sentence, by the level needed, one or many', () => {
     expect(notImportedSentence('noUnit', 1, 'word')).toBe('1 value is not inside any word');
     expect(notImportedSentence('noUnit', 45, 'word')).toBe('45 values are not inside any word');
-    expect(notImportedSentence('over', 2, 'sentence')).toBe('2 values span more than one sentence');
+    expect(notImportedSentence('over', 2, 'sentence')).toBe(
+      '2 values are in more than one sentence',
+    );
     expect(notImportedSentence('otherSpeaker', 1, 'morpheme')).toBe(
       '1 value is inside another speaker’s morpheme only',
     );
     expect(notImportedSentence('tooLong', 3, 'word')).toBe(
-      '3 values are longer than a field can hold (10,240 characters)',
+      '3 values do not fit in their fields (10,240 characters)',
     );
     expect(notImportedSentence('sameAsWord', 1, 'word')).toBe('1 value is the same as its word');
     expect(notImportedSentence('empty', 1, 'word')).toBe('1 value is blank');
@@ -27,8 +29,8 @@ describe('importSentences', () => {
 
   it('says one value’s reason by its level, for its tooltip', () => {
     expect(notImportedReason('noUnit', 'morpheme')).toBe('not inside any morpheme');
-    expect(notImportedReason('over', 'word')).toBe('spans more than one word');
-    expect(notImportedReason('tooLong', 'word')).toBe('longer than a field can hold');
+    expect(notImportedReason('over', 'word')).toBe('in more than one word');
+    expect(notImportedReason('tooLong', 'word')).toBe('does not fit in its field');
   });
 
   it('says why one gray value is not imported, in the host’s words', () => {
@@ -49,7 +51,7 @@ describe('importSentences', () => {
       'Not imported: the sentence here is blank (tx).',
     );
     expect(valueTip('over', 'sentence', null, IMPORT_WORDS)).toBe(
-      'Not imported: spans more than one sentence.',
+      'Not imported: in more than one sentence.',
     );
   });
 

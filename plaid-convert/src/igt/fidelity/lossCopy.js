@@ -2501,7 +2501,7 @@ export const NOT_READ_COPY = {
   overUnits: {
     unit: 'value',
     sentence: msg(
-      '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not imported, over two or more sentences, words or morphemes: {names}.',
+      '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not imported, in two or more sentences, words or morphemes: {names}.',
     ),
   },
   otherSpeaker: {
@@ -2513,7 +2513,7 @@ export const NOT_READ_COPY = {
   tooLongValues: {
     unit: 'value',
     sentence: msg(
-      '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not imported, longer than a field holds: {names}.',
+      '{n, plural, one {# value} other {# values}} on {tiers, plural, one {# tier} other {# tiers}} not imported, not fitting in their fields: {names}.',
     ),
   },
   notTypes: {
