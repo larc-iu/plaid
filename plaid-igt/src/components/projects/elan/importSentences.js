@@ -106,6 +106,18 @@ export const valueTip = (why, level, blank, words) => {
   return t(words.why, { why: notImportedReason(why, level) });
 };
 
+/** The longest stretch of a value a tooltip or a title shows, in characters. */
+const SHOWN_CHARS = 80;
+
+/**
+ * A value as a tooltip or a title shows it: its first SHOWN_CHARS
+ * characters (code points), and an ellipsis where it is longer.
+ */
+export const shortValue = (value) => {
+  const chars = [...String(value ?? '')];
+  return chars.length > SHOWN_CHARS ? `${chars.slice(0, SHOWN_CHARS).join('')}…` : chars.join('');
+};
+
 /** `n` sentences rebuilt from their words, each typed line kept as a field. */
 export const fromWordsSentence = (n) =>
   t(

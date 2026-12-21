@@ -2,7 +2,8 @@
 // one structure (a tab says it where there are more), a picker over its files, the sentence stepper, and the stretch of one sentence of
 // the file shown, a tier a line in the file's tree, each annotation marked
 // from its own outcome (import/elan/outcomes.js). A value not imported is
-// gray, why in a tooltip shown at once on hover: a blank one says so, and
+// gray, why in a tooltip shown at once on hover, under the value's first 80
+// characters (shortValue): a blank one says so, and
 // one not inside any unit because the unit drawn over it is blank names
 // that blank unit (blankOver, a lookup among the boxes drawn). At the end of each tier's line, the
 // setting of the tier (ElanSetting.jsx), by its key (settings.js tierKeys),
@@ -34,7 +35,7 @@ import { LOST } from '@/import/elan/outcomes';
 import { byCodePoint } from '@/view/order';
 import { becomesLabel, fieldsFor } from './becomesLabels.js';
 import { SettingControl, SettingLine, SpeakerBox } from './ElanSetting.jsx';
-import { valueTip } from './importSentences.js';
+import { shortValue, valueTip } from './importSentences.js';
 import { useHostWords } from './hostWords.js';
 import { startsRightToLeft, timeLayout } from './timeLayout.js';
 
@@ -338,7 +339,7 @@ export const ElanDrawing = ({
                       const box = (
                         <span
                           key={a.id}
-                          title={gray ? undefined : a.value}
+                          title={gray ? undefined : shortValue(a.value)}
                           data-annotation
                           data-why={gray ? o.why : undefined}
                           data-marked={a.marked || undefined}
@@ -371,7 +372,7 @@ export const ElanDrawing = ({
                           <TooltipContent align="start" className="max-w-xs" data-value-tip>
                             {String(a.value ?? '').trim() && (
                               <span className="block font-text" dir="auto">
-                                {a.value}
+                                {shortValue(a.value)}
                               </span>
                             )}
                             <span className="block">{valueTip(o.why, level, blank, words)}</span>

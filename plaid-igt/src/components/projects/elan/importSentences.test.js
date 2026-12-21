@@ -4,6 +4,7 @@ import {
   joinedSentence,
   notImportedReason,
   notImportedSentence,
+  shortValue,
   valueTip,
 } from './importSentences.js';
 import { CONVERT_WORDS, IMPORT_WORDS } from './hostWords.js';
@@ -59,5 +60,14 @@ describe('importSentences', () => {
     expect(fromWordsSentence(1)).toBe(
       '1 sentence is rebuilt from its words, with its typed line kept in a sentence field',
     );
+  });
+
+  it('shows at most the first 80 characters of a value, then an ellipsis', () => {
+    expect(shortValue('eh')).toBe('eh');
+    expect(shortValue('a'.repeat(80))).toBe('a'.repeat(80));
+    expect(shortValue('a'.repeat(10300))).toBe(`${'a'.repeat(80)}…`);
+    // By character, never splitting one written with two code units.
+    expect(shortValue('𐌰'.repeat(81))).toBe(`${'𐌰'.repeat(80)}…`);
+    expect(shortValue(null)).toBe('');
   });
 });

@@ -439,6 +439,29 @@ describe('the ELAN import', () => {
     expect(await hover(boxOf('ft'))).toBe('hello my friendsTier left out.');
   });
 
+  it('shows at most the first 80 characters of a value in its tooltip and title (LOW-5)', async () => {
+    const long = 'x'.repeat(200);
+    await open([new File([eaf({ extra: 'note' }).replace('a note', long)], 'a.eaf')], {
+      pick: { utt: 'sentences' },
+    });
+    const boxOf = (tier) =>
+      view.container.querySelector(`[data-drawn-tier="${tier}"] [data-annotation]`);
+    await view.step(async () => {
+      boxOf('note').dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+      await settle();
+    });
+    expect(document.querySelector(OPEN_TIP).textContent).toBe(`${'x'.repeat(80)}…Tier unassigned.`);
+    await view.step(async () => {
+      boxOf('note').dispatchEvent(
+        new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body }),
+      );
+      await settle();
+    });
+    // Imported, its title the same stretch.
+    await onSelect(becomes('note'), 'onDocument');
+    expect(boxOf('note').getAttribute('title')).toBe(`${'x'.repeat(80)}…`);
+  });
+
   it('closes Glosses and Morpheme Type to the other tiers of the pattern of the tier that has one, saying why', async () => {
     await open();
     await onSelect(becomes('ge'), 'glosses');
