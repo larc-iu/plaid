@@ -248,6 +248,22 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
     );
   }
 
+  // Each annotation is found by its id, by the annotations under it and by
+  // its outcome: a file with an id missing or given twice is refused (H1).
+  const ids = new Set();
+  for (const tier of tiers) {
+    for (const ann of tier.annotations) {
+      if (!ann.id || ids.has(ann.id)) {
+        throw new EafError(
+          ann.id
+            ? message('{file} has two annotations with the id {id}.', { file: fileName, id: ann.id })
+            : message('{file} has an annotation with no id.', { file: fileName }),
+        );
+      }
+      ids.add(ann.id);
+    }
+  }
+
   // Our own exporter writes a field whose name holds an "@" as a tier of
   // that whole name in a file of no speakers, and names it in its record of
   // field names (ELAN_FIELD_NAMES_PROPERTY): such a tier is that field, its
@@ -345,7 +361,9 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
  *   - down: exactly one annotation of the parent tier refers, in turn, to the
  *     named one. The reference is pointed at that one.
  *
- * Anything else is left as written, and the build counts it as not imported.
+ * Any other reference, one into another branch, to no annotation or on a
+ * tier with no parent tier, is cut: its annotation has no link and no
+ * times, and the build counts it as in no unit (H11).
  * Changes the tiers' annotations in place.
  */
 function referToParentTier(tiers) {
@@ -365,12 +383,16 @@ function referToParentTier(tiers) {
   for (const tier of tiers) if (!tierById.has(tier.id)) tierById.set(tier.id, tier);
   for (const tier of tiers) {
     const parent = tier.parentRef ? tierById.get(tier.parentRef) : null;
-    if (!parent) continue;
     // The parent tier's annotations by each annotation they refer to in turn.
     let below = null;
     for (const ann of tier.annotations) {
-      const named = ann.kind === 'ref' && ann.ref ? byId.get(ann.ref) : null;
-      if (!named || named.tier === parent) continue;
+      if (ann.kind !== 'ref') continue;
+      const named = ann.ref ? byId.get(ann.ref) : null;
+      if (named && named.tier === parent) continue;
+      if (!named || !parent) {
+        ann.ref = null;
+        continue;
+      }
       const up = chain(ann.ref).find((id) => byId.get(id).tier === parent);
       if (up) {
         ann.ref = up;
@@ -386,7 +408,7 @@ function referToParentTier(tiers) {
         }
       }
       const under = below.get(ann.ref) ?? [];
-      if (under.length === 1) [ann.ref] = under;
+      ann.ref = under.length === 1 ? under[0] : null;
     }
   }
 }

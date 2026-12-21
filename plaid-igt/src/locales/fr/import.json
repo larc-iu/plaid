@@ -128,6 +128,8 @@
   "{file} is missing the TextGrid object class.": "Il manque la classe d’objet TextGrid dans {file}.",
   "{file} is missing its start time.": "Il manque le temps de début dans {file}.",
   "{file} does not say whether it has tiers.": "{file} n’indique pas s’il a des tiers.",
+  "{file} has two annotations with the id {id}.": "{file} a deux annotations d’identifiant {id}.",
+  "{file} has an annotation with no id.": "{file} a une annotation sans identifiant.",
   "{file} is not an ELAN file (no ANNOTATION_DOCUMENT element).": "{file} n’est pas un fichier ELAN (aucun élément ANNOTATION_DOCUMENT).",
   "{file} is damaged and cannot be read ({reason}).": "{file} est endommagé et ne peut pas être lu ({reason}).",
   "{file} gives its times in {units}. Only a file timed in milliseconds can be imported.": "{file} donne ses temps en {units}. Seul un fichier dont les temps sont en millisecondes peut être importé.",
