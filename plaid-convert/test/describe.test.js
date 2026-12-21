@@ -231,9 +231,14 @@ group('tiers nothing in the files sets', () => {
     const again = await describe(files, { from: 'eaf', choices: after.choices });
     expect(again.choices.roles.value).toEqual(waiting);
     // The words and morphemes answered, the words by the bare name of the
-    // one tier of that name: the gloss tier is on every morpheme, as the
-    // presets set it.
-    const done = changed(again, { roles: { 'wd@': BECOMES.WORDS, [MB]: BECOMES.MORPHEMES } });
+    // one tier of that name: the gloss tier under the morphemes stays
+    // unassigned, no preset assigns it, and is named until answered.
+    const morphs = changed(again, { roles: { 'wd@': BECOMES.WORDS, [MB]: BECOMES.MORPHEMES } });
+    const unset = await describe(files, { from: 'eaf', choices: morphs });
+    expect(unset.choices.roles.value[GE]).toBe(null);
+    expect(unset.problems).toHaveLength(1);
+    expect(unset.problems[0]).toContain(JSON.stringify(GE));
+    const done = changed(unset, { roles: { [GE]: BECOMES.ON_MORPHEME } });
     const last = await describe(files, { from: 'eaf', choices: done });
     expect(last.problems).toEqual([]);
     expect(last.choices.roles.value[GE]).toBe(BECOMES.ON_MORPHEME);
@@ -256,14 +261,31 @@ group('tiers nothing in the files sets', () => {
     };
     const described = await describe(files, { from: 'eaf', choices });
     expect(described.problems).toHaveLength(1);
-    expect(described.problems[0]).toMatch(/At most one tier of a file may be "glosses"/);
+    expect(described.problems[0]).toMatch(
+      /At most one tier under each tier on "morphemes" may be "glosses"/,
+    );
+    // ft lies under no tier on Morphemes: its values may reach any morpheme.
+    expect(described.problems[0]).toContain(`${JSON.stringify(FT)} under no tier on "morphemes":`);
     expect(described.problems[0]).toContain(`${JSON.stringify(GE)}: "glosses"`);
     expect(described.problems[0]).toContain(`${JSON.stringify(FT)}: "glosses"`);
     await expect(convert(files, { from: 'eaf', to: 'plaintext', choices })).rejects.toThrow(
-      /At most one tier of a file may be "glosses"/,
+      /At most one tier under each tier on "morphemes" may be "glosses"/,
     );
     choices.roles.value[FT] = BECOMES.ON_SENTENCE;
     expect((await describe(files, { from: 'eaf', choices })).problems).toEqual([]);
+  });
+
+  it('eaf: names a tier on Sentences under another on Sentences, and still converts', async () => {
+    const files = ALL().eaf;
+    const choices = answered('eaf', { roles: { value: { [FT]: BECOMES.SENTENCES } } });
+    const described = await describe(files, { from: 'eaf', choices });
+    expect(described.problems).toEqual([]);
+    expect(described.notes).toContain(
+      `${JSON.stringify(FT)} is under "A", and both are assigned to Sentences. Each sentence will be converted twice.`,
+    );
+    const side = await describe(files, { from: 'eaf', choices: answered('eaf') });
+    expect(side.notes.filter((n) => /twice/.test(n))).toEqual([]);
+    await convert(files, { from: 'eaf', to: 'plaintext', choices });
   });
 
   it('eaf: says a file with no tiers as the screen says it (LOW-3)', async () => {

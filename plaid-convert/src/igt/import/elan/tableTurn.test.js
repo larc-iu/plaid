@@ -215,10 +215,91 @@ describe('an answer put on the settings', () => {
       r,
     );
     expect(out.chosen.get(K.gl)).toEqual({ becomes: B.GLOSSES });
-    expect(out.noChoice).toEqual([{ key: K.ps, gave: 'glosses', becomes: B.GLOSSES, taken: K.gl }]);
+    expect(out.noChoice).toEqual([
+      { key: K.ps, gave: 'glosses', becomes: B.GLOSSES, taken: K.gl, under: null, loose: K.ps },
+    ]);
     expect(out.chosen.has(K.ps)).toBe(false);
     expect(out.chosen.get(K.ft)).toEqual({ becomes: B.MORPH_TYPE });
     expect(out.chosen.get(K.tr)).toEqual({ becomes: B.MORPH_TYPE });
+  });
+
+  it('gives each speaker’s gloss tier Glosses where each lies under that speaker’s morphemes, set in the same answer', () => {
+    // ELAN's FLEx import shape: A_ and B_ tiers, one pattern.
+    const sp = (p, at) => [
+      { id: `${p}_phrase-txt`, anns: [[`${p}s`, 'melo', at, at + 900]] },
+      {
+        id: `${p}_word-txt`,
+        type: 'sub',
+        parent: `${p}_phrase-txt`,
+        anns: [[`${p}w`, 'melo', `${p}s`]],
+      },
+      {
+        id: `${p}_morph-txt`,
+        type: 'sub',
+        parent: `${p}_word-txt`,
+        anns: [[`${p}m`, 'melo', `${p}w`]],
+      },
+      {
+        id: `${p}_morph-gls-en`,
+        type: 'assoc',
+        parent: `${p}_morph-txt`,
+        anns: [[`${p}g`, 'sing', `${p}m`]],
+      },
+      {
+        id: `${p}_morph-type`,
+        type: 'assoc',
+        parent: `${p}_morph-txt`,
+        anns: [[`${p}t`, 'stem', `${p}m`]],
+      },
+    ];
+    const two = [
+      readEaf(
+        eafXml([...sp('A', 0), ...sp('B', 1000)], {
+          sub: 'Symbolic_Subdivision',
+          assoc: 'Symbolic_Association',
+        }),
+        'two.eaf',
+      ),
+    ];
+    const summary = tierSummary(two);
+    const settings = withPresets(two, new Map());
+    const r = turnRequest(summary, settings, new Map(), null, FIELDS);
+    const id = (name) => r.idOf.get(summary.find((n) => n.name === name).key);
+    const keyOf = (name) => summary.find((n) => n.name === name).key;
+    // Under the morphemes, nothing is assigned yet: the assistant is asked.
+    for (const name of ['A_morph-gls-en', 'B_morph-type'])
+      expect(r.data.tiers.find((t) => t.tier === name).becomes).toBe('not chosen');
+    const set = {};
+    for (const p of ['A', 'B']) {
+      // Glosses first in the answer: the order changes nothing.
+      set[id(`${p}_morph-gls-en`)] = { becomes: 'glosses' };
+      set[id(`${p}_morph-type`)] = { becomes: 'morpheme type' };
+      set[id(`${p}_phrase-txt`)] = { becomes: 'sentences' };
+      set[id(`${p}_word-txt`)] = { becomes: 'words' };
+      set[id(`${p}_morph-txt`)] = { becomes: 'morphemes' };
+    }
+    const out = applyTurn({ chosen: new Map(), by: new Map() }, { say: '', set }, r);
+    expect(out.noChoice).toEqual([]);
+    for (const p of ['A', 'B']) {
+      expect(out.chosen.get(keyOf(`${p}_morph-gls-en`))).toEqual({ becomes: B.GLOSSES });
+      expect(out.chosen.get(keyOf(`${p}_morph-type`))).toEqual({ becomes: B.MORPH_TYPE });
+    }
+    // A second gloss tier under A's morphemes is still refused, naming them.
+    const again = applyTurn(
+      { chosen: new Map(), by: new Map() },
+      { say: '', set: { ...set, [id('A_morph-type')]: { becomes: 'glosses' } } },
+      r,
+    );
+    expect(again.noChoice).toEqual([
+      {
+        key: keyOf('A_morph-type'),
+        gave: 'glosses',
+        becomes: B.GLOSSES,
+        taken: keyOf('A_morph-gls-en'),
+        under: keyOf('A_morph-txt'),
+        loose: null,
+      },
+    ]);
   });
 
   it('gives no tier Glosses while a person’s tier of the file has it', () => {
@@ -230,7 +311,9 @@ describe('an answer put on the settings', () => {
       { say: '', set: { [idOf(r, 'ps')]: { becomes: 'glosses' } } },
       r,
     );
-    expect(out.noChoice).toEqual([{ key: K.ps, gave: 'glosses', becomes: B.GLOSSES, taken: K.gl }]);
+    expect(out.noChoice).toEqual([
+      { key: K.ps, gave: 'glosses', becomes: B.GLOSSES, taken: K.gl, under: null, loose: K.ps },
+    ]);
     expect(out.chosen.get(K.ps)).toBeUndefined();
   });
 

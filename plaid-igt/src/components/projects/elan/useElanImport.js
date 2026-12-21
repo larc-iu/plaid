@@ -15,6 +15,7 @@ import {
   keyGroups,
   leaveOutRest,
   patternsWithoutSentences,
+  sentencesUnderSentences,
   structuresOf,
   tierKeys,
   tierSummary,
@@ -293,11 +294,18 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
       [files, settings, unchosen.length],
     ),
     /**
-     * The patterns with two tiers of one setting that fills one field,
-     * `[{group, becomes, keys}]` (twiceOnce, the converter's own check),
+     * The patterns with two tiers of one setting that fills one field of
+     * the same morphemes, `[{group, becomes, keys, under, loose}]`
+     * (twiceOnce, the converter's own check),
      * which refuse Import.
      */
     twice: useMemo(() => twiceOnce(keyGroups(files), settings), [files, settings]),
+    /**
+     * Each pair of tiers on Sentences one under the other in ELAN, `[{key,
+     * over}]` (sentencesUnderSentences), for the card to name. Import stays
+     * allowed.
+     */
+    doubled: useMemo(() => sentencesUnderSentences(files, settings), [files, settings]),
     /** The files shown, by name, whose previews are written. */
     setPreviewFiles,
     previews,

@@ -163,6 +163,24 @@ const useDraft = (value, set) => {
 };
 
 /**
+ * Why a setting is closed to a tier (settings.js closedChoices): the other
+ * tier that has it and the tier on Morphemes both lie under, or the one of
+ * the two under no tier on Morphemes.
+ */
+const closedWhy = ({ other, under, loose }, becomes, labelOf) =>
+  under
+    ? t('{tier} under {under} is already assigned to {choice}', {
+        tier: labelOf(other),
+        under: labelOf(under),
+        choice: becomesLabel(becomes),
+      })
+    : t('{tier} is already assigned to {choice}, and {loose} is under no tier on Morphemes', {
+        tier: labelOf(other),
+        loose: labelOf(loose),
+        choice: becomesLabel(becomes),
+      });
+
+/**
  * A tier's setting: its menu with every setting, who set it, and the field
  * name box where the setting has one, named by the tier's `label`
  * (tierLabels.js). `onSet(tierKey, {becomes, field})`. `speaker`, the
@@ -200,13 +218,7 @@ export const SettingControl = ({
   // its reason. The tier's own setting is never closed to it on screen.
   const shut = [...(closed ?? [])]
     .filter(([b]) => b !== setting?.becomes)
-    .map(([b, other]) => [
-      b,
-      t('{tier} is already assigned to {choice}', {
-        tier: labelOf(other),
-        choice: becomesLabel(b),
-      }),
-    ]);
+    .map(([b, why]) => [b, closedWhy(why, b, labelOf)]);
   const why = new Map(shut);
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-1">

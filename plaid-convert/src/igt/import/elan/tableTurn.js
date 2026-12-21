@@ -82,7 +82,7 @@ Decide from the examples, the parent tiers and the link types, never from a name
 - \`on every morpheme\`, \`on every word\`, \`on every sentence\` (Morpheme Field, Word Field, Sentence Field): a value on each morpheme, word or sentence, such as a note, the part of speech of each word, or a translation, with \`name\` the field's name: one of the project's \`fields\` at that level, else a short new one.
 - \`spelling\` (Orthography): another spelling of the same word, such as the word in another script.
 - \`morpheme type\` (Morpheme Type): only values such as prefix, suffix, root, stem, proclitic, enclitic. Never a part of speech.
-- Glosses and Morpheme Type each fill one fixed field: of the tiers of one of \`patterns\`, at most one may be glosses and one morpheme type. A second one is not applied.
+- Glosses and Morpheme Type each fill one fixed field of the morpheme: of the tiers under one tier set to morphemes, at most one may be glosses and one morpheme type, so each speaker's gloss tier under that speaker's own morphemes may be glosses. A tier under no tier set to morphemes may be glosses or morpheme type only where no other tier of its pattern is. A second one is not applied.
 - \`on the document\` (Document Field): a value for the whole file, such as the text's title. Every value of the tier is kept, one per line.
 - \`leave out\` (Leave out): not imported. For what is not language data, such as ids or timing marks. Never for the tier the words lie under where no tier between them is on sentences. A value linked to a tier left out is placed by its time only, so some of its values may not be imported. Pause marks and single sounds may be language data: decide from the examples.
 
@@ -183,8 +183,9 @@ const cut = (text, n) => {
  * @returns {{task, data, schema, ids, idOf, rows, current, speakers, defaultFields, groups, tooBig}}
  *   `ids` maps a short id to its key, `idOf` the reverse, `rows` each key's
  *   summary, `current` the settings it was asked with, `groups` the keys of
- *   each file (closedChoices), `tooBig` where it is over REQUEST_CHARS at
- *   its smallest.
+ *   each file with the keys above each (closedChoices), from each tier's
+ *   parent in the first file that has it, `tooBig` where it is over
+ *   REQUEST_CHARS at its smallest.
  */
 export function turnRequest(
   summary,
@@ -324,6 +325,21 @@ export function turnRequest(
     required: ['say', 'asks', 'set', 'noticed'],
     additionalProperties: false,
   };
+  // The keys of each file with the keys above each in ELAN, nearest first,
+  // for closedChoices (settings.js keyGroups), from the tiers' parents.
+  const rows = new Map(summary.map((n) => [n.key, n]));
+  const chainOf = (key) => {
+    const chain = [];
+    const seen = new Set([key]);
+    for (let k = rows.get(key)?.parentKey; k && !seen.has(k); k = rows.get(k)?.parentKey) {
+      seen.add(k);
+      chain.push(k);
+    }
+    return chain;
+  };
+  const groups = [...byFile.values()].map(
+    (keys) => new Map([...keys].map((k) => [k, [chainOf(k)]])),
+  );
   const make = (examples, entries) => ({
     task: TURN_TASK,
     data: {
@@ -359,11 +375,11 @@ export function turnRequest(
     schema,
     ids,
     idOf,
-    rows: new Map(summary.map((n) => [n.key, n])),
+    rows,
     current: settings,
     speakers,
     defaultFields,
-    groups: [...byFile.values()],
+    groups,
   });
   // Over the limit, the conversation goes first down to its last exchange,
   // then the examples down to one a tier, then the rest of the conversation
@@ -403,7 +419,8 @@ const sameSetting = (a, b) =>
  *   person named, that the answer would change, never changed.
  *   `noChoice` the keys given a setting that is none of the twelve,
  *   `{key, gave}`, one closed to them (closedChoices), `{key, gave,
- *   becomes, taken}`, `taken` the tier that has it, or a name or speaker
+ *   becomes, taken, under, loose}`, `taken` the tier that has it, `under`
+ *   and `loose` why (closedChoices), or a name or speaker
  *   over NAME_CHARS, `{key, gave, long: true}`. `unknown` counts the
  *   settings naming no tier this request asked about. Null for an answer
  *   that is not as the schema says: an object with `say`, a text, and
@@ -430,7 +447,9 @@ export function applyTurn(state, reply, request) {
   const done = new Set();
   const order = new Map([...new Set(request.ids.values())].map((key, i) => [key, i]));
   // The settings in effect as the answer is applied, for the settings of
-  // ONCE: of two tiers of one file given one, the first applied keeps it.
+  // ONCE: of two tiers of one file given one that clash (settings.js
+  // closedChoices), the first applied keeps it. Applied after every other
+  // setting, so the tiers on Morphemes it sets count.
   const effective = new Map(request.current);
   for (const { tier, a } of list) {
     const key = request.ids.get(tier);
@@ -493,13 +512,14 @@ export function applyTurn(state, reply, request) {
     }
     // A setting the tier has already is no change, and leaves it unmarked.
     if (sameSetting(next, before) && !speaking) continue;
-    const taken = ONCE.includes(becomes)
+    const closed = ONCE.includes(becomes)
       ? closedChoices(request.groups ?? [], effective)
           .get(key)
           ?.get(becomes)
       : null;
-    if (taken) {
-      noChoice.push({ key, gave: String(a.becomes), becomes, taken });
+    if (closed) {
+      const { other: taken, under, loose } = closed;
+      noChoice.push({ key, gave: String(a.becomes), becomes, taken, under, loose });
       continue;
     }
     effective.set(key, next);

@@ -312,7 +312,8 @@ const filled = (a) => String(a.value ?? '').trim() !== '';
  * out (unless leaveOutRest left them out), a subtitle cue tier is the sentences, and a name all of whose tiers
  * are Symbolic_Association under names of one level (a unit of it or a
  * field on it) is a field on that level, named after the tier, or after the
- * field our own export's record says the tier is.
+ * field our own export's record says the tier is, except a name with a
+ * tier under a tier on Morphemes, which stays unassigned.
  */
 /**
  * The field the tiers of `key` fill unless a person names one, from their
@@ -338,12 +339,14 @@ export function withPresets(files, chosen = new Map()) {
   const tiers = files.flatMap((file) => {
     const byId = new Map();
     for (const t of file.tiers) if (!byId.has(t.id)) byId.set(t.id, t);
+    const above = ancestry(file);
     return file.tiers.map((tier) => {
       const parent = tier.parentRef ? byId.get(tier.parentRef) : null;
       return {
         name: tierKey(file, tier),
         file,
         tier,
+        above: above.get(tierKey(file, tier)).flat(),
         parent: parent ? tierKey(file, parent) : null,
         association: !!parent && stereotypeOf(file, tier) === 'Symbolic_Association',
       };
@@ -387,6 +390,9 @@ export function withPresets(files, chosen = new Map()) {
         changed = true;
         continue;
       }
+      // A tier under a tier on Morphemes is never assigned by a preset: a
+      // person or the assistant assigns it (the owner, 2026-12-21).
+      if (list.some((t) => t.above.some((k) => out.get(k)?.becomes === B.MORPHEMES))) continue;
       const levels = new Set(list.map((t) => (t.association ? levelOf(t.parent) : null)));
       const [level] = levels;
       if (levels.size === 1 && level) {
@@ -483,59 +489,156 @@ export const NAMED = new Set([
 ]);
 
 /**
- * The settings that fill one fixed field: one pattern gives each to at most
- * one tier, since two tiers would be joined into the one field.
+ * The settings that fill one fixed field of a morpheme: at most one tier
+ * under each tier on Morphemes may have each, since two tiers would be
+ * joined into the one field of the same morphemes (the owner, 2026-12-21).
  */
 export const ONCE = Object.freeze([B.GLOSSES, B.MORPH_TYPE]);
 
+// Each tier's key and the keys of the tiers above it in ELAN, nearest
+// first, as `Map<key, chains>`, a key's distinct chains of its tiers.
+function ancestry(file) {
+  const keys = tierKeys(file);
+  const byId = new Map();
+  for (const t of file.tiers) if (!byId.has(t.id)) byId.set(t.id, t);
+  const out = new Map();
+  for (const tier of file.tiers) {
+    const chain = [];
+    const seen = new Set([tier]);
+    for (let p = byId.get(tier.parentRef); p && !seen.has(p); p = byId.get(p.parentRef)) {
+      seen.add(p);
+      chain.push(keys.get(p));
+    }
+    const key = keys.get(tier);
+    const list = out.get(key) ?? [];
+    if (!list.some((c) => c.join('\u0000') === chain.join('\u0000'))) list.push(chain);
+    out.set(key, list);
+  }
+  return out;
+}
+
 /**
- * Which settings of ONCE are closed to which tier, by one fixed rule: a
- * setting is closed to a tier while another tier of one of its patterns has
- * it. A tier in two patterns is closed by either. The tiers of several
+ * The keys of each pattern of `files` (structuresOf), each a Map from a key
+ * to the keys above its tiers in ELAN, nearest first (one chain for each
+ * distinct chain its tiers have). A pattern's files have the same keys, so
+ * its first file says it for all.
+ */
+export const keyGroups = (files) => structuresOf(files).map((st) => ancestry(st.files[0]));
+
+// The tiers on Morphemes the tiers of `key` lie under in `group`: for each,
+// the nearest above it in ELAN, null for one under none.
+const morphemesOver = (group, key, settings) =>
+  new Set(
+    (group.get(key) ?? [[]]).map(
+      (chain) => chain.find((k) => settings.get(k)?.becomes === B.MORPHEMES) ?? null,
+    ),
+  );
+
+/**
+ * Whether two tiers of one pattern may not both have one setting of ONCE,
+ * by one fixed rule: where both lie under one tier on Morphemes, `{under}`
+ * that tier, and where either lies under none, so that its values are
+ * placed by their times and may reach any morpheme, `{loose}` that one
+ * (`a` first). Else null: their values reach different morphemes.
+ */
+function clash(group, a, b, settings) {
+  const over = morphemesOver(group, a, settings);
+  const other = morphemesOver(group, b, settings);
+  if (over.has(null)) return { under: null, loose: a };
+  if (other.has(null)) return { under: null, loose: b };
+  const under = [...over].find((k) => other.has(k));
+  return under ? { under, loose: null } : null;
+}
+
+/**
+ * Which settings of ONCE are closed to which tier: a setting is closed to a
+ * tier while another tier of one of its patterns has it and the two clash
+ * (clash). A tier in two patterns is closed by either. The tiers of several
  * speakers that are one tier are one key, never in conflict with
- * themselves. Gives `Map<key, Map<becomes, otherKey>>`, the other tier the
- * first in its pattern's order, a key with nothing closed absent.
+ * themselves. Gives `Map<key, Map<becomes, {other, under, loose}>>`, `other`
+ * the first such tier in its pattern's order, `under` and `loose` clash's,
+ * a key with nothing closed absent.
  *
- * @param groups  the keys of each pattern (keyGroups), or of each file,
- *   which comes to the same, since a pattern's files have the same keys
+ * @param groups  the keys of each pattern (keyGroups)
  * @param settings  the settings in effect, by key
  */
 export function closedChoices(groups, settings) {
   const out = new Map();
   for (const group of groups) {
-    const keys = [...group];
+    const keys = [...group.keys()];
     for (const becomes of ONCE) {
       const holders = keys.filter((k) => settings.get(k)?.becomes === becomes);
-      if (!holders.length) continue;
       for (const key of keys) {
-        const other = holders.find((h) => h !== key);
-        if (!other) continue;
-        if (!out.has(key)) out.set(key, new Map());
-        if (!out.get(key).has(becomes)) out.get(key).set(becomes, other);
+        if (out.get(key)?.has(becomes)) continue;
+        for (const other of holders) {
+          const why = other !== key && clash(group, key, other, settings);
+          if (!why) continue;
+          if (!out.has(key)) out.set(key, new Map());
+          out.get(key).set(becomes, { other, ...why });
+          break;
+        }
       }
     }
   }
   return out;
 }
 
-/** The keys of each pattern of `files` (structuresOf), each a Set. */
-export const keyGroups = (files) =>
-  structuresOf(files).map((st) => new Set(tierKeys(st.files[0]).values()));
-
 /**
  * The one check that refuses an import: two or more tiers of one pattern
- * with one setting of ONCE. Gives `[{group, becomes, keys}]`, `group` the
- * pattern's index in `groups`, `keys` its tiers with `becomes`, in its
- * order. Empty where nothing is refused.
+ * with one setting of ONCE that clash (clash). Gives `[{group, becomes,
+ * keys, under, loose}]`, `group` the pattern's index in `groups`. Where a
+ * tier with it lies under no tier on Morphemes, one entry with every tier
+ * of the pattern that has it, `under` null and `loose` those under none.
+ * Else one entry for each tier on Morphemes with two or more of them under
+ * it, `under` that tier and `loose` empty. `keys` in the pattern's order.
+ * Empty where nothing is refused.
  */
 export const twiceOnce = (groups, settings) =>
   groups.flatMap((group, i) =>
-    ONCE.map((becomes) => ({
-      group: i,
-      becomes,
-      keys: [...group].filter((k) => settings.get(k)?.becomes === becomes),
-    })).filter((x) => x.keys.length > 1),
+    ONCE.flatMap((becomes) => {
+      const keys = [...group.keys()].filter((k) => settings.get(k)?.becomes === becomes);
+      if (keys.length < 2) return [];
+      const over = new Map(keys.map((k) => [k, morphemesOver(group, k, settings)]));
+      const loose = keys.filter((k) => over.get(k).has(null));
+      if (loose.length) return [{ group: i, becomes, keys, under: null, loose }];
+      const unders = [...new Set(keys.flatMap((k) => [...over.get(k)]))];
+      return unders
+        .map((under) => ({
+          group: i,
+          becomes,
+          keys: keys.filter((k) => over.get(k).has(under)),
+          under,
+          loose: [],
+        }))
+        .filter((x) => x.keys.length > 1);
+    }),
   );
+
+/**
+ * Each pair of tiers on Sentences of which one lies under the other in
+ * ELAN, at any depth, by the structure alone: `[{key, over}]`, `key` the
+ * lower tier's key and `over` the upper's, each pair once across the files,
+ * in the order the files give them, the nearest upper tier first. Each
+ * sentence of the lower tier repeats one of the upper's, so it is imported
+ * twice. Tiers on Sentences side by side give none.
+ */
+export function sentencesUnderSentences(files, settings) {
+  const on = (k) => settings.get(k)?.becomes === B.SENTENCES;
+  const seen = new Set();
+  const out = [];
+  for (const file of files) {
+    for (const [key, chains] of ancestry(file)) {
+      if (!on(key)) continue;
+      for (const over of chains.flat().filter(on)) {
+        const id = JSON.stringify([key, over]);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        out.push({ key, over });
+      }
+    }
+  }
+  return out;
+}
 
 /**
  * The patterns (structuresOf) none of whose tiers is assigned to Sentences,

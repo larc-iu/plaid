@@ -246,12 +246,14 @@ describe('our own exports read back on the build from outcomes', () => {
       { exportedAt: '2026-01-01T00:00:00.000Z' },
     );
     const files = [readEaf(xml, 'Cuento.eaf')];
-    // The person sets the sentences, words and morphemes, the presets the rest.
+    // The person sets the sentences, words and morphemes, and the gloss tier
+    // under the morphemes, which no preset assigns. The presets the rest.
     const chosen = settingsOf(
       {
         'Sentence@': B.SENTENCES,
         'Word@': B.WORDS,
         'Morph@': B.MORPHEMES,
+        'Gloss@': B.ON_MORPHEME,
       },
       files,
     );

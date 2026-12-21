@@ -63,6 +63,7 @@ import {
   speakerItemKey,
   tierSummary,
   twiceOnce,
+  sentencesUnderSentences,
   withPresets,
   withRename,
   withSpeaker,
@@ -669,13 +670,25 @@ function reviewElan(source, answers, { mint }) {
     notes.push(`No file names these recordings: ${media.unmatched.map((f) => f.name).join(', ')}`);
   }
 
-  // Glosses and Morpheme Type each fill one field: one tier of a pattern each.
-  const twice = [...new Set(twiceOnce(keyGroups(files), settings).flatMap((x) => x.keys))];
+  // Glosses and Morpheme Type each fill one field of a morpheme: one tier
+  // under each tier on Morphemes each (twiceOnce).
+  const clashes = twiceOnce(keyGroups(files), settings);
+  const twice = [...new Set(clashes.flatMap((x) => x.keys))];
   if (twice.length) {
     problems.push(
-      `At most one tier of a file may be "glosses", and one "morphType", as choice "roles": each fills one field. Assign all but one of these otherwise:\n${twice.map((k) => `  ${JSON.stringify(k)}: ${JSON.stringify(settings.get(k).becomes)}`).join('\n')}`,
+      `At most one tier under each tier on "morphemes" may be "glosses", and one "morphType", as choice "roles": each fills one field of the morphemes. A tier under no tier on "morphemes" allows no other in its file. Assign all but one of each group otherwise:\n${clashes
+        .map(
+          (x) =>
+            `  ${x.under ? `under ${JSON.stringify(x.under)}` : `${x.loose.map((k) => JSON.stringify(k)).join(', ')} under no tier on "morphemes"`}:\n${x.keys.map((k) => `    ${JSON.stringify(k)}: ${JSON.stringify(x.becomes)}`).join('\n')}`,
+        )
+        .join('\n')}`,
     );
   }
+  // A tier on Sentences under another: allowed, said as the screen says it.
+  for (const { key, over } of sentencesUnderSentences(files, settings))
+    notes.push(
+      `${JSON.stringify(key)} is under ${JSON.stringify(over)}, and both are assigned to Sentences. Each sentence will be converted twice.`,
+    );
   // A file with no tiers is said as the screen says it, never as one with
   // no tier assigned to Sentences.
   const empty = files.filter((f) => !f.tiers.length);

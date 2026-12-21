@@ -38,6 +38,9 @@ export const IMPORT_WORDS = Object.freeze({
   ),
   introOne: msg('Assign every tier to a destination in Plaid.'),
   preview: msg('In Plaid'),
+  doubled: msg(
+    '{tier} is under {over}, and both are assigned to Sentences. Each sentence will be imported twice.',
+  ),
 });
 
 /** The converter page's words: the files are converted to another format. */
@@ -71,6 +74,9 @@ export const CONVERT_WORDS = Object.freeze({
   ),
   introOne: msg('Assign every tier to a destination.'),
   preview: msg('Preview'),
+  doubled: msg(
+    '{tier} is under {over}, and both are assigned to Sentences. Each sentence will be converted twice.',
+  ),
 });
 
 export const HostWords = createContext(IMPORT_WORDS);
