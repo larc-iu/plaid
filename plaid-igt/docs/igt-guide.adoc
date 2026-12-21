@@ -316,6 +316,7 @@ While the caret is in no row, the rows follow playback, so a seek or a click on 
 Moving into a row while nothing plays brings its segment into view on the timeline when it is not in view already, with its start a quarter of the way in.
 Playback and the zoom stay as they are.
 After you scroll the rows by hand, they stop following until the next seek or the next press of play.
+In a transcript of more than 100 segments only the rows near the view are in the page, so the browser's find in page does not find text in rows further away.
 A row emptied of its text is put back, with a message, since a segment is deleted with its trash.
 
 Splitting and merging segments leaves the words and their glosses unchanged.
