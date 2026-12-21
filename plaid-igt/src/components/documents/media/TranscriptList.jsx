@@ -1677,6 +1677,8 @@ export const TranscriptList = memo(function TranscriptList({
   // before anything is painted. Drawn in the tab's first render, they made
   // opening the tab take seconds longer.
   const [range, setRange] = useState({ start: 0, end: 0 });
+  const rangeRef = useRef(range);
+  rangeRef.current = range;
   const updateWindow = useCallback(() => {
     const box = listRef.current;
     const at = offsetsRef.current;
@@ -2368,11 +2370,18 @@ export const TranscriptList = memo(function TranscriptList({
   const listScroll = useRef(0);
   const handleListScroll = useCallback(
     (e) => {
-      listScroll.current = e.currentTarget.scrollTop;
-      // Drawn in the scroll event itself: a drag of the scroll bar moves past
-      // the rows drawn beyond the view in one frame, and rows drawn after the
-      // frame left the box blank.
-      flushSync(updateWindow);
+      const box = e.currentTarget;
+      listScroll.current = box.scrollTop;
+      // A view that reaches past the rows drawn is drawn in the scroll event
+      // itself: a drag of the scroll bar moves that far in one frame, and rows
+      // drawn after the frame left the box blank. Otherwise after the frame,
+      // which keeps the wheel's frames short.
+      const at = offsetsRef.current;
+      const seen = windowOf(at, box.scrollTop, box.clientHeight, 0);
+      const { start, end } = rangeRef.current;
+      const long = at.length - 1 > WINDOW_FROM;
+      if (long && (seen.start < start || seen.end > end)) flushSync(updateWindow);
+      else updateWindow();
     },
     [updateWindow],
   );
