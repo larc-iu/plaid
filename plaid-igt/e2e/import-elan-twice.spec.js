@@ -95,6 +95,8 @@ test('two tiers of Glosses or of Morpheme Type in one pattern refuse Import unti
   ]);
   await expect(importButton).toBeDisabled();
   await expect(structureTab(page, 3)).not.toContainText('Done');
+  // The tab names both.
+  await expect(structureTab(page, 3)).toContainText('Glosses on 2 tiers, Morpheme Type on 2 tiers');
   await toStructure(page, 3);
   for (const tier of ['ge', 'gl', 'ty', 'mt']) await expect(becomes(page, tier)).toBeEnabled();
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/blocked-1280.png`, fullPage: true });
@@ -104,6 +106,8 @@ test('two tiers of Glosses or of Morpheme Type in one pattern refuse Import unti
   await expect(card.locator('[data-twice]')).toHaveText([
     'Pattern 3: 2 tiers assigned to Glosses (ge, gl). Assign one elsewhere.',
   ]);
+  await expect(structureTab(page, 3)).toContainText('Glosses on 2 tiers');
+  await expect(structureTab(page, 3)).not.toContainText('Morpheme Type');
   await expect(importButton).toBeDisabled();
   await becomes(page, 'gl').selectOption('onMorpheme');
   await expect(card.locator('[data-twice]')).toHaveCount(0);

@@ -129,6 +129,37 @@ describe('the ELAN screen on the converter page', () => {
     expect(host.classList.contains('plaid-screen')).toBe(false);
   });
 
+  it('after the foot’s last button, gives the focus to Convert once it is on, else to the tiers (LOW-1)', async () => {
+    for (const follows of [true, false]) {
+      await mount([eaf()].map(asFile));
+      const run = document.createElement('button');
+      run.setAttribute('data-screen-action', '');
+      run.disabled = true;
+      slot.append(run);
+      // The page turns Convert on as the screen says it is ready.
+      states.push = (st) => {
+        Array.prototype.push.call(states, st);
+        if (follows) run.disabled = !st.ready;
+      };
+      const last = states.length;
+      await choose(KEYS.A, 'sentences');
+      const foot = host.querySelector('[data-leave-out]');
+      expect(foot.textContent).toMatch(/^Leave out \d+ unassigned$/);
+      await step(() => foot.click());
+      for (let i = 0; i < 30 && !states.at(-1).ready; i += 1) await step();
+      expect(states.length).toBeGreaterThan(last);
+      for (let i = 0; i < 10 && document.activeElement === document.body; i += 1) await step();
+      expect(document.activeElement).toBe(
+        follows ? run : host.querySelector('section[aria-label="Tiers"]'),
+      );
+      run.remove();
+      await act(async () => unmount());
+      unmount = null;
+      host.remove();
+      home.remove();
+    }
+  });
+
   it('says why a gray value is not converted, on hover, in the page’s words', async () => {
     await mount([eaf()].map(asFile));
     expect(host.querySelector('[data-gray-help]').textContent).toBe(

@@ -27,6 +27,7 @@ import { namedFiles } from '@/import/elan/counts';
 import { sentencesOf, stretchOf } from '@/import/elan/stretch';
 import { elanCounts } from '@/import/elan/preview.js';
 import { ElanStructure } from './ElanStructure.jsx';
+import { screenReady } from './screenState.js';
 import { BECOMES_GROUPS, becomesHelp, becomesLabel } from './becomesLabels.js';
 import { annotationOf, sentenceTiersOf } from './drawnFile.js';
 import { tierLabels } from './tierLabels.js';
@@ -223,6 +224,24 @@ export const ElanScreen = ({
     focusTab.current = true;
     setTab(numbers[j]);
   };
+  // The foot's last button, with no structure after it, hands the focus to
+  // the host's action (`data-screen-action`) once it is on, else to the tab
+  // shown (the tiers where there are no tabs), once the build has caught up.
+  const focusAction = useRef(false);
+  useEffect(() => {
+    if (!focusAction.current || tbl.building) return;
+    focusAction.current = false;
+    const ready = screenReady(tbl);
+    // After the host's own effects, which turn its action on.
+    setTimeout(() => {
+      const action = document.querySelector('[data-screen-action]');
+      if (ready && action && !action.disabled) action.focus();
+      else
+        (
+          tableRef.current?.querySelector('[role="tab"][data-state="active"]') ?? tableRef.current
+        )?.focus();
+    }, 0);
+  });
   useEffect(() => {
     if (focusTab.current) {
       focusTab.current = false;
@@ -294,6 +313,7 @@ export const ElanScreen = ({
             onClick={() => {
               tbl.leaveOut(structures[i].files);
               if (after >= 0) toStructure(after);
+              else focusAction.current = true;
             }}
           >
             {after >= 0
@@ -367,10 +387,15 @@ export const ElanScreen = ({
                           </span>
                         ) : twiceIn.has(i) ? (
                           <span className="text-xs text-muted-foreground" data-twice-tab>
-                            {t('{choice} on {n} tiers', {
-                              choice: becomesLabel(tbl.twice.find((x) => x.group === i).becomes),
-                              n: tbl.twice.find((x) => x.group === i).keys.length,
-                            })}
+                            {tbl.twice
+                              .filter((x) => x.group === i)
+                              .map((x) =>
+                                t('{choice} on {n} tiers', {
+                                  choice: becomesLabel(x.becomes),
+                                  n: x.keys.length,
+                                }),
+                              )
+                              .join(', ')}
                           </span>
                         ) : (
                           <span className="flex items-center gap-0.5 text-xs text-muted-foreground">

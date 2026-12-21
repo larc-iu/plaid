@@ -478,7 +478,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
                   <Square className="h-4 w-4" /> {t('Stop')}
                 </Button>
               )}
-              <Button type="button" onClick={startImport} disabled={!canRun}>
+              <Button type="button" data-screen-action onClick={startImport} disabled={!canRun}>
                 {run.runError ? (
                   <>
                     <RefreshCw className="h-4 w-4" /> {t('Retry import')}

@@ -499,6 +499,9 @@ describe('the ELAN import', () => {
     expect(unset()).toHaveLength(0);
     expect(importButton().disabled).toBe(false);
     expect(foot()).toBeNull();
+    // The button gone, the focus goes to Import (LOW-1).
+    await wait(() => document.activeElement === importButton());
+    expect(document.activeElement).toBe(importButton());
     expect(view.container.querySelector('[data-next-structure]')).toBeNull();
     expect(becomes('wd').value).toBe('out');
   });
@@ -531,6 +534,9 @@ describe('the ELAN import', () => {
     expect(foot().textContent).toBe('Leave out 1 unassigned');
     await click(foot());
     expect(foot()).toBeNull();
+    // Every tier assigned: the focus goes from the tab to Import (LOW-1).
+    await wait(() => document.activeElement === importButton());
+    expect(document.activeElement).toBe(importButton());
     expect(view.container.querySelector('[data-next-structure]')).toBeNull();
     expect(becomes('note').value).toBe('out');
     expect(becomes('tr').value).toBe('onSentence');
