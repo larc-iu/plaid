@@ -77,7 +77,8 @@ export function buildOf(files, settings, options, outcomesOf = null) {
 /**
  * What a new round of the screen keeps of `chosen` and `by`: the settings of
  * tiers still in `files`, a setting no file has now going, and the
- * speakers' renames (RENAMES, who made each in `by` under the same key).
+ * speakers' renames (RENAMES, who made each in `by` under the same key,
+ * also a person's who gave a speaker the files' name back).
  * Where an assistant is `asking` on this round, only a person's stay: the
  * assistant's go, as it is asked again.
  */
@@ -92,10 +93,13 @@ export function personsKept(files, chosen, by, asking) {
     chosen: new Map([...chosen].filter(([key]) => keep(key))),
     by: new Map([...by].filter(([key]) => keep(key))),
   };
-  if (renames.length) {
-    out.chosen.set(RENAMES, Object.fromEntries(renames));
-    out.by.set(RENAMES, Object.fromEntries(renames.map(([from]) => [from, renamers[from]])));
-  }
+  if (renames.length) out.chosen.set(RENAMES, Object.fromEntries(renames));
+  // Who named each speaker, a person's kept also where they gave the files'
+  // name back, so the assistant is told it is fixed.
+  const named = Object.entries(renamers).filter(([from, who]) =>
+    asking ? who === BY.PERSON : renames.some(([r]) => r === from) || who === BY.PERSON,
+  );
+  if (named.length) out.by.set(RENAMES, Object.fromEntries(named));
   return out;
 }
 
