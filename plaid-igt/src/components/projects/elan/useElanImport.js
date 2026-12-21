@@ -144,7 +144,11 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
   const settings = useMemo(() => withPresets(files, chosen), [files, chosen]);
   const summary = useMemo(() => tierSummary(files), [files]);
   const structures = useMemo(() => structuresOf(files), [files]);
-  const media = useMemo(() => matchMediaFiles(files, mediaFiles), [files, mediaFiles]);
+  // A recording two files name goes to both, as files cut from one session.
+  const media = useMemo(
+    () => matchMediaFiles(files, mediaFiles, { shared: true }),
+    [files, mediaFiles],
+  );
   const glossField = options.glossField || undefined;
 
   // Each file's outcomes, kept while the settings of its tiers stay.

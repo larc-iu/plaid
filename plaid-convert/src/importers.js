@@ -631,7 +631,7 @@ function reviewElan(source, answers, { mint }) {
   // Several recordings of one file are mixed into one in the browser
   // (OfflineAudioContext), which a converter has not: one of them is kept, or
   // none.
-  const media = matchMediaFiles(files, source.media);
+  const media = matchMediaFiles(files, source.media, { shared: true });
   const several = [...media.tracks].filter(([, tracks]) =>
     mixesTracks(tracks.filter((t) => t.file)),
   );
