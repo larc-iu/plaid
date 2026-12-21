@@ -17,7 +17,6 @@ import { doneForRetry, ELAN_OPERATION, planElanAddition } from '../../../import/
 import { ingestLimitsFor, ingestStructure, splitForIngest } from '../../../import/ingest';
 import { ImportCancelled } from '../../../import/stamps';
 import { elanTally } from '../../../import/elan/tally';
-import { vocabularyTarget } from '../../../import/analysisVocabulary';
 import { mixFiles } from '@/domain/media/mixRecordings';
 import { t } from '@ui/lib/i18n.js';
 
@@ -54,8 +53,12 @@ export function useElanAdditionRun({ client, projectId, project, onProject, limi
    * Run the import of `build`. `mapping` is the whole input of the build
    * (files, settings, options), which a retry compares.
    * `proposeServiceDefaults` for a project made empty for this import.
-   * `vocabulary`, `{glossFields}`, makes the vocabulary from the analysis,
-   * into the project's own as read now.
+   * `vocabulary`, `{glossFields, entryFields, target}`, makes the
+   * vocabulary from the analysis, into `target`, the id of the project's own
+   * vocabulary the screen showed (null for a new one). `vocabularyRead` is
+   * that vocabulary as the screen read it for its counts and list (read
+   * again after a failed run): the run plans from it, so it writes what was
+   * shown or, when the vocabulary changed since, nothing.
    */
   const start = async ({
     build,
@@ -63,6 +66,7 @@ export function useElanAdditionRun({ client, projectId, project, onProject, limi
     mixQuality,
     proposeServiceDefaults = false,
     vocabulary = null,
+    vocabularyRead = null,
   }) => {
     // A retry reads the project afresh.
     const retrying = !!runError;
@@ -78,9 +82,15 @@ export function useElanAdditionRun({ client, projectId, project, onProject, limi
       const snapshot = {
         project: retrying ? await client.projects.get(projectId) : project,
       };
-      // The vocabulary the entries go into, with its entries, read now.
-      const target = vocabulary ? vocabularyTarget(snapshot.project) : null;
-      if (target) snapshot.vocabularies = [await client.vocabLayers.get(target.id, true)];
+      // The vocabulary the entries go into, with its entries.
+      const target = vocabulary?.target ?? null;
+      if (target) {
+        snapshot.vocabularies = [
+          vocabularyRead?.id === target
+            ? vocabularyRead
+            : await client.vocabLayers.get(target, true),
+        ];
+      }
       const structure = planElanAddition(build, snapshot, {
         done: doneForRetry(finished, mapping),
         proposeServiceDefaults,

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { elanCounts, previewSentence } from './preview.js';
+import { elanCounts, previewSentence, vocabularyPreview } from './preview.js';
+import { groupAnalysis, planEntries } from '@/import/analysisVocabulary';
 
 const DOC = {
   body: 'again fesan\nyai',
@@ -109,5 +110,87 @@ describe('elanCounts', () => {
       speakers: [],
     };
     expect(elanCounts({ documents: [{}], stats })).toBe('1 document · 2 sentences · 4 words');
+  });
+});
+
+describe('vocabularyPreview', () => {
+  // One document of words, each `[form, gloss, morphType?, ps?]` a morpheme.
+  const docOf = (morphemes) => ({
+    body: morphemes.map(([f]) => f).join(' '),
+    words: morphemes.map(([form, gloss, morphType = null, ps]) => ({
+      begin: 0,
+      end: 0,
+      morphemes: [{ form, morphType, fields: { Gloss: gloss, ...(ps ? { ps } : {}) } }],
+    })),
+  });
+  const opts = {
+    glossFields: ['Gloss'],
+    glossKey: 'gloss',
+    entryFields: [{ name: 'ps', key: 'ps' }],
+  };
+
+  it('lists the entries the plan makes, in its order, with uses, values and the vocabulary page’s numbers', () => {
+    const existing = [
+      { id: 'e-ka', form: 'ka', metadata: { gloss: 'and' } },
+      { id: 'e-dog', form: 'perro', metadata: { gloss: 'dog' } },
+    ];
+    const groups = groupAnalysis(
+      [
+        docOf([
+          ['perro', 'dog'],
+          ['ka', 'see', null, 'v'],
+          ['-s', 'PL', 'suffix'],
+          ['perro', 'dog'],
+          ['-s', 'PL', 'suffix'],
+          ['ka', 'see', null, 'v'],
+        ]),
+      ],
+      { ...opts, existing },
+    );
+    const p = vocabularyPreview(groups, { glossKey: 'gloss', existing });
+    // The plan's own entries, in the order it makes them.
+    const { items } = planEntries(groups, { glossKey: 'gloss', mint: () => 'x' });
+    expect(p.made.map((e) => e.form)).toEqual(items.map((it) => it.form));
+    expect(p.made).toEqual([
+      {
+        id: 'new:1',
+        form: '-s',
+        number: '',
+        gloss: 'PL',
+        values: [['morphType', 'suffix']],
+        uses: 2,
+      },
+      // A second ka beside the one there: told apart as the page tells them.
+      { id: 'new:2', form: 'ka', number: '2', gloss: 'see', values: [['ps', 'v']], uses: 2 },
+    ]);
+    expect(p.linked).toEqual([{ id: 'e-dog', form: 'perro', number: '', gloss: 'dog', uses: 2 }]);
+    expect(p).toMatchObject({ moreMade: 0, moreLinked: 0 });
+  });
+
+  it('holds the first 50 and counts the rest, in time for a large import', () => {
+    const many = Array.from({ length: 20_000 }, (_, i) => [`w${i % 5000}`, `g${i % 5000}`]);
+    const existing = Array.from({ length: 30 }, (_, i) => ({
+      id: `e${i}`,
+      form: `w${i}`,
+      metadata: { gloss: `g${i}` },
+    }));
+    const started = performance.now();
+    const groups = groupAnalysis([docOf(many)], { ...opts, existing });
+    const p = vocabularyPreview(groups, { glossKey: 'gloss', existing });
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(p.made).toHaveLength(50);
+    expect(p.moreMade).toBe(4920);
+    expect(p.linked).toHaveLength(10);
+    expect(p.moreLinked).toBe(20);
+    expect(p.linked[0]).toMatchObject({ id: 'e0', uses: 4 });
+  });
+
+  it('is empty with no groups', () => {
+    expect(vocabularyPreview([], { glossKey: 'gloss' })).toEqual({
+      made: [],
+      moreMade: 0,
+      linked: [],
+      moreLinked: 0,
+    });
   });
 });

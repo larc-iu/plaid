@@ -9,6 +9,8 @@
 
 import { joinMorphemes } from '@/domain/affixMarkers';
 import { isOrthographyKey, orthographyName } from '@/domain/igtConfig';
+import { planEntries } from '@/import/analysisVocabulary';
+import { buildItemNumbers } from '@/domain/vocabDictionary';
 import { t } from '@ui/lib/i18n.js';
 
 const textOf = (chars, span) => chars.slice(span.begin, span.end).join('');
@@ -128,3 +130,79 @@ export const elanCounts = (build) => {
     .filter(Boolean)
     .join(' · ');
 };
+
+// The entry key that holds a morpheme type (analysisVocabulary.js).
+const MORPH_TYPE_KEY = 'morphType';
+
+/**
+ * The vocabulary entries an import would make and those its morphemes link
+ * to, from the groups the counts are made of (groupAnalysis), for the Import
+ * card's list. No second pass: the new entries are planEntries' own, in the
+ * order it makes them, and each entry's number is the one the vocabulary
+ * page gives it once they are added after `existing` (buildItemNumbers).
+ * Each list holds its first `cap` (`linkedCap`) and says how many more.
+ *
+ * @param groups  groupAnalysis's groups
+ * @param glossKey  the entry key of the gloss (vocabularyFields)
+ * @param existing  the target vocabulary's entries as read, or null for a new one
+ * @returns {{
+ *   made: Array<{id, form, number, gloss, values: Array<[string, string]>, uses}>,
+ *   moreMade: number,
+ *   linked: Array<{id, form, number, gloss, uses}>,
+ *   moreLinked: number,
+ * }}  `values` are `[key, value]`, the morpheme type first, then each entry
+ *   field's in the order of its key
+ */
+export function vocabularyPreview(groups, { glossKey, existing = null, cap = 50, linkedCap = 10 }) {
+  let n = 0;
+  const { items, itemOf } = planEntries(groups, { glossKey, mint: () => `new:${(n += 1)}` });
+  const before = existing || [];
+  const numbers = buildItemNumbers([...before, ...items]);
+  const usesOf = new Map();
+  for (const g of groups)
+    usesOf.set(itemOf.get(g.key), (usesOf.get(itemOf.get(g.key)) ?? 0) + g.uses.length);
+  const made = items.slice(0, cap).map((it) => {
+    const { [glossKey]: gloss, [MORPH_TYPE_KEY]: morphType, ...rest } = it.metadata;
+    return {
+      id: it.id,
+      form: it.form,
+      number: numbers.get(it.id) || '',
+      gloss: gloss ?? '',
+      values: [
+        ...(morphType ? [[MORPH_TYPE_KEY, morphType]] : []),
+        ...Object.keys(rest)
+          .sort()
+          .map((key) => [key, rest[key]]),
+      ],
+      uses: usesOf.get(it.id) ?? 0,
+    };
+  });
+  // The entries already there, each once, in the order of their first key.
+  const byId = new Map(before.map((it) => [it.id, it]));
+  const seen = new Set();
+  const linkedIds = [];
+  for (const g of [...groups]
+    .filter((x) => x.item)
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))) {
+    if (!seen.has(g.item)) {
+      seen.add(g.item);
+      linkedIds.push(g.item);
+    }
+  }
+  const linked = linkedIds.slice(0, linkedCap).map((id) => {
+    const it = byId.get(id);
+    return {
+      id,
+      form: it?.form ?? '',
+      number: numbers.get(id) || '',
+      gloss: it?.metadata?.[glossKey] ?? '',
+      uses: usesOf.get(id) ?? 0,
+    };
+  });
+  return {
+    made,
+    moreMade: Math.max(0, items.length - cap),
+    linked,
+    moreLinked: Math.max(0, linkedIds.length - linkedCap),
+  };
+}

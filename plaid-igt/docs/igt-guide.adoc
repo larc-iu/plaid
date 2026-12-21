@@ -2218,7 +2218,12 @@ A morpheme whose form is one mark in angle brackets, such as `<p:>`, makes no en
 Morphemes with the same form (capitals aside), morpheme type and gloss share one entry, which takes their most frequent spelling and the most frequent value of each tier set to **Vocabulary Field**.
 A morpheme written with a hyphen or an equals sign takes the type it gives, as everywhere in Plaid: `-s` is a suffix and `s-` a prefix, two entries. A morpheme with no type matches an entry of the same form and gloss whatever its type.
 In a project with a vocabulary of its own, the box reads **Add to** with its name, morphemes that match an entry there are linked to it, and only the rest make new entries.
+In a project with two or more vocabularies of its own, **Add to** has a menu of them. It starts on the first that holds the glosses of a morpheme field of the project, else the first, and the entries go into the one chosen only.
 **Import** waits while that vocabulary is read, and when it cannot be read, the card says so and the import makes no entries.
+Under the box, **Entries**, folded, lists the entries the import makes, as the vocabulary page lists them: the form, with the number that tells it apart from an entry spelled the same, the gloss, the number of morphemes linked to it, and under it its morpheme type and the values of each **Vocabulary Field**.
+Then, under **Existing entries**, the entries already in the vocabulary that morphemes are linked to.
+Each list shows its first entries in the order the import makes them, 50 new and 10 existing, and says how many more.
+The import writes what the card showed: when the vocabulary was changed since the card read it, the import refuses and writes nothing, and the card reads it again for **Retry import**.
 
 The **Import** card gives the totals of the documents it writes, and **Changes on import**, folded, lists what the import changes or leaves out, one line for each kind, with the tiers and files of each.
 A file with no tier assigned to **Sentences** is named on the card, and **Import** waits.
