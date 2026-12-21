@@ -1727,19 +1727,16 @@ describe('a tier’s menu and the keyboard', () => {
     });
 
   it('keeps the focus on a menu changed by a key, so the next key changes only that tier (H-SCREEN-1)', async () => {
-    await open(undefined, { pick: { utt: 'sentences' } });
+    await open(undefined, { pick: {} });
     // A pick with the pointer hands the focus on to the next tier unassigned.
-    await pick(becomes('wd'), 'words', new Event('pointerdown', { bubbles: true }));
-    expect(document.activeElement).toBe(becomes('mb'));
-    // A key keeps it there.
+    await pick(becomes('utt'), 'sentences', new Event('pointerdown', { bubbles: true }));
+    expect(document.activeElement).toBe(becomes('wd'));
+    // A key keeps the focus on wd, though mb below it is still unassigned.
     const ft = becomes('ft').value;
-    await pick(
-      becomes('mb'),
-      'morphemes',
-      new KeyboardEvent('keydown', { key: 'm', bubbles: true }),
-    );
-    expect(becomes('mb').value).toBe('morphemes');
-    expect(document.activeElement).toBe(becomes('mb'));
+    await pick(becomes('wd'), 'words', new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
+    expect(becomes('wd').value).toBe('words');
+    expect(document.activeElement).toBe(becomes('wd'));
+    expect(becomes('mb').value).toBe('');
     expect(becomes('ft').value).toBe(ft);
   });
 
