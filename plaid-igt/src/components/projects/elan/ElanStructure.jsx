@@ -18,11 +18,13 @@ import { shortValue } from './importSentences.js';
 const CARD = 'rounded-lg border bg-card p-4';
 
 /**
- * The sentence of `sentences` whose stretch shows the annotation `id` of the
- * tier `tierId`, or -1: the sentence itself, else the first whose times its
- * own times meet (or those of the nearest annotation it refers to that has
- * times), as stretchOf draws it. Else the first whose stretch has it, which
- * draws each sentence, so only for an annotation with no times anywhere.
+ * The sentence of `sentences` Show one opens for the annotation `id` of the
+ * tier `tierId`, or -1. The sentence itself, else, by the value's own times
+ * or those of the nearest annotation it refers to that has times, the first
+ * sentence those times meet, else the last that starts before them, the
+ * drawing widened to show the value (ElanStructure's stretch). With no times
+ * anywhere, the first whose stretch has it, which draws each sentence, and
+ * -1 where none has it.
  */
 const sentenceOf = (file, byId, sentences, id, tierId) => {
   const at = new Map(sentences.map((s, i) => [s.id, i]));
@@ -31,12 +33,16 @@ const sentenceOf = (file, byId, sentences, id, tierId) => {
     if (at.has(a.id)) return at.get(a.id);
     if (a.beginMs != null && a.endMs != null) {
       const [b, e] = [a.beginMs, a.endMs];
-      return sentences.findIndex(
-        (s) =>
-          s.begin != null &&
-          s.end != null &&
-          (b === e ? b >= s.begin && b <= s.end : b < s.end && e > s.begin),
+      const timed = (s) => s.begin != null && s.end != null;
+      const meets = sentences.findIndex(
+        (s) => timed(s) && (b === e ? b >= s.begin && b <= s.end : b < s.end && e > s.begin),
       );
+      if (meets >= 0) return meets;
+      let before = 0;
+      sentences.forEach((s, i) => {
+        if (timed(s) && s.begin <= b) before = i;
+      });
+      return sentences.length ? before : -1;
     }
     a = a.ref ? byId.get(a.ref) : null;
   }

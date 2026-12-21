@@ -220,27 +220,26 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unsaved, confirm, navigate]);
   // The browser's Back or Forward to another page is held before the router
-  // hears of it (a listener of the capture phase runs first): Leave lets the
-  // router have it, Cancel goes back to the import's entry of the history.
-  const importIndex = useRef(null);
-  importIndex.current = window.history.state?.idx ?? null;
+  // hears of it, by the browser's navigation events, which come before the
+  // history's (Chrome): Leave makes the same move again, Cancel stays. A move
+  // the browser does not let the page hold goes through.
   useEffect(() => {
-    if (!unsaved) return undefined;
+    const nav = window.navigation;
+    if (!unsaved || !nav) return undefined;
     let letGo = false;
-    const onPop = (e) => {
-      if (letGo || route(new URL(window.location.href)) === importPath.current) return;
-      e.stopImmediatePropagation();
-      const back = importIndex.current;
-      const now = window.history.state?.idx;
+    const onNavigate = (e) => {
+      if (letGo || e.navigationType !== 'traverse' || !e.cancelable) return;
+      if (route(new URL(e.destination.url)) === importPath.current) return;
+      e.preventDefault();
+      const key = e.destination.key;
       leave().then((ok) => {
-        if (ok) {
-          letGo = true;
-          window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
-        } else window.history.go(back != null && now != null ? back - now : 1);
+        if (!ok) return;
+        letGo = true;
+        nav.traverseTo(key);
       });
     };
-    window.addEventListener('popstate', onPop, true);
-    return () => window.removeEventListener('popstate', onPop, true);
+    nav.addEventListener('navigate', onNavigate);
+    return () => nav.removeEventListener('navigate', onNavigate);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unsaved, confirm]);
 

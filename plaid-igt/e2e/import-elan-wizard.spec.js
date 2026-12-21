@@ -170,18 +170,18 @@ test('the browser’s Back out of the Files step asks first, and Cancel keeps th
   await page.goto('about:blank');
   await seedAuth(page);
   await page.goto(`/#/projects/${projectId}`);
-  await page.evaluate((id) => {
-    window.location.hash = `#/projects/${id}/import-elan`;
-  }, projectId);
+  await page.getByRole('button', { name: 'New document' }).click();
+  await page.getByRole('dialog').getByText('Import from ELAN', { exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Add documents from ELAN' })).toBeVisible();
   await chooseFiles(page, [file('sixth.eaf', eaf('uno dos', ['uno', 'dos'], 'one two'))]);
-  await page.goBack();
+  // A held Back never finishes, so the test does not wait for it.
+  page.goBack().catch(() => {});
   const dialog = page.getByRole('alertdialog');
   await expect(dialog.getByText('Leave import?')).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByText('sixth.eaf')).toBeVisible();
   await expect(page).toHaveURL(/import-elan/);
-  await page.goBack();
+  page.goBack().catch(() => {});
   await page.getByRole('alertdialog').getByRole('button', { name: 'Leave' }).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}$`));
 });

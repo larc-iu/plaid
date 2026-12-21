@@ -333,7 +333,9 @@ describe('the drawing', () => {
     expect(preview().textContent).toContain('hello');
   });
 
-  it('says a value Show one points at that no sentence shows, never opening another (M7)', async () => {
+  it('says a value with no times that Show one points at and no sentence shows, never opening another (M7)', async () => {
+    // The note is on time slots with no time after the last time, which ELAN
+    // gives no time either.
     const file = timedEaf([
       [
         'tx',
@@ -342,8 +344,15 @@ describe('the drawing', () => {
           ['a2', 1000, 2000, 'dos'],
         ],
       ],
-      ['note', [['n1', 5000, 6000, 'zz']]],
-    ]);
+    ])
+      .replace(
+        '</TIME_ORDER>',
+        '<TIME_SLOT TIME_SLOT_ID="u1"/><TIME_SLOT TIME_SLOT_ID="u2"/></TIME_ORDER>',
+      )
+      .replace(
+        '<LINGUISTIC_TYPE ',
+        '<TIER TIER_ID="note" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="n1" TIME_SLOT_REF1="u1" TIME_SLOT_REF2="u2"><ANNOTATION_VALUE>zz</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>\n<LINGUISTIC_TYPE ',
+      );
     await open([new File([file], 'a.eaf')], { pick: { tx: 'sentences', note: 'onSentence' } });
     await click(rowOf('note').querySelector('[data-row-marker]'));
     const show = [...rowOf('note').querySelectorAll('button')].find(
@@ -354,6 +363,28 @@ describe('the drawing', () => {
       '“zz” (note, a.eaf) is in no sentence shown here.',
     );
     expect(view.container.querySelector('[data-annotation][data-marked]')).toBeNull();
+  });
+
+  it('opens a timed value in no sentence beside the sentence before it, marked', async () => {
+    const file = timedEaf([
+      [
+        'tx',
+        [
+          ['a1', 0, 1000, 'uno'],
+          ['a2', 3000, 4000, 'dos'],
+        ],
+      ],
+      ['note', [['n1', 1500, 2000, 'zz']]],
+    ]);
+    await open([new File([file], 'a.eaf')], { pick: { tx: 'sentences', note: 'onSentence' } });
+    await click(rowOf('note').querySelector('[data-row-marker]'));
+    const show = [...rowOf('note').querySelectorAll('button')].find(
+      (b) => b.textContent === 'Show one',
+    );
+    await click(show);
+    expect(view.container.querySelector('[data-missing]')).toBeNull();
+    expect(view.container.querySelector('[data-annotation][data-marked]').textContent).toBe('zz');
+    expect(stepper()).toBe('Sentence 1 of 2');
   });
 
   it('has the menu on each line of a tier of several speakers (L1)', async () => {

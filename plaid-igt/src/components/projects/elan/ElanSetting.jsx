@@ -308,6 +308,8 @@ export const SpeakerBox = ({ tier, speaker, disabled, onSpeaker }) => {
         onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
           if (isEnter(e) || e.key === 'Escape') {
+            // No press of the key reaches the button the focus goes back to.
+            e.preventDefault();
             back.current = true;
             e.currentTarget.blur();
           }
