@@ -4,7 +4,9 @@ import {
   joinedSentence,
   notImportedReason,
   notImportedSentence,
+  valueTip,
 } from './importSentences.js';
+import { CONVERT_WORDS, IMPORT_WORDS } from './hostWords.js';
 
 describe('importSentences', () => {
   it('says each reason in a full sentence, by the level needed, one or many', () => {
@@ -18,12 +20,36 @@ describe('importSentences', () => {
       '3 values are longer than a field can hold (10,240 characters)',
     );
     expect(notImportedSentence('sameAsWord', 1, 'word')).toBe('1 value is the same as its word');
+    expect(notImportedSentence('empty', 1, 'word')).toBe('1 value is blank');
+    expect(notImportedSentence('empty', 7, 'word')).toBe('7 values are blank');
   });
 
   it('says one value’s reason by its level, for its tooltip', () => {
     expect(notImportedReason('noUnit', 'morpheme')).toBe('not inside any morpheme');
     expect(notImportedReason('over', 'word')).toBe('spans more than one word');
-    expect(notImportedReason('leftOut', null)).toBe('left out');
+    expect(notImportedReason('tooLong', 'word')).toBe('longer than a field can hold');
+  });
+
+  it('says why one gray value is not imported, in the host’s words', () => {
+    expect(valueTip('empty', 'word', null, IMPORT_WORDS)).toBe('Blank. Not imported.');
+    expect(valueTip('empty', 'word', null, CONVERT_WORDS)).toBe('Blank. Not converted.');
+    expect(valueTip('notChosen', null, null, IMPORT_WORDS)).toBe('Tier unassigned.');
+    expect(valueTip('leftOut', null, null, CONVERT_WORDS)).toBe('Tier left out.');
+    expect(valueTip('noUnit', 'word', null, IMPORT_WORDS)).toBe(
+      'Not imported: not inside any word.',
+    );
+    expect(valueTip('noUnit', 'word', { level: 'word', tier: 'WORD' }, IMPORT_WORDS)).toBe(
+      'Not imported: the word here is blank (WORD).',
+    );
+    expect(valueTip('noUnit', 'morpheme', { level: 'word', tier: 'wd' }, CONVERT_WORDS)).toBe(
+      'Not converted: the word here is blank (wd).',
+    );
+    expect(valueTip('noUnit', 'sentence', { level: 'sentence', tier: 'tx' }, IMPORT_WORDS)).toBe(
+      'Not imported: the sentence here is blank (tx).',
+    );
+    expect(valueTip('over', 'sentence', null, IMPORT_WORDS)).toBe(
+      'Not imported: spans more than one sentence.',
+    );
   });
 
   it('says the joined values and the sentences rebuilt from their words', () => {

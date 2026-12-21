@@ -190,6 +190,8 @@ const wait = async (ok) => {
 };
 
 const SPINE = { utt: 'sentences', wd: 'words', mb: 'morphemes' };
+// The tooltip of a gray value, open.
+const OPEN_TIP = '[data-value-tip]:not([data-state="closed"])';
 // The files chosen and read, then Next, and the tiers of `pick` set as a
 // person sets them.
 // With `atFiles`, it stops on the files read, before Next.
@@ -337,6 +339,90 @@ describe('the ELAN import', () => {
       'Structure',
       'Fields',
     ]);
+    expect(help.querySelector('[data-gray-help]').textContent).toBe(
+      'Gray values are not imported.',
+    );
+  });
+
+  it('says on hover why a gray value is not imported, naming the blank word over it', async () => {
+    // Every word blank, the morphemes and glosses under them not.
+    const blankWords = eaf().replace(
+      /(ANNOTATION_ID="w\d" ANNOTATION_REF="a1"[^>]*>)<ANNOTATION_VALUE>[^<]*</g,
+      '$1<ANNOTATION_VALUE><',
+    );
+    await open([new File([blankWords], 'a.eaf')], { pick: { utt: 'sentences' } });
+    // All blank, wd is left out by the presets, folded with the tiers under it.
+    const fold = [...view.container.querySelectorAll('button[aria-expanded]')].find((b) =>
+      /tiers? left out/.test(b.textContent),
+    );
+    await click(fold);
+    await onSelect(becomes('wd'), 'words');
+    await onSelect(becomes('mb'), 'morphemes');
+    await onSelect(becomes('ge'), 'glosses');
+    const box = ({ tier, value }) =>
+      [...view.container.querySelectorAll(`[data-drawn-tier="${tier}"] [data-annotation]`)].find(
+        (b) => b.textContent === value,
+      );
+    const tipOf = async (el) => {
+      await view.step(async () => {
+        el.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+        await settle();
+      });
+      const said = document.querySelector(OPEN_TIP)?.textContent ?? null;
+      await view.step(async () => {
+        el.dispatchEvent(
+          new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body }),
+        );
+        await settle();
+      });
+      return said;
+    };
+    const morph = box({ tier: 'mb', value: 'amigo' });
+    expect(morph.dataset.why).toBe('noUnit');
+    expect(morph.getAttribute('title')).toBeNull();
+    expect(await tipOf(morph)).toBe('amigoNot imported: the word here is blank (wd).');
+    expect(await tipOf(box({ tier: 'ge', value: 'friend' }))).toBe(
+      'friendNot imported: the word here is blank (wd).',
+    );
+    const blank = box({ tier: 'wd', value: '' });
+    expect(blank.dataset.why).toBe('empty');
+    expect(await tipOf(blank)).toBe('Blank. Not imported.');
+    // The word tier's marker shows, all its values blank, with the count.
+    const marker = rowOf('wd').querySelector('[data-row-marker]');
+    expect(marker.textContent).toBe('3 blank');
+    await click(marker);
+    const lines = [...rowOf('wd').querySelectorAll('[data-row-detail] p')].map(
+      (p) => p.textContent,
+    );
+    expect(lines).toContain('3 values are blank. Show one');
+    // An imported value keeps its plain title and no tooltip.
+    const sentence = box({ tier: 'utt', value: 'hola mis amigos' });
+    expect(sentence.dataset.why).toBeUndefined();
+    expect(sentence.getAttribute('title')).toBe('hola mis amigos');
+  });
+
+  it('says a value of a tier unassigned or left out is so, on hover', async () => {
+    await open(undefined, { pick: { utt: 'sentences' } });
+    await onSelect(becomes('ft'), 'out');
+    const boxOf = (tier) =>
+      view.container.querySelector(`[data-drawn-tier="${tier}"] [data-annotation]`);
+    const hover = async (el) => {
+      await view.step(async () => {
+        el.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }));
+        await settle();
+      });
+      const said = document.querySelector(OPEN_TIP)?.textContent ?? null;
+      await view.step(async () => {
+        el.dispatchEvent(
+          new MouseEvent('pointerout', { bubbles: true, relatedTarget: document.body }),
+        );
+        await settle();
+      });
+      return said;
+    };
+    expect(boxOf('wd').dataset.why).toBe('notChosen');
+    expect(await hover(boxOf('wd'))).toBe('holaTier unassigned.');
+    expect(await hover(boxOf('ft'))).toBe('hello my friendsTier left out.');
   });
 
   it('closes Glosses and Morpheme Type to the other tiers of the pattern of the tier that has one, saying why', async () => {

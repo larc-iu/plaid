@@ -23,10 +23,12 @@ import { useHostWords } from './hostWords.js';
  * button, such as "45 not imported", opens in place a line of totals, then
  * one sentence for each reason with its own Show one and, in an upload of
  * several files, a line of the files that have it, then the values joined
- * and the sentences rebuilt from their words. Nothing for a tier wholly
- * imported, left out or unassigned.
+ * and the sentences rebuilt from their words, and how many values are
+ * blank. Nothing for a tier wholly imported, left out or unassigned, but a
+ * tier whose values in the file shown are all blank (`allBlank`) is marked
+ * with its count of blanks.
  */
-export const SettingLine = ({ setting, c, total, busy, onShow }) => {
+export const SettingLine = ({ setting, c, total, busy, onShow, allBlank = false }) => {
   const [open, setOpen] = useState(false);
   const detailId = useId();
   const words = useHostWords();
@@ -38,6 +40,8 @@ export const SettingLine = ({ setting, c, total, busy, onShow }) => {
   if (lost) marker.push(t(words.marker, { n: lost }));
   if (c.fromWords) marker.push(t('{n} rebuilt from words', { n: c.fromWords }));
   if (c.joined) marker.push(t('{n} joined', { n: c.joined }));
+  const blanks = c.why.empty ?? 0;
+  if (allBlank && blanks) marker.push(t('{n} blank', { n: blanks }));
   if (!marker.length) return null;
   const lines = [
     {
@@ -58,6 +62,12 @@ export const SettingLine = ({ setting, c, total, busy, onShow }) => {
               files: namedFiles(files),
             })
           : null,
+    });
+  if (blanks)
+    lines.push({
+      text: t('{part}.', { part: notImportedSentence('empty', blanks, level) }),
+      show: c.first.empty,
+      why: 'empty',
     });
   if (c.joined)
     lines.push({

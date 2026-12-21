@@ -115,6 +115,21 @@ describe('the ELAN screen on the converter page', () => {
     expect(host.classList.contains('plaid-screen')).toBe(false);
   });
 
+  it('says why a gray value is not converted, on hover, in the page’s words', async () => {
+    await mount([eaf()].map(asFile));
+    expect(host.querySelector('[data-gray-help]').textContent).toBe(
+      'Gray values are not converted.',
+    );
+    await choose(KEYS.A, 'sentences');
+    await choose(KEYS.mb, 'morphemes');
+    await choose(KEYS.wd, 'out');
+    const box = host.querySelector('[data-drawn-tier^="mb"] [data-annotation]');
+    expect(box.dataset.why).toBe('noUnit');
+    await step(() => box.dispatchEvent(new MouseEvent('pointermove', { bubbles: true })));
+    const tip = document.querySelector('[data-value-tip]:not([data-state="closed"])');
+    expect(tip.textContent).toMatch(/Not converted: not inside any word\.$/);
+  });
+
   it('reads no recording', async () => {
     await mount([eaf(), wav()].map(asFile));
     expect(host.querySelectorAll('[role="tab"]')).toHaveLength(0);

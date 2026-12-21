@@ -2,7 +2,9 @@
 // one structure (a tab says it where there are more), a picker over its files, the sentence stepper, and the stretch of one sentence of
 // the file shown, a tier a line in the file's tree, each annotation marked
 // from its own outcome (import/elan/outcomes.js). A value not imported is
-// dimmed, its reason in its tooltip. At the end of each tier's line, the
+// gray, why in a tooltip shown at once on hover: a blank one says so, and
+// one not inside any unit because the unit drawn over it is blank names
+// that blank unit (blankOver, a lookup among the boxes drawn). At the end of each tier's line, the
 // setting of the tier (ElanSetting.jsx), by its key (settings.js tierKeys),
 // the one setting every drawing that has the tier shows. Tiers the presets left out and nobody set fold into
 // one line at the bottom, which opens them in place.
@@ -10,6 +12,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@ui/components/ui/tooltip';
 import { cn } from '@ui/lib/utils';
 import { t } from '@ui/lib/i18n.js';
 import { BECOMES, KIND, tierKey, tierKeys, tierName } from '@/import/elan/settings';
@@ -17,7 +25,7 @@ import { LOST } from '@/import/elan/outcomes';
 import { byCodePoint } from '@/view/order';
 import { becomesLabel, fieldsFor } from './becomesLabels.js';
 import { SettingControl, SettingLine } from './ElanSetting.jsx';
-import { notImportedReason } from './importSentences.js';
+import { valueTip } from './importSentences.js';
 import { useHostWords } from './hostWords.js';
 import { startsRightToLeft, timeLayout } from './timeLayout.js';
 
@@ -28,6 +36,37 @@ const hasText = (files, key) =>
       (x) => tierKey(f, x) === key && x.annotations.some((a) => String(a.value ?? '').trim()),
     ),
   );
+
+// The setting whose values are the units of each level.
+const UNIT_SETTING = Object.freeze({
+  sentence: BECOMES.SENTENCES,
+  word: BECOMES.WORDS,
+  morpheme: BECOMES.MORPHEMES,
+});
+
+/**
+ * The blank unit drawn over `box` (a box of `stretch`, not inside any unit
+ * of `level`), `{level, tier}`: a box of a tier set to that level whose
+ * span holds the middle of `box` and whose outcome is blank. Where that box
+ * is itself not inside any unit, the same one level up. Null where the
+ * drawing shows none. A lookup among the boxes drawn, nothing decided.
+ */
+const blankOver = (file, stretch, settings, outcomes, box, level, depth = 0) => {
+  const setting = UNIT_SETTING[level];
+  if (!setting || depth > 2) return null;
+  const mid = (box.from + box.to) / 2;
+  for (const tier of file.tiers) {
+    if (settings.get(tierKey(file, tier))?.becomes !== setting) continue;
+    for (const b of stretch.tiers[tier.id] ?? []) {
+      if (b.id === box.id || b.from > mid || b.to < mid) continue;
+      const o = outcomes.get(b.id);
+      if (o?.why === 'empty') return { level, tier: tier.id };
+      if (o?.why === 'noUnit')
+        return blankOver(file, stretch, settings, outcomes, b, KIND[setting].needs, depth + 1);
+    }
+  }
+  return null;
+};
 
 const pad = (n, w = 2) => String(Math.floor(n)).padStart(w, '0');
 
@@ -146,6 +185,11 @@ export const ElanDrawing = ({
     folded.some((key) => !hasText(files, key)) ? t('empty') : null,
     folded.some((key) => hasText(files, key)) ? t('parent tier left out') : null,
   ].filter(Boolean);
+  // Whether every value of a tier, by its key, in the file shown is blank.
+  const allBlank = (key) => {
+    const own = [...outcomes.values()].filter((o) => o.key === key);
+    return own.length > 0 && own.every((o) => o.why === 'empty');
+  };
   // The first line of each tier key holds its setting.
   const first = new Set();
   const names = useMemo(() => [...files.map((f) => f.fileName)].sort(byCodePoint), [files]);
@@ -160,199 +204,217 @@ export const ElanDrawing = ({
     Math.max(8, ...rows.map((r) => [...r.tier.id].length * 1.2 + r.depth * 1.6 + 2.5)),
   );
   return (
-    <div className="overflow-hidden rounded-md border border-[#c9c9c9] bg-[#f7f7f7] text-[12.5px] leading-snug">
-      <div className="flex flex-wrap items-center gap-2 border-b border-[#c9c9c9] bg-[#e9e9e9] px-2 py-1 text-[#555]">
-        {/* With tabs, the tab names the structure and its files. */}
-        {count === 1 && (
-          <span className="tabular-nums">
-            {t('{n, plural, one {# file} other {# files}}', { n: files.length })}
-          </span>
-        )}
-        <select
-          aria-label={t('File')}
-          className="h-7 min-w-0 max-w-full rounded-md border bg-background px-1 text-[12.5px] text-foreground"
-          value={file?.fileName ?? ''}
-          onChange={(e) => onFile(e.target.value)}
-        >
-          {names.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <span className="ms-auto flex items-center gap-1.5">
-          {stretch?.begin != null && (
+    <TooltipProvider delayDuration={0} skipDelayDuration={0} disableHoverableContent>
+      <div className="overflow-hidden rounded-md border border-[#c9c9c9] bg-[#f7f7f7] text-[12.5px] leading-snug">
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#c9c9c9] bg-[#e9e9e9] px-2 py-1 text-[#555]">
+          {/* With tabs, the tab names the structure and its files. */}
+          {count === 1 && (
             <span className="tabular-nums">
-              {t('{begin} to {end}', { begin: clock(stretch.begin), end: clock(stretch.end) })}
+              {t('{n, plural, one {# file} other {# files}}', { n: files.length })}
             </span>
           )}
-          {sentences.length > 0 && (
-            <span className="tabular-nums">
-              {t('Sentence {i} of {n}', { i: index + 1, n: sentences.length })}
-            </span>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-6 w-6"
-            aria-label={t('Show previous sentence')}
-            disabled={index <= 0}
-            onClick={() => onIndex(index - 1)}
+          <select
+            aria-label={t('File')}
+            className="h-7 min-w-0 max-w-full rounded-md border bg-background px-1 text-[12.5px] text-foreground"
+            value={file?.fileName ?? ''}
+            onChange={(e) => onFile(e.target.value)}
           >
-            <ChevronLeft className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-6 w-6"
-            aria-label={t('Show next sentence')}
-            disabled={index >= sentences.length - 1}
-            onClick={() => onIndex(index + 1)}
-          >
-            <ChevronRight className="h-3.5 w-3.5" />
-          </Button>
-        </span>
-      </div>
-      <div
-        ref={scroller}
-        className="overflow-x-auto"
-        style={{
-          '--track': `${Math.max(80, Math.ceil(layout?.width ?? 0))}px`,
-          '--names': `${namesCh}ch`,
-        }}
-      >
-        <div className="w-max min-w-full">
-          <span
-            ref={probe}
-            aria-hidden
-            className="invisible absolute font-text text-[12.5px] leading-[14px]"
-          />
-          {rows.map(({ tier, depth }) => {
-            const list = stretch?.tiers[tier.id] ?? [];
-            const key = tierKey(file, tier);
-            const s = settings.get(key) ?? null;
-            const holds = !first.has(key);
-            first.add(key);
-            return (
-              <div
-                key={tier.id}
-                data-drawn-tier={tier.id}
-                data-row-key={holds ? key : undefined}
-                data-row-name={holds ? tierName(tier).name : undefined}
-                data-unchosen={(holds && !s) || undefined}
-                className={cn(GRID, 'min-h-[1.6rem] border-b border-[#e2e2e2] last:border-b-0')}
-              >
-                <div
-                  className={cn(
-                    STUCK,
-                    'start-0 flex min-w-0 items-start border-e border-[#d6d6d6] py-1 pe-1.5',
-                  )}
-                  style={{ paddingInlineStart: `calc(6px + ${depth * 1.6}ch)` }}
-                >
-                  <span className="min-w-0 truncate font-semibold text-[#b0271f]" title={tier.id}>
-                    {tier.id}
-                  </span>
-                </div>
-                <div className="relative min-w-0 overflow-hidden" dir={rtl ? 'rtl' : undefined}>
-                  {list.map((a) => {
-                    const [from, to] = layout?.at.get(a.id) ?? [a.from, a.to];
-                    const o = outcomes.get(a.id);
-                    const out = o && !o.to && o.why !== 'empty' && o.why !== 'sameAsWord';
-                    // The reason by the level the tier's setting needs.
-                    const title = out
-                      ? t(words.value, {
-                          value: a.value,
-                          why: notImportedReason(o.why, KIND[s?.becomes]?.needs),
-                        })
-                      : a.value;
-                    return (
-                      <span
-                        key={a.id}
-                        title={title}
-                        data-annotation
-                        data-why={out ? o.why : undefined}
-                        data-marked={a.marked || undefined}
-                        className={cn(
-                          'absolute top-1 h-4 truncate border-x border-b px-0.5 font-text text-[12.5px] leading-[14px]',
-                          a.value ? 'border-[#333]' : 'border-[#bbb]',
-                          out && 'opacity-45',
-                          out && LOST.has(o.why) && 'border-dashed',
-                          a.marked &&
-                            'bg-muted opacity-100 outline-dashed outline-2 outline-offset-1 outline-foreground',
-                        )}
-                        style={{
-                          [rtl ? 'right' : 'left']: `calc(${from * 100}% + 1px)`,
-                          width: `calc(${(to - from) * 100}% - 2px)`,
-                        }}
-                        dir="auto"
-                      >
-                        {a.value}
-                      </span>
-                    );
-                  })}
-                </div>
-                <div
-                  className={cn(
-                    STUCK,
-                    'end-0 flex min-w-0 flex-col gap-0.5 border-s border-[#d6d6d6] px-1.5 py-0.5',
-                  )}
-                >
-                  {holds ? (
-                    <>
-                      <SettingControl
-                        tierKey={key}
-                        label={labels.get(key) ?? key}
-                        setting={s}
-                        by={by.get(key)}
-                        fields={fieldsFor(s, options)}
-                        disabled={disabled}
-                        onSet={onSet}
-                        closed={closed?.get(key)}
-                        labelOf={(k) => labels.get(k) ?? k}
-                      />
-                      <SettingLine
-                        setting={s}
-                        c={counts?.get(key) ?? null}
-                        total={total}
-                        busy={busy}
-                        onShow={onShow}
-                      />
-                    </>
-                  ) : (
-                    // A second tier of the key, another speaker's: its
-                    // setting is the line above's.
-                    <span className="truncate py-1 text-[11px] text-muted-foreground">
-                      {s ? becomesLabel(s.becomes) : t('Unassigned')}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-      {folded.length > 0 && (
-        <button
-          type="button"
-          aria-expanded={unfolded}
-          className="flex w-full items-center gap-1.5 border-t border-[#d6d6d6] px-2 py-1.5 text-start text-[#555] hover:underline"
-          onClick={() => setUnfolded((o) => !o)}
-        >
-          {unfolded ? (
-            <ChevronDown className="h-3.5 w-3.5" />
-          ) : (
-            <ChevronRight className="h-3.5 w-3.5" />
-          )}
-          <span>
-            {t('{n, plural, one {# tier left out} other {# tiers left out}}', { n: folded.length })}
-            {reasons.length > 0 && (
-              <span className="text-muted-foreground"> · {reasons.join(', ')}</span>
+            {names.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <span className="ms-auto flex items-center gap-1.5">
+            {stretch?.begin != null && (
+              <span className="tabular-nums">
+                {t('{begin} to {end}', { begin: clock(stretch.begin), end: clock(stretch.end) })}
+              </span>
             )}
+            {sentences.length > 0 && (
+              <span className="tabular-nums">
+                {t('Sentence {i} of {n}', { i: index + 1, n: sentences.length })}
+              </span>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-6 w-6"
+              aria-label={t('Show previous sentence')}
+              disabled={index <= 0}
+              onClick={() => onIndex(index - 1)}
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-6 w-6"
+              aria-label={t('Show next sentence')}
+              disabled={index >= sentences.length - 1}
+              onClick={() => onIndex(index + 1)}
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
           </span>
-        </button>
-      )}
-    </div>
+        </div>
+        <div
+          ref={scroller}
+          className="overflow-x-auto"
+          style={{
+            '--track': `${Math.max(80, Math.ceil(layout?.width ?? 0))}px`,
+            '--names': `${namesCh}ch`,
+          }}
+        >
+          <div className="w-max min-w-full">
+            <span
+              ref={probe}
+              aria-hidden
+              className="invisible absolute font-text text-[12.5px] leading-[14px]"
+            />
+            {rows.map(({ tier, depth }) => {
+              const list = stretch?.tiers[tier.id] ?? [];
+              const key = tierKey(file, tier);
+              const s = settings.get(key) ?? null;
+              const holds = !first.has(key);
+              first.add(key);
+              return (
+                <div
+                  key={tier.id}
+                  data-drawn-tier={tier.id}
+                  data-row-key={holds ? key : undefined}
+                  data-row-name={holds ? tierName(tier).name : undefined}
+                  data-unchosen={(holds && !s) || undefined}
+                  className={cn(GRID, 'min-h-[1.6rem] border-b border-[#e2e2e2] last:border-b-0')}
+                >
+                  <div
+                    className={cn(
+                      STUCK,
+                      'start-0 flex min-w-0 items-start border-e border-[#d6d6d6] py-1 pe-1.5',
+                    )}
+                    style={{ paddingInlineStart: `calc(6px + ${depth * 1.6}ch)` }}
+                  >
+                    <span className="min-w-0 truncate font-semibold text-[#b0271f]" title={tier.id}>
+                      {tier.id}
+                    </span>
+                  </div>
+                  <div className="relative min-w-0 overflow-hidden" dir={rtl ? 'rtl' : undefined}>
+                    {list.map((a) => {
+                      const [from, to] = layout?.at.get(a.id) ?? [a.from, a.to];
+                      const o = outcomes.get(a.id);
+                      const gray = !!o && !o.to && o.why !== 'sameAsWord';
+                      const level = KIND[s?.becomes]?.needs;
+                      const box = (
+                        <span
+                          key={a.id}
+                          title={gray ? undefined : a.value}
+                          data-annotation
+                          data-why={gray ? o.why : undefined}
+                          data-marked={a.marked || undefined}
+                          className={cn(
+                            'absolute top-1 h-4 truncate border-x border-b px-0.5 font-text text-[12.5px] leading-[14px]',
+                            a.value ? 'border-[#333]' : 'border-[#bbb]',
+                            gray && 'opacity-45',
+                            gray && LOST.has(o.why) && 'border-dashed',
+                            a.marked &&
+                              'bg-muted opacity-100 outline-dashed outline-2 outline-offset-1 outline-foreground',
+                          )}
+                          style={{
+                            [rtl ? 'right' : 'left']: `calc(${from * 100}% + 1px)`,
+                            width: `calc(${(to - from) * 100}% - 2px)`,
+                          }}
+                          dir="auto"
+                        >
+                          {a.value}
+                        </span>
+                      );
+                      if (!gray) return box;
+                      // Why, by the level the tier's setting needs.
+                      const blank =
+                        o.why === 'noUnit'
+                          ? blankOver(file, stretch, settings, outcomes, a, level)
+                          : null;
+                      return (
+                        <Tooltip key={a.id}>
+                          <TooltipTrigger asChild>{box}</TooltipTrigger>
+                          <TooltipContent className="max-w-xs" data-value-tip>
+                            {String(a.value ?? '').trim() && (
+                              <span className="block font-text" dir="auto">
+                                {a.value}
+                              </span>
+                            )}
+                            <span className="block">{valueTip(o.why, level, blank, words)}</span>
+                          </TooltipContent>
+                        </Tooltip>
+                      );
+                    })}
+                  </div>
+                  <div
+                    className={cn(
+                      STUCK,
+                      'end-0 flex min-w-0 flex-col gap-0.5 border-s border-[#d6d6d6] px-1.5 py-0.5',
+                    )}
+                  >
+                    {holds ? (
+                      <>
+                        <SettingControl
+                          tierKey={key}
+                          label={labels.get(key) ?? key}
+                          setting={s}
+                          by={by.get(key)}
+                          fields={fieldsFor(s, options)}
+                          disabled={disabled}
+                          onSet={onSet}
+                          closed={closed?.get(key)}
+                          labelOf={(k) => labels.get(k) ?? k}
+                        />
+                        <SettingLine
+                          setting={s}
+                          c={counts?.get(key) ?? null}
+                          allBlank={allBlank(key)}
+                          total={total}
+                          busy={busy}
+                          onShow={onShow}
+                        />
+                      </>
+                    ) : (
+                      // A second tier of the key, another speaker's: its
+                      // setting is the line above's.
+                      <span className="truncate py-1 text-[11px] text-muted-foreground">
+                        {s ? becomesLabel(s.becomes) : t('Unassigned')}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        {folded.length > 0 && (
+          <button
+            type="button"
+            aria-expanded={unfolded}
+            className="flex w-full items-center gap-1.5 border-t border-[#d6d6d6] px-2 py-1.5 text-start text-[#555] hover:underline"
+            onClick={() => setUnfolded((o) => !o)}
+          >
+            {unfolded ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {t('{n, plural, one {# tier left out} other {# tiers left out}}', {
+                n: folded.length,
+              })}
+              {reasons.length > 0 && (
+                <span className="text-muted-foreground"> · {reasons.join(', ')}</span>
+              )}
+            </span>
+          </button>
+        )}
+      </div>
+    </TooltipProvider>
   );
 };

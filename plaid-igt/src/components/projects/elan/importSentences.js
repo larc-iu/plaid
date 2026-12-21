@@ -47,10 +47,12 @@ const REASON = {
 };
 
 /**
- * Why `n` values are not imported, `why` a reason of counts.js ROW_REASONS,
- * `level` the unit they needed ('sentence', 'word', 'morpheme').
+ * Why `n` values are not imported, `why` a reason of counts.js ROW_REASONS
+ * or `empty` (the blank values), `level` the unit they needed ('sentence', 'word', 'morpheme').
  */
 export const notImportedSentence = (why, n, level) => {
+  if (why === 'empty')
+    return t('{n, plural, one {# value is blank} other {# values are blank}}', { n });
   if (why === 'tooLong')
     return t(
       '{n, plural, one {# value is longer than a field can hold ({max, number} characters)} other {# values are longer than a field can hold ({max, number} characters)}}',
@@ -83,14 +85,26 @@ const ONE = {
   },
 };
 const ONE_PLAIN = {
-  notChosen: msg('unassigned'),
-  leftOut: msg('left out'),
   tooLong: msg('longer than a field can hold'),
 };
 
-/** Why one value is not imported, a reason of outcomes.js LOST or notChosen. */
+/** Why one value is not imported, a reason of outcomes.js LOST. */
 export const notImportedReason = (why, level) =>
   t(ONE_PLAIN[why] ?? ONE[why]?.[level ?? 'sentence'] ?? why);
+
+/**
+ * The tooltip of one gray value of the drawing: why it is not imported, by
+ * its outcome's reason `why` and the `level` its tier's setting needs.
+ * `blank` is the blank unit over it, `{level, tier}`, where the drawing
+ * shows one (ElanDrawing's lookup), `words` the host's (hostWords.js).
+ */
+export const valueTip = (why, level, blank, words) => {
+  if (why === 'empty') return t(words.blank);
+  if (why === 'notChosen') return t('Tier unassigned.');
+  if (why === 'leftOut') return t('Tier left out.');
+  if (why === 'noUnit' && blank) return t(words.blankUnit[blank.level], { tier: blank.tier });
+  return t(words.why, { why: notImportedReason(why, level) });
+};
 
 /** `n` sentences rebuilt from their words, each typed line kept as a field. */
 export const fromWordsSentence = (n) =>

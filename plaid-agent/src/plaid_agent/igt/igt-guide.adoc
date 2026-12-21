@@ -2129,7 +2129,10 @@ A tier of the same name and type under the same tiers in another pattern is the 
 The button is off until some tier is assigned to **Sentences**, and a line beside it says so.
 When each tier of the pattern is assigned, the button, such as **Go to pattern 2**, goes to the next pattern with tiers unassigned. With none left, there is no button and the **Import** card is what remains.
 A drawing shows one file of its pattern, picked by name in the **File** menu: the tier names down the side, indented under their parent tiers, and the annotations of one sentence in their order. The arrows step through the sentences. Before a tier is assigned to **Sentences**, the file's top tiers give the sentences drawn.
-A value the import does not take is dimmed, with the reason in its tooltip, such as "eh: not imported, not inside any word", and dashed where it is lost.
+A value the import does not take is gray, and dashed where it is lost. Pointing at it shows at once why, such as "Not imported: not inside any word."
+A blank value is gray too, and says "Blank. Not imported." A value not inside any word because the word drawn over it is blank names that word's tier, such as "Not imported: the word here is blank (WORD).", and likewise for a blank sentence or morpheme.
+A value of a tier unassigned says "Tier unassigned.", and of a tier left out "Tier left out."
+**More information** ends with the line "Gray values are not imported."
 
 At the end of each tier's line is its setting.
 A tier whose name has an "@", such as `tx@Ana`, has the setting of the name `tx@`, and its speaker is what follows the last "@". A tier with no "@" has the setting of its whole name, and its speaker is the participant the file declares for it, if any.
@@ -2141,7 +2144,8 @@ Where a file has several tiers that are one tier, such as one for each speaker, 
 Elsewhere on the screen, such as in **In Plaid**, the chat and **Changes on import**, a tier is named by its name, and where two tiers of one name are in the same list, by its name and the tier above it, such as "ft under tx".
 A tier wholly imported, left out or unassigned shows its menu alone.
 Where some values of a tier are not imported, are joined with others into one field, or are sentences rebuilt from their words, a small button under the menu says how many, summed over all the files, such as "3 not imported", "4 joined" or "2 rebuilt from words".
-It opens in place the full count, one line each: the totals, such as "40 imported, 3 not imported", then one sentence for each reason, such as "3 values are not inside any sentence.", with **Show one** beside it and, where several files are imported together, the files that have it, such as "In 2 files: a.eaf, b.eaf" (five names at most, then how many more), then the values joined, such as "4 values are joined into 2 fields, two or more to a word.", and the sentences rebuilt from their words, such as "2 sentences are rebuilt from their words, with the typed lines kept in a sentence field." It closes again the same way.
+A tier assigned to import whose values in the file shown are all blank has the button too, such as "12 blank".
+It opens in place the full count, one line each: the totals, such as "40 imported, 3 not imported", then one sentence for each reason, such as "3 values are not inside any sentence.", with **Show one** beside it and, where several files are imported together, the files that have it, such as "In 2 files: a.eaf, b.eaf" (five names at most, then how many more), then how many values are blank, such as "7 values are blank.", then the values joined, such as "4 values are joined into 2 fields, two or more to a word.", and the sentences rebuilt from their words, such as "2 sentences are rebuilt from their words, with the typed lines kept in a sentence field." It closes again the same way.
 **Show one** beside a reason opens the pattern of the first such value and draws its file and sentence, with that value outlined.
 
 Under each drawing, **In Plaid** shows the same sentence of the same file as Plaid will show it with the settings on screen, and changes at once with every setting. Its triangle, **Hide preview**, folds it to its title line.

@@ -38,7 +38,10 @@ import { HostWords, IMPORT_WORDS, useHostWords } from './hostWords.js';
 const unsetKeys = (st, settings) =>
   new Set(st.files.flatMap((f) => [...tierKeys(f).values()].filter((k) => !settings.has(k))));
 
-/** More information: each setting of the menu, by its heading, with one line. */
+/**
+ * More information: each setting of the menu, by its heading, with one
+ * line, then what gray values in the drawing mean.
+ */
 const ChoicesHelp = () => {
   const words = useHostWords();
   return (
@@ -64,6 +67,9 @@ const ChoicesHelp = () => {
             </section>
           ),
         )}
+        <p className="text-muted-foreground" data-gray-help>
+          {t(words.grayHelp)}
+        </p>
       </div>
     </details>
   );
