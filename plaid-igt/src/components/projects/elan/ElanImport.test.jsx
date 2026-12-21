@@ -437,6 +437,19 @@ describe('the drawing', () => {
     expect(text()).not.toContain('will be imported without sentences');
   });
 
+  it('names the tier of the sentence shown where sentences come from several tiers (RP42 F4)', async () => {
+    const file = timedEaf([
+      ['A', [['a1', 0, 1000, 'pausa']]],
+      ['B', [['b1', 0, 3000, 'una frase larga']]],
+    ]);
+    await open([new File([file], 'a.eaf')], { pick: { A: 'sentences', B: 'sentences' } });
+    const line = [...view.container.querySelectorAll('span')].find((x) =>
+      /^Sentence 1 of 2/.test(x.textContent),
+    );
+    expect(line.textContent).toBe('Sentence 1 of 2, A');
+    expect(preview().textContent).toContain('pausa');
+  });
+
   it('shows a sentence’s text where it has no words (M38)', async () => {
     const file = timedEaf([['tx', [['a1', 0, 1000, '... ¿?']]]]);
     await open([new File([file], 'a.eaf')], { pick: { tx: 'sentences' } });

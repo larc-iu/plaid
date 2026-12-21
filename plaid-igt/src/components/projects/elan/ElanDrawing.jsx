@@ -271,7 +271,15 @@ export const ElanDrawing = ({
             )}
             {sentences.length > 0 && (
               <span className="tabular-nums">
-                {t('Sentence {i} of {n}', { i: index + 1, n: sentences.length })}
+                {/* Where sentences come from several tiers, whose sentence it is:
+                    the stretch draws every tier's annotations in its times. */}
+                {new Set(sentences.map((x) => x.tier)).size > 1 && sentences[index]?.tier
+                  ? t('Sentence {i} of {n}, {tier}', {
+                      i: index + 1,
+                      n: sentences.length,
+                      tier: sentences[index].tier,
+                    })
+                  : t('Sentence {i} of {n}', { i: index + 1, n: sentences.length })}
               </span>
             )}
             <Button
