@@ -525,11 +525,15 @@ test('a first answer that leaves the number tier out is asked once more, and the
     await expect(chat.getByText('6 tiers assigned.')).toBeVisible({ timeout: 60_000 });
     await expect(becomes(page, N.number)).toHaveValue('sentences');
     await expect(page.locator('[data-without-sentences]')).toHaveCount(0);
-    const asked = service.asked().map((b) => JSON.stringify(b.messages));
+    // Each request's data, as the user message carries it after "Data:".
+    const asked = service
+      .asked()
+      .map((b) => JSON.parse(b.messages.at(-1).content.split('Data:\n')[1]));
     expect(asked).toHaveLength(2);
-    expect(asked[0]).not.toContain('noSentences');
-    expect(asked[1]).toContain('noSentences');
-    expect(asked[1]).toContain('wordsUnder');
+    expect(asked[0].noSentences).toBeUndefined();
+    expect(asked[1].noSentences).toEqual([
+      { pattern: ['t1', 't2', 't3', 't4', 't5', 't6'], wordsUnder: ['t1'] },
+    ]);
     await expect(page.locator('[data-annotation][data-why]')).toHaveCount(0);
     await importAll(page, 1);
     const docs = await client.projects.listDocuments(projectId);
