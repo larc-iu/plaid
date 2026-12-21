@@ -134,6 +134,9 @@ describe('the ELAN screen on the converter page', () => {
       setter.call(box, 'Ana');
       box.dispatchEvent(new Event('input', { bubbles: true }));
     });
+    await step(() =>
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+    );
     for (let i = 0; i < 30 && !states.at(-1).choices.speakers.value['A in A']; i += 1) await step();
     expect(states.at(-1).choices.speakers.value).toEqual({ 'A in A': 'Ana' });
     // The converter settles on them with nothing left to choose.

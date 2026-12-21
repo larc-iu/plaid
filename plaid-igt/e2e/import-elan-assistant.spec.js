@@ -202,6 +202,7 @@ test('the assistant sets the rows not chosen, one chat entry a reply, and a repl
     await expect(chat.locator('[data-chat-entry]').last()).toContainText('1 tier assigned.');
     await becomes(page, 'ft').selectOption('onSentence');
     await fieldName(page, 'ft').fill('Translation');
+    await fieldName(page, 'ft').press('Enter');
 
     const asked = service.asked();
     expect(asked).toHaveLength(2);

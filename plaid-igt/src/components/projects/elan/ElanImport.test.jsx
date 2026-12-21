@@ -1315,9 +1315,16 @@ const type = (box, value) =>
     box.dispatchEvent(new Event('input', { bubbles: true }));
     await settle();
   });
+const enter = (box) =>
+  view.step(async () => {
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+  });
+// Typed, then Enter, which sets it.
 const setSpeaker = async (tier, value) => {
   if (!speakerBox(tier)) await click(speakerButton(tier));
   await type(speakerBox(tier), value);
+  await enter(speakerBox(tier));
 };
 const TURNS = { 'tx@': 'sentences', words: 'words' };
 
@@ -1354,7 +1361,12 @@ describe('a tier’s speaker on the screen', () => {
     await wait(() => preview().textContent.includes('dos'));
     await setSpeaker('words', 'Ana');
     expect(speakerOf('words')).toBe('Ana');
-    await setSpeaker('tx@Ana', 'Ana López');
+    // Typing sets nothing until Enter: the import is not worked out per key.
+    await click(speakerButton('tx@Ana'));
+    await type(speakerBox('tx@Ana'), 'Ana López');
+    await settle();
+    expect(card()).toContain('speakers: Ana, Ben');
+    await enter(speakerBox('tx@Ana'));
     await wait(() => card().includes('speakers: Ana López, Ben'));
     expect(speakerOf('tx@Ana')).toBe('Ana López');
     // The setting is now the person's, and its speakers stay when it changes.
@@ -1372,6 +1384,7 @@ describe('the field of the lines kept from rebuilt sentences', () => {
     expect(nameBox('tx@').value).toBe('tx');
     await type(nameBox('tx@'), 'Typed line');
     expect(nameBox('tx@').value).toBe('Typed line');
+    await enter(nameBox('tx@'));
     // Ben's turn shown: its kept line under the name typed.
     await click(view.container.querySelector('button[aria-label="Show next sentence"]'));
     await wait(() => preview().textContent.includes('Typed line'));
@@ -1462,7 +1475,6 @@ describe('a tier’s boxes', () => {
     await open([new File([turns()], 't.eaf')], { pick: TURNS });
     await wait(() => !!speakerButton('words'));
     await setSpeaker('words', 'Ana');
-    await blur(speakerBox('words'));
     expect(speakerOf('words')).toBe('Ana');
     await onSelect(becomes('words'), 'out');
     await onSelect(becomes('words'), 'words');

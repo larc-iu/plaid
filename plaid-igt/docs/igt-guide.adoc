@@ -2145,7 +2145,7 @@ The tiers of each speaker under the tiers of each speaker, such as `ft@Ana` unde
 Where a file has several tiers that are one tier, such as one for each speaker, each line carries the same one menu.
 
 Each tier's line also shows its speaker, small and quiet beside the menu, such as "Ana", or "Speaker" for none, wherever a speaker counts: on a tier set to **Sentences**, **Words** or **Morphemes**, or to a field of a sentence, word or morpheme. A tier set to **Document Field**, left out or unassigned shows none.
-Pressing it opens a box, named "Speaker of tx@Ana", that changes it. **Enter** or **Esc** closes it.
+Pressing it opens a box, named "Speaker of tx@Ana", that changes it. **Enter** or **Esc** closes it, and the speaker typed is assigned when the box closes.
 The speaker starts as the file says: the part of the tier's name after its last "@", else the participant the file declares for the tier, else, where two or more tiers assigned to **Sentences** have no speaker, the tier's own name.
 A speaker typed holds for the tier of that name in every file that has it. A box left empty means no speaker, and two tiers given the same speaker are that one speaker.
 The speaker of a tier assigned to **Sentences** is stored on its sentences and listed on the **Import** card, such as "speakers: Ana, Ben". A tier placed by its times goes on its speaker's sentences, words or morphemes, by the rules below, so a word tier with no speaker, such as `words` beside `tx@Ana` and `tx@Ben`, can be given the speaker Ana to put its words on Ana's sentences. A value linked to its sentence in ELAN follows the link, whatever its speaker.
@@ -2209,7 +2209,7 @@ Which sentence, word or morpheme a value belongs to is decided by one rule.
 The import follows the value's parent annotations in ELAN up the tree: where they reach a tier set to the level needed, that annotation decides, and a value whose parent there is not imported is in none.
 Only where they never reach such a tier, the value is placed by its times, its own or those of its nearest parent with times.
 A value not inside any sentence, word or morpheme of the level its setting needs, spanning more than one, inside another speaker's only, or longer than a field holds is not imported, and the button under its menu and **Changes on import** say how many, one line for each level, such as "3 values are not inside any word".
-A field setting has a box for the field's name. It starts as the tier's name, without its speaker, and suggests the project's fields. Tiers with the same field name are one field. A name is taken without the spaces around it, and a box left empty goes back to the tier's name.
+A field setting has a box for the field's name. It starts as the tier's name, without its speaker, and suggests the project's fields. Tiers with the same field name are one field. A name is assigned on **Enter** or when the box loses the focus, without the spaces around it, and a box left empty goes back to the tier's name.
 A tier assigned to **Sentences** some of whose sentences are rebuilt from their words has the box too, for the sentence field their typed lines are kept in, the tier's name until another is typed.
 A sentence whose annotation is blank and whose words are set takes its text from its words, and the line is kept as a field.
 

@@ -128,15 +128,32 @@ export const SettingLine = ({ setting, c, total, busy, onShow, allBlank = false 
 };
 
 /**
+ * A box's text while it is edited, set (`set(typed)`) only when it loses the
+ * focus or on Enter (`done`), and only where it changed: each setting made
+ * works the whole import out again, too slow for every key on a large file.
+ */
+const useDraft = (value, set) => {
+  const [draft, setDraft] = useState(null);
+  return {
+    value: draft ?? value,
+    onChange: (e) => setDraft(e.target.value),
+    done: () => {
+      if (draft != null && draft !== value) set(draft);
+      setDraft(null);
+    },
+  };
+};
+
+/**
  * A tier's setting: its menu with every setting, who set it, and the field
  * name box where the setting has one, named by the tier's `label`
  * (tierLabels.js). `onSet(tierKey, {becomes, field})`. `speaker`, the
  * tier line's SpeakerBox, sits after them. A tier set to Sentences some of
  * whose sentences are rebuilt from their words (`keepsLine`) has the box
  * too, for the sentence field the typed lines are kept in, `lineField` its
- * name until one is typed. A name typed is set trimmed as it is typed, and
- * a box emptied keeps what it had until it loses the focus, when the name
- * goes back to the one it has with none typed.
+ * name until one is typed. A name typed is set trimmed when the box loses
+ * the focus or on Enter (useDraft), and a box emptied then goes back to the
+ * name it has with none typed.
  */
 export const SettingControl = ({
   speaker = null,
@@ -158,8 +175,9 @@ export const SettingControl = ({
   const lineBox = setting?.becomes === BECOMES.SENTENCES && keepsLine;
   const named = setting && (NAMED.has(setting.becomes) || lineBox);
   const field = setting?.field || (lineBox ? lineField : '');
-  // What the box holds while it has the focus, null else.
-  const [draft, setDraft] = useState(null);
+  const box = useDraft(field, (typed) =>
+    onSet(tierKey, { becomes: setting.becomes, field: typed.normalize('NFC').trim() }),
+  );
   // The settings another tier of the pattern has (closedChoices), each with
   // its reason. The tier's own setting is never closed to it on screen.
   const shut = [...(closed ?? [])]
@@ -223,16 +241,11 @@ export const SettingControl = ({
             title={field}
             list={listId}
             disabled={disabled}
-            value={draft ?? field}
-            onFocus={() => setDraft(field)}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              const name = e.target.value.normalize('NFC').trim();
-              if (name) onSet(tierKey, { becomes: setting.becomes, field: name });
-            }}
-            onBlur={() => {
-              if (!draft?.trim()) onSet(tierKey, { becomes: setting.becomes, field: '' });
-              setDraft(null);
+            value={box.value}
+            onChange={box.onChange}
+            onBlur={box.done}
+            onKeyDown={(e) => {
+              if (isEnter(e)) box.done();
             }}
           />
           <datalist id={listId}>
@@ -260,11 +273,13 @@ export const SettingControl = ({
  * The speaker of one tier as the file names it (`tier`, its id): quiet
  * text, the speaker's name or "Speaker" for none, that opens a small box a
  * person can change (`onSpeaker(id, speaker)`), blank for none
- * (settings.js speakersOf). The box closes when it loses the focus, or on
- * Enter or Escape, which give the focus back to the button.
+ * (settings.js speakersOf). What is typed is set when the box closes, as it
+ * loses the focus, or on Enter or Escape, which give the focus back to the
+ * button.
  */
 export const SpeakerBox = ({ tier, speaker, disabled, onSpeaker }) => {
   const [open, setOpen] = useState(false);
+  const box = useDraft(speaker, (typed) => onSpeaker(tier, typed));
   const back = useRef(false);
   const button = useRef(null);
   useEffect(() => {
@@ -304,8 +319,11 @@ export const SpeakerBox = ({ tier, speaker, disabled, onSpeaker }) => {
         autoFocus
         className="h-7 w-full min-w-0 rounded-md border bg-background ps-5 pe-1.5 text-[12.5px] text-foreground placeholder:text-muted-foreground/70"
         disabled={disabled}
-        value={speaker}
-        onBlur={() => setOpen(false)}
+        value={box.value}
+        onBlur={() => {
+          box.done();
+          setOpen(false);
+        }}
         onKeyDown={(e) => {
           if (isEnter(e) || e.key === 'Escape') {
             // No press of the key reaches the button the focus goes back to.
@@ -314,7 +332,7 @@ export const SpeakerBox = ({ tier, speaker, disabled, onSpeaker }) => {
             e.currentTarget.blur();
           }
         }}
-        onChange={(e) => onSpeaker(tier, e.target.value)}
+        onChange={box.onChange}
       />
     </span>
   );
