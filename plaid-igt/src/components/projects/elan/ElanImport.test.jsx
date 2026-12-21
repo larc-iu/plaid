@@ -419,6 +419,8 @@ describe('the ELAN import', () => {
     await click(foot());
     expect(drawn()).toEqual(['Pattern 2 of 2']);
     expect(tabs()[0].textContent).toContain('Done');
+    // The focus is on the tab of the pattern moved to.
+    expect(document.activeElement).toBe(tabs()[1]);
     // Tiers of pattern 1 only: note, of pattern 2 alone, stays unassigned,
     // and tr keeps the setting the files' structure gave it.
     expect(becomes('tr').value).toBe('onSentence');
@@ -433,6 +435,58 @@ describe('the ELAN import', () => {
     expect(becomes('note').value).toBe('out');
     expect(becomes('tr').value).toBe('onSentence');
     expect(drawn()).toEqual(['Pattern 2 of 2']);
+  });
+
+  it('refuses Import while a pattern has two tiers of Morpheme Type, from files added after the settings', async () => {
+    // ty only in a.eaf, mt only in b.eaf: each may be Morpheme Type.
+    await open(
+      [new File([eaf({ extra: 'ty' })], 'a.eaf'), new File([eaf({ extra: 'mt' })], 'b.eaf')],
+      { pick: { ...SPINE, ge: 'glosses', ft: 'onSentence', nt: 'out' } },
+    );
+    const tabs = () => [...view.container.querySelectorAll('[role="tab"]')];
+    await onSelect(becomes('ty'), 'morphType');
+    await view.step(async () => {
+      tabs()[1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      await settle();
+    });
+    await onSelect(becomes('mt'), 'morphType');
+    await wait(() => !importButton().disabled);
+    expect(importButton().disabled).toBe(false);
+    // c.eaf has both.
+    const both = eaf({ extra: 'ty' }).replace(
+      '<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+      '<TIER TIER_ID="mt" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="x2" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>root</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>\n<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt"',
+    );
+    await press('Back');
+    const input = view.container.querySelector('input[type="file"]');
+    Object.defineProperty(input, 'files', {
+      value: [new File([both], 'c.eaf')],
+      configurable: true,
+    });
+    await view.step(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      for (let i = 0; i < 50 && !text().includes('c.eaf'); i += 1) await settle();
+    });
+    await press('Next');
+    await wait(() => !!view.container.querySelector('[data-twice]'));
+    expect(view.container.querySelector('[data-twice]').textContent).toBe(
+      'Pattern 3: 2 tiers assigned to Morpheme Type (ty, mt). Assign one elsewhere.',
+    );
+    expect(importButton().disabled).toBe(true);
+    expect(tabs()[2].textContent).not.toContain('Done');
+    expect(tabs()[2].textContent).toContain('Morpheme Type on 2 tiers');
+    // Both menus stay open to change.
+    await view.step(async () => {
+      tabs()[2].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      await settle();
+    });
+    expect(becomes('ty').disabled).toBe(false);
+    expect(becomes('mt').disabled).toBe(false);
+    await onSelect(becomes('mt'), 'onSentence');
+    await wait(() => !importButton().disabled);
+    expect(view.container.querySelector('[data-twice]')).toBeNull();
+    expect(importButton().disabled).toBe(false);
+    expect(tabs()[2].textContent).toContain('Done');
   });
 
   it('shows a tab for each structure, gone through in order, a setting made in one counted in every tab', async () => {

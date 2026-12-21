@@ -627,7 +627,7 @@ function reviewElan(source, answers, { mint }) {
   }
 
   // Glosses and Morpheme Type each fill one field: one tier of a pattern each.
-  const twice = twiceOnce(keyGroups(files), settings);
+  const twice = [...new Set(twiceOnce(keyGroups(files), settings).flatMap((x) => x.keys))];
   if (twice.length) {
     problems.push(
       `At most one tier of a file may be "glosses", and one "morphType", as choice "roles": each fills one field. Assign all but one of these otherwise:\n${twice.map((k) => `  ${JSON.stringify(k)}: ${JSON.stringify(settings.get(k).becomes)}`).join('\n')}`,

@@ -12,7 +12,11 @@ export const CARD = 'rounded-lg border bg-card p-4';
 
 /** Whether `tbl` builds documents with every tier set, which the action waits for. */
 export const screenReady = (tbl) =>
-  !!tbl.build && !tbl.building && !tbl.unchosen.length && !tbl.withoutSentences.length;
+  !!tbl.build &&
+  !tbl.building &&
+  !tbl.unchosen.length &&
+  !tbl.withoutSentences.length &&
+  !tbl.twice.length;
 
 // The kinds of a value not inside its unit, said by the unit's level.
 const BY_LEVEL = new Set([CHANGE.NO_UNIT, CHANGE.OVER, CHANGE.OTHER_SPEAKER]);

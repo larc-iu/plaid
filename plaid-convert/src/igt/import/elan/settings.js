@@ -121,7 +121,7 @@ const filled = (a) => String(a.value ?? '').trim() !== '';
  * The settings with the presets filled in for every name `chosen` has no
  * setting for. Presets, and nothing more: a name with no value in any file
  * is left out, a name all of whose tiers hang under tiers left out is left
- * out, a subtitle cue tier is the sentences, and a name all of whose tiers
+ * out (unless leaveOutRest left them out), a subtitle cue tier is the sentences, and a name all of whose tiers
  * are Symbolic_Association under names of one level (a unit of it or a
  * field on it) is a field on that level, named after the tier, or after the
  * field our own export's record says the tier is.
@@ -187,7 +187,14 @@ export function withPresets(files, chosen = new Map()) {
     changed = false;
     for (const [name, list] of names) {
       if (out.has(name)) continue;
-      if (list.every((t) => t.parent != null && out.get(t.parent)?.becomes === B.OUT)) {
+      // A parent left out by a pattern's foot button (leaveOutRest) is not
+      // followed: the button changes the tiers of its own pattern only.
+      if (
+        list.every(
+          (t) =>
+            t.parent != null && out.get(t.parent)?.becomes === B.OUT && !out.get(t.parent).rest,
+        )
+      ) {
         out.set(name, { becomes: B.OUT });
         changed = true;
         continue;
@@ -206,11 +213,16 @@ export function withPresets(files, chosen = new Map()) {
   return out;
 }
 
-/** Every tier of `files` with no setting in `settings` set to Leave out, by key. */
+/**
+ * Every tier of `files` with no setting in `settings` set to Leave out, by
+ * key, marked `rest`, which no preset of a tier under it follows
+ * (withPresets).
+ */
 export function leaveOutRest(files, settings) {
   const out = new Map(settings);
   for (const file of files) {
-    for (const key of tierKeys(file).values()) if (!out.has(key)) out.set(key, { becomes: B.OUT });
+    for (const key of tierKeys(file).values())
+      if (!out.has(key)) out.set(key, { becomes: B.OUT, rest: true });
   }
   return out;
 }
@@ -323,13 +335,19 @@ export const keyGroups = (files) =>
   structuresOf(files).map((st) => new Set(tierKeys(st.files[0]).values()));
 
 /**
- * The keys whose own setting is closed to them (closedChoices): two tiers of
- * one pattern with one setting of ONCE.
+ * The one check that refuses an import: two or more tiers of one pattern
+ * with one setting of ONCE. Gives `[{group, becomes, keys}]`, `group` the
+ * pattern's index in `groups`, `keys` its tiers with `becomes`, in its
+ * order. Empty where nothing is refused.
  */
-export const twiceOnce = (groups, settings) => {
-  const closed = closedChoices(groups, settings);
-  return [...closed].filter(([key, m]) => m.has(settings.get(key)?.becomes)).map(([key]) => key);
-};
+export const twiceOnce = (groups, settings) =>
+  groups.flatMap((group, i) =>
+    ONCE.map((becomes) => ({
+      group: i,
+      becomes,
+      keys: [...group].filter((k) => settings.get(k)?.becomes === becomes),
+    })).filter((x) => x.keys.length > 1),
+  );
 
 /**
  * The files grouped by their tier structure, for display only: a file's

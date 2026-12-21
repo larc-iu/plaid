@@ -2149,6 +2149,7 @@ Under each drawing, **In Plaid** shows the same sentence of the same file as Pla
 Every menu offers all twelve settings, whatever the tier's place, under two headings: **Structure** with **Sentences**, **Words** and **Morphemes**, then **Fields** with **Document Field**, **Sentence Field**, **Word Field**, **Orthography**, **Morpheme Field**, **Glosses**, **Morpheme Type** and **Vocabulary Field**, then **Leave out**.
 **Glosses** and **Morpheme Type** each fill one field, so one tier of a pattern may have each.
 While a tier of the pattern has one, it is off in the other tiers' menus of that pattern, and with the menu focused a line under it names the tier that has it, such as "ge is already assigned to Glosses". A tier in two patterns is off where either pattern has another tier with it. The tiers of several speakers that are one tier share one menu and never count twice.
+Files added after the settings can bring two such tiers into one pattern. Import is then off, and the Import card names the pattern and its tiers, such as "Pattern 3: 2 tiers assigned to Glosses (ge, gl). Assign one elsewhere.", and its tab reads "Glosses on 2 tiers" in place of **Done**.
 All other settings may repeat.
 The import sets only what the files' structure states, never from a tier's name or contents:
 
