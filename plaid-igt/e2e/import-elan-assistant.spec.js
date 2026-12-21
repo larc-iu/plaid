@@ -385,3 +385,101 @@ test('an assistant that comes online after Next reads in the chat, and keeps a t
     await deleteAssistantProject(client, userId, late);
   }
 });
+
+// An .eaf with nothing in common with eaf()'s: its tiers are utt, tok and
+// gloss.
+const otherEaf = () =>
+  Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="900"/></TIME_ORDER>
+<TIER TIER_ID="utt" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="a1" TIME_SLOT_REF1="t1" TIME_SLOT_REF2="t2"><ANNOTATION_VALUE>buenos dias</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="tok" LINGUISTIC_TYPE_REF="words" PARENT_REF="utt"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="w1" ANNOTATION_REF="a1"><ANNOTATION_VALUE>buenos</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="w2" ANNOTATION_REF="a1" PREVIOUS_ANNOTATION="w1"><ANNOTATION_VALUE>dias</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<TIER TIER_ID="note" LINGUISTIC_TYPE_REF="free" PARENT_REF="utt"><ANNOTATION><REF_ANNOTATION ANNOTATION_ID="n1" ANNOTATION_REF="a1"><ANNOTATION_VALUE>a greeting</ANNOTATION_VALUE></REF_ANNOTATION></ANNOTATION></TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="words" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Subdivision"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="free" TIME_ALIGNABLE="false" CONSTRAINTS="Symbolic_Association"/>
+</ANNOTATION_DOCUMENT>`);
+
+// Each Next starts the assistant afresh. The turns, each setting every
+// tier so that no second request is made, the last two slow enough to see
+// the waiting view: the first read of story.eaf, the first read of
+// other.eaf (t1 utt, t2 tok, t3 note), and other.eaf again after Back.
+const AFRESH = [
+  answer({
+    say: 'First look.',
+    set: { t1: { becomes: 'sentences' }, t2: { becomes: 'words' }, t3: { becomes: 'leave out' } },
+  }),
+  {
+    ...answer({
+      say: 'Second look.',
+      set: {
+        t1: { becomes: 'sentences' },
+        t2: { becomes: 'leave out' },
+        t3: { becomes: 'leave out' },
+      },
+    }),
+    wait: 1500,
+  },
+  {
+    ...answer({
+      say: 'Third look.',
+      set: {
+        t1: { becomes: 'sentences' },
+        t2: { becomes: 'leave out' },
+        t3: { becomes: 'on every sentence', name: 'Note' },
+      },
+    }),
+    wait: 1500,
+  },
+];
+
+test('every Next asks the assistant afresh: the chat emptied, its assignments dropped, a person’s kept', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await withAssistant(page, 'igt:assist:e2e-elan-afresh', AFRESH, async (service) => {
+    await chooseFiles(page, [{ name: 'story.eaf', mimeType: 'text/xml', buffer: eaf() }]);
+    const next = page.getByRole('button', { name: 'Next', exact: true });
+    const back = page.getByRole('button', { name: 'Back', exact: true });
+    const chat = page.getByRole('region', { name: 'Assistant' });
+    const waiting = page.locator('section[aria-label="Assistant"][aria-busy]');
+    await next.click();
+    await expect(chat.getByText('First look.')).toBeVisible({ timeout: 60_000 });
+    await expect(becomes(page, 'tx')).toHaveValue('sentences');
+    expect(service.asked()).toHaveLength(1);
+
+    // Back, story.eaf swapped for other.eaf, Next: the waiting view, then
+    // one chat entry, the new one.
+    await back.click();
+    await page.getByRole('button', { name: 'Remove story.eaf' }).click();
+    await chooseFiles(page, [{ name: 'other.eaf', mimeType: 'text/xml', buffer: otherEaf() }]);
+    await next.click();
+    await expect(waiting).toBeVisible();
+    await expect(page.getByText('First look.')).toHaveCount(0);
+    await expect(chat.getByText('Second look.')).toBeVisible({ timeout: 60_000 });
+    await expect(chat.locator('[data-chat-entry]')).toHaveCount(1);
+    await expect(page.getByText('First look.')).toHaveCount(0);
+    await expect(page).toHaveURL(/step=table/);
+    await expect(page).not.toHaveURL(/structure=/);
+    expect(service.asked()).toHaveLength(2);
+    await expect(becomes(page, 'utt')).toHaveValue('sentences');
+    await expect(becomes(page, 'tok')).toHaveValue('out');
+    await expect(page.getByRole('img', { name: 'Assigned by assistant' })).toHaveCount(3);
+    await becomes(page, 'tok').selectOption('words');
+
+    // Back and Next with the same files: asked again, the person's tok kept.
+    await back.click();
+    await next.click();
+    await expect(waiting).toBeVisible();
+    await expect(chat.getByText('Third look.')).toBeVisible({ timeout: 60_000 });
+    await expect(chat.locator('[data-chat-entry]')).toHaveCount(1);
+    await expect(chat.getByText('Second look.')).toHaveCount(0);
+    await expect(chat.getByText('2 tiers assigned, 1 kept as you assigned it.')).toBeVisible();
+    await expect(becomes(page, 'tok')).toHaveValue('words');
+    await expect(becomes(page, 'note')).toHaveValue('onSentence');
+    expect(service.asked()).toHaveLength(3);
+    expect(JSON.stringify(service.asked()[2].messages)).toContain('fixed');
+  });
+});

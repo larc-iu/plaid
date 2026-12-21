@@ -13,7 +13,7 @@ import { Button } from '@ui/components/ui/button';
 import { cn } from '@ui/lib/utils';
 import { TYPE } from '@ui/lib/typeScale.js';
 import { t } from '@ui/lib/i18n.js';
-import { BECOMES, fieldOf, tierKeys } from '@/import/elan/settings';
+import { BECOMES, fieldOf, tierKeys, withPresets } from '@/import/elan/settings';
 import { existingFields } from '../../../domain/fieldInventory';
 import { getIgnoredTokensConfig } from '@/utils/tokenizationUtils';
 import { notifyError, humanizeError } from '@/utils/feedback';
@@ -23,7 +23,7 @@ import { ElanFiles } from './ElanFiles.jsx';
 import { ElanScreen } from './ElanScreen.jsx';
 import { CARD, screenReady, useImportChanges } from './screenState.js';
 import { UnreadFiles } from './UnreadFiles.jsx';
-import { useElanImport } from './useElanImport';
+import { personsKept, useElanImport } from './useElanImport';
 import { readyRecordings } from '@/utils/readyRecordings';
 import { AssistantChat, AssistantChoice, TurnLine } from './ElanAssistant.jsx';
 import { useElanAssistant } from './useElanAssistant.js';
@@ -96,6 +96,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     apply: tbl.replace,
     options,
     past: at === 'table',
+    afresh: tbl.afresh,
   });
   const limits = useServerLimits();
   const conversion = useRecordingConversion(tbl.setMediaFiles);
@@ -241,10 +242,12 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     });
   };
 
-  // On to the screen, on the first structure with tiers to choose.
+  // On to the screen, which starts afresh (useElanAssistant): on the first
+  // structure with tiers to choose once only a person's settings stay.
   const goOn = () => {
     if (!tbl.files.length || reading) return;
-    const open = tbl.structures.findIndex((st) => unsetIn(st, tbl.settings));
+    const kept = withPresets(tbl.files, personsKept(tbl.files, tbl.chosen, tbl.by).chosen);
+    const open = tbl.structures.findIndex((st) => unsetIn(st, kept));
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set('step', 'table');

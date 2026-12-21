@@ -2211,6 +2211,7 @@ A file whose sentence tier holds only empty annotations becomes a document with 
 When an assistant is online for the project, **Files** has a choice of assistant, with **None**.
 A project made a moment ago has no assistant at first. While none is found, **Files** says "No assistant on this project yet." beside **Next**, which is never held back. One found after **Next** reads the files in the **Assistant** box beside the screen, as a reply does, with no waiting view.
 With an assistant chosen, **Next** shows a waiting view while the assistant reads the files: the number of files, the line "The assistant is inspecting your files and assigning each tier to a destination in Plaid. You will review its assignments next.", how far its turn is, and **Stop**, which ends the read and sets nothing.
+Each **Next** starts afresh, after **Back** too, with the same files or others: the box is emptied, each setting the assistant made is dropped, and the assistant reads the files again. A setting you made stays while its tier is in the files.
 The assistant is asked once for the whole batch, tier by tier, and once more for the tiers its answer left unassigned.
 It sets tiers directly. A setting it made carries the assistant's mark, named "Assigned by assistant", until you change it. A setting you made stays as you made it: the assistant never changes it, and such an answer is counted, such as "1 kept as you assigned it".
 An answer giving **Glosses** or **Morpheme Type** to a second tier of a pattern is not applied for that tier, which stays unassigned, and the message counts it as not assigned, such as "ps: not assigned, ge is already assigned to Glosses".
@@ -2225,7 +2226,7 @@ An annotation that ends before or where it starts, or starts before 0, is read w
 Each import is one request, or a few past the server's request size, and a request that fails writes nothing.
 If a request fails, the card names the documents written before it, and **Retry import** makes the rest.
 Leaving before **Import** keeps the project the import created, empty.
-The browser's Back goes from the drawings to the Files step with the files still chosen, and Forward comes back. A reload or a new tab starts the import over with no files, and the browser asks before a reload loses files chosen and not imported. A link that leaves the import, such as the breadcrumb, asks first too.
+The browser's Back goes from the drawings to the Files step with the files still chosen, and Forward comes back as **Next** does. A reload or a new tab starts the import over with no files, and the browser asks before a reload loses files chosen and not imported. A link that leaves the import, such as the breadcrumb, asks first too.
 
 [[_importing_from_praat]]
 === Importing from Praat

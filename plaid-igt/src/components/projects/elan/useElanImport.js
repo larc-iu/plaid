@@ -63,6 +63,20 @@ export function buildOf(files, settings, options, outcomesOf = null) {
 }
 
 /**
+ * What a new round of the screen keeps of `chosen` and `by`: a person's
+ * settings of tiers still in `files`. The assistant's go, and so does a
+ * person's setting of a tier no file has now.
+ */
+export function personsKept(files, chosen, by) {
+  const present = new Set(files.flatMap((f) => [...tierKeys(f).values()]));
+  const keep = (key) => present.has(key) && by.get(key) === BY.PERSON;
+  return {
+    chosen: new Map([...chosen].filter(([key]) => keep(key))),
+    by: new Map([...by].filter(([key]) => keep(key))),
+  };
+}
+
+/**
  * @param options  `{fields, entryFields, glossField}` of the project, read once
  * @param ignoredTokens  the stored ignored-tokens rule of the project
  * @param readRecordings  `(files, {onConvert}) => Promise<File[]>`, the
@@ -254,6 +268,12 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
         for (const key of all.keys()) if (!settings.has(key)) next.set(key, BY.PERSON);
         return next;
       });
+    },
+    /** A new round: only a person's settings of tiers in the files now stay (personsKept). */
+    afresh: () => {
+      const kept = personsKept(files, chosen, by);
+      setChosen(kept.chosen);
+      setBy(kept.by);
     },
     /** The settings and who set them, as an assistant's turn leaves them. */
     replace: ({ chosen: c, by: b }) => {

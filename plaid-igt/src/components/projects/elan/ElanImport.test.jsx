@@ -758,6 +758,61 @@ describe('the ELAN import with an assistant', () => {
     });
   });
 
+  it('starts afresh on every Next: chat emptied, asked again, its assignments dropped, a person’s kept while the tier is there', async () => {
+    services.list = [ASSISTANT];
+    const NOTHING = { say: '', asks: false, set: {}, noticed: [] };
+    const asked = () => requests.list.filter((r) => !r.data.again);
+    const entries = () => view.container.querySelectorAll('[data-chat-entry]');
+    requests.answers.push(SPINE_ANSWER);
+    await open(undefined, { pick: {} });
+    await wait(() => becomes('utt')?.value === 'sentences');
+    await onSelect(becomes('ft'), 'out');
+    expect(entries()).toHaveLength(1);
+    expect(asked()).toHaveLength(1);
+
+    // Back and Next with the same files: asked again, the person's ft kept.
+    await press('Back');
+    requests.answers.push({ ...NOTHING, say: 'Second look.' });
+    await press('Next');
+    await wait(() => asked().length === 2 && text().includes('Second look.'));
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0].textContent).toContain('Second look.');
+    expect(becomes('utt').value).toBe('');
+    expect(marked()).toEqual([]);
+    expect(becomes('ft').value).toBe('out');
+    expect(asked()[1].data.tiers.find((x) => x.tier === 'ft').fixed).toBe(true);
+    expect(asked()[1].data.tiers.find((x) => x.tier === 'utt').fixed).toBeUndefined();
+
+    // Back, a.eaf swapped for one whose translation tier is tr: ft goes.
+    await press('Back');
+    const input = view.container.querySelector('input[type="file"]');
+    Object.defineProperty(input, 'files', {
+      value: [new File([eaf({ ft: 'tr' })], 'a.eaf')],
+      configurable: true,
+    });
+    await view.step(async () => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+      await settle();
+    });
+    requests.answers.push({ ...NOTHING, say: 'Third look.' });
+    await press('Next');
+    await wait(() => asked().length === 3 && text().includes('Third look.'));
+    expect(entries()).toHaveLength(1);
+    expect(becomes('ft')).toBeNull();
+    expect(becomes('tr').value).toBe('');
+    expect(asked()[2].data.tiers.some((x) => x.fixed)).toBe(false);
+  });
+
+  it('with no assistant, Next keeps a person’s assignments of tiers still there', async () => {
+    await open(undefined, { pick: { utt: 'sentences' } });
+    await press('Back');
+    await press('Next');
+    await wait(() => !!becomes('utt'));
+    expect(becomes('utt').value).toBe('sentences');
+    expect(requests.list).toHaveLength(0);
+  });
+
   it('Stop ends the first read and sets nothing', async () => {
     services.list = [ASSISTANT];
     requests.hold = true;

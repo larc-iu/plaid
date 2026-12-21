@@ -6,8 +6,9 @@
 // entry is made from what was applied, so it never redraws and Stop leaves
 // nothing unsaid (B-H3).
 //
-// The first read runs once, as soon as the person is past the Files step
-// (`past`) and an assistant is there. With one there as the person goes on,
+// Each time the person goes past the Files step (`past`), the assistant
+// starts afresh: the chat is emptied, `afresh` drops what it assigned
+// before, and its first read runs again as soon as an assistant is there. With one there as the person goes on,
 // the page shows only a waiting view with the turn's live state
 // (`firstRead`, `line`). One found later, such as on a project made a moment
 // ago, reads as an ordinary turn in the chat beside the screen. A reply
@@ -43,8 +44,10 @@ export const NO_ASSISTANT = '';
  * @param apply  puts `{chosen, by}` in place of the settings
  * @param options  `{fields, entryFields}` of the project
  * @param past  whether the person is past the Files step
+ * @param afresh  drops the assistant's settings, as each going past the
+ *   Files step starts afresh
  */
-export function useElanAssistant({ client, projectId, state, apply, options, past }) {
+export function useElanAssistant({ client, projectId, state, apply, options, past, afresh }) {
   const { assistants, looking } = useFillAssistants(client, projectId, IGT_ASSISTANT.app);
   // The assistant chosen, null for the first one online, NO_ASSISTANT for none.
   // One chosen that has gone offline is none, never another in its place.
@@ -197,23 +200,35 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
     setLine(null);
   };
 
-  // The first read, once for the import, as soon as both hold: the person
-  // is past the Files step and an assistant is there. None chosen is no
-  // service, so no read. Before paint, so the screen never shows a frame of
-  // the table ahead of the waiting view.
+  // Each going past the Files step starts afresh: the chat and what was
+  // noticed go, the settings the assistant made are dropped (`afresh`), and
+  // the first read runs again. Then the first read, as soon as both hold:
+  // the person is past the Files step and an assistant is there. None
+  // chosen is no service, so no read. Before paint, so the screen never
+  // shows a frame of the table ahead of the waiting view.
   const serviceId = service?.serviceId ?? null;
+  const wasPast = useRef(false);
+  const [round, setRound] = useState(0);
   useLayoutEffect(() => {
-    if (past) there.current = serviceId != null;
+    const rose = past && !wasPast.current;
+    wasPast.current = past;
+    if (!rose) return;
+    forget();
+    afresh?.();
     // Only the person's going on decides the view: an assistant found later
     // reads in the chat.
+    there.current = serviceId != null;
+    setRound((r) => r + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [past]);
   useLayoutEffect(() => {
-    if (!past || serviceId == null || read.current) return;
+    if (!past || !round || serviceId == null || read.current) return;
     read.current = true;
     run({ first: there.current });
+    // Not on `past` itself: the round it starts runs once its settings are
+    // dropped.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [past, serviceId]);
+  }, [serviceId, round]);
 
   return {
     assistants,
