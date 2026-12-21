@@ -25,6 +25,7 @@ import { linkParents, placeAmong, timesOf } from './place.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { SPACES, formsOf, placesExactly } from './sentenceText.js';
 import { readMorphForm } from './buildDocuments.js';
+import { FLEX_MORPH_TYPES } from '../../domain/affixMarkers.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
 
 /** Why a value is not imported, a closed list. */
@@ -37,10 +38,11 @@ export const REASONS = Object.freeze([
   'otherSpeaker',
   'tooLong',
   'sameAsWord',
+  'notAType',
 ]);
 
 /** The reasons that lose a value. `notChosen` waits, the rest lose nothing. */
-export const LOST = new Set(['leftOut', 'noUnit', 'over', 'otherSpeaker', 'tooLong']);
+export const LOST = new Set(['leftOut', 'noUnit', 'over', 'otherSpeaker', 'tooLong', 'notAType']);
 
 /** The level of the unit each destination is placed in. */
 export const UNIT_OF = Object.freeze({
@@ -223,14 +225,43 @@ export function outcomesOfFile(file, settings, options = {}) {
     else if (to.endsWith('Field')) for (const a of list) put(valuesOn, a, needs, among[needs]);
   }
 
-  // Morphemes final: a blank one with a field value on it has no form, one
-  // with none is empty, and a word's only morpheme with no field value
-  // and the word's own spelling is the word again (our own export writes
-  // one for every word nobody segmented).
+  // Field values, each kept or not by what is stored on its unit. Morpheme
+  // Type values fill the morpheme's type, apart from its fields: kept where
+  // they name one of the types (FLEX_MORPH_TYPES, any case), the values of
+  // one morpheme joined, else not a type. A field is too long where its
+  // joined value, trimmed as it is stored, is longer than core keeps
+  // (coreLimits.js, UTF-16 units). Decided before the morphemes, since only
+  // a value kept keeps a blank morpheme.
+  const verdict = new Map();
+  for (const [unit, list] of valuesOn) {
+    const fields = new Map();
+    for (const a of list) {
+      const { key, name } = tierOf.get(a);
+      const s = settings.get(key);
+      const type = s.becomes === B.MORPH_TYPE;
+      const field = fieldOf(s, name, options);
+      const group = type ? 'type' : `field\u0000${field}`;
+      if (!fields.has(group)) fields.set(group, { type, field, values: [] });
+      fields.get(group).values.push(a);
+    }
+    for (const { type, field, values } of fields.values()) {
+      const stored = values.map((a) => String(a.value).trim()).join(' ');
+      const why = type
+        ? !FLEX_MORPH_TYPES.includes(stored.toLowerCase()) && 'notAType'
+        : stored.length > METADATA_STRING_LENGTH && 'tooLong';
+      for (const a of values) verdict.set(a, why ? { why } : { field, joined: values.length });
+    }
+  }
+  const keeps = (m) => (valuesOn.get(m) ?? []).some((a) => !verdict.get(a).why);
+
+  // Morphemes final: a blank one with a field value kept on it has no form,
+  // one with none is empty, and a word's only morpheme with no field value
+  // kept and the word's own spelling is the word again (our own export
+  // writes one for every word nobody segmented).
   for (const [w, list] of morphemesOf) {
-    const kept = list.filter((m) => !isBlank(m) || valuesOn.has(m));
+    const kept = list.filter((m) => !isBlank(m) || keeps(m));
     for (const m of list) if (!kept.includes(m)) decide(m, null, { why: 'empty' });
-    const raw = kept.length === 1 && !valuesOn.has(kept[0]) ? String(kept[0].value).trim() : null;
+    const raw = kept.length === 1 && !keeps(kept[0]) ? String(kept[0].value).trim() : null;
     const form = raw == null ? null : readMorphForm(raw);
     const bare =
       raw != null &&
@@ -241,21 +272,14 @@ export function outcomesOfFile(file, settings, options = {}) {
     }
   }
 
-  // Field values, all too long where their joined value, trimmed as it is
-  // stored, is longer than core keeps (coreLimits.js, UTF-16 units).
+  // The field values as decided above: a value kept is on a unit kept, as a
+  // morpheme with one is kept.
   for (const [unit, list] of valuesOn) {
-    const fields = new Map();
     for (const a of list) {
-      const { key, name } = tierOf.get(a);
-      add(fields, fieldOf(settings.get(key), name, options), a);
-    }
-    for (const [field, values] of fields) {
-      const length = values.reduce((n, a) => n + String(a.value).trim().length + 1, -1);
-      for (const a of values) {
-        const { to } = KIND[settings.get(tierOf.get(a).key).becomes];
-        if (length > METADATA_STRING_LENGTH) decide(a, null, { why: 'tooLong' });
-        else decide(a, to, { unit: unit === file ? null : unit.id, field, joined: values.length });
-      }
+      const { why, field, joined } = verdict.get(a);
+      const { to } = KIND[settings.get(tierOf.get(a).key).becomes];
+      if (why) decide(a, null, { why });
+      else decide(a, to, { unit: unit === file ? null : unit.id, field, joined });
     }
   }
 

@@ -86,6 +86,7 @@ export const ROW_REASONS = Object.freeze([
   'over',
   'otherSpeaker',
   'tooLong',
+  'notAType',
   'sameAsWord',
 ]);
 

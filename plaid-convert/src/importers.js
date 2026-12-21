@@ -693,6 +693,7 @@ function reviewElan(source, answers, { mint }) {
     line('overUnits', ['over']),
     line('otherSpeaker', ['otherSpeaker']),
     line('tooLongValues', ['tooLong']),
+    line('notTypes', ['notAType']),
   ]);
   // What the import makes, with nothing written: the converter exports it as
   // it stands, and `send` is what sends it to a server.

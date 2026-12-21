@@ -310,7 +310,7 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
         const types = mOn.filter((o) => settingOf(o).becomes === B.MORPH_TYPE);
         const named = types.map((o) => String(o.value).trim()).join(' ');
         const raw = String(m.value ?? '').trim();
-        const typed = named && raw ? readAffixMarkers(named, raw) : null;
+        const typed = named ? readAffixMarkers(named, raw) : null;
         const { form, morphType } = typed?.morphType ? typed : readMorphForm(raw);
         const markedType = morphType ? null : markedTypeOf(raw);
         return {
