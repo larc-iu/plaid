@@ -339,7 +339,7 @@ export const ElanDrawing = ({
                       return (
                         <Tooltip key={a.id}>
                           <TooltipTrigger asChild>{box}</TooltipTrigger>
-                          <TooltipContent className="max-w-xs" data-value-tip>
+                          <TooltipContent align="start" className="max-w-xs" data-value-tip>
                             {String(a.value ?? '').trim() && (
                               <span className="block font-text" dir="auto">
                                 {a.value}
