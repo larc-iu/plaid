@@ -177,7 +177,10 @@ const cut = (text, n) => {
  *   settings.js patternsWithoutSentences
  * @param options.speakers  the speakers of the files (settings.js
  *   speakerChoices)
- * @returns {{task, data, schema, ids, idOf, rows, current, speakers, groups, tooBig}}
+ * @param options.defaultFields  each key's field where no name is given
+ *   (settings.js defaultField), Map by key: a key not in it fills its row
+ *   name's
+ * @returns {{task, data, schema, ids, idOf, rows, current, speakers, defaultFields, groups, tooBig}}
  *   `ids` maps a short id to its key, `idOf` the reverse, `rows` each key's
  *   summary, `current` the settings it was asked with, `groups` the keys of
  *   each file (closedChoices), `tooBig` where it is over REQUEST_CHARS at
@@ -197,6 +200,7 @@ export function turnRequest(
     again = null,
     noSentences = [],
     speakers = { names: {}, bare: {} },
+    defaultFields = new Map(),
   } = {},
 ) {
   const ids = new Map();
@@ -358,6 +362,7 @@ export function turnRequest(
     rows: new Map(summary.map((n) => [n.key, n])),
     current: settings,
     speakers,
+    defaultFields,
     groups: [...byFile.values()],
   });
   // Over the limit, the conversation goes first down to its last exchange,
@@ -467,6 +472,7 @@ export function applyTurn(state, reply, request) {
                 field:
                   given ||
                   (before && NAMED.has(before.becomes) ? before.field : '') ||
+                  request.defaultFields?.get(key) ||
                   baseOf(row?.name ?? key),
               }
             : {}),

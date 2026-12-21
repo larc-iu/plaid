@@ -32,7 +32,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { askFill, NoAnswer, useFillAssistants } from '@ui/components/assistant/fill.js';
 import { language } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
-import { patternsWithoutSentences, speakerChoices, withPresets } from '@/import/elan/settings';
+import {
+  defaultField,
+  patternsWithoutSentences,
+  speakerChoices,
+  withPresets,
+} from '@/import/elan/settings';
 import {
   BY,
   applyTurn,
@@ -111,6 +116,10 @@ export function useElanAssistant({
     setFirstRead(first);
     setLine({ phase: 'waiting', chars: 0, began: Date.now(), again: false });
     const start = state();
+    // The field of a tier given no name, the one a person gets (H-SETTINGS-3).
+    const defaultFields = new Map(
+      start.summary.map((n) => [n.key, defaultField(start.files, n.key)]),
+    );
     const ask = async (s, again, noSentences = []) => {
       const settings = withPresets(start.files, s.chosen);
       // The counts only where they are of these settings, not of a build behind them.
@@ -123,6 +132,7 @@ export function useElanAssistant({
         again,
         noSentences,
         speakers: speakerChoices(start.files, settings),
+        defaultFields,
       });
       if (request.tooBig) throw new NoAnswer(TOO_MANY);
       let settled = false;

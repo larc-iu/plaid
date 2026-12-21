@@ -3,6 +3,7 @@ import { readEaf } from './readEaf.js';
 import {
   BECOMES,
   RENAMES,
+  defaultField,
   patternsWithoutSentences,
   speakerChoices,
   tierSummary,
@@ -270,6 +271,33 @@ describe('an answer put on the settings', () => {
     expect(out.chosen.get(K.ft)).toEqual({ becomes: B.ON_SENTENCE, field: 'Translation' });
     expect(out.chosen.get(K.wd)).toEqual({ becomes: B.WORDS });
     expect(out.chosen.get(K.tr)).toEqual({ becomes: B.OUT });
+  });
+
+  it('names a field it gives no name the field a person gets, as our own export recorded it (H-SETTINGS-3)', () => {
+    const xml = eafXml(
+      [
+        { id: 'tx', anns: [['s1', 'kala muna', 0, 1000]] },
+        { id: 'wd', type: 'sub', parent: 'tx', anns: [['w1', 'kala', 's1']] },
+        { id: 'POS (word)', type: 'assoc', parent: 'wd', anns: [['p1', 'n', 'w1']] },
+      ],
+      { assoc: 'Symbolic_Association', sub: 'Symbolic_Subdivision' },
+    ).replace(
+      '<HEADER TIME_UNITS="milliseconds"/>',
+      '<HEADER TIME_UNITS="milliseconds"><PROPERTY NAME="plaid-igt:fieldNames">{"POS (word)":"POS"}</PROPERTY></HEADER>',
+    );
+    const own = [readEaf(xml, 'story.eaf')];
+    const summary = tierSummary(own);
+    const pos = summary.find((n) => n.name === 'POS (word)').key;
+    expect(defaultField(own, pos)).toBe('POS');
+    const r = turnRequest(summary, withPresets(own, new Map()), new Map(), null, {
+      defaultFields: new Map(summary.map((n) => [n.key, defaultField(own, n.key)])),
+    });
+    const out = applyTurn(
+      { chosen: new Map(), by: new Map() },
+      { say: '', set: { [r.idOf.get(pos)]: { becomes: 'on every word' } } },
+      r,
+    );
+    expect(out.chosen.get(pos)).toEqual({ becomes: B.ON_WORD, field: 'POS' });
   });
 
   it('moves Glosses from one tier to another whatever the order of the answer’s keys (M22)', () => {
