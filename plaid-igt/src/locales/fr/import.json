@@ -383,6 +383,7 @@
   "The field or orthography each tier fills, by tier": "Le champ ou l’orthographe que remplit chaque tier, tier par tier",
   "{n, plural, one {# document imported before the error: {names}.} other {# documents imported before the error: {names}.}}": "{n, plural, one {# document importé avant l’erreur : {names}.} other {# documents importés avant l’erreur : {names}.}}",
   "No document imported.": "Aucun document importé.",
+  "{n, plural, one {# document imported before the stop: {names}.} other {# documents imported before the stop: {names}.}}": "{n, plural, one {# document importé avant l’arrêt : {names}.} other {# documents importés avant l’arrêt : {names}.}}",
   "Reload the page to see the project’s new fields.": "Rechargez la page pour voir les nouveaux champs du projet.",
   "{state} · {n} s": "{state} · {n} s",
   "Stopped. Nothing assigned.": "Arrêté. Rien n’a été attribué.",

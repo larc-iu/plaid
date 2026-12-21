@@ -154,6 +154,8 @@ export function useElanAdditionRun({ client, projectId, project, onProject, limi
         message: humanizeError(e),
         // Every document the run wrote before it failed, by name.
         written: landed.map((x) => x.name),
+        // Stopped by the person, not broken.
+        stopped: e instanceof ImportCancelled,
       });
       if (landed.length) {
         const before = doneForRetry(finished, mapping);

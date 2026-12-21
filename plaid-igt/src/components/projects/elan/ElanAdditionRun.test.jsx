@@ -35,6 +35,26 @@ describe('the run while it goes', () => {
   });
 });
 
+describe('the run stopped', () => {
+  it('says a stop plainly, never as an error (H-SHELL-6)', async () => {
+    const run = {
+      running: false,
+      runError: { message: 'Import cancelled', written: ['first'], stopped: true },
+      log: [],
+    };
+    view = await renderComponent(
+      <MemoryRouter>
+        <AdditionStatus run={run} />
+      </MemoryRouter>,
+    );
+    const text = document.body.textContent;
+    expect(text).toContain('Import stopped');
+    expect(text).toContain('1 document imported before the stop: first.');
+    expect(text).not.toMatch(/failed|error|cancelled/i);
+    expect(view.container.querySelector('[class*="destructive"]')).toBeNull();
+  });
+});
+
 describe('the run when it is done', () => {
   const SKIPPED =
     '"A": 3 aligned segments were skipped. This project is not set up for time alignment.';

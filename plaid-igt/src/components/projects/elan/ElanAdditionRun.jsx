@@ -42,7 +42,20 @@ const RunLog = ({ log, changes: given = null, said = [] }) => {
  */
 export const AdditionStatus = ({ run }) => (
   <>
-    {run.runError && (
+    {run.runError?.stopped && (
+      // A stop the person pressed: nothing broke.
+      <Panel title={t('Import stopped')}>
+        <p className="mt-1 text-xs">
+          {run.runError.written?.length
+            ? t(
+                '{n, plural, one {# document imported before the stop: {names}.} other {# documents imported before the stop: {names}.}}',
+                { n: run.runError.written.length, names: listOf(run.runError.written) },
+              )
+            : t('No document imported.')}
+        </p>
+      </Panel>
+    )}
+    {run.runError && !run.runError.stopped && (
       <Panel tone="error" title={t('Import failed')}>
         <p className="mt-1 text-xs">{run.runError.message}</p>
         {/* Every document the run wrote before it failed, by name: the
