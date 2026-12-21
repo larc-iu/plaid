@@ -108,8 +108,7 @@ export function tierNameOf(tier) {
  * of their ancestors up to the root. Written as the import writes it: the
  * row names from the root down to the tier joined by " > ", in each a
  * backslash doubled and a backslash put before a ">" between two spaces,
- * then for a tier with a
- * parent its link type in brackets, empty where it has none. A parent
+ * then the link type in brackets where there is one. A parent
  * reference naming no tier of the file makes a top tier.
  */
 export function tierKeyOf(file, tier) {
@@ -133,8 +132,8 @@ export function tierKeyOf(file, tier) {
     cur = parentOf(cur);
   }
   const parent = parentOf(tier);
-  if (!parent) return names.join(' > ');
-  return `${names.join(' > ')} (${file.linguisticTypes?.[tier.typeRef]?.constraint ?? ''})`;
+  const type = parent ? (file.linguisticTypes?.[tier.typeRef]?.constraint ?? null) : null;
+  return names.join(' > ') + (type ? ` (${type})` : '');
 }
 
 /** The setting of a key: a Map or a plain object, `{becomes, field}` or a bare string. */
