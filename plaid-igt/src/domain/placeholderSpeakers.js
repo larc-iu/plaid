@@ -26,14 +26,20 @@ const placeholderSpeaker = (n) => `Speaker ${n}`;
  */
 export function placeholderSpeakers(tokens, changed) {
   const list = tokens || [];
-  const isChanged = (tok) => changed.includes(tok.id);
+  const changedIds = new Set(changed);
   const label = new Map(list.map((tok) => [tok.id, speakerOf(tok)]));
   const overlapping = (tok) => list.filter((o) => o.id !== tok.id && overlap(o, tok));
   // A changed segment in any overlap, a neighbour only in its overlap with a
-  // changed one.
-  const involved = list.filter((tok) =>
-    overlapping(tok).some((o) => isChanged(tok) || isChanged(o)),
-  );
+  // changed one. Found from the changed segments, a pass over the layer for
+  // each: every pair of a 5,000-segment layer took most of a second a write.
+  const involvedIds = new Set();
+  for (const tok of list) {
+    if (!changedIds.has(tok.id)) continue;
+    const others = overlapping(tok);
+    if (others.length) involvedIds.add(tok.id);
+    for (const o of others) involvedIds.add(o.id);
+  }
+  const involved = list.filter((tok) => involvedIds.has(tok.id));
   const sorted = [...involved].sort(
     (a, b) => timeBeginOf(a) - timeBeginOf(b) || String(a.id).localeCompare(String(b.id)),
   );
