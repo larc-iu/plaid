@@ -88,8 +88,8 @@ const changed = (id, change) => (choices) => ({
 const CHOOSE = {
   // ELAN: the free translation tier left out.
   elanTranslationOff: changed('roles', (v) => {
-    const key = Object.keys(v).find((k) => k.endsWith('/ft:ft'));
-    return { ...v, [key]: 'off' };
+    const key = Object.keys(v).find((k) => k.endsWith('ft@ (Symbolic_Association)'));
+    return { ...v, [key]: 'out' };
   }),
   // FLEx: one analysis writing system of two.
   flexEnglishOnly: changed('analysisWss', () => ['en']),

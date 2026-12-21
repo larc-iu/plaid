@@ -293,6 +293,10 @@ async function main() {
 
     const convertOnPage = async (label, to, expected) => {
       await tab.selectOption('#to', to);
+      // The screen done working out its settings, and the page done
+      // describing the files with them.
+      await tab.waitForSelector('#screen [data-building]', { state: 'detached' });
+      await idle();
       await tab.waitForSelector('#run:not([disabled])');
       await tab.click('#run');
       await idle();
