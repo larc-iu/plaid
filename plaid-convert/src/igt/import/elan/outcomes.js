@@ -26,10 +26,10 @@
 // found by, `name` its row name.
 
 import { BECOMES as B, KIND, fieldOf, speakersOf, tierKey, tierName } from './settings.js';
-import { linkParents, placeAmong, timesOf } from './place.js';
+import { AMBIGUOUS, linkParents, placeAmong, timesOf } from './place.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
 import { SPACES, formsOf, placesExactly } from './sentenceText.js';
-import { INTERNAL_PROPERTIES, readMorphForm } from './buildDocuments.js';
+import { INTERNAL_PROPERTIES } from './buildDocuments.js';
 import { FLEX_MORPH_TYPES } from '../../domain/affixMarkers.js';
 import { sameName } from '../../../ui/lib/nameKey.js';
 
@@ -71,9 +71,11 @@ const lineOf = (a) =>
     .replace(SPACES, ' ')
     .trim();
 
-// Words or morphemes of one unit in reading order: by the start of the
-// times placement reads (`timesOfAnn`), the file's order on a tie, else,
-// where any has none, the file's order (H8).
+// Words or morphemes of one unit in reading order: by the start of their
+// own times (`timesOfAnn`, exact as placement reads them), the file's order
+// on a tie, else, where any has none, the file's order. Inherited times
+// are not read here: a word that inherits its sentence's start would come
+// before every timed word of the sentence.
 const inOrder = (anns, timesOfAnn) => {
   const at = anns.map(timesOfAnn);
   if (!at.every(Boolean)) return anns;
@@ -164,6 +166,7 @@ export function outcomesOfFile(file, settings, options = {}) {
     return placeAmong(units);
   };
   const own = (a) => a.kind === 'alignable' && a.beginMs != null && a.endMs != null;
+  const ownTimesOf = (a) => (own(a) ? timesOf(byId, a) : null);
   const linkedTimesOf = (a) => {
     const seen = new Set();
     for (let x = a; x && !seen.has(x); x = parentOf.get(x)) {
@@ -175,6 +178,7 @@ export function outcomesOfFile(file, settings, options = {}) {
   const place = (a, level, among) => {
     const seen = new Set([a]);
     for (let p = parentOf.get(a); p && !seen.has(p); p = parentOf.get(p)) {
+      if (p === AMBIGUOUS) return { why: 'over' };
       seen.add(p);
       if (settings.get(tierOf.get(p).key)?.becomes === UNIT_SETTING[level])
         return levelOf.get(p) === level ? { unit: p } : { why: 'noUnit' };
@@ -183,7 +187,10 @@ export function outcomesOfFile(file, settings, options = {}) {
     return times ? among(times, tierOf.get(a).speaker) : { why: 'noUnit' };
   };
   // A value placed on its unit in `into`, or its outcome said.
-  const add = (into, key, a) => into.set(key, [...(into.get(key) ?? []), a]);
+  const add = (into, key, a) => {
+    if (into.has(key)) into.get(key).push(a);
+    else into.set(key, [a]);
+  };
   const put = (into, a, level, among, ifNot = null) => {
     const r = place(a, level, among);
     if (r.unit) add(into, r.unit, a);
@@ -192,15 +199,35 @@ export function outcomesOfFile(file, settings, options = {}) {
   };
 
   // Sentences, then the words placed among them. A blank sentence with
-  // words is made of them, one with none is empty. A sentence's own value
-  // is its text where its words are found in it, else it is made of them.
+  // words is made of them, one with none is empty, and the words are placed
+  // again without those, so a speaker whose only sentences are empty has
+  // none here (rule P, M4). A sentence's own value is its text where its
+  // words are found in it, else it is made of them.
   for (const s of pending.get(B.SENTENCES)) levelOf.set(s, 'sentence');
-  const wordsOf = new Map();
+  const placeWords = () => {
+    const sentences = placer('sentence');
+    const into = new Map();
+    const not = new Map();
+    for (const w of pending.get(B.WORDS)) {
+      const r = place(w, 'sentence', sentences);
+      if (r.unit) add(into, r.unit, w);
+      else not.set(w, r.why);
+    }
+    return { into, not };
+  };
+  let placed = placeWords();
+  const empty = pending.get(B.SENTENCES).filter((s) => isBlank(s) && !placed.into.has(s));
+  for (const s of empty) {
+    levelOf.delete(s);
+    decide(s, null, { why: 'empty' });
+  }
+  if (empty.length) placed = placeWords();
+  for (const [w, why] of placed.not) decide(w, null, { why });
+  const wordsOf = placed.into;
   const keptOn = new Map();
-  const sentences = placer('sentence');
-  for (const w of pending.get(B.WORDS)) put(wordsOf, w, 'sentence', sentences);
   for (const s of pending.get(B.SENTENCES)) {
-    const words = inOrder(wordsOf.get(s) ?? [], linkedTimesOf);
+    if (!levelOf.has(s)) continue;
+    const words = inOrder(wordsOf.get(s) ?? [], ownTimesOf);
     if (!words.length && isBlank(s)) {
       levelOf.delete(s);
       decide(s, null, { why: 'empty' });
@@ -294,14 +321,11 @@ export function outcomesOfFile(file, settings, options = {}) {
   for (const [w, list] of morphemesOf) {
     const kept = inOrder(
       list.filter((m) => !isBlank(m) || keeps(m)),
-      linkedTimesOf,
+      ownTimesOf,
     );
     for (const m of list) if (!kept.includes(m)) decide(m, null, { why: 'empty' });
     const raw = kept.length === 1 && !keeps(kept[0]) ? String(kept[0].value).trim() : null;
-    const form = raw == null ? null : readMorphForm(raw);
-    const bare =
-      raw != null &&
-      (sameName(raw, lineOf(w)) || (!form.morphType && sameName(form.form, lineOf(w))));
+    const bare = raw != null && sameName(raw, lineOf(w));
     kept.forEach((m, order) => {
       if (bare) decide(m, null, { why: 'sameAsWord' });
       else decide(m, 'morpheme', { unit: w.id, ownTimes: own(m), order });

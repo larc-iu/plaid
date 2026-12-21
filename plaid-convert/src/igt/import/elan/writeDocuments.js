@@ -259,7 +259,6 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
       fields,
       annotation: p.ann.id,
     });
-    if (p.o.speaker) stats.speakers.add(p.o.speaker);
     if (p.text && p.source.slotIndex != null && !isTimed(p.source)) untimed += 1;
     if (p.text && isTimed(p.source)) {
       alignments.push({
@@ -417,6 +416,8 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
     );
   }
   stats.alignments += kept.length;
+  // A speaker is stored on an alignment only (M12).
+  for (const a of kept) if (a.speaker) stats.speakers.add(a.speaker);
   const composed = composeOnEdges(
     body,
     [...sentences, ...words, ...kept].flatMap((t) => [t.begin, t.end]),

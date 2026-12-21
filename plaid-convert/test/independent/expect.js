@@ -106,9 +106,10 @@ export function tierNameOf(tier) {
  * their parent (the ELAN constraint of the tier's linguistic type, none for
  * a top tier, a TextGrid or subtitle tier) and the same chain of row names
  * of their ancestors up to the root. Written as the import writes it: the
- * row names from the root down to the tier joined by " > ", then the link
- * type in brackets where there is one. A parent reference naming no tier
- * of the file makes a top tier.
+ * row names from the root down to the tier joined by " > ", each with
+ * every backslash and ">" escaped by a backslash, then for a tier with a
+ * parent its link type in brackets, empty where it has none. A parent
+ * reference naming no tier of the file makes a top tier.
  */
 export function tierKeyOf(file, tier) {
   const parentOf = (t) => {
@@ -121,12 +122,12 @@ export function tierKeyOf(file, tier) {
   let cur = tier;
   while (cur && !seen.includes(cur)) {
     seen.push(cur);
-    names.unshift(tierNameOf(cur).name);
+    names.unshift(tierNameOf(cur).name.split('\\').join('\\\\').split('>').join('\\>'));
     cur = parentOf(cur);
   }
   const parent = parentOf(tier);
-  const type = parent ? (file.linguisticTypes?.[tier.typeRef]?.constraint ?? null) : null;
-  return names.join(' > ') + (type ? ` (${type})` : '');
+  if (!parent) return names.join(' > ');
+  return `${names.join(' > ')} (${file.linguisticTypes?.[tier.typeRef]?.constraint ?? ''})`;
 }
 
 /** The setting of a key: a Map or a plain object, `{becomes, field}` or a bare string. */

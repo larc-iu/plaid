@@ -2,8 +2,10 @@
 // to M13), each its verifier's repro, now passing the right way.
 import { expect, it } from 'vitest';
 import { readEaf } from './readEaf.js';
+import { readTextGrid } from './readTextGrid.js';
+import { sentencesOf, stretchOf } from './stretch.js';
 import { buildFromOutcomes } from './writeDocuments.js';
-import { BECOMES as B, withPresets } from './settings.js';
+import { BECOMES as B, structuresOf, tierKeys, withPresets } from './settings.js';
 import { eafXml, settingsOf } from '../../../../test/elanOutcomes.js';
 import { METADATA_STRING_LENGTH as L } from '../coreLimits.js';
 import { countsOf } from './counts.js';
@@ -213,21 +215,6 @@ it('H7 orders Symbolic_Subdivision siblings by their PREVIOUS_ANNOTATION chain',
   expect(r.doc.body).toBe('red bird');
 });
 
-it('H8 orders a timed word and a symbolic word by the times placement reads', () => {
-  const r = build(
-    [
-      { id: 'S', anns: [['s1', 'red bird', 0, 2000]] },
-      { id: 'W1', anns: [['w1', 'bird', 1000, 2000]] },
-      { id: 'R', anns: [['r1', 'r1', 0, 1000]] },
-      { id: 'W2', type: 'assoc', parent: 'R', anns: [['w2', 'red', 'r1']] },
-    ],
-    { S: B.SENTENCES, W1: B.WORDS, R: B.OUT, W2: B.WORDS },
-  );
-  expect([r.of('w2').order, r.of('w1').order]).toEqual([0, 1]);
-  expect(r.doc.body).toBe('red bird');
-  expect(r.of('s1').text).toBe('line');
-});
-
 const SLOTS = (values) =>
   values
     .map((v, i) => `<TIME_SLOT TIME_SLOT_ID="ts${i}"${v == null ? '' : ` TIME_VALUE="${v}"`}/>`)
@@ -270,4 +257,131 @@ it('H10 links an unaligned child to the one parent holding its slots', () => {
     { P: B.SENTENCES, C: B.WORDS },
   );
   expect(of('c1')).toMatchObject({ to: 'word', unit: 'p1' });
+});
+
+it('M1 places no value with a reversed range', () => {
+  const r = build(
+    [
+      { id: 'S', anns: [['s1', 'cat', 0, 1000]] },
+      { id: 'W', anns: [['w1', 'cat', 800, 200]] },
+    ],
+    { S: B.SENTENCES, W: B.WORDS },
+  );
+  expect(r.of('w1')).toMatchObject({ to: null, why: 'noUnit' });
+});
+
+it('M2 draws a point on a shared boundary in the sentence placement puts it in', () => {
+  const file = readTextGrid(
+    `File type = "ooTextFile"
+Object class = "TextGrid"
+
+xmin = 0
+xmax = 2
+tiers? <exists>
+size = 2
+item []:
+    item [1]:
+        class = "IntervalTier"
+        name = "tx"
+        xmin = 0
+        xmax = 2
+        intervals: size = 2
+        intervals [1]:
+            xmin = 0
+            xmax = 1
+            text = "one"
+        intervals [2]:
+            xmin = 1
+            xmax = 2
+            text = "two"
+    item [2]:
+        class = "TextTier"
+        name = "tone"
+        xmin = 0
+        xmax = 2
+        points: size = 1
+        points [1]:
+            number = 1
+            mark = "H%"
+`,
+    'a.TextGrid',
+  );
+  const s = withPresets([file], settingsOf({ tx: B.SENTENCES, tone: B.ON_SENTENCE }, [file]));
+  const { outcomes } = buildFromOutcomes([file], s);
+  const [tx, tone] = file.tiers;
+  expect(outcomes.find((o) => o.name === 'tone').unit).toBe(tx.annotations[0].id);
+  const sentences = sentencesOf(file, [tx.id]);
+  expect(stretchOf(file, sentences[0]).tiers[tone.id]).toHaveLength(1);
+  expect(stretchOf(file, sentences[1]).tiers[tone.id]).toBeUndefined();
+});
+
+it('M3 puts a child of a parent tied between two annotations in no unit', () => {
+  const r = build(
+    [
+      {
+        id: 'P',
+        anns: [
+          ['p1', '', 0, 1000],
+          ['p2', 'hello', 0, 1000],
+        ],
+      },
+      { id: 'Q', anns: [['q1', 'other', 100, 400]] },
+      { id: 'C', type: 'incl', parent: 'P', anns: [['c1', 'note', 200, 300]] },
+    ],
+    { P: B.SENTENCES, Q: B.SENTENCES, C: B.ON_SENTENCE },
+  );
+  expect(r.of('c1')).toMatchObject({ to: null, why: 'over' });
+});
+
+it('M4 counts no speaker as having sentences whose only sentences are empty', () => {
+  const r = build(
+    [
+      { id: 'tx@A', anns: [['a1', '', 3000, 4000]] },
+      { id: 'tx@B', anns: [['b1', 'hello there', 0, 1000]] },
+      { id: 'wd@A', anns: [['w1', 'hello', 100, 200]] },
+    ],
+    { 'tx@': B.SENTENCES, 'wd@': B.WORDS },
+  );
+  expect(r.of('a1').why).toBe('empty');
+  expect(r.of('w1')).toMatchObject({ to: 'word', unit: 'b1' });
+});
+
+it('H6 compares a sole morpheme with its word as written', () => {
+  const one = (word, morph, gloss) => [
+    { id: 'S', anns: [['s1', word, 0, 1000]] },
+    { id: 'W', type: 'subdiv', parent: 'S', anns: [['w1', word, 's1']] },
+    { id: 'M', type: 'subdiv', parent: 'W', anns: [['m1', morph, 'w1']] },
+    ...(gloss ? [{ id: 'G', type: 'assoc', parent: 'M', anns: [['g1', gloss, 'm1']] }] : []),
+  ];
+  const set = { S: B.SENTENCES, W: B.WORDS, M: B.MORPHEMES, G: B.GLOSSES };
+  expect(build(one('s', '-s'), set).of('m1').to).toBe('morpheme');
+  expect(build(one('foo', 'foo-'), set).of('m1').to).toBe('morpheme');
+  expect(build(one('cat', 'cat'), set).of('m1').why).toBe('sameAsWord');
+});
+
+it('M12 names only the speakers stored on an alignment', () => {
+  const r = build([{ id: 'tx', participant: 'Ana', anns: [['s1', 'hello', null, null]] }], {
+    tx: B.SENTENCES,
+  });
+  expect(r.of('s1').speaker).toBe('Ana');
+  expect(r.stats.speakers).toEqual([]);
+});
+
+it('H12 gives two different tiers two keys, the readable keys unchanged', () => {
+  const keysOf = (tiers) => [...tierKeys(readEaf(eafXml(tiers, TYPES), 'a.eaf')).values()];
+  const child = keysOf([
+    { id: 'tx', anns: [['b1', 'x', 0, 1]] },
+    { id: 'ft', type: 'assoc', parent: 'tx', anns: [['b2', 'y', 'b1']] },
+  ]);
+  expect(child).toEqual(['tx', 'tx > ft (Symbolic_Association)']);
+  const top = keysOf([{ id: 'tx > ft (Symbolic_Association)', anns: [['a1', 'x', 0, 1]] }]);
+  expect(top).toEqual(['tx \\> ft (Symbolic_Association)']);
+  expect(child).not.toContain(top[0]);
+  // A TextGrid tier's name may hold a line break.
+  const file = (...ids) => ({
+    fileName: ids.join(),
+    tiers: ids.map((id) => ({ id, annotations: [] })),
+  });
+  const [a, b] = [file('a\nb'), file('a', 'b')];
+  expect(structuresOf([a, b])).toHaveLength(2);
 });
