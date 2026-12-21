@@ -107,7 +107,8 @@ export function tierNameOf(tier) {
  * a top tier, a TextGrid or subtitle tier) and the same chain of row names
  * of their ancestors up to the root. Written as the import writes it: the
  * row names from the root down to the tier joined by " > ", in each a
- * backslash doubled and a backslash put before a ">" between two spaces,
+ * backslash doubled and a backslash put before a ">" with a space or the
+ * name's start or end on each side,
  * then the link type in brackets where there is one. A parent
  * reference naming no tier of the file makes a top tier.
  */
@@ -125,7 +126,10 @@ export function tierKeyOf(file, tier) {
     const name = tierNameOf(cur).name.split('\\').join('\\\\');
     let escaped = '';
     for (let i = 0; i < name.length; i += 1) {
-      const gt = name[i] === '>' && name[i - 1] === ' ' && name[i + 1] === ' ';
+      const gt =
+        name[i] === '>' &&
+        [' ', undefined].includes(name[i - 1]) &&
+        [' ', undefined].includes(name[i + 1]);
       escaped += gt ? '\\>' : name[i];
     }
     names.unshift(escaped);
