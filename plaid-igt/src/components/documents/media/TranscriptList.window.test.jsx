@@ -2,7 +2,7 @@
 // row does is unchanged: the keys move between rows across the edge of what
 // is drawn, the row typed in stays while the rows scroll, playback and the
 // timeline bring their row into view, and what is typed is saved, not lost.
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { DocumentProvider } from '../contexts/DocumentContext.jsx';
 import { TranscriptList } from './TranscriptList.jsx';
@@ -366,6 +366,99 @@ describe('a row whose delete question is open', () => {
       [...document.querySelectorAll('button')].find((b) => b.textContent === 'Keep text').click(),
     );
     expect(doc.editAlignment).not.toHaveBeenCalled();
+    await r.unmount();
+  });
+});
+
+// jsdom lays nothing out: the rows' heights are reported by a stand-in
+// ResizeObserver, as the browser's would.
+describe('the rows of different heights', () => {
+  let observers = [];
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    observers = [];
+  });
+  const stubObserver = () => {
+    class Observer {
+      constructor(fn) {
+        this.fn = fn;
+        this.els = new Set();
+        observers.push(this);
+      }
+      observe(el) {
+        this.els.add(el);
+      }
+      unobserve(el) {
+        this.els.delete(el);
+      }
+      disconnect() {
+        this.els.clear();
+      }
+    }
+    vi.stubGlobal('ResizeObserver', Observer);
+  };
+  // Report rows (by segment id) as `px` tall.
+  const report = (root, sizes) => {
+    for (const o of observers) {
+      const entries = Object.entries(sizes)
+        .map(([id, px]) => [root.querySelector(`[data-segment-id="${id}"]`), px])
+        .filter(([el]) => el && o.els.has(el))
+        .map(([el, px]) => ({ target: el, borderBoxSize: [{ blockSize: px }] }));
+      if (entries.length) o.fn(entries);
+    }
+  };
+  // Where the list puts a drawn row: the blocks and rows before it, each with
+  // the 4 px gap after it, rows at their reported height or 48 px a slot.
+  const topOf = (root, id, sizes) => {
+    let y = 0;
+    for (const el of listOf(root).children) {
+      if (el.dataset.segmentId === id) return y;
+      if (el.dataset.segmentId) y += sizes[el.dataset.segmentId] + 4 || 48;
+      else if (el.style.height) y += parseFloat(el.style.height) + 4;
+    }
+    return null;
+  };
+
+  it('places every row after the heights of the rows before it', async () => {
+    stubObserver();
+    const r = await renderComponent(element(makeDoc(), makeOps()));
+    const scrollTo = scrollable(listOf(r.container));
+    const sizes = { s0: 100, s1: 60, s2: 44, s3: 80, s4: 44 };
+    await r.step(() => report(r.container, sizes));
+    await r.step(() => scrollTo(48 * 2500));
+    expect(topOf(r.container, 's2500', sizes)).toBe(48 * 2500 + 56 + 16 + 36);
+    await r.unmount();
+  });
+
+  it('keeps the rows in view still when a row above them changes height', async () => {
+    stubObserver();
+    const r = await renderComponent(element(makeDoc(), makeOps()));
+    const box = listOf(r.container);
+    const scrollTo = scrollable(box);
+    await r.step(() => scrollTo(48 * 2500));
+    await r.step(() => report(r.container, { s2495: 92 }));
+    expect(box.scrollTop).toBe(48 * 2500 + 48);
+    expect(topOf(r.container, 's2500', { s2495: 92 })).toBe(48 * 2500 + 48);
+    // One below the top of the view moves nothing above it.
+    await r.step(() => report(r.container, { s2505: 92 }));
+    expect(box.scrollTop).toBe(48 * 2500 + 48);
+    // Back to one line, the scroll comes back by as much.
+    await r.step(() => report(r.container, { s2495: 44 }));
+    expect(box.scrollTop).toBe(48 * 2500);
+    await r.unmount();
+  });
+
+  it('counts a deleted row no more', async () => {
+    stubObserver();
+    const doc = makeDoc();
+    const r = await renderComponent(element(doc, makeOps()));
+    const scrollTo = scrollable(listOf(r.container));
+    await r.step(() => report(r.container, { s3: 200 }));
+    await r.step(() => scrollTo(48 * 2500));
+    expect(topOf(r.container, 's2500', { s3: 200 })).toBe(48 * 2500 + 156);
+    doc.alignmentTokens = doc.alignmentTokens.filter((tok) => tok.id !== 's3');
+    await r.rerender(element(doc, makeOps()));
+    expect(topOf(r.container, 's2500', {})).toBe(48 * 2499);
     await r.unmount();
   });
 });
