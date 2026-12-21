@@ -256,7 +256,10 @@ export function readEaf(xmlText, fileName = 'file.eaf') {
       if (!ann.id || ids.has(ann.id)) {
         throw new EafError(
           ann.id
-            ? message('{file} has two annotations with the id {id}.', { file: fileName, id: ann.id })
+            ? message('{file} has two annotations with the id {id}.', {
+                file: fileName,
+                id: ann.id,
+              })
             : message('{file} has an annotation with no id.', { file: fileName }),
         );
       }
