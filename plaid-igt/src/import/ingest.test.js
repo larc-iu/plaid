@@ -44,7 +44,8 @@ describe('splitForIngest', () => {
       splitForIngest(big, { maxBytes: 1000 });
     } catch (e) {
       expect(e.documents).toEqual(['b']);
-      expect(e.message).toContain('b');
+      // The same words on the converter's page as in the app (H-PAGE-5).
+      expect(e.message).toBe('“b” is too long. Split it into smaller documents.');
     }
   });
 
