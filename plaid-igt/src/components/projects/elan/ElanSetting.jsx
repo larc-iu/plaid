@@ -39,8 +39,11 @@ export const SettingLine = ({ setting, c, total, busy, onShow, allBlank = false 
   const marker = [];
   const lost = line.notImported.reduce((sum, x) => sum + x.n, 0);
   if (lost) marker.push(t(words.marker, { n: lost }));
-  if (c.fromWords) marker.push(t('{n} rebuilt from words', { n: c.fromWords }));
-  if (c.joined) marker.push(t('{n} joined', { n: c.joined }));
+  if (c.fromWords)
+    marker.push(
+      t('{n, plural, one {# rebuilt from words} other {# rebuilt from words}}', { n: c.fromWords }),
+    );
+  if (c.joined) marker.push(t('{n, plural, one {# joined} other {# joined}}', { n: c.joined }));
   const blanks = c.why.empty ?? 0;
   if (allBlank && blanks) marker.push(t('{n} blank', { n: blanks }));
   if (!marker.length) return null;
