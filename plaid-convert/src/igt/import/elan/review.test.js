@@ -563,3 +563,37 @@ it('M36 names only the files a change is in, and counts a slot the file lacks on
   );
   expect(importChanges(r).find((c) => c.kind === CHANGE.BAD_TIMES).n).toBe(1);
 });
+
+// A file ELAN makes from a FLEx text lists a sentence's two timed slots
+// before its words' unaligned ones, so the last word of a sentence starts at
+// a slot listed after the slot it ends at.
+it('places a word whose start slot is listed after its end slot', () => {
+  const swap = (x) =>
+    [
+      ['"w1" TIME_SLOT_REF1="ts3"', '"w1" TIME_SLOT_REF1="ts1"'],
+      [
+        '"w2" TIME_SLOT_REF1="ts5" TIME_SLOT_REF2="ts6"',
+        '"w2" TIME_SLOT_REF1="ts4" TIME_SLOT_REF2="ts2"',
+      ],
+    ].reduce((s, [a, b]) => {
+      expect(s).toContain(a);
+      return s.replace(a, b);
+    }, x);
+  const r = build(
+    [
+      { id: 'S', anns: [['s1', '1', 0, 100]] },
+      {
+        id: 'W',
+        type: 'timesub',
+        parent: 'S',
+        anns: [
+          ['w1', 'a', null, null],
+          ['w2', 'b', null, null],
+        ],
+      },
+    ],
+    { S: B.SENTENCES, W: B.WORDS },
+    { edit: swap },
+  );
+  expect(['w1', 'w2'].map((id) => r.of(id).unit)).toEqual(['s1', 's1']);
+});

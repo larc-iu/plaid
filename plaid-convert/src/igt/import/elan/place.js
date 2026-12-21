@@ -203,7 +203,7 @@ export function linkParents(file, byId) {
         }
         parent = r.unit ?? null;
       } else if (isSlotted(child)) {
-        if (child.slotIndex >= child.endSlotIndex) continue;
+        if (child.slotIndex === child.endSlotIndex) continue;
         const found = holding(
           child,
           firstAbove(bySlot, (x) => x.slotIndex, child.slotIndex),
