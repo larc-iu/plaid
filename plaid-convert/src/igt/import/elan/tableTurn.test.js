@@ -12,7 +12,7 @@ import {
 } from './settings.js';
 import { eafXml } from '../../../../test/elanOutcomes.js';
 import { NUMBERED as T, numberedEaf } from '../../../../test/numberedEaf.js';
-import { outcomesOf } from './outcomes.js';
+import { outcomesOf, REASONS } from './outcomes.js';
 import { countsOf } from './counts.js';
 import {
   applyTurn,
@@ -23,6 +23,7 @@ import {
   requestChars,
   SAY_CHARS,
   sayOf,
+  TURN_TASK,
   turnEntry,
   turnRequest,
 } from './tableTurn.js';
@@ -73,6 +74,10 @@ describe('the request of a turn', () => {
     expect(tx.under).toBeUndefined();
     expect(r.data.fileCount).toBe(2);
     expect(r.data.fields.sentence).toEqual(['Translation']);
+  });
+
+  it('tells the assistant every reason a value is not imported that the request may give', () => {
+    for (const reason of REASONS) expect(TURN_TASK).toMatch(new RegExp(`\\b${reason}\\b`));
   });
 
   it('offers every one of the twelve settings for every tier', () => {
