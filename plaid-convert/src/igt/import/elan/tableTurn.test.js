@@ -78,6 +78,49 @@ describe('the request of a turn', () => {
     expect(r.data.again).toEqual([idOf(r, 'gl')]);
   });
 
+  it('says which tiers are found together in a file, each such set once (M21)', () => {
+    const r = requestOf();
+    const ids = (...names) => names.map((n) => idOf(r, n));
+    expect(r.data.patterns).toEqual([
+      ids('tx', 'wd', 'mb', 'gl', 'ps', 'ft'),
+      ids('tx', 'wd', 'mb', 'gl', 'ps', 'tr'),
+    ]);
+  });
+
+  it('sends a kept turn by the ids of this request, a tier no file has now left out (M27)', () => {
+    const entry = turnEntry({
+      say: 'x',
+      set: [
+        { key: K.ft, becomes: B.ON_SENTENCE, field: 'Tr' },
+        { key: 'gone', becomes: B.OUT },
+      ],
+    });
+    const r = requestOf(new Map(), new Map(), { conversation: [entry] });
+    expect(r.data.conversation).toEqual([
+      {
+        by: 'assistant',
+        say: 'x',
+        set: [{ tier: idOf(r, 'ft'), becomes: 'on every sentence', name: 'Tr' }],
+      },
+    ]);
+  });
+
+  it('is too big to send where it is over the size at its smallest, keeping the person’s words (M25)', () => {
+    const many = Array.from({ length: 300 }, (_, i) => ({
+      id: `note_${i}_longer_name`,
+      anns: [[`n${i}`, `value ${i}`, 0, 900]],
+    }));
+    const big = [readEaf(eafXml(many), 'big.eaf')];
+    const settings = withPresets(big, new Map());
+    const r = turnRequest(tierSummary(big), settings, new Map(), null, {
+      conversation: [personEntry({ reply: 'please set the notes' })],
+      replied: true,
+    });
+    expect(r.tooBig).toBe(true);
+    expect(r.data.conversation).toEqual([{ by: 'person', wrote: 'please set the notes' }]);
+    expect(requestOf().tooBig).toBeUndefined();
+  });
+
   it('stays under the size the service takes, with the last entries of the conversation', () => {
     const long = Array.from({ length: 40 }, (_, i) =>
       personEntry({ reply: `${i} ${'x'.repeat(4000)}` }),
@@ -132,7 +175,7 @@ describe('an answer put on the settings', () => {
     const r = requestOf();
     const out = applyTurn(
       { chosen: new Map(), by: new Map() },
-      { set: { [idOf(r, 'gl')]: { becomes: 'translation' }, zz: { becomes: 'words' } } },
+      { say: '', set: { [idOf(r, 'gl')]: { becomes: 'translation' }, zz: { becomes: 'words' } } },
       r,
     );
     expect(out.noChoice).toEqual([{ key: K.gl, gave: 'translation' }]);
@@ -145,6 +188,7 @@ describe('an answer put on the settings', () => {
     const out = applyTurn(
       { chosen: new Map(), by: new Map() },
       {
+        say: '',
         set: {
           [idOf(r, 'gl')]: { becomes: 'glosses' },
           [idOf(r, 'ps')]: { becomes: 'glosses' },
@@ -166,13 +210,89 @@ describe('an answer put on the settings', () => {
     const chosen = new Map([[K.gl, { becomes: B.GLOSSES }]]);
     const by = new Map([[K.gl, BY.PERSON]]);
     const r = requestOf(chosen, by);
-    const out = applyTurn({ chosen, by }, { set: { [idOf(r, 'ps')]: { becomes: 'glosses' } } }, r);
+    const out = applyTurn(
+      { chosen, by },
+      { say: '', set: { [idOf(r, 'ps')]: { becomes: 'glosses' } } },
+      r,
+    );
     expect(out.noChoice).toEqual([{ key: K.ps, gave: 'glosses', becomes: B.GLOSSES, taken: K.gl }]);
     expect(out.chosen.get(K.ps)).toBeUndefined();
   });
 
-  it('is null for an answer that is not an object', () => {
-    expect(applyTurn({ chosen: new Map(), by: new Map() }, 'words', requestOf())).toBe(null);
+  it('is null for an answer that is not as the schema says, so the chat says no answer', () => {
+    const r = requestOf();
+    const none = { chosen: new Map(), by: new Map() };
+    expect(applyTurn(none, 'words', r)).toBe(null);
+    // The verifier's M24 repro: {} was a turn that changed nothing.
+    expect(applyTurn(none, {}, r)).toBe(null);
+    expect(applyTurn(none, [], r)).toBe(null);
+    expect(
+      applyTurn(none, { say: 'x', set: [{ tier: idOf(r, 'tx'), becomes: 'sentences' }] }, r),
+    ).toBe(null);
+    expect(applyTurn(none, { set: { [idOf(r, 'tx')]: { becomes: 'sentences' } } }, r)).toBe(null);
+  });
+
+  it('takes no setting the menu does not have, such as an inherited name (H19)', () => {
+    const r = requestOf();
+    const out = applyTurn(
+      { chosen: new Map(), by: new Map() },
+      { say: '', set: { [idOf(r, 'tx')]: { becomes: 'constructor' } } },
+      r,
+    );
+    expect(out.noChoice).toEqual([{ key: 'tx', gave: 'constructor' }]);
+    expect(out.chosen.has('tx')).toBe(false);
+  });
+
+  it('moves Glosses from one tier to another whatever the order of the answer’s keys (M22)', () => {
+    const chosen = new Map([
+      ['tx', { becomes: B.SENTENCES }],
+      [K.wd, { becomes: B.WORDS }],
+      [K.mb, { becomes: B.MORPHEMES }],
+      [K.gl, { becomes: B.GLOSSES }],
+      [K.ps, { becomes: B.ON_MORPHEME, field: 'ps' }],
+    ]);
+    const by = new Map([...chosen.keys()].map((k) => [k, BY.ASSISTANT]));
+    const r = requestOf(chosen, by);
+    const swap = {
+      [idOf(r, 'ps')]: { becomes: 'glosses' },
+      [idOf(r, 'gl')]: { becomes: 'on every morpheme' },
+    };
+    const reversed = Object.fromEntries(Object.entries(swap).reverse());
+    for (const set of [swap, reversed]) {
+      const out = applyTurn({ chosen, by }, { say: '', set }, r);
+      expect(out.noChoice).toEqual([]);
+      expect(out.chosen.get(K.ps).becomes).toBe(B.GLOSSES);
+      expect(out.chosen.get(K.gl).becomes).toBe(B.ON_MORPHEME);
+      expect(out.set.map((x) => x.key)).toEqual([K.gl, K.ps]);
+    }
+  });
+
+  it('applies on a second request only the tiers it asked about again (M23)', () => {
+    const chosen = new Map([['tx', { becomes: B.SENTENCES }]]);
+    const by = new Map([['tx', BY.ASSISTANT]]);
+    const r = requestOf(chosen, by, { again: [K.gl] });
+    const out = applyTurn(
+      { chosen, by },
+      {
+        say: '',
+        set: { [idOf(r, 'tx')]: { becomes: 'leave out' }, [idOf(r, 'gl')]: { becomes: 'glosses' } },
+      },
+      r,
+    );
+    expect(out.chosen.get('tx')).toEqual({ becomes: B.SENTENCES });
+    expect(out.chosen.get(K.gl)).toEqual({ becomes: B.GLOSSES });
+    expect(out.unknown).toBe(1);
+  });
+
+  it('refuses a name or a speaker over the length a name may have, never cutting it (L9)', () => {
+    const r = requestOf();
+    const out = applyTurn(
+      { chosen: new Map(), by: new Map() },
+      { say: '', set: { [idOf(r, 'ft')]: { becomes: 'on every sentence', name: 'x'.repeat(61) } } },
+      r,
+    );
+    expect(out.noChoice).toEqual([{ key: K.ft, gave: 'on every sentence', long: true }]);
+    expect(out.chosen.has(K.ft)).toBe(false);
   });
 
   it('no answer changes a row a person set (brute force over random answers)', () => {
@@ -224,6 +344,7 @@ describe('an answer put on the settings', () => {
         ? { say: 's', asks: false, set, noticed: [] }
         : { set: Object.entries(set).map(([tier, a]) => ({ ...a, tier })) };
       const out = applyTurn({ chosen, by }, reply, r);
+      if (!out) continue;
       for (const [n, who] of by) {
         if (who !== BY.PERSON) continue;
         expect(out.chosen.get(n)).toEqual(chosen.get(n));
@@ -250,7 +371,7 @@ describe('the chat entries and the noticed list', () => {
     ).toEqual({
       by: 'assistant',
       say: 'Done.',
-      set: [{ tier: 't6', becomes: 'on every sentence', name: 'Tr' }],
+      set: [{ key: K.ft, becomes: 'on every sentence', name: 'Tr' }],
     });
     expect(personEntry({ reply: '  ft is a translation ' })).toEqual({
       by: 'person',
@@ -319,11 +440,26 @@ describe('speakers in a turn', () => {
     expect(out.chosen.get('tx@')).toEqual({ becomes: B.SENTENCES });
     expect(out.set.map((x) => [x.key, x.spoke])).toEqual([['words', [['words', 'Ana']]]]);
     expect(turnEntry(out).set).toEqual([
-      { tier: id(r, 'words'), becomes: 'words', speakers: { words: 'Ana' } },
+      { key: 'words', becomes: 'words', speakers: { words: 'Ana' } },
     ]);
     // Its placing follows: the word is now Ana's.
     const o = outcomesOf(two, withPresets(two, out.chosen)).find((x) => x.ann === 'w1');
     expect(o.unit).toBe('a1');
+  });
+
+  it('gives no speaker to a tier whose setting has none, such as Leave out (M15)', () => {
+    const chosen = new Map(SET).set('words', { becomes: B.WORDS, speakers: { words: 'Ben' } });
+    const r = ask(chosen);
+    const out = applyTurn(
+      { chosen, by: new Map() },
+      {
+        say: '',
+        set: { [id(r, 'words')]: { becomes: 'leave out', speakers: { words: 'Ana' } } },
+      },
+      r,
+    );
+    expect(out.chosen.get('words')).toEqual({ becomes: B.OUT });
+    expect(out.set[0].spoke).toEqual([]);
   });
 
   it('never changes the speaker of a tier a person set, and counts it kept', () => {

@@ -89,6 +89,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   const startedOver = asked === 'table' && !tbl.files.length;
   const latest = useRef(tbl);
   latest.current = tbl;
+  const limits = useServerLimits();
+  const run = useElanAdditionRun({ client, projectId, project, onProject, limits });
   const helper = useElanAssistant({
     client,
     projectId,
@@ -97,8 +99,8 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     options,
     past: at === 'table',
     afresh: tbl.afresh,
+    idle: run.status === 'idle',
   });
-  const limits = useServerLimits();
   const conversion = useRecordingConversion(tbl.setMediaFiles);
   const durations = useMediaDurations(tbl.mediaFiles);
   const sampleRates = useMediaSampleRates(tbl.mediaFiles);
@@ -126,7 +128,6 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     makeVocab && glosses.length && vocab.counts && vocab.counts.entries + vocab.counts.links > 0
       ? { glossFields: glosses, entryFields: entries }
       : null;
-  const run = useElanAdditionRun({ client, projectId, project, onProject, limits });
   // One state for the table and the chat: off while a turn is out or the
   // import runs (B-H2).
   const frozen = helper.working;

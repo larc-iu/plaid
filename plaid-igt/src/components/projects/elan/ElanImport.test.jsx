@@ -837,12 +837,16 @@ describe('the ELAN import with an assistant', () => {
     services.list = [ASSISTANT];
     await open(undefined, { pick: {} });
     await wait(() => !!becomes('utt'));
-    requests.answers.push(() => ({
-      say: 'Yes, mb divides each word into its morphemes.',
-      asks: false,
-      set: {},
-      noticed: [],
-    }));
+    requests.answers.push(
+      () => ({
+        say: 'Yes, mb divides each word into its morphemes.',
+        asks: false,
+        set: {},
+        noticed: [],
+      }),
+      // The request about the tiers it left, answered with no change.
+      () => ({ say: '', asks: false, set: {}, noticed: [] }),
+    );
     const box = view.container.querySelector('input[aria-label="Reply"]');
     await view.step(async () => {
       const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value').set;
@@ -857,6 +861,37 @@ describe('the ELAN import with an assistant', () => {
       'No change.',
       'Yes, mb divides each word into its morphemes.',
     ]);
+  });
+
+  it('says an answer not as its schema says is no answer, with Retry (M24)', async () => {
+    services.list = [ASSISTANT];
+    // The verifier's repro: {} was shown as "No change."
+    requests.answers.push(() => ({}));
+    await open(undefined, { pick: {} });
+    await wait(() => text().includes('No answer'));
+    const entry = [...view.container.querySelectorAll('[data-chat-entry]')].at(-1);
+    expect(entry.textContent).toBe('No answer (unreadable answer).Retry');
+    expect(becomes('utt').value).toBe('');
+  });
+
+  it('says how many tiers are left where the request about them fails, with Retry (M24)', async () => {
+    services.list = [ASSISTANT];
+    // The first answer sets the sentences only, the second request fails.
+    requests.answers.push(
+      (data) => ({
+        say: 'Fine.',
+        asks: false,
+        set: { [idOf(data, 'utt')]: { becomes: 'sentences' } },
+        noticed: [],
+      }),
+      { unfilled: 'timeout' },
+    );
+    await open(undefined, { pick: {} });
+    await wait(() => text().includes('tier assigned'));
+    expect(requests.list).toHaveLength(2);
+    const entry = [...view.container.querySelectorAll('[data-chat-entry]')].at(-1);
+    expect(entry.querySelector('summary').textContent).toBe('1 tier assigned, 3 tiers unassigned.');
+    expect([...entry.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Retry']);
   });
 
   describe('an assistant found after Next (a project made a moment ago)', () => {

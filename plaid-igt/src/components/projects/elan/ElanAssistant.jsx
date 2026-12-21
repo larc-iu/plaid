@@ -1,6 +1,7 @@
 // The assistant's part of the ELAN import on screen: the choice of assistant
-// on the Files step, the live line of its first read, and the chat (useElanAssistant.js). The chat is a chat box and
-// nothing else: its settings are in the table.
+// on the Files step, the live line of its first read, and the chat
+// (useElanAssistant.js). The chat is a chat box and nothing else: its
+// settings are on the tier lines.
 
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Loader2, Square } from 'lucide-react';
@@ -11,8 +12,8 @@ import { DisclosureButton } from '@ui/components/assistant/AssistantDisclosure.j
 import { t } from '@ui/lib/i18n.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { NAMED } from '@/import/elan/settings';
-import { REPLY_CHARS } from '@/import/elan/tableTurn';
-import { NO_ASSISTANT } from './useElanAssistant.js';
+import { NAME_CHARS, REPLY_CHARS } from '@/import/elan/tableTurn';
+import { NO_ASSISTANT, TOO_MANY } from './useElanAssistant.js';
 import { becomesLabel } from './becomesLabels.js';
 import { stateText, WHY } from './runStates.js';
 
@@ -67,10 +68,12 @@ const settingLine = (x, tier) => {
 
 /**
  * One turn's message, made once from what it applied: a total, "5 tiers
- * assigned, 1 kept as you assigned it", its settings under a triangle, one a line,
- * and the assistant's sentence whenever it gave one.
+ * assigned, 1 kept as you assigned it", its settings under a triangle, one a
+ * line, and the assistant's sentence whenever it gave one. Where its request
+ * for the tiers left failed, how many are unassigned, with Retry while it is
+ * the last entry.
  */
-const TurnMessage = ({ m, labelsOf }) => {
+const TurnMessage = ({ m, labelsOf, helper, last }) => {
   const labels = labelsOf([
     ...m.set.map((x) => x.key),
     ...m.kept,
@@ -88,6 +91,12 @@ const TurnMessage = ({ m, labelsOf }) => {
       : null,
     m.noChoice.length
       ? t('{n, plural, one {# not assigned} other {# not assigned}}', { n: m.noChoice.length })
+      : null,
+    m.unknown
+      ? t('{n, plural, one {# tier not found} other {# tiers not found}}', { n: m.unknown })
+      : null,
+    m.left
+      ? t('{n, plural, one {# tier unassigned} other {# tiers unassigned}}', { n: m.left })
       : null,
   ]
     .filter(Boolean)
@@ -109,10 +118,15 @@ const TurnMessage = ({ m, labelsOf }) => {
             other: label(y.taken),
             choice: becomesLabel(y.becomes),
           })
-        : t('{tier}: not assigned, “{gave}” is not in the menu', {
-            tier: label(y.key),
-            gave: y.gave,
-          }),
+        : y.long
+          ? t('{tier}: not assigned, a name is longer than {n} characters', {
+              tier: label(y.key),
+              n: NAME_CHARS,
+            })
+          : t('{tier}: not assigned, “{gave}” is not in the menu', {
+              tier: label(y.key),
+              gave: y.gave,
+            }),
     ),
   ];
   // The assistant's sentence whenever it gave one (RP38 M5: a reply that set
@@ -148,9 +162,25 @@ const TurnMessage = ({ m, labelsOf }) => {
           {m.say}
         </p>
       )}
+      {m.left > 0 && last && <RetryButton m={m} helper={helper} />}
     </div>
   );
 };
+
+// Retry of the last turn, off while a turn is out or the import runs.
+const RetryButton = ({ m, helper }) => (
+  <div>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={helper.working || !helper.idle}
+      onClick={() => helper.retry(m.replied)}
+    >
+      {t('Retry')}
+    </Button>
+  </div>
+);
 
 // The time now, again each second while `on`.
 const useNow = (on) => {
@@ -179,29 +209,20 @@ export const TurnLine = ({ helper }) => {
   );
 };
 
-// A turn with no answer, or stopped, and Retry while it is the last entry.
+// A turn with no answer, or stopped, and Retry while it is the last entry. A
+// request too big to send has no Retry: it would be as big again.
 const NoAnswerLine = ({ m, helper, last }) => (
   <div className="flex flex-col gap-1.5 text-sm text-muted-foreground" data-chat-entry>
     <p>
       {m.by === 'stopped'
         ? t('Stopped. Nothing assigned.')
-        : WHY[m.why]
-          ? t('No answer ({why}).', { why: WHY[m.why]() })
-          : t('No answer.')}
+        : m.why === TOO_MANY
+          ? t('Too many tiers for the assistant. Assign them here.')
+          : WHY[m.why]
+            ? t('No answer ({why}).', { why: WHY[m.why]() })
+            : t('No answer.')}
     </p>
-    {last && (
-      <div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={helper.working}
-          onClick={() => helper.retry(m.replied)}
-        >
-          {t('Retry')}
-        </Button>
-      </div>
-    )}
+    {last && m.why !== TOO_MANY && <RetryButton m={m} helper={helper} />}
   </div>
 );
 
@@ -244,7 +265,13 @@ export const AssistantChat = ({ helper, labelsOf, disabled = false }) => {
                 {m.text}
               </p>
             ) : m.by === 'assistant' ? (
-              <TurnMessage key={i} m={m} labelsOf={labelsOf} />
+              <TurnMessage
+                key={i}
+                m={m}
+                labelsOf={labelsOf}
+                helper={helper}
+                last={i === count - 1}
+              />
             ) : (
               <NoAnswerLine key={i} m={m} helper={helper} last={i === count - 1} />
             ),

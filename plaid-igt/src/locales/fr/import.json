@@ -473,5 +473,8 @@
   "{tier}: no speaker": "{tier} : aucun locuteur",
   "Each tier’s speaker, by tier": "Locuteur de chaque tier, tier par tier",
   "Speaker: from the tier’s name, as in tx@Ana, else from the file. Blank for none. A tier’s values go on its own speaker’s sentences, words and morphemes.": "Locuteur : d’après le nom du tier, comme dans tx@Ana, sinon d’après le fichier. Vide pour aucun. Les valeurs d’un tier vont sur les phrases, mots et morphèmes de son propre locuteur.",
-  "Speaker of {tier}: {speaker}": "Locuteur de {tier} : {speaker}"
+  "Speaker of {tier}: {speaker}": "Locuteur de {tier} : {speaker}",
+  "{n, plural, one {# tier not found} other {# tiers not found}}": "{n, plural, one {# tier introuvable} other {# tiers introuvables}}",
+  "{tier}: not assigned, a name is longer than {n} characters": "{tier} : non attribué, un nom dépasse {n} caractères",
+  "Too many tiers for the assistant. Assign them here.": "Trop de tiers pour l’assistant. Attribuez-les ici."
 }

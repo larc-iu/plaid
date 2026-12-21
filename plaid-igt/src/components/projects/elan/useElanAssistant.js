@@ -1,4 +1,4 @@
-// The assistant beside the ELAN import's table. Each turn is one fill
+// The assistant beside the ELAN import's patterns. Each turn is one fill
 // request (plaid-ui components/assistant/fill.js) for the whole batch
 // (import/elan/tableTurn.js). Where its answer leaves tiers not chosen, it
 // is asked once more about exactly those. The answers go on the settings
@@ -16,8 +16,10 @@
 // the page shows only a waiting view with the turn's live state
 // (`firstRead`, `line`). One found later, such as on a project made a moment
 // ago, reads as an ordinary turn in the chat beside the screen. A reply
-// runs one turn with the person's words, the table shown and frozen. A turn
-// that fails or gives nothing leaves the settings as they were, with Retry.
+// runs one turn with the person's words, the patterns shown and frozen. A
+// turn that fails, or whose answer is not as its schema says, leaves the
+// settings as they were, with Retry. A request too big to send is not sent.
+// While the import runs or after it, no turn starts.
 // A turn may also list things in the files that look like they need
 // cleaning, which the finished import offers to the project's assistant
 // (ElanCleanup.jsx).
@@ -42,6 +44,9 @@ const PHASES = new Set(['sent', 'thinking', 'writing', 'again']);
 /** The value of None in the choice of assistant. */
 export const NO_ASSISTANT = '';
 
+/** Why a turn was not sent: its request is too big at its smallest (turnRequest). */
+export const TOO_MANY = 'too-many-tiers';
+
 /**
  * @param state  `() => ({files, summary, settings, chosen, by, counts})`,
  *   the import as it stands
@@ -51,8 +56,19 @@ export const NO_ASSISTANT = '';
  * @param afresh  `(asking) => void`, drops the settings of tiers no file has
  *   now, and the assistant's too where `asking`, as each going past the Files
  *   step starts afresh
+ * @param idle  whether the import is not running nor done: a turn starts only
+ *   then
  */
-export function useElanAssistant({ client, projectId, state, apply, options, past, afresh }) {
+export function useElanAssistant({
+  client,
+  projectId,
+  state,
+  apply,
+  options,
+  past,
+  afresh,
+  idle = true,
+}) {
   const { assistants, looking } = useFillAssistants(client, projectId, IGT_ASSISTANT.app);
   // The assistant chosen, null for the first one online, NO_ASSISTANT for none.
   // One chosen that has gone offline is none, never another in its place.
@@ -62,8 +78,10 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
       ? (assistants[0] ?? null)
       : (assistants.find((s) => s.serviceId === chosen) ?? null);
   // The chat, oldest first, each entry plain data made once: {by: 'person',
-  // text}, {by: 'assistant', say, asks, said, set, kept, noChoice},
-  // {by: 'failed', why, replied}, {by: 'stopped', replied}.
+  // text}, {by: 'assistant', say, asks, said, set, kept, noChoice, unknown,
+  // left}, {by: 'failed', why, replied}, {by: 'stopped', replied}. `left`
+  // counts the tiers still unassigned where the request asking about them
+  // again failed.
   const [messages, setMessages] = useState([]);
   const [working, setWorking] = useState(false);
   const [firstRead, setFirstRead] = useState(false);
@@ -79,7 +97,7 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
   useEffect(() => () => out.current?.abort(), []);
 
   const run = async ({ replied = false, first = false } = {}) => {
-    if (!service) return;
+    if (!service || !idle) return;
     out.current?.abort();
     const controller = new AbortController();
     out.current = controller;
@@ -89,7 +107,9 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
     const start = state();
     const ask = async (s, again) => {
       const settings = withPresets(start.files, s.chosen);
-      const request = turnRequest(start.summary, settings, s.by, again ? null : start.counts, {
+      // The counts only where they are of these settings, not of a build behind them.
+      const counts = again || start.building ? null : start.counts;
+      const request = turnRequest(start.summary, settings, s.by, counts, {
         ...options,
         conversation: conversation.current,
         language: language(),
@@ -97,6 +117,7 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
         again,
         speakers: tierSpeakers(start.files, settings),
       });
+      if (request.tooBig) throw new NoAnswer(TOO_MANY);
       let settled = false;
       const answer = await askFill(
         client,
@@ -117,14 +138,17 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
       const first = await ask({ chosen: start.chosen, by: start.by }, null);
       if (controller.signal.aborted) return;
       if (!first.got) {
-        setMessages((m) => [...m, { by: 'failed', why: 'empty', replied }]);
+        setMessages((m) => [...m, { by: 'failed', why: 'unreadable', replied }]);
         return;
       }
       let got = first.got;
       // Once more for the tiers still not chosen, each of them alone.
-      const left = start.summary
-        .map((n) => n.key)
-        .filter((key) => !withPresets(start.files, got.chosen).has(key));
+      const unset = (chosen) => {
+        const settings = withPresets(start.files, chosen);
+        return start.summary.map((n) => n.key).filter((key) => !settings.has(key));
+      };
+      const left = unset(got.chosen);
+      let lost = false;
       if (left.length) {
         setLine((l) => ({ ...l, phase: 'again', chars: 0, again: true }));
         try {
@@ -145,10 +169,11 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
               unknown: got.unknown + s2.unknown,
               noticed: keepNoticed(got.noticed, s2.noticed),
             };
-          }
+          } else lost = true;
         } catch (e) {
           if (controller.signal.aborted) return;
-          // The first answer stands, its second request lost.
+          // The first answer stands, its second request lost: said in the chat.
+          lost = true;
           if (!(e instanceof NoAnswer)) console.error('The assistant’s second request failed:', e);
         }
       }
@@ -165,6 +190,9 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
           set: got.set,
           kept: got.kept,
           noChoice: got.noChoice,
+          unknown: got.unknown,
+          left: lost ? unset(got.chosen).length : 0,
+          replied,
         },
       ]);
     } catch (e) {
@@ -248,13 +276,13 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [past]);
   useLayoutEffect(() => {
-    if (!past || !round || serviceId == null || read.current) return;
+    if (!past || !round || serviceId == null || read.current || !idle) return;
     read.current = true;
     run({ first: there.current });
     // Not on `past` itself: the round it starts runs once its settings are
     // dropped.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serviceId, round]);
+  }, [serviceId, round, idle]);
 
   return {
     assistants,
@@ -275,6 +303,8 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
     retry: (replied = false) => {
       if (!working) run({ replied });
     },
+    /** Whether a turn may start: not while the import runs or after it. */
+    idle,
     /** The person's words, and a turn. */
     reply: (text) => {
       const said = String(text).trim();

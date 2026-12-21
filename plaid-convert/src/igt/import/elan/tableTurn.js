@@ -16,7 +16,7 @@
 // Nothing here reads what the assistant says. `say` is shown as it came, cut
 // at a word to SAY_CHARS (sayOf).
 
-import { BECOMES, NAMED, ONCE, baseOf, closedChoices } from './settings.js';
+import { BECOMES, NAMED, ONCE, baseOf, carriesSpeaker, closedChoices } from './settings.js';
 import { REASONS } from './outcomes.js';
 
 /** The most characters of the assistant's sentence, as the schema says. */
@@ -52,7 +52,7 @@ export const NOTICED_TOTAL = 8;
 /**
  * The most characters of task, data and schema together. plaid-agent's fill
  * refuses a request over 100,000 (FILL_MAX_CHARS in core/fill.py): this
- * leaves room, and a request is cut to it (turnRequest), never refused.
+ * leaves room, and a request is cut to it (turnRequest), or not sent.
  */
 export const REQUEST_CHARS = 95_000;
 
@@ -72,7 +72,7 @@ Decide from the examples, the parent tiers and the link types, never from a name
 - \`on every morpheme\`, \`on every word\`, \`on every sentence\` (Morpheme Field, Word Field, Sentence Field): a value on each morpheme, word or sentence, such as a note, the part of speech of each word, or a translation, with \`name\` the field's name: one of the project's \`fields\` at that level, else a short new one.
 - \`spelling\` (Orthography): another spelling of the same word, such as the word in another script.
 - \`morpheme type\` (Morpheme Type): only values such as prefix, suffix, root, stem, proclitic, enclitic. Never a part of speech.
-- Glosses and Morpheme Type each fill one fixed field: of the tiers found together in a file, at most one may be glosses and one morpheme type. A second one is not applied.
+- Glosses and Morpheme Type each fill one fixed field: of the tiers of one of \`patterns\`, at most one may be glosses and one morpheme type. A second one is not applied.
 - \`on the document\` (Document Field): a value for the whole file, such as the text's title. Every value of the tier is kept, one per line.
 - \`leave out\` (Leave out): not imported. For what is not language data, such as ids, timing marks or numbering. Pause marks and single sounds may be language data: decide from the examples.
 
@@ -82,6 +82,7 @@ The data:
 - \`tiers\`: each tier once, with \`id\`, \`tier\` its name (a speaker's tiers "tx@Ana" and "tx@Ben" are one, "tx@"), \`under\` the names of the tiers above it (the nearest last, none for a top tier), \`type\` its link type to its parent, \`annotations\` (how many in all), \`files\` (how many files have it), \`examples\` of its contents, \`speakers\` (the speaker of each of its tiers by the tier's full name, "" for none), \`becomes\` (its setting now), \`name\` (the field it fills, where it fills one) and \`now\` (what the import does with its values as set: \`imported\`, and \`notImported\` by reason).
   - The reasons: notChosen (not set yet), leftOut (set to leave out), empty, noUnit (not inside any sentence, word or morpheme of the level its setting needs), over (spans more than one of them), otherSpeaker (inside another speaker's only), tooLong (longer than a field can hold), sameAsWord (a morpheme the same as its whole word).
   - \`fixed\`: the person set this tier. Never put it in \`set\`, on a reply too: it is not applied.
+- \`patterns\`: the tiers found together in a file, each such set once, by id.
 - \`replied\`: true when this turn answers the person's reply.
 - \`conversation\`: this exchange so far, oldest first. An entry of yours has \`set\`, the settings your answer made, each tier by its id.
 
@@ -140,10 +141,11 @@ const cut = (text, n) => {
  *   about once more, or null
  * @param options.speakers  the speaker of each tier of each key
  *   (settings.js tierSpeakers)
- * @returns {{task, data, schema, ids, idOf, rows, current, speakers, groups}}  `ids`
- *   maps a short id to its key, `idOf` the reverse, `rows` each key's
+ * @returns {{task, data, schema, ids, idOf, rows, current, speakers, groups, tooBig}}
+ *   `ids` maps a short id to its key, `idOf` the reverse, `rows` each key's
  *   summary, `current` the settings it was asked with, `groups` the keys of
- *   each file (closedChoices).
+ *   each file (closedChoices), `tooBig` where it is over REQUEST_CHARS at
+ *   its smallest.
  */
 export function turnRequest(
   summary,
@@ -168,10 +170,11 @@ export function turnRequest(
   });
   // A model now and then answers with a tier's name where its id is asked:
   // taken where one tier has that name.
+  const named = new Map();
+  for (const n of summary) named.set(n.name, (named.get(n.name) ?? 0) + 1);
   for (const n of summary) {
     // name-ok: a tier's name is the file's own identifier, read for the tier it names
-    if (!ids.has(n.name) && summary.filter((m) => m.name === n.name).length === 1)
-      ids.set(n.name, n.key);
+    if (!ids.has(n.name) && named.get(n.name) === 1) ids.set(n.name, n.key);
   }
   const tiers = (examples) =>
     summary.map((n) => {
@@ -209,6 +212,28 @@ export function turnRequest(
       byFile.get(f).add(n.key);
     }
   }
+  // The tiers found together in a file, each such set once, by id.
+  const patterns = [
+    ...new Map(
+      [...byFile.values()].map((keys) => {
+        const list = [...keys].map((k) => idOf.get(k));
+        return [list.join(' '), list];
+      }),
+    ).values(),
+  ];
+  // The conversation as sent: each tier an entry of the assistant set by its
+  // id now, a tier no file has now left out (an entry keeps tiers by key).
+  const sent = (entries) =>
+    entries.map((e) =>
+      e.set
+        ? {
+            ...e,
+            set: e.set
+              .filter((x) => idOf.has(x.key))
+              .map(({ key, ...x }) => ({ tier: idOf.get(key), ...x })),
+          }
+        : e,
+    );
   const schema = {
     type: 'object',
     properties: {
@@ -270,7 +295,8 @@ export function turnRequest(
       ),
       entryFields: [...entryFields],
       tiers: tiers(examples),
-      conversation: entries,
+      patterns,
+      conversation: sent(entries),
       ...(again ? { again: asked.map((n) => idOf.get(n.key)) } : {}),
     },
     schema,
@@ -282,15 +308,18 @@ export function turnRequest(
     groups: [...byFile.values()],
   });
   // Over the limit, the conversation goes first down to its last exchange,
-  // then the examples down to one a tier, then the rest of the conversation.
+  // then the examples down to one a tier, then the rest of the conversation
+  // but the person's words this turn answers. Still over, the request is
+  // `tooBig`, never sent (a request with fewer tiers would be another one).
   let entries = conversation.slice(-CONVERSATION_ENTRIES);
   let n = 4;
   let request = make(n, entries);
   const over = () => requestChars(request) > REQUEST_CHARS;
+  const least = replied ? 1 : 0;
   while (over() && entries.length > 2) request = make(n, (entries = entries.slice(1)));
   while (over() && n > 1) request = make((n -= 1), entries);
-  while (over() && entries.length) request = make(n, (entries = entries.slice(1)));
-  return request;
+  while (over() && entries.length > least) request = make(n, (entries = entries.slice(1)));
+  return over() ? { ...request, tooBig: true } : request;
 }
 
 /** The characters of a request as plaid-agent counts them. */
@@ -313,19 +342,25 @@ const sameSetting = (a, b) =>
  *   keys a person set that the answer would change, never changed.
  *   `spoke` the speakers it changed, `[[tier id, speaker]]`.
  *   `noChoice` the keys given a setting that is none of the twelve,
- *   `{key, gave}`, or one closed to them (closedChoices), `{key, gave,
- *   becomes, taken}`, `taken` the tier that has it. `unknown` counts the settings naming no tier. Null when
- *   the answer is not an object.
+ *   `{key, gave}`, one closed to them (closedChoices), `{key, gave,
+ *   becomes, taken}`, `taken` the tier that has it, or a name or speaker
+ *   over NAME_CHARS, `{key, gave, long: true}`. `unknown` counts the
+ *   settings naming no tier this request asked about. Null for an answer
+ *   that is not as the schema says: an object with `say`, a text, and
+ *   `set`, an object.
  */
 export function applyTurn(state, reply, request) {
-  if (!reply || typeof reply !== 'object') return null;
-  const list = Array.isArray(reply.set)
-    ? reply.set
-    : reply.set && typeof reply.set === 'object'
-      ? Object.entries(reply.set).map(([tier, a]) =>
-          a && typeof a === 'object' ? { ...a, tier } : a,
-        )
-      : [];
+  const isObject = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  if (!isObject(reply) || !isObject(reply.set) || typeof reply.say !== 'string') return null;
+  // The tiers this request asked about: a second request asks about fewer.
+  const asked = new Set(Object.keys(request.schema?.properties?.set?.properties ?? {}));
+  const valueOf = (a) => (Object.hasOwn(BECOMES_OF, a?.becomes) ? BECOMES_OF[a.becomes] : null);
+  // Glosses and Morpheme Type last, each checked against every other setting
+  // of the answer already applied, so the order of its keys changes nothing.
+  const once = (a) => ONCE.includes(valueOf(a));
+  const list = Object.entries(reply.set)
+    .map(([tier, a]) => ({ tier, a }))
+    .sort((x, y) => once(x.a) - once(y.a));
   const chosen = new Map(state.chosen);
   const by = new Map(state.by);
   const set = [];
@@ -333,29 +368,33 @@ export function applyTurn(state, reply, request) {
   const noChoice = [];
   let unknown = 0;
   const done = new Set();
-  const order = [...new Set(request.ids.values())];
+  const order = new Map([...new Set(request.ids.values())].map((key, i) => [key, i]));
   // The settings in effect as the answer is applied, for the settings of
   // ONCE: of two tiers of one file given one, the first applied keeps it.
   const effective = new Map(request.current);
-  for (const a of list) {
-    if (!a || typeof a !== 'object') continue;
-    const key = request.ids.get(a.tier);
-    if (!key) {
+  for (const { tier, a } of list) {
+    if (!isObject(a)) continue;
+    const key = request.ids.get(tier);
+    if (!key || !asked.has(request.idOf?.get(key) ?? tier)) {
       unknown += 1;
       continue;
     }
     // Of two settings of one tier, the first given.
     if (done.has(key)) continue;
     done.add(key);
-    const becomes = BECOMES_OF[a.becomes];
+    const becomes = valueOf(a);
     const before = request.current.get(key) ?? null;
     const row = request.rows?.get(key);
-    const given = typeof a.name === 'string' ? cut(a.name.trim(), NAME_CHARS) : '';
-    // The speakers it gives that differ from the tiers' speakers now.
+    const given = typeof a.name === 'string' ? a.name.normalize('NFC').trim() : '';
+    // The speakers it gives that differ from the tiers' speakers now, only
+    // for a setting a speaker means something to.
     const spoke = spokenOf(a.speakers, row?.ids ?? [], request.speakers?.get(key) ?? {});
+    const long =
+      [...given].length > NAME_CHARS || spoke.some(([, v]) => [...v].length > NAME_CHARS);
+    const speaking = carriesSpeaker({ becomes }) ? spoke : [];
     const speakers =
-      before?.speakers || spoke.length
-        ? { speakers: { ...before?.speakers, ...Object.fromEntries(spoke) } }
+      before?.speakers || speaking.length
+        ? { speakers: { ...before?.speakers, ...Object.fromEntries(speaking) } }
         : {};
     const next = becomes
       ? {
@@ -368,19 +407,23 @@ export function applyTurn(state, reply, request) {
                   baseOf(row?.name ?? key),
               }
             : {}),
-          ...speakers,
+          ...(carriesSpeaker({ becomes }) ? speakers : {}),
         }
       : null;
     if (by.get(key) === BY.PERSON) {
-      if (!sameSetting(next, before) || spoke.length) kept.push(key);
+      if (!sameSetting(next, before) || speaking.length) kept.push(key);
       continue;
     }
     if (!next) {
       noChoice.push({ key, gave: String(a.becomes ?? '') });
       continue;
     }
+    if (long) {
+      noChoice.push({ key, gave: String(a.becomes), long: true });
+      continue;
+    }
     // A setting the tier has already is no change, and leaves it unmarked.
-    if (sameSetting(next, before) && !spoke.length) continue;
+    if (sameSetting(next, before) && !speaking.length) continue;
     const taken = ONCE.includes(becomes)
       ? closedChoices(request.groups ?? [], effective)
           .get(key)
@@ -393,9 +436,9 @@ export function applyTurn(state, reply, request) {
     effective.set(key, next);
     chosen.set(key, next);
     by.set(key, BY.ASSISTANT);
-    set.push({ key, id: request.idOf?.get(key) ?? key, ...next, from: before, spoke });
+    set.push({ key, id: request.idOf?.get(key) ?? key, ...next, from: before, spoke: speaking });
   }
-  set.sort((x, y) => order.indexOf(x.key) - order.indexOf(y.key));
+  set.sort((x, y) => order.get(x.key) - order.get(y.key));
   return {
     chosen,
     by,
@@ -409,12 +452,15 @@ export function applyTurn(state, reply, request) {
   };
 }
 
-/** The conversation's entry for a turn of the assistant. */
+/**
+ * The conversation's entry for a turn of the assistant, each tier by its
+ * key: turnRequest gives it the tier's id of the request it is sent in.
+ */
 export const turnEntry = ({ say, set }) => ({
   by: 'assistant',
   say,
-  set: set.map(({ id, becomes, field, spoke }) => ({
-    tier: id,
+  set: set.map(({ key, becomes, field, spoke }) => ({
+    key,
     becomes: VALUE_OF[becomes],
     ...(field != null ? { name: field } : {}),
     ...(spoke?.length ? { speakers: Object.fromEntries(spoke) } : {}),
@@ -423,15 +469,15 @@ export const turnEntry = ({ say, set }) => ({
 
 /**
  * The speakers an answer gives the tiers `ids` of one key, `[[id,
- * speaker]]`: each a tier of the key, the speaker text cut to NAME_CHARS
- * and trimmed, only where it differs from the tier's speaker `now`.
+ * speaker]]`: each a tier of the key, the speaker text trimmed, only where
+ * it differs from the tier's speaker `now`.
  */
 function spokenOf(given, ids, now) {
   if (!given || typeof given !== 'object' || Array.isArray(given)) return [];
   const out = [];
   for (const id of ids) {
     if (!Object.hasOwn(given, id) || typeof given[id] !== 'string') continue;
-    const speaker = cut(given[id].normalize('NFC').trim(), NAME_CHARS);
+    const speaker = given[id].normalize('NFC').trim();
     if (speaker !== (now[id] ?? '')) out.push([id, speaker]);
   }
   return out;
