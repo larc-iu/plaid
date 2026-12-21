@@ -1465,6 +1465,24 @@ describe('speaker edits after a rename (round 19)', () => {
     expect([speakerOf('tx@Ana'), speakerOf('tx@Ben')]).toEqual(['Ana', 'Ben']);
   });
 
+  it('imports on the first press with a box still open, what was typed assigned first (LOW-2)', async () => {
+    await open([new File([turns()], 't.eaf')], { pick: { ...TURNS, meta: 'out' } });
+    await wait(() => !!speakerButton('tx@Ben'));
+    await click(speakerButton('tx@Ben'));
+    await type(speakerBox('tx@Ben'), 'Benito');
+    // The press: the box loses the focus, then the click lands. The wait
+    // for the build between them is useOnceBuilt's (screenState.test.jsx),
+    // and the e2e's import-elan-speaker-edits.spec.js.
+    await view.step(async () => speakerBox('tx@Ben').blur());
+    expect(importButton().disabled).toBe(false);
+    await click(importButton());
+    await wait(() => plans.length > 0);
+    expect(plans).toHaveLength(1);
+    // Planned from the build with what was typed.
+    expect(plans[0].speakers).toEqual(['Ana', 'Benito']);
+    expect(speakerOf('tx@Ben')).toBe('Benito');
+  });
+
   it('keeps what a box held when the browser’s Back takes the screen away (LOW-1)', async () => {
     await open([new File([turns()], 't.eaf')], { pick: { ...TURNS, meta: 'out' } });
     await wait(() => !!speakerButton('tx@Ben'));
