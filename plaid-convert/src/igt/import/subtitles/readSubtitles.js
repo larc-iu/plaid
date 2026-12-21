@@ -203,7 +203,7 @@ export function readSubtitles(text, fileName = 'file.srt') {
   if (skippedBlocks) {
     warnings.push(
       message(
-        '{n, plural, one {# NOTE, STYLE or REGION block was not imported.} other {# NOTE, STYLE or REGION blocks were not imported.}}',
+        '{n, plural, one {# NOTE, STYLE or REGION block not read} other {# NOTE, STYLE or REGION blocks not read}}',
         { n: skippedBlocks },
       ),
     );
@@ -211,7 +211,7 @@ export function readSubtitles(text, fileName = 'file.srt') {
   if (unreadable) {
     warnings.push(
       message(
-        '{n, plural, one {# block with no time line was not imported.} other {# blocks with no time line were not imported.}}',
+        '{n, plural, one {# block with no time line not read} other {# blocks with no time line not read}}',
         { n: unreadable },
       ),
     );

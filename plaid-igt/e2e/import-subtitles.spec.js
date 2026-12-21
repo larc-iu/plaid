@@ -46,7 +46,7 @@ test('a .vtt file is imported as a time-aligned transcript with its speakers', a
   await expect(page.getByText(/^1 document · 3 sentences ·/)).toBeVisible();
   await importAll(page, 1);
   await page.getByRole('button', { name: 'Changes on import (2)', exact: true }).click();
-  await expect(page.getByText('1 NOTE, STYLE or REGION block was not imported.')).toBeVisible();
+  await expect(page.getByText('1 NOTE, STYLE or REGION block not read')).toBeVisible();
   await page.getByRole('button', { name: '1 invalid time not kept', exact: true }).click();
   await expect(page.getByRole('listitem').filter({ hasText: /^talk\.vtt$/ })).toBeVisible();
 

@@ -142,7 +142,7 @@ describe('readSubtitles, SubRip', () => {
     const text = '1\n00:00:01,000 --> 00:00:02,000\nuno\n\nstray text\n';
     const doc = build(text, 'a.srt').doc;
     expect(segments(doc)).toEqual([['uno', 1, 2, null]]);
-    expect(doc.warnings).toEqual(['1 block with no time line was not imported.']);
+    expect(doc.warnings).toEqual(['1 block with no time line not read']);
   });
 
   it('starts a new cue at a later time line with no blank line, its number not text', () => {
@@ -200,7 +200,7 @@ describe('readSubtitles, WebVTT', () => {
       ['hola', 1, 2.5, null],
       ['adiós', 3, 4, null],
     ]);
-    expect(doc.warnings).toEqual(['4 NOTE, STYLE or REGION blocks were not imported.']);
+    expect(doc.warnings).toEqual(['4 NOTE, STYLE or REGION blocks not read']);
   });
 
   it('reads a file with no WEBVTT line, and a cue right after the WEBVTT line', () => {

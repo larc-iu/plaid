@@ -69,7 +69,7 @@ const FILES_NAMED = 3;
 const filesText = (files) =>
   files.length <= FILES_NAMED + 1
     ? listOf(files)
-    : t('{files} and {n, plural, one {# other file} other {# other files}}', {
+    : t('{files} and {n} more', {
         files: files.slice(0, FILES_NAMED).join(', '),
         n: files.length - FILES_NAMED,
       });
