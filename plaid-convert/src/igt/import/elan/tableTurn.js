@@ -122,7 +122,26 @@ const VALUE_OF = {
   [BECOMES.ON_DOCUMENT]: 'on the document',
   [BECOMES.OUT]: 'leave out',
 };
-const BECOMES_OF = Object.fromEntries(Object.entries(VALUE_OF).map(([b, v]) => [v, b]));
+// Each setting's name in the person's menu, as TURN_TASK gives it in
+// brackets. A model that answers with it is taken at its word, the wire's
+// value being the one the schema asks for (H-ASSISTANT-5).
+const MENU_OF = {
+  [BECOMES.SENTENCES]: 'Sentences',
+  [BECOMES.WORDS]: 'Words',
+  [BECOMES.MORPHEMES]: 'Morphemes',
+  [BECOMES.GLOSSES]: 'Glosses',
+  [BECOMES.ENTRY]: 'Vocabulary Field',
+  [BECOMES.ON_MORPHEME]: 'Morpheme Field',
+  [BECOMES.ON_WORD]: 'Word Field',
+  [BECOMES.ON_SENTENCE]: 'Sentence Field',
+  [BECOMES.SPELLING]: 'Orthography',
+  [BECOMES.MORPH_TYPE]: 'Morpheme Type',
+  [BECOMES.ON_DOCUMENT]: 'Document Field',
+  [BECOMES.OUT]: 'Leave out',
+};
+const BECOMES_OF = Object.fromEntries(
+  [...Object.entries(VALUE_OF), ...Object.entries(MENU_OF)].map(([b, v]) => [v, b]),
+);
 // A name not chosen yet, as the assistant reads it. Never a setting.
 const NOT_CHOSEN = 'not chosen';
 

@@ -252,6 +252,26 @@ describe('an answer put on the settings', () => {
     expect(out.chosen.has('tx')).toBe(false);
   });
 
+  it('takes a setting by its name in the menu, as the task names it in brackets (H-ASSISTANT-5)', () => {
+    const r = requestOf();
+    const out = applyTurn(
+      { chosen: new Map(), by: new Map() },
+      {
+        say: '',
+        set: {
+          [idOf(r, 'ft')]: { becomes: 'Sentence Field', name: 'Translation' },
+          [idOf(r, 'wd')]: { becomes: 'Words' },
+          [idOf(r, 'tr')]: { becomes: 'Leave out' },
+        },
+      },
+      r,
+    );
+    expect(out.noChoice).toEqual([]);
+    expect(out.chosen.get(K.ft)).toEqual({ becomes: B.ON_SENTENCE, field: 'Translation' });
+    expect(out.chosen.get(K.wd)).toEqual({ becomes: B.WORDS });
+    expect(out.chosen.get(K.tr)).toEqual({ becomes: B.OUT });
+  });
+
   it('moves Glosses from one tier to another whatever the order of the answer’s keys (M22)', () => {
     const chosen = new Map([
       ['tx', { becomes: B.SENTENCES }],
