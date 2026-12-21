@@ -10,9 +10,9 @@ import { ElanScreen } from '@/components/projects/elan/ElanScreen.jsx';
 import { screenReady, useImportChanges } from '@/components/projects/elan/screenState.js';
 import { useElanImport } from '@/components/projects/elan/useElanImport';
 import { CONVERT_WORDS } from '@/components/projects/elan/hostWords.js';
-import { UnreadFiles } from '@/components/projects/elan/UnreadFiles.jsx';
 import { CHANGE } from '@/import/elan/changes';
 import { choicesOf, NO_PROJECT } from './choices.js';
+import { t, tm } from '@ui/lib/i18n.js';
 
 /** The page's own element `node`, kept inside the card while the screen is up. */
 const Slot = ({ node, home }) => {
@@ -31,6 +31,19 @@ const RECORDINGS = new Set([
   CHANGE.RECORDINGS_NOT_CHOSEN,
   CHANGE.RECORDING_NOT_USED,
 ]);
+
+/**
+ * The files the page could not read, each `{name, why}`, a line each. Not
+ * the app's UnreadFiles, whose panels bring the app's toasts and their
+ * inline styles, which the page's policy refuses.
+ */
+const UnreadFiles = ({ files }) =>
+  files.map((f) => (
+    <div key={f.name} className="mb-2 rounded-md border border-border bg-muted/40 p-3 text-sm">
+      <p className="font-medium">{t('{files} not read', { files: f.name })}</p>
+      <p className="mt-1 text-xs">{tm(f.why)}</p>
+    </div>
+  ));
 
 /**
  * The screen of `files`, see mountScreen (screen.jsx) for the rest. A file
