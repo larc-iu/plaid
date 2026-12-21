@@ -64,13 +64,14 @@ export function buildOf(files, settings, options, outcomesOf = null) {
 }
 
 /**
- * What a new round of the screen keeps of `chosen` and `by`: a person's
- * settings of tiers still in `files`. The assistant's go, and so does a
- * person's setting of a tier no file has now.
+ * What a new round of the screen keeps of `chosen` and `by`: the settings of
+ * tiers still in `files`, a setting no file has now going. Where an
+ * assistant is `asking` on this round, only a person's stay: the
+ * assistant's go, as it is asked again.
  */
-export function personsKept(files, chosen, by) {
+export function personsKept(files, chosen, by, asking) {
   const present = new Set(files.flatMap((f) => [...tierKeys(f).values()]));
-  const keep = (key) => present.has(key) && by.get(key) === BY.PERSON;
+  const keep = (key) => present.has(key) && (!asking || by.get(key) === BY.PERSON);
   return {
     chosen: new Map([...chosen].filter(([key]) => keep(key))),
     by: new Map([...by].filter(([key]) => keep(key))),
@@ -288,9 +289,12 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
         return next;
       });
     },
-    /** A new round: only a person's settings of tiers in the files now stay (personsKept). */
-    afresh: () => {
-      const kept = personsKept(files, chosen, by);
+    /**
+     * A new round: the settings of tiers in the files now stay, only a
+     * person's where an assistant is `asking` (personsKept).
+     */
+    afresh: (asking) => {
+      const kept = personsKept(files, chosen, by, asking);
       setChosen(kept.chosen);
       setBy(kept.by);
     },

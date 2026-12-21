@@ -6,9 +6,13 @@
 // entry is made from what was applied, so it never redraws and Stop leaves
 // nothing unsaid (B-H3).
 //
-// Each time the person goes past the Files step (`past`), the assistant
-// starts afresh: the chat is emptied, `afresh` drops what it assigned
-// before, and its first read runs again as soon as an assistant is there. With one there as the person goes on,
+// Each time the person goes past the Files step (`past`) with an assistant
+// there to ask, it starts afresh: the chat is emptied, `afresh` drops what
+// it assigned before, and its first read runs again. With none there (None
+// chosen, or the one chosen offline) the chat and its assignments stay, only
+// those of tiers no file has now go, and an assistant found later reads in
+// the chat. Going back to the Files step stops a turn out, as Stop does.
+// With one there as the person goes on,
 // the page shows only a waiting view with the turn's live state
 // (`firstRead`, `line`). One found later, such as on a project made a moment
 // ago, reads as an ordinary turn in the chat beside the screen. A reply
@@ -44,8 +48,9 @@ export const NO_ASSISTANT = '';
  * @param apply  puts `{chosen, by}` in place of the settings
  * @param options  `{fields, entryFields}` of the project
  * @param past  whether the person is past the Files step
- * @param afresh  drops the assistant's settings, as each going past the
- *   Files step starts afresh
+ * @param afresh  `(asking) => void`, drops the settings of tiers no file has
+ *   now, and the assistant's too where `asking`, as each going past the Files
+ *   step starts afresh
  */
 export function useElanAssistant({ client, projectId, state, apply, options, past, afresh }) {
   const { assistants, looking } = useFillAssistants(client, projectId, IGT_ASSISTANT.app);
@@ -188,6 +193,17 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
     }
   };
 
+  /** No more turns: nothing of the turn out is applied. */
+  const stop = () => {
+    if (!out.current) return;
+    out.current.abort();
+    out.current = null;
+    setMessages((m) => [...m, { by: 'stopped', replied: !firstRead }]);
+    setWorking(false);
+    setFirstRead(false);
+    setLine(null);
+  };
+
   const forget = () => {
     out.current?.abort();
     out.current = null;
@@ -201,24 +217,33 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
     setLine(null);
   };
 
-  // Each going past the Files step starts afresh: the chat and what was
-  // noticed go, the settings the assistant made are dropped (`afresh`), and
-  // the first read runs again. Then the first read, as soon as both hold:
-  // the person is past the Files step and an assistant is there. None
-  // chosen is no service, so no read. Before paint, so the screen never
-  // shows a frame of the table ahead of the waiting view.
+  // Each going past the Files step starts afresh. With an assistant there
+  // to ask, the chat and what was noticed go, the settings it made are
+  // dropped (`afresh`), and the first read runs again. With none, only the
+  // settings of tiers gone are dropped, and an assistant found later reads.
+  // Then the first read, as soon as both hold: the person is past the Files
+  // step and an assistant is there. None chosen is no service, so no read.
+  // Before paint, so the screen never shows a frame of the table ahead of the
+  // waiting view. Going back to the Files step stops a turn out, as Stop.
   const serviceId = service?.serviceId ?? null;
   const wasPast = useRef(false);
   const [round, setRound] = useState(0);
   useLayoutEffect(() => {
     const rose = past && !wasPast.current;
+    const fell = !past && wasPast.current;
     wasPast.current = past;
+    if (fell) {
+      stop();
+      return;
+    }
     if (!rose) return;
-    forget();
-    afresh?.();
+    const asking = serviceId != null;
+    if (asking) forget();
+    else read.current = false;
+    afresh?.(asking);
     // Only the person's going on decides the view: an assistant found later
     // reads in the chat.
-    there.current = serviceId != null;
+    there.current = asking;
     setRound((r) => r + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [past]);
@@ -258,15 +283,6 @@ export function useElanAssistant({ client, projectId, state, apply, options, pas
       setMessages((m) => [...m, { by: 'person', text: said }]);
       run({ replied: true });
     },
-    /** No more turns: nothing of the turn out is applied. */
-    stop: () => {
-      if (!out.current) return;
-      out.current.abort();
-      out.current = null;
-      setMessages((m) => [...m, { by: 'stopped', replied: !firstRead }]);
-      setWorking(false);
-      setFirstRead(false);
-      setLine(null);
-    },
+    stop,
   };
 }

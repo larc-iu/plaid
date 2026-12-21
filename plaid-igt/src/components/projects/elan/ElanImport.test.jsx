@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { serviceCache } from '@ui/components/assistant/jobs.js';
 import { lookAgain } from '@ui/components/assistant/fill.js';
@@ -190,6 +190,12 @@ const wait = async (ok) => {
 };
 
 const SPINE = { utt: 'sentences', wd: 'words', mb: 'morphemes' };
+// The router's navigate, for the browser's Back.
+const router = { navigate: null };
+const Grab = () => {
+  router.navigate = useNavigate();
+  return null;
+};
 // The tooltip of a gray value, open.
 const OPEN_TIP = '[data-value-tip]:not([data-state="closed"])';
 // The files chosen and read, then Next, and the tiers of `pick` set as a
@@ -202,7 +208,15 @@ const open = async (
   view = await renderComponent(
     <MemoryRouter initialEntries={['/projects/p1/import-elan']}>
       <Routes>
-        <Route path="/projects/:projectId/import-elan" element={<ImportElanWizard />} />
+        <Route
+          path="/projects/:projectId/import-elan"
+          element={
+            <>
+              <ImportElanWizard />
+              <Grab />
+            </>
+          }
+        />
       </Routes>
     </MemoryRouter>,
   );
@@ -897,6 +911,50 @@ describe('the ELAN import with an assistant', () => {
     await wait(() => !!becomes('utt'));
     expect(becomes('utt').value).toBe('sentences');
     expect(requests.list).toHaveLength(0);
+  });
+
+  it('with None chosen, Next keeps the assistant’s assignments and asks nothing (MEDIUM-1)', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push(SPINE_ANSWER);
+    await open(undefined, { pick: {} });
+    await wait(() => becomes('utt')?.value === 'sentences');
+    await onSelect(becomes('ft'), 'out');
+    await press('Back');
+    const choice = [...view.container.querySelectorAll('select')].find((x) =>
+      [...x.options].some((o) => o.textContent === 'None'),
+    );
+    await onSelect(choice, '');
+    await press('Next');
+    await wait(() => !!becomes('utt'));
+    await view.step(() => new Promise((done) => setTimeout(done, 150)));
+    expect(requests.list.filter((r) => !r.data.again)).toHaveLength(1);
+    expect(becomes('utt').value).toBe('sentences');
+    expect(becomes('wd').value).toBe('words');
+    expect(becomes('mb').value).toBe('morphemes');
+    expect(becomes('ft').value).toBe('out');
+    expect(marked()).toEqual(expect.arrayContaining(['utt', 'wd', 'mb']));
+  });
+
+  it('the browser’s Back during the first read stops it, as Stop does (LOW-4)', async () => {
+    services.list = [ASSISTANT];
+    requests.hold = true;
+    await open(undefined, { pick: {} });
+    await wait(() => !!view.container.querySelector('[data-assistant-stop]'));
+    await view.step(async () => {
+      router.navigate(-1);
+      await settle();
+    });
+    await wait(() => !!button('Next'));
+    const choice = [...view.container.querySelectorAll('select')].find((x) =>
+      [...x.options].some((o) => o.textContent === 'None'),
+    );
+    expect(choice.disabled).toBe(false);
+    expect(button('Next').disabled).toBe(false);
+    // Next asks again, from a clean start.
+    await press('Next');
+    await wait(() => requests.list.length === 2);
+    expect(requests.list).toHaveLength(2);
+    expect(view.container.querySelector('[data-assistant-stop]')).not.toBeNull();
   });
 
   it('Stop ends the first read and sets nothing', async () => {

@@ -242,11 +242,13 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
     });
   };
 
-  // On to the screen, which starts afresh (useElanAssistant): on the first
-  // structure with tiers to choose once only a person's settings stay.
+  // On to the screen, which starts afresh where an assistant is asked
+  // (useElanAssistant): on the first structure with tiers to choose once the
+  // settings kept stay.
   const goOn = () => {
     if (!tbl.files.length || reading) return;
-    const kept = withPresets(tbl.files, personsKept(tbl.files, tbl.chosen, tbl.by).chosen);
+    const asking = !!helper.service;
+    const kept = withPresets(tbl.files, personsKept(tbl.files, tbl.chosen, tbl.by, asking).chosen);
     const open = tbl.structures.findIndex((st) => unsetIn(st, kept));
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
