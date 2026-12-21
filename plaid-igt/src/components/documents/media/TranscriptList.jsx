@@ -1663,7 +1663,10 @@ export const TranscriptList = memo(function TranscriptList({
   );
   const offsetsRef = useRef(offsets);
   offsetsRef.current = offsets;
-  const [range, setRange] = useState({ start: 0, end: 0 });
+  // The first rows are drawn on the first render, before the box is laid out.
+  const [range, setRange] = useState(() =>
+    offsets ? windowOf(offsets, 0, FIRST_VIEW, OVERSCAN) : { start: 0, end: 0 },
+  );
   const updateWindow = useCallback(() => {
     const box = listRef.current;
     const at = offsetsRef.current;
