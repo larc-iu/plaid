@@ -1695,6 +1695,13 @@ describe('a tier’s menu and the keyboard', () => {
     expect(document.activeElement).toBe(becomes('utt'));
   });
 
+  it('keeps the settings column in view only from a small screen’s width up, so a phone can scroll the values into view (H-ACCESS-5)', async () => {
+    await open();
+    const cell = becomes('wd').closest('[data-row-key] > div:last-child');
+    expect(cell.className.split(' ')).toContain('sm:sticky');
+    expect(cell.className.split(' ')).not.toContain('sticky');
+  });
+
   it('lists Assign first in an unassigned tier’s menu, so ArrowUp from it changes nothing (H-ACCESS-1)', async () => {
     await open(undefined, { pick: {} });
     const options = [...becomes('wd').querySelectorAll('option')];

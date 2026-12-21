@@ -94,6 +94,9 @@ const GRID = 'grid grid-cols-[var(--names)_minmax(var(--track),1fr)_17rem]';
 // The columns of names and settings stay in view over the scrolled track,
 // on the drawing's own ground, so nothing drawn shows through them.
 const STUCK = 'sticky z-10 bg-[#f7f7f7]';
+// The settings stay in view only where the window leaves the track room:
+// in a phone's width they scroll away, so the values can be seen.
+const STUCK_END = 'z-10 bg-[#f7f7f7] sm:sticky';
 
 // The file's tiers in tree order, each with its depth. A tier `hidden`
 // leaves its line out, the tiers under it taking its depth.
@@ -399,7 +402,7 @@ export const ElanDrawing = ({
                   </div>
                   <div
                     className={cn(
-                      STUCK,
+                      STUCK_END,
                       'end-0 flex min-w-0 flex-col gap-0.5 border-s border-[#d6d6d6] px-1.5 py-0.5',
                     )}
                   >
