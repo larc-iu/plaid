@@ -135,6 +135,10 @@ describe('what a conversion carries', () => {
         Sentence: 'sentences',
         Word: 'words',
         Morph: 'morphemes',
+        // Under the morphemes, which no preset assigns (2026-12-21).
+        'Gloss (en) (morpheme)': 'onMorpheme',
+        'Gloss (fr)': 'onMorpheme',
+        'POS (morpheme)': 'onMorpheme',
       },
     },
   };

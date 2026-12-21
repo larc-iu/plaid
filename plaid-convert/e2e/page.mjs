@@ -643,6 +643,11 @@ async function main() {
       await tab.selectOption(row('A'), 'sentences');
       await tab.selectOption(row('A > wd@ (Symbolic_Subdivision)'), 'words');
       await tab.selectOption(row('A > wd@ > mb@ (Symbolic_Subdivision)'), 'morphemes');
+      // The gloss tier under the morphemes waits for a person (2026-12-21).
+      if (await tab.isVisible('#screen [data-next-structure]')) {
+        fail(label, 'the foot offers the next pattern with the gloss tier unassigned');
+      }
+      await tab.selectOption(row('A > wd@ > mb@ > ge@ (Symbolic_Association)'), 'onMorpheme');
       if (!(await tab.isDisabled('#run'))) fail(label, 'Convert is on with a tier unassigned');
       const next = (await tab.textContent('#screen [data-next-structure]')).trim();
       if (next !== 'Go to pattern 2') fail(label, `the foot reads ${next}`);
