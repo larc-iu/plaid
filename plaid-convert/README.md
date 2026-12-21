@@ -115,8 +115,11 @@ conversion stops and names each tier still unassigned.
 
 `describe` prints the choices the import offers, each with the value it
 would use, as JSON. Change a `"value"` in that file and give it back with
-`--choices`. `--name` names the project, `--force` replaces files that
-exist, and `--json` prints the report and the files written as JSON. A
+`--choices`. The file may be UTF-8, or UTF-16 with a byte order mark as
+Windows PowerShell 5.1 writes it. `--name` names the project, by default
+the first file's name, or a Plaid IGT archive's own project name.
+`--force` replaces files that exist, and `--json` prints the report and
+the files written as JSON. A
 conversion prints its loss report after the files it wrote, and `losses`
 prints it for every output format without converting.
 
@@ -261,13 +264,17 @@ them, and `convert` refuses.
 
 `fieldNames` names the field each field setting fills, the tier's base name
 less a final "@" until given. Glosses fill the gloss field. A tier set to `"sentences"` keeps its
-line in the field it names where the sentence is made of its words.
+line in the field it names where the sentence is made of its words. A name
+given for a tier whose setting fills no field of its own name, such as
+`"glosses"`, `"words"` or `"out"`, is refused, unless it is the tier's own
+name.
 
 `speakers` names the speakers, for every tier not assigned yet or whose
 setting gives a speaker a meaning: a tier set to sentences, words or
 morphemes, or to a field of one of them, not `"onDocument"` or `"out"`. A
 tier's speaker is the part of its name after its last "@", else its
-`PARTICIPANT`. Each such speaker is one item, keyed by that name, its value
+`PARTICIPANT`, and a subtitle voice is its speaker exactly as written. Each
+such speaker is one item, keyed by that name, its value
 the name it is imported under: a new name renames that speaker on every
 tier of every file, two speakers given one name are one speaker, and a
 blank value is the files' own name again. Each tier with no speaker in some
@@ -281,7 +288,8 @@ the tier's own name. So `{"speakers": {"value": {"Ana": "Ana López",
 "words": "Ana López"}}}` renames Ana everywhere and puts the words of a
 tier `words` with no speaker on her sentences, as `"words": "Ana"` does.
 The items change with `roles`: `describe` again once the tiers are
-assigned.
+assigned. A blank value for an item no longer offered, as `describe`
+printed it before its tier was left out, is no answer.
 
 Every annotation then has exactly one outcome. A value set to a field or to
 words or morphemes climbs its ELAN links to the first sentence, word or
