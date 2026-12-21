@@ -1883,6 +1883,28 @@ describe('the ELAN import of a file whose top tier holds sentence numbers', () =
       ]);
     });
 
+    it('shows the words a model wrote on the second request, with Retry (H-ASSISTANT-3)', async () => {
+      services.list = [ASSISTANT];
+      const said = 'Is the numbered tier really the sentences? Its values are only numbers.';
+      requests.answers.push((data) => ({ ...answerOf(data, FIRST), say: 'Set.' }), {
+        unfilled: 'empty',
+        said,
+      });
+      await open([file()], { first: N.words, pick: {} });
+      await wait(() => !!entry());
+      expect(parts()).toEqual([
+        '6 tiers assigned, no tier assigned to Sentences in 1 file.',
+        'Set.',
+        said,
+        'Retry',
+      ]);
+      // The model sees what it wrote.
+      requests.answers.push(() => ({ say: '', asks: false, set: {}, noticed: [] }));
+      await reply('yes');
+      await wait(() => requests.list.length > 2);
+      expect(requests.list[2].data.conversation[0].say).toBe(`Set. ${said}`);
+    });
+
     it('never changes a person’s Leave out on the number tier', async () => {
       services.list = [ASSISTANT];
       await open([file()], { first: N.words, pick: {} });

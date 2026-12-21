@@ -195,7 +195,10 @@ export function useElanAssistant({
           if (controller.signal.aborted) return;
           // The first answer stands, its second request lost: said in the chat.
           lost = true;
-          if (e instanceof NoAnswer) why = e.why;
+          // The model wrote to the person and set nothing: its words, whole
+          // (H-ASSISTANT-3).
+          if (e instanceof NoAnswer && e.said) got = { ...got, sayAgain: e.said };
+          else if (e instanceof NoAnswer) why = e.why;
           else console.error('The assistant’s second request failed:', e);
         }
       }

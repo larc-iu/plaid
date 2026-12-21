@@ -70,8 +70,9 @@ const settingLine = (x, tier) => {
  * One turn's message, made once from what it applied: a total, "5 tiers
  * assigned, 1 kept as you assigned it", its settings under a triangle, one a
  * line, and the assistant's sentence whenever it gave one, that of its
- * second request after it (H-ASSISTANT-2). Where its second request got
- * no answer, that it did not and how many tiers are unassigned, with Retry
+ * second request after it, also words it wrote there setting nothing
+ * (H-ASSISTANT-2, H-ASSISTANT-3). Where its second request got no answer
+ * it could apply, that it did not and how many tiers are unassigned, with Retry
  * while it is the last entry (H-ASSISTANT-1). Where files are still left
  * with no tier on Sentences after a turn that asked about them, how many.
  */
@@ -185,7 +186,7 @@ const TurnMessage = ({ m, labelsOf, helper, last }) => {
           {m.sayAgain}
         </p>
       )}
-      {m.lost && (
+      {m.lost && !m.sayAgain && (
         <p className="text-muted-foreground">
           {WHY[m.why]
             ? t('No answer when asked again ({why}).', { why: WHY[m.why]() })
