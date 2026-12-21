@@ -1065,9 +1065,9 @@ describe('the ELAN import with an assistant', () => {
     await press('Send');
     await wait(() => text().includes('mb divides'));
     const entry = [...view.container.querySelectorAll('[data-chat-entry]')].at(-1);
-    // Nothing is on Sentences after the second request either: it says so.
+    // Nothing is on Words, so the file without Sentences is the card's to say (LOW-2).
     expect([...entry.children].map((c) => c.textContent)).toEqual([
-      'No change, no tier assigned to Sentences in 1 file.',
+      'No change.',
       'Yes, mb divides each word into its morphemes.',
     ]);
   });
