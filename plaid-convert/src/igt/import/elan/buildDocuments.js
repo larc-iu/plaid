@@ -189,32 +189,32 @@ export function matchMediaFiles(eafs, mediaFiles, { shared = false } = {}) {
   const miss = (name) => {
     if (name && !missing.some((m) => matchKey(m) === matchKey(name))) missing.push(name);
   };
-  for (const eaf of eafs || []) {
-    const ownName = (n) => {
-      const pick = claimStem(n);
-      if (pick) byOwnName.add(eaf.fileName);
-      return pick;
-    };
+  // Every name the files give first, then a file's own name, so a file
+  // named after a recording never takes one another file names (M30).
+  const named = (eafs || []).map((eaf) => {
     const descriptors = mediaDescriptors(eaf);
     const matched = descriptors.map((d) => {
       const names = d.decoded ? [d.name, d.decoded] : [d.name];
       const pick =
         names.reduce((p, n) => p || claimName(n), null) ||
-        names.reduce((p, n) => p || claimStem(n), null) ||
-        // A file naming one recording may be named after it instead.
-        (descriptors.length === 1 ? ownName(eaf.fileName) : null);
+        names.reduce((p, n) => p || claimStem(n), null);
       if (pick) taken.add(pool.indexOf(pick));
-      else miss(d.name);
       return { ...d, file: pick ?? null };
     });
-    // A file naming no recording may still be named after one.
-    if (!descriptors.length) {
-      const pick = ownName(eaf.fileName);
+    return { eaf, matched };
+  });
+  for (const { eaf, matched } of named) {
+    // A file naming one recording, or none, may be named after it instead.
+    if (matched.length <= 1 && !matched[0]?.file) {
+      const pick = claimStem(eaf.fileName);
       if (pick) {
+        byOwnName.add(eaf.fileName);
         taken.add(pool.indexOf(pick));
-        matched.push({ name: pick.name, mimeType: '', timeOrigin: null, file: pick });
+        if (matched.length) matched[0] = { ...matched[0], file: pick };
+        else matched.push({ name: pick.name, mimeType: '', timeOrigin: null, file: pick });
       }
     }
+    for (const t of matched) if (!t.file) miss(t.name);
     tracks.set(eaf.fileName, matched);
     const first = matched.find((t) => t.file);
     if (first) byFile.set(eaf.fileName, first.file);

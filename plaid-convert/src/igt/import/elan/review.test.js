@@ -10,6 +10,7 @@ import { eafXml, settingsOf } from '../../../../test/elanOutcomes.js';
 import { METADATA_STRING_LENGTH as L } from '../coreLimits.js';
 import { countsOf } from './counts.js';
 import { CHANGE, importChanges } from './changes.js';
+import { matchMediaFiles } from './buildDocuments.js';
 
 const TYPES = {
   assoc: 'Symbolic_Association',
@@ -435,4 +436,28 @@ it('M31 moves no time by a TIME_ORIGIN where no recording is attached', () => {
   );
   expect(r.doc.mediaFile).toBeNull();
   expect(r.doc.alignments[0].timeBegin).toBe(1);
+});
+
+it('M30 gives a recording to the file that names it before one only named after it', () => {
+  const a = readEaf(eafXml([{ id: 'tx', anns: [['a1', 'x', 0, 100]] }]), 'session.eaf');
+  const b = readEaf(
+    eafXml([{ id: 'tx', anns: [['a1', 'y', 0, 100]] }]).replace(
+      '<HEADER TIME_UNITS="milliseconds"/>',
+      '<HEADER TIME_UNITS="milliseconds"><MEDIA_DESCRIPTOR MEDIA_URL="file:///x/session.wav" MIME_TYPE="audio/x-wav"/></HEADER>',
+    ),
+    'b.eaf',
+  );
+  const wav = { name: 'session.wav', size: 1, type: 'audio/wav' };
+  for (const order of [
+    [a, b],
+    [b, a],
+  ]) {
+    const m = matchMediaFiles(order, [wav]);
+    expect(m.byFile.get('b.eaf')).toBe(wav);
+    expect(m.byFile.has('session.eaf')).toBe(false);
+  }
+  // Alone, the file named after it takes it.
+  const alone = matchMediaFiles([a], [wav]);
+  expect(alone.byFile.get('session.eaf')).toBe(wav);
+  expect(alone.byOwnName.has('session.eaf')).toBe(true);
 });
