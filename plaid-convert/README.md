@@ -12,6 +12,8 @@ loads no script, font or data from elsewhere.
 Without Node, the same conversions run in a web page at
 https://larc-iu.github.io/plaid/convert.html, where the files stay in the
 browser.
+For ELAN, Praat TextGrid and subtitle files the page shows the same tier
+screen as Plaid IGT's import, and converts with the settings made there.
 
 ## Installation
 

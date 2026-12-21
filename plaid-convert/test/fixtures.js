@@ -103,7 +103,9 @@ const UTTERANCES = [
 // ELAN: the Toolbox shape, words under utterances, morphemes under words,
 // glosses under morphemes, and a free translation per utterance.
 
-export function eaf(name = 'lake.eaf', { media = 'lake.wav' } = {}) {
+// With `note`, a top tier of its own besides, a note on each utterance's
+// times, so the file has another pattern of tiers than the plain one.
+export function eaf(name = 'lake.eaf', { media = 'lake.wav', note = false } = {}) {
   const recordings = [media].flat().filter(Boolean);
   const slots = [];
   const slot = (ms) => {
@@ -126,8 +128,10 @@ export function eaf(name = 'lake.eaf', { media = 'lake.wav' } = {}) {
   const mb = [];
   const ge = [];
   const ft = [];
+  const nt = [];
   for (const u of UTTERANCES) {
     utt.push(aligned(u.id, slot(u.begin), slot(u.end), u.text));
+    if (note) nt.push(aligned(`nt-${u.id}`, slot(u.begin), slot(u.end), `said by ${u.id}`));
     ft.push(ref(`ft-${u.id}`, u.id, u.free));
     let prevWord = null;
     u.words.forEach((w, wi) => {
@@ -156,7 +160,7 @@ ${tier('A', 'utterance', null, utt)}
 ${tier('wd@A', 'wd', 'A', wd)}
 ${tier('mb@A', 'mb', 'wd@A', mb)}
 ${tier('ge@A', 'ge', 'mb@A', ge)}
-${tier('ft@A', 'ft', 'A', ft)}
+${tier('ft@A', 'ft', 'A', ft)}${note ? `\n${tier('nt@A', 'utterance', null, nt)}` : ''}
 <LINGUISTIC_TYPE GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="utterance" TIME_ALIGNABLE="true"/>
 <LINGUISTIC_TYPE CONSTRAINTS="Symbolic_Subdivision" GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="wd" TIME_ALIGNABLE="false"/>
 <LINGUISTIC_TYPE CONSTRAINTS="Symbolic_Subdivision" GRAPHIC_REFERENCES="false" LINGUISTIC_TYPE_ID="mb" TIME_ALIGNABLE="false"/>

@@ -1,0 +1,26 @@
+// What the converter's page hands the converter from the ELAN screen: the
+// screen's settings as the choices `convert` takes, the same that the
+// command line takes, so the page's download is what the command line gives
+// for the same files and choices.
+
+/**
+ * What the screen offers where the app offers a project's: no fields of
+ * its own, no vocabulary fields, no gloss field. The command line has no
+ * project either, and its import runs with the same.
+ */
+export const NO_PROJECT = Object.freeze({ fields: {}, entryFields: [], glossField: null });
+
+/**
+ * The choices `roles` and `fieldNames` (reviewElan in the converter's
+ * importers.js) that give `settings`, a Map of tier key to `{becomes, field}`.
+ * Every setting is given, presets too, so the converter settles on exactly
+ * these.
+ */
+export const choicesOf = (settings) => ({
+  roles: { value: Object.fromEntries([...settings].map(([key, s]) => [key, s.becomes])) },
+  fieldNames: {
+    value: Object.fromEntries(
+      [...settings].filter(([, s]) => s.field != null).map(([key, s]) => [key, s.field]),
+    ),
+  },
+});

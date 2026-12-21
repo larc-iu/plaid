@@ -116,8 +116,17 @@ bb convert-page      # the docs site's converter page in Chromium against the No
 which `bb docs` copies to `_site/convert.html` with its stylesheet, script
 and plaid-ui's Source Sans 3 in `_site/convert/` and the browser build in
 `_site/convert/lib/`.
+For ELAN, TextGrid and subtitles the page mounts Plaid IGT's own import
+screen (`ElanScreen.jsx`), which `bb docs` builds from
+`plaid-igt/src/convertPage/` with plaid-igt's toolchain
+(`plaid-igt/vite.convert-page.config.js`) into `_site/convert/screen/`.
+That build is the page's, not the package's: the package's library and
+command line import none of it, and it adds no dependency to the package.
+The screen gives the page its settings as the choices `roles` and
+`fieldNames`, and the page converts with them as the command line does.
 `e2e/page.mjs` runs that page with the network cut after it loads,
-compares each download with the Node build's bytes, and checks that the
+compares each download with the Node build's bytes (an upload of two
+patterns of tiers set on the screen among them), and checks that the
 page reaches no other host, sends nothing and keeps nothing.
 
 `e2e/losses.mjs` converts every fixture and the kitchen sink's archives to

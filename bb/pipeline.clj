@@ -781,7 +781,8 @@
 ;; The converter's page, hand-written HTML (plaid-convert/page/), not an
 ;; Asciidoctor page: convert.html at the site's root, and in _site/convert/
 ;; its stylesheet, its script, the UI's face (Source Sans 3, OFL, from
-;; plaid-ui) and in lib/ the package's browser build, made here. The build is
+;; plaid-ui), in lib/ the package's browser build, and in screen/ the ELAN
+;; screen of plaid-igt (plaid-igt/vite.convert-page.config.js), made here. The build is
 ;; best-effort, as the API references are: when node or plaid-igt's install
 ;; is missing, or the build fails, the rest of the site is built all the
 ;; same, and the page says the converter is unavailable.
@@ -802,12 +803,22 @@
     (if-not (and (fs/which "node") (fs/exists? "plaid-igt/node_modules"))
       (println "::warning title=Converter page::the converter was not built (node or plaid-igt/node_modules is missing), so convert.html says it is unavailable")
       (let [r (p/sh {:dir "plaid-convert"}
-                    "node" "../plaid-igt/node_modules/vite/bin/vite.js" "build" "--mode" "browser")]
-        (if (zero? (:exit r))
-          (do (fs/copy-tree "plaid-convert/dist/browser" (fs/path dir "lib"))
-              (println "  • convert/lib/, the converter"))
+                    "node" "../plaid-igt/node_modules/vite/bin/vite.js" "build" "--mode" "browser")
+            ;; The ELAN screen, from plaid-igt's own components.
+            s (when (zero? (:exit r))
+                (p/sh {:dir "plaid-igt"}
+                      "node" "node_modules/vite/bin/vite.js" "build" "-c" "vite.convert-page.config.js"
+                      "--outDir" (str (fs/path dir "screen"))))]
+        (cond
+          (not (zero? (:exit r)))
           (println "::warning title=Converter page::the converter's build failed, so convert.html says it is unavailable\n"
-                   (:err r) (:out r)))))))
+                   (:err r) (:out r))
+          (not (zero? (:exit s)))
+          (println "::warning title=Converter page::the ELAN screen's build failed, so convert.html says the converter is unavailable\n"
+                   (:err s) (:out s))
+          :else
+          (do (fs/copy-tree "plaid-convert/dist/browser" (fs/path dir "lib"))
+              (println "  • convert/lib/, the converter, and convert/screen/, the ELAN screen")))))))
 
 ;; Build the documentation site into _site/, as docs.yml does before it
 ;; publishes. _site/ is gitignored.

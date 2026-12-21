@@ -2,7 +2,14 @@
    theme (src/index.css): the bone page, white cards, warm grey rules, slate
    ink and the teal primary, in the UI's face, Source Sans 3, served from
    this folder (fonts/, copied by `bb docs` from plaid-ui/src/fonts, OFL).
-   Light only, as the apps are. */
+   Light only, as the apps are.
+
+   For ELAN, TextGrid and subtitles the page shows Plaid IGT's own screen
+   (#screen), in the app's look from its own stylesheet (screen/), which
+   keeps its rules inside the screen. This file's rules on bare elements
+   stay out of the screen in turn, all but the page's own controls the
+   screen's card holds (.page-slot), and the page is wider while it is
+   shown. */
 
 @font-face {
   font-family: 'Source Sans Plaid';
@@ -26,7 +33,10 @@
     U+A720-A7FF;
 }
 
-:root {
+/* The page's controls in the ELAN screen's card take these again over the
+   screen's own (.page-slot). */
+:root,
+.page-slot {
   --background: hsl(40 23% 98%);
   --foreground: hsl(222 47% 11%);
   --card: hsl(0 0% 100%);
@@ -66,21 +76,21 @@ body {
   line-height: 1.5;
 }
 
-a {
+a:where(:not(.plaid-screen *, [data-radix-popper-content-wrapper] *), .page-slot *) {
   color: var(--primary);
   text-underline-offset: 0.15em;
 }
 
-a:hover {
+a:where(:not(.plaid-screen *, [data-radix-popper-content-wrapper] *), .page-slot *):hover {
   color: var(--primary-hover);
 }
 
-:focus-visible {
+:focus-visible:where(:not(.plaid-screen *, [data-radix-popper-content-wrapper] *), .page-slot *) {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
-code {
+code:where(:not(.plaid-screen *, [data-radix-popper-content-wrapper] *), .page-slot *) {
   font-family: var(--font-mono);
   font-size: 0.875rem;
   background: var(--muted);
@@ -125,7 +135,7 @@ main,
   border-radius: 0.375rem;
 }
 
-h1 {
+h1:where(:not(.plaid-screen *, [data-radix-popper-content-wrapper] *), .page-slot *) {
   margin: 1rem 0 0.5rem;
   font-size: 2rem;
   font-weight: 600;
@@ -160,6 +170,12 @@ h1 {
 main {
   flex: 1;
   padding-bottom: 3rem;
+}
+
+body.wide .top,
+body.wide main,
+body.wide .foot-in {
+  max-width: 80rem;
 }
 
 /* ---- the files ---- */
@@ -246,9 +262,15 @@ main {
   font-weight: 600;
 }
 
-input[type='text'],
-input[type='number'],
-select {
+input[type='text']:where(
+    :not(.plaid-screen *, [data-radix-popper-content-wrapper] *),
+    .page-slot *
+  ),
+input[type='number']:where(
+    :not(.plaid-screen *, [data-radix-popper-content-wrapper] *),
+    .page-slot *
+  ),
+select:where(:not(.plaid-screen *, [data-radix-popper-content-wrapper] *), .page-slot *) {
   width: 100%;
   max-width: 24rem;
   min-height: 2.375rem;
@@ -260,7 +282,10 @@ select {
   font: inherit;
 }
 
-input[type='checkbox'] {
+input[type='checkbox']:where(
+    :not(.plaid-screen *, [data-radix-popper-content-wrapper] *),
+    .page-slot *
+  ) {
   width: 1.05rem;
   height: 1.05rem;
   margin: 0;
@@ -312,7 +337,7 @@ input[type='checkbox'] {
   padding-left: 1.25rem;
 }
 
-button {
+button:where(:not(.plaid-screen *, [data-radix-popper-content-wrapper] *), .page-slot *) {
   min-height: 2.5rem;
   padding: 0.5rem 1.75rem;
   border: 0;
@@ -324,11 +349,11 @@ button {
   cursor: pointer;
 }
 
-button:hover {
+button:where(:not(.plaid-screen *, [data-radix-popper-content-wrapper] *), .page-slot *):hover {
   background: var(--primary-hover);
 }
 
-button:disabled {
+button:where(:not(.plaid-screen *, [data-radix-popper-content-wrapper] *), .page-slot *):disabled {
   opacity: 0.6;
   cursor: default;
 }
@@ -608,4 +633,23 @@ button.working::before {
 .foot code {
   background: hsl(222 30% 20%);
   color: hsl(40 23% 97%);
+}
+
+/* ---- the ELAN screen ---- */
+
+#screen {
+  margin: 0 0 1.5rem;
+}
+
+/* The page's controls in the screen's card, in the card's measure. */
+.plaid-screen .page-slot .field {
+  margin-bottom: 1rem;
+}
+
+.plaid-screen .page-slot #go {
+  margin: 0;
+}
+
+.plaid-screen .page-slot select {
+  max-width: none;
 }
