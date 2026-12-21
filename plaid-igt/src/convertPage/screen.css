@@ -1,0 +1,19 @@
+/* The ELAN screen's look on the converter's page: the app's Tailwind
+   stylesheet and plaid-ui's theme (imported from screen.jsx), kept inside
+   the screen. vite.convert-page.config.js scopes every rule that names no
+   class (the reset, the theme's :root and body) to .plaid-screen and to the
+   popovers the screen opens, and drops the @font-face rules: the page loads
+   its own two faces of Source Sans 3 and fetches nothing once loaded. */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* The page's text is a little larger than the app's. Language data takes a
+   serif the computer has, since the page carries no Charis. */
+.plaid-screen,
+[data-radix-popper-content-wrapper] {
+  font-size: 1rem;
+  line-height: 1.5;
+  --plaid-font-text: 'Charis SIL', 'Noto Serif', ui-serif, Georgia, serif;
+}

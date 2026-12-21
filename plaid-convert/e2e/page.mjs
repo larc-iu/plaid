@@ -7,7 +7,10 @@
 // as the format picked where several read them), each conversion's download
 // byte for byte against what the Node build gives for the same files,
 // choices, ids and time, the loss report on the page with each sentence once,
-// the tiers' roles in words, a changed choice reaching the conversion, another
+// ELAN, TextGrid and subtitles on Plaid IGT's own screen (its tiers set on
+// the drawing, an upload of two patterns gone through by its tabs, the
+// output format and Convert in its card) and every other format on the
+// page's plain form, a changed choice reaching the conversion, another
 // output format clearing the last result, a drop with no files changing
 // nothing, a file the package refuses showing the package's own message
 // (running prose in a .txt among them), the line a format says of itself
@@ -38,7 +41,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { strToU8, unzipSync } from 'fflate';
 import { chromium } from 'playwright';
-import { ALL, ANSWERS, answered } from '../test/fixtures.js';
+import { ALL, ANSWERS, answered, eaf, wav } from '../test/fixtures.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const VITE = join(ROOT, '../plaid-igt/node_modules/vite/bin/vite.js');
@@ -57,7 +60,8 @@ const CASES = [
   { input: 'eaf', from: 'eaf', to: ['flextext', 'plaid-igt-json', 'elan', 'srt'] },
   { input: 'fwbackup', from: 'fwbackup', to: ['flextext', 'plaid-igt-json', 'cldf'] },
   { input: 'cldf', from: 'cldf', pick: true, to: ['flextext', 'plaid-igt-json', 'latex'] },
-  { input: 'textgrid', from: 'textgrid', to: ['plaid-igt-json', 'vtt', 'plaintext'] },
+  { input: 'textgrid', from: 'textgrid', to: ['flextext', 'plaid-igt-json', 'vtt', 'plaintext'] },
+  { input: 'srt', from: 'srt', to: ['flextext'] },
   { input: 'native', from: 'native', pick: true, to: ['flextext', 'plaid-igt-json', 'cldf'] },
   { input: 'lexicon', from: 'lexicon', to: ['plaid-igt-json'] },
   // An archive holding a file of 160 KB or more, which fflate deflates in a
@@ -130,6 +134,8 @@ async function main() {
       bytes: strToU8('1\n00:00:00,000 --> 00:00:01,500\nŋa łódź ẽ ǂʼ\n'),
     },
   ];
+  // Two files of two patterns of tiers: river.eaf has a top tier more.
+  fixtures.patterns = [eaf(), eaf('river.eaf', { media: null, note: true }), wav()];
   fixtures.broken = [{ name: 'broken.eaf', bytes: strToU8('not an ELAN file') }];
   fixtures.unknown = [{ name: 'notes.pdf', bytes: strToU8('%PDF-1.4') }];
   // Running prose in a .txt, which only the word list reads, and refuses.
@@ -236,24 +242,62 @@ async function main() {
       if (pick) await tab.selectOption('#from', pick);
       await idle();
     };
-    // The tier that holds the sentences, chosen on the page as a person
-    // chooses it, by its label: nothing in an ELAN file or a TextGrid states
-    // it (ANSWERS).
-    const answer = async (key, from) => {
-      if (!ANSWERS[from]) return;
-      const { choices } = await node.describe(fixtures[key], { from });
-      for (const [tier, role] of Object.entries(ANSWERS[from].roles.value)) {
-        const at = choices.roles.items.findIndex((i) => i.key === tier);
-        const { label } = choices.roles.items[at].options.find((o) => o.value === role);
-        await tab.selectOption(`#choice-roles-${at}`, { label });
-        await idle();
+    // The formats whose tiers are set on Plaid IGT's screen.
+    const ON_SCREEN = ['eaf', 'textgrid', 'srt', 'vtt'];
+    // The screen up with its tiers drawn, or the plain form with no screen.
+    const shows = async (label, from) => {
+      const screened = ON_SCREEN.includes(from);
+      if (screened) await tab.waitForSelector('#screen select[data-becomes]');
+      const seen = await tab.evaluate(() => ({
+        screen: !!document.querySelector('#screen.plaid-screen'),
+        wide: document.body.classList.contains('wide'),
+        cardHolds: !!document
+          .querySelector('#import-card')
+          ?.parentElement.contains(document.getElementById('run')),
+        roles: !!document.querySelector('[id^="choice-roles"], [id^="choice-fieldNames"]'),
+      }));
+      const want = { screen: screened, wide: screened, cardHolds: screened, roles: false };
+      if (JSON.stringify(seen) !== JSON.stringify(want)) {
+        fail(
+          label,
+          `${screened ? 'the screen' : 'the plain form'} is not shown: ${JSON.stringify(seen)}`,
+        );
       }
+    };
+    // A tier's menu on the screen by its key, the tabs gone through until
+    // one shows it.
+    const tierMenu = async (key) => {
+      const sel = `#screen [data-row-key=${JSON.stringify(key)}] select[data-becomes]`;
+      if (await tab.isVisible(sel)) return sel;
+      for (const t of await tab.$$('#screen [role="tab"]')) {
+        await t.click();
+        if (await tab.isVisible(sel)) return sel;
+      }
+      throw new Error(`no menu for tier ${key}`);
+    };
+    // Each tier of `roles`, by its name or key as the command line takes it,
+    // set on the screen as a person sets it: nothing in an ELAN file or a
+    // TextGrid states which holds the sentences (ANSWERS).
+    const setTiers = async (key, from, roles) => {
+      const { choices } = await node.describe(fixtures[key], { from });
+      for (const [tier, role] of Object.entries(roles)) {
+        const item = choices.roles.items.find((i) => i.key === tier || i.also?.includes(tier));
+        await tab.selectOption(await tierMenu(item.key), role);
+      }
+    };
+    const answer = async (key, from) => {
+      if (ANSWERS[from]) await setTiers(key, from, ANSWERS[from].roles.value);
     };
     const errorShown = async () =>
       (await tab.isVisible('#error')) ? tab.textContent('#error-text') : null;
 
     const convertOnPage = async (label, to, expected) => {
       await tab.selectOption('#to', to);
+      // The screen done working out its settings, and the page done
+      // describing the files with them.
+      await tab.waitForSelector('#screen [data-building]', { state: 'detached' });
+      await idle();
+      await tab.waitForSelector('#run:not([disabled])');
       await tab.click('#run');
       await idle();
       const error = await errorShown();
@@ -297,6 +341,7 @@ async function main() {
     let lift = false;
     for (const c of CASES) {
       await choose(c.input, c.pick ? c.from : null);
+      await shows(`read ${c.input}`, c.from);
       await answer(c.input, c.from);
       const format = c.pick
         ? await tab.inputValue('#from')
@@ -371,24 +416,21 @@ async function main() {
       const label = 'eaf to flextext, two choices changed';
       await choose('eaf');
       await answer('eaf', 'eaf');
-      const { choices } = await node.describe(fixtures.eaf, { from: 'eaf' });
-      const ft = choices.roles.items.findIndex((i) => i.key === 'ft@');
       await tab.fill('#choice-name', 'Lake stories');
       await tab.press('#choice-name', 'Tab');
       await idle();
-      // The roles in words, as describe labels them.
-      const shownRoles = await tab.$$eval(`#choice-roles-${ft} option`, (os) =>
-        os.map((o) => o.textContent),
+      // The settings in the screen's words, under its two headings.
+      const sel = await tierMenu('A > ft@ (Symbolic_Association)');
+      const groups = await tab.$$eval(`${sel} optgroup`, (gs) =>
+        gs.map((g) => `${g.label}: ${[...g.children].map((o) => o.textContent).join(', ')}`),
       );
-      const labels = choices.roles.items[ft].options.map((o) => o.label);
-      if (shownRoles.join() !== labels.join() || labels.includes('onSentence')) {
-        fail(label, `the roles read ${shownRoles.join(', ')}`);
-      }
-      await tab.selectOption(`#choice-roles-${ft}`, { label: 'Leave out' });
-      await idle();
+      const words =
+        'Structure: Sentences, Words, Morphemes | Fields: Document Field, Sentence Field, Word Field, Orthography, Morpheme Field, Glosses, Morpheme Type, Vocabulary Field';
+      if (groups.join(' | ') !== words) fail(label, `the settings read ${groups.join(' | ')}`);
+      await tab.selectOption(sel, 'out');
       const given = answered('eaf', {
         name: { value: 'Lake stories' },
-        roles: { value: { [choices.roles.items[ft].key]: 'out' } },
+        roles: { value: { 'ft@': 'out' } },
       });
       const expected = await node.convert(fixtures.eaf, {
         from: 'eaf',
@@ -408,6 +450,56 @@ async function main() {
       ) {
         fail(label, 'the choices changed nothing in Node');
       }
+      await convertOnPage(label, 'flextext', expected);
+      console.log(
+        `${label}: ${failures.some((f) => f.startsWith(label)) ? 'DIFFERS' : 'same bytes'}`,
+      );
+    }
+
+    // Two patterns of tiers on the screen: its tabs gone through in order,
+    // the tiers set on the drawing, the foot's button to the next pattern,
+    // then the conversion against the command line's for the same choices.
+    {
+      const label = 'two patterns to flextext';
+      await choose('patterns');
+      await shows(label, 'eaf');
+      const tabs = await tab.$$eval('#screen [role="tab"]', (ts) =>
+        ts.map((t) => [t.textContent, t.getAttribute('aria-selected'), t.tagName]),
+      );
+      if (
+        tabs.length !== 2 ||
+        !tabs[0][0].startsWith('Pattern 1') ||
+        tabs[0][1] !== 'true' ||
+        tabs.some((t) => t[2] !== 'BUTTON')
+      ) {
+        fail(label, `the tabs read ${JSON.stringify(tabs)}`);
+      }
+      const row = (key) => `#screen [data-row-key=${JSON.stringify(key)}] select[data-becomes]`;
+      if (await tab.isVisible(row('nt@'))) fail(label, 'pattern 1 shows the tier of pattern 2');
+      await tab.selectOption(row('A'), 'sentences');
+      await tab.selectOption(row('A > wd@ (Symbolic_Subdivision)'), 'words');
+      await tab.selectOption(row('A > wd@ > mb@ (Symbolic_Subdivision)'), 'morphemes');
+      if (!(await tab.isDisabled('#run'))) fail(label, 'Convert is on with a tier unassigned');
+      const next = (await tab.textContent('#screen [data-next-structure]')).trim();
+      if (next !== 'Go to pattern 2') fail(label, `the foot reads ${next}`);
+      await tab.click('#screen [data-next-structure]');
+      const shown = '#screen [role="tab"][aria-selected="true"]';
+      await tab
+        .waitForFunction(
+          (sel) => document.querySelector(sel)?.textContent.startsWith('Pattern 2'),
+          shown,
+          { timeout: 5000 },
+        )
+        .catch(() => {});
+      const on = await tab.textContent(shown);
+      if (!on.startsWith('Pattern 2')) fail(label, `the tab shown is ${on}`);
+      await tab.selectOption(row('nt@'), 'onDocument');
+      const expected = await node.convert(fixtures.patterns, {
+        from: 'eaf',
+        to: 'flextext',
+        choices: answered('eaf', { roles: { value: { 'nt@': 'onDocument' } } }),
+        ...fixed(),
+      });
       await convertOnPage(label, 'flextext', expected);
       console.log(
         `${label}: ${failures.some((f) => f.startsWith(label)) ? 'DIFFERS' : 'same bytes'}`,

@@ -25,7 +25,6 @@ import {
   RECORD_MEDIA_NAME_BY_DEFAULT,
 } from '@/import/elan/session';
 import { matchMediaFiles } from '@/import/elan/buildDocuments';
-import { readyRecordings } from '@/utils/readyRecordings';
 import { messageOf } from '../../../../../plaid-convert/src/messages.js';
 import { t } from '@ui/lib/i18n.js';
 
@@ -64,10 +63,12 @@ export function buildOf(files, settings, options, outcomesOf = null) {
 /**
  * @param options  `{fields, entryFields, glossField}` of the project, read once
  * @param ignoredTokens  the stored ignored-tokens rule of the project
- * @param prepareOptions  prepareRecording's, for a test to say what the
- *   browser plays
+ * @param readRecordings  `(files, {onConvert}) => Promise<File[]>`, the
+ *   recordings picked made ready to play (the app's readyRecordings), or
+ *   null where recordings are not taken (the converter's page): a recording
+ *   is then not read
  */
-export function useElanImport({ options, ignoredTokens = undefined, prepareOptions = undefined }) {
+export function useElanImport({ options, ignoredTokens = undefined, readRecordings = null }) {
   const [files, setFiles] = useState([]);
   // The settings someone set, by tier key, and who set each (BY).
   const [chosen, setChosen] = useState(() => new Map());
@@ -138,18 +139,19 @@ export function useElanImport({ options, ignoredTokens = undefined, prepareOptio
   /**
    * Read the chosen files: the annotation files into the batch, the
    * recordings staged. Gives back those not read, `[{name, why}]`: a file
-   * the browser types as neither audio nor video is no recording, and an
+   * the browser types as neither audio nor video is no recording (nor is
+   * any file where recordings are not taken), and an
    * annotation file that cannot be read says why by its own error.
    */
   const readFiles = async (fileList) => {
     const { eafs, media: rest } = partitionPicked(fileList);
-    const isRecording = (f) => /^(audio|video)\//.test(f.type ?? '');
+    const isRecording = (f) => !!readRecordings && /^(audio|video)\//.test(f.type ?? '');
     const picked = rest.filter(isRecording);
     const unread = rest.filter((f) => !isRecording(f)).map((f) => ({ name: f.name, why: null }));
     let ready = [];
     if (picked.length) {
       try {
-        ready = await readyRecordings(picked, { ...prepareOptions, onConvert: setDecoding });
+        ready = await readRecordings(picked, { onConvert: setDecoding });
       } finally {
         setDecoding(null);
       }

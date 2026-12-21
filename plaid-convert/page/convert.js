@@ -1,6 +1,11 @@
 // The converter's page on the docs site (convert.html): files dropped or
 // chosen, read as the format their names say, the import's choices as
-// `describe` gives them, then one conversion and its download. The browser
+// `describe` gives them, then one conversion and its download. For ELAN,
+// TextGrid and subtitles the tiers are set on Plaid IGT's own screen
+// (screen/convert-screen.js, built from plaid-igt/src/convertPage/), which
+// holds the output format, Convert and the download in its card, and the
+// conversion takes the screen's settings as its choices "roles" and
+// "fieldNames", as the command line takes them. The browser
 // build of the package sits in lib/ beside this file, copied there by
 // `bb docs`, and is all loaded with the page: after that the page fetches
 // and sends nothing, and works with the network cut. It keeps nothing
@@ -43,11 +48,21 @@ addEventListener('hashchange', showTab);
 showTab();
 
 let lib;
+let screen;
 try {
-  lib = await import('./lib/plaid-convert.js');
+  [lib, screen] = await Promise.all([
+    import('./lib/plaid-convert.js'),
+    import('./screen/convert-screen.js'),
+  ]);
 } catch {
+  lib = null;
   $('unavailable').hidden = false;
 }
+
+// The formats whose tiers are set on the screen, and the choices it makes,
+// which the page's own form does not show for them.
+const ON_SCREEN = new Set(['eaf', 'textgrid', 'srt', 'vtt']);
+const SCREEN_CHOICES = new Set(['roles', 'fieldNames']);
 
 const fixed = ['localhost', '127.0.0.1'].includes(location.hostname)
   ? new URLSearchParams(location.search).get('now')
@@ -76,6 +91,9 @@ const call = (op, files, options) => {
     : lib.convert(files, { ...options, ...fixedIds, ...(fixed ? { now: fixed } : {}) });
 };
 
+/** The choices a conversion takes: the form's, and the screen's while it is up. */
+const choicesGiven = () => (unmountScreen ? { ...answers, ...onScreen.choices } : answers);
+
 // What the page holds: the files, the format they are read as, the answers
 // the person changed (the rest are the package's suggestions), and the last
 // description. `run` numbers each call, so an answer that comes after the
@@ -86,6 +104,10 @@ let answers = {};
 let described = null;
 let run = 0;
 let urls = [];
+// The screen while it is up: its unmount, and what it last said, whether
+// every tier is set and the choices that give its settings.
+let unmountScreen = null;
+let onScreen = { ready: false, choices: {} };
 
 const showError = (e) => {
   $('error-text').textContent = e ? (e.message ?? String(e)) : '';
@@ -106,8 +128,51 @@ const formatsFor = (chosen) =>
     chosen.some((file) => f.extensions.some((x) => file.name.toLowerCase().endsWith(x))),
   );
 
+/** Convert, off while a conversion runs or the screen has tiers to set. */
+const runnable = () => {
+  $('run').disabled =
+    $('run').classList.contains('working') || (!!unmountScreen && !onScreen.ready);
+};
+
+/**
+ * The screen's settings: a result for other settings is cleared, and once
+ * every tier is set the files are described again with them, for the
+ * output formats they can go to (a subtitle file needs times).
+ */
+const screenSaid = (state) => {
+  const changed = JSON.stringify(state.choices) !== JSON.stringify(onScreen.choices);
+  const readyNow = state.ready && !onScreen.ready;
+  onScreen = state;
+  if (changed) clearResult();
+  runnable();
+  if (state.ready && (changed || readyNow)) describeFiles();
+};
+
+const closeScreen = () => {
+  unmountScreen?.();
+  unmountScreen = null;
+  onScreen = { ready: false, choices: {} };
+  $('screen').hidden = true;
+  document.body.classList.remove('wide');
+  runnable();
+};
+
+const openScreen = () => {
+  $('screen').hidden = false;
+  document.body.classList.add('wide');
+  unmountScreen = screen.mountScreen($('screen'), {
+    files,
+    title: 'Convert',
+    slot: $('action'),
+    home: $('setup'),
+    onState: screenSaid,
+  });
+  runnable();
+};
+
 /** Everything after the format cleared, and any call still running dropped. */
 function reset() {
+  closeScreen();
   answers = {};
   described = null;
   run += 1;
@@ -156,7 +221,7 @@ async function describeFiles() {
   await status('Reading…');
   if (mine !== run) return;
   try {
-    const d = await call('describe', files, { from, choices: answers });
+    const d = await call('describe', files, { from, choices: choicesGiven() });
     if (mine !== run) return;
     described = d;
     showError(null);
@@ -278,13 +343,17 @@ const list = (items) => el('ul', {}, ...items.map((t) => el('li', { textContent:
 function render() {
   // The control that had the focus has it again once the form is rebuilt.
   const focused = document.activeElement?.id;
+  const screened = ON_SCREEN.has(from);
   $('choices').replaceChildren(
     ...Object.entries(described.choices)
+      .filter(([id]) => !(screened && SCREEN_CHOICES.has(id)))
       .map(([id, c]) => control(id, c))
       .filter(Boolean),
   );
+  // The screen says what is left to set on its tiers.
+  const problems = screened ? [] : described.problems;
   $('said').replaceChildren(
-    ...(described.problems.length ? [list(described.problems)] : []),
+    ...(problems.length ? [list(problems)] : []),
     ...(described.notes.length ? [list(described.notes)] : []),
   );
   const was = $('to').value;
@@ -295,6 +364,7 @@ function render() {
   );
   $('target').hidden = !described.targets.length;
   $('go').hidden = !described.targets.length;
+  if (screened && !unmountScreen) openScreen();
   if (focused && $(focused)) $(focused).focus();
 }
 
@@ -318,7 +388,7 @@ async function convert() {
   // Painted before the work holds the thread.
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
   try {
-    const out = await call('convert', files, { from, to, choices: answers });
+    const out = await call('convert', files, { from, to, choices: choicesGiven() });
     await filled;
     if (mine !== run) return;
     showResult(out);
@@ -326,9 +396,9 @@ async function convert() {
     if (mine !== run) return;
     showError(e);
   } finally {
-    button.disabled = false;
     button.classList.remove('working');
     button.textContent = 'Convert';
+    runnable();
     settled(mine);
   }
 }

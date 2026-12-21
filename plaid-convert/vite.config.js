@@ -21,53 +21,11 @@
 // blob: URLs, which a page's Content Security Policy must allow
 // (`worker-src blob:`, see README.md). A browser bundle in Node fails with
 // "Worker is not defined", and the Node bundle needs node: modules.
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { plaidConvertDeps } from './vite.js';
+import { licenses, plaidConvertDeps } from './vite.js';
 
 const r = (p) => fileURLToPath(new URL(p, import.meta.url));
 const IGT = r('../plaid-igt/');
-
-// LICENSES.txt beside each build: Plaid's own licence, then that of each
-// package whose code reaches the build, with its notice, since a bundle is a
-// copy of them all. A package that ships no licence file has its notice in
-// notices/ (saxes), and so has the Unicode data in core's casefold.txt, which
-// the plan reader reads. A package with neither fails the build.
-const NOTICES = { saxes: 'notices/saxes.txt' };
-const licenses = () => ({
-  name: 'plaid-convert-licenses',
-  generateBundle(_, bundle) {
-    const dirs = new Set();
-    for (const chunk of Object.values(bundle)) {
-      if (chunk.type !== 'chunk') continue;
-      for (const [id, m] of Object.entries(chunk.modules)) {
-        const pkg = /^\0?(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(id);
-        if (pkg && m.renderedLength > 0) dirs.add(pkg[1]);
-      }
-    }
-    const rule = `\n\n${'-'.repeat(72)}\n\n`;
-    const own = `Plaid: plaid-convert\n\n${readFileSync(r('../LICENSE'), 'utf8').trim()}`;
-    const theirs = [...dirs].sort().map((dir) => {
-      const { name, version, license } = JSON.parse(
-        readFileSync(join(dir, 'package.json'), 'utf8'),
-      );
-      const file = NOTICES[name]
-        ? r(NOTICES[name])
-        : readdirSync(dir)
-            .filter((f) => /^(licen[cs]e|copying)/i.test(f))
-            .map((f) => join(dir, f))[0];
-      if (!file) this.error(`${name} ships no licence file: add its notice to notices/`);
-      return `${name} ${version} (${license})\n\n${readFileSync(file, 'utf8').trim()}`;
-    });
-    const unicode = `Unicode data (plaid-core/resources/casefold.txt)\n\n${readFileSync(r('notices/unicode.txt'), 'utf8').trim()}`;
-    this.emitFile({
-      type: 'asset',
-      fileName: 'LICENSES.txt',
-      source: [own, ...theirs, unicode].join(rule) + '\n',
-    });
-  },
-});
 
 // The unminified Node build marks each module with a comment naming its
 // path from the build's folder, which differs from one checkout to another
@@ -83,7 +41,14 @@ const noBuildPaths = () => ({
 const shared = {
   root: r('.'),
   logLevel: 'warn',
-  plugins: [plaidConvertDeps(IGT), licenses(), noBuildPaths()],
+  plugins: [
+    plaidConvertDeps(IGT),
+    // The plan reader reads core's casefold.txt.
+    licenses('Plaid: plaid-convert', [
+      ['Unicode data (plaid-core/resources/casefold.txt)', 'notices/unicode.txt'],
+    ]),
+    noBuildPaths(),
+  ],
 };
 
 const node = {

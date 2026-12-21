@@ -11,7 +11,7 @@ import { t } from '@ui/lib/i18n.js';
 import { BECOMES, KIND, NAMED } from '@/import/elan/settings';
 import { BY } from '@/import/elan/tableTurn';
 import { namedFiles, rowLine } from '@/import/elan/counts';
-import { SetByAssistant } from './ElanAssistant.jsx';
+import { SetByAssistant } from './SetByAssistant.jsx';
 import { BECOMES_GROUPS, becomesLabel } from './becomesLabels.js';
 import { fromWordsSentence, joinedSentence, notImportedSentence } from './importSentences.js';
 

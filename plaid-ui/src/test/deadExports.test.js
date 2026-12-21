@@ -298,14 +298,21 @@ const packageEntries = () => {
 // plaid-convert/vite.config.js makes from these, and each is named there as
 // r('tool/<file>'). The server entry, tool/server.js, is not built, and its
 // names are held to the census one by one (TEST_ONLY_EXEMPT).
-const convertEntries = () => {
-  const config = path.join(repo, 'plaid-convert/vite.config.js');
-  if (!fs.existsSync(config)) return [];
-  const src = fs.readFileSync(config, 'utf8');
-  return [...src.matchAll(/\br\('(tool\/[^']+\.js)'\)/g)]
-    .map((m) => resolveFile(path.posix.join('plaid-convert', m[1])))
-    .filter(Boolean);
-};
+// The ELAN screen of the converter's page is built the same way, by
+// plaid-igt/vite.convert-page.config.js from r('src/convertPage/<file>'),
+// and the page's own script imports the built file.
+const convertEntries = () =>
+  [
+    ['plaid-convert', 'vite.config.js', /\br\('(tool\/[^']+\.js)'\)/g],
+    ['plaid-igt', 'vite.convert-page.config.js', /\br\('(src\/convertPage\/[^'*]+\.jsx?)'\)/g],
+  ].flatMap(([dir, name, entry]) => {
+    const config = path.join(repo, dir, name);
+    if (!fs.existsSync(config)) return [];
+    const src = fs.readFileSync(config, 'utf8');
+    return [...src.matchAll(entry)]
+      .map((m) => resolveFile(path.posix.join(dir, m[1])))
+      .filter(Boolean);
+  });
 
 const ENTRY_POINTS = new Set([...viteEntries(), ...packageEntries(), ...convertEntries()]);
 

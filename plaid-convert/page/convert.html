@@ -18,6 +18,7 @@
     <title>Plaid Converter</title>
     <link rel="icon" type="image/svg+xml" href="plaid.svg" />
     <link rel="stylesheet" href="convert/convert.css" />
+    <link rel="stylesheet" href="convert/screen/convert-screen.css" />
     <!--
       Both faces load with the page, so a letter outside Latin-1 drawn later
       (a file or tier name) fetches nothing.
@@ -74,12 +75,19 @@
             <p class="format" id="format-about" hidden></p>
             <div id="choices"></div>
             <div id="said"></div>
-            <div class="field" id="target" hidden>
-              <label for="to">Convert to</label>
-              <select id="to"></select>
+            <!--
+              ELAN, TextGrid and subtitles: the app's screen, which takes
+              #action into its card while it is up.
+            -->
+            <div id="screen" hidden></div>
+            <div id="action" class="page-slot">
+              <div class="field" id="target" hidden>
+                <label for="to">Convert to</label>
+                <select id="to"></select>
+              </div>
+              <p id="go" hidden><button type="button" id="run">Convert</button></p>
+              <section id="result" class="result" hidden></section>
             </div>
-            <p id="go" hidden><button type="button" id="run">Convert</button></p>
-            <section id="result" class="result" hidden></section>
           </section>
 
           <p id="status" class="status" role="status"></p>
