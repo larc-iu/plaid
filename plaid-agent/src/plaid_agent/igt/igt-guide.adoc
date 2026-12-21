@@ -2213,6 +2213,7 @@ A value not inside any sentence, word or morpheme of the level its setting needs
 A field setting has a box for the field's name. It starts as the tier's name, without its speaker, and suggests the project's fields. Tiers with the same field name are one field. A name is assigned on **Enter** or when the box loses the focus, without the spaces around it, and a box left empty goes back to the tier's name.
 A tier assigned to **Sentences** some of whose sentences are rebuilt from their words has the box too, for the sentence field their typed lines are kept in, the tier's name until another is typed.
 A sentence whose annotation is blank and whose words are set takes its text from its words, and the line is kept as a field.
+A morpheme with a value imported on it, such as a gloss, is always a morpheme: one of marks alone, such as `=`, keeps them as its form, and a word's only morpheme is not dropped as the same as its word.
 
 With a tier set to **Glosses**, **Create vocabulary** is ticked, with the number of entries it makes, and the import links each morpheme with a form and a gloss to an entry. Without one, the box is off and says so.
 A morpheme whose form is one mark in angle brackets, such as `<p:>`, makes no entry.

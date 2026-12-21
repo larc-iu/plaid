@@ -378,6 +378,73 @@ it('H6 compares a sole morpheme with its word as written', () => {
   expect(build(one('cat', 'cat'), set).of('m1').why).toBe('sameAsWord');
 });
 
+it('H6 keeps a morpheme of marks alone with a value on it, its marks its form', () => {
+  const tiers = (morphs, glosses) => [
+    { id: 'S', anns: [['s1', 'kaa= =', 0, 1000]] },
+    {
+      id: 'W',
+      type: 'subdiv',
+      parent: 'S',
+      anns: [
+        ['w1', 'kaa=', 's1'],
+        ['w2', '=', 's1', 'w1'],
+      ],
+    },
+    {
+      id: 'M',
+      type: 'subdiv',
+      parent: 'W',
+      anns: morphs.map(([id, v, w, prev]) => [id, v, w, prev]),
+    },
+    {
+      id: 'G',
+      type: 'assoc',
+      parent: 'M',
+      anns: glosses.map(([id, v, m]) => [id, v, m]),
+    },
+  ];
+  const morphs = [
+    ['m1', 'kaa', 'w1'],
+    ['m2', '=', 'w1', 'm1'],
+    ['m3', '=', 'w2'],
+  ];
+  const set = { S: B.SENTENCES, W: B.WORDS, M: B.MORPHEMES, G: B.GLOSSES };
+  const glossed = build(
+    tiers(morphs, [
+      ['g1', 'eat', 'm1'],
+      ['g2', '3SG', 'm2'],
+      ['g3', 'Q', 'm3'],
+    ]),
+    set,
+  );
+  const forms = (r) => r.doc.words.map((w) => w.morphemes.map((m) => [m.form, m.morphType]));
+  // Each "=" with a gloss: a morpheme whose form is "=", no type read from it,
+  // and the sole "=" of the word "=" is not the word again.
+  expect(forms(glossed)).toEqual([
+    [
+      ['kaa', null],
+      ['=', null],
+    ],
+    [['=', null]],
+  ]);
+  expect(glossed.doc.words[1].morphemes[0].fields).toEqual({ Gloss: 'Q' });
+  expect(['m1', 'm2', 'm3'].map((id) => glossed.of(id).to)).toEqual([
+    'morpheme',
+    'morpheme',
+    'morpheme',
+  ]);
+  // With no value on it, "=" is read as a marker as before.
+  const bare = build(tiers(morphs, [['g1', 'eat', 'm1']]), set);
+  expect(forms(bare)).toEqual([
+    [
+      ['kaa', null],
+      ['', 'enclitic'],
+    ],
+    [],
+  ]);
+  expect(bare.of('m3').why).toBe('sameAsWord');
+});
+
 it('M12 names only the speakers stored on an alignment', () => {
   const r = build([{ id: 'tx', participant: 'Ana', anns: [['s1', 'hello', null, null]] }], {
     tx: B.SENTENCES,

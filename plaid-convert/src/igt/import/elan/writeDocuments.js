@@ -314,8 +314,15 @@ function writeDocument(eaf, outcomes, settings, options, stats, schema) {
         const named = types.map((o) => String(o.value).trim()).join(' ');
         const raw = String(m.value ?? '').trim();
         const typed = named ? readAffixMarkers(named, raw) : null;
-        const { form, morphType } = typed?.morphType ? typed : readMorphForm(raw);
-        const markedType = morphType ? null : markedTypeOf(raw);
+        const read = typed?.morphType ? typed : readMorphForm(raw);
+        // A morpheme of marks alone, such as "=", with a value on it is
+        // kept with its marks as its form, never read as a marker (the
+        // owner, 2026-12-21), its type only the one a value gives it.
+        const marks = !read.form && !!raw && mOn.length > 0;
+        const { form, morphType } = marks
+          ? { form: raw, morphType: typed?.morphType ?? null }
+          : read;
+        const markedType = morphType || marks ? null : markedTypeOf(raw);
         return {
           form: all.length === 1 && !form ? null : form,
           morphType,
