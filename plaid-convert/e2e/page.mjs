@@ -418,6 +418,10 @@ async function main() {
       const label = 'eaf to flextext, two choices changed';
       await choose('eaf');
       await answer('eaf', 'eaf');
+      // The page describes the files again once the tiers are set, which
+      // draws the name's box anew: typed before, the name could be lost.
+      await tab.waitForSelector('#screen [data-building]', { state: 'detached' });
+      await idle();
       await tab.fill('#choice-name', 'Lake stories');
       await tab.press('#choice-name', 'Tab');
       await idle();
