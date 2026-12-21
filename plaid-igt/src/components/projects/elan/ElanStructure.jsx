@@ -35,7 +35,7 @@ const sentenceOf = (file, byId, sentences, id, tierId) => {
       const [b, e] = [a.beginMs, a.endMs];
       const timed = (s) => s.begin != null && s.end != null;
       const meets = sentences.findIndex(
-        (s) => timed(s) && (b === e ? b >= s.begin && b <= s.end : b < s.end && e > s.begin),
+        (s) => timed(s) && (b === e ? b > s.begin && b <= s.end : b < s.end && e > s.begin),
       );
       if (meets >= 0) return meets;
       let before = 0;
