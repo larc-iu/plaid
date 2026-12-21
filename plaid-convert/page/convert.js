@@ -535,6 +535,11 @@ if (lib) {
     showAbout();
     if (from) describeFiles();
   });
+  // What was set on the files is kept nowhere, so a reload or leaving the
+  // page with files chosen asks first.
+  addEventListener('beforeunload', (e) => {
+    if (files.length) e.preventDefault();
+  });
   // Another output format: the result shown was for the last one.
   $('to').addEventListener('change', clearResult);
   $('run').addEventListener('click', convert);

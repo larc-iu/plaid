@@ -691,6 +691,25 @@ async function main() {
     await refusal('a file no format reads, read as ELAN', 'unknown', 'eaf', 'eaf');
     await refusal('running prose in a .txt', 'prose', 'lexicon', null);
 
+    // With files chosen, leaving or reloading the page asks first, since
+    // what was set on them is kept nowhere (RP44 M1).
+    {
+      const label = 'leaving with files chosen';
+      const asks = () =>
+        tab.evaluate(() => {
+          const e = new Event('beforeunload', { cancelable: true });
+          dispatchEvent(e);
+          return e.defaultPrevented;
+        });
+      await choose('eaf');
+      if (!(await asks())) fail(label, 'the page does not ask');
+      await tab.setInputFiles('#files', []);
+      if (await asks()) fail(label, 'the page asks with no files chosen');
+      console.log(
+        `${label}: ${failures.some((f) => f.startsWith(label)) ? 'WRONG' : 'asks first'}`,
+      );
+    }
+
     // The downloads are blob: URLs the page made, which leave nothing.
     const after = requests.slice(loaded).filter((u) => !u.startsWith('blob:'));
     for (const u of after) fail('after the load', `a request: ${u}`);
