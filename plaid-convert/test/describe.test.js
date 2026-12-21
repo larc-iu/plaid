@@ -562,6 +562,45 @@ group('a changed answer does what the screen does with it', () => {
     ).rejects.toThrow(/there is no "gloss in gloss"/);
   });
 
+  it('eaf: the file describe printed converts once a named speaker’s only tier is left out (MEDIUM-2)', async () => {
+    const ann = (id, slot1, slot2, value) =>
+      `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="${slot1}" TIME_SLOT_REF2="${slot2}"><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+    const files = [
+      {
+        name: 's.eaf',
+        bytes: strToU8(`<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT AUTHOR="t" DATE="2026-01-01T00:00:00Z" VERSION="2.8" FORMAT="2.8">
+<HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER><TIME_SLOT TIME_SLOT_ID="t1" TIME_VALUE="0"/><TIME_SLOT TIME_SLOT_ID="t2" TIME_VALUE="1000"/><TIME_SLOT TIME_SLOT_ID="t3" TIME_VALUE="2000"/></TIME_ORDER>
+<TIER TIER_ID="tx@Ana" LINGUISTIC_TYPE_REF="utt">${ann('a1', 't1', 't2', 'ko')}</TIER>
+<TIER TIER_ID="tx@Ben" LINGUISTIC_TYPE_REF="utt">${ann('b1', 't2', 't3', 'lo')}</TIER>
+<TIER TIER_ID="note" LINGUISTIC_TYPE_REF="utt">${ann('n1', 't1', 't3', 'mira')}</TIER>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
+</ANNOTATION_DOCUMENT>`),
+      },
+    ];
+    const first = await describe(files, {
+      from: 'eaf',
+      choices: { roles: { value: { 'tx@': BECOMES.SENTENCES, note: BECOMES.ON_SENTENCE } } },
+    });
+    expect(first.choices.speakers.value).toMatchObject({ Ana: 'Ana', Ben: 'Ben' });
+    const roles = { 'tx@': BECOMES.OUT, note: BECOMES.SENTENCES };
+    const done = await convert(files, {
+      from: 'eaf',
+      to: 'flextext',
+      choices: changed(first, { roles }),
+    });
+    expect(textOf(done)).toContain('mira');
+    // A new name typed for a speaker no longer there is still refused.
+    await expect(
+      convert(files, {
+        from: 'eaf',
+        to: 'flextext',
+        choices: changed(first, { roles, speakers: { Ana: 'Ana López' } }),
+      }),
+    ).rejects.toThrow(/there is no "Ana"/);
+  });
+
   it('eaf: a bare tier name two tiers share is refused naming both (H-CLI-7)', async () => {
     const file = (name, ftParent) => ({
       name,
