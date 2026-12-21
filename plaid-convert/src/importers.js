@@ -54,14 +54,15 @@ import {
 import {
   BECOMES,
   KIND,
-  carriesSpeaker,
+  RENAMES,
   defaultField,
   keyGroups,
+  speakerChoices,
   speakerItemKey,
-  tierSpeakers,
   tierSummary,
   twiceOnce,
   withPresets,
+  withRename,
   withSpeaker,
 } from './igt/import/elan/settings.js';
 import { countsOf, filesWithoutSentences } from './igt/import/elan/counts.js';
@@ -562,28 +563,36 @@ function reviewElan(source, answers, { mint }) {
         .map(({ key }) => [key, settings.get(key).field || defaultField(files, key)]),
     ),
   );
-  // Each tier's speaker, one item a tier as the files name it, where its
-  // setting gives a speaker a meaning (carriesSpeaker): the files' own rule
-  // until given, a blank one none. A tier's id alone is taken where one
-  // item has it.
-  const now = tierSpeakers(files, settings);
-  const voiced = summary
-    .filter((n) => carriesSpeaker(settings.get(n.key)))
-    .flatMap((n) => n.ids.map((id) => ({ key: speakerItemKey(n.key, id), tier: n.key, id })));
+  // The speakers, where a tier's setting gives a speaker a meaning
+  // (speakerChoices): each speaker of the files' own rule by its name, its
+  // value the name it is imported under, a rename in every file, blank for
+  // the files' own. Then each tier with no speaker of its own, "<tier> in
+  // <path>" (its path alone where nothing else has that name), its value the
+  // speaker given to it, blank for none.
+  const voices = speakerChoices(files, settings);
+  const bareItem = (key) => speakerItemKey(key, summary.find((n) => n.key === key).name);
+  const valueOf = ({ names, bare }) => ({
+    ...names,
+    ...Object.fromEntries(Object.entries(bare).map(([k, v]) => [bareItem(k), v])),
+  });
   const speakers = answers.take('speakers', {
     type: 'each',
-    label: message('Each tier’s speaker, by tier'),
-    items: voiced.map(({ key, id }) => ({
-      key,
-      label: key,
-      ...(voiced.filter((v) => v.id === id).length === 1 && id !== key ? { also: [id] } : {}),
-    })),
-    value: Object.fromEntries(voiced.map(({ key, tier, id }) => [key, now.get(tier)[id]])),
+    label: message('Each speaker’s name, and the speaker of each tier with none'),
+    items: [
+      ...Object.keys(voices.names).map((from) => ({ key: from, label: from })),
+      ...Object.keys(voices.bare).map((key) => ({ key: bareItem(key), label: key, also: [key] })),
+    ],
+    value: valueOf(voices),
   });
-  for (const { key, tier, id } of voiced) {
-    if (speakers[key].normalize('NFC').trim() !== now.get(tier)[id])
-      settings.set(tier, withSpeaker(settings.get(tier), id, speakers[key]));
-  }
+  const renamed = Object.keys(voices.names).reduce(
+    (m, from) => withRename(m, from, speakers[from]),
+    new Map(),
+  );
+  if (renamed.has(RENAMES)) settings.set(RENAMES, renamed.get(RENAMES));
+  for (const key of Object.keys(voices.bare))
+    settings.set(key, withSpeaker(settings.get(key), speakers[bareItem(key)]));
+  // As applied: an emptied name is the files' own again.
+  answers.settle('speakers', valueOf(speakerChoices(files, settings)));
   const open = items.filter(({ key }) => !settings.has(key)).map(({ key }) => key);
   if (open.length) {
     problems.push(

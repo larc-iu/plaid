@@ -7,13 +7,17 @@ import { ROLES } from '@larc-iu/plaid-client';
 // each tier line shows its speaker in a box. Ana's and Ben's turns overlap,
 // and a word tier with no "@", no PARTICIPANT and no link has no speaker,
 // so its word lands in Ben's shorter turn (the reviewer's M1). Given the
-// speaker Ana, the word goes on Ana's sentence, and Ana renamed shows in the
-// card's speakers at once. After Import the stored turns carry the names and
-// Ana's sentence holds the word. The project is deleted afterwards.
+// speaker Ana, the word goes on Ana's sentence. Ana renamed on one tier is
+// renamed on every tier line at once (the owner, 2026-12-21), the words
+// given Ana with her, and her translation ft@Ana, placed by its times,
+// stays on her sentence (the review's MEDIUM-1). After Import the stored
+// turns carry the names, Ana's sentence holds the word and the
+// translation. The project is deleted afterwards.
 //
-// ELAN_SPEAKER_SHOTS=<dir> also writes the screenshots of the speaker on a
-// two-tier subtitle file and a twelve-tier file of two speakers, at 1280
-// and 1000 wide, and of a speaker's box open.
+// ELAN_SPEAKER_SHOTS=<dir> also writes a screenshot of the rename on every
+// tier line, the screenshots of the speaker on a two-tier subtitle file
+// and a twelve-tier file of two speakers, at 1280 and 1000 wide, and of a
+// speaker's box open.
 
 const SHOTS = process.env.ELAN_SPEAKER_SHOTS || null;
 
@@ -27,6 +31,7 @@ const TURNS = Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
 <TIME_ORDER>${slots([0, 4000, 1000, 2000, 1200, 1800])}</TIME_ORDER>
 <TIER TIER_ID="tx@Ana" LINGUISTIC_TYPE_REF="utt">${aligned('a1', 1, 2, 'uno dos')}</TIER>
 <TIER TIER_ID="tx@Ben" LINGUISTIC_TYPE_REF="utt">${aligned('b1', 3, 4, 'tres')}</TIER>
+<TIER TIER_ID="ft@Ana" LINGUISTIC_TYPE_REF="utt">${aligned('f1', 5, 6, 'two')}</TIER>
 <TIER TIER_ID="words" LINGUISTIC_TYPE_REF="utt">${aligned('w1', 5, 6, 'dos')}</TIER>
 <LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="utt" TIME_ALIGNABLE="true"/>
 </ANNOTATION_DOCUMENT>`);
@@ -51,7 +56,7 @@ const setSpeaker = async (page, tier, value) => {
 };
 const card = (page) => page.locator('section[aria-labelledby="import-card"]');
 
-test('a speaker typed for a tier places its words on that speaker’s sentences and is stored', async ({
+test('a speaker typed for a tier places its words on that speaker’s sentences, a rename shows on every tier, and both are stored', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -64,6 +69,7 @@ test('a speaker typed for a tier places its words on that speaker’s sentences 
   await page.getByRole('button', { name: 'Next', exact: true }).click();
   await becomes(page, 'tx@').selectOption('sentences');
   await becomes(page, 'words').selectOption('words');
+  await becomes(page, 'ft@').selectOption('onSentence');
 
   // Each tier line its own speaker, the file's, none for words.
   await expect(shown(page, 'tx@Ana')).toHaveAccessibleName('Speaker of tx@Ana: Ana');
@@ -83,12 +89,21 @@ test('a speaker typed for a tier places its words on that speaker’s sentences 
   await setSpeaker(page, 'words', 'Ana');
   await expect(preview).not.toContainText('dos');
   await expect(preview).toContainText('tres');
+  await expect(preview).not.toContainText('two');
+  // Renamed on one tier: on every tier line of Ana's at once, the words
+  // given Ana with her, Ben's as he was.
   await setSpeaker(page, 'tx@Ana', 'Ana López');
   await expect(card(page)).toContainText('speakers: Ana López, Ben');
-  await expect(shown(page, 'tx@Ana')).toHaveText('Ana López');
-  // The word's speaker must match the renamed sentences' to stay on them.
-  await setSpeaker(page, 'words', 'Ana López');
+  for (const tier of ['tx@Ana', 'ft@Ana', 'words'])
+    await expect(shown(page, tier)).toHaveText('Ana López');
+  await expect(shown(page, 'tx@Ben')).toHaveText('Ben');
+  // Ben's turn still has neither the word nor Ana's translation.
+  await expect(preview).toContainText('tres');
   await expect(preview).not.toContainText('dos');
+  await expect(preview).not.toContainText('two');
+  await page.getByRole('button', { name: 'Show previous sentence', exact: true }).click();
+  await expect(preview).toContainText('two');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/rename-every-tier-1280.png`, fullPage: true });
 
   await importAll(page, 1);
   const client = makeClient();
@@ -111,6 +126,14 @@ test('a speaker typed for a tier places its words on that speaker’s sentences 
     .tokens.map((t) => chars.slice(t.begin, t.end).join(''));
   expect(words).toContain('tres');
   expect(words.filter((w) => w === 'dos')).toHaveLength(1);
+  // Ana's translation is on Ana López's sentence.
+  const sentences = layer.tokenLayers.find((l) => roleOf(l) === ROLES.SENTENCE);
+  const ft = sentences.spanLayers.find((l) => l.name === 'ft');
+  const said = ft.spans.map((sp) => {
+    const tok = sentences.tokens.find((t) => t.id === sp.tokens[0]);
+    return [chars.slice(tok.begin, tok.end).join('').trim(), sp.value];
+  });
+  expect(said).toEqual([['uno dos', 'two']]);
 });
 
 // A tier pattern of one speaker: tx, wd, mb, ge, ps and ft, each "@" the

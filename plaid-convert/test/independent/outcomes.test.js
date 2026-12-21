@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { readEaf } from '../../src/igt/import/elan/readEaf.js';
 import { readTextGrid } from '../../src/igt/import/elan/readTextGrid.js';
 import { outcomesOf } from '../../src/igt/import/elan/outcomes.js';
-import { BECOMES as B } from '../../src/igt/import/elan/settings.js';
-import { expectOutcomes, FIELD_LIMIT } from './expect.js';
+import { BECOMES as B, RENAMES } from '../../src/igt/import/elan/settings.js';
+import { expectOutcomes, FIELD_LIMIT, tierNameOf } from './expect.js';
 import { checkFile } from './check.js';
 import { REALDATA, corpora, naturalSettings } from './naturalSettings.js';
 
@@ -67,6 +67,54 @@ describe.skipIf(!existsSync(REALDATA))('the independent checker over the real co
         say('doubled', r.doubled);
         say('unknown', r.unknown);
         say('malformed', r.malformed);
+      }
+    }
+    expect(compared).toBeGreaterThan(0);
+    expect(Object.fromEntries(kinds)).toEqual({});
+  }, 3_600_000);
+});
+
+// The same over a sample of every corpus with every speaker renamed, every
+// second one to the name of the one before it, so two speakers become one
+// (the owner, 2026-12-21: a speaker edit renames that speaker on every tier).
+describe.skipIf(!existsSync(REALDATA))('the independent checker with speakers renamed', () => {
+  it('finds every annotation where the rules put it', () => {
+    const kinds = new Map();
+    let compared = 0;
+    for (const corpus of corpora()) {
+      const files = corpus.files.slice(0, 3).map(read).filter(Boolean);
+      if (!files.length) continue;
+      const settings = naturalSettings(corpus.id, files);
+      const speakers = [...new Set(files.flatMap((f) => f.tiers.map((t) => tierNameOf(t).speaker)))]
+        .filter(Boolean)
+        .sort();
+      const renames = Object.fromEntries(
+        speakers.map((sp, i) => [sp, `${speakers[i - (i % 2)]} renamed`]),
+      );
+      const ours = new Map(
+        [...settings].map(([name, s]) => [name, { ...s, becomes: OURS[s.becomes] ?? s.becomes }]),
+      ).set(RENAMES, renames);
+      for (const file of files) {
+        const expected = expectOutcomes(file, settings, { glossField: 'Gloss', renames });
+        const theirs = outcomesOf([file], ours, { glossField: 'Gloss' });
+        const r = checkFile(file, theirs, expected);
+        compared += r.compared;
+        // And each annotation's speaker, as renamed.
+        const spoken = new Map(expected.map((o) => [`${o.tier}\u0000${o.ann}`, o.speaker]));
+        r.speakers = theirs.filter((o) => spoken.get(`${o.tier}\u0000${o.ann}`) !== o.speaker);
+        for (const what of [
+          'differences',
+          'missing',
+          'doubled',
+          'unknown',
+          'malformed',
+          'speakers',
+        ]) {
+          for (const d of r[what]) {
+            const k = `${corpus.id} | ${d.name ?? d.tier} | ${what}`;
+            kinds.set(k, (kinds.get(k) ?? 0) + 1);
+          }
+        }
       }
     }
     expect(compared).toBeGreaterThan(0);

@@ -142,8 +142,8 @@ export function settingOf(settings, name) {
   if (settings instanceof Map) s = settings.get(name);
   else if (settings && Object.prototype.hasOwnProperty.call(settings, name)) s = settings[name];
   if (s == null) return null;
-  if (typeof s === 'string') return { becomes: s, field: null };
-  return { becomes: s.becomes ?? null, field: s.field ?? null };
+  if (typeof s === 'string') return { becomes: s, field: null, speaker: '' };
+  return { becomes: s.becomes ?? null, field: s.field ?? null, speaker: s.speaker ?? '' };
 }
 
 /**
@@ -154,7 +154,9 @@ export function settingOf(settings, name) {
  * sits on. `undecided` is null, or a short description and then `to`,
  * `unit` and `why` are all null.
  *
- * options: {fieldLimit = 10240, glossField = 'Gloss'}
+ * options: {fieldLimit = 10240, glossField = 'Gloss', renames = {}}, `renames`
+ * the speakers' new names by the files' names (the owner, 2026-12-21: a
+ * speaker edit renames that speaker on every tier).
  */
 export function expectOutcomes(file, settings, options = {}) {
   const limit = options.fieldLimit ?? FIELD_LIMIT;
@@ -171,13 +173,21 @@ export function expectOutcomes(file, settings, options = {}) {
     }
     let field = s?.field ?? name;
     if (becomes === BECOMES.GLOSSES) field = glossField;
-    return { tier, name, key, speaker, becomes, field };
+    return { tier, name, key, speaker, becomes, field, given: String(s?.speaker ?? '').trim() };
   });
   // The speaker of sentences from tiers with none (same rulings): where
   // two or more tiers set to Sentences in the file have no speaker, each
   // one's sentences take the tier's own name as their speaker.
   const noSpeaker = tiers.filter((t) => t.becomes === BECOMES.SENTENCES && t.speaker === '');
   if (noSpeaker.length >= 2) for (const t of noSpeaker) t.speaker = t.tier.id;
+  // A tier still with no speaker takes the one given to its key, and then
+  // every speaker with a new name has it.
+  const renames = options.renames ?? {};
+  for (const t of tiers) {
+    if (t.speaker === '') t.speaker = t.given;
+    if (t.speaker && Object.prototype.hasOwnProperty.call(renames, t.speaker))
+      t.speaker = renames[t.speaker];
+  }
 
   const tierOf = new Map(); // annotation object -> tier entry
   const byId = new Map(); // annotation id -> annotation, the first of an id

@@ -6,7 +6,7 @@ import { readEaf } from './readEaf.js';
 import { readTextGrid } from './readTextGrid.js';
 import { buildFromOutcomes, writeDocuments } from './writeDocuments.js';
 import { outcomesOf } from './outcomes.js';
-import { BECOMES as B, withPresets, withSpeaker } from './settings.js';
+import { BECOMES as B, withPresets, withRename } from './settings.js';
 import { matchMediaFiles } from './buildDocuments.js';
 import { ELAN_FIELD_NAMES_PROPERTY } from '../../domain/elanFieldNames.js';
 import { METADATA_STRING_LENGTH } from '../coreLimits.js';
@@ -416,7 +416,7 @@ describe('the recordings of a file', () => {
       ['lopez.wav', ''],
     ]);
     // Ana given the name López: her recording is no longer hers by name.
-    const renamed = new Map([['tx@', withSpeaker({ becomes: B.SENTENCES }, 'tx@Ana', 'Lopez')]]);
+    const renamed = withRename(plain, 'Ana', 'Lopez');
     expect(speakersOfTracks(renamed)).toEqual([
       ['ana.wav', ''],
       ['lopez.wav', 'Lopez'],

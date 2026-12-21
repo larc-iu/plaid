@@ -27,6 +27,7 @@ import {
   KIND,
   baseOf,
   carriesSpeaker,
+  fileSpeakersOf,
   speakersOf,
   tierKey,
   tierKeys,
@@ -139,8 +140,8 @@ const treeOf = (file, hidden = () => false) => {
  * @param busy  whether the counts are behind the settings
  * @param labels  each tier's label, by key (tierLabels.js)
  * @param closed  the settings closed to each tier, by key (closedChoices)
- * @param onSpeaker  `(key, id, speaker)`, a person's speaker for the tier
- *   `id` of the tier `key` (useElanImport setSpeaker)
+ * @param onSpeaker  `(file, tier, speaker)`, a person's speaker for a tier
+ *   of the file shown (useElanImport setSpeaker)
  * @param missing  a line under the header saying the value Show one points
  *   at is in no sentence drawn, or null
  */
@@ -203,20 +204,20 @@ export const ElanDrawing = ({
   const first = new Set();
   const names = useMemo(() => [...files.map((f) => f.fileName)].sort(byCodePoint), [files]);
   const rtl = startsRightToLeft(sentences?.[index]?.value);
-  // Each tier's speaker in the file shown (speakersOf), and the box for it
-  // where its setting gives a speaker a meaning: as typed where a person
-  // set one, so a space typed stays.
+  // Each tier's speaker in the file shown (speakersOf) and the files' own
+  // (fileSpeakersOf), and the box for it where its setting gives a speaker
+  // a meaning.
   const speakers = useMemo(() => (file ? speakersOf(file, settings) : new Map()), [file, settings]);
+  const own = useMemo(() => (file ? fileSpeakersOf(file, settings) : new Map()), [file, settings]);
   const speakerBox = (tier, s) => {
     if (!carriesSpeaker(s) || !onSpeaker) return null;
-    const id = String(tier.id ?? '').normalize('NFC');
-    const typed = s.speakers && Object.hasOwn(s.speakers, id) ? s.speakers[id] : null;
     return (
       <SpeakerBox
         tier={tier.id}
-        speaker={typed ?? speakers.get(tier) ?? ''}
+        speaker={speakers.get(tier) ?? ''}
+        own={own.get(tier) ?? ''}
         disabled={disabled}
-        onSpeaker={(_, v) => onSpeaker(tierKey(file, tier), tier.id, v)}
+        onSpeaker={(_, v) => onSpeaker(file, tier, v)}
       />
     );
   };

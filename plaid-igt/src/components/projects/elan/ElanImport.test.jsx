@@ -1361,6 +1361,9 @@ describe('a tier’s speaker on the screen', () => {
     await click(speakerButton('words'));
     expect(speakerBox('words').placeholder).toBe('Speaker');
     expect(document.activeElement).toBe(speakerBox('words'));
+    // A speaker of the file's: its name shows in the box while empty.
+    await click(speakerButton('tx@Ana'));
+    expect(speakerBox('tx@Ana').placeholder).toBe('Ana');
     // Unassigned, then a document field, then left out: no box.
     expect(speakerButton('meta')).toBeNull();
     await onSelect(becomes('meta'), 'onDocument');
@@ -1389,10 +1392,44 @@ describe('a tier’s speaker on the screen', () => {
     await enter(speakerBox('tx@Ana'));
     await wait(() => card().includes('speakers: Ana López, Ben'));
     expect(speakerOf('tx@Ana')).toBe('Ana López');
-    // The setting is now the person's, and its speakers stay when it changes.
+    // The words given Ana are renamed with her, and stay on her sentence.
+    expect(speakerOf('words')).toBe('Ana López');
+    await wait(() => !preview().textContent.includes('dos'));
+    // The setting is now the person's, and its speaker stays when it changes.
     await onSelect(becomes('words'), 'onSentence');
     await onSelect(becomes('words'), 'words');
-    expect(speakerOf('words')).toBe('Ana');
+    expect(speakerOf('words')).toBe('Ana López');
+    // Emptied, Ana's box puts the file's name back, on every line.
+    await setSpeaker('tx@Ana', '');
+    await wait(() => card().includes('speakers: Ana, Ben'));
+    expect([speakerOf('tx@Ana'), speakerOf('words')]).toEqual(['Ana', 'Ana']);
+  });
+
+  it('renames a speaker on every tier line at once, and the speaker’s timed values stay on its sentences (the review’s repro)', async () => {
+    // tx@Ana 0 to 4000, tx@Ben 1000 to 2000, ft@Ana 1200 to 1800, unlinked.
+    const repro = turns()
+      .replace(
+        '<TIER TIER_ID="words" LINGUISTIC_TYPE_REF="utt">',
+        '<TIER TIER_ID="ft@Ana" LINGUISTIC_TYPE_REF="utt"><ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="f1" TIME_SLOT_REF1="t5" TIME_SLOT_REF2="t6"><ANNOTATION_VALUE>two</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION></TIER>\n<TIER TIER_ID="words" LINGUISTIC_TYPE_REF="utt">',
+      )
+      .replace(/<TIER TIER_ID="words"[\s\S]*?<\/TIER>\n/, '');
+    await open([new File([repro], 't.eaf')], {
+      pick: { 'tx@': 'sentences', 'ft@': 'onSentence', meta: 'out' },
+    });
+    await wait(() => !!speakerButton('ft@Ana'));
+    await wait(() => preview().textContent.includes('two'));
+    await setSpeaker('tx@Ana', 'Ana López');
+    await wait(() => speakerOf('ft@Ana') === 'Ana López');
+    expect([speakerOf('tx@Ana'), speakerOf('tx@Ben'), speakerOf('ft@Ana')]).toEqual([
+      'Ana López',
+      'Ben',
+      'Ana López',
+    ]);
+    // Ana's sentence still holds "two", and Ben's does not.
+    await wait(() => preview().textContent.includes('two'));
+    await click(view.container.querySelector('button[aria-label="Show next sentence"]'));
+    await wait(() => preview().textContent.includes('tres'));
+    expect(preview().textContent).not.toContain('two');
   });
 });
 
@@ -1427,26 +1464,30 @@ describe('a tier’s speaker and the assistant', () => {
       asks: false,
       set: {
         [idOf(data, 'tx@')]: { becomes: 'sentences' },
-        [idOf(data, 'words')]: { becomes: 'words', speakers: { words: 'Ben' } },
+        [idOf(data, 'words')]: { becomes: 'words', speaker: 'Ben' },
         [idOf(data, 'meta')]: { becomes: 'leave out' },
       },
+      rename: { Ben: 'Ben Ortiz' },
       noticed: [],
     }));
     await open([new File([turns()], 't.eaf')], { pick: {} });
     await wait(() => !!speakerButton('words'));
     const first = requests.list[0];
-    expect(first.data.tiers.find((x) => x.tier === 'tx@').speakers).toEqual({
-      'tx@Ana': 'Ana',
-      'tx@Ben': 'Ben',
-    });
-    expect(speakerOf('words')).toBe('Ben');
+    expect(first.data.speakers).toEqual([
+      { speaker: 'Ana', name: 'Ana' },
+      { speaker: 'Ben', name: 'Ben' },
+    ]);
+    expect(first.data.tiers.find((x) => x.tier === 'words').speaker).toBe('');
+    // Its rename on every line, the words given Ben renamed with him.
+    expect([speakerOf('tx@Ben'), speakerOf('words')]).toEqual(['Ben Ortiz', 'Ben Ortiz']);
     expect(text()).toContain('words: speaker Ben');
+    expect(text()).toContain('Speaker Ben renamed to Ben Ortiz');
     // A person's speaker, then the assistant asked to change it: kept.
     await setSpeaker('words', 'Ana');
     requests.answers.push((data) => ({
       say: 'Ben.',
       asks: false,
-      set: { [idOf(data, 'words')]: { becomes: 'words', speakers: { words: 'Ben' } } },
+      set: { [idOf(data, 'words')]: { becomes: 'words', speaker: 'Ben' } },
       noticed: [],
     }));
     const box = view.container.querySelector('input[aria-label="Reply"]');
@@ -1456,7 +1497,7 @@ describe('a tier’s speaker and the assistant', () => {
     expect(speakerOf('words')).toBe('Ana');
     expect(requests.list.at(-1).data.tiers.find((x) => x.tier === 'words')).toMatchObject({
       fixed: true,
-      speakers: { words: 'Ana' },
+      speaker: 'Ana',
     });
   });
 });
@@ -1491,7 +1532,7 @@ describe('a tier’s boxes', () => {
     expect(nameBox('ft').value).toBe(before);
   });
 
-  it('drops a tier’s speakers when it is left out, so none comes back with a setting (M15)', async () => {
+  it('drops a tier’s speaker when it is left out, so none comes back with a setting (M15)', async () => {
     await open([new File([turns()], 't.eaf')], { pick: TURNS });
     await wait(() => !!speakerButton('words'));
     await setSpeaker('words', 'Ana');

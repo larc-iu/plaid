@@ -28,7 +28,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { askFill, NoAnswer, useFillAssistants } from '@ui/components/assistant/fill.js';
 import { language } from '@ui/lib/i18n.js';
 import { IGT_ASSISTANT } from '../assistant/adapter.js';
-import { tierSpeakers, withPresets } from '@/import/elan/settings';
+import { speakerChoices, withPresets } from '@/import/elan/settings';
 import {
   applyTurn,
   keepNoticed,
@@ -115,7 +115,7 @@ export function useElanAssistant({
         language: language(),
         replied,
         again,
-        speakers: tierSpeakers(start.files, settings),
+        speakers: speakerChoices(start.files, settings),
       });
       if (request.tooBig) throw new NoAnswer(TOO_MANY);
       let settled = false;
@@ -162,6 +162,7 @@ export function useElanAssistant({
               say: got.say,
               asks: got.asks || s2.asks,
               set: [...got.set.filter((x) => !setKeys.has(x.key)), ...s2.set],
+              renamed: [...got.renamed, ...s2.renamed],
               kept: [...new Set([...got.kept, ...s2.kept])],
               noChoice: [...got.noChoice, ...s2.noChoice].filter(
                 (x, i, all) => !setKeys.has(x.key) && all.findIndex((y) => y.key === x.key) === i,
@@ -188,6 +189,7 @@ export function useElanAssistant({
           say: got.say,
           asks: got.asks,
           set: got.set,
+          renamed: got.renamed,
           kept: got.kept,
           noChoice: got.noChoice,
           unknown: got.unknown,

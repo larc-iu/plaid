@@ -272,12 +272,14 @@ export const SettingControl = ({
 /**
  * The speaker of one tier as the file names it (`tier`, its id): quiet
  * text, the speaker's name or "Speaker" for none, that opens a small box a
- * person can change (`onSpeaker(id, speaker)`), blank for none
- * (settings.js speakersOf). What is typed is set when the box closes, as it
- * loses the focus, or on Enter or Escape, which give the focus back to the
- * button.
+ * person can change (`onSpeaker(id, speaker)`, settings.js speakersOf).
+ * `own` is the speaker the file gives the tier, '' for none: a name typed
+ * for it renames that speaker on every tier, and the box emptied puts it
+ * back, so the box shows it while empty. What is typed is set when the box
+ * closes, as it loses the focus, or on Enter or Escape, which give the
+ * focus back to the button.
  */
-export const SpeakerBox = ({ tier, speaker, disabled, onSpeaker }) => {
+export const SpeakerBox = ({ tier, speaker, own = '', disabled, onSpeaker }) => {
   const [open, setOpen] = useState(false);
   const box = useDraft(speaker, (typed) => onSpeaker(tier, typed));
   const back = useRef(false);
@@ -314,7 +316,7 @@ export const SpeakerBox = ({ tier, speaker, disabled, onSpeaker }) => {
       <input
         data-speaker
         aria-label={label}
-        placeholder={t('Speaker')}
+        placeholder={own || t('Speaker')}
         title={label}
         autoFocus
         className="h-7 w-full min-w-0 rounded-md border bg-background ps-5 pe-1.5 text-[12.5px] text-foreground placeholder:text-muted-foreground/70"

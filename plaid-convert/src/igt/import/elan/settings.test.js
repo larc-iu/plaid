@@ -11,7 +11,12 @@ import {
   tierSummary,
   withPresets,
   carriesSpeaker,
+  fileSpeakersOf,
+  renamesOf,
+  RENAMES,
+  speakerChoices,
   speakersOf,
+  withRename,
   withSpeaker,
 } from './settings.js';
 
@@ -274,19 +279,57 @@ describe('speakersOf', () => {
     expect(of(x, two)).toEqual({ 'tx@Ana': 'Ana', ft: 'PKZ', A: 'A', B: 'B' });
   });
 
-  it('takes a speaker set for a tier by its id, trimmed, blank for none', () => {
+  it('renames a speaker of the files on every tier, gives a tier of none its own, and renames that too', () => {
     const x = f();
-    const s = new Map([
-      ['tx@', withSpeaker({ becomes: B.SENTENCES }, 'tx@Ana', ' Ana López ')],
-      ['A', withSpeaker({ becomes: B.SENTENCES }, 'A', '')],
-      ['B', { becomes: B.SENTENCES }],
+    let s = new Map([
+      ['tx@', { becomes: B.SENTENCES }],
+      ['tx@ > ft (Symbolic_Association)', { becomes: B.ON_SENTENCE, field: 'ft' }],
+      ['A', withSpeaker({ becomes: B.SENTENCES }, ' Ana ')],
     ]);
-    expect(of(x, s)).toEqual({ 'tx@Ana': 'Ana López', ft: 'PKZ', A: '', B: 'B' });
-    // The rest of the setting is kept.
-    expect(withSpeaker({ becomes: B.ON_WORD, field: 'pos' }, 'ft', 'Bo')).toEqual({
+    expect(of(x, s)).toEqual({ 'tx@Ana': 'Ana', ft: 'PKZ', A: 'Ana', B: '' });
+    s = withRename(s, 'Ana', ' Ana López ');
+    expect(renamesOf(s)).toEqual({ Ana: 'Ana López' });
+    expect(of(x, s)).toEqual({ 'tx@Ana': 'Ana López', ft: 'PKZ', A: 'Ana López', B: '' });
+    // Two speakers given one name are one speaker.
+    s = withRename(s, 'PKZ', 'Ana López');
+    expect(of(x, s).ft).toBe('Ana López');
+    // A blank name, or the files' own, takes the rename away.
+    s = withRename(withRename(s, 'Ana', ''), 'PKZ', 'PKZ');
+    expect(s.has(RENAMES)).toBe(false);
+    expect(of(x, s)).toEqual({ 'tx@Ana': 'Ana', ft: 'PKZ', A: 'Ana', B: '' });
+    // A tier's own speaker trimmed, blank for none, the rest of its setting kept.
+    expect(withSpeaker({ becomes: B.ON_WORD, field: 'pos', speaker: 'Bo' }, '  ')).toEqual({
       becomes: B.ON_WORD,
       field: 'pos',
-      speakers: { ft: 'Bo' },
+    });
+  });
+
+  it('gives a tier its own speaker only where the files give it none', () => {
+    const x = f();
+    const s = new Map([
+      ['A', { becomes: B.SENTENCES, speaker: 'Zoe' }],
+      ['B', { becomes: B.SENTENCES, speaker: 'Zoe' }],
+    ]);
+    // Two Sentences tiers of no speaker are each their own name's.
+    expect(of(x, s)).toMatchObject({ A: 'A', B: 'B' });
+    expect(fileSpeakersOf(x, s).get(x.tiers[2])).toBe('A');
+  });
+
+  it('lists the speakers for the command line and the assistant', () => {
+    const x = f();
+    const s = withRename(
+      new Map([
+        ['tx@', { becomes: B.SENTENCES }],
+        ['tx@ > ft (Symbolic_Association)', { becomes: B.OUT }],
+        ['A', { becomes: B.ON_SENTENCE, speaker: 'Ana' }],
+        ['B', { becomes: B.SENTENCES }],
+      ]),
+      'Ana',
+      'Ana López',
+    );
+    expect(speakerChoices([x], s)).toEqual({
+      names: { Ana: 'Ana López' },
+      bare: { A: 'Ana', B: '' },
     });
   });
 
@@ -296,10 +339,5 @@ describe('speakersOf', () => {
     expect(carriesSpeaker({ becomes: B.ON_DOCUMENT })).toBe(false);
     expect(carriesSpeaker({ becomes: B.OUT })).toBe(false);
     expect(carriesSpeaker(undefined)).toBe(false);
-  });
-
-  it('lists each key’s tiers by id in tierSummary', () => {
-    const x = file('a.eaf', [tier('tx@A', null, '', 'top'), tier('tx@B', null, '', 'top')]);
-    expect(tierSummary([x])[0]).toMatchObject({ key: 'tx@', ids: ['tx@A', 'tx@B'] });
   });
 });

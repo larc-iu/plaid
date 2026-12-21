@@ -16,7 +16,16 @@
 // Nothing here reads what the assistant says. `say` is shown as it came, cut
 // at a word to SAY_CHARS (sayOf).
 
-import { BECOMES, NAMED, ONCE, baseOf, carriesSpeaker, closedChoices } from './settings.js';
+import {
+  BECOMES,
+  NAMED,
+  ONCE,
+  RENAMES,
+  baseOf,
+  carriesSpeaker,
+  closedChoices,
+  withRename,
+} from './settings.js';
 import { REASONS } from './outcomes.js';
 
 /** The most characters of the assistant's sentence, as the schema says. */
@@ -76,18 +85,20 @@ Decide from the examples, the parent tiers and the link types, never from a name
 - \`on the document\` (Document Field): a value for the whole file, such as the text's title. Every value of the tier is kept, one per line.
 - \`leave out\` (Leave out): not imported. For what is not language data, such as ids, timing marks or numbering. Pause marks and single sounds may be language data: decide from the examples.
 
-A value goes to the sentence, word or morpheme it is linked to in ELAN, else to the one its time falls in. A tier with a speaker goes on that speaker's where the file has them. A tier's speaker comes from its name ("tx@Ana" is Ana's), else from the file. Two tiers with the same speaker are one speaker, and a blank speaker is none.
+A value goes to the sentence, word or morpheme it is linked to in ELAN, else to the one its time falls in. A tier with a speaker goes on that speaker's where the file has them. A tier's speaker comes from its name ("tx@Ana" is Ana's), else from the file. A speaker's name is changed on every tier at once, and two speakers given one name are one speaker.
 
 The data:
-- \`tiers\`: each tier once, with \`id\`, \`tier\` its name (a speaker's tiers "tx@Ana" and "tx@Ben" are one, "tx@"), \`under\` the names of the tiers above it (the nearest last, none for a top tier), \`type\` its link type to its parent, \`annotations\` (how many in all), \`files\` (how many files have it), \`examples\` of its contents, \`speakers\` (the speaker of each of its tiers by the tier's full name, "" for none), \`becomes\` (its setting now), \`name\` (the field it fills, where it fills one) and \`now\` (what the import does with its values as set: \`imported\`, and \`notImported\` by reason).
+- \`tiers\`: each tier once, with \`id\`, \`tier\` its name (a speaker's tiers "tx@Ana" and "tx@Ben" are one, "tx@"), \`under\` the names of the tiers above it (the nearest last, none for a top tier), \`type\` its link type to its parent, \`annotations\` (how many in all), \`files\` (how many files have it), \`examples\` of its contents, \`speaker\` (only for a tier with no speaker in some file: the speaker given to it there, "" for none), \`becomes\` (its setting now), \`name\` (the field it fills, where it fills one) and \`now\` (what the import does with its values as set: \`imported\`, and \`notImported\` by reason).
   - The reasons: notChosen (not set yet), leftOut (set to leave out), empty, noUnit (not inside any sentence, word or morpheme of the level its setting needs), over (in more than one of them: across two or more, or inside two of the same times), otherSpeaker (inside another speaker's only), tooLong (does not fit in its field, alone or joined with the other values of its unit), sameAsWord (a morpheme the same as its whole word).
   - \`fixed\`: the person set this tier. Never put it in \`set\`, on a reply too: it is not applied.
+- \`speakers\`: each speaker as the files name them, with \`name\`, the name it is imported under, and \`fixed\` where the person named it.
 - \`patterns\`: the tiers found together in a file, each such set once, by id.
 - \`replied\`: true when this turn answers the person's reply.
-- \`conversation\`: this exchange so far, oldest first. An entry of yours has \`set\`, the settings your answer made, each tier by its id.
+- \`conversation\`: this exchange so far, oldest first. An entry of yours has \`set\`, the settings your answer made, each tier by its id, and \`rename\`, the speakers it renamed.
 
 Each turn:
-- \`set\` has a key for each tier whose setting should change, its id (\`t3\`), with \`becomes\` and \`name\` where the setting takes one. Every "not chosen" tier that is not fixed is among them. Give \`speakers\` only to change a speaker, by the tier's full name as in \`speakers\`: where the examples or the person show that a tier with no speaker is one speaker's, or that two names are one speaker.
+- \`set\` has a key for each tier whose setting should change, its id (\`t3\`), with \`becomes\` and \`name\` where the setting takes one. Every "not chosen" tier that is not fixed is among them. Give a tier \`speaker\` only where it has \`speaker\` and the examples or the person show it is one speaker's: that speaker's name.
+- \`rename\`, when given: a new name for a speaker of \`speakers\` that is not fixed, by the files' name, only where the person asks or the examples show two names are one speaker.
 - \`again\`, when given: your last answer left these tiers not chosen. Set exactly those.
 - \`say\` is ONE short sentence of at most 20 words and 140 characters, in plain everyday words, in the language whose code is \`language\`. No dashes and no semicolons. Name a tier by its name, quoting at most one short example value of a word or two. Never advise on cleaning anything after the import. The page lists every setting your \`set\` makes: never list them again, and never say you changed a tier your \`set\` does not change. The page always shows \`say\`. When the person wrote to you, answer them in \`say\`.
 - \`asks\`: true when \`say\` asks the person a question, else false.
@@ -117,6 +128,7 @@ const NOT_CHOSEN = 'not chosen';
 export const BY = Object.freeze({ PERSON: 'person', ASSISTANT: 'assistant' });
 
 const LEVEL = { Sentence: 'sentence', Word: 'word', Morpheme: 'morpheme' };
+const NAME = { type: 'string', maxLength: NAME_CHARS };
 
 const cut = (text, n) => {
   const chars = [...text];
@@ -139,8 +151,8 @@ const cut = (text, n) => {
  * @param options.replied  whether the turn answers the person's reply
  * @param options.again  the keys a first answer left not chosen, asked
  *   about once more, or null
- * @param options.speakers  the speaker of each tier of each key
- *   (settings.js tierSpeakers)
+ * @param options.speakers  the speakers of the files (settings.js
+ *   speakerChoices)
  * @returns {{task, data, schema, ids, idOf, rows, current, speakers, groups, tooBig}}
  *   `ids` maps a short id to its key, `idOf` the reverse, `rows` each key's
  *   summary, `current` the settings it was asked with, `groups` the keys of
@@ -159,7 +171,7 @@ export function turnRequest(
     language = 'en',
     replied = false,
     again = null,
-    speakers = new Map(),
+    speakers = { names: {}, bare: {} },
   } = {},
 ) {
   const ids = new Map();
@@ -187,7 +199,7 @@ export function turnRequest(
         annotations: n.annotations,
         files: n.files.length,
         examples: n.examples.slice(0, examples).map((v) => cut(v, EXAMPLE_CHARS)),
-        ...(speakers.has(n.key) ? { speakers: speakers.get(n.key) } : {}),
+        ...(Object.hasOwn(speakers.bare, n.key) ? { speaker: speakers.bare[n.key] } : {}),
         becomes: s ? VALUE_OF[s.becomes] : NOT_CHOSEN,
         ...(s && NAMED.has(s.becomes) ? { name: s.field || baseOf(n.name) } : {}),
         ...(by.get(n.key) === BY.PERSON ? { fixed: true } : {}),
@@ -251,20 +263,19 @@ export function turnRequest(
               type: 'object',
               properties: {
                 becomes: { type: 'string', enum: Object.values(VALUE_OF) },
-                name: { type: 'string', maxLength: NAME_CHARS },
-                speakers: {
-                  type: 'object',
-                  properties: Object.fromEntries(
-                    n.ids.map((id) => [id, { type: 'string', maxLength: NAME_CHARS }]),
-                  ),
-                  additionalProperties: false,
-                },
+                name: NAME,
+                ...(Object.hasOwn(speakers.bare, n.key) ? { speaker: NAME } : {}),
               },
               required: ['becomes'],
               additionalProperties: false,
             },
           ]),
         ),
+        additionalProperties: false,
+      },
+      rename: {
+        type: 'object',
+        properties: Object.fromEntries(Object.keys(speakers.names).map((from) => [from, NAME])),
         additionalProperties: false,
       },
       noticed: {
@@ -295,6 +306,15 @@ export function turnRequest(
       ),
       entryFields: [...entryFields],
       tiers: tiers(examples),
+      ...(Object.keys(speakers.names).length
+        ? {
+            speakers: Object.entries(speakers.names).map(([speaker, name]) => ({
+              speaker,
+              name,
+              ...(by.get(RENAMES)?.[speaker] === BY.PERSON ? { fixed: true } : {}),
+            })),
+          }
+        : {}),
       patterns,
       conversation: sent(entries),
       ...(again ? { again: asked.map((n) => idOf.get(n.key)) } : {}),
@@ -336,11 +356,13 @@ const sameSetting = (a, b) =>
  *   who set each (Map by key)
  * @param reply  the assistant's answer, an object
  * @param request  turnRequest's result
- * @returns {{chosen, by, say, asks, set, kept, noChoice, unknown, noticed}|null}
+ * @returns {{chosen, by, say, asks, set, renamed, kept, noChoice, unknown, noticed}|null}
  *   `set` each setting it made, in the request's order, `{key, id, becomes,
- *   field, from}` (`from` the setting before, null for none). `kept` the
- *   keys a person set that the answer would change, never changed.
- *   `spoke` the speakers it changed, `[[tier id, speaker]]`.
+ *   field, speaker, from, spoke}` (`from` the setting before, null for none,
+ *   `spoke` where it changed the speaker given to the tier). `renamed` the
+ *   speakers it renamed, `[[files' name, name]]`, never one a person named
+ *   (RENAMES in `by`). `kept` the keys a person set, and the speakers a
+ *   person named, that the answer would change, never changed.
  *   `noChoice` the keys given a setting that is none of the twelve,
  *   `{key, gave}`, one closed to them (closedChoices), `{key, gave,
  *   becomes, taken}`, `taken` the tier that has it, or a name or speaker
@@ -361,7 +383,7 @@ export function applyTurn(state, reply, request) {
   const list = Object.entries(reply.set)
     .map(([tier, a]) => ({ tier, a }))
     .sort((x, y) => once(x.a) - once(y.a));
-  const chosen = new Map(state.chosen);
+  let chosen = new Map(state.chosen);
   const by = new Map(state.by);
   const set = [];
   const kept = [];
@@ -391,16 +413,17 @@ export function applyTurn(state, reply, request) {
     const before = request.current.get(key) ?? null;
     const row = request.rows?.get(key);
     const given = typeof a.name === 'string' ? a.name.normalize('NFC').trim() : '';
-    // The speakers it gives that differ from the tiers' speakers now, only
-    // for a setting a speaker means something to.
-    const spoke = spokenOf(a.speakers, row?.ids ?? [], request.speakers?.get(key) ?? {});
-    const long =
-      [...given].length > NAME_CHARS || spoke.some(([, v]) => [...v].length > NAME_CHARS);
-    const speaking = carriesSpeaker({ becomes }) ? spoke : [];
-    const speakers =
-      before?.speakers || speaking.length
-        ? { speakers: { ...before?.speakers, ...Object.fromEntries(speaking) } }
-        : {};
+    // The speaker it gives a tier with none of its own, where it differs
+    // from the one given now, only for a setting a speaker means something to.
+    const bare = request.speakers?.bare ?? {};
+    const typed =
+      Object.hasOwn(bare, key) && typeof a.speaker === 'string'
+        ? a.speaker.normalize('NFC').trim()
+        : null;
+    const spoke = typed != null && typed !== bare[key];
+    const long = [...given].length > NAME_CHARS || (spoke && [...typed].length > NAME_CHARS);
+    const speaking = carriesSpeaker({ becomes }) && spoke;
+    const speaker = speaking ? typed : before?.speaker;
     const next = becomes
       ? {
           becomes,
@@ -412,11 +435,11 @@ export function applyTurn(state, reply, request) {
                   baseOf(row?.name ?? key),
               }
             : {}),
-          ...(carriesSpeaker({ becomes }) ? speakers : {}),
+          ...(carriesSpeaker({ becomes }) && speaker ? { speaker } : {}),
         }
       : null;
     if (by.get(key) === BY.PERSON) {
-      if (!sameSetting(next, before) || speaking.length) kept.push(key);
+      if (!sameSetting(next, before) || speaking) kept.push(key);
       continue;
     }
     if (!next) {
@@ -428,7 +451,7 @@ export function applyTurn(state, reply, request) {
       continue;
     }
     // A setting the tier has already is no change, and leaves it unmarked.
-    if (sameSetting(next, before) && !speaking.length) continue;
+    if (sameSetting(next, before) && !speaking) continue;
     const taken = ONCE.includes(becomes)
       ? closedChoices(request.groups ?? [], effective)
           .get(key)
@@ -444,12 +467,32 @@ export function applyTurn(state, reply, request) {
     set.push({ key, id: request.idOf?.get(key) ?? key, ...next, from: before, spoke: speaking });
   }
   set.sort((x, y) => order.get(x.key) - order.get(y.key));
+  // The speakers it renames, by the files' name: on every tier at once, a
+  // blank name the files' own again, never one a person named.
+  const names = request.speakers?.names ?? {};
+  const renamed = [];
+  for (const [from, to] of Object.entries(isObject(reply.rename) ? reply.rename : {})) {
+    if (!Object.hasOwn(names, from) || typeof to !== 'string') {
+      unknown += 1;
+      continue;
+    }
+    const name = to.normalize('NFC').trim() || from;
+    if (name === names[from]) continue;
+    if (by.get(RENAMES)?.[from] === BY.PERSON) kept.push(from);
+    else if ([...name].length > NAME_CHARS) noChoice.push({ key: from, gave: '', long: true });
+    else {
+      chosen = withRename(chosen, from, name);
+      by.set(RENAMES, { ...by.get(RENAMES), [from]: BY.ASSISTANT });
+      renamed.push([from, name]);
+    }
+  }
   return {
     chosen,
     by,
     say: sayOf(reply.say),
     asks: reply.asks === true,
     set,
+    renamed,
     kept: [...new Set(kept)],
     noChoice,
     unknown,
@@ -461,32 +504,17 @@ export function applyTurn(state, reply, request) {
  * The conversation's entry for a turn of the assistant, each tier by its
  * key: turnRequest gives it the tier's id of the request it is sent in.
  */
-export const turnEntry = ({ say, set }) => ({
+export const turnEntry = ({ say, set, renamed = [] }) => ({
   by: 'assistant',
   say,
-  set: set.map(({ key, becomes, field, spoke }) => ({
+  set: set.map(({ key, becomes, field, speaker, spoke }) => ({
     key,
     becomes: VALUE_OF[becomes],
     ...(field != null ? { name: field } : {}),
-    ...(spoke?.length ? { speakers: Object.fromEntries(spoke) } : {}),
+    ...(spoke ? { speaker: speaker ?? '' } : {}),
   })),
+  ...(renamed.length ? { rename: Object.fromEntries(renamed) } : {}),
 });
-
-/**
- * The speakers an answer gives the tiers `ids` of one key, `[[id,
- * speaker]]`: each a tier of the key, the speaker text trimmed, only where
- * it differs from the tier's speaker `now`.
- */
-function spokenOf(given, ids, now) {
-  if (!given || typeof given !== 'object' || Array.isArray(given)) return [];
-  const out = [];
-  for (const id of ids) {
-    if (!Object.hasOwn(given, id) || typeof given[id] !== 'string') continue;
-    const speaker = given[id].normalize('NFC').trim();
-    if (speaker !== (now[id] ?? '')) out.push([id, speaker]);
-  }
-  return out;
-}
 
 /** The conversation's entry for the person: `{reply}` is what they wrote. */
 export const personEntry = ({ reply }) => ({

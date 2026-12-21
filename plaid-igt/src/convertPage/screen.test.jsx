@@ -4,6 +4,7 @@ import { eaf, wav } from '../../../plaid-convert/test/fixtures.js';
 import { describe as describeFiles } from '../../../plaid-convert/tool/index.js';
 import { mountScreen } from './screen.jsx';
 import { choicesOf } from './choices.js';
+import { withRename } from '@/import/elan/settings';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -123,8 +124,9 @@ describe('the ELAN screen on the converter page', () => {
       [KEYS.nt]: 'onDocument',
     });
     expect(choices.fieldNames.value[KEYS.nt]).toBe('nt');
-    expect(choices.speakers.value).toEqual({});
-    // A speaker typed for the sentences goes to the converter as its own.
+    // Every tier the file's speaker A, named as the file names it.
+    expect(choices.speakers.value).toEqual({ A: 'A' });
+    // A name typed for the sentences' speaker renames A for the converter.
     const tab1 = [...host.querySelectorAll('[role="tab"]')][0];
     await step(() => tab1.click());
     await step(() => host.querySelector('button[data-speaker-open][title="Speaker of A"]').click());
@@ -137,13 +139,14 @@ describe('the ELAN screen on the converter page', () => {
     await step(() =>
       box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
     );
-    for (let i = 0; i < 30 && !states.at(-1).choices.speakers.value['A in A']; i += 1) await step();
-    expect(states.at(-1).choices.speakers.value).toEqual({ 'A in A': 'Ana' });
+    for (let i = 0; i < 30 && states.at(-1).choices.speakers.value.A !== 'Ana'; i += 1)
+      await step();
+    expect(states.at(-1).choices.speakers.value).toEqual({ A: 'Ana' });
     // The converter settles on them with nothing left to choose.
     const plain = [eaf(), eaf('river.eaf', { media: null, note: true }), wav()];
     const said = await describeFiles(plain, { from: 'eaf', choices: states.at(-1).choices });
     expect(said.problems).toEqual([]);
-    expect(said.choices.speakers.value['A in A']).toBe('Ana');
+    expect(said.choices.speakers.value).toEqual({ A: 'Ana' });
 
     // Gone, the page's element is back where it was.
     await act(async () => unmount());
@@ -206,26 +209,38 @@ describe('the ELAN screen on the converter page', () => {
 });
 
 describe('choicesOf', () => {
+  const file = {
+    fileName: 'a.eaf',
+    linguisticTypes: {},
+    tiers: ['tx@A', 'tx@B', 'w', 'ft', 'dc'].map((id) => ({ id, annotations: [] })),
+  };
+
   it('gives every setting, and a field name only where there is one', () => {
     const settings = new Map([
       ['A', { becomes: 'sentences', field: 'A' }],
       ['w', { becomes: 'words' }],
       ['ft', { becomes: 'onSentence', field: 'Translation' }],
     ]);
-    expect(choicesOf(settings)).toEqual({
+    expect(choicesOf(settings, [file])).toEqual({
       roles: { value: { A: 'sentences', w: 'words', ft: 'onSentence' } },
       fieldNames: { value: { A: 'A', ft: 'Translation' } },
-      speakers: { value: {} },
+      speakers: { value: { A: 'A', B: 'B', 'w in w': '', 'ft in ft': '', 'dc in dc': '' } },
     });
   });
 
-  it('gives each speaker set where the setting gives a speaker a meaning', () => {
-    const settings = new Map([
-      ['tx@', { becomes: 'sentences', speakers: { 'tx@A': 'Ana', 'tx@B': '' } }],
-      ['dc', { becomes: 'onDocument', speakers: { dc: 'X' } }],
-    ]);
-    expect(choicesOf(settings).speakers).toEqual({
-      value: { 'tx@A in tx@': 'Ana', 'tx@B in tx@': '' },
-    });
+  it('gives each speaker’s name and each tier’s own speaker where a speaker means something', () => {
+    const settings = withRename(
+      new Map([
+        ['tx@', { becomes: 'sentences' }],
+        ['w', { becomes: 'words', speaker: 'Ana' }],
+        ['ft', { becomes: 'out' }],
+        ['dc', { becomes: 'onDocument', speaker: 'X' }],
+      ]),
+      'A',
+      'Ana',
+    );
+    const choices = choicesOf(settings, [file]);
+    expect(Object.keys(choices.roles.value)).toEqual(['tx@', 'w', 'ft', 'dc']);
+    expect(choices.speakers).toEqual({ value: { A: 'Ana', B: 'B', 'w in w': 'Ana' } });
   });
 });

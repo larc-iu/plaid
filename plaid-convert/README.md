@@ -263,19 +263,23 @@ them, and `convert` refuses.
 less a final "@" until given. Glosses fill the gloss field. A tier set to `"sentences"` keeps its
 line in the field it names where the sentence is made of its words.
 
-`speakers` gives each tier its speaker, one item a tier as the files name
-it, for every tier whose setting gives a speaker a meaning: a tier set to
-sentences, words or morphemes, or to a field of one of them, not
-`"onDocument"` or `"out"`. An item's key is the tier's name, then " in ",
-then its key, as `"tx@Ana in tx@"`, and the tier's name alone is taken where
-one item has it. Its value starts as the files say: the part of the name
-after its last "@", else the tier's `PARTICIPANT`, else, where two or more
-tiers set to `"sentences"` in a file have no speaker, the tier's own name.
-A speaker given holds for that tier in every file that has it, a blank one
-is none, and two tiers given the same speaker are one speaker. So
-`{"speakers": {"value": {"words": "Ana"}}}` puts the words of a tier
-`words` with no speaker on Ana's sentences. The items change with `roles`:
-`describe` again once the tiers are assigned.
+`speakers` names the speakers, for every tier not assigned yet or whose
+setting gives a speaker a meaning: a tier set to sentences, words or
+morphemes, or to a field of one of them, not `"onDocument"` or `"out"`. A
+tier's speaker is the part of its name after its last "@", else its
+`PARTICIPANT`, else, where two or more tiers set to `"sentences"` in a file
+have no speaker, the tier's own name. Each such speaker is one item, keyed
+by that name, its value the name it is imported under: a new name renames
+that speaker on every tier of every file, two speakers given one name are
+one speaker, and a blank value is the files' own name again. Each tier with
+no speaker in some file is one item more, keyed by the tier's name, then
+" in ", then its key, as `"words in words"` (its key alone is taken where
+no speaker has that name), its value a speaker for that tier where it has
+none, blank for none. A tier given a speaker's name is renamed with that
+speaker. So `{"speakers": {"value": {"Ana": "Ana López", "words": "Ana"}}}`
+renames Ana everywhere and puts the words of a tier `words` with no speaker
+on her sentences. The items change with `roles`: `describe` again once the
+tiers are assigned.
 
 Every annotation then has exactly one outcome. A value set to a field or to
 words or morphemes climbs its ELAN links to the first sentence, word or

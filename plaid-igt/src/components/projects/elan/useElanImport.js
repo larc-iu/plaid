@@ -8,15 +8,19 @@ import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import {
   BECOMES,
   NAMED,
+  RENAMES,
   carriesSpeaker,
   defaultField,
+  fileSpeakersOf,
   keyGroups,
   leaveOutRest,
   structuresOf,
   tierKeys,
   tierSummary,
+  tierKey,
   twiceOnce,
   withPresets,
+  withRename,
   withSpeaker,
 } from '@/import/elan/settings';
 import { outcomesOfFile } from '@/import/elan/outcomes';
@@ -32,10 +36,13 @@ import { matchMediaFiles } from '@/import/elan/buildDocuments';
 import { messageOf } from '../../../../../plaid-convert/src/messages.js';
 import { t } from '@ui/lib/i18n.js';
 
-// The settings of the tiers in `file`, as a key that changes only when one
-// of them does.
+// The settings of the tiers in `file` and the speakers' renames, as a key
+// that changes only when one of them does.
 const keyOf = (file, settings) =>
-  JSON.stringify([...new Set(tierKeys(file).values())].map((k) => [k, settings.get(k) ?? null]));
+  JSON.stringify([
+    settings.get(RENAMES) ?? null,
+    ...[...new Set(tierKeys(file).values())].map((k) => [k, settings.get(k) ?? null]),
+  ]);
 
 /**
  * The documents the outcomes give, or null where writing them throws (the
@@ -66,17 +73,27 @@ export function buildOf(files, settings, options, outcomesOf = null) {
 
 /**
  * What a new round of the screen keeps of `chosen` and `by`: the settings of
- * tiers still in `files`, a setting no file has now going. Where an
- * assistant is `asking` on this round, only a person's stay: the
+ * tiers still in `files`, a setting no file has now going, and the
+ * speakers' renames (RENAMES, who made each in `by` under the same key).
+ * Where an assistant is `asking` on this round, only a person's stay: the
  * assistant's go, as it is asked again.
  */
 export function personsKept(files, chosen, by, asking) {
   const present = new Set(files.flatMap((f) => [...tierKeys(f).values()]));
   const keep = (key) => present.has(key) && (!asking || by.get(key) === BY.PERSON);
-  return {
+  const renamers = by.get(RENAMES) ?? {};
+  const renames = Object.entries(chosen.get(RENAMES) ?? {}).filter(
+    ([from]) => !asking || renamers[from] === BY.PERSON,
+  );
+  const out = {
     chosen: new Map([...chosen].filter(([key]) => keep(key))),
     by: new Map([...by].filter(([key]) => keep(key))),
   };
+  if (renames.length) {
+    out.chosen.set(RENAMES, Object.fromEntries(renames));
+    out.by.set(RENAMES, Object.fromEntries(renames.map(([from]) => [from, renamers[from]])));
+  }
+  return out;
 }
 
 // A number for each file as read, a new one each time a file is read again.
@@ -273,26 +290,35 @@ export function useElanImport({ options, ignoredTokens = undefined, readRecordin
         : value.becomes === BECOMES.SENTENCES
           ? (value.field ?? (before?.becomes === BECOMES.SENTENCES ? before.field : undefined))
           : undefined;
-      // The speakers set for the tier's tiers stay with it, where its new
-      // setting has a speaker: Document Field and Leave out have none.
-      const speakers = carriesSpeaker(value) ? before?.speakers : undefined;
+      // The speaker given to the tier stays with it, where its new setting
+      // has a speaker: Document Field and Leave out have none.
+      const speaker = carriesSpeaker(value) ? before?.speaker : undefined;
       setChosen((m) =>
         new Map(m).set(key, {
           becomes: value.becomes,
           ...(field != null ? { field } : {}),
-          ...(speakers ? { speakers } : {}),
+          ...(speaker ? { speaker } : {}),
         }),
       );
       setBy((m) => new Map(m).set(key, BY.PERSON));
     },
     /**
-     * A person's speaker for the tier `id` (as the file writes it) of the
-     * tier `key`, in every file that has it, '' for none (speakersOf). The
-     * setting becomes the person's, as any change to it does.
+     * A person's speaker for `tier` of `file`. Where the file gives the tier
+     * a speaker, a rename of that speaker on every tier of every file, a
+     * blank one putting the file's name back (withRename). Else the speaker
+     * of the tier's key, blank for none, and the setting becomes the
+     * person's, as any change to it does.
      */
-    setSpeaker: (key, id, speaker) => {
+    setSpeaker: (file, tier, speaker) => {
+      const own = fileSpeakersOf(file, settings).get(tier);
+      if (own) {
+        setChosen((m) => withRename(m, own, speaker));
+        setBy((m) => new Map(m).set(RENAMES, { ...m.get(RENAMES), [own]: BY.PERSON }));
+        return;
+      }
+      const key = tierKey(file, tier);
       const { rest: _rest, ...setting } = settings.get(key) ?? {};
-      setChosen((m) => new Map(m).set(key, withSpeaker(m.get(key) ?? setting, id, speaker)));
+      setChosen((m) => new Map(m).set(key, withSpeaker(m.get(key) ?? setting, speaker)));
       setBy((m) => new Map(m).set(key, BY.PERSON));
     },
     /** Every tier of `some` (files of one structure) not chosen left out, as the person's. */

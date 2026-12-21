@@ -68,7 +68,7 @@ const ChoicesHelp = () => {
         )}
         <p className="text-muted-foreground" data-speaker-help>
           {t(
-            'Speaker: from the tier’s name, as in tx@Ana, else from the file. Blank for none. A tier’s values go on its own speaker’s sentences, words and morphemes.',
+            'Speaker: from the tier’s name, as in tx@Ana, else from the file. A new name renames that speaker on every tier, and an empty box restores the file’s name. A tier’s values go on its own speaker’s sentences, words and morphemes.',
           )}
         </p>
         <p className="text-muted-foreground" data-gray-help>

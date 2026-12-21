@@ -80,10 +80,16 @@ const TurnMessage = ({ m, labelsOf, helper, last }) => {
     ...m.noChoice.flatMap((y) => (y.taken ? [y.key, y.taken] : [y.key])),
   ]);
   const label = (key) => labels.get(key) ?? key;
+  const renamed = m.renamed ?? [];
   const total = [
     m.set.length
       ? t('{n, plural, one {# tier assigned} other {# tiers assigned}}', { n: m.set.length })
-      : t('No change'),
+      : renamed.length
+        ? null
+        : t('No change'),
+    renamed.length
+      ? t('{n, plural, one {# speaker renamed} other {# speakers renamed}}', { n: renamed.length })
+      : null,
     m.kept.length
       ? t('{n, plural, one {# kept as you assigned it} other {# kept as you assigned them}}', {
           n: m.kept.length,
@@ -104,12 +110,13 @@ const TurnMessage = ({ m, labelsOf, helper, last }) => {
   const detail = [
     ...m.set.flatMap((x) => [
       settingLine(x, label(x.key)),
-      ...(x.spoke ?? []).map(([tier, speaker]) =>
-        speaker
-          ? t('{tier}: speaker {speaker}', { tier, speaker })
-          : t('{tier}: no speaker', { tier }),
-      ),
+      ...(!x.spoke
+        ? []
+        : x.speaker
+          ? [t('{tier}: speaker {speaker}', { tier: label(x.key), speaker: x.speaker })]
+          : [t('{tier}: no speaker', { tier: label(x.key) })]),
     ]),
+    ...renamed.map(([from, to]) => t('Speaker {from} renamed to {to}', { from, to })),
     ...m.kept.map((key) => t('{tier}: kept as you assigned it', { tier: label(key) })),
     ...m.noChoice.map((y) =>
       y.taken

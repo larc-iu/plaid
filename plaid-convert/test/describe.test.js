@@ -452,14 +452,15 @@ group('a changed answer does what the screen does with it', () => {
     const files = [{ name: 'm1.TextGrid', bytes: strToU8(grid) }];
     const roles = { value: { 'tx@': BECOMES.SENTENCES, words: BECOMES.WORDS } };
     const first = await describe(files, { from: 'textgrid', choices: { roles } });
-    // One item a tier with a speaker's meaning, the files' own speaker until given.
+    // One item a speaker of the files, its name, and one a tier of none,
+    // blank until given.
     expect(first.choices.speakers.value).toEqual({
-      'tx@Ana in tx@': 'Ana',
-      'tx@Ben in tx@': 'Ben',
+      Ana: 'Ana',
+      Ben: 'Ben',
       'words in words': '',
     });
-    expect(first.choices.speakers.items.find((i) => i.key === 'tx@Ana in tx@').also).toEqual([
-      'tx@Ana',
+    expect(first.choices.speakers.items.find((i) => i.key === 'words in words').also).toEqual([
+      'words',
     ]);
     const text = async (speakers) =>
       textOf(
@@ -476,11 +477,21 @@ group('a changed answer does what the screen does with it', () => {
     // Ana's, by the tier's bare name: on her sentence, and Ben's keeps its line.
     const ana = await text({ words: 'Ana' });
     expect(ana).toContain(word);
+    // Ana renamed: the words given "Ana" are renamed with her, still hers.
+    const lopez = await text({ Ana: 'Ana López', words: 'Ana' });
+    expect(lopez).toContain(word);
+    expect(lopez).toContain('Ana López');
+    expect(lopez).not.toMatch(/>Ana</);
+    // Emptied, a speaker's name is the files' again.
     const described = await describe(files, {
       from: 'textgrid',
-      choices: { roles, speakers: { value: { words: 'Ana', 'tx@Ben': '' } } },
+      choices: { roles, speakers: { value: { words: 'Ana', Ben: '', Ana: 'Ana López' } } },
     });
-    expect(described.choices.speakers.value).toMatchObject({ 'words in words': 'Ana' });
+    expect(described.choices.speakers.value).toEqual({
+      Ana: 'Ana López',
+      Ben: 'Ben',
+      'words in words': 'Ana',
+    });
     await expect(
       describe(files, { from: 'textgrid', choices: { roles, speakers: { value: { nope: 'A' } } } }),
     ).rejects.toThrow(/there is no "nope"/);

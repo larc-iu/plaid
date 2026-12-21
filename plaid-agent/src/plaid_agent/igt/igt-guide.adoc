@@ -2147,9 +2147,10 @@ Where a file has several tiers that are one tier, such as one for each speaker, 
 Each tier's line also shows its speaker, small and quiet beside the menu, such as "Ana", or "Speaker" for none, wherever a speaker counts: on a tier set to **Sentences**, **Words** or **Morphemes**, or to a field of a sentence, word or morpheme. A tier set to **Document Field**, left out or unassigned shows none.
 Pressing it opens a box, named "Speaker of tx@Ana", that changes it. **Enter** or **Esc** closes it, and the speaker typed is assigned when the box closes.
 The speaker starts as the file says: the part of the tier's name after its last "@", else the participant the file declares for the tier, else, where two or more tiers assigned to **Sentences** have no speaker, the tier's own name.
-A speaker typed holds for the tier of that name in every file that has it. A box left empty means no speaker, and two tiers given the same speaker are that one speaker.
+A name typed for a speaker the file gives renames that speaker on every tier of every file at once: changing "Ana" to "Ana López" on any tier's line changes every line of Ana's. Two speakers given one name are one speaker. A box emptied puts the file's name back, and shows that name while empty.
+A tier the file gives no speaker can be given one by itself, in every file where it has none, and its box left empty means no speaker. A tier given the name of a speaker that is renamed is renamed with that speaker.
 The speaker of a tier assigned to **Sentences** is stored on its sentences and listed on the **Import** card, such as "speakers: Ana, Ben". A tier placed by its times goes on its speaker's sentences, words or morphemes, by the rules below, so a word tier with no speaker, such as `words` beside `tx@Ana` and `tx@Ben`, can be given the speaker Ana to put its words on Ana's sentences. A value linked to its sentence in ELAN follows the link, whatever its speaker.
-Renaming the speaker of a tier does not rename it on the tiers placed beside it by their times: a word tier `words@Ana` stays Ana's until its box says the same new name.
+Since a rename holds on every tier, a speaker's tiers placed by their times, such as a translation `ft@Ana` beside `tx@Ana`, stay on that speaker's sentences.
 The speakers as assigned also choose the speaker of each recording mixed from several, who is the speaker whose name is the recording's file name.
 **More information** has one line on the speaker.
 Elsewhere on the screen, such as in **In Plaid**, the chat and **Changes on import**, a tier is named by its name, and where two tiers of one name are in the same list, by its name and the tier above it, such as "ft under tx".
@@ -2239,8 +2240,8 @@ Each answer is one message in the box, which never changes afterwards, such as "
 A reply typed in the box goes to the assistant, which answers with the settings as they stand. Meanwhile the settings cannot be changed.
 The assistant does not change the files' contents.
 Anything in need of cleaning in its view, such as pause marks standing as words, is listed under **To clean up** when the import is complete, and **Clean up** opens the project's **Assistant** tab with a first message naming it.
-The assistant is sent each tier's name, the names of the tiers above it, its type, its number of annotations and files, a few of its values, its current setting or none, the speaker of each of its tiers, what the import does with it now, which tiers are found together in a file, and the project's field names.
-It may set the speaker of a tier as well, by the same rule: never of a tier you set, a speaker you typed making the tier's setting yours, and never of a tier set to **Document Field** or **Leave out**. Its message lists each speaker it set, such as "words: speaker Ana".
+The assistant is sent each tier's name, the names of the tiers above it, its type, its number of annotations and files, a few of its values, its current setting or none, the speakers of its tiers, each speaker with the name it is imported under, what the import does with it now, which tiers are found together in a file, and the project's field names.
+It may give a speaker to a tier the file gives none, by the same rule: never to a tier you set, a speaker you typed making the tier's setting yours, and never to a tier set to **Document Field** or **Leave out**. It may also rename a speaker on every tier, never one you renamed. Its message lists each speaker it gave or renamed, such as "words: speaker Ana" and "Speaker Ben renamed to Ben Ortiz".
 
 An annotation that ends before or where it starts, or starts before 0, is read without its time, and the import says so.
 

@@ -64,7 +64,7 @@ export const PageScreen = ({ files, title, slot, home, onState }) => {
   const all = useImportChanges(tbl);
   const changes = all.filter((c) => !RECORDINGS.has(c.kind));
   const ready = screenReady(tbl) && !unread.length;
-  const choices = JSON.stringify(choicesOf(tbl.settings));
+  const choices = JSON.stringify(choicesOf(tbl.settings, tbl.files, tbl.summary));
   useEffect(() => {
     onState({ ready, choices: JSON.parse(choices) });
   }, [ready, choices, onState]);

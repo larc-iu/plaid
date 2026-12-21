@@ -10,29 +10,33 @@
  */
 export const NO_PROJECT = Object.freeze({ fields: {}, entryFields: [], glossField: null });
 
-import { carriesSpeaker, speakerItemKey } from '@/import/elan/settings';
+import { speakerChoices, speakerItemKey, tierSummary } from '@/import/elan/settings';
 
 /**
  * The choices `roles`, `fieldNames` and `speakers` (reviewElan in the
- * converter's importers.js) that give `settings`, a Map of tier key to
- * `{becomes, field, speakers}`. Every setting is given, presets too, so the
- * converter settles on exactly these, and every speaker set where the
- * setting gives a speaker a meaning.
+ * converter's importers.js) that give `settings` for `files`. Every setting
+ * is given, presets too, and every speaker where a setting gives a speaker a
+ * meaning (speakerChoices), so the converter settles on exactly these.
+ * `summary` is tierSummary(files).
  */
-export const choicesOf = (settings) => ({
-  roles: { value: Object.fromEntries([...settings].map(([key, s]) => [key, s.becomes])) },
-  fieldNames: {
-    value: Object.fromEntries(
-      [...settings].filter(([, s]) => s.field != null).map(([key, s]) => [key, s.field]),
-    ),
-  },
-  speakers: {
-    value: Object.fromEntries(
-      [...settings]
-        .filter(([, s]) => carriesSpeaker(s) && s.speakers)
-        .flatMap(([key, s]) =>
-          Object.entries(s.speakers).map(([id, speaker]) => [speakerItemKey(key, id), speaker]),
+export const choicesOf = (settings, files, summary = tierSummary(files)) => {
+  const tiers = [...settings].filter(([key]) => typeof key === 'string');
+  const { names, bare } = speakerChoices(files, settings);
+  const nameOf = new Map(summary.map((n) => [n.key, n.name]));
+  return {
+    roles: { value: Object.fromEntries(tiers.map(([key, s]) => [key, s.becomes])) },
+    fieldNames: {
+      value: Object.fromEntries(
+        tiers.filter(([, s]) => s.field != null).map(([key, s]) => [key, s.field]),
+      ),
+    },
+    speakers: {
+      value: {
+        ...names,
+        ...Object.fromEntries(
+          Object.entries(bare).map(([key, v]) => [speakerItemKey(key, nameOf.get(key)), v]),
         ),
-    ),
-  },
-});
+      },
+    },
+  };
+};
