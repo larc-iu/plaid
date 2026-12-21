@@ -259,11 +259,51 @@ export function expectOutcomes(file, settings, options = {}) {
     return { why: 'noUnit' };
   };
 
+  // The chains of a tier under its parent tier, as ELAN links an untimed
+  // annotation (edge ruling 8): a Map from annotation to the parent
+  // annotation whose chain reaches it, or false where two do. A chain
+  // starts on a parent annotation's start slot, where that slot has a time
+  // or the parent has a link itself, and goes from annotation to annotation
+  // of the tier, each starting on the slot the one before it ends on. It
+  // stops after the one ending on the parent's end slot, on a slot two
+  // annotations start on, and before one ending on another slot with a
+  // time, unless that time is before the parent's end. The order of the
+  // slots in TIME_ORDER plays no part.
+  const chainsOf = new Map();
+  const chains = (t, pt) => {
+    if (chainsOf.has(t)) return chainsOf.get(t);
+    const got = new Map();
+    chainsOf.set(t, got);
+    const slotted = (x) => x.slotIndex != null && x.endSlotIndex != null;
+    const starts = new Map();
+    for (const c of t.tier.annotations) {
+      if (c.kind === 'ref' || !slotted(c) || c.slotIndex === c.endSlotIndex) continue;
+      starts.set(c.slotIndex, [...(starts.get(c.slotIndex) ?? []), c]);
+    }
+    for (const p of pt.tier.annotations) {
+      if (p.kind === 'ref' || !slotted(p) || p.slotIndex === p.endSlotIndex) continue;
+      if (p.beginMs == null && !linkParent(p)) continue;
+      let slot = p.slotIndex;
+      const passed = new Set();
+      while (!passed.has(slot) && starts.get(slot)?.length === 1) {
+        passed.add(slot);
+        const [c] = starts.get(slot);
+        const last = c.endSlotIndex === p.endSlotIndex;
+        if (!last && c.endMs != null && (p.endMs == null || c.endMs >= p.endMs)) break;
+        if (!ownTimes(c)) got.set(c, got.has(c) ? false : p);
+        if (last) break;
+        slot = c.endSlotIndex;
+      }
+    }
+    return got;
+  };
+
   // The link parent, or null: the annotation a reference names. For a timed
   // annotation on a tier with a parent tier, the parent tier's annotation
   // the same placement function gives (edge ruling 4). For an untimed one,
-  // the one parent annotation whose time slots hold its slots, none when two
-  // do (edge ruling 8).
+  // the parent annotation whose chain reaches it (chains above), none when
+  // two do. Reached by no chain, the one parent annotation whose time slots
+  // hold its slots listed in order, none when two do (edge ruling 8).
   const linkParent = (a) => {
     if (a.kind === 'ref') return byId.get(a.ref) ?? null;
     const t = tierOf.get(a);
@@ -281,6 +321,9 @@ export function expectOutcomes(file, settings, options = {}) {
       return r.unit ? r.unit.ann : null;
     }
     if (a.slotIndex == null || a.endSlotIndex == null) return null;
+    const chained = chains(t, pt);
+    if (chained.has(a)) return chained.get(a) || null;
+    if (a.slotIndex >= a.endSlotIndex) return null;
     const bySlot = pt.tier.annotations.filter(
       (p) =>
         p.slotIndex != null &&

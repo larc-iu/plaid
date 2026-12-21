@@ -316,6 +316,79 @@ describe('placing by links', () => {
     expect(outs.find((o) => o.ann === 'w1')).toMatchObject({ to: null, why: 'noUnit' });
   });
 
+  // ELAN links an untimed subdivision by the chain of shared slots from its
+  // parent's start slot, whatever order TIME_ORDER lists the slots in
+  // (H-PLACE-1, the review's MEDIUM-1).
+  const slotted = (slots, tiers) => {
+    const ann = ([id, value, s1, s2]) =>
+      `<ANNOTATION><ALIGNABLE_ANNOTATION ANNOTATION_ID="${id}" TIME_SLOT_REF1="t${s1}" TIME_SLOT_REF2="t${s2}"><ANNOTATION_VALUE>${value}</ANNOTATION_VALUE></ALIGNABLE_ANNOTATION></ANNOTATION>`;
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ANNOTATION_DOCUMENT><HEADER TIME_UNITS="milliseconds"/>
+<TIME_ORDER>${slots.map((v, i) => `<TIME_SLOT TIME_SLOT_ID="t${i + 1}"${v == null ? '' : ` TIME_VALUE="${v}"`}/>`).join('')}</TIME_ORDER>
+${tiers.map((t) => `<TIER TIER_ID="${t.id}" LINGUISTIC_TYPE_REF="${t.parent ? 'timesub' : 'top'}"${t.parent ? ` PARENT_REF="${t.parent}"` : ''}>${t.anns.map(ann).join('')}</TIER>`).join('\n')}
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="top" TIME_ALIGNABLE="true"/>
+<LINGUISTIC_TYPE LINGUISTIC_TYPE_ID="timesub" TIME_ALIGNABLE="true" CONSTRAINTS="Time_Subdivision"/>
+</ANNOTATION_DOCUMENT>`;
+    const file = readEaf(xml, 'u.eaf');
+    const byId = new Map(file.tiers.flatMap((t) => t.annotations.map((a) => [a.id, a])));
+    const links = linkParents(file, byId);
+    return Object.fromEntries([...byId].map(([id, a]) => [id, links.get(a)?.id ?? null]));
+  };
+
+  it('links nested untimed subdivisions by their chains in the FLEx slot layout (H-PLACE-1)', () => {
+    // Each sentence's timed slots first, its inner untimed slots after.
+    const got = slotted(
+      [0, 3000, null, null, null, 3000, 5000, null],
+      [
+        { id: 'S', anns: [['s1', '1', 1, 2], ['s2', '2', 6, 7]] },
+        { id: 'W', parent: 'S', anns: [['w1', 'tavi', 1, 3], ['w2', 'suli', 3, 2], ['w3', 'moku', 6, 7]] },
+        {
+          id: 'M',
+          parent: 'W',
+          anns: [['m1', 'tav', 1, 4], ['m2', '-i', 4, 3], ['m3', 'su', 3, 5], ['m4', '-li', 5, 2], ['m5', 'mo', 6, 8], ['m6', '-ku', 8, 7]],
+        },
+      ],
+    );
+    expect(got).toMatchObject({ w1: 's1', w2: 's1', w3: 's2', m1: 'w1', m2: 'w1', m3: 'w2', m4: 'w2', m5: 'w3', m6: 'w3' });
+  });
+
+  it('links untimed words by their chains however TIME_ORDER lists their slots (MEDIUM-1)', () => {
+    // Every timed slot first, then every untimed one.
+    expect(
+      slotted(
+        [0, 1000, 1000, 2000, null, null, null],
+        [
+          { id: 'S', anns: [['s1', '1', 1, 2], ['s2', '2', 3, 4]] },
+          { id: 'W', parent: 'S', anns: [['a', 'a', 1, 5], ['b', 'b', 5, 6], ['c', 'c', 6, 2], ['d', 'd', 3, 7], ['e', 'e', 7, 4]] },
+        ],
+      ),
+    ).toMatchObject({ a: 's1', b: 's1', c: 's1', d: 's2', e: 's2' });
+    // A word of sentence 1 split later, its new slot listed last.
+    expect(
+      slotted(
+        [0, 1000, null, null, null, 1000, 2000, null, null],
+        [
+          { id: 'S', anns: [['s1', '1', 1, 2], ['s2', '2', 6, 7]] },
+          {
+            id: 'W',
+            parent: 'S',
+            anns: [['a', 'a', 1, 3], ['b1', 'b1', 3, 9], ['b2', 'b2', 9, 4], ['c', 'c', 4, 5], ['d', 'd', 5, 2], ['e', 'e', 6, 8], ['f', 'f', 8, 7]],
+          },
+        ],
+      ),
+    ).toMatchObject({ a: 's1', b1: 's1', b2: 's1', c: 's1', d: 's1', e: 's2', f: 's2' });
+    // A reversed pair no chain reaches, and a chain that stops short.
+    expect(
+      slotted(
+        [0, 1000, null, null, null, 1000, 2000],
+        [
+          { id: 'S', anns: [['s1', '1', 1, 2], ['s2', '2', 6, 7]] },
+          { id: 'W', parent: 'S', anns: [['a', 'a', 1, 3], ['b', 'b', 3, 4], ['x', 'x', 5, 4]] },
+        ],
+      ),
+    ).toMatchObject({ a: 's1', b: 's1', x: null });
+  });
+
   it('places by its times a tier linked under a tier that is not a unit (ruling 2)', () => {
     // DoReCo: the numbers "ref" on top, the transcription "tx" and the
     // words "wd" both under it, "tx" the sentences.

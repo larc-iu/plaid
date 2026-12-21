@@ -150,19 +150,38 @@ export const AMBIGUOUS = Object.freeze({ id: null, kind: 'ambiguous' });
  * a reference annotation's is the one it names, an annotation of a tier in
  * time under another (Included_In, Time_Subdivision) the one of the parent
  * tier it lies in. With times, where placeAmong puts it among the parent
- * tier's annotations. With no times of its own, by TIME_ORDER: the child's
- * slots between the parent's own, or, as ELAN writes the inner boundaries
- * of a subdivision as slots with no time, the chain of shared slots from
- * the parent's start slot, ending on a slot with no time or on the
- * parent's end slot. One whose slots lie in two parent annotations has
- * none (edge ruling 8). A timed child that ties between two parent
- * annotations of the same times has AMBIGUOUS (M3).
+ * tier's annotations. With no times of its own, as ELAN links it: by the
+ * chain of shared slots from the parent's start slot, each child starting
+ * where the one before it ends, up to the parent's end slot or a child
+ * ending on another slot with a time. A chain starts only from a parent
+ * whose start slot has a time or that is itself linked, so a chain always
+ * goes back to a slot with a time. The slots' order in TIME_ORDER does not
+ * matter to a chain. A child that two chains reach has none. A child that
+ * no chain reaches has the one parent whose slots hold its slots in
+ * TIME_ORDER, and none where two do or its slots are listed in reverse
+ * (edge ruling 8). A timed
+ * child that ties between two parent annotations of the same times has
+ * AMBIGUOUS (M3).
  */
 export function linkParents(file, byId) {
   const parentOf = new Map();
   const tierById = new Map();
   for (const tier of file.tiers) if (!tierById.has(tier.id)) tierById.set(tier.id, tier);
-  for (const tier of file.tiers) {
+  // Parent tiers first, so a chain may start from a parent linked itself.
+  const depth = new Map();
+  const depthOf = (tier) => {
+    if (depth.has(tier)) return depth.get(tier);
+    depth.set(tier, 0);
+    const parent = tier.parentRef ? tierById.get(tier.parentRef) : null;
+    const d = parent ? depthOf(parent) + 1 : 0;
+    depth.set(tier, d);
+    return d;
+  };
+  const ordered = file.tiers
+    .map((tier, i) => ({ tier, i, d: depthOf(tier) }))
+    .sort((x, y) => x.d - y.d || x.i - y.i)
+    .map((x) => x.tier);
+  for (const tier of ordered) {
     for (const a of tier.annotations) {
       if (a.kind === 'ref' && byId.has(a.ref)) parentOf.set(a, byId.get(a.ref));
     }
@@ -174,20 +193,40 @@ export function linkParents(file, byId) {
         .filter(isTimed)
         .map((p) => ({ ann: p, speaker: '', begin: p.beginMs, end: p.endMs })),
     );
+    // The chains: each child of this tier by its start slot, a slot that
+    // two children start on ending the chain.
+    const starting = new Map();
+    for (const c of tier.annotations) {
+      if (c.kind !== 'alignable' || !isSlotted(c) || c.slotIndex === c.endSlotIndex) continue;
+      starting.set(c.slotIndex, starting.has(c.slotIndex) ? null : c);
+    }
+    const chained = new Map();
+    for (const p of parentTier.annotations) {
+      if (!isSlotted(p) || p.slotIndex === p.endSlotIndex) continue;
+      if (p.beginMs == null && !parentOf.has(p)) continue;
+      const seen = new Set();
+      for (let c = starting.get(p.slotIndex); c && !seen.has(c); c = starting.get(c.endSlotIndex)) {
+        seen.add(c);
+        const atEnd = c.endSlotIndex === p.endSlotIndex;
+        if (!atEnd && c.endMs != null && !(p.endMs != null && c.endMs < p.endMs)) break;
+        if (!isTimed(c)) chained.set(c, chained.has(c) ? false : p);
+        if (atEnd) break;
+      }
+    }
     const bySlot = parentTier.annotations
       .filter(isSlotted)
       .sort((x, y) => x.slotIndex - y.slotIndex || x.endSlotIndex - y.endSlotIndex);
-    const chain = new Map(bySlot.map((p) => [p.slotIndex, p]));
     const reach = [];
     for (const [k, p] of bySlot.entries())
       reach.push(Math.max(p.endSlotIndex, k ? reach[k - 1] : -Infinity));
-    // The one parent annotation that holds the child's slots, null for
-    // none, or `false` where two do (edge ruling 8).
-    const holding = (child, at) => {
+    // The one parent annotation whose slots hold the child's, null for
+    // none or for two (edge ruling 8).
+    const holding = (child) => {
       let found = null;
+      const at = firstAbove(bySlot, (x) => x.slotIndex, child.slotIndex);
       for (let k = at - 1; k >= 0 && reach[k] >= child.endSlotIndex; k -= 1) {
         if (bySlot[k].endSlotIndex < child.endSlotIndex) continue;
-        if (found) return false;
+        if (found) return null;
         found = bySlot[k];
       }
       return found;
@@ -202,24 +241,10 @@ export function linkParents(file, byId) {
           continue;
         }
         parent = r.unit ?? null;
-      } else if (isSlotted(child)) {
-        if (child.slotIndex === child.endSlotIndex) continue;
-        const found = holding(
-          child,
-          firstAbove(bySlot, (x) => x.slotIndex, child.slotIndex),
-        );
-        if (found === false) continue;
-        parent = found;
-        if (!parent) {
-          const q = chain.get(child.slotIndex) ?? null;
-          if (q && (child.endMs == null || child.endSlotIndex === q.endSlotIndex)) parent = q;
-        }
-      }
-      if (!parent) continue;
-      if (isSlotted(child) && child.endSlotIndex !== parent.endSlotIndex) {
-        chain.set(child.endSlotIndex, parent);
-      }
-      parentOf.set(child, parent);
+      } else if (chained.get(child)) parent = chained.get(child);
+      else if (isSlotted(child) && !chained.has(child) && child.slotIndex < child.endSlotIndex)
+        parent = holding(child);
+      if (parent) parentOf.set(child, parent);
     }
   }
   return parentOf;
