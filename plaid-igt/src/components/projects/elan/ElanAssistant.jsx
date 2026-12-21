@@ -123,10 +123,12 @@ const TurnMessage = ({ m, labelsOf, helper, last }) => {
               tier: label(y.key),
               n: NAME_CHARS,
             })
-          : t('{tier}: not assigned, “{gave}” is not in the menu', {
-              tier: label(y.key),
-              gave: y.gave,
-            }),
+          : y.gave
+            ? t('{tier}: not assigned, “{gave}” is not in the menu', {
+                tier: label(y.key),
+                gave: y.gave,
+              })
+            : t('{tier}: not assigned', { tier: label(y.key) }),
     ),
   ];
   // The assistant's sentence whenever it gave one (RP38 M5: a reply that set

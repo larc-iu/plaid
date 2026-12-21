@@ -373,7 +373,6 @@ export function applyTurn(state, reply, request) {
   // ONCE: of two tiers of one file given one, the first applied keeps it.
   const effective = new Map(request.current);
   for (const { tier, a } of list) {
-    if (!isObject(a)) continue;
     const key = request.ids.get(tier);
     if (!key || !asked.has(request.idOf?.get(key) ?? tier)) {
       unknown += 1;
@@ -382,6 +381,12 @@ export function applyTurn(state, reply, request) {
     // Of two settings of one tier, the first given.
     if (done.has(key)) continue;
     done.add(key);
+    // An entry that is no object, such as {"t5": "glosses"}, sets nothing
+    // and is said as not assigned.
+    if (!isObject(a)) {
+      noChoice.push({ key, gave: '' });
+      continue;
+    }
     const becomes = valueOf(a);
     const before = request.current.get(key) ?? null;
     const row = request.rows?.get(key);

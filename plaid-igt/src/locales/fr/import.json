@@ -377,6 +377,7 @@
   "Show one": "En montrer une",
   "{n, plural, one {# value in a document field} other {# values in document fields, one per line}}": "{n, plural, one {# valeur dans un champ du document} other {# valeurs dans des champs du document, une par ligne}}",
   "{n, plural, one {# overlapping sentence time not kept} other {# overlapping sentence times not kept}}": "{n, plural, one {# temps de phrase chevauchant non gardé} other {# temps de phrases chevauchants non gardés}}",
+  "{tier}: not assigned": "{tier} : non attribué",
   "{tier}: not assigned, “{gave}” is not in the menu": "{tier} : non attribué, « {gave} » n’est pas dans le menu",
   "Assign a tier to Sentences first.": "Attribuez d’abord un tier à Phrases.",
   "Each tier’s destination, by tier": "Destination de chaque tier, tier par tier",

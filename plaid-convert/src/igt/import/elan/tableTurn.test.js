@@ -284,6 +284,18 @@ describe('an answer put on the settings', () => {
     expect(out.unknown).toBe(1);
   });
 
+  it('says an entry that is no object as not assigned, or as not found where it names no tier (LOW-4)', () => {
+    const r = requestOf();
+    const out = applyTurn(
+      { chosen: new Map(), by: new Map() },
+      { say: '', set: { [idOf(r, 'ft')]: 'glosses', t99: 'glosses' } },
+      r,
+    );
+    expect(out.noChoice).toEqual([{ key: K.ft, gave: '' }]);
+    expect(out.unknown).toBe(1);
+    expect(out.chosen.has(K.ft)).toBe(false);
+  });
+
   it('refuses a name or a speaker over the length a name may have, never cutting it (L9)', () => {
     const r = requestOf();
     const out = applyTurn(

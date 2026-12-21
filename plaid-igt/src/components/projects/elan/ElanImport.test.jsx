@@ -1076,6 +1076,21 @@ describe('the ELAN import with an assistant', () => {
     expect(becomes('utt').value).toBe('');
   });
 
+  it('says an entry that is no object as not assigned, never as no change (LOW-4)', async () => {
+    services.list = [ASSISTANT];
+    requests.answers.push((data) => ({
+      say: '',
+      asks: false,
+      set: { [idOf(data, 'ft')]: 'glosses' },
+      noticed: [],
+    }));
+    await open(undefined, { pick: {} });
+    await wait(() => text().includes('1 not assigned'));
+    const entry = [...view.container.querySelectorAll('[data-chat-entry]')].at(-1);
+    expect(entry.textContent).toContain('ft: not assigned');
+    expect(becomes('ft').value).toBe('');
+  });
+
   it('says how many tiers are left where the request about them fails, with Retry (M24)', async () => {
     services.list = [ASSISTANT];
     // The first answer sets the sentences only, the second request fails.
