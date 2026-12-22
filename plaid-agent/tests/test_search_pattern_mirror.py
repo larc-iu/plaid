@@ -14,6 +14,7 @@ it can, and patterns are put together at random from the language's parts, so
 that parts meet which nobody thought of putting side by side.
 """
 
+import copy
 import json
 import os
 import random
@@ -21,9 +22,11 @@ import subprocess
 
 import pytest
 
+from fixtures import FakeClient, project_raw
 from node_exe import node_or_skip
-from plaid_agent.igt.pattern_compile import compile_search, word_value_spec
+from plaid_agent.igt.pattern_compile import compile_search, search_target, word_value_spec
 from plaid_agent.igt.pattern_syntax import SearchPatternError, field_name, quote
+from plaid_agent.igt.project import load_project
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUNNER = os.path.join(HERE, 'search_pattern_mirror.mjs')
@@ -38,6 +41,15 @@ LIMITS = {'queryBranches': 24, 'queryClauseDepth': 7}
 RULES = [None, {'type': 'unicodePunctuation'}, {'type': 'unicodePunctuation', 'whitelist': ['ʼ', "'", 'ab', '𐐨']},
          {'type': 'blacklist', 'blacklist': ['.', '***', 'uh-huh']}, {'type': 'blacklist', 'blacklist': []}]
 NAMES = ['Gloss', 'Gloss (en)', 'form', 'Entry', 'a`b\\c', 'глосса', 'x1', '1x', '_a', 'é']
+#: Read with no limits from a server, each of a length on either side of a cap
+#: the compiler keeps itself: ways to combine, tables in a join, conditions one
+#: after another, clauses in all.
+UNCAPPED = [*(f'm[] {"m[]? " * n}m[]' for n in range(1, 9)),
+            *(f'm[{" & ".join([test] * n)}]' for test, most in (('gloss="a"', 30), ('entry="a"', 20), ('gloss', 210))
+              for n in range(1, most)),
+            *(f's{{ {", ".join(["m[form]"] * n)} }}' for n in range(200, 420, 4))]
+#: One character everywhere a space, a name, a text or an escape may be.
+ODD = [chr(c) for r in (range(0x20), range(0x7f, 0xc0), range(0x2000, 0x2070)) for c in r] + list('«»„‘’rtn"/`')
 TEXTS = ['a', 'say "no"', 'back\\slash', 'two\nlines', 'a\tb', '?x']
 
 
@@ -112,14 +124,34 @@ def cases():
     whole = [(p, t) for p in PATTERNS for t in range(len(TARGETS))]
     cut = [(p[:i] + p[i + 1:], 0) for p in PATTERNS for i in range(len(p))]
     odd = ['w[]\x85m[]', 'w[]\u00a0w[]', 'm[gloss="𐐨"] 😀', 'w[ʼa="x"]', 'm[GLOẞ="x"]', 'let a = "x" let a = "y" m[]']
+    odd += [form.format(c) for c in ODD for form in ('w[]{}m[]', 'w[pos="{}"]', 'w[pos="\\{}"]', 'w[pos=/\\{}/i]')]
     return list(dict.fromkeys(whole + cut + [(p, 0) for p in odd] + [(made_up(rng), 0) for _ in range(1500)]))
 
 
-def _py(pattern, target):
+def projects():
+    """The fixture project, and what a project may have or lack that a pattern
+    sees."""
+    bare, full = copy.deepcopy(project_raw()), copy.deepcopy(project_raw())
+    bare['vocabs'] = []
+    bare['config'] = {}
+    sentence, word, morpheme = bare['text_layers'][0]['token_layers']
+    word['config'] = {'plaid': {'role': 'word'}}
+    bare['text_layers'][0]['token_layers'] = [sentence, word]
+    sentence, word, morpheme = full['text_layers'][0]['token_layers']
+    full['config'] = {'igt': {'documentMetadata': [{'name': 'told_by'}, {'name': 'Told by', 'tagset': 'T'}]}}
+    word['config']['plaid']['ignoredTokens'] = {'type': 'blacklist', 'blacklist': ['.', 'uh']}
+    word['span_layers'] += [
+        {'id': f'x{i}', 'name': name, 'config': {'igt': {'scope': 'Word'}}}
+        for i, name in enumerate(['Morph Gloss', 'gloss', ' POS ', 'form'])]
+    word['span_layers'].append({'id': 'none', 'name': 'No scope', 'config': {}})
+    return [project_raw(), bare, full]
+
+
+def _py(pattern, target, limits=LIMITS):
     scope = {'scope': {'projectIds': [target['projectId']]}}
     try:
-        plan = compile_search(pattern, target, {'query_branches': LIMITS['queryBranches'],
-                                                'query_clause_depth': LIMITS['queryClauseDepth']})
+        plan = compile_search(pattern, target, limits and {'query_branches': limits['queryBranches'],
+                                                           'query_clause_depth': limits['queryClauseDepth']})
     except SearchPatternError as e:
         return {'error': {'message': e.message, 'line': e.line, 'col': e.col, 'sourceLine': e.source_line}}
     values = plan.values and {**plan.values, 'queries': [{**scope, **q} for q in plan.values['queries']]}
@@ -132,8 +164,8 @@ def _py(pattern, target):
 def app(tmp_path_factory):
     node = node_or_skip('The search pattern mirror runs plaid-igt/src/search with it.')
     path = tmp_path_factory.mktemp('patterns') / 'cases.json'
-    path.write_text(json.dumps({'targets': TARGETS, 'limits': LIMITS, 'cases': cases(), 'rules': RULES,
-                                'names': NAMES, 'texts': TEXTS}), encoding='utf-8')
+    path.write_text(json.dumps({'targets': TARGETS, 'limits': LIMITS, 'cases': cases(), 'uncapped': UNCAPPED,
+                                'rules': RULES, 'names': NAMES, 'texts': TEXTS, 'projects': projects()}), encoding='utf-8')
     run = subprocess.run([node, RUNNER, str(path)], capture_output=True, text=True, timeout=300)
     assert run.returncode == 0, run.stderr
     return json.loads(run.stdout)
@@ -148,6 +180,18 @@ def test_the_port_reads_every_pattern_as_the_search_tab_does(app):
             differ.append(f'{pattern!r} (project {t})\n  js: {json.dumps(js, ensure_ascii=False)[:700]}\n'
                           f'  py: {json.dumps(py, ensure_ascii=False)[:700]}')
     assert not differ, f'{len(differ)} of {len(all_cases)} differ:\n' + '\n'.join(differ[:6])
+
+
+def test_the_port_keeps_the_same_caps_where_the_server_names_none(app):
+    ours = [_py(p, TARGETS[0], None) for p in UNCAPPED]
+    assert [p[:80] for p, a, b in zip(UNCAPPED, app['uncapped'], ours, strict=True) if a != b] == []
+    said = {p['error']['message'][:40] for p in ours if 'error' in p}
+    assert len(said) == 2, said
+
+
+def test_a_project_is_read_alike(app):
+    ours = [search_target(load_project(FakeClient(project=p), 'p1')) for p in projects()]
+    assert json.loads(json.dumps(ours)) == app['targets']
 
 
 def test_the_cases_reach_both_answers_and_every_kind(app):
