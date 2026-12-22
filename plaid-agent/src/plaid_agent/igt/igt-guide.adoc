@@ -2312,6 +2312,8 @@ A preset fixes a format and which orthographies, fields, and options it includes
 Maintainers create presets on the project's **Export** tab.
 Anyone can run one from there or from a document's Export tab, on this document, selected documents, or the whole project.
 An export holds everything its preset names, or it fails, and the export panel says what could not be read.
+Several documents go in number order by name, `Text 2` before `Text 10`.
+Only a **Plaid IGT JSON** of the whole project does not follow that order.
 
 Eight formats are supported:
 
