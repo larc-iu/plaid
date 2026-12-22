@@ -425,5 +425,7 @@
   "pattern { X -[obj]-> Y; A$ -[det]-> B }",
   "pattern { X -[1=root]-> Y }",
   "pattern { X -[!enhanced]-> Y }",
-  "global { checked = re\".*\" }"
+  "global { checked = re\".*\" }",
+  "pattern { X -[re\"^ro\"]-> Y }",
+  "pattern { X -[re\"^ob\"]-> Y }"
 ]

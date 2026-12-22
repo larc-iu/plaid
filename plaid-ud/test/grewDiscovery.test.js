@@ -33,6 +33,8 @@ test('a rule reads every document where one of its nodes may be the anchor of an
   assert.equal(all('pattern { X -[1=root]-> Y }'), true);
   assert.equal(all('pattern { X -[!enhanced]-> Y }'), true);
   assert.equal(all('pattern { X -[1=nsubj]-> Y }'), false);
+  assert.equal(all('pattern { X -[re"^ro"]-> Y }'), true);
+  assert.equal(all('pattern { X -[re"^ob"]-> Y }'), false);
   // A word has a feature, a head, or a word before it.
   assert.equal(all('pattern { X [upos=NOUN]; V [upos=VERB]; X < V }'), false);
   assert.equal(all('pattern { X []; Y []; * -> X; X.lemma = Y.lemma }'), false);
