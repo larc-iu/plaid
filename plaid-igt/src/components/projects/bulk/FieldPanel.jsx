@@ -347,9 +347,17 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
         <PatternHelp layerInfo={layerInfo} onPick={editPattern} />
       </div>
       <div className="flex flex-col gap-4 rounded-lg border bg-card p-4">
-        {pattern.trim() && !choices.error && !choices.targets.length && (
-          <NameAnItem offers={choices.offers} onPick={editPattern} />
-        )}
+        {pattern.trim() &&
+          !choices.error &&
+          (!choices.targets.length || choices.offers.length > 0) && (
+            <NameAnItem
+              label={
+                item ? t('To change an item in braces, name it:') : t('Name the item to change:')
+              }
+              offers={choices.offers}
+              onPick={editPattern}
+            />
+          )}
         <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
           {choices.targets.length > 1 && (
             <div className="flex flex-col gap-1">
@@ -498,13 +506,13 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
   );
 };
 
-// A pattern of several items and no name to change one by: each item that can
-// take a name, written into the pattern by a click. Items that read the same are
+// A pattern with no name to change an item by: each item that can take one,
+// written into the pattern by a click. Items that read the same are
 // told apart by the whole pattern.
-const NameAnItem = ({ offers, onPick }) =>
+const NameAnItem = ({ label, offers, onPick }) =>
   offers.length ? (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span>{t('Name the item to change:')}</span>
+      <span>{label}</span>
       {offers.map((o) => (
         <Button key={o.pattern} variant="outline" size="sm" onClick={() => onPick(o.pattern)}>
           <span dir="ltr" className="font-mono text-xs">

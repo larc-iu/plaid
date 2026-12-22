@@ -165,6 +165,20 @@ describe('Replace in a field', () => {
     await unmount();
   });
 
+  it('offers the morphemes in the braces of a word, whose own fields are listed', async () => {
+    const at = setUp();
+    const { container, unmount } = await mount(at, { q: 'w{ m[Gloss="the"] }' });
+    expect(container.querySelector('#bulk-field').textContent).toBe('POS (word)');
+    expect(container.textContent).toContain('To change an item in braces, name it:');
+    await choose(container, 'm[Gloss="the"]@a');
+    expect(box(container).value).toBe('w{ m[Gloss="the"]@a }');
+    expect(container.querySelector('#bulk-field').textContent).toBe('Choose a field');
+    expect(container.textContent).not.toContain('To change an item in braces');
+    await type(box(container), 'w[]');
+    expect(container.textContent).not.toContain('To change an item in braces');
+    await unmount();
+  });
+
   it('says so where no item can be changed', async () => {
     const at = setUp();
     const { container, unmount } = await mount(at, { q: 'm[]{2}' });

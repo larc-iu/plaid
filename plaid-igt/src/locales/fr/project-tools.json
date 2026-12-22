@@ -631,6 +631,7 @@
   "Item to change": "Élément à modifier",
   "Choose an item": "Choisir un élément",
   "Name the item to change:": "Nommez l’élément à modifier :",
+  "To change an item in braces, name it:": "Pour modifier un élément entre accolades, nommez-le :",
   "No single item to change. A repeated or absent item cannot be changed.": "Aucun élément unique à modifier. Un élément répété ou absent ne peut pas être modifié.",
   "@{name} (sentence)": "@{name} (phrase)",
   "@{name} (word)": "@{name} (mot)",

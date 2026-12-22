@@ -47,6 +47,17 @@ describe('targetChoices', () => {
     expect(offers('m[]{2}')).toEqual([]);
   });
 
+  it('offers the items in the braces of a single item, which is a target itself', () => {
+    const src = 'w{ m[gloss="go"] .. m[gloss="NEG"] }';
+    expect(names(src)).toEqual([[null, 'w']]);
+    expect(offers(src)).toEqual([
+      'w{ m[gloss="go"]@a .. m[gloss="NEG"] }',
+      'w{ m[gloss="go"] .. m[gloss="NEG"]@a }',
+    ]);
+    expect(offers('w[]')).toEqual([]);
+    expect(offers('w{ m[]@a }')).toEqual([]);
+  });
+
   it('counts a place by code points', () => {
     expect(offers('m[gloss="𐐷"] m[]')[0]).toBe('m[gloss="𐐷"]@a m[]');
   });

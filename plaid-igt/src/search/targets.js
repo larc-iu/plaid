@@ -53,18 +53,20 @@ const freeName = (tree) => {
 
 /**
  * { targets, offers } for a pattern. `targets` are [{ name, unit }], `name`
- * null for the only item of a pattern without names. With none of them,
- * `offers` are the ways to name one: [{ item, pattern }], the item as it would
- * stand and the whole pattern with it named. Throws a SearchPatternError.
+ * null for the only item of a pattern without names. A pattern without a name
+ * to choose has `offers`, the ways to give one: [{ item, pattern }], the item
+ * as it would stand and the whole pattern with it named. Where the only item is
+ * a target already, they are of the items inside its braces. Throws a
+ * SearchPatternError.
  */
 export function targetChoices(src) {
   const tree = parse(src);
   const targets = targetsOf(tree);
-  if (targets.length) return { targets, offers: [] };
+  if (targets.some((x) => x.name)) return { targets, offers: [] };
   const chars = [...src];
   const name = freeName(tree);
   const offers = unitItems(tree.seq).flatMap((it) => {
-    if (it.name) return [];
+    if (it.name || (targets.length && tree.seq.items.includes(it))) return [];
     const upTo = (from, to) => chars.slice(from, to).join('');
     const pattern = `${upTo(0, it.end)}@${name}${upTo(it.end)}`;
     try {

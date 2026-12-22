@@ -1238,6 +1238,7 @@ A pattern can match several words and morphemes at once, so the one to change is
 |===
 
 When a pattern has several items and no name, **Name the item to change** lists them, and a click writes the name.
+A pattern of one word with morphemes in its braces changes the word. The morphemes are listed too, and a click on one makes it the item to change.
 When it has several names, choose one under **Item to change**.
 An item that is repeated or absent cannot be changed.
 
