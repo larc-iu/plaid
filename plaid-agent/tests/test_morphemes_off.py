@@ -670,10 +670,11 @@ def test_check_integrity_reads_no_segmentation():
 
 
 #: The reads the walk below does not call, each for its reason: the app's
-#: manual and the two tools' own, the plan, jobs, and the raw engine and code,
+#: manual and the two tools' own, the plan, jobs, a search written for the user,
+#: which answers only counts, and the raw engine and code,
 #: whose view of a document is test_the_code_view_draws_words_as_the_grid_does's.
 NOT_WALKED = ('app_guide', 'code_help', 'query_help', 'discard_plan', 'plan_status', 'propose_job', 'read_job',
-              'query', 'run_code')
+              'query', 'run_code', 'search_pattern')
 
 WALK = {
     'project_overview': {}, 'list_documents': {}, 'read_document': {'document': 'd1'},

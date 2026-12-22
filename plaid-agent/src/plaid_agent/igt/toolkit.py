@@ -40,6 +40,7 @@ from .tagsets import t_tagsets
 from .sentencelinks import t_sentence_links
 from .fields import t_create_field
 from .jobcard import t_propose_job
+from .patterns import t_search_pattern
 from .jobread import t_read_job
 from .items import stage_items, takes_items, with_items
 from .shape import (t_append_text, t_delete_sentence, t_delete_word, t_merge_sentences, t_merge_words,
@@ -597,6 +598,15 @@ TOOLS += [_fn('create_field',
               ['scope', 'name'])]
 _IMPL['create_field'] = t_create_field
 
+# A search written for the user to see or run, behind one short schema and the
+# language's manual: few conversations ask for one (patterns.py).
+TOOLS += [_fn('search_pattern',
+              'Write a search the user asked to see or run: a pattern for the app\'s Search tab, put on your reply '
+              'with a link that runs it. Not for your own reading. Call with action "help" first.',
+              {'action': {'type': 'string', 'enum': ['help', 'check', 'show']},
+               'pattern': {'type': 'string'}}, ['action'])]
+_IMPL['search_pattern'] = t_search_pattern
+
 # The app's user guide behind one short schema: most conversations never ask
 # how the app is used (guide.py).
 TOOLS += [_fn('app_guide',
@@ -844,10 +854,10 @@ SEARCH_TOOL = next(t for t in TOOLS if t['function']['name'] == 'search')
 # it stages by the apply rule (igt/jobapply.py). The planning context is
 # offered the reads and code, and plan_work.
 
-#: Tools no job context is offered: drafting a job, and reading jobs, are the
-#: chat's business (REV-JG-13), and so is a new field, which only a person
-#: asks for (the owner's ruling of 2026-12-05).
-JOB_LEFT_OUT = ('propose_job', 'read_job', 'create_field', 'sentence_links')
+#: Tools no job context is offered: drafting a job, reading jobs and writing
+#: the user a search are the chat's business (REV-JG-13), and so is a new
+#: field, which only a person asks for (the owner's ruling of 2026-12-05).
+JOB_LEFT_OUT = ('propose_job', 'read_job', 'create_field', 'sentence_links', 'search_pattern')
 #: Tools the planning context is not offered besides: it stages nothing, so
 #: reading or dropping a staged plan means nothing there (REV-JG-22).
 PLAN_LEFT_OUT = ('discard_plan', 'plan_status')

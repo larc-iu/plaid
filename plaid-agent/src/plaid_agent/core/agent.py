@@ -1083,11 +1083,12 @@ def named_args(ws: Any, args: Any) -> Any:
 
 
 def _holds_work(ws: Any) -> bool:
-    """Whether the turn staged a plan or drafted a job card, either of which
-    is the substance of the turn and outlives a failed model call after it
-    (`keep_the_plan`). A card was lost this way while its tool's answer said
-    it was on the reply."""
-    return bool(getattr(ws, 'ops', None)) or getattr(ws, 'job_card', None) is not None
+    """Whether the turn staged a plan, drafted a job card or wrote the user
+    a search, each of which is the substance of the turn and outlives a failed
+    model call after it (`keep_the_plan`). A card was lost this way while its
+    tool's answer said it was on the reply."""
+    return bool(getattr(ws, 'ops', None) or getattr(ws, 'search_cards', None)) or \
+        getattr(ws, 'job_card', None) is not None
 
 
 def _plan_snapshot(ws: Any) -> List[str]:
