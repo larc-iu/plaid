@@ -73,7 +73,9 @@ def made_up(rng: random.Random) -> str:
         f = rng.choice(fields)
         if f == 'entry' and rng.random() < .4:
             by_id = f'entry.id{rng.choice(["=", "=", "!="])}"{rng.choice(IDS[:2] * 9 + IDS)}"'
-            return rng.choice([by_id, f'entry="ka" & {by_id}', f'(entry="{rng.choice(["ka", "ka", "a"])}" & {by_id})'])
+            spelled = f'entry="{rng.choice(["ka", "a"])}"'
+            return rng.choice([by_id, f'{spelled} & {by_id}', f'({spelled} & {by_id})', f'{by_id} & {spelled}',
+                               f'{spelled} & {rng.choice(fields)} & {by_id}'])
         return rng.choice([f, f'!{f}', f'{f}={value()}', f'{f}!={value()}',
                            f + '.prov = ' + rng.choice(['human', 'machine', 'contributed', 'verified', 'checked'])])
 

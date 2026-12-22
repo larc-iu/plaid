@@ -115,16 +115,19 @@ def test_a_card_counts_the_one_entry_its_id_names():
     assert [c['hits'] for c in ws.search_cards] == [3, 1, 2, 2]
 
 
-@pytest.mark.parametrize('pattern, said', [
-    ('m[entry="gam" & entry.id="gone"]', 'Line 1, column 26: No entry in the lexicons of this project has this id'),
-    ('m[entry="net" & entry.id="vi-gam"]', 'Line 1, column 26: The entry with this id is spelled "gam". Write '
-                                           '“entry="gam"” beside it'),
-])
-def test_an_entry_that_is_gone_or_renamed_is_refused(pattern, said):
+def test_an_entry_that_is_gone_is_refused():
     ws = _homonyms_linked()
-    out = _call(ws, 'show', pattern)
-    assert out.startswith('Error: ' + said), out
+    out = _call(ws, 'show', 'm[entry="gam" & entry.id="gone"]')
+    assert out.startswith('Error: Line 1, column 26: No entry in the lexicons of this project has this id'), out
     assert ws.search_cards == []
+
+
+def test_an_entry_respelled_is_found_by_its_id_and_named_as_it_is():
+    ws = _homonyms_linked()
+    out = _call(ws, 'check', 'm[entry="net" & entry.id="vi-gam2"]')
+    assert '2 hits in ' in out and 'The entry with id "vi-gam2" is "gam#2".' in out, out
+    # A spelling anywhere else is a test like the rest.
+    assert '0 hits in ' in _call(ws, 'check', 'm[entry.id="vi-gam2" & entry="net"]')
 
 
 @pytest.mark.parametrize('pattern, said', [

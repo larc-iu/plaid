@@ -41,8 +41,8 @@ export const BUILT_IN_FIELDS = Object.freeze(['form', 'entry']);
  * `entry`. */
 export const isEntryField = ({ name, quoted }) => !quoted && name.toLowerCase() === 'entry';
 
-/** The tests that name one entry among those spelled alike: its spelling, to
- * read, and its id. `field` is `entry` as the pattern has it. */
+/** The tests that name one entry: its spelling, to read, and its id. `field` is
+ * `entry` as the pattern has it. */
 export const entryTests = ({ form, id }, field = 'entry') => [
   `${field}=${quote(form)}`,
   `${field}.id=${quote(id)}`,

@@ -45,9 +45,22 @@ const held = (f, x) => {
   return field?.value ? [field] : [];
 };
 
+// The conditions joined by & in the order written, brackets among them undone.
+const joined = (c) => (c.kind === 'and' ? c.args.flatMap(joined) : [c]);
+// A spelling with the entry's id right after it is only there to be read.
+const isLabel = (c, after) =>
+  after?.kind === 'id' &&
+  after.op === '=' &&
+  c.kind === 'test' &&
+  c.op === '=' &&
+  c.value.text != null &&
+  !c.field.quoted &&
+  c.field.name.toLowerCase() === 'entry';
+
 const holds = (c, x) => {
   if (!c) return true;
-  if (c.kind === 'and') return c.args.every((a) => holds(a, x));
+  if (c.kind === 'and')
+    return joined(c).every((a, i, all) => isLabel(a, all[i + 1]) || holds(a, x));
   if (c.kind === 'or') return c.args.some((a) => holds(a, x));
   if (c.kind === 'not') return !holds(c.arg, x);
   const values = held(c.field, x);

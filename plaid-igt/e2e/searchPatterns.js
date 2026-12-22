@@ -28,8 +28,11 @@ const write = (rnd, entries) => {
     const [field, values] = rnd.pick(FIELDS[unit]);
     if (field === 'entry' && entries.length && rnd.chance(0.4)) {
       const one = rnd.pick(entries);
-      const spelled = rnd.chance(0.6) ? `entry=${quote(one.form)} & ` : '';
-      return `(${spelled}entry.id${rnd.chance(0.25) ? '!=' : '='}${quote(one.id)})`;
+      const byId = `entry.id${rnd.chance(0.25) ? '!=' : '='}${quote(one.id)}`;
+      if (rnd.chance(0.4)) return `(${byId})`;
+      // The spelling can be out of date, and can stand after the id.
+      const spelled = `entry=${quote(rnd.chance(0.7) ? one.form : rnd.pick(values))}`;
+      return `(${(rnd.chance(0.8) ? [spelled, byId] : [byId, spelled]).join(' & ')})`;
     }
     if (rnd.chance(0.15)) return field;
     if (rnd.chance(0.12))

@@ -78,8 +78,7 @@ def is_entry_field(f: Dict[str, Any]) -> bool:
 
 
 def entry_tests(form: str, item_id: str) -> str:
-    """The tests that name one entry among those spelled alike: its spelling,
-    to read, and its id."""
+    """The tests that name one entry: its spelling, to read, and its id."""
     return f'entry={quote(form)} & entry.id={quote(item_id)}'
 
 
@@ -688,16 +687,13 @@ def entry_ids_in(src: str) -> List[str]:
 
 def check_entries(tree, entries, resolve_field, fail) -> List[dict]:
     """Holds the entries a pattern names to the ones the project has:
-    ``entries``, [{id, form}], at least each of :func:`entry_ids_in` that is
-    still in its lexicons. An entry that is not is an error, and so is one that
-    is spelled otherwise than each spelling given beside its id. Returns the
-    spellings that say no more than the id beside them, which the search has no
-    need to look for."""
-    forms = {e['id']: e['form'] for e in entries or []}
-    implied: List[dict] = []
-
-    def nfc(s):
-        return unicodedata.normalize('NFC', s)
+    ``entries``, [{id}], at least each of :func:`entry_ids_in` that is still
+    in its lexicons. One that is not is an error. Returns the spellings that
+    are only for the reader: each ``entry="..."`` directly before an
+    ``entry.id="..."`` it is joined to by ``&``. The id alone says which entry
+    is meant, whatever it is spelled by now."""
+    known = {e['id'] for e in entries or []}
+    for_reading: List[dict] = []
 
     def visit(cond, unit):
         """``cond``: one condition, or several that must all hold."""
@@ -708,34 +704,18 @@ def check_entries(tree, entries, resolve_field, fail) -> List[dict]:
             for a in cond['args']:
                 visit(a, unit)
             return
-        together: List[dict] = []
-
-        def gather(c):
-            if c['kind'] == 'and':
-                for a in c['args']:
-                    gather(a)
-            else:
-                together.append(c)
-        gather(cond)
-        spellings = [c for c in together if c['kind'] == 'test' and c['op'] == '='
-                     and c['value'].get('text') is not None and is_entry_field(c['field'])]
-        for c in together:
-            if c['kind'] != 'id':
-                if c['kind'] in ('not', 'or'):
-                    visit(c, unit)
-                continue
-            if resolve_field(c['field'], unit)['kind'] != 'entry':
-                fail(c['at'], ONLY_ENTRY)
-            form = forms.get(c['id'])
-            if form is None:
-                fail(c['idAt'], 'No entry in the lexicons of this project has this id')
-            if c['op'] != '=' or not spellings:
-                continue
-            own = [s for s in spellings if nfc(s['value']['text']) == nfc(form)]
-            implied.extend(own)
-            if not own:
-                fail(c['idAt'], f'The entry with this id is spelled {code(quote(form))}. Write '
-                     + code(f'entry={quote(form)}') + ' beside it')
+        before = None
+        for c in _all_of(cond):
+            if c['kind'] in ('not', 'or'):
+                visit(c, unit)
+            if c['kind'] == 'id':
+                if resolve_field(c['field'], unit)['kind'] != 'entry':
+                    fail(c['at'], ONLY_ENTRY)
+                if c['id'] not in known:
+                    fail(c['idAt'], 'No entry in the lexicons of this project has this id')
+                if c['op'] == '=' and _is_spelling(before):
+                    for_reading.append(before)
+            before = c
 
     def visit_sequence(seq):
         for it in seq['items']:
@@ -749,7 +729,19 @@ def check_entries(tree, entries, resolve_field, fail) -> List[dict]:
             for p in it['parts'] or []:
                 visit_sequence(p)
     visit_sequence(tree['seq'])
-    return implied
+    return for_reading
+
+
+def _all_of(cond) -> List[dict]:
+    """The conditions that must all hold for ``cond`` to, in the order
+    written."""
+    return [x for a in cond['args'] for x in _all_of(a)] if cond['kind'] == 'and' else [cond]
+
+
+def _is_spelling(c) -> bool:
+    """Whether a condition is an entry's spelling, ``entry="ka"``."""
+    return bool(c) and (c['kind'] == 'test' and c['op'] == '=' and c['value'].get('text') is not None
+                        and is_entry_field(c['field']))
 
 
 def units_of(seq) -> List[str]:
