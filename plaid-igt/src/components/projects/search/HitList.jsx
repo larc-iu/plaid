@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { FileText } from 'lucide-react';
 import { ListPager } from '@ui/components/shared/list-search';
@@ -15,7 +15,7 @@ const Hit = ({ row, docId, projectId, fields }) => (
     className="flex w-full gap-2 px-4 py-2.5 -outline-offset-2 hover:bg-muted/50"
     title={t('Open in Analyze')}
   >
-    <bdi className="min-w-[2rem] shrink-0 text-xs leading-5 text-muted-foreground">
+    <bdi className="relative top-0.5 min-w-[2rem] shrink-0 text-xs leading-5 text-muted-foreground">
       #{row.sentenceIndex + 1}
     </bdi>
     <InterlinearSentence
@@ -43,13 +43,19 @@ export const HitList = ({ groups, projectId, fields }) => {
     pageSize: TALL_LIST_PAGE_SIZE,
     urlParam: 'page',
   });
+  // The pager under the hits is a page of sentences below the next one's first.
+  const top = useRef(null);
+  const turnFromFoot = (page) => {
+    setPage(page);
+    top.current?.scrollIntoView?.({ block: 'start' });
+  };
   const shown = new Map();
   for (const { g, row } of paged.pageItems) {
     if (!shown.has(g)) shown.set(g, []);
     if (row) shown.get(g).push(row);
   }
   return (
-    <>
+    <div ref={top}>
       <ListPager {...paged} onPage={setPage} position="top" className="border-b-0 border-t" />
       {[...shown].map(([g, rows]) => (
         <div key={g.docId} className="border-t" data-hits-of={g.docId}>
@@ -88,7 +94,7 @@ export const HitList = ({ groups, projectId, fields }) => {
           </div>
         </div>
       ))}
-      <ListPager {...paged} onPage={setPage} />
-    </>
+      <ListPager {...paged} onPage={turnFromFoot} />
+    </div>
   );
 };

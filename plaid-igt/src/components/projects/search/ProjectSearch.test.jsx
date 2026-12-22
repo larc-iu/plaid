@@ -620,8 +620,20 @@ describe('the results', () => {
     const capped = 'Too many hits in this document to show them all.';
     expect(links(view)).toHaveLength(25);
     expect(view.container.textContent).not.toContain(capped);
-    await view.step(() => view.container.querySelector('[aria-label="Next page"]').click());
+    // The pager above leaves the window where it is, and the one below, a page
+    // of sentences further down, brings the top of the list back.
+    const toTop = vi.fn();
+    Element.prototype.scrollIntoView = toTop;
+    const [above, below] = view.container.querySelectorAll('[aria-label="Next page"]');
+    await view.step(() => above.click());
     expect(seen.url.page).toBe('2');
+    expect(toTop).not.toHaveBeenCalled();
+    await view.step(() => seen.go('/?q=x'));
+    expect(links(view)).toHaveLength(25);
+    await view.step(() => below.click());
+    expect(seen.url.page).toBe('2');
+    expect(toTop).toHaveBeenCalledTimes(1);
+    delete Element.prototype.scrollIntoView;
     expect(links(view)).toHaveLength(5);
     expect(view.container.textContent).toContain(capped);
     expect(view.container.textContent).toContain('Hits in this document could not be located.');
