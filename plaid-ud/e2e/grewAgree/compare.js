@@ -11,11 +11,12 @@
 import { ConlluDocument } from '../../src/domain/ConlluDocument.js';
 import { createUdProject } from '../../src/domain/udProjectSetup.js';
 import { getUdLayerInfo } from '../../src/utils/udLayerUtils.js';
-import { parse } from '../../src/grew/parser.js';
+import { parse, parseGrs } from '../../src/grew/parser.js';
 import { compileGrew } from '../../src/grew/compile.js';
 import { GrewUnsupportedError } from '../../src/grew/errors.js';
 import { bareLabel, isEnhancedLabel } from '../../src/grew/edgeLabel.js';
 import { ANCHOR, graphFromSentence } from '../../src/grew/rewrite/graph.js';
+import { discoveryQueries } from '../../src/grew/rewrite/discovery.js';
 import { findMatches } from '../../src/grew/rewrite/match.js';
 import { treeConllu, treeText } from './generate.js';
 import { edgeKey, plainMatches } from './plainMatcher.js';
@@ -26,12 +27,6 @@ export const KNOWN_DIFFERENCES = {
   // so a word of a `without` may stand on it: `without { P < X }` never holds of
   // a first word. A search has words alone.
   anchorInWithout: 'a word of a `without` stands on the root anchor',
-  // A gap, open. A rewrite reads the documents its search names, and all of
-  // them where a node could be the root anchor. That is told from the label
-  // `root`, so a root relation labelled otherwise (`0 obj`, which an import
-  // keeps) is missed where it is the document's only match. Counting every label
-  // as a root's would have nearly every rule read every document.
-  rootLabelledOtherwise: 'a rule matches a root relation that is not labelled `root`',
 };
 
 // What a search refuses and a rule reads, each with why. A rewrite with such a
@@ -53,7 +48,6 @@ const SEARCH_ONLY_REFUSALS = {
   'feature-value': 'a query takes a list of values or one regex',
   'regex-inequality': 'a query takes `<>` with values alone',
   '!text': 'every sentence has text',
-  'global-meta-undefined': 'a query cannot ask for metadata that is not there',
   'cross-unknown-edge': 'a query crosses edges the pattern itself names, not those of a `without`',
   'cross-wildcard': 'a query crosses edges between named nodes',
   'edge-label': 'a label no edge can have, which a rule reads as no match',
@@ -131,8 +125,8 @@ async function searched(client, bank, ast) {
   } catch (e) {
     return refusal(e);
   }
-  const { partialDocs } = compiled;
-  if (compiled.impossible) return { matches: new Set(), partialDocs };
+  if (compiled.impossible) return { matches: new Set() };
+  const query = JSON.stringify(compiled.query);
   let answer;
   try {
     answer = await client.query(compiled.query);
@@ -154,7 +148,39 @@ async function searched(client, bank, ast) {
     });
     matches.add(matchKey(s, nodes, edges));
   }
-  return { matches, partialDocs };
+  return { matches, query };
+}
+
+// The sentences a rewrite would read for the rule (rewrite/discovery.js), or
+// null where it reads every document. `search` is what the search answered,
+// whose query is nearly always one of these.
+async function discovered(client, bank, ast, search) {
+  let queries;
+  try {
+    queries = discoveryQueries(ast, bank.layerInfo, {
+      projectId: bank.projectId,
+      limits: bank.limits,
+      limit: 100000,
+    });
+  } catch (e) {
+    return refusal(e) && null;
+  }
+  const at = new Map(bank.sentences.map((s, i) => [s.id, i]));
+  const listed = new Set();
+  for (const query of queries) {
+    if (search?.matches && search.query === JSON.stringify(query)) {
+      for (const key of search.matches) listed.add(Number(key.match(/^sentence (\d+)/)[1]) - 1);
+      continue;
+    }
+    try {
+      const { results } = await client.query({ ...query, find: ['?S'] });
+      for (const [s] of results) listed.add(at.get(String(s?.id ?? s)));
+    } catch (e) {
+      if (e.status !== 400 && e.status !== 422) throw e;
+      return null;
+    }
+  }
+  return listed;
 }
 
 // The rule matcher's matches: `onWords` without those that put a node on the
@@ -207,31 +233,33 @@ const shown = (keys) =>
 const told = (a, b, { left, right }) =>
   `${a} alone finds ${shown(left)}, ${b} alone finds ${shown(right)}`;
 
-// Whether the sentence's root, in either graph, is labelled something else.
-const oddRoot = ({ graph }) =>
-  [...graph.edges.values()].some((e) => e.src === ANCHOR && bareLabel(e.label) !== 'root');
-
 /**
  * Compare the readings of one pattern over a bank. `pattern` is the generated
  * object, or null for a pattern that is text alone (the plain matcher is then
- * left out). Answers `{ problems, outcome, search, rule }`: what no known
+ * left out). One with a lexicon is a rule's, so no search is asked. Answers `{ problems, outcome, search, rule }`: what no known
  * difference explains, how the pattern counts, and the matches of the two, those
  * on the root anchor left out.
  */
 export async function comparePattern(client, bank, text, pattern = null) {
-  const ast = parse(text);
-  const search = await searched(client, bank, ast);
+  const lexicon = Boolean(pattern?.lexicon);
+  const ast = lexicon ? parseGrs(text).rules[0] : parse(text);
+  const search = lexicon ? null : await searched(client, bank, ast);
   const rule = matched(bank, ast, (s) => s.graph);
   const problems = [];
 
   if (rule.refused) {
-    if (!search.refused) problems.push(`a rule refuses it (${rule.refused}) and a search does not`);
+    if (search && !search.refused)
+      problems.push(`a rule refuses it (${rule.refused}) and a search does not`);
     return { problems, outcome: 'refused by both', refused: rule.refused };
   }
   if (pattern) {
     const d = difference(rule.matches, plain(bank, pattern, true));
     if (d) problems.push(told('the rule matcher', 'the plain matcher', d));
   }
+  const listed = await discovered(client, bank, ast, search);
+  if (listed && [...rule.sentences].some((s) => !listed.has(s)))
+    problems.push('a rule matches a sentence whose document a rewrite would not read');
+  if (lexicon) return { problems, outcome: 'a rule alone, with a lexicon', rule: rule.onWords };
   if (search.refused) {
     if (!Object.hasOwn(SEARCH_ONLY_REFUSALS, search.refused))
       problems.push(`a search refuses it (${search.refused}) and a rule does not`);
@@ -258,15 +286,6 @@ export async function comparePattern(client, bank, text, pattern = null) {
     if (hasWithout && !difference(search.matches, alone.matches))
       outcome = KNOWN_DIFFERENCES.anchorInWithout;
     else problems.push(told('the search', 'the rule matcher', d));
-  }
-  // A rewrite reads the documents the search names, or all of them where the
-  // search says it may miss some.
-  const listed = new Set([...search.matches].map((k) => Number(k.match(/^sentence (\d+)/)[1]) - 1));
-  const missed = search.partialDocs ? [] : [...rule.sentences].filter((s) => !listed.has(s));
-  if (missed.length) {
-    if (missed.every((s) => oddRoot(bank.sentences[s])))
-      outcome = KNOWN_DIFFERENCES.rootLabelledOtherwise;
-    else problems.push('a rule matches a sentence the search does not list, and nothing says so');
   }
   return { problems, outcome, search: search.matches, rule: rule.onWords };
 }

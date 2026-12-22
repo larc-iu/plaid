@@ -207,18 +207,18 @@ test('the patterns of the shared list match the same in a search and in a rule',
   expect(outcomes.unanswered).toBeUndefined();
 });
 
-for (const { why, pattern, conllu, matches, refused, known, gap, search, rule } of CASES) {
-  test(`${gap ? 'an open gap' : 'a settled case'}: ${why}`, async () => {
+for (const { why, pattern, conllu, matches, refused, known, search, rule } of CASES) {
+  test(`a settled case: ${why}`, async () => {
     const result = await withProject(await loadConllu(client, conllu, name('case')), (bank) =>
       comparePattern(client, bank, pattern),
     );
-    expect(result.problems.length > 0, result.problems.join('\n')).toBe(Boolean(gap));
+    expect(result.problems).toEqual([]);
     if (refused) {
       expect(result).toMatchObject({ outcome: 'refused by both', refused });
       return;
     }
     const keys = (set) => [...set].map((k) => k.replace('sentence 1: ', '')).sort();
-    if (!gap) expect(result.outcome).toBe(known ? KNOWN_DIFFERENCES[known] : 'same matches');
+    expect(result.outcome).toBe(known ? KNOWN_DIFFERENCES[known] : 'same matches');
     expect(keys(result.search)).toEqual(search ?? matches);
     expect(keys(result.rule)).toEqual(rule ?? matches);
   });

@@ -5,9 +5,7 @@
 //
 // `matches` are the matches both give, with the words by position, or `refused`
 // the refusal both give. A case of a known difference (KNOWN_DIFFERENCES in
-// compare.js) names it, with the matches of each side. One with a `gap` is an
-// open disagreement the generator does not make: the test holds that it is still
-// there, so whoever closes it gets told to turn it into an ordinary case.
+// compare.js) names it, with the matches of each side.
 
 const rows = (...lines) => lines.map((line) => line.replaceAll(' ', '\t')).join('\n');
 
@@ -113,20 +111,35 @@ export const CASES = [
     rule: [],
   },
   {
-    // The rule matches on the anchor, so its match is on no word.
-    why: 'a rule that matches only a root relation labelled obj does not read the document',
+    // The rule's match has X on the anchor, so no word matches. The comparison
+    // still asks that a rewrite reads the document.
+    why: 'a rewrite reads the document of a root relation labelled obj',
     pattern: 'pattern { X -[obj]-> Y }',
     conllu: rows('1 Go go VERB _ _ 0 obj _ _'),
-    known: 'rootLabelledOtherwise',
-    search: [],
-    rule: [],
+    matches: [],
   },
   {
-    why: 'a feature a word has twice',
-    gap: 'the search sees both values, and the graph a rule works on holds one value a feature',
+    why: 'a feature a word has twice holds both values',
     pattern: 'pattern { X [Case=Acc] }',
     conllu: rows('1 a a DET _ Case=Acc|Case=Nom 0 root _ _'),
-    search: ['X=1'],
-    rule: [],
+    matches: ['X=1'],
+  },
+  {
+    why: 'and is unlike a value when one of the two is',
+    pattern: 'pattern { X [Case<>Acc] }',
+    conllu: rows('1 a a DET _ Case=Nom|Case=Acc 0 root _ _'),
+    matches: ['X=1'],
+  },
+  {
+    why: '`key = *` finds a comment with no value',
+    pattern: 'global { checked = * }',
+    conllu: ['# checked', NOUN_THEN_VERB, '', NOUN_THEN_VERB].join('\n'),
+    matches: [''],
+  },
+  {
+    why: '`!key` finds the sentences without the comment',
+    pattern: 'pattern { X [upos=VERB] } global { !checked }',
+    conllu: ['# checked', NOUN_THEN_VERB, '', rows('1 Go go VERB _ _ 0 root _ _')].join('\n'),
+    matches: ['sentence 2: X=1'],
   },
 ];

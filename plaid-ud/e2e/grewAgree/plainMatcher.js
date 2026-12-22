@@ -31,11 +31,12 @@ export const edgeKey = (from, to, label, extra) =>
 
 const COLUMNS = ['form', 'lemma', 'upos', 'xpos'];
 
-function valueOf(tree, i, name) {
+// Every value a word has under a name: a file may give it one feature twice.
+function valuesOf(tree, i, name) {
   const column = COLUMNS.find((c) => c === name.toLowerCase());
-  if (i === 0) return column === 'form' ? '__0__' : undefined;
+  if (i === 0) return column === 'form' ? ['__0__'] : [];
   const word = tree.words[i - 1];
-  return column ? word[column] : word.feats[name];
+  return [column ? word[column] : word.feats[name]].flat().filter((v) => v !== undefined);
 }
 
 const fits = (value, { values, regex }) =>
@@ -47,8 +48,11 @@ function testHolds(tree, i, test) {
   // FEATS is the word's features as a whole, and one of them has to fit.
   const held =
     test.name === 'FEATS'
-      ? Object.entries(i ? tree.words[i - 1].feats : {}).map(([key, value]) => `${key}=${value}`)
-      : [valueOf(tree, i, test.name)].filter((v) => v !== undefined);
+      ? Object.keys(i ? tree.words[i - 1].feats : {}).flatMap((key) =>
+          valuesOf(tree, i, key).map((value) => `${key}=${value}`),
+        )
+      : valuesOf(tree, i, test.name);
+  if (test.field) return held.length > 0; // which value, `entriesFor` says
   if (test.op === 'absent') return held.length === 0;
   if (test.op === 'present') return held.length > 0;
   return held.some((v) => fits(v, test) === (test.op === '='));
@@ -107,9 +111,10 @@ function clauseHolds(tree, edges, item, at, named) {
     case 'before':
       return at[item.left] < at[item.right];
     case 'compare': {
-      const a = valueOf(tree, at[item.a], item.name);
-      const b = valueOf(tree, at[item.b], item.other);
-      return a !== undefined && b !== undefined && (nfc(a) === nfc(b)) === (item.op === '=');
+      const others = valuesOf(tree, at[item.b], item.other);
+      return valuesOf(tree, at[item.a], item.name).some((a) =>
+        others.some((b) => (nfc(a) === nfc(b)) === (item.op === '=')),
+      );
     }
     case 'distance': {
       const delta = at[item.b] - at[item.a];
@@ -136,7 +141,10 @@ function globalHolds(tree, edges, item, text) {
     const value = item.key === 'text' ? text : tree[item.key];
     if (item.op === 'absent') return value === undefined;
     if (item.op === 'present') return value !== undefined;
-    return value !== undefined && fits(value, item) === (item.op === '=');
+    if (value === undefined) return false;
+    // A comment with no value holds no text, so it is none of those named.
+    if (value === true) return item.op === '<>';
+    return fits(value, item) === (item.op === '=');
   }
   // Heads are drawn so that no sentence has a cycle or a word two heads.
   const arcs = edges.filter((e) => !e.extra);
@@ -153,9 +161,22 @@ function globalHolds(tree, edges, item, text) {
   }[item.name];
 }
 
+// The entries of a lexicon that say what the clauses ask of it: one entry has to
+// answer every clause.
+const entriesFor = (tree, entries, items, at) =>
+  items
+    .filter((i) => i.kind === 'test' && i.test.field)
+    .reduce(
+      (left, { id, test }) =>
+        left.filter((e) =>
+          valuesOf(tree, at[id], test.name).some((v) => nfc(v) === nfc(e[test.field])),
+        ),
+      entries,
+    );
+
 // Every match in `tree`: `{ nodes: { X: 2 }, edges: { e: '1>2:obj' } }`, the
 // edges those the pattern names.
-export function plainMatches({ blocks, loose }, tree, text, { anchor }) {
+export function plainMatches({ blocks, loose, lexicon = [null] }, tree, text, { anchor }) {
   const edges = edgesOf(tree);
   const itemsOf = (...types) =>
     blocks.filter((b) => types.includes(b.type)).flatMap((b) => b.items);
@@ -207,11 +228,13 @@ export function plainMatches({ blocks, loose }, tree, text, { anchor }) {
 
   const out = [];
   place(itemsOf('pattern', 'with'), {}, {}, (at, named) => {
+    const entries = entriesFor(tree, lexicon, itemsOf('pattern', 'with'), at);
+    if (!entries.length) return;
     for (const block of blocks) {
       if (block.type !== 'without') continue;
       let holds = false;
-      place(block.items, at, named, () => {
-        holds = true;
+      place(block.items, at, named, (inner) => {
+        holds ||= entriesFor(tree, entries, block.items, inner).length > 0;
       });
       if (holds) return;
     }

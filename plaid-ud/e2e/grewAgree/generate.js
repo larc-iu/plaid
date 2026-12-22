@@ -64,10 +64,12 @@ const FEATS = {
 };
 const DEPRELS = ['nsubj', 'nsubj:pass', 'obj', 'obl', 'obl:été', 'det', 'pass'];
 const GENRES = ['news', '?x', 'a b'];
+const NO_VALUE = true; // a comment that is a name alone, `# genre`
 
 // A sentence: `words` with 1-based heads (0 the root, null no head), `deps`
 // (its DEPS column as [head, label] pairs, null for `_`), `spans` the first
-// words of two-word tokens, `emptyAfter` the words an empty node follows.
+// words of two-word tokens, `emptyAfter` the words an empty node follows. A
+// feature given twice has a list of its values.
 export function randomTree(r) {
   const n = r.weighted([
     [2, 1],
@@ -93,7 +95,8 @@ export function randomTree(r) {
       deps: null,
     };
     for (const name of Object.keys(FEATS))
-      if (r.chance(0.35)) word.feats[name] = r.pick(FEATS[name]);
+      if (r.chance(0.35))
+        word.feats[name] = r.chance(0.1) ? FEATS[name].slice(0, 2) : r.pick(FEATS[name]);
     words.push(word);
   }
   // Words join the tree in a random order, each under one already in it, so
@@ -138,7 +141,12 @@ export function randomTree(r) {
       i += 1;
     }
   }
-  return { genre: r.chance(0.8) ? r.pick(GENRES) : undefined, words, spans, emptyAfter };
+  const genre = r.weighted([
+    [7, r.pick(GENRES)],
+    [1, NO_VALUE],
+    [2, undefined],
+  ]);
+  return { genre, words, spans, emptyAfter };
 }
 
 export const treeText = (tree) => {
@@ -152,12 +160,14 @@ export const treeText = (tree) => {
 
 export function treeConllu(tree, id) {
   const lines = [`# sent_id = ${id}`, `# text = ${treeText(tree)}`];
-  if (tree.genre) lines.push(`# genre = ${tree.genre}`);
+  if (tree.genre) lines.push(tree.genre === NO_VALUE ? '# genre' : `# genre = ${tree.genre}`);
   const blank = Array(8).fill('_');
   tree.words.forEach((w, k) => {
     const i = k + 1;
     if (tree.spans.includes(i)) lines.push([`${i}-${i + 1}`, `du${i}`, ...blank].join('\t'));
-    const feats = Object.entries(w.feats).map(([key, value]) => `${key}=${value}`);
+    const feats = Object.entries(w.feats).flatMap(([key, values]) =>
+      [values].flat().map((value) => `${key}=${value}`),
+    );
     const deps = (w.deps || []).map(([head, label]) => `${head}:${label}`);
     lines.push(
       [
@@ -381,10 +391,31 @@ const randomGlobal = (r) =>
     ],
     [1, () => ({ kind: 'meta', key: 'text', op: r.pick(['=', '<>']), values: [r.pick(WORDS)] })],
     [0.6, () => ({ kind: 'meta', key: 'genre', op: 'present' })],
-    [0.1, () => ({ kind: 'meta', key: 'genre', op: 'absent' })],
+    [0.6, () => ({ kind: 'meta', key: 'genre', op: 'absent' })],
   ])();
 
-// `{ blocks: [{ type, items }], loose }`, `loose` the nodes written `X$`.
+// A lexicon of a rule, `lex.w` a lemma and `lex.p` a UPOS, with a clause or two
+// that asks for its fields: in the pattern, and at times in a `without`.
+function addLexicon(r, blocks, nodes) {
+  const asks = () => {
+    const [name, field] = r.pick([
+      ['lemma', 'w'],
+      ['upos', 'p'],
+      ['Case', 'c'],
+    ]);
+    return { kind: 'test', id: r.pick(nodes), test: { name, op: '=', field } };
+  };
+  blocks.find((b) => b.type === 'pattern').items.push(asks());
+  if (r.chance(0.6)) blocks.push({ type: 'without', items: [asks()] });
+  return Array.from({ length: 1 + r.int(5) }, () => ({
+    w: r.pick(WORDS),
+    p: r.pick(UPOS),
+    c: r.pick(FEATS.Case),
+  }));
+}
+
+// `{ blocks: [{ type, items }], loose, lexicon }`, `loose` the nodes written
+// `X$`, `lexicon` the entries of a rule's lexicon.
 export function randomPattern(r) {
   const nodes = ['X', 'Y', 'Z'].slice(
     0,
@@ -418,18 +449,25 @@ export function randomPattern(r) {
     pattern.push(named(randomRelation(r, id, other(id), false)));
   }
   if (nodes.length && r.chance(0.1))
-    pattern.push({ kind: 'test', id: r.pick(nodes), test: { ...randomTest(r, 'upos'), op: '=' } });
+    pattern.push({
+      kind: 'test',
+      id: r.pick(nodes),
+      test: { ...randomTest(r, r.pick(['upos', 'lemma', 'Case'])), op: '=' },
+    });
   // `X.upos = VERB` takes a value, so the test needs one.
   for (const item of pattern)
-    if (item.kind === 'test' && !item.test.values && !item.test.regex) item.test.values = ['NOUN'];
+    if (item.kind === 'test') {
+      if (!item.test.values && !item.test.regex) item.test.values = ['NOUN', 'Acc'];
+      if (item.test.values && r.chance(0.3)) item.test.op = '<>';
+    }
   if (r.chance(0.06)) {
-    // Two named edges that cross, over nodes of their own.
+    // Two named edges that cross, over nodes of their own or with one shared.
     pattern.length = 0;
     nodes.splice(0, nodes.length, 'X', 'Y', 'Z', 'W');
     edges = 2;
     pattern.push(
       { kind: 'edge', id: 'e1', from: 'X', to: 'Y', label: randomLabel(r) },
-      { kind: 'edge', id: 'e2', from: 'Z', to: 'W', label: randomLabel(r) },
+      { kind: 'edge', id: 'e2', from: r.chance(0.2) ? 'X' : 'Z', to: 'W', label: randomLabel(r) },
       { kind: 'cross', a: 'e1', b: 'e2' },
     );
   }
@@ -495,8 +533,13 @@ export function randomPattern(r) {
   }
   const globals = [];
   if (!nodes.length || r.chance(0.12)) globals.push(randomGlobal(r));
-  if (globals.length && r.chance(0.15)) globals.push(randomGlobal(r));
+  if (globals.length && r.chance(0.15)) {
+    const second = randomGlobal(r);
+    if (JSON.stringify(second) !== JSON.stringify(globals[0])) globals.push(second);
+  }
   if (globals.length) blocks.push({ type: 'global', items: globals });
+
+  const lexicon = nodes.length && r.chance(0.06) ? addLexicon(r, blocks, nodes) : undefined;
 
   // `X$` is written where a node is declared or ends an edge, and nowhere else.
   const marked = blocks
@@ -505,7 +548,7 @@ export function randomPattern(r) {
       i.kind === 'node' ? [i.id] : ['edge', 'below'].includes(i.kind) ? [i.from, i.to] : [],
     )
     .filter((id) => id !== '*');
-  return { blocks, loose: marked.length && r.chance(0.12) ? [r.pick(marked)] : [] };
+  return { blocks, loose: marked.length && r.chance(0.12) ? [r.pick(marked)] : [], lexicon };
 }
 
 // --- a pattern as Grew text ---
@@ -517,6 +560,7 @@ const valueText = ({ values, regex }) => {
   return regex.i ? `/${regex.src}/i` : `re"${regex.src}"`;
 };
 const testText = (test) => {
+  if (test.field) return `${test.name}=lex.${test.field}`;
   if (test.op === 'absent') return `!${test.name}`;
   if (test.op === 'present') return test.starred ? `${test.name}=*` : test.name;
   return `${test.name}${test.op}${valueText(test)}`;
@@ -566,11 +610,14 @@ function itemText(item, loose) {
   }
 }
 
-export const patternText = ({ blocks, loose }) => {
+export const patternText = ({ blocks, loose, lexicon }) => {
   const texts = blocks.map(
     ({ type, items }) => `${type} { ${items.map((item) => itemText(item, loose)).join('; ')} }`,
   );
-  return texts.join(' ');
+  if (!lexicon) return texts.join(' ');
+  // Only a rule has a lexicon. What its commands say is nothing to the matching.
+  const rows = lexicon.map(({ w, p, c }) => [w, p, c].join('\t'));
+  return `${texts.join(' ')} commands { X.Done = Yes }\n#BEGIN lex\nw\tp\tc\n${rows.join('\n')}\n#END`;
 };
 
 // Every pattern one step smaller: a block, a clause, a feature test or a `$`
