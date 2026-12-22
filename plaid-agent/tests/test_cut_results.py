@@ -72,10 +72,13 @@ def test_the_surveys_aggregate_cut_at_its_own_limit_says_to_leave_the_limit_out(
     w = fake_ws(FakeClient())
     out = call_tool(w, 'run_code', {'code': f'r = query({SURVEY})\nprint(len(r["results"]))'})
     assert ('The query answer was cut at its own "limit" of 500 groups, and groups come in no order, so it is '
-            'an arbitrary part. Leave "limit" out for the whole answer.') in out, out
+            'an arbitrary part. Leave "limit" out for the whole answer, or give an "order_by" for the top of it.') in out, out
     assert 'partial=True' not in out
     out = call_tool(w, 'run_code', {'code': f'r = query({GROUPED})\nprint(len(r["results"]))'})
     assert out.startswith('1768'), 'without the limit the whole answer comes back'
+    top = SURVEY[:-1] + ', "order_by": [["count", "desc"]]}'
+    out = call_tool(w, 'run_code', {'code': f'r = query({top})\nprint(len(r["results"]))'})
+    assert out.startswith('500'), 'a sorted aggregate cut at its own limit is the top the code asked for'
 
 
 @require_sandbox()

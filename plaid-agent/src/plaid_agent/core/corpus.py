@@ -305,7 +305,7 @@ class Corpus(Clipping):
     def group(self, where: List[Any], group: List[str], aggregates=None,
               limit: int = GROUP_LIMIT) -> List[list]:
         """Grouped rows ``[key..., count]``, largest count first, sorted here
-        because the engine will not order an aggregate. Whether the read was
+        since the whole group set is read. Whether the read was
         cut short is remembered on the instance for callers that have to say
         so."""
         res = self.run({'where': where, 'limit': limit,

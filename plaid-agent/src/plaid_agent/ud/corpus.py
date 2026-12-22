@@ -4,13 +4,13 @@ How a query runs, how a pattern is written, and the three shapes of answer are
 :mod:`plaid_agent.core.corpus`. What is here is the clauses that name what a
 treebank annotates, and the reads built on them.
 
-Two things about the engine (v0) that shape everything here:
+Two things that shape everything here:
 
 * a span is joined to its token with ``['covers', '?span', '?token']``. A span
   clause itself takes only ``doc``, ``layer``, ``metadata`` and ``value``.
-* ``order_by`` is REFUSED with an aggregate return, so a grouped result comes
-  back unordered and is sorted here. That is why the group limit is high: the
-  whole group set has to arrive for the top of it to be the real top.
+* a grouped result is read whole and sorted here. That is why the group limit
+  is high: the whole group set has to arrive for the top of it to be the real
+  top.
 """
 
 from typing import Any, Dict, List

@@ -66,8 +66,11 @@ Sequences over one token layer (adjacent tokens):
 ["or", [clauses...], [clauses...]]   any group matches (every find var bound in each group)
 ["not", clause, ...]                  no joint match (variables only inside the not are existential)
 Return shapes: "ids" (default), "entities" (full objects), "count" (distinct find tuples),
-  aggregate {"group": ["?d"], "aggregates": [["count"], ["min","?b"], ["max","?b"], ["avg","?b"]]} (group by
-  bound variables; no find and no order_by with aggregates; extra joins inflate counts).
+  aggregate {"group": ["?d"], "aggregates": [["count"], ["count","?w"], ["min","?b"], ["max","?b"], ["avg","?b"]]}
+  (group by bound variables; no find). ["count"] counts matches, so extra joins inflate it; ["count","?w"] counts
+  distinct ?w, and ["count","?a","?b"] distinct pairs. Its columns are named count, count_w, min_b, count_a_b.
+  With an aggregate, order_by takes group keys as written and those column names, "having" filters by a column,
+  and limit then keeps the top: "having": [[">=","count",3]], "order_by": [["count","desc"],["?d"]], "limit": 10.
 ''' + f'''\
 Limits: "ids" and "entities" stop at {QUERY_ROWS} rows, and past that the answer is cut ("truncated"): count with
   "count" or an aggregate return instead, or split the where (by document, say). This tool shows the
