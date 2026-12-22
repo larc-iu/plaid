@@ -157,6 +157,27 @@ test('the marks of the chip’s current row stay inside the popover and take a c
   ]);
 });
 
+// T1 LOW 4: the tail of a g was cut off in the chip's list.
+test('the chip’s list draws every value whole', async ({ page }) => {
+  const more = [];
+  for (const g of ['song', 'going', 'aging', 'gypsy', 'jogging', 'egg'])
+    more.push((await client.vocabItems.create(lex.id, FORM, { gloss: g })).id);
+  try {
+    await openAnalyze(page);
+    await page.locator(`button[data-vocab-opener="${ids.m[1]}"]`).click();
+    const list = page.locator('.igt-vocab-pop__list');
+    await expect(list.getByText('jogging')).toBeAttached();
+    const cut = await list.evaluate((el) =>
+      [...el.querySelectorAll('.igt-pair__value')]
+        .filter((v) => v.scrollHeight > v.clientHeight)
+        .map((v) => v.textContent.trim()),
+    );
+    expect(cut).toEqual([]);
+  } finally {
+    for (const id of more) await client.vocabItems.delete(id);
+  }
+});
+
 test('the Alt+Down list stays inside a narrow window', async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 800 });
   await openAnalyze(page);

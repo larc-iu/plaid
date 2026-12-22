@@ -1884,8 +1884,10 @@
   text-overflow: ellipsis;
 }
 /* The chip's list wraps a value, which Alt+Down's keeps on one line: a long
-   one is cut at two lines there, and the whole of it is in the title. */
+   one is cut at two lines there, and the whole of it is in the title. The
+   cell's line height would cut the tail of a g with it. */
 .igt-vocab-pop__item .igt-pair__value {
+  line-height: 1.35;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
