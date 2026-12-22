@@ -339,3 +339,20 @@ describe('countReTokenizeCut', () => {
     expect(countReTokenizeCut(none)).toMatchObject({ annotations: 1, links: 0 });
   });
 });
+
+// H-TEXT-4: a merge keeps the first word's metadata, so an orthography value
+// on any other word goes, and nothing asked.
+describe('countSubWordAnnotationLoss, orthography values', () => {
+  it('counts those of every merged word but the first', () => {
+    const { layerInfo } = make();
+    const words = [
+      { id: 'a', begin: 0, end: 3, metadata: { 'orthog:IPA': 'x', 'orthog:Translit': 'y' } },
+      { id: 'b', begin: 4, end: 7, metadata: { 'orthog:IPA': 'x', 'orthog:Translit': '' } },
+      { id: 'c', begin: 8, end: 9, metadata: { 'orthog:IPA': 'x', prov: 'inferred' } },
+    ];
+    const count = (list) => countSubWordAnnotationLoss(layerInfo, {}, list).annotations;
+    expect(count(words)).toBe(2);
+    expect(count([...words].reverse())).toBe(2);
+    expect(count([words[0]])).toBe(0);
+  });
+});

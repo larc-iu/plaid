@@ -397,7 +397,7 @@ export function DocumentTokenize() {
               loss={ops.pendingStructural}
             />{' '}
             {ops.pendingStructural?.kind === 'merge'
-              ? t('Word-level annotations are joined.')
+              ? t('Other word-level annotations are joined.')
               : t('Word-level annotations are unchanged.')}
           </p>
         )}
@@ -462,10 +462,10 @@ const LOSS_SENTENCES = {
   },
   merge: {
     both: msg(
-      'Merging <strong>“{name}”</strong> deletes <strong>{gone}</strong> under these words, and shortens <strong>{cut}</strong>.',
+      'Merging <strong>“{name}”</strong> deletes <strong>{gone}</strong> of these words, and shortens <strong>{cut}</strong>.',
     ),
     gone: msg(
-      'Merging <strong>“{name}”</strong> deletes <strong>{gone}</strong> under these words.',
+      'Merging <strong>“{name}”</strong> deletes <strong>{gone}</strong> of these words.',
     ),
     cut: msg('Merging <strong>“{name}”</strong> shortens <strong>{cut}</strong>.'),
     none: msg('Merging <strong>“{name}”</strong>.'),
