@@ -186,6 +186,7 @@
   "{add}, {copy} (the label of e), {remove}": "{add}, {copy} (l’étiquette de e), {remove}",
   "{clause}: dominates": "{clause} : domine",
   "{clause}: linear distance": "{clause} : distance linéaire",
+  "{clause}: must also match. Words named only here are not marked, counted or rewritten, and another block may use the same names for other words": "{clause} : doit aussi correspondre. Les mots nommés seulement ici ne sont ni marqués, ni comptés, ni réécrits, et un autre bloc peut donner les mêmes noms à d’autres mots",
   "{clause}: must NOT match": "{clause} : ne doit PAS correspondre",
   "{clause}: same value across nodes": "{clause} : même valeur entre nœuds",
   "{clause}: whole-sentence constraint": "{clause} : contrainte sur la phrase entière",

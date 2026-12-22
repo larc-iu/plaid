@@ -423,6 +423,16 @@ Type a pattern and run it with the **Search** button or **Ctrl/Cmd+Enter**.
 Results are grouped by document.
 Click a match to jump straight to that sentence in the Annotate tab.
 
+A `with` block keeps the matches that also fit what it says, and a `without` block drops them.
+This finds each verb that has both a subject and an object, once:
+
+----
+pattern { V [upos=VERB] } with { V -[nsubj]-> X } with { V -[obj]-> X }
+----
+
+A word named only in such a block is no part of the match: it is not marked, counted or rewritten.
+Each block has its own names, so the two `X` are two words.
+
 A built-in syntax reference with more examples is available on the search screen.
 The few parts of Grew that are not supported are listed in the reference chapter, under <<_ref_search>>.
 

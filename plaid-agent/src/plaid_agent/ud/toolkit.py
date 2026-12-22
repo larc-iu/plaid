@@ -246,10 +246,11 @@ TOOLS += [
         'a word: [upos=VERB, lemma="be", Number=Sing, !Tense, form=re"^un"]. An edge is '
         'H -[nsubj]-> D, -[nsubj|obj]->, -[^punct]->, -[re"subj"]->, -[E:nsubj]-> for the enhanced '
         'graph, -> for any. A root is * -[root]-> D. Also X < Y (next word), X << Y (anywhere '
-        'before), without { ... } for what must be absent. Example: pattern { V [upos=VERB]; '
+        'before), with { ... } for what must also hold without being part of the match, '
+        'without { ... } for what must be absent. Example: pattern { V [upos=VERB]; '
         'V -[nsubj]-> S; S [upos=PRON] } without { V -[obj]-> O }',
         {'pattern': {'type': 'string', 'description': 'A Grew request: pattern { ... }, '
-                                                      'optionally with without { ... } and '
+                                                      'optionally followed by with { ... }, without { ... } and '
                                                       'global { ... } blocks.'},
          'document': _DOC, 'documents': _DOCS, 'limit': limit_arg('search', 'Max sentences to show')},
         ['pattern']),
