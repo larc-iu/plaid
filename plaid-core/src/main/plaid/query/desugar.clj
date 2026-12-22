@@ -145,6 +145,15 @@
                     :else (clauses/positive-binding-vars [c]))))
         clauses))
 
+(defn- holds-predicate?
+  "Whether a predicate is among `clauses` or in an :or group of them."
+  [clauses]
+  (some (fn [[head & args]]
+          (or (clauses/pred-ops head)
+              (clauses/attr-pred-ops head)
+              (and (= :or head) (some holds-predicate? args))))
+        clauses))
+
 (defn check-optionals!
   "Refuse an :optional that its two alternatives (the sub-pattern, and its
   negation) would not answer as written: a predicate in it, one inside a :not,
@@ -164,7 +173,7 @@
          (do
            (when (empty? args)
              (err! :validate ":optional needs at least one clause"))
-           (when (some #(let [h (first %)] (or (clauses/pred-ops h) (clauses/attr-pred-ops h))) args)
+           (when (holds-predicate? args)
              (err! :validate (str "Predicate clauses are not supported inside :" (name head)
                                   ". Constrain a clause in it instead, such as {\"value\": ...}")))
            (let [used (set (filter var? (tree-seq coll? seq others)))]

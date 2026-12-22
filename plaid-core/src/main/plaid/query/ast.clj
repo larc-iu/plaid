@@ -303,7 +303,7 @@
   "Canonicalize one aggregate to `[:op src...]` (a src is a var or a field path)."
   [entry]
   (when-not (and (sequential? entry) (seq entry))
-    (err! :parse (str "Each aggregate must be [op] or [op var], got: " (pr-str entry))))
+    (err! :parse (str "Each aggregate must be [op] or [op var ...], got: " (pr-str entry))))
   (let [[op & srcs] entry]
     (into [(->kw op)] (when-not (= [nil] srcs) (map ->term srcs)))))
 

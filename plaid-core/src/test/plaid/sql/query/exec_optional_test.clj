@@ -144,6 +144,9 @@
              [#"\?g is bound only inside an :optional" (refusal ["?w"] w (maybe [["covers" "?k" "?w"]] [(maybe g)] [["contains" "?k" "?k"]])
                                                                 ["~" "?g.value" "x"])]
              [#"Predicate clauses are not supported inside :optional" (refusal ["?w"] w (maybe g [["=" "?g.value" "x"]]))]
+             [#"Predicate clauses are not supported inside :optional"
+              (refusal ["?w"] w (maybe g [["or" [["=" "?g.value" "x"]] [["or" [["span" "?g" {"value" "y"}]] [["~" "?g.value" "z"]]]]]]))]
+             [#"Predicate clauses are not supported inside :not" (refusal ["?w"] w (maybe g [["not" ["=" "?g.value" "x"]]]))]
              [#":optional is not supported inside :not" (refusal ["?w"] w ["not" (first g) (second g) (maybe g)])]
              [#":optional needs at least one clause" (refusal ["?w"] w ["optional"])]
              [#":where binds nothing|never positively bound" (refusal ["?g"] (maybe g))]

@@ -198,4 +198,5 @@
                  {"return" {"group" [] "aggregates" [["count" "?nope"]]}} #"references unbound var \?nope"
                  {"return" {"group" [] "aggregates" [["count" "t"]]}} #"aggregate :count counts matches, or the distinct values of the variables or field paths it names, got: \"t\""
                  {"return" {"group" [] "aggregates" [["sum" "?b" "?v"]]}} #"aggregate :sum takes one source"
+                 {"return" {"group" [] "aggregates" [[]]}} #"Each aggregate must be \[op\] or \[op var \.\.\.\], got: \[\]"
                  {"return" {"group" [] "aggregates" [["count" "?t.b"] ["count" "?t.b"]]}} #"unknown field")))
