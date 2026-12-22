@@ -1,4 +1,5 @@
 {
+  "A project maintainer can restore the document from History.": "Un mainteneur du projet peut restaurer le document depuis l’Historique.",
   "+ {n} more. Type to narrow": "+ {n} de plus. Tapez pour affiner",
   "A field holds a value its tagset refuses": "Un champ contient une valeur que son jeu d’étiquettes refuse",
   "A model drafts a free translation for every sentence, from the words and any glosses. Translations a person wrote are left alone. Earlier machine drafts are refreshed.": "Un modèle rédige une traduction libre pour chaque phrase, à partir des mots et des éventuelles gloses. Les traductions écrites par une personne restent intactes. Les ébauches automatiques antérieures sont actualisées.",

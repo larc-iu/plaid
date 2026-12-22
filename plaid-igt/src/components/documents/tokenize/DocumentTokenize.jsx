@@ -39,6 +39,9 @@ const ALT = <Kbd>Alt</Kbd>; // i18n-ignore: a key name
 const ESC = <Kbd>Esc</Kbd>; // i18n-ignore: a key name
 const strong = (c) => <strong>{c}</strong>;
 
+// Under both clear questions: who can bring back what they delete.
+const RESTORE_NOTE = msg('A project maintainer can restore the document from History.');
+
 export function DocumentTokenize() {
   const { doc, readOnly, canWrite, writeLock } = useDocumentCtx();
   useDocumentModel(doc);
@@ -321,6 +324,7 @@ export function DocumentTokenize() {
           )}
         </p>
         <p>{t('Sentence boundaries and sentence-level annotations are unchanged.')}</p>
+        <p>{t(RESTORE_NOTE)}</p>
       </ConfirmDeleteDialog>
 
       <ConfirmDeleteDialog
@@ -343,6 +347,7 @@ export function DocumentTokenize() {
           )}
         </p>
         <p>{t('Words, morphemes, and their annotations are unchanged.')}</p>
+        <p>{t(RESTORE_NOTE)}</p>
         {confirmClear === 'sentences' && !clearSentencesFits(layers) && (
           <p className="text-destructive">{t(TOO_MANY_SENTENCES)}</p>
         )}
