@@ -278,8 +278,11 @@ test.describe('Merge lexicon entries', () => {
 test.describe('Update from a spreadsheet', () => {
   // The two `kai` as Search downloads them, coded as a person would.
   const sheet = async (page, name, coding, status) => {
-    await page.goto(`/#/projects/${projectId}?tab=search&q=kai&match=exact&in=words`);
-    await expect(page.getByText('2 hits in 1 document')).toBeVisible({ timeout: 20_000 });
+    const q = encodeURIComponent('w[form="kai"]');
+    await page.goto(`/#/projects/${projectId}?tab=search&q=${q}`);
+    await expect(page.getByText('2 hits in 1 sentence in 1 document')).toBeVisible({
+      timeout: 20_000,
+    });
     const [file] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: 'Download CSV' }).click(),
