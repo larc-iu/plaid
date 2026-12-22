@@ -36,8 +36,7 @@ const held = (f, x) => {
   const bare = f.quoted ? null : f.name.toLowerCase();
   if (x.unit !== 's' && bare === 'entry')
     return x.links.map((l) => ({ value: l.entry.form, id: l.entry.id, metadata: l.metadata }));
-  if (x.unit === 'w' && bare === 'form')
-    return x.ignored ? [] : [{ value: x.surface, metadata: x.metadata }];
+  if (x.unit === 'w' && bare === 'form') return [{ value: x.surface, metadata: x.metadata }];
   if (x.unit === 'm' && bare === 'form') {
     const form = x.form ?? (x.alone ? x.surface : null);
     return form ? [{ value: form, metadata: x.metadata }] : [];
@@ -173,7 +172,8 @@ export const readByHand = (tree, documents) => {
   for (const doc of documents) {
     for (const s of doc.sentences) {
       const sentence = { ...s, unit: 's' };
-      sentence.w = s.words.map((w) => ({ ...w, unit: 'w' }));
+      // An ignored token is no word.
+      sentence.w = s.words.filter((w) => !w.ignored).map((w) => ({ ...w, unit: 'w' }));
       for (const w of sentence.w)
         w.m = w.morphemes.map((m) => ({
           ...m,
