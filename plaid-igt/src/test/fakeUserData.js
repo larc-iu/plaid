@@ -1,6 +1,8 @@
 // The per-person store of core, in memory, for the tests of what a note keeps
 // there: a client with `userData` over `held`, a map from "user key" to value.
 
+import { escapeJsRegex } from '@ui/lib/jsRegex.js';
+
 const notFound = () => Object.assign(new Error('Not found'), { status: 404 });
 
 export const fakeUserData = (held = new Map(), { valueBytes = 5_000_000 } = {}) => {
@@ -10,8 +12,7 @@ export const fakeUserData = (held = new Map(), { valueBytes = 5_000_000 } = {}) 
     fail.next = null;
     if (err) throw err;
   };
-  const glob = (p) =>
-    new RegExp(`^${p.replace(/[.*+^${}()|[\]\\]/g, '\\$&').replace(/\?/g, '.')}$`);
+  const glob = (p) => new RegExp(`^${escapeJsRegex(p).replace(/\\\?/g, '.')}$`);
   return {
     held,
     fail,

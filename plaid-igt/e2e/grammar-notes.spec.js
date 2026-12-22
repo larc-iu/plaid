@@ -289,7 +289,7 @@ test('an argument shows the counts it names, and copies them', async ({ page, co
   await copy.click();
   await page.getByRole('menuitem', { name: 'Plain text' }).click();
   const ask = page.getByRole('alertdialog');
-  await expect(ask).toContainText('Handle without a count');
+  await expect(ask).toContainText('Copy without these counts?');
   await expect(ask).toContainText('{q9}');
   await ask.getByRole('button', { name: 'Cancel' }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('before');

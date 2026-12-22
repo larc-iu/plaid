@@ -20,8 +20,8 @@ export class NoteBook {
     this._store = store;
     // Map from id to note, null until the first read.
     this._notes = null;
-    this._writes = new WriteQueue();
-    this._writes.subscribe(() => this._changed());
+    this._queue = new WriteQueue();
+    this._queue.subscribe(() => this._changed());
     // Notes changed and not yet written, and those a write was refused for.
     this._unsaved = new Map();
     this._refused = new Set();
@@ -38,10 +38,10 @@ export class NoteBook {
   };
   getSnapshot = () => this._version;
   get isSaving() {
-    return this._timer !== null || this._writes.isSaving;
+    return this._timer !== null || this._queue.isSaving;
   }
   get isOffline() {
-    return this._writes.isOffline;
+    return this._queue.isOffline;
   }
   get holdsUnsaved() {
     return this._refused.size > 0;
@@ -64,7 +64,7 @@ export class NoteBook {
   async load() {
     for (;;) {
       this.flush();
-      await this._writes.whenIdle();
+      await this._queue.whenIdle();
       const seen = this._edits;
       const read = await this._store.list();
       if (this._edits !== seen) continue;
@@ -103,7 +103,7 @@ export class NoteBook {
     clearTimeout(this._timer);
     this._timer = null;
     for (const id of this._unsaved.keys()) {
-      this._writes.push(
+      this._queue.push(
         async () => {
           // The note as it stands when its turn comes.
           const note = this._unsaved.get(id);
@@ -137,7 +137,7 @@ export class NoteBook {
   detach(id, fileId) {
     this.change(id, (n) => removeFile(n, fileId));
     this.flush();
-    this._writes.push(() => this._store.removeFile(id, fileId), {
+    this._queue.push(() => this._store.removeFile(id, fileId), {
       shown: false,
       resendWhenBack: isUnknownOutcome,
       refused: (err) => notifyError(humanizeError(err, t('Failed to delete the file.'))),
@@ -153,7 +153,7 @@ export class NoteBook {
     this._refused.delete(id);
     this._notes = new Map(this._notes);
     this._notes.delete(id);
-    this._writes.push(() => this._store.remove(id), {
+    this._queue.push(() => this._store.remove(id), {
       resendWhenBack: isUnknownOutcome,
       refused: (err) => notifyError(humanizeError(err, t('Failed to delete the note.'))),
       resync: async () => {

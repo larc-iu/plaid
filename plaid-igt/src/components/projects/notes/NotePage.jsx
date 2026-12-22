@@ -60,9 +60,7 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
     const dead = handlesIn(argumentsOf(claims), readHandle, ['gone', 'error']);
     if (dead.length) {
       const ok = await confirm({
-        title: t('{n, plural, one {Handle without a count} other {Handles without a count}}', {
-          n: dead.length,
-        }),
+        title: t('Copy without these counts?'),
         description: dead.map((handle) => `{${handle}}`).join(', '),
         confirmLabel: t('Copy'),
       });
