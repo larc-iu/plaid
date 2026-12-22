@@ -79,6 +79,9 @@ export const SearchPage = () => {
   const [patternParts, setPatternParts] = useState(null);
   const [counts, setCounts] = useState(null);
   const [counting, setCounting] = useState(false);
+  // How many times the page has run. A count belongs to the search on screen
+  // when it was asked for, and is dropped once another has run.
+  const runs = useRef(0);
   // Set by the quick box: run as soon as the pattern it wrote is in state.
   // Running from inside its handler would use the previous text.
   const [pendingRun, setPendingRun] = useState(false);
@@ -91,13 +94,20 @@ export const SearchPage = () => {
   // project below.
   const canManage = canManageProject(project, user);
 
-  const reportError = useCallback((err) => {
+  const reportError = useCallback((err, text) => {
     if (err instanceof GrewError) {
       setError(err);
     } else if (isQueryTimeout(err)) {
       setError({
         name: 'ServerError',
-        message: t('The query was too broad and timed out. Add more constraints.'),
+        // Projectivity compares every pair of arcs of each sentence, however
+        // few of its words the rest of the pattern leaves.
+        message: /\bis_(not_)?projective\b/.test(text)
+          ? t(
+              'The query timed out. {is} and {isNot} are slow on a large project, and more constraints do not help.',
+              { is: 'is_projective', isNot: 'is_not_projective' },
+            )
+          : t('The query was too broad and timed out. Add more constraints.'),
       });
     } else {
       setError({ name: 'ServerError', message: humanizeError(err, t('Failed to search.')) });
@@ -139,6 +149,8 @@ export const SearchPage = () => {
   // fetched: the server counts them by one field and returns [value, count].
   const runCount = useCallback(
     async (spec) => {
+      const asked = runs.current;
+      const stale = () => runs.current !== asked;
       setCounting(true);
       setError(null);
       try {
@@ -148,15 +160,15 @@ export const SearchPage = () => {
           limits: await getClient().server.limits(),
         });
         if (impossible) {
-          setCounts([]);
+          if (!stale()) setCounts([]);
           return;
         }
         const res = await getClient().query(query);
-        setCounts(readCounts(res?.results, layerInfo));
+        if (!stale()) setCounts(readCounts(res?.results, layerInfo));
       } catch (err) {
-        reportError(err);
+        if (!stale()) reportError(err, patternParts.text);
       } finally {
-        setCounting(false);
+        if (!stale()) setCounting(false);
       }
     },
     [patternParts, layerInfo, projectId, getClient, reportError],
@@ -188,11 +200,13 @@ export const SearchPage = () => {
         { replace: true },
       );
     }
+    runs.current += 1;
     setRunning(true);
     setError(null);
     setPlan(null);
     setSearched(false);
     setCounts(null);
+    setCounting(false);
     try {
       if (isRewrite) await runPreview(parseGrs(queryText), queryText);
       else await runSearch();
@@ -204,7 +218,7 @@ export const SearchPage = () => {
       setTruncated(false);
       setWarnings([]);
       setPatternParts(null);
-      reportError(err);
+      reportError(err, queryText);
     } finally {
       setProgress('');
       setRunning(false);

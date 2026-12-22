@@ -74,8 +74,10 @@ vi.mock('./RewritePreview.jsx', () => ({
   ),
 }));
 vi.mock('./CountBy.jsx', () => ({
-  CountBy: ({ onCount }) => (
-    <button data-count onClick={() => onCount({ node: 'X', field: 'upos' })} />
+  CountBy: ({ onCount, rows, busy }) => (
+    <div data-counts={JSON.stringify(rows)} data-counting={String(busy)}>
+      <button data-count onClick={() => onCount({ node: 'X', field: 'upos' })} />
+    </div>
   ),
 }));
 
@@ -191,6 +193,40 @@ describe('the search results', () => {
     const last = compiled.fn.mock.calls.at(-1);
     expect(last[2].countBy).toEqual({ node: 'X', field: 'upos' });
     expect(last[0]).toBe('pattern { X [upos=NOUN] }');
+    await view.unmount();
+  });
+
+  it('drops a count that comes back after another search has run', async () => {
+    compiled.fn = (text, li, opts) => ({
+      query: { counted: Boolean(opts.countBy) },
+      warnings: [],
+      nodes: ['X'],
+      edges: [],
+    });
+    const waiting = [];
+    query.fn = (q) =>
+      q.counted
+        ? new Promise((ok, fail) => waiting.push({ ok, fail }))
+        : Promise.resolve({ results: HITS.slice(0, 1), count: 1 });
+    const state = (view) => {
+      const { counts, counting } = view.container.querySelector('[data-counts]').dataset;
+      return [counts, counting];
+    };
+    const view = await mount();
+    await type(view, 'pattern { X [upos=NOUN] }');
+    await press(view, 'Search');
+    await click(view, '[data-count]');
+    expect(state(view)).toEqual(['null', 'true']);
+    await type(view, 'pattern { X [upos=VERB] }');
+    await press(view, 'Search');
+    expect(state(view)).toEqual(['null', 'false']);
+    // The new search's own count is under way when the old one answers.
+    await click(view, '[data-count]');
+    await view.step(async () => waiting[0].ok({ results: [['old', 9]] }));
+    expect(state(view)).toEqual(['null', 'true']);
+    await view.step(async () => waiting[1].ok({ results: [['new', 1]] }));
+    expect(state(view)[0]).toContain('new');
+    expect(state(view)[1]).toBe('false');
     await view.unmount();
   });
 

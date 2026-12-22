@@ -117,6 +117,9 @@ describe('a failed search', () => {
       'The query was too broad and timed out. Add more constraints.',
     );
     expect(view.container.textContent).not.toContain('reach the server');
+    // Narrower patterns are no faster with a projectivity test in them.
+    await search(view, 'pattern { V [upos=VERB] } global { is_not_projective }');
+    expect(view.container.textContent).toContain('more constraints do not help');
     await view.unmount();
   });
 
