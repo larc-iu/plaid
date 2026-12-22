@@ -16,6 +16,8 @@ const VALUE = 'block h-5 text-xs leading-5 text-muted-foreground';
 const WORD_HIT = `${MARK_CLASS} -ms-0.5`;
 // No padding: it would cover the joint beside a morpheme.
 const HIT = 'rounded-sm bg-highlight text-foreground';
+// An empty value the search asked for has no text to highlight.
+const EMPTY_HIT = `${HIT} inline-block h-4 w-3 align-middle`;
 
 const glossed = (value, reading) =>
   glossSmallCaps(value, reading).map((p, i) =>
@@ -32,12 +34,14 @@ const glossed = (value, reading) =>
 // line runs the way the sentence does and the value its own way.
 const Line = ({ field, look, hit, before, after, children }) => (
   <span title={field} className={look}>
-    {children && (
+    {children ? (
       <>
         {before}
         <bdi className={hit ? HIT : undefined}>{children}</bdi>
         {after}
       </>
+    ) : (
+      hit && <span className={EMPTY_HIT} />
     )}
   </span>
 );
@@ -160,14 +164,16 @@ const Word = ({ unit: { token: word, before, after }, rows, matched }) => {
  * sentence's fields. The rows are named once, at the start.
  *
  * `fields` is interlinearFields()'s. A row no word of the sentence fills is
- * left out, and so are the morphemes of a sentence nobody has divided. `dir` is the document's direction. `matched` is
+ * left out, unless the search asked for it, and so are the morphemes of a
+ * sentence nobody has divided. `dir` is the document's direction. `matched` is
  * matchedIn()'s: the words and morphemes in it are highlighted, with the
  * fields the search named.
  */
 export const InterlinearSentence = memo(({ sentence, fields, dir, matched }) => {
   const words = sentence.tokens || [];
   const morphemes = words.flatMap((w) => w.morphemes || []);
-  const filled = (names, on) => names.filter((n) => on.some((x) => x.annotations?.[n]?.value));
+  const filled = (names, on) =>
+    names.filter((n) => on.some((x) => x.annotations?.[n]?.value || matched?.get(x.id)?.has(n)));
   const rows = {
     orthographies: fields.orthographies.filter((n) => words.some((w) => w.orthographies?.[n])),
     wordFields: filled(fields.wordFields, words),
@@ -207,6 +213,7 @@ export const InterlinearSentence = memo(({ sentence, fields, dir, matched }) => 
       </div>
       {filled(fields.sentFields, [sentence]).map((name) => {
         const value = sentence.annotations?.[name]?.value;
+        const hit = matched?.get(sentence.id)?.has(name);
         return (
           <Fragment key={name}>
             <Label>{name}</Label>
@@ -215,7 +222,13 @@ export const InterlinearSentence = memo(({ sentence, fields, dir, matched }) => 
               data-field={name}
               className="min-w-0 ps-0.5 text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]"
             >
-              <bdi>{name === translation ? `‘${value}’` : value}</bdi>
+              {value ? (
+                <bdi className={hit ? HIT : undefined}>
+                  {name === translation ? `‘${value}’` : value}
+                </bdi>
+              ) : (
+                <span className={EMPTY_HIT} />
+              )}
             </p>
           </Fragment>
         );

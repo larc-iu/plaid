@@ -182,10 +182,36 @@ describe('a sentence as interlinear text', () => {
     expect(highlighted(block)).toEqual(['cats', 's', 'PL']);
   });
 
-  it('marks nothing for a sentence found whole', async () => {
-    const block = await show(docOf(), { 's-1': ['Translation'] });
+  it('marks the field asked of a sentence, and nothing in one found whole', async () => {
+    let block = await show(docOf(), { 's-1': ['Translation'] });
+    expect(highlighted(block)).toEqual(['‘The cats ran.’']);
+    await view.unmount();
+    block = await show(docOf(), { 's-1': [] });
     expect(highlighted(block)).toEqual([]);
     expect(columns(block)).toHaveLength(2);
+  });
+
+  it('marks an empty value the search asked for, its row there for it', async () => {
+    let block = await show(docOf(), { 'w-2': ['Tone'], 'm-2': ['Class'] });
+    expect(labels(block)).toEqual([
+      'Baseline',
+      'IPA',
+      'POS',
+      'Tone',
+      'Morphemes',
+      'Gloss',
+      'Class',
+    ]);
+    expect(highlighted(block)).toEqual(['cats', 's', '', 'ran', '']);
+    const empty = [...block.querySelectorAll('.bg-highlight')].filter((el) => !el.textContent);
+    expect(empty.map((el) => el.parentElement.title)).toEqual(['Class', 'Tone']);
+    await view.unmount();
+    block = await show(docOf({}, { 'ssl-0': {} }), { 's-1': ['Note'] });
+    expect(sentenceFields(block)).toEqual([
+      ['Note', ''],
+      ['Translation', '‘The cats ran.’'],
+    ]);
+    expect(highlighted(block)).toEqual(['']);
   });
 
   it('runs the way its document does, each value its own way', async () => {
