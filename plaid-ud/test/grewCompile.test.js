@@ -553,7 +553,16 @@ test('a `with` crosses the edges it names itself, or one of them and one of the 
 // Loose in the sentence, the words of several blocks would be tried together.
 test('a `with` whose words no edge ties to the pattern is asked on its own', () => {
   const asked = (withs) =>
-    compile(`pattern { e: V -> N } ${withs}`).query.where.filter((c) => c[0] === 'not');
+    compile(`pattern { e: V -> N } ${withs}`).query.where.filter(
+      (c) => c[0] === 'not' && !isCheck(c),
+    );
+  // An own word an edge leads to is only checked to be in the sentence.
+  const isCheck = ([, inner]) => inner.length === 2 && inner[1][0] === 'within';
+  assert.ok(
+    compile('pattern { V [] } with { V -> X }').query.where.some(
+      (c) => c[0] === 'not' && isCheck(c),
+    ),
+  );
   const loose = asked('with { X [upos=NOUN] } with { X [upos=DET] }');
   assert.deepEqual(
     loose.map(([, inner]) => inner[0]),

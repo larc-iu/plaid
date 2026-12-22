@@ -235,6 +235,8 @@ class _Ctx:
     loose: set
     in_not: bool = False
     depth: int = 0
+    #: Whether edges lead from the pattern to each of a `with` block's own words.
+    tied: bool = False
     #: What a block's own names begin with, after the `?`.
     prefix: str = ''
     #: The edges the block names itself.
@@ -405,8 +407,9 @@ class _Compiler:
         ways of several blocks would multiply, so such a block is asked on its
         own: that it is not so that it does not hold."""
         items = block['items']
-        if self.tied(items) or any(self.refused_in_not(item) for item in items):
-            self.emit_filter(block, ctx)
+        tied = self.tied(items)
+        if tied or any(self.refused_in_not(item) for item in items):
+            self.emit_filter(block, replace(ctx, tied=tied))
             return
         sub: List[Any] = []
         self.check_depth(2)
@@ -479,7 +482,11 @@ class _Compiler:
         if ident not in self.bound_top and ident not in ctx.local_bound:
             word = self.layer_id('word', 'word')
             ctx.list.append(['token', v, {'layer': word}])
-            ctx.list.append(['within', v, '?S'])
+            # Where an edge leads to the word, that it is in the sentence is a
+            # check on it. Asked plainly, the server may start from it and pair
+            # all the words of a sentence.
+            inside = ['within', v, '?S']
+            ctx.list.append(['not', ['not', inside]] if ctx.tied else inside)
             ctx.local_bound[ident] = None
         return v
 

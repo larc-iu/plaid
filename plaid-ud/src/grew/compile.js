@@ -221,8 +221,9 @@ class Compiler {
   // it does not hold.
   emitWith(block, n) {
     const ctx = this.withCtx(block, n);
-    if (this.tied(block.items) || block.items.some((item) => this.refusedInNot(item))) {
-      this.emitFilter(block, ctx);
+    const tied = this.tied(block.items);
+    if (tied || block.items.some((item) => this.refusedInNot(item))) {
+      this.emitFilter(block, { ...ctx, tied });
       return;
     }
     const sub = [];
@@ -287,6 +288,7 @@ class Compiler {
       loose,
       inNot: false,
       depth: 0,
+      tied: false,
       prefix: '',
       edges: new Map(),
       localBound: new Set(),
@@ -399,7 +401,11 @@ class Compiler {
     if (!this.boundTop.has(id) && !ctx.localBound.has(id)) {
       const MORPH = this.layerId('morphemeTokenLayer', 'word');
       ctx.list.push(['token', v, { layer: MORPH }]);
-      ctx.list.push(['within', v, '?S']);
+      // Where an edge leads to the word, that it is in the sentence is a check
+      // on it. Asked plainly, the server may start from it and pair all the
+      // words of a sentence: 30 s for two blocks of two edges, against 0.1 s.
+      const inside = ['within', v, '?S'];
+      ctx.list.push(ctx.tied ? ['not', ['not', inside]] : inside);
       ctx.localBound.add(id);
     }
     return v;
