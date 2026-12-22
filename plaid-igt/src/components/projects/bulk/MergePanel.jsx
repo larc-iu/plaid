@@ -180,11 +180,16 @@ export const MergePanel = ({ project, client }) => {
 
   const plan = r.plan;
   // The at-a-glance line for an unticked entry: its inline fields (the ones
-  // the vocabulary table shows as columns), values only.
+  // the vocabulary table shows as columns), values only, an Entry field's by
+  // the names of the entries it refers to.
   const inlineLine = (it) =>
     fields
       .filter((f) => f.inline)
-      .map((f) => it.metadata?.[f.name])
+      .map((f) =>
+        f.type === FIELD_TYPES.ITEM
+          ? refIds(it, f).map(nameOf).filter(Boolean).join(', ')
+          : it.metadata?.[f.name],
+      )
       .filter((v) => v != null && String(v).trim() !== '')
       .join(' · ');
 
