@@ -93,6 +93,7 @@ vi.mock('@/utils/tokenizationUtils', async (real) => ({
 
 const { ImportElanWizard } = await import('../ImportElanWizard.jsx');
 const { NUMBERED, numberedEaf } = await import('../../../../../plaid-convert/test/numberedEaf.js');
+const { eafXml } = await import('../../../../../plaid-convert/test/elanOutcomes.js');
 
 // Sentences `utt` of three words `wd`, morphemes `mb` with glosses `ge`
 // under them, a translation `ft` and an empty tier `nt`. `ft` renames ft,
@@ -870,6 +871,41 @@ describe('the ELAN import', () => {
     expect(becomes('note').value).toBe('out');
     expect(becomes('tr').value).toBe('onSentence');
     expect(drawn()).toEqual(['Pattern 2 of 2']);
+  });
+
+  it('names only the tiers under no tier on Morphemes as the ones to assign elsewhere, where others lie under one (LOW-1)', async () => {
+    // Three speakers, each a tier of morphemes with its own gloss tier.
+    const speaker = (p, at) => [
+      { id: `${p}_tx`, anns: [[`${p}1`, 'melo', at, at + 900]] },
+      { id: `${p}_wd`, type: 'sub', parent: `${p}_tx`, anns: [[`${p}2`, 'melo', `${p}1`]] },
+      { id: `${p}_mb`, type: 'sub', parent: `${p}_wd`, anns: [[`${p}3`, 'melo', `${p}2`]] },
+      { id: `${p}_gl`, type: 'assoc', parent: `${p}_mb`, anns: [[`${p}4`, 'bird', `${p}3`]] },
+    ];
+    const xml = eafXml([...speaker('A', 0), ...speaker('B', 1000), ...speaker('C', 2000)], {
+      sub: 'Symbolic_Subdivision',
+      assoc: 'Symbolic_Association',
+    });
+    const pick = {};
+    for (const p of ['A', 'B', 'C'])
+      Object.assign(pick, {
+        [`${p}_tx`]: 'sentences',
+        [`${p}_wd`]: 'words',
+        [`${p}_mb`]: 'morphemes',
+        [`${p}_gl`]: 'glosses',
+      });
+    await open([new File([xml], 'a.eaf')], { pick, first: 'A_tx' });
+    const twice = () =>
+      [...view.container.querySelectorAll('[data-twice]')].map((p) => p.textContent);
+    expect(twice()).toEqual([]);
+    await onSelect(becomes('C_mb'), 'onWord');
+    await wait(() => twice().length > 0);
+    expect(twice()).toEqual([
+      '3 tiers assigned to Glosses (A_gl, B_gl, C_gl), C_gl under no tier on Morphemes. Assign C_gl elsewhere.',
+    ]);
+    // Assigned elsewhere, as said: nothing left to say.
+    await onSelect(becomes('C_gl'), 'onWord');
+    await wait(() => !twice().length);
+    expect(twice()).toEqual([]);
   });
 
   it('names a tier on Sentences under another on Sentences on the card, Import still on, and More information says the Glosses rule', async () => {

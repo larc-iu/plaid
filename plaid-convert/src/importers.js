@@ -697,7 +697,7 @@ function reviewElan(source, answers, { mint }) {
   const twice = [...new Set(clashes.flatMap((x) => x.keys))];
   if (twice.length) {
     problems.push(
-      `At most one tier under each tier on "morphemes" may be "glosses", and one "morphType", as choice "roles": each fills one field of the morphemes. A tier under no tier on "morphemes" allows no other in its file. Assign all but one of each group otherwise:\n${clashes
+      `At most one tier under each tier on "morphemes" may be "glosses", and one "morphType", as choice "roles": each fills one field of the morphemes. A tier under no tier on "morphemes" allows no other in its file. Assign all but one of each group otherwise, or only the tiers under no tier on "morphemes" where a group has others:\n${clashes
         .map(
           (x) =>
             `  ${x.under ? `under ${JSON.stringify(x.under)}` : `${x.loose.map((k) => JSON.stringify(k)).join(', ')} under no tier on "morphemes"`}:\n${x.keys.map((k) => `    ${JSON.stringify(k)}: ${JSON.stringify(x.becomes)}`).join('\n')}`,

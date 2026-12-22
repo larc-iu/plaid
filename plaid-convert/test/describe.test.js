@@ -266,6 +266,9 @@ group('tiers nothing in the files sets', () => {
     );
     // ft lies under no tier on Morphemes: its values may reach any morpheme.
     expect(described.problems[0]).toContain(`${JSON.stringify(FT)} under no tier on "morphemes":`);
+    expect(described.problems[0]).toContain(
+      'Assign all but one of each group otherwise, or only the tiers under no tier on "morphemes" where a group has others:',
+    );
     expect(described.problems[0]).toContain(`${JSON.stringify(GE)}: "glosses"`);
     expect(described.problems[0]).toContain(`${JSON.stringify(FT)}: "glosses"`);
     await expect(convert(files, { from: 'eaf', to: 'plaintext', choices })).rejects.toThrow(

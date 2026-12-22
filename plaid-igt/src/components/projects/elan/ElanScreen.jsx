@@ -500,15 +500,25 @@ export const ElanScreen = ({
                             '{n, plural, =2 {2 tiers under {under} assigned to {choice} ({tiers}). Assign one elsewhere.} other {# tiers under {under} assigned to {choice} ({tiers}). Assign all but one elsewhere.}}',
                             v,
                           )
-                      : many
-                        ? t(
-                            '{n, plural, =2 {Pattern {i}: 2 tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign one elsewhere.} other {Pattern {i}: # tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign all but one elsewhere.}}',
-                            v,
-                          )
-                        : t(
-                            '{n, plural, =2 {2 tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign one elsewhere.} other {# tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign all but one elsewhere.}}',
-                            v,
-                          )}
+                      : x.keys.length > 2 && x.loose.length < x.keys.length
+                        ? many
+                          ? t(
+                              'Pattern {i}: {n} tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign {loose} elsewhere.',
+                              v,
+                            )
+                          : t(
+                              '{n} tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign {loose} elsewhere.',
+                              v,
+                            )
+                        : many
+                          ? t(
+                              '{n, plural, =2 {Pattern {i}: 2 tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign one elsewhere.} other {Pattern {i}: # tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign all but one elsewhere.}}',
+                              v,
+                            )
+                          : t(
+                              '{n, plural, =2 {2 tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign one elsewhere.} other {# tiers assigned to {choice} ({tiers}), {loose} under no tier on Morphemes. Assign all but one elsewhere.}}',
+                              v,
+                            )}
                   </p>
                 );
               })}
