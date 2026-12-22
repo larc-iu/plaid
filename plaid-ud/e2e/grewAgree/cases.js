@@ -97,6 +97,14 @@ export const CASES = [
     matches: [],
   },
   {
+    why: "a sentence's text ends at its last word, however it is typed or stored",
+    pattern: 'global { text = "Go " }',
+    conllu: [rows('1 Go go VERB _ _ 0 root _ _'), '', rows('1 Go go VERB _ _ 0 root _ _')].join(
+      '\n',
+    ),
+    matches: ['', 'sentence 2: '],
+  },
+  {
     why: 'an edge neither can ask for is refused though no sentence gets to it',
     pattern: 'pattern { X [upos=CCONJ]; X -[^obj]->> Y }',
     conllu: NOUN_THEN_VERB,
