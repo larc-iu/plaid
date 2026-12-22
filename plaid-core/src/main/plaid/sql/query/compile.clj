@@ -85,6 +85,8 @@
          :parts nil
          ;; whether a contained token is reached by its `begin` alone (bare-parts)
          :by-begin? false
+         ;; the vars whose container is only a check (plaid.sql.query.lead/checked-vars)
+         :checked #{}
          :junction-token {}
          :scoped #{}}))   ; entity vars that have received a scope predicate
 
@@ -610,15 +612,18 @@
   (`plaid.sql.query.lead/unhinted-not?`).
 
   Where `by-begin?` (`plaid.sql.query.lead/bare-parts`) the last bound is
-  written `+child.end_`, which no index serves and which changes no row."
-  [child parent unhinted? & [by-begin?]]
-  (cond-> [:and
-           [:<> (col child :id) (col parent :id)]
-           [:= (col child :text_id) (col parent :text_id)]
-           [:= (col child :document_id) (col parent :document_id)]
-           [:<= (col parent :begin) (col child :begin)]]
-    (not unhinted?) (conj [:<= (col child :begin) (col parent :end_)])
-    true (conj [:<= (cond->> (col child :end_) by-begin? (conj [:+])) (col parent :end_)])))
+  written `+child.end_`, which no index serves and which changes no row. Where
+  `check?` (`plaid.sql.query.lead/checked-vars`) every column of the child is
+  written so, which leaves SQLite the way from the child to its container."
+  [child parent unhinted? & [by-begin? check?]]
+  (let [of-child (fn [c] (cond->> (col child c) check? (conj [:+])))]
+    (cond-> [:and
+             [:<> (col child :id) (col parent :id)]
+             [:= (of-child :text_id) (col parent :text_id)]
+             [:= (of-child :document_id) (col parent :document_id)]
+             [:<= (col parent :begin) (of-child :begin)]]
+      (not unhinted?) (conj [:<= (of-child :begin) (col parent :end_)])
+      true (conj [:<= (cond->> (col child :end_) (or by-begin? check?) (conj [:+])) (col parent :end_)]))))
 
 (defn- successor-subquery
   "Correlated subquery returning the id of the token immediately after `t1` in
@@ -919,7 +924,7 @@
       :precedes* (let [t1 (av a) t2 (av b)]
                    (add-where! st (precedes*-pred t1 t2)))
       :within    (let [c (av a) p (av b)]
-                   (add-where! st (within-pred c p (:unhinted? @st) (:by-begin? @st))))
+                   (add-where! st (within-pred c p (:unhinted? @st) (:by-begin? @st) (contains? (:checked @st) a))))
       (:first-in :last-in)
       (let [t (av a) cont (av b)]
         (add-where! st (within-pred t cont (:unhinted? @st)))
@@ -1092,7 +1097,8 @@
             :let [rr (root r)
                   anchor (first (filter #(= rr (root %)) conts))]
             :when anchor]
-      (add-where! st [:= (col (v->alias r) :document_id) (col (v->alias anchor) :document_id)]))))
+      (add-where! st [:= (cond->> (col (v->alias r) :document_id) (contains? (:checked @st) r) (conj [:+]))
+                      (col (v->alias anchor) :document_id)]))))
 
 (declare compile-clauses!)
 
@@ -1119,6 +1125,7 @@
         sub-st (atom (assoc @outer-st :from [] :where [] :scoped #{}
                             :drive nil :parts nil :outside outer-vars :clauses inner :unhinted? unhinted?
                             :by-begin? (boolean (and (not unhinted?) (lead/bare-parts inner bound)))
+                            :checked (if unhinted? #{} (lead/checked-vars inner bound))
                             :held (if unhinted? #{} (lead/held-spans inner bound (constantly nil)))))]
     ;; existential (inner-only) vars get a table + scope here; correlated (outer)
     ;; vars are already in var->alias, so ensure-var! no-ops for them. (A nested
@@ -1647,6 +1654,7 @@
                                                 :value-rows (or (::qr/value-rows resolved) {})
                                                 :parts (or bare (lead/regex-parts (:where resolved)))
                                                 :by-begin? (some? bare)
+                                                :checked (lead/checked-vars (:where resolved) nil)
                                                 :held (lead/held-spans (:where resolved) nil (::qr/value-rows resolved))))
         constraints (collect-entity-constraints (:where resolved))]
     ;; Pass B: every POSITIVELY-bound var (entity + relationship-introduced) gets

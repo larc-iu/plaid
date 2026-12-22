@@ -111,6 +111,62 @@
                           (keep #(when (held? (part (second %))) (second %)) spans))))
               by-pattern)))))
 
+(defn- narrowed?
+  "Whether `clause` names a few tokens by itself: by id, or by an exact
+  metadata value."
+  [[head _ cmap]]
+  (and (= :token head)
+       (or (contains? cmap :id)
+           (some #(or (string? %) (contains? % :literal))
+                 (filter #(or (string? %) (map? %)) (vals (:metadata cmap)))))))
+
+(defn checked-vars
+  "The tokens and the relations of `clauses` (one conjunction) that are found
+  through a relation, so that their place in a container is only a CHECK, as a
+  set of vars. `outside` holds the vars bound outside, when the conjunction is
+  the body of a `not`.
+
+  Relations and the coverages at their ends lead from one token of a tree to
+  the next by a seek at every step. Of the tokens they tie together one is
+  enough to come in by from the container, and with one bound outside none is
+  needed. The containment of the others (`plaid.sql.query.compile/within-pred`)
+  and the document of the relations are written so that no index serves them
+  from the container's side. This changes no row, only the plan. Left to
+  itself SQLite may read all the tokens of the container for each of them and
+  test the relations on what comes of it, which it does on statistics from
+  short documents: a pattern of two branches then took over 30 s on 45,000
+  words.
+
+  The one to come in by is the first whose span has an exact value, else the
+  first. Where the container is itself one of a few (`narrowed?`) all its
+  tokens are few as well, and nothing is checked."
+  [clauses outside]
+  (let [positive (remove #(= :not (first %)) clauses)
+        relations (filter #(= :relation (first %)) positive)
+        ends (fn [[_ _ cmap]] (filter clauses/var? (keep cmap [:source :target])))
+        seeks (concat (for [[head a b] positive :when (#{:covers :source :target} head)] [a b])
+                      (for [[_ r :as c] relations, end (ends c)] [r end]))
+        in (distinct (filter #(= :within (first %)) positive))
+        part (union-find (distinct (concat outside (mapcat identity seeks) (mapcat rest in))) seeks)
+        related? (into #{} (map (comp part second)) relations)
+        bound? (into #{} (map part) outside)
+        narrow? (into #{} (comp (filter narrowed?) (map second)) positive)
+        exact? (into #{} (comp (filter exact-value) (map second)) positive)
+        tagged? (into #{} (keep (fn [[head a b]] (when (and (= :covers head) (exact? a)) b))) positive)
+        by-place (->> in
+                      (filter (fn [[_ child parent]]
+                                (and (related? (part child))
+                                     (or (bound? (part child)) (not (narrow? parent))))))
+                      (group-by (fn [[_ child parent]] [(part child) parent])))
+        found? (into #{} (map ffirst) by-place)]
+    (into (into #{} (comp (map second) (filter (comp found? part))) relations)
+          (mapcat (fn [[[p _] within]]
+                    (let [tokens (map second within)]
+                      (if (bound? p)
+                        tokens
+                        (remove #{(or (first (filter tagged? tokens)) (first tokens))} tokens)))))
+          by-place)))
+
 (defn regex-parts
   "The contained parts of `clauses` (one top-level conjunction) in the order to
   read them, each `[token span ..]`, or nil to leave the order to SQLite.
