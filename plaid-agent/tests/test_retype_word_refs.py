@@ -31,12 +31,12 @@ RETYPED = 's1 is retyped in this plan, so its words are renumbered when it is ap
 
 
 def machine_raw():
-    """The fixture, w1's analysis machine-made (so a discard has work)."""
+    """The fixture, w1's morphemes machine-made with their glosses and link (so
+    a discard has work: a machine morpheme that holds a person's stays)."""
     raw = document_raw()
-    for layer in raw['text_layers'][0]['token_layers']:
-        for t in layer['tokens']:
-            if t['id'] in ('m-1a', 'm-1b'):
-                t['metadata'] = {**(t.get('metadata') or {}), 'prov': 'inferred', 'provSource': 'service:x'}
+    layer = raw['text_layers'][0]['token_layers'][2]
+    for x in layer['tokens'][:2] + layer['span_layers'][0]['spans'] + layer['vocabs'][0]['vocab_links']:
+        x['metadata'] = {**(x.get('metadata') or {}), 'prov': 'inferred', 'provSource': 'service:x'}
     return raw
 
 

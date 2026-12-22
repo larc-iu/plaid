@@ -1004,10 +1004,10 @@ def _apply_confirm(ctx: Context, op) -> int:
 
 def _apply_discard_analysis(ctx: Context, op) -> int:
     # The editor's discardWordAnalysis: machine links and spans go, machine
-    # morphemes after the first go (their spans and links cascade
-    # server-side, so they are not deleted separately), a machine first
-    # morpheme is reset to the healed default, and survivors are renumbered
-    # gap-free.
+    # morphemes after the first that hold no person's work go (their spans and
+    # links cascade server-side, so they are not deleted separately), a machine
+    # first morpheme with no machine one left beside it is reset to the healed
+    # default, and survivors are renumbered gap-free.
     for lid in op.get('link_ids') or []:
         ctx.drop('vocab_links', lid)
     for sid in op.get('span_ids') or []:

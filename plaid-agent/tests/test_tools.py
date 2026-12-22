@@ -1,4 +1,7 @@
+import json
 import re
+from pathlib import Path
+
 import pytest
 from fixtures import fake_ws, FakeClient
 
@@ -350,6 +353,44 @@ def test_discard_analysis_keeps_a_machine_morpheme_that_holds_a_persons_work():
         assert op['morpheme_ids'] == [] and op['reset_first_id'] is None, holder
         assert held['id'] not in op['span_ids'] + op['link_ids']
         assert 'segmentation' not in op['label']
+
+
+MADE = {'machine': {'prov': 'inferred', 'provSource': 'service:x'}, 'person': {},
+        'confirmed': {'prov': 'inferred', 'provSource': 'service:x', 'provConfirmed': True}}
+
+
+@pytest.mark.parametrize(
+    'case', json.loads((Path(__file__).parent / 'discard_analysis_cases.json').read_text()), ids=lambda c: c['name'])
+def test_discard_analysis_does_to_a_words_morphemes_what_the_app_does(case):
+    """One table for both sides: plaid-igt's IgtDocument.test.js runs the
+    app's discardWordAnalysis on the same cases. Morphemes count from 1."""
+    from fixtures import document_raw
+    raw = document_raw()
+    words, morphemes = raw['text_layers'][0]['token_layers'][1:3]
+    words['span_layers'][0]['spans'], words['vocabs'][0]['vocab_links'] = [], []
+    numbered = list(enumerate(case['morphemes'], 1))
+    morphemes['tokens'] = [{'id': f'm-{i}', 'begin': 0, 'end': 6, 'precedence': i,
+                            'metadata': {'form': f'f{i}', **MADE[m['made']]}} for i, m in numbered]
+    morphemes['span_layers'][0]['spans'] = [
+        {'id': f'g-{i}', 'value': 'X', 'tokens': [f'm-{i}'], 'metadata': MADE[m['gloss']]}
+        for i, m in numbered if m['gloss']]
+    morphemes['vocabs'][0]['vocab_links'] = [
+        {'id': f'l-{i}', 'vocab_item': {'id': 'vi-erg', 'form': '-di'}, 'tokens': [f'm-{i}'],
+         'metadata': MADE[m['link']]} for i, m in numbered if m['link']]
+    w = fake_ws(FakeClient(documents={'d1': raw}))
+    out = call_tool(w, 'discard_analysis', {'document': 'd1', 'refs': ['s1.w1']})
+    gone = case['deleted']
+    if not any(gone.values()) and not case['reset']:
+        assert w.ops == [] and out.startswith('Nothing to discard')
+        kept = any(m['made'] == 'machine' for _, m in numbered)
+        assert ("holds a person's gloss or link stays" in out) == kept
+        return
+    [op] = w.ops
+    assert op['morpheme_ids'] == [f'm-{i}' for i in gone['morphemes']]
+    assert op['span_ids'] == [f'g-{i}' for i in gone['glosses']]
+    assert op['link_ids'] == [f'l-{i}' for i in gone['links']]
+    assert op['reset_first_id'] == (case['reset'] and f"m-{case['reset']}")
+    assert op['renumber'] == [{'id': f'm-{i}', 'precedence': p} for i, p in case['renumbered']]
 
 
 def test_single_respell_carries_a_lone_matching_morpheme_form():

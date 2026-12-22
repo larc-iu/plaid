@@ -1723,7 +1723,7 @@ def t_confirm(ws: Workspace, document: Optional[str] = None, refs=None, field: O
 def t_discard_analysis(ws: Workspace, document: str, refs) -> str:
     """PLAN: delete a word's unverified machine-made analysis (the editor's
     discard gesture): its machine links, values, and morphemes go; human and
-    verified pieces stay."""
+    verified pieces stay, with the morpheme they are on."""
     doc = ws.doc(document)
     reshape_guards(ws, doc)
     words: List[tuple] = []
@@ -1737,6 +1737,7 @@ def t_discard_analysis(ws: Workspace, document: str, refs) -> str:
             raise ToolError(f'{ref}: discard_analysis works on words (sN.wN), not single morphemes',
                             kind='invalid-argument')
     staged: List[Dict[str, Any]] = []
+    kept = False
     for ref, w in words:
         refuse_shape_and_analysis(ws, w.id, ref, analysing=True)
         link_ids, span_ids, morpheme_ids = [], [], []
@@ -1774,6 +1775,8 @@ def t_discard_analysis(ws: Workspace, document: str, refs) -> str:
             if (survivors and is_machine(survivors[0].metadata)
                     and not any(is_machine(m.metadata) for m in survivors[1:])):
                 reset_first = survivors[0].id
+            elif any(is_machine(m.metadata) for m in survivors):
+                kept = True
         renumber = [{'id': m.id, 'precedence': i + 1} for i, m in enumerate(survivors) if m.index != i + 1]
         if not (link_ids or span_ids or morpheme_ids or reset_first):
             continue
@@ -1796,6 +1799,9 @@ def t_discard_analysis(ws: Workspace, document: str, refs) -> str:
     with ws.staging():
         ws.take_back(taken)
         ws.add_ops(staged)
+    if not staged and kept:
+        return ("Nothing to discard: a machine-made morpheme that holds a person's gloss or link stays, and there is "
+                'no other machine-made, unconfirmed analysis there.')
     if not staged:
         return 'Nothing to discard: no machine-made, unconfirmed analysis there.'
     note = ws.planned_note(len(staged))
