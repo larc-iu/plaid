@@ -1,4 +1,5 @@
 import { useEffect, useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { TASKS, serviceSource } from '@larc-iu/plaid-client';
 import { useDocumentCtx } from '../contexts/DocumentContext.jsx';
 import { transcribeNotice } from './transcribeNotice.js';
@@ -678,23 +679,16 @@ export const useMediaOperations = () => {
     // is on its way (the replace pauses the element) is not this file's
     // moment, and its position is not the new recording's.
     const key = relinkRef.current.key;
-    // A seek made while the file is on its way to the element (a click on the
-    // timeline as it arrives) is where the file goes on from, not the place
-    // the element was at the swap.
-    const follow = () => {
-      const resume = relinkRef.current.resume;
-      if (resume && relinkRef.current.key === key) resume.time = el.currentTime;
-    };
+    // The element drops where it is with its old source, so its place is read
+    // and the file handed to it in one go. Rendered later, a seek made in
+    // between (a click on the seek bar as the file arrives) was lost.
     const swap = () => {
       if (relinkRef.current.key !== key) return;
       if (el) {
         relinkRef.current.resume = { time: el.currentTime, playing: false };
-        // From here on the element is waited for, also until the page has
-        // handed it the file: a play made on it meanwhile goes with the link.
         loadedUrlRef.current = null;
-        el.addEventListener('seeking', follow);
       }
-      setFile({ blob, url });
+      flushSync(() => setFile({ blob, url }));
     };
     // Its pause is told a moment after it was made. An element played again
     // by then is in the middle of a play, and is left to its next pause.
@@ -703,11 +697,16 @@ export const useMediaOperations = () => {
       el.removeEventListener('pause', onPause);
       swap();
     };
-    if (!el || el.paused) swap();
-    else el.addEventListener('pause', onPause);
+    // After this effect: nothing can be rendered at once inside one.
+    let gone = false;
+    queueMicrotask(() => {
+      if (gone) return;
+      if (!el || el.paused) swap();
+      else el.addEventListener('pause', onPause);
+    });
     return () => {
+      gone = true;
       el?.removeEventListener('pause', onPause);
-      el?.removeEventListener('seeking', follow);
       setFile((f) => (f?.url === url ? null : f));
       URL.revokeObjectURL(url);
     };

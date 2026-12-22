@@ -612,18 +612,26 @@ describe('useMediaOperations: playing from the whole file', () => {
     await h.unmount();
   });
 
-  it('goes on from a place asked for while the file was on its way to the element', async () => {
+  // The element drops a seek with its old source, and with it the event of one
+  // made a moment before: the place is read as the file is handed over
+  // (media-segment-sentences.spec.js failed on it now and then).
+  it('goes on from a place asked for as the file arrives', async () => {
     const h = await mountMedia();
     const el = element({ currentTime: 42 });
     await loadRecording(h, el);
+    const make = URL.createObjectURL;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      queueMicrotask(() => {
+        el.currentTime = 7;
+      });
+      return make.call(URL, blob);
+    });
     await h.step(async () => {
       fetches[0].resolve(recording('a'));
       await settle();
     });
     const file = h.api.authenticatedMediaUrl;
-    // A seek before the element takes the file: the element loses it with its old source.
-    el.currentTime = 7;
-    el.dispatchEvent(new Event('seeking'));
+    expect(file).toMatch(/^blob:/);
     el.currentTime = 0;
     await h.step(() => h.api.handleMediaLoaded(file));
     expect(el.currentTime).toBe(7);
