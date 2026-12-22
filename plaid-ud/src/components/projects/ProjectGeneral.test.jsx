@@ -63,7 +63,7 @@ describe('UD General, Language', () => {
       'ud',
       'language',
       'de',
-      undefined,
+      'Change the project language',
       { expected: 'en' },
     );
     expect(client.current.projects.deleteConfig).not.toHaveBeenCalled();
@@ -81,7 +81,7 @@ describe('UD General, Language', () => {
       'p1',
       'ud',
       'language',
-      undefined,
+      'Change the project language',
       { expected: 'en' },
     );
     expect(client.current.projects.setConfig).not.toHaveBeenCalled();

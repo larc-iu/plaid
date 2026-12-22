@@ -54,7 +54,7 @@ describe('UMR General, Language', () => {
       'umr',
       'language',
       'arp',
-      undefined,
+      'Change the project language',
       { expected: 'en' },
     );
     expect(client.current.projects.deleteConfig).not.toHaveBeenCalled();
@@ -72,7 +72,7 @@ describe('UMR General, Language', () => {
       'p1',
       'umr',
       'language',
-      undefined,
+      'Change the project language',
       { expected: 'en' },
     );
     expect(client.current.projects.setConfig).not.toHaveBeenCalled();
@@ -92,7 +92,7 @@ describe('UMR General, Language', () => {
         'umr',
         'language',
         tag,
-        undefined,
+        'Change the project language',
         { expected: 'en' },
       );
       await view.unmount();
