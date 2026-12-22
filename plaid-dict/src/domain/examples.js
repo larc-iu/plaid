@@ -19,7 +19,7 @@
 import { cpSlice } from '@larc-iu/plaid-client';
 import { IgtDocument } from '@igt/domain/IgtDocument.js';
 import { documentVocabularies } from '@igt/domain/documentVocabularies.js';
-import { locateHits } from '@igt/components/projects/search/searchRunner.js';
+import { locateHits } from '@igt/view/contextRows.js';
 import { exampleKey } from '@igt/domain/vocabDictionary.js';
 
 const documents = new Map(); // document id -> Promise<IgtDocument>
