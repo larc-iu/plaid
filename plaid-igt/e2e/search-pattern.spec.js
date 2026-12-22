@@ -156,6 +156,12 @@ test('the simple form writes its pattern into the box and runs it', async ({ pag
   await expect(page.getByText(/^No hits for/)).toBeVisible();
   await text.fill('ka');
   await text.press('Enter');
+  // A hit opened and Back again: the form is as it was, and its other view
+  // runs.
+  await page.getByTitle('Open in Analyze').first().click();
+  await expect(page).toHaveURL(/tab=analyze/);
+  await page.goBack();
+  await expect(text).toHaveValue('ka');
   await expect(page.getByTitle('Open in Analyze').first()).toBeVisible();
   // The other view is the same search counted.
   await page.getByRole('button', { name: 'Frequencies', exact: true }).click();
