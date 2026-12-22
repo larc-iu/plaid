@@ -1132,7 +1132,7 @@ With none highlighted, **Enter** searches for the text as typed.
 **Add row** adds a second text, with its own match and place, and a menu that says how it stands to the row above:
 
 * **directly followed by** and **later in the same sentence** find the two in that order. Both are words or both are morphemes.
-* **later in the same word** finds two morphemes in that order in one word. A row joined to these by **directly followed by** is in the same word too, and the menu then says so.
+* **later in the same word** finds two morphemes in that order in one word. Among rows joined so, **directly followed by** reads **next in the same word**.
 * **in the same sentence** finds sentences with both, in any order.
 * **in a sentence with no** finds sentences with the row above and without this one.
 

@@ -185,7 +185,7 @@ test('each join of a row', async ({ page }) => {
     await shot(page, `06-three-${name.replaceAll(' ', '-')}`);
   }
   // Rows in one word say so, and what leaves the word is not offered.
-  await expect(join(row(page, 3))).toHaveText('directly followed by, in the same word');
+  await expect(join(row(page, 3))).toHaveText('next in the same word');
   await join(row(page, 3)).click();
   await expect(page.getByRole('option', { name: 'later in the same sentence' })).toHaveCount(0);
   await page.keyboard.press('Escape');

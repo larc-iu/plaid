@@ -32,7 +32,7 @@ const JoinSelect = ({ rows, i, onChange }) => {
       rows.map((row, k) => (k === i ? { ...row, join } : row)),
       i,
     )
-      ? t('directly followed by, in the same word')
+      ? t('next in the same word')
       : t(JOIN_LABELS[join]);
   return (
     <Select value={rows[i].join} onValueChange={onChange}>
