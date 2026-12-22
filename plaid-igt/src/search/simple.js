@@ -1,7 +1,8 @@
 // The simple form: one text, one way to match it and one place to look,
 // written as a pattern. It writes and never reads a pattern back.
 
-import { fieldName, literalRegex, quote, regexLiteral } from './literals.js';
+import { fieldName, quote, regexLiteral } from './literals.js';
+import { escapeJsRegex } from '../../../plaid-ui/src/lib/jsRegex.js';
 
 const UNIT_OF_SCOPE = { word: 'w', morpheme: 'm', sentence: 's' };
 
@@ -9,7 +10,7 @@ const valueOf = (text, matchType) =>
   ({
     exact: () => quote(text),
     regex: () => regexLiteral(text),
-    contains: () => regexLiteral(literalRegex(text), true),
+    contains: () => regexLiteral(escapeJsRegex(text), true),
   })[matchType]();
 
 /**

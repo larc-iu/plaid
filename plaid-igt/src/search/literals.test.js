@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { translatePattern } from '../../../plaid-ui/src/domain/javaRegex.js';
 import { lex } from './lexer.js';
-import { fieldName, literalRegex, quote, regexLiteral } from './literals.js';
+import { fieldName, quote, regexLiteral } from './literals.js';
+import { escapeJsRegex } from '../../../plaid-ui/src/lib/jsRegex.js';
 import { valueSpec } from './values.js';
 
 const TEXTS = [
@@ -26,7 +27,7 @@ describe('text written into a pattern', () => {
   });
 
   it.each(TEXTS)('matched anywhere in any case is the match it always was: %s', (text) => {
-    const { value } = lex(regexLiteral(literalRegex(text), true))[0];
+    const { value } = lex(regexLiteral(escapeJsRegex(text), true))[0];
     const spec = valueSpec({ regex: value.pattern, ignoreCase: value.ignoreCase });
     const before = translatePattern(text, { literal: true, caseInsensitive: true });
     expect(spec).toEqual({ regex: before.server });

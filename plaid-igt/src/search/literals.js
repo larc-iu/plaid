@@ -32,9 +32,6 @@ export const regexLiteral = (regex, ignoreCase = false) => {
   return `/${out}/${ignoreCase ? 'i' : ''}`;
 };
 
-/** The text as a regex that matches it literally. */
-export const literalRegex = (text) => String(text).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-
 const PLAIN_NAME = /^[\p{L}_][\p{L}\p{M}\p{N}_]*$/u;
 
 /** The names a pattern keeps for itself inside brackets. */
@@ -48,4 +45,4 @@ export const BUILT_IN_FIELDS = Object.freeze(['form', 'entry']);
 export const fieldName = (name) =>
   PLAIN_NAME.test(name) && !BUILT_IN_FIELDS.includes(name.toLowerCase())
     ? name
-    : `\`${name.replace(/[\\`]/g, '\\$&').replace(/\n/g, '\\n')}\``;
+    : `\`${name.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\n/g, '\\n')}\``;
