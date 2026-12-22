@@ -363,7 +363,14 @@
    2.2 s at 56368ca02, before that equality, per the review REV-CQ-1). The
    sampled statistics happen to give the good plan, so a database whose
    first token layer is small, and so samples close to whole, can meet the
-   slow one."
+   slow one.
+
+   `tokens` was tried again in December 2026, for two words side by side in
+   a sentence (`w[] w[]` in igt's Search), which a sample taken from short
+   documents plans badly: 3.7 s on 22,500 words against 0.1 s whole. Reading
+   it whole sent every Grew pattern of two tagged nodes with a field in
+   common (`X [upos=VERB]; Y [upos=NOUN]; X.Number = Y.Number`) from 0.5 s
+   to the 30 s limit on 375,000 tokens."
   #{"spans"})
 
 (defn- analysis-limit

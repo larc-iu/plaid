@@ -9,6 +9,7 @@
                                     with-rest-handler with-admin db admin-request]]
             [plaid.test-helpers :as h :refer [id]]
             [plaid.query.ast :as ast]
+            [plaid.query.clauses :as clauses]
             [plaid.sql.common :as psc]
             [plaid.sql.query.compile :as qc]
             [plaid.sql.query.exec :as qe]
@@ -73,6 +74,32 @@
           "a nested not joins what it names")
       (is (not (lead/unhinted-not? [[:within '?m '?n]] '#{?a} (constantly nil))) "nor when the whole body is one"))))
 
+(deftest parts-told-by-a-regex-alone-are-read-in-turn
+  (let [rx (fn [g t] (glossed g t {:regex "x"}))
+        in-s [sentence [:within '?ta '?s] [:first-in '?tb '?s]]
+        where (concat (rx '?a '?ta) (rx '?b '?tb) in-s)]
+    (is (= '[[?ta ?a] [?tb ?b]] (lead/regex-parts where)))
+    (testing "what is said of the container, of the order or in a not changes nothing"
+      (is (= '[[?ta ?a] [?tb ?b]]
+             (lead/regex-parts (concat where [[:span '?tr {:value "x"}] [:covers '?tr '?s] [:precedes* '?ta '?tb]
+                                              [:not [:span '?n {:value "y"}] [:covers '?n '?ta]]])))))
+    (testing "a part SQLite may do better to start from leaves the order to it"
+      (doseq [[why more] {"an exact value" [[:span '?b {:value "y"}]]
+                          "a document" [[:token '?tb {:doc "d"}]]
+                          "a layer variable" [[:token '?tb {:layer '?l}]]
+                          "metadata" [[:span '?b {:metadata {"k" "v"}}]]
+                          "a predicate" [[:!= {clauses/field-key {:var '?a :path ["value"]}} "y"]]
+                          "a relation" [[:relation '?r {:source '?a :target '?b}]]
+                          "a neighbour" [[:precedes '?ta '?tb]]
+                          "a second container" [[:within '?s '?p]]
+                          "a span over both" [[:covers '?a '?tb]]
+                          "a part with no regex" [[:token '?tc {:layer "m"}] [:within '?tc '?s]]
+                          "a later sentence" [[:token '?s2 {:layer "s"}] [:precedes* '?s '?s2]]
+                          "a gloss elsewhere in the document" [[:token '?s {:doc {:var '?d}}] [:span '?z {:doc {:var '?d}}]]}]
+        (is (nil? (lead/regex-parts (concat where more))) why)))
+    (is (nil? (lead/regex-parts (cons [:token '?s {}] (remove #{sentence} where)))) "a container with no layer")
+    (is (nil? (lead/regex-parts (concat (rx '?a '?ta) [sentence [:within '?ta '?s]]))) "one part")))
+
 (deftest only-a-literal-has-an-index-to-be-held-from
   (doseq [[v exact?] {"A" true ["A" "B"] true 3 true nil true
                       {:regex "A"} false {:var '?v} false "a\u0301" false ["A" "a\u0301"] false}]
@@ -130,6 +157,9 @@
      "three values" (q ["?s"] (m "?a" "?ta" "A") (m "?b" "?tb" "B") (m "?c" "?tc" "C") [s (in "?ta" "?s") (in "?tb" "?s") (in "?tc" "?s")])
      "a list and a number" (q ["?s"] (m "?a" "?ta" ["A" "C"]) (m "?b" "?tb" 7) [s (in "?ta" "?s") (in "?tb" "?s")])
      "a value and a regex" (q ["?s"] (m "?a" "?ta" "A") (m "?b" "?tb" {"regex" "B"}) [s (in "?ta" "?s") (in "?tb" "?s")])
+     "two regexes" (q ["?a" "?b" "?s"] (m "?a" "?ta" {"regex" "^A$"}) (m "?b" "?tb" {"regex" "^B$"}) [s (in "?ta" "?s") (in "?tb" "?s")])
+     "two regexes in order, with a not" (q ["?s" "?tb"] (m "?a" "?ta" {"regex" "A|B"}) (m "?b" "?tb" {"regex" "B|C"}) [s (in "?ta" "?s") (in "?tb" "?s") ["precedes*" "?ta" "?tb"]] (not* (m "?c" "?tc" "RARE") [(in "?tc" "?s")]))
+     "three regexes in a tagged word" (q ["?w" "?tc"] (v-word "?w" "v") (m "?a" "?ta" {"regex" "A|C"}) (m "?b" "?tb" {"regex" "A|B"}) (m "?c" "?tc" {"regex" "A|B"}) [["first-in" "?ta" "?w"] (in "?tb" "?w") ["last-in" "?tc" "?w"]])
      "the same value twice" (q ["?a" "?b"] (m "?a" "?ta" "A") (m "?b" "?tb" "A") [s (in "?ta" "?s") (in "?tb" "?s") ["!=" "?a" "?b"]])
      "two levels" (q ["?w" "?s" "?b"] (m "?a" "?ta" "A") (v-word "?w" "v") (m "?b" "?tb" "B") [s (in "?ta" "?w") (in "?w" "?s") (in "?tb" "?s")])
      "a tagged word and its morpheme" (q ["?w" "?a"] (v-word "?w" "v") (m "?a" "?ta" "A") [(in "?ta" "?w")])
@@ -154,6 +184,8 @@
      "none within, any extents" (q ["?w"] [["token" "?w" {"layer" X}]] (not* (x "?a" "?ta" "A") [(in "?ta" "?w")]))
      "first in, any extents" (q ["?ta" "?tb"] (x "?a" "?ta" "A") (x "?b" "?tb" "B") [["first-in" "?ta" "?tb"]])
      "last in, any extents" (q ["?ta" "?tb"] (x "?a" "?ta" "A") (x "?b" "?tb" "B") [["last-in" "?ta" "?tb"]])
+     "two regexes, counted by the second one's form" {"where" (into (m "?a" "?ta" {"regex" "A"}) (concat (m "?b" "?tb" {"regex" "B"}) [s (in "?ta" "?s") (in "?tb" "?s")]))
+                                                      "return" {"group" ["?tb.value"] "aggregates" [["count"]]}}
      "counted" {"where" (into (m "?a" "?ta" "A") (concat (m "?b" "?tb" "B") [s (in "?ta" "?s") (in "?tb" "?s")]))
                 "return" {"group" ["?s"] "aggregates" [["count"]]}}}))
 
@@ -205,3 +237,22 @@
         (is (not (hinted? "nor one there is not")))))
     (doseq [k ["two values in a sentence" "in order" "three values" "a list and a number"]]
       (is (>= 1 (by-value k)) k))))
+
+(deftest a-regex-is-tested-before-the-next-part-is-read
+  ;; Left to itself SQLite may pair the morphemes of a sentence and test the
+  ;; regexes on the pairs, depending on its statistics.
+  (let [ids (build! (java.util.Random. 1) 1)
+        aliases (fn [k]
+                  (let [[sql & params] (psc/format-sql (qc/compile-query (qr/resolve-query db "admin@example.com" (first (ast/expand (get (shapes ids) k))))))]
+                    (keep #(second (re-find #"^(?:SEARCH|SCAN) (\S+)" (str (:detail %))))
+                          ;; run-bounded registers REGEXP on the connection
+                          (@#'qe/run-bounded db (fn [c] (psc/q c (into [(str "EXPLAIN QUERY PLAN " sql)] params)))))))
+        read-order (aliases "two regexes")]
+    (is (= 7 (count read-order)) (pr-str read-order))
+    (is (= [\t \t \s \s] (map first (take 4 read-order))) "the sentence, then the first part")
+    (let [[t j s] (take-last 3 read-order)]
+      (is (= [\t \s \s] (map first [t j s])) "the last part is read token first, on its own")
+      (is (str/starts-with? j "st_")))
+    (testing "the text its form is cut from comes after the token"
+      (let [order (aliases "two regexes, counted by the second one's form")]
+        (is (= ["t" "st" "s" "txt"] (map #(first (str/split % #"_")) (take-last 4 order))) (pr-str order))))))
