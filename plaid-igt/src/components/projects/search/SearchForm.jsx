@@ -65,6 +65,7 @@ export const SearchForm = ({ form, onSubmit, busy, client, project, layerInfo, c
       <Button
         ref={addButton}
         variant="outline"
+        disabled={!form.domains.length}
         onClick={() => {
           setAdding(true);
           form.add();
