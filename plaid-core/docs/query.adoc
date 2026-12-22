@@ -199,7 +199,9 @@ After `metadata` or `config` comes a key, and you can keep descending into neste
 
 Field names such as `begin` are matched loosely, ignoring case and `-` or `_`, so you can spell them in your client's style.
 The keys after `metadata` or `config` are your own data, so they are matched exactly, case included.
-A dot path reads object keys only, so a key that contains a `.` needs the <<Metadata,`metadata` constraint>> instead.
+A dot path reads object keys only.
+A dot in a key is written `\.`, so `?d.metadata.Rec\.` reads the key `Rec.`.
+In JSON the backslash is itself escaped: `"?d.metadata.Rec\\."`.
 
 == Constraints
 

@@ -308,8 +308,7 @@
 ;; QL-vocabulary segment (a core attr, or the `metadata`/`config` boundary word)
 ;; is CANONICALIZED so it is idiom-agnostic (camel/snake/kebab all match); keys
 ;; AFTER `metadata`/`config` are kept verbatim (case-sensitive user keys). Dots
-;; are the separator, so metadata/config keys containing a literal `.` are not
-;; reachable this way (use the `metadata` constraint map for those).
+;; are the separator, and a dot in a key is written `\.`.
 
 (def field-key ::field)
 (def ^:private layer-kinds (set (keys layer-clauses)))
@@ -318,7 +317,8 @@
 (defn field-ref? [x] (and (map? x) (contains? x field-key)))
 (defn field-var  [fr] (:var  (get fr field-key)))
 (defn field-path [fr] (:path (get fr field-key)))
-(defn field->str [fr] (str (field-var fr) (apply str (map #(str "." %) (field-path fr)))))
+(defn field->str [fr]
+  (str (field-var fr) (apply str (map #(str "." (str/replace % "." "\\.")) (field-path fr)))))
 
 (defn- canon-seg [s] (-> s str/lower-case (str/replace #"[-_]" "")))
 
@@ -334,7 +334,7 @@
 
 (defn ->field-ref [x]
   (let [n (if (symbol? x) (name x) x)
-        parts (str/split n #"\.")]
+        parts (map #(str/replace % "\\." ".") (str/split n #"(?<!\\)\."))]
     (when (some str/blank? parts)
       (err! :parse (str "Malformed field path " (pr-str x) " (empty path segment)")))
     ;; every segment composed (NFC), as every stored metadata and config key is;
