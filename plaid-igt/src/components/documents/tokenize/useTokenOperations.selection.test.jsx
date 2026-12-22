@@ -1,6 +1,8 @@
 // H-TEXT-1: a drag across plain text makes a word of the text it covers. The
 // spaces at its edges came off its length and not its start, and a drag from
 // another stretch was read as starting where this one does.
+// H-TEXT-2: an edit made while a Baseline save is on its way was planned on
+// the text before it, and landed in the wrong place.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderComponent } from '@ui/test/renderComponent.jsx';
 import { DocumentProvider } from '../contexts/DocumentContext.jsx';
@@ -129,5 +131,33 @@ describe('a drag across plain text', () => {
   it('and the same when made backwards', async () => {
     expect(await drag('uno [dos] tres cuatro', 0, 16, { back: true })).toEqual([]);
     expect(notifyInfo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an edit while a Baseline save is on its way', () => {
+  it('is refused, and says so', async () => {
+    const { doc, ops, view } = await mount({ savingBaseline: true });
+    for (const run of [
+      () => ops().splitToken('w1', 2),
+      () => ops().splitSentence(3),
+      () => ops().splitSentencesAt([3]),
+      () => ops().mergeSentence('s2'),
+      () => ops().deleteToken('w1'),
+      () => ops().handleTokenize(),
+    ]) {
+      vi.mocked(notifyInfo).mockClear();
+      await view.step(run);
+      expect(notifyInfo).toHaveBeenCalledTimes(1);
+    }
+    for (const name of [
+      'splitToken',
+      'splitSentence',
+      'splitSentencesAt',
+      'mergeSentence',
+      'deleteToken',
+      'tokenize',
+    ]) {
+      expect(doc[name], name).not.toHaveBeenCalled();
+    }
   });
 });

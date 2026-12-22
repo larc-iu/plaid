@@ -105,9 +105,17 @@ export const useTokenOperations = () => {
   // (pendingDelete drives the dialog in DocumentTokenize).
   const [pendingDelete, setPendingDelete] = useState(null); // {tokenId, content, annotations, links}
   // A structural edit runs now: the document shows it before the call
-  // returns and sends it after any write still in flight.
-  const run = (fn) => fn();
+  // returns and sends it after any write still in flight. A Baseline save on
+  // its way is the exception: the text here is still the one before it, so an
+  // edit planned on it would land in the wrong place, and is refused.
+  const refusedWhileSaving = () => {
+    if (!doc.savingBaseline) return false;
+    notifyInfo(t('The baseline text is still being saved.'), t('Nothing changed'));
+    return true;
+  };
+  const run = (fn) => (refusedWhileSaving() ? false : fn());
   const deleteToken = async (tokenId) => {
+    if (refusedWhileSaving()) return false;
     const word = (doc.layerInfo.primaryTokenLayer?.tokens || []).find((w) => w.id === tokenId);
     const loss = countAnnotationLossForWord(doc.layerInfo, doc.vocabularies, word);
     if (!hasLoss(loss)) return run(() => doc.deleteToken(tokenId));
@@ -134,6 +142,7 @@ export const useTokenOperations = () => {
   // to lose).
   const [pendingStructural, setPendingStructural] = useState(null); // {kind: 'split'|'merge'|'sentence-split', payload, label, annotations, links}
   const splitToken = async (tokenId, splitOffset) => {
+    if (refusedWhileSaving()) return false;
     const word = (doc.layerInfo.primaryTokenLayer?.tokens || []).find((w) => w.id === tokenId);
     const loss = countSplitWordLoss(doc.layerInfo, doc.vocabularies, word);
     if (!hasLoss(loss)) return run(() => doc.splitToken(tokenId, splitOffset));
@@ -146,6 +155,7 @@ export const useTokenOperations = () => {
     return false; // nothing changed yet — the dialog decides
   };
   const mergeTokens = async (tokenIds) => {
+    if (refusedWhileSaving()) return false;
     const ids = tokenIds instanceof Set ? Array.from(tokenIds) : Array.from(tokenIds || []);
     const words = (doc.layerInfo.primaryTokenLayer?.tokens || []).filter((w) => ids.includes(w.id));
     // Only what igt shows: a punctuation token the merge takes in (ud's, say)
@@ -182,6 +192,7 @@ export const useTokenOperations = () => {
   // A split that deletes nothing asks through the plain confirm, as Split at
   // segments does: the red dialog is for a delete (REV-RL2-1).
   const splitSentence = async (charPos) => {
+    if (refusedWhileSaving()) return false;
     const loss = doc.sentenceSplitLoss([charPos]);
     const mwes = mweSplitSentences(loss);
     if (loss.annotations + loss.links === 0) {
@@ -253,6 +264,7 @@ export const useTokenOperations = () => {
   // we re-run granting overwrite. null = nothing destructive / not pending.
   const [pendingTokenize, setPendingTokenize] = useState(null); // {annotations, links, cut, version}
   const handleTokenize = async () => {
+    if (refusedWhileSaving()) return;
     if (spot.service) {
       // Block on unmet required service arguments before doing any work.
       const missing = Object.values(spot.params.errors);

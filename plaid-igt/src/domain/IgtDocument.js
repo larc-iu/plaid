@@ -178,6 +178,12 @@ export class IgtDocument extends DocumentModel {
     return super._canWrite(shownLabel(label));
   }
 
+  // Whether an edit of the text (editBaselineText) is on its way. The text here
+  // is the one before it until it is answered.
+  get savingBaseline() {
+    return (this._baselineSaves || 0) > 0;
+  }
+
   // The refused row edits, `{ id, typed, timeBegin, timeEnd }`, listed until
   // dismissed. Kept on the document and not on the transcript's screen, so a
   // switch of view keeps them, and a reload or a closed tab asks first while
