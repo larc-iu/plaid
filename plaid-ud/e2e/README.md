@@ -43,6 +43,9 @@ nothing was being edited before believing it.
 - `seedUdDoc.js`: a throwaway project with one tokenized document, for the specs
   that need annotated words of their own. Same rule: the layers come from
   `createUdProject`.
+- `grewAgree/`: what `grew-agree.spec.js` is made of, the random comparison of
+  the Grew search with the rule matcher and with a plain matcher of its own.
+  `GREW_AGREE_SEEDS=1000-1499` runs other seeds than the ones it holds.
 - `live/`: engine-level checks driven through node with no browser, each with a
   usage line at the top. Run by hand when the code they cover changes.
 - `scripts/`: probes, seeders and one-offs. Not part of any suite.
