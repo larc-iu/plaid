@@ -229,7 +229,7 @@ test('Shift+Space in a row pauses and plays on from there; only a finished segme
   // Pause mid-segment, then the chord again at once: playback goes on from
   // where it stopped, never back to the start. The chord comes before the
   // page has drawn the pause, as a quick hand's does.
-  // The first pause is when the player takes the whole recording in place of
+  // The first pause is mostly when the player takes the whole recording in place of
   // the link, and its time is 0 until it has loaded it, so where it stopped is
   // read as the key goes down. The pause event comes up to 100 ms late.
   await page.evaluate(() => {
@@ -250,7 +250,8 @@ test('Shift+Space in a row pauses and plays on from there; only a finished segme
 
   // It stops at the segment's end; from there the chord starts the segment over.
   await expect.poll(paused, { timeout: 10000 }).toBe(true);
-  expect(await time()).toBeGreaterThan(4.5);
+  // Polled: this may be the pause the player takes the whole recording at.
+  await expect.poll(time).toBeGreaterThan(4.5);
   await row.press('Shift+Space');
   await expect.poll(paused).toBe(false);
   expect(await time()).toBeLessThan(1.5);
