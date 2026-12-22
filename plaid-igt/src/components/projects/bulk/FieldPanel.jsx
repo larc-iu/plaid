@@ -135,6 +135,8 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
   // and from Validation `in` the field, `find` the text in its value, `match`
   // how, `repl` the replacement.
   const [params] = useSearchParams();
+  // How many times a change has been sent, whatever came of it.
+  const [applies, setApplies] = useState(0);
   const [pattern, setPattern] = useState(() => params.get('q') || '');
   const [named, setNamed] = useState(null);
   const [fieldId, setFieldId] = useState(() => params.get('in') || '');
@@ -308,6 +310,7 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
         },
       ),
     );
+    setApplies((n) => n + 1);
     if (!res) return;
     const skipped = skippedNote([[res.skipped, 'value']]);
     const cleared = res.cleared ?? 0;
@@ -344,7 +347,7 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
         />
         <PatternBox
           // The values it lists are read again once a change has landed.
-          key={plan?.rows.filter((x) => x.applied).length ?? 0}
+          key={applies}
           value={pattern}
           onChange={editPattern}
           onRun={preview}

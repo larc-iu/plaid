@@ -141,6 +141,7 @@ test('a value written by a change is listed for the next pattern', async ({ page
   expect(await listed()).not.toContain('PFV');
   await page.keyboard.press('Escape');
   await box(page).fill('m[Gloss="PERF"]');
+  await pick(page, 'Field', 'Gloss (morpheme)');
   await page.getByLabel('Find', { exact: true }).fill('PERF');
   await page.getByLabel('Replace with').fill('PFV');
   await button(page, 'Preview').click();
