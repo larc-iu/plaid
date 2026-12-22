@@ -26,7 +26,7 @@ vi.mock('@ui/hooks/useServiceSpot.js', () => ({
   // lexicon for it to link to.
   useServiceSpot: ({ task }) => ({
     service: task === 'link-vocab' ? { serviceId: 'linker', serviceName: 'Linker' } : null,
-    params: { errors: {}, coerced: () => ({}) },
+    params: { schema: [], errors: {}, coerced: () => ({}) },
   }),
 }));
 vi.mock('@ui/components/services/ServiceRunDialog.jsx', () => ({

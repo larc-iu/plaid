@@ -400,6 +400,11 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
     // Each service step: its service, what it is sent (user-controlled args
     // first, the fixed identifiers win), its toasts' titles, the task its
     // record is worded by, and its counts.
+    // The switch that replaces what a step left alone, by its line's label.
+    const replaceSwitch = (key, spot) =>
+      spot.params.schema.some((p) => p.key === 'overwrite')
+        ? stepLines.find((line) => line.stepKey === key).replace
+        : null;
     const analyzeData = (spot) => () => ({ ...spot.params.coerced(), ...identifiers });
     const runSteps = [
       translateOn && {
@@ -420,7 +425,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         errorTitle: t('Failed to segment'),
         task: TASKS.ANALYZE,
         timeout: ANALYZE_TIMEOUT_MS,
-        parts: analyzeParts,
+        parts: (result) => analyzeParts(result, replaceSwitch('segment', segmentSpot)),
       },
       analyzeOn && {
         key: 'analyze',
@@ -430,7 +435,7 @@ export const AutoAnalyzeDialog = ({ open, onOpenChange, doc }) => {
         errorTitle: t('Failed to analyze'),
         task: TASKS.ANALYZE,
         timeout: ANALYZE_TIMEOUT_MS,
-        parts: analyzeParts,
+        parts: (result) => analyzeParts(result, replaceSwitch('analyze', analyzeSpot)),
       },
       ...tagsOn.map((tagger) => ({
         key: tagKey(tagger.service),

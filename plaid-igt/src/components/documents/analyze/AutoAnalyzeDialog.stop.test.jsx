@@ -25,7 +25,7 @@ vi.mock('@ui/hooks/useServiceSpot.js', () => ({
   useDisarmOnShow: () => {},
   useServiceSpot: () => ({
     service: { serviceId: 'svc', serviceName: 'Svc' },
-    params: { errors: {}, coerced: () => ({}) },
+    params: { schema: [], errors: {}, coerced: () => ({}) },
   }),
 }));
 vi.mock('@ui/components/services/ServiceRunDialog.jsx', () => ({

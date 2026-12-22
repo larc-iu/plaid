@@ -505,6 +505,28 @@ describe('Auto-analyze as before', () => {
     await v.view.unmount();
   });
 
+  // H-SERVICES-6: the message named a switch the dialog does not show.
+  it('names the switch that replaces what was left alone as the dialog labels it', async () => {
+    const { notifyWarning } = await import('@/utils/feedback');
+    requestService.mockResolvedValue({ wordsWritten: 0, skipped: { protected: 3 } });
+    const left = 'Left 3 words with a person’s morphemes or morpheme glosses alone';
+    const overwrite = { key: 'overwrite', label: 'Any words', type: 'boolean', default: false };
+    const writes = ['morphemes', 'glosses'];
+    for (const [parameters, said] of [
+      [
+        [overwrite],
+        `${left} (“Replace analyses a person made, verified or copied” replaces them).`,
+      ],
+      [[], `${left}.`],
+    ]) {
+      services = [service('s', { writes, parameters })];
+      const v = await mount();
+      await v.run();
+      expect(notifyWarning).toHaveBeenLastCalledWith(said, 'Auto-analyze');
+      await v.view.unmount();
+    }
+  });
+
   it('says it stopped partway when Stop comes while the last step’s results are read', async () => {
     const { notifyInfo, notifySuccess, notifyWarning } = await import('@/utils/feedback');
     services = [fused];

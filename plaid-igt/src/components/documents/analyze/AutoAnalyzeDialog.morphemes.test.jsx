@@ -26,7 +26,11 @@ let spots = {};
 vi.mock('@ui/hooks/useServiceSpot.js', () => ({
   useDisarmOnShow: () => {},
   useServiceSpot: ({ task }) =>
-    spots[task] ?? { service: null, isBuiltin: false, params: { errors: {}, coerced: () => ({}) } },
+    spots[task] ?? {
+      service: null,
+      isBuiltin: false,
+      params: { schema: [], errors: {}, coerced: () => ({}) },
+    },
 }));
 vi.mock('@ui/components/services/ServiceRunDialog.jsx', () => ({
   ServiceRunDialog: ({ onRun, children }) => (
@@ -54,7 +58,7 @@ vi.mock('@/utils/feedback', () => ({
 const service = (id) => ({
   service: { serviceId: id, serviceName: id },
   isBuiltin: false,
-  params: { errors: {}, coerced: () => ({ overwrite: true }) },
+  params: { schema: [], errors: {}, coerced: () => ({ overwrite: true }) },
 });
 
 const mount = async ({ hidden }) => {
