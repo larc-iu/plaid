@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { ConlluDocument } from '../src/domain/ConlluDocument.js';
 import { rawDocFromConllu } from './helpers/rawDoc.js';
 import { parseGrs } from '../src/grew/parser.js';
-import { graphFromSentence, liveNodes, liveWords } from '../src/grew/rewrite/graph.js';
+import { graphFromSentence, liveNodes } from '../src/grew/rewrite/graph.js';
 import { rewriteSentence, mainStrategy } from '../src/grew/rewrite/engine.js';
 import { GrewRuntimeError, GrewUnsupportedError } from '../src/grew/errors.js';
+
+const liveWords = (g) => liveNodes(g).filter((n) => !n.anchor);
 
 const CONLLU = [
   '# text = the dog saw a cat',

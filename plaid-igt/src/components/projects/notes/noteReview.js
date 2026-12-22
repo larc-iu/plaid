@@ -1,11 +1,9 @@
 // Whether a claim is as it was when the person checked it: a snapshot of its
 // text and its searches, compared with the present. Only an edit makes a
-// difference. A count is kept with the check and never compared, since it moves
-// with the texts.
+// difference.
 
-/** The `checked` value of a claim checked now. A search whose count is not known
- * is kept without one. */
-export const checkOf = (claim, countFor, by) => ({
+/** The `checked` value of a claim checked now. */
+export const checkOf = (claim, by) => ({
   by,
   at: new Date().toISOString(),
   snapshot: {
@@ -15,7 +13,6 @@ export const checkOf = (claim, countFor, by) => ({
       handle,
       role,
       pattern,
-      count: countFor(pattern).total,
     })),
   },
 });

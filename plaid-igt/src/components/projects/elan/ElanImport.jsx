@@ -58,10 +58,10 @@ const setupOf = (project) => {
 
 /**
  * The import of annotation files into `project`, which it was read as.
- * `client` is the run's own client, `onProject` given the project as a run
- * left it.
+ * `client` is the run's own client, `userId` the person, `onProject` given the
+ * project as a run left it.
  */
-export const ElanImport = ({ client, project, onProject, newProject = false }) => {
+export const ElanImport = ({ client, userId, project, onProject, newProject = false }) => {
   const projectId = project.id;
   const projectHref = `/projects/${projectId}`;
   const fileInputRef = useRef(null);
@@ -127,6 +127,7 @@ export const ElanImport = ({ client, project, onProject, newProject = false }) =
   );
   const helper = useElanAssistant({
     client,
+    userId,
     projectId,
     state: () => latest.current,
     apply: tbl.replace,

@@ -74,6 +74,13 @@ const CONLLU = [
   '3\tbe\tbe\tAUX\tVB\tMood=Imp\t4\tcop\t_\t_',
   '4\tbold\tbold\tADJ\tJJ\tDegree=Pos\t2\tparataxis\t_\t_',
   '5\tnow\t_\tADV\t_\t_\t_\t_\t_\t_',
+  '',
+  // A word with no head under an arc: projective, since no arcs cross.
+  '# sent_id = s6',
+  '# text = big uh dog',
+  '1\tbig\tbig\tADJ\tJJ\tDegree=Pos\t3\tamod\t_\t_',
+  '2\tuh\tuh\tINTJ\tUH\t_\t_\t_\t_\t_',
+  '3\tdog\tdog\tNOUN\tNN\tNumber=Sing\t0\troot\t_\t_',
 ].join('\n');
 
 const S = {};
@@ -142,7 +149,7 @@ test('a pattern with is_tree or is_not_tree is refused', () => {
 
 test('every sentence a rule matches locally is one the search finds', async () => {
   test.setTimeout(10 * 60 * 1000);
-  expect(S.doc.sentences).toHaveLength(5);
+  expect(S.doc.sentences).toHaveLength(6);
   const missed = [];
   const counts = { compared: 0, refused: 0, partial: 0, unparsed: 0, matched: 0 };
   for (const pattern of PATTERNS) {

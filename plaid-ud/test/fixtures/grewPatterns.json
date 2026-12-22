@@ -297,6 +297,7 @@
   "global { sent_id <> \"?a\" }",
   "pattern { X < Y }",
   "global { is_projective }",
+  "global { is_not_projective }",
   "global { text = re\"\baux\b\" }",
   "pattern { X [lemma=re\"^w+$\"] }",
   "pattern { X [lemma=re\"W\"] }",
