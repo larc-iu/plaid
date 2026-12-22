@@ -4,8 +4,9 @@
   Structure: tables go in `:from` as a comma-join and every condition goes in a
   single AND-ed `:where` (SQLite/Postgres plan this identically to explicit INNER
   JOINs, and it keeps the compiler from juggling ON-clause placement). The one
-  exception is a FROM that a `related*` closure leads: its tables are held in
-  join order by CROSS JOIN (see from-clause).
+  exceptions are a FROM that a `related*` closure leads and one whose parts are
+  told by regexes alone: their tables are held in join order by CROSS JOIN (see
+  from-clause).
 
   Three passes:
     A. scan entity clauses -> per-var constraints (layer-ids, value, doc, begin/end)
@@ -79,6 +80,10 @@
          :drive nil
          ;; span vars whose exact value no index may serve (plaid.sql.query.lead)
          :held #{}
+         ;; the parts to read in turn (plaid.sql.query.lead/regex-parts), and
+         ;; the token var each `covers` junction alias belongs to
+         :parts nil
+         :junction-token {}
          :scoped #{}}))   ; entity vars that have received a scope predicate
 
 (defn- next-alias! [st prefix]
@@ -867,14 +872,30 @@
 (defn- from-clause
   "The FROM of state `st`: a comma join, or, when a `related*` closure leads
   it, that closure first and every other table after it in `join-order`, held
-  there by CROSS JOIN, which SQLite never reorders."
+  there by CROSS JOIN, which SQLite never reorders. Where `:parts` are to be
+  read in turn, the first part and all outside the parts are a comma join, and
+  each later part's token, junctions, spans and text follow by CROSS JOIN."
   [st]
-  (let [{:keys [from where drive]} @st]
-    (if-not drive
-      {:from from}
+  (let [{:keys [from where drive parts var->alias junction-token token-text]} @st
+        crossed (fn [es] (vec (mapcat (fn [e] [:cross-join [e]]) es)))]
+    (cond
+      drive
       (let [[lead & more] (join-order from where drive)]
         (cond-> {:from [lead]}
-          (seq more) (assoc :join-by (vec (mapcat (fn [e] [:cross-join [e]]) more))))))))
+          (seq more) (assoc :join-by (crossed more))))
+
+      parts
+      (let [entry (into {} (map (juxt second identity)) from)
+            later (for [[token & spans] (rest parts)
+                        a (concat [(var->alias token)]
+                                  (keep (fn [[_ e]] (when (= token (junction-token e)) e)) from)
+                                  (map var->alias spans)
+                                  (some-> (get token-text (var->alias token)) vector))]
+                    (entry a))]
+        {:from (vec (remove (set later) from))
+         :join-by (crossed later)})
+
+      :else {:from from})))
 
 (defn- compile-rel!
   [st constraints clause]
@@ -884,6 +905,7 @@
       :covers   (let [s (av a) t (av b)
                       stj (next-alias! st "st")]
                   (add-from! st [:span_tokens stj])
+                  (swap! st assoc-in [:junction-token stj] b)
                   (add-where! st [:= (col stj :span_id) (col s :id)])
                   (add-where! st [:= (col stj :token_id) (col t :id)]))
       :precedes  (let [t1 (av a) t2 (av b)]
@@ -1086,7 +1108,7 @@
         bound (into outer-vars (keys (:scalar-col @outer-st)))
         unhinted? (lead/unhinted-not? inner bound (:value-rows @outer-st))
         sub-st (atom (assoc @outer-st :from [] :where [] :scoped #{}
-                            :drive nil :outside outer-vars :clauses inner :unhinted? unhinted?
+                            :drive nil :parts nil :outside outer-vars :clauses inner :unhinted? unhinted?
                             :held (if unhinted? #{} (lead/held-spans inner bound (constantly nil)))))]
     ;; existential (inner-only) vars get a table + scope here; correlated (outer)
     ;; vars are already in var->alias, so ensure-var! no-ops for them. (A nested
@@ -1612,6 +1634,7 @@
         kinds (or (::ast/var-kinds resolved) (clauses/infer-kinds resolved))
         st (doto (new-state scope kinds) (swap! assoc :clauses (:where resolved)
                                                 :value-rows (or (::qr/value-rows resolved) {})
+                                                :parts (lead/regex-parts (:where resolved))
                                                 :held (lead/held-spans (:where resolved) nil (::qr/value-rows resolved))))
         constraints (collect-entity-constraints (:where resolved))]
     ;; Pass B: every POSITIVELY-bound var (entity + relationship-introduced) gets
