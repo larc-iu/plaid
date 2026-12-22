@@ -89,13 +89,17 @@ const suffixOf = (name) => {
 };
 
 // Why this file cannot be attached, or null. One sentence, naming the remedy:
-// it is shown where the file was dropped.
-export const refuse = (file) => {
+// it is shown where the file was dropped. `inNote` is for a file kept with a
+// note, which a person reads and not the assistant.
+export const refuse = (file, { inNote = false } = {}) => {
   const name = file?.name || '';
   const suffix = suffixOf(name);
   if (!ACCEPT.includes(suffix)) {
     // The kinds are file extensions, listed as they are written.
     const kinds = ACCEPT.join(', ');
+    if (inNote) {
+      return t('{name} is not a kind of file that can be read. Kinds: {kinds}.', { name, kinds });
+    }
     return name
       ? t('{name} is not a kind the assistant can read. It reads {kinds}.', { name, kinds })
       : t('That file is not a kind the assistant can read. It reads {kinds}.', { kinds });
