@@ -114,6 +114,11 @@ export function DocumentTokenize() {
     words: (sentences || []).flatMap((s) => s.tokens || []),
     alignments: doc.alignmentTokens || [],
   });
+  const splitBlocked = segmentSplits.positions.length
+    ? null
+    : doc.alignmentTokens?.length
+      ? t('No segment starts between two words of a sentence.')
+      : t('No segments. They are made on the Media tab.');
   const splitAtSegments = async () => {
     const { positions, insideWord } = segmentSplits;
     const n = positions.length;
@@ -222,13 +227,16 @@ export function DocumentTokenize() {
                   >
                     {t('Reset sentences')}
                   </Button>
-                  <Button
-                    variant="outline"
-                    onClick={splitAtSegments}
-                    disabled={busy || !segmentSplits.positions.length}
-                  >
-                    {t('Split at segments')}
-                  </Button>
+                  {/* On the span, since a disabled button takes no pointer. */}
+                  <span title={splitBlocked ?? undefined}>
+                    <Button
+                      variant="outline"
+                      onClick={splitAtSegments}
+                      disabled={busy || !!splitBlocked}
+                    >
+                      {t('Split at segments')}
+                    </Button>
+                  </span>
                 </div>
               )}
             </div>

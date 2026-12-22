@@ -1,4 +1,6 @@
 {
+  "No segments. They are made on the Media tab.": "Aucun segment. Ils se créent dans l’onglet Média.",
+  "No segment starts between two words of a sentence.": "Aucun segment ne commence entre deux mots d’une phrase.",
   "A project maintainer can restore the document from History.": "Un mainteneur du projet peut restaurer le document depuis l’Historique.",
   "+ {n} more. Type to narrow": "+ {n} de plus. Tapez pour affiner",
   "A field holds a value its tagset refuses": "Un champ contient une valeur que son jeu d’étiquettes refuse",
