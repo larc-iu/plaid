@@ -37,6 +37,8 @@ const SHARED = {
   tabSize: 2,
 };
 
+/** `onValueChange` is given the text and the textarea. `textareaProps` are for
+ * an app that lists completions: its aria attributes, onSelect and onBlur. */
 export const CodeEditor = ({
   value,
   onValueChange,
@@ -48,8 +50,9 @@ export const CodeEditor = ({
   placeholder,
   spellCheck = false,
   style,
+  textareaRef,
+  textareaProps = {},
 }) => {
-  const textareaRef = useRef(null);
   // Escape lets the next Tab leave the box. Any other key, leaving the box or a
   // click takes that back.
   const leaving = useRef(false);
@@ -61,11 +64,13 @@ export const CodeEditor = ({
     // An input method's keys are its own: its Escape cancels a composition.
     if (isImeKey(e)) return;
     onKeyDown?.(e);
-    if (e.defaultPrevented) return;
+    // The Escape that closes an app's list counts as well, or a list that opens
+    // at each Tab would hold the keyboard in the box.
     if (e.key === 'Escape') {
       leaving.current = true;
       return;
     }
+    if (e.defaultPrevented) return;
     const leave = leaving.current;
     leaving.current = false;
     if (e.key === 'Tab' && !e.shiftKey && !leave) {
@@ -90,9 +95,13 @@ export const CodeEditor = ({
         id={textareaId}
         aria-label={label}
         value={value}
-        onChange={(e) => onValueChange(e.target.value)}
+        {...textareaProps}
+        onChange={(e) => onValueChange(e.target.value, e.target)}
         onKeyDown={handleKeyDown}
-        onBlur={stay}
+        onBlur={(e) => {
+          stay();
+          textareaProps.onBlur?.(e);
+        }}
         onPointerDown={stay}
         placeholder={placeholder}
         spellCheck={spellCheck}

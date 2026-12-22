@@ -8,3 +8,5 @@ export { searchTarget } from './target.js';
 export { formOf, simplePattern } from './simple.js';
 export { targetChoices } from './targets.js';
 export { countByKeys, countResults, findResults, findTargets } from './run.js';
+export { completionAt, narrowed, valueOption } from './complete.js';
+export { refinePattern } from './refine.js';

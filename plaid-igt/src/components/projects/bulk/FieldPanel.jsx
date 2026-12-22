@@ -349,6 +349,9 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
           busy={r.busy}
           error={patternError}
           hint={t('Ctrl/Cmd+Enter to preview')}
+          client={client}
+          project={project}
+          layerInfo={layerInfo}
         />
         <PatternHelp layerInfo={layerInfo} onPick={editPattern} />
       </div>

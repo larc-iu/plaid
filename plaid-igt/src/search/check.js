@@ -6,7 +6,7 @@ import { listOf, t } from '../../../plaid-ui/src/lib/i18n.js';
 import { code, errorAt, oneOf } from './errors.js';
 
 /** The units a body may hold, largest first. */
-const HOLDS = { s: ['w', 'm'], w: ['m'], m: [] };
+export const HOLDS = { s: ['w', 'm'], w: ['m'], m: [] };
 const NAMELESS = new Set(['doc']);
 
 /** The most a sequence in parentheses is repeated. It is written out once for

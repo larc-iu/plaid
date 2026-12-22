@@ -130,5 +130,12 @@
   "Failed to load the saved searches.": "Échec du chargement des recherches enregistrées.",
   "Failed to delete the search.": "Échec de la suppression de la recherche.",
   "“{name}” is not saved": "« {name} » n’est pas enregistrée",
-  "This search was changed or deleted in another tab or browser.": "Cette recherche a été modifiée ou supprimée dans un autre onglet ou navigateur."
+  "This search was changed or deleted in another tab or browser.": "Cette recherche a été modifiée ou supprimée dans un autre onglet ou navigateur.",
+  "{key} to complete": "{key} pour compléter",
+  "Completions": "Complétions",
+  "Failed to load the values.": "Échec du chargement des valeurs.",
+  "{n, plural, one {# more value} other {# more values}}": "{n, plural, one {# valeur de plus} other {# valeurs de plus}}",
+  "Narrow the search to this value": "Restreindre la recherche à cette valeur",
+  "Search patterns": "Motifs de recherche",
+  "Complete the search pattern at the caret": "Compléter le motif de recherche au curseur"
 }

@@ -54,7 +54,12 @@ const values = (rows, keys = [{ label: 'a.form' }]) => ({
   totalValues: rows.length,
   totalHits: rows.reduce((n, r) => n + r.count, 0),
 });
-const counted = (count, ...cells) => ({ id: JSON.stringify(cells), values: cells, count });
+const counted = (count, ...cells) => ({
+  id: JSON.stringify(cells),
+  values: cells,
+  wanted: cells,
+  count,
+});
 
 configureUi({ appPrefix: 'plaid_igt' });
 const STORED = 'plaid_igt_search_advanced';

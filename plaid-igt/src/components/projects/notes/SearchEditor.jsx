@@ -24,7 +24,16 @@ export const RoleChoice = ({ value, onChange }) => (
  * project cannot read is not saved, and its error shows under the box.
  * `check(pattern)` answers that error, or null.
  */
-export const SearchEditor = ({ search = null, loose, layerInfo, check, onSave, onCancel }) => {
+export const SearchEditor = ({
+  search = null,
+  loose,
+  client,
+  project,
+  layerInfo,
+  check,
+  onSave,
+  onCancel,
+}) => {
   const [role, setRole] = useState(search?.role ?? 'evidence');
   const [label, setLabel] = useState(search?.label ?? '');
   const [pattern, setPattern] = useState(search?.pattern ?? '');
@@ -74,7 +83,14 @@ export const SearchEditor = ({ search = null, loose, layerInfo, check, onSave, o
         </div>
       )}
       <div ref={box} className="flex flex-col gap-2">
-        <PatternField value={pattern} onChange={edit} onRun={save} />
+        <PatternField
+          value={pattern}
+          onChange={edit}
+          onRun={save}
+          client={client}
+          project={project}
+          layerInfo={layerInfo}
+        />
         {error && <PatternError error={error} />}
       </div>
       <PatternHelp layerInfo={layerInfo} onPick={edit} />
