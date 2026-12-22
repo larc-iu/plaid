@@ -324,6 +324,13 @@ def _own(name: str, a: Dict[str, Any]) -> Optional[str]:
         # facts reads, and never "Nothing to change: a job" (RP-5, RPF-A10).
         return {'help': 'Read how to draft a job', 'facts': 'Read what a job can fill'}.get(_action(a), 'Drafted a job')
 
+    # --- a search written for the user ------------------------------------------
+    if name == 'search_pattern':
+        act = _action(a)
+        if act == 'help':
+            return 'Read how search patterns work'
+        return f'{"Wrote" if act == "show" else "Checked"} the search {q(a.get("pattern"))}'
+
     # --- what a job did -------------------------------------------------------------
     if name == 'read_job':
         section = str(a.get('section') or '').strip()
@@ -369,6 +376,8 @@ _PROGRESS = {
     'app_guide': lambda a: 'Reading the app guide…',
     'propose_job': lambda a: {'help': 'Reading how to draft a job…',
                               'facts': 'Reading what a job can fill…'}.get(_action(a), 'Drafting a job…'),
+    'search_pattern': lambda a: ('Reading how search patterns work…' if _action(a) == 'help'
+                                 else 'Checking a search…'),
     'read_job': lambda a: 'Reading a job…' if a.get('job') else 'Listing the jobs…',
 }
 
@@ -381,6 +390,7 @@ _READING = {'analyze_sentence': lambda a: META if a.get('help') else None,
             'senses': lambda a: META if _action(a) == 'help' else None,
             'app_guide': lambda a: META,
             'propose_job': lambda a: {'help': META, 'facts': READ}.get(_action(a), PLAN),
+            'search_pattern': lambda a: META if _action(a) == 'help' else None,
             # Its manual is bookkeeping, as a tool's help is.
             'read_job': lambda a: META if str(a.get('section') or '').strip().lower() == 'help' else None}
 

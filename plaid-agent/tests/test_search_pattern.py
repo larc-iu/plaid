@@ -1,0 +1,228 @@
+"""The search_pattern tool (igt/patterns.py) and the language it reads: every
+case of plaid-igt's ``src/search/conformance.json``, which both readers of the
+language are held to, what the tool answers, and the card it puts on the
+reply."""
+
+import json
+import os
+
+import pytest
+
+from fixtures import FakeClient, fake_ws
+from plaid_client import PlaidAPIError
+
+from plaid_agent.core.trace import META, READ
+from plaid_agent.igt.pattern_compile import compile_search
+from plaid_agent.igt.pattern_syntax import SearchPatternError, field_name
+from plaid_agent.igt.patterns import MAX_CARDS, t_search_pattern
+from plaid_agent.igt.toolkit import JOB_LEFT_OUT, TOOLS, WRITE_TOOLS, call_tool
+from plaid_agent.igt.trace import TRACER
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(HERE, '../../plaid-igt/src/search/conformance.json'), encoding='utf-8') as f:
+    CASES = [(p['project'], c) for p in json.load(f)['projects'] for c in p['cases']]
+
+
+def _read(pattern, project):
+    try:
+        plan = compile_search(pattern, project)
+    except SearchPatternError as e:
+        return {'error': {'line': e.line, 'col': e.col, 'message': e.message}}
+    out = {'results': plan.results, 'where': plan.where}
+    if plan.kind == 'count':
+        out['output'] = 'count'
+    elif plan.kind == 'values':
+        scope = {'projectIds': [project['projectId']]}
+        out['output'] = {**plan.values, 'queries': [{'scope': scope, **q} for q in plan.values['queries']]}
+    return json.loads(json.dumps(out))
+
+
+@pytest.mark.parametrize('project, case', CASES, ids=[f'{i}: {c["about"]}' for i, (_, c) in enumerate(CASES)])
+def test_the_conformance_file(project, case):
+    expected = {k: v for k, v in case.items() if k not in ('about', 'pattern')}
+    assert _read(case['pattern'], project) == expected
+
+
+# --- the tool ------------------------------------------------------------------
+# The fixture: "gam ada" and "gam baba" in Text 1, each word one morpheme but
+# the first gam, which is ga-m.
+
+def _ws(client=None):
+    return fake_ws(client or FakeClient())
+
+
+def _call(ws, action, pattern=None):
+    return call_tool(ws, 'search_pattern', {'action': action, **({'pattern': pattern} if pattern else {})})
+
+
+def test_a_checked_pattern_is_counted_and_shown_to_nobody():
+    ws = _ws()
+    out = _call(ws, 'check', 'w[form="gam"]')
+    assert out.startswith('The pattern “w[form="gam"]” reads. '), out
+    assert 'The user has not seen it.' in out
+    assert ws.search_cards == []
+
+
+def test_a_shown_pattern_is_on_the_reply_with_its_count():
+    ws = _ws()
+    checked, shown = (_call(ws, a, '  w[form="gam"]\n') for a in ('check', 'show'))
+    (card,) = ws.search_cards
+    hits = sum(1 for s in ws.doc('d1').sentences for w in s.words if w.surface == 'gam')
+    assert hits and card == {'project': 'p1', 'pattern': 'w[form="gam"]', 'kind': 'hits', 'hits': hits,
+                             'documents': card['documents'], 'sentences': card['sentences']}
+    said = f'{hits} hit{"s" if hits > 1 else ""} in {card["sentences"]} sentence'
+    assert said in checked and said in shown
+    # Shown again it is the same card, and a second pattern another.
+    _call(ws, 'show', 'w[form="gam"]')
+    _call(ws, 'show', 's[]')
+    assert [c['pattern'] for c in ws.search_cards] == ['w[form="gam"]', 's[]']
+    assert 'sentences' not in ws.search_cards[1]
+
+
+def test_a_count_by_says_its_rows():
+    ws = _ws()
+    out = _call(ws, 'show', 'w[]@a count by a.form')
+    words = [w.surface for s in ws.doc('d1').sentences for w in s.words]
+    (card,) = ws.search_cards
+    assert card['kind'] == 'values' and card['hits'] >= len(words) and card['values'] >= len(set(words))
+    assert f'gam {words.count("gam")}' in out, out
+
+
+@pytest.mark.parametrize('pattern, said', [
+    ('w[form="gam"', 'Line 1, column 13: Expected “]” to close the bracket of line 1, column 2, but found the end '
+                     'of the pattern\n  w[form="gam"\n              ^'),
+    ('w[mood="x"]', 'Line 1, column 3: A word has no field “mood”. The fields of a word are “form”'),
+])
+@pytest.mark.parametrize('action', ['check', 'show'])
+def test_a_pattern_that_does_not_read_here_is_refused_and_never_shown(action, pattern, said):
+    ws = _ws()
+    out = _call(ws, action, pattern)
+    assert out.startswith('Error: ' + said), out
+    assert ws.search_cards == []
+
+
+def test_a_pattern_the_server_gives_up_on_is_not_shown(monkeypatch):
+    ws = _ws()
+
+    def give_up(body):
+        raise PlaidAPIError('Query timed out', status=422, response_data={'code': 'query-timeout'})
+    monkeypatch.setattr(ws.client, 'query', give_up)
+    out = _call(ws, 'show', 'w[]')
+    assert 'gave up on this pattern after' in out and 'Narrow it' in out, out
+    assert ws.search_cards == []
+
+
+def test_a_pattern_with_half_a_character_gets_no_card():
+    """No address can hold one, so the page failed on drawing the card's link."""
+    ws = _ws()
+    out = _call(ws, 'show', 'w[form="\ud83d"]')
+    assert out.startswith('Error: The pattern holds half of a character'), out
+    assert ws.search_cards == []
+    assert _call(ws, 'show', 'w[form="\U0001f600"]').startswith('On your reply')
+
+
+def test_a_reply_shows_five_searches_at_most():
+    ws = _ws()
+    for i in range(MAX_CARDS):
+        assert _call(ws, 'show', f'w[form="x{i}"]').startswith('On your reply')
+    assert 'already shows 5 searches' in _call(ws, 'show', 'w[]')
+    # One already there can be shown again.
+    assert _call(ws, 'show', 'w[form="x0"]').startswith('On your reply')
+    assert len(ws.search_cards) == MAX_CARDS
+
+
+def test_the_manual_is_the_guides_and_names_this_projects_fields():
+    ws = _ws()
+    text = _call(ws, 'help')
+    fields = {scope: [f.base_name for f in ws.project.fields.values() if f.scope == scope]
+              for scope in ('Word', 'Morpheme', 'Sentence')}
+    for names in fields.values():
+        assert names and all(field_name(n) in text for n in names)
+    for said in ('Conditions, inside square brackets:', '`gloss.prov = machine`', 'What is counted:'):
+        assert said in text
+    # Every pattern among the guide's examples reads as the manual writes it.
+    target = {**CASES[0][0], 'fields': {'s': [{'id': 't', 'name': 'Translation'}], 'w': [{'id': 'p', 'name': 'POS'}],
+                                        'm': [{'id': 'g', 'name': 'Gloss'}]}}
+    examples = [line.split(' | ')[0].strip('`') for line in text.split('\n') if line.startswith('`')]
+    patterns = [e for e in examples if e[:2] in ('w{', 'w[', 's{', 's[', 'm[') and e != 'm[]@a']
+    assert len(patterns) > 9
+    for p in patterns:
+        compile_search(p, target)
+    assert 'w[pos="v"]{ !m[gloss=/PST|PRS/] }' in patterns
+    assert 'w[`Part of Speech`="v"]' in text
+
+
+def test_the_manual_offers_no_morphemes_where_they_are_off():
+    ws = _ws()
+    assert '\n  m (morpheme): ' in _call(ws, 'help')
+    ws.project.morphemes_shown = False
+    text = _call(ws, 'help')
+    assert '\n  m (morpheme): ' not in text and 'write no m.' in text
+
+
+def test_the_schema_is_short_and_a_job_is_not_offered_it():
+    schema = next(t for t in TOOLS if t['function']['name'] == 'search_pattern')
+    assert len(json.dumps(schema)) < 600
+    assert 'search_pattern' in JOB_LEFT_OUT and 'search_pattern' not in WRITE_TOOLS
+
+
+def test_the_steps_say_what_was_done():
+    assert TRACER.describe('search_pattern', {'action': 'help'}) == 'Read how search patterns work'
+    assert 'Checked the search' in TRACER.describe('search_pattern', {'action': 'check', 'pattern': 'w[]'})
+    assert 'Wrote the search' in TRACER.describe('search_pattern', {'action': 'show', 'pattern': 'w[]'})
+    assert TRACER.call_kind('search_pattern', {'action': 'help'}) == META
+    assert TRACER.call_kind('search_pattern', {'action': 'show', 'pattern': 'w[]'}) == READ
+
+
+def _turn(monkeypatch, script):
+    """A turn through the service, its model's answers from ``script``, and
+    the reply it recorded."""
+    from plaid_agent.core import agent
+    from test_service_flow import Helper, _request, _seed, _service
+    client = FakeClient()
+    store = _seed(client)
+    script = iter(script)
+
+    def complete(*_args, **_kw):
+        said = next(script)
+        if isinstance(said, Exception):
+            raise said
+        return said
+    monkeypatch.setattr(agent, '_complete', complete)
+    helper = Helper()
+    _service().process_request(_request(client), helper)
+    return helper, store.load('c1')[0]['display'][-1]
+
+
+SHOW = ('search_pattern', {'action': 'show', 'pattern': 'w[form="gam"]'})
+
+
+def test_the_card_is_on_the_reply_the_service_records(monkeypatch):
+    from test_nothing_planned import _reply
+    helper, item = _turn(monkeypatch, [_reply(SHOW), _reply(text='Here it is.')])
+    assert not helper.errors
+    assert item['text'] == 'Here it is.' and item['plan'] is None
+    assert [c['pattern'] for c in item['searches']] == ['w[form="gam"]']
+
+
+def test_a_reply_with_no_search_has_none(monkeypatch):
+    from test_nothing_planned import _reply
+    _helper, item = _turn(monkeypatch, [_reply(('search_pattern', {'action': 'check', 'pattern': 'w[]'})),
+                                        _reply(text='`w[]` finds every word.')])
+    assert item['kind'] == 'assistant' and item['text'] and 'searches' not in item
+
+
+def test_the_card_outlives_a_model_that_fails_after_it(monkeypatch):
+    from test_nothing_planned import _reply
+    _helper, item = _turn(monkeypatch, [_reply(SHOW), ValueError('no more')])
+    assert item['kind'] == 'assistant' and item['failed'] is True
+    assert [c['pattern'] for c in item['searches']] == ['w[form="gam"]']
+
+
+def test_a_search_of_another_project_is_on_this_reply_and_names_that_project():
+    from types import SimpleNamespace
+    home, there = _ws(), _ws()
+    home.reach = there.reach = SimpleNamespace(home=home)
+    t_search_pattern(there, 'show', 'w[form="gam"]')
+    assert there.search_cards == [] and home.search_cards[0]['project'] == there.project.id
+    assert home.search_cards[0]['project_name'] == there.project.name

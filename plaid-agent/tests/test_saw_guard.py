@@ -57,7 +57,8 @@ def _cases():
             params = f.get('parameters') or {}
             args = dict(smoke.EXTRA[app].get(name) or {})
             for k in params.get('required') or []:
-                args.setdefault(k, values[k])
+                if k not in args:
+                    args[k] = values[k]
             if 'document' in (params.get('properties') or {}):
                 args.setdefault('document', values['document'])
             for empty in ((True,) if (app, name) in ENGINE_ONLY else (False, True)):

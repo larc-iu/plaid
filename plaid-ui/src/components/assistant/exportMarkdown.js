@@ -263,6 +263,7 @@ export const conversationToMarkdown = (conv, meta, { origin, projectId, projectN
         const cited = namedCitations(d.citations, projectId, projectNamesAt(display, i));
         out.push(plain(replyToMarkdown(d.text, cited, ctx)), '');
       }
+      for (const s of d.searches || []) out.push('```', s.pattern, '```', '');
       // What the turn staged, as the line above the card says it.
       if (d.plan && stagedLine(d.plan)) out.push(`*${stagedLine(d.plan)}*`, '');
       if (d.plan)

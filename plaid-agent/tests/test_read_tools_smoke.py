@@ -56,6 +56,7 @@ SKIP = ('web_search', 'read_url')   # the network is not the tools' contract
 EXTRA = {'igt': {'analyses_of': {'forms': ['gam']}, 'lexicon_entry': {'entry_form': 'gam#1'},
                  'propose_job': {'action': 'help', 'documents': ['all'],
                                  'brief': 'Gloss every word.'},
+                 'search_pattern': {'action': 'show', 'pattern': 'w[form="gam"]'},
                  # No job: the project's jobs (a section narrowed by a
                  # document needs a job, which the fixture has none of).
                  'read_job': {'document': None}},

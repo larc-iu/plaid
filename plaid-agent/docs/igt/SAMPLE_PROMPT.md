@@ -105,7 +105,7 @@ Running code:
 
 ## Tools
 
-71 tools, in the order the model receives them: 41 plan a change (`PLAN:`), 2 reach the web, the rest read the project or manage the plan.
+72 tools, in the order the model receives them: 41 plan a change (`PLAN:`), 2 reach the web, the rest read the project or manage the plan.
 
 ### project_overview
 
@@ -667,6 +667,13 @@ PLAN: create a field the user asked for: a line on every word, morpheme or sente
 - `scope` (one of `word`, `morpheme`, `sentence`, `entry`, required)
 - `name` (string, required)
 - `lexicon` (string): With scope "entry": the lexicon, when there are several.
+
+### search_pattern
+
+Write a search the user asked to see or run: a pattern for the app's Search tab, put on your reply with a link that runs it. Not for your own reading. Call with action "help" first.
+
+- `action` (one of `help`, `check`, `show`, required)
+- `pattern` (string)
 
 ### app_guide
 

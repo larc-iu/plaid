@@ -54,13 +54,15 @@ def guide_source() -> str:
 def _clean(line: str, names=None) -> str:
     """A line of AsciiDoc as a reader sees it: links by their text, a cross
     reference by its text or by the name of the section it points to (the
-    name app_guide takes as a topic), key names bare. ``names``: section
+    name app_guide takes as a topic), key names bare, code without the plus
+    signs that keep AsciiDoc out of it. ``names``: section
     names by their AsciiDoc id."""
     names = names or {}
 
     def section(m):
         target = m.group(1).strip()
         return f'"{names[target]}"' if target in names else f'"{target.lstrip("_").replace("_", " ")}"'
+    line = re.sub(r'`\+(?!`)(.+?)\+`', r'`\1`', line)
     line = re.sub(r'kbd:\[([^\]]*)\]', r'\1', line)
     line = re.sub(r'<<[^,>]+,\s*([^>]+)>>', r'\1', line)
     line = re.sub(r'<<([^>]+)>>', section, line)
@@ -130,8 +132,12 @@ def parse(source: str) -> Section:
             continue
         if _BLOCK_MARKUP.match(line):
             continue
-        if table and line.startswith('|'):
-            cell = line[1:].strip()
+        cell = None
+        if table:
+            # In a table a bar is escaped, in code too: `NOM\|ACC` is NOM|ACC.
+            cell = line[1:].strip().replace('\\|', '|') if line.startswith('|') else None
+            line = line.replace('\\|', '|')
+        if cell is not None:
             if at.lines and at.lines[-1] and at._row:
                 at.lines[-1] += ' | ' + cell
             else:
@@ -156,6 +162,11 @@ def _walk(s: Section):
     for c in s.children:
         yield c
         yield from _walk(c)
+
+
+def sections_called(root: Section, title: str) -> List[Section]:
+    """Every section of exactly this title, in the guide's order."""
+    return [s for s in _walk(root) if s.title == title]
 
 
 def outline(root: Section) -> str:

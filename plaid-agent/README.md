@@ -565,7 +565,10 @@ The modules below are `igt/` unless they say otherwise.
   left waiting), and
   `app_guide` (the app's user guide, `plaid-igt/docs/igt-guide.adoc`, a part
   at a time by name, for "how do I ..." questions; `guide.py`, with a copy in
-  the package that `bb sample-prompts` refreshes), and
+  the package that `bb sample-prompts` refreshes),
+  `search_pattern` (a search the user asked to see or run, written in the
+  Search tab's own pattern language, `patterns.py`: `check` reads and counts
+  one, `show` puts it on the reply as a card that opens it in the tab), and
   the escape hatch `query` + `query_help` (Plaid's query language,
   project-scoped, layers by name). Writes append resolved operations to the turn's plan:
   `set_field` (one field, or several at once with `values`, each on the refs
