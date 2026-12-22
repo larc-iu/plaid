@@ -636,7 +636,8 @@ class _Parser:
                     self.next()
                     feats.append({'key': self.expect(IDENT, 'a feature name')['value'], 'neg': True})
                 else:
-                    key = self.next()['value']
+                    kind = NUMBER if self.at(NUMBER) else IDENT
+                    key = self.expect(kind, 'a feature name')['value']
                     self.expect('EQ', "'='")
                     feats.append({'key': key, 'val': self.label_atom()})
                 if not self.at('COMMA'):

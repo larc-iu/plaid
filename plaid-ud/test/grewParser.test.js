@@ -168,6 +168,11 @@ test('parse errors carry location', () => {
 // search said "No matching sentences." with no word (H3-6-3). A pattern names
 // an edge's label in the edge, and anything else said of a named edge is
 // refused, in a search and in a rule alike.
+test('an edge label cut short is a parse error', () => {
+  assert.throws(() => parse('pattern { X -[1=nsubj,'), /Expected a feature name/);
+  assert.throws(() => parse('pattern { X -[1=nsubj,]-> Y }'), /Expected a feature name/);
+});
+
 test('a constraint on a named edge in a pattern is refused, not read as a node', () => {
   const refused = [
     'pattern { e: V -[nsubj]-> S; e.label = nsubj }',

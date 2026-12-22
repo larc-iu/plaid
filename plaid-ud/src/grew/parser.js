@@ -41,13 +41,16 @@ export function parseGrs(src) {
 
 // True when `src` reads as a rewriting system rather than a request: a
 // `commands {` block, a `rule NAME {` / `strat NAME {` declaration, or a
-// package/include/import keyword. Unlexable input is "not a GRS", so the
+// package/include/import keyword outside every block. Unlexable input is "not a GRS", so the
 // caller reports the error through the request path.
 export function looksLikeGrs(src) {
   try {
     const toks = lex(src);
+    let depth = 0;
     for (let i = 0; i < toks.length; i++) {
       const tok = toks[i];
+      if (tok.type === TT.LBRACE) depth += 1;
+      if (tok.type === TT.RBRACE) depth -= 1;
       if (tok.type !== TT.IDENT) continue;
       const brace = (k) => toks[i + k]?.type === TT.LBRACE;
       if (tok.value === 'commands' && brace(1)) return true;
@@ -57,7 +60,7 @@ export function looksLikeGrs(src) {
         brace(2)
       )
         return true;
-      if (tok.value === 'package' || tok.value === 'include' || tok.value === 'import') return true;
+      if (depth === 0 && ['package', 'include', 'import'].includes(tok.value)) return true;
       if (tok.type === TT.LEXICON) return true;
     }
     return false;
@@ -795,6 +798,7 @@ function createParser(src) {
           next();
           feats.push({ key: expect(TT.IDENT, FEATURE_NAME).value, neg: true });
         } else {
+          if (!at(TT.IDENT) && !at(TT.NUMBER)) fail(t(FEATURE_NAME, { found: describe(peek()) }));
           const key = next().value;
           expectToken(TT.EQ, "'='");
           feats.push({ key, val: parseLabelAtom() });
