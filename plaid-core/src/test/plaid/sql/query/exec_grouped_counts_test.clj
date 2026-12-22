@@ -75,6 +75,15 @@
     (is (= ["b" "z"] (map second (rows (assoc body "order-by" [["?d.metadata.genre"]])))))
     (is (= ["z" "b"] (map second (rows (assoc body "order-by" [["?d.metadata.genre" "desc"]])))))))
 
+(deftest a-tie-follows-every-group-key-in-order
+  (let [{:keys [word]} (build!)
+        body {"where" [["token" "?w" {"layer" word}]] "return" {"group" ["?w.metadata.form" "?w"] "aggregates" [["count"]]}
+              "order-by" [["count" "desc"]]}]
+    (doseq [[i r] (map-indexed vector (rows body))]
+      (h/update-token-metadata admin-request (second r) {:form (nth ["d" "b" "f" "a" "e" "c"] i)}))
+    (is (= ["a" "b" "c" "d" "e" "f"] (map first (rows body))) "a key read once per group is one of them")
+    (is (= ["a" "b"] (map first (rows (assoc body "limit" 2)))))))
+
 (deftest having-filters-the-groups
   (let [c (build!)
         names (fn [& hs] (set (map first (rows (glosses c "having" (vec hs))))))]

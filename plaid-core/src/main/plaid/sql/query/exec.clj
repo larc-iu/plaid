@@ -462,8 +462,8 @@
   rows. Returns {:hq <honeysql> :read-kws [...]}: the SQL aliases aggregates to
   safe `__c_N` keys, and `:labels` of the plan are the human column names.
 
-  The group keys end every sort, so groups that tie keep one order and a limit
-  cuts the same rows on each run."
+  The group keys end every sort, in the order of :group, so groups that tie
+  keep one order and a limit cuts the same rows on each run."
   [hqs plan {ret :return :keys [order-by having]} limit]
   (let [inner (if (= 1 (count hqs)) (first hqs) {:union hqs})
         group-cols (:group-cols plan)
@@ -483,7 +483,7 @@
         read-kws (into (vec group-cols) (map second agg-selects))
         column (fn [k] (read-kws (clauses/aggregate-column ret k)))
         sorted (map (fn [[k dir]] [(column k) (if (= dir :desc) :desc-nulls-last :asc-nulls-last)]) order-by)
-        ties (map (fn [c] [c :asc-nulls-last]) (remove (set (map first sorted)) grouping))
+        ties (map (fn [c] [c :asc-nulls-last]) (remove (set (map first sorted)) group-cols))
         hq (cond-> {:select (into group-selects agg-selects)
                     :from [[inner qc/aggregate-alias]]
                     :limit limit}
