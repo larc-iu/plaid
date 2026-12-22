@@ -449,8 +449,9 @@ export function DocumentTokenize() {
 
 // "Deleting “kai” deletes 3 annotations on it, and shortens 1 vocabulary
 // link." What a delete, split or merge takes, by count only, on whatever layer
-// it lies, as one sentence per verb and per what it takes. A split or merge
-// keeps the words themselves, so what it deletes is under them.
+// it lies, as one sentence per verb and per what it takes. A split keeps the
+// word itself, so what it deletes is under it. A merge also drops the
+// orthography values of all but the first word.
 const LOSS_SENTENCES = {
   delete: {
     both: msg(
@@ -464,9 +465,7 @@ const LOSS_SENTENCES = {
     both: msg(
       'Merging <strong>“{name}”</strong> deletes <strong>{gone}</strong> of these words, and shortens <strong>{cut}</strong>.',
     ),
-    gone: msg(
-      'Merging <strong>“{name}”</strong> deletes <strong>{gone}</strong> of these words.',
-    ),
+    gone: msg('Merging <strong>“{name}”</strong> deletes <strong>{gone}</strong> of these words.'),
     cut: msg('Merging <strong>“{name}”</strong> shortens <strong>{cut}</strong>.'),
     none: msg('Merging <strong>“{name}”</strong>.'),
   },
