@@ -57,10 +57,14 @@ describe('savingBaseline', () => {
   it('holds while an edit of the text is on its way, refused or landed', async () => {
     for (const fails of [false, true]) {
       const client = makeFakeClient();
-      const doc = makeDoc({
-        raw: buildRawDoc({ body: 'the cat ran', sentences: [{ id: 's-1', begin: 0, end: 11 }] }),
-        client,
+      const raw = buildRawDoc({
+        body: 'the cat ran',
+        sentences: [{ id: 's-1', begin: 0, end: 11 }],
       });
+      raw.textLayers[0].text.digest = 'd0';
+      const words = raw.textLayers[0].tokenLayers.find((l) => l.id === 'wordL');
+      words.config.igt.tokenizeNewText = false;
+      const doc = makeDoc({ raw, client });
       if (fails) {
         client.texts.edit = async () => {
           throw Object.assign(new Error('no'), { status: 400 });
