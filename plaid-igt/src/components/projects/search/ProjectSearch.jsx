@@ -175,10 +175,12 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     if ((result || busy) && current && current === ran.current) run(written(v), form.text);
   };
 
-  const switchMode = () => {
-    setChosen(!advanced);
+  const switchMode = (mode) => {
+    const toAdvanced = mode === 'advanced';
+    if (toAdvanced === advanced) return;
+    setChosen(toAdvanced);
     setOwnArrived(false);
-    if (!advanced) {
+    if (toAdvanced) {
       // The box shows the form's search, unless it was edited since the form.
       if (form.filled && form.written() !== formThen) setPattern(written());
     } else if (ran.current && !ranForm.current) {
@@ -264,13 +266,15 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     <div className="overflow-hidden rounded-lg border bg-card" data-search-card>
       <div className="flex flex-col gap-3 p-4">
         <PatternHelp layerInfo={layerInfo} onPick={edit} shown={advanced}>
-          <button
-            type="button"
-            onClick={switchMode}
-            className="ms-auto rounded-sm text-sm text-primary underline-offset-4 hover:underline"
-          >
-            {advanced ? t('Simple search') : t('Advanced search')}
-          </button>
+          <SegmentedControl
+            label={t('Search mode')}
+            value={advanced ? 'advanced' : 'simple'}
+            onChange={switchMode}
+            options={[
+              { value: 'simple', label: t('Simple') },
+              { value: 'advanced', label: t('Advanced') },
+            ]}
+          />
         </PatternHelp>
         {advanced ? (
           <PatternBox

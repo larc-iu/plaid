@@ -127,7 +127,7 @@ const SYNTAX = [
 /** A row of two links that open the pattern examples and the syntax in short
  * under it, one at a time. An example is written into the box by `onPick`, and
  * the list closes, since it can stand between the reader and the box.
- * `children` stand at the end of the row, and are all of it unless `shown`. */
+ * `children` stand at the start of the row, and are all of it unless `shown`. */
 export const PatternHelp = ({ layerInfo, onPick, shown = true, children }) => {
   const [open, setOpen] = useState(null);
   const id = useId();
@@ -161,10 +161,15 @@ export const PatternHelp = ({ layerInfo, onPick, shown = true, children }) => {
   );
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        {shown && toggle('examples', t('Pattern examples'), examplesToggle)}
-        {shown && toggle('syntax', t('Pattern syntax'))}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {children}
+        {shown && (
+          // One piece, so a narrow row wraps before both links.
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            {toggle('examples', t('Pattern examples'), examplesToggle)}
+            {toggle('syntax', t('Pattern syntax'))}
+          </div>
+        )}
       </div>
       {shown && open && (
         <div id={id} className="rounded-md bg-muted/50 px-4 py-3">

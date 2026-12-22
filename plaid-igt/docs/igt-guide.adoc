@@ -1125,8 +1125,9 @@ Results come in two views:
 * **Hits** lists every match grouped by document, each in its sentence with the translation. Click one to open that sentence in the Analyze tab.
 * **Frequencies** counts the distinct matching values instead. This is how you see every gloss a suffix has been given, or every spelling a word has had.
 
-**Advanced search** shows the same search as a search pattern in the **Pattern** box, where it can be changed and run again.
-**Simple search** goes back to the form.
+A search is **Simple** or **Advanced**, chosen at the top left.
+**Advanced** shows the same search as a search pattern in the **Pattern** box, where it can be changed and run again.
+**Simple** goes back to the form.
 The browser remembers the choice for every project.
 
 A maintainer can save either view with **Download CSV**, on the line that gives the count.
@@ -1142,7 +1143,7 @@ A pattern describes words, morphemes, and sentences, and how they stand to each 
 `w`, `m` and `s` stand for a word, a morpheme, and a sentence.
 Square brackets hold conditions on it, and braces hold smaller units inside it.
 
-Click **Advanced search** in the **Search** tab, type a pattern in the **Pattern** box and press **Run pattern**, or **Ctrl/Cmd+Enter**.
+Click **Advanced** in the **Search** tab, type a pattern in the **Pattern** box and press **Run pattern**, or **Ctrl/Cmd+Enter**.
 These assume fields named Gloss, POS and Translation:
 
 [cols="1,1"]
@@ -1184,7 +1185,7 @@ These assume fields named Gloss, POS and Translation:
 **Pattern syntax** beside it lists the parts of the language in short.
 When a pattern has an error, a message under the box gives the line and column and what was expected there.
 The address of the page holds the pattern, so it can be bookmarked or sent to another member of the project.
-An address with a pattern typed by hand opens in **Advanced search**.
+An address with a pattern typed by hand opens in **Advanced**.
 The whole language is under <<_ref_search_patterns>>.
 
 = Bulk Edit
@@ -1421,10 +1422,10 @@ A handle whose search was deleted or has no count stays as typed, in red, and is
 
 == Checked claims
 
-**Mark as checked** records that you have checked a claim, with the date, its text, and the pattern and count of each search.
-When the text, a pattern, a count or the list of searches is no longer the same, the claim says **Changed since checked** and lists what differs, such as "q2: was 27, now 31".
-It counts as checked again only after another **Mark as checked**.
-Editing the argument, a role or a label is not a change.
+**Mark as checked** records that you have checked a claim, with the date.
+When the text or a search's pattern or role is edited, or a search is added or deleted, the claim says **Changed since checked** and lists what was edited, such as "q2: pattern edited".
+It counts as checked again after another **Mark as checked**, or when the edit is undone.
+A count that is no longer the same is not a change, and neither is an edited argument or label.
 **Remove check** is in the claim's menu.
 
 The list of notes shows how many claims of each note are checked and how many have changed.

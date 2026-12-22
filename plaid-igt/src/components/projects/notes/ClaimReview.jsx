@@ -8,31 +8,17 @@ const CHANGE = {
   added: ({ handle }) => t('{handle}: added', { handle }),
   deleted: ({ handle }) => t('{handle}: deleted', { handle }),
   pattern: ({ handle }) => t('{handle}: pattern edited', { handle }),
-  // null is a pattern that could not be read.
-  count: ({ handle, was, now }) => {
-    if (now === null) {
-      return t('{handle}: was {was}, now an error', { handle, was: was.toLocaleString() });
-    }
-    if (was === null) {
-      return t('{handle}: was an error, now {now}', { handle, now: now.toLocaleString() });
-    }
-    return t('{handle}: was {was}, now {now}', {
-      handle,
-      was: was.toLocaleString(),
-      now: now.toLocaleString(),
-    });
-  },
+  role: ({ handle }) => t('{handle}: role changed', { handle }),
 };
 
-/** The Mark as checked button of a claim, or the date it was checked. `onCheck` is null
- * while a count is not known. */
+/** The Mark as checked button of a claim, or the date it was checked. */
 export const ReviewState = ({ claim, review, onCheck }) =>
-  review.state === 'unchecked' || review.state === 'changed' ? (
+  review.state !== 'checked' ? (
     <Button
       variant="outline"
       size="sm"
       className="h-7"
-      disabled={!onCheck || !claim.claim.trim()}
+      disabled={!claim.claim.trim()}
       onClick={onCheck}
     >
       {t('Mark as checked')}
