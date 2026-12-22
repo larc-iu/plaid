@@ -17,6 +17,7 @@ import { uuidv7 } from '../src/client/ids.js';
 import { IMPORTS } from '../src/importers.js';
 import { english } from './english.js';
 import { answered, ALL, eaf, srt, wav } from './fixtures.js';
+import { eafXml } from './elanOutcomes.js';
 import { validateExport } from '../../plaid-igt/e2e/fidelity/validators.mjs';
 import { snapshotOfReads } from '../src/igt/fidelity/snapshotReads.js';
 import { diffSnapshots } from '../../plaid-igt/src/test/fidelity/compare.js';
@@ -247,6 +248,36 @@ describe('what a conversion carries', () => {
     expect(english(out.warnings)).toEqual(
       expect.arrayContaining([expect.stringMatching(/Its recording is the one chosen/)]),
     );
+  });
+
+  it('says nothing lost of an orthography ELAN keeps as a tier, as the list of losses does (H-CLI-5)', async () => {
+    const speaker = (p, at) => [
+      { id: `tx@${p}`, anns: [[`${p}1`, 'melo', at, at + 900]] },
+      { id: `wd@${p}`, type: 'sub', parent: `tx@${p}`, anns: [[`${p}2`, 'melo', `${p}1`]] },
+      { id: `or@${p}`, type: 'assoc', parent: `wd@${p}`, anns: [[`${p}3`, 'MELO', `${p}2`]] },
+      { id: `ps@${p}`, type: 'assoc', parent: `wd@${p}`, anns: [[`${p}4`, 'n', `${p}2`]] },
+    ];
+    const xml = eafXml([...speaker('Ana', 0), ...speaker('Ben', 1000)], {
+      sub: 'Symbolic_Subdivision',
+      assoc: 'Symbolic_Association',
+    });
+    const files = [{ name: 'a.eaf', bytes: strToU8(xml) }];
+    const choices = {
+      roles: { value: { 'tx@': 'sentences', 'wd@': 'words', 'or@': 'spelling', 'ps@': 'onWord' } },
+    };
+    const orthographies = ({ targets: [t] }) =>
+      [...t.lost, ...t.dropped].map((f) => f.id).filter((id) => /orthography/i.test(id));
+    const out = await convert(files, { from: 'eaf', to: 'elan', choices });
+    expect(out.losses.features.map((f) => f.id)).toContain('layers.orthography');
+    expect(orthographies(out.losses)).toEqual([]);
+    // An orthography the export leaves out is lost, and said.
+    const without = await convert(files, {
+      from: 'eaf',
+      to: 'elan',
+      choices,
+      options: { orthographies: [] },
+    });
+    expect(orthographies(without.losses)).toContain('layers.orthography');
   });
 
   it('carries the recording over to ELAN byte for byte', async () => {

@@ -195,13 +195,15 @@ export function readBackFiles(to, files) {
  * under the sentences the words and one under the words the morphemes, each
  * one-to-one tier under the morphemes their field, and each one-to-one tier
  * with no annotations under the sentences, words or morphemes their field.
+ * `orthographies` names those the export wrote, each a one-to-one tier under
+ * the words, named for it before any other tier is.
  *
  * TextGrid: every tier is a top tier. For each speaker the export writes the
  * sentences first, then the segments, then each line on the sentences' times.
  * The segments are left out: a sentence keeps its own times alone (the
  * owner's ruling of 2026-12-20).
  */
-export async function readBackChoices(from, files, choices, mint) {
+export async function readBackChoices(from, files, choices, mint, orthographies = []) {
   if (from === 'textgrid') {
     const { roles } = (await describe(files, { from, choices, mint })).choices;
     // Our export writes the sentences first and the segments second, in
@@ -259,9 +261,17 @@ export async function readBackChoices(from, files, choices, mint) {
       ? 'onMorpheme'
       : null,
   );
-  return answer(given, (i, role, parent) =>
+  given = await answer(given, (i, role, parent) =>
     role === 'out' && i.about.stereotype === 'Symbolic_Association' && !i.about.annotations
       ? (FIELD_OF[parent] ?? null)
+      : null,
+  );
+  return answer(given, (i, role, parent) =>
+    parent === 'words' &&
+    i.about.stereotype === 'Symbolic_Association' &&
+    // name-ok: the tier names our own export gave its orthographies
+    orthographies.includes(baseOf(i.about.name))
+      ? 'spelling'
       : null,
   );
 }
@@ -270,16 +280,23 @@ export async function readBackChoices(from, files, choices, mint) {
  * What reading `files`, an export to `to`, back counts of each catalog
  * feature, as a Map of id to count, or null when the converter does not read
  * that format back or its reader refuses the file. `mint` is the id source
- * the read-back plans with, `convert`'s own. A TypeError or a ReferenceError
+ * the read-back plans with, `convert`'s own, and `orthographies` those the
+ * export wrote (readBackChoices). A TypeError or a ReferenceError
  * is a fault of the code (a required argument missing, say), not a refusal,
  * and is thrown rather than read as one.
  */
-async function measureBack(to, files, fromPlaid, mint) {
+async function measureBack(to, files, fromPlaid, mint, orthographies) {
   if (!READ_BACK[to]) return null;
   try {
     const back = readBackFiles(to, files);
     const from = READ_BACK[to];
-    const choices = await readBackChoices(from, back, { name: { value: 'Read back' } }, mint);
+    const choices = await readBackChoices(
+      from,
+      back,
+      { name: { value: 'Read back' } },
+      mint,
+      orthographies,
+    );
     const again = await importWithoutServer(back, { from, choices, mint });
     const snapshot = await snapshotOfReads(again.reads, { media: false });
     return new Map(projectFeatures(snapshot, { fromPlaid }).map((f) => [f.id, f.count]));
@@ -364,7 +381,10 @@ export async function convert(
     onProgress: onProgress && ((p) => onProgress({ stage: 'export', ...p })),
   });
   onProgress?.({ stage: 'losses' });
-  const measured = measure ? await measureBack(to, exported.files, from === 'native', mint) : null;
+  const { orthographies } = presetFor(imported.reads.project, to, options).options;
+  const measured = measure
+    ? await measureBack(to, exported.files, from === 'native', mint, orthographies)
+    : null;
   const report = await reportLosses(imported.reads, {
     from,
     targets: [to],
