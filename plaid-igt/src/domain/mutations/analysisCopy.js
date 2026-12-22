@@ -788,30 +788,24 @@ export const analysisCopyMutations = {
     });
   },
 
-  // Discard every machine-unverified piece of one word's analysis at once —
-  // the mirror of confirmWordAnalysis for a proposal that is wrong wholesale
-  // (Ctrl/Cmd+Backspace in the editor). Machine links and spans on the word
-  // and its surviving morphemes are deleted; machine morphemes after the
-  // first are deleted outright (their spans/links cascade server-side, so
-  // they are NOT queued separately — a double delete would fail the batch);
-  // a proposed first morpheme is reset to the healed default state (form,
-  // morphType and prov keys dropped). "Proposed" is what this writer
-  // reviews (doc.reviewable: machine and contributed material for a
-  // verifier, machine only for a contributor); everything else is left
-  // alone, so a mixed word keeps its vouched-for parts; survivors are
-  // renumbered so precedence stays gap-free. Ends with a reload (several
-  // entity families change at once). No-op (true) when nothing is proposed.
-  // `morphemes` false leaves every morpheme and what hangs off it alone, for
-  // an editor that hides them: nothing is discarded that cannot be seen. The
-  // one exception is the link the word's chip shows from its only morpheme
-  // (shownWordLink), which is seen: it goes, and the morpheme that holds it is
-  // reset as this discard resets a first morpheme with morphemes shown.
-  async discardWordAnalysis(wordTokenId, { morphemes = true } = {}) {
+  // Whether discardWordAnalysis would change anything on this word.
+  canDiscardWord(wordTokenId, { morphemes = true } = {}) {
     const token = this.tokenLookup.get(wordTokenId);
-    if (!token) {
-      this.refuse(t('Word not found'));
-      return false;
-    }
+    return !!token && !!this._discardPlan(token, { morphemes });
+  },
+
+  // Whether a morpheme holds a link or a value this writer does not review:
+  // a person's work, which goes with the morpheme if the morpheme goes.
+  _holdsKeptWork(m) {
+    return (
+      (!!m.vocabItem && !this.reviewableState(m.vocabItem.prov)) ||
+      Object.values(m.annotations || {}).some((span) => span && !this.reviewable(span.metadata))
+    );
+  },
+
+  // What discarding the word's proposal deletes, resets and renumbers, or
+  // null for nothing.
+  _discardPlan(token, { morphemes }) {
     const linkIds = [];
     const spanIds = [];
     const morphIds = [];
@@ -838,21 +832,56 @@ export const analysisCopyMutations = {
     );
     const survivors = [];
     morphs.forEach((m, i) => {
-      if (this.reviewable(m.metadata) && i > 0) {
+      if (i > 0 && this.reviewable(m.metadata) && !this._holdsKeptWork(m)) {
         morphIds.push(m.id); // spans/links cascade with the token
         return;
       }
       survivors.push(m);
       collectAttached(m);
-      if (this.reviewable(m.metadata)) resetFirst = m.id;
     });
+    // Beside a machine morpheme that stays, a first one keeps its form.
+    const [first, ...later] = survivors;
+    if (first && this.reviewable(first.metadata) && !later.some((m) => this.reviewable(m.metadata)))
+      resetFirst = first.id;
     // From what each stores: one storing none reads in place but is numbered.
     const stored = storedPrecedences(this.layerInfo);
     const renumber = survivors
       .map((m, i) => ({ id: m.id, precedence: i + 1 }))
       .filter(({ id, precedence }) => !isVirtualMorphemeId(id) && stored(id) !== precedence);
 
-    if (!linkIds.length && !spanIds.length && !morphIds.length && !resetFirst) return true;
+    if (!linkIds.length && !spanIds.length && !morphIds.length && !resetFirst) return null;
+    return { linkIds, spanIds, morphIds, resetFirst, renumber };
+  },
+
+  // Discard every machine-unverified piece of one word's analysis at once —
+  // the mirror of confirmWordAnalysis for a proposal that is wrong wholesale
+  // (Ctrl/Cmd+Backspace in the editor). Machine links and spans on the word
+  // and its surviving morphemes are deleted; machine morphemes after the
+  // first are deleted outright (their spans/links cascade server-side, so
+  // they are NOT queued separately — a double delete would fail the batch).
+  // One that holds a person's link or value stays, with only its machine
+  // links and values removed, and the first then keeps its form beside it.
+  // Otherwise a proposed first morpheme is reset to the healed default state
+  // (form, morphType and prov keys dropped). "Proposed" is what this writer
+  // reviews (doc.reviewable: machine and contributed material for a
+  // verifier, machine only for a contributor); everything else is left
+  // alone, so a mixed word keeps its vouched-for parts; survivors are
+  // renumbered so precedence stays gap-free. Ends with a reload (several
+  // entity families change at once). No-op (true) when nothing is proposed.
+  // `morphemes` false leaves every morpheme and what hangs off it alone, for
+  // an editor that hides them: nothing is discarded that cannot be seen. The
+  // one exception is the link the word's chip shows from its only morpheme
+  // (shownWordLink), which is seen: it goes, and the morpheme that holds it is
+  // reset as this discard resets a first morpheme with morphemes shown.
+  async discardWordAnalysis(wordTokenId, { morphemes = true } = {}) {
+    const token = this.tokenLookup.get(wordTokenId);
+    if (!token) {
+      this.refuse(t('Word not found'));
+      return false;
+    }
+    const plan = this._discardPlan(token, { morphemes });
+    if (!plan) return true;
+    const { linkIds, spanIds, morphIds, resetFirst, renumber } = plan;
     const label = msg('Failed to discard word analysis');
     if (!this._canWrite(label)) return false;
 

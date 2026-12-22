@@ -2900,6 +2900,49 @@ describe('discardWordAnalysis', () => {
     expect(kinds(doc.client)).not.toContain('tokens.patchMetadata');
   });
 
+  // H-SERVICES-1: a model cut the word, and a person glossed one of its pieces.
+  const cutWord = (gloss) => {
+    const raw = buildRawDoc({
+      words: [{ id: 'w-1', begin: 0, end: 4 }],
+      morphemes: [
+        { id: 'm-1', begin: 0, end: 4, precedence: 1, metadata: { form: 'dog', ...machine } },
+        { id: 'm-2', begin: 0, end: 4, precedence: 2, metadata: { form: 'x', ...machine } },
+        { id: 'm-3', begin: 0, end: 4, precedence: 3, metadata: { form: 's', ...machine } },
+      ],
+      body: 'dogs',
+    });
+    raw.textLayers[0].tokenLayers[2].spanLayers[0].spans = [
+      { id: 'sp-1', tokens: ['m-1'], value: 'dog', metadata: { ...machine } },
+      { id: 'sp-2', tokens: ['m-2'], value: 'X', metadata: { ...machine } },
+      { id: 'sp-3', tokens: ['m-3'], value: 'PL', metadata: gloss },
+    ];
+    return makeDoc({ raw });
+  };
+
+  it.each([
+    ['typed', {}],
+    ['confirmed', { ...machine, provConfirmed: true }],
+  ])('keeps a machine morpheme whose gloss a person %s', async (_, gloss) => {
+    const doc = cutWord(gloss);
+    expect(doc.canDiscardWord('w-1')).toBe(true);
+    expect(await doc.discardWordAnalysis('w-1')).toBe(true);
+    const calls = doc.client.calls;
+    const deleted = (kind) => calls.filter((c) => c.kind === kind).map((c) => c.args[0]);
+    expect(deleted('tokens.delete')).toEqual(['m-2']);
+    expect(deleted('spans.delete')).toEqual(['sp-1']);
+    // The first keeps its form: reset beside "s", it would read as the whole
+    // word.
+    expect(deleted('tokens.patchMetadata')).toEqual([]);
+    const shown = doc.sentences[0].tokens[0].morphemes;
+    expect(shown.map((m) => [m.id, m.metadata.form])).toEqual([
+      ['m-1', 'dog'],
+      ['m-3', 's'],
+    ]);
+    expect(shown[1].annotations.Gloss.value).toBe('PL');
+    // Nothing is left for a second press.
+    expect(doc.canDiscardWord('w-1')).toBe(false);
+  });
+
   it('is a no-op when nothing on the word is machine-unverified', async () => {
     const doc = makeDoc();
     expect(await doc.discardWordAnalysis('w-1')).toBe(true);

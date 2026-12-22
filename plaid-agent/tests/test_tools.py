@@ -334,6 +334,24 @@ def test_discard_analysis_mirrors_the_editor():
     assert [o['kind'] for o in w.ops] == ['set_analysis', 'discard_analysis'] and w.ops[0]['word_id'] == 'w-1'
 
 
+def test_discard_analysis_keeps_a_machine_morpheme_that_holds_a_persons_work():
+    # H-SERVICES-1: deleting the morpheme would take the person's gloss or link with it.
+    for holder in ('gloss', 'link'):
+        raw = _machine_doc()
+        layer = raw['text_layers'][0]['token_layers'][2]
+        m = {'prov': 'inferred', 'provSource': 'service:x'}
+        layer['tokens'][0]['metadata'] = {**layer['tokens'][0]['metadata'], **m}
+        held = (layer['span_layers'][0]['spans'][1] if holder == 'gloss'
+                else layer['vocabs'][0]['vocab_links'][0])
+        held['metadata'] = {}
+        w = fake_ws(FakeClient(documents={'d1': raw}))
+        call_tool(w, 'discard_analysis', {'document': 'd1', 'refs': ['s1.w1']})
+        op = w.ops[0]
+        assert op['morpheme_ids'] == [] and op['reset_first_id'] is None, holder
+        assert held['id'] not in op['span_ids'] + op['link_ids']
+        assert 'segmentation' not in op['label']
+
+
 def test_single_respell_carries_a_lone_matching_morpheme_form():
     from fixtures import document_raw
     raw = document_raw()

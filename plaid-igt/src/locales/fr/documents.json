@@ -60,7 +60,7 @@
   "Enter to link these words to one entry · Shift+click to add or remove a word · Esc to drop them": "Entrée pour lier ces mots à une seule entrée · Maj+clic pour ajouter ou retirer un mot · Échap pour les abandonner",
   "Enter to save, Esc to cancel": "Entrée pour enregistrer, Échap pour annuler",
   "Everything here was made by a person already. Enter to accept a guess in one cell.": "Tout ici a déjà été fait par une personne. Entrée pour accepter une suggestion dans une cellule.",
-  "Everything here was made by a person already. Only unverified proposals can be discarded this way.": "Tout ici a déjà été fait par une personne. Seules les propositions non vérifiées peuvent être écartées ainsi.",
+  "Only unverified proposals can be discarded this way. A morpheme with a person’s gloss or link stays.": "Seules les propositions non vérifiées peuvent être écartées ainsi. Un morphème qui porte la glose ou le lien d’une personne reste.",
   "Existing words are kept.": "Les mots existants sont conservés.",
   "Expand all": "Tout développer",
   "Expression ({words})": "Expression ({words})",

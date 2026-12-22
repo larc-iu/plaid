@@ -515,6 +515,7 @@ const TABLE = {
     verifier: PLAIN,
   },
   // The machine pieces go, and a first morpheme is reset with its marks.
+  canDiscardWord: { exempt: 'a read: whether a discard would change anything' },
   discardWordAnalysis: {
     run: (d) => d.discardWordAnalysis('w-1'),
     contributor: CLEARED,

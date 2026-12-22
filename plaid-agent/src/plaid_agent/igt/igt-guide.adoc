@@ -2752,7 +2752,7 @@ Reviewing:
 
 | **Ctrl/Cmd+Enter** | Accept the current word's whole analysis, every faint guess and suggested link included, and jump to the next word. On a sentence field, accept its proposed value and jump to the next sentence.
 
-| **Ctrl/Cmd+Backspace** | Discard the current word's unverified proposal (its machine-made morphemes, glosses, and links) and jump to the next. Anything a person made or confirmed stays. On a sentence field, discard its proposed value. **Delete** does the same as Backspace.
+| **Ctrl/Cmd+Backspace** | Discard the current word's unverified proposal (its machine-made morphemes, glosses, and links) and jump to the next. Anything a person made or confirmed stays, with the morpheme it is on. On a sentence field, discard its proposed value. **Delete** does the same as Backspace.
 
 | **Ctrl/Cmd+Shift+↑** / **↓** | Jump to the previous or next word or sentence field that still has unverified proposals.
 

@@ -309,6 +309,19 @@ export const review = {
     return !!col?.querySelector(this._reviewColSelector());
   },
 
+  // Says so when a discard would change nothing on this word. Marks can still
+  // show there: a machine morpheme with a person's gloss stays.
+  _refuseEmptyDiscard(wordId) {
+    if (this.doc.canDiscardWord(wordId, { morphemes: this._morphemesShown() })) return false;
+    notifyInfo(
+      t(
+        'Only unverified proposals can be discarded this way. A morpheme with a person’s gloss or link stays.',
+      ),
+      t('Nothing to discard on this word'),
+    );
+    return true;
+  },
+
   // Ctrl/Cmd+Backspace (or Delete) on any cell of a word column: discard the
   // WHOLE word's machine-unverified proposal — the mirror of Ctrl+Enter for a
   // proposal that is wrong wholesale (a model's segmentation and glosses
@@ -329,15 +342,7 @@ export const review = {
     // Like confirm, hold position when there is nothing to act on: a hop with
     // no visible change reads as a discard that never happened, and the
     // suppressed commit used to leave the cell showing text nobody saved.
-    if (!this._wordHasUnverified(wordId)) {
-      notifyInfo(
-        t(
-          'Everything here was made by a person already. Only unverified proposals can be discarded this way.',
-        ),
-        t('Nothing to discard on this word'),
-      );
-      return true;
-    }
+    if (this._refuseEmptyDiscard(wordId)) return true;
     e.target.dataset.suppressCommit = '1';
     this.doc.discardWordAnalysis(wordId, { morphemes: this._morphemesShown() });
     if (
@@ -661,6 +666,7 @@ export const review = {
       const wordId = el.closest('[data-word-col]')?.dataset.wordCol;
       if (!wordId) return;
       e.preventDefault();
+      if (this._refuseEmptyDiscard(wordId)) return;
       this.doc.discardWordAnalysis(wordId, { morphemes: this._morphemesShown() });
       return;
     }
