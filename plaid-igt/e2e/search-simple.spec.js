@@ -43,18 +43,27 @@ const hitsOnPage = (page) =>
     const read = (hit) => {
       const number = hit.querySelector('bdi').textContent.trim().slice(1);
       const marks = [...hit.querySelectorAll('mark')].map((m) => m.textContent).join(' ');
-      const inner = [...hit.querySelectorAll('.bg-highlight:not(mark)')];
+      const inner = [...hit.querySelectorAll('.bg-highlight:not(mark, [data-entry])')];
       const rest = inner.flatMap((el, i) => {
         const field = fieldOf(el);
         if (!field) return fieldOf(inner[i + 1]) ? [] : [`morpheme: ${el.textContent}`];
         const form = i > 0 && !fieldOf(inner[i - 1]) ? `${inner[i - 1].textContent} · ` : '';
         return [`${form}${field}: ${el.textContent.replace(/^‘|’$/g, '')}`];
       });
-      return `${number}: ${marks} | ${[...new Set(rest)].join(' · ')}`;
+      // The spellings of the entries marked, their numbers left out.
+      const entries = [...hit.querySelectorAll('[data-entry].bg-highlight')].map((el) => {
+        const label = el.cloneNode(true);
+        for (const sub of label.querySelectorAll('sub')) sub.remove();
+        return label.textContent;
+      });
+      return {
+        line: `${number}: ${marks} | ${[...new Set(rest)].join(' · ')}`,
+        entries: [...new Set(entries)].sort(),
+      };
     };
     return [...document.querySelectorAll('[data-hits-of]')].flatMap((group) => {
       const name = group.querySelector('span[dir="auto"]').textContent;
-      return [...group.querySelectorAll('a')].map((hit) => ({ name, line: read(hit) }));
+      return [...group.querySelectorAll('a')].map((hit) => ({ name, ...read(hit) }));
     });
   });
 
@@ -72,26 +81,32 @@ const allHits = async (page) => {
 };
 const firstOf = (hits) => {
   const name = hits.map((h) => h.name).sort()[0];
-  return `${name} ${hits.find((h) => h.name === name).line}`;
+  const { line, entries } = hits.find((h) => h.name === name);
+  return { line: `${name} ${line}`, entries };
 };
 
-// A case's `first`. The single-field search did not say which morphemes a
-// lexicon search found, so they are read from the project it was made with.
+// A case's `first`. The single-field search did not say which morphemes and
+// entries a lexicon search found, so they are read from the project it was
+// made with.
 const LINKED = {
   contains: (form, text) => form.toLowerCase().includes(text.toLowerCase()),
   exact: (form, text) => form === text,
   regex: (form, text) => new RegExp(text).test(form),
 };
 const expectedFirst = (c) => {
-  if (!c.in.startsWith('Lexicon')) return c.first;
+  if (!c.in.startsWith('Lexicon')) return { line: c.first, entries: [] };
   const [, name, n] = c.first.match(/^(.+) (\d+): /);
   const { words } = corpus.documents.find((d) => d.name === name).sentences[n - 1];
+  const met = ({ links }) =>
+    links.map((l) => l.entry.form).filter((form) => LINKED[c.match](form, c.text));
   const found = words.flatMap((word) =>
-    word.morphemes
-      .filter((m) => m.links.some(({ entry }) => LINKED[c.match](entry.form, c.text)))
-      .map((m) => `morpheme: ${m.form ?? word.surface}`),
+    word.morphemes.filter((m) => met(m).length).map((m) => `morpheme: ${m.form ?? word.surface}`),
   );
-  return `${c.first}${[...new Set(found)].join(' · ')}`;
+  const entries = words.flatMap((word) => [word, ...word.morphemes].flatMap(met));
+  return {
+    line: `${c.first}${[...new Set(found)].join(' · ')}`,
+    entries: [...new Set(entries)].sort(),
+  };
 };
 
 for (const place of new Set(CASES.map((c) => c.in))) {
@@ -129,7 +144,7 @@ for (const place of new Set(CASES.map((c) => c.in))) {
       await expect(results, about).toContainText(`${hits}${inSentences} in ${docs}`);
       const found = await allHits(page);
       expect(found.length, about).toBe(c.rows);
-      if (c.hits) expect(firstOf(found), about).toBe(expectedFirst(c));
+      if (c.hits) expect(firstOf(found), about).toEqual(expectedFirst(c));
       else await expect(page.getByText('No hits for'), about).toBeVisible();
 
       await page.getByRole('button', { name: 'Frequencies', exact: true }).click();
