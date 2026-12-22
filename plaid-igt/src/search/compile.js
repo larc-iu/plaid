@@ -23,14 +23,14 @@
 import { listOf, t } from '../../../plaid-ui/src/lib/i18n.js';
 import { PROV } from '../../../plaid-convert/src/client/provenance.js';
 import { isChoice, unitsOf } from './check.js';
-import { errorAt } from './errors.js';
+import { code, errorAt } from './errors.js';
 import { FILLED, formlessAlone, metadataSpec, wordsOnly } from './formQueries.js';
 import { BUILT_IN_FIELDS, fieldName } from './literals.js';
 import { REPEAT_MAX, parse } from './parser.js';
 import { valueSpec } from './values.js';
 
 /** The most rows and groups core answers with. */
-export const ROW_CAP = 100000;
+const ROW_CAP = 100000;
 /** The most ways a pattern's alternatives and repetitions may combine, when the
  * server does not say (GET /info query-branches). */
 const BRANCH_CAP = 128;
@@ -43,7 +43,6 @@ const JOIN_MAX = 4;
  * core writes is longer than SQLite takes. */
 const CLAUSE_CAP = 6000;
 
-const q = (s) => `“${s}”`;
 const sameText = (a, b) => a.normalize('NFC') === b.normalize('NFC');
 const fold = (s) => s.normalize('NFC').toLowerCase();
 
@@ -122,7 +121,7 @@ export function compileSearch(src, target, { limits } = {}) {
     const { field, many } = byName(target.fields[unit], f.name);
     if (field) return { kind: 'span', ...field };
     const names = fieldList(unit);
-    const v = { name: q(f.name), fields: listOf(names.map(q)) };
+    const v = { name: code(f.name), fields: listOf(names.map(code)) };
     if (many) fail(f.at, t('More than one field is named {name}. The fields here are {fields}', v));
     if (!names.length) fail(f.at, t('A sentence has no fields in this project'));
     return fail(f.at, UNIT_FIELDS[unit](v));
@@ -132,7 +131,7 @@ export function compileSearch(src, target, { limits } = {}) {
     const list = target.documentFields.map((name) => ({ name }));
     const { field, many } = byName(list, f.name);
     if (field) return field.name;
-    const v = { name: q(f.name), fields: listOf(list.map((x) => q(fieldName(x.name)))) };
+    const v = { name: code(f.name), fields: listOf(list.map((x) => code(fieldName(x.name)))) };
     if (many) fail(f.at, t('More than one field is named {name}. The fields here are {fields}', v));
     if (!list.length) fail(f.at, t('Documents have no fields in this project'));
     return fail(f.at, t('Documents have no field {name}. The document fields are {fields}', v));
@@ -264,7 +263,7 @@ export function compileSearch(src, target, { limits } = {}) {
       at,
       t(
         'The alternatives and repetitions here combine in too many ways. Use fewer, or a smaller repetition such as {example}',
-        { example: q('{1,3}') },
+        { example: code('{1,3}') },
       ),
     );
   // Every combination of one fragment from each list, joined end to end.

@@ -8,9 +8,9 @@ import {
   countByKeys,
   countResults,
   findResults,
-  parse,
   searchTarget,
 } from '../src/search/index.js';
+import { parse } from '../src/search/parser.js';
 
 // What search patterns mean, against core itself: each compiled pattern finds
 // what a reading of it by hand finds (searchOracle.js) in a small made-up

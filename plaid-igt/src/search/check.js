@@ -2,12 +2,11 @@
 // which, where ^ and $ and ! stand, and what a name may be given to. Each
 // broken one is an error at its place, with the nearest thing that is allowed.
 
-import { t } from '../../../plaid-ui/src/lib/i18n.js';
-import { errorAt } from './errors.js';
+import { listOf, t } from '../../../plaid-ui/src/lib/i18n.js';
+import { code, errorAt, oneOf } from './errors.js';
 
 /** The units a body may hold, largest first. */
 const HOLDS = { s: ['w', 'm'], w: ['m'], m: [] };
-const q = (s) => `“${s}”`;
 const NAMELESS = new Set(['doc']);
 
 const isUnit = (it) => it.kind === 'unit';
@@ -77,10 +76,10 @@ export function checkSearch(src, { seq, where, output }) {
         fail(
           it.at,
           within
-            ? t('{mark} stands at the start of a part of a body', { mark: q('^') })
+            ? t('{mark} stands at the start of a part of a body', { mark: code('^') })
             : t('{mark} needs a word or sentence around it, such as {example}', {
-                mark: q('^'),
-                example: q('w{ ^ m[...] }'),
+                mark: code('^'),
+                example: code('w{ ^ m[...] }'),
               }),
         );
       }
@@ -88,10 +87,10 @@ export function checkSearch(src, { seq, where, output }) {
         fail(
           it.at,
           within
-            ? t('{mark} stands at the end of a part of a body', { mark: q('$') })
+            ? t('{mark} stands at the end of a part of a body', { mark: code('$') })
             : t('{mark} needs a word or sentence around it, such as {example}', {
-                mark: q('$'),
-                example: q('w{ m[...] $ }'),
+                mark: code('$'),
+                example: code('w{ m[...] $ }'),
               }),
         );
       }
@@ -99,7 +98,7 @@ export function checkSearch(src, { seq, where, output }) {
     if (!matches.length)
       fail(
         s.at,
-        t('Expected an item beside {mark}', { mark: q(s.items[0].kind === 'last' ? '$' : '^') }),
+        t('Expected a unit beside {mark}', { mark: code(s.items[0].kind === 'last' ? '$' : '^') }),
       );
 
     // One unit, small enough for the body.
@@ -111,11 +110,11 @@ export function checkSearch(src, { seq, where, output }) {
         fail(
           at,
           t(
-            'A sequence is of one unit, and {a} and {b} are two. For one inside the other write {example}',
+            'A sequence holds one kind of unit, and {a} and {b} are two kinds. For one inside the other write {example}',
             {
-              a: q(unit),
-              b: q(inner),
-              example: q(
+              a: code(unit),
+              b: code(inner),
+              example: code(
                 HOLDS[inner].includes(unit)
                   ? `${inner}{ ${unit}[...] }`
                   : `${unit}{ ${inner}[...] }`,
@@ -140,8 +139,8 @@ export function checkSearch(src, { seq, where, output }) {
       fail(
         first.at,
         t('{outer} holds only smaller units: {units}', {
-          outer: q(within),
-          units: HOLDS[within].map(q).join(', '),
+          outer: code(within),
+          units: listOf(HOLDS[within].map(code)),
         }),
       );
     }
@@ -164,9 +163,9 @@ export function checkSearch(src, { seq, where, output }) {
         if (!within)
           fail(
             it.at,
-            t('{mark} needs a place where the item is absent, such as {example}', {
-              mark: q('!'),
-              example: q(unit === 'm' ? 's{ !m[...] }' : 's{ !w[...] }'),
+            t('{mark} needs a place where the unit is absent, such as {example}', {
+              mark: code('!'),
+              example: code(unit === 'm' ? 's{ !m[...] }' : 's{ !w[...] }'),
             }),
           );
         if (n > 1)
@@ -175,8 +174,8 @@ export function checkSearch(src, { seq, where, output }) {
             t(
               '{mark} stands alone in its part. Set it off with a comma, or negate the condition, such as {example}',
               {
-                mark: q('!'),
-                example: q(`${unit}[!pos]`),
+                mark: code('!'),
+                example: code(`${unit}[!pos]`),
               },
             ),
           );
@@ -185,8 +184,8 @@ export function checkSearch(src, { seq, where, output }) {
     if (matches.every(optional))
       fail(
         first.at,
-        t('This may match nothing at all. At least one item must be there, without {marks}', {
-          marks: ['?', '*'].map(q).join(', '),
+        t('This may match nothing at all. At least one unit must be there, without {marks}', {
+          marks: oneOf(['?', '*']),
         }),
       );
 
@@ -194,10 +193,10 @@ export function checkSearch(src, { seq, where, output }) {
     s.items.forEach((it) => {
       if (!isMatch(it)) return;
       const no = it.absent
-        ? t('An item that is absent has no name')
+        ? t('An absent unit has no name')
         : optional(it)
-          ? t('An item with {marks} may match nothing, so it has no name', {
-              marks: ['?', '*'].map(q).join(', '),
+          ? t('A unit with {marks} may match nothing, so it has no name', {
+              marks: oneOf(['?', '*']),
             })
           : nameless;
       if (isUnit(it)) {
@@ -205,7 +204,7 @@ export function checkSearch(src, { seq, where, output }) {
         if (it.name && NAMELESS.has(it.name))
           fail(
             it.nameAt,
-            t('{name} means the document. Choose another name', { name: q(it.name) }),
+            t('{name} means the document. Choose another name', { name: code(it.name) }),
           );
         if (it.parts && !HOLDS[it.unit].length)
           fail(
@@ -213,7 +212,7 @@ export function checkSearch(src, { seq, where, output }) {
             t(
               'A morpheme holds nothing smaller. Conditions on it go in brackets, such as {example}',
               {
-                example: q('m[gloss="..."]'),
+                example: code('m[gloss="..."]'),
               },
             ),
           );
@@ -243,7 +242,7 @@ export function checkSearch(src, { seq, where, output }) {
               t(
                 '{name} is not in every alternative, so it may match nothing. Give each alternative the name',
                 {
-                  name: q(name),
+                  name: code(name),
                 },
               ),
             );
@@ -251,7 +250,7 @@ export function checkSearch(src, { seq, where, output }) {
       }
     });
   }
-  const repeatedName = () => t('Something inside a repeated item has no name');
+  const repeatedName = () => t('Something inside a repeated unit has no name');
 
   checkSequence(seq, { within: null, start: false, end: false, nameless: null });
 
@@ -261,7 +260,8 @@ export function checkSearch(src, { seq, where, output }) {
     for (const it of seqIn.items) {
       if (isUnit(it)) {
         if (it.name) {
-          if (taken.has(it.name)) fail(it.nameAt, t('{name} is given twice', { name: q(it.name) }));
+          if (taken.has(it.name))
+            fail(it.nameAt, t('{name} is given twice', { name: code(it.name) }));
           taken.add(it.name);
         }
         (it.parts || []).forEach((p) => once(p, taken));
@@ -282,13 +282,13 @@ export function checkSearch(src, { seq, where, output }) {
       fail(
         r.at,
         seen.size
-          ? t('No item is named {name}. The names here are {names}', {
-              name: q(r.name),
-              names: [...seen].map((x) => q(x)).join(', '),
+          ? t('No unit is named {name}. The names here are {names}', {
+              name: code(r.name),
+              names: listOf([...seen].map(code)),
             })
-          : t('No item is named {name}. A name is given after the item, such as {example}', {
-              name: q(r.name),
-              example: q(`m[...]@${r.name}`),
+          : t('No unit is named {name}. A name is given after the unit, such as {example}', {
+              name: code(r.name),
+              example: code(`m[...]@${r.name}`),
             }),
       );
   };

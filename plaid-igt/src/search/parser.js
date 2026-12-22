@@ -26,9 +26,9 @@
 // Definitions (`let`) are gone from the tree: a value named by one is that
 // value where it is used.
 
-import { listOf, t } from '../../../plaid-ui/src/lib/i18n.js';
+import { t } from '../../../plaid-ui/src/lib/i18n.js';
 import { regexError } from './values.js';
-import { errorAt } from './errors.js';
+import { code, errorAt, oneOf } from './errors.js';
 import { quote } from './literals.js';
 import { TT, lex } from './lexer.js';
 import { checkSearch } from './check.js';
@@ -38,11 +38,7 @@ import { checkSearch } from './check.js';
 export const REPEAT_MAX = 16;
 
 const UNITS = new Set(['s', 'w', 'm']);
-export const PROV_WORDS = Object.freeze(['human', 'machine', 'contributed', 'verified', 'checked']);
-
-// Pattern code in a message: in quotes, but for a text, which has its own.
-const code = (x) => (x.startsWith('"') ? x : `“${x}”`);
-const oneOf = (...items) => listOf(items.map(code), { type: 'disjunction' });
+const PROV_WORDS = Object.freeze(['human', 'machine', 'contributed', 'verified', 'checked']);
 
 export function parse(src) {
   const tokens = lex(src);
@@ -136,8 +132,8 @@ export function parse(src) {
       const tok = next();
       if (at('.'))
         fail(
-          t('Counting goes by document or by a field of a named item. Write {examples}', {
-            examples: oneOf('doc', 'a.form'),
+          t('Counting goes by document or by a field of a named unit. Write {examples}', {
+            examples: oneOf(['doc', 'a.form']),
           }),
         );
       return { doc: true, at: place(tok) };
@@ -174,7 +170,7 @@ export function parse(src) {
     if (at(TT.STRING) || at(TT.REGEX))
       fail(
         t(
-          'Expected a field of another named item but found {found}. A text or a regular expression is tested inside brackets',
+          'Expected a field of another named unit but found {found}. A text or a regular expression is tested inside brackets',
           {
             found: found(),
           },
@@ -203,19 +199,19 @@ export function parse(src) {
     if (at('['))
       return t('Expected {units} before the brackets but found {found}', {
         ...f,
-        units: oneOf('s', 'w', 'm'),
+        units: oneOf(['s', 'w', 'm']),
       });
     if (at('{') || at('?') || at('*') || at('+') || at('@'))
       return t(
-        'Expected an item before {found}. The order is brackets, braces, repetition, name, as in {example}',
+        'Expected a unit before {found}. The order is brackets, braces, repetition, name, as in {example}',
         {
           ...f,
           example: code('w[...]{ ... }+ @a'),
         },
       );
-    return t('Expected an item, such as {examples}, but found {found}', {
+    return t('Expected a unit, such as {examples}, but found {found}', {
       ...f,
-      examples: oneOf('w[]', 'm[]'),
+      examples: oneOf(['w[]', 'm[]']),
     });
   }
 
@@ -227,7 +223,7 @@ export function parse(src) {
     while (!ends()) {
       if (at('..')) {
         if (!items.length || loose || items[items.length - 1].kind === 'first')
-          fail(t('Expected an item before {token}', { token: code('..') }));
+          fail(t('Expected a unit before {token}', { token: code('..') }));
         next();
         loose = true;
         continue;
@@ -237,13 +233,13 @@ export function parse(src) {
           break;
         fail(unexpectedItem());
       }
-      if (loose && at('$')) fail(t('Expected an item after {token}', { token: code('..') }));
+      if (loose && at('$')) fail(t('Expected a unit after {token}', { token: code('..') }));
       items.push({ ...item(), loose });
       loose = false;
     }
     if (loose)
       fail(
-        t('Expected an item after {token} but found {found}', {
+        t('Expected a unit after {token} but found {found}', {
           token: code('..'),
           found: found(),
         }),
@@ -267,7 +263,7 @@ export function parse(src) {
       next();
       if (!((at(TT.IDENT) && UNITS.has(peek().value)) || at('(')))
         fail(
-          t('Expected an item or a sequence in parentheses after {token} but found {found}', {
+          t('Expected a unit or a sequence in parentheses after {token} but found {found}', {
             token: code('!'),
             found: found(),
           }),
@@ -294,7 +290,7 @@ export function parse(src) {
         );
       next();
       const quant = quantifier();
-      if (at('@')) fail(t('A name goes on an item inside the parentheses, not on the parentheses'));
+      if (at('@')) fail(t('A name goes on a unit inside the parentheses, not on the parentheses'));
       return { kind: 'group', alts, quant, absent, at: from };
     }
     const unit = next().value;
@@ -451,7 +447,7 @@ export function parse(src) {
       if (!at(TT.IDENT) || !PROV_WORDS.includes(peek().value))
         fail(
           t('Expected {words} but found {found}', {
-            words: oneOf(...PROV_WORDS),
+            words: oneOf(PROV_WORDS),
             found: found(),
           }),
         );
@@ -463,7 +459,7 @@ export function parse(src) {
       fail(
         t(
           'Expected {tokens} after the field name but found {found}. A field name that is not one plain word goes in backticks, such as {example}',
-          { tokens: oneOf('=', '!='), found: found(), example: code('`Part of Speech`') },
+          { tokens: oneOf(['=', '!=']), found: found(), example: code('`Part of Speech`') },
         ),
       );
     return { kind: 'filled', field: f, at: f.at };
@@ -471,7 +467,9 @@ export function parse(src) {
 
   function operator() {
     if (!at('=') && !at('!='))
-      fail(t('Expected {tokens} but found {found}', { tokens: oneOf('=', '!='), found: found() }));
+      fail(
+        t('Expected {tokens} but found {found}', { tokens: oneOf(['=', '!=']), found: found() }),
+      );
     return next().type;
   }
 

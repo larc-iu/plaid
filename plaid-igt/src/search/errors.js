@@ -7,6 +7,14 @@
 // Plain relative imports throughout this folder: it runs in the app, under
 // node, and beside the Python port that reads the same conformance file.
 
+import { listOf, t } from '../../../plaid-ui/src/lib/i18n.js';
+
+/** Pattern code in a message: in quotes, but for a text, which has its own. */
+export const code = (text) => (text.startsWith('"') ? text : t('“{text}”', { text }));
+
+/** One of several pieces of pattern code. */
+export const oneOf = (items) => listOf(items.map(code), { type: 'disjunction' });
+
 export class SearchPatternError extends Error {
   constructor(message, { line, col, sourceLine }) {
     super(message);
