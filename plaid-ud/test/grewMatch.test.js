@@ -201,3 +201,23 @@ test('edge crossing', () => {
   // Add a synthetic edge is(3)->today(5)? Instead cross nmod(2,5) with an edge (3,?)…: aux (4,3) and nsubj (4,2): [3,4] vs [2,4] share 4.
   assert.equal(all(g, 'pattern { e1: X -[nmod]-> Y; e2: Z -[aux]-> W; e1 >< e2 }').length, 0);
 });
+
+// Each edge clause asks for an edge of its own accord, as the search has it.
+test('one edge answers two clauses, in either order and named or not', () => {
+  const forEach = (src) =>
+    all(g1, src).map((m) => forms(g1, m, ...[...m.nodes.keys()].sort()).join(' '));
+  const expected = ['saw cat'];
+  assert.deepEqual(forEach('pattern { X -> Y; X -[obj]-> Y }'), expected);
+  assert.deepEqual(forEach('pattern { X -[obj]-> Y; X -> Y }'), expected);
+  assert.deepEqual(forEach('pattern { e: X -[obj]-> Y; X -> Y }'), expected);
+  assert.deepEqual(forEach('pattern { X -> Y; e: X -[obj]-> Y }'), expected);
+  assert.deepEqual(forEach('pattern { * -[root]-> X; * -> X }'), ['saw']);
+});
+
+test('clauses that give one name speak of one edge', () => {
+  assert.equal(all(g1, 'pattern { e: X -> Y; e: X -[obj]-> Y }').length, 1);
+  assert.equal(all(g1, 'pattern { e: X -> Y; e: X -[obj]-> Z }').length, 0);
+  // Every match but the one whose own edge is the obj.
+  const edges = all(g1, 'pattern { e: X -> Y }').length;
+  assert.equal(all(g1, 'pattern { e: X -> Y } without { e: * -[obj]-> * }').length, edges - 1);
+});

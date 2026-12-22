@@ -374,5 +374,13 @@
   "pattern { X []; Y []; * -> X; X.lemma = Y.lemma }",
   "pattern { X []; Y [upos=VERB]; X -[nsubj]-> Y }",
   "pattern { X [lemma=import] }",
-  "pattern { X [package] }"
+  "pattern { X [package] }",
+  "pattern { X -> Y; X -[obj]-> Y }",
+  "pattern { X -[obj]-> Y; X -> Y }",
+  "pattern { e: X -[obj]-> Y; X -> Y }",
+  "pattern { X -> Y; e: X -[obj]-> Y }",
+  "pattern { * -[root]-> X; * -> X }",
+  "pattern { e: X -> Y; e: X -[obj]-> Y }",
+  "pattern { e: X -> Y; e: X -[obj]-> Z }",
+  "pattern { e: X -> Y } without { e: * -[obj]-> * }"
 ]
