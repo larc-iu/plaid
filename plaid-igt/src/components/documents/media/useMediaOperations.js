@@ -1144,10 +1144,12 @@ export const useMediaOperations = () => {
 
   // The recording's own clock, for a write that must not use a displayed
   // (throttled) time: the element is the truth, the state is a picture of it.
+  // While the element takes another source it is at 0, and the place kept is.
   const getCurrentTime = useCallback(() => {
-    const el = mediaElementRef.current;
-    return el && Number.isFinite(el.currentTime) ? el.currentTime : null;
-  }, []);
+    const swap = swapping();
+    const at = swap ? swap.time : mediaElementRef.current?.currentTime;
+    return Number.isFinite(at) ? at : null;
+  }, [swapping]);
 
   const handleDurationChange = useCallback((d) => {
     setDuration(d);
@@ -1344,20 +1346,37 @@ export const useMediaOperations = () => {
     return true;
   }, [swapping, togglePlayback]);
 
+  // Playback moves to `time`. An element that has not read its file takes no
+  // place (the load would put it back to 0), except one taking a new link for
+  // the recording it already played: the place is kept for it and set once it
+  // has loaded, so a click made in that moment is not lost. False when nothing
+  // moved.
+  const moveTo = useCallback(
+    (time) => {
+      const el = playableElement();
+      if (el) el.currentTime = time;
+      else if (relinkRef.current.resume) relinkRef.current.resume.time = time;
+      else return false;
+      setCurrentTime(time);
+      return true;
+    },
+    [playableElement, setCurrentTime],
+  );
+
   // Move playback by `delta` seconds, keeping it in the recording. Any range
   // being played is dropped: after a seek the user is listening freely.
   const seekBy = useCallback(
     (delta) => {
       const el = playableElement();
-      if (!el) return;
-      const max = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration;
-      const at = Math.max(0, Math.min(max || 0, el.currentTime + delta));
-      el.currentTime = at;
-      setCurrentTime(at);
+      const from = el ? el.currentTime : swapping()?.time;
+      if (!Number.isFinite(from)) return;
+      const max = Number.isFinite(el?.duration) && el.duration > 0 ? el.duration : duration;
+      const at = Math.max(0, Math.min(max || 0, from + delta));
+      moveTo(at);
       setPlayingSelection(null);
       if (autoScrollToTimeRef.current) autoScrollToTimeRef.current(at);
     },
-    [duration, playableElement, setCurrentTime],
+    [duration, playableElement, swapping, moveTo],
   );
 
   const handlePlaybackRateChange = useCallback((rate) => {
@@ -2443,23 +2462,6 @@ export const useMediaOperations = () => {
       return handleMergeSegment(before);
     },
     [doc, proposals, handleMergeSegment],
-  );
-
-  // Playback moves to `time`. An element that has not read its file takes no
-  // place (the load would put it back to 0), except one taking a new link for
-  // the recording it already played: the place is kept for it and set once it
-  // has loaded, so a click made in that moment is not lost. False when nothing
-  // moved.
-  const moveTo = useCallback(
-    (time) => {
-      const el = playableElement();
-      if (el) el.currentTime = time;
-      else if (relinkRef.current.resume) relinkRef.current.resume.time = time;
-      else return false;
-      setCurrentTime(time);
-      return true;
-    },
-    [playableElement, setCurrentTime],
   );
 
   // The segment or proposal selected, as a transcript row, or null: the row

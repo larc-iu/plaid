@@ -748,6 +748,29 @@ describe('useMediaOperations: playing from the whole file', () => {
     await h.unmount();
   });
 
+  // The New segment row's Shift+Space goes to the row's start this way, and
+  // Shift+Left and Shift+Right move playback this way.
+  it('moves playback from the place kept while the element takes the file', async () => {
+    const h = await mountMedia();
+    const el = element({ currentTime: 6 });
+    await loadRecording(h, el);
+    await h.step(() => h.api.handleDurationChange(300));
+    await h.step(async () => {
+      fetches[0].resolve(recording('a'));
+      await settle();
+    });
+    el.currentTime = 0;
+    expect(h.api.getCurrentTime()).toBe(6);
+    await h.step(() => h.api.seekBy(3));
+    expect(h.api.getCurrentTime()).toBe(9);
+    expect(h.api.clock.get()).toBe(9);
+    await h.step(() => h.api.togglePlayback());
+    await h.step(() => h.api.handleMediaLoaded(h.api.authenticatedMediaUrl));
+    expect(el.currentTime).toBe(9);
+    expect(el.play).toHaveBeenCalledTimes(1);
+    await h.unmount();
+  });
+
   it('leaves an element played again before its pause was told to its next pause', async () => {
     const h = await mountMedia();
     const el = element({ paused: false });
