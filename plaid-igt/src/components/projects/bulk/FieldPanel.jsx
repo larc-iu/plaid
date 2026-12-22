@@ -31,6 +31,7 @@ import {
   ApplyBar,
   ChangeGrid,
   MatchGroups,
+  PreviewDropped,
   Progress,
   SelectionSummary,
   SubstitutionFields,
@@ -335,7 +336,12 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-4 rounded-lg border bg-card p-4">
-        <SimpleForm form={form} onSubmit={write} submitLabel={t('Write pattern')} />
+        <SimpleForm
+          form={form}
+          onSubmit={write}
+          submitLabel={t('Write pattern')}
+          placeholder={t('Text to find')}
+        />
         <PatternBox
           value={pattern}
           onChange={editPattern}
@@ -434,13 +440,14 @@ export const FieldPanel = ({ project, projectId, client, layerInfo }) => {
             {t('Check your regex: {error}', { error: change.error })}
           </p>
         )}
-        <div className="flex items-center">
+        <div className="flex items-center gap-3">
+          {r.dropped && !r.busy && <PreviewDropped />}
           <Button className="ml-auto" onClick={preview} disabled={!ready}>
             {r.previewing ? t('Searching…') : t('Preview')}
           </Button>
         </div>
       </div>
-      <Progress text={r.progress} startedAt={r.startedAt} dropped={r.dropped} />
+      <Progress text={r.progress} startedAt={r.startedAt} />
       {plan && (
         <>
           <ApplyBar

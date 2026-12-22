@@ -144,6 +144,40 @@ describe('the simple form', () => {
     expect(box(view).value).toBe('m[]');
     await view.unmount();
   });
+
+  it('offers no other view of a pattern typed in the box, and shows the one it has', async () => {
+    const view = await mount();
+    const state = () =>
+      [/^Hits$/, /^Frequencies$/].map((name) => {
+        const b = button(view, name);
+        return [b.disabled, b.getAttribute('aria-pressed')];
+      });
+    await type(view, box(view), 'm[]');
+    await enter(view, box(view), { ctrlKey: true });
+    expect(state()).toEqual([
+      [true, 'true'],
+      [true, 'false'],
+    ]);
+    runPattern.mockResolvedValue(values([counted(2, 'x')]));
+    await type(view, box(view), 'm[]@a count by a.form');
+    await enter(view, box(view), { ctrlKey: true });
+    expect(state()).toEqual([
+      [true, 'false'],
+      [true, 'true'],
+    ]);
+    // A text in the form is the next search, in either view.
+    await type(view, field(view), 'ka');
+    expect(state().map(([disabled]) => disabled)).toEqual([false, false]);
+    await view.step(() => button(view, /^Frequencies$/).click());
+    await enter(view, field(view));
+    expect(lastRun()).toBe('w[form=/ka/i]@a count by a.form');
+    // The box edited beside a form with a text, and the form's search again.
+    await type(view, box(view), 'm[]');
+    expect(state().map(([disabled]) => disabled)).toEqual([true, true]);
+    await enter(view, field(view));
+    expect(state().map(([disabled]) => disabled)).toEqual([false, false]);
+    await view.unmount();
+  });
 });
 
 // A hit opened and Back again: a new page of the same address.

@@ -91,7 +91,10 @@ const button = (page, name) => page.getByRole('button', { name, exact: true });
 // Hidden ones too: an open dropdown hides the rest of the page from roles for a
 // moment, and a preview still there must not pass for one that is gone.
 const applyButton = (page) => page.getByRole('button', { name: /^Apply/, includeHidden: true });
-const said = (page) => page.getByText('The form changed after the preview. Preview again.');
+const said = (page) =>
+  page.getByText(
+    /^(The form changed after the preview\. Preview again|The word form changed\. Find occurrences again)\.$/,
+  );
 const open = (page, op) => page.goto(`/#/projects/${projectId}?tab=bulk&op=${op}`);
 const choose = async (page, select, option) => {
   await select.click();

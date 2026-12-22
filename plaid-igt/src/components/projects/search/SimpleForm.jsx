@@ -16,8 +16,16 @@ import { MATCH_TYPES } from './searchQueries.js';
 
 /** The form that writes a pattern, for the Search tab and Bulk Edit. `form` is
  * useSimpleForm's, `onSubmit` runs on Enter and on the button, which reads
- * `submitLabel`. `children` stand before the button. */
-export const SimpleForm = ({ form, onSubmit, submitLabel, disabled = false, children }) => {
+ * `submitLabel`. `placeholder` is the empty box's, and `children` stand before
+ * the button. */
+export const SimpleForm = ({
+  form,
+  onSubmit,
+  submitLabel,
+  placeholder,
+  disabled = false,
+  children,
+}) => {
   const { domains, text, filled, matchType, domain } = form;
   const grouped = useMemo(() => {
     const word = domains.filter((d) => d.kind === 'token' || d.kind === 'morpheme');
@@ -33,7 +41,7 @@ export const SimpleForm = ({ form, onSubmit, submitLabel, disabled = false, chil
     <div className="flex flex-wrap items-end gap-2">
       <SearchInput
         className="min-w-64 flex-1"
-        placeholder={t('Search this project…')}
+        placeholder={placeholder}
         // A pattern is a format and reads one way. A plain search is
         // whatever was typed into it.
         dir={matchType === 'regex' ? 'ltr' : 'auto'}

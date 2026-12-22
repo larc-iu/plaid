@@ -308,10 +308,19 @@ export const SubstitutionFields = ({
   </div>
 );
 
+// An edit of the form took the preview off the screen. `children` say so where
+// the preview's button is not named Preview.
+export const PreviewDropped = ({ children }) => (
+  <p className="text-sm text-muted-foreground">
+    {children ?? t('The form changed after the preview. Preview again.')}
+  </p>
+);
+
 // The run's line: what it is doing, a clock that ticks whether or not
 // anything is said, and the retrying text while the browser has no network
-// (the client sends a write again until it is answered).
-export const Progress = ({ text, startedAt, dropped = false }) => {
+// (the client sends a write again until it is answered). `dropped` puts
+// PreviewDropped in its place between runs, with `droppedText` if given.
+export const Progress = ({ text, startedAt, dropped = false, droppedText }) => {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!startedAt) return undefined;
@@ -320,12 +329,7 @@ export const Progress = ({ text, startedAt, dropped = false }) => {
     return () => clearInterval(id);
   }, [startedAt]);
   const online = useSyncExternalStore(onOnlineChange, isOnline);
-  if (!text)
-    return dropped ? (
-      <p className="text-sm text-muted-foreground">
-        {t('The form changed after the preview. Preview again.')}
-      </p>
-    ) : null;
+  if (!text) return dropped ? <PreviewDropped>{droppedText}</PreviewDropped> : null;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <Loading label={text} className="p-0" />

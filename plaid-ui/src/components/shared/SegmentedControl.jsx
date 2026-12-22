@@ -11,14 +11,23 @@ import { cn } from '../../lib/utils.js';
  * - `value`, `onChange(value)`: the chosen option.
  * - `options`: `[{ value, label, count }]`, `count` drawn muted after the
  *   label when given.
+ * - `disabled`: no option can be chosen.
  * - `className`: merged over the track's own.
  */
-export const SegmentedControl = ({ label, value, onChange, options, className }) => (
+export const SegmentedControl = ({
+  label,
+  value,
+  onChange,
+  options,
+  disabled = false,
+  className,
+}) => (
   <div
     role="group"
     aria-label={label}
     className={cn(
       'inline-flex max-w-full items-center gap-0.5 rounded-md bg-muted p-0.5',
+      disabled && 'opacity-50',
       className,
     )}
   >
@@ -29,12 +38,13 @@ export const SegmentedControl = ({ label, value, onChange, options, className })
           key={o.value}
           type="button"
           aria-pressed={on}
+          disabled={disabled}
           onClick={() => onChange(o.value)}
           className={cn(
             'inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-sm px-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             on
               ? 'bg-background text-foreground shadow-sm'
-              : 'text-muted-foreground hover:text-foreground',
+              : 'text-muted-foreground enabled:hover:text-foreground',
           )}
         >
           {o.label}

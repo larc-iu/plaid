@@ -68,7 +68,7 @@ test('the simple form writes the pattern and the change, and Search hands its pa
   page,
 }) => {
   await open(page);
-  await page.getByPlaceholder('Search this project…').fill('perf');
+  await page.getByPlaceholder('Text to find').fill('perf');
   await page.getByRole('combobox').nth(1).click();
   await page.getByRole('option', { name: 'Gloss (morpheme)', exact: true }).click();
   await button(page, 'Write pattern').click();
@@ -102,7 +102,7 @@ test('the simple form writes the pattern and the change, and Search hands its pa
 test('a space in a value is found by the simple form and replaced', async ({ page }) => {
   await client.spans.update(await small.spanOn('gloss', small.morphemes[4]), 'go away');
   await open(page);
-  await page.getByPlaceholder('Search this project…').fill(' ');
+  await page.getByPlaceholder('Text to find').fill(' ');
   await page.getByRole('combobox').nth(1).click();
   await page.getByRole('option', { name: 'Gloss (morpheme)', exact: true }).click();
   await button(page, 'Write pattern').click();
@@ -261,7 +261,7 @@ for (const [what, edit, changes, done, read] of [
     await expect(ticks(page)).toHaveCount(0);
     await expect(
       page.getByText('The form changed after the preview. Preview again.'),
-    ).toBeVisible();
+    ).toBeInViewport();
     const before = await small.read('gloss');
     await button(page, 'Preview').click();
     await apply(page, changes);
@@ -273,6 +273,27 @@ for (const [what, edit, changes, done, read] of [
         after.filter((v) => v === value),
         value,
       ).toHaveLength(n);
+  });
+
+for (const [what, pattern, skipped] of [
+  ['a value', 'w[Doomed="y"]', 'Skipped 1 value changed since the preview.'],
+  ['a new value', 'w[!Doomed]', 'Skipped 7 values changed since the preview.'],
+])
+  test(`${what} of a field deleted under a preview is skipped, and counted`, async ({ page }) => {
+    const { wordLayerId } = resolveLayers(await client.projects.get(small.projectId));
+    const { id } = await client.spanLayers.create(wordLayerId, 'Doomed');
+    await client.spanLayers.setConfig(id, 'igt', 'scope', 'Word');
+    await client.spans.create(id, [small.words[0].id], 'y');
+    await open(page, pattern);
+    await pick(page, 'Field', 'Doomed (word)');
+    await button(page, 'Set the whole value').click();
+    await page.getByLabel('New value').fill('x');
+    await button(page, 'Preview').click();
+    await expect(page.getByRole('button', { name: /^Apply/ })).toBeVisible();
+    await client.spanLayers.delete(id);
+    await page.getByRole('button', { name: /^Apply/ }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(page.getByText(skipped)).toBeVisible();
   });
 
 test('a reader has no Bulk Edit, by the tabs or by address', async ({ page }) => {

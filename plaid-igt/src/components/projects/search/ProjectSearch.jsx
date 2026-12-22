@@ -78,6 +78,13 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
   const written = (v = view) => form.written(v === 'values');
 
   const [pattern, setPattern] = useState(inUrl);
+  // The pattern the form stood for when the box was last edited.
+  const [formThen, setFormThen] = useState(null);
+  // The box holds a pattern the form did not write, and the form is empty or
+  // untouched since. The views are the form's, so neither can be chosen, and
+  // the control says which one the results are.
+  const ownPattern =
+    !!pattern.trim() && pattern !== written() && (!form.filled || form.written() === formThen);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
@@ -94,6 +101,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
     latest.current += 1;
     const mine = latest.current;
     setPattern(source);
+    if (formText) setFormThen(null);
     setError(null);
     setBusy(true);
     // Replacing rather than pushing: a search is where you already are, not
@@ -140,6 +148,7 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
 
   const edit = (value) => {
     setPattern(value);
+    setFormThen(form.written());
     setError(null);
   };
 
@@ -222,12 +231,14 @@ export const ProjectSearch = ({ project, projectId, client, canManage = false })
           form={form}
           onSubmit={() => run(written(), form.text)}
           submitLabel={busy ? t('Searching…') : t('Search')}
+          placeholder={t('Search this project…')}
           disabled={busy}
         >
           <SegmentedControl
             label={tc('noun', 'View')}
-            value={view}
+            value={ownPattern ? result?.mode : view}
             onChange={switchView}
+            disabled={ownPattern}
             options={[
               { value: 'hits', label: t('Hits') },
               { value: 'values', label: t('Frequencies') },

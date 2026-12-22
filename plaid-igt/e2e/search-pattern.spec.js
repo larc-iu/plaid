@@ -167,8 +167,19 @@ test('the simple form writes its pattern into the box and runs it', async ({ pag
   await page.getByRole('button', { name: 'Frequencies', exact: true }).click();
   await expect(box(page)).toHaveValue(/count by a\.form$/);
   await expect(page.locator('table')).toBeVisible();
-  // A pattern changed by hand is left alone by the form's view switch.
+  // A pattern changed by hand is not the form's, whose views are not offered
+  // for it. Search in the form offers them again.
+  const hits = page.getByRole('button', { name: 'Hits', exact: true });
+  const frequencies = page.getByRole('button', { name: 'Frequencies', exact: true });
   await box(page).fill('w[form="ba"]');
-  await page.getByRole('button', { name: 'Hits', exact: true }).click();
+  await expect(hits).toBeDisabled();
+  await expect(frequencies).toBeDisabled();
+  await box(page).press('Control+Enter');
+  await expect(page.locator('table')).toHaveCount(0);
+  await expect(hits).toHaveAttribute('aria-pressed', 'true');
   await expect(box(page)).toHaveValue('w[form="ba"]');
+  await text.press('Enter');
+  await expect(page.locator('table')).toBeVisible();
+  await hits.click();
+  await expect(box(page)).toHaveValue('w[form=/ka/i]');
 });
