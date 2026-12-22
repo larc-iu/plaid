@@ -15,7 +15,7 @@
 //   Cond    { kind: 'and'|'or', args: Cond[] } | { kind: 'not', arg: Cond }
 //           { kind: 'test', field, op: '='|'!=', value: Value }
 //           { kind: 'filled', field }
-//           { kind: 'prov', field, state }
+//           { kind: 'origin', field, state }
 //   Field   { name, quoted, at }
 //   Value   { text } | { regex, ignoreCase }
 //   Where   { kind: 'doc', field: Field|null, op, value }
@@ -26,6 +26,7 @@
 // Definitions (`let`) are gone from the tree: a value named by one is that
 // value where it is used.
 
+import { PROV } from '../../../plaid-convert/src/client/provenance.js';
 import { t } from '../../../plaid-ui/src/lib/i18n.js';
 import { regexError } from './values.js';
 import { code, errorAt, oneOf } from './errors.js';
@@ -432,8 +433,8 @@ export function parse(src) {
     const f = field();
     if (at('.')) {
       next();
-      if (!word('prov'))
-        fail(t('Expected {token} but found {found}', { token: code('prov'), found: found() }));
+      if (!word(PROV.key))
+        fail(t('Expected {token} but found {found}', { token: code(PROV.key), found: found() }));
       next();
       if (!at('='))
         fail(
@@ -451,7 +452,7 @@ export function parse(src) {
             found: found(),
           }),
         );
-      return { kind: 'prov', field: f, state: next().value, at: f.at };
+      return { kind: 'origin', field: f, state: next().value, at: f.at };
     }
     if (at('=') || at('!='))
       return { kind: 'test', field: f, op: next().type, value: value(), at: f.at };

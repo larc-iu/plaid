@@ -183,12 +183,12 @@ export function compileSearch(src, target, { limits } = {}) {
     const differs = c.kind === 'test' && c.op === '!=';
     if (f.kind === 'span') {
       const { s, clauses } = spanOn(v, f.id, { value: differs ? FILLED : spec });
-      if (c.kind === 'prov')
+      if (c.kind === 'origin')
         return [provClauses(c.state, clauses, (metadata) => ['span', s, { metadata }])];
       return [differs ? [...clauses, not(['span', s, { value: spec }])] : clauses];
     }
     if (f.kind === 'entry') {
-      if (c.kind === 'prov') {
+      if (c.kind === 'origin') {
         const l = fresh('l');
         const e = fresh('e');
         const base = [
@@ -212,12 +212,12 @@ export function compileSearch(src, target, { limits } = {}) {
     const onToken = (metadata) => ['token', v, { metadata }];
     if (unit === 'w') {
       const isWord = wordsOnly(target.wordValue ?? FILLED, v);
-      if (c.kind === 'prov') return [provClauses(c.state, isWord, onToken)];
+      if (c.kind === 'origin') return [provClauses(c.state, isWord, onToken)];
       if (c.kind === 'filled') return [isWord];
       const matches = ['token', v, { value: spec }];
       return [differs ? [...isWord, not(matches)] : [matches, ...wordsOnly(target.wordValue, v)]];
     }
-    if (c.kind === 'prov')
+    if (c.kind === 'origin')
       return [
         provClauses(c.state, [hasForm(v, FILLED)], onToken),
         provClauses(c.state, formless(v, FILLED), onToken),
