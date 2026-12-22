@@ -180,12 +180,60 @@ describe('the form of several rows', () => {
     expect(document.activeElement).toBe(texts(view)[1]);
     await enter(view, field(view));
     expect(runPattern).not.toHaveBeenCalled();
-    expect(button(view, /^Search$/).disabled).toBe(true);
+    // The box still without a text is marked and has the keyboard, until it has.
+    const missing = () => texts(view).map((i) => i.getAttribute('aria-invalid'));
+    expect(missing()).toEqual([null, 'true']);
+    expect(document.activeElement).toBe(texts(view)[1]);
+    field(view).focus();
+    await view.step(() => button(view, /^Search$/).click());
+    expect(document.activeElement).toBe(texts(view)[1]);
+    expect(runPattern).not.toHaveBeenCalled();
     await type(view, texts(view)[1], 'ba');
+    expect(missing()).toEqual([null, null]);
     await enter(view, texts(view)[1]);
     expect(lastRun()).toBe('w[form=/ka/i] w[form=/ba/i]');
     await advanced(view);
     expect(box(view).value).toBe('w[form=/ka/i] w[form=/ba/i]');
+    await view.unmount();
+  });
+
+  it('opens one row from its text alone', async () => {
+    const view = await mount(
+      `/?${new URLSearchParams([
+        ['q', 'm[`Gloss (en)`="NEG"]'],
+        ['text', 'NEG'],
+      ])}`,
+    );
+    await settle(view);
+    expect(texts(view).map((i) => i.value)).toEqual(['NEG']);
+    expect(view.container.textContent).toContain('Gloss (en) (morpheme)');
+    await view.unmount();
+  });
+
+  // The second row held the third to words. The first is of morphemes.
+  it('outlines a menu that a deletion changed, until the next change', async () => {
+    const at = (rows) =>
+      `/?${new URLSearchParams([['q', 's{ m[`Gloss (en)`="a"], w[form="b"] w[form="c"] }'], ...rows])}`;
+    const view = await mount(
+      at([
+        ...['a', 'b', 'c'].flatMap((x) => [
+          ['text', x],
+          ['match', 'exact'],
+          ['in', x === 'a' ? 'span:gloss' : 'words'],
+        ]),
+        ['join', 'with'],
+        ['join', 'next'],
+      ]),
+    );
+    await settle(view);
+    const outlined = () => view.container.querySelectorAll('[data-reset]').length;
+    expect(texts(view)).toHaveLength(3);
+    expect(outlined()).toBe(0);
+    await view.step(() => removes(view)[1].click());
+    expect(view.container.textContent).toContain('in the same sentence');
+    expect(outlined()).toBe(1);
+    await type(view, field(view), 'x');
+    expect(outlined()).toBe(0);
     await view.unmount();
   });
 

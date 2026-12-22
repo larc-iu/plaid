@@ -7,13 +7,7 @@ import { ListHint } from '@ui/components/shared/list-search';
 import { DataTable } from '@ui/components/shared/data-table';
 import { notifyError, humanizeError } from '@/utils/feedback';
 import { getIgtLayerInfo } from '@/domain/layerInfo';
-import {
-  SearchPatternError,
-  countedPlaces,
-  formElements,
-  formOf,
-  refinePattern,
-} from '@/search/index.js';
+import { SearchPatternError, countedPlaces, formElements, refinePattern } from '@/search/index.js';
 import { searchDomains } from './searchQueries.js';
 import { TooManyHitsError, downloadPattern, runPattern } from './patternRunner.js';
 import { CSV_ROW_CAP, countCsv, toSpreadsheetCsv } from './hitsCsv.js';
@@ -30,7 +24,7 @@ import { hitsLine, valuesLine } from './searchTotals.js';
 import { PatternBox, PatternError } from './PatternBox.jsx';
 import { PatternHelp } from './PatternHelp.jsx';
 import { SearchForm } from './SearchForm.jsx';
-import { keptRows, putRows, rowsIn, rowsOf, useSearchForm } from './useSearchForm.js';
+import { formFrom, keptRows, putRows, rowsIn, useSearchForm } from './useSearchForm.js';
 import { SaveSearch } from './SaveSearch.jsx';
 import { SavedSearchList } from './SavedSearchList.jsx';
 import { useSavedSearches } from './useSavedSearches.js';
@@ -76,6 +70,18 @@ const DownloadButton = ({ busyText, refusal, onClick }) => (
   </span>
 );
 
+// Whether nothing of a text can be seen.
+const isBlank = (text) => /^[\p{C}\p{Z}\p{M}]+$/u.test(text);
+
+/** A text that cannot be seen, by its characters: U+200D. */
+const CodePoints = ({ text }) => (
+  <span className="font-mono text-xs text-muted-foreground">
+    {[...text]
+      .map((c) => `U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`)
+      .join(' ')}
+  </span>
+);
+
 // A value of a count table, a button that narrows the search to its row. No
 // pattern asks for an empty value, so a row with one has none.
 const CountedValue = ({ value, onNarrow }) =>
@@ -86,7 +92,7 @@ const CountedValue = ({ value, onNarrow }) =>
       title={t('Narrow the search to this value')}
       onClick={onNarrow}
     >
-      <bdi>{value}</bdi>
+      {isBlank(value) ? <CodePoints text={value} /> : <bdi>{value}</bdi>}
     </button>
   ) : (
     <bdi>{value}</bdi>
@@ -106,7 +112,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
   // The form writes a pattern into the box and runs it, so there is one
   // search. The rows that wrote one are in the URL too, and open in the form.
   // Any other pattern opens with the form empty.
-  const [opened] = useState(() => formOf(inUrl, rowsIn(params, domains)));
+  const [opened] = useState(() => formFrom(inUrl, rowsIn(params), domains));
   const form = useSearchForm(domains, opened?.rows);
   const [view, setView] = useState(opened?.values ? 'values' : 'hits');
   const written = (v = view) => form.written(v === 'values');
@@ -125,6 +131,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
   const [result, setResult] = useState(null);
   // What a download running says it is doing, else null.
   const [downloading, setDownloading] = useState(null);
+  const card = useRef(null);
   const ran = useRef('');
   // The form's rows when the form wrote the pattern that ran.
   const ranRows = useRef(null);
@@ -183,9 +190,10 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     }
   };
 
-  // Open a pattern from elsewhere, in the form when it wrote it from `rows`.
+  // Open a pattern from elsewhere, in the form when it wrote it from `rows`
+  // (keptRows).
   const show = (source, rows) => {
-    const arrived = formOf(source, rows);
+    const arrived = formFrom(source, rows, domains);
     form.show(arrived?.rows);
     setOwnArrived(!arrived);
     if (arrived) setView(arrived.values ? 'values' : 'hits');
@@ -198,15 +206,17 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
   const arrival = useNavigationType();
   useEffect(() => {
     if (!inUrl || inUrl === ran.current || (ran.current && arrival === 'REPLACE')) return;
-    show(inUrl, rowsIn(params, domains));
+    show(inUrl, rowsIn(params));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inUrl]);
 
   const { saved, retryLoad } = useSavedSearches(client, userId, projectId);
-  const savedTo = ({ pattern: q, rows }) => {
+  // One saved from the form of a single row may have its text alone.
+  const keptOf = ({ rows, text }) => rows ?? (text ? [{ text }] : null);
+  const savedTo = (search) => {
     const next = new URLSearchParams(params);
-    next.set('q', q);
-    putRows(next, rows);
+    next.set('q', search.pattern);
+    putRows(next, keptOf(search));
     return { search: `?${next}` };
   };
   // On the line that counts the results, whichever kind they are.
@@ -335,7 +345,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
     });
 
   return (
-    <div className="overflow-hidden rounded-lg border bg-card" data-search-card>
+    <div className="overflow-hidden rounded-lg border bg-card" data-search-card ref={card}>
       <div className="flex flex-col gap-3 p-4">
         <PatternHelp
           layerInfo={layerInfo}
@@ -350,9 +360,13 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
                 hrefOf={savedTo}
                 onOpen={(search) => {
                   close();
-                  show(search.pattern, rowsOf(search.rows, domains));
+                  show(search.pattern, keptOf(search));
                 }}
                 onRetryLoad={retryLoad}
+                onEmpty={() => {
+                  close();
+                  card.current?.querySelector('input, textarea')?.focus();
+                }}
               />
             ))
           }

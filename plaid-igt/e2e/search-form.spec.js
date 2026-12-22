@@ -120,7 +120,6 @@ test('two rows, their values from the list', async ({ page }) => {
   await expect(join(row(page, 2))).toHaveText('directly followed by');
   // The new row looks in the same place.
   await expect(place(row(page, 2))).toHaveText('Gloss (morpheme)');
-  await expect(button(page, 'Search')).toBeDisabled();
   await pick(page, texts(page).nth(1), 'o', 'dog');
   await choose(page, join(row(page, 2)), 'later in the same sentence');
   await button(page, 'Search').click();
@@ -267,6 +266,31 @@ test('the matched words of a sentence are marked', async ({ page }) => {
   await page.keyboard.press('Control+Enter');
   await answered(page);
   expect((await marked()).every((n) => n > 0)).toBe(true);
+});
+
+// The list of values covers none of the controls after the box.
+test('the values listed at 1024 px', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await choose(page, place(card(page)), 'Gloss (morpheme)');
+  await texts(page).first().pressSequentially('o');
+  await expect(options(page).first()).toBeVisible();
+  const list = await page.locator('[data-completion]').boundingBox();
+  for (const name of ['Add row', 'Hits', 'Frequencies', 'Search']) {
+    const b = await button(page, name).boundingBox();
+    const apart =
+      b.x >= list.x + list.width ||
+      b.x + b.width <= list.x ||
+      b.y >= list.y + list.height ||
+      b.y + b.height <= list.y;
+    expect(apart, name).toBe(true);
+  }
+  await shot(page, '14-values-1024');
+  await page.keyboard.press('Escape');
+  await button(page, 'Add row').click();
+  await button(page, 'Search').click();
+  await expect(texts(page).nth(1)).toBeFocused();
+  await expect(texts(page).nth(1)).toHaveAttribute('aria-invalid', 'true');
+  await shot(page, '15-empty-row');
 });
 
 test('a value read right to left, and a narrow window', async ({ page }) => {

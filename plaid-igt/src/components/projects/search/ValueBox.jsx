@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { SearchInput } from '@ui/components/shared/list-search';
+import { cn } from '@ui/lib/utils.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { keys } from '@/lib/keymap.js';
 import { placeFields } from '@/search/index.js';
@@ -13,8 +14,9 @@ const placeOf = (box) => box.getBoundingClientRect();
  * under it as the person types, or with ↓, and none is chosen until an arrow
  * chooses one, so Enter searches for the text as typed. `values` is
  * useFieldValues's. A regular expression is no value, so nothing is listed.
+ * `boxRef` takes the box, and `missing` marks it as one that needs a text.
  */
-export const ValueBox = ({ row, onChange, onSubmit, values, ...props }) => {
+export const ValueBox = ({ row, onChange, onSubmit, values, boxRef, missing, ...props }) => {
   const box = useRef(null);
   const [listing, setListing] = useState(false);
   const accepting = useRef(false);
@@ -48,7 +50,12 @@ export const ValueBox = ({ row, onChange, onSubmit, values, ...props }) => {
   return (
     <>
       <SearchInput
-        ref={box}
+        ref={(el) => {
+          box.current = el;
+          boxRef?.(el);
+        }}
+        aria-invalid={missing || undefined}
+        inputClassName={cn(missing && 'border-destructive ring-1 ring-destructive')}
         // A pattern is a format and reads one way. A plain search is
         // whatever was typed into it.
         dir={regex ? 'ltr' : 'auto'}
@@ -73,7 +80,14 @@ export const ValueBox = ({ row, onChange, onSubmit, values, ...props }) => {
         {...boxProps}
         {...props}
       />
-      <CompletionList list={list} box={box} placeOf={placeOf} onAccept={accept} onClose={close} />
+      <CompletionList
+        list={list}
+        box={box}
+        placeOf={placeOf}
+        onAccept={accept}
+        onClose={close}
+        fitBox
+      />
     </>
   );
 };
