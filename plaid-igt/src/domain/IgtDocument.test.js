@@ -4,6 +4,7 @@ import { IgtDocument } from './IgtDocument.js';
 import { buildRawDoc, makeFakeClient, resetIds } from './test-helpers.js';
 import { clearSentencesFits, TOO_MANY_SENTENCES } from './mutations/sentences.js';
 import { extractAnalysis, analysisSignature } from './analysisMemory.js';
+import discardCases from '../../../plaid-agent/tests/discard_analysis_cases.json';
 
 // Accept suggestions with link suggestions alone (mutations/analysisCopy.js):
 // the number of links written, or false.
@@ -2941,6 +2942,52 @@ describe('discardWordAnalysis', () => {
     expect(shown[1].annotations.Gloss.value).toBe('PL');
     // Nothing is left for a second press.
     expect(doc.canDiscardWord('w-1')).toBe(false);
+  });
+
+  // One table for both sides: plaid-agent's test_tools.py runs the assistant's
+  // discard_analysis on the same cases. Morphemes count from 1.
+  it.each(discardCases)('does what the assistant does: $name', async (c) => {
+    const made = { machine, person: {}, confirmed: { ...machine, provConfirmed: true } };
+    const raw = buildRawDoc({
+      words: [{ id: 'w-1', begin: 0, end: 4 }],
+      morphemes: c.morphemes.map((m, i) => ({
+        id: `m-${i + 1}`,
+        begin: 0,
+        end: 4,
+        precedence: i + 1,
+        metadata: { form: `f${i + 1}`, ...made[m.made] },
+      })),
+      body: 'dogs',
+    });
+    const on = (key, build) =>
+      c.morphemes.flatMap((m, i) => (m[key] ? [build(i + 1, { ...made[m[key]] })] : []));
+    raw.textLayers[0].tokenLayers[2].spanLayers[0].spans = on('gloss', (n, metadata) => ({
+      id: `g-${n}`,
+      tokens: [`m-${n}`],
+      value: 'X',
+      metadata,
+    }));
+    const item = { id: 'i-1', form: 'x' };
+    const vocabLinks = on('link', (n, metadata) => ({
+      id: `l-${n}`,
+      tokens: [`m-${n}`],
+      vocabItem: item,
+      metadata,
+    }));
+    const doc = makeDoc({ raw, vocabularies: { v1: { id: 'v1', items: [item], vocabLinks } } });
+    const { deleted, reset, renumbered } = c;
+    const some = Object.values(deleted).some((ids) => ids.length) || !!reset;
+    expect(doc.canDiscardWord('w-1')).toBe(some);
+    expect(await doc.discardWordAnalysis('w-1')).toBe(true);
+    const args = (kind) => doc.client.calls.filter((x) => x.kind === kind).map((x) => x.args);
+    const ids = (kind) => args(kind).map((a) => a[0]);
+    expect(ids('tokens.delete')).toEqual(deleted.morphemes.map((n) => `m-${n}`));
+    expect(ids('spans.delete')).toEqual(deleted.glosses.map((n) => `g-${n}`));
+    expect(ids('vocabLinks.delete')).toEqual(deleted.links.map((n) => `l-${n}`));
+    expect(ids('tokens.patchMetadata')).toEqual(reset ? [`m-${reset}`] : []);
+    expect(args('tokens.update').map((a) => [a[0], a[3]])).toEqual(
+      renumbered.map(([n, precedence]) => [`m-${n}`, precedence]),
+    );
   });
 
   it('is a no-op when nothing on the word is machine-unverified', async () => {

@@ -439,7 +439,7 @@ PLAN: mark annotations awaiting review as verified, after checking them: machine
 
 ### discard_analysis
 
-PLAN: delete the unverified machine-made analysis of words (their machine links, values, and morphemes); human-made, contributed, and verified pieces stay. refs: words or sentences.
+PLAN: delete the unverified machine-made analysis of words (their machine links, values, and morphemes); human-made, contributed, and verified pieces stay, with the morpheme they are on. refs: words or sentences.
 
 - `document` (string, required): Document id or exact name (see project_overview).
 - `refs` (array of string, required): Positional references, e.g. ["s3.w2", "s3.w4"]. Words are sN.wN, morphemes sN.wN.mN, sentences sN.

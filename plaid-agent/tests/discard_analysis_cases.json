@@ -1,0 +1,103 @@
+[
+  {
+    "name": "all of it machine-made",
+    "morphemes": [
+      { "made": "machine", "gloss": "machine", "link": "machine" },
+      { "made": "machine", "gloss": "machine", "link": "machine" }
+    ],
+    "deleted": { "morphemes": [2], "glosses": [1], "links": [1] },
+    "reset": 1,
+    "renumbered": []
+  },
+  {
+    "name": "every morpheme machine-made with a gloss a person typed",
+    "morphemes": [
+      { "made": "machine", "gloss": "person", "link": null },
+      { "made": "machine", "gloss": "person", "link": null }
+    ],
+    "deleted": { "morphemes": [], "glosses": [], "links": [] },
+    "reset": null,
+    "renumbered": []
+  },
+  {
+    "name": "a person's gloss on the second",
+    "morphemes": [
+      { "made": "machine", "gloss": "machine", "link": null },
+      { "made": "machine", "gloss": "person", "link": "machine" }
+    ],
+    "deleted": { "morphemes": [], "glosses": [1], "links": [2] },
+    "reset": null,
+    "renumbered": []
+  },
+  {
+    "name": "a confirmed gloss on the second",
+    "morphemes": [
+      { "made": "machine", "gloss": "machine", "link": null },
+      { "made": "machine", "gloss": "confirmed", "link": null }
+    ],
+    "deleted": { "morphemes": [], "glosses": [1], "links": [] },
+    "reset": null,
+    "renumbered": []
+  },
+  {
+    "name": "a person's link on the second",
+    "morphemes": [
+      { "made": "machine", "gloss": "machine", "link": "machine" },
+      { "made": "machine", "gloss": "machine", "link": "person" }
+    ],
+    "deleted": { "morphemes": [], "glosses": [1, 2], "links": [1] },
+    "reset": null,
+    "renumbered": []
+  },
+  {
+    "name": "a person's gloss on the third",
+    "morphemes": [
+      { "made": "machine", "gloss": "machine", "link": null },
+      { "made": "machine", "gloss": "machine", "link": null },
+      { "made": "machine", "gloss": "person", "link": null }
+    ],
+    "deleted": { "morphemes": [2], "glosses": [1], "links": [] },
+    "reset": null,
+    "renumbered": [[3, 2]]
+  },
+  {
+    "name": "a person's gloss on the first",
+    "morphemes": [
+      { "made": "machine", "gloss": "person", "link": null },
+      { "made": "machine", "gloss": "machine", "link": null }
+    ],
+    "deleted": { "morphemes": [2], "glosses": [], "links": [] },
+    "reset": 1,
+    "renumbered": []
+  },
+  {
+    "name": "a person's morpheme after a machine-made one",
+    "morphemes": [
+      { "made": "machine", "gloss": "machine", "link": null },
+      { "made": "person", "gloss": "person", "link": null }
+    ],
+    "deleted": { "morphemes": [], "glosses": [1], "links": [] },
+    "reset": 1,
+    "renumbered": []
+  },
+  {
+    "name": "machine glosses on morphemes a person made",
+    "morphemes": [
+      { "made": "person", "gloss": "machine", "link": null },
+      { "made": "person", "gloss": "machine", "link": null }
+    ],
+    "deleted": { "morphemes": [], "glosses": [1, 2], "links": [] },
+    "reset": null,
+    "renumbered": []
+  },
+  {
+    "name": "a person's work only",
+    "morphemes": [
+      { "made": "person", "gloss": "person", "link": "person" },
+      { "made": "person", "gloss": "confirmed", "link": null }
+    ],
+    "deleted": { "morphemes": [], "glosses": [], "links": [] },
+    "reset": null,
+    "renumbered": []
+  }
+]

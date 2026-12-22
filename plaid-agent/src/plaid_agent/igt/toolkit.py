@@ -335,7 +335,7 @@ TOOLS = [
                        'description': 'Several documents, by id or name; or ["all"].'}}, []),
     _fn('discard_analysis',
         'PLAN: delete the unverified machine-made analysis of words (their machine links, values, and morphemes); '
-        'human-made, contributed, and verified pieces stay. refs: words or sentences.',
+        'human-made, contributed, and verified pieces stay, with the morpheme they are on. refs: words or sentences.',
         {'document': _DOC, 'refs': _REFS}, ['document', 'refs']),
     _fn('make_sense_of',
         'PLAN: move an entry, with everything under it, to sit as a sense of another entry of the same lexicon.',
@@ -714,7 +714,8 @@ MORPHEMES_OFF_WORDING = {
                      "stored morpheme forms of those words (morpheme_forms=false to leave them).",
                      "keeping each word's glosses and links."),),
     'add_comment': (('a sentence, a word, a morpheme, or, with field', 'a sentence, a word, or, with field'),),
-    'discard_analysis': (('(their machine links, values, and morphemes)', '(their machine links and values)'),),
+    'discard_analysis': (('(their machine links, values, and morphemes)', '(their machine links and values)'),
+                         (' stay, with the morpheme they are on.', ' stay.')),
     'delete_entry': (('the words and morphemes stay, unlinked', 'the words stay, unlinked'),),
     'retype_sentence': (('keeps its analysis (gloss, morphemes, links)', 'keeps its analysis (glosses, links)'),),
     'guidelines': (('how this project glosses, segments and translates', 'how this project glosses and translates'),),
