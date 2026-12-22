@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import { Button } from '@ui/components/ui/button';
 import { CodeEditor } from '@ui/components/shared/CodeEditor.jsx';
 import { Notice } from '@ui/components/shared/Notice.jsx';
@@ -18,11 +18,45 @@ const EDITOR_STYLE = {
   minHeight: 60,
 };
 
+// Where the character at `offset` of the box is drawn. CodeEditor paints the
+// same text, glyph for glyph, in the <pre> before the textarea.
+const placeOf = (textarea, offset) => {
+  const painted = textarea.previousElementSibling;
+  const box = painted.getBoundingClientRect();
+  const { paddingLeft, paddingTop, lineHeight } = getComputedStyle(painted);
+  const [x, y, height] = [paddingLeft, paddingTop, lineHeight].map((v) => parseFloat(v) || 0);
+  const nodes = document.createTreeWalker(painted, NodeFilter.SHOW_TEXT);
+  let left = offset;
+  let node = nodes.nextNode();
+  while (node && left > node.length) {
+    left -= node.length;
+    node = nodes.nextNode();
+  }
+  if (node) {
+    const range = document.createRange();
+    range.setStart(node, left);
+    range.collapse(true);
+    const rect = range.getBoundingClientRect();
+    if (rect.height) return rect;
+    // An empty line has no place of its own. It is the one under the line
+    // break before it.
+    if (left > 0) {
+      range.setStart(node, left - 1);
+      range.setEnd(node, left);
+      return new DOMRect(box.left + x, range.getBoundingClientRect().top + height, 0, height);
+    }
+  }
+  // The start of the first line, which is empty.
+  return new DOMRect(box.left + x, box.top + y, 0, height);
+};
+
 /** The box a pattern is typed in, with its label and its completion from the
  * project. `onRun` is Ctrl/Cmd+Enter. */
 export const PatternField = ({ value, onChange, onRun, client, project, layerInfo }) => {
   const textarea = useRef(null);
   const completion = usePatternCompletion({ client, project, layerInfo, value, textarea });
+  const { start } = completion.list;
+  const placeOfStart = useCallback((box) => placeOf(box, start), [start]);
   return (
     <>
       <label htmlFor="search-pattern" className="text-sm font-medium">
@@ -57,7 +91,8 @@ export const PatternField = ({ value, onChange, onRun, client, project, layerInf
       </div>
       <CompletionList
         list={completion.list}
-        textarea={textarea}
+        box={textarea}
+        placeOf={placeOfStart}
         onAccept={completion.accept}
         onClose={completion.close}
       />

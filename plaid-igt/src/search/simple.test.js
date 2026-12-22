@@ -1,13 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { formOf, simplePattern } from './index.js';
+import conformance from './conformance.json';
+import {
+  compileSearch,
+  countedPlaces,
+  formOf,
+  formPattern,
+  inOneWord,
+  joinsFor,
+  settledJoins,
+  simplePattern,
+} from './index.js';
 
 const words = { kind: 'token' };
+const morphemes = { kind: 'morpheme' };
 const gloss = { kind: 'span', scope: 'morpheme', field: 'Gloss (en)' };
+const pos = { kind: 'span', scope: 'word', field: 'pos' };
+const translation = { kind: 'span', scope: 'sentence', field: 'translation' };
 const lexicon = { kind: 'lexicon', units: ['w', 'm'] };
-const write = (text, matchType, domain, values) =>
-  simplePattern({ text, matchType, domain, values });
+const row = (text, matchType, domain, join) => ({ text, matchType, domain, join });
+const write = (...args) => simplePattern(row(...args));
+const counts = (...rows) => formPattern(rows, { values: true });
 
-describe('the simple form', () => {
+describe('one row', () => {
   it('writes each way to match', () => {
     expect(write('a.b', 'contains', words)).toBe('w[form=/a\\.b/i]');
     expect(write('a "b"', 'exact', words)).toBe('w[form="a \\"b\\""]');
@@ -15,33 +29,170 @@ describe('the simple form', () => {
   });
 
   it('writes each place to look', () => {
-    expect(write('x', 'exact', { kind: 'morpheme' })).toBe('m[form="x"]');
+    expect(write('x', 'exact', morphemes)).toBe('m[form="x"]');
     expect(write('x', 'exact', gloss)).toBe('m[`Gloss (en)`="x"]');
-    expect(write('x', 'exact', { kind: 'span', scope: 'word', field: 'POS' })).toBe('w[POS="x"]');
-    expect(write('x', 'exact', { kind: 'span', scope: 'sentence', field: 'Translation' })).toBe(
-      's[Translation="x"]',
-    );
+    expect(write('x', 'exact', pos)).toBe('w[pos="x"]');
+    expect(write('x', 'exact', translation)).toBe('s[translation="x"]');
     expect(write('x', 'exact', lexicon)).toBe('( w[entry="x"] | m[entry="x"] )');
     expect(write('x', 'exact', { ...lexicon, units: ['w'] })).toBe('w[entry="x"]');
   });
 
   it('writes the frequencies', () => {
-    expect(write('x', 'exact', words, true)).toBe('w[form="x"]@a count by a.form');
-    expect(write('x', 'exact', gloss, true)).toBe('m[`Gloss (en)`="x"]@a count by a.`Gloss (en)`');
-    expect(write('x', 'exact', lexicon, true)).toBe(
+    expect(counts(row('x', 'exact', words))).toBe('w[form="x"]@a count by a.form');
+    expect(counts(row('x', 'exact', gloss))).toBe('m[`Gloss (en)`="x"]@a count by a.`Gloss (en)`');
+    expect(counts(row('x', 'exact', translation))).toBe(
+      's[translation="x"]@a count by a.translation',
+    );
+    expect(counts(row('x', 'exact', lexicon))).toBe(
       '( w[entry="x"]@a | m[entry="x"]@a ) count by a.entry',
     );
   });
+});
 
-  it('is known again by its text', () => {
-    const domains = [words, { kind: 'morpheme' }, gloss, lexicon];
-    for (const domain of domains)
-      for (const matchType of ['contains', 'exact', 'regex'])
-        for (const values of [false, true]) {
-          const form = { text: 'a.b', matchType, domain, values };
-          expect(formOf(simplePattern(form), 'a.b', domains)).toEqual(form);
-        }
-    expect(formOf('w[form="a.b"] count', 'a.b', domains)).toBeNull();
-    expect(formOf('w[form="a.b"]', 'a', domains)).toBeNull();
+// Texts that need escapes in a quoted text, and in a regex.
+const A = row('say "no"', 'exact', gloss);
+const b = (join, matchType = 'contains') => row('1/2.SG', matchType, morphemes, join);
+
+describe('rows', () => {
+  it.each([
+    ['next', 'm[`Gloss (en)`="say \\"no\\""] m[form=/1\\/2\\.SG/i]'],
+    ['word', 'w{ m[`Gloss (en)`="say \\"no\\""] .. m[form=/1\\/2\\.SG/i] }'],
+    ['later', 'm[`Gloss (en)`="say \\"no\\""] .. m[form=/1\\/2\\.SG/i]'],
+    ['with', 's{ m[`Gloss (en)`="say \\"no\\""], m[form=/1\\/2\\.SG/i] }'],
+    ['without', 's{ m[`Gloss (en)`="say \\"no\\""], !m[form=/1\\/2\\.SG/i] }'],
+  ])('are joined by %s', (join, pattern) => {
+    expect(formPattern([A, b(join)])).toBe(pattern);
   });
+
+  it.each([
+    ['contains', '/1\\/2\\.SG/i'],
+    ['exact', '"1/2.SG"'],
+    ['regex', '/1\\/2.SG/'],
+  ])('match by %s in every row', (matchType, value) => {
+    expect(formPattern([b(null, matchType), b('next', matchType)])).toBe(
+      `m[form=${value}] m[form=${value}]`,
+    );
+  });
+
+  const x = (join, domain = morphemes) => row('x', 'exact', domain, join);
+  it('go on from the row above', () => {
+    expect(formPattern([x(), x('word'), x('next')])).toBe(
+      'w{ m[form="x"] .. m[form="x"] m[form="x"] }',
+    );
+    expect(formPattern([x(), x('later'), x('next')])).toBe(
+      'm[form="x"] .. m[form="x"] m[form="x"]',
+    );
+    expect(formPattern([x(), x('next'), x('without'), x('next')])).toBe(
+      's{ m[form="x"] m[form="x"], !( m[form="x"] m[form="x"] ) }',
+    );
+    expect(formPattern([x(), x('without'), x('word'), x('with', words)])).toBe(
+      's{ m[form="x"], !w{ m[form="x"] .. m[form="x"] }, w[form="x"] }',
+    );
+  });
+
+  it('put a sentence field on the sentence itself', () => {
+    expect(formPattern([x(null, translation), x('without')])).toBe(
+      's[translation="x"]{ !m[form="x"] }',
+    );
+    expect(formPattern([x(), x('without', translation)])).toBe(
+      's[!(translation="x")]{ m[form="x"] }',
+    );
+    expect(formPattern([x(null, translation), row('y', 'exact', translation, 'with')])).toBe(
+      's[translation="x" & translation="y"]',
+    );
+  });
+
+  it('take an entry as the unit beside it, or as either', () => {
+    expect(formPattern([x(null, lexicon), x('next')])).toBe('m[entry="x"] m[form="x"]');
+    expect(formPattern([x(null, lexicon), x('next', lexicon)])).toBe(
+      '( w[entry="x"] w[entry="x"] | m[entry="x"] m[entry="x"] )',
+    );
+    expect(formPattern([x(null, lexicon), x('without')])).toBe(
+      '( s{ w[entry="x"], !m[form="x"] } | s{ m[entry="x"], !m[form="x"] } )',
+    );
+  });
+
+  it('are counted by the values of each row that is there', () => {
+    expect(counts(x(), x('next'), x('without'))).toBe(
+      's{ m[form="x"]@a m[form="x"]@b, !m[form="x"] } count by a.form, b.form',
+    );
+    expect(counts(x(null, pos), x('with', translation), x('with', translation))).toBe(
+      's[translation="x" & translation="x"]{ w[pos="x"]@a }@b count by a.pos, b.translation',
+    );
+    expect(countedPlaces([x(), x('without'), x('with', words)])).toEqual([morphemes, words]);
+  });
+
+  it('are known again by writing them', () => {
+    const rows = [A, b('without')];
+    const pattern = formPattern(rows);
+    expect(formOf(pattern, rows)).toEqual({ rows, values: false });
+    expect(formOf(counts(...rows), rows)).toEqual({ rows, values: true });
+    expect(formOf(`${pattern} count`, rows)).toBeNull();
+    expect(formOf(pattern, [A, b('with')])).toBeNull();
+    expect(formOf('', [])).toBeNull();
+  });
+});
+
+describe('the joins a row can have', () => {
+  const at = (...domains) =>
+    domains.map(([domain, join]) => row('x', 'exact', domain, join ?? null));
+
+  it('are those between units that can follow each other', () => {
+    expect(joinsFor(at([gloss], [morphemes]), 1)).toEqual([
+      'next',
+      'word',
+      'later',
+      'with',
+      'without',
+    ]);
+    expect(joinsFor(at([words], [pos]), 1)).toEqual(['next', 'later', 'with', 'without']);
+    expect(joinsFor(at([words], [gloss]), 1)).toEqual(['with', 'without']);
+    expect(joinsFor(at([translation], [translation]), 1)).toEqual(['with', 'without']);
+    // One word cannot hold what comes later in the sentence.
+    expect(joinsFor(at([gloss], [gloss, 'word'], [gloss, 'next']), 2)).not.toContain('later');
+    expect(joinsFor(at([gloss], [gloss, 'later'], [gloss, 'next']), 2)).not.toContain('word');
+  });
+
+  it('become "in the same sentence" where the place changed under them', () => {
+    const rows = at([gloss], [pos, 'next'], [gloss, 'next'], [gloss, 'word']);
+    expect(settledJoins(rows).map((r) => r.join)).toEqual([null, 'with', 'with', 'word']);
+  });
+
+  it('say which rows are in one word', () => {
+    const rows = at([gloss], [gloss, 'next'], [gloss, 'word'], [gloss, 'with']);
+    expect(rows.map((_, i) => inOneWord(rows, i))).toEqual([true, true, true, false]);
+  });
+});
+
+// Every pattern the form can write is one the language takes.
+it('writes nothing the language refuses', () => {
+  const { project } = conformance.projects[0];
+  const fields = (unit) => project.fields[unit].map((f) => f.name);
+  // One place of each unit, and the one of two.
+  const places = [
+    words,
+    { kind: 'span', scope: 'morpheme', field: fields('m')[0] },
+    { kind: 'span', scope: 'sentence', field: fields('s')[0] },
+    lexicon,
+  ];
+  let written = 0;
+  const check = (rows) => {
+    for (const values of [false, true]) {
+      const pattern = formPattern(rows, { values });
+      const plan = compileSearch(pattern, project);
+      if (values) expect(plan.values().keys.length, pattern).toBe(countedPlaces(rows).length);
+      written += 1;
+    }
+  };
+  const grow = (rows, left) => {
+    check(rows);
+    if (!left) return;
+    for (const domain of places) {
+      const next = [...rows, row('a"/\\', 'contains', domain, 'with')];
+      for (const join of joinsFor(next, rows.length))
+        grow([...rows, { ...next.at(-1), join }], left - 1);
+    }
+  };
+  for (const domain of places) grow([row('a"/\\', 'exact', domain, null)], 2);
+  expect(written).toBeGreaterThan(500);
 });

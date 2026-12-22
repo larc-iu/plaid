@@ -1125,6 +1125,22 @@ Results come in two views:
 * **Hits** lists every match grouped by document, each in its sentence with the translation. Click one to open that sentence in the Analyze tab.
 * **Frequencies** counts the distinct matching values instead. This is how you see every gloss a suffix has been given, or every spelling a word has had.
 
+As you type, the values the project has there are listed under the box, the most frequent first, each with its count.
+**↓** moves into the list and **Enter** takes the highlighted value.
+With none highlighted, **Enter** searches for the text as typed.
+
+**Add row** adds a second text, with its own match and place, and a menu that says how it stands to the row above:
+
+* **directly followed by** and **later in the same sentence** find the two in that order. Both are words or both are morphemes.
+* **later in the same word** finds two morphemes in that order in one word. Among rows joined so, **directly followed by** reads **next in the same word**.
+* **in the same sentence** finds sentences with both, in any order.
+* **in a sentence with no** finds sentences with the row above and without this one.
+
+The menu lists only what is possible for the two places.
+When a place changes and the choice is no longer possible, it becomes **in the same sentence**.
+**Search** is off until every row has a text.
+**Frequencies** of several rows has a column for each row, except those a sentence is to be without.
+
 A search is **Simple** or **Advanced**, chosen at the top left.
 **Advanced** shows the same search as a search pattern in the **Pattern** box, where it can be changed and run again.
 **Simple** goes back to the form.
@@ -1202,6 +1218,7 @@ In the table of a `count by`, and in **Frequencies**, a click on a value narrows
 **Pattern syntax** beside it lists the parts of the language in short.
 When a pattern has an error, a message under the box gives the line and column and what was expected there.
 The address of the page holds the pattern, so it can be bookmarked or sent to another member of the project.
+An address with a search from the form opens the form with its rows.
 An address with a pattern typed by hand opens in **Advanced**.
 The whole language is under <<_ref_search_patterns>>.
 

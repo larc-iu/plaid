@@ -33,12 +33,14 @@ const unitsHolding = async (client, project, target, { unit, field }) => {
   return rows.map((r) => [forms.get(r.values[0]), r.count]);
 };
 
-/** [{ value, count }] for the `values` of a completion (src/search/complete.js). */
+/** [{ value, count }] for the `values` of a completion (src/search/complete.js),
+ * or for a list of them, added together. */
 export async function readValues(client, project, target, values) {
-  const rows =
-    'document' in values
-      ? await documentsHolding(client, target, values.document)
-      : await unitsHolding(client, project, target, values);
+  const read = (one) =>
+    'document' in one
+      ? documentsHolding(client, target, one.document)
+      : unitsHolding(client, project, target, one);
+  const rows = (await Promise.all([values].flat().map(read))).flat();
   const counts = new Map();
   for (const [value, n] of rows) if (value) counts.set(value, (counts.get(value) ?? 0) + n);
   return [...counts]
