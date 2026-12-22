@@ -27,12 +27,12 @@ const entriesAsked = (tests, linked) => {
  *
  * `hits` is how many of the sentence's tokens the results name. `matched` is
  * every token the pattern matched there, itself included, in reading order: a
- * map from token id to { elements, fields, entries }. `elements` are the elements of the
- * pattern it matched, by their index in the plan's `elements`, lowest first,
+ * map from token id to { elements, fields, entries }. `elements` are the elements
+ * of the pattern it matched, by their index in the plan's `elements`, lowest first,
  * and `fields` a map from the name of each of its fields that one of those
  * names to the elements that do. `entries` is the same for the lexicon entries
- * they ask for, by id, with ENTRY for the link itself. `doc` is an IgtDocument, read with the layers
- * the plan reads.
+ * they ask for, by id, with ENTRY for the link itself. `doc` is an IgtDocument,
+ * read with the layers the plan reads.
  */
 export const matchesOf = (plan, doc, results) => {
   const found = new Set(results.flat());

@@ -832,12 +832,12 @@ describe('a search for several things', () => {
     await view.unmount();
   });
 
-  it('is tinted as it is typed once it can be read, with no hits on screen', async () => {
+  it('has no tints as it is typed, until its hits are on screen', async () => {
     const view = await mount();
     await advanced(view);
-    await type(view, box(view), 'w[form="a"] w[form="b');
-    expect(tints(view)).toEqual([]);
     await type(view, box(view), 'w[form="a"] w[form="b"]');
+    expect(tints(view)).toEqual([]);
+    await view.step(() => button(view, /^Run pattern$/).click());
     expect(tints(view)).toEqual(['w[form="a"]', 'w[form="b"]']);
     await view.unmount();
   });
@@ -847,13 +847,19 @@ describe('a search for several things', () => {
     await type(view, field(view), 'a');
     await view.step(() => button(view, /^Add row$/).click());
     expect(swatches(view)).toEqual([]);
+    // The place of each is kept, so that no row moves when they come and go.
+    const places = () => view.container.querySelectorAll('[role=group] > span.h-4').length;
+    expect(places()).toBe(2);
     const [, second] = view.container.querySelectorAll('input');
     await type(view, second, 'b');
+    expect(swatches(view)).toEqual([]);
     await enter(view, second);
     expect(swatches(view)).toEqual(['var(--search-mark-1)', 'var(--search-mark-2)']);
+    expect(places()).toBe(2);
     expect(marked(view).title).toBe('Row 1');
     await type(view, second, 'bc');
     expect(swatches(view)).toEqual([]);
+    expect(places()).toBe(2);
     await view.unmount();
   });
 

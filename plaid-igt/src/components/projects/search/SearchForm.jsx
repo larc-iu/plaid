@@ -52,7 +52,8 @@ const JoinSelect = ({ rows, i, reset, onChange }) => {
   );
 };
 
-// The colour of a row's hits, and its place for a row that has none.
+// The colour of a row's hits, or its place, so that no row moves as they come and
+// go.
 const Swatch = ({ mark = null }) => (
   <span
     aria-hidden="true"
@@ -65,8 +66,8 @@ const Swatch = ({ mark = null }) => (
 /** The form that writes the Search tab's pattern, row by row. `form` is
  * useSearchForm's, `onSubmit` runs on Enter and on the button, `max` is the
  * most rows it takes, and `children` stand before the button. `since` is the
- * last result (PatternEntries). `marks` is the mark of each row's hits, or [] for
- * a form that does not tell them apart. */
+ * last result (PatternEntries). `marks` is the mark of each row's hits, or [] when
+ * there are none on screen or they are not told apart. */
 export const SearchForm = ({
   form,
   onSubmit,
@@ -127,7 +128,7 @@ export const SearchForm = ({
           aria-label={several ? t('Row {n}', { n: i + 1 }) : undefined}
           className="flex flex-wrap items-center gap-2"
         >
-          {marks.length > 0 && <Swatch mark={marks[i]} />}
+          {several && <Swatch mark={marks[i]} />}
           {i > 0 && (
             <JoinSelect
               rows={rows}

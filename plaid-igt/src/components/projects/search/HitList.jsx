@@ -33,8 +33,9 @@ const Hit = ({ row, docId, projectId, fields, marking }) => (
 /**
  * The sentences a search found (patternRunner.js runHits), as interlinear text
  * under the documents they are in, a page at a time. `fields` is
- * interlinearFields()'s and `marking` markingOf()'s. The page is in the URL (`?page=`), so Back from a hit
- * returns to it, and another search drops it (ProjectSearch).
+ * interlinearFields()'s and `marking` markingOf()'s. The page is in the URL
+ * (`?page=`), so Back from a hit returns to it, and another search drops it
+ * (ProjectSearch).
  */
 export const HitList = ({ groups, projectId, fields, marking = null }) => {
   // A document whose hits could not be located has its place in the list too.

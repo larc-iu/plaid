@@ -353,21 +353,15 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
 
   // The hits on screen are in the colours of the pattern that ran. The box and
   // the form say which is which, and nothing while they hold another one.
-  const typed = advanced ? pattern : written();
   const ofHits = result?.mode === 'hits' ? result : null;
-  const marks = useMemo(
-    () => (!ofHits || ofHits.pattern === typed ? patternMarks(typed) : []),
-    [ofHits, typed],
-  );
-  const rowMarks = useMemo(() => {
-    const byRow = [];
-    if (marks.length && !advanced)
+  const rowMarks = [];
+  if (!advanced && ofHits?.pattern === written()) {
+    const marks = patternMarks(ofHits.pattern);
+    if (marks.length)
       formElements(form.rows).forEach((rows, i) => {
-        for (const row of rows) byRow[row] = marks[i].mark ?? byRow[row];
+        for (const row of rows) rowMarks[row] = marks[i].mark ?? rowMarks[row];
       });
-    return byRow;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [marks, advanced]);
+  }
   const marking = useMemo(() => {
     if (!ofHits) return null;
     const rows = advanced ? null : ofHits.elementRows;
@@ -433,7 +427,7 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             client={client}
             project={project}
             layerInfo={layerInfo}
-            marks={marks}
+            hitsOf={ofHits?.pattern}
           />
         ) : (
           <SearchForm

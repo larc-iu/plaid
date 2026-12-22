@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Button } from '@ui/components/ui/button';
 import { CodeEditor } from '@ui/components/shared/CodeEditor.jsx';
 import { Notice } from '@ui/components/shared/Notice.jsx';
+import { patternMarks } from '@/search/index.js';
 import { isEnter } from '@ui/lib/chords.js';
 import { t } from '@ui/lib/i18n.js';
 import { keys } from '@/lib/keymap.js';
@@ -53,8 +54,8 @@ const placeOf = (textarea, offset) => {
 
 /** The box a pattern is typed in, with its label and its completion from the
  * project. `onRun` is Ctrl/Cmd+Enter and `since` the last result
- * (PatternEntries). `marks` is patternMarks()'s of the text, where hits of it
- * are shown in those colours. */
+ * (PatternEntries). `hitsOf` is the pattern of the hits on screen, or null: while
+ * the box holds that one, each element is on the colour of its hits. */
 export const PatternField = ({
   value,
   onChange,
@@ -63,10 +64,11 @@ export const PatternField = ({
   project,
   layerInfo,
   since = null,
-  marks = [],
+  hitsOf = null,
 }) => {
   const textarea = useRef(null);
   const completion = usePatternCompletion({ client, project, layerInfo, value, textarea });
+  const marks = useMemo(() => (value === hitsOf ? patternMarks(value) : []), [value, hitsOf]);
   const { start } = completion.list;
   // How far the box is scrolled, by which the list is placed again.
   const [scrolled, setScrolled] = useState(0);
