@@ -5,7 +5,9 @@
 //
 // `matches` are the matches both give, with the words by position, or `refused`
 // the refusal both give. A case of a known difference (KNOWN_DIFFERENCES in
-// compare.js) names it, with the matches of each side.
+// compare.js) names it, with the matches of each side. One with a `gap` is an
+// open disagreement the generator does not make: the test holds that it is still
+// there, so whoever closes it gets told to turn it into an ordinary case.
 
 const rows = (...lines) => lines.map((line) => line.replaceAll(' ', '\t')).join('\n');
 
@@ -85,6 +87,18 @@ export const CASES = [
     matches: ['X=1'],
   },
   {
+    why: '`key = *` finds the sentences with the key and no others',
+    pattern: 'global { genre = * }',
+    conllu: ['# genre = news', NOUN_THEN_VERB, '', NOUN_THEN_VERB].join('\n'),
+    matches: [''],
+  },
+  {
+    why: 'a comment with no value holds no text',
+    pattern: 'global { checked = "true" }',
+    conllu: ['# checked', NOUN_THEN_VERB].join('\n'),
+    matches: [],
+  },
+  {
     why: 'an edge neither can ask for is refused though no sentence gets to it',
     pattern: 'pattern { X [upos=CCONJ]; X -[^obj]->> Y }',
     conllu: NOUN_THEN_VERB,
@@ -105,6 +119,14 @@ export const CASES = [
     conllu: rows('1 Go go VERB _ _ 0 obj _ _'),
     known: 'rootLabelledOtherwise',
     search: [],
+    rule: [],
+  },
+  {
+    why: 'a feature a word has twice',
+    gap: 'the search sees both values, and the graph a rule works on holds one value a feature',
+    pattern: 'pattern { X [Case=Acc] }',
+    conllu: rows('1 a a DET _ Case=Acc|Case=Nom 0 root _ _'),
+    search: ['X=1'],
     rule: [],
   },
 ];
