@@ -1,0 +1,143 @@
+// The tab over a store in memory. What the searches find is stood in for here
+// and tested against a real core in e2e/grammar-notes.spec.js.
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { renderComponent } from '@ui/test/renderComponent.jsx';
+import { ConfirmProvider } from '@ui/components/shared/ConfirmProvider';
+import { fakeUserData } from '@/test/fakeUserData.js';
+import { SearchPatternError } from '@/search/index.js';
+import { ProjectNotes } from './ProjectNotes.jsx';
+import { countPattern } from './noteSearches.js';
+
+vi.mock('../../../../../plaid-convert/src/igt/domain/layerInfo.js', () => ({
+  getIgtLayerInfo: () => ({
+    spanLayers: { word: [], morpheme: [], sentence: [] },
+    morphemeTokenLayer: null,
+  }),
+}));
+const gone = vi.hoisted(() => new Set());
+vi.mock('./noteSearches.js', async (orig) => ({
+  ...(await orig()),
+  countPattern: vi.fn(),
+  patternError: async () => null,
+  noteDocuments: () => ({
+    read: async (id) =>
+      gone.has(id)
+        ? null
+        : {
+            document: { id, name: `Text ${id}` },
+            sentences: [{ id: `${id}-s1`, pieces: [], annotations: {}, tokens: [] }],
+          },
+    matches: async () => new Set(),
+  }),
+}));
+
+const NOTE = '01900000-0000-7000-8000-000000000001';
+const search = (n, role, pattern) => ({ id: `s${n}`, handle: `q${n}`, role, pattern });
+const note = (over = {}) => ({
+  title: 'Negation',
+  nextHandle: 4,
+  claims: [
+    {
+      id: 'c1',
+      claim: 'Negation is a prefix.',
+      searches: [search(1, 'evidence', 'w[]'), search(2, 'counter', 'm[]')],
+      examples: [],
+      argument: '',
+    },
+  ],
+  loose: { searches: [], examples: [] },
+  files: [],
+  ...over,
+});
+
+const mount = async (value, user = 'ann') => {
+  const fake = fakeUserData(new Map(value ? [[`ann igt:grammar-note:p1:${NOTE}`, value]] : []));
+  const view = await renderComponent(
+    <MemoryRouter initialEntries={[`/projects/p1?tab=notes${value ? `&note=${NOTE}` : ''}`]}>
+      <ConfirmProvider>
+        <ProjectNotes project={{ id: 'p1' }} projectId="p1" client={fake.client} userId={user} />
+      </ConfirmProvider>
+    </MemoryRouter>,
+  );
+  const settle = () => view.step(() => new Promise((r) => setTimeout(r, 5)));
+  await settle();
+  await settle();
+  return { ...view, ...fake, settle, text: () => view.container.textContent };
+};
+const count = (total, unit) => ({ total, unit, plan: {}, byDoc: total ? [['d1', total]] : [] });
+
+beforeEach(() => {
+  gone.clear();
+  countPattern.mockReset();
+  countPattern.mockImplementation(async () => count(3, 'w'));
+});
+
+describe('the Grammar notes tab', () => {
+  it('says that notes are private', async () => {
+    const view = await mount(null);
+    expect(view.text()).toContain('Private notes, not shown to other members of the project.');
+    expect(view.text()).toContain('No grammar notes yet.');
+  });
+
+  it('shows another person none of it', async () => {
+    const view = await mount(note(), 'bob');
+    expect(view.text()).toContain('Note not found.');
+    expect(view.text()).not.toContain('Negation');
+  });
+
+  it('shows each count with its unit, and the counterexamples beside the evidence', async () => {
+    countPattern.mockImplementation(async (_c, _p, _l, pattern) =>
+      pattern === 'w[]' ? count(2440, 'w') : count(1, null),
+    );
+    const view = await mount(note());
+    expect(view.text()).toContain('2,440 words');
+    expect(view.text()).toContain('Counterexample');
+    expect(view.text()).toContain('1 hit');
+  });
+
+  it('shows a broken pattern’s error in place of its count, the other counts beside it', async () => {
+    countPattern.mockImplementation(async (_c, _p, _l, pattern) => {
+      if (pattern === 'w[]') throw new SearchPatternError('A word has no field “x”', {});
+      return count(7, 'm');
+    });
+    const view = await mount(note());
+    const [broken, other] = view.container.querySelectorAll('[data-search]');
+    expect(broken.textContent).toContain('A word has no field “x”');
+    expect(broken.textContent).not.toContain('Try again');
+    expect(broken.querySelector('[data-count]')).toBeNull();
+    expect(other.textContent).toContain('7 morphemes');
+  });
+
+  it('asks again for a count that failed for another reason', async () => {
+    countPattern.mockImplementationOnce(async () => {
+      throw new Error('timeout');
+    });
+    const view = await mount(note());
+    const row = view.container.querySelector('[data-search="q1"]');
+    const again = [...row.querySelectorAll('button')].find((b) => b.textContent === 'Try again');
+    await view.step(() => again.click());
+    await view.settle();
+    expect(row.textContent).toContain('3 words');
+  });
+
+  it('says in place of a pinned sentence that it is gone, and in one line that a search lost it', async () => {
+    gone.add('d2');
+    const value = note();
+    value.claims[0].examples = [
+      { doc: 'd1', sentence: 'd1-s1', search: 's1' },
+      { doc: 'd2', sentence: 'd2-s1', search: 's2' },
+      { doc: 'd1', sentence: 'cut', search: 's1' },
+    ];
+    const view = await mount(value);
+    await view.settle();
+    const [kept, lost, cut] = view.container.querySelectorAll('[data-example]');
+    expect(kept.textContent).toContain('No longer found by q1');
+    expect(lost.textContent).toContain('CounterexampleThis sentence no longer exists.');
+    expect(cut.textContent).toContain('This sentence no longer exists.');
+    const remove = [...lost.querySelectorAll('button')].find((b) => b.textContent === 'Remove');
+    await view.step(() => remove.click());
+    expect(view.container.querySelectorAll('[data-example]')).toHaveLength(2);
+  });
+});

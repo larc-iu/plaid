@@ -1,6 +1,7 @@
 // One person's grammar notes in one project, as the tab shows them: read from
-// the store, changed on screen at once, and written a moment after the last
-// change. A write whose answer was lost goes again until it is answered.
+// the store, changed on screen at once, and written a moment later, the changes
+// of that moment together. A write whose answer was lost goes again until it is
+// answered.
 //
 // The book outlives the tab, so a note changed just before leaving is written,
 // and coming back shows it rather than what the server held a moment before.
@@ -78,8 +79,8 @@ export class NoteBook {
     this._edits += 1;
     this._notes = new Map(this._notes).set(note.id, note);
     this._unsaved.set(note.id, note);
-    clearTimeout(this._timer);
-    this._timer = setTimeout(() => this.flush(), WRITE_AFTER_MS);
+    // From the first change, so that typing without a pause is written too.
+    this._timer ??= setTimeout(() => this.flush(), WRITE_AFTER_MS);
     this._changed();
   }
 

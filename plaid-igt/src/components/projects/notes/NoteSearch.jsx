@@ -1,0 +1,123 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ChevronDown, CornerUpLeft, Loader2, Pencil, Search, Trash2 } from 'lucide-react';
+import { Button } from '@ui/components/ui/button';
+import { cn } from '@ui/lib/utils';
+import { t } from '@ui/lib/i18n.js';
+import { humanizeError } from '@/utils/feedback';
+import { SearchPatternError } from '@/search/index.js';
+import { highlightPattern } from '@/components/projects/search/patternSyntax.js';
+import { roleLabel } from './noteModel.js';
+import { SearchResults } from './SearchResults.jsx';
+
+const COUNTED = {
+  s: (n) => t('{n, plural, one {# sentence} other {# sentences}}', { n }),
+  w: (n) => t('{n, plural, one {# word} other {# words}}', { n }),
+  m: (n) => t('{n, plural, one {# morpheme} other {# morphemes}}', { n }),
+};
+const countText = ({ total, unit }) =>
+  COUNTED[unit]?.(total) ?? t('{n, plural, one {# hit} other {# hits}}', { n: total });
+
+export const IconButton = ({ icon: Icon, label, className, ...props }) => (
+  <Button
+    variant="ghost"
+    size="icon"
+    title={label}
+    aria-label={label}
+    className={cn('h-7 w-7 text-muted-foreground', className)}
+    {...props}
+  >
+    <Icon className="h-3.5 w-3.5" />
+  </Button>
+);
+
+const Pattern = ({ pattern }) => {
+  const html = useMemo(() => highlightPattern(pattern), [pattern]);
+  return (
+    <code
+      dir="ltr"
+      className="block whitespace-pre-wrap break-words font-mono text-xs"
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+};
+
+/** One search of a note: its handle, role, label and pattern, its live count,
+ * which opens the results in place, and a link to them in the Search tab. */
+export const NoteSearch = ({ search, count, onRetry, onEdit, onDelete, onMove, ...results }) => {
+  const [open, setOpen] = useState(false);
+  const { projectId } = results;
+  const known = count.state === 'ok';
+  const unreadable = count.error instanceof SearchPatternError;
+  return (
+    <li className="flex flex-col gap-1.5 py-2" data-search={search.handle}>
+      <div className="flex items-start gap-3">
+        <span className="w-7 shrink-0 pt-1 font-mono text-xs text-muted-foreground">
+          {search.handle}
+        </span>
+        {search.role && (
+          <span className="w-28 shrink-0 pt-0.5 text-sm font-medium">
+            {t(roleLabel(search.role))}
+          </span>
+        )}
+        <div className="min-w-0 flex-1 pt-0.5">
+          {search.label && (
+            <p dir="auto" className="text-sm">
+              {search.label}
+            </p>
+          )}
+          <Pattern pattern={search.pattern} />
+          {count.state === 'error' && (
+            <p className="mt-1 break-words text-xs text-destructive" role="alert">
+              {unreadable ? count.error.message : humanizeError(count.error, t('Failed to search'))}
+              {!unreadable && (
+                <Button variant="link" size="sm" className="h-auto px-2 py-0" onClick={onRetry}>
+                  {t('Try again')}
+                </Button>
+              )}
+            </p>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center">
+          {count.state !== 'error' && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-sm tabular-nums"
+              aria-expanded={open && known}
+              aria-label={known ? undefined : t('Counting…')}
+              disabled={!known || count.total === 0}
+              onClick={() => setOpen((o) => !o)}
+              data-count
+            >
+              {known ? countText(count) : <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {known && (
+                <ChevronDown
+                  className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')}
+                />
+              )}
+            </Button>
+          )}
+          <Button asChild variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground">
+            <Link
+              to={`/projects/${projectId}?tab=search&q=${encodeURIComponent(search.pattern)}`}
+              title={t('Open in Search')}
+              aria-label={t('Open in Search')}
+            >
+              <Search className="h-3.5 w-3.5" />
+            </Link>
+          </Button>
+          {onMove && <IconButton icon={CornerUpLeft} label={t('Move to claim')} onClick={onMove} />}
+          <IconButton icon={Pencil} label={t('Edit')} onClick={onEdit} />
+          <IconButton
+            icon={Trash2}
+            label={t('Delete')}
+            className="hover:text-destructive"
+            onClick={onDelete}
+          />
+        </div>
+      </div>
+      {open && known && <SearchResults {...results} count={count} />}
+    </li>
+  );
+};

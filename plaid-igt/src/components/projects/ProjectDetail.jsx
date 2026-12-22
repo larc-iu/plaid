@@ -22,7 +22,7 @@ import { getIgtLayerInfo } from '@/domain/layerInfo';
 import { isReviewed } from '@larc-iu/plaid-client';
 import { canEditProject, canManageProject, canStartJob } from '@ui/domain/permissions.js';
 import { useTabParam } from '@ui/hooks/useTabParam.js';
-import { contentTabsFor, isMaintainerTab, MODELS_PARAMS, TAB_ALIASES } from '@/domain/projectTabs';
+import { contentTabsFor, isMaintainerTab, TAB_ALIASES, TAB_PARAMS } from '@/domain/projectTabs';
 import { heldOutDocumentIds, readTrainedModelsStatus } from '@/domain/trainedModels';
 import { HeldOutMark } from './models/HeldOutMark.jsx';
 import { useModelsTab } from './models/useModelServer.js';
@@ -52,6 +52,7 @@ const GuidelinesTab = lazyNamed(
   () => import('@ui/components/guidelines/GuidelinesTab.jsx'),
   'GuidelinesTab',
 );
+const ProjectNotes = lazyNamed(() => import('./notes/ProjectNotes.jsx'), 'ProjectNotes');
 const ProjectExport = lazyNamed(() => import('./ProjectExport.jsx'), 'ProjectExport');
 const ProjectJobs = lazyNamed(() => import('./jobs/ProjectJobs.jsx'), 'ProjectJobs');
 const JobPage = lazyNamed(() => import('./jobs/JobPage.jsx'), 'JobPage');
@@ -137,7 +138,7 @@ const useProjectTab = (projectId, project) => {
   const [contentTab, , tabHref] = useTabParam(contentTabs, 'documents', {
     aliases: TAB_ALIASES,
     ready: !!project && hasModels !== null,
-    clears: MODELS_PARAMS,
+    clears: TAB_PARAMS,
   });
   const active = onExport
     ? 'export'
@@ -174,6 +175,7 @@ const ProjectTabs = ({ projectId, project }) => {
     // The occasional work waits under More, so the row keeps to what is
     // opened every day.
     { value: 'guidelines', label: t('Guidelines'), to: tabHref(at, 'guidelines'), more: true },
+    { value: 'notes', label: t('Grammar notes'), to: tabHref(at, 'notes'), more: true },
     { value: 'jobs', label: t('Jobs'), to: tabHref(at, 'jobs'), more: true },
     {
       value: 'bulk',
@@ -416,6 +418,16 @@ const ProjectBody = ({ project, projectId, client, documents, reload }) => {
           canWrite={canWrite}
         />
       </>
+    );
+  } else if (active === 'notes') {
+    body = (
+      <ProjectNotes
+        key={projectId}
+        project={project}
+        projectId={projectId}
+        client={client}
+        userId={user?.id}
+      />
     );
   } else if (active === 'export') {
     // A form, so the narrower width, from the page's left edge.

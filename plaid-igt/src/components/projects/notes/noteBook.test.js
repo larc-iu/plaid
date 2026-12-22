@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { notifyError } from '@ui/lib/notify.js';
-import { fakeUserData } from './fakeUserData.js';
+import { fakeUserData } from '@/test/fakeUserData.js';
 import { NoteBook } from './noteBook.js';
 import { notesStore } from './notesStore.js';
 
@@ -34,6 +34,16 @@ describe('the book of notes', () => {
     expect(save).toHaveBeenCalledTimes(1);
     expect(stored(at)).toEqual(['Neg']);
     expect(at.book.isSaving).toBe(false);
+  });
+
+  it('writes while someone types without a pause', async () => {
+    const at = await setup();
+    const id = at.book.create();
+    for (let i = 0; i < 20; i += 1) {
+      at.book.change(id, title('x'.repeat(i)));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(stored(at)[0].length).toBeGreaterThan(10);
   });
 
   it('writes what waits when it is flushed', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fakeUserData } from './fakeUserData.js';
+import { fakeUserData } from '@/test/fakeUserData.js';
 import { newNote } from './noteModel.js';
 import { notesStore } from './notesStore.js';
 

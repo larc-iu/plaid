@@ -1,0 +1,23 @@
+import { Link } from 'react-router-dom';
+import { hitTo } from '@/components/projects/search/hitLinks.js';
+import { t } from '@ui/lib/i18n.js';
+import { InterlinearSentence } from './InterlinearSentence.jsx';
+
+/** A sentence of the project as interlinear text, under a link that opens it in
+ * Analyze. `mark` stands before the link and `children` after it. */
+export const SentenceLine = ({ projectId, row, fields, matched, mark = null, children = null }) => (
+  <div className="flex min-w-0 flex-1 flex-col gap-1">
+    <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+      {mark}
+      <Link
+        to={hitTo(projectId, row.doc.document.id, row.sentence.id)}
+        title={t('Open in Analyze')}
+        className="hover:text-foreground hover:underline"
+      >
+        <bdi className="font-text">{row.doc.document.name}</bdi> #{row.index + 1}
+      </Link>
+      {children}
+    </div>
+    <InterlinearSentence sentence={row.sentence} fields={fields} matched={matched} />
+  </div>
+);
