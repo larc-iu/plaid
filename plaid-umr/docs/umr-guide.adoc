@@ -565,6 +565,11 @@ A conversation is open for writing in one tab at a time, and **Continue here** i
 The people who run the assistant decide where its model runs and where what you send goes.
 If they have said, **About this assistant** in the panel's header shows their statement.
 
+Where a project has more than one assistant online, a new conversation has an assistant picker.
+The one you pick answers your new conversations in that project, on any device, until you pick another.
+While it is offline, another one online answers.
+A conversation keeps the assistant it started with.
+
 == Other projects
 
 **Add project**, beside the paperclip, lets a question read other UMR projects you can open.
