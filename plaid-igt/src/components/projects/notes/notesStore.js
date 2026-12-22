@@ -3,7 +3,8 @@
 //
 // Each person's notes are in core's per-person store (`userData`), one value a
 // note under `igt:grammar-note:<project id>:<note id>`. The write is whole, and
-// the last one wins. The text of a file of a note is beside it, in parts that
+// names the version it was made from: one made from an older version, in another
+// tab, is refused with 409. The text of a file of a note is beside it, in parts that
 // each fit one value, under
 // `igt:grammar-note:<project id>:file:<note id>:<file id>:part:<n>`.
 
@@ -15,6 +16,14 @@ const ANY_ID = [8, 4, 4, 4, 12].map((n) => '?'.repeat(n)).join('-');
 
 // A note holds up to a few hundred kilobytes of prose, so a page is short.
 const PAGE = 20;
+
+// A value as text, whatever order its keys are in.
+const written = (value) =>
+  JSON.stringify(value, (_key, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : v,
+  );
 
 const deleted = async (promise) => {
   try {
@@ -31,8 +40,20 @@ export const notesStore = (client, userId, projectId) => {
     const entries = await client.userData.list(userId, { prefix: under });
     for (const { key } of entries) await deleted(client.userData.delete(userId, key));
   };
+  const noteOf = (entry) => ({
+    note: { ...entry.value, id: entry.key.slice(prefix.length) },
+    version: entry.version,
+  });
+  const read = async (id) => {
+    try {
+      return noteOf(await client.userData.get(userId, `${prefix}${id}`));
+    } catch (err) {
+      if (statusOf(err) === 404) return null;
+      throw err;
+    }
+  };
   return {
-    /** Every note of this person in this project. */
+    /** Every note of this person in this project, as { note, version }. */
     async list() {
       const entries = await client.userData.list(userId, {
         prefix,
@@ -40,11 +61,24 @@ export const notesStore = (client, userId, projectId) => {
         includeValues: true,
         pageSize: PAGE,
       });
-      return entries.map((e) => ({ ...e.value, id: e.key.slice(prefix.length) }));
+      return entries.map(noteOf);
     },
 
-    async save({ id, ...value }) {
-      await client.userData.put(userId, `${prefix}${id}`, value);
+    /** One note as { note, version }, or null when it is not there. */
+    read,
+
+    /** Write a note made from `version`, 0 for a new one. Answers its version. */
+    async save({ id, ...value }, version) {
+      try {
+        const put = await client.userData.put(userId, `${prefix}${id}`, value, { version });
+        return put.version;
+      } catch (err) {
+        if (statusOf(err) !== 409) throw err;
+        // This same write may have landed before, with its answer lost.
+        const there = await read(id);
+        if (!there || written({ ...there.note, id }) !== written({ ...value, id })) throw err;
+        return there.version;
+      }
     },
 
     /** Delete a note and its files, the files first, so that none is left with

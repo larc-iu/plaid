@@ -6,11 +6,13 @@ import { notesStore } from './notesStore.js';
 
 vi.mock('@ui/lib/notify.js', async (orig) => ({ ...(await orig()), notifyError: vi.fn() }));
 
+const books = [];
 const setup = async () => {
   const fake = fakeUserData();
   const store = notesStore(fake.client, 'ann', 'p1');
   const book = new NoteBook(store);
   await book.load();
+  books.push(book);
   return { ...fake, store, book };
 };
 const stored = ({ held }) => [...held.values()].map((n) => n.title);
@@ -22,7 +24,11 @@ beforeEach(() => {
   vi.useFakeTimers();
   notifyError.mockClear();
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  // A refused note goes on asking before the page is left.
+  for (const book of books.splice(0)) for (const { id } of book.notes) book.remove(id);
+  vi.useRealTimers();
+});
 
 describe('the book of notes', () => {
   it('shows a change at once and writes the last of a run of them', async () => {
@@ -123,6 +129,118 @@ describe('the book of notes', () => {
     await vi.runAllTimersAsync();
     await at.book.load();
     expect(at.book.note(id).title).toBe('Mine');
+  });
+
+  describe('a note open in two tabs', () => {
+    // Two books over one store, as two browser tabs are, one note in both.
+    const twoTabs = async () => {
+      const at = await setup();
+      const id = at.book.create();
+      at.book.change(id, title('Shared'));
+      await vi.runAllTimersAsync();
+      const old = new NoteBook(at.store);
+      await old.load();
+      books.push(old);
+      return { ...at, id, old };
+    };
+
+    it('refuses the older tab, which keeps its words and never sends them', async () => {
+      const at = await twoTabs();
+      at.book.change(at.id, (n) => ({ ...n, claims: ['an hour of work'] }));
+      await vi.runAllTimersAsync();
+      at.old.change(at.id, title('Shared.'));
+      await vi.runAllTimersAsync();
+      expect([...at.held.values()][0]).toMatchObject({
+        title: 'Shared',
+        claims: ['an hour of work'],
+      });
+      expect(at.old.note(at.id).title).toBe('Shared.');
+      expect(at.old.problemOf(at.id)).toMatchObject({ stale: true });
+      expect(notifyError).toHaveBeenCalledTimes(1);
+      expect(leavingAsks()).toBe(true);
+
+      const save = vi.spyOn(at.store, 'save');
+      at.old.change(at.id, title('Shared..'));
+      at.old.retry();
+      await vi.runAllTimersAsync();
+      await at.old.load();
+      expect(save).not.toHaveBeenCalled();
+      expect(at.old.note(at.id).title).toBe('Shared..');
+
+      const opened = at.old.openedAt(at.id);
+      await at.old.reload(at.id);
+      expect(at.old.note(at.id)).toEqual(at.book.note(at.id));
+      expect(at.old.openedAt(at.id)).not.toBe(opened);
+      expect(at.old.problemOf(at.id)).toBeNull();
+      expect(leavingAsks()).toBe(false);
+      at.old.change(at.id, title('Now mine'));
+      await vi.runAllTimersAsync();
+      expect(stored(at)).toEqual(['Now mine']);
+    });
+
+    it('does not bring back a note deleted in the other', async () => {
+      const at = await twoTabs();
+      at.book.remove(at.id);
+      await vi.runAllTimersAsync();
+      at.old.change(at.id, title('Shared.'));
+      await vi.runAllTimersAsync();
+      expect(at.held.size).toBe(0);
+      expect(at.old.problemOf(at.id)).toMatchObject({ stale: true });
+      await at.old.reload(at.id);
+      expect(at.old.note(at.id)).toBeNull();
+    });
+
+    it('leaves the files of the newer note, and none of its own', async () => {
+      const at = await twoTabs();
+      const file = (id) => ({ id, name: `${id}.txt`, bytes: 1, parts: ['x'] });
+      await at.book.attach(at.id, file('f'));
+      await vi.runAllTimersAsync();
+      await at.old.load();
+      at.book.change(at.id, title('Newer'));
+      await vi.runAllTimersAsync();
+      at.old.detach(at.id, 'f');
+      await vi.runAllTimersAsync();
+      expect(at.old.problemOf(at.id)).toMatchObject({ stale: true });
+      await at.old.attach(at.id, file('g'));
+      expect([...at.held.keys()].filter((k) => k.includes(':file:'))).toHaveLength(2);
+      await at.old.reload(at.id);
+      await vi.runAllTimersAsync();
+      const left = [...at.held.keys()].filter((k) => k.includes(':file:'));
+      expect(left).toEqual([expect.stringContaining(':f:part:0')]);
+    });
+
+    it('reads what the other wrote when it had nothing of its own', async () => {
+      const at = await twoTabs();
+      at.book.change(at.id, title('Newer'));
+      await vi.runAllTimersAsync();
+      const opened = at.old.openedAt(at.id);
+      await at.old.load();
+      expect(at.old.note(at.id).title).toBe('Newer');
+      expect(at.old.openedAt(at.id)).not.toBe(opened);
+      at.old.change(at.id, title('Newer still'));
+      await vi.runAllTimersAsync();
+      expect(stored(at)).toEqual(['Newer still']);
+    });
+  });
+
+  it('is not refused for its own write when the answer to it was lost', async () => {
+    const at = await setup();
+    const id = at.book.create();
+    const { put } = at.client.userData;
+    let lost = 1;
+    at.client.userData.put = async (...args) => {
+      const answer = await put(...args);
+      if (!lost) return answer;
+      lost -= 1;
+      throw Object.assign(new Error('Bad gateway'), { status: 502, method: 'PUT' });
+    };
+    at.book.change(id, title('Once'));
+    await vi.advanceTimersByTimeAsync(700);
+    expect(at.book.isOffline).toBe(true);
+    at.book.change(id, title('Twice'));
+    await vi.runAllTimersAsync();
+    expect(at.book.problemOf(id)).toBeNull();
+    expect(stored(at)).toEqual(['Twice']);
   });
 
   it('deletes a note changed a moment before', async () => {

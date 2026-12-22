@@ -107,6 +107,15 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
     [readHandle, confirm, documents, fields],
   );
 
+  const reload = async () => {
+    if (!(await guard())) return;
+    try {
+      await book.reload(note.id);
+    } catch (err) {
+      notifyError(humanizeError(err, t('Failed to load the note.')));
+    }
+  };
+
   const remove = async () => {
     const ok = await confirm({
       title: t('Delete note?'),
@@ -163,7 +172,7 @@ export const NotePage = ({ note, book, client, project, projectId, userId, backT
   const problem = book.problemOf(note.id);
   return (
     <div className="flex max-w-5xl flex-col gap-4">
-      {problem && <NoteProblem problem={problem} onRetry={() => book.retry()} />}
+      {problem && <NoteProblem problem={problem} onRetry={() => book.retry()} onReload={reload} />}
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-2">
           <Link

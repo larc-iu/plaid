@@ -73,7 +73,9 @@ export const ProjectNotes = ({ project, projectId, client, userId }) => {
         <SectionHeader title={t('Grammar notes')} />
         {note ? (
           <NotePage
-            key={note.id}
+            // A note replaced by what another tab wrote is a new page, or a box
+            // open on it would write back the text it was opened with.
+            key={`${note.id} ${book.openedAt(note.id)}`}
             note={note}
             book={book}
             client={client}

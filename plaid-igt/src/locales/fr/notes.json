@@ -17,6 +17,8 @@
   "Delete note?": "Supprimer la note ?",
   "Failed to save the note.": "Échec de l’enregistrement de la note.",
   "This note is too large to save. Move some claims to another note.": "Cette note est trop volumineuse pour être enregistrée. Déplacez des affirmations vers une autre note.",
+  "This note was changed or deleted in another tab or browser. Reloading loses the changes made here.": "Cette note a été modifiée ou supprimée dans un autre onglet ou navigateur. La recharger fait perdre les modifications faites ici.",
+  "Failed to load the note.": "Échec du chargement de la note.",
   "Failed to delete the note.": "Échec de la suppression de la note.",
   "Evidence": "À l’appui",
   "Counterexample": "Contre-exemple",
