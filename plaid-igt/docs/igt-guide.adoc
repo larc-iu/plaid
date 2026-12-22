@@ -3412,7 +3412,7 @@ Fields:
 * A field is written by its name, in any case. A name that is not one plain word goes in backticks: `+w[`Part of Speech`="v"]+`.
 * `form` is the form of a word or a morpheme.
 * `entry` is the form of the lexicon entry linked to a word or morpheme, and `!entry` means no link.
-* `entry="ka"` finds every entry spelled ka. `entry="ka" & entry.id="01a0..."` finds one of them, and `entry.id!="01a0..."` a link to entries other than that one. Choose the entry in the list after `entry=`, or click it in a `count by a.entry`, rather than typing the id.
+* `entry="ka"` finds every entry spelled ka. `entry="ka" & entry.id="01a0..."` finds one of them, and `entry.id!="01a0..."` finds what is linked, but not to that one. Choose the entry in the list after `entry=`, or click it in a `count by a.entry`, rather than typing the id.
 * A pattern stops with an error when its id is of no entry in the project's lexicons, as after the entry is deleted, and when the entry is no longer spelled as the text beside the id says.
 
 Units together:

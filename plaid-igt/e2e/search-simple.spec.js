@@ -91,9 +91,16 @@ for (const place of new Set(CASES.map((c) => c.in))) {
       const total = c.values.reduce((n, [, k]) => n + k, 0);
       const line = `${plural(c.values.length, 'distinct value', 'distinct values')} · ${plural(total, 'total occurrence', 'total occurrences')}`;
       await expect(results, about).toContainText(line);
-      const rows = await page
-        .locator('tbody tr')
-        .evaluateAll((trs) => trs.map((tr) => [...tr.cells].map((td) => td.textContent)));
+      const rows = await page.locator('tbody tr').evaluateAll((trs) =>
+        trs.map((tr) =>
+          [...tr.cells].map((td) => {
+            // The number of an entry is a subscript: ka₁ is "ka 1".
+            const cell = td.cloneNode(true);
+            for (const sub of cell.querySelectorAll('sub')) sub.prepend(' ');
+            return cell.textContent;
+          }),
+        ),
+      );
       expect(inOrder(rows), about).toEqual(inOrder(c.values));
     }
   });

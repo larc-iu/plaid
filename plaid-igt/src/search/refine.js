@@ -28,6 +28,7 @@ const asks = (it, field, value) => {
       ? c.args.some(said)
       : c?.kind === (value.id ? 'id' : 'test') &&
         c.op === '=' &&
+        // Two fields as the pattern writes them, no guess from what a name says.
         c.field.name === field.name &&
         c.field.quoted === field.quoted &&
         (value.id ? c.id === value.id : c.value.text === value);
