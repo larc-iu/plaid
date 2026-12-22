@@ -32,6 +32,8 @@ function analyse(rule) {
     else if (block.type === 'global') globals.push(...block.items);
   }
   for (const item of [...positive, ...withouts.flat()]) {
+    if (item.kind === 'edge') refuseEdgeFeatures(item.label);
+    if (item.kind === 'dominates') refuseDominates(item);
     if (
       item.kind === 'featcmp' &&
       (isFeatsWhole(item.left.feat) || isFeatsWhole(item.right.feat))
@@ -56,6 +58,46 @@ function analyse(rule) {
   };
   analysed.set(rule, a);
   return a;
+}
+
+// What a pattern may not ask is refused before any sentence is read, as the
+// search refuses it: a clause met only once the ones before it hold would let
+// a rule run in silence wherever they do not.
+const refuseEdgeFeatures = (label) =>
+  Object.values(splitLabel(label)).forEach((side) => side && refuseUnnumbered(side));
+
+function refuseUnnumbered(label) {
+  if (label.type !== 'features') return;
+  if (!label.feats.every((f) => /^[1-9][0-9]*$/.test(f.key) && !f.neg)) {
+    throw new GrewUnsupportedError(
+      'edge-feature',
+      t('Only numbered edge features (1=, 2=, …) and `enhanced` are supported.'),
+    );
+  }
+}
+
+function refuseDominates({ left, right, label }) {
+  if (left.wild || right.wild) {
+    throw new GrewUnsupportedError(
+      'dominates-wildcard',
+      t('Transitive dominance (->>) requires named endpoints.'),
+    );
+  }
+  if (!label || label.type === 'any') return;
+  if (label.type !== 'list' || label.negated) {
+    throw new GrewUnsupportedError(
+      'dominates-label',
+      t(
+        'A transitive edge (->>) may only carry a plain label or label list, not a regex/negation/subtype.',
+      ),
+    );
+  }
+  if (label.labels.some(isEnhancedLabel) && !label.labels.every(isEnhancedLabel)) {
+    throw new GrewUnsupportedError(
+      'dominates-mixed',
+      t('A transitive edge (->>) follows basic labels or E: labels, not both at once.'),
+    );
+  }
 }
 
 // The `feat = lex.field` constraints in a clause list: each narrows the
@@ -471,12 +513,7 @@ function bareLabelMatches(label, actual) {
   }
   if (label.type === 'regex') return localMatches(label, actual);
   if (label.type === 'features') {
-    if (!label.feats.every((f) => /^[1-9][0-9]*$/.test(f.key) && !f.neg)) {
-      throw new GrewUnsupportedError(
-        'edge-feature',
-        t('Only numbered edge features (1=, 2=, …) and `enhanced` are supported.'),
-      );
-    }
+    refuseUnnumbered(label); // a command's label comes here unread
     // Each number names a part by position: `2=pass` is the second part.
     const parts = actual.split(':');
     return label.feats.every((f) => {
@@ -490,30 +527,10 @@ function bareLabelMatches(label, actual) {
 // X ->> Y: Y is reachable from X along non-loop edges (optionally with one
 // of the listed labels).
 function checkDominates(g, item, nodes) {
-  if (item.left.wild || item.right.wild) {
-    throw new GrewUnsupportedError(
-      'dominates-wildcard',
-      t('Transitive dominance (->>) requires named endpoints.'),
-    );
-  }
   // A path runs through one graph, as the search compiler has it: the tree
   // when unlabelled, the extras when every label is an `E:` one.
   const labelled = item.label && item.label.type !== 'any';
-  if (labelled && !(item.label.type === 'list' && !item.label.negated)) {
-    throw new GrewUnsupportedError(
-      'dominates-label',
-      t(
-        'A transitive edge (->>) may only carry a plain label or label list, not a regex/negation/subtype.',
-      ),
-    );
-  }
   const enhanced = labelled && item.label.labels.some(isEnhancedLabel);
-  if (enhanced && !item.label.labels.every(isEnhancedLabel)) {
-    throw new GrewUnsupportedError(
-      'dominates-mixed',
-      t('A transitive edge (->>) follows basic labels or E: labels, not both at once.'),
-    );
-  }
   const allowed = labelled ? new Set(item.label.labels) : null;
   const start = nodes.get(item.left.id);
   const goal = nodes.get(item.right.id);

@@ -245,3 +245,22 @@ test('a value, a label and a lexicon typed decomposed are the composed ones', ()
   );
   assert.equal(findMatches(rules[0], g).length, 1);
 });
+
+test('what no rule may ask is refused, whether or not a sentence gets to it', () => {
+  // No word is a CCONJ, so nothing here ever reaches the second clause.
+  const refused = (clause, feature) => {
+    for (const src of [
+      `pattern { X [upos=CCONJ]; ${clause} }`,
+      `pattern { X [] } without { X [upos=CCONJ]; ${clause} }`,
+    ])
+      assert.throws(
+        () => all(g1, src),
+        (e) => e.name === 'GrewUnsupportedError' && e.feature === feature,
+        src,
+      );
+  };
+  refused('X -[a=b]-> Y', 'edge-feature');
+  refused('X ->> *', 'dominates-wildcard');
+  refused('X -[^a]->> Y', 'dominates-label');
+  refused('X -[obj|E:obj]->> Y', 'dominates-mixed');
+});
