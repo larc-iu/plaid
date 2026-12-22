@@ -77,8 +77,8 @@ const width = (it) =>
 
 /**
  * Every way `seq` matches in a container's tokens: [{ found, names, all }],
- * `found` the tokens always there and `all` the ids of every token an item
- * matched, those in bodies too.
+ * `found` the tokens always there and `all` every token an item matched, those
+ * in bodies too, as "<token id> <where the item starts>".
  */
 const sequences = (seq, container) => {
   const list = container[unitOf(seq)];
@@ -96,13 +96,15 @@ const sequences = (seq, container) => {
       );
     return list.flatMap((x, i) => {
       if (s.any ? i <= s.at : i !== s.at + 1) return [];
+      // A morpheme next to another is in its word.
+      if (!s.any && s.at >= 0 && x.word !== list[s.at].word) return [];
       if (!holds(it.cond, x)) return [];
       return bodies(it.parts || [], x).map(({ names, all }) => ({
         at: i,
         any: false,
         found: [...s.found, x],
         names: { ...s.names, ...names, ...(it.name ? { [it.name]: x } : {}) },
-        all: [...s.all, x.id, ...all],
+        all: [...s.all, `${x.id} ${it.start}`, ...all],
       }));
     });
   };
@@ -136,8 +138,8 @@ const sequences = (seq, container) => {
   return states;
 };
 
-// The names each way of finding every part of a body gives, with the ids of all
-// that is matched by the ways that give them.
+// The names each way of finding every part of a body gives, with `all` that
+// is matched by the ways that give them.
 const bodies = (parts, x) =>
   parts.reduce(
     (acc, p) => {
@@ -177,7 +179,8 @@ const keyValues = (key, way, doc) =>
  *   matched }
  * for a parsed pattern. `rows` is `count by`: [[key values], count]. `named`
  * is what each name matched, and under '' the pattern's first item: a map from
- * name to a set of token ids. `matched` is the ids of every token matched.
+ * name to a set of token ids. `matched` is
+ * every token matched, with the item, as "<token id> <where the item starts>".
  */
 export const readByHand = (tree, documents) => {
   const results = new Set();
@@ -200,6 +203,7 @@ export const readByHand = (tree, documents) => {
         w.m = w.morphemes.map((m) => ({
           ...m,
           unit: 'm',
+          word: w.id,
           surface: w.surface,
           alone: w.morphemes.length === 1,
         }));

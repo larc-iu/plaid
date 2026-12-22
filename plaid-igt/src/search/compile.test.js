@@ -63,6 +63,44 @@ describe('a pattern too large for the server', () => {
   });
 });
 
+// The items of a pattern that can match, by which a hit's words are told apart.
+describe('the elements', () => {
+  const withMorphemes = conformance.projects[0].project;
+  const read = (pattern) => {
+    const { elements, placed } = compileSearch(pattern, withMorphemes);
+    return [elements.map((e) => pattern.slice(e.start, e.end)), placed];
+  };
+  it.each([
+    ['m[gloss="a"] m[gloss="b"]@x', ['m[gloss="a"]', 'm[gloss="b"]'], [{ m: 0 }, { m: 1 }]],
+    ['w[form="𐐨"] w[pos]{3}', ['w[form="𐐨"]', 'w[pos]{3}'], [0, 1, 1, 1].map((w) => ({ w }))],
+    ['s{ !w[pos], !( m[] m[] ), m[note] }'.replace('note', 'gloss'), null, [{ s: 0 }]],
+    ['( w[entry] | m[entry] )', ['w[entry]', 'm[entry]'], [{ w: 0, m: 1 }]],
+    // Which of the two a word matched is asked for.
+    ['( w[pos] | w[form] )', ['w[pos]', 'w[form]'], [{}]],
+  ])('%s', (pattern, items, placed) => {
+    const [texts, at] = read(pattern);
+    if (items) expect(texts).toEqual(items);
+    else expect(texts).toEqual([pattern, 'm[gloss]']);
+    expect(at).toEqual(placed);
+  });
+  it('say what their brackets name, and whether they only hold others', () => {
+    const { elements } = compileSearch('s{ w[pos & form]{ m[entry] } }', withMorphemes);
+    expect(
+      elements.map(({ unit, container, fields, form, entry }) => [
+        unit,
+        container,
+        fields.map((f) => f.id),
+        form,
+        entry,
+      ]),
+    ).toEqual([
+      ['s', true, [], false, false],
+      ['w', false, ['pos'], true, false],
+      ['m', false, [], false, true],
+    ]);
+  });
+});
+
 // What a hit's words are marked by. The results themselves are never asked for
 // again, so a pattern that is nothing else asks nothing.
 describe('the marks', () => {
@@ -81,10 +119,13 @@ describe('the marks', () => {
     ['w[form] w[pos]+', ['w']],
     ['w[pos]+', []],
     ['s{ m[]@a, m[]@b } where a.form = b.form', ['m', 'm']],
-    ['( s{ w[pos] } | s{ m[gloss] } )', ['w', 'm']],
+    ['( s{ w[pos] } | s{ m[gloss] } )', ['s', 'w', 's', 'm']],
+    ['( w[entry] | m[entry] )', []],
+    ['( w[pos] | w[form] )', ['w', 'w']],
   ])('%s', (pattern, units) => {
-    const { shows, queries } = marks(pattern);
-    expect(shows.map((byUnit) => Object.keys(byUnit)[0])).toEqual(units);
+    const { elements, queries } = marks(pattern);
+    const all = compileSearch(pattern, withMorphemes).elements;
+    expect(elements.map((i) => all[i].unit)).toEqual(units);
     for (const q of queries(['d1'])) {
       expect(q.find).toHaveLength(2);
       expect(q.where.at(-1)).toEqual(['token', '?r1', { doc: ['d1'] }]);

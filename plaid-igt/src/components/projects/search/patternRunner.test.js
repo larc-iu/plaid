@@ -126,14 +126,36 @@ describe('the hits of a pattern', () => {
     expect(marked).toEqual(['the', 'cat']);
     expect(notes).toEqual(['POS: D', 'cat · Gloss: chat']);
     expect(row.hitBegin).toBe(0);
+    // Each says which element of the pattern it matched, and so do its values.
     expect(row.matched).toEqual([
-      { id: 's-1', unit: 's' },
-      { id: 'w-1', unit: 'w' },
-      { id: 'm-2', unit: 'm' },
+      { id: 's-1', unit: 's', elements: [0], values: {} },
+      { id: 'w-1', unit: 'w', elements: [2], values: { 'wsl-0': [2] } },
+      { id: 'm-2', unit: 'm', elements: [1], values: { 'msl-0': [1] } },
     ]);
     // An absent item is asked for nowhere, so this client has no answer to give.
     expect((await rowFor('s{ w[POS="D"], !w[POS="V"] }', [['w-1']]))[0]).toEqual(['the']);
     expect((await rowFor('s[Translation=/chat/]', []))[0]).toEqual([]);
+  });
+
+  it('say each element that a token matched', async () => {
+    const both = client({ counts: { d1: 1 }, ids: () => [['s-1']], marks: [['w-1'], ['w-1']] });
+    const inBody = await run(both, 's{ w[POS="D"], w[form="the"] }');
+    expect(inBody.groups[0].rows[0].matched[1]).toEqual({
+      id: 'w-1',
+      unit: 'w',
+      elements: [1, 2],
+      values: { 'wsl-0': [1], form: [2] },
+    });
+    const twice = client({
+      counts: { d1: 1 },
+      ids: () => [
+        ['w-1', 'w-2'],
+        ['w-2', 'w-3'],
+      ],
+    });
+    const { groups, elements } = await run(twice, 'w[] w[form]');
+    expect(groups[0].rows[0].matched.map((x) => x.elements)).toEqual([[0], [0, 1], [1]]);
+    expect(elements).toHaveLength(2);
   });
 
   it('mark nothing in a sentence that is no hit', async () => {

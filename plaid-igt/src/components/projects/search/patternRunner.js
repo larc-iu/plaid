@@ -47,41 +47,71 @@ const planFor = async (client, project, layerInfo, pattern) =>
 // ---- the hits in their sentences -------------------------------------------
 
 /** The matched tokens of some results, each once: a map from token id to its
- * place in the pattern. */
+ * places in the pattern. */
 const matched = (results) => {
   const places = new Map();
-  for (const ids of results) ids.forEach((id, k) => places.has(id) || places.set(id, k));
+  for (const ids of results)
+    ids.forEach((id, k) => places.set(id, (places.get(id) ?? new Set()).add(k)));
   return places;
 };
 
 const FORM = { form: true, fields: [] };
 
-/** The places of a plan in reading order, results and then marks (findMarks),
- * and what each found: { shows, results, others }, two maps from token id to
- * its place in `shows`. */
-const foundIn = (plan, results, marks) => ({
-  shows: [...plan.shows, ...(marks?.shows ?? [])],
-  results: matched(results),
-  others: new Map([...(marks?.tokens ?? [])].map(([id, k]) => [id, k + plan.shows.length])),
-});
+const inOrder = (indexes) => [...new Set(indexes)].sort((a, b) => a - b);
 
 /**
  * A row for each sentence of a document that holds a hit: its text with the
  * matched words marked, a note for each matched token of what the pattern
  * asked of it, and the translation. `matched` is every matched token of the
- * sentence, itself included, in reading order: [{ id, unit }].
+ * sentence, the sentence itself included, in reading order:
  *
- * `found` is foundIn()'s. The first MAX_DOC_HITS results in reading order are
- * taken, and what else the pattern matched in their sentences.
+ *   { id, unit, elements, values }
+ *
+ * `elements` are the elements of the pattern it matched, by their index in the
+ * plan's `elements`, lowest first. `values` says which of those asked for each
+ * of its values: { form, entry, [field layer id] }, a list of indexes each.
+ *
+ * `results` is matched()'s and `marks` findMarks()'s. The first MAX_DOC_HITS
+ * results in reading order are taken, and what else the pattern matched in
+ * their sentences.
  */
-function hitRows(doc, found) {
+function hitRows(doc, plan, results, marks) {
   const translations = translationFieldsOf(doc.layerInfo.spanLayers?.sentence);
   let left = MAX_DOC_HITS;
   const shownFor = (entity, unit) => {
-    const isResult = left > 0 && found.results.has(entity.id);
+    const isResult = left > 0 && results.has(entity.id);
     if (isResult) left -= 1;
-    const place = isResult ? found.results.get(entity.id) : found.others.get(entity.id);
-    return place === undefined ? null : { isResult, ...(found.shows[place][unit] ?? FORM) };
+    const places = isResult ? [...results.get(entity.id)] : [];
+    const elements = inOrder([
+      ...places.flatMap((k) => plan.placed[k][unit] ?? []),
+      ...(marks?.get(entity.id) ?? []),
+    ]);
+    if (!isResult && !elements.length) return null;
+    const asked = [
+      ...places.map((k) => plan.shows[k][unit] ?? FORM),
+      ...elements.map((i) => plan.elements[i]),
+    ];
+    const fields = new Map(asked.flatMap((x) => x.fields).map((f) => [f.id, f]));
+    return {
+      isResult,
+      elements,
+      fields: [...fields.values()],
+      form: asked.some((x) => x.form),
+      entry: asked.some((x) => x.entry),
+    };
+  };
+  const valuesAsked = (elements) => {
+    const values = {};
+    for (const i of elements) {
+      const { fields, form, entry } = plan.elements[i];
+      const keys = [
+        ...(form ? ['form'] : []),
+        ...(entry ? ['entry'] : []),
+        ...fields.map((f) => f.id),
+      ];
+      for (const key of keys) (values[key] ??= []).push(i);
+    }
+    return values;
   };
   // A field's name and its value, the value reading in its own direction.
   const valuesOf = (entity, fields) =>
@@ -100,7 +130,8 @@ function hitRows(doc, found) {
       const shown = shownFor(entity, unit);
       if (!shown) return null;
       hit ||= shown.isResult;
-      tokens.push({ id: entity.id, unit });
+      const { elements } = shown;
+      tokens.push({ id: entity.id, unit, elements, values: valuesAsked(elements) });
       return shown;
     };
     const mark = (word) => {
@@ -164,22 +195,19 @@ const openDocument = async (client, project, docId, layers) =>
  *
  *   { mode: 'hits', totalHits, totalSentences, totalDocs,
  *     groups: [{ docId, docName, docHits, capped, rows }],
- *     remainingHits, remainingDocs }
+ *     remainingHits, remainingDocs, elements }
  *
  * `capped` is a document with more hits than its rows show. The rows are
- * hitRows(). Where the marks on the hits take longer than the hits, the answer
+ * hitRows(), and `elements` the plan's. Where the marks on the hits take longer than the hits, the answer
  * has `marked` too, a promise of `groups` with them. */
 async function runHits(client, project, layerInfo, plan, counts) {
   const toLoad = counts.byDoc.slice(0, MAX_DOCS);
   const ids = toLoad.map(([id]) => id);
-  const { shows } = plan.marks();
   const spans = [
     ...levelLayers(layerInfo, 'sentence').map((l) => l.id),
-    ...[...plan.shows, ...shows].flatMap((byUnit) =>
-      Object.values(byUnit).flatMap((shown) => shown.fields.map((f) => f.id)),
-    ),
+    ...plan.elements.flatMap((element) => element.fields.map((f) => f.id)),
   ];
-  const units = [...plan.units, ...shows.flatMap((byUnit) => Object.keys(byUnit))];
+  const units = [...plan.units, ...plan.elements.map((element) => element.unit)];
   const layers = layersFor(project, layerInfo, units, [...new Set(spans)]);
   // Hits with no marks on them are still hits.
   const marking = findMarks(client, plan, ids).catch((err) => {
@@ -193,13 +221,13 @@ async function runHits(client, project, layerInfo, plan, counts) {
   const groupsWith = (marks) =>
     docs.map((doc, i) => {
       const [docId, docHits] = toLoad[i];
-      const inDoc = foundIn(plan, found.byDoc.get(docId), marks);
+      const results = matched(found.byDoc.get(docId));
       return {
         docId,
         docName: doc.document?.name || '(untitled)',
         docHits,
-        capped: inDoc.results.size > MAX_DOC_HITS || found.byDoc.get(docId).length < docHits,
-        rows: hitRows(doc, inDoc),
+        capped: results.size > MAX_DOC_HITS || found.byDoc.get(docId).length < docHits,
+        rows: hitRows(doc, plan, results, marks),
       };
     });
   let timer;
@@ -211,6 +239,7 @@ async function runHits(client, project, layerInfo, plan, counts) {
   return {
     ...counted(counts),
     mode: 'hits',
+    elements: plan.elements,
     groups: groupsWith(marks === 'late' ? null : marks),
     ...(marks === 'late' && { marked: marking.then(groupsWith) }),
     remainingHits: counts.total - toLoad.reduce((n, [, k]) => n + k, 0),
