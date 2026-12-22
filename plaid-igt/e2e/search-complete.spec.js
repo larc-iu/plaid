@@ -229,16 +229,17 @@ test('a click on a value of a count table narrows the search to it', async ({ pa
 test('the list goes with the text when the box is scrolled', async ({ page }) => {
   await page.goto(`/#/projects/${corpus.projectId}?tab=search&q=m%5B%5D`);
   const area = page.locator('#search-pattern');
-  await area.fill(`${'# a line\n'.repeat(22)}`);
-  await area.press('Control+End');
+  await area.fill('# a line\n'.repeat(12) + '\n# a line'.repeat(20));
+  await area.press('Control+Home');
+  for (let i = 0; i < 12; i += 1) await area.press('ArrowDown');
   await area.pressSequentially('m[');
   const list = page.locator('[data-completion]');
   await expect(list).toBeVisible();
   const before = await list.boundingBox();
   await area.hover();
-  await page.mouse.wheel(0, -40);
-  await expect.poll(async () => (await list.boundingBox())?.y).toBeCloseTo(before.y + 40, -1);
+  await page.mouse.wheel(0, 40);
+  await expect.poll(async () => (await list.boundingBox())?.y).toBeCloseTo(before.y - 40, -1);
   // Out of view with its text, it closes.
-  await page.mouse.wheel(0, -400);
+  await page.mouse.wheel(0, 400);
   await expect(list).toHaveCount(0);
 });

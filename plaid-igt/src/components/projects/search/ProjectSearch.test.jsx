@@ -197,6 +197,44 @@ describe('the form of several rows', () => {
     await view.unmount();
   });
 
+  it('says what is wrong without the pattern, which it does not show', async () => {
+    const view = await mount();
+    runPattern.mockRejectedValueOnce(
+      new SearchPatternError('Too large', { line: 1, col: 1, sourceLine: 'w[...]' }),
+    );
+    await type(view, field(view), 'ka');
+    await enter(view, field(view));
+    const said = view.container.querySelector('[role="alert"]').textContent;
+    expect(said).toContain('Too large');
+    expect(said).not.toContain('w[...]');
+    await advanced(view);
+    expect(view.container.querySelector('[role="alert"]').textContent).toContain('w[...]');
+    await view.unmount();
+  });
+
+  it('leaves the keyboard where it is when a longer search is opened after Add row', async () => {
+    const view = await mount();
+    await add(view);
+    await view.step(() =>
+      seen.go(
+        `/?${new URLSearchParams([
+          ['q', 'w[form="a"] w[form="b"] w[form="c"]'],
+          ...['a', 'b', 'c'].flatMap((x) => [
+            ['text', x],
+            ['match', 'exact'],
+            ['in', 'words'],
+          ]),
+          ['join', 'next'],
+          ['join', 'next'],
+        ])}`,
+      ),
+    );
+    await settle(view);
+    expect(texts(view)).toHaveLength(3);
+    expect(document.activeElement).not.toBe(texts(view)[2]);
+    await view.unmount();
+  });
+
   it('opens one row from its text alone', async () => {
     const view = await mount(
       `/?${new URLSearchParams([

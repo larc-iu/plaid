@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@ui/components/ui/button';
@@ -67,6 +67,8 @@ export const SearchForm = ({ form, onSubmit, busy, client, project, layerInfo, c
   // Whether the rows came from the button, whose new row then takes the focus.
   const [adding, setAdding] = useState(false);
   const { rows } = form;
+  // Rows that come later, of another search, take none.
+  useEffect(() => setAdding(false), [rows.length]);
   const several = rows.length > 1;
   // At the end of the line, where the list of values under a text does not
   // cover it.

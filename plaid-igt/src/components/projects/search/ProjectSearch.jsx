@@ -411,7 +411,8 @@ export const ProjectSearch = ({ project, projectId, client, userId, canManage = 
             />
           </SearchForm>
         )}
-        {error && <PatternError error={error} />}
+        {/* The form shows no pattern, so an error there says no place in one. */}
+        {error && <PatternError error={advanced ? error : { message: error.message }} />}
       </div>
 
       {/* Results */}

@@ -55,7 +55,10 @@ export const ValueBox = ({ row, onChange, onSubmit, values, boxRef, missing, ...
           boxRef?.(el);
         }}
         aria-invalid={missing || undefined}
-        inputClassName={cn(missing && 'border-destructive ring-1 ring-destructive')}
+        inputClassName={cn(
+          missing &&
+            'border-destructive ring-1 ring-destructive focus-visible:border-destructive focus-visible:ring-destructive',
+        )}
         // A pattern is a format and reads one way. A plain search is
         // whatever was typed into it.
         dir={regex ? 'ltr' : 'auto'}
